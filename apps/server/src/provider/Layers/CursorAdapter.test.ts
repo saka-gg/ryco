@@ -126,6 +126,7 @@ function resolveCursorSettingsFrom(serverSettings: ServerSettingsShape) {
 
 // Agent Control that issues no lease: the session gets the "tools unavailable" host context.
 const agentControlWithoutLease: AgentControlProviderBridge = {
+  missedAgentControl: () => Effect.succeed(false),
   issueLease: () => Effect.succeed(Option.none()),
   issueStdioBootstrap: () => Effect.succeed(Option.none()),
   revokeLease: () => Effect.void,

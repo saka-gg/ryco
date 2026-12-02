@@ -111,7 +111,12 @@ export const agentControlHostContext = (available: boolean): string =>
 
 export type AgentControlProviderBridge = Pick<
   AgentControlSessionRegistryShape,
-  "issueLease" | "issueStdioBootstrap" | "revokeLease" | "bindTurnAuthority" | "retireTurnAuthority"
+  | "issueLease"
+  | "missedAgentControl"
+  | "issueStdioBootstrap"
+  | "revokeLease"
+  | "bindTurnAuthority"
+  | "retireTurnAuthority"
 >;
 
 interface InstallInput {
@@ -256,6 +261,26 @@ export const installAgentControlNativeHttp = (
     ),
   );
 };
+
+/**
+ * Agent Control for a live runtime that started without it, or lost it when Agent Control was
+ * turned off, now that it is on (`missedAgentControl`): a fresh lease the adapter adds to the
+ * running session. None when the runtime has no such claim, so a runtime whose MCP server failed
+ * to connect is not offered it again.
+ */
+export const installLateAgentControlNativeHttp = (
+  bridge: AgentControlProviderBridge | undefined,
+  input: InstallInput & { readonly injectionMode: "claude-http" },
+): Effect.Effect<Option.Option<AgentControlNativeHttpInjection>> =>
+  bridge === undefined
+    ? Effect.succeed(Option.none())
+    : bridge
+        .missedAgentControl(input)
+        .pipe(
+          Effect.flatMap((missed) =>
+            missed ? installAgentControlNativeHttp(bridge, input) : Effect.succeed(Option.none()),
+          ),
+        );
 
 export const installAgentControlAcp = (
   bridge: AgentControlProviderBridge | undefined,

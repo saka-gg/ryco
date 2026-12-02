@@ -6,6 +6,8 @@ import {
   NATIVE_COMPACTION_COMMAND,
 } from "@ryco/shared/threadActivity";
 import { modelSelectionChangeRestartsSession } from "../../provider/sessionModelRestart.ts";
+import { AgentControlSessionRegistry } from "../../agentControl/Services/AgentControlSessionRegistry.ts";
+import { agentControlRestartDue } from "../agentControlRestart.ts";
 import { computerToolInstructions } from "../../computer/tools/computerGuidance.ts";
 import type { ComputerTurnIntent } from "@ryco/contracts";
 import { stageComputerTurn, computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
@@ -494,6 +496,8 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
   const runtimeIngestion = yield* Effect.serviceOption(ProviderRuntimeIngestionService);
   // Optional: without provider snapshots, generation runs on the configured provider as set.
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
+  // Optional: without it no session restarts to pick up Agent Control.
+  const agentControlRegistry = yield* Effect.serviceOption(AgentControlSessionRegistry);
   const reactorScope = yield* Effect.scope;
   const handledTurnStartKeys = yield* Cache.make<string, true>({
     capacity: HANDLED_TURN_START_KEY_MAX,
@@ -1100,9 +1104,19 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
         previous: previousModelSelection,
         requested: requestedModelSelection,
       });
+      // A session that started without Agent Control, or lost it when it was turned off, gets it
+      // from its next message. Only a turn restarts for it: idle sessions are left alone.
+      const agentControlMissed =
+        options.kind === "turn" &&
+        (yield* agentControlRestartDue({
+          registry: agentControlRegistry,
+          providerService,
+          session: activeSession,
+        }));
 
       if (
         !options.computerCatalogChanged &&
+        !agentControlMissed &&
         !runtimeModeChanged &&
         !tokenModeChanged &&
         !cwdChanged &&
@@ -1191,6 +1205,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
         sessionModelSwitch,
         instanceChanged,
         shouldRestartForModelSelectionChange,
+        agentControlMissed,
         hasResumeCursor: resumeCursor !== undefined,
         movedConversation: relocation !== undefined,
       });

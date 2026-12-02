@@ -27,6 +27,7 @@ function makeBridge() {
     (_input: Parameters<AgentControlProviderBridge["revokeLease"]>[0]) => Effect.void,
   );
   const bridge: AgentControlProviderBridge = {
+    missedAgentControl: () => Effect.succeed(false),
     issueLease: () =>
       Effect.succeed(
         Option.some({

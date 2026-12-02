@@ -27,6 +27,8 @@ import {
   type UserInputQuestion,
 } from "@ryco/contracts";
 import {
+  type McpServerConfig,
+  type McpSetServersResult,
   type Options as ClaudeQueryOptions,
   type PermissionMode,
   type PermissionUpdate,
@@ -298,8 +300,14 @@ export interface ClaudeSessionContext {
   /** The CLI answered its initialize control request; startup is no longer bounded. */
   cliInitialized: boolean;
   readonly deviceToolBinding: DeviceToolBinding | null;
-  readonly agentControl?: AgentControlRuntimeLease;
-  readonly agentControlHostContext: string;
+  /**
+   * The MCP servers the session runs with: those it started with, plus Agent Control when it was
+   * added later. A live change names them all, since it replaces the whole list.
+   */
+  mcpServers: Readonly<Record<string, McpServerConfig>>;
+  /** Replaced when Agent Control is added to the running session (`attachLateAgentControl`). */
+  agentControl: AgentControlRuntimeLease | undefined;
+  agentControlHostContext: string;
   agentControlHostContextDelivered: boolean;
   streamFiber: Fiber.Fiber<void, Error> | undefined;
   readonly startedAt: string;
@@ -484,6 +492,10 @@ export interface ClaudeQueryRuntime extends AsyncIterable<SDKMessage> {
   >;
   /** Resolves once the CLI accepted the initialize control request. */
   readonly initializationResult?: () => Promise<unknown>;
+  /** SDK Query.setMcpServers: replaces the session's SDK-set MCP servers in the running CLI. */
+  readonly setMcpServers?: (
+    servers: Record<string, McpServerConfig>,
+  ) => Promise<Pick<McpSetServersResult, "errors">>;
 }
 
 export interface ClaudeAdapterLiveOptions {

@@ -38,6 +38,7 @@ const makeBridge = () => {
   const bound: Array<string> = [];
   const retired: Array<string | undefined> = [];
   const bridge: AgentControlProviderBridge = {
+    missedAgentControl: () => Effect.succeed(false),
     issueLease: (input) =>
       Effect.sync(() => {
         issuedModes.push(input.injectionMode);

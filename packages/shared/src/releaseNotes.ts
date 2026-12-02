@@ -32,6 +32,21 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.52",
+    date: "December 2, 2026",
+    dateTime: "2026-12-02",
+    summary:
+      "Turning on Agent Control now reaches the threads you already have open: their agents get the Ryco tools from your next message, without starting a new chat.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.52`,
+    highlights: [
+      {
+        title: "Agent Control in open threads",
+        summary:
+          "Threads that started while Agent Control was off, or lost it when you turned it off, get the Ryco tools from your next message once it is on again. Claude picks them up in the running session. Codex, Cursor and Copilot sessions restart and carry on with the same conversation first, so that one message takes a moment longer. OpenCode threads are unchanged.",
+      },
+    ],
+  },
+  {
     version: "0.1.51",
     date: "November 22, 2026",
     dateTime: "2026-11-22",

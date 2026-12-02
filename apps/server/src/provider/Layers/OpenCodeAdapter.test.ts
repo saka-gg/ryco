@@ -3520,6 +3520,7 @@ it.effect(
     const threadId = asThreadId("computer-isolated-opencode");
     const lifecycle: string[] = [];
     const bridge: AgentControlProviderBridge = {
+      missedAgentControl: () => Effect.succeed(false),
       issueLease: () =>
         Effect.succeed(
           Option.some({

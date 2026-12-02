@@ -98,6 +98,10 @@ import {
   type ProviderServiceShape,
 } from "../../provider/Services/ProviderService.ts";
 import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
+import {
+  AgentControlSessionRegistry,
+  type AgentControlSessionRegistryShape,
+} from "../../agentControl/Services/AgentControlSessionRegistry.ts";
 import { ContextHandoffRepositoryLive } from "../../persistence/Layers/ContextHandoffs.ts";
 import { ContextHandoffServiceLive } from "../contextHandoff/ContextHandoffService.ts";
 import {
@@ -316,6 +320,10 @@ describe("ProviderCommandReactor", () => {
     readonly providerSnapshots?: ReadonlyArray<ServerProvider>;
     /** Provider history recovery as the reactor sees it; omitted, there is none. */
     readonly reconcileThread?: ProviderRuntimeIngestionShape["reconcileThread"];
+    /** Declared by the fake adapter; omitted, sessions never take Agent Control late. */
+    readonly agentControlLateAttach?: "live" | "restart";
+    /** Backs a fake Agent Control registry; omitted, the reactor has none. */
+    readonly missedAgentControl?: AgentControlSessionRegistryShape["missedAgentControl"];
   }) {
     const now = new Date().toISOString();
     const baseDir = input?.baseDir ?? fs.mkdtempSync(path.join(os.tmpdir(), "ryco-reactor-"));
@@ -577,6 +585,9 @@ describe("ProviderCommandReactor", () => {
           ...(input?.resumeSurvivesCwdChange !== undefined
             ? { resumeSurvivesCwdChange: input.resumeSurvivesCwdChange }
             : {}),
+          ...(input?.agentControlLateAttach
+            ? { agentControlLateAttach: input.agentControlLateAttach }
+            : {}),
         }),
       getInstanceInfo: (instanceId) => {
         const raw = String(instanceId);
@@ -712,9 +723,13 @@ describe("ProviderCommandReactor", () => {
           streamChanges: Stream.empty,
         })
       : Layer.empty;
+    const agentControlRegistryLayer = input?.missedAgentControl
+      ? Layer.mock(AgentControlSessionRegistry)({ missedAgentControl: input.missedAgentControl })
+      : Layer.empty;
     const sessionModelSelections = makeThreadSessionModelSelections();
     const layer = reactorLayer.pipe(
       Layer.provideMerge(prewarmLayer),
+      Layer.provideMerge(agentControlRegistryLayer),
       Layer.provideMerge(providerRegistryLayer),
       Layer.provideMerge(runtimeIngestionLayer),
       Layer.provideMerge(checkpointLayer),
@@ -4063,6 +4078,91 @@ describe("ProviderCommandReactor", () => {
     const thread = readModel.threads.find((entry) => entry.id === ThreadId.make("thread-1"));
     expect(thread?.session?.threadId).toBe("thread-1");
     expect(thread?.session?.runtimeMode).toBe("approval-required");
+  });
+
+  describe("a session that missed Agent Control", () => {
+    const startTurn = (harness: Awaited<ReturnType<typeof createHarness>>, index: number) =>
+      Effect.runPromise(
+        harness.engine.dispatch({
+          type: "thread.turn.start",
+          commandId: CommandId.make(`cmd-turn-start-agent-control-${index}`),
+          threadId: ThreadId.make("thread-1"),
+          message: {
+            messageId: asMessageId(`user-message-agent-control-${index}`),
+            role: "user",
+            text: `message ${index}`,
+            attachments: [],
+          },
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          runtimeMode: "full-access",
+          createdAt: new Date().toISOString(),
+        }),
+      );
+    const makeMissed = () => {
+      const missedRuntimes = new Set<string>();
+      const missedAgentControl = vi.fn(
+        (input: Parameters<AgentControlSessionRegistryShape["missedAgentControl"]>[0]) =>
+          Effect.sync(() => missedRuntimes.has(input.runtimeSessionId)),
+      );
+      return { missedRuntimes, missedAgentControl };
+    };
+
+    it("restarts and resumes it before its next turn when its adapter needs a start", async () => {
+      const { missedRuntimes, missedAgentControl } = makeMissed();
+      const harness = await createHarness({
+        agentControlLateAttach: "restart",
+        missedAgentControl,
+        // The lease a start is issued settles the thread's claim, as in the registry.
+        startSessionEffect: () => {
+          missedRuntimes.clear();
+          return undefined;
+        },
+      });
+
+      await startTurn(harness, 1);
+      await waitFor(() => harness.sendTurn.mock.calls.length === 1);
+      expect(harness.startSession.mock.calls.length).toBe(1);
+
+      // Agent Control was off when runtime-1 started, and is on now.
+      missedRuntimes.add("runtime-1");
+      await startTurn(harness, 2);
+      await waitFor(() => harness.sendTurn.mock.calls.length === 2);
+      expect(harness.startSession.mock.calls.length).toBe(2);
+      expect(harness.stopSession.mock.calls.length).toBe(0);
+      expect(harness.startSession.mock.calls[1]?.[1]).toMatchObject({
+        threadId: ThreadId.make("thread-1"),
+        resumeCursor: { opaque: "resume-1" },
+      });
+
+      // The restarted runtime has it: no further restarts.
+      await startTurn(harness, 3);
+      await waitFor(() => harness.sendTurn.mock.calls.length === 3);
+      expect(harness.startSession.mock.calls.length).toBe(2);
+    });
+
+    it("leaves it running when its adapter adds Agent Control itself", async () => {
+      const { missedRuntimes, missedAgentControl } = makeMissed();
+      const harness = await createHarness({ agentControlLateAttach: "live", missedAgentControl });
+
+      await startTurn(harness, 1);
+      await waitFor(() => harness.sendTurn.mock.calls.length === 1);
+      missedRuntimes.add("runtime-1");
+      await startTurn(harness, 2);
+      await waitFor(() => harness.sendTurn.mock.calls.length === 2);
+      expect(harness.startSession.mock.calls.length).toBe(1);
+    });
+
+    it("leaves it running when its provider cannot take Agent Control", async () => {
+      const { missedRuntimes, missedAgentControl } = makeMissed();
+      const harness = await createHarness({ missedAgentControl });
+
+      await startTurn(harness, 1);
+      await waitFor(() => harness.sendTurn.mock.calls.length === 1);
+      missedRuntimes.add("runtime-1");
+      await startTurn(harness, 2);
+      await waitFor(() => harness.sendTurn.mock.calls.length === 2);
+      expect(harness.startSession.mock.calls.length).toBe(1);
+    });
   });
 
   it("does not inject derived model options when restarting claude on runtime mode changes", async () => {
@@ -9594,6 +9694,27 @@ describe("ProviderCommandReactor", () => {
       } finally {
         stageComputerTurn(threadId, undefined);
       }
+    });
+
+    it("never adopts a prewarmed session that missed Agent Control when its adapter needs a start", async () => {
+      const missedRuntimes = new Set<string>();
+      const harness = await prewarmHarness({
+        agentControlLateAttach: "restart",
+        missedAgentControl: (input) =>
+          Effect.sync(() => missedRuntimes.has(input.runtimeSessionId)),
+      });
+      await harness.run(harness.prewarm!.prewarm({ threadId }));
+      await waitFor(() => harness.runtimeSessions.length === 1);
+      // Agent Control was turned on after the prewarm started without it.
+      missedRuntimes.add("runtime-1");
+      await Effect.runPromise(harness.engine.dispatch(turnStart("agent-control")));
+      await waitFor(() => harness.sendTurn.mock.calls.length === 1);
+      expect(harness.stopSessionBinding).toHaveBeenCalledWith(
+        expect.objectContaining({ runtimeSessionId: "runtime-1" }),
+      );
+      expect(harness.startSession).toHaveBeenCalledTimes(2);
+      const thread = (await harness.readModel()).threads.find((entry) => entry.id === threadId);
+      expect(thread?.session?.runtimeSessionId).toBe("runtime-2");
     });
 
     it("stops an unclaimed prewarmed session after the idle timeout", async () => {

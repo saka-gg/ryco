@@ -17,6 +17,7 @@ import { buildAgentTokenModeInstructions } from "../../tokenReduction.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   query as runClaudeSdkQuery,
+  type McpServerConfig,
   type Options as ClaudeQueryOptions,
   type PermissionMode,
   type PermissionResult,
@@ -187,6 +188,16 @@ class FakeClaudeQuery implements AsyncIterable<SDKMessage> {
   };
 
   readonly mcpServerStatus = async () => this.mcpStatuses;
+
+  /** Each live server list set through setMcpServers, in order. */
+  public readonly setMcpServersCalls: Array<Record<string, McpServerConfig>> = [];
+  /** The connection errors setMcpServers reports, by server name. */
+  public setMcpServersErrors: Record<string, string> = {};
+
+  readonly setMcpServers = async (servers: Record<string, McpServerConfig>) => {
+    this.setMcpServersCalls.push(servers);
+    return { added: Object.keys(servers), removed: [], errors: this.setMcpServersErrors };
+  };
 
   [Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
     return {
@@ -554,6 +565,7 @@ function makeAgentControlBridge() {
     (_input: Parameters<AgentControlProviderBridge["retireTurnAuthority"]>[0]) => Effect.void,
   );
   const bridge: AgentControlProviderBridge = {
+    missedAgentControl: () => Effect.succeed(false),
     issueLease: () =>
       Effect.succeed(
         Option.some({
@@ -570,7 +582,133 @@ function makeAgentControlBridge() {
   return { bridge, rawCredential, revokeLease, bindTurnAuthority, retireTurnAuthority };
 }
 
+/**
+ * A bridge that models the registry's `missedAgentControl` claim: a lease request declined while
+ * Agent Control is off marks the runtime, and any issued lease settles the claim.
+ */
+function makeLateAgentControlBridge() {
+  const base = makeAgentControlBridge();
+  const state = { enabled: false, missed: false, issued: 0 };
+  const bridge: AgentControlProviderBridge = {
+    ...base.bridge,
+    missedAgentControl: () => Effect.sync(() => state.enabled && state.missed),
+    issueLease: (input) =>
+      Effect.suspend(() => {
+        if (!state.enabled) {
+          state.missed = true;
+          return Effect.succeed(Option.none());
+        }
+        state.missed = false;
+        state.issued += 1;
+        return base.bridge.issueLease(input);
+      }),
+  };
+  return { ...base, bridge, state };
+}
+
 describe("ClaudeAdapterLive", () => {
+  it.effect("adds Agent Control to a running session that started without it", () => {
+    const state = makeLateAgentControlBridge();
+    const harness = makeHarness({ agentControl: state.bridge });
+    return Effect.gen(function* () {
+      installProcessDeviceToolGateway({
+        createBinding: () => ({
+          url: "http://127.0.0.1:46000/device",
+          headers: { Authorization: "Bearer device-token" },
+          dispose: () => undefined,
+        }),
+        close: async () => undefined,
+      });
+      const adapter = yield* ClaudeAdapter;
+      yield* adapter.startSession({
+        runtimeSessionId: RuntimeSessionId.make("runtime-claude-late-agent-control"),
+        threadId: THREAD_ID,
+        provider: ProviderDriverKind.make("claudeAgent"),
+        runtimeMode: "approval-required",
+      });
+      const startServers = harness.getLastCreateQueryInput()?.options.mcpServers;
+      assert.isUndefined(startServers?.ryco);
+      const nextPrompt = makePromptReader(harness).pipe(
+        Effect.map((message) => promptText(message) ?? ""),
+      );
+
+      yield* adapter.sendTurn({ threadId: THREAD_ID, input: "First" });
+      assert.include(yield* nextPrompt, "unavailable");
+      assert.strictEqual(harness.query.setMcpServersCalls.length, 0);
+
+      // Agent Control is turned on: the next turn adds it without a new CLI.
+      state.state.enabled = true;
+      harness.query.mcpStatuses = [{ name: "ryco", status: "connected" }];
+      yield* adapter.sendTurn({ threadId: THREAD_ID, input: "Second" });
+      const second = yield* nextPrompt;
+      assert.include(second, "Ryco Agent Control tools (ryco_*) are available");
+      assert.include(second, "Second");
+      assert.strictEqual(harness.query.setMcpServersCalls.length, 1);
+      // The whole list: the device server it started with stays as it was.
+      assert.deepStrictEqual(harness.query.setMcpServersCalls[0], {
+        ...startServers,
+        ryco: {
+          type: "http",
+          url: "http://127.0.0.1:45000/mcp",
+          headers: { Authorization: `Bearer ${state.rawCredential}` },
+          alwaysLoad: true,
+        },
+      });
+      assert.strictEqual(state.bindTurnAuthority.mock.calls.length, 1);
+
+      // Added once: later turns neither set the servers again nor repeat the context.
+      yield* adapter.sendTurn({ threadId: THREAD_ID, input: "Third" });
+      assert.notInclude(yield* nextPrompt, "<ryco_host_context>");
+      assert.strictEqual(harness.query.setMcpServersCalls.length, 1);
+      assert.strictEqual(state.bindTurnAuthority.mock.calls.length, 2);
+
+      yield* adapter.stopSession(THREAD_ID);
+      assert.strictEqual(
+        state.revokeLease.mock.calls.at(-1)?.[0].sessionId,
+        "claude-agent-control-session",
+      );
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => installProcessDeviceToolGateway(null))),
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
+  it.effect("gives the lease back and does not retry when the added server fails", () => {
+    const state = makeLateAgentControlBridge();
+    const harness = makeHarness({ agentControl: state.bridge });
+    harness.query.setMcpServersErrors = { ryco: "connection refused" };
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      yield* adapter.startSession({
+        runtimeSessionId: RuntimeSessionId.make("runtime-claude-late-agent-control-failed"),
+        threadId: THREAD_ID,
+        provider: ProviderDriverKind.make("claudeAgent"),
+        runtimeMode: "approval-required",
+      });
+      const nextPrompt = makePromptReader(harness).pipe(
+        Effect.map((message) => promptText(message) ?? ""),
+      );
+      state.state.enabled = true;
+
+      yield* adapter.sendTurn({ threadId: THREAD_ID, input: "First" });
+      const first = yield* nextPrompt;
+      assert.include(first, "unavailable");
+      assert.notInclude(first, "are available");
+      assert.strictEqual(harness.query.setMcpServersCalls.length, 1);
+      assert.strictEqual(state.revokeLease.mock.calls.length, 1);
+      assert.strictEqual(state.bindTurnAuthority.mock.calls.length, 0);
+
+      yield* adapter.sendTurn({ threadId: THREAD_ID, input: "Second" });
+      yield* nextPrompt;
+      assert.strictEqual(harness.query.setMcpServersCalls.length, 1);
+      assert.strictEqual(state.state.issued, 1);
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
   it.effect("composes device and Agent Control MCP servers in one Claude session", () => {
     const state = makeAgentControlBridge();
     const harness = makeHarness({ agentControl: state.bridge });

@@ -1233,6 +1233,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
       resumeSurvivesCwdChange: true,
       // Carried in the turn's collaboration-mode developer instructions.
       attachmentInstructions: "session",
+      // MCP servers are thread config, set by thread/start or thread/resume.
+      agentControlLateAttach: "restart",
     },
     startSession,
     sendTurn,

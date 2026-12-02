@@ -148,6 +148,19 @@ export interface AgentControlSessionRegistryShape {
     input: IssueAgentControlLeaseInput,
   ) => Effect.Effect<Option.Option<AgentControlIssuedLease>>;
 
+  /**
+   * Whether the runtime `(threadId, runtimeSessionId)` is running without Agent Control it can
+   * have now. It is marked when its lease request was declined (Agent Control off, no listener)
+   * or when its lease was revoked because Agent Control or its listener stopped; the mark holds
+   * while Agent Control is on with a listener. Any lease issued for the thread clears it. A lease
+   * its runtime gave back itself (the MCP server failed to connect, a teardown) never marks, so a
+   * runtime is not restarted or re-attached over and over.
+   */
+  readonly missedAgentControl: (input: {
+    readonly threadId: ThreadId;
+    readonly runtimeSessionId: RuntimeSessionId;
+  }) => Effect.Effect<boolean>;
+
   /** Issue a lease whose bearer can only be obtained by one bootstrap exchange. */
   readonly issueStdioBootstrap: (
     input: IssueAgentControlLeaseInput,

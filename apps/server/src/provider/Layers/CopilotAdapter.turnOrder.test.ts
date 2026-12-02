@@ -25,6 +25,7 @@ it.effect("keeps each event of an SDK burst on its own turn, and retires the tur
     const copilot = makeFakeCopilotClient("copilot-turn-order-session");
     const retired: Array<string | undefined> = [];
     const bridge: AgentControlProviderBridge = {
+      missedAgentControl: () => Effect.succeed(false),
       issueLease: () =>
         Effect.succeed(
           Option.some({

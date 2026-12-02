@@ -533,7 +533,12 @@ describe("UsageService.machineStatistics", () => {
           '"output_tokens":50',
           '"output_tokens":60',
         );
+        const appendedAt = (yield* Effect.promise(() => FS.stat(resumed))).mtimeMs;
         yield* Effect.promise(() => FS.writeFile(resumed, rewritten));
+        // Written in the same clock tick as the append, the file can keep its mtime and size, which
+        // the scan cache reads as unchanged: give the rewrite a later mtime, as a real edit has.
+        const rewrittenAt = new Date(appendedAt + 1_000);
+        yield* Effect.promise(() => FS.utimes(resumed, rewrittenAt, rewrittenAt));
         later();
         const reread = yield* service.machineStatistics(EMPTY_SNAPSHOT, REQUEST);
         expect(outsideTotal(reread)).toBe(outsideTotal(cold) + 160);

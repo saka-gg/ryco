@@ -45,6 +45,7 @@ import {
   type HookCallback,
   type HookJSONOutput,
   getSessionMessages,
+  type McpServerConfig,
   query,
   type Options as ClaudeQueryOptions,
   type PermissionMode,
@@ -304,6 +305,11 @@ import {
   withAutomaticCompactionCapability,
 } from "./ClaudeAdapter.usage.ts";
 import { nowIso, transcriptSeenMarker, updateResumeCursor } from "./ClaudeAdapter.session.ts";
+import {
+  attachLateAgentControl,
+  claudeAgentControlServer,
+  readAgentControlConnected,
+} from "./ClaudeAdapter.agentControl.ts";
 
 export type { ClaudeAdapterLiveOptions, ClaudeTranscriptEntry } from "./ClaudeAdapter.types.ts";
 
@@ -4603,7 +4609,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         injectionMode: "claude-http",
       }),
     );
-    const mcpServers = {
+    const mcpServers: Record<string, McpServerConfig> = {
       ...(deviceToolBinding
         ? {
             // Deferred behind tool search where Claude Code offers it: a session that never
@@ -4616,12 +4622,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
         : {}),
       ...(agentControl
-        ? {
-            [AGENT_CONTROL_INTERNAL_SERVER_NAME]: {
-              ...agentControl.mcpServer,
-              alwaysLoad: true,
-            },
-          }
+        ? { [AGENT_CONTROL_INTERNAL_SERVER_NAME]: claudeAgentControlServer(agentControl) }
         : {}),
     };
     // Claude Code and every job it starts carry the thread's id, so the servers it leaves running
@@ -4733,27 +4734,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     );
 
     if (agentControl) {
-      const status = queryRuntime.mcpServerStatus
-        ? yield* Effect.tryPromise({
-            try: () => queryRuntime.mcpServerStatus!(),
-            catch: (cause) =>
-              new ProviderAdapterProcessError({
-                provider: PROVIDER,
-                threadId,
-                detail: "Agent Control MCP status check failed.",
-                cause: redactAgentControlSecrets(cause),
-              }),
-          }).pipe(
-            Effect.timeoutOption("8 seconds"),
-            Effect.onInterrupt(() => agentControl!.revoke("runtime-teardown")),
-            Effect.catch(() => Effect.succeed(Option.none())),
-          )
-        : Option.none<ReadonlyArray<{ readonly name: string; readonly status: string }>>();
-      const installed = Option.exists(status, (servers) =>
-        servers.some(
-          (server) =>
-            server.name === AGENT_CONTROL_INTERNAL_SERVER_NAME && server.status === "connected",
-        ),
+      const lease = agentControl;
+      const installed = yield* readAgentControlConnected(queryRuntime).pipe(
+        Effect.onInterrupt(() => lease.revoke("runtime-teardown")),
       );
       if (!installed) {
         yield* agentControl.revoke("runtime-teardown");
@@ -4814,7 +4797,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       cliCommand: claudeBinaryPath,
       cliInitialized: false,
       deviceToolBinding,
-      ...(agentControl ? { agentControl } : {}),
+      mcpServers,
+      agentControl,
       agentControlHostContext:
         agentControl?.hostContext ?? (options?.agentControl ? agentControlHostContext(false) : ""),
       agentControlHostContextDelivered: false,
@@ -5029,6 +5013,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     input: ProviderSendTurnInput,
   ) {
     yield* awaitCliInitialized(context, input.threadId);
+    // Before the prompt is built, so it carries the "available" context and the turn binds.
+    yield* attachLateAgentControl(context, {
+      bridge: options?.agentControl,
+      providerInstanceId: boundInstanceId,
+    });
     const modelSelection =
       input.modelSelection !== undefined && input.modelSelection.instanceId === boundInstanceId
         ? input.modelSelection
@@ -5826,6 +5815,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       attachmentInstructions: "session",
       // Anthropic's prompt cache expires between turns; a cold resume re-sends the context.
       resumeCacheReview: true,
+      // `attachLateAgentControl`: the SDK's setMcpServers adds it to the running CLI.
+      agentControlLateAttach: "live",
     },
     startSession,
     sendTurn,
