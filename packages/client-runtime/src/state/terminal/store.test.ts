@@ -5,6 +5,7 @@ import { scopeThreadRef, scopedThreadKey } from "../../scoped.ts";
 import {
   createTerminalStateStore,
   selectTerminalEventEntries,
+  selectThreadTerminalShell,
   selectThreadTerminalState,
   type TerminalStateStorage,
 } from "./store.ts";
@@ -208,5 +209,36 @@ describe("terminal store persistence", () => {
     expect(JSON.parse(writes.at(-1)!).state.terminalStateByThreadKey).toMatchObject({
       [scopedThreadKey(thread)]: { terminalOpen: true, terminalHeight: 321 },
     });
+  });
+});
+
+describe("terminal store shells", () => {
+  it("remembers the shell each terminal was opened in until it closes", () => {
+    const store = createTerminalStateStore();
+    store.getState().newTerminal(thread, "term-2", "cmd");
+    store.getState().splitTerminal(thread, "term-3", "git-bash");
+    store.getState().newTerminal(thread, "term-4");
+
+    expect(terminalState(store).terminalShells).toEqual({ "term-2": "cmd", "term-3": "git-bash" });
+    expect(selectThreadTerminalShell(terminalState(store), "term-2")).toBe("cmd");
+    expect(selectThreadTerminalShell(terminalState(store), "term-4")).toBeNull();
+
+    store.getState().closeTerminal(thread, "term-2");
+    expect(terminalState(store).terminalShells).toEqual({ "term-3": "git-bash" });
+    store.getState().closeTerminal(thread, "term-3");
+    expect(terminalState(store)).not.toHaveProperty("terminalShells");
+  });
+
+  it("learns the shell another client started a terminal in", () => {
+    const store = createTerminalStateStore();
+    store.getState().applyTerminalEvent(thread, {
+      ...started("term-2", 1),
+      snapshot: snapshot("term-2", 1, { shell: "wsl" }),
+    } as TerminalEvent);
+    expect(selectThreadTerminalShell(terminalState(store), "term-2")).toBe("wsl");
+
+    // A start that names no shell (an older node) leaves the record alone.
+    store.getState().applyTerminalEvent(thread, started("term-2", 2));
+    expect(selectThreadTerminalShell(terminalState(store), "term-2")).toBe("wsl");
   });
 });

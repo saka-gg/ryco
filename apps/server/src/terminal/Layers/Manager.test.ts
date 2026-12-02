@@ -38,6 +38,7 @@ import { createWorkspaceCommitFence } from "../../orchestration/workspaceCommitF
 import { storageLifecycleLock } from "../../storage/lifecycle.ts";
 import { createEmptyReadModel } from "../../orchestration/projector.ts";
 import { makeProcfsProcessTableSnapshotter, makeTerminalManagerWithOptions } from "./Manager.ts";
+import type { TerminalShellProfileSet } from "../terminalShellProfiles.ts";
 import {
   makeTerminalSubscriberOffer,
   releaseTerminalSubscriberEvent,
@@ -116,6 +117,7 @@ function multiTerminalHistoryLogPath(
 
 interface CreateManagerOptions {
   shellResolver?: () => string;
+  shellProfiles?: () => TerminalShellProfileSet;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   processTableSnapshotter?: (
@@ -167,6 +169,7 @@ const createManager = (
         ptyAdapter,
         ...(workspaceAccessPolicy !== undefined ? { workspaceAccessPolicy } : {}),
         ...(options.shellResolver !== undefined ? { shellResolver: options.shellResolver } : {}),
+        ...(options.shellProfiles !== undefined ? { shellProfiles: options.shellProfiles } : {}),
         ...(options.platform !== undefined ? { platform: options.platform } : {}),
         ...(options.env !== undefined ? { env: options.env } : {}),
         ...(options.processTableSnapshotter !== undefined
@@ -970,6 +973,58 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("TerminalManager", (
       assert.equal(snapshot.status, "running");
       expect(ptyAdapter.spawnInputs).toHaveLength(2);
       yield* waitFor(Effect.map(readFileString(historyLogPath(logsDir)), (text) => text === ""));
+    }),
+  );
+
+  it.effect("starts a terminal in the shell it asks for and keeps it until another is asked", () =>
+    Effect.gen(function* () {
+      const profiles: TerminalShellProfileSet = {
+        defaultId: "pwsh",
+        profiles: [
+          {
+            id: "pwsh",
+            label: "PowerShell 7",
+            candidate: { shell: "pwsh.exe", args: ["-NoLogo"] },
+          },
+          { id: "cmd", label: "Command Prompt", candidate: { shell: "C:\\Windows\\cmd.exe" } },
+          {
+            id: "git-bash",
+            label: "Git Bash",
+            candidate: { shell: "C:\\Git\\bin\\bash.exe", args: ["--login", "-i"] },
+          },
+        ],
+      };
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        shellResolver: () => "/bin/default-shell",
+        shellProfiles: () => profiles,
+      });
+
+      const opened = yield* manager.open(openInput({ shell: "cmd" }));
+      assert.equal(opened.shell, "cmd");
+      expect(ptyAdapter.spawnInputs.at(-1)?.shell).toBe("C:\\Windows\\cmd.exe");
+
+      // An open that names no shell reattaches to the running one.
+      const reattached = yield* manager.open(openInput());
+      assert.equal(reattached.shell, "cmd");
+      expect(ptyAdapter.spawnInputs).toHaveLength(1);
+
+      // Another shell relaunches; a restart keeps it.
+      yield* manager.open(openInput({ shell: "git-bash" }));
+      expect(ptyAdapter.spawnInputs).toHaveLength(2);
+      expect(ptyAdapter.spawnInputs.at(-1)).toMatchObject({
+        shell: "C:\\Git\\bin\\bash.exe",
+        args: ["--login", "-i"],
+      });
+      const restarted = yield* manager.restart(restartInput());
+      assert.equal(restarted.shell, "git-bash");
+      expect(ptyAdapter.spawnInputs.at(-1)?.shell).toBe("C:\\Git\\bin\\bash.exe");
+
+      // A terminal that names no shell, or one the node does not offer, starts the default.
+      const plain = yield* manager.open(openInput({ terminalId: "plain" }));
+      assert.equal(plain.shell, undefined);
+      expect(ptyAdapter.spawnInputs.at(-1)?.shell).toBe("/bin/default-shell");
+      yield* manager.open(openInput({ terminalId: "unknown", shell: "fish" }));
+      expect(ptyAdapter.spawnInputs.at(-1)?.shell).toBe("/bin/default-shell");
     }),
   );
 

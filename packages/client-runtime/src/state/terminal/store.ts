@@ -62,6 +62,12 @@ interface ThreadTerminalState {
   activeTerminalId: string;
   terminalGroups: ThreadTerminalGroup[];
   activeTerminalGroupId: string;
+  /**
+   * The shell profile (`ServerConfig.terminalShells`) each terminal was opened in, by terminal
+   * id; terminals in the node's default shell are absent. Sent with every open, so a terminal
+   * the node no longer runs (a restart) starts in its shell again. Absent in older saved state.
+   */
+  terminalShells?: Record<string, string>;
 }
 
 export interface ThreadTerminalLaunchContext {
@@ -139,6 +145,29 @@ function normalizeRunningTerminalIds(
   return [...new Set(runningTerminalIds)]
     .map((id) => id.trim())
     .filter((id) => id.length > 0 && validTerminalIdSet.has(id));
+}
+
+/** The shells of the listed terminals only; undefined when none has one. */
+function normalizeTerminalShells(
+  terminalShells: Record<string, string> | undefined,
+  terminalIds: string[],
+): Record<string, string> | undefined {
+  if (terminalShells === undefined) return undefined;
+  const entries = terminalIds.flatMap((id) => {
+    const shell = terminalShells[id];
+    return typeof shell === "string" && shell.length > 0 ? [[id, shell] as const] : [];
+  });
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+function terminalShellsEqual(
+  left: Record<string, string> | undefined,
+  right: Record<string, string> | undefined,
+): boolean {
+  if (left === right) return true;
+  const leftKeys = Object.keys(left ?? {});
+  if (leftKeys.length !== Object.keys(right ?? {}).length) return false;
+  return leftKeys.every((key) => left?.[key] === right?.[key]);
 }
 
 function fallbackGroupId(terminalId: string): string {
@@ -244,7 +273,8 @@ function threadTerminalStateEqual(left: ThreadTerminalState, right: ThreadTermin
     left.activeTerminalGroupId === right.activeTerminalGroupId &&
     arraysEqual(left.terminalIds, right.terminalIds) &&
     arraysEqual(left.runningTerminalIds, right.runningTerminalIds) &&
-    terminalGroupsEqual(left.terminalGroups, right.terminalGroups)
+    terminalGroupsEqual(left.terminalGroups, right.terminalGroups) &&
+    terminalShellsEqual(left.terminalShells, right.terminalShells)
   );
 }
 
@@ -308,6 +338,8 @@ function normalizeThreadTerminalState(state: ThreadTerminalState): ThreadTermina
       terminalGroups[0]?.id ??
       fallbackGroupId(DEFAULT_THREAD_TERMINAL_ID),
   };
+  const terminalShells = normalizeTerminalShells(state.terminalShells, nextTerminalIds);
+  if (terminalShells !== undefined) normalized.terminalShells = terminalShells;
   return threadTerminalStateEqual(state, normalized) ? state : normalized;
 }
 
@@ -472,12 +504,52 @@ function setThreadTerminalHeight(state: ThreadTerminalState, height: number): Th
   return { ...normalized, terminalHeight: height };
 }
 
-function splitThreadTerminal(state: ThreadTerminalState, terminalId: string): ThreadTerminalState {
-  return upsertTerminalIntoGroups(state, terminalId, "split");
+/** Records the shell a terminal runs in; null for the node's default shell. */
+function setThreadTerminalShell(
+  state: ThreadTerminalState,
+  terminalId: string,
+  shell: string | null,
+): ThreadTerminalState {
+  const normalized = normalizeThreadTerminalState(state);
+  if (!normalized.terminalIds.includes(terminalId)) return normalized;
+  if ((normalized.terminalShells?.[terminalId] ?? null) === shell) return normalized;
+  const { [terminalId]: _previous, ...others } = normalized.terminalShells ?? {};
+  return normalizeThreadTerminalState({
+    ...normalized,
+    terminalShells: shell === null ? others : { ...others, [terminalId]: shell },
+  });
 }
 
-function newThreadTerminal(state: ThreadTerminalState, terminalId: string): ThreadTerminalState {
-  return upsertTerminalIntoGroups(state, terminalId, "new");
+function splitThreadTerminal(
+  state: ThreadTerminalState,
+  terminalId: string,
+  shell: string | null = null,
+): ThreadTerminalState {
+  return setThreadTerminalShell(
+    upsertTerminalIntoGroups(state, terminalId, "split"),
+    terminalId,
+    shell,
+  );
+}
+
+function newThreadTerminal(
+  state: ThreadTerminalState,
+  terminalId: string,
+  shell: string | null = null,
+): ThreadTerminalState {
+  return setThreadTerminalShell(
+    upsertTerminalIntoGroups(state, terminalId, "new"),
+    terminalId,
+    shell,
+  );
+}
+
+/** The shell a thread's terminal runs in, from the client's record; null for the default. */
+export function selectThreadTerminalShell(
+  state: Pick<ThreadTerminalState, "terminalShells">,
+  terminalId: string,
+): string | null {
+  return state.terminalShells?.[terminalId] ?? null;
 }
 
 /** Adds a terminal the server reports as running without opening or focusing it. */
@@ -552,6 +624,9 @@ function closeThreadTerminal(state: ThreadTerminalState, terminalId: string): Th
     fallbackGroupId(nextActiveTerminalId);
 
   return normalizeThreadTerminalState({
+    ...(normalized.terminalShells !== undefined
+      ? { terminalShells: normalized.terminalShells }
+      : {}),
     terminalOpen: normalized.terminalOpen,
     terminalHeight: normalized.terminalHeight,
     terminalIds: remainingTerminalIds,
@@ -653,8 +728,9 @@ export interface TerminalStateStoreState {
   setTerminalOpen: (threadRef: ScopedThreadRef, open: boolean) => void;
   setQuietTerminalStart: (threadRef: ScopedThreadRef, prefix: string | null) => void;
   setTerminalHeight: (threadRef: ScopedThreadRef, height: number) => void;
-  splitTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
-  newTerminal: (threadRef: ScopedThreadRef, terminalId: string) => void;
+  /** `shell`: a profile from the node's `terminalShells`; absent for its default shell. */
+  splitTerminal: (threadRef: ScopedThreadRef, terminalId: string, shell?: string | null) => void;
+  newTerminal: (threadRef: ScopedThreadRef, terminalId: string, shell?: string | null) => void;
   ensureTerminal: (
     threadRef: ScopedThreadRef,
     terminalId: string,
@@ -736,10 +812,14 @@ export function createTerminalStateStore(options?: {
             }),
           setTerminalHeight: (threadRef, height) =>
             updateTerminal(threadRef, (state) => setThreadTerminalHeight(state, height)),
-          splitTerminal: (threadRef, terminalId) =>
-            updateTerminal(threadRef, (state) => splitThreadTerminal(state, terminalId)),
-          newTerminal: (threadRef, terminalId) =>
-            updateTerminal(threadRef, (state) => newThreadTerminal(state, terminalId)),
+          splitTerminal: (threadRef, terminalId, shell) =>
+            updateTerminal(threadRef, (state) =>
+              splitThreadTerminal(state, terminalId, shell ?? null),
+            ),
+          newTerminal: (threadRef, terminalId, shell) =>
+            updateTerminal(threadRef, (state) =>
+              newThreadTerminal(state, terminalId, shell ?? null),
+            ),
           ensureTerminal: (threadRef, terminalId, options) =>
             updateTerminal(threadRef, (state) => {
               let nextState = state;
@@ -849,14 +929,21 @@ export function createTerminalStateStore(options?: {
                   (current) => {
                     // Catch-up for a session that kept running (e.g. behind a closed
                     // drawer) is not a start: it must not reopen or refocus anything.
-                    if (replay || quiet) return registerThreadTerminal(current, event.terminalId);
+                    // The node says which shell it started; another client may have chosen it.
+                    const learnShell = (state: ThreadTerminalState) =>
+                      event.snapshot.shell === undefined
+                        ? state
+                        : setThreadTerminalShell(state, event.terminalId, event.snapshot.shell);
+                    if (replay || quiet) {
+                      return learnShell(registerThreadTerminal(current, event.terminalId));
+                    }
                     let nextState = current;
                     if (!current.terminalIds.includes(event.terminalId)) {
                       nextState = newThreadTerminal(nextState, event.terminalId);
                     }
                     nextState = setThreadActiveTerminal(nextState, event.terminalId);
                     nextState = setThreadTerminalOpen(nextState, true);
-                    return normalizeThreadTerminalState(nextState);
+                    return normalizeThreadTerminalState(learnShell(nextState));
                   },
                 );
                 nextTerminalLaunchContextByThreadKey = {

@@ -74,6 +74,10 @@ import {
 } from "../mcp/ProviderMcpRegistryService.ts";
 import { Open, resolveAvailableEditors } from "../open.ts";
 import { serverCommandId } from "../orchestration/commandOrigin.ts";
+import {
+  readTerminalShellProfiles,
+  terminalShellsCapability,
+} from "../terminal/terminalShellProfiles.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
 import { ThreadDeletionReactor } from "../orchestration/Services/ThreadDeletionReactor.ts";
 import { OrchestrationModelSwitchBlockedError } from "../orchestration/Errors.ts";
@@ -1294,6 +1298,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       const auth = yield* serverAuth.getDescriptor();
       const localMetrics = yield* loadDiagnosticsMetrics;
       const chats = Option.isSome(chatFolders) ? yield* chatFolders.value.capability : undefined;
+      const terminalShells = terminalShellsCapability(readTerminalShellProfiles());
 
       const lastEventLoopStall = readNoticeableStall(Date.now());
       return {
@@ -1313,6 +1318,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
         issues: keybindingsConfig.issues,
         providers,
         availableEditors: resolveAvailableEditors(),
+        ...(terminalShells !== undefined ? { terminalShells } : {}),
         observability: {
           logsDirectoryPath: config.logsDir,
           localTracingEnabled: true,

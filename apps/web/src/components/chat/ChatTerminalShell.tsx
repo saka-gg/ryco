@@ -4,7 +4,12 @@ import { memo, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import { randomUUID } from "~/lib/utils";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { type TerminalContextSelection } from "../../lib/terminalContext";
-import { selectThreadTerminalState, useTerminalStateStore } from "../../terminalStateStore";
+import {
+  selectThreadTerminalShell,
+  selectThreadTerminalState,
+  useTerminalStateStore,
+} from "../../terminalStateStore";
+import { useEnvironmentTerminalShells } from "../../hooks/useEnvironmentTerminalShells";
 import { useStore } from "../../store";
 import {
   createProjectSelectorByRef,
@@ -87,6 +92,8 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   );
   const drawerOpen = Boolean(project && terminalState.terminalOpen && launch);
   const activeTerminalId = terminalState.activeTerminalId;
+  const activeTerminalShell = selectThreadTerminalShell(terminalState, activeTerminalId);
+  const terminalShells = useEnvironmentTerminalShells(threadRef.environmentId);
   // The drawer mounts once its chunk resolved: its loading row is an ordinary
   // render, so the terminal never waits on React's Suspense reveal throttle.
   const drawerReady = useLazyComponentReady(ThreadTerminalDrawer, drawerOpen);
@@ -103,8 +110,17 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
       terminalId: activeTerminalId,
       launch,
       layout: "drawer",
+      shell: activeTerminalShell,
     });
-  }, [activeTerminalId, drawerOpen, launch, threadId, threadRef.environmentId, visible]);
+  }, [
+    activeTerminalId,
+    activeTerminalShell,
+    drawerOpen,
+    launch,
+    threadId,
+    threadRef.environmentId,
+    visible,
+  ]);
 
   const bumpFocusRequestId = useCallback(() => {
     if (!visible) {
@@ -125,10 +141,13 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     bumpFocusRequestId();
   }, [bumpFocusRequestId, storeSplitTerminal, threadRef]);
 
-  const createNewTerminal = useCallback(() => {
-    storeNewTerminal(threadRef, `terminal-${randomUUID()}`);
-    bumpFocusRequestId();
-  }, [bumpFocusRequestId, storeNewTerminal, threadRef]);
+  const createNewTerminal = useCallback(
+    (shell?: string) => {
+      storeNewTerminal(threadRef, `terminal-${randomUUID()}`, shell);
+      bumpFocusRequestId();
+    },
+    [bumpFocusRequestId, storeNewTerminal, threadRef],
+  );
 
   const activateTerminal = useCallback(
     (terminalId: string) => {
@@ -195,6 +214,8 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
             terminalGroups={terminalState.terminalGroups}
             activeTerminalGroupId={terminalState.activeTerminalGroupId}
             focusRequestId={focusRequestId + localFocusRequestId + (visible ? 1 : 0)}
+            terminalShells={terminalState.terminalShells}
+            shells={terminalShells}
             onSplitTerminal={splitTerminal}
             onNewTerminal={createNewTerminal}
             splitShortcutLabel={visible ? splitShortcutLabel : undefined}

@@ -30,11 +30,13 @@ export function terminalLaunchKey(launch: {
   readonly cwd: string;
   readonly worktreePath: string | null | undefined;
   readonly runtimeEnv: Record<string, string> | undefined;
+  /** The terminal's shell profile; null or absent for the node's default shell. */
+  readonly shell?: string | null | undefined;
 }): string {
   const env = Object.entries(launch.runtimeEnv ?? {}).toSorted(([left], [right]) =>
     left < right ? -1 : left > right ? 1 : 0,
   );
-  return JSON.stringify([launch.cwd, launch.worktreePath ?? null, env]);
+  return JSON.stringify([launch.cwd, launch.worktreePath ?? null, env, launch.shell ?? null]);
 }
 
 export type TerminalSurfaceLayout = "drawer" | "panel";
@@ -124,6 +126,8 @@ export interface PrepareThreadTerminalInput {
   readonly terminalId: string;
   readonly launch: ThreadTerminalLaunch;
   readonly layout: TerminalSurfaceLayout;
+  /** The terminal's shell profile; null or absent for the node's default shell. */
+  readonly shell?: string | null;
 }
 
 /**
@@ -133,7 +137,7 @@ export interface PrepareThreadTerminalInput {
  */
 export function prepareThreadTerminal(input: PrepareThreadTerminalInput): void {
   const key = preparedTerminalKey(input.environmentId, input.threadId, input.terminalId);
-  const launchKey = terminalLaunchKey(input.launch);
+  const launchKey = terminalLaunchKey({ ...input.launch, shell: input.shell ?? null });
   const existing = preparedTerminalOpens.get(key);
   if (
     existing &&
@@ -164,6 +168,7 @@ export function prepareThreadTerminal(input: PrepareThreadTerminalInput): void {
     cols: dimensions.cols,
     rows: dimensions.rows,
     env: input.launch.runtimeEnv,
+    ...(input.shell ? { shell: input.shell } : {}),
   });
   registerPreparedTerminalOpen(key, {
     launchKey,

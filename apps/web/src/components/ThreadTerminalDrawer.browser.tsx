@@ -3,6 +3,7 @@ import "../index.css";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
 
 const {
@@ -842,6 +843,67 @@ describe("ThreadTerminalDrawer", () => {
       expect(lastTerminalTab).not.toBeNull();
       expect(tablist?.firstElementChild?.contains(newTerminalButton)).toBe(true);
       expect(lastTerminalTab?.nextElementSibling).toBe(newTerminalButton);
+    } finally {
+      await screen.unmount();
+    }
+  });
+  it("offers the node's shells for a new terminal and opens a terminal in its shell", async () => {
+    const environment = createEnvironmentApi();
+    environmentApiById.set("environment-a", environment);
+    const onNewTerminal = vi.fn<(shell?: string) => void>();
+
+    const screen = await render(
+      <ThreadTerminalDrawer
+        threadRef={scopeThreadRef(EnvironmentId.make("environment-a"), THREAD_ID)}
+        threadId={THREAD_ID}
+        cwd="/repo/project"
+        height={320}
+        terminalIds={["one", "two"]}
+        runningTerminalIds={[]}
+        activeTerminalId="two"
+        terminalGroups={[
+          { id: "group-one", terminalIds: ["one"] },
+          { id: "group-two", terminalIds: ["two"] },
+        ]}
+        activeTerminalGroupId="group-two"
+        focusRequestId={0}
+        terminalShells={{ two: "cmd" }}
+        shells={{
+          defaultId: "pwsh",
+          profiles: [
+            { id: "pwsh", label: "PowerShell 7" },
+            { id: "cmd", label: "Command Prompt" },
+            { id: "git-bash", label: "Git Bash" },
+          ],
+        }}
+        onSplitTerminal={() => undefined}
+        onNewTerminal={onNewTerminal}
+        onActiveTerminalChange={() => undefined}
+        onCloseTerminal={() => undefined}
+        onHeightChange={() => undefined}
+        onAddTerminalContext={() => undefined}
+        keybindings={[]}
+      />,
+    );
+
+    try {
+      await expect.element(page.getByRole("tab", { name: /^Terminal 1 Close/ })).toBeVisible();
+      await expect
+        .element(page.getByRole("tab", { name: /^Terminal 2 · Command Prompt Close/ }))
+        .toBeVisible();
+      await vi.waitFor(() => {
+        expect(environment.terminal.open).toHaveBeenCalledWith(
+          expect.objectContaining({ terminalId: "two", shell: "cmd" }),
+        );
+      });
+
+      await page.getByRole("button", { name: "New terminal in another shell" }).click();
+      await page.getByRole("menuitem", { name: "Git Bash" }).click();
+      expect(onNewTerminal).toHaveBeenLastCalledWith("git-bash");
+
+      await page.getByRole("button", { name: "New terminal in another shell" }).click();
+      await page.getByRole("menuitem", { name: /PowerShell 7/ }).click();
+      expect(onNewTerminal).toHaveBeenLastCalledWith();
     } finally {
       await screen.unmount();
     }

@@ -95,6 +95,10 @@ import {
   type ShellCandidate,
 } from "../terminalShell.ts";
 import {
+  readTerminalShellProfiles,
+  type TerminalShellProfileSet,
+} from "../terminalShellProfiles.ts";
+import {
   PtyAdapter,
   PtySpawnError,
   type PtyAdapterShape,
@@ -217,6 +221,8 @@ interface TerminalSessionState {
   terminalId: string;
   cwd: string;
   worktreePath: string | null;
+  /** The shell profile the session was asked to start in; null for the default shell. */
+  shell: string | null;
   status: TerminalSessionStatus;
   pid: number | null;
   /** Retained scrollback, byte- and line-bounded. Trimmed from the head. */
@@ -356,6 +362,7 @@ function snapshot(session: TerminalSessionState): TerminalSessionSnapshot {
     terminalId: session.terminalId,
     cwd: session.cwd,
     worktreePath: session.worktreePath,
+    ...(session.shell !== null ? { shell: session.shell } : {}),
     status: session.status,
     pid: session.pid,
     history: session.historyState.history,
@@ -1263,6 +1270,8 @@ interface TerminalManagerOptions {
   maxHistoryBytes?: number;
   ptyAdapter: PtyAdapterShape;
   shellResolver?: () => string;
+  /** The shells a terminal can ask for by id; the node's own by default. */
+  shellProfiles?: () => TerminalShellProfileSet;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   processTableSnapshotter?: TerminalProcessTableSnapshotter;
@@ -1317,6 +1326,22 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
     const platform = options.platform ?? process.platform;
     const baseEnv = options.env ?? process.env;
     const shellResolver = options.shellResolver ?? (() => defaultShellResolver(platform, baseEnv));
+    const shellProfiles = options.shellProfiles ?? readTerminalShellProfiles;
+    /**
+     * The asked-for shell first, then the default shell's own fallbacks: a profile that cannot
+     * start (uninstalled since) still gives the user a terminal. An unknown id starts the default.
+     */
+    const sessionShellCandidates = (shell: string | null): ReadonlyArray<ShellCandidate> => {
+      const fallbacks = resolveShellCandidates(shellResolver, platform, baseEnv);
+      if (shell === null) return fallbacks;
+      const profile = shellProfiles().profiles.find((candidate) => candidate.id === shell);
+      if (!profile) return fallbacks;
+      const first = formatShellCandidate(profile.candidate);
+      return [
+        profile.candidate,
+        ...fallbacks.filter((candidate) => formatShellCandidate(candidate) !== first),
+      ];
+    };
     const posixPsCommand =
       options.processTableSnapshotter === undefined && platform !== "win32"
         ? yield* resolvePosixPsCommand()
@@ -2475,7 +2500,7 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
         increment(terminalSessionsTotal, { lifecycle: eventType }).pipe(
           Effect.andThen(
             Effect.gen(function* () {
-              const shellCandidates = resolveShellCandidates(shellResolver, platform, baseEnv);
+              const shellCandidates = sessionShellCandidates(session.shell);
               // The shell and every job it starts carry the thread's id, so the servers it starts
               // stay listed under this thread (`localServers/threadAttributionEnv.ts`).
               const terminalEnv = createTerminalSpawnEnv(
@@ -2894,6 +2919,7 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
               terminalId,
               cwd: input.cwd,
               worktreePath: input.worktreePath ?? null,
+              shell: input.shell ?? null,
               status: "starting",
               pid: null,
               historyState,
@@ -2963,11 +2989,13 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
           const nextRuntimeEnv = normalizedRuntimeEnv(input.env);
           const targetCols = input.cols ?? liveSession.cols;
           const targetRows = input.rows ?? liveSession.rows;
-          // Another cwd or environment relaunches the shell; an ended one restarts. Both
-          // start over with empty history.
+          // Another cwd, environment or shell relaunches the shell; an ended one restarts. Both
+          // start over with empty history. An open that names no shell keeps the session's.
+          const nextShell = input.shell ?? liveSession.shell;
           const relaunch =
             liveSession.cwd !== input.cwd ||
             !Equal.equals(liveSession.runtimeEnv, nextRuntimeEnv) ||
+            nextShell !== liveSession.shell ||
             liveSession.status === "exited" ||
             liveSession.status === "error";
 
@@ -2998,6 +3026,7 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
               if (relaunch) {
                 yield* stopProcess(liveSession, "starting");
                 liveSession.runtimeEnv = nextRuntimeEnv;
+                liveSession.shell = nextShell;
                 replaceHistory(liveSession, emptyHistoryBufferState());
                 clearPendingProcessEvents(liveSession);
                 yield* persistHistory(liveSession);
@@ -3222,6 +3251,7 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
                   terminalId,
                   cwd: input.cwd,
                   worktreePath: target.worktreePath,
+                  shell: input.shell ?? null,
                   status: "starting",
                   pid: null,
                   historyState: emptyHistoryBufferState(),
@@ -3260,6 +3290,7 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
                 yield* admitPtyStart(session, target, false);
                 yield* stopProcess(session, "starting");
                 session.runtimeEnv = normalizedRuntimeEnv(input.env);
+                session.shell = input.shell ?? session.shell;
               }
 
               replaceHistory(session, emptyHistoryBufferState());
