@@ -94,10 +94,7 @@ import {
   resolveShellCandidates,
   type ShellCandidate,
 } from "../terminalShell.ts";
-import {
-  readTerminalShellProfiles,
-  type TerminalShellProfileSet,
-} from "../terminalShellProfiles.ts";
+import type { TerminalShellProfileSet } from "../terminalShellProfiles.ts";
 import {
   PtyAdapter,
   PtySpawnError,
@@ -1271,7 +1268,7 @@ interface TerminalManagerOptions {
   ptyAdapter: PtyAdapterShape;
   shellResolver?: () => string;
   /** The shells a terminal can ask for by id; the node's own by default. */
-  shellProfiles?: () => TerminalShellProfileSet;
+  shellProfiles?: () => Promise<TerminalShellProfileSet>;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   processTableSnapshotter?: TerminalProcessTableSnapshotter;
@@ -1326,22 +1323,31 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
     const platform = options.platform ?? process.platform;
     const baseEnv = options.env ?? process.env;
     const shellResolver = options.shellResolver ?? (() => defaultShellResolver(platform, baseEnv));
-    const shellProfiles = options.shellProfiles ?? readTerminalShellProfiles;
+    // Only a terminal that names a shell reads the profiles, so their module stays off boot.
+    const shellProfiles =
+      options.shellProfiles ??
+      (() =>
+        import("../terminalShellProfiles.ts").then((module) => module.readTerminalShellProfiles()));
     /**
      * The asked-for shell first, then the default shell's own fallbacks: a profile that cannot
      * start (uninstalled since) still gives the user a terminal. An unknown id starts the default.
      */
-    const sessionShellCandidates = (shell: string | null): ReadonlyArray<ShellCandidate> => {
+    const sessionShellCandidates = Effect.fn("TerminalManager.sessionShellCandidates")(function* (
+      shell: string | null,
+    ) {
       const fallbacks = resolveShellCandidates(shellResolver, platform, baseEnv);
       if (shell === null) return fallbacks;
-      const profile = shellProfiles().profiles.find((candidate) => candidate.id === shell);
+      const profiles = yield* Effect.tryPromise(() => shellProfiles()).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      const profile = profiles?.profiles.find((candidate) => candidate.id === shell);
       if (!profile) return fallbacks;
       const first = formatShellCandidate(profile.candidate);
       return [
         profile.candidate,
         ...fallbacks.filter((candidate) => formatShellCandidate(candidate) !== first),
       ];
-    };
+    });
     const posixPsCommand =
       options.processTableSnapshotter === undefined && platform !== "win32"
         ? yield* resolvePosixPsCommand()
@@ -2500,7 +2506,7 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
         increment(terminalSessionsTotal, { lifecycle: eventType }).pipe(
           Effect.andThen(
             Effect.gen(function* () {
-              const shellCandidates = sessionShellCandidates(session.shell);
+              const shellCandidates = yield* sessionShellCandidates(session.shell);
               // The shell and every job it starts carry the thread's id, so the servers it starts
               // stay listed under this thread (`localServers/threadAttributionEnv.ts`).
               const terminalEnv = createTerminalSpawnEnv(

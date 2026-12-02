@@ -74,10 +74,6 @@ import {
 } from "../mcp/ProviderMcpRegistryService.ts";
 import { Open, resolveAvailableEditors } from "../open.ts";
 import { serverCommandId } from "../orchestration/commandOrigin.ts";
-import {
-  readTerminalShellProfiles,
-  terminalShellsCapability,
-} from "../terminal/terminalShellProfiles.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
 import { ThreadDeletionReactor } from "../orchestration/Services/ThreadDeletionReactor.ts";
 import { OrchestrationModelSwitchBlockedError } from "../orchestration/Errors.ts";
@@ -1298,7 +1294,16 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       const auth = yield* serverAuth.getDescriptor();
       const localMetrics = yield* loadDiagnosticsMetrics;
       const chats = Option.isSome(chatFolders) ? yield* chatFolders.value.capability : undefined;
-      const terminalShells = terminalShellsCapability(readTerminalShellProfiles());
+      // Only Windows offers a choice of shells; the scan's module loads on its first config read.
+      const terminalShells =
+        process.platform === "win32"
+          ? yield* Effect.tryPromise(() => import("../terminal/terminalShellProfiles.ts")).pipe(
+              Effect.map((module) =>
+                module.terminalShellsCapability(module.readTerminalShellProfiles()),
+              ),
+              Effect.orElseSucceed(() => undefined),
+            )
+          : undefined;
 
       const lastEventLoopStall = readNoticeableStall(Date.now());
       return {

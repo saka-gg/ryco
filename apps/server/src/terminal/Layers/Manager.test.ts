@@ -117,7 +117,7 @@ function multiTerminalHistoryLogPath(
 
 interface CreateManagerOptions {
   shellResolver?: () => string;
-  shellProfiles?: () => TerminalShellProfileSet;
+  shellProfiles?: () => Promise<TerminalShellProfileSet>;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   processTableSnapshotter?: (
@@ -996,7 +996,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("TerminalManager", (
       };
       const { manager, ptyAdapter } = yield* createManager(5, {
         shellResolver: () => "/bin/default-shell",
-        shellProfiles: () => profiles,
+        shellProfiles: async () => profiles,
       });
 
       const opened = yield* manager.open(openInput({ shell: "cmd" }));
