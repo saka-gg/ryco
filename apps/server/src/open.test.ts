@@ -585,6 +585,48 @@ it.layer(NodeServices.layer)("resolveEditorLaunch", (it) => {
         args: ["-d", "C:\\workspace"],
       });
 
+      // PowerShell sets the folder from an encoded script, so no path passes through cmd.exe.
+      const encoded = (script: string) => Buffer.from(script, "utf16le").toString("base64");
+      yield* fs.writeFileString(path.join(windowsBin, "powershell.exe"), "MZ");
+      const windowsPowerShell = yield* resolveEditorLaunch(
+        { cwd: "C:\\Bob's work", editor: "powershell" },
+        "win32",
+        { PATH: windowsBin, PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+      );
+      assert.deepEqual(windowsPowerShell, {
+        command: "powershell.exe",
+        args: [
+          "-NoLogo",
+          "-NoExit",
+          "-EncodedCommand",
+          encoded("Set-Location -LiteralPath 'C:\\Bob''s work'"),
+        ],
+        cwd: "C:\\Bob's work",
+        newConsole: true,
+      });
+      // PowerShell 7 wins when it is installed.
+      yield* fs.writeFileString(path.join(windowsBin, "pwsh.exe"), "MZ");
+      const pwsh = yield* resolveEditorLaunch({ cwd: "D:\\code", editor: "powershell" }, "win32", {
+        PATH: windowsBin,
+        PATHEXT: ".COM;.EXE;.BAT;.CMD",
+      });
+      assert.equal(pwsh.command, "pwsh.exe");
+      const commandPrompt = yield* resolveEditorLaunch(
+        { cwd: "D:\\code", editor: "command-prompt" },
+        "win32",
+        { PATH: "" },
+      );
+      assert.deepEqual(commandPrompt, {
+        command: "cmd.exe",
+        args: [],
+        cwd: "D:\\code",
+        newConsole: true,
+      });
+      const elsewhere = yield* Effect.exit(
+        resolveEditorLaunch({ cwd: "/tmp/workspace", editor: "powershell" }, "linux", {}),
+      );
+      assert.equal(elsewhere._tag, "Failure");
+
       for (const [command, args] of [
         ["gnome-terminal", ["--working-directory=/tmp/workspace"]],
         ["konsole", ["--workdir", "/tmp/workspace"]],
@@ -816,6 +858,21 @@ it.layer(NodeServices.layer)("resolveAvailableEditors", (it) => {
         "terminal",
         "file-manager",
       ]);
+    }),
+  );
+
+  it.effect("offers PowerShell and the Command Prompt on Windows only", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "ryco-editors-windows-shells-" });
+      const env = { PATH: dir, PATHEXT: ".COM;.EXE;.BAT;.CMD" };
+      assert.deepEqual(resolveAvailableEditors("win32", env), []);
+
+      yield* fs.writeFileString(path.join(dir, "powershell.exe"), "MZ");
+      yield* fs.writeFileString(path.join(dir, "cmd.exe"), "MZ");
+      assert.deepEqual(resolveAvailableEditors("win32", env), ["powershell", "command-prompt"]);
+      assert.deepEqual(resolveAvailableEditors("linux", env), []);
     }),
   );
 

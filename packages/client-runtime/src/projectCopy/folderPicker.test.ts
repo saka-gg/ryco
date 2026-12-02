@@ -4,8 +4,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildFolderCrumbs,
+  buildFolderDrives,
   buildFolderPlaces,
   describeFolderSelection,
+  folderDriveOf,
   folderSearchNote,
   folderSelectionStatusKey,
   folderStatusPath,
@@ -99,6 +101,36 @@ describe("buildFolderPlaces", () => {
       "~",
       "~/projects",
     ]);
+  });
+});
+
+describe("buildFolderDrives", () => {
+  it("labels a Windows node's drive roots by letter", () => {
+    expect(buildFolderDrives({ drives: ["C:\\", "d:\\", "\\\\server\\share"] })).toEqual([
+      { path: "C:\\", label: "C:" },
+      { path: "d:\\", label: "D:" },
+    ]);
+  });
+
+  it("has none without hints or on nodes that report no drives", () => {
+    expect(buildFolderDrives(null)).toEqual([]);
+    expect(buildFolderDrives({})).toEqual([]);
+  });
+});
+
+describe("folderDriveOf", () => {
+  it("reads the drive of a Windows path", () => {
+    expect(folderDriveOf("C:\\")).toBe("C:");
+    expect(folderDriveOf("d:\\Code\\app")).toBe("D:");
+    expect(folderDriveOf("E:")).toBe("E:");
+  });
+
+  it("has none for other paths", () => {
+    expect(folderDriveOf("/home/me")).toBeNull();
+    expect(folderDriveOf("~")).toBeNull();
+    expect(folderDriveOf("\\\\server\\share")).toBeNull();
+    expect(folderDriveOf("C:relative")).toBeNull();
+    expect(folderDriveOf(null)).toBeNull();
   });
 });
 

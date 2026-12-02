@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const EditorLaunchStyle = /* @__PURE__ */ Schema.Literals([
@@ -17,7 +18,7 @@ type EditorDefinition = {
   readonly baseArgs?: readonly string[];
   readonly launchStyle: EditorLaunchStyle;
   readonly platforms?: readonly ["darwin" | "linux" | "win32", ...("darwin" | "linux" | "win32")[]];
-  readonly platformLauncher?: "file-manager" | "terminal";
+  readonly platformLauncher?: "file-manager" | "terminal" | "powershell" | "command-prompt";
   readonly workspaceOnly?: boolean;
   /**
    * URL scheme that opens a folder or file on another machine over SSH from
@@ -115,6 +116,26 @@ export const EDITORS = [
     platformLauncher: "terminal",
     workspaceOnly: true,
   },
+  // Windows has no single "terminal": Windows Terminal is optional, while PowerShell and the
+  // Command Prompt are always there and are different shells.
+  {
+    id: "powershell",
+    label: "PowerShell",
+    commands: null,
+    launchStyle: "direct-path",
+    platforms: ["win32"],
+    platformLauncher: "powershell",
+    workspaceOnly: true,
+  },
+  {
+    id: "command-prompt",
+    label: "Command Prompt",
+    commands: null,
+    launchStyle: "direct-path",
+    platforms: ["win32"],
+    platformLauncher: "command-prompt",
+    workspaceOnly: true,
+  },
   {
     id: "file-manager",
     label: "File Manager",
@@ -126,6 +147,22 @@ export const EDITORS = [
 
 export const EditorId = Schema.Literals(EDITORS.map((e) => e.id));
 export type EditorId = typeof EditorId.Type;
+
+const isEditorId = Schema.is(EditorId);
+
+/**
+ * The editors a node can open, as a client decodes them: ids a newer node added and this build
+ * does not know are left out instead of failing the node's whole config.
+ */
+export const AvailableEditors = Schema.Array(Schema.String).pipe(
+  Schema.decodeTo(
+    Schema.Array(EditorId),
+    SchemaTransformation.transform({
+      decode: (ids: ReadonlyArray<string>): ReadonlyArray<EditorId> => ids.filter(isEditorId),
+      encode: (ids: ReadonlyArray<EditorId>): ReadonlyArray<string> => ids,
+    }),
+  ),
+);
 
 export const OpenInEditorInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,

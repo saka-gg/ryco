@@ -54,7 +54,7 @@ function isPowerShell(name: string): boolean {
   );
 }
 
-function shellCandidateFromCommand(
+export function shellCandidateFromCommand(
   command: string | null,
   platform: NodeJS.Platform = process.platform,
 ): ShellCandidate | null {
@@ -69,11 +69,11 @@ function shellCandidateFromCommand(
   return { shell: command };
 }
 
-function windowsSystemRoot(env: NodeJS.ProcessEnv): string {
+export function windowsSystemRoot(env: NodeJS.ProcessEnv): string {
   return env.SystemRoot?.trim() || env.windir?.trim() || "C:\\Windows";
 }
 
-function windowsPowerShellPath(env: NodeJS.ProcessEnv): string {
+export function windowsPowerShellPath(env: NodeJS.ProcessEnv): string {
   return path.win32.join(
     windowsSystemRoot(env),
     "System32",
@@ -83,7 +83,7 @@ function windowsPowerShellPath(env: NodeJS.ProcessEnv): string {
   );
 }
 
-function windowsCmdPath(env: NodeJS.ProcessEnv): string {
+export function windowsCmdPath(env: NodeJS.ProcessEnv): string {
   return path.win32.join(windowsSystemRoot(env), "System32", "cmd.exe");
 }
 
@@ -154,6 +154,16 @@ export interface ShellCommandInvocation {
   readonly shell?: string | undefined;
 }
 
+/** A script for PowerShell's `-EncodedCommand`: base64 of UTF-16LE, so nothing needs quoting. */
+export function encodePowerShellCommand(script: string): string {
+  return Buffer.from(script, "utf16le").toString("base64");
+}
+
+/** A PowerShell literal string: single quotes, typographic ones included, are doubled. */
+export function quotePowerShellLiteral(value: string): string {
+  return `'${value.replace(/['‘’‚‛]/gu, "$&$&")}'`;
+}
+
 /**
  * PowerShell ends with exit code 1 for any failed last statement, even a native command's
  * other exit code; this keeps the native code.
@@ -182,7 +192,7 @@ export function nonInteractiveShellCommand(
         "-NoProfile",
         "-NonInteractive",
         "-EncodedCommand",
-        Buffer.from(script, "utf16le").toString("base64"),
+        encodePowerShellCommand(script),
       ],
     };
   }

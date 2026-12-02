@@ -33,6 +33,7 @@ import {
 } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { ChatFolders } from "../../project/chatFolders.ts";
 import { resolveNodeCodeRoots } from "../../project/codeRoots.ts";
+import { listWindowsDrives } from "../../project/windowsDrives.ts";
 import {
   canonicalChatsRoot,
   firstFreeDestination,
@@ -111,6 +112,8 @@ export interface NodePathsDependencies {
   readonly platform?: NodeJS.Platform | undefined;
   /** Folders the OS empties (`CodeRootsInput.temporaryDirectories`); the OS's own by default. */
   readonly temporaryDirectories?: ReadonlyArray<string> | undefined;
+  /** A Windows node's drive roots (`windowsDrives.ts`); the process's shared lister by default. */
+  readonly listDrives?: (() => Promise<ReadonlyArray<string>>) | undefined;
   /** Narrower walk budgets, for tests. */
   readonly searchBudget?:
     | Pick<DirectorySearchInput, "maxDirectories" | "timeBudgetMs" | "maxEntriesPerDirectory">
@@ -258,8 +261,19 @@ export const makeNodePaths = (deps: NodePathsDependencies): NodePathsShape => {
     return yield* codeRootsOf(settings, projects);
   });
 
+  const listDrives = deps.listDrives ?? listWindowsDrives;
+
   const pathHints: NodePathsShape["pathHints"] = Effect.fn("NodePaths.pathHints")(function* () {
-    const roots = yield* resolveCodeRoots();
+    // Drives only where every folder may be browsed: a restricted node lists its access root only.
+    const [roots, drives] = yield* Effect.all(
+      [
+        resolveCodeRoots(),
+        platform === "win32" && accessRoot === undefined
+          ? Effect.promise(listDrives)
+          : Effect.succeed(null),
+      ],
+      { concurrency: 2 },
+    );
     return {
       homeDirectory: homeDir(),
       pathSeparator: platform === "win32" ? "\\" : "/",
@@ -267,6 +281,7 @@ export const makeNodePaths = (deps: NodePathsDependencies): NodePathsShape => {
       defaultProjectDirectorySource: roots.defaultProjectDirectorySource,
       codeRoots: roots.codeRoots,
       workspaceAccessRoot: accessRoot ?? null,
+      ...(drives !== null && drives.length > 0 ? { drives } : {}),
     } as const;
   });
 

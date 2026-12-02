@@ -14,7 +14,12 @@ import { resetProjectAtomsForTests } from "../../rpc/projectAtoms";
 import { resetNodePathQueriesForTests } from "./nodePathQueries";
 import { FolderPicker, type FolderPickerProps } from "./FolderPicker";
 import type { FolderSelectionStatus } from "@ryco/client-runtime/projectCopy/folderPicker";
-import { createFakeNodeApi, FAKE_NODE_ID, FAKE_PROJECTS } from "./projectNodesTestFixtures";
+import {
+  createFakeNodeApi,
+  FAKE_NODE_ID,
+  FAKE_PATH_HINTS,
+  FAKE_PROJECTS,
+} from "./projectNodesTestFixtures";
 
 function Harness(
   props: Partial<FolderPickerProps> & {
@@ -46,8 +51,15 @@ function Harness(
   );
 }
 
-async function mount(element: ReactElement, options: { projectCopy?: boolean } = {}) {
+async function mount(
+  element: ReactElement,
+  options: {
+    projectCopy?: boolean;
+    configure?: (fake: ReturnType<typeof createFakeNodeApi>) => void;
+  } = {},
+) {
   const fake = createFakeNodeApi(options);
+  options.configure?.(fake);
   __setEnvironmentApiOverrideForTests(FAKE_NODE_ID, fake.api);
   const screen = await render(<AppAtomRegistryProvider>{element}</AppAtomRegistryProvider>);
   return { fake, screen };
@@ -451,6 +463,47 @@ describe("FolderPicker", () => {
         .toBeVisible();
       await page.getByRole("button", { name: "Try again" }).click();
       await expect.element(option(/^Web ~\/Dropbox\/Code$/)).toBeVisible();
+    } finally {
+      await screen.unmount();
+    }
+  });
+  it("offers a Windows node's drives in Places and in the path bar", async () => {
+    const driveListings: Record<string, ReadonlyArray<string>> = {
+      "C:\\": ["Users", "Windows"],
+      "D:\\": ["Games", "Projects"],
+    };
+    const { fake, screen } = await mount(<Harness />, {
+      configure: (fake) => {
+        fake.pathHints.mockResolvedValue({ ...FAKE_PATH_HINTS, drives: ["C:\\", "D:\\"] });
+        const browseFake = fake.browse.getMockImplementation()!;
+        fake.browse.mockImplementation(async (input) => {
+          const listing = driveListings[input.partialPath];
+          if (listing === undefined) return browseFake(input);
+          return {
+            parentPath: input.partialPath,
+            entries: listing.map((name) => ({ name, fullPath: `${input.partialPath}${name}` })),
+          };
+        });
+      },
+    });
+    try {
+      const places = page.getByRole("navigation", { name: "Places" });
+      await places.getByRole("button", { name: "D:" }).click();
+      expect(fake.browse).toHaveBeenCalledWith({ partialPath: "D:\\" });
+      await expect.element(option(/^Projects$/)).toBeVisible();
+      await expect
+        .element(places.getByRole("button", { name: "D:" }))
+        .toHaveAttribute("aria-current", "location");
+
+      // The path bar's switcher names the drive and changes it at any width.
+      const path = page.getByRole("navigation", { name: "Folder path" });
+      await path.getByRole("button", { name: "Drive D:, change drive" }).click();
+      await page.getByRole("menuitem", { name: "C:" }).click();
+      expect(fake.browse).toHaveBeenCalledWith({ partialPath: "C:\\" });
+      await expect.element(option(/^Windows$/)).toBeVisible();
+      await expect
+        .element(path.getByRole("button", { name: "Drive C:, change drive" }))
+        .toBeVisible();
     } finally {
       await screen.unmount();
     }
