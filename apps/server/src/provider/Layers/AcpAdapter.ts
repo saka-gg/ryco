@@ -1488,6 +1488,9 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
         turnSubmission: "completion",
         // Agent-specific: ACP does not say whether session/load accepts a new cwd.
         resumeSurvivesCwdChange: false,
+        // MCP servers are session/new or session/load parameters. Only a driver that wires the
+        // Agent Control bridge ever has a runtime that missed it.
+        agentControlLateAttach: "restart",
       },
       startSession,
       sendTurn,

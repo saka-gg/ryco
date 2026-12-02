@@ -192,6 +192,7 @@ const makeBridge = (input?: { readonly withLease?: boolean }) => {
   );
   const retireTurnAuthority = vi.fn((_input: RetireAgentControlTurnAuthorityInput) => Effect.void);
   const bridge: CodexAgentControlBridge = {
+    missedAgentControl: () => Effect.succeed(false),
     issueLease: (leaseInput) => issueLease(leaseInput),
     issueStdioBootstrap: () => Effect.succeed(Option.none()),
     // Suspend so the spy counts revocation *executions*, not the eager

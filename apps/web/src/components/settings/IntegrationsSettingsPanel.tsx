@@ -112,7 +112,7 @@ function NodeIntegrationsSettingsPanel() {
           title="Enable Agent Control"
           description={
             enabled
-              ? "New Ryco-managed sessions receive Agent Control without changing the provider's global MCP configuration."
+              ? "Ryco-managed sessions receive Agent Control from their next message, including threads that are already open, without changing the provider's global MCP configuration."
               : "Agent Control is unavailable to Ryco sessions and external clients."
           }
           status={

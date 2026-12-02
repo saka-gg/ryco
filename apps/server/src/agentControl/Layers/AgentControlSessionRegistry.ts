@@ -11,13 +11,19 @@ import {
 import {
   AgentControlSessionRegistry,
   type AgentControlInFlightRequest,
+  type AgentControlLeaseRevocationReason,
   type AgentControlMcpEndpoint,
   type AgentControlSessionRecord,
   type AgentControlSessionRegistryShape,
   type AgentControlTurnAuthority,
 } from "../Services/AgentControlSessionRegistry.ts";
 import { AgentControlPolicy } from "../Services/AgentControlPolicy.ts";
-import { AGENT_CONTROL_CAPABILITIES, type TurnId } from "@ryco/contracts";
+import {
+  AGENT_CONTROL_CAPABILITIES,
+  type RuntimeSessionId,
+  type ThreadId,
+  type TurnId,
+} from "@ryco/contracts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 /**
@@ -32,6 +38,13 @@ const BOOTSTRAP_PREFIX = "rycoacb_";
 const BOOTSTRAP_PATTERN = /^rycoacb_[A-Za-z0-9_-]{43}$/;
 export const AGENT_CONTROL_BOOTSTRAP_TTL_MS = 30_000;
 const BEARER_PATTERN = /^Bearer ([^\s]+)$/;
+/** Threads remembered as having missed Agent Control (`missedAgentControl`). */
+const MISSED_RUNTIME_LIMIT = 4096;
+/** Revocations that cut a runtime off Agent Control it did not give back itself. */
+const ACCESS_LOST_REASONS: ReadonlySet<AgentControlLeaseRevocationReason> = new Set([
+  "feature-disabled",
+  "listener-stopped",
+]);
 
 const digestCredential = (credential: string): string =>
   createHash("sha256").update(credential, "utf8").digest("hex");
@@ -82,6 +95,20 @@ const makeAgentControlSessionRegistry = Effect.gen(function* () {
   const digestsByThread = new Map<string, Set<string>>();
   const bootstrapsByDigest = new Map<string, RegistryBootstrap>();
   let endpoint: AgentControlMcpEndpoint | null = null;
+  /**
+   * The newest runtime of each thread that runs without Agent Control it could have
+   * (`missedAgentControl`). Bounded, oldest first out: an evicted thread gets Agent Control at
+   * its next restart instead of its next turn.
+   */
+  const missedRuntimes = new Map<string, RuntimeSessionId>();
+
+  const markMissed = (threadId: ThreadId, runtimeSessionId: RuntimeSessionId): void => {
+    missedRuntimes.delete(threadId);
+    missedRuntimes.set(threadId, runtimeSessionId);
+    if (missedRuntimes.size <= MISSED_RUNTIME_LIMIT) return;
+    const oldest = missedRuntimes.keys().next();
+    if (!oldest.done) missedRuntimes.delete(oldest.value);
+  };
 
   const dropSession = (session: RegistrySession): void => {
     if (session.turnAuthority)
@@ -136,7 +163,11 @@ const makeAgentControlSessionRegistry = Effect.gen(function* () {
   const issueLease: AgentControlSessionRegistryShape["issueLease"] = (input) =>
     Effect.all([policy.isEnabled, leaseCapabilities(input)]).pipe(
       Effect.map(([enabled, capabilities]) => {
-        if (!enabled || endpoint === null) return Option.none();
+        if (!enabled || endpoint === null) {
+          markMissed(input.threadId, input.runtimeSessionId);
+          return Option.none();
+        }
+        missedRuntimes.delete(input.threadId);
 
         // One runtime per thread: a new lease supersedes any prior epoch.
         // Snapshot first: dropSession mutates the digest set during iteration.
@@ -259,10 +290,21 @@ const makeAgentControlSessionRegistry = Effect.gen(function* () {
       );
     });
 
-  const revokeAll: AgentControlSessionRegistryShape["revokeAll"] = () =>
+  const revokeAll: AgentControlSessionRegistryShape["revokeAll"] = (reason) =>
     Effect.sync(() => {
-      revokeMatching(() => true);
+      const accessLost = ACCESS_LOST_REASONS.has(reason);
+      revokeMatching((session) => {
+        if (accessLost) markMissed(session.record.threadId, session.record.runtimeSessionId);
+        return true;
+      });
     });
+
+  const missedAgentControl: AgentControlSessionRegistryShape["missedAgentControl"] = (input) =>
+    Effect.suspend(() =>
+      missedRuntimes.get(input.threadId) === input.runtimeSessionId && endpoint !== null
+        ? policy.isEnabled
+        : Effect.succeed(false),
+    );
 
   const registerInFlight: AgentControlSessionRegistryShape["registerInFlight"] = (
     sessionId,
@@ -355,6 +397,7 @@ const makeAgentControlSessionRegistry = Effect.gen(function* () {
 
   return {
     issueLease,
+    missedAgentControl,
     issueStdioBootstrap,
     exchangeStdioBootstrap,
     authenticate,

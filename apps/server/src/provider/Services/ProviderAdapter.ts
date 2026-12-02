@@ -92,7 +92,18 @@ export interface ProviderAdapterCapabilities {
    * conversation with a cold cache to the user. Missing is treated as `false`.
    */
   readonly resumeCacheReview?: boolean;
+  /**
+   * How a running session that started without Agent Control, or lost it when Agent Control was
+   * turned off, gets it once Agent Control is on again (`missedAgentControl`). Missing: the
+   * session keeps running without it until it restarts for another reason.
+   *
+   * - `"live"`: the adapter adds Agent Control to the running session at its next turn.
+   * - `"restart"`: Ryco restarts and resumes the session before its next turn.
+   */
+  readonly agentControlLateAttach?: ProviderAgentControlLateAttachMode;
 }
+
+export type ProviderAgentControlLateAttachMode = "live" | "restart";
 
 export type ProviderTurnSubmissionMode = "acceptance" | "completion";
 

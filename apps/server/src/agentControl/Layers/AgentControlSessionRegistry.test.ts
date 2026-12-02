@@ -405,6 +405,56 @@ enabledLayer("AgentControlSessionRegistry", (it) => {
   );
 });
 
+it.effect("remembers a runtime that missed Agent Control until a lease is issued for it", () =>
+  Effect.gen(function* () {
+    const registry = yield* AgentControlSessionRegistry;
+    const settings = yield* ServerSettingsService;
+    const missed = (threadId: ThreadId, runtimeSessionId: RuntimeSessionId) =>
+      registry.missedAgentControl({ threadId, runtimeSessionId });
+    yield* registry.publishEndpoint(ENDPOINT);
+
+    // Started while Agent Control was off: no claim until it is on.
+    const declined = yield* registry.issueLease({
+      threadId: threadA,
+      providerInstanceId: codexInstance,
+      runtimeSessionId: runtime1,
+      capabilities: READ,
+      injectionMode: "claude-http",
+    });
+    assert.isTrue(Option.isNone(declined));
+    assert.isFalse(yield* missed(threadA, runtime1));
+    yield* settings.updateSettings({ agentControl: { enabled: true } });
+    assert.isTrue(yield* missed(threadA, runtime1));
+    // Only that exact runtime has the claim.
+    assert.isFalse(yield* missed(threadA, runtime2));
+    assert.isFalse(yield* missed(threadB, runtime1));
+    // Without a listener there is nothing to attach.
+    yield* registry.clearEndpoint;
+    assert.isFalse(yield* missed(threadA, runtime1));
+    yield* registry.publishEndpoint(ENDPOINT);
+
+    // A lease issued for the thread settles the claim.
+    yield* issue({ threadId: threadA, runtimeSessionId: runtime1 });
+    assert.isFalse(yield* missed(threadA, runtime1));
+
+    // Turning Agent Control off cuts the runtime off: it has a claim again once it is back on.
+    yield* registry.revokeAll("feature-disabled");
+    assert.isTrue(yield* missed(threadA, runtime1));
+
+    // A lease the runtime gave back itself (its MCP server did not connect) is no claim, so the
+    // runtime is not restarted or re-attached on every turn.
+    const givenBack = yield* issue({ threadId: threadA, runtimeSessionId: runtime2 });
+    yield* registry.revokeLease({ sessionId: givenBack.sessionId, reason: "runtime-teardown" });
+    assert.isFalse(yield* missed(threadA, runtime2));
+    assert.isFalse(yield* missed(threadA, runtime1));
+
+    // Nor is a shutdown.
+    yield* issue({ threadId: threadB, runtimeSessionId: runtime1 });
+    yield* registry.revokeAll("server-shutdown");
+    assert.isFalse(yield* missed(threadB, runtime1));
+  }).pipe(Effect.provide(makeLayer(false))),
+);
+
 it.effect("server shutdown (layer scope close) revokes every credential", () =>
   Effect.gen(function* () {
     const scope = yield* Scope.make("sequential");

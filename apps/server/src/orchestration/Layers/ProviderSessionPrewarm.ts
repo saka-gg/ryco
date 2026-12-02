@@ -13,11 +13,13 @@ import {
 import { isProviderKnownUnusable } from "@ryco/shared/providerCapabilities";
 import { Cause, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 
+import { AgentControlSessionRegistry } from "../../agentControl/Services/AgentControlSessionRegistry.ts";
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
 import { computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
 import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
 import { ProviderService } from "../../provider/Services/ProviderService.ts";
 import { findThreadSession } from "../../provider/threadSessionLookup.ts";
+import { agentControlRestartDue } from "../agentControlRestart.ts";
 import { ProjectionSnapshotQuery } from "../Services/ProjectionSnapshotQuery.ts";
 import {
   ProviderSessionPrewarm,
@@ -74,6 +76,8 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
   const snapshots = yield* ProjectionSnapshotQuery;
   // Optional: without provider snapshots, any enabled instance is prewarmed.
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
+  // Optional: without it a prewarmed session is never set aside for Agent Control.
+  const agentControlRegistry = yield* Effect.serviceOption(AgentControlSessionRegistry);
   const scope = yield* Effect.scope;
   const idleTimeout = Duration.fromInputUnsafe(options?.idleTimeout ?? Duration.minutes(2));
   const perInstanceLimit = Math.max(1, options?.perInstanceLimit ?? 2);
@@ -344,6 +348,18 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
       if (!session) return undefined;
       if (threadProviderStartKey(start) !== entry.key) {
         yield* stopRuntime(session, "mismatch", entry.opensNativeConversation);
+        return undefined;
+      }
+      // Prewarmed while Agent Control was off, and it is on now: the turn starts a session
+      // that has it instead of restarting this one before its first turn.
+      if (
+        yield* agentControlRestartDue({
+          registry: agentControlRegistry,
+          providerService,
+          session,
+        })
+      ) {
+        yield* stopRuntime(session, "agent-control", entry.opensNativeConversation);
         return undefined;
       }
       const live = yield* findThreadSession(providerService, start.threadId);

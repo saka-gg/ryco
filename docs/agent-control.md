@@ -735,6 +735,15 @@ When Agent Control is enabled, supported provider sessions started by Ryco recei
 There is nothing to install in the provider's persistent MCP configuration. Access is private,
 runtime-scoped, and revoked with the session or turn that received it.
 
+A thread whose session started while Agent Control was off, or lost it when Agent Control was turned
+off, gets it from its next message once Agent Control is on again. A Claude session gets the server
+added while it runs (the SDK's `setMcpServers`), so it keeps its process and context. Codex, Cursor
+and Copilot take MCP servers only when a session starts, so Ryco restarts and resumes the session
+before that message, the same way a runtime-mode change does; a turn already running finishes
+without the tools. Idle threads are not touched until they are used. A session whose Agent Control
+server failed to connect is not retried on every message; it gets the tools when it next restarts
+for another reason. OpenCode sessions, which do not support Ryco-managed Agent Control, are unchanged.
+
 The Integrations page reports this under **Ryco sessions**. Its purpose is to show which configured
 providers support automatic access and which do not.
 

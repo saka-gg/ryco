@@ -479,6 +479,8 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
       turnSteering: "interrupt-restart",
       // Unverified for a moved working directory; carry context over instead.
       resumeSurvivesCwdChange: false,
+      // MCP servers are session config, set when the session is created or resumed.
+      agentControlLateAttach: "restart",
     },
     startSession: makeStartSession(sessionDeps),
     sendTurn: makeSendTurn(sessionDeps),
