@@ -918,7 +918,12 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // source; the source, its commands, the relay tunnel's viewer glue and `effect/socket`'s close
     // events load through import(). Importing the `effect/socket` barrel dynamically from the Hub
     // connector had pulled every socket module into a boot chunk (+23 KB).
-    expect(bytes).toBeLessThan(7_353_500);
+    // 7.3565 MB on 2026-12-02 for Agent Control in threads that started without it (measured
+    // 7.355482 MB, +2.8 KB over 7.352729 MB): the session registry's record of runtimes that
+    // missed Agent Control, the turn-start restart check the reactor and the prewarm claim run
+    // for drivers that take MCP servers only at a start, and Claude's live attach through
+    // `setMcpServers` with its connection check.
+    expect(bytes).toBeLessThan(7_356_500);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.
