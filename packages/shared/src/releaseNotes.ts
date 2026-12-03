@@ -32,6 +32,21 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.53",
+    date: "December 3, 2026",
+    dateTime: "2026-12-03",
+    summary:
+      "The strip above the message box that lists delegated threads and background work now stays within the window, so you can always close it.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.53`,
+    highlights: [
+      {
+        title: "A delegation strip you can always close",
+        summary:
+          "With many delegated threads, working agents or Agent Control requests, the opened strip above the message box used to grow past the top of the window and take its close button with it. Its header now stays in place and the list below it scrolls.",
+      },
+    ],
+  },
+  {
     version: "0.1.52",
     date: "December 2, 2026",
     dateTime: "2026-12-02",
