@@ -113,6 +113,12 @@ const GHOST_BUTTON = `${DOCK_BUTTON} text-muted-foreground hover:bg-foreground/9
 const PRIMARY_BUTTON = `${DOCK_BUTTON} bg-primary text-primary-foreground disabled:opacity-50`;
 const ROW_FOCUS =
   "outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+/**
+ * Everything under the dock's header scrolls within this height, so a long
+ * list of delegated threads, approvals or log rows never pushes the header
+ * (the only way to close the dock) off the screen or crowds out the editor.
+ */
+const DOCK_BODY_MAX_HEIGHT = "max-h-[min(28rem,45dvh)]";
 
 function RunningClock(props: { readonly since: string }) {
   const now = useInboxClock();
@@ -452,11 +458,11 @@ function DelegationDockContent(props: {
           <span className="font-semibold whitespace-nowrap text-foreground">
             {dockChildren.length} delegated
           </span>
-          <span aria-hidden className="inline-flex gap-0.5">
+          <span aria-hidden className="inline-flex min-w-0 gap-0.5 overflow-hidden">
             {dockChildren.map((child) => (
               <i
                 key={child.thread.id}
-                className={cn("block h-1 w-3.5 rounded-[2px]", BAR_TONE[child.tone])}
+                className={cn("block h-1 w-3.5 shrink-0 rounded-[2px]", BAR_TONE[child.tone])}
               />
             ))}
           </span>
@@ -556,278 +562,290 @@ function DelegationDockContent(props: {
         </button>
       ) : null}
 
-      {selection.pending.map((proposal) => {
-        const model = buildAgentControlProposalCardModel(proposal, getThreadTitle);
-        const cardDecisions = agentControlCardDecisions(model, clientExecutor?.canExecute ?? null);
-        const danger = model.isDestructive || model.warningLabel !== null;
-        const submitting = decisions.submittingIds.includes(proposal.proposalId);
-        const error = decisions.decisionErrorsById[proposal.proposalId] ?? null;
-        const detailsOpen = detailsProposalId === proposal.proposalId;
-        const disabled = submitting || decisions.disabledReason !== null;
-        return (
-          <div key={proposal.proposalId} data-testid="delegation-dock-approval">
-            <div
-              className={cn(
-                "delegation-dock-rise-slow flex items-center gap-2 px-3 py-[7px] not-first:border-t",
-                danger
-                  ? "border-destructive/22 bg-destructive/8"
-                  : "border-warning/22 bg-warning/8",
-              )}
-            >
-              <InboxStatusGlyph kind={danger ? "error" : "needs-input"} />
-              <span className="min-w-0 flex-1 truncate">
-                <b className="font-bold">{model.actionLabel}</b> · {model.targetLabel}
-              </span>
-              <span
+      <div
+        className={cn(DOCK_BODY_MAX_HEIGHT, "overflow-y-auto overscroll-contain")}
+        data-testid="delegation-dock-body"
+      >
+        {selection.pending.map((proposal) => {
+          const model = buildAgentControlProposalCardModel(proposal, getThreadTitle);
+          const cardDecisions = agentControlCardDecisions(
+            model,
+            clientExecutor?.canExecute ?? null,
+          );
+          const danger = model.isDestructive || model.warningLabel !== null;
+          const submitting = decisions.submittingIds.includes(proposal.proposalId);
+          const error = decisions.decisionErrorsById[proposal.proposalId] ?? null;
+          const detailsOpen = detailsProposalId === proposal.proposalId;
+          const disabled = submitting || decisions.disabledReason !== null;
+          return (
+            <div key={proposal.proposalId} data-testid="delegation-dock-approval">
+              <div
                 className={cn(
-                  "text-[11px] whitespace-nowrap",
-                  danger ? "text-destructive-foreground" : "text-muted-foreground",
+                  "delegation-dock-rise-slow flex items-center gap-2 px-3 py-[7px] not-first:border-t",
+                  danger
+                    ? "border-destructive/22 bg-destructive/8"
+                    : "border-warning/22 bg-warning/8",
                 )}
               >
-                {model.isDestructive
-                  ? "Destructive"
-                  : model.warningLabel
-                    ? "High risk"
-                    : "Agent Control"}
-              </span>
-              <button
-                type="button"
-                aria-expanded={detailsOpen}
-                className={cn(GHOST_BUTTON, ROW_FOCUS)}
-                onClick={() => setDetailsProposalId(detailsOpen ? null : proposal.proposalId)}
-              >
-                Details
-              </button>
-              <button
-                type="button"
-                className={cn(GHOST_BUTTON, ROW_FOCUS)}
-                disabled={disabled}
-                title={decisions.disabledReason ?? undefined}
-                onClick={() => decide(proposal, "reject")}
-              >
-                Reject
-              </button>
-              {cardDecisions.offersUpdate ? (
+                <InboxStatusGlyph kind={danger ? "error" : "needs-input"} />
+                <span className="min-w-0 flex-1 truncate">
+                  <b className="font-bold">{model.actionLabel}</b> · {model.targetLabel}
+                </span>
+                <span
+                  className={cn(
+                    "text-[11px] whitespace-nowrap",
+                    danger ? "text-destructive-foreground" : "text-muted-foreground",
+                  )}
+                >
+                  {model.isDestructive
+                    ? "Destructive"
+                    : model.warningLabel
+                      ? "High risk"
+                      : "Agent Control"}
+                </span>
+                <button
+                  type="button"
+                  aria-expanded={detailsOpen}
+                  className={cn(GHOST_BUTTON, ROW_FOCUS)}
+                  onClick={() => setDetailsProposalId(detailsOpen ? null : proposal.proposalId)}
+                >
+                  Details
+                </button>
                 <button
                   type="button"
                   className={cn(GHOST_BUTTON, ROW_FOCUS)}
-                  onClick={() => useSettingsDialogStore.getState().openSettings("updates")}
-                >
-                  Update Ryco
-                </button>
-              ) : null}
-              {cardDecisions.canApprove ? (
-                <button
-                  type="button"
-                  className={cn(PRIMARY_BUTTON, ROW_FOCUS)}
                   disabled={disabled}
                   title={decisions.disabledReason ?? undefined}
-                  onClick={() => decide(proposal, "accept")}
+                  onClick={() => decide(proposal, "reject")}
                 >
-                  Approve
+                  Reject
                 </button>
-              ) : null}
-            </div>
-            {cardDecisions.approveUnavailableLabel !== null ? (
-              <p
-                data-testid="delegation-dock-approve-unavailable"
-                className="px-3 pb-1.5 text-[11.5px] text-muted-foreground"
-              >
-                {cardDecisions.approveUnavailableLabel}
-              </p>
-            ) : null}
-            {model.requiresClientExecutor && !detailsOpen ? (
-              // What approving does on the target; Details shows it in full.
-              <AgentControlClientExecutionPreview
-                executor={clientExecutor}
-                environmentId={environmentId}
-                proposal={proposal}
-                enabled={cardDecisions.canApprove}
-                variant="row"
-              />
-            ) : null}
-            {!detailsOpen ? (
-              // The setup command it runs, verbatim; Details shows the whole plan.
-              <AgentControlPlanFacts facts={model.keyFacts} variant="row" />
-            ) : null}
-            {error !== null ? (
-              <p role="alert" className="px-3 pb-1.5 text-[11.5px] text-destructive-foreground">
-                {error}
-              </p>
-            ) : null}
-            {detailsOpen ? (
-              <div className="delegation-dock-rise px-3 pt-2">
-                <AgentControlProposalCard
-                  model={model}
-                  proposal={proposal}
-                  environmentId={environmentId}
-                  getThreadTitle={getThreadTitle}
-                  isSubmitting={submitting}
-                  decisionError={null}
-                  disabledReason={decisions.disabledReason}
-                  onAccept={() => decide(proposal, "accept")}
-                  onReject={() => decide(proposal, "reject")}
-                  showDecisions={false}
-                />
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
-      {decidedLines.map((proposal) => {
-        const model = buildAgentControlProposalCardModel(proposal, getThreadTitle);
-        const approved = decided[proposal.proposalId] === "accept";
-        return (
-          <div
-            key={proposal.proposalId}
-            className="delegation-dock-rise-slow flex items-center gap-2 px-3 py-1.5 text-muted-foreground not-first:border-t not-first:border-border/65"
-          >
-            {approved ? (
-              <InboxStatusGlyph kind="completed" />
-            ) : (
-              <span
-                aria-hidden
-                className="inline-flex size-3.5 shrink-0 items-center justify-center"
-              >
-                ✕
-              </span>
-            )}
-            <span className="min-w-0 truncate">
-              You {approved ? "approved" : "rejected"} {model.actionLabel} · {model.targetLabel}
-            </span>
-            <span className="ml-auto whitespace-nowrap">
-              {formatDelegationDockAge(proposal.decidedAt ?? proposal.updatedAt)}
-            </span>
-          </div>
-        );
-      })}
-
-      {live ? (
-        <DockLiveWorkSection liveWork={live.liveWork} summary={live.summary} open={expanded} />
-      ) : null}
-
-      {expanded && hasOrigin ? (
-        <div className="delegation-dock-rise border-t border-border/65 px-3 py-2 text-muted-foreground">
-          {taskText ? (
-            <>
-              <div className="mb-0.5 text-[10.5px] tracking-[0.06em] uppercase">Task</div>
-              <p className="mb-2 text-foreground">
-                {threadForkReplyExcerpt(taskText, TASK_MAX_CHARS)}
-              </p>
-            </>
-          ) : null}
-          {parentThreadId !== null ? (
-            <a
-              className="text-(--chat-link) hover:underline"
-              href={threadHref(environmentId, parentThreadId)}
-              onClick={(event) => {
-                event.preventDefault();
-                openThread(parentThreadId);
-              }}
-            >
-              Open {titleOf(parentThreadId)} ↗
-            </a>
-          ) : null}
-          {siblingCount > 0 ? (
-            <span>
-              {parentThreadId !== null ? " · " : null}
-              {siblingCount} sibling {siblingCount === 1 ? "thread" : "threads"}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-
-      {expanded && dockChildren.length > 0 ? (
-        <>
-          <div className="delegation-dock-rise border-t border-border/65 px-1.5 pt-1 pb-1.5">
-            {dockChildren.map((child) => {
-              const open = selectedChildId === child.thread.id;
-              const glyph =
-                child.state === "idle" && child.finishedAt
-                  ? "completed"
-                  : resolveInboxGlyph(child, false);
-              return (
-                <div key={child.thread.id}>
+                {cardDecisions.offersUpdate ? (
                   <button
                     type="button"
-                    aria-expanded={open}
-                    className={cn(
-                      "group/dock-row grid w-full grid-cols-[18px_minmax(0,1fr)_auto_auto_14px] items-center gap-2 rounded-lg p-1.5 text-left text-[13px] hover:bg-foreground/6 aria-expanded:bg-foreground/9",
-                      ROW_FOCUS,
-                    )}
-                    onClick={() => setSelectedChildId(open ? null : child.thread.id)}
+                    className={cn(GHOST_BUTTON, ROW_FOCUS)}
+                    onClick={() => useSettingsDialogStore.getState().openSettings("updates")}
                   >
-                    <InboxStatusGlyph key={glyph} kind={glyph} label={child.label} />
-                    <span className="min-w-0 truncate text-foreground">{child.thread.title}</span>
-                    <ChildStateText child={child} />
-                    {child.result ? (
-                      <span
-                        className={cn(
-                          "rounded-full border px-[7px] py-px text-[10.5px] whitespace-nowrap",
-                          PILL_TONE[child.result.tone],
-                        )}
-                        title={child.result.detail}
-                      >
-                        {child.result.label}
-                      </span>
-                    ) : (
-                      <span />
-                    )}
-                    <span
-                      aria-hidden
-                      className="text-xs text-muted-foreground opacity-0 transition-opacity duration-[calc(var(--app-motion-duration-pop)*0.75)] group-hover/dock-row:opacity-100 group-aria-expanded/dock-row:opacity-100"
-                    >
-                      ↗
-                    </span>
+                    Update Ryco
                   </button>
-                  {open ? (
-                    <DelegationDockChildPeek
-                      environmentId={environmentId}
-                      child={child}
-                      modelLabel={
-                        modelDisplayName(child.thread.modelSelection, providers) ??
-                        child.thread.modelSelection?.model ??
-                        null
-                      }
-                      threadHref={threadHref(environmentId, child.thread.id)}
-                      onOpenThread={() => openThread(child.thread.id)}
-                    />
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-          {latestLog ? (
-            <>
-              <button
-                type="button"
-                aria-expanded={logOpen}
-                className={cn(
-                  "flex w-full items-center gap-1.5 border-t border-border/65 px-3 py-1.5 text-left text-[11.5px] text-muted-foreground hover:bg-foreground/6 hover:text-foreground",
-                  ROW_FOCUS,
-                )}
-                onClick={() => setLogOpen((open) => !open)}
-              >
-                <ChevronRightIcon
-                  aria-hidden
-                  className={cn(
-                    "size-3 shrink-0 transition-transform duration-(--app-motion-duration-pop)",
-                    logOpen && "rotate-90",
-                  )}
+                ) : null}
+                {cardDecisions.canApprove ? (
+                  <button
+                    type="button"
+                    className={cn(PRIMARY_BUTTON, ROW_FOCUS)}
+                    disabled={disabled}
+                    title={decisions.disabledReason ?? undefined}
+                    onClick={() => decide(proposal, "accept")}
+                  >
+                    Approve
+                  </button>
+                ) : null}
+              </div>
+              {cardDecisions.approveUnavailableLabel !== null ? (
+                <p
+                  data-testid="delegation-dock-approve-unavailable"
+                  className="px-3 pb-1.5 text-[11.5px] text-muted-foreground"
+                >
+                  {cardDecisions.approveUnavailableLabel}
+                </p>
+              ) : null}
+              {model.requiresClientExecutor && !detailsOpen ? (
+                // What approving does on the target; Details shows it in full.
+                <AgentControlClientExecutionPreview
+                  executor={clientExecutor}
+                  environmentId={environmentId}
+                  proposal={proposal}
+                  enabled={cardDecisions.canApprove}
+                  variant="row"
                 />
-                Agent Control activity · {log.length}
-                <span className="ml-auto whitespace-nowrap">
-                  {formatDelegationDockAge(latestLog.at)}
+              ) : null}
+              {!detailsOpen ? (
+                // The setup command it runs, verbatim; Details shows the whole plan.
+                <AgentControlPlanFacts facts={model.keyFacts} variant="row" />
+              ) : null}
+              {error !== null ? (
+                <p role="alert" className="px-3 pb-1.5 text-[11.5px] text-destructive-foreground">
+                  {error}
+                </p>
+              ) : null}
+              {detailsOpen ? (
+                <div className="delegation-dock-rise px-3 pt-2">
+                  <AgentControlProposalCard
+                    model={model}
+                    proposal={proposal}
+                    environmentId={environmentId}
+                    getThreadTitle={getThreadTitle}
+                    isSubmitting={submitting}
+                    decisionError={null}
+                    disabledReason={decisions.disabledReason}
+                    onAccept={() => decide(proposal, "accept")}
+                    onReject={() => decide(proposal, "reject")}
+                    showDecisions={false}
+                  />
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+        {decidedLines.map((proposal, index) => {
+          const model = buildAgentControlProposalCardModel(proposal, getThreadTitle);
+          const approved = decided[proposal.proposalId] === "accept";
+          return (
+            <div
+              key={proposal.proposalId}
+              className={cn(
+                "delegation-dock-rise-slow flex items-center gap-2 px-3 py-1.5 text-muted-foreground",
+                (index > 0 || headerSegments.length > 0 || selection.pending.length > 0) &&
+                  "border-t border-border/65",
+              )}
+            >
+              {approved ? (
+                <InboxStatusGlyph kind="completed" />
+              ) : (
+                <span
+                  aria-hidden
+                  className="inline-flex size-3.5 shrink-0 items-center justify-center"
+                >
+                  ✕
                 </span>
-              </button>
-              {logOpen ? logList : null}
-            </>
-          ) : null}
-        </>
-      ) : null}
-      {expanded && dockChildren.length === 0 && log.length > 0 ? (
-        <div className="border-t border-border/65">{logList}</div>
-      ) : null}
+              )}
+              <span className="min-w-0 truncate">
+                You {approved ? "approved" : "rejected"} {model.actionLabel} · {model.targetLabel}
+              </span>
+              <span className="ml-auto whitespace-nowrap">
+                {formatDelegationDockAge(proposal.decidedAt ?? proposal.updatedAt)}
+              </span>
+            </div>
+          );
+        })}
+
+        {live ? (
+          <DockLiveWorkSection liveWork={live.liveWork} summary={live.summary} open={expanded} />
+        ) : null}
+
+        {expanded && hasOrigin ? (
+          <div className="delegation-dock-rise border-t border-border/65 px-3 py-2 text-muted-foreground">
+            {taskText ? (
+              <>
+                <div className="mb-0.5 text-[10.5px] tracking-[0.06em] uppercase">Task</div>
+                <p className="mb-2 text-foreground">
+                  {threadForkReplyExcerpt(taskText, TASK_MAX_CHARS)}
+                </p>
+              </>
+            ) : null}
+            {parentThreadId !== null ? (
+              <a
+                className="text-(--chat-link) hover:underline"
+                href={threadHref(environmentId, parentThreadId)}
+                onClick={(event) => {
+                  event.preventDefault();
+                  openThread(parentThreadId);
+                }}
+              >
+                Open {titleOf(parentThreadId)} ↗
+              </a>
+            ) : null}
+            {siblingCount > 0 ? (
+              <span>
+                {parentThreadId !== null ? " · " : null}
+                {siblingCount} sibling {siblingCount === 1 ? "thread" : "threads"}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        {expanded && dockChildren.length > 0 ? (
+          <>
+            <div className="delegation-dock-rise border-t border-border/65 px-1.5 pt-1 pb-1.5">
+              {dockChildren.map((child) => {
+                const open = selectedChildId === child.thread.id;
+                const glyph =
+                  child.state === "idle" && child.finishedAt
+                    ? "completed"
+                    : resolveInboxGlyph(child, false);
+                return (
+                  <div key={child.thread.id}>
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      className={cn(
+                        "group/dock-row grid w-full grid-cols-[18px_minmax(0,1fr)_auto_auto_14px] items-center gap-2 rounded-lg p-1.5 text-left text-[13px] hover:bg-foreground/6 aria-expanded:bg-foreground/9",
+                        ROW_FOCUS,
+                      )}
+                      onClick={() => setSelectedChildId(open ? null : child.thread.id)}
+                    >
+                      <InboxStatusGlyph key={glyph} kind={glyph} label={child.label} />
+                      <span className="min-w-0 truncate text-foreground">{child.thread.title}</span>
+                      <ChildStateText child={child} />
+                      {child.result ? (
+                        <span
+                          className={cn(
+                            "rounded-full border px-[7px] py-px text-[10.5px] whitespace-nowrap",
+                            PILL_TONE[child.result.tone],
+                          )}
+                          title={child.result.detail}
+                        >
+                          {child.result.label}
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                      <span
+                        aria-hidden
+                        className="text-xs text-muted-foreground opacity-0 transition-opacity duration-[calc(var(--app-motion-duration-pop)*0.75)] group-hover/dock-row:opacity-100 group-aria-expanded/dock-row:opacity-100"
+                      >
+                        ↗
+                      </span>
+                    </button>
+                    {open ? (
+                      <DelegationDockChildPeek
+                        environmentId={environmentId}
+                        child={child}
+                        modelLabel={
+                          modelDisplayName(child.thread.modelSelection, providers) ??
+                          child.thread.modelSelection?.model ??
+                          null
+                        }
+                        threadHref={threadHref(environmentId, child.thread.id)}
+                        onOpenThread={() => openThread(child.thread.id)}
+                      />
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+            {latestLog ? (
+              <>
+                <button
+                  type="button"
+                  aria-expanded={logOpen}
+                  className={cn(
+                    "flex w-full items-center gap-1.5 border-t border-border/65 px-3 py-1.5 text-left text-[11.5px] text-muted-foreground hover:bg-foreground/6 hover:text-foreground",
+                    ROW_FOCUS,
+                  )}
+                  onClick={() => setLogOpen((open) => !open)}
+                >
+                  <ChevronRightIcon
+                    aria-hidden
+                    className={cn(
+                      "size-3 shrink-0 transition-transform duration-(--app-motion-duration-pop)",
+                      logOpen && "rotate-90",
+                    )}
+                  />
+                  Agent Control activity · {log.length}
+                  <span className="ml-auto whitespace-nowrap">
+                    {formatDelegationDockAge(latestLog.at)}
+                  </span>
+                </button>
+                {logOpen ? logList : null}
+              </>
+            ) : null}
+          </>
+        ) : null}
+        {expanded && dockChildren.length === 0 && log.length > 0 ? (
+          <div className="border-t border-border/65">{logList}</div>
+        ) : null}
+      </div>
     </div>
   );
 }
