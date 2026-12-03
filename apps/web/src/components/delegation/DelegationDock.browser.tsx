@@ -253,6 +253,41 @@ describe("DelegationDock", () => {
     }
   });
 
+  it("scrolls a long opened list under its header, so the dock can always be closed", async () => {
+    await page.viewport(900, 600);
+    seed([
+      shell("coordinator", "Coordinator"),
+      ...Array.from({ length: 40 }, (_, index) =>
+        shell(`worker-${index}`, `Worker ${index}`, {
+          createdAt: `2026-10-01T00:00:${String(index + 1).padStart(2, "0")}.000Z`,
+          lineage: delegatedFrom(COORDINATOR),
+        }),
+      ),
+    ]);
+    // Composer-like placement: the dock sits at the bottom and grows upward.
+    const mounted = await render(
+      <div style={{ position: "fixed", inset: "auto 0 0 0", width: 640 }}>
+        <DelegationDock environmentId={ENV} threadId={COORDINATOR} />
+      </div>,
+    );
+    try {
+      const header = page.getByRole("button", { name: /40 delegated/ });
+      await header.click();
+      await expect.element(header).toHaveAttribute("aria-expanded", "true");
+      const body = document.querySelector<HTMLElement>('[data-testid="delegation-dock-body"]');
+      expect(body).not.toBeNull();
+      expect(body!.scrollHeight).toBeGreaterThan(body!.clientHeight);
+      const dock = document.querySelector<HTMLElement>('[data-testid="delegation-dock"]')!;
+      expect(dock.getBoundingClientRect().height).toBeLessThan(window.innerHeight * 0.6);
+      expect(header.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+
+      await header.click();
+      await expect.element(header).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      await mounted.unmount();
+    }
+  });
+
   it("keeps a pending approval actionable on one line with its full card behind Details", async () => {
     seed([shell("coordinator", "Coordinator")]);
     const pending = proposal("remove", {
