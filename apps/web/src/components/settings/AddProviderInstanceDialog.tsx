@@ -30,7 +30,7 @@ import { isAcpAgentConfigComplete } from "@ryco/client-runtime/state/settings/ac
 import {
   newProviderInstanceConfig,
   providerInstanceIdError,
-  providerInstanceIdForLabel,
+  uniqueProviderInstanceId,
 } from "@ryco/client-runtime/state/settings/providerInstanceSettings";
 import { deriveProviderSettingsFields } from "@ryco/client-runtime/state/settings/providerSettingsFields";
 import { AnimatedHeight } from "../AnimatedHeight";
@@ -133,11 +133,13 @@ export function AddProviderInstanceDialog({
   }, [open, preset]);
 
   // Auto-derive the instance id from driver + label until the user types
-  // in the Instance ID field directly (after which they own its value).
+  // in the Instance ID field directly (after which they own its value). The
+  // label is optional, so an empty one still yields a free id
+  // (`<driver>_instance`), as does a label whose id is taken (`_2`, `_3`).
   useEffect(() => {
     if (instanceIdDirty) return;
-    setInstanceId(providerInstanceIdForLabel(driver, label));
-  }, [driver, label, instanceIdDirty]);
+    setInstanceId(uniqueProviderInstanceId(driver, label, existingIds));
+  }, [driver, label, instanceIdDirty, existingIds]);
 
   const driverOption = DRIVER_OPTION_BY_VALUE[driver] ?? DEFAULT_DRIVER_OPTION;
   const driverSettingsFields = useMemo(
@@ -168,7 +170,12 @@ export function AddProviderInstanceDialog({
 
   const handleSave = useCallback(() => {
     setHasAttemptedSubmit(true);
-    if (instanceIdError !== null) return;
+    // The id is edited on the Identity step; show it there with its error
+    // instead of leaving "Add instance" silently doing nothing.
+    if (instanceIdError !== null) {
+      setWizardStep(1);
+      return;
+    }
     if (driver === "acpRegistry" && !isAcpAgentConfigComplete(configDraft)) return;
 
     const nextInstance = newProviderInstanceConfig({
