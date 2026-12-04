@@ -34,6 +34,33 @@ const TerminalEnvSchema = Schema.Record(Schema.String, TerminalEnvValueSchema).c
   ),
 );
 
+/**
+ * A shell a node offers its terminals (`ServerConfig.terminalShells`), such as `pwsh`, `cmd` or
+ * `git-bash`. A plain string on the wire, so a node can add shells older clients never heard of.
+ */
+export const TerminalShellId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/),
+);
+export type TerminalShellId = typeof TerminalShellId.Type;
+
+export const TERMINAL_SHELLS_MAX = 16;
+
+export const TerminalShellProfile = Schema.Struct({
+  id: TerminalShellId,
+  /** What the picker shows: "PowerShell 7", "Command Prompt", "Git Bash". */
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+});
+export type TerminalShellProfile = typeof TerminalShellProfile.Type;
+
+/** The shells a node can start a terminal in, when it offers a choice. */
+export const TerminalShells = Schema.Struct({
+  profiles: Schema.Array(TerminalShellProfile).check(Schema.isMaxLength(TERMINAL_SHELLS_MAX)),
+  /** The shell a terminal starts in when `terminal.open` names none. */
+  defaultId: TerminalShellId,
+});
+export type TerminalShells = typeof TerminalShells.Type;
+
 const TerminalIdWithDefaultSchema = TerminalIdSchema.pipe(
   Schema.withDecodingDefault(Effect.succeed(DEFAULT_TERMINAL_ID)),
 );
@@ -71,6 +98,12 @@ export const TerminalOpenInput = Schema.Struct({
   rows: Schema.optional(TerminalRowsSchema),
   env: Schema.optional(TerminalEnvSchema),
   requireCurrentWorkspace: Schema.optional(Schema.Boolean),
+  /**
+   * The shell to start in, from the node's `terminalShells`. Another shell than the live
+   * session's relaunches it; absent keeps the session's shell (the node's default for a new
+   * one). Send it only to nodes that advertise `terminalShells`; older ones ignore it.
+   */
+  shell: Schema.optional(TerminalShellId),
   /**
    * The cursor up to which the caller's view already shows this terminal's output. When the
    * live session still covers it, the answer carries only the history after it and echoes it as
@@ -124,6 +157,8 @@ export const TerminalRestartInput = Schema.Struct({
   cols: TerminalColsSchema,
   rows: TerminalRowsSchema,
   env: Schema.optional(TerminalEnvSchema),
+  /** As in {@link TerminalOpenInput}: absent keeps the session's shell. */
+  shell: Schema.optional(TerminalShellId),
 });
 export type TerminalRestartInput = Schema.Codec.Encoded<typeof TerminalRestartInput>;
 
@@ -159,6 +194,8 @@ export const TerminalSessionSnapshot = Schema.Struct({
   cursor: Schema.optional(TerminalCursor),
   /** Changes on every PTY start. Required for guarded input; absent on older servers. */
   inputEpoch: Schema.optional(TrimmedNonEmptyStringSchema),
+  /** The shell the session was asked to start in; absent for the node's default shell. */
+  shell: Schema.optional(TerminalShellId),
   /**
    * Set only on a `terminal.open` answer to `sinceCursor`: `history` then holds just the output
    * after this cursor, to append to a view that shows everything up to it. Absent means `history`

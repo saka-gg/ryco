@@ -16,12 +16,20 @@ import {
 import { terminalSnippetBroker } from "../terminalSnippetInsertion";
 
 import { FitAddon } from "@xterm/addon-fit";
-import { Plus, SquareSplitHorizontal, TerminalSquare, Trash2, XIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  Plus,
+  SquareSplitHorizontal,
+  TerminalSquare,
+  Trash2,
+  XIcon,
+} from "lucide-react";
 import {
   type ResolvedKeybindingsConfig,
   type ScopedThreadRef,
   type TerminalEvent,
   type TerminalSessionSnapshot,
+  type TerminalShells,
   type ThreadId,
 } from "@ryco/contracts";
 import { Terminal, type ITheme } from "@xterm/xterm";
@@ -36,6 +44,14 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
+} from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { type TerminalContextSelection } from "~/lib/terminalContext";
 import { openPathInEditor } from "../editorPreferences";
@@ -231,9 +247,24 @@ export function createTerminalOutputBatcher(options: {
   };
 }
 
-export function resolveTabLabel(group: ThreadTerminalGroup, groupIndex: number): string {
+export function resolveTabLabel(
+  group: ThreadTerminalGroup,
+  groupIndex: number,
+  shellLabel?: string | null,
+): string {
   if (group.terminalIds.length > 1) return `Split ${groupIndex}`;
-  return agentTerminalLabel(group.terminalIds[0] ?? "") ?? `Terminal ${groupIndex}`;
+  const agentLabel = agentTerminalLabel(group.terminalIds[0] ?? "");
+  if (agentLabel) return agentLabel;
+  return shellLabel ? `Terminal ${groupIndex} · ${shellLabel}` : `Terminal ${groupIndex}`;
+}
+
+/** The picker's name of a terminal's shell; null for the default shell and unknown ones. */
+export function terminalShellLabel(
+  shells: TerminalShells | null | undefined,
+  shell: string | null | undefined,
+): string | null {
+  if (!shells || !shell || shell === shells.defaultId) return null;
+  return shells.profiles.find((profile) => profile.id === shell)?.label ?? null;
 }
 
 export function groupHasRunningTerminal(
@@ -333,6 +364,8 @@ interface TerminalViewportProps {
   cwd: string;
   worktreePath?: string | null;
   runtimeEnv?: Record<string, string>;
+  /** The shell profile to start in (`ServerConfig.terminalShells`); null for the default. */
+  shell?: string | null;
   onSessionExited: () => void;
   onAddTerminalContext: (selection: TerminalContextSelection) => void;
   focusRequestId: number;
@@ -352,6 +385,7 @@ export function TerminalViewport({
   cwd,
   worktreePath,
   runtimeEnv,
+  shell = null,
   onSessionExited,
   onAddTerminalContext,
   focusRequestId,
@@ -401,7 +435,7 @@ export function TerminalViewport({
     // every open below attaches it before taking its snapshot.
     const releaseOutput = api.terminal.attachOutput?.({ threadId, terminalId }) ?? null;
     const viewKey = terminalViewCacheKey(environmentId, threadId, terminalId);
-    const launchKey = terminalLaunchKey({ cwd, worktreePath, runtimeEnv });
+    const launchKey = terminalLaunchKey({ cwd, worktreePath, runtimeEnv, shell });
     // A snippet insertion tracks parse progress from a fresh hydration.
     if (snippetRequest) terminalViewCache.discard(viewKey);
     const cachedView = snippetRequest ? null : terminalViewCache.take(viewKey, launchKey);
@@ -926,6 +960,7 @@ export function TerminalViewport({
             ...(worktreePath !== undefined ? { worktreePath } : {}),
             ...openDimensions,
             ...(runtimeEnv ? { env: runtimeEnv } : {}),
+            ...(shell ? { shell } : {}),
             ...(snippetRequest ? { requireCurrentWorkspace: true } : {}),
             ...(sinceCursor ? { sinceCursor } : {}),
           });
@@ -1195,7 +1230,7 @@ export function TerminalViewport({
     // autoFocus is intentionally omitted;
     // it is only read at mount time and must not trigger terminal teardown/recreation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cwd, environmentId, runtimeEnv, terminalId, threadId]);
+  }, [cwd, environmentId, runtimeEnv, shell, terminalId, threadId]);
 
   useEffect(() => {
     if (!autoFocus) return;
@@ -1262,8 +1297,13 @@ interface ThreadTerminalDrawerProps {
   terminalGroups: ThreadTerminalGroup[];
   activeTerminalGroupId: string;
   focusRequestId: number;
+  /** Each terminal's shell profile, by terminal id; absent ones run the node's default. */
+  terminalShells?: Record<string, string> | undefined;
+  /** The node's shells; a menu offers them for a new terminal when there is a choice. */
+  shells?: TerminalShells | null | undefined;
   onSplitTerminal: () => void;
-  onNewTerminal: () => void;
+  /** `shell`: a profile from `shells`; absent for the node's default shell. */
+  onNewTerminal: (shell?: string) => void;
   splitShortcutLabel?: string | undefined;
   newShortcutLabel?: string | undefined;
   closeShortcutLabel?: string | undefined;
@@ -1419,6 +1459,46 @@ function TerminalActionButton({ label, className, onClick, children }: TerminalA
   );
 }
 
+/** Opens a new terminal in one of the node's shells (PowerShell, Command Prompt, Git Bash…). */
+function TerminalShellMenu(props: {
+  readonly shells: TerminalShells;
+  readonly onNewTerminal: (shell?: string) => void;
+}) {
+  const { shells } = props;
+  return (
+    <Menu>
+      <MenuTrigger
+        aria-label="New terminal in another shell"
+        title="New terminal in another shell"
+        className="inline-flex shrink-0 items-center border-r border-border/70 px-1 text-foreground/70 transition-colors hover:bg-accent/70 hover:text-foreground data-popup-open:bg-accent/70 phone:min-w-11 phone:justify-center"
+      >
+        <ChevronDownIcon className="size-3" />
+      </MenuTrigger>
+      <MenuPopup align="start">
+        <MenuGroup>
+          <MenuGroupLabel>New terminal</MenuGroupLabel>
+          {shells.profiles.map((profile) => (
+            <MenuItem
+              key={profile.id}
+              onClick={() =>
+                profile.id === shells.defaultId
+                  ? props.onNewTerminal()
+                  : props.onNewTerminal(profile.id)
+              }
+            >
+              <TerminalSquare className="size-3.5" />
+              <span className="flex-1">{profile.label}</span>
+              {profile.id === shells.defaultId ? (
+                <span className="text-muted-foreground text-xs">Default</span>
+              ) : null}
+            </MenuItem>
+          ))}
+        </MenuGroup>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 export default function ThreadTerminalDrawer({
   threadRef,
   threadId,
@@ -1435,6 +1515,8 @@ export default function ThreadTerminalDrawer({
   terminalGroups,
   activeTerminalGroupId,
   focusRequestId,
+  terminalShells,
+  shells,
   onSplitTerminal,
   onNewTerminal,
   splitShortcutLabel,
@@ -1750,7 +1832,11 @@ export default function ThreadTerminalDrawer({
           {resolvedTerminalGroups.map((group, groupIndex) => {
             const isActive = groupIndex === resolvedActiveGroupIndex;
             const isRunning = groupHasRunningTerminal(group, normalizedRunningTerminalIds);
-            const label = resolveTabLabel(group, groupIndex + 1);
+            const label = resolveTabLabel(
+              group,
+              groupIndex + 1,
+              terminalShellLabel(shells, terminalShells?.[group.terminalIds[0] ?? ""]),
+            );
             const groupActiveTerminalId = group.terminalIds.includes(resolvedActiveTerminalId)
               ? resolvedActiveTerminalId
               : (group.terminalIds[0] ?? resolvedActiveTerminalId);
@@ -1777,6 +1863,9 @@ export default function ThreadTerminalDrawer({
           >
             <Plus className="size-3.25" />
           </TerminalActionButton>
+          {shells && shells.profiles.length > 1 ? (
+            <TerminalShellMenu shells={shells} onNewTerminal={onNewTerminal} />
+          ) : null}
         </div>
         <div className="flex shrink-0 items-stretch border-l border-border/70">
           <TerminalActionButton
@@ -1829,6 +1918,7 @@ export default function ThreadTerminalDrawer({
                     cwd={cwd}
                     {...(worktreePath !== undefined ? { worktreePath } : {})}
                     {...(runtimeEnv ? { runtimeEnv } : {})}
+                    shell={terminalShells?.[terminalId] ?? null}
                     onSessionExited={() => onCloseTerminal(terminalId)}
                     onAddTerminalContext={onAddTerminalContext}
                     focusRequestId={focusRequestId}
@@ -1853,6 +1943,7 @@ export default function ThreadTerminalDrawer({
               cwd={cwd}
               {...(worktreePath !== undefined ? { worktreePath } : {})}
               {...(runtimeEnv ? { runtimeEnv } : {})}
+              shell={terminalShells?.[resolvedActiveTerminalId] ?? null}
               onSessionExited={() => onCloseTerminal(resolvedActiveTerminalId)}
               onAddTerminalContext={onAddTerminalContext}
               focusRequestId={focusRequestId}

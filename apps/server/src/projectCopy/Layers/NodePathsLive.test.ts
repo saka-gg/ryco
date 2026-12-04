@@ -77,6 +77,7 @@ const makePaths = async (
     readonly fenced?: (canonical: string) => StoragePathBlocker | null;
     readonly identities?: Readonly<Record<string, RepositoryIdentity>>;
     readonly platform?: NodeJS.Platform;
+    readonly drives?: ReadonlyArray<string>;
   } = {},
 ) => {
   const policy = await Effect.runPromise(
@@ -97,6 +98,7 @@ const makePaths = async (
     repositoryIdentity: (cwd) => Effect.succeed(options.identities?.[cwd] ?? null),
     homeDir: () => home,
     platform: options.platform ?? "linux",
+    listDrives: async () => options.drives ?? [],
     // The scratch folder is itself in the OS temporary directory.
     temporaryDirectories: [],
   });
@@ -128,6 +130,23 @@ describe("pathHints", () => {
     });
     const windows = await makePaths({ platform: "win32" });
     expect((await run(windows.pathHints({}))).pathSeparator).toBe("\\");
+  });
+
+  it("reports a Windows node's drives, unless browsing is restricted", async () => {
+    const drives = ["C:\\", "D:\\"];
+    expect(
+      (await run((await makePaths({ platform: "win32", drives })).pathHints({}))).drives,
+    ).toEqual(drives);
+    expect(
+      await run((await makePaths({ platform: "linux", drives })).pathHints({})),
+    ).not.toHaveProperty("drives");
+    const allowed = path.join(scratch, "allowed");
+    await mkdir(allowed);
+    expect(
+      await run(
+        (await makePaths({ platform: "win32", drives, accessRoot: allowed })).pathHints({}),
+      ),
+    ).not.toHaveProperty("drives");
   });
 
   it("reports the access root as the default when restricted", async () => {

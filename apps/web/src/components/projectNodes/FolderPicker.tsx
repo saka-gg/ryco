@@ -1,10 +1,11 @@
 // FILE: FolderPicker.tsx
 // Purpose: Picks a folder on one node: search across the node's code roots, Places (home and
-//          code roots), its Git repositories, and a breadcrumb listing with an Up button. Git
-//          repositories (with their branch) and existing projects (with their icon and name)
-//          are marked, and a status bar shows the selected folder's full path over what it is
-//          and whether it can be used. Nodes without `capabilities.projectCopy` get a
-//          browse-only picker: the field filters the listing or browses to a typed path.
+//          code roots), a Windows node's drives, its Git repositories, and a breadcrumb listing
+//          with an Up button. Git repositories (with their branch) and existing projects (with
+//          their icon and name) are marked, and a status bar shows the selected folder's full
+//          path over what it is and whether it can be used. Nodes without
+//          `capabilities.projectCopy` get a browse-only picker: the field filters the listing or
+//          browses to a typed path.
 // Layer: Web UI. Reads go through `filesystem.browse` and the project-copy reads in
 //        `nodePathQueries.ts`; the selection is controlled by the dialog that hosts it.
 
@@ -63,6 +64,7 @@ import { filterBrowseEntries } from "../CommandPalette.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { getEnvironmentBrowsePlatform } from "./addProjectSources";
@@ -70,8 +72,10 @@ import { HighlightedText, highlightMatch } from "./HighlightedText";
 import { NodePathText } from "./NodePathText";
 import {
   buildFolderCrumbs,
+  buildFolderDrives,
   buildFolderPlaces,
   describeFolderSelection,
+  folderDriveOf,
   folderSearchNote,
   folderSelectionStatusKey,
   folderStatusPath,
@@ -79,6 +83,7 @@ import {
   nodePathLeaf,
   resolveFolderDestination,
   type FolderCrumb,
+  type FolderDrive,
   type FolderPickerMode,
   type FolderSelectionStatus,
 } from "@ryco/client-runtime/projectCopy/folderPicker";
@@ -568,10 +573,18 @@ export function FolderPicker(props: FolderPickerProps) {
   const large = props.size === "large";
   const osLabel = nodeOsLabel(platformOs);
   const places = buildFolderPlaces(hintsData, startDirectory);
-  const crumbs =
+  const drives = buildFolderDrives(hintsData);
+  const currentDrive =
+    folderDriveOf(listedDirectory ?? browsedDirectory) ?? folderDriveOf(homeDirectory);
+  const allCrumbs =
     listedDirectory !== null || browsedDirectory !== null
       ? buildFolderCrumbs(listedDirectory ?? browsedDirectory ?? "~", { homeDirectory, accessRoot })
       : [];
+  // The drive switcher stands in for a drive's root crumb.
+  const crumbs =
+    drives.length > 0
+      ? allCrumbs.filter((crumb) => !(crumb.isRoot && folderDriveOf(crumb.path) !== null))
+      : allCrumbs;
   const placeholder = searchable
     ? `Search folders on ${nodeLabel}, e.g. “tap” or “/srv”`
     : `Filter this folder, or type a path on ${nodeLabel}`;
@@ -836,6 +849,28 @@ export function FolderPicker(props: FolderPickerProps) {
               </button>
             ))
           )}
+          {drives.length > 0 ? (
+            <>
+              <SectionLabel>Drives</SectionLabel>
+              {drives.map((drive) => (
+                <button
+                  key={drive.path}
+                  type="button"
+                  title={drive.path}
+                  aria-current={
+                    listedPath !== null && isSameFilesystemPath(drive.path, listedPath)
+                      ? "location"
+                      : undefined
+                  }
+                  className={placeClass}
+                  onClick={() => navigate(drive.path)}
+                >
+                  <DriveGlyph />
+                  <span className="truncate">{drive.label}</span>
+                </button>
+              ))}
+            </>
+          ) : null}
           {copy && repositoryPlaces.length > 0 ? (
             <>
               <SectionLabel>Git repos</SectionLabel>
@@ -883,6 +918,9 @@ export function FolderPicker(props: FolderPickerProps) {
               <ChevronUpIcon aria-hidden className="size-3.5" />
             </button>
             <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+            {drives.length > 0 ? (
+              <DriveSwitcher drives={drives} current={currentDrive} onNavigate={navigate} />
+            ) : null}
             <FolderCrumbs crumbs={crumbs} onNavigate={navigate} />
             {browse.isFetching && browse.data !== null ? (
               <Spinner className="ms-1 size-3 shrink-0" />
@@ -1080,6 +1118,64 @@ function FolderStatusIcon(props: { readonly status: FolderSelectionStatus }) {
     default:
       return <FolderOpenIcon />;
   }
+}
+
+/** A drive, drawn here so the picker's chunk carries no icon other surfaces share. */
+function DriveGlyph(props: { readonly className?: string }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn("shrink-0", props.className)}
+    >
+      <path d="M3 14h18" />
+      <path d="M5.5 6.5 3 14v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4l-2.5-7.5A2 2 0 0 0 16.6 5H7.4a2 2 0 0 0-1.9 1.5Z" />
+      <path d="M7 17h.01" />
+      <path d="M11 17h.01" />
+    </svg>
+  );
+}
+
+/**
+ * The listed folder's drive on a Windows node, opening a menu of the node's drives. Unlike
+ * Places it shows at every width, so a narrow dialog can change drives too.
+ */
+function DriveSwitcher(props: {
+  readonly drives: ReadonlyArray<FolderDrive>;
+  readonly current: string | null;
+  readonly onNavigate: (path: string) => void;
+}) {
+  const { drives, current } = props;
+  return (
+    <Menu>
+      <MenuTrigger
+        aria-label={current ? `Drive ${current}, change drive` : "Change drive"}
+        title="Change drive"
+        className="flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 font-mono text-[11.5px] text-muted-foreground outline-none transition-colors duration-(--app-motion-duration-chip) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent data-popup-open:text-foreground"
+      >
+        <DriveGlyph className="size-3.5" />
+        {current ?? "Drives"}
+        <ChevronRightIcon aria-hidden className="size-3 rotate-90 opacity-60" />
+      </MenuTrigger>
+      <MenuPopup align="start">
+        {drives.map((drive) => (
+          <MenuItem
+            key={drive.path}
+            className={cn("font-mono", drive.label === current && "font-medium")}
+            onClick={() => props.onNavigate(drive.path)}
+          >
+            <DriveGlyph />
+            {drive.label}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
 }
 
 /** The listed folder's crumbs; the row keeps its end (the current folder) in view. */

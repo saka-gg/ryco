@@ -16,10 +16,12 @@ import { isMacPlatform, isWindowsPlatform } from "../../lib/utils";
 import { preloadableLazy, useLazyComponentReady } from "../../lib/preloadableLazy";
 import {
   AndroidStudioIcon,
+  CommandPromptIcon,
   ExplorerIcon,
   FinderIcon,
   NovaIcon,
   PositronIcon,
+  PowerShellIcon,
   SublimeTextIcon,
   TerminalAppIcon,
   WindowsTerminalIcon,
@@ -77,6 +79,8 @@ export const EDITOR_ICONS = {
   rustrover: lazyIcon(loadJetBrainsIcons, (icons) => icons.RustRoverIcon),
   webstorm: lazyIcon(loadJetBrainsIcons, (icons) => icons.WebStormIcon),
   terminal: TerminalIcon,
+  powershell: PowerShellIcon,
+  "command-prompt": CommandPromptIcon,
   "file-manager": FolderClosedIcon,
 } satisfies Record<EditorId, Icon>;
 

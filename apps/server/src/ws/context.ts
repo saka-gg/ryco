@@ -1294,6 +1294,16 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       const auth = yield* serverAuth.getDescriptor();
       const localMetrics = yield* loadDiagnosticsMetrics;
       const chats = Option.isSome(chatFolders) ? yield* chatFolders.value.capability : undefined;
+      // Only Windows offers a choice of shells; the scan's module loads on its first config read.
+      const terminalShells =
+        process.platform === "win32"
+          ? yield* Effect.tryPromise(() => import("../terminal/terminalShellProfiles.ts")).pipe(
+              Effect.map((module) =>
+                module.terminalShellsCapability(module.readTerminalShellProfiles()),
+              ),
+              Effect.orElseSucceed(() => undefined),
+            )
+          : undefined;
 
       const lastEventLoopStall = readNoticeableStall(Date.now());
       return {
@@ -1313,6 +1323,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
         issues: keybindingsConfig.issues,
         providers,
         availableEditors: resolveAvailableEditors(),
+        ...(terminalShells !== undefined ? { terminalShells } : {}),
         observability: {
           logsDirectoryPath: config.logsDir,
           localTracingEnabled: true,

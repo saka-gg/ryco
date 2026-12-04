@@ -92,6 +92,8 @@ export const PROJECT_COPY_TITLE_MAX_CHARS = 500;
 /** The follow-up setup thread's title, as an Agent Control thread title. */
 export const PROJECT_COPY_THREAD_TITLE_MAX_CHARS = 200;
 export const PROJECT_COPY_MAX_CODE_ROOTS = 8;
+/** Drive letters A to Z. */
+export const NODE_MAX_DRIVES = 26;
 /** Snapshot `outputTail`: clone progress and setup output, at most 16 KiB. */
 export const PROJECT_IMPORT_OUTPUT_TAIL_MAX_BYTES = 16 * 1024;
 /** `projects.listImports` returns at most this many recent jobs, newest first. */
@@ -194,6 +196,14 @@ export const NodePathHints = Schema.Struct({
   /** Existing directories only, best first. */
   codeRoots: Schema.Array(NodeCodeRoot).check(Schema.isMaxLength(PROJECT_COPY_MAX_CODE_ROOTS)),
   workspaceAccessRoot: Schema.NullOr(TrimmedNonEmptyString),
+  /**
+   * A Windows node's drive roots that answer (`C:\`, `D:\`, a mapped `Z:\`), in letter order, so
+   * a picker can browse every drive. Absent on other platforms, when browsing is restricted to
+   * the access root, and on older nodes.
+   */
+  drives: Schema.optionalKey(
+    Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(NODE_MAX_DRIVES)),
+  ),
 });
 export type NodePathHints = typeof NodePathHints.Type;
 

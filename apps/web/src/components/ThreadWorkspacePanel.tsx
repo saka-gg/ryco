@@ -118,7 +118,12 @@ import {
   createThreadStructureSelectorByRef,
   createWorktreeSelector,
 } from "../storeSelectors";
-import { selectThreadTerminalState, useTerminalStateStore } from "../terminalStateStore";
+import { useEnvironmentTerminalShells } from "../hooks/useEnvironmentTerminalShells";
+import {
+  selectThreadTerminalShell,
+  selectThreadTerminalState,
+  useTerminalStateStore,
+} from "../terminalStateStore";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { useComposerHandleContext } from "../composerHandleContext";
@@ -556,6 +561,8 @@ function WorkspaceTerminalPanel() {
     [projectCwd, terminalLaunchContext, worktreePath],
   );
   const activeTerminalId = terminalState.activeTerminalId;
+  const activeTerminalShell = selectThreadTerminalShell(terminalState, activeTerminalId);
+  const terminalShells = useEnvironmentTerminalShells(threadRef?.environmentId);
   const paneFocused = usePaneFocus();
 
   // Opening the terminal tab (click, shortcut, link) starts the PTY while the
@@ -569,8 +576,9 @@ function WorkspaceTerminalPanel() {
       terminalId: activeTerminalId,
       launch,
       layout: "panel",
+      shell: activeTerminalShell,
     });
-  }, [activeTerminalId, launch, paneFocused, threadRef]);
+  }, [activeTerminalId, activeTerminalShell, launch, paneFocused, threadRef]);
   const terminalShortcutLabelOptions = useMemo(
     () => ({
       context: {
@@ -611,12 +619,15 @@ function WorkspaceTerminalPanel() {
     bumpFocusRequestId();
   }, [bumpFocusRequestId, storeSetTerminalOpen, storeSplitTerminal, threadRef]);
 
-  const createNewTerminal = useCallback(() => {
-    if (!threadRef) return;
-    storeNewTerminal(threadRef, `terminal-${randomUUID()}`);
-    storeSetTerminalOpen(threadRef, false);
-    bumpFocusRequestId();
-  }, [bumpFocusRequestId, storeNewTerminal, storeSetTerminalOpen, threadRef]);
+  const createNewTerminal = useCallback(
+    (shell?: string) => {
+      if (!threadRef) return;
+      storeNewTerminal(threadRef, `terminal-${randomUUID()}`, shell);
+      storeSetTerminalOpen(threadRef, false);
+      bumpFocusRequestId();
+    },
+    [bumpFocusRequestId, storeNewTerminal, storeSetTerminalOpen, threadRef],
+  );
 
   const activateTerminal = useCallback(
     (terminalId: string) => {
@@ -700,6 +711,8 @@ function WorkspaceTerminalPanel() {
         terminalGroups={terminalState.terminalGroups}
         activeTerminalGroupId={terminalState.activeTerminalGroupId}
         focusRequestId={focusRequestId}
+        terminalShells={terminalState.terminalShells}
+        shells={terminalShells}
         onSplitTerminal={splitTerminal}
         onNewTerminal={createNewTerminal}
         splitShortcutLabel={splitShortcutLabel ?? undefined}

@@ -137,6 +137,27 @@ export function buildFolderPlaces(
   return places;
 }
 
+export interface FolderDrive {
+  /** The drive's root, as the node lists it ("D:\\"). */
+  readonly path: string;
+  /** "D:" */
+  readonly label: string;
+}
+
+/** A Windows node's drives, from its path hints; none elsewhere and on older nodes. */
+export function buildFolderDrives(hints: Pick<NodePathHints, "drives"> | null): FolderDrive[] {
+  return (hints?.drives ?? []).flatMap((root) => {
+    const letter = /^([A-Za-z]):/u.exec(root)?.[1];
+    return letter ? [{ path: root, label: `${letter.toUpperCase()}:` }] : [];
+  });
+}
+
+/** The drive a Windows path is on ("d:\\x" → "D:"); null for any other path. */
+export function folderDriveOf(path: string | null | undefined): string | null {
+  const letter = path ? /^([A-Za-z]):(?:[\\/]|$)/u.exec(path)?.[1] : undefined;
+  return letter ? `${letter.toUpperCase()}:` : null;
+}
+
 /** The folder a mode's selection points at: the child folder for `parent`, else the selection. */
 export function resolveFolderDestination(
   mode: FolderPickerMode,

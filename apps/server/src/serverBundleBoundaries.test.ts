@@ -923,7 +923,12 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // missed Agent Control, the turn-start restart check the reactor and the prewarm claim run
     // for drivers that take MCP servers only at a start, and Claude's live attach through
     // `setMcpServers` with its connection check.
-    expect(bytes).toBeLessThan(7_356_500);
+    // 7.361 MB on 2026-12-02 for Windows drives and shells (measured 7.360151 MB, +4.7 KB over
+    // 7.355482 MB): the node path hints' drive list, the PowerShell and Command Prompt launchers
+    // with their console start, the terminal shell schemas in the server config and terminal
+    // RPCs, and the terminal manager's per-session shell. The drive probe and the shell profile
+    // scan load through import().
+    expect(bytes).toBeLessThan(7_361_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.

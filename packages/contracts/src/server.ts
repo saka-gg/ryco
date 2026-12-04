@@ -14,11 +14,12 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { KeybindingRule, KeybindingsConfig, ResolvedKeybindingsConfig } from "./keybindings.ts";
-import { EditorId } from "./editor.ts";
+import { AvailableEditors } from "./editor.ts";
 import { ModelCapabilities } from "./model.ts";
 import { NodeBrowserCapability } from "./nodeBrowser.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { ServerSettings } from "./settings.ts";
+import { TerminalShells } from "./terminal.ts";
 
 const KeybindingsMalformedConfigIssue = Schema.Struct({
   kind: Schema.Literal("keybindings.malformed-config"),
@@ -442,7 +443,9 @@ export const ServerConfig = Schema.Struct({
   keybindings: ResolvedKeybindingsConfig,
   issues: ServerConfigIssues,
   providers: ServerProviders,
-  availableEditors: Schema.Array(EditorId),
+  availableEditors: AvailableEditors,
+  /** The shells terminals can start in; absent where the node offers no choice, and on older nodes. */
+  terminalShells: Schema.optionalKey(TerminalShells),
   observability: ServerObservability,
   settings: ServerSettings,
 });

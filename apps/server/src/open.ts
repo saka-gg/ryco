@@ -12,6 +12,8 @@ import { EDITORS, OpenError, type EditorId } from "@ryco/contracts";
 import { isCommandAvailable, type CommandAvailabilityOptions } from "@ryco/shared/shell";
 import { Context, Effect, Layer } from "effect";
 
+import { encodePowerShellCommand, quotePowerShellLiteral } from "./terminal/terminalShell.ts";
+
 // ==============================
 // Definitions
 // ==============================
@@ -27,6 +29,13 @@ export interface OpenInEditorInput {
 interface EditorLaunch {
   readonly command: string;
   readonly args: ReadonlyArray<string>;
+  /** The folder the program starts in; the server's own when absent. */
+  readonly cwd?: string;
+  /**
+   * Windows console programs only: start in a console window of their own. A detached child
+   * gets no console at all, so the launch goes through `start`, which opens one.
+   */
+  readonly newConsole?: boolean;
 }
 
 const TARGET_WITH_POSITION_PATTERN = /^(.*?):(\d+)(?::(\d+))?$/;
@@ -247,6 +256,49 @@ function resolveTerminalLaunch(
   return null;
 }
 
+/**
+ * A PowerShell window in `cwd`: PowerShell 7 (`pwsh`) when installed, else Windows PowerShell.
+ * The folder is set by the script rather than the process: `cmd.exe`, which `start` runs in,
+ * cannot stand in a UNC folder, and the encoded script never passes through its parser.
+ */
+function resolvePowerShellLaunch(
+  cwd: string,
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  requireAvailable: boolean,
+): EditorLaunch | null {
+  if (platform !== "win32") return null;
+  const command =
+    resolveAvailableCommand(["pwsh.exe", "powershell.exe"], { platform, env }) ??
+    (requireAvailable ? null : "powershell.exe");
+  if (command === null) return null;
+  return {
+    command,
+    args: [
+      "-NoLogo",
+      "-NoExit",
+      "-EncodedCommand",
+      encodePowerShellCommand(`Set-Location -LiteralPath ${quotePowerShellLiteral(cwd)}`),
+    ],
+    cwd,
+    newConsole: true,
+  };
+}
+
+/** A Command Prompt window in `cwd` (a UNC folder leaves it in its default one). */
+function resolveCommandPromptLaunch(
+  cwd: string,
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  requireAvailable: boolean,
+): EditorLaunch | null {
+  if (platform !== "win32") return null;
+  const command =
+    resolveAvailableCommand(["cmd.exe"], { platform, env }) ??
+    (requireAvailable ? null : "cmd.exe");
+  return command === null ? null : { command, args: [], cwd, newConsole: true };
+}
+
 function resolvePlatformEditorLaunch(
   editor: (typeof EDITORS)[number],
   cwd: string,
@@ -256,8 +308,13 @@ function resolvePlatformEditorLaunch(
   requireAvailable = true,
 ): EditorLaunch | null {
   if (!("platformLauncher" in editor)) return null;
-  if (editor.platformLauncher === "terminal") {
-    return resolveTerminalLaunch(cwd, platform, env, options);
+  switch (editor.platformLauncher) {
+    case "terminal":
+      return resolveTerminalLaunch(cwd, platform, env, options);
+    case "powershell":
+      return resolvePowerShellLaunch(cwd, platform, env, requireAvailable);
+    case "command-prompt":
+      return resolveCommandPromptLaunch(cwd, platform, env, requireAvailable);
   }
 
   const command = fileManagerCommandForPlatform(platform);
@@ -423,12 +480,18 @@ export const launchDetached = (launch: EditorLaunch) =>
       let child;
       try {
         const spawnCommand = process.platform === "win32" ? "cmd.exe" : launch.command;
+        // `start "" <program>` opens a console window; the empty argument is its title.
         const spawnArgs =
-          process.platform === "win32" ? ["/c", launch.command, ...launch.args] : [...launch.args];
+          process.platform !== "win32"
+            ? [...launch.args]
+            : launch.newConsole
+              ? ["/d", "/c", "start", "", launch.command, ...launch.args]
+              : ["/c", launch.command, ...launch.args];
         child = spawn(spawnCommand, spawnArgs, {
           detached: true,
           stdio: "ignore",
           shell: false,
+          ...(launch.cwd === undefined ? {} : { cwd: launch.cwd }),
         });
       } catch (error) {
         return resume(
