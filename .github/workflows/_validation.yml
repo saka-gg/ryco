@@ -461,9 +461,10 @@ jobs:
       # mirror stalls often enough (1 shard in 13, up to 4.5 minutes) that some
       # shard of most runs waited on it, and the slowest shard sets CI's wall
       # time. Keep the downloaded packages next to the browser builds and
-      # install them with dpkg instead. The key carries the runner image too,
-      # since the image decides which packages are still missing; the prefix
-      # fallback is safe because a set dpkg cannot install falls back to apt.
+      # install them from that set instead. The key carries the runner image
+      # too, since the image decides which packages are still missing; the
+      # prefix fallback is safe because a set apt cannot install as is falls
+      # back to the mirror.
       - name: Restore Playwright system packages
         if: ${{ steps.scope.outputs.browser == 'true' }}
         id: playwright-debs
@@ -486,7 +487,15 @@ jobs:
         run: |
           shopt -s nullglob
           cached=("$DEBS"/*.deb)
-          if [ "${#cached[@]}" -gt 0 ] && sudo dpkg --install "${cached[@]}"; then
+          # apt, not `dpkg --install`: apt orders the set (Breaks included) and
+          # checks it fits this image before it touches anything, and
+          # --no-download keeps it off the mirror. A set restored from an older
+          # image fails here cleanly. `dpkg --install` had unpacked such a set
+          # file by file, stopped on `libasound2-data` breaking the installed
+          # `libasound2t64`, and left dpkg half done, so every apt retry
+          # below failed too (exit 100).
+          if [ "${#cached[@]}" -gt 0 ] && sudo DEBIAN_FRONTEND=noninteractive \
+            apt-get install --yes --no-download --no-install-recommends "${cached[@]}"; then
             echo "Installed ${#cached[@]} cached system packages."
             with_deps=false
             install=(bun run --cwd apps/web playwright install chromium)
@@ -495,6 +504,9 @@ jobs:
             # this install downloads, and make sure apt keeps it.
             with_deps=true
             install=(bun run --cwd apps/web test:browser:install)
+            # Finish anything an earlier install left half configured, so apt
+            # starts from a consistent dpkg state.
+            sudo dpkg --configure --pending || true
             echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99-keep-downloads > /dev/null
             sudo apt-get clean
           fi

@@ -111,10 +111,11 @@ web uses resolves to `src` under the ESM `import` condition, so neither the
 
 Each shard caches the Chromium build and, separately, the system packages
 Playwright's `--with-deps` installs with apt (a few fonts). A warm shard installs
-those with `dpkg` and never contacts the Ubuntu mirror, whose stalls used to add
-up to minutes to one shard of many runs. The package cache is keyed by the
-Playwright version and the runner image; a set `dpkg` cannot install falls back
-to the apt path.
+those with `apt-get --no-download` and never contacts the Ubuntu mirror, whose
+stalls used to add up to minutes to one shard of many runs. The package cache is keyed by the
+Playwright version and the runner image; a set restored from another image that
+apt cannot install as is fails before it changes anything and falls back to the
+apt path.
 
 ## Affected scoping and caching
 
