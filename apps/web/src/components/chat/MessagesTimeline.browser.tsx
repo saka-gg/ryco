@@ -155,6 +155,7 @@ import {
   QUOTE_SOURCE_HIGHLIGHT_NAME,
   QUOTE_SOURCE_JUMP_TIMEOUT_MS,
 } from "./useQuoteSourceHighlight";
+import { readHtmlRenderFramePageForTests } from "./HtmlRenderDocument";
 
 const THINKING_ENTRIES = [
   {
@@ -2140,7 +2141,13 @@ describe("MessagesTimeline", () => {
           );
           expect(document.querySelector('[data-timeline-row-kind="html-render"]')).toBeNull();
           await expect.element(page.getByRole("dialog")).toBeVisible();
-          expect(page.getByRole("dialog").element().querySelector("iframe")?.srcdoc).toBe(pageHtml);
+          await vi.waitFor(() =>
+            expect(
+              readHtmlRenderFramePageForTests(
+                page.getByRole("dialog").element().querySelector("iframe"),
+              ),
+            ).toBe(pageHtml),
+          );
           await page.getByRole("button", { name: "Close", exact: true }).click();
           await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
         } finally {
@@ -2340,7 +2347,7 @@ describe("MessagesTimeline", () => {
           await expect.element(dialog).toBeVisible();
           const frame = dialog.element().querySelector("iframe")!;
           expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
-          expect(frame.srcdoc).toBe(pageHtml);
+          await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(frame)).toBe(pageHtml));
           await page.getByRole("button", { name: "Close", exact: true }).click();
           await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
         } finally {

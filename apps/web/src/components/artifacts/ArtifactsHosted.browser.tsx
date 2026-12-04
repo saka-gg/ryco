@@ -59,6 +59,7 @@ import {
 } from "../chat/useWorkspaceHtmlRender";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { __resetEarlierThreadArtifactsForTests } from "./useEarlierThreadArtifacts";
+import { readHtmlRenderFramePageForTests } from "../chat/HtmlRenderDocument";
 
 const ENVIRONMENT_ID = EnvironmentId.make("env_hostedartifactsaaaaaa");
 const THREAD_ID = ThreadId.make("thread-hosted-artifacts");
@@ -361,7 +362,9 @@ describe("artifacts in the hosted app", () => {
     expect(stored[PAGE_MESSAGE_ID]!.attachments?.[0]).not.toHaveProperty("previewUrl");
 
     // Thread: the page loads inline, through the attachments RPC.
-    await vi.waitFor(() => expect(frameIn(thread)?.srcdoc).toBe(PAGE), { timeout: 10_000 });
+    await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(frameIn(thread))).toBe(PAGE), {
+      timeout: 10_000,
+    });
     expect(frameIn(thread)!.title).toBe(TITLE);
     expect(readChunk).toHaveBeenCalledWith({
       threadId: THREAD_ID,
@@ -378,7 +381,9 @@ describe("artifacts in the hosted app", () => {
     expect(card.element().querySelector("img")?.getAttribute("src")).toBe(THUMBNAIL);
 
     // Page tab: the same page, from memory or the RPC, at full size.
-    await vi.waitFor(() => expect(frameIn(pageTab)?.srcdoc).toBe(PAGE), { timeout: 10_000 });
+    await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(frameIn(pageTab))).toBe(PAGE), {
+      timeout: 10_000,
+    });
     await expect.element(pageTab.getByRole("heading", { name: TITLE })).toBeInTheDocument();
 
     // The image shows by itself, its preview asked for over the RPC (this node
@@ -404,7 +409,11 @@ describe("artifacts in the hosted app", () => {
     await thread.getByRole("button", { name: "Open full size" }).click();
     const fullSize = page.getByRole("dialog");
     await expect.element(fullSize).toBeVisible();
-    await vi.waitFor(() => expect(fullSize.element().querySelector("iframe")?.srcdoc).toBe(PAGE));
+    await vi.waitFor(() =>
+      expect(readHtmlRenderFramePageForTests(fullSize.element().querySelector("iframe"))).toBe(
+        PAGE,
+      ),
+    );
   });
 
   it("after a reload, waits for the live thread instead of calling its artifacts gone", async () => {
@@ -450,8 +459,12 @@ describe("artifacts in the hosted app", () => {
     openSocket();
     useStore.getState().syncServerThreadWindow(live, ENVIRONMENT_ID);
     await expect.element(artifacts.getByRole("button", { name: `Open ${TITLE}` })).toBeVisible();
-    await vi.waitFor(() => expect(frameIn(pageTab)?.srcdoc).toBe(PAGE), { timeout: 10_000 });
-    await vi.waitFor(() => expect(frameIn(thread)?.srcdoc).toBe(PAGE), { timeout: 10_000 });
+    await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(frameIn(pageTab))).toBe(PAGE), {
+      timeout: 10_000,
+    });
+    await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(frameIn(thread))).toBe(PAGE), {
+      timeout: 10_000,
+    });
   });
 
   it("while the node is not connected, says a page or image cannot load, then loads it once connected", async () => {
@@ -468,8 +481,12 @@ describe("artifacts in the hosted app", () => {
     // The connection opens: pages retry by themselves, the image on request.
     connectNode();
     openSocket();
-    await vi.waitFor(() => expect(frameIn(thread)?.srcdoc).toBe(PAGE), { timeout: 10_000 });
-    await vi.waitFor(() => expect(frameIn(pageTab)?.srcdoc).toBe(PAGE), { timeout: 10_000 });
+    await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(frameIn(thread))).toBe(PAGE), {
+      timeout: 10_000,
+    });
+    await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(frameIn(pageTab))).toBe(PAGE), {
+      timeout: 10_000,
+    });
     await artifacts.getByRole("button", { name: /^chart\.png/ }).click();
     await expect.element(artifacts.getByRole("img", { name: "chart.png" })).toBeVisible();
   });
@@ -527,6 +544,8 @@ describe("artifacts in the hosted app", () => {
     });
 
     // The page tab finds the older page on its own and loads it.
-    await vi.waitFor(() => expect(frameIn(pageTab)?.srcdoc).toBe(PAGE), { timeout: 10_000 });
+    await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(frameIn(pageTab))).toBe(PAGE), {
+      timeout: 10_000,
+    });
   });
 });

@@ -27,6 +27,8 @@ import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { useHtmlRenderMessages } from "./HtmlRenderMessageConfirmation";
 import { __resetHtmlRenderMessagesForTests } from "./htmlRenderMessages";
 import { __resetHtmlRenderSourceCacheForTests } from "./useHtmlRenderSource";
+import { HTML_RENDER_FRAME_FILE } from "@ryco/shared/htmlRenderFrame";
+import { readHtmlRenderFramePageForTests } from "./HtmlRenderDocument";
 
 const environmentId = EnvironmentId.make("env");
 const threadId = ThreadId.make("thread");
@@ -115,7 +117,12 @@ const frameElement = () => frameBox().querySelector("iframe")!;
 function collectPageMessages() {
   const messages: unknown[] = [];
   const listener = (event: MessageEvent) => {
-    if (event.source !== null && event.source === frameElement()?.contentWindow) {
+    // A frame can still post once its test has unmounted it.
+    const frame = document.querySelector("[data-html-render-frame] iframe");
+    if (
+      event.source !== null &&
+      event.source === (frame as HTMLIFrameElement | null)?.contentWindow
+    ) {
       messages.push(event.data);
     }
   };
@@ -154,8 +161,12 @@ it("auto-loads the page into an exactly sandboxed srcdoc frame that paints with 
   const iframe = frameElement();
   expect(readChunk).toHaveBeenCalledWith({ threadId, messageId, attachmentId, offset: 0 });
   expect(iframe.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
-  expect(iframe.hasAttribute("src")).toBe(false);
-  expect(iframe.srcdoc).toBe(new TextDecoder().decode(bytes));
+  // The page runs in the app's frame document, which asks for it; it is never a URL.
+  expect(iframe.getAttribute("src")).toBe(`/${HTML_RENDER_FRAME_FILE}`);
+  expect(iframe.hasAttribute("srcdoc")).toBe(false);
+  await vi.waitFor(() =>
+    expect(readHtmlRenderFramePageForTests(iframe)).toBe(new TextDecoder().decode(bytes)),
+  );
   expect(iframe.getAttribute("referrerpolicy")).toBe("no-referrer");
   expect(iframe.title).toBe("Chart");
   expect(iframe.name.startsWith("ryco-theme:")).toBe(true);
@@ -399,7 +410,7 @@ it("swaps an older build's bootstrap in a stored page for this build's", async (
   const page$ = collectPageMessages();
   const screen = await renderFrame(bytes);
   await vi.waitFor(() => expect(frameElement()).toBeTruthy());
-  expect(frameElement().srcdoc).toBe(current);
+  await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(frameElement())).toBe(current));
   await vi.waitFor(() =>
     expect(page$.messages).toContainEqual({ probe: "bootstrap", old: false, current: true }),
   );
@@ -495,7 +506,9 @@ it("expands to a full-size dialog with source and download, then closes", async 
   await expect.element(dialog.getByText("Chart", { exact: true })).toBeVisible();
   const fullSize = dialog.element().querySelector("iframe")!;
   expect(fullSize.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
-  expect(fullSize.srcdoc).toBe(new TextDecoder().decode(bytes));
+  await vi.waitFor(() =>
+    expect(readHtmlRenderFramePageForTests(fullSize)).toBe(new TextDecoder().decode(bytes)),
+  );
 
   await dialog.getByRole("button", { name: "Source" }).click();
   const source = dialog.element().querySelector("pre")!;

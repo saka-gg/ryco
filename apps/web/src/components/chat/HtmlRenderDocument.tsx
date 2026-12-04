@@ -13,6 +13,11 @@ import {
   type HtmlRenderTheme,
   type HtmlRenderZoomRequest,
 } from "@ryco/shared/htmlRender";
+import {
+  HTML_RENDER_FRAME_FILE,
+  htmlRenderFrameDocumentMessage,
+  isHtmlRenderFrameReady,
+} from "@ryco/shared/htmlRenderFrame";
 import type { HtmlRenderContentWidth } from "@ryco/shared/htmlRenderZoom";
 import {
   memo,
@@ -28,18 +33,35 @@ import { cn } from "~/lib/utils";
 import { useHtmlRenderTheme } from "~/themes/htmlRenderTheme";
 import { createHtmlRenderFrameFocus, type HtmlRenderPageMessageSender } from "./htmlRenderMessages";
 
+/**
+ * The frame document every page runs in, on the app's own origin: it carries
+ * its own policy, where a srcdoc frame would inherit the app's (the hosted
+ * Hub's refuses every script but its own). See `@ryco/shared/htmlRenderFrame`.
+ */
+const HTML_RENDER_FRAME_URL = `${import.meta.env.BASE_URL}${HTML_RENDER_FRAME_FILE}`;
+
+// The page each frame was last handed, for tests: its document is out of reach.
+const deliveredPages = new WeakMap<HTMLIFrameElement, string>();
+
+/** The page a render frame was handed, once its frame document asked for it. */
+export function readHtmlRenderFramePageForTests(
+  frame: Element | null | undefined,
+): string | undefined {
+  return frame instanceof HTMLIFrameElement ? deliveredPages.get(frame) : undefined;
+}
+
 /** Posts a theme to the frame's running page. */
 function postTheme(frame: HTMLIFrameElement, theme: HtmlRenderTheme) {
   frame.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
 }
 
 /**
- * An agent's HTML render in the app theme. The page runs from `srcdoc` in a
- * sandbox without `allow-same-origin`, so its origin is opaque: it cannot
- * reach the app's session, storage or DOM, and it is never a URL a reader
- * could open outside the sandbox. A srcdoc page has no URL fragment, so it
- * reads its first theme from the frame's name before first paint, then
- * follows the theme messages posted to its bootstrap.
+ * An agent's HTML render in the app theme. The page runs in the static frame
+ * document, which asks for it once loaded (and again whenever the page reloads
+ * itself), in a sandbox without `allow-same-origin`, so its origin is opaque:
+ * it cannot reach the app's session, storage or DOM, and the page is never at
+ * a URL a reader could open. It reads its first theme from the frame's name
+ * before first paint, then follows the theme messages posted to its bootstrap.
  */
 export const HtmlRenderDocument = memo(function HtmlRenderDocument(props: {
   readonly html: string;
@@ -75,7 +97,7 @@ export const HtmlRenderDocument = memo(function HtmlRenderDocument(props: {
 }) {
   const theme = useHtmlRenderTheme();
   const frameRef = useRef<HTMLIFrameElement>(null);
-  // A new srcdoc or name would reload the page, so both keep their first value
+  // A new page or name would reload the frame, so both keep their first value
   // for the frame's lifetime; later themes arrive as messages.
   const [initial] = useState(() => ({
     html: props.html,
@@ -85,6 +107,26 @@ export const HtmlRenderDocument = memo(function HtmlRenderDocument(props: {
     }),
   }));
   const [loaded, setLoaded] = useState(false);
+  // Whether the frame holds the page rather than the empty frame document,
+  // whose own load must not show the frame (or count as the page reloading).
+  const holdsPage = useRef(false);
+
+  // The frame document asks for its page as it loads, before its `load`
+  // event, so the listener is in from the commit that inserts the frame.
+  useLayoutEffect(() => {
+    const deliver = (event: MessageEvent) => {
+      const frame = frameRef.current;
+      if (frame === null || event.source !== frame.contentWindow) return;
+      if (!isHtmlRenderFrameReady(event.data)) return;
+      // Its origin is opaque, so only "*" reaches it; the source check above
+      // is what pins the message to this frame's own window.
+      frame.contentWindow?.postMessage(htmlRenderFrameDocumentMessage(initial.html), "*");
+      deliveredPages.set(frame, initial.html);
+      holdsPage.current = true;
+    };
+    window.addEventListener("message", deliver);
+    return () => window.removeEventListener("message", deliver);
+  }, [initial.html]);
 
   // Runs once the page is in (covering a theme that changed while it loaded)
   // and on every later change.
@@ -234,7 +276,7 @@ export const HtmlRenderDocument = memo(function HtmlRenderDocument(props: {
   return (
     <iframe
       ref={frameRef}
-      srcDoc={initial.html}
+      src={HTML_RENDER_FRAME_URL}
       name={initial.name}
       title={props.title}
       // Never allow-same-origin, allow-popups, allow-modals or top navigation:
@@ -242,6 +284,8 @@ export const HtmlRenderDocument = memo(function HtmlRenderDocument(props: {
       sandbox="allow-scripts allow-forms"
       referrerPolicy="no-referrer"
       onLoad={(event) => {
+        // The empty frame document's load shows nothing yet.
+        if (!holdsPage.current) return;
         // The first load hands over the theme from the effect. A page can
         // reload itself (a replay button, a meta refresh); its bootstrap
         // paints with the last theme it applied, kept in the frame's name, so

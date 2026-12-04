@@ -1,4 +1,5 @@
 import { runInNewContext } from "node:vm";
+import { HTML_RENDER_FRAME_PATH } from "@ryco/shared/htmlRenderFrame";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   ACCOUNT_E2EE_DEVICES_PATH,
@@ -448,6 +449,7 @@ describe("hosted PWA build artifacts", () => {
       readonly url: string;
       readonly method?: string;
       readonly mode?: string;
+      readonly destination?: string;
       readonly headers?: Readonly<Record<string, string>>;
     }): Promise<"navigation" | "network-only" | "precache"> {
       const handlers = new Map<string, (event: unknown) => void>();
@@ -477,6 +479,7 @@ describe("hosted PWA build artifacts", () => {
         request: {
           method: input.method ?? "GET",
           mode: input.mode ?? "cors",
+          destination: input.destination ?? "",
           headers: new Headers(input.headers ?? {}),
           url: input.url,
         },
@@ -494,6 +497,19 @@ describe("hosted PWA build artifacts", () => {
 
     it("uses the static boot document only for same-origin document navigation", async () => {
       expect(await classify({ url: `${origin}/thread/1`, mode: "navigate" })).toBe("navigation");
+    });
+
+    it("never answers a frame's navigation with the boot document", async () => {
+      for (const destination of ["iframe", "frame"]) {
+        expect(
+          await classify({
+            url: `${origin}${HTML_RENDER_FRAME_PATH}`,
+            mode: "navigate",
+            destination,
+          }),
+          destination,
+        ).toBe("network-only");
+      }
     });
 
     it.each([
