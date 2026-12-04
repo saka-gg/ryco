@@ -25,6 +25,7 @@ export const PROVIDER_BINARIES: ReadonlyArray<{ readonly name: string; readonly 
     { name: "GitHub Copilot", binary: "copilot" },
     { name: "OpenCode", binary: "opencode" },
     { name: "Grok", binary: "grok" },
+    { name: "Antigravity", binary: "agy" },
   ];
 
 async function isExecutableOnPath(binary: string, searchPath: string): Promise<boolean> {

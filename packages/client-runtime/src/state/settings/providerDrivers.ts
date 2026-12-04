@@ -3,6 +3,7 @@ import { ProviderDriverKind } from "@ryco/contracts/provider-instance";
 import {
   ClaudeSettings,
   CodexSettings,
+  AntigravitySettings,
   CopilotSettings,
   CursorSettings,
   GrokSettings,
@@ -54,6 +55,12 @@ export const PROVIDER_DRIVER_DEFINITIONS: readonly ProviderDriverDefinition[] = 
     label: "Grok",
     badgeLabel: "Early Access",
     settingsSchema: GrokSettings,
+  },
+  {
+    value: ProviderDriverKind.make("antigravity"),
+    label: "Antigravity",
+    badgeLabel: "Early Access",
+    settingsSchema: AntigravitySettings,
   },
   {
     value: ProviderDriverKind.make("opencode"),

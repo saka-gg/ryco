@@ -21,6 +21,7 @@ export const PROVIDER_SIGN_IN_DRIVERS: ReadonlySet<string> = new Set([
   "claudeAgent",
   "cursor",
   "grok",
+  "antigravity",
   "opencode",
 ]);
 

@@ -7,6 +7,7 @@ import {
   ACPRegistryIcon,
   ClaudeAI,
   CursorIcon,
+  Gemini,
   GithubCopilotIcon,
   GrokIcon,
   type Icon,
@@ -22,6 +23,7 @@ export const PROVIDER_ICON_BY_PROVIDER: Partial<Record<ProviderDriverKind, Icon>
   [ProviderDriverKind.make("opencode")]: OpenCodeIcon,
   [ProviderDriverKind.make("cursor")]: CursorIcon,
   [ProviderDriverKind.make("grok")]: GrokIcon,
+  [ProviderDriverKind.make("antigravity")]: Gemini,
 };
 
 export type ModelEsque = {
