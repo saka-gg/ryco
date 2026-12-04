@@ -54,6 +54,10 @@ describe("planTerminalSignIn", () => {
       command: "grok",
       args: ["login", "--device-auth"],
     });
+    expect(launch(instance("antigravity", { enabled: true }))).toEqual({
+      command: "agy",
+      args: ["acp", "--login"],
+    });
     expect(launch(instance("opencode", { binaryPath: "/opt/opencode" }))).toEqual({
       command: "/opt/opencode",
       args: ["auth", "login"],
@@ -88,6 +92,8 @@ describe("planTerminalSignIn", () => {
     });
     // Cursor is off unless enabled, as in the registry.
     expect(planTerminalSignIn(instance("cursor"), NODE)).toEqual({ _tag: "disabled" });
+    // So is Antigravity: a signed-out `agy acp` would open Google's sign-in page.
+    expect(planTerminalSignIn(instance("antigravity"), NODE)).toEqual({ _tag: "disabled" });
   });
 
   it("refuses Claude for every credential it would use instead, naming it and never its value", () => {

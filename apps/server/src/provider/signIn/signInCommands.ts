@@ -11,6 +11,7 @@
  * @module signInCommands
  */
 import {
+  AntigravitySettings,
   ClaudeSettings,
   CursorSettings,
   GrokSettings,
@@ -20,10 +21,11 @@ import {
 import { claudeNonLoginCredentialSource } from "@ryco/shared/claudeCredentialVariables";
 import { Option, Schema } from "effect";
 
+import { ANTIGRAVITY_SIGN_IN_COMMAND_ARGS } from "../acp/AntigravityAcpSupport.ts";
 import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
 import { resolveInstanceEnabled } from "../providerInstanceConfig.ts";
 
-export type TerminalSignInDriver = "claudeAgent" | "cursor" | "grok" | "opencode";
+export type TerminalSignInDriver = "antigravity" | "claudeAgent" | "cursor" | "grok" | "opencode";
 
 export interface TerminalSignInLaunch {
   readonly driver: TerminalSignInDriver;
@@ -114,6 +116,20 @@ export const planTerminalSignIn = (
           driver: "grok",
           command: grok.binaryPath,
           args: ["login", "--device-auth"],
+          homePath: "",
+        }),
+        environment,
+      );
+    case "antigravity":
+      return plan(
+        instance,
+        Schema.decodeUnknownOption(AntigravitySettings)(instance.config ?? {}),
+        // The CLI's own ACP sign-in: it shows Google's link and reads the code the page gives,
+        // so it works on a remote node too. It keeps the login where `agy acp` sessions read it.
+        (antigravity) => ({
+          driver: "antigravity",
+          command: antigravity.binaryPath,
+          args: [...ANTIGRAVITY_SIGN_IN_COMMAND_ARGS],
           homePath: "",
         }),
         environment,
