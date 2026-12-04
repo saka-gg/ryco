@@ -32,6 +32,26 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.55",
+    date: "December 4, 2026",
+    dateTime: "2026-12-04",
+    summary:
+      "Pages and charts agents publish in a chat now show in the web app at app.ryco.space, and adding a provider instance without a label works again.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.55`,
+    highlights: [
+      {
+        title: "Agent pages in the web app",
+        summary:
+          "Charts, tables and other pages an agent shows in a chat came up blank or without their charts in the web app at app.ryco.space. They now render there as they do in the desktop app, with their scripts, chart libraries and images.",
+      },
+      {
+        title: "Instances without a label",
+        summary:
+          "Add instance did nothing when the optional Label was left empty. The instance now gets a name of its own, and a name that is already taken sends you back to the step where you can fix it.",
+      },
+    ],
+  },
+  {
     version: "0.1.54",
     date: "December 4, 2026",
     dateTime: "2026-12-04",
