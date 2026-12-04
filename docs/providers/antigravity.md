@@ -25,9 +25,14 @@ Then enable **Antigravity** in **Settings → Providers**. If `agy` is not on th
 
 ## Models and modes
 
-- Models come from your account (`session/new`), including Gemini and, when your plan includes
-  them, Claude and GPT models, each with its thinking level. **Antigravity default** keeps the
-  CLI's current model.
+- Models come from the CLI's signed-in account (`session/new`): Gemini and, when the plan includes
+  them, Claude and GPT models. Each model is listed once, with its **Thinking Level** (Low, Medium,
+  High, and Extra where the model offers it) as the model's effort option, as in the CLI's own
+  picker. **Antigravity default** keeps the model a new session starts on. A thread that stored a
+  model with its level in the id (`gemini-4-neon-high`, from Ryco 0.1.54) keeps running on that
+  model and level.
+- The list is the account's: when models are missing, check which Google account `agy` is signed
+  in to on that node, then refresh the provider.
 - The access mode picks Antigravity's session mode before every turn: **Approval required** runs in
   `default`, **Auto-accept edits** in `accept-edits`, **Auto** in `auto`, and plan turns in `plan`.
   **Full access** stays in `default` and Ryco approves each request once, so the CLI's own
