@@ -1,0 +1,44 @@
+<!doctype html>
+<!--
+  The frame every agent HTML page runs in (see @ryco/shared/htmlRenderFrame): it
+  asks its same-origin parent for the page and replaces itself with it, once.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (function () {
+        var p = window.parent;
+        if (p === window) return;
+        var o;
+        try {
+          o = new URL(location.href).origin;
+        } catch (e) {
+          return;
+        }
+        function r(e) {
+          var d = e.data;
+          if (
+            e.source !== p ||
+            e.origin !== o ||
+            !d ||
+            d.jsonrpc !== "2.0" ||
+            d.method !== "ui/notifications/sandbox-resource-ready" ||
+            !d.params ||
+            typeof d.params.html !== "string"
+          )
+            return;
+          window.removeEventListener("message", r);
+          document.open();
+          document.write(d.params.html);
+          document.close();
+        }
+        window.addEventListener("message", r);
+        p.postMessage({ jsonrpc: "2.0", method: "ui/notifications/sandbox-proxy-ready" }, "*");
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>

@@ -713,7 +713,7 @@ describe("MessagesTimeline", () => {
       );
     }
 
-    it("shows a render-only message as its page in a sandboxed srcdoc frame", async () => {
+    it("shows a render-only message as its page in the sandboxed frame document", async () => {
       const markup = await renderTimeline({
         id: "render",
         text: " ",
@@ -727,9 +727,11 @@ describe("MessagesTimeline", () => {
       expect(markup).not.toContain("allow-popups");
       expect(markup).toContain('referrerPolicy="no-referrer"');
       expect(markup).toContain('title="Chart"');
-      // The page travels as escaped srcdoc, never as a URL.
-      expect(markup).toContain('srcDoc="&lt;p id=&quot;chart&quot;&gt;Chart&lt;/p&gt;');
-      expect(markup).not.toMatch(/<iframe[^>]*\ssrc="/);
+      // The frame loads the app's static frame document, which asks for the
+      // page once it runs: the page is never in the markup, nor at a URL.
+      expect(markup).toMatch(/<iframe[^>]*\ssrc="\/html-render-frame\.html"/);
+      expect(markup).not.toContain("srcDoc");
+      expect(markup).not.toContain("&lt;p id=&quot;chart&quot;&gt;");
       expect(markup).toContain('name="ryco-theme:{');
       // The box reserves the page's height before it loads.
       expect(markup).toContain("height:420px");

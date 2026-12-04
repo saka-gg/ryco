@@ -329,6 +329,9 @@ self.addEventListener("fetch", (event) => {
   if (isNetworkOnlyPath(url.pathname)) return;
 
   if (request.mode === "navigate") {
+    // A frame gets what it asked for (an agent page's frame document), never
+    // the app's boot document.
+    if (request.destination === "iframe" || request.destination === "frame") return;
     event.respondWith(caches.open(CACHE_NAME).then(async (cache) => (await cache.match(offlineUrl)) ?? fetch(request)));
     return;
   }

@@ -10,6 +10,10 @@ import {
   Multipart,
 } from "effect/http";
 import { open, rename, unlink } from "node:fs/promises";
+import {
+  HTML_RENDER_FRAME_CONTENT_SECURITY_POLICY,
+  HTML_RENDER_FRAME_FILE,
+} from "@ryco/shared/htmlRenderFrame";
 import { redactUrlCredentials } from "@ryco/shared/settingsSecrets";
 import * as Schema from "effect/Schema";
 import { OtlpTracer } from "effect/observability";
@@ -286,6 +290,11 @@ const staticFileResponse = (input: {
     const cacheControl = resolveStaticCacheControl(input.staticRelativePath);
     const precompressible = hasPrecompressibleAssetExtension(input.filePath);
     const headers: Record<string, string> = { "Cache-Control": cacheControl };
+    // The frame an agent's HTML page runs in carries its own policy, which
+    // sandboxes it even when opened outside the app's frames.
+    if (input.staticRelativePath.replace(/\\/g, "/") === HTML_RENDER_FRAME_FILE) {
+      headers["Content-Security-Policy"] = HTML_RENDER_FRAME_CONTENT_SECURITY_POLICY;
+    }
     let servedPath = input.filePath;
     let servedInfo = input.fileInfo;
     let contentEncoding: PrecompressedAssetEncoding | undefined;

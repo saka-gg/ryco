@@ -33,6 +33,7 @@ import {
 } from "./ChatView.browser.helpers";
 import { __resetHtmlRenderSourceCacheForTests } from "./chat/useHtmlRenderSource";
 import { __resetWorkspaceHtmlRenderLookupForTests } from "./chat/useWorkspaceHtmlRender";
+import { readHtmlRenderFramePageForTests } from "./chat/HtmlRenderDocument";
 
 // Hoisted per suite: a mock registered from the shared helpers runs after this file's static imports.
 vi.mock("../lib/gitStatusState", () => import("../../test/gitStatusStateMock"));
@@ -241,16 +242,20 @@ async function waitForInlinePage() {
   await vi.waitFor(
     () =>
       expect(
-        document
-          .querySelector('[data-timeline-row-kind="html-render"] iframe')
-          ?.getAttribute("srcdoc"),
+        readHtmlRenderFramePageForTests(
+          document.querySelector<HTMLIFrameElement>(
+            '[data-timeline-row-kind="html-render"] iframe',
+          ),
+        ),
       ).toBe(PAGE),
     { timeout: 10_000 },
   );
 }
 
 async function expectPageInPanel(mounted: Awaited<ReturnType<typeof mountRenderThread>>) {
-  await vi.waitFor(() => expect(panelFrame()?.srcdoc).toBe(PAGE), { timeout: 10_000 });
+  await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(panelFrame())).toBe(PAGE), {
+    timeout: 10_000,
+  });
   const frame = panelFrame()!;
   expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
   expect(frame.title).toBe(TITLE);
@@ -407,7 +412,9 @@ describe("ChatView HTML renders (full app)", () => {
       });
 
       answer();
-      await vi.waitFor(() => expect(panelFrame()?.srcdoc).toBe(PAGE), { timeout: 10_000 });
+      await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(panelFrame())).toBe(PAGE), {
+        timeout: 10_000,
+      });
       expect(panelFrame()!.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
       await expect.element(page.getByRole("tab", { name: TITLE, selected: true })).toBeVisible();
       // The thread's window is untouched: no older message, no re-snapshot.
@@ -428,7 +435,9 @@ describe("ChatView HTML renders (full app)", () => {
 
       // Coming back to the thread shows it again without asking again.
       await switchThreadAndBack(mounted);
-      await vi.waitFor(() => expect(panelFrame()?.srcdoc).toBe(PAGE), { timeout: 10_000 });
+      await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(panelFrame())).toBe(PAGE), {
+        timeout: 10_000,
+      });
       expect(requestsOf(ORCHESTRATION_WS_METHODS.getThreadHistoryPage)).toHaveLength(1);
     } finally {
       await mounted.cleanup();
@@ -496,7 +505,9 @@ describe("ChatView HTML renders (full app)", () => {
       // So does Retry.
       fail = false;
       await page.getByRole("tabpanel").getByRole("button", { name: "Retry" }).click();
-      await vi.waitFor(() => expect(panelFrame()?.srcdoc).toBe(PAGE), { timeout: 10_000 });
+      await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(panelFrame())).toBe(PAGE), {
+        timeout: 10_000,
+      });
       expect(requestsOf(ORCHESTRATION_WS_METHODS.getThreadHistoryPage)).toHaveLength(3);
     } finally {
       await mounted.cleanup();
@@ -510,7 +521,11 @@ describe("ChatView HTML renders (full app)", () => {
       await page.getByRole("button", { name: `Open ${TITLE}` }).click();
       const dialog = page.getByRole("dialog");
       await expect.element(dialog).toBeVisible();
-      await vi.waitFor(() => expect(dialog.element().querySelector("iframe")?.srcdoc).toBe(PAGE));
+      await vi.waitFor(() =>
+        expect(readHtmlRenderFramePageForTests(dialog.element().querySelector("iframe"))).toBe(
+          PAGE,
+        ),
+      );
       expect(dialog.element().querySelector("iframe")!.getAttribute("sandbox")).toBe(
         "allow-scripts allow-forms",
       );

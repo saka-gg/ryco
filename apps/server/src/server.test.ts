@@ -2,6 +2,11 @@ import {
   WorkspaceLifecycle,
   type WorkspaceLifecycleShape,
 } from "./workspace/WorkspaceLifecycle.ts";
+import {
+  HTML_RENDER_FRAME_CONTENT_SECURITY_POLICY,
+  HTML_RENDER_FRAME_FILE,
+  HTML_RENDER_FRAME_PATH,
+} from "@ryco/shared/htmlRenderFrame";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { NODE_DEFAULT_RESOLVED_KEYBINDINGS } from "@ryco/shared/keybindings";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
@@ -1488,6 +1493,34 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
       const updated = yield* HttpClient.get("/", { headers: { "if-none-match": etag! } });
       assert.equal(updated.status, 200);
       assert.notEqual(updated.headers.etag, etag);
+    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
+  it.effect("serves the HTML render frame document with its own sandboxing policy", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const staticDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "ryco-router-static-frame-",
+      });
+      yield* fileSystem.writeFileString(path.join(staticDir, "index.html"), "<html></html>");
+      yield* fileSystem.writeFileString(
+        path.join(staticDir, HTML_RENDER_FRAME_FILE),
+        "<!doctype html><script>frame()</script>",
+      );
+
+      yield* buildAppUnderTest({ config: { staticDir } });
+
+      const frame = yield* HttpClient.get(HTML_RENDER_FRAME_PATH);
+      assert.equal(frame.status, 200);
+      assert.equal(
+        frame.headers["content-security-policy"],
+        HTML_RENDER_FRAME_CONTENT_SECURITY_POLICY,
+      );
+      assert.equal(yield* frame.text, "<!doctype html><script>frame()</script>");
+      // The app itself keeps no such policy.
+      const index = yield* HttpClient.get("/");
+      assert.isUndefined(index.headers["content-security-policy"]);
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
 
