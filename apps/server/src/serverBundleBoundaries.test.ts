@@ -928,7 +928,11 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // with their console start, the terminal shell schemas in the server config and terminal
     // RPCs, and the terminal manager's per-session shell. The drive probe and the shell profile
     // scan load through import().
-    expect(bytes).toBeLessThan(7_361_000);
+    // 7.3625 MB on 2026-12-04 for the Antigravity provider (measured 7.361763 MB, +1.6 KB over
+    // 7.360151 MB): its settings schema and model defaults in the contracts every driver's
+    // settings decode through. The driver, adapter, probe, usage read, ACP support and text
+    // generation load through import() with the driver.
+    expect(bytes).toBeLessThan(7_362_500);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.
