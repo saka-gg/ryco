@@ -32,6 +32,36 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.54",
+    date: "December 4, 2026",
+    dateTime: "2026-12-04",
+    summary:
+      "Google Antigravity joins the providers, and Windows nodes reach every drive in the folder picker, open PowerShell or Command Prompt, and run terminals in the shell you pick.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.54`,
+    highlights: [
+      {
+        title: "Google Antigravity",
+        summary:
+          "Run Google's Gemini agent through the Antigravity CLI you already use. Add it in Settings → Providers, sign in with the CLI's own Google login, and pick from the models your plan includes, Gemini and Claude among them. Plan mode, the access modes and your Antigravity usage limits work as they do for other providers. It is in early access.",
+      },
+      {
+        title: "Every drive on Windows",
+        summary:
+          "The folder picker for adding and cloning projects now lists a Windows machine's other drives, with a drive switcher in the path bar, so a project on D: no longer needs the system file dialog.",
+      },
+      {
+        title: "PowerShell and Command Prompt",
+        summary:
+          "On Windows, Open in now offers PowerShell and Command Prompt next to Windows Terminal, so a machine without Windows Terminal can still open a project in a terminal.",
+      },
+      {
+        title: "Terminals in the shell you choose",
+        summary:
+          "On Windows, the menu next to New Terminal starts a terminal in PowerShell, Command Prompt, Git Bash or WSL. A terminal keeps its shell when the machine restarts, and its tab names the shell.",
+      },
+    ],
+  },
+  {
     version: "0.1.53",
     date: "December 3, 2026",
     dateTime: "2026-12-03",
