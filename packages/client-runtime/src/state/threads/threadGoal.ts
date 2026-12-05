@@ -59,6 +59,20 @@ export function formatThreadGoalElapsed(seconds: number): string {
     : `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
+/**
+ * The goal line's clock (`4:05`); null for a reminder-only goal, whose time is not tracked and
+ * would otherwise sit at `0:00`.
+ */
+export function threadGoalElapsedLabel(
+  goal: ThreadGoal,
+  nowMs: number,
+  runningSinceMs: number,
+  isRunning: boolean,
+): string | null {
+  if (goal.synchronization?.state === "unsupported") return null;
+  return formatThreadGoalElapsed(threadGoalElapsedSeconds(goal, nowMs, runningSinceMs, isRunning));
+}
+
 /** "12k tokens", "12k / 50k tokens"; null for a reminder-only goal, whose usage is not tracked. */
 export function threadGoalUsageLabel(goal: ThreadGoal): string | null {
   if (goal.synchronization?.state === "unsupported") return null;
@@ -75,10 +89,6 @@ export function threadGoalCanResume(status: ThreadGoalStatus): boolean {
     status === "budgetLimited"
   );
 }
-
-/** The provider receives the goal with each message, but nothing continues or counts on its own. */
-export const THREAD_GOAL_REMINDER_NOTE =
-  "While active, this provider receives the goal with each message. Automatic continuation and goal usage tracking are unavailable.";
 
 /** What a `/goal` message does on a thread (`parseThreadGoalSlashCommand` reads the text). */
 export type ThreadGoalCommandPlan =

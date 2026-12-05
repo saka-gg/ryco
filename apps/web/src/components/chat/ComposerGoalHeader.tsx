@@ -10,10 +10,8 @@ import {
 } from "lucide-react";
 import { memo, useEffect, useState } from "react";
 import {
-  formatThreadGoalElapsed as formatElapsed,
-  THREAD_GOAL_REMINDER_NOTE,
   threadGoalCanResume,
-  threadGoalElapsedSeconds as elapsedSeconds,
+  threadGoalElapsedLabel,
   threadGoalHeading,
 } from "@ryco/client-runtime/state/threads";
 
@@ -71,6 +69,7 @@ export const ComposerGoalHeader = memo(function ComposerGoalHeader(props: {
     return visibleSecondTicker.subscribe(setNow);
   }, [props.goal.status, props.goal.updatedAt, props.isRunning]);
 
+  const elapsed = threadGoalElapsedLabel(props.goal, now, runningSince, props.isRunning);
   const canResume = threadGoalCanResume(props.goal.status);
   const complete = props.goal.status === "complete";
 
@@ -99,9 +98,9 @@ export const ComposerGoalHeader = memo(function ComposerGoalHeader(props: {
         >
           <span className="flex items-center gap-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
             {threadGoalHeading(props.goal)}
-            <span className="font-mono font-normal tracking-normal normal-case">
-              {formatElapsed(elapsedSeconds(props.goal, now, runningSince, props.isRunning))}
-            </span>
+            {elapsed !== null ? (
+              <span className="font-mono font-normal tracking-normal normal-case">{elapsed}</span>
+            ) : null}
             {!reminder ? (
               <span className="font-normal tracking-normal normal-case">
                 {numberFormatter.format(props.goal.tokensUsed)}
@@ -165,9 +164,6 @@ export const ComposerGoalHeader = memo(function ComposerGoalHeader(props: {
             Retry
           </button>
         </p>
-      ) : null}
-      {reminder ? (
-        <p className="mt-2 text-xs text-muted-foreground">{THREAD_GOAL_REMINDER_NOTE}</p>
       ) : null}
       {expanded && !reminder ? (
         <form

@@ -1,8 +1,6 @@
 import {
-  formatThreadGoalElapsed,
-  THREAD_GOAL_REMINDER_NOTE,
   threadGoalCanResume,
-  threadGoalElapsedSeconds,
+  threadGoalElapsedLabel,
   threadGoalHeading,
   threadGoalUsageLabel,
 } from "@ryco/client-runtime/state/threads";
@@ -72,9 +70,7 @@ export function ThreadGoalSection(props: {
     ticking ? secondClock.read : readNoClock,
   );
   const runningSinceMs = props.runningSince === null ? 0 : Date.parse(props.runningSince);
-  const elapsed = formatThreadGoalElapsed(
-    threadGoalElapsedSeconds(goal, nowMs, runningSinceMs, ticking),
-  );
+  const elapsed = threadGoalElapsedLabel(goal, nowMs, runningSinceMs, ticking);
   const usage = threadGoalUsageLabel(goal);
   const synchronization = goal.synchronization;
   const pending = synchronization?.state === "pending";
@@ -104,7 +100,7 @@ export function ThreadGoalSection(props: {
             className="text-xs text-foreground-tertiary"
             style={{ fontVariant: ["tabular-nums"] }}
           >
-            {usage ? `${elapsed} · ${usage}` : elapsed}
+            {[elapsed, usage].filter((part) => part !== null).join(" · ")}
           </Text>
         </View>
         <Text
@@ -122,9 +118,6 @@ export function ThreadGoalSection(props: {
         <Text className="text-xs text-danger-foreground">
           {synchronization.error ?? "The goal change did not go through."}
         </Text>
-      ) : null}
-      {synchronization?.state === "unsupported" ? (
-        <Text className="text-xs text-foreground-muted">{THREAD_GOAL_REMINDER_NOTE}</Text>
       ) : null}
       <View className={cn("flex-row flex-wrap gap-2")}>
         {goal.status === "active" ? (
