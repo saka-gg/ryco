@@ -60,22 +60,37 @@ export function formatThreadGoalElapsed(seconds: number): string {
 }
 
 /**
- * The goal line's clock (`4:05`); null for a reminder-only goal, whose time is not tracked and
- * would otherwise sit at `0:00`.
+ * Whether the provider counts the goal's time and tokens (Codex), so its clock, usage and token
+ * budget mean something. Claude checks its goals instead (`checks`), and a reminder-only goal is
+ * not tracked at all; their clock would sit at `0:00`.
  */
+export function threadGoalTracksUsage(goal: ThreadGoal): boolean {
+  return goal.synchronization?.state !== "unsupported" && goal.checks === undefined;
+}
+
+/** The goal line's clock (`4:05`); null for a goal whose time is not tracked. */
 export function threadGoalElapsedLabel(
   goal: ThreadGoal,
   nowMs: number,
   runningSinceMs: number,
   isRunning: boolean,
 ): string | null {
-  if (goal.synchronization?.state === "unsupported") return null;
+  if (!threadGoalTracksUsage(goal)) return null;
   return formatThreadGoalElapsed(threadGoalElapsedSeconds(goal, nowMs, runningSinceMs, isRunning));
 }
 
-/** "12k tokens", "12k / 50k tokens"; null for a reminder-only goal, whose usage is not tracked. */
+/**
+ * "2 unmet checks": how often the provider's own check found the goal unmet (Claude). Null
+ * before the first unmet check and for providers that do not check.
+ */
+export function threadGoalChecksLabel(goal: ThreadGoal): string | null {
+  if (goal.checks === undefined || goal.checks === 0) return null;
+  return goal.checks === 1 ? "1 unmet check" : `${goal.checks} unmet checks`;
+}
+
+/** "12k tokens", "12k / 50k tokens"; null for a goal whose usage is not tracked. */
 export function threadGoalUsageLabel(goal: ThreadGoal): string | null {
-  if (goal.synchronization?.state === "unsupported") return null;
+  if (!threadGoalTracksUsage(goal)) return null;
   const budget = goal.tokenBudget === null ? "" : ` / ${formatTokenCount(goal.tokenBudget)}`;
   return `${formatTokenCount(goal.tokensUsed)}${budget} tokens`;
 }

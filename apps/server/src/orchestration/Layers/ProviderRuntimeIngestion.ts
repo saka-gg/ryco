@@ -1724,7 +1724,7 @@ const make = Effect.gen(function* () {
           goal.status !== thread.goal.status ||
           goal.tokenBudget !== thread.goal.tokenBudget;
         if (structuralChange && providerService.getThreadGoal) {
-          const current = yield* providerService.getThreadGoal(thread.id);
+          const current = yield* providerService.getThreadGoal(thread.id, thread.goal ?? null);
           if (current !== false) goal = current;
           const latest = yield* resolveLiveThread(thread.id);
           if (

@@ -34,10 +34,12 @@ import {
   ProviderRuntimeEvent,
   type RuntimeMode,
   ThreadId,
+  type ThreadGoal,
   TurnId,
   ProviderInstanceId,
   RuntimeSessionId,
 } from "@ryco/contracts";
+import { threadGoalTurnPrompt } from "@ryco/shared/threadGoal";
 import { createModelSelection } from "@ryco/shared/model";
 import { agentCommandResolves, resolveNiceExecutable } from "@ryco/shared/processPriority";
 import { assert, describe, it, vi } from "@effect/vitest";
@@ -247,8 +249,18 @@ function makeHarness(config?: {
   readonly resolveAutoModeSupport?: ClaudeAdapterLiveOptions["resolveAutoModeSupport"];
   /** The node's `promptSuggestions` setting; undefined passes no reader. */
   readonly promptSuggestions?: boolean;
+  /** Slash commands the CLI's `initialize` response lists; undefined leaves it unanswered. */
+  readonly commands?: ReadonlyArray<string>;
 }) {
   const query = new FakeClaudeQuery();
+  const commands = config?.commands;
+  if (commands !== undefined) {
+    Object.assign(query, {
+      initializationResult: async () => ({
+        commands: commands.map((name) => ({ name, description: "", argumentHint: "" })),
+      }),
+    });
+  }
   let createInput:
     | {
         readonly prompt: AsyncIterable<SDKUserMessage>;
@@ -13633,5 +13645,245 @@ describe("ClaudeAdapterLive prompt suggestions", () => {
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),
     );
+  });
+});
+
+describe("ClaudeAdapterLive native goals", () => {
+  const OBJECTIVE = "all tests in packages/api pass";
+  const GOAL_TIME = "2026-12-05T10:00:00.000Z";
+  const goal = (overrides: Partial<ThreadGoal> = {}): ThreadGoal => ({
+    objective: OBJECTIVE,
+    status: "active",
+    tokenBudget: null,
+    tokensUsed: 0,
+    timeUsedSeconds: 0,
+    createdAt: GOAL_TIME,
+    updatedAt: GOAL_TIME,
+    ...overrides,
+  });
+
+  const startGoalSession = (adapter: ClaudeAdapterShape) =>
+    adapter.startSession({
+      runtimeSessionId: RuntimeSessionId.make("goal-session"),
+      threadId: THREAD_ID,
+      provider: ProviderDriverKind.make("claudeAgent"),
+      runtimeMode: "full-access",
+    });
+
+  /** A `/goal` command's synthetic reply, as the CLI writes it. */
+  const goalReplyFrame = (text: string, args = ""): SDKMessage =>
+    Object.assign(rootAssistantFrame(`goal-reply-${text}`, {}, [{ type: "text", text }]), {
+      local_command_run: { command: "goal", args },
+    });
+
+  /** What a check that found the goal unmet tells Claude when it continues the turn. */
+  const stopHookFeedbackFrame = (reason: string): SDKMessage =>
+    Object.assign(planToolResultFrame({ toolUseId: `feedback-${reason}`, text: "" }), {
+      isSynthetic: true,
+      message: {
+        role: "user" as const,
+        content: [
+          { type: "text" as const, text: `Stop hook feedback:\n[${OBJECTIVE}]: ${reason}` },
+        ],
+      },
+    });
+
+  /** Answers the local `/goal` command the adapter sent next. */
+  const answerGoalCommand = (
+    harness: ReturnType<typeof makeHarness>,
+    readPrompt: Effect.Effect<SDKUserMessage>,
+    expected: string,
+    reply: string,
+  ) =>
+    Effect.gen(function* () {
+      const prompt = yield* readPrompt;
+      assert.equal(promptText(prompt), expected);
+      harness.query.emit(goalReplyFrame(reply, expected === "/goal clear" ? "clear" : ""));
+      harness.query.emit(
+        resultFrame({ result: reply, num_turns: 0, user_message_uuids: [prompt.uuid] }),
+      );
+    });
+
+  const goalUpdates = (events: ReadonlyArray<ProviderRuntimeEvent>) =>
+    events.flatMap((event) => (event.type === "thread.goal.updated" ? [event.payload.goal] : []));
+
+  const goalWasRendered = (events: ReadonlyArray<ProviderRuntimeEvent>) =>
+    events.some((event) => JSON.stringify(event).includes("Goal set:"));
+
+  it.effect(
+    "runs the goal turn as /goal, counts unmet checks, and reports the goal achieved",
+    () => {
+      const harness = makeHarness({ commands: ["compact", "goal"] });
+      return Effect.gen(function* () {
+        const adapter = yield* ClaudeAdapter;
+        const log = yield* makeRuntimeEventLog(adapter);
+        const readPrompt = makePromptReader(harness);
+        yield* startGoalSession(adapter);
+
+        const confirmed = yield* adapter.setThreadGoal!(THREAD_ID, {
+          ...goal(),
+          synchronization: { requestId: "set", state: "pending", action: "set", startTurn: true },
+        });
+        assert.ok(confirmed);
+        assert.isUndefined(confirmed.synchronization);
+        assert.equal(confirmed.checks, 0);
+
+        const sent = yield* adapter
+          .sendTurn({
+            threadId: THREAD_ID,
+            input: threadGoalTurnPrompt(OBJECTIVE),
+            attachments: [],
+            goalTurn: true,
+          })
+          .pipe(Effect.forkChild);
+        // The session is new: the adapter asks Claude for its goal before it aligns them.
+        yield* answerGoalCommand(
+          harness,
+          readPrompt,
+          "/goal",
+          "No goal set. Usage: `/goal <condition>`",
+        );
+        const turn = yield* Fiber.join(sent);
+        const goalPrompt = yield* readPrompt;
+        assert.equal(promptText(goalPrompt), `/goal ${OBJECTIVE}`);
+
+        harness.query.emit(goalReplyFrame(`Goal set: ${OBJECTIVE}`, OBJECTIVE));
+        harness.query.emit(
+          rootAssistantFrame("goal-work", {}, [{ type: "text", text: "Running the tests." }]),
+        );
+        harness.query.emit(stopHookFeedbackFrame("2 tests still fail."));
+        harness.query.emit(rootAssistantFrame("goal-fix", {}, [{ type: "text", text: "Fixed." }]));
+        harness.query.emit(resultFrame({ user_message_uuids: [turn.turnId] }));
+        yield* log.waitFor((event) => isTurnTerminal(event) && event.turnId === turn.turnId);
+
+        // The check after the turn: Claude no longer holds the goal, so its check passed.
+        yield* answerGoalCommand(
+          harness,
+          readPrompt,
+          "/goal",
+          "No goal set. Usage: `/goal <condition>`",
+        );
+        yield* log.waitFor(
+          (event) =>
+            event.type === "thread.goal.updated" && event.payload.goal.status === "complete",
+        );
+        yield* log.drain;
+
+        const updates = goalUpdates(log.events);
+        assert.deepEqual(
+          updates.map((update) => [update.status, update.checks, update.lastCheck]),
+          [
+            ["active", 1, "2 tests still fail."],
+            ["complete", 1, "2 tests still fail."],
+          ],
+        );
+        assert.isFalse(goalWasRendered(log.events));
+        const read = yield* adapter.getThreadGoal!(THREAD_ID, goal());
+        assert.equal(read && read.status, "complete");
+        assertEveryTurnTerminatesOnce(log.events);
+      }).pipe(
+        Effect.provideService(Random.Random, makeDeterministicRandomService()),
+        Effect.provide(harness.layer),
+      );
+    },
+  );
+
+  it.effect("blocks the goal when Claude ends the turn at the check cap", () => {
+    const harness = makeHarness({ commands: ["goal"] });
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const log = yield* makeRuntimeEventLog(adapter);
+      const readPrompt = makePromptReader(harness);
+      yield* startGoalSession(adapter);
+      // A resumed conversation in which Claude still holds the goal.
+      yield* adapter.getThreadGoal!(THREAD_ID, goal());
+
+      const sent = yield* adapter
+        .sendTurn({ threadId: THREAD_ID, input: "keep going", attachments: [] })
+        .pipe(Effect.forkChild);
+      yield* answerGoalCommand(
+        harness,
+        readPrompt,
+        "/goal",
+        `Goal active: ${OBJECTIVE} (3 turns)\nLast check: Still failing.`,
+      );
+      const turn = yield* Fiber.join(sent);
+      // Claude already holds it: the message goes out as it is.
+      assert.equal(promptText(yield* readPrompt), "keep going");
+      harness.query.emit(rootAssistantFrame("capped", {}, [{ type: "text", text: "Stuck." }]));
+      harness.query.emit(
+        systemStatusFrame(null, {
+          subtype: "notification",
+          key: "stop-hook-block-cap",
+          text: "A hook blocked the turn from ending 9 consecutive times.",
+          priority: "high",
+        }),
+      );
+      harness.query.emit(resultFrame({ user_message_uuids: [turn.turnId] }));
+      const blocked = yield* log.waitFor(
+        (event) => event.type === "thread.goal.updated" && event.payload.goal.status === "blocked",
+      );
+      assert.equal(blocked.type === "thread.goal.updated" && blocked.payload.goal.checks, 3);
+
+      // Ryco no longer pursues it: the next message clears Claude's goal first.
+      const next = yield* adapter
+        .sendTurn({ threadId: THREAD_ID, input: "what now?", attachments: [] })
+        .pipe(Effect.forkChild);
+      yield* answerGoalCommand(harness, readPrompt, "/goal clear", `Goal cleared: ${OBJECTIVE}`);
+      yield* Fiber.join(next);
+      assert.equal(promptText(yield* readPrompt), "what now?");
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
+  it.effect("sets the goal after a person's message when Claude does not hold it yet", () => {
+    const harness = makeHarness({ commands: ["goal"] });
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const log = yield* makeRuntimeEventLog(adapter);
+      const readPrompt = makePromptReader(harness);
+      yield* startGoalSession(adapter);
+      yield* adapter.setThreadGoal!(THREAD_ID, goal());
+
+      const sent = yield* adapter
+        .sendTurn({ threadId: THREAD_ID, input: "use vitest", attachments: [] })
+        .pipe(Effect.forkChild);
+      yield* answerGoalCommand(harness, readPrompt, "/goal", "No goal set");
+      const turn = yield* Fiber.join(sent);
+      const message = yield* readPrompt;
+      assert.equal(promptText(message), "use vitest");
+      const followUp = yield* readPrompt;
+      assert.equal(promptText(followUp), `/goal ${OBJECTIVE}`);
+
+      harness.query.emit(rootAssistantFrame("ack", {}, [{ type: "text", text: "Noted." }]));
+      harness.query.emit(resultFrame({ user_message_uuids: [turn.turnId], queued_turn_count: 1 }));
+      harness.query.emit(goalReplyFrame(`Goal set: ${OBJECTIVE}`, OBJECTIVE));
+      harness.query.emit(rootAssistantFrame("work", {}, [{ type: "text", text: "Done." }]));
+      harness.query.emit(resultFrame({ user_message_uuids: [followUp.uuid] }));
+      const completed = yield* log.waitFor(isTurnTerminal);
+      assert.equal(completed.turnId, turn.turnId);
+      yield* answerGoalCommand(harness, readPrompt, "/goal", "No goal set");
+      yield* log.waitFor(
+        (event) => event.type === "thread.goal.updated" && event.payload.goal.status === "complete",
+      );
+      yield* log.drain;
+      assertEveryTurnTerminatesOnce(log.events);
+      assert.isFalse(goalWasRendered(log.events));
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
+  it.effect("leaves goals to Ryco's reminder when the CLI has no /goal", () => {
+    const harness = makeHarness({ commands: ["compact"] });
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      yield* startGoalSession(adapter);
+      assert.isFalse(yield* adapter.setThreadGoal!(THREAD_ID, goal()));
+      assert.isFalse(yield* adapter.getThreadGoal!(THREAD_ID, goal()));
+    }).pipe(Effect.provide(harness.layer));
   });
 });

@@ -295,6 +295,36 @@ different API keys, base URLs, or router settings, use Environment variables.
 
 Do not put environment variable assignments in `Launch arguments`.
 
+## Goals
+
+Set a goal with `/goal <objective>` in the composer or from the goal header, as with Codex (see
+[Persistent goals](./codex.md#persistent-goals)). Ryco runs it with Claude Code's own `/goal`
+when the session's Claude Code lists that command; otherwise the goal is a **Goal reminder**.
+
+How it works:
+
+- The turn that starts the goal sends `/goal <objective>` to Claude Code, which sets the goal and
+  works toward it. Each time Claude tries to stop, Claude Code checks the goal on its own; while
+  it is unmet, Claude keeps working in the same turn. No Agent Control is needed.
+- The goal header counts the unmet checks ("2 unmet checks"), and expanding it shows the last
+  check's reason. Claude Code reports no goal time or tokens, so the header shows no clock, token
+  count or token budget.
+- After each finished turn Ryco asks Claude Code for its goal (`/goal`, which makes no model
+  request). Claude Code drops a goal whose check passed, so that marks the goal **achieved**.
+- When Claude Code ends a turn although its check still finds the goal unmet (after 9 unmet
+  checks in a row), the goal is **blocked**. If Claude Code drops the goal after an error it
+  cannot recover from (context limit, sign-in, billing), the goal is **blocked** too. Resume it
+  from the goal header.
+- Stop pauses the goal. Claude Code has no paused goal: before your next message Ryco clears
+  Claude's goal (`/goal clear`, no model request), and Resume sets it again.
+- A goal set or changed while a turn runs reaches Claude with your next message: Ryco sends
+  `/goal <objective>` right after that message, within the same turn.
+- Claude Code keeps its goal across a resumed session; Ryco reads it before the first message of
+  a session and only sets or clears it when it differs from the thread's goal.
+
+Claude's own replies to `/goal` (such as "Goal set: …") are not shown in the chat; the goal header
+shows the change instead.
+
 ## Background Wake Turns
 
 Claude can start a turn without a prompt from you, for example when a background command or agent

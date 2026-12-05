@@ -1,5 +1,6 @@
 import {
   threadGoalCanResume,
+  threadGoalChecksLabel,
   threadGoalElapsedLabel,
   threadGoalHeading,
   threadGoalUsageLabel,
@@ -72,6 +73,7 @@ export function ThreadGoalSection(props: {
   const runningSinceMs = props.runningSince === null ? 0 : Date.parse(props.runningSince);
   const elapsed = threadGoalElapsedLabel(goal, nowMs, runningSinceMs, ticking);
   const usage = threadGoalUsageLabel(goal);
+  const checks = threadGoalChecksLabel(goal);
   const synchronization = goal.synchronization;
   const pending = synchronization?.state === "pending";
   const complete = goal.status === "complete";
@@ -100,7 +102,7 @@ export function ThreadGoalSection(props: {
             className="text-xs text-foreground-tertiary"
             style={{ fontVariant: ["tabular-nums"] }}
           >
-            {[elapsed, usage].filter((part) => part !== null).join(" · ")}
+            {[elapsed, usage, checks].filter((part) => part !== null).join(" · ")}
           </Text>
         </View>
         <Text
@@ -110,6 +112,11 @@ export function ThreadGoalSection(props: {
         >
           {goal.objective}
         </Text>
+        {expanded && goal.lastCheck ? (
+          <Text className="text-xs text-foreground-muted" selectable>
+            Last check: {goal.lastCheck}
+          </Text>
+        ) : null}
       </Pressable>
       {pending ? (
         <Text className="text-xs text-foreground-muted">Waiting for the provider to confirm.</Text>
