@@ -24,6 +24,7 @@ import { noteComputerSetupMissingOnce } from "../computerUse/computerSetupNotice
 import { parseComputerInvocation } from "@ryco/shared/computerInvocation";
 import { BackgroundBrowserPreview } from "../browser/BackgroundBrowserPreview";
 import { hasPendingUserActionRequest } from "@ryco/shared/threadActivity";
+import { threadGoalTurnPrompt } from "@ryco/shared/threadGoal";
 import { projectBrowserKey, showProjectBrowserTab } from "../browser/browserState";
 import { isDesktopOwnBackend } from "../browser/useBrowserMode";
 import type { ProviderOptionSelection } from "@ryco/contracts";
@@ -5529,9 +5530,9 @@ export default function ChatView(props: ChatViewProps) {
     return dispatchComposerSnapshotRef.current(
       {
         goal,
-        prompt: `Continue pursuing this goal: ${objective}`,
+        prompt: threadGoalTurnPrompt(objective),
         promptForRestore: promptRef.current,
-        trimmedPrompt: `Continue pursuing this goal: ${objective}`,
+        trimmedPrompt: threadGoalTurnPrompt(objective),
         images: context.images,
         sendableTerminalContexts: sendState.sendableTerminalContexts,
         fileReferences: context.fileReferences,

@@ -6,9 +6,11 @@ import {
   formatThreadGoalElapsed,
   planThreadGoalCommand,
   threadGoalCanResume,
+  threadGoalChecksLabel,
   threadGoalElapsedLabel,
   threadGoalElapsedSeconds,
   threadGoalHeading,
+  threadGoalTracksUsage,
   threadGoalUsageLabel,
 } from "./threadGoal.ts";
 
@@ -62,6 +64,16 @@ describe("thread goal presentation", () => {
         true,
       ),
     ).toBeNull();
+    expect(threadGoalElapsedLabel(goal({ checks: 0 }), now, now - 30_000, true)).toBeNull();
+  });
+
+  it("counts a checked goal's unmet checks", () => {
+    expect(threadGoalTracksUsage(goal())).toBe(true);
+    expect(threadGoalTracksUsage(goal({ checks: 0 }))).toBe(false);
+    expect(threadGoalChecksLabel(goal())).toBeNull();
+    expect(threadGoalChecksLabel(goal({ checks: 0 }))).toBeNull();
+    expect(threadGoalChecksLabel(goal({ checks: 1 }))).toBe("1 unmet check");
+    expect(threadGoalChecksLabel(goal({ checks: 4 }))).toBe("4 unmet checks");
   });
 
   it("shows token usage against a budget, but not for a reminder-only goal", () => {
@@ -72,6 +84,7 @@ describe("thread goal presentation", () => {
         goal({ synchronization: { requestId: "r", state: "unsupported", action: "set" } }),
       ),
     ).toBeNull();
+    expect(threadGoalUsageLabel(goal({ checks: 2 }))).toBeNull();
     expect(threadGoalCanResume("usageLimited")).toBe(true);
     expect(threadGoalCanResume("complete")).toBe(false);
   });

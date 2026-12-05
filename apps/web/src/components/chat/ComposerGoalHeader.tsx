@@ -11,8 +11,10 @@ import {
 import { memo, useEffect, useState } from "react";
 import {
   threadGoalCanResume,
+  threadGoalChecksLabel,
   threadGoalElapsedLabel,
   threadGoalHeading,
+  threadGoalTracksUsage,
 } from "@ryco/client-runtime/state/threads";
 
 import { visibleSecondTicker } from "~/lib/perf/ticker";
@@ -57,7 +59,9 @@ export const ComposerGoalHeader = memo(function ComposerGoalHeader(props: {
   useEffect(() => setBudget(props.goal.tokenBudget?.toString() ?? ""), [props.goal.tokenBudget]);
   const synchronization = props.goal.synchronization;
   const pending = synchronization?.state === "pending";
-  const reminder = synchronization?.state === "unsupported";
+  // Codex counts time and tokens; Claude checks the goal instead; a reminder tracks nothing.
+  const tracksUsage = threadGoalTracksUsage(props.goal);
+  const checks = threadGoalChecksLabel(props.goal);
   const [now, setNow] = useState(() => Date.now());
   const [runningSince, setRunningSince] = useState(() => Date.now());
 
@@ -101,7 +105,10 @@ export const ComposerGoalHeader = memo(function ComposerGoalHeader(props: {
             {elapsed !== null ? (
               <span className="font-mono font-normal tracking-normal normal-case">{elapsed}</span>
             ) : null}
-            {!reminder ? (
+            {checks !== null ? (
+              <span className="font-normal tracking-normal normal-case">{checks}</span>
+            ) : null}
+            {tracksUsage ? (
               <span className="font-normal tracking-normal normal-case">
                 {numberFormatter.format(props.goal.tokensUsed)}
                 {props.goal.tokenBudget !== null
@@ -165,7 +172,12 @@ export const ComposerGoalHeader = memo(function ComposerGoalHeader(props: {
           </button>
         </p>
       ) : null}
-      {expanded && !reminder ? (
+      {expanded && props.goal.lastCheck ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          <span className="font-medium">Last check:</span> {props.goal.lastCheck}
+        </p>
+      ) : null}
+      {expanded && tracksUsage ? (
         <form
           className="mt-3 flex flex-wrap items-center gap-2"
           onSubmit={async (event) => {

@@ -618,8 +618,9 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       // parser, which boot no longer carries. 403 KiB and 83 files on
       // 2026-10-31 with the alert dialog, which boot no longer carries.
       // 428 KiB on 2026-11-10 (425.7 KiB, 93 files): the toast UI, which boot
-      // no longer carries.
-      maxGzipBytes: 428 * KIB,
+      // no longer carries. 429 KiB on 2026-12-05: the shell sat at 428 KiB, and the goal
+      // header's unmet-check count and last check for Claude goals passed it by a few bytes.
+      maxGzipBytes: 429 * KIB,
       maxFiles: 115,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,

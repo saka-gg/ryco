@@ -31,12 +31,13 @@ changes remain marked as updating until confirmed; failures show an error and a 
 Ryco reads native state before subsequent turns and checks structural notifications against
 current native state so delayed notifications cannot undo newer changes.
 
-A Codex version supporting the goal APIs is required for native pursuit. Providers without
+A Codex version supporting the goal APIs is required for native pursuit. Claude pursues goals
+with Claude Code's own `/goal` (see the [Claude guide](./claude.md#goals)). Providers without
 native goal integration show a **Goal reminder**: the objective accompanies subsequent
 messages, with no goal usage tracking.
 
 On those providers Ryco continues the goal itself when Agent Control is on and the provider gets
-its tools (Claude, Copilot, Cursor). About five seconds after a turn ends cleanly and the chat is
+its tools (Copilot, Cursor, and Claude Code versions without `/goal`). About five seconds after a turn ends cleanly and the chat is
 idle, Ryco starts the next turn toward the goal. A message you queued goes first, and pending
 approvals, questions, plans and usage limits hold it, like delegated results. The agent ends the
 loop by calling `ryco_update_thread` with `goalStatus` `complete` or `blocked`. A Stop, a failed

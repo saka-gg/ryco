@@ -932,7 +932,11 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // 7.360151 MB): its settings schema and model defaults in the contracts every driver's
     // settings decode through. The driver, adapter, probe, usage read, ACP support and text
     // generation load through import() with the driver.
-    expect(bytes).toBeLessThan(7_362_500);
+    // 7.3635 MB on 2026-12-05 for Claude's native goals (measured 7.362811 MB): the goal's
+    // `checks` and `lastCheck` schema fields and the send-turn `goalTurn` flag in the contracts,
+    // the shared goal-turn prompt and the reactor's goal-turn mark. Reading and aligning Claude's
+    // `/goal` loads with the Claude driver through import().
+    expect(bytes).toBeLessThan(7_363_500);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.

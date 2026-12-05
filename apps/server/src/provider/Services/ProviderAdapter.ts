@@ -282,12 +282,22 @@ export interface ProviderAdapterShape<TError> {
     input: ProviderRollbackInput,
   ) => Effect.Effect<ProviderThreadSnapshot, TError>;
 
-  /** Native thread-goal integration. Providers without it use prompt injection. */
+  /**
+   * Native thread-goal integration. Providers without it use prompt injection, and so does a
+   * session that answers `false` (its CLI has no goals).
+   */
   readonly setThreadGoal?: (
     threadId: ThreadId,
     goal: ThreadGoal,
-  ) => Effect.Effect<ThreadGoal, TError>;
-  readonly getThreadGoal?: (threadId: ThreadId) => Effect.Effect<ThreadGoal | null, TError>;
+  ) => Effect.Effect<ThreadGoal | false, TError>;
+  /**
+   * The provider's goal. `current` is the thread's goal as Ryco has it, for a provider whose
+   * goal state Ryco owns (Claude cannot report its goal outside a turn).
+   */
+  readonly getThreadGoal?: (
+    threadId: ThreadId,
+    current: ThreadGoal | null,
+  ) => Effect.Effect<ThreadGoal | null | false, TError>;
   readonly clearThreadGoal?: (threadId: ThreadId) => Effect.Effect<void, TError>;
 
   /**
