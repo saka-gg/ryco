@@ -113,6 +113,11 @@ export const ProviderSendTurnInput = Schema.Struct({
   interactionMode: Schema.optional(ProviderInteractionMode),
   tokenMode: Schema.optionalKey(AgentTokenMode),
   customSystemPrompt: Schema.optional(ProjectCustomSystemPrompt),
+  /**
+   * The turn Ryco starts to pursue the thread's goal (`threadGoalTurnPrompt`). A provider whose
+   * goals start with their own command (Claude's `/goal`) sends that command instead.
+   */
+  goalTurn: Schema.optional(Schema.Boolean),
 });
 export type ProviderSendTurnInput = typeof ProviderSendTurnInput.Type;
 

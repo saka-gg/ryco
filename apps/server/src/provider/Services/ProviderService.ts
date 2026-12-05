@@ -197,8 +197,10 @@ export interface ProviderServiceShape {
     threadId: ThreadId,
     goal: ThreadGoal,
   ) => Effect.Effect<ThreadGoal | false, ProviderServiceError>;
+  /** The provider's goal; `current` is the thread's goal as Ryco has it (see the adapter). */
   readonly getThreadGoal?: (
     threadId: ThreadId,
+    current: ThreadGoal | null,
   ) => Effect.Effect<ThreadGoal | null | false, ProviderServiceError>;
   readonly clearThreadGoal?: (threadId: ThreadId) => Effect.Effect<boolean, ProviderServiceError>;
 

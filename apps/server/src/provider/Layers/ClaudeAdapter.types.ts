@@ -16,6 +16,7 @@ import {
   type ProviderSession,
   type ProviderSessionStartInput,
   type ServerProviderSlashCommand,
+  type ThreadGoal,
   type ThreadTokenUsageSnapshot,
   type ProviderUserInputAnswers,
   type RuntimeContentStreamKind,
@@ -40,6 +41,7 @@ import type { ContextCompactionPolicyState } from "../contextCompactionPolicy.ts
 import type { DeviceToolBinding } from "../../providerTools/deviceToolGateway.ts";
 import { ClaudePlanTaskTracker } from "../claudePlanTasks.ts";
 import type { ClaudeTranscriptPresence } from "../claudeTranscriptPresence.ts";
+import type { ClaudeNativeGoal } from "../claudeGoal.ts";
 import type { EventNdjsonLogger } from "./EventNdjsonLogger.ts";
 import {
   type AgentControlProviderBridge,
@@ -276,6 +278,24 @@ export interface ClaudeTaskAgentState {
   effort: string | undefined;
 }
 
+/** A session's goal bookkeeping (`claudeGoal.ts` describes the protocol). */
+export interface ClaudeGoalSession {
+  /** Whether the CLI has `/goal`; undefined until the session's commands were read. */
+  supported: boolean | undefined;
+  /** Ryco's goal; undefined until Ryco told this session (set, clear or a reconcile). */
+  desired: ThreadGoal | null | undefined;
+  /** Claude's goal as the transcript last showed it; undefined when unknown (a resumed session). */
+  native: ClaudeNativeGoal | null | undefined;
+  /** Local `/goal` commands (status, clear) in flight, by prompt uuid, with their reply. */
+  readonly commands: Map<string, Deferred.Deferred<string | undefined>>;
+  /** The latest `/goal` reply, kept for the command whose result is next. */
+  lastReply: string | undefined;
+  /** The `/goal X` the open turn sent, and whether the CLI ended it at the check cap. */
+  turn: { setObjective: string | undefined; capped: boolean };
+  /** The check after a finished turn; the next prompt waits for it. */
+  settling: Deferred.Deferred<void> | undefined;
+}
+
 export interface ClaudeSessionContext {
   readonly generation: number;
   session: ProviderSession;
@@ -450,6 +470,8 @@ export interface ClaudeSessionContext {
   slashCommands:
     | { readonly commands: ReadonlyArray<ServerProviderSlashCommand>; readonly order: number }
     | undefined;
+  /** Claude's native goal and Ryco's goal for it (`claudeGoal.ts`). */
+  readonly goal: ClaudeGoalSession;
   /**
    * Steer uuids that must never reply (Stop, or a failed segment) but that the CLI may still
    * run; their CLI turn is dropped. A uuid leaves the set once a CLI turn consumed it.

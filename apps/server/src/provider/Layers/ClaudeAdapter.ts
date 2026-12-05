@@ -26,6 +26,18 @@ import {
   type ClaudeTurnClose,
 } from "../claudeSteering.ts";
 import {
+  CLAUDE_GOAL_CLEAR_PROMPT,
+  CLAUDE_GOAL_COMMAND,
+  CLAUDE_GOAL_STATUS_PROMPT,
+  claudeCheckMatchesGoal,
+  claudeGoalSetPrompt,
+  parseClaudeGoalReply,
+  planClaudeGoalAlignment,
+  readClaudeCommandNames,
+  readClaudeGoalFrame,
+  withClaudeGoalProgress,
+} from "../claudeGoal.ts";
+import {
   CLAUDE_PROVIDER_TURN_STOP_GRACE_MS,
   CLAUDE_WAKE_TURN_FIRST_OUTPUT_TIMEOUT_MS,
   claudeWakeSignal,
@@ -83,6 +95,7 @@ import {
   type SubagentRef,
   type TaskRunHandles,
   ThreadId,
+  type ThreadGoalStatus,
   TurnId,
   type UserInputQuestion,
 } from "@ryco/contracts";
@@ -312,6 +325,9 @@ import {
 } from "./ClaudeAdapter.agentControl.ts";
 
 export type { ClaudeAdapterLiveOptions, ClaudeTranscriptEntry } from "./ClaudeAdapter.types.ts";
+
+/** How long a local `/goal` command (status, clear) may take; it makes no model request. */
+const CLAUDE_GOAL_COMMAND_TIMEOUT_MS = 15_000;
 
 export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   claudeSettings: ClaudeSettings,
@@ -1410,6 +1426,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     }
     // Release waiters before the tail effects: the turn is detached.
     Deferred.doneUnsafe(completion, Effect.void);
+    yield* settleClaudeGoalAfterTurn(
+      context,
+      options?.abortReason !== undefined ? "interrupted" : status,
+    ).pipe(Effect.ignoreCause({ log: true }));
     if (context.agentControl) yield* context.agentControl.retireTurn(turnState.turnId);
     // Closed before its compaction's result (Stop, a lost stream): the request settles quietly.
     // After `closeCompactedTurn` it is already concluded, so this is a no-op.
@@ -3719,6 +3739,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   ) {
     yield* logNativeSdkMessage(context, message);
     yield* ensureThreadId(context, message);
+    // `/goal` replies and Ryco's local `/goal` commands never reach the turn machinery.
+    if (!context.probing && (yield* observeClaudeGoalFrame(context, message))) return;
     // Before steer routing: a dropped steer turn's result still reports the session's Fast mode.
     if (
       !context.probing &&
@@ -3919,6 +3941,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     }
 
     yield* Queue.shutdown(context.promptQueue);
+    // No reply can come any more: local `/goal` commands and the goal check settle now.
+    for (const reply of context.goal.commands.values()) {
+      Deferred.doneUnsafe(reply, Effect.succeed(undefined));
+    }
 
     const streamFiber = context.streamFiber;
     context.streamFiber = undefined;
@@ -4852,6 +4878,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       requestingStatusObserved: false,
       cliCapabilities: undefined,
       slashCommands: undefined,
+      goal: {
+        supported: undefined,
+        desired: undefined,
+        native: undefined,
+        commands: new Map(),
+        lastReply: undefined,
+        turn: { setObjective: undefined, capped: false },
+        settling: undefined,
+      },
       discardedSteerPromptUuids: new Set(),
       discardingCliTurn: undefined,
       wakeSignalDeferred: false,
@@ -5008,16 +5043,320 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     });
   });
 
-  const sendTurnOnContext = Effect.fn("sendTurnOnContext")(function* (
+  // ---------------------------------------------------------------------------------------------
+  // Native goals (`claudeGoal.ts`). Ryco owns the goal; Claude's `/goal` pursues and checks it.
+  // ---------------------------------------------------------------------------------------------
+
+  /** Whether this session's CLI has `/goal`, read once from its initialize response. */
+  const claudeGoalsSupported = Effect.fnUntraced(function* (
+    context: ClaudeSessionContext,
+    threadId: ThreadId,
+  ) {
+    if (context.goal.supported !== undefined) return context.goal.supported;
+    yield* awaitCliInitialized(context, threadId);
+    const commands =
+      context.query.initializationResult === undefined
+        ? undefined
+        : yield* Effect.tryPromise({
+            try: () => context.query.initializationResult!(),
+            catch: (cause) => toSessionRequestError(context, threadId, "initialize", cause),
+          }).pipe(
+            Effect.map((result) => readClaudeCommandNames(result)),
+            Effect.catchCause(() => Effect.succeed(undefined)),
+          );
+    const listed = commands ?? context.slashCommands?.commands.map((command) => command.name);
+    context.goal.supported = listed?.includes(CLAUDE_GOAL_COMMAND) ?? false;
+    return context.goal.supported;
+  });
+
+  /** Reports Ryco's goal (`desired`) as the provider's, so ingestion syncs the thread to it. */
+  const publishClaudeGoal = Effect.fnUntraced(function* (context: ClaudeSessionContext) {
+    const desired = context.goal.desired;
+    if (desired === undefined || desired === null) return;
+    const stamp = yield* makeEventStamp();
+    yield* offerRuntimeEventForContext(context, {
+      type: "thread.goal.updated",
+      eventId: stamp.eventId,
+      provider: PROVIDER,
+      createdAt: stamp.createdAt,
+      threadId: context.session.threadId,
+      payload: { goal: desired },
+      providerRefs: nativeProviderRefs(context),
+    });
+  });
+
+  /** Moves Ryco's goal to `status` when it is still the active goal `objective`. */
+  const settleClaudeGoal = Effect.fnUntraced(function* (
+    context: ClaudeSessionContext,
+    objective: string,
+    status: ThreadGoalStatus,
+  ) {
+    const desired = context.goal.desired;
+    if (!desired || desired.status !== "active" || desired.objective !== objective) return;
+    context.goal.desired = {
+      ...withClaudeGoalProgress(desired, context.goal.native),
+      status,
+      updatedAt: yield* nowIso,
+    };
+    yield* publishClaudeGoal(context);
+  });
+
+  /**
+   * Runs `/goal` or `/goal clear` (local commands: no model request) and returns its reply.
+   * Only while no turn is open: the CLI runs it after whatever it is running, and its frames never
+   * reach the turn machinery (`observeClaudeGoalFrame`). Undefined when it got no reply in time.
+   */
+  const runClaudeGoalCommand = Effect.fnUntraced(function* (
+    context: ClaudeSessionContext,
+    prompt: string,
+  ) {
+    const uuid = yield* Effect.sync(() => crypto.randomUUID());
+    const reply = Deferred.makeUnsafe<string | undefined>();
+    context.goal.commands.set(uuid, reply);
+    const offered = yield* Queue.offer(context.promptQueue, {
+      type: "message",
+      message: { ...buildUserMessage({ sdkContent: [{ type: "text", text: prompt }] }), uuid },
+    });
+    if (!offered) {
+      context.goal.commands.delete(uuid);
+      return undefined;
+    }
+    const text = yield* Deferred.await(reply).pipe(
+      Effect.timeoutOption(Duration.millis(CLAUDE_GOAL_COMMAND_TIMEOUT_MS)),
+      Effect.ensuring(Effect.sync(() => context.goal.commands.delete(uuid))),
+    );
+    if (Option.isNone(text)) {
+      yield* Effect.logWarning("claude.goal.command-timeout", {
+        threadId: context.session.threadId,
+        prompt,
+      });
+      return undefined;
+    }
+    return text.value;
+  });
+
+  /** Asks Claude for its goal (`/goal`); leaves it unknown when the reply does not tell. */
+  const readClaudeNativeGoal = Effect.fnUntraced(function* (context: ClaudeSessionContext) {
+    const reply = yield* runClaudeGoalCommand(context, CLAUDE_GOAL_STATUS_PROMPT);
+    const goal = reply === undefined ? undefined : parseClaudeGoalReply(reply);
+    if (goal !== undefined) context.goal.native = goal;
+    return goal;
+  });
+
+  /**
+   * Reads what a frame says about Claude's goal. True when the frame is the goal machinery's own
+   * (a `/goal` reply, or any frame of a local `/goal` command Ryco ran) and must not reach the
+   * turn: a reply is never transcript content, and a local command is no turn of Ryco's.
+   */
+  const observeClaudeGoalFrame = Effect.fnUntraced(function* (
+    context: ClaudeSessionContext,
+    message: SDKMessage,
+  ) {
+    const goal = context.goal;
+    if (goal.commands.size > 0) {
+      if (message.type === "result") {
+        for (const uuid of claudeEchoedPromptUuids(message)) {
+          const reply = goal.commands.get(uuid);
+          if (reply === undefined) continue;
+          const text =
+            (message.subtype === "success" ? message.result : undefined) ?? goal.lastReply;
+          goal.lastReply = undefined;
+          Deferred.doneUnsafe(reply, Effect.succeed(text));
+          return true;
+        }
+      }
+      const uuid = Reflect.get(message, "uuid");
+      if (message.type === "user" && typeof uuid === "string" && goal.commands.has(uuid)) {
+        return true;
+      }
+      const commandUuid = Reflect.get(message, "command_uuid");
+      if (typeof commandUuid === "string" && goal.commands.has(commandUuid)) return true;
+    }
+    const frame = readClaudeGoalFrame(message);
+    if (frame === undefined) return false;
+    switch (frame.kind) {
+      case "reply":
+        goal.lastReply = frame.text;
+        if (frame.goal !== undefined) goal.native = frame.goal;
+        return true;
+      case "check": {
+        const native = goal.native;
+        const matched = native ? claudeCheckMatchesGoal(frame, native.objective) : undefined;
+        if (!native || !matched) return false;
+        goal.native = { ...native, checks: native.checks + 1, lastCheck: matched.reason };
+        const desired = goal.desired;
+        if (desired && desired.status === "active" && desired.objective === native.objective) {
+          goal.desired = withClaudeGoalProgress(desired, goal.native);
+          yield* publishClaudeGoal(context);
+        }
+        return false;
+      }
+      case "dropped": {
+        const objective = goal.native?.objective;
+        goal.native = null;
+        if (objective !== undefined) yield* settleClaudeGoal(context, objective, "blocked");
+        return false;
+      }
+      case "check-cap":
+        goal.turn.capped = true;
+        return false;
+    }
+  });
+
+  /**
+   * After a prompt turn: what Claude's checks decided. A finished turn whose goal Claude no
+   * longer holds achieved it (a check that passes clears the goal silently), so Claude is asked;
+   * the next prompt waits for that answer (`settling`).
+   */
+  const settleClaudeGoalAfterTurn = Effect.fnUntraced(function* (
+    context: ClaudeSessionContext,
+    status: ProviderRuntimeTurnStatus,
+  ) {
+    const goal = context.goal;
+    const turn = goal.turn;
+    goal.turn = { setObjective: undefined, capped: false };
+    const desired = goal.desired;
+    if (!goal.supported || !desired || desired.status !== "active") return;
+    const objective = desired.objective;
+    const held = goal.native?.objective === objective;
+    if (status === "interrupted" || status === "cancelled") {
+      // As with Codex, a Stop pauses the goal; the next prompt clears Claude's.
+      if (held || turn.setObjective === objective) {
+        yield* settleClaudeGoal(context, objective, "paused");
+      }
+      return;
+    }
+    if (status !== "completed") return;
+    if (!held) {
+      if (turn.setObjective !== objective) return;
+      // `/goal X` did not set it (a condition over Claude's limit, plan mode): say why once.
+      yield* emitRuntimeWarning(
+        context,
+        `Claude did not set the goal${goal.lastReply ? `: ${goal.lastReply}` : "."}`,
+      );
+      goal.lastReply = undefined;
+      return yield* settleClaudeGoal(context, objective, "blocked");
+    }
+    if (turn.capped) return yield* settleClaudeGoal(context, objective, "blocked");
+    const settling = Deferred.makeUnsafe<void>();
+    goal.settling = settling;
+    yield* Effect.gen(function* () {
+      const native = yield* readClaudeNativeGoal(context);
+      if (native === null) {
+        yield* settleClaudeGoal(context, objective, "complete");
+      } else if (native !== undefined && native.objective === objective) {
+        const current = goal.desired;
+        if (current && current.status === "active" && current.objective === objective) {
+          const next = withClaudeGoalProgress(current, native);
+          if (next.checks !== current.checks || next.lastCheck !== current.lastCheck) {
+            goal.desired = next;
+            yield* publishClaudeGoal(context);
+          }
+        }
+      }
+    }).pipe(
+      Effect.ignoreCause({ log: true }),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (goal.settling === settling) goal.settling = undefined;
+          Deferred.doneUnsafe(settling, Effect.void);
+        }),
+      ),
+      Effect.forkDetach,
+    );
+  });
+
+  /**
+   * Before a prompt: makes Claude's goal the one Ryco wants. Returns the prompt to send instead
+   * (`/goal X` for Ryco's goal turn) and the `/goal X` to queue after a person's message.
+   */
+  const alignClaudeGoal = Effect.fnUntraced(function* (
     context: ClaudeSessionContext,
     input: ProviderSendTurnInput,
   ) {
-    yield* awaitCliInitialized(context, input.threadId);
+    const goal = context.goal;
+    const none = { prompt: undefined, followUp: undefined, setObjective: undefined } as const;
+    if (goal.desired === undefined || !(yield* claudeGoalsSupported(context, input.threadId))) {
+      return none;
+    }
+    if (goal.settling !== undefined) yield* Deferred.await(goal.settling);
+    const native = goal.native === undefined ? yield* readClaudeNativeGoal(context) : goal.native;
+    const plan = planClaudeGoalAlignment({
+      desired: goal.desired,
+      native: native ?? null,
+      goalTurn: input.goalTurn === true,
+    });
+    switch (plan.kind) {
+      case "none":
+        return none;
+      case "clear": {
+        const reply = yield* runClaudeGoalCommand(context, CLAUDE_GOAL_CLEAR_PROMPT);
+        goal.native = reply === undefined ? undefined : null;
+        return none;
+      }
+      case "set-as-prompt":
+        return {
+          prompt: claudeGoalSetPrompt(plan.objective),
+          followUp: undefined,
+          setObjective: plan.objective,
+        };
+      case "set-after-prompt":
+        return {
+          prompt: undefined,
+          followUp: claudeGoalSetPrompt(plan.objective),
+          setObjective: plan.objective,
+        };
+    }
+  });
+
+  const setThreadGoal: NonNullable<ClaudeAdapterShape["setThreadGoal"]> = Effect.fn(
+    "setThreadGoal",
+  )(function* (threadId, goal) {
+    const context = yield* requireSession(threadId);
+    if (!(yield* claudeGoalsSupported(context, threadId))) return false;
+    // Applied before the next prompt (`alignClaudeGoal`): Claude changes goals only in a prompt.
+    context.goal.desired = withClaudeGoalProgress(goal, context.goal.native);
+    return context.goal.desired;
+  });
+
+  const getThreadGoal: NonNullable<ClaudeAdapterShape["getThreadGoal"]> = Effect.fn(
+    "getThreadGoal",
+  )(function* (threadId, current) {
+    const context = yield* requireSession(threadId);
+    if (!(yield* claudeGoalsSupported(context, threadId))) return false;
+    // A new session (a restart) adopts the thread's goal: Ryco owns it, and Claude keeps its own
+    // across a resume, which the next prompt reads before it aligns them.
+    if (context.goal.desired === undefined) {
+      context.goal.desired =
+        current === null ? null : withClaudeGoalProgress(current, context.goal.native);
+    }
+    return context.goal.desired;
+  });
+
+  const clearThreadGoal: NonNullable<ClaudeAdapterShape["clearThreadGoal"]> = Effect.fn(
+    "clearThreadGoal",
+  )(function* (threadId) {
+    const context = yield* requireSession(threadId);
+    context.goal.desired = null;
+  });
+
+  const sendTurnOnContext = Effect.fn("sendTurnOnContext")(function* (
+    context: ClaudeSessionContext,
+    requestedInput: ProviderSendTurnInput,
+  ) {
+    yield* awaitCliInitialized(context, requestedInput.threadId);
     // Before the prompt is built, so it carries the "available" context and the turn binds.
     yield* attachLateAgentControl(context, {
       bridge: options?.agentControl,
       providerInstanceId: boundInstanceId,
     });
+    // Before the prompt is built: Ryco's goal turn becomes `/goal X` (a slash command, which
+    // must lead the prompt alone).
+    const goalAlignment = yield* alignClaudeGoal(context, requestedInput);
+    const input: ProviderSendTurnInput =
+      goalAlignment.prompt === undefined
+        ? requestedInput
+        : { ...requestedInput, input: goalAlignment.prompt, attachments: [] };
     const modelSelection =
       input.modelSelection !== undefined && input.modelSelection.instanceId === boundInstanceId
         ? input.modelSelection
@@ -5120,6 +5459,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     // No yield between the last check and the install.
     const turnState = makeClaudeTurnState({ turnId, promptUuid, startedAt, openedBy: "prompt" });
     context.turnState = turnState;
+    // After the stale turn closed above: its close settles the previous turn's goal state.
+    context.goal.turn = { setObjective: goalAlignment.setObjective, capped: false };
     context.session = {
       ...context.session,
       status: "running",
@@ -5153,6 +5494,22 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         });
       }
       if (hostContextPrefix) context.agentControlHostContextDelivered = true;
+      if (goalAlignment.followUp !== undefined) {
+        // `/goal X` runs as the CLI turn after the person's message, in this same turn: the
+        // steer bookkeeping keeps the turn open until its result.
+        const followUpUuid = yield* Effect.sync(() => crypto.randomUUID());
+        turnState.steerPromptUuids.add(followUpUuid);
+        const followed = yield* Queue.offer(context.promptQueue, {
+          type: "message",
+          message: {
+            ...buildUserMessage({
+              sdkContent: [{ type: "text", text: goalAlignment.followUp }],
+            }),
+            uuid: followUpUuid,
+          },
+        });
+        if (!followed) turnState.steerPromptUuids.delete(followUpUuid);
+      }
     });
     // A turn whose prompt never reached the CLI must not stay open; a stop that already closed or
     // replaced it makes this a no-op.
@@ -5826,6 +6183,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     messageBackgroundTask,
     readThread,
     rollbackThread,
+    setThreadGoal,
+    getThreadGoal,
+    clearThreadGoal,
     respondToRequest,
     respondToUserInput,
     stopSession,

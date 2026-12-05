@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const THREAD_GOAL_OBJECTIVE_MAX_CHARS = 4_000;
+export const THREAD_GOAL_LAST_CHECK_MAX_CHARS = 2_000;
 
 export const ThreadGoalObjective = TrimmedNonEmptyString.check(
   Schema.isMaxLength(THREAD_GOAL_OBJECTIVE_MAX_CHARS),
@@ -51,6 +52,16 @@ export const ThreadGoal = Schema.Struct({
   timeUsedSeconds: NonNegativeInt,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
+  /**
+   * How many times the provider's own completion check ran and found the goal unmet, for a
+   * provider that checks goals instead of counting their time and tokens (Claude). Absent for
+   * the others.
+   */
+  checks: Schema.optional(NonNegativeInt),
+  /** That check's latest reason the goal is not met yet. */
+  lastCheck: Schema.optional(
+    Schema.String.check(Schema.isMaxLength(THREAD_GOAL_LAST_CHECK_MAX_CHARS)),
+  ),
   /** Local delivery state. Absent when the native provider has confirmed the goal. */
   synchronization: Schema.optional(ThreadGoalSynchronization),
 });

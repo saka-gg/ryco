@@ -1911,7 +1911,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
 
   const getThreadGoal: NonNullable<ProviderServiceShape["getThreadGoal"]> = Effect.fn(
     "getThreadGoal",
-  )(function* (threadId) {
+  )(function* (threadId, current) {
     const routed = yield* resolveRoutableSession({
       threadId,
       operation: "ProviderService.getThreadGoal",
@@ -1919,7 +1919,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     });
     if (!routed.isActive) return yield* new ProviderSessionNotFoundError({ threadId });
     if (routed.adapter.getThreadGoal === undefined) return false;
-    return yield* boundedControl(routed.adapter.getThreadGoal(threadId), {
+    return yield* boundedControl(routed.adapter.getThreadGoal(threadId, current), {
       provider: routed.adapter.provider,
       instanceId: routed.instanceId,
       operation: "goal.sync",

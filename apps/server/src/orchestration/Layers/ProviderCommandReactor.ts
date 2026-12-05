@@ -12,6 +12,7 @@ import { computerToolInstructions } from "../../computer/tools/computerGuidance.
 import type { ComputerTurnIntent } from "@ryco/contracts";
 import { stageComputerTurn, computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
 import { parseComputerInvocation } from "@ryco/shared/computerInvocation";
+import { threadGoalTurnPrompt } from "@ryco/shared/threadGoal";
 import { sameModelSelection } from "@ryco/shared/model";
 import {
   hasRetiredProjectMemory,
@@ -1325,7 +1326,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       );
     }
     const nativeGoal = yield* (
-      providerService.getThreadGoal?.(threadId) ?? Effect.succeed(false as const)
+      providerService.getThreadGoal?.(threadId, goal) ?? Effect.succeed(false as const)
     );
     if (
       goal === null &&
@@ -1459,6 +1460,12 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       ),
       input.origin,
     );
+    // The goal turn this reactor (or the client) started for an active native goal: a provider
+    // whose goals start with their own command sends it instead of this text.
+    const goalTurn =
+      native &&
+      goal?.status === "active" &&
+      input.messageText.trim() === threadGoalTurnPrompt(goal.objective);
     const normalizedAttachments = input.attachments ?? [];
     const customSystemPrompt = project?.customSystemPrompt?.trim() || undefined;
     const activeSession = yield* findThreadSession(providerService, input.threadId);
@@ -1504,6 +1511,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       ...(input.interactionMode !== undefined ? { interactionMode: input.interactionMode } : {}),
       tokenMode: input.tokenMode ?? thread.tokenMode ?? DEFAULT_TOKEN_MODE,
       ...(customSystemPrompt !== undefined ? { customSystemPrompt } : {}),
+      ...(goalTurn ? { goalTurn: true } : {}),
     };
   });
 
@@ -2793,7 +2801,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
         message: {
           messageId: MessageId.make(crypto.randomUUID()),
           role: "user",
-          text: `Continue pursuing this goal: ${result.goal.objective}`,
+          text: threadGoalTurnPrompt(result.goal.objective),
           attachments: [],
         },
         runtimeMode: current.runtimeMode,

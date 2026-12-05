@@ -757,6 +757,8 @@ function threadGoalsEqual(
     left.tokenBudget === right.tokenBudget &&
     left.tokensUsed === right.tokensUsed &&
     left.timeUsedSeconds === right.timeUsedSeconds &&
+    left.checks === right.checks &&
+    left.lastCheck === right.lastCheck &&
     left.createdAt === right.createdAt &&
     left.updatedAt === right.updatedAt
   );

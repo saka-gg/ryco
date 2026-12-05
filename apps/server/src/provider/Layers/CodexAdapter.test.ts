@@ -2314,9 +2314,9 @@ lifecycleLayer("CodexAdapterLive lifecycle", (it) => {
       const setGoal = vi
         .spyOn(runtime, "setGoal")
         .mockImplementation(() => Effect.succeed({ goal: native }));
-      const canonical = yield* adapter.getThreadGoal!(asThreadId("thread-1"));
-      assert.equal(canonical?.tokensUsed, 750);
+      const canonical = yield* adapter.getThreadGoal!(asThreadId("thread-1"), null);
       assert.ok(canonical);
+      assert.equal(canonical.tokensUsed, 750);
       const result = yield* adapter.setThreadGoal!(asThreadId("thread-1"), {
         ...canonical,
         status: "paused",
@@ -2327,6 +2327,7 @@ lifecycleLayer("CodexAdapterLive lifecycle", (it) => {
           fields: ["status"],
         },
       });
+      assert.ok(result);
       assert.equal(result.tokensUsed, 750);
       assert.equal(result.status, "complete");
       assert.deepEqual(setGoal.mock.calls[0]?.[0], { status: "paused" });
