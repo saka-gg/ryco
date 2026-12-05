@@ -119,7 +119,7 @@ describe("goal controls", () => {
   });
 
   it.each(["active", "paused"] as const)(
-    "labels %s prompt-only support and does not count idle wall time",
+    "labels %s prompt-only support and shows no clock",
     async (status) => {
       mounted = await render(
         <ComposerGoalHeader
@@ -137,10 +137,8 @@ describe("goal controls", () => {
           page.getByRole("button", { name: status === "active" ? /Goal reminder/ : /Goal paused/ }),
         )
         .toBeVisible();
-      await expect
-        .element(page.getByText(/Automatic continuation and goal usage tracking are unavailable/))
-        .toBeVisible();
-      await expect.element(page.getByText("1:00", { exact: true })).toBeVisible();
+      // Only the provider counts a goal's time, so a reminder shows no clock (it would sit still).
+      await expect.element(page.getByText("1:00", { exact: true })).not.toBeInTheDocument();
       await page.getByRole("button", { name: /Finish the migration/ }).click();
       await expect
         .element(page.getByRole("textbox", { name: "Goal token budget" }))

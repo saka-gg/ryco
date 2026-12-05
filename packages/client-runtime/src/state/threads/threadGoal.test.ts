@@ -6,6 +6,7 @@ import {
   formatThreadGoalElapsed,
   planThreadGoalCommand,
   threadGoalCanResume,
+  threadGoalElapsedLabel,
   threadGoalElapsedSeconds,
   threadGoalHeading,
   threadGoalUsageLabel,
@@ -52,6 +53,15 @@ describe("thread goal presentation", () => {
     expect(threadGoalElapsedSeconds(goal({ status: "paused" }), now, now - 30_000, true)).toBe(65);
     expect(formatThreadGoalElapsed(65)).toBe("1:05");
     expect(formatThreadGoalElapsed(3_729)).toBe("1:02:09");
+    expect(threadGoalElapsedLabel(goal(), now, now - 30_000, true)).toBe("1:35");
+    expect(
+      threadGoalElapsedLabel(
+        goal({ synchronization: { requestId: "r", state: "unsupported", action: "set" } }),
+        now,
+        now - 30_000,
+        true,
+      ),
+    ).toBeNull();
   });
 
   it("shows token usage against a budget, but not for a reminder-only goal", () => {
