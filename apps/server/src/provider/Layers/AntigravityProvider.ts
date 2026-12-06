@@ -5,7 +5,6 @@ import {
   ProviderDriverKind,
   type ServerProviderModel,
 } from "@ryco/contracts";
-import type * as EffectAcpSchema from "effect-acp/schema";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -25,6 +24,10 @@ import {
   type ServerProviderDraft,
   spawnAndCollect,
 } from "../providerSnapshot.ts";
+import {
+  antigravityModelsFromSessionSetup,
+  type AntigravitySessionModels,
+} from "../acp/AntigravityAcpModels.ts";
 import {
   antigravityBinary,
   isAntigravitySignInRequiredError,
@@ -48,19 +51,22 @@ const ANTIGRAVITY_ACP_MODEL_DISCOVERY_TIMEOUT_MS = 20_000;
 const SIGN_IN_MESSAGE =
   "The Antigravity CLI is not signed in. Sign in from Settings, or run `agy acp --login` in a terminal.";
 
-const ANTIGRAVITY_DEFAULT_MODEL_ENTRY: ServerProviderModel = {
-  slug: ANTIGRAVITY_DEFAULT_MODEL,
-  name: "Antigravity default",
-  isCustom: false,
-  capabilities: EMPTY_CAPABILITIES,
-};
-
+/** "Antigravity default" keeps the model a new session starts on, with that model's levels. */
 function antigravityModels(
   customModels: ReadonlyArray<string> | undefined,
-  discovered: ReadonlyArray<ServerProviderModel> = [],
+  discovered: AntigravitySessionModels = {
+    models: [],
+    defaultCapabilities: EMPTY_CAPABILITIES,
+  },
 ): ReadonlyArray<ServerProviderModel> {
+  const defaultEntry: ServerProviderModel = {
+    slug: ANTIGRAVITY_DEFAULT_MODEL,
+    name: "Antigravity default",
+    isCustom: false,
+    capabilities: discovered.defaultCapabilities,
+  };
   return providerModelsFromSettings(
-    [ANTIGRAVITY_DEFAULT_MODEL_ENTRY, ...discovered],
+    [defaultEntry, ...discovered.models],
     PROVIDER,
     customModels ?? [],
     EMPTY_CAPABILITIES,
@@ -79,21 +85,6 @@ export function buildInitialAntigravityProviderSnapshot(
   });
 }
 
-/** The models the account offers, from a session's ACP model list (thinking levels included). */
-export function antigravityModelsFromSessionModelState(
-  modelState: EffectAcpSchema.SessionModelState | null | undefined,
-): ReadonlyArray<ServerProviderModel> {
-  const seen = new Set<string>([ANTIGRAVITY_DEFAULT_MODEL]);
-  return (modelState?.availableModels ?? []).flatMap((model) => {
-    const slug = model.modelId.trim();
-    if (!slug || seen.has(slug)) return [];
-    seen.add(slug);
-    return [
-      { slug, name: model.name.trim() || slug, isCustom: false, capabilities: EMPTY_CAPABILITIES },
-    ];
-  });
-}
-
 const discoverAntigravityModelsViaAcp = (
   settings: AntigravitySettings,
   environment: NodeJS.ProcessEnv,
@@ -108,7 +99,7 @@ const discoverAntigravityModelsViaAcp = (
       clientInfo: { name: "ryco-provider-probe", version: "0.0.0" },
     });
     const started = yield* acp.start();
-    return antigravityModelsFromSessionModelState(started.sessionSetupResult.models);
+    return antigravityModelsFromSessionSetup(started.sessionSetupResult);
   }).pipe(Effect.scoped);
 
 const runAntigravityVersionCommand = (

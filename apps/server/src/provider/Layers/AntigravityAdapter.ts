@@ -17,9 +17,9 @@ import * as Effect from "effect/Effect";
 
 import { mapAcpToAdapterError } from "../acp/AcpAdapterSupport.ts";
 import {
-  applyAcpModelSelection,
-  currentAcpModelIdFromSessionSetup,
-} from "../acp/AcpModelSelection.ts";
+  antigravityCurrentModelId,
+  applyAntigravityModelSelection,
+} from "../acp/AntigravityAcpModels.ts";
 import type { AcpSessionRuntimeShape } from "../acp/AcpSessionRuntime.ts";
 import {
   antigravitySessionModeId,
@@ -59,12 +59,11 @@ const configureAntigravitySession = (input: {
   readonly currentModelId: string | undefined;
 }): Effect.Effect<AcpModelState, ReturnType<typeof mapAcpToAdapterError>> =>
   Effect.gen(function* () {
-    const currentModelId = yield* applyAcpModelSelection({
+    const currentModelId = yield* applyAntigravityModelSelection({
       runtime: input.runtime,
       currentModelId: input.currentModelId,
-      requestedModelId: resolveAntigravityAcpModelId(input.modelSelection?.model) || undefined,
-      mapError: (cause) =>
-        mapAcpToAdapterError(PROVIDER, input.threadId, "session/set_model", cause),
+      modelSelection: input.modelSelection,
+      mapError: (cause, step) => mapAcpToAdapterError(PROVIDER, input.threadId, step, cause),
     });
     const modeId = antigravitySessionModeId({
       runtimeMode: input.runtimeMode,
@@ -91,7 +90,7 @@ const antigravitySessionConfiguration: AcpSessionConfiguration = {
       runtimeMode,
       interactionMode: undefined,
       modelSelection,
-      currentModelId: currentAcpModelIdFromSessionSetup(started.sessionSetupResult),
+      currentModelId: antigravityCurrentModelId(started.sessionSetupResult),
     }),
   turn: ({ runtime, threadId, session, interactionMode, modelSelection, currentModelId }) =>
     configureAntigravitySession({
