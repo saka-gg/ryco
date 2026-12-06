@@ -32,6 +32,26 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.56",
+    date: "December 6, 2026",
+    dateTime: "2026-12-06",
+    summary:
+      "Goals in Claude chats now run on Claude Code's own goal checks, and the goal bar shows only what it can track.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.56`,
+    highlights: [
+      {
+        title: "Claude goals that check themselves",
+        summary:
+          "A goal set in a Claude chat now uses Claude Code's own goal support: Claude keeps working until a check finds the goal met, and the goal completes on its own when it is. The goal bar counts the checks that found it unmet, and expanding it shows the reason the last one gave.",
+      },
+      {
+        title: "A tidier goal bar",
+        summary:
+          "For providers that only get the goal as a reminder, the goal bar no longer shows a timer stuck at 0:00 or the note under it, so it takes less room above the composer.",
+      },
+    ],
+  },
+  {
     version: "0.1.55",
     date: "December 4, 2026",
     dateTime: "2026-12-04",
