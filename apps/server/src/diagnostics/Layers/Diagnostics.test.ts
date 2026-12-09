@@ -504,9 +504,14 @@ describe("Diagnostics", () => {
           yield* Effect.logWarning("Failed to refresh PR state", { number: 12 });
           yield* Effect.sleep("20 millis");
           yield* Effect.logWarning("Failed to refresh PR state", { number: 12 });
+          // A fixed stack: a real one names the checkout's absolute path, and a checkout whose
+          // path holds a secret-like word (a worktree named "…-session-…") redacts the whole
+          // line, merging this failure with the redacted one below.
+          const notLoggedIn = new Error("gh: not logged in");
+          notLoggedIn.stack = "Error: gh: not logged in\n    at discoverPullRequest (git.ts:1:1)";
           yield* Effect.logWarning(
             "Failed to discover the checkout's pull request",
-            Cause.fail(new Error("gh: not logged in")),
+            Cause.fail(notLoggedIn),
           );
           yield* Effect.logError("relay failed", { authorization: "Bearer private-value" });
         }).pipe(
