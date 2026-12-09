@@ -5,7 +5,7 @@ import type {
 } from "@ryco/client-runtime/projectCopy/manager";
 
 import type { SFSymbol } from "../../components/AppSymbol";
-import type { ProjectCopyNotice } from "./mobileCopyManager";
+import type { ProjectCopyNotice } from "./projectCopyNotice";
 
 /**
  * Where the copy notice's Show opens the copy screen: on the checkout the copy

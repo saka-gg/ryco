@@ -6,7 +6,6 @@ import {
   type ProjectCopyRuntime,
   type ProjectCopyStoreState,
 } from "@ryco/client-runtime/projectCopy/manager";
-import type { ProjectCopyView } from "@ryco/client-runtime/projectCopy/progressView";
 import type { ProjectCopyJobRecord } from "@ryco/client-runtime/projectCopy";
 import {
   COPY_DESTINATIONS_STORAGE_KEY,
@@ -15,7 +14,6 @@ import {
 } from "@ryco/client-runtime/projectCopy/destinationMemory";
 import * as Schema from "effect/Schema";
 import Storage from "expo-sqlite/kv-store";
-import { useSyncExternalStore } from "react";
 import { useStore as useZustandStore } from "zustand";
 
 import { uuidv4 } from "../../lib/uuid";
@@ -24,6 +22,12 @@ import { readEnvironmentServerConfig } from "../../state/environmentServerConfig
 import { selectProjectByRef, useStore } from "../../state/threadsRuntime";
 import { mobileProjectCopyAcquire, subscribeMobileNodeConnections } from "./mobileAcquireNode";
 import { readMobileNodeCatalog, subscribeMobileNodeCatalog } from "./mobileNodeCatalog";
+import {
+  openProjectCopyScreen,
+  openStoppedProjectCopy,
+  readProjectCopyNotice,
+  setProjectCopyNotice,
+} from "./projectCopyNotice";
 
 /**
  * The phone's project copy manager: the shared manager
@@ -64,59 +68,12 @@ export const copyDestinationMemory = createCopyDestinationMemory({
     ),
 });
 
-/** The copy that tells the user how it goes outside the copy screen, with what tapping it does. */
-export interface ProjectCopyNotice {
-  readonly copyId: string;
-  readonly view: ProjectCopyView | { readonly title: string; readonly description: string };
-  readonly kind: "progress" | "result" | "interrupted";
-  readonly primary: { readonly label: string; readonly run: () => void } | null;
-  readonly secondary: { readonly label: string; readonly run: () => void } | null;
-}
-
-let notice: ProjectCopyNotice | null = null;
-const noticeListeners = new Set<() => void>();
-
-function setNotice(next: ProjectCopyNotice | null): void {
-  notice = next;
-  for (const listener of Array.from(noticeListeners)) listener();
-}
-
-function subscribeNotice(listener: () => void): () => void {
-  noticeListeners.add(listener);
-  return () => {
-    noticeListeners.delete(listener);
-  };
-}
-
-/** The current copy notice, subscribed. */
-export function useProjectCopyNotice(): ProjectCopyNotice | null {
-  return useSyncExternalStore(
-    subscribeNotice,
-    () => notice,
-    () => notice,
-  );
-}
-
-export function dismissProjectCopyNotice(): void {
-  setNotice(null);
-}
-
-/** Opens the copy screen on a copy (the notice's tap target); the root host registers it. */
-let openCopyScreen: ((copyId: string) => void) | null = null;
-let openStoppedCopy: ((request: ProjectCopyResumeRequest) => void) | null = null;
-
-export function registerProjectCopyNavigation(input: {
-  readonly openCopy: (copyId: string) => void;
-  /** Opens the copy screen on a stopped copy, on its own checkout and destination. */
-  readonly openStopped: (request: ProjectCopyResumeRequest) => void;
-}): () => void {
-  openCopyScreen = input.openCopy;
-  openStoppedCopy = input.openStopped;
-  return () => {
-    if (openCopyScreen === input.openCopy) openCopyScreen = null;
-    if (openStoppedCopy === input.openStopped) openStoppedCopy = null;
-  };
-}
+export {
+  dismissProjectCopyNotice,
+  registerProjectCopyNavigation,
+  useProjectCopyNotice,
+  type ProjectCopyNotice,
+} from "./projectCopyNotice";
 
 function loadMobileRuntime(): Promise<ProjectCopyRuntime> {
   return Promise.all([
@@ -166,15 +123,15 @@ const manager = createProjectCopyManager({
   readProject: (ref) => selectProjectByRef(useStore.getState(), ref) ?? null,
   notices: {
     showProgress: (copyId, view) =>
-      setNotice({
+      setProjectCopyNotice({
         copyId,
         view,
         kind: "progress",
-        primary: { label: "Show", run: () => openCopyScreen?.(copyId) },
+        primary: { label: "Show", run: () => openProjectCopyScreen(copyId) },
         secondary: null,
       }),
     showResult: (copyId, view, actions) =>
-      setNotice({
+      setProjectCopyNotice({
         copyId,
         view,
         kind: "result",
@@ -186,7 +143,7 @@ const manager = createProjectCopyManager({
         secondary: null,
       }),
     showInterrupted: (copyId, text, actions) =>
-      setNotice({
+      setProjectCopyNotice({
         copyId,
         view: text,
         kind: "interrupted",
@@ -194,10 +151,10 @@ const manager = createProjectCopyManager({
         secondary: { label: "Discard", run: actions.onDiscard },
       }),
     dismiss: (copyId) => {
-      if (notice?.copyId === copyId) setNotice(null);
+      if (readProjectCopyNotice()?.copyId === copyId) setProjectCopyNotice(null);
     },
   },
-  openInterruptedCopy: (request) => openStoppedCopy?.(request),
+  openInterruptedCopy: (request) => openStoppedProjectCopy(request),
   uuid: uuidv4,
 });
 

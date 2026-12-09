@@ -9,17 +9,23 @@ import { AppText } from "../../components/AppText";
 import { GlassSurface } from "../../components/GlassSurface";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { copyNoticeLinkPath, copyNoticeTone, copyResumeLink } from "./copyNoticeModel";
-import {
-  dismissProjectCopyNotice,
-  readProjectCopyEntry,
-  readProjectCopyRecord,
-  registerProjectCopyNavigation,
-  registerProjectCopyViewer,
-  resumeProjectCopies,
-  useProjectCopyNotice,
-} from "./mobileCopyManager";
 import { useMobileNodeCatalog, usePublishMobileNodeCatalog } from "./mobileNodeCatalog";
 import { startMobileNodeDirectoryPublisher } from "./mobileNodeDirectoryPublisher";
+import {
+  dismissProjectCopyNotice,
+  registerProjectCopyNavigation,
+  useProjectCopyNotice,
+} from "./projectCopyNotice";
+import { runWhenIdle } from "../../navigation/idlePrewarm";
+
+type MobileCopyManager = typeof import("./mobileCopyManager");
+
+// The copy manager reads its stored copies synchronously from SQLite and loads the shared
+// manager and its schemas when first used; the host renders at every launch, so it loads the
+// manager once the launch is idle (or when a notice's tap needs it).
+function copyManager(): MobileCopyManager {
+  return require("./mobileCopyManager") as MobileCopyManager;
+}
 
 /** How long a finished copy's notice stays before it goes by itself. */
 const RESULT_NOTICE_MS = 8_000;
@@ -43,8 +49,12 @@ export function ProjectCopyRuntimeHost() {
   useEffect(() => {
     if (!hasNodes || resumed) return;
     setResumed(true);
-    void resumeProjectCopies().catch((error: unknown) => {
-      console.warn("Resuming project copies failed.", error);
+    runWhenIdle(() => {
+      void copyManager()
+        .resumeProjectCopies()
+        .catch((error: unknown) => {
+          console.warn("Resuming project copies failed.", error);
+        });
     });
   }, [hasNodes, resumed]);
 
@@ -54,20 +64,29 @@ export function ProjectCopyRuntimeHost() {
   useEffect(() => {
     const stopNavigation = registerProjectCopyNavigation({
       openCopy: (copyId) => {
+        const manager = copyManager();
         const path = copyNoticeLinkPath(
-          readProjectCopyRecord(copyId),
-          readProjectCopyEntry(copyId),
+          manager.readProjectCopyRecord(copyId),
+          manager.readProjectCopyEntry(copyId),
         );
         if (path !== null) openPath(path, { copyId });
       },
       openStopped: (request) => openPath(...copyResumeLink(request)),
     });
-    const stopViewer = registerProjectCopyViewer((ref) =>
-      openPath(`projects/${ref.environmentId}/${ref.projectId}`),
-    );
+    // "View" waits for the viewer (the manager's `awaitViewer`), so registering it once idle
+    // loses nothing.
+    let stopViewer: (() => void) | null = null;
+    let stopped = false;
+    runWhenIdle(() => {
+      if (stopped) return;
+      stopViewer = copyManager().registerProjectCopyViewer((ref) =>
+        openPath(`projects/${ref.environmentId}/${ref.projectId}`),
+      );
+    });
     return () => {
+      stopped = true;
       stopNavigation();
-      stopViewer();
+      stopViewer?.();
     };
   }, []);
 
