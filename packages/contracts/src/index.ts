@@ -37,6 +37,7 @@ export * from "./pullRequestWatchRpc.ts";
 export * from "./commandWatch.ts";
 export * from "./atlassian.ts";
 export * from "./workItems.ts";
+export * from "./issueTracker.ts";
 export * from "./threadGoal.ts";
 export * from "./orchestration.ts";
 export * from "./threadMove.ts";

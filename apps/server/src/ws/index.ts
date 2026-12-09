@@ -1,5 +1,6 @@
 import { makeLocalTaskHandlers } from "./localTaskRpc.ts";
 import { makeNotesHandlers } from "./notesRpc.ts";
+import { makeIssueTrackerHandlers } from "./issueTrackerRpc.ts";
 import { makeNodeUpdateHandlers } from "./nodeUpdateRpc.ts";
 import { makeClientInteractionHandlers } from "./clientInteractionRpc.ts";
 import { makeProviderSignInHandlers } from "./providerSignInRpc.ts";
@@ -70,6 +71,7 @@ type WsRpcHandlerMap = ReturnType<typeof makeAgentControlHandlers> &
   ReturnType<typeof makeDailyRecapHandlers> &
   ReturnType<typeof makeLocalTaskHandlers> &
   ReturnType<typeof makeNotesHandlers> &
+  ReturnType<typeof makeIssueTrackerHandlers> &
   ReturnType<typeof makeNodeUpdateHandlers> &
   ReturnType<typeof makeClientInteractionHandlers> &
   ReturnType<typeof makeGitHandlers> &
@@ -116,6 +118,7 @@ const makeWsRpcHandlers = (
       ...makeDailyRecapHandlers(ctx),
       ...makeLocalTaskHandlers(ctx),
       ...makeNotesHandlers(ctx),
+      ...makeIssueTrackerHandlers(ctx),
       ...makeNodeUpdateHandlers(ctx),
       ...makeClientInteractionHandlers(ctx),
       ...makePushHandlers(ctx),

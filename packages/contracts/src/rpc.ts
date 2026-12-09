@@ -482,6 +482,17 @@ import {
   WorkItemUpdateInput,
 } from "./workItems.ts";
 import {
+  IssueDetail,
+  IssuesAddCommentInput,
+  IssuesGetInput,
+  IssuesListInput,
+  IssuesListResult,
+  IssueTrackerError,
+  LinearConnectionError,
+  LinearConnectionSummary,
+  LinearSaveApiKeyInput,
+} from "./issueTracker.ts";
+import {
   CreateWorktreeIntent,
   DismissWorktreePullRequestInput,
   LinkWorktreePullRequestInput,
@@ -740,6 +751,14 @@ export const WS_METHODS = {
   workItemsUpdate: "workItems.update",
   workItemsListTransitions: "workItems.listTransitions",
   workItemsTransition: "workItems.transition",
+
+  // Issue tracker methods (every tracker a project has, as one list)
+  issuesList: "issues.list",
+  issuesGet: "issues.get",
+  issuesAddComment: "issues.addComment",
+  linearGetConnection: "linear.getConnection",
+  linearSaveApiKey: "linear.saveApiKey",
+  linearRemoveApiKey: "linear.removeApiKey",
 
   // Streaming subscriptions
   subscribeVcsStatus: "subscribeVcsStatus",
@@ -1821,6 +1840,42 @@ export const WsAtlassianSaveManualJiraTokenRpc = Rpc.make(WS_METHODS.atlassianSa
   payload: AtlassianSaveManualJiraTokenInput,
   success: AtlassianConnectionSummary,
   error: Schema.Union([AtlassianConnectionError, AuthRpcError]),
+});
+
+export const WsIssuesListRpc = Rpc.make(WS_METHODS.issuesList, {
+  payload: IssuesListInput,
+  success: IssuesListResult,
+  error: Schema.Union([IssueTrackerError, AuthRpcError]),
+});
+
+export const WsIssuesGetRpc = Rpc.make(WS_METHODS.issuesGet, {
+  payload: IssuesGetInput,
+  success: IssueDetail,
+  error: Schema.Union([IssueTrackerError, AuthRpcError]),
+});
+
+export const WsIssuesAddCommentRpc = Rpc.make(WS_METHODS.issuesAddComment, {
+  payload: IssuesAddCommentInput,
+  success: IssueDetail,
+  error: Schema.Union([IssueTrackerError, AuthRpcError]),
+});
+
+export const WsLinearGetConnectionRpc = Rpc.make(WS_METHODS.linearGetConnection, {
+  payload: Schema.Struct({}),
+  success: LinearConnectionSummary,
+  error: Schema.Union([LinearConnectionError, AuthRpcError]),
+});
+
+export const WsLinearSaveApiKeyRpc = Rpc.make(WS_METHODS.linearSaveApiKey, {
+  payload: LinearSaveApiKeyInput,
+  success: LinearConnectionSummary,
+  error: Schema.Union([LinearConnectionError, AuthRpcError]),
+});
+
+export const WsLinearRemoveApiKeyRpc = Rpc.make(WS_METHODS.linearRemoveApiKey, {
+  payload: Schema.Struct({}),
+  success: LinearConnectionSummary,
+  error: Schema.Union([LinearConnectionError, AuthRpcError]),
 });
 
 export const WsWorkItemsListRpc = Rpc.make(WS_METHODS.workItemsList, {
@@ -2965,6 +3020,12 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsWorkItemsUpdateRpc
   | typeof WsWorkItemsListTransitionsRpc
   | typeof WsWorkItemsTransitionRpc
+  | typeof WsIssuesListRpc
+  | typeof WsIssuesGetRpc
+  | typeof WsIssuesAddCommentRpc
+  | typeof WsLinearGetConnectionRpc
+  | typeof WsLinearSaveApiKeyRpc
+  | typeof WsLinearRemoveApiKeyRpc
   | typeof WsProjectsListEntriesRpc
   | typeof WsProjectsSearchEntriesRpc
   | typeof WsProjectsSearchContentRpc
@@ -3217,6 +3278,12 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsWorkItemsUpdateRpc,
   WsWorkItemsListTransitionsRpc,
   WsWorkItemsTransitionRpc,
+  WsIssuesListRpc,
+  WsIssuesGetRpc,
+  WsIssuesAddCommentRpc,
+  WsLinearGetConnectionRpc,
+  WsLinearSaveApiKeyRpc,
+  WsLinearRemoveApiKeyRpc,
   WsProjectsListEntriesRpc,
   WsProjectsSearchEntriesRpc,
   WsProjectsSearchContentRpc,

@@ -1,4 +1,4 @@
-import type { CreateWorktreeIntent } from "@ryco/contracts";
+import type { CreateWorktreeIntent, WorkItemProviderKind } from "@ryco/contracts";
 
 import type { DraftWorktreeSource } from "./draftStore.ts";
 
@@ -31,7 +31,7 @@ export function issueWorktreeSource(issue: {
 }
 
 export function workItemWorktreeSource(workItem: {
-  readonly provider: "jira";
+  readonly provider: WorkItemProviderKind;
   readonly key: string;
   readonly title: string;
   readonly state?: Extract<DraftWorktreeSource, { kind: "workItem" }>["state"];

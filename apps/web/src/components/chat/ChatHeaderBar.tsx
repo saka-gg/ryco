@@ -1,3 +1,4 @@
+import type { WorkItemProviderKind } from "@ryco/contracts";
 import { memo, type Ref } from "react";
 import { ChatHeaderBreadcrumb, type ChatHeaderBreadcrumbProjectIcon } from "./ChatHeaderBreadcrumb";
 import { ChatProjectHeaderActions, type ChatProjectTarget } from "./ChatProjectActions";
@@ -25,7 +26,7 @@ export interface ChatHeaderBarProps {
   worktreePrUrl?: string | null | undefined;
   worktreePullRequestsToggle?: WorktreePullRequestsToggle | undefined;
   worktreePullRequestBadgeRef?: Ref<HTMLButtonElement> | undefined;
-  worktreeWorkItemProvider?: "jira" | null | undefined;
+  worktreeWorkItemProvider?: WorkItemProviderKind | null | undefined;
   worktreeWorkItemKey?: string | null | undefined;
   worktreeWorkItemState?: "open" | "in_progress" | "done" | "closed" | "unknown" | null | undefined;
   worktreeWorkItemStateName?: string | null | undefined;

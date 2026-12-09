@@ -17,7 +17,7 @@ import {
   type ThreadStatusPill,
 } from "../../Sidebar.logic";
 import { isWorkspaceDeleted } from "@ryco/client-runtime/state/lifecycle";
-import type { WorktreeCheckoutRemovalReason } from "@ryco/contracts";
+import type { WorkItemProviderKind, WorktreeCheckoutRemovalReason } from "@ryco/contracts";
 import type { WorktreePullRequestLink } from "@ryco/shared/worktreePullRequests";
 
 export type SidebarWorktreeOrigin = "main" | "branch" | "pr" | "issue" | "manual";
@@ -40,7 +40,7 @@ export interface SidebarWorktree {
   /** Every pull request the workspace carried; absent from older servers. */
   pullRequests?: ReadonlyArray<WorktreePullRequestLink> | undefined;
   issueState?: "open" | "closed" | null | undefined;
-  workItemProvider?: "jira" | null | undefined;
+  workItemProvider?: WorkItemProviderKind | null | undefined;
   workItemKey?: string | null | undefined;
   workItemTitle?: string | null | undefined;
   workItemState?: SidebarWorkItemState | null | undefined;

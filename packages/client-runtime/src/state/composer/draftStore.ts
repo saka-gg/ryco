@@ -3,6 +3,7 @@ import type {
   ScopedThreadRef,
   ServerProvider,
   ComposerSourceControlContext,
+  WorkItemProviderKind,
   WorkItemState,
 } from "@ryco/contracts";
 import { type EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts/base-schemas";
@@ -160,7 +161,7 @@ export type DraftWorktreeSource =
     }
   | {
       readonly kind: "workItem";
-      readonly provider: "jira";
+      readonly provider: WorkItemProviderKind;
       readonly key: string;
       readonly title: string;
       readonly state?: WorkItemState | undefined;
