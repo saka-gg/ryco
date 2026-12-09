@@ -7,7 +7,6 @@
  */
 export const REAL_TIME_WAIT_LEGACY_FILES: ReadonlyArray<string> = [
   "apps/desktop/src/appSnapManager.test.ts",
-  "apps/desktop/src/computerShield.test.ts",
   "apps/desktop/src/cuaDriverHost.agentSession.test.ts",
   "apps/desktop/src/cuaDriverHost.escape.test.ts",
   "apps/desktop/src/cuaDriverHost.lifecycle.test.ts",
