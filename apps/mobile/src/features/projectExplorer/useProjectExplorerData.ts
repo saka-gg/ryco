@@ -8,7 +8,7 @@ import type {
   WorkItemDetail,
   WorkItemStateFilter,
 } from "@ryco/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 
 import {
   issueAssigneesQuery,
@@ -24,6 +24,7 @@ import {
   workItemListQuery,
   workItemSearchQuery,
 } from "../../rpc/projectExplorerAtoms";
+import { useOnScreen } from "../../platform/useAppActive";
 import { useMobileQuery, type MobileQueryResult } from "../../rpc/useMobileQuery";
 import {
   deriveIssueListScreen,
@@ -166,13 +167,18 @@ function useWorkflowRunList(environmentId: EnvironmentId | null, cwd: string | n
   );
 }
 
-/** Re-reads while `active`, so a running run's status moves on screen. */
+/**
+ * Re-reads while `active` and the screen is on screen, so a running run's status moves while the
+ * user looks. The interval outlives re-renders: `refresh` is read when it fires.
+ */
 function usePollWhile(active: boolean, refresh: () => void): void {
+  const onScreen = useOnScreen();
+  const poll = useEffectEvent(refresh);
   useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(refresh, WORKFLOW_RUN_POLL_MS);
+    if (!active || !onScreen) return;
+    const timer = setInterval(() => poll(), WORKFLOW_RUN_POLL_MS);
     return () => clearInterval(timer);
-  }, [active, refresh]);
+  }, [active, onScreen]);
 }
 
 export function useWorkflowRuns(input: {
