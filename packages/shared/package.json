@@ -17,6 +17,7 @@
     "./voicePcm": "./src/voicePcm.ts",
     "./threadGoal": "./src/threadGoal.ts",
     "./agentTools": "./src/agentTools.ts",
+    "./agentToolOverrides": "./src/agentToolOverrides.ts",
     "./gitWritingStyle": "./src/gitWritingStyle.ts",
     "./projectPreferences": "./src/projectPreferences.ts",
     "./promptLinks": "./src/promptLinks.ts",

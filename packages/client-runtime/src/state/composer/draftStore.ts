@@ -28,7 +28,10 @@ import { scopedThreadKey, scopeThreadRef } from "../../scoped.ts";
 import * as Schema from "effect/Schema";
 import * as Equal from "effect/Equal";
 import { createModelSelection, normalizeModelSlug } from "@ryco/shared/model";
-import { agentToolOverridesEqual, normalizeAgentToolOverrides } from "@ryco/shared/agentTools";
+import {
+  agentToolOverridesEqual,
+  normalizeAgentToolOverrides,
+} from "@ryco/shared/agentToolOverrides";
 import {
   DEFAULT_AGENT_TOKEN_MODE,
   DEFAULT_INTERACTION_MODE,

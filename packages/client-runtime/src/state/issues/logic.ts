@@ -11,6 +11,9 @@ import { truncateUtf8 } from "@ryco/shared/utf8Truncate";
 
 import { taskLinkFromSource } from "../tasks/links.ts";
 import { taskLinkKey } from "../tasks/logic.ts";
+import { ISSUE_TRACKER_LABELS } from "./labels.ts";
+
+export { ISSUE_TRACKER_LABELS };
 
 /**
  * The Issues page's rules, shared by every client. Issues are not a second
@@ -19,16 +22,6 @@ import { taskLinkKey } from "../tasks/logic.ts";
  * and Linear) that the Tasks page, the source pickers and Agent Control's task
  * tools already read and write.
  */
-
-export const ISSUE_TRACKER_LABELS: Record<IssueTrackerKind, string> = {
-  github: "GitHub",
-  gitlab: "GitLab",
-  forgejo: "Forgejo",
-  "azure-devops": "Azure DevOps",
-  bitbucket: "Bitbucket",
-  jira: "Jira",
-  linear: "Linear",
-};
 
 const WORK_ITEM_TRACKERS: ReadonlySet<IssueTrackerKind> = new Set<WorkItemProviderKind>([
   "jira",

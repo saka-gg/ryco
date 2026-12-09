@@ -1,5 +1,5 @@
 import type { IssueTrackerKind, WorkItemStateFilter } from "@ryco/contracts";
-import { ISSUE_TRACKER_LABELS } from "@ryco/client-runtime/state/issues";
+import { ISSUE_TRACKER_LABELS } from "@ryco/client-runtime/state/issues/labels";
 
 /**
  * URL state for `/issues`: everything that decides what the page shows, so a

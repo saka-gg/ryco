@@ -28,7 +28,7 @@ import {
 import * as Schema from "effect/Schema";
 import type { DeepMutable } from "effect/Types";
 import { createModelSelection, normalizeModelSlug } from "@ryco/shared/model";
-import { normalizeAgentToolOverrides } from "@ryco/shared/agentTools";
+import { normalizeAgentToolOverrides } from "@ryco/shared/agentToolOverrides";
 import { AgentToolOverrides } from "@ryco/contracts/agent-tools";
 import {
   DEFAULT_AGENT_TOKEN_MODE,

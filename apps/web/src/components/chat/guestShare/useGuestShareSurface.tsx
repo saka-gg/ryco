@@ -3,11 +3,17 @@ import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { UsersIcon } from "lucide-react";
 import { useMemo } from "react";
 
+import { preloadableLazy, useLazyComponentReady } from "../../../lib/preloadableLazy";
+import { notifySurfaceLoadFailure } from "../../ui/surfaceLoadFailure";
 import { Button } from "../../ui/button";
 import type { ComposerBannerStackItem } from "../ComposerBannerStack";
-import { GuestShareDialog } from "./GuestShareDialog";
 import { guestShareBannerTitle, summarizeGuestShares } from "./guestShare.logic";
 import { useGuestShareDialogStore, useGuestShareState } from "./useGuestShareState";
+
+// The dialog loads the first time it opens: most threads are never shared.
+const GuestShareDialog = preloadableLazy(() =>
+  import("./GuestShareDialog").then((module) => module.GuestShareDialog),
+);
 
 /**
  * The owner's guest sharing for the open thread: one live subscription feeds a
@@ -51,8 +57,15 @@ export function useGuestShareSurface(input: {
     [environmentId, openDialog, threadId, title, waiting],
   );
 
+  const dialogWanted = enabled && dialogOpen;
+  const dialogReady = useLazyComponentReady(GuestShareDialog, dialogWanted, {
+    onLoadError: (error, retry) => {
+      closeDialog();
+      notifySurfaceLoadFailure("guest sharing", error, retry);
+    },
+  });
   const dialog =
-    enabled && dialogOpen ? (
+    dialogWanted && dialogReady ? (
       <GuestShareDialog
         open
         onOpenChange={(open) => {

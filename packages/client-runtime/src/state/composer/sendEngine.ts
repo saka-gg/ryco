@@ -14,7 +14,7 @@ import type {
   UsageLimitResumeGuard,
 } from "@ryco/contracts";
 import { rejectRetiredProjectMemory } from "@ryco/shared/retiredFeatures";
-import { normalizeAgentToolOverrides } from "@ryco/shared/agentTools";
+import { normalizeAgentToolOverrides } from "@ryco/shared/agentToolOverrides";
 import type {
   EnvironmentApi,
   AgentTokenMode,

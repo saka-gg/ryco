@@ -1,4 +1,4 @@
-import { normalizeAgentToolOverrides } from "@ryco/shared/agentTools";
+import { normalizeAgentToolOverrides } from "@ryco/shared/agentToolOverrides";
 import type {
   AgentTokenMode,
   AgentToolOverrides,

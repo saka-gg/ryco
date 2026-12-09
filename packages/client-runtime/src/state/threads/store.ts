@@ -33,7 +33,10 @@ import type {
 import { isProviderDriverKind, ProviderDriverKind } from "@ryco/contracts/provider-instance";
 import type { ThreadId, TurnId } from "@ryco/contracts";
 import * as Schema from "effect/Schema";
-import { agentToolOverridesEqual, normalizeAgentToolOverrides } from "@ryco/shared/agentTools";
+import {
+  agentToolOverridesEqual,
+  normalizeAgentToolOverrides,
+} from "@ryco/shared/agentToolOverrides";
 import { resolveModelSlugForProvider } from "@ryco/shared/model";
 import { projectKindOf } from "@ryco/shared/projectKind";
 import {
