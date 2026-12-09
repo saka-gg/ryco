@@ -20,6 +20,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useWallClock } from "../../lib/useWallClock";
 import { SymbolView } from "../../components/AppSymbol";
 import { HeaderIconButton } from "../../components/HeaderIconButton";
 import { MachinePickerButton } from "../../components/MachinePickerButton";
@@ -295,14 +296,12 @@ export function TasksTabScreen() {
   const mutedIcon = useThemeColor("--color-icon-muted") as string;
   const primary = useThemeColor("--color-primary") as string;
   const primaryForeground = useThemeColor("--color-primary-foreground") as string;
-  const [nowMs, setNowMs] = useState(() => Date.now());
   // Due labels count calendar days: re-read "now" each minute so midnight moves them.
+  const nowMs = useWallClock(60_000);
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 60_000);
     const timers = settleTimers.current;
     const writes = settleWrites.current;
     return () => {
-      clearInterval(timer);
       for (const pending of timers.values()) clearTimeout(pending);
       for (const write of writes.values()) write();
       writes.clear();
