@@ -3757,6 +3757,16 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       });
       // Unknown this sweep: keep the suspicion for the next one.
       if (verdict === null) continue;
+      // Liveness applies only to a running turn. An entry of a settled thread (an idle warm
+      // session, or one whose exit events came after its stop) would cost this sweep a thread
+      // read every interval for as long as the process lives; the next send or runtime event
+      // records the thread again.
+      if (
+        verdict.kind === "not-applicable" &&
+        !(session?.status === "running" && session.activeTurnId !== null)
+      ) {
+        yield* providerService.forgetRuntimeActivity?.(activity) ?? Effect.void;
+      }
       if (historyCheckDue && session?.activeTurnId != null) {
         yield* requestSilentTurnHistoryCheck(
           threadId,
