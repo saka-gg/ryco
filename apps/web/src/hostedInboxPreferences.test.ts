@@ -30,7 +30,6 @@ describe("hosted inbox preference persistence", () => {
       threadNotificationSound: true,
       threadNotificationToasts: false,
       sidebarProjectGroupingOverrides: { "private-project-path": "separate" },
-      dismissedProviderUpdateNotificationKeys: ["private-provider-notice"],
     });
     persistence.writeBrowserSavedEnvironmentRegistry([
       {
@@ -58,7 +57,6 @@ describe("hosted inbox preference persistence", () => {
       threadNotificationSound: true,
       threadNotificationToasts: false,
       sidebarProjectGroupingOverrides: {},
-      dismissedProviderUpdateNotificationKeys: [],
     });
     expect(reloaded.readBrowserSavedEnvironmentRegistry()).toEqual([]);
     expect(

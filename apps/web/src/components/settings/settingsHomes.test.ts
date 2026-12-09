@@ -22,7 +22,6 @@ const CLIENT_SETTING_HOMES = {
   confirmThreadArchive: "inbox",
   confirmThreadDelete: "inbox",
   confirmThreadUnpin: "inbox",
-  dismissedProviderUpdateNotificationKeys: null,
   diffIgnoreWhitespace: "source-control",
   diffWordWrap: "source-control",
   changeRequestLinkTarget: "source-control",

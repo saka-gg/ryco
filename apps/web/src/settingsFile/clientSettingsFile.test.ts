@@ -85,7 +85,6 @@ describe("the client settings file", () => {
     expect(Object.keys(file.client)).toHaveLength(23);
     for (const key of [
       "localOnboardingCompletedEnvironmentIds",
-      "dismissedProviderUpdateNotificationKeys",
       "favorites",
       "providerModelPreferences",
       "sidebarProjectGroupingOverrides",
