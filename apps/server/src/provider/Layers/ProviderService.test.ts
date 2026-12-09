@@ -1781,6 +1781,39 @@ routing.layer("ProviderServiceLive routing", (it) => {
     }),
   );
 
+  it.effect(
+    "never lets a speculative start replace a live runtime, but starts one where none runs",
+    () =>
+      Effect.gen(function* () {
+        const provider = yield* ProviderService;
+        const threadId = asThreadId("thread-speculative-start");
+        const input = {
+          provider: ProviderDriverKind.make("claudeAgent"),
+          providerInstanceId: claudeAgentInstanceId,
+          threadId,
+          cwd: "/tmp/project-speculative",
+          runtimeMode: "full-access" as const,
+        };
+        const starts = routing.claude.startSession.mock.calls.length;
+        // A turn's start took the thread's start lock first.
+        const live = yield* provider.startSession(threadId, input);
+        // The prewarm's start that waited behind it must not stop it.
+        const exit = yield* Effect.exit(
+          provider.startSession(threadId, input, { speculative: true }),
+        );
+        assert.isTrue(Exit.isFailure(exit));
+        assert.equal(routing.claude.startSession.mock.calls.length, starts + 1);
+        const current = yield* provider.getSessionForThread!(threadId);
+        assert.equal(Option.getOrUndefined(current)?.runtimeSessionId, live.runtimeSessionId);
+
+        // Once that runtime is stopped, a speculative start proceeds.
+        yield* provider.stopSession({ threadId });
+        const warmed = yield* provider.startSession(threadId, input, { speculative: true });
+        assert.notEqual(warmed.runtimeSessionId, live.runtimeSessionId);
+        assert.equal(routing.claude.startSession.mock.calls.length, starts + 2);
+      }),
+  );
+
   it.effect("filters an active session that conflicts with its persisted binding", () =>
     Effect.gen(function* () {
       const provider = yield* ProviderService;

@@ -7,12 +7,16 @@ import type {
   ServerConfig,
   ThreadId,
 } from "@ryco/contracts";
+import { ProviderInstanceId } from "@ryco/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  releaseProviderSessionPrewarm,
   requestProviderSessionPrewarm,
   resolveProviderSessionPrewarmRequest,
+  selectProviderSessionPrewarmReleaseSupported,
   selectProviderSessionPrewarmSupported,
+  updateProviderSessionPrewarm,
   SESSION_PREWARM_MIN_INTERVAL_MS,
   SESSION_PREWARM_REPEAT_MS,
   type ProviderSessionPrewarmContext,
@@ -24,9 +28,15 @@ function makeApi() {
   const prewarmProviderSession = vi.fn<
     (input: ProviderSessionPrewarmInput) => Promise<{ status: "started" }>
   >(() => Promise.resolve({ status: "started" as const }));
+  const releasePrewarmedProviderSession = vi.fn<
+    (input: { readonly threadId: ThreadId }) => Promise<{ status: "released" }>
+  >(() => Promise.resolve({ status: "released" as const }));
   return {
-    api: { server: { prewarmProviderSession } } as unknown as EnvironmentApi,
+    api: {
+      server: { prewarmProviderSession, releasePrewarmedProviderSession },
+    } as unknown as EnvironmentApi,
     prewarmProviderSession,
+    releasePrewarmedProviderSession,
   };
 }
 
@@ -83,6 +93,78 @@ describe("requestProviderSessionPrewarm", () => {
     expect(requestProviderSessionPrewarm({ api, supported: true, request: { threadId } })).toBe(
       true,
     );
+    await Promise.resolve();
+  });
+});
+
+describe("updateProviderSessionPrewarm", () => {
+  const request = (model: string): ProviderSessionPrewarmInput => ({
+    threadId,
+    modelSelection: { instanceId: ProviderInstanceId.make("claude"), model },
+  });
+
+  it("asks at once for changed settings, but only after a prewarm was asked", () => {
+    const { api, prewarmProviderSession } = makeApi();
+    // Nothing was prewarmed: a model pick alone starts nothing.
+    expect(
+      updateProviderSessionPrewarm({ api, supported: true, request: request("opus"), nowMs: 0 }),
+    ).toBe(false);
+    expect(
+      requestProviderSessionPrewarm({ api, supported: true, request: request("opus"), nowMs: 0 }),
+    ).toBe(true);
+    // Same settings: nothing to replace.
+    expect(
+      updateProviderSessionPrewarm({ api, supported: true, request: request("opus"), nowMs: 10 }),
+    ).toBe(false);
+    // Changed within the minimum interval: sent anyway, a send would not adopt the stale one.
+    expect(
+      updateProviderSessionPrewarm({ api, supported: true, request: request("sonnet"), nowMs: 20 }),
+    ).toBe(true);
+    expect(prewarmProviderSession).toHaveBeenLastCalledWith(request("sonnet"));
+    // The update is now the thread's last request: a typing repeat of it is throttled.
+    expect(
+      requestProviderSessionPrewarm({
+        api,
+        supported: true,
+        request: request("sonnet"),
+        nowMs: 20 + SESSION_PREWARM_MIN_INTERVAL_MS,
+      }),
+    ).toBe(false);
+    expect(prewarmProviderSession).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("releaseProviderSessionPrewarm", () => {
+  it("releases only a thread it prewarmed, and forgets it so coming back asks at once", () => {
+    const { api, prewarmProviderSession, releasePrewarmedProviderSession } = makeApi();
+    expect(releaseProviderSessionPrewarm({ api, supported: true, threadId })).toBe(false);
+    requestProviderSessionPrewarm({ api, supported: true, request: { threadId }, nowMs: 0 });
+    expect(releaseProviderSessionPrewarm({ api, supported: true, threadId })).toBe(true);
+    expect(releasePrewarmedProviderSession).toHaveBeenCalledWith({ threadId });
+    // Released once: a second release (thread left after the draft was cleared) sends nothing.
+    expect(releaseProviderSessionPrewarm({ api, supported: true, threadId })).toBe(false);
+    // Within what would have been the repeat window, the same request is sent again.
+    expect(
+      requestProviderSessionPrewarm({ api, supported: true, request: { threadId }, nowMs: 10 }),
+    ).toBe(true);
+    expect(prewarmProviderSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets the request but sends nothing to a node without release", () => {
+    const { api, releasePrewarmedProviderSession } = makeApi();
+    requestProviderSessionPrewarm({ api, supported: true, request: { threadId }, nowMs: 0 });
+    expect(releaseProviderSessionPrewarm({ api, supported: false, threadId })).toBe(false);
+    expect(releasePrewarmedProviderSession).not.toHaveBeenCalled();
+    expect(
+      requestProviderSessionPrewarm({ api, supported: true, request: { threadId }, nowMs: 10 }),
+    ).toBe(true);
+  });
+
+  it("swallows a failed release", async () => {
+    const { api, releasePrewarmedProviderSession } = makeApi();
+    releasePrewarmedProviderSession.mockImplementation(() => Promise.reject(new Error("offline")));
+    requestProviderSessionPrewarm({ api, supported: true, request: { threadId }, nowMs: 0 });
+    expect(releaseProviderSessionPrewarm({ api, supported: true, threadId })).toBe(true);
     await Promise.resolve();
   });
 });
@@ -190,13 +272,28 @@ describe("resolveProviderSessionPrewarmRequest", () => {
   });
 });
 
-describe("selectProviderSessionPrewarmSupported", () => {
+describe("selectProviderSessionPrewarmSupported / ReleaseSupported", () => {
   it("is true only when the node advertises the capability", () => {
-    const withCapability = (providerSessionPrewarm: boolean | undefined) =>
-      ({ environment: { capabilities: { providerSessionPrewarm } } }) as unknown as ServerConfig;
+    const withCapabilities = (capabilities: {
+      readonly providerSessionPrewarm?: boolean;
+      readonly providerSessionPrewarmRelease?: boolean;
+    }) => ({ environment: { capabilities } }) as unknown as ServerConfig;
     expect(selectProviderSessionPrewarmSupported(null)).toBe(false);
-    expect(selectProviderSessionPrewarmSupported(withCapability(undefined))).toBe(false);
-    expect(selectProviderSessionPrewarmSupported(withCapability(false))).toBe(false);
-    expect(selectProviderSessionPrewarmSupported(withCapability(true))).toBe(true);
+    expect(selectProviderSessionPrewarmSupported(withCapabilities({}))).toBe(false);
+    expect(
+      selectProviderSessionPrewarmSupported(withCapabilities({ providerSessionPrewarm: false })),
+    ).toBe(false);
+    expect(
+      selectProviderSessionPrewarmSupported(withCapabilities({ providerSessionPrewarm: true })),
+    ).toBe(true);
+    // An older node prewarms but cannot release: the idle deadline stops the session then.
+    const prewarmOnly = withCapabilities({ providerSessionPrewarm: true });
+    expect(selectProviderSessionPrewarmReleaseSupported(null)).toBe(false);
+    expect(selectProviderSessionPrewarmReleaseSupported(prewarmOnly)).toBe(false);
+    expect(
+      selectProviderSessionPrewarmReleaseSupported(
+        withCapabilities({ providerSessionPrewarm: true, providerSessionPrewarmRelease: true }),
+      ),
+    ).toBe(true);
   });
 });

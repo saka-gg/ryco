@@ -128,6 +128,7 @@ export const makeServerEnvironment = Effect.fn("makeServerEnvironment")(function
       threadBranchAdoption: true,
       filesRevert: true,
       providerSessionPrewarm: true,
+      providerSessionPrewarmRelease: true,
       providerProjectCommands: true,
       recoverableGitActions: true,
       projectSearchEmptyQuery: true,

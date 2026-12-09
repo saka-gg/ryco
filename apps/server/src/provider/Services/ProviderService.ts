@@ -96,6 +96,12 @@ export interface ProviderSessionStartOptions {
    * start retains it instead of acquiring its own (no second realpath and admission query).
    */
   readonly heldPathLease?: HeldStoragePathUseLease;
+  /**
+   * A start nobody asked a turn of yet (the session prewarm). Checked under the thread's start
+   * lock: when the thread has a live runtime by then (a turn's start that took the lock first),
+   * the start fails instead of replacing it.
+   */
+  readonly speculative?: boolean;
 }
 
 export interface ProviderServiceShape {

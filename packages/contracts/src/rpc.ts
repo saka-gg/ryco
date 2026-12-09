@@ -108,6 +108,8 @@ import {
   ProviderProjectCommandsInput,
   ProviderSessionPrewarmInput,
   ProviderSessionPrewarmResult,
+  ProviderSessionPrewarmReleaseInput,
+  ProviderSessionPrewarmReleaseResult,
 } from "./provider.ts";
 import {
   AcpRegistrySearchInput,
@@ -641,6 +643,7 @@ export const WS_METHODS = {
   providerSignInStart: "provider.signIn.start",
   providerSignInRespond: "provider.signIn.respond",
   providerPrewarmSession: "provider.prewarmSession",
+  providerReleasePrewarmedSession: "provider.releasePrewarmedSession",
   providerReadProjectCommands: "provider.readProjectCommands",
   serverUpdateProvider: "server.updateProvider",
   serverNoteClientInteraction: "server.noteClientInteraction",
@@ -1124,6 +1127,15 @@ export const WsProviderPrewarmSessionRpc = Rpc.make(WS_METHODS.providerPrewarmSe
   success: ProviderSessionPrewarmResult,
   error: AuthRpcError,
 });
+
+export const WsProviderReleasePrewarmedSessionRpc = Rpc.make(
+  WS_METHODS.providerReleasePrewarmedSession,
+  {
+    payload: ProviderSessionPrewarmReleaseInput,
+    success: ProviderSessionPrewarmReleaseResult,
+    error: AuthRpcError,
+  },
+);
 
 export const WsProviderReadProjectCommandsRpc = Rpc.make(WS_METHODS.providerReadProjectCommands, {
   payload: ProviderProjectCommandsInput,
@@ -2878,6 +2890,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsProviderSignInStartRpc
   | typeof WsProviderSignInRespondRpc
   | typeof WsProviderPrewarmSessionRpc
+  | typeof WsProviderReleasePrewarmedSessionRpc
   | typeof WsProviderReadProjectCommandsRpc
   | typeof WsServerUpdateProviderRpc
   | typeof WsServerNoteClientInteractionRpc
@@ -3130,6 +3143,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsProviderSignInStartRpc,
   WsProviderSignInRespondRpc,
   WsProviderPrewarmSessionRpc,
+  WsProviderReleasePrewarmedSessionRpc,
   WsProviderReadProjectCommandsRpc,
   WsServerUpdateProviderRpc,
   WsServerNoteClientInteractionRpc,
