@@ -11,6 +11,7 @@ import Svg, {
   Text as SvgText,
 } from "react-native-svg";
 import { AppText as Text } from "../../../components/AppText";
+import { useFontFamily } from "../../../lib/useFontFamily";
 import { chartDomain, closestPoint, monotonePath } from "./chartGeometry";
 import { compact, dayLabel, useStatisticsPalette } from "./StatisticsParts";
 
@@ -21,6 +22,8 @@ export function StatisticsChart(props: {
   kind: "usage" | "changes";
 }) {
   const colors = useStatisticsPalette();
+  // The app's registered body font; a name iOS does not know falls back to the system font.
+  const fontFamily = useFontFamily("regular");
   const id = `statistics-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const [width, setWidth] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
@@ -130,6 +133,7 @@ export function StatisticsChart(props: {
               (_, index) => positive - (index * (positive + negative)) / 4,
             ).map((value) => (
               <ViewlessGrid
+                fontFamily={fontFamily}
                 key={value}
                 y={y(value)}
                 left={left}
@@ -147,7 +151,7 @@ export function StatisticsChart(props: {
                 y={height - 7}
                 fill={colors.muted}
                 fontSize={10}
-                fontFamily="DMSans_400Regular"
+                fontFamily={fontFamily}
                 textAnchor={
                   index === 0 ? "start" : index === props.points.length - 1 ? "end" : "middle"
                 }
@@ -280,6 +284,7 @@ export function StatisticsChart(props: {
   );
 }
 function ViewlessGrid(props: {
+  fontFamily: string;
   y: number;
   left: number;
   width: number;
@@ -303,7 +308,7 @@ function ViewlessGrid(props: {
         y={props.y + 3}
         fill={props.labelColor}
         fontSize={10}
-        fontFamily="DMSans_400Regular"
+        fontFamily={props.fontFamily}
         textAnchor="end"
       >
         {props.label}
