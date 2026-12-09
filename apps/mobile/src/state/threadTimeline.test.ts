@@ -3,7 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { buildThreadTimeline, createThreadTimelineBuilder } from "./threadTimelineModel";
 
-function thread(overrides: Partial<Thread>): Thread {
+// Fields are loose so a test can give a partial turn or message without a cast.
+function thread(overrides: { readonly [K in keyof Thread]?: unknown }): Thread {
   return {
     activities: [],
     messages: [],
@@ -29,6 +30,17 @@ describe("buildThreadTimeline", () => {
     expect(second).toEqual(buildThreadTimeline(updated));
     expect(build(updated)!.timeline).toBe(second.timeline);
     expect(build({ ...updated, activities: [] })!.viewModel).not.toBe(second.viewModel);
+  });
+
+  it("derives a thread's activity view model once for every builder of it", () => {
+    // The thread screen's chrome and its feed each build the thread's timeline; each used to
+    // derive the view model of every streamed activity again (2 derivations per change, now 1).
+    const live = thread({ activities: [] });
+    const chrome = createThreadTimelineBuilder()(live)!;
+    const feed = createThreadTimelineBuilder()({ ...live, messages: [] })!;
+    expect(feed.viewModel).toBe(chrome.viewModel);
+    const nextTurn = thread({ ...live, latestTurn: { turnId: "turn-2" } });
+    expect(createThreadTimelineBuilder()(nextTurn)!.viewModel).not.toBe(chrome.viewModel);
   });
 
   it("returns null for a missing thread", () => {
