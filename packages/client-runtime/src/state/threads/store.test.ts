@@ -884,6 +884,32 @@ describe("incremental orchestration updates", () => {
     expect(threadsOf(cleared)[0]?.goal).toBeNull();
   });
 
+  it("applies tag updates without moving the thread's updatedAt", () => {
+    const state = makeState(makeThread());
+    const updatedAt = threadsOf(state)[0]?.updatedAt;
+    const tagged = applyOrchestrationEvent(
+      state,
+      makeEvent("thread.tags-updated", { threadId: ThreadId.make("thread-1"), tags: ["Client"] }),
+      localEnvironmentId,
+    );
+    expect(threadsOf(tagged)[0]?.tags).toEqual(["Client"]);
+    expect(threadsOf(tagged)[0]?.updatedAt).toBe(updatedAt);
+    // The same list again changes nothing.
+    const repeated = applyOrchestrationEvent(
+      tagged,
+      makeEvent("thread.tags-updated", { threadId: ThreadId.make("thread-1"), tags: ["Client"] }),
+      localEnvironmentId,
+    );
+    expect(localEnvironmentStateOf(repeated)).toBe(localEnvironmentStateOf(tagged));
+
+    const cleared = applyOrchestrationEvent(
+      tagged,
+      makeEvent("thread.tags-updated", { threadId: ThreadId.make("thread-1"), tags: [] }),
+      localEnvironmentId,
+    );
+    expect(threadsOf(cleared)[0]?.tags).toBeUndefined();
+  });
+
   it("preserves state identity for no-op project and thread deletes", () => {
     const thread = makeThread();
     const state = makeState(thread);

@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@ryco/contracts";
+import type { ThreadTagUsage } from "@ryco/shared/threadTags";
 
 import type {
   InboxSidebarEnvironment,
@@ -7,7 +8,7 @@ import type {
 
 /**
  * The sidebar's Omnifield: one field that narrows the Inbox list as you type,
- * takes `@machine` and `is:status` tokens, and hands any text to the command
+ * takes `@machine`, `is:status` and `tag:name` tokens, and hands any text to the command
  * palette as "Search everywhere". In Projects mode there is no list to narrow,
  * so it only searches.
  */
@@ -30,10 +31,13 @@ export type OmnifieldInput =
   | { readonly kind: "text"; readonly term: string }
   /** `cut` is how many trailing characters the token occupies, leading space included. */
   | { readonly kind: "machine"; readonly term: string; readonly cut: number }
-  | { readonly kind: "status"; readonly term: string; readonly cut: number };
+  | { readonly kind: "status"; readonly term: string; readonly cut: number }
+  | { readonly kind: "tag"; readonly term: string; readonly cut: number };
 
 const MACHINE_TOKEN = /(?:^|\s)@(\S*)$/;
 const STATUS_TOKEN = /(?:^|\s)is:(\S*)$/i;
+// Tags may hold spaces, so the token takes the rest of the field.
+const TAG_TOKEN = /(?:^|\s)tag:(.*)$/i;
 
 export function parseOmnifieldInput(value: string, mode: OmnifieldMode): OmnifieldInput {
   if (mode === "inbox") {
@@ -44,6 +48,10 @@ export function parseOmnifieldInput(value: string, mode: OmnifieldMode): Omnifie
     const status = value.match(STATUS_TOKEN);
     if (status) {
       return { kind: "status", term: (status[1] ?? "").toLowerCase(), cut: status[0].length };
+    }
+    const tag = value.match(TAG_TOKEN);
+    if (tag) {
+      return { kind: "tag", term: (tag[1] ?? "").trim().toLowerCase(), cut: tag[0].length };
     }
   }
   const term = value.trim();
@@ -126,9 +134,10 @@ export function splitLabelAtTerm(
 }
 
 export type OmnifieldOption =
-  | { readonly kind: "insert"; readonly token: "@" | "is:" }
+  | { readonly kind: "insert"; readonly token: "@" | "is:" | "tag:" }
   | { readonly kind: "machine"; readonly environmentId: EnvironmentId }
   | { readonly kind: "status"; readonly status: InboxSidebarSectionKey }
+  | { readonly kind: "tag"; readonly tag: string }
   | { readonly kind: "everywhere"; readonly query: string };
 
 export type OmnifieldSuggestionRow =
@@ -138,7 +147,7 @@ export type OmnifieldSuggestionRow =
   | {
       readonly type: "option";
       readonly option: OmnifieldOption;
-      /** Shown before the label: "@", "is:" or "is". */
+      /** Shown before the label: "@", "is:", "is", "tag:" or "#". */
       readonly symbol: string | null;
       readonly label: string;
       /** Highlighted part of the label. */
@@ -154,6 +163,8 @@ export interface OmnifieldSuggestionInput {
   /** The funnel was pressed: list every machine and status. */
   readonly showAllFilters: boolean;
   readonly machines: ReadonlyArray<OmnifieldMachine>;
+  /** The tags the Inbox's threads carry, most used first; `tag:` is offered only with some. */
+  readonly tags: ReadonlyArray<ThreadTagUsage>;
   /** Rows per section in the list as shown, or null when a status filter hides the others. */
   readonly statusCounts: Readonly<Partial<Record<InboxSidebarSectionKey, number>>> | null;
   /** Rows the Inbox list shows for the current filters. */
@@ -178,6 +189,15 @@ function machineSample(machines: ReadonlyArray<OmnifieldMachine>): string | null
     .map((machine) => machine.label)
     .join(", ");
   return machines.length > 2 ? `${sample}…` : sample;
+}
+
+function tagSample(tags: ReadonlyArray<ThreadTagUsage>): string | null {
+  if (tags.length === 0) return null;
+  const sample = tags
+    .slice(0, 2)
+    .map((usage) => usage.tag)
+    .join(", ");
+  return tags.length > 2 ? `${sample}…` : sample;
 }
 
 export function buildOmnifieldSuggestions(
@@ -210,6 +230,16 @@ export function buildOmnifieldSuggestions(
         };
       },
     );
+  const tagRows = (term: string): OmnifieldSuggestionRow[] =>
+    rankByTerm(input.tags, term, (usage) => [usage.tag]).map((usage) => ({
+      type: "option",
+      option: { kind: "tag", tag: usage.tag },
+      symbol: "#",
+      label: usage.tag,
+      term,
+      meta: String(usage.count),
+      online: null,
+    }));
   const everywhere = (query: string): OmnifieldSuggestionRow => ({
     type: "option",
     option: { kind: "everywhere", query },
@@ -235,6 +265,20 @@ export function buildOmnifieldSuggestions(
         ...(rows.length > 0 ? rows : [{ type: "hint", parts: ["No status matches"] } as const]),
       ];
     }
+    case "tag": {
+      const rows = tagRows(parsed.term);
+      return [
+        { type: "group", label: "Tag" },
+        ...(rows.length > 0
+          ? rows
+          : [
+              {
+                type: "hint",
+                parts: [input.tags.length > 0 ? "No tag matches" : "No thread has a tag yet"],
+              } as const,
+            ]),
+      ];
+    }
     case "text":
       return input.mode === "projects"
         ? [everywhere(parsed.term)]
@@ -253,6 +297,13 @@ export function buildOmnifieldSuggestions(
           { type: "separator" },
           { type: "group", label: "Status" },
           ...statusRows(""),
+          ...(input.tags.length > 0
+            ? [
+                { type: "separator" } as const,
+                { type: "group", label: "Tag" } as const,
+                ...tagRows(""),
+              ]
+            : []),
         ];
       }
       return [
@@ -274,6 +325,19 @@ export function buildOmnifieldSuggestions(
           meta: "needs input, pinned…",
           online: null,
         },
+        ...(input.tags.length > 0
+          ? [
+              {
+                type: "option",
+                option: { kind: "insert", token: "tag:" },
+                symbol: "tag:",
+                label: "Tag",
+                term: "",
+                meta: tagSample(input.tags),
+                online: null,
+              } as const,
+            ]
+          : []),
         { type: "separator" },
         {
           type: "hint",

@@ -37,18 +37,24 @@ const FOCUS_AFTER_UNFOLD_MS = 160;
 
 interface OmnifieldToken {
   readonly key: string;
-  readonly kind: "machine" | "project" | "status";
+  readonly kind: "machine" | "project" | "status" | "tag";
   readonly label: string;
   readonly online: boolean;
 }
 
 /** Tokens keep this order whichever was added first, leaving ones included. */
-const TOKEN_ORDER: Record<OmnifieldToken["kind"], number> = { machine: 0, project: 1, status: 2 };
+const TOKEN_ORDER: Record<OmnifieldToken["kind"], number> = {
+  machine: 0,
+  project: 1,
+  status: 2,
+  tag: 3,
+};
 
 const TOKEN_TONE: Record<OmnifieldToken["kind"], string> = {
   machine: "bg-sky-500/12 text-sky-700 dark:bg-sky-400/14 dark:text-sky-300",
   project: "bg-violet-500/12 text-violet-700 dark:bg-violet-400/14 dark:text-violet-300",
   status: "bg-amber-500/14 text-amber-700 dark:bg-amber-400/13 dark:text-amber-300",
+  tag: "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/13 dark:text-emerald-300",
 };
 
 export interface SidebarOmnifieldProps {
@@ -74,6 +80,9 @@ export function SidebarOmnifield(props: SidebarOmnifieldProps) {
   const setProject = useInboxFilterStore((store) => store.setProject);
   const status = useInboxFilterStore((store) => store.status);
   const setStatus = useInboxFilterStore((store) => store.setStatus);
+  const tag = useInboxFilterStore((store) => store.tag);
+  const setTag = useInboxFilterStore((store) => store.setTag);
+  const availableTags = useInboxFilterStore((store) => store.availableTags);
   const matchCount = useInboxFilterStore((store) => store.matchCount);
   const sectionCounts = useInboxFilterStore((store) => store.sectionCounts);
   const unfold = useSidebarFoldStore((store) => store.unfold);
@@ -123,11 +132,21 @@ export function SidebarOmnifield(props: SidebarOmnifieldProps) {
         value,
         showAllFilters,
         machines,
+        tags: availableTags,
         statusCounts: sectionCounts,
         matchCount,
         paletteShortcutLabel: props.paletteShortcutLabel,
       }),
-    [machines, matchCount, mode, props.paletteShortcutLabel, sectionCounts, showAllFilters, value],
+    [
+      availableTags,
+      machines,
+      matchCount,
+      mode,
+      props.paletteShortcutLabel,
+      sectionCounts,
+      showAllFilters,
+      value,
+    ],
   );
   const options = useMemo<ReadonlyArray<OmnifieldOption>>(
     () => rows.flatMap((row) => (row.type === "option" ? [row.option] : [])),
@@ -168,8 +187,11 @@ export function SidebarOmnifield(props: SidebarOmnifieldProps) {
       const label = INBOX_STATUS_OPTIONS.find((option) => option.value === status)?.label ?? status;
       next.push({ key: `status:${status}`, kind: "status", label, online: false });
     }
+    if (tag !== null) {
+      next.push({ key: `tag:${tag}`, kind: "tag", label: tag, online: false });
+    }
     return next;
-  }, [environmentId, machines, mode, project, status]);
+  }, [environmentId, machines, mode, project, status, tag]);
   const leavingTokens = useLeavingTokens(tokens, !prefersReducedMotion);
   const filterCount = tokens.length;
 
@@ -215,8 +237,11 @@ export function SidebarOmnifield(props: SidebarOmnifieldProps) {
       case "status":
         setStatus(option.status);
         break;
+      case "tag":
+        setTag(option.tag);
+        break;
     }
-    if (parsed.kind === "machine" || parsed.kind === "status") {
+    if (parsed.kind === "machine" || parsed.kind === "status" || parsed.kind === "tag") {
       setValue(removeTypedToken(value, parsed.cut));
     }
     setShowAllFilters(false);
@@ -228,6 +253,7 @@ export function SidebarOmnifield(props: SidebarOmnifieldProps) {
   const removeToken = (token: OmnifieldToken) => {
     if (token.kind === "machine") setEnvironmentId(null);
     else if (token.kind === "project") setProject(null);
+    else if (token.kind === "tag") setTag(null);
     else setStatus("all");
     setArmed(false);
   };
@@ -295,7 +321,13 @@ export function SidebarOmnifield(props: SidebarOmnifieldProps) {
   const typing = value.length > 0;
   const fieldLabel = mode === "inbox" ? "Filter inbox" : "Search";
   const placeholder =
-    mode === "projects" ? "Search" : tokens.length > 0 ? "Filter…" : "Filter, or type @ or is:";
+    mode === "projects"
+      ? "Search"
+      : tokens.length > 0
+        ? "Filter…"
+        : availableTags.length > 0
+          ? "Filter, or type @, is: or tag:"
+          : "Filter, or type @ or is:";
   const optionId = (index: number) => `${menuId}-option-${index}`;
 
   return (
@@ -316,7 +348,13 @@ export function SidebarOmnifield(props: SidebarOmnifieldProps) {
           <button
             type="button"
             {...(mode === "inbox"
-              ? { "aria-label": "Filter by machine and status", "aria-expanded": filterMenuOpen }
+              ? {
+                  "aria-label":
+                    availableTags.length > 0
+                      ? "Filter by machine, status and tag"
+                      : "Filter by machine and status",
+                  "aria-expanded": filterMenuOpen,
+                }
               : // Only focuses the field, which already carries the "Search" name.
                 { "aria-hidden": true, tabIndex: -1 })}
             data-on={filterCount > 0}
@@ -491,6 +529,8 @@ function optionKey(option: OmnifieldOption): string {
       return `machine:${option.environmentId}`;
     case "status":
       return `status:${option.status}`;
+    case "tag":
+      return `tag:${option.tag}`;
     case "everywhere":
       return "everywhere";
   }

@@ -132,7 +132,11 @@ it("routes each event only to its explicit projection owners", () => {
   assert.deepEqual(ORCHESTRATION_EVENT_PROJECTORS["thread.project-moved"], [
     ORCHESTRATION_PROJECTOR_NAMES.threads,
   ]);
-  assert.equal(Object.keys(ORCHESTRATION_EVENT_PROJECTORS).length, 64);
+  // Tags are one column of the thread row.
+  assert.deepEqual(ORCHESTRATION_EVENT_PROJECTORS["thread.tags-updated"], [
+    ORCHESTRATION_PROJECTOR_NAMES.threads,
+  ]);
+  assert.equal(Object.keys(ORCHESTRATION_EVENT_PROJECTORS).length, 65);
 });
 
 it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {

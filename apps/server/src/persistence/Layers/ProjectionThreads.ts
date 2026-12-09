@@ -13,6 +13,7 @@ import {
   AttachProjectionThreadToWorktreeInput,
   SetProjectionThreadManualBucketInput,
   SetProjectionThreadManualPositionInput,
+  SetProjectionThreadTagsInput,
   TouchProjectionThreadInput,
   type ProjectionThreadRepositoryShape,
 } from "../Services/ProjectionThreads.ts";
@@ -288,6 +289,16 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
       `,
   });
 
+  const setProjectionThreadTags = SqlSchema.void({
+    Request: SetProjectionThreadTagsInput,
+    execute: ({ threadId, tags }) =>
+      sql`
+        UPDATE projection_threads
+        SET tags_json = ${JSON.stringify(tags)}
+        WHERE thread_id = ${threadId}
+      `,
+  });
+
   // `touch` is two statements on purpose: listing the counter columns in SET makes SQLite maintain
   // idx_projection_threads_pending_attention (its WHERE reads them) on every write. With zero
   // deltas only the table page and idx_projection_threads_project_updated_at change. The WHERE
@@ -399,6 +410,11 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
       Effect.mapError(toPersistenceSqlError("ProjectionThreadRepository.setManualPosition:query")),
     );
 
+  const setTags: ProjectionThreadRepositoryShape["setTags"] = (input) =>
+    setProjectionThreadTags(input).pipe(
+      Effect.mapError(toPersistenceSqlError("ProjectionThreadRepository.setTags:query")),
+    );
+
   const touch: ProjectionThreadRepositoryShape["touch"] = (input) =>
     (input.pendingApprovalDelta === 0 && input.pendingUserInputDelta === 0
       ? touchProjectionThreadUpdatedAt(input)
@@ -428,6 +444,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
     attachToWorktree,
     setManualBucket,
     setManualPosition,
+    setTags,
     touch,
     listUsageLimitedThreadIds,
   } satisfies ProjectionThreadRepositoryShape;

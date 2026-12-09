@@ -276,6 +276,8 @@ const checks: Record<CompatibilityRepairKey, (c: SchemaCatalog) => RepairApplied
   "event-log-turn-start-index": (c) => c.has("index", "idx_orch_events_thread_turn_starts"),
   "projection-project-organization": (c) =>
     columnsUnlessAbsent(c, "projection_projects", ["pinned_at", "archived_at"]),
+  // The column only; no backfill.
+  "projection-thread-tags": (c) => columnsUnlessAbsent(c, "projection_threads", ["tags_json"]),
 };
 
 /** Of `keys`, the repairs whose effect this database already has, read without writing. */

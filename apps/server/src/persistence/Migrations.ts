@@ -162,6 +162,9 @@ import Migration0103 from "./Migrations/103_EventLogTurnStartIndex.ts";
 import Migration0104, {
   ensureProjectionProjectOrganizationColumns,
 } from "./Migrations/104_ProjectionProjectOrganization.ts";
+import Migration0105, {
+  ensureProjectionThreadTagsColumn,
+} from "./Migrations/105_ProjectionThreadTags.ts";
 
 /**
  * Migration loader with all migrations defined inline.
@@ -277,6 +280,7 @@ export const migrationEntries = [
   [102, "AutomationHooks", Migration0102],
   [103, "EventLogTurnStartIndex", Migration0103],
   [104, "ProjectionProjectOrganization", Migration0104],
+  [105, "ProjectionThreadTags", Migration0105],
 ] as const;
 
 export const makeMigrationLoader = (throughId?: number) =>
@@ -717,6 +721,16 @@ export const repairAutomationHookTables = Effect.fn("repairAutomationHookTables"
   }
 });
 
+// Thread tags' column: run 105 again as a repair when a later id was recorded first (parallel
+// branches claim the same next id).
+export const repairProjectionThreadTagsColumn = Effect.fn("repairProjectionThreadTagsColumn")(
+  function* () {
+    if (yield* ensureProjectionThreadTagsColumn) {
+      yield* Effect.log("Repaired projection_threads.tags_json column");
+    }
+  },
+);
+
 // Unlike schema checks, the summary backfill scans the entire activity history.
 // Track its successful compatibility repair separately from the divergent
 // numerical migration ledger, and commit the marker with the repaired data.
@@ -926,6 +940,7 @@ const compatibilityRepairs = [
     since: 104,
     run: () => repairProjectionProjectOrganizationColumns(),
   },
+  { key: "projection-thread-tags", since: 105, run: () => repairProjectionThreadTagsColumn() },
 ] as const;
 
 export type CompatibilityRepairKey = (typeof compatibilityRepairs)[number]["key"];

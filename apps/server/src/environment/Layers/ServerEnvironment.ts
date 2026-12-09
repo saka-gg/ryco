@@ -108,6 +108,7 @@ export const makeServerEnvironment = Effect.fn("makeServerEnvironment")(function
       nodeAutoSettlement: true,
       threadSnooze: true,
       threadTriage: true,
+      threadTags: true,
       storageManagement: true,
       threadSidebarUndo: true,
       projectIcons: true,

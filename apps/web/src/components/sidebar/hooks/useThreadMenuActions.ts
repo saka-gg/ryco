@@ -49,6 +49,8 @@ import {
   isThreadTitleRegenerating,
   regenerateThreadTitle,
 } from "../../../threadTitleRegeneration";
+import { environmentSupportsThreadTags, openThreadTagEditor } from "../../../threadTags";
+import { getPresentationTier } from "../../../lib/presentationTier";
 import { buildWorkspaceLocation, runWorkspaceLifecycleAction } from "../../../workspaceLifecycle";
 import {
   buildThreadMenuInventory,
@@ -390,6 +392,9 @@ export function useThreadMenuActions(params: {
         thread,
         isDraft: Boolean(draftId),
         isPinned: useUiStateStore.getState().pinnedThreadKeys[threadKey] === true,
+        // The frozen phone tier gains nothing new (AGENTS.md).
+        offerTags:
+          getPresentationTier() !== "phone" && environmentSupportsThreadTags(thread.environmentId),
         splitAvailable: Boolean(availablePaneSplit(panes.root, panes.activeRef, threadRef)),
         projectActions: openProjectSettings
           ? {
@@ -499,6 +504,11 @@ export function useThreadMenuActions(params: {
 
       if (actionId === "regenerate-title") {
         await regenerateThreadTitle(threadRef);
+        return;
+      }
+
+      if (actionId === "tags") {
+        openThreadTagEditor(threadRef);
         return;
       }
 

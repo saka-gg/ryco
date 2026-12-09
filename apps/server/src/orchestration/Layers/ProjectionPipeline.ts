@@ -151,6 +151,8 @@ export const ORCHESTRATION_EVENT_PROJECTORS = {
   "thread.settle-deferred": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.hidden": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.unhidden": [ORCHESTRATION_PROJECTOR_NAMES.threads],
+  // Only `tags_json`: tags are not thread activity, so `updated_at` stays.
+  "thread.tags-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.usage-limit-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.usage-limit-cleared": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.goal-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
@@ -1062,6 +1064,14 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
             ...existingRow.value,
             hiddenAt: event.type === "thread.hidden" ? event.payload.hiddenAt : null,
             updatedAt: event.payload.updatedAt,
+          });
+          return;
+        }
+
+        case "thread.tags-updated": {
+          yield* projectionThreadRepository.setTags({
+            threadId: event.payload.threadId,
+            tags: event.payload.tags,
           });
           return;
         }

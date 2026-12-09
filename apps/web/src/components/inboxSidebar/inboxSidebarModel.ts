@@ -297,6 +297,8 @@ export interface InboxSidebarRow {
   readonly effectiveSettlementTimestamp: string | null;
   /** Server-owned provenance; null on root threads. */
   readonly lineage: ThreadLineage | null;
+  /** The thread's tags; empty when it has none. */
+  readonly tags: ReadonlyArray<string>;
   /** Delegated descendants folded under this host row; empty unless it is a host. */
   readonly delegatedChildren: ReadonlyArray<InboxSidebarRow>;
   /** `state` is a folded delegated child's (working or needs input), not this thread's own. */
@@ -331,6 +333,8 @@ export interface InboxSidebarFilters {
   readonly environmentId: EnvironmentId | null;
   /** Scoped keys of the projects to keep; absent or null keeps every project. */
   readonly projectKeys?: ReadonlyArray<string> | null;
+  /** A tag every row's thread carries; absent or null keeps every thread. */
+  readonly tag?: string | null;
   readonly status: InboxSidebarStatusFilter;
 }
 
@@ -842,6 +846,7 @@ function sectionKey(
 }
 
 const NO_DELEGATED_CHILDREN: ReadonlyArray<InboxSidebarRow> = [];
+const NO_TAGS: ReadonlyArray<string> = [];
 const NO_DRAFTS: ReadonlyArray<InboxSidebarDraft> = [];
 /** What a draft row's state reads: it waits for the person to send it. */
 const INBOX_DRAFT_STATUS_LABEL = "Draft";
@@ -1133,6 +1138,7 @@ export function buildInboxSidebarModel(input: BuildInboxSidebarInput): InboxSide
     filters: {
       ...(input.filters.environmentId ? { environmentIds: [input.filters.environmentId] } : {}),
       ...(input.filters.projectKeys ? { projectKeys: input.filters.projectKeys } : {}),
+      ...(input.filters.tag ? { tags: [input.filters.tag] } : {}),
       text: input.filters.query,
     },
     currentThreadKey: input.activeThreadKey,
@@ -1293,6 +1299,7 @@ export function buildInboxSidebarModel(input: BuildInboxSidebarInput): InboxSide
       settlementDisabledReason: threadLifecycleDisabledReason(availability, "settle"),
       effectiveSettlementTimestamp: entry.lifecycle.effectiveSettlementTimestamp,
       lineage: thread.lineage ?? null,
+      tags: thread.tags ?? NO_TAGS,
       delegatedChildren: NO_DELEGATED_CHILDREN,
       delegatedState: false,
     });

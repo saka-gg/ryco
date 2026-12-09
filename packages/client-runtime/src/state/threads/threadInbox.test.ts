@@ -869,6 +869,21 @@ describe("thread inbox", () => {
     );
     expect(inbox.active.map((entry) => entry.thread?.id)).toEqual([found.id]);
   });
+
+  it("keeps threads carrying every filter tag, and finds tags by text", () => {
+    const client = makeThread(environmentA, "client-thread", { tags: ["Client", "demo"] });
+    const demo = makeThread(environmentA, "demo-thread", { tags: ["demo"] });
+    const untagged = makeThread(environmentA, "untagged-thread");
+    const ids = (filters: BuildThreadInboxInput["filters"]) =>
+      buildThreadInbox(baseInput({ threads: [client, demo, untagged], filters }))
+        .active.map((entry) => entry.thread?.id)
+        .toSorted();
+
+    expect(ids({ tags: ["client"] })).toEqual([client.id]);
+    expect(ids({ tags: ["DEMO"] })).toEqual([client.id, demo.id].toSorted());
+    expect(ids({ tags: ["client", "missing"] })).toEqual([]);
+    expect(ids({ text: "clie" })).toEqual([client.id]);
+  });
 });
 
 describe("thread inbox connection rule", () => {

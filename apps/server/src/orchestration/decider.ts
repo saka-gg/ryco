@@ -12,6 +12,7 @@ import {
 } from "@ryco/shared/threadFork";
 import { applicableUsageLimit } from "@ryco/shared/usageLimit";
 import { threadProjectMoveBlocker, threadProjectMoveBlockerMessage } from "@ryco/shared/threadMove";
+import { setThreadTag } from "@ryco/shared/threadTags";
 import type {
   AgentTokenMode,
   CommandId,
@@ -41,6 +42,7 @@ import {
   NonNegativeInt,
   THREAD_FORKED_ACTIVITY_KIND,
   THREAD_MOVED_ACTIVITY_KIND,
+  THREAD_TAGS_MAX_PER_THREAD,
   type ThreadMovedActivityPayload,
 } from "@ryco/contracts";
 import { modelSelectionRequiresContextHandoff } from "@ryco/shared/model";
@@ -1345,9 +1347,20 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
           ...plannedEventList(yield* decideCommand({ readModel: withThread, command: followUp })),
         );
       }
+      // A fork keeps its source's tags (a carried fork's source is on another node: none here).
+      const sourceTags = source?.tags ?? [];
       return [
         ...worktreeEvents,
         createdEvent,
+        ...(sourceTags.length === 0
+          ? []
+          : [
+              {
+                ...base(),
+                type: "thread.tags-updated" as const,
+                payload: { threadId: fields.threadId, tags: sourceTags },
+              },
+            ]),
         ...messages.map((message) => historyMessageSentEvent(base(), fields.threadId, message)),
         ...followUpEvents,
       ];
@@ -1600,6 +1613,35 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
       return command.type === "thread.hide"
         ? { ...base, type: "thread.hidden", payload: { ...payload, hiddenAt: occurredAt } }
         : { ...base, type: "thread.unhidden", payload };
+    }
+    case "thread.tag.set": {
+      const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
+      if (!isThreadLive(thread)) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Thread '${command.threadId}' was deleted.`,
+        });
+      }
+      const change = setThreadTag(thread.tags, command.tag, command.tagged);
+      if (!change.ok) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `A thread carries at most ${THREAD_TAGS_MAX_PER_THREAD} tags.`,
+        });
+      }
+      // A retry, or a tag the thread already has in another case: nothing to record.
+      if (!change.changed) return [];
+      // Tags are not thread activity: no `updatedAt`, so the thread keeps its place in lists.
+      return {
+        ...withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt: nowIso(),
+          commandId: command.commandId,
+        }),
+        type: "thread.tags-updated",
+        payload: { threadId: command.threadId, tags: change.tags },
+      };
     }
     case "thread.usage-limit.record": {
       const thread = yield* requireThread({ readModel, command, threadId: command.threadId });

@@ -61,6 +61,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * `thread.settle` while a turn runs.
    */
   threadTriage: Schema.optionalKey(Schema.Boolean),
+  /** Thread tags (`thread.tag.set`, `tags` on thread shells); absent on older servers. */
+  threadTags: Schema.optionalKey(Schema.Boolean),
   threadSettlement: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * The node keeps the automatic settlement rule (`threadAutoSettleAfterDays`) and

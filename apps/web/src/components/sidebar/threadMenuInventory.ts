@@ -13,6 +13,7 @@ export type ThreadMenuActionId =
   | "unpin"
   | "rename"
   | "regenerate-title"
+  | "tags"
   | "mark-unread"
   | "project-settings"
   | "copy-project-path"
@@ -69,6 +70,8 @@ export interface ThreadMenuInventoryInput {
   readonly isDraft: boolean;
   readonly isPinned: boolean;
   readonly splitAvailable: boolean;
+  /** "Tags…": the thread's node supports tags and the presenter is not the frozen phone tier. */
+  readonly offerTags?: boolean;
   /** Full project section (sidebar and Inbox) versus the plain "Copy Path" fallback. */
   readonly projectActions: { readonly memberProject: boolean } | null;
   /**
@@ -129,6 +132,7 @@ export function buildThreadMenuInventory(input: ThreadMenuInventoryInput): Threa
         : { id: "regenerate-title", label: "Regenerate title" },
     );
   }
+  if (input.offerTags) items.push({ id: "tags", label: "Tags…" });
   items.push({ id: "mark-unread", label: "Mark unread" });
   if (chat) {
     if (chat.localFolder) {

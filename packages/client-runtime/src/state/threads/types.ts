@@ -198,6 +198,8 @@ export interface Thread {
   hiddenAt?: string | null | undefined;
   /** Settled while working: the node settles it when the work ends. Absent from older servers. */
   settleWhenIdleAt?: string | null | undefined;
+  /** The thread's tags; absent while it has none, and from older servers. */
+  tags?: ReadonlyArray<string>;
   /** Provider usage limit that stopped the thread; absent on older servers. */
   usageLimit?: ThreadUsageLimit | null | undefined;
   updatedAt?: string | undefined;
@@ -238,6 +240,8 @@ export interface ThreadShell {
   hiddenAt?: string | null | undefined;
   /** Settled while working: the node settles it when the work ends. Absent from older servers. */
   settleWhenIdleAt?: string | null | undefined;
+  /** The thread's tags; absent while it has none, and from older servers. */
+  tags?: ReadonlyArray<string>;
   /** Provider usage limit that stopped the thread; absent on older servers. */
   usageLimit?: ThreadUsageLimit | null | undefined;
   updatedAt?: string | undefined;
@@ -346,6 +350,8 @@ export interface SidebarThreadSummary {
   hiddenAt?: string | null | undefined;
   /** Settled while working: the node settles it when the work ends. Absent from older servers. */
   settleWhenIdleAt?: string | null | undefined;
+  /** The thread's tags; absent while it has none, and from older servers. */
+  tags?: ReadonlyArray<string>;
   /** Provider usage limit that stopped the thread; absent on older servers. */
   usageLimit?: ThreadUsageLimit | null | undefined;
   updatedAt?: string | undefined;

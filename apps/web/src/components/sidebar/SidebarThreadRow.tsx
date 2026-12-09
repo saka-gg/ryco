@@ -19,6 +19,7 @@ import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { type DraftId } from "../../composerDraftStore";
 import type { SidebarThreadSummary } from "../../types";
 import { prStatusIndicator, resolveThreadPr } from "../ThreadStatusIndicators";
+import { ThreadTagChips } from "../ThreadTagChips";
 import { ThreadTerminalIndicator, useThreadTerminalStatus } from "../ThreadTerminalStatus";
 import {
   canArchiveSidebarThread,
@@ -561,6 +562,7 @@ export const SidebarThreadRowContent = memo(function SidebarThreadRowContent(
                         aria-label="Pinned"
                       />
                     ) : null}
+                    {isMobile ? null : <ThreadTagChips tags={thread.tags} max={1} />}
                   </span>
                 }
               />

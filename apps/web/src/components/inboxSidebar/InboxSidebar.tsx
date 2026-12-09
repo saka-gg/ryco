@@ -1,13 +1,15 @@
 import { scopedProjectKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
-import type {
-  Project,
-  SidebarThreadOrStub,
-  SidebarThreadSummary,
-  SidebarWorktreeSummary,
+import {
+  isUnarchivedThreadEntry,
+  type Project,
+  type SidebarThreadOrStub,
+  type SidebarThreadSummary,
+  type SidebarWorktreeSummary,
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
 import type { DraftId } from "../../composerDraftStore";
 import type { SidebarAutoSettleAfterDays } from "@ryco/contracts/settings";
+import { collectThreadTags } from "@ryco/shared/threadTags";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import {
   Fragment,
@@ -110,7 +112,9 @@ export function InboxSidebar(props: InboxSidebarProps) {
   const environmentId = useInboxFilterStore((store) => store.environmentId);
   const project = useInboxFilterStore((store) => store.project);
   const status = useInboxFilterStore((store) => store.status);
+  const tag = useInboxFilterStore((store) => store.tag);
   const publishCounts = useInboxFilterStore((store) => store.publishCounts);
+  const publishAvailableTags = useInboxFilterStore((store) => store.publishAvailableTags);
   const query = useMemo(() => omnifieldListQuery(draft), [draft]);
   const projectGroupingSettings = useProjectGroupingSettings();
   // The filter names a logical project: its members on every machine match.
@@ -160,7 +164,7 @@ export function InboxSidebar(props: InboxSidebarProps) {
           worktrees: props.worktrees,
           threads: props.threads,
           environments: props.environments,
-          filters: { query, environmentId, projectKeys, status: "all" },
+          filters: { query, environmentId, projectKeys, tag, status: "all" },
           deliveryUnknownThreadKeys: props.deliveryUnknownThreadKeys,
           localQueuedThreadKeys: props.localQueuedThreadKeys,
           activeThreadKey: props.activeThreadKey,
@@ -190,8 +194,17 @@ export function InboxSidebar(props: InboxSidebarProps) {
       props.worktrees,
       query,
       settlementNowMs,
+      tag,
     ],
   );
+  // The field's `tag:` suggestions: what the threads the Inbox can list carry.
+  const availableTags = useMemo(
+    () => collectThreadTags(props.threads.filter(isUnarchivedThreadEntry)),
+    [props.threads],
+  );
+  useEffect(() => {
+    publishAvailableTags(availableTags);
+  }, [availableTags, publishAvailableTags]);
   // While the user aims at the list, rows keep their places and show live
   // data; once the pointer leaves, they glide to their live order. Changing
   // what the list shows starts a new hold.
@@ -209,6 +222,7 @@ export function InboxSidebar(props: InboxSidebarProps) {
     query,
     environmentId,
     project?.logicalKey ?? null,
+    tag,
     nestDelegated,
   ]);
   const [heldOrder, setHeldOrder] = useState<InboxOrderSnapshot | null>(null);
@@ -258,7 +272,11 @@ export function InboxSidebar(props: InboxSidebarProps) {
     publishCounts(total, status === "all" ? counts : null);
   }, [publishCounts, sections, status]);
   const hasFilters =
-    query.trim().length > 0 || environmentId !== null || project !== null || status !== "all";
+    query.trim().length > 0 ||
+    environmentId !== null ||
+    project !== null ||
+    tag !== null ||
+    status !== "all";
   const hasNoProjects = props.projects.length === 0;
   const isExpanded = (key: string) =>
     (key !== "settled" && key !== "snoozed" && key !== "hidden") ||

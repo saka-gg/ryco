@@ -96,6 +96,7 @@ describe("pre-auth server environment descriptor", () => {
       "threadSettlement",
       "threadSidebarUndo",
       "threadSnooze",
+      "threadTags",
       "threadTitleRegeneration",
       "threadTriage",
       "usageLimitRecovery",

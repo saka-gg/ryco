@@ -477,6 +477,7 @@ function mapThread(thread: OrchestrationThread, environmentId: EnvironmentId): T
     snoozedAt: thread.snoozedAt ?? null,
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
+    ...threadTagsField(thread.tags),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     latestTurn: thread.latestTurn,
@@ -521,6 +522,7 @@ function mapThreadShell(
     snoozedAt: thread.snoozedAt ?? null,
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
+    ...threadTagsField(thread.tags),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     branch: thread.branch,
@@ -568,6 +570,7 @@ function mapThreadSummary(
     snoozedAt: thread.snoozedAt ?? null,
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
+    ...threadTagsField(thread.tags),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     latestTurn: thread.latestTurn,
@@ -707,6 +710,7 @@ function toThreadShell(thread: Thread): ThreadShell {
     snoozedAt: thread.snoozedAt ?? null,
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
+    ...threadTagsField(thread.tags),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     branch: thread.branch,
@@ -827,6 +831,7 @@ function sidebarThreadSummariesEqual(
     left.snoozedAt === right.snoozedAt &&
     (left.hiddenAt ?? null) === (right.hiddenAt ?? null) &&
     (left.settleWhenIdleAt ?? null) === (right.settleWhenIdleAt ?? null) &&
+    threadTagsEqual(left.tags, right.tags) &&
     threadUsageLimitsEqual(left.usageLimit, right.usageLimit) &&
     left.updatedAt === right.updatedAt &&
     latestTurnsEqual(left.latestTurn, right.latestTurn) &&
@@ -851,6 +856,23 @@ function sidebarThreadSummariesEqual(
     // Queue events do not move `updatedAt` either.
     plainDataEqual(left.followUpQueueSummary, right.followUpQueueSummary)
   );
+}
+
+/** A record's `tags` key: left out while the thread has none. */
+function threadTagsField(tags: ReadonlyArray<string> | undefined): {
+  readonly tags?: ReadonlyArray<string>;
+} {
+  return tags && tags.length > 0 ? { tags } : {};
+}
+
+function threadTagsEqual(
+  left: ReadonlyArray<string> | undefined,
+  right: ReadonlyArray<string> | undefined,
+): boolean {
+  if (left === right) return true;
+  const a = left ?? [];
+  const b = right ?? [];
+  return a.length === b.length && a.every((tag, index) => tag === b[index]);
 }
 
 function threadUsageLimitsEqual(
@@ -897,6 +919,7 @@ function threadShellsEqual(left: ThreadShellOrStub | undefined, right: ThreadShe
     left.snoozedAt === right.snoozedAt &&
     (left.hiddenAt ?? null) === (right.hiddenAt ?? null) &&
     (left.settleWhenIdleAt ?? null) === (right.settleWhenIdleAt ?? null) &&
+    threadTagsEqual(left.tags, right.tags) &&
     threadUsageLimitsEqual(left.usageLimit, right.usageLimit) &&
     left.updatedAt === right.updatedAt &&
     left.branch === right.branch &&
@@ -1903,6 +1926,46 @@ type ThreadSidebarStatePatch = Partial<
 > & {
   readonly updatedAt: string;
 };
+
+/**
+ * Replaces the tags of a shell and its summary. Tags are not activity: `updatedAt` stays, so the
+ * thread keeps its place in recency-ordered lists.
+ */
+function updateThreadTags(
+  state: EnvironmentState,
+  threadId: ThreadId,
+  tags: ReadonlyArray<string>,
+): EnvironmentState {
+  // A stub carries no tags; the full upsert that follows replaces it.
+  const storedShell = state.threadShellById[threadId];
+  const storedSummary = state.sidebarThreadSummaryById[threadId];
+  const shell = isArchivedThreadStub(storedShell) ? undefined : storedShell;
+  const summary = isArchivedThreadStub(storedSummary) ? undefined : storedSummary;
+  const withTags = <T extends { readonly tags?: ReadonlyArray<string> | undefined }>(
+    record: T,
+  ): T => {
+    const { tags: _previous, ...rest } = record;
+    return { ...rest, ...threadTagsField(tags) } as T;
+  };
+  const shellChanged = shell !== undefined && !threadTagsEqual(shell.tags, tags);
+  const summaryChanged = summary !== undefined && !threadTagsEqual(summary.tags, tags);
+  if (!shellChanged && !summaryChanged) return state;
+  if (shellChanged) retireDerivedThread(shell, undefined);
+  return {
+    ...state,
+    ...(shellChanged
+      ? { threadShellById: { ...state.threadShellById, [threadId]: withTags(shell) } }
+      : {}),
+    ...(summaryChanged
+      ? {
+          sidebarThreadSummaryById: {
+            ...state.sidebarThreadSummaryById,
+            [threadId]: withTags(summary),
+          },
+        }
+      : {}),
+  };
+}
 
 /** Patches the Inbox fields of a shell and its summary; an absent field stays as it is. */
 function updateThreadSettlementState(
@@ -3091,6 +3154,9 @@ function applyEnvironmentOrchestrationEvent(
         hiddenAt: event.type === "thread.hidden" ? event.payload.hiddenAt : null,
         updatedAt: event.payload.updatedAt,
       });
+
+    case "thread.tags-updated":
+      return updateThreadTags(state, event.payload.threadId, event.payload.tags);
 
     case "thread.meta-updated":
       return updateThreadState(state, event.payload.threadId, (thread) => ({

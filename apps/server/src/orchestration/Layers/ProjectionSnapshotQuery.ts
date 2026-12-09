@@ -54,6 +54,7 @@ import {
   ThreadCommandWatches,
   PositiveInt,
   TrimmedNonEmptyString,
+  StoredThreadTags,
   ThreadUsageLimit,
   TurnDispatchMode,
   WorktreeId,
@@ -165,6 +166,8 @@ const ProjectionThreadDbRowSchema = ProjectionThread.mapFields(
     commandWatchCount: Schema.NullOr(PositiveInt),
     // The newest waiting approval; null while none waits.
     pendingApprovalRequestId: Schema.NullOr(ApprovalRequestId),
+    // `tags_json`; never null (the column defaults to `[]`).
+    tags: Schema.fromJsonString(StoredThreadTags),
   }),
 );
 const ProjectionThreadShellDbRowSchema = ProjectionThreadDbRowSchema.mapFields(
@@ -196,6 +199,9 @@ const pullRequestWatchShellField = (
   const shell = pullRequestWatchShellAt(summary, nowMs);
   return shell === null ? {} : { pullRequestWatches: shell };
 };
+/** A thread's `tags` key: left out while it has none, so the shells of other threads do not grow. */
+const threadTagsField = (tags: ReadonlyArray<string>): { readonly tags?: ReadonlyArray<string> } =>
+  tags.length === 0 ? {} : { tags };
 /** A thread shell's `pendingApprovalRequestId` key: left out while no approval waits. */
 const pendingApprovalRequestIdField = (requestId: ApprovalRequestId | null) =>
   requestId === null ? {} : { pendingApprovalRequestId: requestId };
@@ -1127,7 +1133,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     ${pullRequestWatchSummaryColumn} AS "pullRequestWatches",
     ${followUpQueueSummaryColumn} AS "followUpQueueSummary",
     ${commandWatchCountColumn} AS "commandWatchCount",
-    ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId"
+    ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId",
+    tags_json AS "tags"
   `;
 
   // Every row, deleted ones included: the command read model and the full snapshot need them.
@@ -1978,7 +1985,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ${pullRequestWatchSummaryColumn} AS "pullRequestWatches",
           ${followUpQueueSummaryColumn} AS "followUpQueueSummary",
           ${commandWatchCountColumn} AS "commandWatchCount",
-          ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId"
+          ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId",
+          tags_json AS "tags"
         FROM projection_threads
         WHERE thread_id = ${threadId}
           AND deleted_at IS NULL
@@ -3007,6 +3015,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ...(input.threadRow.settleWhenIdleAt
             ? { settleWhenIdleAt: input.threadRow.settleWhenIdleAt }
             : {}),
+          ...threadTagsField(input.threadRow.tags),
           usageLimit: input.threadRow.usageLimit ?? null,
           ...(input.followUpQueue === undefined ? {} : { followUpQueue: input.followUpQueue }),
           deletedAt: null,
@@ -3308,6 +3317,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     // Only while set, so the shells of other threads do not grow.
                     ...(row.hiddenAt ? { hiddenAt: row.hiddenAt } : {}),
                     ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
+                    ...threadTagsField(row.tags),
                     usageLimit: row.usageLimit ?? null,
                     deletedAt: row.deletedAt,
                     trashedAt: row.trashedAt,
@@ -3628,6 +3638,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                       // Only while set, so the shells of other threads do not grow.
                       ...(row.hiddenAt ? { hiddenAt: row.hiddenAt } : {}),
                       ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
+                      ...threadTagsField(row.tags),
                       usageLimit: row.usageLimit ?? null,
                       ...(pullRequestWatchState === undefined ? {} : { pullRequestWatchState }),
                       ...(followUpQueue === undefined ? {} : { followUpQueue }),
@@ -3875,6 +3886,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     // Only while set, so the shells of other threads do not grow.
                     ...(row.hiddenAt ? { hiddenAt: row.hiddenAt } : {}),
                     ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
+                    ...threadTagsField(row.tags),
                     usageLimit: row.usageLimit ?? null,
                     session: sessionByThread.get(row.threadId) ?? null,
                     latestUserMessageAt: row.latestUserMessageAt,
@@ -4299,6 +4311,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
             ...(threadRow.value.settleWhenIdleAt
               ? { settleWhenIdleAt: threadRow.value.settleWhenIdleAt }
               : {}),
+            ...threadTagsField(threadRow.value.tags),
             usageLimit: threadRow.value.usageLimit ?? null,
             session: Option.isSome(sessionRow) ? mapSessionRow(sessionRow.value) : null,
             latestUserMessageAt: threadRow.value.latestUserMessageAt,

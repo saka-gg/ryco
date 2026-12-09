@@ -31,6 +31,7 @@ import { ComposerSourceControlContext } from "./sourceControl.ts";
 import { WorkItemProviderKind, WorkItemState } from "./workItems.ts";
 import { ThreadGoal, ThreadGoalEventOrigin, ThreadGoalUpdate } from "./threadGoal.ts";
 import { ThreadForkedActivityPayload } from "./threadFork.ts";
+import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { SidebarAutoSettleAfterDays } from "./threadAutoSettlement.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./runtimeMode.ts";
 import {
@@ -1402,6 +1403,11 @@ export const OrchestrationThread = Schema.Struct({
    * that work ends (`thread.settle-deferred`). Optional, like `hiddenAt`.
    */
   settleWhenIdleAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /**
+   * The thread's tags (`thread.tag.set`), present only while it has one, so shells of other
+   * threads do not grow. Absent from older servers; older clients strip it.
+   */
+  tags: Schema.optionalKey(StoredThreadTags),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   /**
@@ -1514,6 +1520,11 @@ export const OrchestrationThreadShell = Schema.Struct({
    * that work ends (`thread.settle-deferred`). Optional, like `hiddenAt`.
    */
   settleWhenIdleAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /**
+   * The thread's tags (`thread.tag.set`), present only while it has one, so shells of other
+   * threads do not grow. Absent from older servers; older clients strip it.
+   */
+  tags: Schema.optionalKey(StoredThreadTags),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   session: Schema.NullOr(OrchestrationSession),
@@ -2278,6 +2289,18 @@ const ThreadUnhideCommand = Schema.Struct({
   type: Schema.Literal("thread.unhide"),
   commandId: CommandId,
   threadId: ThreadId,
+});
+
+/**
+ * Adds (`tagged: true`) or removes a tag. Matches case-insensitively, so adding a tag the thread
+ * has in another case changes nothing. Not thread activity: `updatedAt` stays.
+ */
+const ThreadTagSetCommand = Schema.Struct({
+  type: Schema.Literal("thread.tag.set"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  tag: ThreadTag,
+  tagged: Schema.Boolean,
 });
 
 /** Per-thread auto-resume override for the thread's current usage limit. */
@@ -3132,6 +3155,7 @@ const DispatchableClientOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ThreadUnsnoozeCommand,
   ThreadHideCommand,
   ThreadUnhideCommand,
+  ThreadTagSetCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
@@ -3190,6 +3214,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadUnsnoozeCommand,
   ThreadHideCommand,
   ThreadUnhideCommand,
+  ThreadTagSetCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
@@ -3583,6 +3608,7 @@ export const OrchestrationEventType = /* @__PURE__ */ Schema.Literals([
   "thread.settle-deferred",
   "thread.hidden",
   "thread.unhidden",
+  "thread.tags-updated",
   "thread.usage-limit-set",
   "thread.usage-limit-cleared",
   "thread.meta-updated",
@@ -3779,6 +3805,12 @@ export const ThreadHiddenPayload = Schema.Struct({
 export const ThreadUnhiddenPayload = Schema.Struct({
   threadId: ThreadId,
   updatedAt: IsoDateTime,
+});
+
+/** The thread's tags after a `thread.tag.set`, whole. */
+export const ThreadTagsUpdatedPayload = Schema.Struct({
+  threadId: ThreadId,
+  tags: StoredThreadTags,
 });
 
 export const ThreadUsageLimitSetPayload = Schema.Struct({
@@ -4329,6 +4361,11 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("thread.unhidden"),
     payload: ThreadUnhiddenPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.tags-updated"),
+    payload: ThreadTagsUpdatedPayload,
   }),
   Schema.Struct({
     ...EventBaseFields,
