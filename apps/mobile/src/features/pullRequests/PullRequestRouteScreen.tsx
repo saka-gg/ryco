@@ -666,6 +666,7 @@ export function PullRequestRouteScreen(props: PullRequestRouteProps) {
   const mutedIcon = useThemeColor("--color-icon-muted") as string;
   usePullRequestLiveChecks({
     overall: pullRequest.checks.overall,
+    runningChecks: pullRequest.checks.groups.running.length,
     open: detail?.state === "open",
     refresh: pullRequest.refreshDetail,
   });
