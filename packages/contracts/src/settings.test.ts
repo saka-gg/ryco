@@ -240,6 +240,28 @@ describe("ClientSettings thread alerts", () => {
   });
 });
 
+describe("ClientSettings voice", () => {
+  it("keeps dictation on the device and reads code-free replies at normal speed by default", () => {
+    for (const settings of [decodeClientSettings({}), DEFAULT_CLIENT_SETTINGS]) {
+      expect(settings.dictationSource).toBe("device");
+      expect(settings.dictationLanguage).toBe("");
+      expect(settings.dictationOpenRouterModel).toBe("openai/whisper-large-v3-turbo");
+      expect(settings.readAloudVoice).toBe("");
+      expect(settings.readAloudRate).toBe(1);
+      expect(settings.readAloudSkipCode).toBe(true);
+    }
+  });
+
+  it("rejects an unknown dictation source and a speed outside the synthesis range", () => {
+    expect(decodeClientSettingsPatch({ dictationSource: "openai" })).toEqual({
+      dictationSource: "openai",
+    });
+    expect(() => decodeClientSettingsPatch({ dictationSource: "whisper" })).toThrow();
+    expect(() => decodeClientSettingsPatch({ readAloudRate: 4 })).toThrow();
+    expect(() => decodeClientSettingsPatch({ readAloudRate: 0.25 })).toThrow();
+  });
+});
+
 describe("ServerSettings.responseStreamingMode", () => {
   it("defaults to paragraph streaming and ignores the retired keys", () => {
     expect(DEFAULT_SERVER_SETTINGS.responseStreamingMode).toBe("paragraph");

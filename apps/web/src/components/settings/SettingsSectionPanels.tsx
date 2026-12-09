@@ -56,6 +56,7 @@ import { DiffDisplaySettings, PullRequestPreferenceSettings } from "./SourceCont
 import { StatisticsOutsideSessionsSetting } from "./StatisticsOutsideSessionsSetting";
 import { StorageSettings } from "./StorageSettings";
 import { ThreadNotificationSettings } from "./ThreadNotificationSettings";
+import { VoiceSettings } from "./VoiceSettings";
 import { UsageLimitSettings } from "./UsageLimitSettings";
 import { UsagePriceSettings } from "./UsagePriceSettings";
 import { WindowCaptureSettings, preloadWindowCaptureSettings } from "./WindowCaptureSettings";
@@ -432,6 +433,7 @@ function SectionBody({
               <DeviceAutoShowFloatingSetting />
             </SettingsSection>
             <WindowCaptureSettings scope={appLabel} />
+            <VoiceSettings scope={appLabel} />
           </AppPart>
         </>
       );

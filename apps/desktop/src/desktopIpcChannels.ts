@@ -53,6 +53,12 @@ export const NIGHTLY_STATE_CHANNEL = "desktop:nightly-state";
 export const NIGHTLY_OPEN_CHANNEL = "desktop:nightly-open";
 export const NIGHTLY_SWITCH_BACK_CHANNEL = "desktop:nightly-switch-back";
 
+// Dictation with Apple Speech (`desktopSpeech.ts`).
+export const SPEECH_STATE_CHANNEL = "desktop:speech-state";
+export const SPEECH_TRANSCRIBE_CHANNEL = "desktop:speech-transcribe";
+export const SPEECH_CANCEL_CHANNEL = "desktop:speech-cancel";
+export const SPEECH_OPEN_MICROPHONE_SETTINGS_CHANNEL = "desktop:speech-open-microphone-settings";
+
 // App preferences kept by main.
 export const APP_ICON_GET_CHANNEL = "desktop:app-icon-get";
 export const APP_ICON_SET_CHANNEL = "desktop:app-icon-set";

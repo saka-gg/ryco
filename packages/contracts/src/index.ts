@@ -89,6 +89,7 @@ export * from "./threadFork.ts";
 export * from "./threadForkCarried.ts";
 export * from "./threadTitleRegeneration.ts";
 export * from "./threadLocalServers.ts";
+export * from "./voice.ts";
 export * from "./secretRequest.ts";
 export * from "./secretReference.ts";
 export * from "./userActionRequest.ts";

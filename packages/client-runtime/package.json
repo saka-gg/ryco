@@ -186,6 +186,14 @@
       "types": "./src/notifications/push/index.ts",
       "import": "./src/notifications/push/index.ts"
     },
+    "./dictation": {
+      "types": "./src/dictation/index.ts",
+      "import": "./src/dictation/index.ts"
+    },
+    "./read-aloud": {
+      "types": "./src/readAloud/index.ts",
+      "import": "./src/readAloud/index.ts"
+    },
     "./usage": {
       "types": "./src/usage/index.ts",
       "import": "./src/usage/index.ts"

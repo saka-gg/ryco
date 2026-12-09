@@ -87,6 +87,8 @@ import { ProposedPlanCard } from "./ProposedPlanCard";
 import { DiffStatLabel, hasNonZeroStat } from "./DiffStatLabel";
 import { VscodeEntryIcon } from "./VscodeEntryIcon";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { ReadAloudButton } from "./ReadAloudButton";
+import { readAloudKey, stopReadAloudInThread } from "../../speech/readAloud";
 import {
   buildTimelineStableState,
   buildTimelineStreamingState,
@@ -475,6 +477,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   // Where this thread was left: the view is keyed by thread, and only its
   // first layout restores.
   const [rememberedAnchor] = useState(readingAnchor);
+  // Leaving the thread (or closing its pane) stops a reply of it being read aloud.
+  useEffect(() => () => stopReadAloudInThread(routeThreadKey), [routeThreadKey]);
   const smoothAssistantText = useEnvironmentServerConfigSelector(
     activeThreadEnvironmentId,
     selectSmoothsAssistantText,
@@ -1916,7 +1920,14 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                     )}
                   </p>
                   {assistantCopyState.visible || canForkReply ? (
-                    <div className="flex items-center gap-1.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover/assistant:opacity-100 phone:opacity-100">
+                    <div className="flex items-center gap-1.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[data-reading=true]]:opacity-100 phone:opacity-100">
+                      {assistantCopyState.visible && !row.message.streaming && !isPhoneTier ? (
+                        <ReadAloudButton
+                          messageKey={readAloudKey(ctx.routeThreadKey, row.message.id)}
+                          markdown={assistantCopyState.text ?? ""}
+                          className={MESSAGE_ACTION_BUTTON_CLASS_NAME}
+                        />
+                      ) : null}
                       {assistantCopyState.visible ? (
                         textPreview ? (
                           <MessageTextPreviewSlot

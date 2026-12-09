@@ -80,6 +80,13 @@ export const CLIENT_SETTINGS_FILE_SCOPE = {
   notifyOnTurnCompleteWhenUnfocused: true,
   threadNotificationSound: true,
   threadNotificationToasts: true,
+  // Consent to send this device's speech somewhere: never carried to another device.
+  dictationSource: false,
+  dictationLanguage: true,
+  dictationOpenRouterModel: true,
+  readAloudVoice: false,
+  readAloudRate: true,
+  readAloudSkipCode: true,
 } as const satisfies Record<keyof ClientSettings, boolean>;
 
 type FileClientKey = {

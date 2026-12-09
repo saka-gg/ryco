@@ -388,6 +388,12 @@ export interface WsRpcClient {
     >;
     readonly generateBranchName: RpcUnaryMethod<typeof WS_METHODS.textGenerationGenerateBranchName>;
   };
+  readonly voice: {
+    readonly getStatus: RpcUnaryMethod<typeof WS_METHODS.voiceGetStatus>;
+    readonly uploadChunk: RpcUnaryMethod<typeof WS_METHODS.voiceUploadChunk>;
+    readonly transcribe: RpcUnaryMethod<typeof WS_METHODS.voiceTranscribe>;
+    readonly cancelUpload: RpcUnaryMethod<typeof WS_METHODS.voiceCancelUpload>;
+  };
   readonly atlassian: {
     readonly listConnections: RpcUnaryNoArgMethod<typeof WS_METHODS.atlassianListConnections>;
     readonly startOAuth: RpcUnaryMethod<typeof WS_METHODS.atlassianStartOAuth>;
@@ -1147,6 +1153,15 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.textGenerationGenerateIssueContent](input)),
       generateBranchName: (input) =>
         transport.request((client) => client[WS_METHODS.textGenerationGenerateBranchName](input)),
+    },
+    voice: {
+      getStatus: (input) => transport.request((client) => client[WS_METHODS.voiceGetStatus](input)),
+      uploadChunk: (input) =>
+        transport.request((client) => client[WS_METHODS.voiceUploadChunk](input)),
+      transcribe: (input) =>
+        transport.request((client) => client[WS_METHODS.voiceTranscribe](input)),
+      cancelUpload: (input) =>
+        transport.request((client) => client[WS_METHODS.voiceCancelUpload](input)),
     },
     atlassian: {
       listConnections: () =>

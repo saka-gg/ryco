@@ -13,7 +13,7 @@ import {
   pushDictationLevel,
   dictationLocaleCandidates,
   resolveDictationLocale,
-} from "./dictationModel";
+} from "./model.ts";
 
 describe("applyDictationResult", () => {
   it("revises the open segment and appends final ones", () => {
@@ -127,9 +127,25 @@ describe("dictationLocaleCandidates", () => {
 
 describe("describeDictationError", () => {
   it("stays quiet for a cancel or silence and points denied permissions to Settings", () => {
-    expect(describeDictationError("aborted")).toBeNull();
-    expect(describeDictationError("no-speech")).toBeNull();
-    expect(describeDictationError("not-allowed")?.action).toBe("settings");
-    expect(describeDictationError("network")?.message).toContain("never sends your voice");
+    const phone = { surface: "phone" } as const;
+    expect(describeDictationError("aborted", phone)).toBeNull();
+    expect(describeDictationError("no-speech", phone)).toBeNull();
+    expect(describeDictationError("not-allowed", phone)?.action).toBe("settings");
+    expect(describeDictationError("network", phone)?.message).toContain("never sends your voice");
+  });
+
+  it("words permissions and services for the browser and desktop", () => {
+    expect(describeDictationError("not-allowed", { surface: "browser" })).toEqual({
+      message: "Allow microphone access for this site in your browser to dictate.",
+      action: null,
+    });
+    expect(describeDictationError("not-allowed", { surface: "desktop" })?.action).toBe("settings");
+    expect(describeDictationError("unsupported", { surface: "browser" })?.action).toBe(
+      "voice-settings",
+    );
+    expect(
+      describeDictationError("missing-key", { surface: "desktop", provider: "openai" })?.message,
+    ).toContain("OpenAI has no API key");
+    expect(describeDictationError("cancelled", { surface: "browser" })).toBeNull();
   });
 });

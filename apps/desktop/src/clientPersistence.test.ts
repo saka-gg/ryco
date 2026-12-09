@@ -82,6 +82,12 @@ const clientSettings: ClientSettings = {
   notifyOnTurnCompleteWhenUnfocused: true,
   threadNotificationSound: false,
   threadNotificationToasts: true,
+  dictationSource: "device",
+  dictationLanguage: "",
+  dictationOpenRouterModel: "openai/whisper-large-v3-turbo",
+  readAloudVoice: "",
+  readAloudRate: 1,
+  readAloudSkipCode: true,
 };
 
 const savedRegistryRecord: PersistedSavedEnvironmentRecord = {

@@ -883,6 +883,15 @@ export const COMPUTER_USE_HELPER_STAGE_DIR = "apps/desktop/computer-use-app";
 /** The app icon's asset catalog in the bundle's Resources, and the icon's name in it. */
 const MAC_ASSET_CATALOG_NAME = "Assets.car";
 const MAC_APP_ICON_NAME = "AppIcon";
+/**
+ * The Mac app's entitlements. electron-builder signs the app with the file of
+ * this name in buildResources (nested code keeps its default): its defaults
+ * plus microphone access, which the hardened runtime otherwise refuses.
+ */
+export const MAC_ENTITLEMENTS_FILE_NAME = "entitlements.mac.plist";
+/** Shown when macOS asks whether the app may use the microphone. */
+export const MAC_MICROPHONE_USAGE_DESCRIPTION =
+  "Ryco uses the microphone when you dictate into a message.";
 
 export const DESKTOP_BUILD_FILES = [
   "**/*",
@@ -892,6 +901,11 @@ export const DESKTOP_BUILD_FILES = [
   "!apps/desktop/prod-resources/ryco-computer-use-app",
   "!apps/desktop/resources/ryco-desktop-security-helper",
   "!apps/desktop/prod-resources/ryco-desktop-security-helper",
+  "!apps/desktop/resources/ryco-desktop-speech-helper",
+  "!apps/desktop/prod-resources/ryco-desktop-speech-helper",
+  // Read by electron-builder from buildResources when it signs the Mac app.
+  `!apps/desktop/resources/${MAC_ENTITLEMENTS_FILE_NAME}`,
+  `!apps/desktop/prod-resources/${MAC_ENTITLEMENTS_FILE_NAME}`,
   "!apps/desktop/resources/ryco-window-material.node",
   // The app icon's asset catalog belongs in Contents/Resources (extraResources), not app.asar.
   `!apps/desktop/resources/${MAC_ASSET_CATALOG_NAME}`,
@@ -1118,6 +1132,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         from: "apps/desktop/resources/ryco-desktop-security-helper",
         to: "ryco-desktop-security-helper",
       },
+      {
+        from: "apps/desktop/resources/ryco-desktop-speech-helper",
+        to: "ryco-desktop-speech-helper",
+      },
       { from: "apps/desktop/resources/ryco-window-material.node", to: "ryco-window-material.node" },
       ...(macAssetCatalog
         ? [{ from: `apps/desktop/resources/${MAC_ASSET_CATALOG_NAME}`, to: MAC_ASSET_CATALOG_NAME }]
@@ -1140,8 +1158,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       target: target === "dmg" ? [target, "zip"] : [target],
       minimumSystemVersion: "13.0",
       icon: "icon.icns",
-      // The asset catalog's icon wins over icon.icns wherever macOS reads catalogs.
-      ...(macAssetCatalog ? { extendInfo: { CFBundleIconName: MAC_APP_ICON_NAME } } : {}),
+      extendInfo: {
+        // The asset catalog's icon wins over icon.icns wherever macOS reads catalogs.
+        ...(macAssetCatalog ? { CFBundleIconName: MAC_APP_ICON_NAME } : {}),
+        NSMicrophoneUsageDescription: MAC_MICROPHONE_USAGE_DESCRIPTION,
+      },
       category: "public.app-category.developer-tools",
       // A renamed Electron bundle's linker signature does not bind Ryco's Info.plist.
       // Even non-notarized builds need a complete signature for macOS TCC attribution.
@@ -1174,6 +1195,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         "Contents/Resources/cua-driver/cua-driver",
         "Contents/Resources/ryco-computer-use-helper",
         "Contents/Resources/ryco-desktop-security-helper",
+        "Contents/Resources/ryco-desktop-speech-helper",
         "Contents/Resources/ryco-window-material.node",
       ],
     };

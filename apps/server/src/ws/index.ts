@@ -14,6 +14,7 @@ import { makeThreadTitleHandlers } from "./threadTitleRpc.ts";
 import { makeThreadLocalServerHandlers } from "./threadLocalServersRpc.ts";
 import { makeAutomationCentreHandlers } from "./automationCentreRpc.ts";
 import { makeSideQuestionHandlers } from "./sideQuestionRpc.ts";
+import { makeVoiceHandlers } from "./voiceRpc.ts";
 import { makeSecretRequestHandlers } from "./secretRequestRpc.ts";
 import { makeSecretReferenceHandlers } from "./secretReferenceRpc.ts";
 import { makeUserActionRequestHandlers } from "./userActionRequestRpc.ts";
@@ -58,6 +59,7 @@ type WsRpcHandlerMap = ReturnType<typeof makeAgentControlHandlers> &
   ReturnType<typeof makeProviderSessionPrewarmHandlers> &
   ReturnType<typeof makeProviderProjectCommandsHandlers> &
   ReturnType<typeof makeSideQuestionHandlers> &
+  ReturnType<typeof makeVoiceHandlers> &
   ReturnType<typeof makeStatisticsHandlers> &
   ReturnType<typeof makeCliProxyHandlers> &
   ReturnType<typeof makeSourceControlHandlers> &
@@ -105,6 +107,7 @@ const makeWsRpcHandlers = (
       ...makeProviderSessionPrewarmHandlers(ctx),
       ...makeProviderProjectCommandsHandlers(ctx),
       ...makeSideQuestionHandlers(ctx),
+      ...makeVoiceHandlers(ctx),
       ...makeStatisticsHandlers(ctx),
       ...makeCliProxyHandlers(ctx),
       ...makeSourceControlHandlers(ctx),
