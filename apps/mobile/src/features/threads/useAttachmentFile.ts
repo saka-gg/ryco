@@ -34,6 +34,11 @@ export function useAttachmentFile(input: {
    * not `auto`.
    */
   readonly autoMaxBytes?: number | undefined;
+  /**
+   * A list row (a thread image, a sheet thumbnail): its read by itself waits for a row read slot
+   * (`ATTACHMENT_ROW_READS_AT_ONCE`). The reader's tap never waits.
+   */
+  readonly rowRead?: boolean | undefined;
   readonly uri?: string | undefined;
 }): AttachmentFile {
   const { reference } = input;
@@ -54,6 +59,7 @@ export function useAttachmentFile(input: {
   const [tooLarge, setTooLarge] = useState<string>();
   // The reader's tap reads without the limit; until then a read found too large stays waiting.
   const autoMaxBytes = current.asked ? undefined : input.autoMaxBytes;
+  const rowRead = input.rowRead === true && !current.asked;
   const waitsForTap = !current.asked && tooLarge === key;
   const wanted = wantedByRow && !waitsForTap;
   const kept = loaded?.key === key ? loaded.uri : key ? peekStoredAttachmentFile(key) : undefined;
@@ -86,6 +92,7 @@ export function useAttachmentFile(input: {
       reference: { environmentId, threadId, messageId, attachmentId, name, sizeBytes, preview },
       currentTransport: () => readEnvironmentApi(environmentId)?.attachments,
       maxBytes: autoMaxBytes,
+      rowRead,
     });
     let active = true;
     lease.promise.then(
@@ -112,6 +119,7 @@ export function useAttachmentFile(input: {
     messageId,
     name,
     preview,
+    rowRead,
     sizeBytes,
     threadId,
     wanted,

@@ -121,6 +121,7 @@ function ImageAttachment(props: {
     // original larger than it (a machine without previews) waits for a tap.
     auto: true,
     autoMaxBytes: ATTACHMENT_FILE_AUTO_LOAD_MAX_BYTES,
+    rowRead: true,
     // A message this device is still sending shows its own copy.
     uri: props.attachment.previewUrl,
   });
@@ -187,6 +188,7 @@ function MediaAttachmentGate(props: {
   const file = useAttachmentFile({
     reference: props.reference,
     auto: props.attachment.sizeBytes <= ATTACHMENT_FILE_AUTO_LOAD_MAX_BYTES,
+    rowRead: true,
     uri: props.attachment.previewUrl,
   });
   if (file.status === "ready") return props.children(file.uri);

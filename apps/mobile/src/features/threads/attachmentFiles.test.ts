@@ -55,6 +55,7 @@ import type { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
 
 import {
   acquireAttachmentFile,
+  ATTACHMENT_ROW_READS_AT_ONCE,
   AttachmentTooLargeError,
   attachmentFileSegment,
   clearAttachmentFilesFromEarlierRuns,
@@ -362,5 +363,53 @@ describe("attachment files", () => {
         attachmentFileKey({ ...large, environmentId: "env-b" as EnvironmentId }),
       ),
     ).toBeUndefined();
+  });
+
+  it("reads a few row images at a time, first asked first, and never holds back a reader's own", async () => {
+    // A machine whose chunk reads wait until the test answers them.
+    const answers: Array<() => void> = [];
+    const machine = {
+      readChunk: vi.fn(
+        (input: { offset: number; attachmentId: string }) =>
+          new Promise<{ offset: number; totalBytes: number; dataBase64: string }>((resolve) =>
+            answers.push(() =>
+              resolve({ offset: input.offset, totalBytes: 3, dataBase64: btoa("abc") }),
+            ),
+          ),
+      ),
+    };
+    const started = () => machine.readChunk.mock.calls.map(([input]) => input.attachmentId);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const row = (attachmentId: string) =>
+      acquireAttachmentFile({
+        reference: reference("env-a", attachmentId),
+        currentTransport: () => machine,
+        rowRead: true,
+      });
+
+    // A thread of six images mounts: three read, three wait (before: all six at once).
+    const rows = ["a", "b", "c", "d", "e", "f"].map(row);
+    await settle();
+    expect(ATTACHMENT_ROW_READS_AT_ONCE).toBe(3);
+    expect(started()).toEqual(["a", "b", "c"]);
+
+    // A waiting row scrolled away never reads.
+    rows[3]!.release();
+    // The reader opens one that waits: it goes at once.
+    const opened = acquireAttachmentFile({
+      reference: reference("env-a", "f"),
+      currentTransport: () => machine,
+    });
+    await settle();
+    expect(started()).toEqual(["a", "b", "c", "f"]);
+
+    // One finishes: the next waiting row takes its slot.
+    answers.shift()!();
+    await rows[0]!.promise;
+    await settle();
+    expect(started()).toEqual(["a", "b", "c", "f", "e"]);
+    for (const answer of answers.splice(0)) answer();
+    await Promise.all([rows[1]!.promise, rows[2]!.promise, rows[4]!.promise, opened.promise]);
+    expect(machine.readChunk).toHaveBeenCalledTimes(5);
   });
 });
