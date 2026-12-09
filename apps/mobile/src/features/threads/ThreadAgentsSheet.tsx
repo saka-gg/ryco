@@ -21,7 +21,7 @@ import { AppText as Text } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
 import { ensureEnvironmentApi } from "../../connection/environmentApi";
 import { cn } from "../../lib/cn";
-import { secondClock } from "../../lib/secondClock";
+import { useSecondClock } from "../../lib/useSecondClock";
 import { useThemeColor } from "../../lib/useThemeColor";
 import {
   isArchivedThreadStub,
@@ -79,19 +79,13 @@ const STATUS_TEXT_CLASS: Readonly<Record<ThreadAgentTone, string>> = {
 
 const NO_CHILDREN: ReadonlyArray<SidebarThreadSummary> = [];
 
-const subscribeToNothing = () => () => undefined;
-const readNoClock = () => 0;
-
 /**
  * A row's time as text, current to the shared second clock while it works. Only a working
  * row listens, so the clock runs only while the sheet shows one (offline, none does).
  */
 function useThreadAgentElapsedText(elapsed: ThreadAgentElapsed | null): string | null {
   const live = elapsed?.kind === "live";
-  const nowMs = useSyncExternalStore(
-    live ? secondClock.subscribe : subscribeToNothing,
-    live ? secondClock.read : readNoClock,
-  );
+  const nowMs = useSecondClock(live);
   return threadAgentElapsedText(elapsed, nowMs);
 }
 

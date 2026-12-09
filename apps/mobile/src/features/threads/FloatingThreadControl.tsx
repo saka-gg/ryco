@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
 import { ActivityIndicator, Pressable, View, type LayoutChangeEvent } from "react-native";
 import Animated, {
   Easing,
@@ -14,7 +14,7 @@ import { AppText as Text } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
 import { GlassSurface } from "../../components/GlassSurface";
 import { cn } from "../../lib/cn";
-import { secondClock } from "../../lib/secondClock";
+import { useSecondClock } from "../../lib/useSecondClock";
 import { useThemeColor } from "../../lib/useThemeColor";
 import {
   floatingThreadControlTicks,
@@ -23,9 +23,6 @@ import {
   type FloatingThreadStatus,
 } from "./floatingThreadControlModel";
 import type { ThreadAgentsEntry } from "./threadAgentsSheetModel";
-
-const subscribeToNothing = () => () => {};
-const readNoClock = () => 0;
 
 // t3code's floating working control: one glass capsule and a round scroll button that slides
 // out from behind it, 240 ms ease-out, labels cross-fading 160 ms in (after 80) and 100 ms out.
@@ -80,10 +77,7 @@ export function FloatingThreadControl(props: {
   readonly onOpenAgents: () => void;
 }) {
   const running = floatingThreadControlTicks(props);
-  const nowMs = useSyncExternalStore(
-    running ? secondClock.subscribe : subscribeToNothing,
-    running ? secondClock.read : readNoClock,
-  );
+  const nowMs = useSecondClock(running);
   const iconColor = useThemeColor("--color-icon");
   const { status, jump } = resolveFloatingThreadControl({
     runningSince: props.runningSince,

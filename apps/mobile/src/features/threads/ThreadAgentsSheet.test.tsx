@@ -23,6 +23,7 @@ vi.mock("react", async (importOriginal) => ({
   },
 }));
 vi.mock("../../lib/secondClock", () => ({ secondClock: hoisted.clock }));
+vi.mock("../../navigation/useScreenFocused", () => ({ useScreenFocused: () => true }));
 vi.mock("react-native", () => ({
   Alert: { alert: () => undefined },
   Modal: "Modal",

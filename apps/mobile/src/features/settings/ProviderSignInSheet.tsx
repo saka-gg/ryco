@@ -29,6 +29,7 @@ import {
   View,
 } from "react-native";
 
+import { useSecondClock } from "../../lib/useSecondClock";
 import { AppText as Text, AppTextInput } from "../../components/AppText";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { readRpcClient, subscribeEnvironmentApis } from "../../connection/environmentApi";
@@ -86,16 +87,8 @@ function Note(props: { readonly children: string; readonly busy?: boolean }) {
 }
 
 function Countdown(props: { readonly expiresAt: string | null }) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const tick = () => setNowMs(Date.now());
-    const first = setTimeout(tick, 0);
-    const timer = setInterval(tick, 1_000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(timer);
-    };
-  }, []);
+  // The app's shared second clock: one timer for every counting label, stopped in the background.
+  const nowMs = useSecondClock(props.expiresAt !== null);
   const remaining = formatProviderSignInCountdown(props.expiresAt, nowMs);
   if (remaining === null) return null;
   return (
