@@ -4,6 +4,7 @@ import type { ThreadLocalServer } from "@ryco/contracts";
 import { NodeBrowserRpcError, type NodeBrowserTab } from "@ryco/contracts/node-browser";
 
 import {
+  nextBrowserStill,
   clickEvents,
   handoffTabEnded,
   handoffTabOfRoute,
@@ -38,6 +39,26 @@ const tab = (overrides: Partial<NodeBrowserTab>): NodeBrowserTab =>
 const image = { cssWidth: 390, cssHeight: 780, viewWidth: 195, viewHeight: 390 };
 
 describe("browser preview", () => {
+  it("keeps the shown still when a poll reads the same image", () => {
+    // Every poll of a still page used to set a new still: a re-render and an image decode every
+    // 700 ms. Now an unchanged image keeps the shown object, so the state update is a no-op.
+    const still = {
+      mimeType: "image/jpeg",
+      width: 390,
+      height: 600,
+      cssWidth: 390,
+      cssHeight: 600,
+      seq: 1,
+      bytesBase64: "AAAA",
+    } as const;
+    expect(nextBrowserStill(null, still)).toBe(still);
+    expect(nextBrowserStill(still, { ...still, seq: 2 })).toBe(still);
+    const changed = { ...still, seq: 3, bytesBase64: "BBBB" };
+    expect(nextBrowserStill(still, changed)).toBe(changed);
+    const resized = { ...still, seq: 4, cssWidth: 400 };
+    expect(nextBrowserStill(still, resized)).toBe(resized);
+  });
+
   it("keeps the project's tabs and reuses one already on the address", () => {
     const tabs = [tab({ id: "a" }), tab({ id: "b", scope: "/other" })];
     expect(tabsInScope(tabs, "/repo").map((each) => each.id)).toEqual(["a"]);

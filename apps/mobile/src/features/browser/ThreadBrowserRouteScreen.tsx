@@ -11,7 +11,6 @@ import { Image } from "expo-image";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  AppState,
   PanResponder,
   Pressable,
   ScrollView,
@@ -27,6 +26,7 @@ import { ErrorBanner } from "../../components/ErrorBanner";
 import { cn } from "../../lib/cn";
 import { errorMessageOr } from "../../lib/errorMessage";
 import { useThemeColor } from "../../lib/useThemeColor";
+import { useAppActive } from "../../platform/useAppActive";
 import { useThreadWorkspaceCwd } from "../files/useThreadWorkspaceRoot";
 import { useEnvironmentMutationReady } from "../home/useEnvironmentMutationReady";
 import { ToolTextField } from "../sourceControl/gitToolsParts";
@@ -37,6 +37,7 @@ import {
   HANDOFF_TAB_TITLE,
   handoffTabEnded,
   handoffTabOfRoute,
+  nextBrowserStill,
   nodeBrowserUnavailableMessage,
   pagePoint,
   PREVIEW_STILL_INTERVAL_MS,
@@ -153,13 +154,7 @@ function useTabStill(
   const [still, setStill] = useState<NodeBrowserStill | null>(null);
   const [endedFor, setEndedFor] = useState<string | null>(null);
   const ended = tabId !== null && endedFor === tabId;
-  const [appActive, setAppActive] = useState(AppState.currentState === "active");
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) =>
-      setAppActive(state === "active"),
-    );
-    return () => subscription.remove();
-  }, []);
+  const appActive = useAppActive();
   useEffect(() => {
     setStill(null);
   }, [tabId]);
@@ -178,7 +173,10 @@ function useTabStill(
         })
         .then(
           (response) => {
-            if (!stopped && response.type === "still") setStill(response.still);
+            if (!stopped && response.type === "still") {
+              const read = response.still;
+              setStill((shown) => nextBrowserStill(shown, read));
+            }
           },
           (cause: unknown) => {
             if (stopped || !stopWhenEnded || !handoffTabEnded(cause)) return;
