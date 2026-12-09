@@ -21,7 +21,7 @@ import {
   ThreadForkError,
   ThreadId,
 } from "@ryco/contracts";
-import { readThreadForkedActivity } from "@ryco/shared/threadFork";
+import { readThreadForkedActivity, threadFilesArriving } from "@ryco/shared/threadFork";
 import { Effect } from "effect";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
@@ -779,6 +779,136 @@ describe("ThreadFork carried with its workspace", () => {
     expect(forkWorktrees(b)).toHaveLength(0);
     expect(git(b, "for-each-ref", "refs/ryco")).toBe("");
     expect(git(a, "status", "--porcelain")).toBe("");
+  });
+
+  it("opens a moved thread at once, blocked until its files arrive in a worktree", async () => {
+    const ATTACHMENTS_ID = "5d7f6a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
+    const { root, a, b } = await machines();
+    const exported = await exportWorkspace(root, a);
+    const aStatus = git(a, "status", "--porcelain");
+    const store = path.join(root, "a-attachments");
+    await mkdir(store);
+    const imageId = "thread-on-a-4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f";
+    await writeFile(path.join(store, `${imageId}.png`), "png bytes");
+    const archive = path.join(root, "thread-attachments.tar.gz");
+    const tar = await import("tar");
+    await tar.create({ gzip: true, file: archive, cwd: store, portable: true }, [`${imageId}.png`]);
+    const image = {
+      type: "image" as const,
+      id: imageId,
+      name: "screen.png",
+      mimeType: "image/png",
+      sizeBytes: 9,
+    };
+    const moved: CarriedThreadHistory = {
+      ...history,
+      messages: history.messages.map((message, index) =>
+        index === 0 ? { ...message, attachments: [image] } : message,
+      ),
+    };
+    const fake = transfers({
+      [BUNDLE_ID]: exported.bundle,
+      [PATCH_ID]: exported.patch,
+      [STAGED_ID]: exported.staged,
+      [ATTACHMENTS_ID]: archive,
+    });
+    const h = await harness(root, { projectTransfers: fake.shape });
+    await seedProject(h, { projectId, workspaceRoot: b });
+
+    // Step one: the conversation alone. The thread is there at once, at the project's root.
+    const forkKey = "carried-arriving-key-0001";
+    const forkThreadId = threadForkIdentity(forkKey).forkThreadId;
+    const opened = await h.run(
+      h.forks.forkCarried({
+        forkKey,
+        projectId,
+        destination: { kind: "new-worktree", start: { kind: "arriving" } },
+        history: moved,
+      }),
+    );
+    expect(opened.threadId).toBe(forkThreadId);
+    expect(fake.claims).toEqual([]);
+    const arriving = await h.detail(forkThreadId);
+    expect(arriving?.title).toBe("Feature work");
+    expect(arriving?.runtimeMode).toBe("approval-required");
+    expect(arriving?.worktreePath).toBeNull();
+    expect(threadFilesArriving(arriving?.activities ?? [])).toEqual({ machineLabel: "Machine A" });
+    expect(forkWorktrees(b)).toHaveLength(0);
+
+    // Nothing runs before the files are here: not a turn, not in B's own checkout.
+    const turn = (commandId: string) =>
+      h.engine.dispatch({
+        type: "thread.turn.start",
+        commandId: CommandId.make(commandId),
+        threadId: forkThreadId,
+        message: {
+          messageId: MessageId.make(`${commandId}-message`),
+          role: "user",
+          text: "Continue",
+          attachments: [],
+        },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        createdAt: new Date().toISOString(),
+      });
+    const blocked = await h.run(Effect.flip(turn("arriving-turn-blocked")));
+    expect(String(blocked.message)).toContain("still arriving from Machine A");
+
+    // An attachment the thread does not reference is refused before anything is written.
+    const arrival = {
+      forkKey,
+      workspace: {
+        commit: exported.commit,
+        branch: "feature",
+        commitsTransferId: BUNDLE_ID,
+        unpushedCommitCount: 1,
+        changesTransferId: PATCH_ID,
+        stagedTransferId: STAGED_ID,
+        attachmentsTransferId: ATTACHMENTS_ID,
+      },
+      attachments: [image],
+    };
+    const stranger = await h.run(
+      Effect.flip(
+        h.forks.forkCarriedArrive({
+          ...arrival,
+          attachments: [{ ...image, id: "thread-on-a-5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a" }],
+        }),
+      ),
+    );
+    expect(stranger).toMatchObject({ reason: "history-invalid" });
+    expect(fake.claims).toEqual([]);
+
+    // Step two: the files. The thread moves into its new worktree, as A's checkout was.
+    const result = await h.run(h.forks.forkCarriedArrive(arrival));
+    expect(result.threadId).toBe(forkThreadId);
+    const worktree = result.worktreePath;
+    expect(git(worktree, "rev-parse", "HEAD")).toBe(exported.commit);
+    expect(git(worktree, "status", "--porcelain")).toBe(aStatus);
+    const arrived = await h.detail(forkThreadId);
+    expect(arrived?.worktreePath).toBe(worktree);
+    expect(arrived?.branch).toBe(result.branch);
+    expect(arrived?.worktreeId).not.toBeNull();
+    expect(threadFilesArriving(arrived?.activities ?? [])).toBeNull();
+    const [carriedImage] = arrived?.messages[0]?.attachments ?? [];
+    expect(
+      await readFile(
+        resolveAttachmentPath({
+          attachmentsDir: h.config.attachmentsDir,
+          attachment: carriedImage!,
+        })!,
+        "utf8",
+      ),
+    ).toBe("png bytes");
+    expect(fake.releases).toEqual(fake.claims);
+    // Its pins went with the arrival; B's own checkout is untouched.
+    expect(git(b, "for-each-ref", "refs/ryco")).toBe("");
+    expect(git(b, "status", "--porcelain")).toBe("");
+
+    // Now it may run turns; a repeat of the arrival answers the same worktree.
+    await h.run(turn("arrived-turn"));
+    expect(await h.run(h.forks.forkCarriedArrive(arrival))).toEqual(result);
+    expect(fake.claims).toHaveLength(1);
   });
 
   it("is refused as unavailable on a node without project copy transfers", async () => {

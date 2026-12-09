@@ -365,6 +365,11 @@ import {
   resolveProviderStatusNotice,
 } from "./chat/providerStatusNotice";
 import { useContinuedElsewhereBannerItem } from "./chat/continuedElsewhereBanner";
+import {
+  FILES_ARRIVING_COPY,
+  useFilesArrivingBannerItem,
+  useThreadFilesArriving,
+} from "./chat/filesArrivingBanner";
 import { ThreadErrorBanner } from "./chat/ThreadErrorBanner";
 import {
   useFailedTurnBannerItem,
@@ -1016,6 +1021,8 @@ export default function ChatView(props: ChatViewProps) {
   );
   const isServerThread = routeKind === "server" && serverThread !== undefined;
   const activeThread = isServerThread ? serverThread : localDraftThread;
+  // A thread moved here whose files are still arriving sends nothing until they are here.
+  const filesArriving = useThreadFilesArriving(isServerThread ? (serverThread ?? null) : null);
   useEffect(() => {
     setInspectedContextHandoff(null);
   }, [activeThread?.id]);
@@ -2163,8 +2170,14 @@ export default function ChatView(props: ChatViewProps) {
       ? (activeThread ?? null)
       : null,
   );
+  const filesArrivingBanner = useFilesArrivingBannerItem(
+    isServerThread && activeThreadDetailLoaded && activeThread ? activeThread : null,
+  );
   const composerBannerItems = useMemo<ComposerBannerStackItem[]>(() => {
     const items: ComposerBannerStackItem[] = [];
+    if (filesArrivingBanner) {
+      items.push(filesArrivingBanner);
+    }
     if (continuedElsewhereBanner) {
       items.push(continuedElsewhereBanner);
     }
@@ -2323,6 +2336,7 @@ export default function ChatView(props: ChatViewProps) {
     promptLinkCheckoutBannerItem,
     failedTurnBanner.item,
     continuedElsewhereBanner,
+    filesArrivingBanner,
     showVersionMismatchBanner,
     versionMismatch,
     versionMismatchDismissKey,
@@ -5582,6 +5596,12 @@ export default function ChatView(props: ChatViewProps) {
     const reachNodeUnavailableReason =
       mutationUnavailableReason ??
       (api === undefined ? "Available once this environment is connected." : null);
+    // A thread moved here whose files are still on the way works in no checkout
+    // yet: nothing is sent (the node refuses a turn too); the draft stays.
+    if (filesArriving !== null) {
+      notifyMutationUnavailable(FILES_ARRIVING_COPY.blocked(filesArriving.machineLabel));
+      return;
+    }
     // When a turn is already running the submit is queued, so don't let the
     // transient post-dispatch `isSendBusy` window swallow a mid-turn message.
     const sideQuestion = parseSideQuestionCommand(promptRef.current);
@@ -6326,6 +6346,7 @@ export default function ChatView(props: ChatViewProps) {
   // so a ChatView that moves to another thread defers the old key's entries
   // until its registration is swapped instead of dispatching them here.
   const queueRenderBusy =
+    filesArriving !== null ||
     isSendBusy ||
     isConnecting ||
     isRevertingCheckpoint ||

@@ -24,7 +24,11 @@ import {
 } from "./orchestration.ts";
 import { ProviderDriverKind } from "./providerInstance.ts";
 import { RuntimeMode } from "./runtimeMode.ts";
-import { ThreadForkBaseRef, ThreadForkCarriedRequest } from "./threadFork.ts";
+import {
+  ThreadForkBaseRef,
+  ThreadForkCarriedArriveRequest,
+  ThreadForkCarriedRequest,
+} from "./threadFork.ts";
 import {
   THREAD_GOAL_LAST_CHECK_MAX_CHARS,
   ThreadGoalObjective,
@@ -274,6 +278,12 @@ export type ThreadForkCarriedWorkspace = typeof ThreadForkCarriedWorkspace.Type;
  *   source checkout's commit, unpushed commits and uncommitted changes, carried as transfers
  *   (`ThreadForkCarriedWorkspace`). The fork starts in `approval-required` mode whatever the
  *   source's mode was. Nodes advertise it with `capabilities.threadForkCarriedWorkspace`.
+ * - `new-worktree`, start `arriving`: the same move in two steps, so the user is on the thread at
+ *   once. This call publishes the thread (its conversation, attachments' references and state)
+ *   at the project's root with its files still arriving: it runs no turn and its queue stays held.
+ *   `threads.forkCarriedArrive` then brings the workspace (`ThreadForkCarriedArriveInput`) and
+ *   moves the thread into its new worktree. Nodes advertise it with
+ *   `capabilities.threadForkCarriedArriving`.
  * - `new-chat`: a new chat with an empty folder, for a chat without a project.
  */
 export const ThreadForkCarriedDestination = Schema.Union([
@@ -289,6 +299,7 @@ export const ThreadForkCarriedDestination = Schema.Union([
         kind: Schema.Literal("workspace"),
         workspace: ThreadForkCarriedWorkspace,
       }),
+      Schema.Struct({ kind: Schema.Literal("arriving") }),
     ]),
   }),
   Schema.Struct({ kind: Schema.Literal("new-chat") }),
@@ -302,3 +313,20 @@ export const ThreadForkCarriedInput = Schema.Struct({
   history: CarriedThreadHistory,
 });
 export type ThreadForkCarriedInput = typeof ThreadForkCarriedInput.Type;
+
+/**
+ * `threads.forkCarriedArrive`: the files of a thread moved with an `arriving` start, under the
+ * same key. The node lays them into a new worktree exactly as a `workspace` start would and then
+ * moves the thread there in one step, after which it may run turns. `attachments` are the carried
+ * attachments whose files the `thread-attachments` transfer holds: each must be one the moved
+ * thread references. Calling it again once the files arrived answers with the same result. The
+ * typed form of `ThreadForkCarriedArriveRequest` (threadFork.ts).
+ */
+export const ThreadForkCarriedArriveInput = Schema.Struct({
+  ...ThreadForkCarriedArriveRequest.fields,
+  workspace: ThreadForkCarriedWorkspace,
+  attachments: Schema.Array(CarriedThreadAttachment).check(
+    Schema.isMaxLength(CARRIED_THREAD_MAX_ATTACHMENTS),
+  ),
+});
+export type ThreadForkCarriedArriveInput = typeof ThreadForkCarriedArriveInput.Type;

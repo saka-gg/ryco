@@ -165,6 +165,9 @@ export function createEnvironmentApi(rpcClient: WsRpcClient): EnvironmentApi {
             ...(rpcClient.threads.forkCarried
               ? { forkCarried: rpcClient.threads.forkCarried }
               : {}),
+            ...(rpcClient.threads.forkCarriedArrive
+              ? { forkCarriedArrive: rpcClient.threads.forkCarriedArrive }
+              : {}),
             ...(rpcClient.threads.subscribeLocalServers
               ? { subscribeLocalServers: rpcClient.threads.subscribeLocalServers }
               : {}),

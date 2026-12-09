@@ -103,6 +103,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    */
   threadForkCarriedWorkspace: Schema.optionalKey(Schema.Boolean),
   /**
+   * `threads.forkCarried` with an `arriving` start and `threads.forkCarriedArrive`: a moved
+   * thread opens here at once and its files follow. Absent on older servers, where clients move
+   * the thread in one step (`workspace` start).
+   */
+  threadForkCarriedArriving: Schema.optionalKey(Schema.Boolean),
+  /**
    * `thread.conversation.revert` (rewind the conversation and keep the files); absent on
    * older servers, which offer only the revert that restores files.
    */

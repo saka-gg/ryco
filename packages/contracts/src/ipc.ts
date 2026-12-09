@@ -103,10 +103,14 @@ import type {
 } from "./rpc.ts";
 import type { ExternalIdentitySummary } from "./hostedIdentity.ts";
 import type { RelayEffectiveRole } from "./relay.ts";
-import type { ThreadForkInput, ThreadForkResult } from "./threadFork.ts";
+import type {
+  ThreadForkCarriedArriveResult,
+  ThreadForkInput,
+  ThreadForkResult,
+} from "./threadFork.ts";
 import type { SecretRequestAnswerInput, SecretRequestAnswerResult } from "./secretRequest.ts";
 import type { UserActionAnswerInput, UserActionAnswerResult } from "./userActionRequest.ts";
-import type { ThreadForkCarriedInput } from "./threadForkCarried.ts";
+import type { ThreadForkCarriedArriveInput, ThreadForkCarriedInput } from "./threadForkCarried.ts";
 import type {
   ThreadLocalServerList,
   ThreadStopLocalServerInput,
@@ -1917,6 +1921,14 @@ export interface EnvironmentApi {
      * when the client can send it; offer it only for nodes that advertise `threadForkCarried`.
      */
     forkCarried?: (input: ThreadForkCarriedInput) => Promise<ThreadForkResult>;
+    /**
+     * Brings the files of a thread moved here with an `arriving` start
+     * (`threads.forkCarriedArrive`). Offer it only for nodes that advertise
+     * `threadForkCarriedArriving`.
+     */
+    forkCarriedArrive?: (
+      input: ThreadForkCarriedArriveInput,
+    ) => Promise<ThreadForkCarriedArriveResult>;
     /**
      * The servers a thread started (`threads.subscribeLocalServers`), current list first. Clients
      * call it only when the node's config advertises `threadLocalServers`; `watchThreadLocalServers`

@@ -39,11 +39,13 @@ import {
   startContinueElsewhere,
 } from "@ryco/client-runtime/state/threads/continueElsewhere";
 import {
+  CommandId,
   type EnvironmentId,
   ORCHESTRATION_WS_METHODS,
   type ScopedThreadRef,
   type ThreadForkKey,
   type ThreadForkResult,
+  WS_METHODS,
 } from "@ryco/contracts";
 import { isChatProject } from "@ryco/shared/projectKind";
 import { threadProjectMoveBlockerMessage } from "@ryco/shared/threadMove";
@@ -93,6 +95,7 @@ import {
   continueElsewhereRelayed,
   continueElsewhereSourceLinks,
 } from "./continueElsewhereCarryOver";
+import { setContinueElsewhereArrival } from "./filesArrivingBanner";
 import {
   closeContinueElsewhereDialog,
   continueElsewhereSourceSupported,
@@ -299,6 +302,13 @@ function ContinueElsewhereBody(props: {
       readEnvironmentConnection(sourceEnvironmentId)?.knownEnvironment.label ?? "This machine";
     const io = createWebProjectCopyIo();
     const navigateAbort = new AbortController();
+    // Two steps when the target takes them: the thread opens there at once, its files follow.
+    const arriving =
+      readEnvironmentServerConfig(picked.environmentId)?.environment.capabilities
+        ?.threadForkCarriedArriving === true &&
+      readHostedRpcCapability(WS_METHODS.threadsForkCarriedArrive, picked.environmentId).allowed;
+    /** The thread opened on the target before its files went; progress shows on it from then. */
+    let openedRef: ScopedThreadRef | null = null;
     // Read before the move: the original's archive ends its watches.
     const sourceLinks = continueElsewhereSourceLinks(useStore.getState(), threadRef);
     setPhase("reading");
@@ -348,6 +358,42 @@ function ContinueElsewhereBody(props: {
           }),
         });
       },
+      ...(arriving
+        ? {
+            forkCarriedArrive: async (input) => {
+              const arrive = readEnvironmentApi(picked.environmentId)?.threads?.forkCarriedArrive;
+              if (arrive === undefined) {
+                return {
+                  status: "failed",
+                  message: THREAD_FORK_COPY.connectionChanged,
+                  detail: null,
+                };
+              }
+              try {
+                assertTargetReady();
+                return { status: "arrived", result: await arrive(input) };
+              } catch (error) {
+                return {
+                  status: "failed",
+                  message:
+                    error instanceof Error && error.message.trim().length > 0
+                      ? error.message
+                      : "The files couldn't be laid into the worktree.",
+                  detail: null,
+                };
+              }
+            },
+            discardOnTarget: async (targetThreadId) => {
+              const api = readEnvironmentApi(picked.environmentId);
+              if (!api) throw new Error("not connected");
+              await api.orchestration.dispatchCommand({
+                type: "thread.trash",
+                commandId: CommandId.make(randomUUID()),
+                threadId: targetThreadId,
+              });
+            },
+          }
+        : {}),
       forkCarried: async (input) => {
         const api = readCarriedForkApi(readEnvironmentApi(picked.environmentId));
         if (api === null) {
@@ -385,15 +431,42 @@ function ContinueElsewhereBody(props: {
       onProgress: (next) => {
         setProgress(next);
         setPhase(next.phase);
+        if (openedRef !== null) setContinueElsewhereArrival(openedRef, next);
       },
-      // "Instant": switch to the thread as soon as the other machine made it; the original is
-      // marked as moved behind it.
-      onCreated: (result) => void opened(result, picked, navigateAbort.signal),
+      // "Instant": switch to the thread as soon as the other machine made it (in two steps, before
+      // its files arrive); the original is marked as moved behind it, once they did.
+      onCreated: (result) => {
+        if (arriving) {
+          openedRef = scopeThreadRef(picked.environmentId, result.threadId);
+          setContinueElsewhereArrival(openedRef, {
+            phase: "packing",
+            uploadedBytes: 0,
+            totalBytes: 0,
+          });
+        }
+        void opened(result, picked, navigateAbort.signal);
+      },
     });
     cancelRef.current = run.cancel;
     const outcome = await run.done;
     cancelRef.current = null;
     io.dispose();
+    if (openedRef !== null) setContinueElsewhereArrival(openedRef, null);
+    if (outcome.status === "failed" && outcome.afterSwitch !== undefined) {
+      // The thread had opened there: back to the original, which stays as it was.
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: outcome.message,
+          description: CONTINUE_ELSEWHERE_COPY.arrivalFailed(sourceLabel),
+        }),
+      );
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(threadRef),
+      });
+      return;
+    }
     if (outcome.status === "moved") {
       setRetry(null);
       for (const warning of outcome.warnings) {
@@ -439,6 +512,8 @@ function ContinueElsewhereBody(props: {
         );
       case "creating":
         return CONTINUE_ELSEWHERE_COPY.phases.creating(machine);
+      case "arriving":
+        return CONTINUE_ELSEWHERE_COPY.phases.arriving(machine);
       case "marking":
       case "done":
         return CONTINUE_ELSEWHERE_COPY.phases.marking(machine);

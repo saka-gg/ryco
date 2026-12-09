@@ -369,6 +369,21 @@ What happens, in order. Your app carries everything; the machines never talk to 
 The app opens the thread on the other machine as soon as it exists there; marking the original
 finishes behind it.
 
+A machine that supports it (`threadForkCarriedArriving`) takes the move in two steps, so you are on
+the thread before the work has been packed and sent. Step 3 comes first, with the conversation
+alone (`threads.forkCarried` with an `arriving` start): the other machine publishes the thread at
+the project's root with its state, held queue and attachments' references, and records that its
+files are still arriving. Your app opens it right away. There the composer shows **Files still
+arriving from <machine>**, with the upload's progress when your app is the one sending it, and
+sending is blocked: the machine itself refuses a turn (and a queued follow-up) for the thread until
+its files are there, so no turn can start in a checkout that does not exist yet, and never in the
+project's own checkout. Step 2 then runs, and `threads.forkCarriedArrive` hands the files over under
+the same key: the other machine lays them into the new worktree exactly as above and moves the
+thread into it in one command, which also lifts the block. Only after that answer is the original
+marked (step 4). When the files cannot arrive, the half-made thread there goes to Trash, your app
+returns to the original, which never changed, and says why; a thread left arriving (the app closed
+mid-way) offers **Discard**. A machine without this support gets the one-step move.
+
 A move that fails or is interrupted at any point before step 4 leaves the original as it was and
 fully usable: nothing here changes before the other machine confirms. The other machine refuses
 without recording anything when the commits or changes do not apply there; what was sent expires

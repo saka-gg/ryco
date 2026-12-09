@@ -9,6 +9,7 @@ import {
   type ThreadForkKey,
   type ThreadForkResult,
   ThreadId,
+  TrimmedNonEmptyString,
   type TurnId,
   WorktreeId,
 } from "@ryco/contracts";
@@ -17,13 +18,17 @@ import type {
   ProjectExportResult,
   ProjectExportStartInput,
 } from "@ryco/contracts/project-copy";
-import type { ThreadForkCarriedInput } from "@ryco/contracts/thread-fork-carried";
+import type {
+  ThreadForkCarriedArriveInput,
+  ThreadForkCarriedInput,
+} from "@ryco/contracts/thread-fork-carried";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ProjectCopyIo, ProjectCopyNodeApi } from "../../projectCopy/io.ts";
 import type { CarriedForkSourceRead } from "./carriedFork.ts";
 import {
   CONTINUE_ELSEWHERE_COPY,
+  type ContinueElsewhereArrival,
   type ContinueElsewhereCandidate,
   type ContinueElsewhereOutcome,
   type ContinueElsewhereProgress,
@@ -259,6 +264,11 @@ function move(
       result: ThreadForkResult,
       context: { readonly sourceMarked: boolean },
     ) => Promise<ReadonlyArray<string>>;
+    readonly forkCarriedArrive?: (
+      input: ThreadForkCarriedArriveInput,
+    ) => Promise<ContinueElsewhereArrival>;
+    readonly discardOnTarget?: (threadId: ThreadId) => Promise<void>;
+    readonly onCreated?: (result: ThreadForkResult) => void;
   } = {},
 ) {
   const machines = options.machines ?? setup();
@@ -298,6 +308,9 @@ function move(
     now: () => new Date(at(30)),
     retry: options.retry ?? null,
     onProgress: (entry) => progress.push(entry),
+    forkCarriedArrive: options.forkCarriedArrive,
+    discardOnTarget: options.discardOnTarget,
+    onCreated: options.onCreated,
   });
   return { ...machines, run, sent, recorded, progress };
 }
@@ -422,6 +435,84 @@ describe("startContinueElsewhere", () => {
     expect(second.sent).toEqual([first.sent[0]]);
     expect(machines.source.exports).toHaveLength(exportsBefore);
     expect(second.recorded).toHaveLength(1);
+  });
+
+  it("opens the thread on the target before its files go, and marks the original once they arrived", async () => {
+    const events: string[] = [];
+    const arrivals: ThreadForkCarriedArriveInput[] = [];
+    const m = move({
+      forkCarried: async (input) => {
+        events.push(
+          `fork:${input.destination.kind === "new-worktree" ? input.destination.start.kind : "chat"}`,
+        );
+        return { status: "succeeded", result: forkResult() };
+      },
+      onCreated: (result) => events.push(`opened:${result.threadId}`),
+      forkCarriedArrive: async (input) => {
+        arrivals.push(input);
+        events.push("arrive");
+        return {
+          status: "arrived",
+          result: {
+            threadId: ThreadId.make("thread-on-mini"),
+            worktreeId: WorktreeId.make("worktree-on-mini"),
+            worktreePath: TrimmedNonEmptyString.make("/Users/ada/.ryco/worktrees/app/fork"),
+            branch: TrimmedNonEmptyString.make("ryco/fork-12345678"),
+          },
+        };
+      },
+      recordOnSource: async () => void events.push("marked"),
+    });
+    const outcome = await m.run.done;
+    expect(outcome).toMatchObject({
+      status: "moved",
+      notMarkedReason: null,
+      // The thread as it is once its files arrived, for what travels after it.
+      result: { checkout: { kind: "new-worktree", worktreeId: "worktree-on-mini" } },
+    });
+    // The conversation first, the user on the thread at once, then the files, then the marker.
+    expect(events).toEqual(["fork:arriving", "opened:thread-on-mini", "arrive", "marked"]);
+    expect(m.sent[0]).toMatchObject({
+      forkKey: "fork-key-attempt-1",
+      destination: { kind: "new-worktree", start: { kind: "arriving" } },
+    });
+    const transfers = Array.from(m.target.transfers.keys());
+    expect(arrivals).toEqual([
+      {
+        forkKey: "fork-key-attempt-1",
+        workspace: expect.objectContaining({
+          commit: HEAD,
+          commitsTransferId: transfers[0],
+          changesTransferId: transfers[1],
+        }),
+        attachments: [],
+      },
+    ]);
+    expect(m.recorded[0]?.continuation.workspace).toMatchObject({ commit: HEAD, changes: true });
+    const phases = m.progress.map((entry) => entry.phase);
+    expect(phases.indexOf("creating")).toBeLessThan(phases.indexOf("uploading"));
+    expect(phases.indexOf("uploading")).toBeLessThan(phases.indexOf("arriving"));
+  });
+
+  it("puts the opened thread in Trash when its files can't arrive, and never marks the original", async () => {
+    const discarded: ThreadId[] = [];
+    const m = move({
+      forkCarriedArrive: async () => ({
+        status: "failed",
+        message: "The worktree could not be prepared.",
+        detail: null,
+      }),
+      discardOnTarget: async (id) => void discarded.push(id),
+    });
+    const outcome = await m.run.done;
+    expect(outcome).toMatchObject({
+      status: "failed",
+      message: "The worktree could not be prepared.",
+      retry: null,
+      afterSwitch: { threadId: "thread-on-mini", discarded: true },
+    });
+    expect(discarded).toEqual(["thread-on-mini"]);
+    expect(m.recorded).toEqual([]);
   });
 
   it("reports a move whose original could not be marked, which stays usable", async () => {

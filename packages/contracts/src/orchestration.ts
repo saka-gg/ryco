@@ -1094,6 +1094,8 @@ export const ThreadActivityKind = /* @__PURE__ */ Schema.Literals([
   "history.imported",
   "thread.moved",
   "thread.forked",
+  "thread.files-arriving",
+  "thread.files-arrived",
   "setup-script.requested",
   "setup-script.started",
   "setup-script.failed",
@@ -3482,6 +3484,12 @@ export const ThreadForkCarriedPublicationState = Schema.Struct({
   manualPosition: Schema.optional(Schema.Finite),
   manualStatusBucket: Schema.optional(StatusBucket),
   followUpQueue: Schema.optional(ThreadFollowUpQueue),
+  /**
+   * Published before its files are here (an `arriving` move): the thread records
+   * `thread.files-arriving` and runs no turn until `thread.carried-files.arrive` moves it into its
+   * worktree. Such a thread works in no checkout meanwhile (no `worktreeId`, no path).
+   */
+  filesArriving: Schema.optional(Schema.Struct({ machineLabel: TrimmedNonEmptyString })),
 });
 export type ThreadForkCarriedPublicationState = typeof ThreadForkCarriedPublicationState.Type;
 
@@ -3516,6 +3524,21 @@ const ThreadForkCreateCommand = Schema.Struct({
 export type ThreadForkCreateCommand = typeof ThreadForkCreateCommand.Type;
 
 /**
+ * Server-only (`threads.forkCarriedArrive`): a moved thread's files are here. Records the new
+ * worktree, moves the thread into it and records `thread.files-arrived`, in one commit, so the
+ * thread never runs a turn anywhere else. Only a thread whose files are still arriving takes it.
+ */
+const ThreadCarriedFilesArriveCommand = Schema.Struct({
+  type: Schema.Literal("thread.carried-files.arrive"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  worktreeId: WorktreeId,
+  branch: TrimmedNonEmptyString,
+  worktreePath: TrimmedNonEmptyString,
+  createdAt: IsoDateTime,
+});
+
+/**
  * Server-only (the settle-when-idle runtime): settles a thread the user settled while it was
  * working, once its work ended. The decider checks the thread again: a failed or stopped turn
  * clears the intent instead, and a thread that is busy again waits.
@@ -3531,6 +3554,7 @@ const InternalOrchestrationCommand = Schema.Union([
   ThreadSettleWhenIdleCommand,
   ThreadDelegatedCreateCommand,
   ThreadForkCreateCommand,
+  ThreadCarriedFilesArriveCommand,
   Schema.Struct({
     ...ThreadCreateCommand.fields,
     type: Schema.Literal("thread.history.import"),

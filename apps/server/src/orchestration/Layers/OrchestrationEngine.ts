@@ -126,6 +126,7 @@ function commandToAggregateRef(command: OrchestrationCommand): {
     case "thread.create":
     case "thread.delegated.create":
     case "thread.fork.create":
+    case "thread.carried-files.arrive":
     case "thread.delete":
     case "thread.trash":
     case "thread.untrash":
@@ -355,11 +356,12 @@ const makeOrchestrationEngine = Effect.fnUntraced(function* (
         }
 
         const storageCommand = envelope.command;
-        // Publications prepared outside the engine (imports, forks) keep their command id
-        // retryable: a blocked checkout never writes a rejected receipt for them.
+        // Publications prepared outside the engine (imports, forks, a moved thread's arrival)
+        // keep their command id retryable: a blocked checkout never writes a rejected receipt.
         const storageReadinessError = (detail: string, cause?: unknown) =>
           storageCommand.type === "thread.history.import" ||
-          storageCommand.type === "thread.fork.create"
+          storageCommand.type === "thread.fork.create" ||
+          storageCommand.type === "thread.carried-files.arrive"
             ? new OrchestrationCommandAdmissionError({ detail })
             : new OrchestrationCommandInvariantError({
                 commandType: storageCommand.type,

@@ -78,6 +78,27 @@ export const ThreadForkCarriedRequest = Schema.Struct({
 export type ThreadForkCarriedRequest = typeof ThreadForkCarriedRequest.Type;
 
 /**
+ * The `threads.forkCarriedArrive` payload as it travels: the files of a thread moved with an
+ * `arriving` start. Decoded by the fork service as `ThreadForkCarriedArriveInput`
+ * (threadForkCarried.ts) after the caller's access was checked.
+ */
+export const ThreadForkCarriedArriveRequest = Schema.Struct({
+  forkKey: ThreadForkKey,
+  workspace: Schema.Unknown,
+  attachments: Schema.Unknown,
+});
+export type ThreadForkCarriedArriveRequest = typeof ThreadForkCarriedArriveRequest.Type;
+
+/** The moved thread, now in its new worktree. */
+export const ThreadForkCarriedArriveResult = Schema.Struct({
+  threadId: ThreadId,
+  worktreeId: WorktreeId,
+  worktreePath: TrimmedNonEmptyString,
+  branch: TrimmedNonEmptyString,
+});
+export type ThreadForkCarriedArriveResult = typeof ThreadForkCarriedArriveResult.Type;
+
+/**
  * How the fork's provider continues:
  * - `native`: an independent provider-native copy that ends at the boundary.
  * - `handoff`: the next message starts a fresh session that receives the inherited
@@ -222,6 +243,22 @@ export type ThreadForkOrigin = typeof ThreadForkOrigin.Type;
 
 /** Provenance activity appended once to a fork, after its inherited history. */
 export const THREAD_FORKED_ACTIVITY_KIND = "thread.forked";
+
+/**
+ * A thread moved from another machine that is published before its files are here
+ * ("Continue on another computer", docs/thread-forks.md): until `thread.files-arrived` follows,
+ * it runs no turn and works in no checkout of its own. Both are recorded once per thread, under
+ * ids of its inherited history, so no checkpoint revert ever removes them.
+ */
+export const THREAD_FILES_ARRIVING_ACTIVITY_KIND = "thread.files-arriving";
+/** The moved thread's worktree is ready and attached: it may run turns. */
+export const THREAD_FILES_ARRIVED_ACTIVITY_KIND = "thread.files-arrived";
+
+export const ThreadFilesArrivingActivityPayload = Schema.Struct({
+  /** The machine the files come from, as the client named it. Display-only. */
+  machineLabel: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+});
+export type ThreadFilesArrivingActivityPayload = typeof ThreadFilesArrivingActivityPayload.Type;
 
 export const ThreadForkedActivityPayload = Schema.Struct({
   schemaVersion: Schema.Literal(1),

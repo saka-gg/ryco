@@ -12,7 +12,7 @@ import type {
   WorktreeId,
 } from "@ryco/contracts";
 import { CONTEXT_HANDOFF_SCHEMA_VERSION, ContextHandoffStatus, MessageId } from "@ryco/contracts";
-import { FORKED_THREAD_RELATIONSHIP } from "@ryco/shared/threadFork";
+import { FORKED_THREAD_RELATIONSHIP, threadFilesArriving } from "@ryco/shared/threadFork";
 import { Effect, Option, Schema } from "effect";
 
 import {
@@ -609,7 +609,8 @@ export const isThreadPristine = (
 
 /**
  * Why new work cannot start in this thread. A removed checkout is never replaced by
- * the project root: resuming requires recreating the checkout or another workspace.
+ * the project root: resuming requires recreating the checkout or another workspace. A moved
+ * thread whose files are still arriving waits for them (`threadFilesArriving`).
  */
 export function threadLifecycleTurnBlocker(
   readModel: OrchestrationReadModel,
@@ -618,6 +619,11 @@ export function threadLifecycleTurnBlocker(
   if (isThreadTrashed(thread))
     return "This conversation is in Trash. Restore it before continuing.";
   if (!isThreadLive(thread)) return "This conversation was deleted.";
+  // A moved thread published before its files: it works in no checkout until they are here.
+  const arriving = threadFilesArriving(thread.activities);
+  if (arriving !== null) {
+    return `This thread's files are still arriving from ${arriving.machineLabel}. You can send once they are here.`;
+  }
   const worktree = findThreadWorktree(readModel, thread);
   // Only while the thread still targets that checkout: explicitly choosing another
   // workspace (or the project root) is how a user resumes elsewhere.
