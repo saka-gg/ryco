@@ -172,7 +172,7 @@ const decode = Schema.decodeUnknownSync(Schema.fromJsonString(CompletionReturnRe
  * `hasOutstandingDelegations` must match.
  */
 export const PENDING_COMPLETION_RETURN_STATUSES = ["waiting", "ready", "dispatching"] as const;
-// A turn shows at most 8 attachments; the bound only keeps the read small.
+// A turn shows at most PROVIDER_SEND_TURN_MAX_ATTACHMENTS attachments; the bound only keeps the read small.
 const MAX_OUTPUT_ATTACHMENT_NOTES = 20;
 // The whitespace SQLite's trim() strips when deciding whether a reply is blank.
 const BLANK_CHARACTERS = " \t\n\r\f\v";

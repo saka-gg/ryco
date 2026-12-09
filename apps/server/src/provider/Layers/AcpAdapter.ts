@@ -18,6 +18,7 @@ import {
   type RuntimeSessionId,
   type ThreadId,
   TurnId,
+  type ChatImageAttachment,
 } from "@ryco/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -38,11 +39,7 @@ import type * as EffectAcpSchema from "effect-acp/schema";
 import { appendAttachmentPathLines } from "@ryco/shared/attachmentPrompt";
 import { makeKeyedSerialExecutor } from "@ryco/shared/KeyedSerialExecutor";
 
-import {
-  attachmentPathLines,
-  isPersistableChatAttachment,
-  resolveAttachmentPath,
-} from "../../attachmentStore.ts";
+import { attachmentPathLines, resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { createProcessDeviceToolBinding } from "../../providerTools/deviceToolGateway.ts";
 import {
@@ -68,6 +65,10 @@ import {
   makeAcpToolCallEvent,
 } from "../acp/AcpCoreRuntimeEvents.ts";
 import { parsePermissionRequest } from "../acp/AcpRuntimeModel.ts";
+import {
+  MODEL_AGNOSTIC_INLINE_ATTACHMENT_BUDGET,
+  splitInlineAttachments,
+} from "../inlineAttachmentBudget.ts";
 import { makeAcpNativeLoggers } from "../acp/AcpNativeLogging.ts";
 import { providerThreadSnapshotFromTurnIds } from "../providerThreadSnapshot.ts";
 import {
@@ -1143,15 +1144,17 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
     /** The prompt of a turn: the host context once, then its text, then its images. */
     const buildPromptParts = (ctx: AcpSessionContext, input: ProviderSendTurnInput) =>
       Effect.gen(function* () {
-        const imagePromptParts = yield* Effect.forEach(input.attachments ?? [], (attachment) =>
+        const { inline, notInline } = splitInlineAttachments(
+          (input.attachments ?? []).filter(
+            (attachment): attachment is ChatImageAttachment =>
+              attachment.type === "image" &&
+              !(options.respectPromptCapabilities && !ctx.promptImages),
+          ),
+          (attachment) => attachment.sizeBytes,
+          MODEL_AGNOSTIC_INLINE_ATTACHMENT_BUDGET,
+        );
+        const imagePromptParts = yield* Effect.forEach(inline, (attachment) =>
           Effect.gen(function* () {
-            if (
-              !isPersistableChatAttachment(attachment) ||
-              attachment.type !== "image" ||
-              (options.respectPromptCapabilities && !ctx.promptImages)
-            ) {
-              return null;
-            }
             const attachmentPath = resolveAttachmentPath({
               attachmentsDir: serverConfig.attachmentsDir,
               attachment,
@@ -1186,6 +1189,7 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
           attachmentPathLines({
             attachmentsDir: serverConfig.attachmentsDir,
             attachments: input.attachments,
+            notInlineIds: new Set(notInline.map((attachment) => attachment.id)),
           }),
         );
         const userParts: Array<EffectAcpSchema.ContentBlock> = [

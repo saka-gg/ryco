@@ -66,6 +66,10 @@ import {
   redactAgentControlSecrets,
 } from "../../agentControl/ProviderInjection.ts";
 import { withThreadAttribution } from "../../localServers/threadAttributionEnv.ts";
+import {
+  MODEL_AGNOSTIC_INLINE_ATTACHMENT_BUDGET,
+  splitInlineAttachments,
+} from "../inlineAttachmentBudget.ts";
 
 type CopilotReasoningEffort = "low" | "medium" | "high" | "xhigh";
 
@@ -446,13 +450,15 @@ export const makeSendTurn =
         });
       }
       let attachmentTotalBytes = 0;
+      const { inline, notInline } = splitInlineAttachments(
+        (input.attachments ?? []).filter(isPersistableChatAttachment),
+        (attachment) => attachment.sizeBytes,
+        MODEL_AGNOSTIC_INLINE_ATTACHMENT_BUDGET,
+      );
       const attachments: MessageOptions["attachments"] = (yield* Effect.forEach(
-        input.attachments ?? [],
+        inline,
         (attachment) =>
           Effect.gen(function* () {
-            if (!isPersistableChatAttachment(attachment)) {
-              return null;
-            }
             const persisted = yield* Effect.promise(() =>
               readPersistedAttachment({
                 attachmentsDir: deps.serverConfig.attachmentsDir,
@@ -529,6 +535,7 @@ export const makeSendTurn =
             attachmentPathLines({
               attachmentsDir: deps.serverConfig.attachmentsDir,
               attachments: input.attachments,
+              notInlineIds: new Set(notInline.map((attachment) => attachment.id)),
             }),
           ) ?? "",
         ...(attachments.length > 0 ? { attachments } : {}),

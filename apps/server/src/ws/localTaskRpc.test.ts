@@ -3,7 +3,12 @@ import os from "node:os";
 import path from "node:path";
 
 import { Effect, Option, Stream } from "effect";
-import { WS_METHODS, LocalTaskError, OrchestrationDispatchCommandError } from "@ryco/contracts";
+import {
+  LOCAL_TASK_MAX_FILES,
+  WS_METHODS,
+  LocalTaskError,
+  OrchestrationDispatchCommandError,
+} from "@ryco/contracts";
 import { rpcAccessFor } from "@ryco/shared/rpcAccessPolicy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeChatAttachmentUploads } from "../attachmentUpload.ts";
@@ -492,7 +497,10 @@ describe("local task RPC", () => {
   it("refuses an upload the task could never hold", async () => {
     const { handlers, service } = setup();
     service.get.mockReturnValue(
-      Effect.succeed({ ...task, files: Array.from({ length: 8 }, () => taskFile) }) as never,
+      Effect.succeed({
+        ...task,
+        files: Array.from({ length: LOCAL_TASK_MAX_FILES }, () => taskFile),
+      }) as never,
     );
     await expect(
       runMocked(

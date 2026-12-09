@@ -18,6 +18,7 @@ import {
   AGENT_CONTROL_LOCAL_TASK_NOTES_PREVIEW_CHARS,
   AGENT_CONTROL_MCP_TOOLS,
   AGENT_CONTROL_TITLE_MAX_CHARS,
+  LOCAL_TASK_MAX_FILES,
   AgentControlAddLocalTaskFileInput,
   AgentControlCreateLocalTaskInput,
   AgentControlListLocalTasksInput,
@@ -217,8 +218,7 @@ const descriptors = {
   },
   addFile: {
     name: TOOLS.addFile,
-    description:
-      "Add a file of this thread's workspace to a Task: every chat started from the task gets it with its first message. The path is relative to the workspace, with no links or parent traversal. At most 8 files and 50 MiB per task.",
+    description: `Add a file of this thread's workspace to a Task: every chat started from the task gets it with its first message. The path is relative to the workspace, with no links or parent traversal. At most ${LOCAL_TASK_MAX_FILES} files and 50 MiB per task.`,
     inputSchema: {
       type: "object",
       properties: {

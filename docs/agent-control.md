@@ -20,7 +20,7 @@ called. This matters for clients such as Codex that cache the initial MCP catalo
 - `ryco_capabilities`: provider instance IDs, model slugs, grants, and the complete available catalog.
 - `ryco_create_threads`: a bounded batch of local or isolated-worktree threads, with an optional base
   ref. The caller's project, runtime permission and worktree-isolation restrictions still apply.
-  An entry's `artifacts` hands over up to 8 of the caller's own artifacts (see
+  An entry's `artifacts` hands over up to 20 of the caller's own artifacts (see
   [Handing over artifacts](#handing-over-artifacts)). Every entry starts at once unless the request
   sets `maxConcurrent` (1 to 8): then the first entries start, and each later one waits, its first
   message held in its own thread's follow-up queue ("Waiting for a free slot"), until an earlier
@@ -607,7 +607,7 @@ terminal drawer (web, desktop and the phone app) and can type in at any time. On
 
 The Tasks page is the user's to-do list on the node (problems, ideas, follow-ups), each task with
 notes, a due day, a project, links (pull requests, issues, Jira items, branches, chats, pages) and
-up to 8 files. Agents use it with the `ryco_*_local_task` tools. They are a different thing from
+up to 20 files. Agents use it with the `ryco_*_local_task` tools. They are a different thing from
 the runs a chat delegates (`ryco_task_status`).
 
 - **Reading** needs the `local-tasks.read` grant: `ryco_list_local_tasks` (open, done or all tasks,
@@ -753,7 +753,7 @@ A thread's artifacts are the pages it published with `ryco_html_render`, the fil
 `ryco_attach_file`, and the ones handed over to it. The user's own uploads are not artifacts.
 `ryco_list_artifacts` lists them with ids of the form `messageId:attachmentId`.
 
-A `ryco_create_threads` entry's `artifacts` takes up to 8 of those ids (50 MiB in all). Each must be
+A `ryco_create_threads` entry's `artifacts` takes up to 20 of those ids (50 MiB in all). Each must be
 one of the calling thread's own artifacts, checked when the request is submitted and again before
 it runs, since a revert in between can drop one. Standalone integrations cannot hand over
 artifacts. The new thread gets a copy of each, attached to its first message, so its agent receives

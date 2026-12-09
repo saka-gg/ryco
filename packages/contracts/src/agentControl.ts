@@ -66,6 +66,7 @@ import {
   OrchestrationSessionStatus,
   ProjectMetadataDir,
   RuntimeMode,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
 } from "./orchestration.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { McpServerName, McpWorkspaceId } from "./mcp.ts";
@@ -459,7 +460,7 @@ export const AgentControlTitle = TrimmedNonEmptyString.check(
 );
 
 /** As many artifacts as one message can carry. */
-export const AGENT_CONTROL_HANDOFF_ARTIFACTS_MAX = 8;
+export const AGENT_CONTROL_HANDOFF_ARTIFACTS_MAX = PROVIDER_SEND_TURN_MAX_ATTACHMENTS;
 
 /**
  * One of the calling thread's artifacts, `messageId:attachmentId` as

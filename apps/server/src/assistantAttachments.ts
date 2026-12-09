@@ -23,12 +23,13 @@ import {
   toSafeFileAttachmentExtensionSegment,
   composeAttachmentId,
   uuidFromSha256Hex,
+  warmChatAttachmentPreviews,
 } from "./attachmentStore.ts";
 import { detectAllowedRasterImageMimeType } from "./imageMime.ts";
 
 export class AssistantAttachmentError extends Data.TaggedError("AssistantAttachmentError")<{}> {}
 
-export const ASSISTANT_ATTACHMENT_INSTRUCTIONS = `Ryco can deliver generated files as persistent message attachments with image previews, audio/video playback and downloads. Only deliver files requested by the user or created as task outputs, never credentials or unrelated files. Save outputs inside the current thread workspace. If ryco_attach_file is available, call it with a workspace-relative path and optional name; a successful call already displays the file, so do not attach it again. Otherwise append one top-level fenced ryco-attachments block to your final reply containing JSON like {"files":[{"path":"output/narration.mp3","name":"narration.mp3"}]}. Use this exact fence language, not a regular code block. At most 8 files, 50 MiB total, 10 MiB per inline image. Paths must be workspace-relative, with no parent traversal or symlinks. Ryco copies the files when the reply completes; do not delete them before then. This delivery feature does not provide media-generation tools; use only generation tools actually available to you.`;
+export const ASSISTANT_ATTACHMENT_INSTRUCTIONS = `Ryco can deliver generated files as persistent message attachments with image previews, audio/video playback and downloads. Only deliver files requested by the user or created as task outputs, never credentials or unrelated files. Save outputs inside the current thread workspace. If ryco_attach_file is available, call it with a workspace-relative path and optional name; a successful call already displays the file, so do not attach it again. Otherwise append one top-level fenced ryco-attachments block to your final reply containing JSON like {"files":[{"path":"output/narration.mp3","name":"narration.mp3"}]}. Use this exact fence language, not a regular code block. At most ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files, 50 MiB total, 10 MiB per inline image. Paths must be workspace-relative, with no parent traversal or symlinks. Ryco copies the files when the reply completes; do not delete them before then. This delivery feature does not provide media-generation tools; use only generation tools actually available to you.`;
 
 export const AssistantAttachmentFile = Schema.Struct({
   path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
@@ -69,7 +70,7 @@ export function parseAssistantAttachments(text: string): {
             files.push(...manifest.files);
           } catch {
             errors.push(
-              "An attachment could not be delivered: invalid file list (maximum 8 files).",
+              `An attachment could not be delivered: invalid file list (maximum ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files).`,
             );
           }
         } else output.push(line);
@@ -357,6 +358,10 @@ export async function persistAssistantAttachment(input: {
         mimeType: staged.mimeType,
         sizeBytes: staged.sizeBytes,
       },
+    });
+    warmChatAttachmentPreviews({
+      attachmentsDir: input.attachmentsDir,
+      attachments: [published.attachment],
     });
     return published.attachment;
   } finally {

@@ -3,7 +3,14 @@ import type { ChatAttachment } from "@ryco/contracts";
 export interface AttachmentPathLineEntry {
   readonly attachment: ChatAttachment;
   readonly resolvedPath?: string | undefined;
+  /**
+   * An image the request does not carry (over its provider's inline budget): the line tells the
+   * agent to open it from its path, since the model does not see it.
+   */
+  readonly notInline?: boolean | undefined;
 }
+
+const NOT_INLINE_IMAGE_NOTE = "(not shown inline: open it from its path)";
 
 /**
  * The line that tells an agent where an attached image is saved. The model sees the image
@@ -14,7 +21,8 @@ function formatImagePathLine(entry: AttachmentPathLineEntry): string {
   if (entry.attachment.id === undefined || entry.resolvedPath === undefined) {
     return `[Attached image "${name}"]`;
   }
-  return `[Attached image "${name}" is saved at: ${entry.resolvedPath}]`;
+  const note = entry.notInline ? ` ${NOT_INLINE_IMAGE_NOTE}` : "";
+  return `[Attached image "${name}"${note} is saved at: ${entry.resolvedPath}]`;
 }
 
 export function formatAttachmentPathLine(entry: AttachmentPathLineEntry): string {
@@ -53,7 +61,7 @@ export function appendAttachmentPathLines(
 
 const ATTACHMENT_PATH_LINE_PREFIX = "[Attached file] ";
 const ATTACHMENT_PATH_LINE_DETAILS = / \([^,()]+, (?:\d+|size unknown) bytes\)(?: saved at: .+)?$/;
-const IMAGE_PATH_LINE = /^\[Attached image ".*"(?: is saved at: .+)?\]$/;
+const IMAGE_PATH_LINE = /^\[Attached image ".*"(?: \([^()]*\))?(?: is saved at: .+)?\]$/;
 
 function isAttachmentPathLine(line: string): boolean {
   return (

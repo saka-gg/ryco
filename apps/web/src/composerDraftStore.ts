@@ -90,10 +90,30 @@ const readDrafts = () => composerDraftStore.useComposerDraftStore.getState().dra
 export function ensureComposerDraftAttachmentsRestored(): Promise<void> {
   return restoreComposerDraftAttachments({
     readDrafts,
-    restore: (threadKey, restored) =>
-      composerDraftStore.useComposerDraftStore.getState().restoreDraftImages(threadKey, restored),
+    restore: (threadKey, restored) => {
+      const images = readDrafts()[threadKey]?.images ?? [];
+      const lostNames = restored.flatMap((entry) =>
+        entry.image === null ? (images.find((image) => image.id === entry.id)?.name ?? []) : [],
+      );
+      composerDraftStore.useComposerDraftStore.getState().restoreDraftImages(threadKey, restored);
+      if (lostNames.length > 0) reportLostDraftImages(lostNames);
+    },
     bytes: composerAttachmentBytes,
   });
+}
+
+/** Says which draft images came back without their bytes (cleared or evicted browser storage). */
+function reportLostDraftImages(names: ReadonlyArray<string>): void {
+  // Loaded on use: the toast module reads this store.
+  void import("./components/ui/toast")
+    .then(({ toastManager }) =>
+      toastManager.add({
+        type: "warning",
+        title: names.length === 1 ? "An image was not restored" : "Images were not restored",
+        description: `The browser no longer has ${names.length === 1 ? "the bytes" : `the bytes of ${names.length} images`} saved with this draft: ${names.join(", ")}. Attach ${names.length === 1 ? "it" : "them"} again.`,
+      }),
+    )
+    .catch(() => undefined);
 }
 
 function restoreAfterHydration(): void {

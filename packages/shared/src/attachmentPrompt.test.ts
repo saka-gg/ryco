@@ -60,6 +60,18 @@ describe("formatAttachmentPathLine", () => {
     ).toBe('[Attached image "diagram.png" is saved at: /tmp/a.png]');
   });
 
+  it("tells the agent to open an image the request does not carry", () => {
+    expect(
+      formatAttachmentPathLine({
+        attachment: imageAttachment,
+        resolvedPath: "/tmp/a.png",
+        notInline: true,
+      }),
+    ).toBe(
+      '[Attached image "diagram.png" (not shown inline: open it from its path) is saved at: /tmp/a.png]',
+    );
+  });
+
   it("names an image whose saved path does not resolve", () => {
     expect(formatAttachmentPathLine({ attachment: imageAttachment })).toBe(
       '[Attached image "diagram.png"]',
@@ -127,6 +139,14 @@ describe("stripAttachmentPathLines", () => {
       { attachment: { ...imageAttachment, name: 'say "cheese".png' } },
     ]);
     expect(stripAttachmentPathLines(appendAttachmentPathLines("what changed?", lines) ?? "")).toBe(
+      "what changed?",
+    );
+    const notInline = formatAttachmentPathLine({
+      attachment: imageAttachment,
+      resolvedPath: "/tmp/attachments/shot.png",
+      notInline: true,
+    });
+    expect(stripAttachmentPathLines(`what changed?\n\n${lines.join("\n")}\n${notInline}`)).toBe(
       "what changed?",
     );
     const quoted = '[Attached image "a.png" is saved at: /tmp/a.png]\n\nwhy is this here?';

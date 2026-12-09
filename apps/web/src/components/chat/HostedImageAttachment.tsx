@@ -1,3 +1,4 @@
+import type { ChatAttachmentPreviewSize } from "@ryco/contracts";
 import { useEffect, useState } from "react";
 import type { ChatImageAttachment } from "../../types";
 import {
@@ -17,21 +18,24 @@ import type { AttachmentLoadButton, AttachmentRender } from "./MessageAttachment
 export default function HostedImageAttachment(props: {
   reference: HostedImageReference;
   attachment: ChatImageAttachment;
+  /** The preview size the thread shows it at (`messageImagePreviewSize`). */
+  previewSize: ChatAttachmentPreviewSize;
   button: AttachmentLoadButton;
   children: AttachmentRender;
 }) {
   const { environmentId, threadId, messageId, attachmentId, sizeBytes, mimeType } = props.reference;
+  const previewSize = props.previewSize;
   const [state, setState] = useState<{
     source?: HostedImageSource | undefined;
     loading?: boolean;
     failed?: boolean;
-  }>(() => ({ source: peekHostedImage(props.reference) }));
+  }>(() => ({ source: peekHostedImage(props.reference, previewSize) }));
   const shown = state.source;
   useEffect(() => {
     if (shown) return;
     const controller = new AbortController();
     const reference = { environmentId, threadId, messageId, attachmentId, sizeBytes, mimeType };
-    loadHostedImage(reference, false, controller.signal).then(
+    loadHostedImage(reference, { original: false, previewSize }, controller.signal).then(
       (source) => {
         if (!source || controller.signal.aborted) return;
         setState((previous) => (previous.source ? previous : { source }));
@@ -39,14 +43,18 @@ export default function HostedImageAttachment(props: {
       () => undefined,
     );
     return () => controller.abort();
-  }, [shown, environmentId, threadId, messageId, attachmentId, sizeBytes, mimeType]);
+  }, [shown, environmentId, threadId, messageId, attachmentId, sizeBytes, mimeType, previewSize]);
 
   const loadOriginal = async () => {
     if (shown?.original) return shown.url;
     setState((previous) => ({ ...previous, loading: true, failed: false }));
     try {
       // Not stopped by an unmount: the original is kept for the session either way.
-      const source = await loadHostedImage(props.reference, true, new AbortController().signal);
+      const source = await loadHostedImage(
+        props.reference,
+        { original: true, previewSize },
+        new AbortController().signal,
+      );
       setState(source ? { source } : (previous) => ({ ...previous, loading: false }));
       return source?.url;
     } catch {

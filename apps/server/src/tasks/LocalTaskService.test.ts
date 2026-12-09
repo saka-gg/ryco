@@ -1029,7 +1029,7 @@ describe("local task service", () => {
           .addFile({
             taskId: "task",
             expectedRevision: revision,
-            file: taskFile("task-task-9-txt"),
+            file: taskFile("task-task-extra-txt"),
           })
           .pipe(Effect.flip)).reason,
         "invalid",

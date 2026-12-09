@@ -103,9 +103,10 @@ import {
   mapToRuntimeEvents,
   normalizeCodexThreadGoal,
 } from "./CodexAdapter.mapEvent.ts";
-
-const PROVIDER_SEND_TURN_MAX_ATTACHMENT_TOTAL_BYTES =
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS * PROVIDER_SEND_TURN_MAX_IMAGE_BYTES;
+import {
+  CODEX_INLINE_ATTACHMENT_BUDGET,
+  splitInlineAttachments,
+} from "../inlineAttachmentBudget.ts";
 
 /** Codex's compaction, offered as a command: `sendTurn` runs it as `thread/compact/start`. */
 const CODEX_COMPACT_SLASH_COMMAND = {
@@ -679,20 +680,19 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
       });
     }
 
-    const native = attachments.filter((attachment) => attachment.type === "image");
-    const resolved = yield* Effect.forEach(
-      native,
+    const images = attachments.filter((attachment) => attachment.type === "image");
+    const candidates = yield* Effect.forEach(
+      images,
       (attachment) => resolveAttachmentForPreflight(attachment, method),
       { concurrency: 1 },
     );
+    // Past OpenAI's request payload, an image goes as its path line only (`view_image` opens it).
+    const { inline: resolved, notInline } = splitInlineAttachments(
+      candidates,
+      (entry) => entry.sizeBytes,
+      CODEX_INLINE_ATTACHMENT_BUDGET,
+    );
     const totalBytes = resolved.reduce((total, entry) => total + entry.sizeBytes, 0);
-    if (totalBytes > PROVIDER_SEND_TURN_MAX_ATTACHMENT_TOTAL_BYTES) {
-      return yield* new ProviderAdapterRequestError({
-        provider: PROVIDER,
-        method,
-        detail: `Turn attachments total ${totalBytes} bytes; limit is ${PROVIDER_SEND_TURN_MAX_ATTACHMENT_TOTAL_BYTES} bytes.`,
-      });
-    }
 
     if (resolved.length > 0) {
       yield* Effect.annotateCurrentSpan({
@@ -703,6 +703,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         threadId: input.threadId,
         attachmentCount: resolved.length,
         attachmentTotalBytes: totalBytes,
+        notInlineCount: notInline.length,
         attachmentBytes: resolved.map((entry) => ({
           id: entry.attachment.id,
           name: entry.attachment.name,
@@ -713,7 +714,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
     return {
       native: resolved,
-      pathLines: attachmentPathLines({ attachmentsDir: serverConfig.attachmentsDir, attachments }),
+      pathLines: attachmentPathLines({
+        attachmentsDir: serverConfig.attachmentsDir,
+        attachments,
+        notInlineIds: new Set(
+          notInline.flatMap((entry) => (entry.attachment.id ? [entry.attachment.id] : [])),
+        ),
+      }),
     };
   });
 
