@@ -26,8 +26,19 @@ const ROOT_DIRECTORY = "attachment-files";
 const MAX_ENTRIES = 160;
 const MAX_BYTES = 160 * 1024 * 1024;
 
-/** Images up to this size load as their row mounts; larger files wait for a tap. */
+/**
+ * Files up to this size load as their row mounts; larger ones wait for a tap. For an image the
+ * limit is on what the machine sends (its preview, usually far smaller than the original).
+ */
 export const ATTACHMENT_FILE_AUTO_LOAD_MAX_BYTES = 12 * 1024 * 1024;
+
+/** What the machine would send for a read with `maxBytes` is larger: it waits for a tap. */
+export class AttachmentTooLargeError extends Error {
+  constructor() {
+    super("Attachment too large to load without being asked.");
+    this.name = "AttachmentTooLargeError";
+  }
+}
 
 export interface AttachmentFileReference {
   readonly environmentId: EnvironmentId;
@@ -216,6 +227,12 @@ export function acquireAttachmentFile(request: {
   readonly reference: AttachmentFileReference;
   /** The environment's authorized transport right now; undefined while disconnected. */
   readonly currentTransport: () => AttachmentReadTransport | undefined;
+  /**
+   * For a preview read: fail with `AttachmentTooLargeError` instead of reading more than this
+   * (a machine without previews sends the original). Callers joining a read in flight share
+   * the first caller's limit.
+   */
+  readonly maxBytes?: number | undefined;
 }): AttachmentFileLease {
   const { reference } = request;
   const key = attachmentFileKey(reference);
@@ -239,13 +256,19 @@ export function acquireAttachmentFile(request: {
     const bytesRead: Promise<{ readonly bytes: Uint8Array; readonly original: boolean }> =
       reference.preview === undefined
         ? readAttachmentBytesFromTransport(source).then((bytes) => ({ bytes, original: true }))
-        : readAttachmentPreviewFromTransport({ ...source, size: reference.preview }).then(
-            (preview) => {
-              // Without `maxBytes` a preview read always answers.
-              if (preview === null) throw new Error("Attachment preview unavailable.");
-              return { bytes: preview.bytes, original: !preview.preview };
-            },
-          );
+        : readAttachmentPreviewFromTransport({
+            ...source,
+            size: reference.preview,
+            ...(request.maxBytes === undefined ? {} : { maxBytes: request.maxBytes }),
+          }).then((preview) => {
+            // Without `maxBytes` a preview read always answers; with it, null is too large.
+            if (preview === null) {
+              throw request.maxBytes === undefined
+                ? new Error("Attachment preview unavailable.")
+                : new AttachmentTooLargeError();
+            }
+            return { bytes: preview.bytes, original: !preview.preview };
+          });
     const promise = bytesRead.then(({ bytes, original }) => {
       if (controller.signal.aborted) throw new Error("Attachment load cancelled.");
       // The machine sent the original for a preview: keep it as the original.

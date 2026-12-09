@@ -55,6 +55,7 @@ import type { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
 
 import {
   acquireAttachmentFile,
+  AttachmentTooLargeError,
   attachmentFileSegment,
   clearAttachmentFilesFromEarlierRuns,
   holdAttachmentFile,
@@ -319,5 +320,47 @@ describe("attachment files", () => {
     // A row holding it by its preview key holds the original's file.
     const release = holdAttachmentFile(attachmentFileKey(shown));
     release();
+  });
+
+  it("loads a large photo's preview by itself, and waits for a tap when only its original would come", async () => {
+    // A 30 MB photo: the auto-load limit (12 MB) is on what the machine sends, not the original.
+    const large = { ...reference("env-a"), sizeBytes: 30 * 1024 * 1024, preview: 1024 as const };
+    const previews = {
+      readChunk: vi.fn(async (input: { offset: number; preview?: number | undefined }) => ({
+        offset: input.offset,
+        totalBytes: 2,
+        dataBase64: btoa("pv"),
+        ...(input.preview === undefined ? {} : { preview: true }),
+      })),
+    };
+    const shown = await acquireAttachmentFile({
+      reference: large,
+      currentTransport: () => previews,
+      maxBytes: 12 * 1024 * 1024,
+    }).promise;
+    expect(new TextDecoder().decode(hoisted.files.get(shown))).toBe("pv");
+
+    // A machine that makes no previews would send the 30 MB original: nothing is read past the
+    // first chunk and nothing is kept.
+    const older = {
+      readChunk: vi.fn(async (input: { offset: number }) => ({
+        offset: input.offset,
+        totalBytes: 30 * 1024 * 1024,
+        dataBase64: btoa("abc"),
+      })),
+    };
+    await expect(
+      acquireAttachmentFile({
+        reference: { ...large, environmentId: "env-b" as EnvironmentId },
+        currentTransport: () => older,
+        maxBytes: 12 * 1024 * 1024,
+      }).promise,
+    ).rejects.toBeInstanceOf(AttachmentTooLargeError);
+    expect(older.readChunk).toHaveBeenCalledTimes(1);
+    expect(
+      peekStoredAttachmentFile(
+        attachmentFileKey({ ...large, environmentId: "env-b" as EnvironmentId }),
+      ),
+    ).toBeUndefined();
   });
 });
