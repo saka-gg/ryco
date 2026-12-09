@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 
 import { classifyIgnoredPath, type ParsedWorktreeStatus } from "@ryco/shared/workspaceLifecycle";
+import { formatCount } from "@ryco/shared/String";
 
 /**
  * What a checkout's `git status --ignored=matching` says about losing work, classified
@@ -94,14 +95,12 @@ export const checkoutHasBlockingChanges = (status: CheckoutStatus): boolean =>
   status.untracked > 0 ||
   status.protectedIgnored.length > 0;
 
-export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
-
 /**
  * "2 ignored files that are not a known cache<verb> (.env, local.sqlite)": the wording the
  * removal reasons and the lifecycle preview share.
  */
 export const describeProtectedIgnored = (entries: readonly string[], verb = "") =>
-  `${plural(entries.length, "ignored file")} that ${entries.length === 1 ? "is" : "are"} not a known cache${verb} (${entries.slice(0, 3).join(", ")})`;
+  `${formatCount(entries.length, "ignored file")} that ${entries.length === 1 ? "is" : "are"} not a known cache${verb} (${entries.slice(0, 3).join(", ")})`;
 
 /**
  * Why removing the checkout without discarding anything is refused, one reason per
@@ -111,9 +110,9 @@ export function checkoutChangeBlockers(status: CheckoutStatus): string[] {
   const blockers: string[] = [];
   if (status.truncated) blockers.push("The checkout has too many changes to verify safely.");
   if (status.modified > 0)
-    blockers.push(`${plural(status.modified, "tracked file")} has uncommitted changes.`);
+    blockers.push(`${formatCount(status.modified, "tracked file")} has uncommitted changes.`);
   if (status.untracked > 0)
-    blockers.push(`${plural(status.untracked, "untracked file")} would be lost.`);
+    blockers.push(`${formatCount(status.untracked, "untracked file")} would be lost.`);
   if (status.protectedIgnored.length > 0)
     blockers.push(`${describeProtectedIgnored(status.protectedIgnored, " would be lost")}.`);
   return blockers;

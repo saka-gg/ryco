@@ -7,6 +7,7 @@
 import type { LifecycleSuggestions, WorkspaceLifecycleSummary } from "@ryco/contracts";
 
 import { listWorkspaceLifecycleActions, type WorkspaceActionId } from "../state/lifecycle/index.ts";
+import { formatCount } from "@ryco/shared/String";
 
 /**
  * The actions a workspace offers, in menu order: Archive or Restore, then
@@ -34,8 +35,6 @@ export interface WorkspaceFact {
   /** The long form, for a tooltip. */
   readonly detail?: string;
 }
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /**
  * What the inspection found, as short facts stated once. A clean, present,
@@ -95,7 +94,7 @@ export function workspaceLostWorkFacts(summary: WorkspaceLifecycleSummary): Work
     }
     if (changes.protectedIgnored > 0) {
       facts.push({
-        label: plural(changes.protectedIgnored, "ignored file"),
+        label: formatCount(changes.protectedIgnored, "ignored file"),
         tone: "warning",
         detail: `Ignored files that are not caches, e.g. ${changes.protectedIgnoredSample.join(", ")}`,
       });

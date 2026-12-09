@@ -57,8 +57,7 @@ import {
   type WorkspaceInspection,
 } from "./useProjectWorkspaceInspection";
 import { errorMessage } from "~/lib/errorMessage";
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+import { formatCount } from "@ryco/shared/String";
 
 /** Approval-only suggestions for this project; nothing happens until one is chosen. */
 function WorkspaceSuggestions(props: {
@@ -475,7 +474,7 @@ export function ProjectWorkspacesSection({ member, canEdit, canManageNode }: Pro
       }
     >
       <SettingsRow
-        title={live === 0 ? "No worktrees yet" : plural(live, "worktree")}
+        title={live === 0 ? "No worktrees yet" : formatCount(live, "worktree")}
         description={
           [
             archived ? `${archived} archived` : null,

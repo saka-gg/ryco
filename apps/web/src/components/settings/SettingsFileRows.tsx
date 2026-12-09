@@ -62,6 +62,7 @@ import {
   type SharedSettingsSnapshot,
 } from "./sharedSettings/sharedSettingsSource";
 import { errorMessage } from "~/lib/errorMessage";
+import { formatCount } from "@ryco/shared/String";
 
 function Choice(props: {
   readonly label: string;
@@ -84,10 +85,6 @@ function Choice(props: {
       </span>
     </label>
   );
-}
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 /** A shared setting's name, as its row shows it. */
@@ -120,7 +117,7 @@ function DevicePreview({ preview }: { readonly preview: DeviceRestorePreview }) 
   const notes = [
     preview.changes.length === 0
       ? "nothing changes"
-      : plural(preview.changes.length, "change", "changes"),
+      : formatCount(preview.changes.length, "change", "changes"),
     waitNote(preview),
   ].filter(Boolean);
   return (
@@ -153,7 +150,7 @@ function DevicePreview({ preview }: { readonly preview: DeviceRestorePreview }) 
 function outcomeLine(outcome: DeviceRestoreOutcome): string {
   const parts = [
     outcome.applied.length > 0
-      ? `${plural(outcome.applied.length, "setting", "settings")} applied`
+      ? `${formatCount(outcome.applied.length, "setting", "settings")} applied`
       : null,
     outcome.queued.length > 0 ? `${outcome.queued.length} queued until online` : null,
     ...(["offline", "read-only"] as const).map((reason) => {
