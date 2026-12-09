@@ -58,4 +58,13 @@ describe("groupThreadMessageSearchOccurrences", () => {
   it("is empty while the search is closed", () => {
     expect(groupThreadMessageSearchOccurrences([loaded], false).size).toBe(0);
   });
+
+  it("keeps one empty map across updates, so the timeline context holds", () => {
+    expect(groupThreadMessageSearchOccurrences([loaded], false)).toBe(
+      groupThreadMessageSearchOccurrences([], false),
+    );
+    expect(groupThreadMessageSearchOccurrences([], true)).toBe(
+      groupThreadMessageSearchOccurrences([loaded], false),
+    );
+  });
 });
