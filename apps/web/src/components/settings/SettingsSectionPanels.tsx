@@ -41,6 +41,7 @@ import { SessionImportSettings } from "./SessionImportSettings";
 import {
   AboutSettings,
   AgentProcessPrioritySettings,
+  PreviewForwardingSettings,
   SimulatorSettings,
   ArchivedThreadsPanel,
   DefaultEditorSetting,
@@ -717,19 +718,24 @@ export function SettingsDevicePage({
       );
       break;
     case "access":
-      body = thisComputer ? (
-        <AppPart>
-          <LazyConnectionsSettings part="access" />
-        </AppPart>
-      ) : (
+      body = (
         <>
-          <DevicePartNote>
-            Network access, pairing links and authorized clients are set on {label} itself. Its
-            Security tab shows who can reach it.
-          </DevicePartNote>
-          {isHostedHubMode() ? (
-            <HubDeviceLink environmentId={target.environmentId} label={label} />
-          ) : null}
+          {thisComputer ? (
+            <AppPart>
+              <LazyConnectionsSettings part="access" />
+            </AppPart>
+          ) : (
+            <>
+              <DevicePartNote>
+                Network access, pairing links and authorized clients are set on {label} itself. Its
+                Security tab shows who can reach it.
+              </DevicePartNote>
+              {isHostedHubMode() ? (
+                <HubDeviceLink environmentId={target.environmentId} label={label} />
+              ) : null}
+            </>
+          )}
+          {ownerPart(<PreviewForwardingSettings />)}
         </>
       );
       break;

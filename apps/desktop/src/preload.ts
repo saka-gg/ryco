@@ -1,6 +1,10 @@
 import { isQuitShortcutChord } from "./quitShortcut.ts";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import type { DesktopBridge, DesktopQuitGuardResponder } from "@ryco/contracts";
+import type {
+  DesktopBridge,
+  DesktopPreviewTunnelResolver,
+  DesktopQuitGuardResponder,
+} from "@ryco/contracts";
 import { DESKTOP_WORKSPACE_IPC } from "./desktopWorkspaceChannels.ts";
 import { PASTE_AS_TEXT_CHANNEL } from "./editMenu.ts";
 import { answerQuitGuardRequest, DESKTOP_QUIT_GUARD_IPC } from "./quitGuardChannels.ts";
@@ -75,6 +79,7 @@ import {
   CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL,
   DESKTOP_BROWSER_IPC,
   DESKTOP_COMPUTER_USE_IPC,
+  DESKTOP_PREVIEW_FORWARD_IPC,
 } from "./desktopIpcChannels.ts";
 
 // Capture before app/terminal listeners, without suppressing Electron key releases.
@@ -166,6 +171,26 @@ ipcRenderer.on(DESKTOP_QUIT_GUARD_IPC.request, (_event, raw: unknown) => {
     .catch(() => undefined);
 });
 
+// Main asks for a fresh preview tunnel URL for each forwarded connection. Without a resolver
+// (the app has not registered one yet) the answer is null, and main refuses the connection.
+let previewTunnelResolver: DesktopPreviewTunnelResolver | null = null;
+ipcRenderer.on(DESKTOP_PREVIEW_FORWARD_IPC.resolveRequest, (_event, raw: unknown) => {
+  if (typeof raw !== "object" || raw === null) return;
+  const { requestId, environmentId, port } = raw as Record<string, unknown>;
+  if (typeof requestId !== "string") return;
+  const resolver = previewTunnelResolver;
+  const reply = (url: string | null) =>
+    ipcRenderer.send(DESKTOP_PREVIEW_FORWARD_IPC.resolveReply, { requestId, url });
+  if (resolver === null || typeof environmentId !== "string" || typeof port !== "number") {
+    reply(null);
+    return;
+  }
+  void resolver({ environmentId, port }).then(
+    (url) => reply(typeof url === "string" ? url : null),
+    () => reply(null),
+  );
+});
+
 function unwrapEnsureSshEnvironmentResult(result: unknown) {
   if (
     typeof result === "object" &&
@@ -217,6 +242,25 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         listener(state);
       ipcRenderer.on(DESKTOP_BROWSER_IPC.changed, wrapped);
       return () => ipcRenderer.removeListener(DESKTOP_BROWSER_IPC.changed, wrapped);
+    },
+  },
+  previewForward: {
+    open: (input) => ipcRenderer.invoke(DESKTOP_PREVIEW_FORWARD_IPC.open, input),
+    list: () => ipcRenderer.invoke(DESKTOP_PREVIEW_FORWARD_IPC.list),
+    stopEnvironment: (environmentId) =>
+      ipcRenderer.invoke(DESKTOP_PREVIEW_FORWARD_IPC.stopEnvironment, environmentId),
+    onChange: (listener) => {
+      const wrapped = (_event: Electron.IpcRendererEvent, forwards: unknown) => {
+        if (Array.isArray(forwards)) listener(forwards as Parameters<typeof listener>[0]);
+      };
+      ipcRenderer.on(DESKTOP_PREVIEW_FORWARD_IPC.changed, wrapped);
+      return () => ipcRenderer.removeListener(DESKTOP_PREVIEW_FORWARD_IPC.changed, wrapped);
+    },
+    registerTunnelResolver: (resolver) => {
+      previewTunnelResolver = resolver;
+      return () => {
+        if (previewTunnelResolver === resolver) previewTunnelResolver = null;
+      };
     },
   },
   computerBeta: {

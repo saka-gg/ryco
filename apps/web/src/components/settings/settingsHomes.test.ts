@@ -70,6 +70,7 @@ const SERVER_SETTING_HOMES = {
   agentDevicesEnabled: "device",
   deviceOnboardingCompleted: "device",
   deviceHosts: "device",
+  previewPortForwarding: "device",
   continueThreadsAfterRestart: "projects",
   autoResumeLimitedThreads: "usage",
   snoozeLimitedThreads: "usage",

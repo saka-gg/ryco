@@ -50,6 +50,16 @@ if (isElectron) {
   syncDocumentWindowControlsOverlayClass();
 }
 
+// The desktop app's port forwards ask this window for a tunnel URL per connection; their tabs
+// outlive the Browser panel, so the answer starts with the window, off the boot path.
+if (isElectron && window.desktopBridge?.previewForward) {
+  void import("./browser/previewTunnelResolver")
+    .then(({ startPreviewTunnelResolver }) => startPreviewTunnelResolver())
+    .catch((error: unknown) => {
+      console.warn("Preview port forwarding did not start.", error);
+    });
+}
+
 // Marks this document as the Hub website in hosted-hub builds only, so the
 // standalone Hub design is scoped to a surface the node/desktop build never
 // stamps. Runs before the first paint and before the tier sync, since Hub

@@ -109,6 +109,18 @@ export const DESKTOP_BROWSER_IPC = {
   changed: "desktop:browser:changed",
 } as const;
 
+/** Preview port forwards of other environments (`previewForward/ipc.ts`). */
+export const DESKTOP_PREVIEW_FORWARD_IPC = {
+  open: "desktop:preview-forward:open",
+  list: "desktop:preview-forward:list",
+  stopEnvironment: "desktop:preview-forward:stop-environment",
+  changed: "desktop:preview-forward:changed",
+  /** main → renderer: `{ requestId, environmentId, port }`, a fresh tunnel URL wanted. */
+  resolveRequest: "desktop:preview-forward:resolve-request",
+  /** renderer → main: `{ requestId, url }`, `url` null when there is none. */
+  resolveReply: "desktop:preview-forward:resolve-reply",
+} as const;
+
 /** Computer use and its beta (`computerUse/ipc.ts`, `computerUse/beta.ts`). */
 export const DESKTOP_COMPUTER_USE_IPC = {
   betaHistory: "desktop:computer-use:beta-history",

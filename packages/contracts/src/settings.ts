@@ -1054,6 +1054,12 @@ export const ServerSettings = Schema.Struct({
   // Agent Control's settings allowlist (an agent must not grant itself device access).
   devicesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   agentDevicesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Preview port forwarding: a client with terminal access may tunnel one of this node's loopback
+  // ports to its own machine (`@ryco/shared/previewTunnel`), only a port it names and only to
+  // 127.0.0.1 or ::1. On by default: the terminal tier can already reach every loopback port.
+  // Turning it off refuses new tunnels and closes open ones. Node-scoped and owner-only; never
+  // part of Agent Control's settings allowlist (an agent must not open the node's ports).
+  previewPortForwarding: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // The device pane's first-run setup (consent, platform checks, agent access) is done or
   // skipped. Node-scoped, like the two switches it sets.
   deviceOnboardingCompleted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -1331,6 +1337,7 @@ export const ServerSettingsPatch = Schema.Struct({
   continueThreadsAfterRestart: Schema.optionalKey(Schema.Boolean),
   devicesEnabled: Schema.optionalKey(Schema.Boolean),
   agentDevicesEnabled: Schema.optionalKey(Schema.Boolean),
+  previewPortForwarding: Schema.optionalKey(Schema.Boolean),
   deviceOnboardingCompleted: Schema.optionalKey(Schema.Boolean),
   deviceHosts: Schema.optionalKey(
     Schema.Array(DeviceSshHost).check(Schema.isMaxLength(DEVICE_SSH_HOST_LIMIT)),

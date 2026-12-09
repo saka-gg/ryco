@@ -1337,6 +1337,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
         ...(chats !== undefined ? { chats, chatAutomations: true as const } : {}),
         ...(Option.isSome(pullRequestWatch) ? { pullRequestWatch: { available: true } } : {}),
         ...(Option.isSome(nodeBrowser) ? { nodeBrowser: yield* nodeBrowser.value.capability } : {}),
+        previewTunnel: true as const,
         usageContractVersion: USAGE_CONTRACT_VERSION,
         keybindingsConfigPath: config.keybindingsConfigPath,
         keybindings: keybindingsConfig.keybindings,

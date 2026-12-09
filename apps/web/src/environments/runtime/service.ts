@@ -136,6 +136,7 @@ import {
 import { webSocket } from "../../platform";
 import { readStreamBatchFallbackDelayMs, scheduleStreamBatchFrame } from "./streamBatchTiming";
 import { directNodeBrowserFrames } from "./nodeBrowserFrames";
+import { previewTunnelSocketUrl } from "./previewTunnel";
 import { DesktopWorkspaceIpcSocketFactory } from "../../platform/desktopWorkspaceSocket";
 /** Desktop-only, and off the boot path: loaded by the first Hub machine connection. */
 const loadDesktopHubLinkedRoutes = () => import("../../platform/desktopHubLinkedRoutes");
@@ -855,7 +856,12 @@ function createPrimaryEnvironmentClient(
   }
   const connectionLabel = knownEnvironment?.label ?? null;
   const authenticatedSocketUrl = async (
-    pathname: "/ws" | "/ws/device" | "/ws/device-frames" | "/ws/node-browser-frames",
+    pathname:
+      | "/ws"
+      | "/ws/device"
+      | "/ws/device-frames"
+      | "/ws/node-browser-frames"
+      | "/ws/preview-tunnel",
     signal?: AbortSignal,
   ) => {
     const issued = await issuePrimaryWebSocketToken(signal);
@@ -900,14 +906,22 @@ function createPrimaryEnvironmentClient(
           }),
       },
     ),
-    nodeBrowserFrameOptions(directNodeBrowserFrames(webSocket, authenticatedSocketUrl)),
+    {
+      ...nodeBrowserFrameOptions(directNodeBrowserFrames(webSocket, authenticatedSocketUrl)),
+      previewTunnelSocketUrl: previewTunnelSocketUrl(authenticatedSocketUrl),
+    },
   );
 }
 
 async function resolveSavedEnvironmentSocketUrl(
   environmentId: EnvironmentId,
   bearerToken: string,
-  pathname: "/ws" | "/ws/device" | "/ws/device-frames" | "/ws/node-browser-frames",
+  pathname:
+    | "/ws"
+    | "/ws/device"
+    | "/ws/device-frames"
+    | "/ws/node-browser-frames"
+    | "/ws/preview-tunnel",
   signal?: AbortSignal,
 ): Promise<string> {
   const saved = getSavedEnvironmentRecord(environmentId);
@@ -984,7 +998,12 @@ function createSavedEnvironmentClient(
 ): WsRpcClient {
   useSavedEnvironmentRuntimeStore.getState().ensure(environmentId);
   const socketUrl = async (
-    pathname: "/ws" | "/ws/device" | "/ws/device-frames" | "/ws/node-browser-frames",
+    pathname:
+      | "/ws"
+      | "/ws/device"
+      | "/ws/device-frames"
+      | "/ws/node-browser-frames"
+      | "/ws/preview-tunnel",
     signal?: AbortSignal,
   ) =>
     resolveSavedEnvironmentSocketUrl(
@@ -1073,7 +1092,10 @@ function createSavedEnvironmentClient(
           }),
       },
     ),
-    nodeBrowserFrameOptions(directNodeBrowserFrames(webSocket, (path) => socketUrl(path))),
+    {
+      ...nodeBrowserFrameOptions(directNodeBrowserFrames(webSocket, (path) => socketUrl(path))),
+      previewTunnelSocketUrl: previewTunnelSocketUrl((path) => socketUrl(path)),
+    },
   );
 }
 

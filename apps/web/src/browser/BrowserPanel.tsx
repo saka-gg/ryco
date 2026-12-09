@@ -25,15 +25,17 @@ import { useBrowserElementPicker } from "./BrowserElementPicker";
 import { BrowserHandoffBanner } from "./BrowserHandoffBanner";
 import { BrowserSurface } from "./BrowserSurface";
 import { openProjectBrowserPage } from "./openProjectBrowserPage";
-import type { BrowserSide } from "./browserMode";
+import type { BrowserSide, PreviewForwarding } from "./browserMode";
 import {
   normalizeBrowserUrl,
   projectBrowserKey,
   useBrowserUi,
   useProjectBrowserTabs,
 } from "./browserState";
-import { isDesktopOwnBackend, useBrowserMode } from "./useBrowserMode";
+import { isDesktopOwnBackend, useBrowserMode, usePreviewForwarding } from "./useBrowserMode";
+import { desktopInvokeErrorMessage } from "~/lib/desktopInvokeError";
 import { errorMessage } from "~/lib/errorMessage";
+import { previewLoopbackPort } from "@ryco/shared/previewTunnel";
 
 // Node tabs load with the first panel that shows them; desktop and frame users never load them.
 const NodeBrowserPanel = preloadableLazy(() =>
@@ -121,6 +123,23 @@ function ProjectBrowserPanel({
 }: BrowserProject & { readonly choice: ReactNode }) {
   const project = projectBrowserKey(environmentId, cwd);
   const { tabs, selected, api } = useProjectBrowserTabs(project);
+  // A remote environment's localhost, in this computer's tabs, through port forwards.
+  const forwarding = usePreviewForwarding(environmentId);
+  const forwardBridge =
+    api && forwarding === "forward" ? (window.desktopBridge?.previewForward ?? null) : null;
+  /** Opens `url` through a forward when it names the environment's localhost; false otherwise. */
+  const openForwarded = async (url: string, tab?: string): Promise<boolean> => {
+    if (!forwardBridge || environmentId === null || previewLoopbackPort(url) === null) {
+      return false;
+    }
+    const opened = await forwardBridge
+      .open({ environmentId, url, project, ...(tab === undefined ? {} : { tab }) })
+      .catch((error: unknown) => {
+        throw new Error(desktopInvokeErrorMessage(error, "Could not forward this port."));
+      });
+    useBrowserUi.getState().select(project, opened.tab);
+    return true;
+  };
   const addressInput = useRef<HTMLInputElement>(null);
   const [address, setAddress] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -196,20 +215,22 @@ function ProjectBrowserPanel({
   }, [api, localCwd, discovery]);
   useEffect(() => {
     setSites([]);
-    if (empty && api) void discover();
+    if (empty && api && !forwardBridge) void discover();
     return () => {
       discovery.generation++;
     };
-  }, [empty, api, discover, discovery, project]);
+  }, [empty, api, discover, discovery, project, forwardBridge]);
   const open = async (url: string) => {
     const normalized = normalizeBrowserUrl(url);
     setOpening(true);
     try {
-      await openProjectBrowserPage(api ? { kind: "native" } : { kind: "frame" }, {
-        environmentId,
-        cwd,
-        url: normalized,
-      });
+      if (!(await openForwarded(normalized))) {
+        await openProjectBrowserPage(api ? { kind: "native" } : { kind: "frame" }, {
+          environmentId,
+          cwd,
+          url: normalized,
+        });
+      }
       setNewTab(false);
     } finally {
       setOpening(false);
@@ -306,6 +327,7 @@ function ProjectBrowserPanel({
           void run(async () => {
             if (active) {
               const url = normalizeBrowserUrl(address);
+              if (await openForwarded(url, active.id)) return;
               if (api)
                 await api.command({
                   action: "navigate",
@@ -354,7 +376,11 @@ function ProjectBrowserPanel({
           ref={addressInput}
           aria-label="Browser address"
           className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs"
-          placeholder="Enter a URL or localhost:3000"
+          placeholder={
+            forwardBridge
+              ? "localhost:3000 opens the environment's port"
+              : "Enter a URL or localhost:3000"
+          }
           value={address}
           onChange={(event) => setAddress(event.target.value)}
           onFocus={(event) => event.currentTarget.select()}
@@ -512,42 +538,47 @@ function ProjectBrowserPanel({
               ))}
             </div>
           ) : null}
-          <div className="mt-5 flex items-center justify-between">
-            <h4 className="text-xs font-medium">Services on this computer</h4>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!api || discovering}
-              onClick={() => void discover()}
-            >
-              {discovering ? "Finding…" : "Refresh"}
-            </Button>
-          </div>
-          {!api ? (
-            <p className="mt-2 text-xs text-muted-foreground">
-              Local port discovery is available in Ryco desktop. For remote projects, enter a
-              reachable or forwarded URL.
-            </p>
-          ) : !sites.length && !discovering ? (
-            <p className="mt-2 text-xs text-muted-foreground">
-              No local HTTP services found. Start your project’s dev server, then refresh.
-            </p>
-          ) : (
-            sites.map((site) => (
-              <button
-                key={site.url}
-                type="button"
-                disabled={opening}
-                className="mt-1 flex w-full items-center justify-between rounded border border-border/60 px-3 py-2 text-left text-xs hover:bg-accent"
-                onClick={() => void run(() => open(site.url))}
-              >
-                <span>{site.url}</span>
-                <span className="text-muted-foreground">
-                  {site.projectMatch ? "This project · " : ""}
-                  {site.process}
-                </span>
-              </button>
-            ))
+          <PreviewForwardingNote forwarding={api ? forwarding : null} />
+          {forwardBridge ? null : (
+            <>
+              <div className="mt-5 flex items-center justify-between">
+                <h4 className="text-xs font-medium">Services on this computer</h4>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!api || discovering}
+                  onClick={() => void discover()}
+                >
+                  {discovering ? "Finding…" : "Refresh"}
+                </Button>
+              </div>
+              {!api ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Local port discovery is available in Ryco desktop. For remote projects, enter a
+                  reachable or forwarded URL.
+                </p>
+              ) : !sites.length && !discovering ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  No local HTTP services found. Start your project’s dev server, then refresh.
+                </p>
+              ) : (
+                sites.map((site) => (
+                  <button
+                    key={site.url}
+                    type="button"
+                    disabled={opening}
+                    className="mt-1 flex w-full items-center justify-between rounded border border-border/60 px-3 py-2 text-left text-xs hover:bg-accent"
+                    onClick={() => void run(() => open(site.url))}
+                  >
+                    <span>{site.url}</span>
+                    <span className="text-muted-foreground">
+                      {site.projectMatch ? "This project · " : ""}
+                      {site.process}
+                    </span>
+                  </button>
+                ))
+              )}
+            </>
           )}
           {opening ? (
             <p role="status" className="mt-3 text-xs">
@@ -557,5 +588,22 @@ function ProjectBrowserPanel({
         </div>
       )}
     </section>
+  );
+}
+
+/** What localhost means in this computer's tabs for a remote environment. */
+function PreviewForwardingNote({ forwarding }: { readonly forwarding: PreviewForwarding | null }) {
+  if (forwarding === null) return null;
+  return (
+    <p
+      role="note"
+      className="mt-5 rounded border border-border/60 p-3 text-xs text-muted-foreground"
+    >
+      {forwarding === "forward"
+        ? "Localhost addresses open the environment's own ports: Ryco forwards each port you open to this computer, and stops when its last tab closes."
+        : forwarding === "off"
+          ? "Port forwarding is off on this environment, so localhost here is this computer's. Its owner can turn it on in the device's Access settings, or use Node tabs."
+          : "This connection cannot forward the environment's ports, so localhost here is this computer's. Connect directly, over Tailscale or SSH, or use Node tabs."}
+    </p>
   );
 }

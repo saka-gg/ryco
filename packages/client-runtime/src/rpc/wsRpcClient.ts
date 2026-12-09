@@ -666,6 +666,14 @@ export interface WsRpcClient {
     readonly subscribeAuthAccess: RpcStreamMethod<typeof WS_METHODS.subscribeAuthAccess>;
   };
   /**
+   * The node's preview tunnel (`@ryco/shared/previewTunnel`): a fresh socket URL, with its own
+   * short-lived token, for one forwarded connection to `port` on the node's loopback. Present
+   * only on direct connections: a Hub relay channel carries RPC, never the node's sockets.
+   */
+  readonly previewTunnel?: {
+    readonly socketUrl: (port: number) => Promise<string>;
+  };
+  /**
    * Browser tabs that run on the node (`ServerConfig.nodeBrowser`); operator sessions only.
    * `openFrameSource` exists on direct connections, whose clients can open the frame socket.
    * `openHandoffFrameSource` streams a handed-off desktop tab (`handoff-<32 hex>`, owner only)
@@ -927,6 +935,8 @@ export function createWsRpcClient(
     readonly openNodeBrowserFrameSource?: WsRpcClient["nodeBrowser"]["openFrameSource"];
     /** Frames of handed-off desktop tabs only (`nodeBrowser.openHandoffFrameSource`). */
     readonly openHandoffFrameSource?: WsRpcClient["nodeBrowser"]["openHandoffFrameSource"];
+    /** Direct connections only (`WsRpcClient.previewTunnel`). */
+    readonly previewTunnelSocketUrl?: (port: number) => Promise<string>;
   },
 ): WsRpcClient {
   const projectCopy = lazyProjectCopyRpc(transport);
@@ -1584,6 +1594,9 @@ export function createWsRpcClient(
         ? { openHandoffFrameSource: options.openHandoffFrameSource }
         : {}),
     },
+    ...(options?.previewTunnelSocketUrl
+      ? { previewTunnel: { socketUrl: options.previewTunnelSocketUrl } }
+      : {}),
     providerSignIn: {
       subscribe: (input, listener, options) =>
         transport.subscribe(
