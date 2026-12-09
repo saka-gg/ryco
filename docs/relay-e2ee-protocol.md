@@ -1314,6 +1314,7 @@ The default allowlist:
 | file tree              | `projects.listEntries` results                                                                     | standard |
 | finished history pages | `orchestration.getThreadHistoryPage` results whose every item belongs to a turn that ended (below) | standard |
 | thread windows         | `orchestration.subscribeThreadWindow` `snapshot` items, `orchestration.getThreadWindow` results    | coarse   |
+| image previews         | `chatAttachments.readChunk` results with `preview: true` (a WebP the node encoded)                 | standard |
 
 A stream batch is compressed under the first class that accepts **all** of its values; a batch
 mixing values of two classes (for example a full provider list and a delta) is sent as it is. A
@@ -1348,6 +1349,8 @@ What each class carries, stated because none of it is credential-free by constru
   proposed plans and checkpoint summaries of turns that ended.
 - **Thread windows** carry the same for the newest part of a thread, including the running turn
   and its streaming message.
+- **Image previews** carry one chunk of a lossy WebP the node made from an image attachment, as
+  base64, with its offset and total size. Never a chunk of an original attachment.
 
 Never compressed:
 
@@ -1363,6 +1366,7 @@ Never compressed:
 - Diffs (turn and thread diffs, change-request diffs) and file contents (file reads and chunks,
   content search results). They mix repository content an attacker may have written with whatever
   else the file or diff holds, `.env` files included, and they are fetched again on every change.
+- Chunks of original attachments (`chatAttachments.readChunk` without `preview: true`).
 - Errors and defects, authentication, pairing and token methods, terminals, and device and
   computer streams.
 
@@ -1487,6 +1491,14 @@ and timing, and it can close channels at will.
     does continuously. This raises the cost by about `log2(bucket)` observations per character and
     adds noise from the turn itself; it does not make the attack impossible, and it is accepted on
     the grounds of §2.4 and the next bullet.
+  - _Image previews_ are `chatAttachments.readChunk` results the node answered with a preview it
+    encoded itself (`preview: true`): base64 of a lossy WebP, plus the chunk's offset and size.
+    The bytes are the entropy-coded output of a lossy codec, so they hold no repeated substrings
+    for DEFLATE to find; what it wins back is the base64 overhead (about a quarter), at a ratio
+    that barely depends on the picture. An attacker who shapes what an image shows already shapes
+    the preview's size, which the Hub sees without compression, and a preview file never changes
+    once made, so re-reads repeat the same length. Originals are not in this class: their format
+    is whatever was attached (a PNG with stored blocks, an SVG, a BMP), so they stay uncompressed.
   - _Diffs and file contents_ stay uncompressed. They are the largest class with the strongest
     attacker influence (a repository file an attacker wrote, next to `.env` contents), they are
     re-fetched on every change, and their secrets are exactly the format-prefixed tokens a probe

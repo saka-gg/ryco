@@ -101,6 +101,15 @@ function everyValue(test: (value: unknown) => boolean) {
     values.length > 0 && values.every(test) ? 0 : undefined;
 }
 
+/** A chunk of a preview the node encoded itself (`preview: true`), never of an original. */
+function isNodePreviewChunk(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as Record<string, unknown>).preview === true
+  );
+}
+
 const isThreadPage = hasField("kind", ["snapshot-threads"]);
 const isThreadPageOrEnd = hasField("kind", ["snapshot-threads", "snapshot-end"]);
 const isSnapshotBegin = hasField("kind", ["snapshot-begin"]);
@@ -196,6 +205,10 @@ async function isFinishedHistoryPage(
  *   every item belongs to a turn that ended (`isFinishedHistoryPage`).
  * - `threadWindows`: thread window snapshots (`subscribeThreadWindow` snapshot
  *   items, `getThreadWindow`), which hold the running turn, with COARSE padding.
+ * - `imagePreviews`: `chatAttachments.readChunk` results the node answered with
+ *   its own preview (`preview: true`): base64 of a lossy WebP it encoded
+ *   (`attachmentPreview.ts`), plus the chunk's offset and size. Never an
+ *   original attachment, whose format the node does not control.
  *
  * Diffs and file contents are not here and stay uncompressed.
  */
@@ -228,6 +241,9 @@ export const RELAY_COMPRESSION_ALLOWLIST: Readonly<
       padding: "coarse",
     },
     [ORCHESTRATION_WS_METHODS.getThreadWindow]: { success: true, padding: "coarse" },
+  },
+  imagePreviews: {
+    [WS_METHODS.chatAttachmentsReadChunk]: { success: isNodePreviewChunk },
   },
 };
 
