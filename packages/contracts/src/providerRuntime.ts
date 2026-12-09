@@ -1,4 +1,5 @@
 import { ClaudeCacheObservation } from "./claudeCache.ts";
+import { McpAppSnapshotReference } from "./mcpApp.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { ApprovalResponseIdentity } from "./approvalResponses.ts";
@@ -484,6 +485,11 @@ export const ItemLifecyclePayload = Schema.Struct({
    * when it addressed none.
    */
   receiverThreadIds: Schema.optional(Schema.Array(TrimmedNonEmptyStringSchema)),
+  /**
+   * On a tool's `item.completed`: the MCP app snapshot its adapter stored for
+   * it (see `./mcpApp.ts`). Set only by adapters, never from tool output.
+   */
+  mcpApp: Schema.optional(McpAppSnapshotReference),
 });
 export type ItemLifecyclePayload = typeof ItemLifecyclePayload.Type;
 

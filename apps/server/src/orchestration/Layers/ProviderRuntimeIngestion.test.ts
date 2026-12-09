@@ -2682,6 +2682,58 @@ describe("ProviderRuntimeIngestion", () => {
     expect(message?.streaming).toBe(false);
   });
 
+  it("shows a tool's MCP app as its own assistant message, once, and only the thread's own", async () => {
+    const harness = await createHarness();
+    const now = new Date().toISOString();
+    const app = {
+      server: "weather",
+      tool: "show_weather",
+      resourceUri: "ui://weather/card.html",
+      toolCallId: "toolu_app",
+    };
+    const completed = (eventId: string, attachmentId: string) =>
+      harness.emit({
+        type: "item.completed",
+        eventId: asEventId(eventId),
+        provider: ProviderDriverKind.make("claudeAgent"),
+        createdAt: now,
+        threadId: asThreadId("thread-1"),
+        turnId: asTurnId("turn-app"),
+        itemId: asItemId("toolu_app"),
+        payload: {
+          itemType: "mcp_tool_call",
+          status: "completed",
+          title: "MCP tool call",
+          mcpApp: { attachmentId, sizeBytes: 120, app },
+        },
+      });
+    // Another thread's snapshot id is never shown here.
+    completed("evt-app-foreign", "thread-2-00000000-0000-0000-0000-000000000000-json");
+    completed("evt-app", "thread-1-00000000-0000-0000-0000-000000000001-json");
+    completed("evt-app-replayed", "thread-1-00000000-0000-0000-0000-000000000001-json");
+
+    const thread = await waitForThread(harness.readModel, (entry) =>
+      entry.messages.some(
+        (message: ProviderRuntimeTestMessage) => message.id === "assistant:toolu_app:mcp-app",
+      ),
+    );
+    const messages = thread.messages.filter(
+      (entry: ProviderRuntimeTestMessage) => entry.id === "assistant:toolu_app:mcp-app",
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.role).toBe("assistant");
+    expect(messages[0]?.attachments).toEqual([
+      {
+        type: "file",
+        id: "thread-1-00000000-0000-0000-0000-000000000001-json",
+        name: "show_weather.mcp-app.json",
+        mimeType: "application/vnd.ryco.mcp-app+json",
+        sizeBytes: 120,
+        mcpApp: app,
+      },
+    ]);
+  });
+
   it.each(["turn", "paragraph", "token"] as const)(
     "delivers generated files from %s-streamed replies into persistent history",
     async (responseStreamingMode) => {

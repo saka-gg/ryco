@@ -1,4 +1,3 @@
-import { createHtmlRenderMessageGate } from "@ryco/client-runtime/state/session";
 import {
   htmlRenderResult,
   htmlRenderThemeMessage,
@@ -14,7 +13,6 @@ import {
   type HtmlRenderZoomRequest,
 } from "@ryco/shared/htmlRender";
 import {
-  HTML_RENDER_FRAME_FILE,
   htmlRenderFrameDocumentMessage,
   isHtmlRenderFrameReady,
 } from "@ryco/shared/htmlRenderFrame";
@@ -31,14 +29,13 @@ import {
 
 import { cn } from "~/lib/utils";
 import { useHtmlRenderTheme } from "~/themes/htmlRenderTheme";
-import { createHtmlRenderFrameFocus, type HtmlRenderPageMessageSender } from "./htmlRenderMessages";
-
-/**
- * The frame document every page runs in, on the app's own origin: it carries
- * its own policy, where a srcdoc frame would inherit the app's (the hosted
- * Hub's refuses every script but its own). See `@ryco/shared/htmlRenderFrame`.
- */
-const HTML_RENDER_FRAME_URL = `${import.meta.env.BASE_URL}${HTML_RENDER_FRAME_FILE}`;
+import {
+  createFramePageMessageGate,
+  HTML_RENDER_FRAME_SANDBOX,
+  HTML_RENDER_FRAME_URL,
+  openFramePageLink,
+} from "./htmlRenderFrameHost";
+import type { HtmlRenderPageMessageSender } from "./htmlRenderMessages";
 
 // The page each frame was last handed, for tests: its document is out of reach.
 const deliveredPages = new WeakMap<HTMLIFrameElement, string>();
@@ -141,73 +138,34 @@ export const HtmlRenderDocument = memo(function HtmlRenderDocument(props: {
     const openLink = (event: MessageEvent) => {
       const frame = frameRef.current;
       const request = readHtmlRenderLinkRequest(event.data);
-      if (
-        request === undefined ||
-        frame === null ||
-        event.source !== frame.contentWindow ||
-        document.activeElement !== frame ||
-        navigator.userActivation?.isActive === false
-      ) {
-        return;
+      if (request === undefined || frame === null || event.source !== frame.contentWindow) return;
+      if (openFramePageLink(frame, request.url)) {
+        frame.contentWindow?.postMessage(htmlRenderResult(request.id), "*");
       }
-      window.open(request.url, "_blank", "noopener,noreferrer");
-      frame.contentWindow?.postMessage(htmlRenderResult(request.id), "*");
     };
     window.addEventListener("message", openLink);
     return () => window.removeEventListener("message", openLink);
   }, []);
 
-  // A page's `ryco.send`. Only this frame's own window is heard, and only
-  // while the reader is using it: the frame has focus in a focused, visible
-  // app, it took that focus after the latest confirmation closed (the reader
-  // clicked or tabbed into it; a confirmation hands focus back to the frame's
-  // container, never the frame), and the app holds the user activation their
-  // click or key press gave it, so a page cannot send on load, on a timer,
-  // while the reader is elsewhere, or right after they answered a
-  // confirmation. The gate allows one request at a time, one a second, and
-  // none for a while after a cancel; the reader still confirms each one. The
+  // A page's `ryco.send`, through the frame's message gate
+  // (`createFramePageMessageGate`). Only this frame's own window is heard. The
   // listener outlives prop changes, so a re-render cannot reset the limits.
   const readSendMessage = useEffectEvent(() => props.onSendMessage);
   useEffect(() => {
-    const focus = createHtmlRenderFrameFocus();
-    const frameTookFocus = () => {
-      if (frameRef.current !== null && document.activeElement === frameRef.current) {
-        focus.focused();
-      }
-    };
-    // The nearest focusable container of the frame: where its confirmation returns focus.
-    const returnFocus = () =>
-      frameRef.current?.parentElement?.closest<HTMLElement>("[tabindex]") ?? null;
-    const gate = createHtmlRenderMessageGate({
-      available: () => readSendMessage() !== undefined,
-      takeGesture: () => {
-        const frame = frameRef.current;
-        return (
-          frame !== null &&
-          document.activeElement === frame &&
-          focus.regained() &&
-          document.hasFocus() &&
-          document.visibilityState === "visible" &&
-          navigator.userActivation?.isActive === true
-        );
-      },
-      deliver: (text) => {
-        const send = readSendMessage();
-        return send === undefined ? Promise.reject(new Error()) : send(text, { returnFocus });
-      },
+    const gate = createFramePageMessageGate({
+      frame: () => frameRef.current,
+      sender: () => readSendMessage(),
       reply: (message) => frameRef.current?.contentWindow?.postMessage(message, "*"),
     });
     const sendMessage = (event: MessageEvent) => {
       const frame = frameRef.current;
       if (frame === null || event.source === null || event.source !== frame.contentWindow) return;
       const request = readHtmlRenderMessageRequest(event.data);
-      if (request !== undefined) gate(request);
+      if (request !== undefined) gate.handle(request);
     };
-    // Focus moving into the frame blurs this window with the frame active.
-    window.addEventListener("blur", frameTookFocus);
     window.addEventListener("message", sendMessage);
     return () => {
-      window.removeEventListener("blur", frameTookFocus);
+      gate.dispose();
       window.removeEventListener("message", sendMessage);
     };
   }, []);
@@ -279,9 +237,7 @@ export const HtmlRenderDocument = memo(function HtmlRenderDocument(props: {
       src={HTML_RENDER_FRAME_URL}
       name={initial.name}
       title={props.title}
-      // Never allow-same-origin, allow-popups, allow-modals or top navigation:
-      // the opaque origin keeps the page out of the app.
-      sandbox="allow-scripts allow-forms"
+      sandbox={HTML_RENDER_FRAME_SANDBOX}
       referrerPolicy="no-referrer"
       onLoad={(event) => {
         // The empty frame document's load shows nothing yet.

@@ -2,6 +2,7 @@ import type {
   ApprovalRequestId,
   ChatAttachmentHandoff,
   ChatHtmlRenderMetadata,
+  ChatMcpAppMetadata,
   EnvironmentId,
   ModelSelection,
   OrchestrationCheckpointStatus,
@@ -79,6 +80,8 @@ export interface ChatFileAttachment {
   height?: number;
   /** Present when this `text/html` file is an agent HTML render shown inline in the thread. */
   htmlRender?: ChatHtmlRenderMetadata;
+  /** Present when this file is an MCP app snapshot shown inline in the thread. */
+  mcpApp?: ChatMcpAppMetadata;
   /** Present when this is an artifact handed over from another thread. */
   handoff?: ChatAttachmentHandoff;
 }
