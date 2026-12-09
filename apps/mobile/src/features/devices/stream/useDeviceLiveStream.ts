@@ -221,7 +221,9 @@ export function useDeviceLiveStream(input: {
         return;
       }
       case "stats":
-        setStats(message.stats);
+        // The renderer posts these every second; only development builds show them (the
+        // viewer's fps line), and a new object re-rendered the whole viewer each time.
+        if (__DEV__) setStats(message.stats);
         if (BENCHMARK) console.log("[device-stream] stats", JSON.stringify(message.stats));
         return;
       case "benchmark":
