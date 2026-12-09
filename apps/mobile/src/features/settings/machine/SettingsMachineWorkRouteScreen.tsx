@@ -264,6 +264,26 @@ export function SettingsMachineWorkRouteScreen(props: SettingsMachineWorkRouteSc
           disabled={off}
           onValueChange={(value) => void machine.writeShared("snoozeLimitedThreads", value)}
         />
+        {capabilities?.usageLimitAccountFallback === true ? (
+          <>
+            <SettingsSwitchRow
+              label="Switch accounts at a limit"
+              detail="Continues a stopped thread on another account of the same provider that has usage left. Never on a different provider."
+              value={settings.handOffLimitedThreads}
+              disabled={off}
+              onValueChange={(value) => void machine.writeShared("handOffLimitedThreads", value)}
+            />
+            <SettingsSwitchRow
+              label="New threads skip limited accounts"
+              detail="Opens a new thread on another account or provider when its default model is out of usage."
+              value={settings.newThreadsAvoidLimitedAccounts}
+              disabled={off}
+              onValueChange={(value) =>
+                void machine.writeShared("newThreadsAvoidLimitedAccounts", value)
+              }
+            />
+          </>
+        ) : null}
         {capabilities?.usagePriceOverrides === true ? (
           <SettingsRow
             label="Usage prices"

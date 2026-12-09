@@ -54,6 +54,40 @@ Claude instances with a separate home use that home's credential file for usage 
 fall back to the default account's global macOS Keychain entry. Refreshes are persisted only to the
 credential store that supplied the account. Missing separate-home credentials mean usage is unavailable.
 
+### Out of usage: other accounts
+
+Ryco can have several accounts of one provider, one per provider instance (two Claude instances
+with their own homes, for example). An account counts as **out of usage** when one of its
+account-wide windows is full and its reset has not passed, also in re-served numbers. Missing usage
+is unknown, never full. When a usage limit stops a thread, the node re-reads that instance's usage
+once at once, so new threads see the account as out of usage without waiting for the next check.
+One shared rule (`@ryco/shared/providerUsageLimit`) decides this for the node, web and the iOS app.
+
+Two node settings under Settings → Usage limits, both on by default, decide what happens:
+
+- **Switch accounts when a thread hits a limit** (`handOffLimitedThreads`). When a limit stops a
+  thread, the node continues it right away on another account of the **same provider** that is
+  ready, has usage left, and offers the thread's model: the first such instance in the node's
+  provider order. It sends "Continue where you left off." on that account through a context
+  handoff (see [Context handoffs](../context-handoffs.md)), with reason `usage-limit`. The timeline
+  shows **Usage limit · switched account** with both accounts; its hover card says the previous
+  account reached its limit. A thread never moves to another provider this way. The node only
+  does this within an hour of the limit, while the thread is idle, not snoozed, settled or
+  archived, and never ends live background tasks: it retries a few times, then leaves the thread
+  to wait for its reset as before. An account that stopped a thread is never a target until its
+  reset (an hour when the reset is unknown), so two exhausted accounts cannot pass a thread back
+  and forth. With the setting off, or when no other account qualifies, the usage-limit banner
+  still offers **Continue on <account>** when one does.
+- **New threads skip accounts out of usage** (`newThreadsAvoidLimitedAccounts`). When the model a
+  new draft would open on (the project or node default, or the last-used model) is on an account
+  that is out of usage, the draft opens on the same model on another account of that provider;
+  without one, on the last-used provider, else the first ready provider in order, with usage left.
+  A model you chose explicitly is never replaced. The composer says which account is out of
+  usage, what the thread uses instead and when the account resets, and offers **Use <default>
+  anyway**. Automations and Agent Control threads keep the model they name.
+
+Nodes that predate these settings show them disabled; their threads keep waiting for the reset.
+
 ### Agents
 
 With Agent Control on, agents read the same numbers with `ryco_usage_limits` (see

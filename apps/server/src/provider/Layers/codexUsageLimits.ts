@@ -13,7 +13,10 @@ import {
   type UsageLimitState,
 } from "@ryco/contracts";
 
-import { usageLimitStateFromWindows, type UsageWindowObservation } from "../usageLimitReset.ts";
+import {
+  usageLimitStateFromWindows,
+  type UsageWindowObservation,
+} from "@ryco/shared/providerUsageLimit";
 import { asRecord } from "@ryco/shared/unknownValue";
 
 export const CODEX_USAGE_LIMIT_FALLBACK_MESSAGE = "Codex usage limit reached.";

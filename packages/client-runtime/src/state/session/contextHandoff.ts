@@ -62,6 +62,35 @@ export function isForkHandoff(handoff: {
   return handoff.reason === "fork";
 }
 
+/**
+ * Whether a handoff moved the thread to another account (provider instance) of the same driver
+ * because its account ran out of usage. It is a model change too (`isModelChangeHandoff`): the
+ * divider names both accounts, and says why with `USAGE_LIMIT_HANDOFF_COPY`.
+ */
+export function isUsageLimitHandoff(handoff: {
+  readonly reason?: ContextHandoffReason | undefined;
+}): boolean {
+  return handoff.reason === "usage-limit";
+}
+
+/** Platform-neutral copy for a usage-limit account handoff divider. */
+export const USAGE_LIMIT_HANDOFF_COPY = {
+  /** Divider label in place of "Context handoff". */
+  label: "Usage limit · switched account",
+  /** Hover card title once the other account received the conversation. */
+  continued: "Continued on another account",
+  /** Hover card title for a handoff that failed. */
+  failed: "Couldn't continue on another account",
+  /** Why the thread moved, without naming accounts (the divider names both). */
+  explanation:
+    "The previous account reached its usage limit, so the conversation continued on another account of the same provider. The new account's allowance applies from here.",
+} as const;
+
+/** The usage-limit divider's sentence naming both accounts, for screen readers and hover cards. */
+export function usageLimitHandoffSentence(sourceLabel: string, targetLabel: string): string {
+  return `${sourceLabel} reached its usage limit, so this thread continued on ${targetLabel}.`;
+}
+
 /** What `isModelChangeHandoff` reads: an activity payload or a timeline entry. */
 export interface ContextHandoffTransitionSubject {
   readonly reason?: ContextHandoffReason | undefined;
@@ -85,12 +114,19 @@ function forkHandoffChangesProvider(handoff: ContextHandoffTransitionSubject): b
 
 /**
  * Whether a handoff moved the thread to another provider instance or model: every model change
- * (a missing reason is one recorded before handoffs carried a reason), and a fork's first fresh
+ * (a missing reason is one recorded before handoffs carried a reason), a usage-limit account
+ * switch, and a fork's first fresh
  * session when the first message also switched provider instance. Resume fallbacks (a relocation,
  * missing native history) keep their model.
  */
 export function isModelChangeHandoff(handoff: ContextHandoffTransitionSubject): boolean {
-  if (handoff.reason === undefined || handoff.reason === "model-change") return true;
+  if (
+    handoff.reason === undefined ||
+    handoff.reason === "model-change" ||
+    handoff.reason === "usage-limit"
+  ) {
+    return true;
+  }
   return handoff.reason === "fork" && forkHandoffChangesProvider(handoff);
 }
 

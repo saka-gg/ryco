@@ -3,9 +3,11 @@ import {
   forkHandoffAccessibleLabel,
   forkHandoffEndpointLabels,
   isForkHandoff,
+  isUsageLimitHandoff,
   resolvePendingComposerHandoff,
   resumeFallbackHandoffAccessibleLabel,
   resumeFallbackHandoffCopy,
+  usageLimitHandoffSentence,
   type ContextHandoffEndpointLabelers,
   type ContextHandoffMarkerSubject,
   type PendingComposerHandoff as SharedPendingComposerHandoff,
@@ -145,6 +147,14 @@ export function contextHandoffMarkerAccessibilityLabel(
   if (isForkHandoff(input)) {
     const labels = forkHandoffEndpointLabels(input, CONTEXT_HANDOFF_ENDPOINT_LABELERS);
     return forkHandoffAccessibleLabel(input, labels.target, labels.source);
+  }
+  if (isUsageLimitHandoff(input)) {
+    const source = input.sources.at(-1);
+    const sentence = usageLimitHandoffSentence(
+      source ? contextHandoffEndpointAccessibleLabel(source) : "The previous account",
+      contextHandoffEndpointAccessibleLabel(input.target),
+    );
+    return `${sentence} ${contextHandoffStatusSuffix(input) ?? "Completed"}`;
   }
   const transition = `Context handoff from ${input.sources
     .map(contextHandoffEndpointAccessibleLabel)

@@ -1025,6 +1025,14 @@ export const ServerSettings = Schema.Struct({
   // reset and/or snooze it until then. Both off by default; limits are account-wide.
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Usage-limit fallback (opt-out, on by default). A thread stopped by a usage limit continues at
+  // once on another account (provider instance) of the same driver that has usage left, through a
+  // context handoff; never on another driver. New threads open on another account, or another
+  // ready provider, when their default model's account is out of usage, and say so.
+  handOffLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  newThreadsAvoidLimitedAccounts: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
   // Opt-in: after a Claude or Codex turn completes, the provider predicts the user's next message
   // and the empty composer offers it (Tab accepts). Each prediction is one extra cached model
   // request on the account. Codex reads it before each sample; Claude when its session opens.
@@ -1266,6 +1274,8 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
+  handOffLimitedThreads: Schema.optionalKey(Schema.Boolean),
+  newThreadsAvoidLimitedAccounts: Schema.optionalKey(Schema.Boolean),
   promptSuggestions: Schema.optionalKey(Schema.Boolean),
   storageRetention: Schema.optionalKey(StorageRetentionPolicyInput),
   projectStorageRetention: Schema.optionalKey(

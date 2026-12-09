@@ -76,6 +76,16 @@ export const SHARED_SETTING_DISPLAY: {
     format: onOff,
   },
   snoozeLimitedThreads: { section: "usage", title: "Snooze limited threads", format: onOff },
+  handOffLimitedThreads: {
+    section: "usage",
+    title: "Switch accounts when a thread hits a limit",
+    format: onOff,
+  },
+  newThreadsAvoidLimitedAccounts: {
+    section: "usage",
+    title: "New threads skip accounts out of usage",
+    format: onOff,
+  },
   promptSuggestions: { section: "chat", title: "Suggest next prompt", format: onOff },
   storageRetention: {
     section: "data",

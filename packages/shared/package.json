@@ -526,6 +526,10 @@
       "types": "./src/usageLimit.ts",
       "import": "./src/usageLimit.ts"
     },
+    "./providerUsageLimit": {
+      "types": "./src/providerUsageLimit.ts",
+      "import": "./src/providerUsageLimit.ts"
+    },
     "./usagePriceOverrides": {
       "types": "./src/usagePriceOverrides.ts",
       "import": "./src/usagePriceOverrides.ts"

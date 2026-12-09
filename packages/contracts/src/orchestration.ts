@@ -181,6 +181,9 @@ export type ContextHandoffMode = typeof ContextHandoffMode.Type;
  *   and the provider cannot resume its conversation there.
  * - `fork`: a forked thread's first turn delivers the inherited conversation, because no
  *   provider-native copy could stop at the fork's boundary.
+ * - `usage-limit`: the thread's provider instance ran out of usage, so the thread continued on
+ *   another instance (account) of the same driver. Started by the usage-limit recovery worker or
+ *   the usage-limit banner, never across drivers. Clients that predate it show no divider.
  * - `native-history-unavailable`: the provider no longer has the thread's native conversation
  *   (for example, Claude removed an old transcript or a Codex rollout is gone), so a fresh
  *   session on the same provider instance received the conversation. Clients that predate this
@@ -192,6 +195,7 @@ export const ContextHandoffReason = Schema.Literals([
   "cwd-relocation",
   "fork",
   "native-history-unavailable",
+  "usage-limit",
 ]);
 export type ContextHandoffReason = typeof ContextHandoffReason.Type;
 
@@ -1200,10 +1204,16 @@ export const ThreadUsageLimit = Schema.Struct({
 });
 export type ThreadUsageLimit = typeof ThreadUsageLimit.Type;
 
-/** Accepts the resume turn only while this exact limit is still recorded and idle. */
+/**
+ * Accepts the resume turn only while this exact limit is still recorded and idle. With
+ * `handoffInstanceId` the resume is an account handoff: the turn must run on that instance, which
+ * must differ from the limited one, and its context handoff is recorded with reason `usage-limit`.
+ * Older servers drop the unknown key and refuse the turn as a resume on another instance.
+ */
 export const UsageLimitResumeGuard = Schema.Struct({
   limitId: ThreadUsageLimitId,
   origin: Schema.Literals(["auto", "manual"]),
+  handoffInstanceId: Schema.optional(ProviderInstanceId),
 });
 export type UsageLimitResumeGuard = typeof UsageLimitResumeGuard.Type;
 

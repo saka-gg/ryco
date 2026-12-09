@@ -75,6 +75,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   changeRequestTemplates: Schema.optionalKey(Schema.Boolean),
   /** Usage-limit settings and the resume/snooze worker; absent on older servers. */
   usageLimitRecovery: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The node hands usage-limited threads to another account of the same provider
+   * (`handOffLimitedThreads`), accepts `UsageLimitResumeGuard.handoffInstanceId`, and knows
+   * `newThreadsAvoidLimitedAccounts`.
+   */
+  usageLimitAccountFallback: Schema.optionalKey(Schema.Boolean),
   /** The `promptSuggestions` setting and its `prompt.suggestion` activities; absent on older servers. */
   promptSuggestions: Schema.optionalKey(Schema.Boolean),
   /**

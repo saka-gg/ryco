@@ -6,6 +6,7 @@ import {
 } from "@ryco/client-runtime/state/composer";
 import {
   deriveUsageLimitBanner,
+  deriveUsageLimitHandoffTarget,
   usageLimitBannerDescription,
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ServerConfig, ThreadUsageLimit } from "@ryco/contracts";
@@ -29,7 +30,7 @@ export type UsageLimitBannerThread = Omit<UsageLimitResumeThread, "usageLimit"> 
   readonly snoozedUntil?: string | null | undefined;
 };
 
-type PendingAction = "resume" | "configure" | "snooze";
+type PendingAction = "resume" | "handoff" | "configure" | "snooze";
 
 /** One run of an action; its identity tells runs apart across thread switches. */
 interface PendingRun {
@@ -71,21 +72,19 @@ export function useUsageLimitBannerItem(input: {
   }
   const pending = pendingRun?.action ?? null;
 
-  const model = useMemo(
-    () =>
-      thread
-        ? deriveUsageLimitBanner({
-            thread,
-            nodeAutoResume: serverConfig?.settings.autoResumeLimitedThreads ?? null,
-            recoverySupported: serverConfig?.environment.capabilities.usageLimitRecovery === true,
-            snoozeEligibility,
-            snoozeSupported: serverConfig?.environment.capabilities.threadSnooze === true,
-            dispatchAllowed: dispatchAllowed && environmentId !== null,
-            nowMs,
-          })
-        : null,
-    [dispatchAllowed, environmentId, nowMs, serverConfig, snoozeEligibility, thread],
-  );
+  const model = useMemo(() => {
+    if (!thread) return null;
+    return deriveUsageLimitBanner({
+      thread,
+      nodeAutoResume: serverConfig?.settings.autoResumeLimitedThreads ?? null,
+      recoverySupported: serverConfig?.environment.capabilities.usageLimitRecovery === true,
+      snoozeEligibility,
+      snoozeSupported: serverConfig?.environment.capabilities.threadSnooze === true,
+      dispatchAllowed: dispatchAllowed && environmentId !== null,
+      handoffTarget: deriveUsageLimitHandoffTarget({ thread, serverConfig, nowMs }),
+      nowMs,
+    });
+  }, [dispatchAllowed, environmentId, nowMs, serverConfig, snoozeEligibility, thread]);
 
   // Re-render at the reset: the copy and the offered actions change then.
   const refreshAtMs = model?.refreshAtMs ?? null;
@@ -139,6 +138,22 @@ export function useUsageLimitBannerItem(input: {
       });
       if (dispatch) await commitSendTurnDispatch(dispatch);
     });
+  const continueOnAccount = model.actions.continueOnAccount;
+  const handOff = () =>
+    run("handoff", async () => {
+      if (!continueOnAccount) return;
+      const dispatch = buildUsageLimitResumeDispatch({
+        api: requireApi(),
+        thread,
+        handoffTo: continueOnAccount.selection,
+        assertMutationReady: captureReviewedSendReadiness(environmentId, () =>
+          readEnvironmentConnection(environmentId),
+        ),
+        createdAt: new Date().toISOString(),
+        newCommandId,
+      });
+      if (dispatch) await commitSendTurnDispatch(dispatch);
+    });
   const autoResume = model.actions.autoResume;
   const configure = (next: boolean) =>
     run("configure", () =>
@@ -181,10 +196,29 @@ export function useUsageLimitBannerItem(input: {
       </>
     ),
     actions:
-      model.actions.resumeNow || autoResume || model.actions.snoozeUntilReset ? (
+      model.actions.resumeNow ||
+      continueOnAccount ||
+      autoResume ||
+      model.actions.snoozeUntilReset ? (
         <>
+          {continueOnAccount ? (
+            <Button
+              size="xs"
+              disabled={pending !== null}
+              onClick={() => void handOff()}
+              title={`Send "Continue where you left off." on ${continueOnAccount.label}, with this conversation as context`}
+            >
+              {pending === "handoff" ? "Switching…" : `Continue on ${continueOnAccount.label}`}
+            </Button>
+          ) : null}
           {model.actions.resumeNow ? (
-            <Button size="xs" disabled={pending !== null} onClick={() => void resumeNow()}>
+            <Button
+              size="xs"
+              // One primary action: continuing on another account, when offered.
+              variant={continueOnAccount ? "outline" : "default"}
+              disabled={pending !== null}
+              onClick={() => void resumeNow()}
+            >
               {pending === "resume" ? "Resuming…" : "Resume now"}
             </Button>
           ) : null}
