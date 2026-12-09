@@ -271,7 +271,6 @@ const guestPageResponse = Effect.sync(() =>
 
 export const guestRoutesLayer = HttpRouter.addAll([
   HttpRouter.route("GET", "/guest", guestPageResponse),
-  HttpRouter.route("GET", "/guest/", guestPageResponse),
   // Every method: what `GUEST_HTTP_ROUTES` does not name is refused by the dispatcher.
   HttpRouter.route("*", `${GUEST_API_PREFIX}*`, handleGuestApiRequest),
 ]);

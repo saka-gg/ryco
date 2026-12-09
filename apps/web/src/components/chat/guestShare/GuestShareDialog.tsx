@@ -6,7 +6,7 @@ import {
 } from "@ryco/contracts/guest-share";
 import { isLoopbackHostname } from "@ryco/shared/loopbackHost";
 import { CheckIcon, CopyIcon, UsersIcon } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 
 import { getEnvironmentHttpBaseUrl, readEnvironmentConnection } from "~/environments/runtime";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -28,6 +28,27 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { toastManager } from "../../ui/toast";
 import { GUEST_SHARE_TTL_OPTIONS, guestShareLink } from "./guestShare.logic";
 import type { GuestShareStateResult } from "./useGuestShareState";
+
+/** Runs one owner action, marking it busy and toasting a failure. */
+async function runGuestShareAction(
+  setBusy: (key: string | null) => void,
+  key: string,
+  failureTitle: string,
+  action: () => Promise<unknown>,
+): Promise<void> {
+  setBusy(key);
+  try {
+    await action();
+  } catch (error) {
+    toastManager.add({
+      type: "error",
+      title: failureTitle,
+      description: errorMessage(error, "The node did not answer. Try again."),
+    });
+  } finally {
+    setBusy(null);
+  }
+}
 
 interface CreatedLink {
   readonly shareId: string;
@@ -54,23 +75,8 @@ export function GuestShareDialog(props: {
   const baseUrl = getEnvironmentHttpBaseUrl(environmentId);
   const loopback = baseUrl !== null && isLoopbackHostname(new URL(baseUrl).hostname);
 
-  const run = useCallback(
-    async (key: string, failureTitle: string, action: () => Promise<unknown>) => {
-      setBusy(key);
-      try {
-        await action();
-      } catch (error) {
-        toastManager.add({
-          type: "error",
-          title: failureTitle,
-          description: errorMessage(error, "The node did not answer. Try again."),
-        });
-      } finally {
-        setBusy(null);
-      }
-    },
-    [],
-  );
+  const run = (key: string, failureTitle: string, action: () => Promise<unknown>) =>
+    runGuestShareAction(setBusy, key, failureTitle, action);
 
   const guestShare = () => {
     const client = readEnvironmentConnection(environmentId)?.client;

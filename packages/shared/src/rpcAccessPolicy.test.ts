@@ -8,6 +8,7 @@ import {
   PROJECT_COPY_WS_METHODS,
   WS_METHODS,
 } from "@ryco/contracts";
+import { GUEST_SHARE_WS_METHODS } from "@ryco/contracts/guest-share-methods";
 import { NODE_BROWSER_WS_METHODS } from "@ryco/contracts/node-browser";
 import {
   hostedRoleAllows,
@@ -75,6 +76,7 @@ describe("shared RPC access policy", () => {
         ...Object.values(DEVICE_WS_METHODS),
         ...Object.values(NODE_BROWSER_WS_METHODS),
         ...Object.values(AGENT_CONTROL_WS_METHODS),
+        ...Object.values(GUEST_SHARE_WS_METHODS),
       ]),
     );
     // Both message-search methods run the same query, so they share one tier.
@@ -284,6 +286,24 @@ describe("shared RPC access policy", () => {
     expect(rpcAccessFor(AGENT_CONTROL_WS_METHODS.reportClientExecution)).toBe("owner");
     expect(rpcDeliveryEffectFor(AGENT_CONTROL_WS_METHODS.publishNodeDirectory)).toBe("read");
     expect(rpcDeliveryEffectFor(AGENT_CONTROL_WS_METHODS.reportClientExecution)).toBe("mutation");
+  });
+
+  it("keeps guest sharing owner-only, its one read included", () => {
+    for (const method of Object.values(GUEST_SHARE_WS_METHODS)) {
+      expect(rpcAccessFor(method)).toBe("owner");
+      expect(hostedRoleAllows("viewer", method)).toBe(false);
+      expect(hostedRoleAllows("operator", method)).toBe(false);
+      expect(hostedRoleAllows("owner", method)).toBe(true);
+    }
+    expect(rpcDeliveryEffectFor(GUEST_SHARE_WS_METHODS.subscribe)).toBe("read");
+    for (const method of [
+      GUEST_SHARE_WS_METHODS.create,
+      GUEST_SHARE_WS_METHODS.revoke,
+      GUEST_SHARE_WS_METHODS.removeGuest,
+      GUEST_SHARE_WS_METHODS.decideMessage,
+    ]) {
+      expect(rpcDeliveryEffectFor(method)).toBe("mutation");
+    }
   });
 
   it("treats an unclassified method's delivery as uncertain", () => {
