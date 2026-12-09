@@ -27,9 +27,11 @@ import {
   SET_WINDOW_MATERIAL_CHANNEL,
   CONTEXT_MENU_CHANNEL,
   OPEN_EXTERNAL_CHANNEL,
+  OPEN_FOLDER_CHANNEL,
 } from "./desktopIpcChannels.ts";
+import { openFolderInFileManager } from "./openFolder.ts";
 
-/** What the folder picker, dialog, theme, material, menu, paste and link channels need from main. */
+/** What the folder picker, dialog, theme, material, menu, paste, link and folder channels need from main. */
 export interface WindowShellIpcDeps {
   readonly mainWindow: () => BrowserWindow | null;
   readonly windowTranslucency: () => Pick<
@@ -127,7 +129,10 @@ function getDestructiveMenuIcon(): Electron.NativeImage | undefined {
   }
 }
 
-/** Native folder picker, confirm dialog, theme, window material, context menu, paste as text and external links. */
+/**
+ * Native folder picker, confirm dialog, theme, window material, context menu, paste as text,
+ * external links and folders opened in the file manager.
+ */
 export function registerWindowShellIpc(deps: WindowShellIpcDeps): void {
   handleAppInvoke(
     PICK_FOLDER_CHANNEL,
@@ -277,5 +282,13 @@ export function registerWindowShellIpc(deps: WindowShellIpcDeps): void {
       return false;
     },
     { requireMainFrame: false },
+  );
+
+  // Folders only: a file path resolves false and is never launched.
+  handleAppInvoke(
+    OPEN_FOLDER_CHANNEL,
+    async (_event, rawPath: unknown) =>
+      openFolderInFileManager(rawPath, { openPath: (path) => shell.openPath(path) }),
+    { requireMainFrame: true },
   );
 }

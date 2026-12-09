@@ -24,6 +24,7 @@ import {
   SET_WINDOW_MATERIAL_CHANNEL,
   CONTEXT_MENU_CHANNEL,
   OPEN_EXTERNAL_CHANNEL,
+  OPEN_FOLDER_CHANNEL,
   UPDATE_GET_STATE_CHANNEL,
   UPDATE_CHECK_CHANNEL,
   UPDATE_DOWNLOAD_CHANNEL,
@@ -461,6 +462,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   setWindowMaterial: (input) => ipcRenderer.invoke(SET_WINDOW_MATERIAL_CHANNEL, input),
   showContextMenu: (items, position) => ipcRenderer.invoke(CONTEXT_MENU_CHANNEL, items, position),
   openExternal: (url: string) => ipcRenderer.invoke(OPEN_EXTERNAL_CHANNEL, url),
+  openFolder: (path: string) => ipcRenderer.invoke(OPEN_FOLDER_CHANNEL, path),
   onMenuAction: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, action: unknown) => {
       if (typeof action !== "string") return;

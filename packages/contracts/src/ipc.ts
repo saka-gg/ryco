@@ -1332,6 +1332,13 @@ export interface DesktopBridge {
     position?: { x: number; y: number },
   ) => Promise<T | null>;
   openExternal: (url: string) => Promise<boolean>;
+  /**
+   * Opens `path` in the system file manager (Finder, Explorer, the desktop's file manager) when
+   * it is an absolute path to a folder on this computer. Resolves false and opens nothing for a
+   * file, a missing or a relative path, so the caller can open it as a file instead. Absent in
+   * desktop builds that predate it.
+   */
+  openFolder?: (path: string) => Promise<boolean>;
   onMenuAction: (listener: (action: string) => void) => () => void;
   /**
    * Pastes the clipboard as plain text into the calling window's focused element. The Edit

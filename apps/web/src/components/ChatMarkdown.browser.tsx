@@ -89,6 +89,18 @@ vi.mock("../workspaceFileNavigation", () => ({
   useWorkspaceFileOpener: () => workspaceFileOpenerMock,
 }));
 
+// Whether a link names a folder on the Desktop app's own node is `desktopFolders.test.ts`'s
+// concern; here no link does unless a test says so.
+const { openFolderInFileManagerMock, shouldTryFolderInFileManagerMock } = vi.hoisted(() => ({
+  openFolderInFileManagerMock: vi.fn(async (_path: string) => false),
+  shouldTryFolderInFileManagerMock: vi.fn((_input: unknown) => false),
+}));
+vi.mock("../lib/desktopFolders", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/desktopFolders")>()),
+  openFolderInFileManager: openFolderInFileManagerMock,
+  shouldTryFolderInFileManager: shouldTryFolderInFileManagerMock,
+}));
+
 import ChatMarkdown from "./ChatMarkdown";
 import { resetCodeHighlightQueueForTests } from "./chat/codeHighlightQueue";
 import { syncDocumentPresentationTier } from "../lib/presentationTier";
@@ -730,6 +742,47 @@ describe("file links open in Ryco", () => {
       });
       expect(openInPreferredEditorMock).not.toHaveBeenCalled();
     } finally {
+      await screen.unmount();
+    }
+  });
+
+  it("opens a folder on this computer in the file manager and anything else as a file", async () => {
+    workspaceFileOpenerMock.canOpen.mockReturnValue(true);
+    shouldTryFolderInFileManagerMock.mockReturnValue(true);
+    const environmentId = EnvironmentId.make("local-node");
+    const screen = await render(
+      <ChatMarkdown
+        text="[components](src/components) [Makefile](./Makefile)"
+        cwd="/repo/project"
+        environmentId={environmentId}
+      />,
+    );
+
+    try {
+      openFolderInFileManagerMock.mockResolvedValueOnce(true);
+      await page.getByRole("link", { name: "components" }).click();
+      await vi.waitFor(() =>
+        expect(openFolderInFileManagerMock).toHaveBeenCalledWith("/repo/project/src/components"),
+      );
+      expect(shouldTryFolderInFileManagerMock).toHaveBeenCalledWith({
+        environmentId,
+        path: "/repo/project/src/components",
+        line: undefined,
+      });
+      expect(workspaceFileOpenerMock.open).not.toHaveBeenCalled();
+
+      // Not a folder after all: it opens as a file, as before.
+      await page.getByRole("link", { name: "Makefile" }).click();
+      await vi.waitFor(() =>
+        expect(workspaceFileOpenerMock.open).toHaveBeenCalledWith({
+          path: "Makefile",
+          line: undefined,
+        }),
+      );
+      expect(openInPreferredEditorMock).not.toHaveBeenCalled();
+    } finally {
+      shouldTryFolderInFileManagerMock.mockReset().mockReturnValue(false);
+      openFolderInFileManagerMock.mockReset().mockResolvedValue(false);
       await screen.unmount();
     }
   });

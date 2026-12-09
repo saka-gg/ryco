@@ -25,6 +25,7 @@ import { LinkIcon } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 
 import { isLocalHubAlias, resolveDeviceName } from "../../deviceName.logic";
+import { isDesktopLocalEnvironment } from "../../lib/desktopFolders";
 import {
   findProjectByPath,
   isExplicitRelativeProjectPath,
@@ -231,13 +232,7 @@ export function canPickProjectFolderNatively(input: {
   readonly environmentId: EnvironmentId | null;
   readonly primaryEnvironmentId: EnvironmentId | null;
 }): boolean {
-  return (
-    input.environmentId !== null &&
-    input.primaryEnvironmentId !== null &&
-    input.environmentId === input.primaryEnvironmentId &&
-    typeof window !== "undefined" &&
-    window.desktopBridge !== undefined
-  );
+  return isDesktopLocalEnvironment(input);
 }
 
 /* ───────── Clone sources ───────── */

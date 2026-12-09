@@ -59,6 +59,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { openPathInEditor } from "../editorPreferences";
+import { openFolderInFileManager, shouldTryFolderInFileManager } from "../lib/desktopFolders";
 import { resolveDiffThemeName, type DiffThemeName } from "../lib/diffRendering";
 import {
   isClosedMermaidFence,
@@ -608,6 +609,20 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
     });
   }, [environmentId, targetPath]);
 
+  // A plain click opens the file in Ryco when it can.
+  const handlePlainClick = () => {
+    if (handleOpenInRyco()) return;
+    if (editorOnPlainClick) handleOpen();
+    else
+      toastManager.add({
+        type: "info",
+        title:
+          workspacePath === null
+            ? "This file is outside the thread's workspace."
+            : "This file cannot be opened here.",
+      });
+  };
+
   const handleCopy = useCallback((value: string, title: string) => {
     if (typeof window === "undefined" || !navigator.clipboard?.writeText) {
       toastManager.add(
@@ -706,20 +721,18 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              // Cmd/Ctrl-click asks for the editor; a plain click opens the
-              // file in Ryco when it can.
+              // Cmd/Ctrl-click asks for the editor.
               if (event.metaKey || event.ctrlKey) handleOpen();
-              else if (!handleOpenInRyco()) {
-                if (editorOnPlainClick) handleOpen();
-                else
-                  toastManager.add({
-                    type: "info",
-                    title:
-                      workspacePath === null
-                        ? "This file is outside the thread's workspace."
-                        : "This file cannot be opened here.",
-                  });
-              }
+              // In the Desktop app a folder on this computer opens in the file
+              // manager; anything else opens as a file.
+              else if (
+                !isPhoneTier &&
+                shouldTryFolderInFileManager({ environmentId, path: filePath, line })
+              ) {
+                void openFolderInFileManager(filePath).then((opened) => {
+                  if (!opened) handlePlainClick();
+                });
+              } else handlePlainClick();
             }}
             {...(editorOnPlainClick
               ? {}
