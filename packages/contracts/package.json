@@ -201,6 +201,16 @@
       "import": "./src/notes.ts",
       "require": "./src/notes.ts"
     },
+    "./guest-share": {
+      "types": "./src/guestShare.ts",
+      "import": "./src/guestShare.ts",
+      "require": "./src/guestShare.ts"
+    },
+    "./guest-share-methods": {
+      "types": "./src/guestShareMethods.ts",
+      "import": "./src/guestShareMethods.ts",
+      "require": "./src/guestShareMethods.ts"
+    },
     "./node-browser": {
       "types": "./src/nodeBrowser.ts",
       "import": "./src/nodeBrowser.ts",

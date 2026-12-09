@@ -34,6 +34,7 @@ import {
   WsSubscribeWorktreeSetupRpc,
 } from "./rpc.ts";
 import { WsNodeRpcGroup, WsProjectsSubscribeImportRpc } from "./projectCopyRpc.ts";
+import { WsGuestShareSubscribeRpc } from "./guestShare.ts";
 import { NodeBrowserEvent, NodeBrowserWireEvent } from "./nodeBrowser.ts";
 import { ProviderSignInEvent, ProviderSignInWireEvent } from "./providerSignIn.ts";
 import { ServerConfigStreamEvent, ServerConfigStreamWireEvent } from "./server.ts";
@@ -321,6 +322,8 @@ const strictStreams = [
   // The same progress events as the run it attaches to again.
   WsGitResumeStackedActionRpc,
   WsGitRunStackedActionRpc,
+  // Owner-only and new with guest sharing; an older client never subscribes.
+  WsGuestShareSubscribeRpc,
   // Optional: an older client whose decode fails stops watching and refreshes the open file
   // after turns, as it does on a node without the watch.
   WsProjectsSubscribeFileChangesRpc,

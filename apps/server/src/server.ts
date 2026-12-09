@@ -83,6 +83,8 @@ import { desktopLocalIntroductionRoutesLayer } from "./hubConnector/localIntrodu
 import { desktopHubReachabilityRouteLayer } from "./hubConnector/desktopHubReachabilityHttp.ts";
 import { directRouteIdentityRouteLayer } from "./hubConnector/directRouteIdentityHttp.ts";
 import { automationHookRouteLayer } from "./automationHooks/automationHookHttp.ts";
+import { guestRoutesLayer } from "./guestShare/guestHttp.ts";
+import { GuestShareServiceLive } from "./guestShare/GuestShareService.ts";
 import { AutomationHookStoreLive } from "./automationHooks/Layers/AutomationHookStore.ts";
 import { desktopNativeNodeClaimRoutesLayer } from "./hubConnector/desktopNativeNodeClaimHttp.ts";
 import { OpenLive } from "./open.ts";
@@ -843,6 +845,8 @@ const RuntimeServicesLive = Layer.mergeAll(
   // One process-scoped manager is shared by control RPC, frame streaming,
   // provider tools, idle cleanup, and crash-recovery ownership.
   Layer.provideMerge(DeviceServiceLive),
+  // Guest links: in memory, one authority for the guest routes and the owner's RPCs.
+  Layer.provideMerge(GuestShareServiceLive),
 );
 
 const authRoutesLayer = Layer.mergeAll(
@@ -887,6 +891,7 @@ export const makeRoutesLayer = Layer.mergeAll(
   desktopHubReachabilityRouteLayer,
   directRouteIdentityRouteLayer,
   automationHookRouteLayer,
+  guestRoutesLayer,
 ).pipe(Layer.provide(browserApiCorsLayer));
 
 export const makeServerLayer = Layer.unwrap(

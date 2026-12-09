@@ -44,6 +44,7 @@ import { readClientVisibility, subscribeClientVisibility } from "./clientVisibil
 import { createTerminalOutputScope } from "./terminalOutputScope.ts";
 import { type SubscriptionFailureKind, WsTransport } from "./wsTransport.ts";
 import type { DeviceRpcClient } from "./deviceRpcClient.ts";
+import type { GuestShareRpcMethods } from "./guestShareRpcClient.ts";
 import type { ProjectCopyRpcMethods } from "./projectCopyRpcClient.ts";
 import type {
   NodeBrowserFrameRequest,
@@ -679,6 +680,11 @@ export interface WsRpcClient {
    * `openHandoffFrameSource` streams a handed-off desktop tab (`handoff-<32 hex>`, owner only)
    * on direct and hosted connections alike: the frame socket, or the relay frame tunnel.
    */
+  /**
+   * The owner's guest-sharing RPCs (owner-only on the node). Their RPC client and schemas load
+   * with the first call (`createGuestShareRpcMethods`).
+   */
+  readonly guestShare: GuestShareRpcMethods;
   readonly nodeBrowser: {
     readonly read: RpcUnaryMethod<typeof NODE_BROWSER_WS_METHODS.read>;
     readonly command: RpcUnaryMethod<typeof NODE_BROWSER_WS_METHODS.command>;
@@ -925,6 +931,46 @@ function lazyProjectCopyRpc(transport: WsTransport) {
     reportClientExecution: call(
       "reportClientExecution",
     ) as ProjectCopyRpcMethods["reportClientExecution"],
+  };
+}
+
+/**
+ * The guest-sharing calls of one connection. The first one loads their RPC client
+ * (`guestShareRpcClient.ts`, with `@ryco/contracts/guest-share`) and builds it on the
+ * connection's socket; boot never loads either. A failed load fails that call and the next
+ * call loads again.
+ */
+function lazyGuestShareRpc(transport: WsTransport): GuestShareRpcMethods {
+  let loading: Promise<GuestShareRpcMethods> | null = null;
+  const load = () =>
+    (loading ??= import("./guestShareRpcClient.ts").then(
+      (module) => module.createGuestShareRpcMethods(transport),
+      (error: unknown) => {
+        loading = null;
+        throw error;
+      },
+    ));
+  return {
+    create: (input) => load().then((methods) => methods.create(input)),
+    revoke: (input) => load().then((methods) => methods.revoke(input)),
+    removeGuest: (input) => load().then((methods) => methods.removeGuest(input)),
+    decideMessage: (input) => load().then((methods) => methods.decideMessage(input)),
+    subscribe: (input, listener, options) => {
+      let active = true;
+      let unsubscribe: (() => void) | null = null;
+      void load().then(
+        (methods) => {
+          if (active) unsubscribe = methods.subscribe(input, listener, options);
+        },
+        () => {
+          if (active) options?.onError?.("failed");
+        },
+      );
+      return () => {
+        active = false;
+        unsubscribe?.();
+      };
+    },
   };
 }
 
@@ -1576,6 +1622,7 @@ export function createWsRpcClient(
           tag: WS_METHODS.subscribeAuthAccess,
         }),
     },
+    guestShare: lazyGuestShareRpc(transport),
     nodeBrowser: {
       read: (input) => transport.request((client) => client[NODE_BROWSER_WS_METHODS.read](input)),
       command: (input) =>

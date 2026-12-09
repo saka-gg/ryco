@@ -6,6 +6,7 @@ import { useAppKeybindings } from "../appKeybindings";
 import { usePresentationTier } from "../hooks/usePresentationTier";
 import { useSettingsPageTarget } from "../hooks/useSettingsPageTarget";
 import { useThreadExportAction } from "../hooks/useThreadExportAction";
+import { useGuestShareAction } from "../hooks/useGuestShareAction";
 import { usePromptLinkPaletteItems } from "./promptLinks/usePromptLinkPaletteItems";
 
 import { DeviceIcon } from "./DeviceIcon";
@@ -1328,14 +1329,16 @@ function OpenCommandPaletteDialog() {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [openIntent]);
 
-  const exportAction = useThreadExportAction(
-    activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
-  );
+  const activeThreadRef = activeThread
+    ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+    : null;
+  const exportAction = useThreadExportAction(activeThreadRef);
+  const guestShareAction = useGuestShareAction(activeThreadRef);
   const appearanceItems = useAppearancePaletteItems();
   const promptLinkItems = usePromptLinkPaletteItems();
   const presentationTier = usePresentationTier();
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> =
-    presentationTier === "phone" ? [] : [exportAction, ...promptLinkItems];
+    presentationTier === "phone" ? [] : [exportAction, guestShareAction, ...promptLinkItems];
 
   actionItems.push(
     {
