@@ -683,10 +683,11 @@ export function nativeMarkdownDocumentChunks(
       return;
     }
     const first = selectableNodes[0];
-    const last = selectableNodes.at(-1);
     chunks.push({
       kind: "selectable",
-      key: `selectable:${first?.beg ?? "start"}:${last?.end ?? "end"}`,
+      // Keyed by where the chunk starts only: a streaming reply's last chunk keeps its key (and
+      // its native view) while it grows instead of mounting again on every delta.
+      key: `selectable:${first?.beg ?? "start"}`,
       node: {
         type: "document",
         children: selectableNodes,
@@ -704,7 +705,7 @@ export function nativeMarkdownDocumentChunks(
     flushSelectable();
     chunks.push({
       kind: "rich",
-      key: `rich:${child.type}:${child.beg ?? index}:${child.end ?? index}`,
+      key: `rich:${child.type}:${child.beg ?? index}`,
       node: child,
     });
   }
