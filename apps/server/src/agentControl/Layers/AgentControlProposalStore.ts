@@ -204,6 +204,13 @@ const auditMetadataForProposal = (proposal: AgentControlProposal): AgentControlA
           riskClass: "terminal-control",
           sensitivePayloadsExcluded: "true",
         };
+      case "pullRequestAction":
+        // Bodies, titles and URLs stay in the proposal row.
+        return {
+          targetThreadId: proposal.plan.threadId,
+          pullRequestNumber: String(proposal.plan.pullRequest.number),
+          pullRequestAction: proposal.plan.action.kind,
+        };
       default:
         return {};
     }

@@ -47,6 +47,10 @@ export const isRoutineAgentControlAction = (
       // thread, project and provider (installs to its workspace, URLs to the safe-URL policy),
       // and execution rechecks the device state the agent saw. Other modes ask the user.
       return principal.originRuntimeMode === "full-access";
+    case "pullRequestAction":
+      // Always the user's decision: it posts, changes or merges something on the forge that other
+      // people see, under the node's own sign-in, in every runtime mode.
+      return false;
     case "importProject":
     case "copyProjectToNode":
       // Always the user's decision: a network clone into a new folder, setup commands, and

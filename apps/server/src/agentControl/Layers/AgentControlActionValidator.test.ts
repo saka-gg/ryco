@@ -2345,6 +2345,73 @@ describe("worktree handoffs", () => {
   );
 });
 
+describe("pull request actions", () => {
+  const merge = (threadId: ThreadId) => ({
+    kind: "pullRequestAction" as const,
+    threadId,
+    pullRequest: { number: 12, url: null, title: "Ship it" },
+    action: {
+      kind: "merge" as const,
+      method: "squash" as const,
+      expectedHeadSha: "a".repeat(40),
+      deleteBranch: false,
+      stackLayersBelow: [],
+    },
+  });
+  const pullRequestValidator = Effect.gen(function* () {
+    const snapshot = yield* Ref.make(
+      makeSnapshot(
+        thread({
+          id: callerThreadId,
+          runtimeMode: "full-access",
+          envMode: "worktree",
+          running: true,
+        }),
+      ),
+    );
+    return makeAgentControlActionValidatorFromDeps({
+      projections: {
+        getShellSnapshot: () => Ref.get(snapshot),
+      } as unknown as ProjectionSnapshotQueryShape,
+      getProviders: Effect.succeed([provider]),
+      listRefs: () => Effect.die("unused"),
+    });
+  });
+
+  it.effect("act only for the calling chat, at submission and before execution", () =>
+    Effect.gen(function* () {
+      const validator = yield* pullRequestValidator;
+      const principal = yield* validator.validateSubmission({
+        session,
+        authority,
+        plan: merge(callerThreadId),
+      });
+      yield* validator.revalidateExecution(approvedProposal(principal, merge(callerThreadId)));
+      const other = yield* Effect.flip(
+        validator.validateSubmission({ session, authority, plan: merge(targetThreadId) }),
+      );
+      assert.strictEqual(other.reason, "project-scope");
+      const forged = yield* Effect.flip(
+        validator.revalidateExecution(approvedProposal(principal, merge(targetThreadId))),
+      );
+      assert.strictEqual(forged.reason, "project-scope");
+    }),
+  );
+
+  it.effect("are never available to a standalone integration", () =>
+    Effect.gen(function* () {
+      const validator = yield* pullRequestValidator;
+      const refused = yield* Effect.flip(
+        validator.validateExternalSubmission({
+          integration: externalIntegration([AGENT_CONTROL_CAPABILITIES.externalControlThreads]),
+          plan: merge(callerThreadId),
+        }),
+      );
+      assert.strictEqual(refused.reason, "privilege-escalation");
+    }),
+  );
+});
+
 it.effect("takes the owner's schedules without a project: a new chat each run, or one chat", () =>
   Effect.gen(function* () {
     const chatProjectId = ProjectId.make("chat-project-1");

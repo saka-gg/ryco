@@ -176,6 +176,8 @@ const grantedCapabilities = [
   AGENT_CONTROL_CAPABILITIES.readLocalTasks,
   AGENT_CONTROL_CAPABILITIES.manageLocalTasks,
   AGENT_CONTROL_CAPABILITIES.watchPullRequests,
+  // Reads directly; every write it proposes waits for the user (`pullRequestAction`).
+  AGENT_CONTROL_CAPABILITIES.managePullRequests,
   AGENT_CONTROL_CAPABILITIES.watchCommands,
   AGENT_CONTROL_CAPABILITIES.requestSecrets,
   // The thread's own terminals (`ryco_terminal`); the user's ones need a per-task consent.

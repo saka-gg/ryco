@@ -108,6 +108,7 @@ import {
 import type {
   PullRequestLinkInput,
   PullRequestLinkResult,
+  PullRequestResolution,
   PullRequestWatchSetInput,
 } from "./PullRequestWatchService.ts";
 import type { RefreshWorktreeSourceControlStateInput } from "./refreshWorktreeSourceControlState.ts";
@@ -209,6 +210,9 @@ export interface PullRequestWatchRuntime {
   readonly linkPullRequest: (
     input: PullRequestLinkInput,
   ) => Effect.Effect<PullRequestLinkResult, PullRequestWatchError>;
+  readonly resolvePullRequest: (
+    input: PullRequestLinkInput,
+  ) => Effect.Effect<PullRequestResolution, PullRequestWatchError>;
   /** One full pass now (tests, the measurement script). */
   readonly sweep: Effect.Effect<void>;
   /**
@@ -1914,9 +1918,43 @@ export const makePullRequestWatchRuntime = (
         }),
       );
 
+    /**
+     * The pull request a chat means, and the checkout its repository is read through, as a watch
+     * would resolve it: the named one in any workspace of the chat's project (or, once its
+     * repository matches, the chat's own workspace), else its workspace's. Links nothing.
+     */
+    const resolvePullRequest = (request: PullRequestLinkInput) =>
+      Effect.gen(function* () {
+        const shell = yield* threadShell(request.threadId).pipe(
+          Effect.mapError(() =>
+            watchError("thread-unavailable", "Could not read the chat. Try again."),
+          ),
+        );
+        if (shell === null) {
+          return yield* watchError("thread-unavailable", "The chat is unavailable.");
+        }
+        const named = yield* requestedPullRequest(request);
+        const { worktree, link } = yield* resolveTarget(
+          shell,
+          { origin: "agent", url: request.url },
+          named,
+        );
+        const cwd = yield* workspaceCwd(worktree).pipe(
+          Effect.mapError(() => watchError("thread-unavailable", "Could not read the project.")),
+        );
+        if (cwd === null) {
+          return yield* watchError(
+            "thread-unavailable",
+            "The pull request's workspace has no checkout.",
+          );
+        }
+        return { cwd, number: link.number, url: link.url ?? null } satisfies PullRequestResolution;
+      });
+
     return {
       setWatch,
       linkPullRequest,
+      resolvePullRequest,
       sweep: sweepPass({ only: null, forceDetail: false }),
       recheck: recheckHeld,
       run,
