@@ -77,6 +77,39 @@ describe("routine device control", () => {
     }
   });
 
+  it("always asks the user before a pull request action, in every runtime mode", () => {
+    const actions: ReadonlyArray<
+      Extract<AgentControlActionPlan, { kind: "pullRequestAction" }>["action"]
+    > = [
+      { kind: "comment", body: "Thanks" },
+      { kind: "rerunChecks", runs: [{ runId: "1", workflowName: "CI", failedJobs: ["test"] }] },
+      {
+        kind: "merge",
+        method: "squash",
+        expectedHeadSha: "a".repeat(40),
+        deleteBranch: false,
+        stackLayersBelow: [11],
+      },
+    ];
+    for (const action of actions) {
+      for (const mode of [
+        "full-access",
+        "approval-required",
+        "auto-accept-edits",
+        "auto",
+      ] as const) {
+        expect(
+          isRoutineAgentControlAction(session(mode), {
+            kind: "pullRequestAction",
+            threadId,
+            pullRequest: { number: 12, url: null, title: null },
+            action,
+          }),
+        ).toBe(false);
+      }
+    }
+  });
+
   it("never auto-approves for a separately paired integration", () => {
     expect(
       isRoutineAgentControlAction(

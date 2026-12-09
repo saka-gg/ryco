@@ -306,6 +306,7 @@ it.effect("injects the MCP connection into runtime options, never the environmen
           AGENT_CONTROL_CAPABILITIES.readLocalTasks,
           AGENT_CONTROL_CAPABILITIES.manageLocalTasks,
           AGENT_CONTROL_CAPABILITIES.watchPullRequests,
+          AGENT_CONTROL_CAPABILITIES.managePullRequests,
           AGENT_CONTROL_CAPABILITIES.watchCommands,
           AGENT_CONTROL_CAPABILITIES.requestSecrets,
           AGENT_CONTROL_CAPABILITIES.controlTerminals,

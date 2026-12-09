@@ -858,3 +858,51 @@ it("names the branch a chat moved to and the step it continues with", () => {
   expect(moved.isDestructive).toBe(false);
   expect(moved.detailSections[0]?.lines).toEqual(["Branch: feature/login", "Run the login tests"]);
 });
+
+it("shows a stack merge with its exact head and the layers it lands, as destructive", () => {
+  const merge = buildAgentControlProposalCardModel(
+    makeProposal({
+      plan: {
+        kind: "pullRequestAction",
+        threadId: ThreadId.make("thread-target-5678"),
+        pullRequest: {
+          number: 13,
+          url: "https://github.com/acme/app/pull/13",
+          title: "Top layer",
+        },
+        action: {
+          kind: "merge",
+          method: "squash",
+          expectedHeadSha: "a".repeat(40),
+          deleteBranch: false,
+          stackLayersBelow: [11, 12],
+        },
+      },
+      promptSummary: "Merge pull request #13 with 2 stack layers below it (squash)",
+    }),
+  );
+  expect(merge.actionLabel).toBe("Merge stack");
+  expect(merge.targetLabel).toBe("#13 Top layer");
+  expect(merge.isDestructive).toBe(true);
+  expect(merge.summary).toBe(
+    "Merge #13 by squash, landing the stack layers below it too: #11, #12.",
+  );
+  expect(merge.detailSections[0]?.lines).toContain(`Exact head: ${"a".repeat(40)}`);
+
+  const comment = buildAgentControlProposalCardModel(
+    makeProposal({
+      plan: {
+        kind: "pullRequestAction",
+        threadId: ThreadId.make("thread-target-5678"),
+        pullRequest: { number: 12, url: null, title: null },
+        action: { kind: "comment", body: "Fixed in the latest push." },
+      },
+    }),
+  );
+  expect(comment.actionLabel).toBe("Comment on pull request");
+  expect(comment.isDestructive).toBe(false);
+  expect(comment.detailSections[1]).toEqual({
+    heading: "Comment",
+    lines: ["Fixed in the latest push."],
+  });
+});

@@ -60,6 +60,7 @@ export * from "./agentControlInspection.ts";
 export * from "./agentControlDelegation.ts";
 export * from "./agentControlQueue.ts";
 export * from "./agentControlPullRequestLink.ts";
+export * from "./agentControlPullRequestTools.ts";
 export * from "./agentControlLocalTasks.ts";
 export * from "./agentControlProjectCopy.ts";
 export * from "./projectCopyMethods.ts";

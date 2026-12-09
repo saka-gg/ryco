@@ -1244,6 +1244,40 @@ export const replayedAgentControlMutation = (
   });
 
 /**
+ * The caller's earlier request of an id whose plan is built from host reads (which may have moved
+ * since), matched by `belongs` instead of by digest: its receipt, not a new request.
+ */
+export const replayedAgentControlRequest = (
+  proposals: Pick<AgentControlProposalServiceShape, "findByRequest">,
+  session: AgentControlSessionRecord,
+  requestId: Parameters<AgentControlProposalServiceShape["submit"]>[0]["requestId"],
+  belongs: (plan: AgentControlActionPlan) => boolean,
+) =>
+  Effect.gen(function* () {
+    if (proposals.findByRequest === undefined) return Option.none();
+    const existing = yield* proposals
+      .findByRequest(
+        {
+          kind: "provider-session",
+          threadId: session.threadId,
+          providerInstanceId: session.providerInstanceId,
+        },
+        requestId,
+      )
+      .pipe(Effect.mapError(() => new ToolFailure("Control request lookup failed.")));
+    if (Option.isNone(existing)) return Option.none();
+    if (!belongs(existing.value.plan)) {
+      return yield* failTool("Request ID was already used with a different plan.");
+    }
+    return Option.some(
+      Schema.encodeSync(AgentControlMcpMutationResult)({
+        receipt: toAgentControlProposalReceipt(existing.value),
+        replayed: true,
+      }),
+    );
+  });
+
+/**
  * Submits a validated mutation plan for the caller's exact turn: routine plans execute, the rest
  * wait for the user's approval. Answers with the durable receipt, as every mutation tool does.
  */

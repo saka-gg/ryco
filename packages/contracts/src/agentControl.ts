@@ -254,6 +254,11 @@ export const AGENT_CONTROL_CAPABILITIES = {
   manageLocalTasks: AgentControlCapability.make("local-tasks.manage"),
   /** Start or stop the server's pull request watch that wakes a chat with news. */
   watchPullRequests: AgentControlCapability.make("pull-requests.watch"),
+  /**
+   * Read the pull requests of the caller's own chat (details, reviews, failing CI logs) and
+   * propose replies, updates, check re-runs and merges, each of which waits for the user.
+   */
+  managePullRequests: AgentControlCapability.make("pull-requests.manage"),
   /** Start, list and stop command watches on the caller's own chat (`ryco_watch_command`). */
   watchCommands: AgentControlCapability.make("commands.watch"),
   /**
@@ -319,6 +324,7 @@ export const AgentControlActionKind = Schema.Literals([
   "importProject",
   "copyProjectToNode",
   "terminalControlConsent",
+  "pullRequestAction",
 ]);
 export type AgentControlActionKind = typeof AgentControlActionKind.Type;
 
@@ -424,6 +430,7 @@ export const AGENT_CONTROL_ACTION_CAPABILITIES: Record<
   importProject: AGENT_CONTROL_CAPABILITIES.importProject,
   copyProjectToNode: AGENT_CONTROL_CAPABILITIES.copyProjectToNode,
   terminalControlConsent: AGENT_CONTROL_CAPABILITIES.controlTerminals,
+  pullRequestAction: AGENT_CONTROL_CAPABILITIES.managePullRequests,
 };
 
 export const AGENT_CONTROL_PLAN_VERSION = 1;
@@ -1143,6 +1150,103 @@ export const AgentControlWorktreeHandoffOutcome = Schema.Struct({
 });
 export type AgentControlWorktreeHandoffOutcome = typeof AgentControlWorktreeHandoffOutcome.Type;
 
+// ── Pull request actions ──────────────────────────────────────────────
+
+/** Text an agent posts on a pull request; GitHub refuses comments over 65,536 characters. */
+export const AGENT_CONTROL_PULL_REQUEST_BODY_MAX_CHARS = 60_000;
+export const AgentControlPullRequestBody = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(AGENT_CONTROL_PULL_REQUEST_BODY_MAX_CHARS),
+);
+/** A host's identifier (review thread node id, workflow run id, commit SHA). */
+export const AgentControlForgeId = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
+const AgentControlForgeName = TrimmedNonEmptyString.check(Schema.isMaxLength(300));
+/** Workflow runs one `rerunChecks` plan re-runs at most. */
+export const AGENT_CONTROL_PULL_REQUEST_RERUN_RUNS_MAX = 20;
+/** Open layers below a pull request one stack merge lands at most. */
+export const AGENT_CONTROL_PULL_REQUEST_STACK_LAYERS_MAX = 50;
+
+/** The pull request a plan acts on, as Ryco resolved it for the calling chat. */
+export const AgentControlPullRequestTarget = Schema.Struct({
+  number: PositiveInt,
+  url: Schema.NullOr(AgentControlPullRequestUrl),
+  title: Schema.NullOr(AgentControlForgeName),
+}).pipe(rejectExcessProperties);
+export type AgentControlPullRequestTarget = typeof AgentControlPullRequestTarget.Type;
+
+export const AgentControlPullRequestMergeMethod = Schema.Literals(["merge", "squash", "rebase"]);
+export type AgentControlPullRequestMergeMethod = typeof AgentControlPullRequestMergeMethod.Type;
+
+/**
+ * What a pull request action does on the host, exactly as the approval card shows it. Every
+ * action is posted with the node's own forge sign-in.
+ */
+export const AgentControlPullRequestAction = Schema.Union([
+  /** A comment on the pull request's conversation. */
+  Schema.Struct({
+    kind: Schema.Literal("comment"),
+    body: AgentControlPullRequestBody,
+  }).pipe(rejectExcessProperties),
+  /** A reply in one review thread, and/or resolving or reopening it. */
+  Schema.Struct({
+    kind: Schema.Literal("reply"),
+    reviewThreadId: AgentControlForgeId,
+    /** Where the thread is anchored, for the card. */
+    path: Schema.NullOr(AgentControlForgeName),
+    body: Schema.optional(AgentControlPullRequestBody),
+    resolved: Schema.optional(Schema.Boolean),
+  }).pipe(rejectExcessProperties),
+  /** Title, description, draft state, or close/reopen. */
+  Schema.Struct({
+    kind: Schema.Literal("update"),
+    title: Schema.optional(AgentControlForgeName),
+    /** The new description; an empty string clears it. */
+    body: Schema.optional(
+      Schema.String.check(Schema.isMaxLength(AGENT_CONTROL_PULL_REQUEST_BODY_MAX_CHARS)),
+    ),
+    draft: Schema.optional(Schema.Boolean),
+    state: Schema.optional(Schema.Literals(["open", "closed"])),
+  }).pipe(rejectExcessProperties),
+  /** Re-run the failed jobs of these workflow runs (the checks that failed on the head). */
+  Schema.Struct({
+    kind: Schema.Literal("rerunChecks"),
+    runs: Schema.Array(
+      Schema.Struct({
+        runId: AgentControlForgeId,
+        workflowName: AgentControlForgeName,
+        failedJobs: Schema.Array(AgentControlForgeName).check(Schema.isMaxLength(50)),
+      }).pipe(rejectExcessProperties),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(AGENT_CONTROL_PULL_REQUEST_RERUN_RUNS_MAX)),
+  }).pipe(rejectExcessProperties),
+  /**
+   * Merge the pull request at exactly `expectedHeadSha`. `stackLayersBelow` lists the open
+   * layers of its native stack below it, which the same merge lands (GitHub); empty for a
+   * single pull request. Execution refuses when the head or the open layers below changed.
+   */
+  Schema.Struct({
+    kind: Schema.Literal("merge"),
+    method: AgentControlPullRequestMergeMethod,
+    expectedHeadSha: AgentControlForgeId,
+    deleteBranch: Schema.Boolean,
+    stackLayersBelow: Schema.Array(PositiveInt).check(
+      Schema.isMaxLength(AGENT_CONTROL_PULL_REQUEST_STACK_LAYERS_MAX),
+    ),
+  }).pipe(rejectExcessProperties),
+]);
+export type AgentControlPullRequestAction = typeof AgentControlPullRequestAction.Type;
+
+/**
+ * An outward-facing action on a pull request of the calling chat (its workspace's, or one it
+ * names in its project): it posts or changes something other people see, so it always waits for
+ * the user. Provider-session callers only, and only for their own chat.
+ */
+export const AgentControlPullRequestActionPlan = Schema.Struct({
+  kind: Schema.Literal("pullRequestAction"),
+  threadId: ThreadId,
+  pullRequest: AgentControlPullRequestTarget,
+  action: AgentControlPullRequestAction,
+}).pipe(rejectExcessProperties);
+export type AgentControlPullRequestActionPlan = typeof AgentControlPullRequestActionPlan.Type;
+
 // ── Cross-node project plans ──────────────────────────────────────────
 
 /** A node label as owner clients publish it and approval cards show it. */
@@ -1273,6 +1377,7 @@ export const AgentControlActionPlan = Schema.Union([
   AgentControlWorktreeHandoffPlan,
   AgentControlImportProjectPlan,
   AgentControlCopyProjectToNodePlan,
+  AgentControlPullRequestActionPlan,
 ]);
 export type AgentControlActionPlan = typeof AgentControlActionPlan.Type;
 
@@ -1317,6 +1422,10 @@ export const AGENT_CONTROL_RISK_TAGS = {
   runsCommands: /* @__PURE__ */ AgentControlRiskTag.make("runs-commands"),
   /** Unpushed commits or uncommitted changes leave the source node. */
   copiesWorkspaceContent: /* @__PURE__ */ AgentControlRiskTag.make("copies-workspace-content"),
+  /** Posts to or changes a pull request on the forge, where other people see it. */
+  forgeWrite: /* @__PURE__ */ AgentControlRiskTag.make("forge-write"),
+  /** Merges code into the pull request's base branch. */
+  mergesPullRequest: /* @__PURE__ */ AgentControlRiskTag.make("merges-pull-request"),
 } as const;
 
 /**
