@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { ThreadId, type ThreadLocalServerList } from "@ryco/contracts";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { LocalListener, ProcessRow } from "./localServerScan.ts";
 import {
@@ -284,6 +284,127 @@ describe("thread local server monitor", () => {
       [9000, 800],
     ]);
     followed.stop();
+  });
+
+  it("reuses the process table while it holds every listening process, for a bounded time", async () => {
+    // The machine, and a process (800) that starts listening later.
+    const fake = fakeHost({
+      listeners: [
+        listener(521, 5173),
+        listener(521, 5173, "[::1]"),
+        listener(610, 3000),
+        listener(700, 8080),
+        listener(800, 9090),
+      ],
+      processes: [row(520, 510, 520), row(521, 520, 520), row(610, 1, 610), row(700, 1, 700)],
+      markers: { 520: THREAD, 521: THREAD, 610: OTHER, 800: OTHER },
+    });
+    let now = 0;
+    let tableReads = 0;
+    const monitor = makeThreadLocalServerMonitor(
+      {
+        ...fake.host,
+        now: () => now,
+        readProcessTable: () => {
+          tableReads += 1;
+          return fake.host.readProcessTable();
+        },
+      },
+      { intervalMs: 60_000, tableReuseMs: 30_000 },
+    );
+    const followed = follow(monitor, THREAD);
+    await settle();
+    expect(tableReads).toBe(1);
+    // Same sockets: the next scans attribute from the last table.
+    const other = follow(monitor, OTHER);
+    await settle();
+    expect(tableReads).toBe(1);
+    expect(other.lists[0]?.servers.map((server) => server.port)).toEqual([3000]);
+    // The table is read again once it is old.
+    now = 30_000;
+    const third = follow(monitor, OTHER);
+    await settle();
+    expect(tableReads).toBe(2);
+    // Sockets of processes the table holds come and go: attributed from it, and the list follows.
+    fake.setProcesses([row(610, 1, 610), row(700, 1, 700)]);
+    const fourth = follow(monitor, OTHER);
+    await settle();
+    expect(tableReads).toBe(2);
+    expect(followed.lists.map((list) => list.servers.length)).toEqual([1, 0]);
+    // A process the table does not hold reads it again.
+    fake.setProcesses([row(610, 1, 610), row(700, 1, 700), row(800, 1, 800)]);
+    const sixth = follow(monitor, OTHER);
+    await settle();
+    expect(tableReads).toBe(3);
+    expect(sixth.lists[0]?.servers.map((server) => server.port)).toEqual([3000, 9090]);
+    // A stop never trusts a reused table.
+    fake.setProcesses([row(520, 510, 520), row(521, 520, 520), row(610, 1, 610)]);
+    const fifth = follow(monitor, THREAD);
+    await settle();
+    const before = tableReads;
+    await monitor.stop({ threadId: THREAD, pid: 521, startTimeMs: 1_521, port: 5173 });
+    expect(tableReads).toBeGreaterThanOrEqual(before + 2);
+    for (const each of [followed, other, third, fourth, fifth, sixth]) each.stop();
+  });
+
+  it("scans on the quiet cadence once its threads are quiet, and fast again on activity", async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = machine();
+      let listings = 0;
+      const monitor = makeThreadLocalServerMonitor(
+        {
+          ...fake.host,
+          now: () => Date.now(),
+          listListeners: () => {
+            listings += 1;
+            return fake.host.listListeners();
+          },
+        },
+        { intervalMs: 3_000, idleIntervalMs: 15_000, activeWindowMs: 60_000 },
+      );
+      /** Scans in the next `ms`. */
+      const scansIn = async (ms: number) => {
+        const before = listings;
+        await vi.advanceTimersByTimeAsync(ms);
+        return listings - before;
+      };
+      /** Runs until the next scan, so the following wait starts right after one. */
+      const untilScan = async () => {
+        for (let step = 0; step < 20; step += 1) if ((await scansIn(1_000)) > 0) return;
+        throw new Error("no scan within 20 s");
+      };
+      const followed = follow(monitor, THREAD);
+      expect(await scansIn(0)).toBe(1);
+      // The subscription keeps the 3 s cadence for the active window.
+      expect(await scansIn(30_000)).toBe(10);
+      // Quiet past the window: one scan per quiet interval.
+      await scansIn(30_000);
+      expect(await scansIn(60_000)).toBeLessThanOrEqual(4);
+      // Sockets of a process no followed thread owns come and go: still quiet.
+      await untilScan();
+      fake.setProcesses([row(520, 510, 520), row(521, 520, 520), row(610, 1, 610)]);
+      await untilScan();
+      expect(await scansIn(3_000)).toBe(0);
+      // Activity in another thread changes nothing; activity in the followed one scans soon.
+      monitor.nudge(OTHER);
+      expect(await scansIn(3_000)).toBe(0);
+      monitor.nudge(THREAD);
+      expect(await scansIn(3_000)).toBe(1);
+      // Quiet again, then the followed thread's server goes away: the change is activity.
+      await scansIn(120_000);
+      await untilScan();
+      fake.setProcesses([row(610, 1, 610)]);
+      await untilScan();
+      expect(followed.lists.at(-1)?.servers).toEqual([]);
+      expect(await scansIn(3_000)).toBe(1);
+      followed.stop();
+      // Unfollowed: no more scans, even when nudged.
+      monitor.nudge(THREAD);
+      expect(await scansIn(60_000)).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe("stop", () => {

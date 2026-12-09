@@ -5,10 +5,16 @@
  * (`serverBundleBoundaries.test.ts`).
  *
  * One process-wide monitor scans only while a client follows a thread: right away, then every
- * 3 s, and not at all once the last subscription closes (its caches are dropped then, since pids
- * can be reused). A scan lists the loopback and wildcard TCP listeners, reads each listener's
- * thread marker once per process (pid and start time), and probes page titles only for servers
- * of the threads followed now.
+ * 3 s while a followed thread is active, every 15 s while all are quiet, and not at all once the
+ * last subscription closes (its caches are dropped then, since pids can be reused). Only Ryco's
+ * agents and terminals carry a thread's marker, so a thread's server starts after activity Ryco
+ * sees: a domain event of the thread, a terminal's subprocess change, or a change in a followed
+ * thread's servers. Each keeps the 3 s cadence for a minute (`ACTIVE_WINDOW_MS`). Sockets of other
+ * processes coming and going (test runners open ephemeral ports all the time) are not activity. A
+ * scan lists the loopback and wildcard TCP listeners, reads each listener's thread marker once per
+ * process (pid and start time), and probes page titles only for servers of the threads followed
+ * now. While every listening process is one the last process table holds, a periodic scan reuses
+ * that table for up to 30 s instead of listing every process again.
  *
  * A stop names a server by pid, start time and port. It scans again without caches, requires the
  * same process still listening on that port and attributed to that thread, reads the process
@@ -29,7 +35,7 @@ import {
   type ThreadStopLocalServerInput,
   type ThreadStopLocalServerResult,
 } from "@ryco/contracts";
-import { Effect, Queue, Schema, Stream } from "effect";
+import { Effect, Queue, Schema, type Scope, Stream } from "effect";
 
 import {
   isSharedProcessGroup,
@@ -50,6 +56,16 @@ import {
 } from "./localServerTitles.ts";
 
 export const SCAN_INTERVAL_MS = 3_000;
+/** The cadence while every followed thread is quiet (no activity for `ACTIVE_WINDOW_MS`). */
+export const IDLE_SCAN_INTERVAL_MS = 15_000;
+/** How long activity (or a subscription, or a listener change) keeps the 3 s cadence. */
+export const ACTIVE_WINDOW_MS = 60_000;
+/**
+ * The longest a periodic scan reuses the last process table while every listening process is in
+ * it. A server's attribution reads only the rows of its process and its ancestors, and a new
+ * process always reads the table again; the bound covers an ancestor that exited (its origin).
+ */
+export const TABLE_REUSE_MS = 30_000;
 export const STOP_GRACE_MS = 3_000;
 export const STOP_POLL_MS = 250;
 /** Threads one connection follows at once; more are refused with `limit`. */
@@ -113,6 +129,13 @@ const EMPTY_SNAPSHOT: Snapshot = {
   servers: [],
 };
 
+/** The listening sockets as a comparable string: a scan with the same one saw the same servers. */
+const listenerFingerprint = (found: ReadonlyArray<LocalListener>): string =>
+  found
+    .map((each) => `${each.pid}\u0000${each.port}\u0000${each.host}\u0000${each.processName ?? ""}`)
+    .toSorted()
+    .join("\u0001");
+
 const hostRank = (host: string) => (host === "*" ? 0 : host.startsWith("127.") ? 1 : 2);
 
 /**
@@ -169,6 +192,11 @@ type Listener = (list: ThreadLocalServerList) => void;
 export interface ThreadLocalServerMonitor {
   /** Calls `listener` with the thread's list after the next scan and whenever it changes. */
   readonly subscribe: (threadId: ThreadId, listener: Listener) => () => void;
+  /**
+   * Something happened in a followed thread (a domain event, a terminal's subprocess change): a
+   * server may start, so scanning keeps the fast cadence for `ACTIVE_WINDOW_MS`.
+   */
+  readonly nudge: (threadId: string) => void;
   readonly stop: (input: ThreadStopLocalServerInput) => Promise<ThreadStopLocalServerResult>;
   /** Threads followed now, for tests. */
   readonly followedThreads: () => ReadonlyArray<string>;
@@ -195,14 +223,35 @@ const stopFailure = (reason: ThreadStopLocalServerFailureReason) =>
 
 export function makeThreadLocalServerMonitor(
   host: LocalServerHost,
-  options: { readonly intervalMs?: number } = {},
+  options: {
+    readonly intervalMs?: number;
+    readonly idleIntervalMs?: number;
+    readonly activeWindowMs?: number;
+    readonly tableReuseMs?: number;
+  } = {},
 ): ThreadLocalServerMonitor {
   const intervalMs = options.intervalMs ?? SCAN_INTERVAL_MS;
+  const idleIntervalMs = Math.max(intervalMs, options.idleIntervalMs ?? IDLE_SCAN_INTERVAL_MS);
+  const activeWindowMs = options.activeWindowMs ?? ACTIVE_WINDOW_MS;
+  const tableReuseMs = options.tableReuseMs ?? TABLE_REUSE_MS;
   const listeners = new Map<string, Set<Listener>>();
   const lastSent = new Map<Listener, string>();
   /** Each listener process's marker, by pid and start time: an environment never changes. */
   const markerCache = new Map<string, string | null>();
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /** When the pending timer fires (host clock), to tell a slow wait a nudge must shorten. */
+  let timerDueAt = 0;
+  /** Until when scans keep the fast cadence (host clock). */
+  let activeUntil = 0;
+  /**
+   * The last complete periodic scan: its listeners' fingerprint, when its process table was read,
+   * and the snapshot. Reused while the listeners are exactly the same; dropped on release.
+   */
+  let lastScan: {
+    readonly fingerprint: string;
+    readonly tableReadAt: number;
+    readonly snapshot: Snapshot;
+  } | null = null;
   /** Scans run one at a time; a stop's scan waits for a periodic one. */
   let scanChain: Promise<unknown> = Promise.resolve();
   let tickRunning = false;
@@ -210,12 +259,39 @@ export function makeThreadLocalServerMonitor(
 
   const following = () => listeners.size > 0;
 
-  const scanUnlocked = async (forget?: number): Promise<Snapshot> => {
+  const markActive = () => {
+    activeUntil = Math.max(activeUntil, host.now() + activeWindowMs);
+  };
+
+  /**
+   * `periodic` scans may reuse the last process table while the listeners are unchanged; a stop
+   * (`forget`) always reads everything again.
+   */
+  const scanUnlocked = async (
+    options: { readonly forget?: number; readonly periodic?: boolean } = {},
+  ): Promise<Snapshot> => {
+    const { forget } = options;
     const found = await host.listListeners();
     // A failed listing is not an empty one: the tick keeps the last lists, a stop refuses.
     if (found === null) throw new Error("Could not list the listening sockets.");
-    if (found.length === 0) return { ...EMPTY_SNAPSHOT };
-    const table = await host.readProcessTable();
+    const fingerprint = listenerFingerprint(found);
+    const previous =
+      options.periodic === true &&
+      lastScan !== null &&
+      host.now() - lastScan.tableReadAt < tableReuseMs
+        ? lastScan
+        : null;
+    if (found.length === 0) {
+      lastScan = { fingerprint, tableReadAt: host.now(), snapshot: EMPTY_SNAPSHOT };
+      return { ...EMPTY_SNAPSHOT };
+    }
+    if (previous !== null && previous.fingerprint === fingerprint) return previous.snapshot;
+    // Other ports of processes the table already holds (a test runner's ephemeral sockets) are
+    // attributed from it; a process it does not hold reads the table again.
+    const reuseTable =
+      previous !== null && found.every((listener) => previous.snapshot.table.has(listener.pid));
+    const table = reuseTable ? previous.snapshot.table : await host.readProcessTable();
+    const tableReadAt = reuseTable ? previous.tableReadAt : host.now();
     const keyOf = (pid: number) => `${pid}:${table.get(pid)?.startTimeMs ?? 0}`;
     const pids = [...new Set(found.map((listener) => listener.pid))].filter(
       (pid) => pid !== host.serverPid && table.has(pid),
@@ -237,11 +313,19 @@ export function makeThreadLocalServerMonitor(
       markers,
       serverPid: host.serverPid,
     });
-    return { table, markers, ...attributed };
+    const snapshot: Snapshot = { table, markers, ...attributed };
+    // Reused only when every marker was answered: a pid whose read failed is read on the next scan.
+    lastScan =
+      unread.every((pid) => read.has(pid)) && following()
+        ? { fingerprint, tableReadAt, snapshot }
+        : null;
+    return snapshot;
   };
 
-  const scan = (forget?: number): Promise<Snapshot> => {
-    const run = scanChain.then(() => scanUnlocked(forget));
+  const scan = (
+    options: { readonly forget?: number; readonly periodic?: boolean } = {},
+  ): Promise<Snapshot> => {
+    const run = scanChain.then(() => scanUnlocked(options));
     scanChain = run.catch(() => undefined);
     return run;
   };
@@ -302,7 +386,10 @@ export function makeThreadLocalServerMonitor(
       const list = listFor(threadId, servers, scannedAt);
       const fingerprint = JSON.stringify(list.servers);
       for (const listener of threadListeners) {
-        if (lastSent.get(listener) === fingerprint) continue;
+        const sent = lastSent.get(listener);
+        if (sent === fingerprint) continue;
+        // A followed thread's servers changed: more may follow soon.
+        if (sent !== undefined) markActive();
         lastSent.set(listener, fingerprint);
         listener(list);
       }
@@ -310,12 +397,27 @@ export function makeThreadLocalServerMonitor(
   };
 
   const schedule = () => {
-    if (timer !== null || !following()) return;
+    if (!following()) return;
+    const delay = host.now() < activeUntil ? intervalMs : idleIntervalMs;
+    const dueAt = host.now() + delay;
+    if (timer !== null) {
+      // A nudge during a quiet wait brings the next scan forward; nothing else moves it.
+      if (timerDueAt <= dueAt) return;
+      clearTimeout(timer);
+    }
+    timerDueAt = dueAt;
     timer = setTimeout(() => {
       timer = null;
       void tick();
-    }, intervalMs);
+    }, delay);
     timer.unref?.();
+  };
+
+  const nudge: ThreadLocalServerMonitor["nudge"] = (threadId) => {
+    if (!listeners.has(threadId)) return;
+    markActive();
+    // A scan running now schedules the next one when it ends.
+    if (!tickRunning) schedule();
   };
 
   /** Scans and publishes; a call during a scan runs one more after it. */
@@ -330,7 +432,7 @@ export function makeThreadLocalServerMonitor(
       do {
         tickAgain = false;
         try {
-          const snapshot = await scan();
+          const snapshot = await scan({ periodic: true });
           if (following()) publish(await withTitles(snapshot.servers));
         } catch {
           // A failed read (ps or lsof over its limits) keeps the last lists; the next tick retries.
@@ -348,6 +450,8 @@ export function makeThreadLocalServerMonitor(
     if (following()) return;
     if (timer !== null) clearTimeout(timer);
     timer = null;
+    activeUntil = 0;
+    lastScan = null;
     markerCache.clear();
     host.titles.clear();
   };
@@ -356,6 +460,7 @@ export function makeThreadLocalServerMonitor(
     const threadListeners = listeners.get(threadId) ?? new Set();
     threadListeners.add(listener);
     listeners.set(threadId, threadListeners);
+    markActive();
     void tick();
     return () => {
       lastSent.delete(listener);
@@ -371,7 +476,7 @@ export function makeThreadLocalServerMonitor(
     if (input.pid <= 1 || input.pid === host.serverPid) throw stopFailure("not-found");
     try {
       // The pid comes from a client: its listener, identity and thread are read again now.
-      const snapshot = await scan(input.pid).catch(() => {
+      const snapshot = await scan({ forget: input.pid }).catch(() => {
         throw stopFailure("signal-failed");
       });
       const onPort = snapshot.listenersByPort.get(input.port) ?? [];
@@ -440,6 +545,7 @@ export function makeThreadLocalServerMonitor(
 
   return {
     subscribe,
+    nudge,
     stop,
     followedThreads: () => [...listeners.keys()],
   };
@@ -456,14 +562,25 @@ export function threadLocalServerMonitor(): ThreadLocalServerMonitor {
 const supported = (platform: NodeJS.Platform) => platform === "darwin" || platform === "linux";
 
 /**
+ * Calls `onActivity` for each sign of activity in the thread (its domain events, its terminals'
+ * subprocess changes) for the lifetime of the scope.
+ */
+export type ThreadActivityWatch = (
+  threadId: ThreadId,
+  onActivity: () => void,
+) => Effect.Effect<void, never, Scope.Scope>;
+
+/**
  * `threads.subscribeLocalServers`: the thread's list after the first scan, then each change.
- * `connection` counts this connection's subscriptions, which are capped.
+ * `connection` counts this connection's subscriptions, which are capped. `watchActivity` keeps the
+ * fast scan cadence while the thread is active.
  */
 export function streamThreadLocalServers(
   input: { readonly threadId: ThreadId },
   connection: { active: number },
   monitor: ThreadLocalServerMonitor = threadLocalServerMonitor(),
   platform: NodeJS.Platform = process.platform,
+  watchActivity?: ThreadActivityWatch,
 ): Stream.Stream<ThreadLocalServerList, ThreadLocalServersError> {
   if (!supported(platform)) {
     return Stream.fail(
@@ -475,27 +592,33 @@ export function streamThreadLocalServers(
   }
   return Stream.callback<ThreadLocalServerList, ThreadLocalServersError>(
     (queue) =>
-      Effect.acquireRelease(
-        Effect.suspend(() => {
-          if (connection.active >= MAX_SUBSCRIPTIONS_PER_CONNECTION) {
-            return Effect.fail(
-              new ThreadLocalServersError({
-                reason: "limit",
-                message: "This connection already follows as many threads' servers as it may.",
-              }),
-            );
-          }
-          connection.active += 1;
-          const unsubscribe = monitor.subscribe(input.threadId, (list) => {
-            Queue.offerUnsafe(queue, list);
-          });
-          return Effect.succeed(unsubscribe);
-        }),
-        (unsubscribe) =>
-          Effect.sync(() => {
-            connection.active -= 1;
-            unsubscribe();
+      Effect.tap(
+        Effect.acquireRelease(
+          Effect.suspend(() => {
+            if (connection.active >= MAX_SUBSCRIPTIONS_PER_CONNECTION) {
+              return Effect.fail(
+                new ThreadLocalServersError({
+                  reason: "limit",
+                  message: "This connection already follows as many threads' servers as it may.",
+                }),
+              );
+            }
+            connection.active += 1;
+            const unsubscribe = monitor.subscribe(input.threadId, (list) => {
+              Queue.offerUnsafe(queue, list);
+            });
+            return Effect.succeed(unsubscribe);
           }),
+          (unsubscribe) =>
+            Effect.sync(() => {
+              connection.active -= 1;
+              unsubscribe();
+            }),
+        ),
+        () =>
+          watchActivity === undefined
+            ? Effect.void
+            : watchActivity(input.threadId, () => monitor.nudge(input.threadId)),
       ),
     { bufferSize: LIST_BUFFER, strategy: "sliding" },
   );
