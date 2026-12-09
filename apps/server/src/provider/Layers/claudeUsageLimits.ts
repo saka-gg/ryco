@@ -9,7 +9,10 @@
 import type { UsageLimitState } from "@ryco/contracts";
 import type { SDKRateLimitInfo, SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
 
-import { isRepresentableEpochMs, usageLimitStateFromWindows } from "../usageLimitReset.ts";
+import {
+  isRepresentableEpochMs,
+  usageLimitStateFromWindows,
+} from "@ryco/shared/providerUsageLimit";
 
 export const CLAUDE_USAGE_LIMIT_FALLBACK_MESSAGE = "Claude usage limit reached.";
 const MESSAGE_MAX_LENGTH = 500;

@@ -24,6 +24,8 @@ const RESTORABLE_SETTINGS = {
   continueThreadsAfterRestart: "Continue after restart",
   autoResumeLimitedThreads: "Auto-resume limited threads",
   snoozeLimitedThreads: "Snooze limited threads",
+  handOffLimitedThreads: "Switch accounts when a thread hits a limit",
+  newThreadsAvoidLimitedAccounts: "New threads skip accounts out of usage",
   promptSuggestions: "Suggest next prompt",
   threadTitleMaxWords: "Generated title length",
   statisticsOutsideSessions: "Count sessions outside Ryco",

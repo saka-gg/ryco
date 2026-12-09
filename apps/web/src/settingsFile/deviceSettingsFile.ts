@@ -48,6 +48,8 @@ export const DEVICE_SETTINGS_FILE_SCOPE = {
   continueThreadsAfterRestart: true,
   autoResumeLimitedThreads: true,
   snoozeLimitedThreads: true,
+  handOffLimitedThreads: true,
+  newThreadsAvoidLimitedAccounts: true,
   promptSuggestions: true,
   threadTitleMaxWords: true,
   storageRetention: true,

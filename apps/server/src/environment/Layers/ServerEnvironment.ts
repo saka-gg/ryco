@@ -117,6 +117,7 @@ export const makeServerEnvironment = Effect.fn("makeServerEnvironment")(function
       projectPreferences: true,
       projectOrganization: true,
       usageLimitRecovery: true,
+      usageLimitAccountFallback: true,
       promptSuggestions: true,
       responseStreamingModes: true,
       worktreeNotes: true,

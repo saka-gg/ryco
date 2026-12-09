@@ -1,7 +1,10 @@
 import { pickableProjectGroups } from "@ryco/client-runtime/projectSettings/organization";
 import { nodeMutationLeaseIsCurrent } from "@ryco/client-runtime/authorization/nodeMutationLease";
 import { toastManager } from "../components/ui/toastManager";
-import { resolveNewDraftModelSelection } from "@ryco/client-runtime/state/settings";
+import {
+  resolveNewDraftModelSelection,
+  resolveNewDraftUsageFallback,
+} from "@ryco/client-runtime/state/settings";
 import { readEnvironmentApi } from "../environmentApi";
 import { unreachableNodeMessage, useOfflineEnvironmentIds } from "../environments/nodeReachability";
 import { isHostedHubMode } from "../env";
@@ -42,6 +45,10 @@ import {
   useComposerDraftStore,
 } from "../composerDraftStore";
 import { newDraftId, newProjectId, newThreadId } from "../lib/utils";
+import {
+  newThreadUsageFallbackNotice,
+  useNewThreadUsageFallbackStore,
+} from "../newThreadUsageFallbackStore";
 import { useChatsAvailability } from "./useChatsAvailability";
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import { deriveLogicalProjectKeyFromSettings, getProjectOrderKey } from "../logicalProject";
@@ -219,7 +226,25 @@ function useNewThreadState() {
             sticky: store,
             providers: config.providers,
           });
-          if (initialModel) store.setModelSelection(input.draftId, initialModel);
+          // A default whose account is out of usage gives way, and the composer says so.
+          const usageFallback = resolveNewDraftUsageFallback({
+            selection: initialModel,
+            explicit: input.explicitModelSelection,
+            sticky: store,
+            providers: config.providers,
+            enabled:
+              config.environment.capabilities.usageLimitAccountFallback === true &&
+              config.settings.newThreadsAvoidLimitedAccounts,
+            nowMs: Date.now(),
+          });
+          useNewThreadUsageFallbackStore
+            .getState()
+            .set(
+              input.draftId,
+              usageFallback ? newThreadUsageFallbackNotice(usageFallback, config.providers) : null,
+            );
+          const openingModel = usageFallback?.to ?? initialModel;
+          if (openingModel) store.setModelSelection(input.draftId, openingModel);
           const seeded = useComposerDraftStore.getState();
           return seededDraftDefaultsOf(
             seeded.getComposerDraft(input.draftId),

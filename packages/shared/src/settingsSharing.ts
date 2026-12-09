@@ -49,6 +49,8 @@ export const SERVER_SETTING_SHARING = {
   deviceHosts: "device-only",
   autoResumeLimitedThreads: "shareable",
   snoozeLimitedThreads: "shareable",
+  handOffLimitedThreads: "shareable",
+  newThreadsAvoidLimitedAccounts: "shareable",
   promptSuggestions: "shareable",
   threadTitleMaxWords: "shareable",
   storageRetention: "shareable",
@@ -145,6 +147,8 @@ export const SHAREABLE_SETTING_SINCE_VERSION = {
   promptSuggestions: 2,
   threadTitleMaxWords: 3,
   worktreeDependencyReuse: 3,
+  handOffLimitedThreads: 3,
+  newThreadsAvoidLimitedAccounts: 3,
 } as const satisfies Record<ShareableServerSettingKey, number>;
 
 /** This build's sharing version: the highest version of any key it shares. */

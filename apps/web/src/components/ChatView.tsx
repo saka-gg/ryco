@@ -386,6 +386,7 @@ import { usePromptLinkCheckoutBannerItem } from "./chat/promptLinkCheckoutBanner
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { useSnoozeBannerItem } from "./chat/snoozeBanner";
 import { useUsageLimitBannerItem } from "./chat/usageLimitBanner";
+import { useNewThreadUsageFallbackBannerItem } from "./chat/newThreadUsageFallback";
 import {
   CONTINUE_AFTER_FAILURE_PROMPT,
   applicableUsageLimit,
@@ -3057,6 +3058,12 @@ export default function ChatView(props: ChatViewProps) {
     dispatchAllowed: dispatchCapability.allowed,
     snoozeEligibility: usageLimitSnoozeEligibility,
   });
+  const newThreadUsageFallbackBannerItem = useNewThreadUsageFallbackBannerItem({
+    // The web phone tier is frozen: no new banners there.
+    draftId: presentationTier !== "phone" ? draftId : null,
+    activeInstanceId: composerActiveProvider,
+    restoreDefault: setComposerDraftModelSelection,
+  });
   const snoozeBannerItem = useSnoozeBannerItem({
     // The web phone tier is frozen: no new banners there.
     thread: isServerThread && presentationTier !== "phone" ? (activeThreadSummary ?? null) : null,
@@ -3066,6 +3073,7 @@ export default function ChatView(props: ChatViewProps) {
   const composerBannerStackItems = useMemo<ComposerBannerStackItem[]>(() => {
     const baseItems = [
       ...(usageLimitBannerItem ? [usageLimitBannerItem] : []),
+      ...(newThreadUsageFallbackBannerItem ? [newThreadUsageFallbackBannerItem] : []),
       ...composerBannerItems,
       ...(snoozeBannerItem ? [snoozeBannerItem] : []),
     ];
@@ -3092,7 +3100,13 @@ export default function ChatView(props: ChatViewProps) {
         },
       },
     ];
-  }, [composerBannerItems, snoozeBannerItem, usageLimitBannerItem, visibleProviderStatusNotice]);
+  }, [
+    composerBannerItems,
+    newThreadUsageFallbackBannerItem,
+    snoozeBannerItem,
+    usageLimitBannerItem,
+    visibleProviderStatusNotice,
+  ]);
 
   useEffect(() => {
     if (routeKind !== "server" || !sourceControlCwd) return;

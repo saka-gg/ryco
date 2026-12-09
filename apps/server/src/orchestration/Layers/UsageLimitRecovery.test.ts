@@ -16,7 +16,11 @@ import {
   type ServerProvider,
   type ThreadUsageLimit,
 } from "@ryco/contracts";
-import { usageLimitIdForTurn, usageLimitResumeIds } from "@ryco/shared/usageLimit";
+import {
+  usageLimitHandoffIds,
+  usageLimitIdForTurn,
+  usageLimitResumeIds,
+} from "@ryco/shared/usageLimit";
 import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -47,7 +51,30 @@ const NOW_MS = Date.parse("2026-10-04T16:00:00.000Z");
 const LIMITED_AT = "2026-10-04T10:00:00.000Z";
 const RESET_AT = "2026-10-04T15:00:00.000Z";
 const claude = ProviderInstanceId.make("claudeAgent");
+const claudeWork = ProviderInstanceId.make("claude-work");
 const codex = ProviderInstanceId.make("codex");
+
+/** A probed, signed-in instance offering the test's models, with usage left unless given. */
+function providerFixture(
+  instanceId: ProviderInstanceId,
+  driver: string,
+  overrides: Record<string, unknown> = {},
+): ServerProvider {
+  return {
+    instanceId,
+    driver: ProviderDriverKind.make(driver),
+    enabled: true,
+    installed: true,
+    status: "ready",
+    availability: "available",
+    auth: { status: "authenticated" },
+    models: [
+      { slug: "claude-sonnet-4-5", name: "Sonnet" },
+      { slug: "gpt-5.4", name: "GPT" },
+    ],
+    ...overrides,
+  } as unknown as ServerProvider;
+}
 
 function limitFor(threadId: string, overrides: Partial<ThreadUsageLimit> = {}): ThreadUsageLimit {
   return {
@@ -104,7 +131,10 @@ const plan = (
   options: {
     readonly autoResume?: boolean;
     readonly snooze?: boolean;
+    readonly handOff?: boolean;
     readonly enabled?: ReadonlyArray<ProviderInstanceId>;
+    readonly providers?: ReadonlyArray<ServerProvider>;
+    readonly limitedInstanceIds?: ReadonlyArray<string>;
     readonly attempted?: ReadonlyArray<string>;
     readonly nowMs?: number;
   } = {},
@@ -114,8 +144,11 @@ const plan = (
     settings: {
       autoResumeLimitedThreads: options.autoResume ?? true,
       snoozeLimitedThreads: options.snooze ?? false,
+      handOffLimitedThreads: options.handOff ?? false,
     },
     enabledInstanceIds: new Set(options.enabled ?? [claude]),
+    providers: options.providers ?? [],
+    limitedInstanceIds: new Set(options.limitedInstanceIds ?? []),
     attempted: new Set(options.attempted ?? []),
     nowMs: options.nowMs ?? NOW_MS,
   });
@@ -168,7 +201,7 @@ describe("planUsageLimitRecovery", () => {
       snooze: true,
       autoResume: false,
       nowMs: beforeReset,
-    });
+    }).filter((planned) => planned.kind !== "fill-reset");
     expect(action).toEqual({
       kind: "snooze",
       threadId: "thread-a",
@@ -180,7 +213,11 @@ describe("planUsageLimitRecovery", () => {
       },
     });
     const snoozed = candidate(shell("thread-a", { snoozedUntil: RESET_AT }));
-    expect(plan([snoozed], { snooze: true, autoResume: false, nowMs: beforeReset })).toEqual([]);
+    expect(
+      plan([snoozed], { snooze: true, autoResume: false, nowMs: beforeReset }).filter(
+        (planned) => planned.kind !== "fill-reset",
+      ),
+    ).toEqual([]);
   });
 
   it("plans the reset lookup once per limit", () => {
@@ -197,6 +234,21 @@ describe("planUsageLimitRecovery", () => {
     ).toEqual([]);
   });
 
+  it("re-reads usage once for a new limit whose reset is known", () => {
+    const nowMs = Date.parse(LIMITED_AT) + 60_000;
+    const limited = candidate(shell("thread-a"));
+    expect(plan([limited], { nowMs, autoResume: false })).toEqual([
+      { kind: "fill-reset", threadId: "thread-a", limit: limitFor("thread-a") },
+    ]);
+    expect(
+      plan([limited], {
+        nowMs,
+        autoResume: false,
+        attempted: [`usage-limit-reset:${limitFor("thread-a").limitId}`],
+      }),
+    ).toEqual([]);
+  });
+
   it("skips terminal delegated children, disabled instances and other instances", () => {
     expect(plan([candidate(shell("thread-a"), true)])).toEqual([]);
     expect(plan([candidate(shell("thread-a"))], { enabled: [codex] })).toEqual([]);
@@ -204,6 +256,102 @@ describe("planUsageLimitRecovery", () => {
       plan([
         candidate(shell("thread-a", { modelSelection: { instanceId: codex, model: "gpt-5.4" } })),
       ]),
+    ).toEqual([]);
+  });
+});
+
+describe("account handoff", () => {
+  // The limit is ten minutes old and resets in two hours.
+  const nowMs = Date.parse(LIMITED_AT) + 10 * 60_000;
+  const recent = (id: string, overrides: Partial<OrchestrationThreadShell> = {}) =>
+    candidate(
+      shell(id, {
+        usageLimit: limitFor(id, { resetAt: "2026-10-04T12:00:00.000Z" }),
+        ...overrides,
+      }),
+    );
+  const handoffPlan = (
+    candidates: ReadonlyArray<UsageLimitRecoveryCandidate>,
+    options: Parameters<typeof plan>[1] = {},
+  ) =>
+    plan(candidates, {
+      nowMs,
+      handOff: true,
+      autoResume: false,
+      attempted: [`usage-limit-reset:${limitFor("thread-a").limitId}`],
+      providers: [
+        providerFixture(claude, "claudeAgent"),
+        providerFixture(codex, "codex"),
+        providerFixture(claudeWork, "claudeAgent"),
+      ],
+      ...options,
+    });
+
+  it("continues the thread on another account of its driver, with the same model", () => {
+    const actions = handoffPlan([recent("thread-a")]);
+    expect(actions.map((action) => action.kind)).toEqual(["handoff"]);
+    const [action] = actions;
+    if (action?.kind !== "handoff") return;
+    const ids = usageLimitHandoffIds(limitFor("thread-a").limitId);
+    expect(action.command).toMatchObject({
+      type: "thread.turn.start",
+      commandId: ids.commandId,
+      message: { messageId: ids.messageId, text: "Continue where you left off." },
+      modelSelection: { instanceId: claudeWork, model: "claude-sonnet-4-5", options: [] },
+      usageLimitResumeGuard: {
+        limitId: limitFor("thread-a").limitId,
+        origin: "auto",
+        handoffInstanceId: claudeWork,
+      },
+      keepBackgroundWork: true,
+    });
+  });
+
+  it("never moves a thread to another driver", () => {
+    expect(
+      handoffPlan([recent("thread-a")], {
+        providers: [providerFixture(claude, "claudeAgent"), providerFixture(codex, "codex")],
+      }),
+    ).toEqual([]);
+  });
+
+  it("skips accounts out of usage, not ready, or without the model", () => {
+    const resetsAt = Math.floor(nowMs / 1000) + 3_600;
+    const candidates = [
+      providerFixture(ProviderInstanceId.make("claude-full"), "claudeAgent", {
+        rateLimits: { primary: { usedPercent: 100, resetsAt }, stale: true },
+      }),
+      providerFixture(ProviderInstanceId.make("claude-out"), "claudeAgent", {
+        auth: { status: "unauthenticated" },
+      }),
+      providerFixture(ProviderInstanceId.make("claude-other-model"), "claudeAgent", {
+        models: [{ slug: "claude-opus-4-1", name: "Opus" }],
+      }),
+    ];
+    expect(handoffPlan([recent("thread-a")], { providers: candidates })).toEqual([]);
+    const [action] = handoffPlan([recent("thread-a")], {
+      providers: [...candidates, providerFixture(claudeWork, "claudeAgent")],
+    });
+    expect(action?.kind === "handoff" ? action.command.modelSelection?.instanceId : null).toBe(
+      claudeWork,
+    );
+  });
+
+  it("never hands back to an account that stopped a thread before", () => {
+    expect(handoffPlan([recent("thread-a")], { limitedInstanceIds: [claudeWork] })).toEqual([]);
+  });
+
+  it("follows the setting and leaves old limits, busy threads and settled handoffs alone", () => {
+    expect(handoffPlan([recent("thread-a")], { handOff: false })).toEqual([]);
+    expect(handoffPlan([recent("thread-a")], { nowMs: nowMs + 2 * 3_600_000 })).toEqual([]);
+    expect(handoffPlan([recent("thread-a", { hasPendingApprovals: true })])).toEqual([]);
+    expect(
+      handoffPlan([recent("thread-a")], {
+        attempted: [
+          `usage-limit-reset:${limitFor("thread-a").limitId}`,
+          usageLimitHandoffIds(limitFor("thread-a").limitId).commandId,
+        ],
+      }),
     ).toEqual([]);
   });
 });
@@ -222,7 +370,11 @@ function fakeDeps(
     listLimitedThreadIds: () => Effect.succeed([thread.id]),
     getThreadShell: () => Effect.succeed(Option.some(thread)),
     getDelegatedReturnStatus: () => Effect.succeed(undefined),
-    getSettings: Effect.succeed({ autoResumeLimitedThreads: true, snoozeLimitedThreads: false }),
+    getSettings: Effect.succeed({
+      autoResumeLimitedThreads: true,
+      snoozeLimitedThreads: false,
+      handOffLimitedThreads: false,
+    }),
     getProviders: Effect.succeed([
       { instanceId: claude, enabled: true } as unknown as ServerProvider,
     ]),
@@ -248,7 +400,11 @@ describe("nextUsageLimitSweepDelayMs", () => {
   ) =>
     nextUsageLimitSweepDelayMs({
       candidates,
-      settings: { autoResumeLimitedThreads: options.autoResume ?? true },
+      settings: {
+        autoResumeLimitedThreads: options.autoResume ?? true,
+        handOffLimitedThreads: false,
+      },
+      providers: [],
       enabledInstanceIds: new Set([claude]),
       retrying: options.retrying ?? false,
       nowMs: options.nowMs ?? NOW_MS,
@@ -344,7 +500,11 @@ describe("makeUsageLimitRecovery", () => {
           settingsReads += 1;
           return settingsReads === 1
             ? Effect.die(new Error("boom"))
-            : Effect.succeed({ autoResumeLimitedThreads: true, snoozeLimitedThreads: false });
+            : Effect.succeed({
+                autoResumeLimitedThreads: true,
+                snoozeLimitedThreads: false,
+                handOffLimitedThreads: false,
+              });
         }),
         apply: () => {
           applied += 1;
@@ -442,7 +602,13 @@ describe("usage-limit recovery against the engine", () => {
       createdAt: at(-3 * hour),
     });
 
-    async function seedLimited(id: string) {
+    async function seedLimited(
+      id: string,
+      timing: { readonly limitedAgoMs: number; readonly resetInMs: number } = {
+        limitedAgoMs: 2 * hour,
+        resetInMs: -hour,
+      },
+    ) {
       const threadId = ThreadId.make(id);
       const turnId = TurnId.make(`${id}-turn`);
       const session = {
@@ -508,8 +674,8 @@ describe("usage-limit recovery against the engine", () => {
           providerInstanceId: claude,
           turnId,
           message: "Claude usage limit reached.",
-          resetAt: at(-hour),
-          createdAt: at(-2 * hour),
+          resetAt: at(timing.resetInMs),
+          createdAt: at(-timing.limitedAgoMs),
         },
       ];
       for (const command of commands) await dispatch(command);
@@ -519,13 +685,19 @@ describe("usage-limit recovery against the engine", () => {
     const applied: string[] = [];
     const deps = (
       beforeApply: (command: ClientOrchestrationCommand) => Promise<void> = async () => {},
+      handOff = false,
     ): UsageLimitRecoveryDeps<unknown> => ({
       listLimitedThreadIds: () => threads.listUsageLimitedThreadIds(),
       getThreadShell: (threadId) => snapshots.getThreadShellById(threadId),
       getDelegatedReturnStatus: () => Effect.succeed(undefined),
-      getSettings: Effect.succeed({ autoResumeLimitedThreads: true, snoozeLimitedThreads: false }),
+      getSettings: Effect.succeed({
+        autoResumeLimitedThreads: true,
+        snoozeLimitedThreads: false,
+        handOffLimitedThreads: handOff,
+      }),
       getProviders: Effect.succeed([
-        { instanceId: claude, enabled: true } as unknown as ServerProvider,
+        providerFixture(claude, "claudeAgent"),
+        providerFixture(claudeWork, "claudeAgent"),
       ]),
       refreshInstance: () => Effect.succeed([]),
       apply: (command) =>
@@ -550,7 +722,20 @@ describe("usage-limit recovery against the engine", () => {
     };
     const readShell = async (threadId: ThreadId) =>
       Option.getOrUndefined(await runtime.runPromise(snapshots.getThreadShellById(threadId)));
-    return { runtime, dispatch, seedLimited, deps, sweep, applied, readShell, at };
+    const readThread = async (threadId: ThreadId) =>
+      Option.getOrUndefined(await runtime.runPromise(snapshots.getThreadDetailById(threadId)));
+    return {
+      runtime,
+      dispatch,
+      seedLimited,
+      deps,
+      sweep,
+      applied,
+      readShell,
+      readThread,
+      at,
+      hour,
+    };
   }
 
   it("marks a resume rejected by an interleaved user send as attempted", async () => {
@@ -613,6 +798,29 @@ describe("usage-limit recovery against the engine", () => {
       expect((await system.readShell(settled))?.usageLimit?.limitId).toBe(
         usageLimitIdForTurn(settled, `${settled}-turn`),
       );
+    } finally {
+      await system.runtime.dispose();
+    }
+  });
+
+  it("hands a fresh limit to another account through a usage-limit context handoff", async () => {
+    const system = await createSystem();
+    try {
+      const threadId = await system.seedLimited("thread-handoff", {
+        limitedAgoMs: 5 * 60_000,
+        resetInMs: 2 * system.hour,
+      });
+      await system.sweep(system.deps(undefined, true), 2);
+      expect(system.applied).toEqual([`thread.turn.start:${threadId}`]);
+      const thread = await system.readThread(threadId);
+      expect(thread?.usageLimit ?? null).toBeNull();
+      const handoff = thread?.activities.find((activity) => activity.kind === "context-handoff");
+      expect(handoff?.payload).toMatchObject({
+        reason: "usage-limit",
+        status: "requested",
+        sourceSelection: { instanceId: claude },
+        targetSelection: { instanceId: claudeWork, model: "claude-sonnet-4-5" },
+      });
     } finally {
       await system.runtime.dispose();
     }

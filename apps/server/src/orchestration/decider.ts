@@ -2389,9 +2389,14 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         });
       }
       // At most one guarded resume per limit: every accepted turn start clears the
-      // limit in this same decision, so a second resume finds it gone.
+      // limit in this same decision, so a second resume finds it gone. A plain resume runs on
+      // the limited instance; an account handoff (`handoffInstanceId`) runs on exactly the
+      // instance it names, which must be another one. Both builders only name an instance of
+      // the limited driver (`findUsageFallbackAccount`).
       const usageLimitGuard = command.usageLimitResumeGuard;
       const currentUsageLimit = targetThread.usageLimit ?? null;
+      const usageLimitResumeInstanceId = (command.modelSelection ?? targetThread.modelSelection)
+        .instanceId;
       if (
         usageLimitGuard &&
         (currentUsageLimit === null ||
@@ -2400,8 +2405,12 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
           targetThread.session?.status === "running" ||
           targetThread.session?.status === "starting" ||
           targetThread.latestTurn?.state === "running" ||
-          (command.modelSelection ?? targetThread.modelSelection).instanceId !==
-            currentUsageLimit.providerInstanceId)
+          (usageLimitGuard.handoffInstanceId === undefined
+            ? usageLimitResumeInstanceId !== currentUsageLimit.providerInstanceId
+            : // A handoff leaves the limited instance: the thread must still be on it.
+              targetThread.modelSelection.instanceId !== currentUsageLimit.providerInstanceId ||
+              usageLimitGuard.handoffInstanceId === currentUsageLimit.providerInstanceId ||
+              usageLimitResumeInstanceId !== usageLimitGuard.handoffInstanceId))
       ) {
         return yield* new OrchestrationCommandInvariantError({
           commandType: command.type,
@@ -2597,7 +2606,11 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
                   schemaVersion: 1,
                   handoffId,
                   mode: "full-context-fresh-session",
-                  reason: forkHandoffPending ? "fork" : "model-change",
+                  reason: forkHandoffPending
+                    ? "fork"
+                    : usageLimitGuard?.handoffInstanceId !== undefined
+                      ? "usage-limit"
+                      : "model-change",
                   status: "requested",
                   targetMessageId: command.message.messageId,
                   sourceSelection: targetThread.modelSelection,
@@ -2696,8 +2709,11 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         reason: "turn-started",
         occurredAt: command.createdAt,
       });
+      // An account handoff explains itself with its `usage-limit` context handoff divider.
       const autoResumedActivity: PlannedOrchestrationEvent | null =
-        usageLimitGuard?.origin === "auto" && currentUsageLimit !== null
+        usageLimitGuard?.origin === "auto" &&
+        usageLimitGuard.handoffInstanceId === undefined &&
+        currentUsageLimit !== null
           ? {
               ...withEventBase({
                 aggregateKind: "thread",

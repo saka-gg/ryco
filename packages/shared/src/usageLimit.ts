@@ -16,6 +16,12 @@ export const USAGE_LIMIT_RESUME_GRACE_MS = 30_000;
 export const USAGE_LIMIT_HOLD_RELEASE_MS = 2 * 60_000;
 /** A worker that comes back later than this after the reset leaves the thread alone. */
 export const USAGE_LIMIT_AUTO_RESUME_MAX_LATENESS_MS = 24 * 3_600_000;
+/**
+ * The server hands a limited thread to another account only this long after the limit: long
+ * enough to wait out a busy thread or an account that is still starting, short enough that turning
+ * the setting on (or updating the node) never moves threads that stopped long ago.
+ */
+export const USAGE_LIMIT_HANDOFF_WINDOW_MS = 60 * 60_000;
 
 export function usageLimitIdForTurn(threadId: ThreadId | string, turnId: TurnId | string): string {
   return `usage-limit:${threadId}:${turnId}`;
@@ -24,6 +30,18 @@ export function usageLimitIdForTurn(threadId: ThreadId | string, turnId: TurnId 
 /** Ingestion's record command; duplicates of the same limit dedupe on the engine receipt. */
 export function usageLimitRecordCommandId(limitId: string): CommandId {
   return CommandId.make(`usage-limit-record:${limitId}`);
+}
+
+/**
+ * One identity for the banner's "Continue on <account>" and the worker's automatic account
+ * handoff of the same limit, so a click and the worker converge on one turn.
+ */
+export function usageLimitHandoffIds(limitId: string): {
+  readonly commandId: CommandId;
+  readonly messageId: MessageId;
+} {
+  const id = `usage-limit-handoff:${limitId}`;
+  return { commandId: CommandId.make(id), messageId: MessageId.make(id) };
 }
 
 /** Fills an unknown `resetAt` once per limit. */
@@ -124,6 +142,14 @@ export interface UsageLimitAutoResumeThread extends UsageLimitThreadInput {
   readonly latestTurn?: { readonly state: string } | null | undefined;
 }
 
+/** Why a limited thread cannot take a server-started turn right now. */
+export type UsageLimitThreadStateBlocker =
+  | "archived"
+  | "settled"
+  | "snoozed"
+  | "pending-request"
+  | "busy";
+
 export type UsageLimitAutoResumeBlocker =
   | "not-limited"
   | "instance-mismatch"
@@ -132,11 +158,28 @@ export type UsageLimitAutoResumeBlocker =
   | "reset-stale"
   | "before-reset"
   | "too-late"
-  | "archived"
-  | "settled"
-  | "snoozed"
-  | "pending-request"
-  | "busy";
+  | UsageLimitThreadStateBlocker;
+
+/** The thread-state part every server-started usage-limit turn (resume, handoff) checks. */
+export function usageLimitThreadStateBlocker(
+  thread: UsageLimitAutoResumeThread,
+  nowMs: number,
+): UsageLimitThreadStateBlocker | null {
+  if ((thread.archivedAt ?? null) !== null || (thread.deletedAt ?? null) !== null) {
+    return "archived";
+  }
+  if (thread.settledOverride === "settled") return "settled";
+  const snoozedUntilMs = parseIso(thread.snoozedUntil);
+  if (snoozedUntilMs !== null && snoozedUntilMs > nowMs) return "snoozed";
+  if (thread.hasPendingApprovals === true || thread.hasPendingUserInput === true) {
+    return "pending-request";
+  }
+  const status = thread.session?.status;
+  if (status === "running" || status === "starting" || thread.latestTurn?.state === "running") {
+    return "busy";
+  }
+  return null;
+}
 
 /** Server worker eligibility for an automatic resume; null = resume now. */
 export function usageLimitAutoResumeBlocker(input: {
@@ -154,18 +197,34 @@ export function usageLimitAutoResumeBlocker(input: {
   if (!isUsageLimitResetFresh(limit)) return "reset-stale";
   if (nowMs < resetMs + USAGE_LIMIT_RESUME_GRACE_MS) return "before-reset";
   if (nowMs - resetMs > USAGE_LIMIT_AUTO_RESUME_MAX_LATENESS_MS) return "too-late";
-  if ((thread.archivedAt ?? null) !== null || (thread.deletedAt ?? null) !== null) {
-    return "archived";
-  }
-  if (thread.settledOverride === "settled") return "settled";
-  const snoozedUntilMs = parseIso(thread.snoozedUntil);
-  if (snoozedUntilMs !== null && snoozedUntilMs > nowMs) return "snoozed";
-  if (thread.hasPendingApprovals === true || thread.hasPendingUserInput === true) {
-    return "pending-request";
-  }
-  const status = thread.session?.status;
-  if (status === "running" || status === "starting" || thread.latestTurn?.state === "running") {
-    return "busy";
-  }
-  return null;
+  return usageLimitThreadStateBlocker(thread, nowMs);
+}
+
+export type UsageLimitHandoffBlocker =
+  | "not-limited"
+  | "instance-mismatch"
+  | "disabled"
+  | "reset-passed"
+  | "too-late"
+  | UsageLimitThreadStateBlocker;
+
+/**
+ * Server worker eligibility for an automatic account handoff (`handOffLimitedThreads`); null =
+ * hand off now, when another account can take the thread. Only while the limit still holds and
+ * within `USAGE_LIMIT_HANDOFF_WINDOW_MS` of it.
+ */
+export function usageLimitHandoffBlocker(input: {
+  readonly thread: UsageLimitAutoResumeThread;
+  readonly nodeSetting: boolean;
+  readonly nowMs: number;
+}): UsageLimitHandoffBlocker | null {
+  const { thread, nowMs } = input;
+  const limit = thread.usageLimit ?? null;
+  if (limit === null) return "not-limited";
+  if (applicableUsageLimit(thread) === null) return "instance-mismatch";
+  if (!input.nodeSetting) return "disabled";
+  if (usageLimitPhase(limit, nowMs) === "reset") return "reset-passed";
+  const limitedMs = parseIso(limit.limitedAt);
+  if (limitedMs === null || nowMs - limitedMs > USAGE_LIMIT_HANDOFF_WINDOW_MS) return "too-late";
+  return usageLimitThreadStateBlocker(thread, nowMs);
 }
