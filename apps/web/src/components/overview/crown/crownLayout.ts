@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 
 /**
  * Crown geometry and timing, mirrored from the approved prototype
- * (output/overview-concepts/rail-island.html, "Crown"). The sizes the
+ * (output/overview-concepts/rail-island.html in git history, "Crown"). The sizes the
  * stylesheet shares with the TypeScript geometry reach CSS through
  * {@link CROWN_GEOMETRY_STYLE}, so this module is their single source.
  */

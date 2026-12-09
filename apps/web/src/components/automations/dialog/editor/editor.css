@@ -1,5 +1,5 @@
 /*
- * The schedule editor (the lab's direction C, `.docs/automations-lab/dir-c.css`
+ * The schedule editor (the lab's direction C, `.docs/automations-lab/dir-c.css`, now in git history
  * "editor" and "popovers") in the app's tokens. Prefixed `ae-`. Inside the
  * dialog it reads the dialog's `--ad-*` tokens; its popovers are portaled, so
  * they use the app's tokens directly.
