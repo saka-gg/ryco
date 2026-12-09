@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@ryco/contracts";
+import type { EnvironmentId, SidebarProjectGroupingMode } from "@ryco/contracts";
 import type {
   Project,
   SidebarThreadOrStub,
@@ -13,8 +13,7 @@ import {
 import {
   deriveLogicalProjectKey,
   deriveProjectGroupLabel,
-  type ProjectGroupingMode,
-} from "../lib/logicalProject";
+} from "@ryco/client-runtime/state/workspace";
 
 // Pure home grouping (§3-2). Kept free of react / the zustand store / platform KV
 // so it stays node-testable (those pull in expo-sqlite / react-native which cannot
@@ -40,7 +39,7 @@ function projectRefKey(environmentId: EnvironmentId, projectId: string): string 
 
 export function resolveHomeGroupingMode(
   projectGroupingEnabled: boolean | undefined,
-): ProjectGroupingMode {
+): SidebarProjectGroupingMode {
   // Upstream: undefined -> "repository", false -> "separate".
   return projectGroupingEnabled === false ? "separate" : "repository";
 }
@@ -53,7 +52,7 @@ export function buildHomeThreadGroups(input: {
   readonly projects: ReadonlyArray<Project>;
   /** Archived threads, stubs among them, are left out. */
   readonly threads: ReadonlyArray<SidebarThreadOrStub>;
-  readonly groupingMode: ProjectGroupingMode;
+  readonly groupingMode: SidebarProjectGroupingMode;
 }): ReadonlyArray<HomeThreadGroup> {
   const projectByRef = new Map<string, Project>();
   for (const project of input.projects) {

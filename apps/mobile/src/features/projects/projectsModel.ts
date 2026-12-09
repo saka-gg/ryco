@@ -6,15 +6,19 @@ import {
   type SidebarThreadSummary,
   type SidebarWorktreeSummary,
 } from "@ryco/client-runtime/state/threads";
-import type { EnvironmentId, NodeSessionRole, ProjectId } from "@ryco/contracts";
+import type {
+  EnvironmentId,
+  NodeSessionRole,
+  ProjectId,
+  SidebarProjectGroupingMode,
+} from "@ryco/contracts";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 
 import {
   deriveLogicalProjectKey,
   derivePhysicalProjectKey,
   deriveProjectGroupLabel,
-  type ProjectGroupingMode,
-} from "../../lib/logicalProject";
+} from "@ryco/client-runtime/state/workspace";
 import type { NodeTrust } from "../home/nodeTrustModel";
 
 export interface ProjectEnvironment {
@@ -237,7 +241,7 @@ export function buildProjectRows(input: {
   readonly environments: ReadonlyArray<ProjectEnvironment>;
   readonly nodeScope?: EnvironmentId | null;
   readonly query?: string;
-  readonly groupingMode: ProjectGroupingMode;
+  readonly groupingMode: SidebarProjectGroupingMode;
 }): ReadonlyArray<ProjectListRow> {
   const query = input.query?.trim().toLocaleLowerCase() ?? "";
   const projects = excludeChatProjects(input.projects);
