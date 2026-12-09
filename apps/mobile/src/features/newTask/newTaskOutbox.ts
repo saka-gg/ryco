@@ -233,6 +233,14 @@ export function createNewTaskOutboxPersistence(
  * gate is the message outbox's: the machine is connected and its shell
  * snapshot is current, not a cached one. Returns how many it started.
  */
+/** Whether a launch is waiting for the drain (queued or failed, not being edited). */
+export function hasDrainableNewTaskLaunch(): boolean {
+  return Object.values(useNewTaskLaunchStore.getState().launchesByKey).some(
+    (launch) =>
+      launch.editing !== true && (launch.status === "queued" || launch.status === "failed"),
+  );
+}
+
 export function drainNewTaskOutbox(input: {
   readonly isEnvironmentReady: (environmentId: EnvironmentId) => boolean;
   readonly depsFor: (environmentId: EnvironmentId) => NewTaskLaunchDeps;
