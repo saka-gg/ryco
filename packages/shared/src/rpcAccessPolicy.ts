@@ -156,7 +156,6 @@ export const RPC_ACCESS_POLICY = {
   // Reports a file's existence and content hash wherever projectsReadFile reaches, never its
   // content: the same tier as the read it revalidates.
   [WS_METHODS.projectsSubscribeFileChanges]: "operator",
-  [WS_METHODS.projectsRemove]: "operator",
   [WS_METHODS.projectsSearchEntries]: "operator",
   [WS_METHODS.projectsSearchContent]: "operator",
   [WS_METHODS.projectsStageFileReference]: "operator",
@@ -493,7 +492,6 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.projectsReadFileBinary]: "read",
   [WS_METHODS.projectsReadFileChunk]: "read",
   [WS_METHODS.projectsSubscribeFileChanges]: "read",
-  [WS_METHODS.projectsRemove]: "mutation",
   [WS_METHODS.projectsSearchEntries]: "read",
   [WS_METHODS.projectsSearchContent]: "read",
   [WS_METHODS.projectsStageFileReference]: "mutation",

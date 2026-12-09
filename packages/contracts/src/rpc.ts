@@ -516,7 +516,6 @@ export const WS_METHODS = {
   // Project registry methods
   projectsList: "projects.list",
   projectsAdd: "projects.add",
-  projectsRemove: "projects.remove",
   projectsListEntries: "projects.listEntries",
   projectsSearchEntries: "projects.searchEntries",
   projectsSearchContent: "projects.searchContent",
