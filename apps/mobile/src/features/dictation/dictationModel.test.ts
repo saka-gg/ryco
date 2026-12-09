@@ -13,6 +13,7 @@ import {
   pushDictationLevel,
   dictationLocaleCandidates,
   resolveDictationLocale,
+  dictationElapsedTickDelayMs,
 } from "./dictationModel";
 
 describe("applyDictationResult", () => {
@@ -131,5 +132,15 @@ describe("describeDictationError", () => {
     expect(describeDictationError("no-speech")).toBeNull();
     expect(describeDictationError("not-allowed")?.action).toBe("settings");
     expect(describeDictationError("network")?.message).toContain("never sends your voice");
+  });
+});
+
+describe("dictationElapsedTickDelayMs", () => {
+  it("wakes on the recording's next whole second, so the shown m:ss re-renders once a second", () => {
+    // A 250 ms timer re-rendered the bar four times per shown second.
+    expect(dictationElapsedTickDelayMs(0)).toBe(1000);
+    expect(dictationElapsedTickDelayMs(250)).toBe(750);
+    expect(dictationElapsedTickDelayMs(1999)).toBe(1);
+    expect(dictationElapsedTickDelayMs(2000)).toBe(1000);
   });
 });
