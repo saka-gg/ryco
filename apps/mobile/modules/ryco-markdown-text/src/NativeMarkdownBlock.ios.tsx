@@ -1,7 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Image, ScrollView, Text, useColorScheme, View } from "react-native";
 import type { MarkdownNode } from "react-native-nitro-markdown/headless";
 
+import {
+  codeHighlightDelayMs,
+  highlightForGrownCode,
+  type HighlightedCode,
+  type HighlightedCodeResult,
+} from "./codeHighlightStream";
 import { CopyTextButton } from "./CopyTextButton";
 import { MarkdownTextPrimitive } from "./MarkdownTextPrimitive";
 import {
@@ -12,11 +18,8 @@ import {
 import { NativeMarkdownSelectableText } from "./NativeMarkdownSelectableText.ios";
 import type {
   MarkdownCodeHighlighter,
-  MarkdownHighlightedToken,
   NativeMarkdownTextStyle,
 } from "./SelectableMarkdownText.types";
-
-type HighlightedCode = ReadonlyArray<ReadonlyArray<MarkdownHighlightedToken>>;
 
 const highlightedCodeCache = new Map<string, HighlightedCode>();
 const highlightedCodePromiseCache = new Map<string, Promise<HighlightedCode>>();
@@ -112,6 +115,13 @@ function loadHighlightedCode(
   return promise;
 }
 
+/**
+ * The block's highlighted lines. Text the block first shows highlights at once; text that changed
+ * since (a reply streaming into its open code block) waits until it stands still
+ * (`codeHighlightDelayMs`), showing the earlier highlight for the lines it already completed and
+ * the rest plain meanwhile, so a stream neither restarts the tokenizer every frame nor flickers
+ * between highlighted and plain text.
+ */
 function useHighlightedCode(
   code: string,
   language: string | undefined,
@@ -126,35 +136,44 @@ function useHighlightedCode(
     key,
     tokens: highlightedCodeCache.get(key) ?? null,
   }));
+  const lastResult = useRef<HighlightedCodeResult | null>(null);
+  const firstKey = useRef(key);
 
   useEffect(() => {
     let active = true;
+    const show = (tokens: HighlightedCode | null) => {
+      if (tokens !== null) lastResult.current = { code, language, theme, tokens };
+      setHighlighted({ key, tokens });
+    };
     const cached = highlightedCodeCache.get(key);
     if (cached) {
       cacheHighlightedCode(key, cached);
-      setHighlighted({ key, tokens: cached });
+      show(cached);
       return () => {
         active = false;
       };
     }
 
-    void loadHighlightedCode(code, language, theme, highlightCode)
-      .then((tokens) => {
-        if (active) {
-          setHighlighted({ key, tokens });
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setHighlighted({ key, tokens: null });
-        }
-      });
+    const timer = setTimeout(
+      () => {
+        void loadHighlightedCode(code, language, theme, highlightCode)
+          .then((tokens) => {
+            if (active) show(tokens);
+          })
+          .catch(() => {
+            if (active) show(null);
+          });
+      },
+      codeHighlightDelayMs(key !== firstKey.current),
+    );
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [code, highlightCode, key, language, theme]);
 
-  return highlighted.key === key ? highlighted.tokens : null;
+  if (highlighted.key === key) return highlighted.tokens;
+  return highlightForGrownCode(lastResult.current, code, language, theme);
 }
 
 function HighlightedCodeText(props: {
