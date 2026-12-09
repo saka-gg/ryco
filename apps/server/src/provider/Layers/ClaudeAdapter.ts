@@ -126,6 +126,7 @@ import {
 } from "effect";
 
 import { ServerConfig } from "../../config.ts";
+import { captureClaudeMcpApp, readClaudeRawToolUseResult } from "./ClaudeAdapter.mcpApps.ts";
 import { logOnceEvery } from "../../logOnceEvery.ts";
 import { makeServerQueueMetrics } from "../../observability/QueueMetrics.ts";
 import {
@@ -1952,6 +1953,25 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         });
       }
 
+      // An MCP tool that declares a `ui://` app: the thread shows the app. Only the main
+      // agent's own successful calls in a turn; a subagent's calls stay in its transcript.
+      const mcpApp =
+        !toolResult.isError && !tool.parentToolUseId && context.turnState
+          ? yield* captureClaudeMcpApp({
+              query: context.query,
+              capabilities: context.cliCapabilities,
+              hostServers: Object.keys(context.mcpServers),
+              attachmentsDir: serverConfig.attachmentsDir,
+              threadId: context.session.threadId,
+              toolCallId: tool.itemId,
+              toolName: tool.toolName,
+              toolInput: tool.input,
+              toolResult:
+                (toolResults.length === 1 ? readClaudeRawToolUseResult(message) : undefined) ??
+                toolResult.block.content,
+            })
+          : undefined;
+
       const completedStamp = yield* makeEventStamp();
       yield* offerRuntimeEventForContext(context, {
         type: "item.completed",
@@ -1969,6 +1989,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           ...(tool.agentId ? { agentId: tool.agentId } : {}),
           ...(tool.parentToolUseId ? { parentToolUseId: tool.parentToolUseId } : {}),
           data: toolData,
+          ...(mcpApp ? { mcpApp } : {}),
         },
         providerRefs: nativeProviderRefs(context, {
           providerItemId: tool.itemId,

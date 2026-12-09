@@ -1,4 +1,5 @@
 import { ComputerTurnIntent } from "./computerBeta.ts";
+import { ChatMcpAppMetadata } from "./mcpApp.ts";
 import { ApprovalResponseIdentity } from "./approvalResponses.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -685,6 +686,8 @@ export const ChatFileAttachment = Schema.Struct({
   width: Schema.optional(NonNegativeInt),
   height: Schema.optional(NonNegativeInt),
   htmlRender: Schema.optional(ChatHtmlRenderMetadata),
+  /** An MCP app snapshot (`McpAppSnapshotDocument`), shown as the app it holds. */
+  mcpApp: Schema.optional(ChatMcpAppMetadata),
   handoff: Schema.optional(ChatAttachmentHandoff),
 });
 export type ChatFileAttachment = typeof ChatFileAttachment.Type;

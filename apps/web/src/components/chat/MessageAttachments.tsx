@@ -21,6 +21,8 @@ import { useTheme } from "../../hooks/useTheme";
 import { HtmlRenderCards } from "./HtmlRenderCards";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { readHtmlRenderAttachment } from "./htmlRender.logic";
+import { readMcpAppAttachment } from "./mcpApp.logic";
+import { MCP_APP_DEFAULT_HEIGHT } from "@ryco/shared/mcpApp";
 
 /** Renders an attachment, given a URL to read it from when it has one. */
 export type AttachmentRender = (
@@ -93,6 +95,9 @@ export type AttachmentLoadButton = (state: {
 }) => ReactNode;
 
 /** Every image read over a connection: its preview, the original once opened, kept for the session. */
+// An MCP app's host is its own chunk: most threads never show one.
+const McpAppFrame = preloadableLazy(() => import("./McpAppFrame").then((module) => module.default));
+
 const HostedImageAttachment = preloadableLazy(() =>
   import("./HostedImageAttachment").then((module) => module.default),
 );
@@ -187,11 +192,23 @@ export const MessageAttachments = memo(function MessageAttachments(
         return render === undefined ? [] : [render];
       })
     : [];
+  // An MCP app shows as the app on an assistant message of the thread showing
+  // it; anywhere else (a user message, no message to read it through) its
+  // snapshot stays a plain file row.
+  const apps =
+    canShowRenders && props.variant !== "user"
+      ? props.attachments.flatMap((attachment) => {
+          const app = readMcpAppAttachment(attachment);
+          return app === undefined ? [] : [app];
+        })
+      : [];
   const files =
-    renders.length === 0
+    renders.length === 0 && apps.length === 0
       ? props.attachments
       : props.attachments.filter(
-          (attachment) => readHtmlRenderAttachment(attachment) === undefined,
+          (attachment) =>
+            readHtmlRenderAttachment(attachment) === undefined &&
+            (apps.length === 0 || readMcpAppAttachment(attachment) === undefined),
         );
   const { resolvedTheme } = useTheme();
   const { environmentId, messageId } = props;
@@ -222,6 +239,28 @@ export const MessageAttachments = memo(function MessageAttachments(
                 canHtmlRenderSendFromMessage({ role: props.messageRole }, attachment)
               }
             />
+          ))}
+        </div>
+      ) : null}
+      {apps.length > 0 ? (
+        <div className="my-2 flex w-full flex-col gap-2">
+          {apps.map((attachment) => (
+            <Suspense
+              key={`${props.environmentId}:${props.threadId}:${props.messageId}:${attachment.id}`}
+              fallback={<div style={{ height: MCP_APP_DEFAULT_HEIGHT }} />}
+            >
+              <McpAppFrame
+                key={`${props.environmentId}:${props.threadId}:${props.messageId}:${attachment.id}`}
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                messageId={props.messageId}
+                attachment={attachment}
+                canSendMessages={
+                  props.messageRole !== undefined &&
+                  canHtmlRenderSendFromMessage({ role: props.messageRole }, attachment)
+                }
+              />
+            </Suspense>
           ))}
         </div>
       ) : null}

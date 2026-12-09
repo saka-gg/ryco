@@ -81,10 +81,17 @@ export function useHtmlRenderSource(input: {
   readonly threadId: ThreadId | undefined;
   readonly messageId: MessageId | undefined;
   readonly attachment: { readonly id: string; readonly sizeBytes: number };
+  /**
+   * `text` reads the attachment as UTF-8 text as stored (an MCP app's
+   * snapshot), without an HTML render's bootstrap upgrade.
+   */
+  readonly format?: "html-render" | "text";
 }): HtmlRenderSource {
   const { environmentId, threadId, messageId } = input;
   const { id: attachmentId, sizeBytes } = input.attachment;
-  const key = sourceKey({ environmentId, threadId, messageId, attachmentId });
+  const raw = input.format === "text";
+  const baseKey = sourceKey({ environmentId, threadId, messageId, attachmentId });
+  const key = baseKey === null ? null : raw ? `${baseKey}:text` : baseKey;
   const identity = `${key}:${sizeBytes}`;
   const [stored, setState] = useState<SourceState>(() => initialSourceState(identity, key));
   const state = stored.identity === identity ? stored : initialSourceState(identity, key);
@@ -120,9 +127,8 @@ export function useHtmlRenderSource(input: {
       (bytes) => {
         if (controller.signal.aborted) return;
         // Upgraded once per read; the cache keeps the upgraded page.
-        const html = upgradeHtmlRenderBootstrap(
-          new TextDecoder("utf-8", { fatal: false }).decode(bytes),
-        );
+        const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+        const html = raw ? text : upgradeHtmlRenderBootstrap(text);
         rememberSource(key, html);
         setState({ identity, html });
       },
@@ -147,6 +153,7 @@ export function useHtmlRenderSource(input: {
     key,
     loading,
     messageId,
+    raw,
     sizeBytes,
     threadId,
   ]);

@@ -74,6 +74,10 @@
       "types": "./src/htmlRenderZoom.ts",
       "import": "./src/htmlRenderZoom.ts"
     },
+    "./mcpApp": {
+      "types": "./src/mcpApp.ts",
+      "import": "./src/mcpApp.ts"
+    },
     "./htmlRenderToolPresentation": {
       "types": "./src/htmlRenderToolPresentation.ts",
       "import": "./src/htmlRenderToolPresentation.ts"
