@@ -49,6 +49,7 @@ only see that a value is stored. Removing the server deletes it.
 | Cursor, ACP       | per session; URL servers only if the agent supports them | not supported                  |
 | OpenCode          | not supported                                            | not supported                  |
 | Grok, Antigravity | not supported                                            | not supported                  |
+| Devin, Pi         | not supported                                            | not supported                  |
 
 OpenCode reads its MCP servers and skills from a configuration shared by every session in a
 directory. Adding one thread's servers there would give them to the other threads too, so Ryco

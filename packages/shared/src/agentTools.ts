@@ -275,6 +275,8 @@ export const AGENT_TOOLS_DRIVER_SUPPORT: ReadonlyArray<AgentToolsDriverSupport> 
   ),
   unsupported("grok", "Grok has no per-session MCP or skill configuration."),
   unsupported("antigravity", "Antigravity has no per-session MCP or skill configuration."),
+  unsupported("devin", "Ryco does not pass MCP servers or skill switches to Devin sessions yet."),
+  unsupported("pi", "Pi has no per-session MCP or skill configuration Ryco can use."),
 ];
 
 export function agentToolsSupportForDriver(driver: string): AgentToolsDriverSupport {
