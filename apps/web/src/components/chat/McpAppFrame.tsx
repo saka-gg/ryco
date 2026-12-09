@@ -237,10 +237,14 @@ function McpAppDocument(props: {
   const bridgeRef = useRef<McpAppBridge | null>(null);
   const deliveredRef = useRef(false);
   const [loaded, setLoaded] = useState(false);
-  // Fixed for the frame's lifetime: a new document would need a new frame.
+  // Fixed for the frame's lifetime: a new document would need a new frame. The bridge binds
+  // once per frame with the props as they were at mount.
   const [initial] = useState(() => {
     const proof = crypto.randomUUID();
     return {
+      snapshot: props.snapshot,
+      app: props.app,
+      canSendMessages: props.canSendMessages,
       proof,
       html: prepareMcpAppDocument(props.snapshot.html, {
         csp: props.app.csp,
@@ -266,9 +270,9 @@ function McpAppDocument(props: {
   // The frame document asks for the app as it loads, before its `load`
   // event, so the listener is in from the commit that inserts the frame. It
   // binds once per frame (the frame is remounted for a new document), so its
-  // props are read as they were at mount.
+  // props are read as they were at mount (`initial`).
   useLayoutEffect(() => {
-    const { snapshot, app } = props;
+    const { snapshot, app } = initial;
     let port: MessagePort | null = null;
     let stopped = false;
     let checks = 0;
@@ -300,7 +304,7 @@ function McpAppDocument(props: {
       csp: app.csp,
       hostVersion: APP_VERSION,
       hostContext: () => readHostContext(),
-      canSendMessages: props.canSendMessages,
+      canSendMessages: initial.canSendMessages,
       send: sendToApp,
       onContentHeight: (height) => reportHeight(height),
       onOpenLink: (request) =>
@@ -316,7 +320,8 @@ function McpAppDocument(props: {
     const confirm = () =>
       new Promise<boolean>((resolve) => {
         if (port === null || stopped) return resolve(false);
-        const id = ++checks;
+        checks += 1;
+        const id = checks;
         pending.set(id, resolve);
         port.postMessage({ alive: id });
         setTimeout(() => {
@@ -370,8 +375,7 @@ function McpAppDocument(props: {
       gate.dispose();
       release();
     };
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- bound once per frame, see above
-  }, []);
+  }, [initial]);
 
   // A later theme or column width reaches an initialized app as a context change.
   const { appearance } = theme;
