@@ -16,9 +16,10 @@ import {
   limitUnicode,
   normalizeCliError,
   sanitizeThreadTitle,
+  sanitizeThreadTitleResult,
   sanitizeWorkspaceChangesSummary,
 } from "./TextGenerationUtils.ts";
-import { TextGenerationError } from "@ryco/contracts";
+import { DEFAULT_THREAD_TITLE_MAX_WORDS, TextGenerationError } from "@ryco/contracts";
 
 describe("buildCommitMessagePrompt", () => {
   it("includes staged patch and summary in the prompt", () => {
@@ -431,6 +432,27 @@ describe("buildThreadTitlePrompt", () => {
     expect(result.prompt).not.toContain("Attachment metadata:");
   });
 
+  it("asks for the chosen word limit", () => {
+    const standard = buildThreadTitlePrompt({ message: "Fix login" }).prompt;
+    expect(standard).toContain("Keep it short and specific (3-6 words).");
+    expect(standard).toContain("Never use more than 6 words.");
+
+    const eight = buildThreadTitlePrompt({ message: "Fix login", maxWords: 8 }).prompt;
+    expect(eight).toContain("Keep it short and specific (3-8 words).");
+    expect(eight).toContain("Never use more than 8 words.");
+    expect(eight).not.toContain("3-6 words");
+
+    const three = buildThreadTitlePrompt({
+      message: "Fix login",
+      maxWords: 3,
+      includeBranch: true,
+    }).prompt;
+    expect(three).toContain("Keep it short and specific (at most 3 words).");
+    expect(three).toContain("Never use more than 3 words.");
+    // The branch keeps its own length rule.
+    expect(three).toContain("2-6 plain words");
+  });
+
   it("includes attachment metadata when attachments are provided", () => {
     const result = buildThreadTitlePrompt({
       message: "Name this thread from the screenshot",
@@ -457,8 +479,36 @@ describe("sanitizeThreadTitle", () => {
     expect(
       sanitizeThreadTitle(
         '  "Reconnect failures after restart because the session state does not recover"  ',
+        8,
       ),
     ).toBe("Reconnect failures after restart because the se...");
+  });
+
+  it("cuts a generated title to the word limit", () => {
+    const raw = "Fix the spinner after a restore on Safari iOS";
+    expect(sanitizeThreadTitle(raw, 3)).toBe("Fix the spinner");
+    expect(sanitizeThreadTitle(raw, 6)).toBe("Fix the spinner after a restore");
+    expect(sanitizeThreadTitle(raw, 8)).toBe("Fix the spinner after a restore on Safari");
+    // Without a limit, the setting's default applies.
+    expect(sanitizeThreadTitle(raw)).toBe(sanitizeThreadTitle(raw, DEFAULT_THREAD_TITLE_MAX_WORDS));
+    expect(DEFAULT_THREAD_TITLE_MAX_WORDS).toBe(6);
+  });
+
+  it("never ends a cut title on a separator", () => {
+    expect(sanitizeThreadTitle("Login redirect - Safari only fix", 3)).toBe("Login redirect");
+    expect(sanitizeThreadTitle("Docs, tests, and cleanup", 2)).toBe("Docs, tests");
+    expect(sanitizeThreadTitle("Short title", 3)).toBe("Short title");
+  });
+
+  it("applies the limit from the title input", () => {
+    const combined = { title: "Add dark mode toggle to settings page", branch: "feat/dark-mode" };
+    expect(sanitizeThreadTitleResult(combined, { maxWords: 4 })).toEqual({
+      title: "Add dark mode toggle",
+      branch: "feat/dark-mode",
+    });
+    expect(sanitizeThreadTitleResult({ title: "Add dark mode toggle" }, {})).toEqual({
+      title: "Add dark mode toggle",
+    });
   });
 });
 

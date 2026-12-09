@@ -35,6 +35,7 @@ import { DeviceAutoShowFloatingSetting } from "./DeviceAutoShowFloatingSetting";
 import { ProjectDefaultsSection } from "./ProjectDefaultsSection";
 import { QuitShortcutSetting } from "./QuitShortcutSetting";
 import { PromptSuggestionSettings } from "./PromptSuggestionSettings";
+import { ThreadTitleSettings } from "./ThreadTitleSettings";
 import { ResponseStreamingSettings } from "./ResponseStreamingSettings";
 import { SessionImportSettings } from "./SessionImportSettings";
 import {
@@ -421,6 +422,7 @@ function SectionBody({
           <DevicePart>
             <ResponseStreamingSettings />
             <PromptSuggestionSettings />
+            <ThreadTitleSettings />
           </DevicePart>
           <AppPart>
             <SettingsSection title="Tabs">

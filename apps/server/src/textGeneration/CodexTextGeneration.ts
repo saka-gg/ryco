@@ -476,12 +476,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       "generateThreadTitle",
       input.attachments,
     );
-    const { prompt, outputSchema } = buildThreadTitlePrompt({
-      message: input.message,
-      attachments: input.attachments,
-      includeBranch: input.includeBranch,
-      branchChangeTypes: input.branchChangeTypes,
-    });
+    const { prompt, outputSchema } = buildThreadTitlePrompt(input);
 
     const generated = yield* runCodexNamingJson({
       operation: "generateThreadTitle",
@@ -492,7 +487,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       modelSelection: input.modelSelection,
     });
 
-    return sanitizeThreadTitleResult(generated) satisfies ThreadTitleGenerationResult;
+    return sanitizeThreadTitleResult(generated, input) satisfies ThreadTitleGenerationResult;
   });
 
   const generateIssueContent: TextGenerationShape["generateIssueContent"] = Effect.fn(

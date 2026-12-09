@@ -238,6 +238,16 @@ export const ResponseStreamingMode = Schema.Literals(["turn", "paragraph", "toke
 export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
 export const DEFAULT_RESPONSE_STREAMING_MODE: ResponseStreamingMode = "paragraph";
 
+/**
+ * The most words a generated thread title may have: the title prompt asks for it and the
+ * generated title is cut to it. Titles a person sets are never touched. The default, 6, is
+ * tighter than the 3-8 words the prompt asked for before the setting existed.
+ */
+export const THREAD_TITLE_MAX_WORD_OPTIONS = [3, 4, 5, 6, 7, 8] as const;
+export const ThreadTitleMaxWords = Schema.Literals(THREAD_TITLE_MAX_WORD_OPTIONS);
+export type ThreadTitleMaxWords = typeof ThreadTitleMaxWords.Type;
+export const DEFAULT_THREAD_TITLE_MAX_WORDS: ThreadTitleMaxWords = 6;
+
 const makeBinaryPathSetting = (fallback: string) =>
   TrimmedString.pipe(
     Schema.decodeTo(
@@ -1029,6 +1039,10 @@ export const ServerSettings = Schema.Struct({
   // and the empty composer offers it (Tab accepts). Each prediction is one extra cached model
   // request on the account. Codex reads it before each sample; Claude when its session opens.
   promptSuggestions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Generated thread titles have at most this many words; titles a person sets are kept as set.
+  threadTitleMaxWords: ThreadTitleMaxWords.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_THREAD_TITLE_MAX_WORDS)),
+  ),
   storageRetention: StorageRetentionPolicy.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_STORAGE_RETENTION_POLICY)),
   ),
@@ -1267,6 +1281,7 @@ export const ServerSettingsPatch = Schema.Struct({
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   promptSuggestions: Schema.optionalKey(Schema.Boolean),
+  threadTitleMaxWords: Schema.optionalKey(ThreadTitleMaxWords),
   storageRetention: Schema.optionalKey(StorageRetentionPolicyInput),
   projectStorageRetention: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.NullOr(StorageRetentionPolicyInput)),

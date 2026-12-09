@@ -7,7 +7,7 @@
  * @module textGenerationPrompts
  */
 import { Schema } from "effect";
-import type { ChatAttachment } from "@ryco/contracts";
+import { type ChatAttachment, DEFAULT_THREAD_TITLE_MAX_WORDS } from "@ryco/contracts";
 import { WORKTREE_BRANCH_CHANGE_TYPES } from "@ryco/shared/git";
 
 import { limitSection } from "./TextGenerationUtils.ts";
@@ -303,7 +303,17 @@ export interface ThreadTitlePromptInput {
   includeBranch?: boolean | undefined;
   /** Start that branch with the kind of change, as in `fix/login-redirect`. */
   branchChangeTypes?: boolean | undefined;
+  /** The most words the title may have (the `threadTitleMaxWords` setting). */
+  maxWords?: number | undefined;
   policy?: TextGenerationPolicy | undefined;
+}
+
+/** The length rules of a generated thread title; `sanitizeThreadTitle` enforces the same cap. */
+export function threadTitleLengthRules(maxWords: number): ReadonlyArray<string> {
+  return [
+    `Keep it short and specific (${maxWords > 3 ? `3-${maxWords}` : `at most ${maxWords}`} words).`,
+    `Never use more than ${maxWords} words.`,
+  ];
 }
 
 export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
@@ -317,7 +327,7 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
       : "Return a JSON object with key: title.",
     rules: [
       "Title should summarize the user's request, not restate it verbatim.",
-      "Keep it short and specific (3-8 words).",
+      ...threadTitleLengthRules(input.maxWords ?? DEFAULT_THREAD_TITLE_MAX_WORDS),
       "Avoid quotes, filler, prefixes, and trailing punctuation.",
       ...(wantsBranch
         ? [

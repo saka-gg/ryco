@@ -34,6 +34,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
+  type ThreadTitleMaxWords,
 } from "@ryco/contracts";
 import { createModelSelection } from "@ryco/shared/model";
 import {
@@ -264,6 +265,7 @@ describe("ProviderCommandReactor", () => {
 
   async function createHarness(input?: {
     readonly getSession?: ProviderServiceShape["getSession"];
+    readonly threadTitleMaxWords?: ThreadTitleMaxWords;
     readonly worktreeBranchPrefix?: string;
     readonly worktreeBranchChangeTypes?: boolean;
     readonly projectWorktreeBranchPrefix?: string;
@@ -770,6 +772,9 @@ describe("ProviderCommandReactor", () => {
       Layer.provideMerge(
         ServerSettingsService.layerTest({
           worktreeBranchPrefix: input?.worktreeBranchPrefix ?? "ryco",
+          ...(input?.threadTitleMaxWords !== undefined
+            ? { threadTitleMaxWords: input.threadTitleMaxWords }
+            : {}),
           ...(input?.worktreeBranchChangeTypes !== undefined
             ? { worktreeBranchChangeTypes: input.worktreeBranchChangeTypes }
             : {}),
@@ -2037,6 +2042,7 @@ describe("ProviderCommandReactor", () => {
     await waitFor(() => harness.generateThreadTitle.mock.calls.length === 1);
     expect(harness.generateThreadTitle.mock.calls[0]?.[0]).toMatchObject({
       message: "Please investigate reconnect failures after restarting the session.",
+      maxWords: 6,
     });
 
     await waitFor(async () => {
@@ -2050,6 +2056,40 @@ describe("ProviderCommandReactor", () => {
     const thread = readModel.threads.find((entry) => entry.id === ThreadId.make("thread-1"));
     expect(thread?.title).toBe("Generated title");
     expect(attempts).toBe(2);
+  });
+
+  it("asks for a first-turn title of at most the configured number of words", async () => {
+    const harness = await createHarness({ threadTitleMaxWords: 4 });
+    harness.generateThreadTitle.mockReturnValue(Effect.succeed({ title: "Reconnect failures" }));
+    const seededTitle = "Investigate reconnect failures";
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "thread.meta.update",
+        commandId: CommandId.make("cmd-thread-title-seed-words"),
+        threadId: ThreadId.make("thread-1"),
+        title: seededTitle,
+      }),
+    );
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "thread.turn.start",
+        commandId: CommandId.make("cmd-turn-start-title-words"),
+        threadId: ThreadId.make("thread-1"),
+        message: {
+          messageId: asMessageId("user-message-title-words"),
+          role: "user",
+          text: "Investigate reconnect failures",
+          attachments: [],
+        },
+        titleSeed: seededTitle,
+        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        runtimeMode: "approval-required",
+        createdAt: new Date().toISOString(),
+      }),
+    );
+
+    await waitFor(() => harness.generateThreadTitle.mock.calls.length === 1);
+    expect(harness.generateThreadTitle.mock.calls[0]?.[0]).toMatchObject({ maxWords: 4 });
   });
 
   describe("first-turn generation on a provider that cannot run", () => {

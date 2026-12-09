@@ -1762,6 +1762,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
         ? yield* textGeneration
             .generateThreadTitle({
               ...generationInput,
+              maxWords: settings.value.threadTitleMaxWords,
               ...(branchPrefix !== null ? { includeBranch: true } : {}),
             })
             .pipe(

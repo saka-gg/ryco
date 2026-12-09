@@ -280,12 +280,7 @@ export const makeAcpTextGeneration = Effect.fn("makeAcpTextGeneration")(function
   const generateThreadTitle: TextGenerationShape["generateThreadTitle"] = Effect.fn(
     "AcpTextGeneration.generateThreadTitle",
   )(function* (input) {
-    const { prompt, outputSchema } = buildThreadTitlePrompt({
-      message: input.message,
-      attachments: input.attachments,
-      includeBranch: input.includeBranch,
-      branchChangeTypes: input.branchChangeTypes,
-    });
+    const { prompt, outputSchema } = buildThreadTitlePrompt(input);
 
     const generated = yield* runAcpJson({
       operation: "generateThreadTitle",
@@ -297,7 +292,7 @@ export const makeAcpTextGeneration = Effect.fn("makeAcpTextGeneration")(function
     });
 
     return {
-      ...sanitizeThreadTitleResult(generated),
+      ...sanitizeThreadTitleResult(generated, input),
     } satisfies ThreadTitleGenerationResult;
   });
 
