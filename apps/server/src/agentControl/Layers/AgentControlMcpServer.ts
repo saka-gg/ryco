@@ -45,6 +45,7 @@ import { TerminalManager } from "../../terminal/Services/Manager.ts";
 import {
   AGENT_CONTROL_CAPABILITIES,
   AGENT_CONTROL_COMMAND_WATCH_MCP_TOOLS,
+  AGENT_CONTROL_ISSUE_MCP_TOOLS,
   AGENT_CONTROL_LINK_PULL_REQUEST_TOOL,
   AGENT_CONTROL_MCP_WAIT_TIMEOUT_MS_MAX,
   AGENT_CONTROL_PROJECT_COPY_MCP_TOOLS,
@@ -57,6 +58,7 @@ import { threadWakeSource, waitUntil } from "../eventDrivenWait.ts";
 import { Effect, Exit, Layer, Option, Scope, Stream } from "effect";
 import { ServerConfig } from "../../config.ts";
 import { CliProxyService } from "../../cliProxy/CliProxyService.ts";
+import { IssueTrackerService } from "../../issueTracker/IssueTrackerService.ts";
 import { withComputerUseTools } from "../Mcp/computerTools.ts";
 import { withAssistantAttachmentTools } from "../Mcp/attachmentTools.ts";
 import { withHtmlRenderTools } from "../Mcp/htmlRenderTools.ts";
@@ -127,6 +129,7 @@ const makeAgentControlMcpServer = Effect.gen(function* () {
   const cliProxy = yield* Effect.serviceOption(CliProxyService);
   const commandWatches = yield* Effect.serviceOption(CommandWatchService);
   const pullRequestWatch = yield* Effect.serviceOption(PullRequestWatchService);
+  const issueTracker = yield* Effect.serviceOption(IssueTrackerService);
   const git = yield* Effect.serviceOption(GitWorkflowService);
   const toolDeps = {
     policy,
@@ -272,19 +275,35 @@ const makeAgentControlMcpServer = Effect.gen(function* () {
           ),
       })
     : queueTools;
+  // A project's issues from every tracker it has, read-only. Loads on first use.
+  const issueTools = Option.isSome(issueTracker)
+    ? withLazyAgentControlTools(pullRequestTools, {
+        names: Object.values(AGENT_CONTROL_ISSUE_MCP_TOOLS),
+        writeNames: [],
+        mayUse: (session) => session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.read),
+        load: () =>
+          import("../Mcp/issueTools.ts").then((module) =>
+            module.withIssueTools(pullRequestTools, {
+              policy,
+              projections,
+              issues: issueTracker.value,
+            }),
+          ),
+      })
+    : pullRequestTools;
   // Routine device input under per-task consent, where devices exist. Its
   // module (consent index, driving guide) loads the first time a session that
   // may drive devices lists or calls tools, never at boot.
   const deviceTools =
     Option.isSome(deviceService) && deviceService.value.supported
-      ? withLazyAgentControlTools(pullRequestTools, {
+      ? withLazyAgentControlTools(issueTools, {
           names: [AGENT_CONTROL_DEVICE_TOOL],
           writeNames: [AGENT_CONTROL_DEVICE_TOOL],
           mayUse: (session) =>
             session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.controlDevices),
           load: () =>
             import("../Mcp/deviceRoutineTools.ts").then((module) =>
-              module.withDeviceRoutineTools(pullRequestTools, {
+              module.withDeviceRoutineTools(issueTools, {
                 policy,
                 registry,
                 proposals,
@@ -302,7 +321,7 @@ const makeAgentControlMcpServer = Effect.gen(function* () {
               }),
             ),
         })
-      : pullRequestTools;
+      : issueTools;
   // Command watches on the caller's own chat. Their module loads the first time a session that
   // may watch commands lists or calls tools, never at boot.
   const watchTools = Option.isSome(commandWatches)

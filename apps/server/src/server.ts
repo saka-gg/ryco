@@ -728,6 +728,8 @@ const RuntimeServicesLive = Layer.mergeAll(
     // HTML render tools exist only on the private listener; the external
     // endpoint below never sees this service.
     Layer.provide(HtmlRenderLive),
+    // The issue read tools; the same memoized layer the Issues page's RPC uses.
+    Layer.provide(IssueTrackerService.layer),
     Layer.provideMerge(AgentControlDiagnosticsServiceLive),
     Layer.provideMerge(AgentControlActionValidatorLive),
     Layer.provideMerge(AgentControlProjectPlansLive),
