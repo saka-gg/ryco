@@ -8,6 +8,7 @@ import {
 import {
   readAttachmentPreviewBytes,
   readAttachmentPreviewFromTransport,
+  TOO_LARGE_PREVIEW_MEMORY_MS,
 } from "./attachmentPreviewRead.ts";
 
 const reference = {
@@ -240,4 +241,34 @@ it("does not ask a connection known to make no previews again for a large origin
       currentTransport: () => replacement,
     }),
   ).toEqual({ bytes: bytesOf(8, 9), preview: true });
+});
+
+it("remembers for a while that an image's preview is too large to load by itself", async () => {
+  // A server that makes previews, but not of this image (a GIF): it answers with the original.
+  const file = bytesOf(40, 10);
+  const server = fakeServer({ file });
+  const transport = { readChunk: vi.fn(server.readChunk) };
+  let clock = 1_000;
+  const read = (maxBytes: number) =>
+    readAttachmentPreviewFromTransport({
+      reference,
+      size: 1024,
+      sizeBytes: file.length,
+      maxBytes,
+      currentTransport: () => transport,
+      now: () => clock,
+    });
+  expect(await read(20)).toBeNull();
+  expect(transport.readChunk).toHaveBeenCalledTimes(1);
+  // The row mounts again (scrolled back into view): nothing is read to be thrown away.
+  expect(await read(20)).toBeNull();
+  expect(await read(20)).toBeNull();
+  expect(transport.readChunk).toHaveBeenCalledTimes(1);
+  // A reader allowed more reads it.
+  expect(await read(100)).toEqual({ bytes: file, preview: false });
+  // Later on, the server is asked again (a preview may exist by then).
+  clock += TOO_LARGE_PREVIEW_MEMORY_MS;
+  expect(await read(20)).toBeNull();
+  const firstChunkReads = transport.readChunk.mock.calls.filter(([call]) => call.offset === 0);
+  expect(firstChunkReads).toHaveLength(3);
 });
