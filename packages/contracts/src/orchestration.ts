@@ -2315,6 +2315,11 @@ const ThreadMetaUpdateCommand = Schema.Struct({
    * records `branch`: a late automatic branch write never overwrites a newer branch change.
    */
   expectedBranch: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /**
+   * Applies the update only while the thread's title is this one, or already is `title`: a
+   * generated title never overwrites a rename made while it was generated.
+   */
+  expectedTitle: Schema.optional(TrimmedNonEmptyString),
   worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
 });
 

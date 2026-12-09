@@ -4523,6 +4523,40 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ),
       );
 
+  // The first user message and the latest ones: two seeks on (thread_id, created_at,
+  // message_id), however long the thread. The UNION drops the first when it is also a latest.
+  const getThreadTitleMessages: NonNullable<
+    ProjectionSnapshotQueryShape["getThreadTitleMessages"]
+  > = (input) =>
+    sql<{ text: string; assembledText: string | null }>`
+      SELECT ${messageTextColumns(sql, "m", input.maxChars)}
+      FROM projection_thread_messages m
+      WHERE m.thread_id = ${input.threadId} AND m.message_id IN (
+        SELECT message_id FROM (
+          SELECT message_id FROM projection_thread_messages
+          WHERE thread_id = ${input.threadId} AND role = 'user'
+          ORDER BY created_at ASC, message_id ASC LIMIT 1
+        )
+        UNION
+        SELECT message_id FROM (
+          SELECT message_id FROM projection_thread_messages
+          WHERE thread_id = ${input.threadId} AND role = 'user'
+          ORDER BY created_at DESC, message_id DESC LIMIT ${Math.max(0, input.latest)}
+        )
+      )
+      ORDER BY m.created_at ASC, m.message_id ASC
+    `.pipe(
+      Effect.map((rows) =>
+        rows.map((row) =>
+          (row.assembledText === null ? row.text : decodeMessageText(row.assembledText)).slice(
+            0,
+            input.maxChars,
+          ),
+        ),
+      ),
+      Effect.mapError(toPersistenceSqlError("ProjectionSnapshotQuery.getThreadTitleMessages")),
+    );
+
   const getThreadWindow: ProjectionSnapshotQueryShape["getThreadWindow"] = (input) =>
     Effect.gen(function* () {
       const openQuestions = yield* Effect.promise(() => import("../optionalQuestionAnswers.ts"));
@@ -5412,6 +5446,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     getMessageText,
     getActivityPayload,
     getCompletedSideQuestionContext,
+    getThreadTitleMessages,
     getThreadHistoryPage,
     getThreadMessageById,
     listThreadArtifactMessages,

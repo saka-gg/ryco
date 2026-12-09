@@ -18,6 +18,7 @@ import { WorkspaceLifecycle } from "../workspace/WorkspaceLifecycle.ts";
 import { WorkspaceChangeSummary } from "../workspace/WorkspaceChangeSummary.ts";
 import { SessionImport } from "../imports/SessionImport.ts";
 import { ThreadFork } from "../threadFork/Services/ThreadFork.ts";
+import { ThreadTitleRegeneration } from "../orchestration/Services/ThreadTitleRegeneration.ts";
 import { AutomationCentre } from "../agentControl/Services/AutomationCentre.ts";
 import { AgentControlNodeDirectory } from "../agentControl/Services/AgentControlNodeDirectory.ts";
 import { AgentControlExecution } from "../agentControl/Services/AgentControlExecution.ts";
@@ -243,6 +244,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
     const sessionImport = yield* Effect.serviceOption(SessionImport);
     // Optional for the same route-test reason; production provides it in the runtime services.
     const threadFork = yield* Effect.serviceOption(ThreadFork);
+    // Optional for the same route-test reason; production provides it in the runtime services.
+    const threadTitleRegeneration = yield* Effect.serviceOption(ThreadTitleRegeneration);
     const automationCentre = yield* Effect.serviceOption(AutomationCentre);
     const agentControlProposals = yield* Effect.serviceOption(AgentControlProposalService);
     const agentControlExternalIntegrations = yield* Effect.serviceOption(
@@ -1502,6 +1505,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       chatAttachmentUploads,
       sessionImport,
       threadFork,
+      threadTitleRegeneration,
       automationCentre,
       agentControlProposals,
       agentControlExternalIntegrations,

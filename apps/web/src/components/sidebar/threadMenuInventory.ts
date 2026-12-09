@@ -12,6 +12,7 @@ export type ThreadMenuActionId =
   | "pin"
   | "unpin"
   | "rename"
+  | "regenerate-title"
   | "mark-unread"
   | "project-settings"
   | "copy-project-path"
@@ -99,6 +100,11 @@ export interface ThreadMenuInventoryInput {
     readonly offerNoProject: boolean;
     readonly blockedReason: string | null;
   } | null;
+  /**
+   * "Regenerate title", on nodes that can; `pending` while this client waits for one. Absent
+   * where the presenter does not offer it.
+   */
+  readonly regenerateTitle?: { readonly pending: boolean } | null;
 }
 
 /**
@@ -114,8 +120,16 @@ export function buildThreadMenuInventory(input: ThreadMenuInventoryInput): Threa
   items.push(
     input.isPinned ? { id: "unpin", label: "Unpin thread" } : { id: "pin", label: "Pin thread" },
     { id: "rename", label: chat ? "Rename chat" : "Rename thread" },
-    { id: "mark-unread", label: "Mark unread" },
   );
+  const regenerateTitle = input.regenerateTitle ?? null;
+  if (regenerateTitle) {
+    items.push(
+      regenerateTitle.pending
+        ? { id: "regenerate-title", label: "Regenerating title…", disabled: true }
+        : { id: "regenerate-title", label: "Regenerate title" },
+    );
+  }
+  items.push({ id: "mark-unread", label: "Mark unread" });
   if (chat) {
     if (chat.localFolder) {
       items.push(

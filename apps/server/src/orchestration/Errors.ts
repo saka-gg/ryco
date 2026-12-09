@@ -34,9 +34,10 @@ export class OrchestrationCommandInvariantError extends Schema.TaggedError<Orche
     detail: Schema.String,
     /**
      * Set when only a compare-and-swap field of a valid command no longer held: the caller lost
-     * a race to a newer write (see `isBranchPreconditionFailure`), it did not send a bad command.
+     * a race to a newer write (see `isBranchPreconditionFailure`, `isTitlePreconditionFailure`),
+     * it did not send a bad command.
      */
-    failedPrecondition: Schema.optional(Schema.Literal("expectedBranch")),
+    failedPrecondition: Schema.optional(Schema.Literals(["expectedBranch", "expectedTitle"])),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {

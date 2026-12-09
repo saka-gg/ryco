@@ -160,6 +160,7 @@ in a chat.
 
 - `thread.find`: search the messages of the current thread
 - `thread.pinToggle`: pin or unpin the current thread
+- `thread.regenerateTitle`: generate a new title for the current thread from its conversation (no default key; see [Thread titles](docs/user/thread-titles.md))
 - `thread.previous` / `thread.next`: navigate between threads
 - `thread.jump.1` through `thread.jump.9`: jump to a visible thread by position
 

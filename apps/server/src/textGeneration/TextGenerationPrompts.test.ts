@@ -453,6 +453,21 @@ describe("buildThreadTitlePrompt", () => {
     expect(three).toContain("2-6 plain words");
   });
 
+  it("names a running conversation from its first and latest messages", () => {
+    const regenerated = buildThreadTitlePrompt({
+      message: "First message:\nFix login",
+      context: "conversation",
+      maxWords: 5,
+    }).prompt;
+    expect(regenerated).toContain("Conversation (the user's messages):");
+    expect(regenerated).toContain("summarize what the conversation is about now");
+    expect(regenerated).toContain("Never use more than 5 words.");
+    expect(regenerated).not.toContain("User message:");
+    expect(buildThreadTitlePrompt({ message: "Fix login" }).prompt).not.toContain(
+      "conversation is about now",
+    );
+  });
+
   it("includes attachment metadata when attachments are provided", () => {
     const result = buildThreadTitlePrompt({
       message: "Name this thread from the screenshot",

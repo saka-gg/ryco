@@ -114,6 +114,10 @@ import type {
   ThreadSubscribeLocalServersInput,
 } from "./threadLocalServers.ts";
 import type {
+  ThreadTitleRegenerateInput,
+  ThreadTitleRegenerateResult,
+} from "./threadTitleRegeneration.ts";
+import type {
   ComputerUseState,
   ComputerUsePolicy,
   ComputerUsePairing,
@@ -1912,6 +1916,8 @@ export interface EnvironmentApi {
     setManualPosition: (input: ThreadsSetManualPositionInput) => Promise<EmptyRpcResult>;
     /** Optional so clients can feature-detect against older environments. */
     fork?: (input: ThreadForkInput) => Promise<ThreadForkResult>;
+    /** A new title from the conversation; only for nodes that advertise `threadTitleRegeneration`. */
+    regenerateTitle?: (input: ThreadTitleRegenerateInput) => Promise<ThreadTitleRegenerateResult>;
     /**
      * Continues a conversation carried from another node here (`threads.forkCarried`). Present
      * when the client can send it; offer it only for nodes that advertise `threadForkCarried`.

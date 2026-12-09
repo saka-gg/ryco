@@ -541,6 +541,19 @@ export interface ProjectionSnapshotQueryShape {
   >;
 
   /**
+   * The text of a thread's first user message and its latest ones, oldest first, without
+   * hydrating the thread: what a regenerated title is named from. Optional so existing test
+   * doubles stay valid; callers fall back to `getThreadDetailById`.
+   */
+  readonly getThreadTitleMessages?: (input: {
+    readonly threadId: ThreadId;
+    /** How many of the latest user messages, besides the first. */
+    readonly latest: number;
+    /** Each text is cut to this many characters. */
+    readonly maxChars: number;
+  }) => Effect.Effect<ReadonlyArray<string>, ProjectionRepositoryError>;
+
+  /**
    * Read a single projected message by id without hydrating the thread.
    * Turn start validates the requested message with this instead of loading
    * every message, part, and activity. Optional so existing test doubles

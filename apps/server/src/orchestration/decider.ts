@@ -79,6 +79,7 @@ import {
   listThreadsByWorktree,
   requireActiveProject,
   requireBranchPrecondition,
+  requireTitlePrecondition,
   requireProject,
   requireProjectAbsent,
   requireThread,
@@ -1806,6 +1807,11 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         command,
         subject: `Thread '${command.threadId}'`,
         current: thread.branch,
+      });
+      yield* requireTitlePrecondition({
+        command,
+        subject: `Thread '${command.threadId}'`,
+        current: thread.title,
       });
       const occurredAt = nowIso();
       return {

@@ -90,6 +90,7 @@ export const SidebarChatList = memo(function SidebarChatList(props: SidebarChatL
   const actions = useSidebarThreadActions({
     router,
     includeMoveToProject: true,
+    includeRegenerateTitle: true,
     isMobile,
     setOpenMobile,
     clearSelection,

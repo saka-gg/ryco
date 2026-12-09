@@ -13,6 +13,7 @@ import {
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
+import { isTitlePreconditionFailure } from "./commandInvariants.ts";
 import { decideOrchestrationCommand } from "./decider.ts";
 import { OrchestrationCommandInvariantError } from "./Errors.ts";
 import { createEmptyReadModel, projectEvent } from "./projector.ts";
@@ -262,5 +263,54 @@ describe("worktree.meta.update expectedBranch", () => {
       workspaceUpdate({ worktreeId: WorktreeId.make("worktree-unknown"), title: "Renamed" }),
     );
     expect(unknown.error).toBeUndefined();
+  });
+});
+
+describe("thread.meta.update expectedTitle", () => {
+  // The seeded thread is titled "Branch precondition".
+  it("applies while the thread still has the title the update read", async () => {
+    const { events, error } = await decide(
+      await seed({ threadBranch: null }),
+      threadUpdate({ title: "Generated title", expectedTitle: "Branch precondition" }),
+    );
+    expect(error).toBeUndefined();
+    expect(events[0]).toMatchObject({
+      type: "thread.meta-updated",
+      payload: { threadId, title: "Generated title" },
+    });
+    expect(events[0]?.payload).not.toHaveProperty("expectedTitle");
+  });
+
+  it("keeps a rename made since the update read the title", async () => {
+    const { events, error } = await decide(
+      await seed({ threadBranch: null }),
+      threadUpdate({ title: "Generated title", expectedTitle: "New thread" }),
+    );
+    expect(events).toHaveLength(0);
+    expect(Schema.is(OrchestrationCommandInvariantError)(error)).toBe(true);
+    expect((error as OrchestrationCommandInvariantError).failedPrecondition).toBe("expectedTitle");
+    expect(isTitlePreconditionFailure(error)).toBe(true);
+  });
+
+  it("applies when the same title landed first, and without a guard", async () => {
+    const seeded = await seed({ threadBranch: null });
+    const same = await decide(
+      seeded,
+      threadUpdate({ title: "Branch precondition", expectedTitle: "New thread" }),
+    );
+    expect(same.error).toBeUndefined();
+    const unguarded = await decide(seeded, threadUpdate({ title: "Renamed by hand" }));
+    expect(unguarded.error).toBeUndefined();
+    expect(unguarded.events[0]).toMatchObject({ payload: { title: "Renamed by hand" } });
+  });
+
+  it("tells a lost title race from a lost branch race", () => {
+    const branchLost = new OrchestrationCommandInvariantError({
+      commandType: "thread.meta.update",
+      detail: "lost",
+      failedPrecondition: "expectedBranch",
+    });
+    expect(isTitlePreconditionFailure(branchLost)).toBe(false);
+    expect(isTitlePreconditionFailure(new Error("expectedTitle"))).toBe(false);
   });
 });

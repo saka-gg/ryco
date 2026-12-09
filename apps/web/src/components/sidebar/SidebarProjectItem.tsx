@@ -301,6 +301,7 @@ export const SidebarProjectItem = memo(function SidebarProjectItem(props: Sideba
   const threadActions = useSidebarThreadActions({
     router,
     includeMoveToProject: true,
+    includeRegenerateTitle: true,
     isMobile,
     setOpenMobile,
     clearSelection,

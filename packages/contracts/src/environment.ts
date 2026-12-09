@@ -91,6 +91,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   localTasks: Schema.optionalKey(Schema.Boolean),
   /** `threads.fork` (chat forking); absent on older servers. */
   threadFork: Schema.optionalKey(Schema.Boolean),
+  /** `threads.regenerateTitle` (a new title from the conversation); absent on older servers. */
+  threadTitleRegeneration: Schema.optionalKey(Schema.Boolean),
   /**
    * `threads.forkCarried` (continue a thread from another node here); absent on older servers,
    * which clients do not offer as a target.

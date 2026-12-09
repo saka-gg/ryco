@@ -83,6 +83,7 @@ export * from "./cliProxy.ts";
 export * from "./sessionImport.ts";
 export * from "./threadFork.ts";
 export * from "./threadForkCarried.ts";
+export * from "./threadTitleRegeneration.ts";
 export * from "./threadLocalServers.ts";
 export * from "./secretRequest.ts";
 export * from "./userActionRequest.ts";

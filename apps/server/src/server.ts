@@ -14,6 +14,7 @@ import { ChatFoldersLive } from "./project/chatFolders.ts";
 import { ProviderProtectedPathsLive } from "./storage/providerProtection.ts";
 import { SessionImportLive } from "./imports/SessionImport.ts";
 import { ThreadForkLive } from "./threadFork/Layers/ThreadFork.ts";
+import { ThreadTitleRegenerationLive } from "./orchestration/Layers/ThreadTitleRegeneration.ts";
 import { ThreadForkRepositoryLive } from "./persistence/Layers/ThreadForks.ts";
 import { CompletionReturnRepositoryLive } from "./persistence/Layers/AgentControlCompletionReturns.ts";
 import { ProviderEffectIntentRepositoryLive } from "./persistence/Layers/ProviderEffectIntents.ts";
@@ -696,6 +697,8 @@ const RuntimeServicesLive = Layer.mergeAll(
   // Chat forks: recovery of unfinished forks once commands are admitted. The ledger is provided
   // beneath the services (below), so startup's orphan-chat sweep sees the chats forks still need.
   ThreadForkLive.pipe(Layer.provideMerge(ServerRuntimeStartupLive)),
+  // "Regenerate title": one per process, so a running regeneration is seen by every connection.
+  ThreadTitleRegenerationLive,
   AutomationCentreLive.pipe(
     Layer.provideMerge(AgentControlActionValidatorLive),
     Layer.provideMerge(AgentControlProjectPlansLive),

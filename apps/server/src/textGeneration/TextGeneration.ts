@@ -99,6 +99,11 @@ export interface ThreadTitleGenerationInput {
    * prompt and enforced on the result. Absent: the setting's default.
    */
   maxWords?: ThreadTitleMaxWords;
+  /**
+   * `conversation`: `message` holds the user's first and latest messages of a running thread (a
+   * regenerated title), not one first message.
+   */
+  context?: "conversation";
   /** What model and provider to use for generation. */
   modelSelection: ModelSelection;
 }

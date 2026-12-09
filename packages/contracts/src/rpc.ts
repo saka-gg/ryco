@@ -55,6 +55,11 @@ import {
   ThreadForkResult,
 } from "./threadFork.ts";
 import {
+  ThreadTitleRegenerateInput,
+  ThreadTitleRegenerateResult,
+  ThreadTitleRegenerationError,
+} from "./threadTitleRegeneration.ts";
+import {
   ThreadLocalServerList,
   ThreadLocalServersError,
   ThreadStopLocalServerError,
@@ -586,6 +591,7 @@ export const WS_METHODS = {
   threadsSetManualPosition: "threads.setManualPosition",
   threadsFork: "threads.fork",
   threadsForkCarried: "threads.forkCarried",
+  threadsRegenerateTitle: "threads.regenerateTitle",
   threadsSubscribeLocalServers: "threads.subscribeLocalServers",
   threadsStopLocalServer: "threads.stopLocalServer",
   secretsAnswerRequest: "secrets.answerRequest",
@@ -2234,6 +2240,13 @@ export const WsThreadsForkRpc = Rpc.make(WS_METHODS.threadsFork, {
   error: Schema.Union([ThreadForkError, AuthRpcError]),
 });
 
+/** A new title from the thread's conversation. Only on nodes that advertise `threadTitleRegeneration`. */
+export const WsThreadsRegenerateTitleRpc = Rpc.make(WS_METHODS.threadsRegenerateTitle, {
+  payload: ThreadTitleRegenerateInput,
+  success: ThreadTitleRegenerateResult,
+  error: Schema.Union([ThreadTitleRegenerationError, AuthRpcError]),
+});
+
 /**
  * Creates a fork on this node from a conversation the client carried from another node. Only on
  * nodes that advertise `threadForkCarried`; see `ThreadForkCarriedRequest`.
@@ -3007,6 +3020,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsLifecycleSummarizeChangesRpc
   | typeof WsThreadsSetManualBucketRpc
   | typeof WsThreadsForkRpc
+  | typeof WsThreadsRegenerateTitleRpc
   | typeof WsThreadsForkCarriedRpc
   | typeof WsThreadsSubscribeLocalServersRpc
   | typeof WsThreadsStopLocalServerRpc
@@ -3259,6 +3273,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsLifecycleSummarizeChangesRpc,
   WsThreadsSetManualBucketRpc,
   WsThreadsForkRpc,
+  WsThreadsRegenerateTitleRpc,
   WsThreadsForkCarriedRpc,
   WsThreadsSubscribeLocalServersRpc,
   WsThreadsStopLocalServerRpc,

@@ -237,6 +237,8 @@ interface PromptFromMessageInput {
   responseShape: string;
   rules: ReadonlyArray<string>;
   message: string;
+  /** The heading of `message`. Default "User message". */
+  messageLabel?: string | undefined;
   attachments?: ReadonlyArray<ChatAttachment> | undefined;
   additionalInstructions?: string | undefined;
 }
@@ -254,7 +256,7 @@ function buildPromptFromMessage(input: PromptFromMessageInput): string {
     "Rules:",
     ...input.rules.map((rule) => `- ${rule}`),
     "",
-    "User message:",
+    `${input.messageLabel ?? "User message"}:`,
     limitSection(input.message, 8_000),
     ...policyInstruction(input.additionalInstructions),
   ];
@@ -305,6 +307,8 @@ export interface ThreadTitlePromptInput {
   branchChangeTypes?: boolean | undefined;
   /** The most words the title may have (the `threadTitleMaxWords` setting). */
   maxWords?: number | undefined;
+  /** `conversation`: name a running thread from its first and latest user messages. */
+  context?: "conversation" | undefined;
   policy?: TextGenerationPolicy | undefined;
 }
 
@@ -318,6 +322,7 @@ export function threadTitleLengthRules(maxWords: number): ReadonlyArray<string> 
 
 export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
   const wantsBranch = input.includeBranch === true;
+  const conversation = input.context === "conversation";
   const prompt = buildPromptFromMessage({
     instruction: wantsBranch
       ? "You write concise thread titles and git branch names for coding conversations."
@@ -326,7 +331,9 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
       ? "Return a JSON object with keys: title, branch."
       : "Return a JSON object with key: title.",
     rules: [
-      "Title should summarize the user's request, not restate it verbatim.",
+      conversation
+        ? "Title should summarize what the conversation is about now, from its first and latest messages, not restate them verbatim."
+        : "Title should summarize the user's request, not restate it verbatim.",
       ...threadTitleLengthRules(input.maxWords ?? DEFAULT_THREAD_TITLE_MAX_WORDS),
       "Avoid quotes, filler, prefixes, and trailing punctuation.",
       ...(wantsBranch
@@ -339,6 +346,7 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
       "If images are attached, use them as primary context for visual/UI issues.",
     ],
     message: input.message,
+    ...(conversation ? { messageLabel: "Conversation (the user's messages)" } : {}),
     attachments: input.attachments,
     additionalInstructions: wantsBranch
       ? [input.policy?.threadTitleInstructions, input.policy?.branchInstructions]
