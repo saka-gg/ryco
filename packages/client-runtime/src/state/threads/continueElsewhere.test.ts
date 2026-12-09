@@ -2,7 +2,6 @@ import {
   type EnvironmentId,
   type MessageId,
   type ProjectId,
-  ProviderDriverKind,
   ProviderInstanceId,
   type RepositoryIdentity,
   type ThreadContinuationRecordCommand,

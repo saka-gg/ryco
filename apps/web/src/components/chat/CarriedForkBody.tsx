@@ -12,10 +12,7 @@
 //        on the source, by this user, once the target confirmed the fork.
 
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
-import {
-  captureReviewedSendReadiness,
-  resolveChatsAvailability,
-} from "@ryco/client-runtime/state/composer";
+import { captureReviewedSendReadiness } from "@ryco/client-runtime/state/composer";
 import {
   describeThreadForkFailure,
   isArchivedThreadStub,
@@ -36,7 +33,6 @@ import {
   carriedForkSignature,
   carriedForkSource,
   type CarriedForkTarget,
-  type CarriedForkTargetCandidate,
   listCarriedForkTargets,
   readCarriedForkApi,
   readCarriedForkSource,
@@ -47,7 +43,6 @@ import {
   type EnvironmentId,
   type GitRunStackedActionResult,
   ORCHESTRATION_WS_METHODS,
-  type ServerConfig,
   type ThreadForkKey,
   type ThreadForkResult,
   WS_METHODS,
@@ -56,25 +51,10 @@ import { isChatProject } from "@ryco/shared/projectKind";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { useNavigate } from "@tanstack/react-router";
 import { GitForkIcon } from "lucide-react";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import { useShallow } from "zustand/react/shallow";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { readEnvironmentApi } from "../../environmentApi";
-import { usePrimaryEnvironmentId } from "../../environments/primary";
-import {
-  listEnvironmentConnections,
-  readEnvironmentConnection,
-  subscribeEnvironmentConnections,
-  useSavedEnvironmentRuntimeStore,
-} from "../../environments/runtime";
+import { readEnvironmentConnection } from "../../environments/runtime";
 import { readHostedRpcCapability, useHostedRpcCapability } from "../../hostedHub/capabilities";
 import {
   readEnvironmentServerConfig,
