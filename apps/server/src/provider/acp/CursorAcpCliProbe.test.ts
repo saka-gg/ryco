@@ -1,6 +1,7 @@
 /**
  * Optional integration check against a real `agent acp` install.
- * Enable with: RYCO_CURSOR_ACP_PROBE=1 bun run test --filter CursorAcpCliProbe
+ * Enable with: RYCO_CURSOR_ACP_PROBE=1 bun run --cwd apps/server test -- src/provider/acp/CursorAcpCliProbe.test.ts
+ * (docs/opt-in-tests.md lists every opt-in test).
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";

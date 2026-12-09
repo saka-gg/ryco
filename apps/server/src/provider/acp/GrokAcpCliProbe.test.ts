@@ -1,6 +1,7 @@
 /**
  * Optional integration check against a real `grok agent stdio` install.
- * Enable with: RYCO_GROK_ACP_PROBE=1 bun run test GrokAcpCliProbe
+ * Enable with: RYCO_GROK_ACP_PROBE=1 bun run --cwd apps/server test -- src/provider/acp/GrokAcpCliProbe.test.ts
+ * (docs/opt-in-tests.md lists every opt-in test).
  *
  * The probe assumes either `XAI_API_KEY` is set in the environment or
  * the user has previously run `grok login`. Without credentials the
