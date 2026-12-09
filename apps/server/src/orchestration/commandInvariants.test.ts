@@ -18,7 +18,6 @@ import {
   isBranchPreconditionFailure,
   isThreadPristine,
   listThreadsByProjectId,
-  requireNonNegativeInteger,
   requireThread,
   requireThreadAbsent,
   requireThreadHasUserMessage,
@@ -319,26 +318,6 @@ describe("commandInvariants", () => {
         requireThreadAbsent({ readModel: afterDeletion, command: retry, threadId }),
       ),
     ).resolves.toBeUndefined();
-  });
-
-  it("requires non-negative integers", async () => {
-    await Effect.runPromise(
-      requireNonNegativeInteger({
-        commandType: "thread.checkpoint.revert",
-        field: "turnCount",
-        value: 0,
-      }),
-    );
-
-    await expect(
-      Effect.runPromise(
-        requireNonNegativeInteger({
-          commandType: "thread.checkpoint.revert",
-          field: "turnCount",
-          value: -1,
-        }),
-      ),
-    ).rejects.toThrow("greater than or equal to 0");
   });
 });
 

@@ -32,7 +32,6 @@ export const COMPUTER_ACTION_SETTLE_MS = 300;
  * waits longer than it — both better than the blind sleep they replace.
  */
 export const COMPUTER_ACTION_OBSERVER_SETTLE_TIMEOUT_MS = 5_000;
-export const COMPUTER_ACTION_OBSERVER_SETTLE_QUIET_MS = COMPUTER_ACTION_SETTLE_MS;
 
 /**
  * How long paste waits before restoring the user's previous clipboard. The
