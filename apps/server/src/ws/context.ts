@@ -179,10 +179,7 @@ import { GitActionRunner } from "../git/GitActionRunner.ts";
 export { isThreadDetailEvent } from "./context/orchestrationEvents.ts";
 export { isListedAuthAccessChange, toAuthAccessStreamEvent } from "./context/authEvents.ts";
 export { toOpinionatedPluginRpcError } from "./context/gitErrors.ts";
-export {
-  PROVIDER_STATUS_DEBOUNCE_MS,
-  ORCHESTRATION_REPLAY_PAGE_MAX_LIMIT,
-} from "./context/constants.ts";
+export { PROVIDER_STATUS_DEBOUNCE_MS } from "./context/constants.ts";
 
 function toDiagnosticsProviderProcess(provider: ServerProvider): DiagnosticsProviderProcess {
   return {
@@ -1406,15 +1403,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
         .refreshStatus(cwd)
         .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
-    // The whole log's retention floor (`EventLogRetention`); 0 without an event store.
-    const readLogReplayFloor = Option.match(orchestrationEventStore, {
-      onNone: () => Effect.succeed(0),
-      onSome: (eventStore) =>
-        eventStore.readReplayFloor === undefined
-          ? Effect.succeed(0)
-          : eventStore.readReplayFloor({ aggregateKind: "log", streamId: "" }),
-    });
-    const { enrichOrchestrationEvents, makeReplayableShellStream, makeReplayableThreadStream } =
+    const { makeReplayableShellStream, makeReplayableThreadStream } =
       makeOrchestrationStreamHelpers({
         orchestrationEngine,
         projectionSnapshotQuery,
@@ -1594,10 +1583,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       dispatchNormalizedCommand,
       enqueueStartupCommand,
       dispatchWorktreeCommand,
-      enrichOrchestrationEvents,
       makeReplayableShellStream,
       makeReplayableThreadStream,
-      readLogReplayFloor,
       loadServerConfig,
       streamChatsConfigSnapshots,
       loadAdvertisedEndpoints,

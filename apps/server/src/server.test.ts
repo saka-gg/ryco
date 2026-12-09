@@ -92,7 +92,6 @@ import {
 import { Diagnostics, type DiagnosticsShape } from "./diagnostics/Services/Diagnostics.ts";
 import { makeRoutesLayer } from "./server.ts";
 import * as WsTestClient from "./test/WsTestClient.ts";
-import { ORCHESTRATION_LEGACY_REPLAY_MAX_EVENTS } from "./ws/context/constants.ts";
 import { resolveStaticCacheControl } from "./http.ts";
 import { resolveAttachmentRelativePath } from "./attachmentPaths.ts";
 import { attachmentRelativePath } from "./attachmentStore.ts";
@@ -7221,18 +7220,6 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
         ),
       );
       assert.equal(fullDiffResult.diff, "full-diff");
-
-      const replayResult = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[ORCHESTRATION_WS_METHODS.replayEventsPage]({
-            fromSequenceExclusive: 0,
-            limit: 1,
-          }),
-        ),
-      );
-      assert.deepEqual(replayResult.events, []);
-      assert.equal(replayResult.nextSequence, 0);
-      assert.equal(replayResult.hasMore, false);
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
 
@@ -8057,179 +8044,6 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
       assert.deepEqual(
         result.map((item) => (item.kind === "event" ? item.event.sequence : item.kind)),
         ["snapshot", ...Array.from({ length: 12 }, (_, index) => index + 11)],
-      );
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("caps legacy websocket rpc orchestration replay to one bounded page", () =>
-    Effect.gen(function* () {
-      let observedLimit: number | undefined;
-
-      yield* buildAppUnderTest({
-        layers: {
-          orchestrationEngine: {
-            readEvents: (fromSequenceExclusive, limit) => {
-              assert.equal(fromSequenceExclusive, 7);
-              observedLimit = limit;
-              return Stream.empty;
-            },
-          },
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const replayResult = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[ORCHESTRATION_WS_METHODS.replayEvents]({
-            fromSequenceExclusive: 7,
-          }),
-        ),
-      );
-
-      assert.deepEqual(replayResult, []);
-      assert.equal(observedLimit, ORCHESTRATION_LEGACY_REPLAY_MAX_EVENTS);
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("routes websocket rpc orchestration paginated replay", () =>
-    Effect.gen(function* () {
-      const now = "2026-04-05T00:00:00.000Z";
-      const event = {
-        sequence: 8,
-        eventId: EventId.make("event-replay-page-8"),
-        aggregateKind: "thread",
-        aggregateId: defaultThreadId,
-        occurredAt: now,
-        commandId: null,
-        causationEventId: null,
-        correlationId: null,
-        metadata: {},
-        type: "thread.deleted",
-        payload: {
-          threadId: defaultThreadId,
-          deletedAt: now,
-        },
-      } satisfies Extract<OrchestrationEvent, { type: "thread.deleted" }>;
-
-      yield* buildAppUnderTest({
-        layers: {
-          orchestrationEngine: {
-            readEventsPage: (fromSequenceExclusive, limit) => {
-              assert.equal(fromSequenceExclusive, 7);
-              assert.equal(limit, 2);
-              return Effect.succeed({
-                events: [event],
-                nextSequence: 8,
-                hasMore: false,
-              });
-            },
-          },
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const replayResult = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[ORCHESTRATION_WS_METHODS.replayEventsPage]({
-            fromSequenceExclusive: 7,
-            limit: 2,
-          }),
-        ),
-      );
-
-      assert.equal(replayResult.nextSequence, 8);
-      assert.equal(replayResult.hasMore, false);
-      assert.deepEqual(
-        replayResult.events.map((item) => item.sequence),
-        [8],
-      );
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("enriches replayed project events with repository identity metadata", () =>
-    Effect.gen(function* () {
-      const repositoryIdentity = {
-        canonicalKey: "github.com/rycotools/ryco",
-        locator: {
-          source: "git-remote" as const,
-          remoteName: "origin",
-          remoteUrl: "git@github.com:Ryco/ryco.git",
-        },
-        displayName: "Ryco/ryco",
-        provider: "github",
-        owner: "Ryco",
-        name: "ryco",
-        remotes: [],
-      };
-
-      yield* buildAppUnderTest({
-        layers: {
-          orchestrationEngine: {
-            readEventsPage: (fromSequenceExclusive, limit) => {
-              assert.equal(fromSequenceExclusive, 0);
-              assert.equal(limit, 1);
-              return Effect.succeed({
-                events: [
-                  {
-                    sequence: 1,
-                    eventId: EventId.make("event-1"),
-                    aggregateKind: "project",
-                    aggregateId: defaultProjectId,
-                    occurredAt: "2026-04-05T00:00:00.000Z",
-                    commandId: null,
-                    causationEventId: null,
-                    correlationId: null,
-                    metadata: {},
-                    type: "project.created",
-                    payload: {
-                      projectId: defaultProjectId,
-                      title: "Default Project",
-                      workspaceRoot: "/tmp/default-project",
-                      defaultModelSelection,
-                      scripts: [],
-                      createdAt: "2026-04-05T00:00:00.000Z",
-                      updatedAt: "2026-04-05T00:00:00.000Z",
-                    },
-                  } satisfies Extract<OrchestrationEvent, { type: "project.created" }>,
-                ],
-                nextSequence: 1,
-                hasMore: false,
-              });
-            },
-          },
-          // The identity comes from the projected row, which persists it;
-          // replaying project events never runs git.
-          projectionSnapshotQuery: {
-            getProjectShellById: (projectId) =>
-              Effect.succeed(
-                projectId === defaultProjectId
-                  ? Option.some({ repositoryIdentity } as unknown as OrchestrationProjectShell)
-                  : Option.none(),
-              ),
-          },
-          repositoryIdentityResolver: {
-            resolve: () => Effect.die("replaying project events must not resolve with git"),
-          },
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const replayResult = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[ORCHESTRATION_WS_METHODS.replayEventsPage]({
-            fromSequenceExclusive: 0,
-            limit: 1,
-          }),
-        ),
-      );
-
-      const replayedEvent = replayResult.events.map(knownMember)[0];
-      assert.equal(replayedEvent?.type, "project.created");
-      assert.deepEqual(
-        replayedEvent && replayedEvent.type === "project.created"
-          ? replayedEvent.payload.repositoryIdentity
-          : null,
-        repositoryIdentity,
       );
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
