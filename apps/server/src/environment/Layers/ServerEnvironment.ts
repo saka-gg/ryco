@@ -143,6 +143,7 @@ export const makeServerEnvironment = Effect.fn("makeServerEnvironment")(function
       threadLocalServers: readsThreadServers,
       threadLocalServerStop: readsThreadServers,
       secretRequests: true,
+      secretReferences: true,
       userActionRequests: true,
       cliProxyHubs: true,
       cliProxyCloudflareAccess: true,

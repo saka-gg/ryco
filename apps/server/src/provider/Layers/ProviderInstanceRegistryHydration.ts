@@ -47,7 +47,7 @@ import {
   type ProviderInstanceId,
   ServerSettings,
 } from "@ryco/contracts";
-import { Cause, Context, Deferred, Effect, Layer, Ref, Stream } from "effect";
+import { Cause, Context, Deferred, Effect, Layer, Option, Ref, Stream } from "effect";
 import * as Semaphore from "effect/Semaphore";
 
 import type { ServerConfig } from "../../config.ts";
@@ -55,6 +55,7 @@ import {
   DESKTOP_STARTUP_PROVIDERS_READY_PHASE,
   recordDesktopStartupPhase,
 } from "../../desktopLifecycle.ts";
+import { SecretResolver } from "../../secrets/SecretResolver.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { StartupStallMonitorLive, trackStartupPhase } from "../../startupStallMonitor.ts";
 import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "../builtInDrivers.ts";
@@ -181,6 +182,34 @@ const makeHydratedProviderInstanceRegistry = Effect.gen(function* () {
     ),
     Effect.forkScoped,
   );
+
+  // An instance left unavailable because a secret reference did not resolve (the vault was
+  // locked when it was built) is built again once a reference resolves: the user unlocked the
+  // provider and checked the reference in Settings, or another use read it.
+  const secretResolver = yield* Effect.serviceOption(SecretResolver);
+  if (Option.isSome(secretResolver)) {
+    yield* secretResolver.value.recoveries.pipe(
+      Stream.runForEach(() =>
+        Deferred.await(gateReleased).pipe(
+          Effect.andThen(serverSettings.getSettings),
+          Effect.flatMap((read) =>
+            reconcile(
+              serverSettings.getSettings.pipe(
+                Effect.orElseSucceed(() => read),
+                Effect.map(deriveProviderInstanceConfigMap),
+              ),
+            ),
+          ),
+          Effect.asVoid,
+          Effect.catch((cause) =>
+            Effect.logWarning("provider instances not rebuilt after a secret resolved", { cause }),
+          ),
+          logUnlessInterrupted("ProviderInstanceRegistry secret recovery reconcile failed"),
+        ),
+      ),
+      Effect.forkScoped,
+    );
+  }
 
   yield* Effect.gen(function* () {
     yield* Deferred.await(gateReleased);

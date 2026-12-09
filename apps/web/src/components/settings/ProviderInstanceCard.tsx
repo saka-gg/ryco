@@ -46,6 +46,8 @@ import { AcpRegistryAuthentication } from "./AcpRegistryAuthentication";
 import { AcpRegistrySettings } from "./AcpRegistrySettings";
 import { readAcpAgentConfig } from "@ryco/client-runtime/state/settings/acpAgentConfig";
 import { ProviderSettingsForm } from "./ProviderSettingsForm";
+import { SECRET_REFERENCE_HINT, SecretReferenceStatus } from "./SecretReferenceStatus";
+import { isSecretReference, malformedSecretReferenceProvider } from "@ryco/shared/secretReferences";
 import { ProviderModelsSection } from "./ProviderModelsSection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { AccountEmail } from "../usage/AccountEmail";
@@ -207,6 +209,11 @@ function ProviderEnvironmentSection(props: {
           {rows.map((variable, index) => {
             const issue = issues.get(variable.id);
             const issueId = `${variable.id}-issue`;
+            const shownValue = variable.valueRedacted ? "" : variable.value;
+            // A reference is not the secret: it stays readable even when the value is sensitive.
+            const reference = isSecretReference(shownValue.trim());
+            const referenceStatus =
+              reference || malformedSecretReferenceProvider(shownValue) !== null;
             return (
               <div
                 key={variable.id}
@@ -252,12 +259,12 @@ function ProviderEnvironmentSection(props: {
                   }
                   onBlur={() => publishRows(rows)}
                   onKeyDown={blurOnEnter}
-                  type={variable.sensitive ? "password" : undefined}
+                  type={variable.sensitive && !reference ? "password" : undefined}
                   autoComplete="off"
                   placeholder={
                     variable.valueRedacted
                       ? "Stored secret - enter a new value to replace"
-                      : "Value"
+                      : "Value or op://vault/item/field"
                   }
                   spellCheck={false}
                   aria-label={`Environment variable value ${index + 1}`}
@@ -285,6 +292,11 @@ function ProviderEnvironmentSection(props: {
                 >
                   <XIcon className="size-3.5" />
                 </Button>
+                {referenceStatus ? (
+                  <div className="sm:col-span-4">
+                    <SecretReferenceStatus value={shownValue} />
+                  </div>
+                ) : null}
                 {issue ? (
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:col-span-4">
                     <p
@@ -315,7 +327,8 @@ function ProviderEnvironmentSection(props: {
         </div>
       )}
       <span className="text-xs text-muted-foreground">
-        Sensitive values are stored separately and are not returned to the app after saving.
+        Sensitive values are stored separately and are not returned to the app after saving.{" "}
+        {SECRET_REFERENCE_HINT} Ryco reads it when it starts the provider and never shows it.
       </span>
     </div>
   );

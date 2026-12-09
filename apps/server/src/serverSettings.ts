@@ -88,6 +88,7 @@ import {
 import { validateWorktreeRoot } from "./project/worktreeRoot.ts";
 import { makeWorkspaceAccessPolicy } from "./workspace/Layers/WorkspaceAccessPolicy.ts";
 import { isRecord } from "@ryco/shared/unknownValue";
+import { isSecretReference } from "@ryco/shared/secretReferences";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -103,7 +104,9 @@ function providerEnvironmentSecretName(input: {
 function redactProviderEnvironmentVariable<
   V extends Pick<ProviderInstanceEnvironmentVariable, "value" | "sensitive" | "valueRedacted">,
 >(variable: V): V {
-  if (!variable.sensitive) {
+  // A secret reference (op://…) is not the secret: it stays in settings.json and clients see it,
+  // sensitive or not. Only the node resolves it, when it is used.
+  if (!variable.sensitive || isSecretReference(variable.value)) {
     const { valueRedacted: _omit, ...rest } = variable;
     return rest as V;
   }
@@ -1142,7 +1145,11 @@ export const makeServerSettings = Effect.gen(function* () {
           }
 
           if (!variable.valueRedacted) {
-            if (variable.value.length > 0) {
+            if (isSecretReference(variable.value)) {
+              // Kept in settings.json as written; a value saved before is removed.
+              unreferenced.add(secretName);
+              environment.push(redactProviderEnvironmentVariable(variable));
+            } else if (variable.value.length > 0) {
               yield* secrets
                 .store(secretName, textEncoder.encode(variable.value))
                 .pipe(

@@ -155,6 +155,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    */
   secretRequests: Schema.optionalKey(Schema.Boolean),
   /**
+   * Settings values may be secret references (`op://…`, `keychain://…`) the node resolves when it
+   * needs them, and `secrets.checkReferences` reports whether they do. Absent on older servers,
+   * which store such a value as a literal.
+   */
+  secretReferences: Schema.optionalKey(Schema.Boolean),
+  /**
    * `userActions.answerRequest`: Done or Won't do on an agent's user action request (a browser
    * tab or terminal handed to the user). Absent on older servers, whose agents cannot hand one
    * over.

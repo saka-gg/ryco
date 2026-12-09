@@ -16,6 +16,7 @@ export function createEnvironmentApi(rpcClient: WsRpcClient): EnvironmentApi {
       consumeCodexResetCredit: rpcClient.server.consumeCodexResetCredit,
       readCliProxyHubs: rpcClient.server.readCliProxyHubs,
       testCliProxyHub: rpcClient.server.testCliProxyHub,
+      checkSecretReferences: rpcClient.server.checkSecretReferences,
       refreshProviders: rpcClient.server.refreshProviders,
       searchAcpRegistry: rpcClient.server.searchAcpRegistry,
       installAcpRegistry: rpcClient.server.installAcpRegistry,

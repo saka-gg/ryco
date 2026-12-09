@@ -27,6 +27,8 @@ import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { ServerSecretStore } from "../auth/Services/ServerSecretStore.ts";
+import { SecretResolver } from "../secrets/SecretResolver.ts";
+import { resolveSecretSettingValue } from "../secrets/secretSettingValue.ts";
 import { AtlassianConnectionRepository } from "../persistence/Services/AtlassianConnections.ts";
 import { ProjectAtlassianLinkRepository } from "../persistence/Services/ProjectAtlassianLinks.ts";
 import { manualJiraTokenSecretName } from "./AtlassianConnectionService.ts";
@@ -815,7 +817,16 @@ export const make = Effect.fn("makeJiraWorkItemService")(function* () {
   const connections = yield* AtlassianConnectionRepository;
   const projectLinks = yield* ProjectAtlassianLinkRepository;
   const secretStore = yield* ServerSecretStore;
+  const secretResolver = yield* Effect.serviceOption(SecretResolver);
   const httpClient = yield* HttpClient.HttpClient;
+
+  /** A saved Jira token, or the secret it names when it is a reference (op://…). */
+  const savedJiraToken = (operation: string, tokenBytes: Uint8Array) =>
+    resolveSecretSettingValue(secretResolver, textDecoder.decode(tokenBytes).trim()).pipe(
+      Effect.mapError((cause) =>
+        workItemError(operation, `Could not read the saved Jira API token: ${cause.message}`),
+      ),
+    );
 
   const resolveConnection = Effect.fn("JiraWorkItemService.resolveConnection")(function* (
     input: WorkItemListProjectsInput,
@@ -892,7 +903,7 @@ export const make = Effect.fn("makeJiraWorkItemService")(function* () {
     return {
       siteUrl: requestedSiteUrl,
       email: connection.accountEmail,
-      token: textDecoder.decode(tokenBytes).trim(),
+      token: yield* savedJiraToken("workItems.resolveConnection", tokenBytes),
     } satisfies JiraConnectionContext;
   });
 
@@ -979,7 +990,7 @@ export const make = Effect.fn("makeJiraWorkItemService")(function* () {
     return {
       siteUrl,
       email: connection.accountEmail,
-      token: textDecoder.decode(tokenBytes),
+      token: yield* savedJiraToken("workItems.resolveProject", tokenBytes),
       projectKeys,
     };
   });

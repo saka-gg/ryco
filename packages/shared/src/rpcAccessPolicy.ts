@@ -315,6 +315,9 @@ export const RPC_ACCESS_POLICY = {
   // Carries a secret the owner types for an agent's request and writes it into the thread's
   // checkout: owners only, like the account and integration tokens they save.
   [WS_METHODS.secretsAnswerRequest]: "owner",
+  // Reads the owner's secret manager (and may raise its unlock prompt on the node); answers only
+  // whether a reference resolves, never the value: owners only, like the settings that hold them.
+  [WS_METHODS.secretsCheckReferences]: "owner",
   // Ends an agent's hand-off of a browser tab or terminal of the node: the owner's, like the
   // sign-ins it is usually for.
   [WS_METHODS.userActionsAnswerRequest]: "owner",
@@ -658,6 +661,8 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.threadsStopLocalServer]: "mutation",
   // Writes a file and closes the request: never replayed (a repeat finds it answered).
   [WS_METHODS.secretsAnswerRequest]: "mutation",
+  // Reads only; a repeat answers from the node's cache or reads again.
+  [WS_METHODS.secretsCheckReferences]: "read",
   // Closes the request: never replayed (a repeat finds it resolved).
   [WS_METHODS.userActionsAnswerRequest]: "mutation",
   // Idempotent per thread: a repeat finds the session it already started.

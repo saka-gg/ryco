@@ -1438,6 +1438,10 @@ export interface LocalApi {
     testCliProxyHub?: (
       input: import("./cliProxy.ts").CliProxyTestHubInput,
     ) => Promise<import("./cliProxy.ts").CliProxyTestHubResult>;
+    /** Whether secret references resolve on the node (nodes advertising `secretReferences`). */
+    checkSecretReferences?: (
+      input: import("./secretReference.ts").SecretReferencesCheckInput,
+    ) => Promise<import("./secretReference.ts").SecretReferencesCheckResult>;
     refreshProviders: (input?: {
       readonly instanceId?: ProviderInstanceId;
     }) => Promise<ServerProviderUpdatedPayload>;
@@ -1582,6 +1586,10 @@ export interface EnvironmentApi {
     testCliProxyHub?: (
       input: import("./cliProxy.ts").CliProxyTestHubInput,
     ) => Promise<import("./cliProxy.ts").CliProxyTestHubResult>;
+    /** Whether secret references resolve on the node (nodes advertising `secretReferences`). */
+    checkSecretReferences?: (
+      input: import("./secretReference.ts").SecretReferencesCheckInput,
+    ) => Promise<import("./secretReference.ts").SecretReferencesCheckResult>;
     refreshProviders: (input?: {
       readonly instanceId?: ProviderInstanceId;
     }) => Promise<ServerProviderUpdatedPayload>;

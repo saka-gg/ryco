@@ -73,6 +73,11 @@ import {
   SecretRequestError,
 } from "./secretRequest.ts";
 import {
+  SecretReferencesCheckInput,
+  SecretReferencesCheckResult,
+  SecretReferencesError,
+} from "./secretReference.ts";
+import {
   UserActionAnswerInput,
   UserActionAnswerResult,
   UserActionRequestError,
@@ -599,6 +604,7 @@ export const WS_METHODS = {
   threadsSubscribeLocalServers: "threads.subscribeLocalServers",
   threadsStopLocalServer: "threads.stopLocalServer",
   secretsAnswerRequest: "secrets.answerRequest",
+  secretsCheckReferences: "secrets.checkReferences",
   userActionsAnswerRequest: "userActions.answerRequest",
   worktreesSetManualPosition: "worktrees.setManualPosition",
   projectsInitializeGit: "projects.initializeGit",
@@ -2313,6 +2319,16 @@ export const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerReques
 });
 
 /**
+ * Whether secret references in settings resolve on the node now (owner only, on nodes that
+ * advertise `secretReferences`). Answers each reference's provider and state, never a value.
+ */
+export const WsSecretsCheckReferencesRpc = Rpc.make(WS_METHODS.secretsCheckReferences, {
+  payload: SecretReferencesCheckInput,
+  success: SecretReferencesCheckResult,
+  error: Schema.Union([SecretReferencesError, AuthRpcError]),
+});
+
+/**
  * The user's Done or Won't do on an agent's user action request (a browser tab or terminal handed
  * to them; owner only, on nodes that advertise `userActionRequests`).
  */
@@ -3058,6 +3074,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsThreadsSubscribeLocalServersRpc
   | typeof WsThreadsStopLocalServerRpc
   | typeof WsSecretsAnswerRequestRpc
+  | typeof WsSecretsCheckReferencesRpc
   | typeof WsUserActionsAnswerRequestRpc
   | typeof WsThreadsSetManualPositionRpc
   | typeof WsSearchThreadMessagesRpc
@@ -3314,6 +3331,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsThreadsSubscribeLocalServersRpc,
   WsThreadsStopLocalServerRpc,
   WsSecretsAnswerRequestRpc,
+  WsSecretsCheckReferencesRpc,
   WsUserActionsAnswerRequestRpc,
   WsThreadsSetManualPositionRpc,
   WsSearchThreadMessagesRpc,

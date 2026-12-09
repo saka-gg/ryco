@@ -174,6 +174,7 @@ import {
   authWebSocketTokenRouteLayer,
 } from "./auth/http.ts";
 import { ServerSecretStoreLive } from "./auth/Layers/ServerSecretStore.ts";
+import { SecretResolverLive } from "./secrets/SecretResolver.ts";
 import { ServerAuthLive } from "./auth/Layers/ServerAuth.ts";
 import * as AtlassianConnectionService from "./atlassian/AtlassianConnectionService.ts";
 import * as JiraWorkItemService from "./atlassian/JiraWorkItemService.ts";
@@ -476,6 +477,8 @@ const SourceControlProviderRegistryLayerLive = SourceControlProviderRegistry.lay
   Layer.provideMerge(AtlassianConnectionRepositoryLive),
   Layer.provideMerge(PersistenceLayerLive),
   Layer.provide(ServerSecretStoreLive),
+  // One resolver per node (memoized): saved Bitbucket tokens may be secret references.
+  Layer.provide(SecretResolverLive),
   Layer.provideMerge(GitVcsDriver.layer),
   Layer.provideMerge(VcsDriverRegistryLayerLive),
 );
@@ -562,6 +565,7 @@ const AtlassianLayerLive = Layer.mergeAll(
   Layer.provideMerge(ProjectAtlassianLinkRepositoryLive),
   Layer.provideMerge(PersistenceLayerLive),
   Layer.provide(ServerSecretStoreLive),
+  Layer.provide(SecretResolverLive),
 );
 
 const ProviderRuntimeLayerLive = ProviderSessionReaperLive.pipe(
@@ -630,7 +634,12 @@ const RuntimeCoreBaseWithSettingsLive = Layer.mergeAll(
   UsageServiceDeferredLive,
   CliProxyServiceLive,
   HostResourcesLive,
-).pipe(Layer.provideMerge(ServerSettingsLive));
+).pipe(
+  Layer.provideMerge(ServerSettingsLive),
+  // Secret references in settings (`secrets/SecretResolver.ts`): the instance registry reads them
+  // when it builds a provider instance, the `secrets.checkReferences` RPC when the user checks.
+  Layer.provideMerge(SecretResolverLive),
+);
 
 const RuntimeCoreDependenciesLive = RuntimeCoreBaseWithSettingsLive.pipe(
   Layer.provideMerge(RepositoryIdentityResolverLive),

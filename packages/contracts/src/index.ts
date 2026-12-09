@@ -90,6 +90,7 @@ export * from "./threadForkCarried.ts";
 export * from "./threadTitleRegeneration.ts";
 export * from "./threadLocalServers.ts";
 export * from "./secretRequest.ts";
+export * from "./secretReference.ts";
 export * from "./userActionRequest.ts";
 export * from "./claudeCache.ts";
 
