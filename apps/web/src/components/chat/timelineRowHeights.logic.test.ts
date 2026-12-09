@@ -155,6 +155,12 @@ function everyKind(): Record<MessagesTimelineRow["kind"], MessagesTimelineRow> {
       createdAt: AT,
       marker: {} as Row<"fork-origin">["marker"],
     },
+    "model-switch": {
+      kind: "model-switch",
+      id: "model-switch",
+      createdAt: AT,
+      description: { from: "Opus 5.5", to: "Sonnet 5.5", label: "Opus 5.5 → Sonnet 5.5" },
+    },
     "user-input-exchange": {
       kind: "user-input-exchange",
       id: "exchange",

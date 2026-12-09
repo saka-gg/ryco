@@ -4,6 +4,7 @@ export * from "./contextHandoff.ts";
 export * from "./fastModeNotice.ts";
 export * from "./promptSuggestion.ts";
 export * from "./forkOrigin.ts";
+export * from "./modelSwitch.ts";
 export * from "./liveWorkSteps.ts";
 export * from "./dispatchAck.ts";
 export * from "./session-logic.ts";

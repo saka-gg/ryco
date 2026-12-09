@@ -2012,6 +2012,48 @@ describe("fork from here", () => {
     expect(second).toBe(first);
   });
 
+  it("renders a model switch only where it is described and visible", () => {
+    const claude = ProviderInstanceId.make("claude");
+    const marker = {
+      id: "model-switch:user-2",
+      createdAt: "2026-01-01T00:00:20Z",
+      targetMessageId: MessageId.make("user-2"),
+      from: { instanceId: claude, model: "opus" },
+      to: { instanceId: claude, model: "sonnet" },
+    };
+    const withSwitch: TimelineEntry[] = [
+      ...entries.slice(0, 3),
+      { id: marker.id, kind: "model-switch", createdAt: marker.createdAt, marker },
+      ...entries.slice(3),
+    ];
+    const description = { from: "Opus", to: "Sonnet", label: "Opus → Sonnet" };
+    const shown = derive({ timelineEntries: withSwitch, describeModelSwitch: () => description });
+    const index = shown.findIndex((row) => row.kind === "model-switch");
+    expect(shown[index]).toEqual({
+      kind: "model-switch",
+      id: marker.id,
+      createdAt: marker.createdAt,
+      description,
+    });
+    expect(shown[index + 1]).toMatchObject({ kind: "message", id: "user-2-entry" });
+    // The frozen phone tier passes no describer; an invisible change describes as null.
+    for (const rows of [
+      derive({ timelineEntries: withSwitch }),
+      derive({ timelineEntries: withSwitch, describeModelSwitch: () => null }),
+    ]) {
+      expect(rows.some((row) => row.kind === "model-switch")).toBe(false);
+    }
+    const first = computeStableMessagesTimelineRows(shown, { byId: new Map(), result: [] });
+    const second = computeStableMessagesTimelineRows(
+      derive({
+        timelineEntries: withSwitch,
+        describeModelSwitch: () => ({ ...description }),
+      }),
+      first,
+    );
+    expect(second).toBe(first);
+  });
+
   it("carries the fork callback through the stable context only when given", () => {
     const base = {
       timestampFormat: "locale" as const,

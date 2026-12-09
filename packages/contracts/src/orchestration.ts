@@ -932,6 +932,12 @@ export const OrchestrationMessage = Schema.Struct({
   text: Schema.String,
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   dispatchMode: Schema.optional(TurnDispatchMode),
+  /**
+   * The model selection the turn this user message started was sent with. Clients compare
+   * consecutive ones to show where the model or effort changed. Absent on steers, assistant
+   * messages, and messages from nodes that did not record it.
+   */
+  modelSelection: Schema.optional(ModelSelection),
   turnId: Schema.NullOr(TurnId),
   streaming: Schema.Boolean,
   createdAt: IsoDateTime,
@@ -3965,6 +3971,8 @@ export const ThreadMessageSentPayload = Schema.Struct({
   text: Schema.String,
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   dispatchMode: Schema.optional(TurnDispatchMode),
+  /** `OrchestrationMessage.modelSelection`. */
+  modelSelection: Schema.optional(ModelSelection),
   turnId: Schema.NullOr(TurnId),
   streaming: Schema.Boolean,
   createdAt: IsoDateTime,

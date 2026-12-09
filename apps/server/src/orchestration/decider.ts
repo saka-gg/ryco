@@ -266,6 +266,7 @@ function historyMessageSentEvent(
       text: message.text,
       ...(message.attachments !== undefined ? { attachments: message.attachments } : {}),
       ...(message.dispatchMode !== undefined ? { dispatchMode: message.dispatchMode } : {}),
+      ...(message.modelSelection !== undefined ? { modelSelection: message.modelSelection } : {}),
       turnId: message.turnId,
       streaming: false,
       createdAt: message.createdAt,
@@ -2535,6 +2536,11 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
           role: "user",
           text: command.message.text,
           attachments: command.message.attachments,
+          // Only a selection the start names: one that names none may keep the session's own
+          // (`implicitTurnModelSelection`), so the thread's stored one could misreport it.
+          ...(command.modelSelection !== undefined
+            ? { modelSelection: command.modelSelection }
+            : {}),
           turnId: null,
           streaming: false,
           createdAt: command.createdAt,

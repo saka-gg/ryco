@@ -121,10 +121,16 @@ import { LazyMessageActionsSheet } from "../shell/phone/lazyPhoneThreadSurfaces"
 import { usePhoneThreadSurfaceReady } from "../shell/phone/usePhoneThreadSurfaceReady";
 import { ContextHandoffMarkerRow } from "./ContextHandoffMarkerRow";
 import { ForkOriginMarkerRow } from "./ForkOriginMarkerRow";
+import { ModelSwitchMarkerRow } from "./ModelSwitchMarkerRow";
 import { InterThreadMessageRow } from "./InterThreadMessageRow";
 import { UserInputExchangeRow } from "./UserInputExchangeRow";
 import { THREAD_FORK_COPY } from "@ryco/client-runtime/state/threads";
-import { EDIT_FROM_HERE_COPY } from "@ryco/client-runtime/state/session";
+import {
+  describeModelSwitch,
+  EDIT_FROM_HERE_COPY,
+  type ModelSwitchCatalogProvider,
+  type ModelSwitchTimelineEntry,
+} from "@ryco/client-runtime/state/session";
 import { useLongPress } from "~/hooks/useLongPress";
 import { usePresentationTier } from "~/hooks/usePresentationTier";
 import type { ThreadMessageSearchOccurrence } from "./ThreadMessageSearch.logic";
@@ -460,6 +466,15 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     activeThreadEnvironmentId,
     selectSmoothsAssistantText,
   );
+  // Model switch dividers name models and efforts from the thread's environment catalog.
+  const providerCatalog = useEnvironmentServerConfigSelector(
+    activeThreadEnvironmentId,
+    selectProviderCatalog,
+  );
+  const describeModelSwitchMarker = useCallback(
+    (marker: ModelSwitchTimelineEntry) => describeModelSwitch(marker, providerCatalog),
+    [providerCatalog],
+  );
   const turnFoldExpandedById = useUiStateStore(
     (store) => store.threadTurnFoldExpandedById[routeThreadKey] ?? EMPTY_EXPANSION_OVERRIDES,
   );
@@ -512,6 +527,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         revealedMessageIds,
         offerFork,
         showForkOrigin: !isPhoneTier,
+        ...(isPhoneTier ? {} : { describeModelSwitch: describeModelSwitchMarker }),
         showUserInputExchanges: !isPhoneTier,
         foldEarlierChapters: !isPhoneTier,
       }),
@@ -520,6 +536,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       revealedMessageIds,
       offerFork,
       isPhoneTier,
+      describeModelSwitchMarker,
       timelineEntries,
       latestTurn,
       latestTurnEndedBySession,
@@ -1447,6 +1464,14 @@ function TimelineMinimap({
 type TimelineWorkEntry = Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"][number];
 type TimelineRow = MessagesTimelineRow;
 
+const EMPTY_PROVIDER_CATALOG: ReadonlyArray<ModelSwitchCatalogProvider> = [];
+
+function selectProviderCatalog(
+  config: ServerConfig | null,
+): ReadonlyArray<ModelSwitchCatalogProvider> {
+  return config?.providers ?? EMPTY_PROVIDER_CATALOG;
+}
+
 /**
  * Token streaming lands text in network clumps that the reveal smooths. Paragraph and
  * whole-message releases are finished blocks, so they appear at once (and fade in). Nodes
@@ -1613,6 +1638,8 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
           {...(ctx.onInspectContextHandoff ? { onInspect: ctx.onInspectContextHandoff } : {})}
         />
       )}
+
+      {row.kind === "model-switch" && <ModelSwitchMarkerRow description={row.description} />}
 
       {row.kind === "fork-origin" && !isPhoneTier && (
         <ForkOriginMarkerRow marker={row.marker} environmentId={ctx.activeThreadEnvironmentId} />

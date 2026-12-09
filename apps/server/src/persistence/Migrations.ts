@@ -165,6 +165,7 @@ import Migration0104, {
 import Migration0105, {
   ensureProjectionThreadTagsColumn,
 } from "./Migrations/105_ProjectionThreadTags.ts";
+import Migration0106 from "./Migrations/106_ProjectionThreadMessageModelSelection.ts";
 
 /**
  * Migration loader with all migrations defined inline.
@@ -281,6 +282,7 @@ export const migrationEntries = [
   [103, "EventLogTurnStartIndex", Migration0103],
   [104, "ProjectionProjectOrganization", Migration0104],
   [105, "ProjectionThreadTags", Migration0105],
+  [106, "ProjectionThreadMessageModelSelection", Migration0106],
 ] as const;
 
 export const makeMigrationLoader = (throughId?: number) =>
@@ -941,6 +943,12 @@ const compatibilityRepairs = [
     run: () => repairProjectionProjectOrganizationColumns(),
   },
   { key: "projection-thread-tags", since: 105, run: () => repairProjectionThreadTagsColumn() },
+  // 106 again when another branch recorded 106 (or a later id) first; it is idempotent.
+  {
+    key: "projection-message-model-selection",
+    since: 106,
+    run: () => Migration0106,
+  },
 ] as const;
 
 export type CompatibilityRepairKey = (typeof compatibilityRepairs)[number]["key"];

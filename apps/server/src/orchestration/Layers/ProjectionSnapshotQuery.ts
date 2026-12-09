@@ -149,6 +149,7 @@ const ProjectionThreadMessageDbRowSchema = ProjectionThreadMessage.mapFields(
     isStreaming: Schema.Number,
     attachments: Schema.NullOr(Schema.fromJsonString(Schema.Array(ChatAttachment))),
     dispatchMode: Schema.NullOr(TurnDispatchMode),
+    modelSelection: Schema.NullOr(Schema.fromJsonString(ModelSelection)),
   }),
 );
 const ProjectionThreadProposedPlanDbRowSchema = ProjectionThreadProposedPlan;
@@ -724,6 +725,7 @@ function mapMessageRow(
     message,
     row.attachments === null ? {} : { attachments: row.attachments },
     row.dispatchMode === null ? {} : { dispatchMode: row.dispatchMode },
+    row.modelSelection === null ? {} : { modelSelection: row.modelSelection },
     row.textPreview === undefined ? {} : { textPreview: row.textPreview },
   );
 }
@@ -1461,6 +1463,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ${messageTextColumns(sql)},
           attachments_json AS "attachments",
           dispatch_mode AS "dispatchMode",
+          model_selection_json AS "modelSelection",
           is_streaming AS "isStreaming",
           created_at AS "createdAt",
           updated_at AS "updatedAt"
@@ -1495,6 +1498,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           NULL AS "assembledText",
           NULL AS "attachments",
           messages.dispatch_mode AS "dispatchMode",
+          NULL AS "modelSelection",
           messages.is_streaming AS "isStreaming",
           messages.created_at AS "createdAt",
           messages.updated_at AS "updatedAt"
@@ -2007,6 +2011,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ${messageTextColumns(sql)},
           attachments_json AS "attachments",
           dispatch_mode AS "dispatchMode",
+          model_selection_json AS "modelSelection",
           is_streaming AS "isStreaming",
           created_at AS "createdAt",
           updated_at AS "updatedAt"
@@ -2319,6 +2324,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2347,6 +2353,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2373,6 +2380,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2402,6 +2410,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2554,6 +2563,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2593,6 +2603,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2620,6 +2631,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2643,6 +2655,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2665,6 +2678,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"

@@ -1713,6 +1713,9 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
               ...(event.payload.dispatchMode !== undefined
                 ? { dispatchMode: event.payload.dispatchMode }
                 : {}),
+              ...(event.payload.modelSelection !== undefined
+                ? { modelSelection: event.payload.modelSelection }
+                : {}),
               isStreaming: event.payload.streaming,
               createdAt: event.payload.createdAt,
               updatedAt: event.payload.updatedAt,

@@ -112,6 +112,8 @@ export interface ChatMessage {
   attachments?: ChatAttachment[];
   turnId?: TurnId | null;
   dispatchMode?: TurnDispatchMode;
+  /** `OrchestrationMessage.modelSelection`: the selection a user message's turn was sent with. */
+  modelSelection?: ModelSelection;
   createdAt: string;
   completedAt?: string | undefined;
   streaming: boolean;

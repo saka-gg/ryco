@@ -345,6 +345,7 @@ function mapMessage(environmentId: EnvironmentId, message: OrchestrationMessage)
     text: message.text,
     turnId: message.turnId,
     ...(message.dispatchMode !== undefined ? { dispatchMode: message.dispatchMode } : {}),
+    ...(message.modelSelection !== undefined ? { modelSelection: message.modelSelection } : {}),
     createdAt: message.createdAt,
     streaming: message.streaming,
     ...(message.streaming ? {} : { completedAt: message.updatedAt }),
@@ -2040,6 +2041,7 @@ function mergeMessageUpdate(existing: ChatMessage, message: ChatMessage): ChatMe
         ? { completedAt: message.completedAt }
         : {}),
     ...(message.attachments !== undefined ? { attachments: message.attachments } : {}),
+    ...(message.modelSelection !== undefined ? { modelSelection: message.modelSelection } : {}),
   };
 }
 
@@ -2102,6 +2104,9 @@ function applyThreadMessageSentEvent(
     ...(event.payload.attachments !== undefined ? { attachments: event.payload.attachments } : {}),
     ...(event.payload.dispatchMode !== undefined
       ? { dispatchMode: event.payload.dispatchMode }
+      : {}),
+    ...(event.payload.modelSelection !== undefined
+      ? { modelSelection: event.payload.modelSelection }
       : {}),
     turnId: event.payload.turnId,
     streaming: event.payload.streaming,
