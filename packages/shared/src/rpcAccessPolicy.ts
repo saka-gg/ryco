@@ -291,6 +291,11 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.terminalWrite]: "operator",
   [WS_METHODS.textGenerationAskSideQuestion]: "operator",
   [WS_METHODS.textGenerationCancelSideQuestion]: "operator",
+  // Cloud transcription spends the environment's provider keys: whoever may operate it.
+  [WS_METHODS.voiceGetStatus]: "operator",
+  [WS_METHODS.voiceUploadChunk]: "operator",
+  [WS_METHODS.voiceTranscribe]: "operator",
+  [WS_METHODS.voiceCancelUpload]: "operator",
   [WS_METHODS.textGenerationGenerateBranchName]: "operator",
   [WS_METHODS.textGenerationGenerateIssueContent]: "operator",
   // Same query as orchestration.searchThreadMessages, so the same tier.
@@ -634,6 +639,12 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.terminalWrite]: "mutation",
   [WS_METHODS.textGenerationAskSideQuestion]: "mutation",
   [WS_METHODS.textGenerationCancelSideQuestion]: "mutation",
+  // Chunks are idempotent by upload id and offset and expire on their own; only the
+  // transcription itself acts (it sends audio to the provider and spends its key).
+  [WS_METHODS.voiceGetStatus]: "read",
+  [WS_METHODS.voiceUploadChunk]: "read",
+  [WS_METHODS.voiceTranscribe]: "mutation",
+  [WS_METHODS.voiceCancelUpload]: "read",
   [WS_METHODS.textGenerationGenerateBranchName]: "read",
   [WS_METHODS.textGenerationGenerateIssueContent]: "read",
   [WS_METHODS.searchThreadMessages]: "read",

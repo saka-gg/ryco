@@ -77,6 +77,8 @@ const LAZY_FROM_MAIN = [
   "./tailscaleEndpointProvider.ts",
   "./desktopCliCommand.ts",
   "./nightlyHandoff.ts",
+  // Dictation: loaded when the renderer first asks for Apple Speech.
+  "./desktopSpeech.ts",
   // Computer use: started during bootstrap, after Electron is ready.
   "./computerUse/desktopStack.ts",
   "./computerUse/runtime.ts",

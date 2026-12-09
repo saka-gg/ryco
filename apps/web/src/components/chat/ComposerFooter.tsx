@@ -513,6 +513,8 @@ export interface ComposerFooterProps {
   providerModelTuning: ReactNode;
   /** The model pill's readout of the same options. */
   providerModelTuningSummary: ModelTuningSummary | null;
+  /** The dictation control, beside the send button. */
+  dictationControl?: ReactNode;
   onInteractionModeChange: (mode: ProviderInteractionMode) => void;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
   onTokenModeChange: (mode: AgentTokenMode) => void;
@@ -717,6 +719,9 @@ export const ComposerFooter = memo(function ComposerFooter(props: ComposerFooter
         }
         className="flex shrink-0 flex-nowrap items-start justify-end gap-2"
       >
+        {props.dictationControl ? (
+          <div className="flex min-h-7 items-center sm:min-h-6">{props.dictationControl}</div>
+        ) : null}
         <ComposerFooterPrimaryActions
           compact={props.isPrimaryActionsCompact}
           contextWindowUsage={props.contextWindowUsage}

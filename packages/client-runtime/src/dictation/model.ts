@@ -1,15 +1,24 @@
-// On-device dictation into a composer: where the spoken text lands in the
-// draft, how the level meter reads the microphone, and what each failure tells
-// the user. The speech itself never leaves the phone (useComposerDictation asks
-// iOS for on-device recognition only).
+// Dictation into a composer, shared by the phone, browser and desktop clients:
+// where the spoken text lands in the draft, how the level meter reads the
+// microphone, which language to recognize, and what each failure tells the
+// person. Platform engines (iOS speech recognition, Apple Speech on the Mac,
+// a browser's recognizer, a cloud service through the environment) only
+// report results; `session.ts` folds them into the draft.
+
+import type { VoiceCloudProvider } from "@ryco/contracts/voice";
 
 export type DictationPhase = "idle" | "preparing" | "listening" | "finishing" | "error";
+
+/**
+ * Where a failure is fixed: the system's or browser's permission settings
+ * (`settings`), or this app's voice settings (`voice-settings`).
+ */
+export type DictationErrorAction = "settings" | "voice-settings";
 
 export interface DictationState {
   readonly phase: DictationPhase;
   readonly error: string | null;
-  /** The error is fixed in Settings (a denied permission). */
-  readonly errorAction: "settings" | null;
+  readonly errorAction: DictationErrorAction | null;
 }
 
 export const DICTATION_IDLE: DictationState = { phase: "idle", error: null, errorAction: null };
@@ -161,37 +170,137 @@ export function chooseDictationLocale(
   return lang ? { ok: true, lang } : { ok: false, code: "language-not-supported" };
 }
 
+/** Which client is dictating; permission and privacy wording differ between them. */
+export type DictationSurface = "phone" | "browser" | "desktop";
+
 /**
- * What a recognizer error means for the user, or null when it only ends the
- * session (the user cancelled, or nothing was said).
+ * Why dictation stopped. The first group follows the Web Speech API's error
+ * codes (iOS reports the same ones); the second comes from cloud
+ * transcription through the environment (`VoiceErrorReason`).
+ */
+export type DictationErrorCode =
+  | "aborted"
+  | "no-speech"
+  | "speech-timeout"
+  | "not-allowed"
+  | "audio-capture"
+  | "language-not-supported"
+  | "service-not-allowed"
+  | "network"
+  /** Nothing on this device can recognize speech without a service the person chose. */
+  | "unsupported"
+  | "missing-key"
+  | "rejected-key"
+  | "rate-limit"
+  | "unavailable"
+  | "model-unavailable"
+  | "invalid-audio"
+  | "too-long"
+  | "busy"
+  | "cancelled"
+  /** The environment the draft belongs to is not connected, or cannot be operated. */
+  | "disconnected"
+  | "unknown";
+
+const PROVIDER_NAMES: Readonly<Record<VoiceCloudProvider, string>> = {
+  openai: "OpenAI",
+  xai: "xAI",
+  openrouter: "OpenRouter",
+};
+
+export function voiceCloudProviderName(provider: VoiceCloudProvider): string {
+  return PROVIDER_NAMES[provider];
+}
+
+/**
+ * What a dictation error means for the person, or null when it only ends the
+ * session (they cancelled, or nothing was said).
  */
 export function describeDictationError(
   code: string,
-): { readonly message: string; readonly action: "settings" | null } | null {
+  context: { readonly surface: DictationSurface; readonly provider?: VoiceCloudProvider | null },
+): { readonly message: string; readonly action: DictationErrorAction | null } | null {
+  const service = context.provider ? voiceCloudProviderName(context.provider) : "The service";
   switch (code) {
     case "aborted":
+    case "cancelled":
     case "no-speech":
     case "speech-timeout":
       return null;
     case "not-allowed":
-      return {
-        message: "Allow the microphone and speech recognition for Ryco in Settings to dictate.",
-        action: "settings",
-      };
+      switch (context.surface) {
+        case "phone":
+          return {
+            message: "Allow the microphone and speech recognition for Ryco in Settings to dictate.",
+            action: "settings",
+          };
+        case "desktop":
+          return {
+            message: "Allow Ryco to use the microphone in your system's privacy settings.",
+            action: "settings",
+          };
+        case "browser":
+          return {
+            message: "Allow microphone access for this site in your browser to dictate.",
+            action: null,
+          };
+      }
+      return null;
     case "audio-capture":
       return { message: "The microphone isn't available right now.", action: null };
     case "language-not-supported":
       return {
         message: "Dictation isn't available in your language on this device.",
-        action: null,
+        action: context.surface === "phone" ? null : "voice-settings",
       };
     case "service-not-allowed":
     case "network":
+      if (context.surface === "phone") {
+        return {
+          message:
+            "On-device dictation isn't available on this device. Ryco never sends your voice to a server.",
+          action: null,
+        };
+      }
+      return {
+        message: "The browser's speech service couldn't be reached.",
+        action: "voice-settings",
+      };
+    case "unsupported":
       return {
         message:
-          "On-device dictation isn't available on this device. Ryco never sends your voice to a server.",
+          "On-device dictation isn't available here. Choose a dictation service in Voice settings.",
+        action: "voice-settings",
+      };
+    case "missing-key":
+      return {
+        message: `${service} has no API key on this environment. Add one to a provider's environment variables.`,
+        action: "voice-settings",
+      };
+    case "rejected-key":
+      return { message: `${service} rejected the environment's API key.`, action: null };
+    case "rate-limit":
+      return { message: `${service} is rate limiting. Try again shortly.`, action: null };
+    case "model-unavailable":
+      return {
+        message: `${service} doesn't offer the chosen transcription model.`,
+        action: "voice-settings",
+      };
+    case "unavailable":
+      return { message: `${service} couldn't transcribe the recording.`, action: null };
+    case "too-long":
+      return { message: "The recording is too long to transcribe.", action: null };
+    case "busy":
+      return {
+        message: "Another recording is still being transcribed. Try again shortly.",
         action: null,
       };
+    case "disconnected":
+      return {
+        message: "Connect to this chat's environment to transcribe the recording.",
+        action: null,
+      };
+    case "invalid-audio":
     default:
       return { message: "Dictation stopped unexpectedly.", action: null };
   }

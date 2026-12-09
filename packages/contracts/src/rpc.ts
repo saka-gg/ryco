@@ -14,6 +14,16 @@ import {
   LocalTaskChange,
 } from "./localTasks.ts";
 import { NotesCommand, NotesError, NotesListInput, NotesSnapshot } from "./notes.ts";
+import {
+  VoiceCancelUploadInput,
+  VoiceError,
+  VoiceStatus,
+  VoiceStatusInput,
+  VoiceTranscribeInput,
+  VoiceTranscribeResult,
+  VoiceUploadChunkInput,
+  VoiceUploadChunkResult,
+} from "./voice.ts";
 import { DailyRecapRequest, DailyRecapSnapshot, DailyRecapReadError } from "./dailyRecap.ts";
 import { EffectiveProjectPreferences } from "./settings.ts";
 import {
@@ -718,6 +728,12 @@ export const WS_METHODS = {
   textGenerationAskSideQuestion: "textGeneration.askSideQuestion",
   textGenerationCancelSideQuestion: "textGeneration.cancelSideQuestion",
   textGenerationGenerateBranchName: "textGeneration.generateBranchName",
+
+  // Voice methods (dictation through a cloud transcription service)
+  voiceGetStatus: "voice.getStatus",
+  voiceUploadChunk: "voice.uploadChunk",
+  voiceTranscribe: "voice.transcribe",
+  voiceCancelUpload: "voice.cancelUpload",
 
   // Atlassian connection methods
   atlassianListConnections: "atlassian.listConnections",
@@ -1739,6 +1755,27 @@ export const WsTextGenerationAskSideQuestionRpc = Rpc.make(
     error: Schema.Union([AuthRpcError, TextGenerationError]),
   },
 );
+export const WsVoiceGetStatusRpc = Rpc.make(WS_METHODS.voiceGetStatus, {
+  payload: VoiceStatusInput,
+  success: VoiceStatus,
+  error: Schema.Union([AuthRpcError, VoiceError]),
+});
+export const WsVoiceUploadChunkRpc = Rpc.make(WS_METHODS.voiceUploadChunk, {
+  payload: VoiceUploadChunkInput,
+  success: VoiceUploadChunkResult,
+  error: Schema.Union([AuthRpcError, VoiceError]),
+});
+export const WsVoiceTranscribeRpc = Rpc.make(WS_METHODS.voiceTranscribe, {
+  payload: VoiceTranscribeInput,
+  success: VoiceTranscribeResult,
+  error: Schema.Union([AuthRpcError, VoiceError]),
+});
+export const WsVoiceCancelUploadRpc = Rpc.make(WS_METHODS.voiceCancelUpload, {
+  payload: VoiceCancelUploadInput,
+  success: Schema.Struct({}),
+  error: Schema.Union([AuthRpcError, VoiceError]),
+});
+
 export const WsTextGenerationCancelSideQuestionRpc = Rpc.make(
   WS_METHODS.textGenerationCancelSideQuestion,
   {
@@ -2945,6 +2982,10 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsSourceControlSetPullRequestWatchRpc
   | typeof WsTextGenerationAskSideQuestionRpc
   | typeof WsTextGenerationCancelSideQuestionRpc
+  | typeof WsVoiceGetStatusRpc
+  | typeof WsVoiceUploadChunkRpc
+  | typeof WsVoiceTranscribeRpc
+  | typeof WsVoiceCancelUploadRpc
   | typeof WsTextGenerationGenerateIssueContentRpc
   | typeof WsTextGenerationGenerateBranchNameRpc
   | typeof WsAtlassianListConnectionsRpc
@@ -3197,6 +3238,10 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsSourceControlSetPullRequestWatchRpc,
   WsTextGenerationAskSideQuestionRpc,
   WsTextGenerationCancelSideQuestionRpc,
+  WsVoiceGetStatusRpc,
+  WsVoiceUploadChunkRpc,
+  WsVoiceTranscribeRpc,
+  WsVoiceCancelUploadRpc,
   WsTextGenerationGenerateIssueContentRpc,
   WsTextGenerationGenerateBranchNameRpc,
   WsAtlassianListConnectionsRpc,

@@ -48,6 +48,12 @@ const CLIENT_SETTING_HOMES = {
   notifyOnTurnCompleteWhenUnfocused: "notifications",
   threadNotificationSound: "notifications",
   threadNotificationToasts: "notifications",
+  dictationSource: "chat",
+  dictationLanguage: "chat",
+  dictationOpenRouterModel: "chat",
+  readAloudVoice: "chat",
+  readAloudRate: "chat",
+  readAloudSkipCode: "chat",
 } as const satisfies Record<keyof ClientSettings, SettingsPageSectionId | null>;
 
 const SERVER_SETTING_HOMES = {

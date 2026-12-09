@@ -84,6 +84,7 @@ export * from "./sessionImport.ts";
 export * from "./threadFork.ts";
 export * from "./threadForkCarried.ts";
 export * from "./threadLocalServers.ts";
+export * from "./voice.ts";
 export * from "./secretRequest.ts";
 export * from "./userActionRequest.ts";
 export * from "./claudeCache.ts";

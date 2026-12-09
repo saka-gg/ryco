@@ -13,7 +13,7 @@ import Animated, {
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { DICTATION_LEVEL_SAMPLES, formatDictationElapsed } from "./dictationModel";
+import { DICTATION_LEVEL_SAMPLES, formatDictationElapsed } from "@ryco/client-runtime/dictation";
 import type { ComposerDictation } from "./useComposerDictation";
 
 // The composer's dictation UI (attribution in NOTICE.md): the

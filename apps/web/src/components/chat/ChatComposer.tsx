@@ -184,6 +184,8 @@ import {
 } from "./ChatComposer.helpers";
 import type { ChatComposerHandle, ChatComposerProps } from "./ChatComposer.types";
 import { useSetPromptFromTraits } from "./useSetPromptFromTraits";
+import { ComposerDictationControl } from "./ComposerDictationControl";
+import { useComposerDictation } from "../../speech/useComposerDictation";
 
 export type { ChatComposerHandle, ChatComposerProps, ComposerIntent } from "./ChatComposer.types";
 
@@ -1532,6 +1534,37 @@ export const ChatComposer = memo(
         trigger: detectComposerTrigger(snapshot.value, snapshot.expandedCursor),
       };
     }, [readComposerSnapshot]);
+
+    // ------------------------------------------------------------------
+    // Dictation: speech lands at the caret through the same replacement path as menus
+    // ------------------------------------------------------------------
+    const applyDictationDraft = useCallback(
+      (draft: { readonly text: string; readonly cursor: number }) => {
+        if (
+          !applyPromptReplacement(0, promptRef.current.length, draft.text, {
+            focusEditorAfterReplace: false,
+          })
+        ) {
+          return;
+        }
+        const nextCursor = collapseExpandedComposerCursor(draft.text, draft.cursor);
+        setComposerCursor(nextCursor);
+        setComposerTrigger(detectComposerTrigger(draft.text, draft.cursor));
+        window.requestAnimationFrame(() => {
+          paneFocusedRef.current && composerEditorRef.current?.focusAt(nextCursor);
+        });
+      },
+      [applyPromptReplacement, paneFocusedRef, promptRef],
+    );
+    const readDictationDraft = useCallback(() => {
+      const snapshot = readComposerSnapshot();
+      return { text: snapshot.value, start: snapshot.expandedCursor, end: snapshot.expandedCursor };
+    }, [readComposerSnapshot]);
+    const dictation = useComposerDictation({
+      environmentId,
+      readDraft: readDictationDraft,
+      writeDraft: applyDictationDraft,
+    });
 
     // ------------------------------------------------------------------
     // Callbacks: source-control context picker
@@ -3111,6 +3144,10 @@ export const ChatComposer = memo(
                 carries the only action set. */}
             {isComposerCollapsedMobile ? null : isComposerApprovalLocked ? null : (
               <ComposerFooter
+                dictationControl={
+                  // The web phone tier is frozen; the phone app has its own dictation.
+                  isMobileViewport ? null : <ComposerDictationControl dictation={dictation} />
+                }
                 isFooterCompact={isComposerFooterCompact}
                 isPrimaryActionsCompact={isComposerPrimaryActionsCompact}
                 isMobileViewport={isMobileViewport}

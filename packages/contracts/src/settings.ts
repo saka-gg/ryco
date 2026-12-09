@@ -22,6 +22,13 @@ import {
 } from "./baseSchemas.ts";
 import { DEVICE_SSH_HOST_LIMIT, DeviceSshHost } from "./device.ts";
 import { EditorId } from "./editor.ts";
+import {
+  DEFAULT_DICTATION_SOURCE,
+  DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL,
+  DictationSource,
+  ReadAloudRate,
+  VoiceCloudModelId,
+} from "./voice.ts";
 import { EnvironmentMachineKind, EnvironmentMachineHint } from "./environment.ts";
 import {
   DEFAULT_GIT_TEXT_GENERATION_MODEL,
@@ -126,6 +133,11 @@ export type ModelFavorite = typeof ModelFavorite.Type;
 export const ColorMode = Schema.Literals(["system", "light", "dark"]);
 export type ColorMode = typeof ColorMode.Type;
 
+// A BCP 47 tag for dictation; "" follows the system's preferred languages.
+const DictationLanguageSetting = TrimmedString.check(Schema.isMaxLength(35));
+// A system voice's identifier (`SpeechSynthesisVoice.voiceURI`); "" is the system default.
+const ReadAloudVoiceSetting = TrimmedString.check(Schema.isMaxLength(512));
+
 export const ClientSettingsSchema = Schema.Struct({
   // Local lifecycle metadata. Optional so restoring default preferences preserves it.
   localOnboardingCompletedEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
@@ -218,6 +230,19 @@ export const ClientSettingsSchema = Schema.Struct({
   threadNotificationSound: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   // In-app "Open thread" toasts for other threads while Ryco is in front.
   threadNotificationToasts: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Where dictation on this device sends speech (`voice.ts`). Each device opts in on its own:
+  // a cloud service is never chosen because another device or a saved key uses it.
+  dictationSource: DictationSource.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_DICTATION_SOURCE)),
+  ),
+  dictationLanguage: DictationLanguageSetting.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  dictationOpenRouterModel: VoiceCloudModelId.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL)),
+  ),
+  readAloudVoice: ReadAloudVoiceSetting.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  readAloudRate: ReadAloudRate.pipe(Schema.withDecodingDefault(Effect.succeed(1))),
+  // Read aloud passes over code blocks instead of spelling them out.
+  readAloudSkipCode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
@@ -1401,5 +1426,11 @@ export const ClientSettingsPatch = Schema.Struct({
   notifyOnTurnCompleteWhenUnfocused: Schema.optionalKey(Schema.Boolean),
   threadNotificationSound: Schema.optionalKey(Schema.Boolean),
   threadNotificationToasts: Schema.optionalKey(Schema.Boolean),
+  dictationSource: Schema.optionalKey(DictationSource),
+  dictationLanguage: Schema.optionalKey(DictationLanguageSetting),
+  dictationOpenRouterModel: Schema.optionalKey(VoiceCloudModelId),
+  readAloudVoice: Schema.optionalKey(ReadAloudVoiceSetting),
+  readAloudRate: Schema.optionalKey(ReadAloudRate),
+  readAloudSkipCode: Schema.optionalKey(Schema.Boolean),
 });
 export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;

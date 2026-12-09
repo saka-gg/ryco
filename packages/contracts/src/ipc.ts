@@ -978,7 +978,44 @@ export type DesktopDatabaseCompactionState =
       readonly downtimeMs: number | null;
     };
 
+/**
+ * Apple Speech on this Mac: macOS 26 or later transcribes a finished recording
+ * on the device with SpeechAnalyzer. `locales` are the BCP 47 locales it can
+ * transcribe; the first use of one may download its model.
+ */
+export type DesktopSpeechState =
+  | { readonly available: true; readonly locales: ReadonlyArray<string> }
+  | {
+      readonly available: false;
+      readonly reason: "unsupported-platform" | "unsupported-os" | "helper-missing" | "failed";
+    };
+
+export interface DesktopSpeechTranscribeInput {
+  /** Names the request for `cancel`. */
+  readonly requestId: string;
+  /** 16 kHz mono 16-bit little-endian PCM (`VOICE_PCM_SAMPLE_RATE`). */
+  readonly pcm: Uint8Array;
+  /** One of `DesktopSpeechState.locales`. */
+  readonly locale: string;
+}
+
+export type DesktopSpeechTranscribeResult =
+  | { readonly ok: true; readonly text: string }
+  | {
+      readonly ok: false;
+      readonly code: "unsupported-locale" | "unavailable" | "cancelled" | "too-long" | "failed";
+    };
+
 export interface DesktopBridge {
+  /** Dictation on this Mac with Apple Speech. Absent in desktop builds that predate it. */
+  speech?: {
+    getState(): Promise<DesktopSpeechState>;
+    transcribe(input: DesktopSpeechTranscribeInput): Promise<DesktopSpeechTranscribeResult>;
+    /** Ends a transcription early; it answers `cancelled`. Unknown ids are ignored. */
+    cancel(requestId: string): Promise<void>;
+    /** Opens the system's microphone privacy settings (macOS and Windows). */
+    openMicrophoneSettings(): Promise<void>;
+  };
   saveThreadExport?: (input: DesktopThreadExportInput) => Promise<DesktopThreadExportResult>;
   /**
    * One-click compaction of this app's own database. Absent in desktop builds that predate it.

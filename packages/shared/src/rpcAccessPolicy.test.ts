@@ -117,6 +117,21 @@ describe("shared RPC access policy", () => {
     expect(rpcDeliveryEffectFor(WS_METHODS.projectsDeleteChatFolder)).toBe("mutation");
   });
 
+  it("lets only operators with a fresh role use cloud transcription", () => {
+    for (const method of [
+      WS_METHODS.voiceGetStatus,
+      WS_METHODS.voiceUploadChunk,
+      WS_METHODS.voiceTranscribe,
+      WS_METHODS.voiceCancelUpload,
+    ]) {
+      expect(hostedRoleAllows("viewer", method)).toBe(false);
+      expect(hostedRoleAllows("operator", method, false)).toBe(false);
+      expect(hostedRoleAllows("operator", method)).toBe(true);
+    }
+    expect(rpcDeliveryEffectFor(WS_METHODS.voiceTranscribe)).toBe("mutation");
+    expect(rpcDeliveryEffectFor(WS_METHODS.voiceUploadChunk)).toBe("read");
+  });
+
   it("requires current operator authority for side questions and cancellation", () => {
     for (const method of [
       WS_METHODS.textGenerationAskSideQuestion,

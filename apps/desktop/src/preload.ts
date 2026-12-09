@@ -39,6 +39,10 @@ import {
   NIGHTLY_STATE_CHANNEL,
   NIGHTLY_OPEN_CHANNEL,
   NIGHTLY_SWITCH_BACK_CHANNEL,
+  SPEECH_STATE_CHANNEL,
+  SPEECH_TRANSCRIBE_CHANNEL,
+  SPEECH_CANCEL_CHANNEL,
+  SPEECH_OPEN_MICROPHONE_SETTINGS_CHANNEL,
   APP_ICON_GET_CHANNEL,
   APP_ICON_SET_CHANNEL,
   QUIT_SHORTCUT_GET_CHANNEL,
@@ -281,6 +285,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     getState: () => ipcRenderer.invoke(CLI_COMMAND_STATE_CHANNEL),
     install: () => ipcRenderer.invoke(CLI_COMMAND_INSTALL_CHANNEL),
     uninstall: () => ipcRenderer.invoke(CLI_COMMAND_UNINSTALL_CHANNEL),
+  },
+  speech: {
+    getState: () => ipcRenderer.invoke(SPEECH_STATE_CHANNEL),
+    transcribe: (input) => ipcRenderer.invoke(SPEECH_TRANSCRIBE_CHANNEL, input),
+    cancel: (requestId) => ipcRenderer.invoke(SPEECH_CANCEL_CHANNEL, requestId),
+    openMicrophoneSettings: () => ipcRenderer.invoke(SPEECH_OPEN_MICROPHONE_SETTINGS_CHANNEL),
   },
   nightly: {
     getState: () => ipcRenderer.invoke(NIGHTLY_STATE_CHANNEL),

@@ -24,6 +24,7 @@ import {
   DESKTOP_BUILD_RESOURCES_RELATIVE_DIR,
   EXTERNALIZED_DESKTOP_DEPENDENCY_PATHS,
   LINUX_ICON_SIZES,
+  MAC_ENTITLEMENTS_FILE_NAME,
   MAC_UNSIGNED_INSTALL_HELPER_NAME,
   MAC_UNSIGNED_README_NAME,
   PRUNED_DESKTOP_DEPENDENCY_PATHS,
@@ -520,7 +521,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
       const mac = stable.mac as { readonly icon: string; readonly extendInfo?: unknown };
       assert.equal(mac.icon, "icon.icns");
-      assert.deepStrictEqual(mac.extendInfo, { CFBundleIconName: "AppIcon" });
+      assert.deepStrictEqual(mac.extendInfo, {
+        CFBundleIconName: "AppIcon",
+        NSMicrophoneUsageDescription: "Ryco uses the microphone when you dictate into a message.",
+      });
       assert.deepInclude(stable.extraResources as ReadonlyArray<unknown>, catalog);
       assert.ok(DESKTOP_BUILD_FILES.includes("!apps/desktop/resources/Assets.car"));
 
@@ -534,7 +538,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
         undefined,
       );
-      assert.equal((nightly.mac as { readonly extendInfo?: unknown }).extendInfo, undefined);
+      // Only the icon name goes; dictation still explains the microphone.
+      assert.deepStrictEqual((nightly.mac as { readonly extendInfo?: unknown }).extendInfo, {
+        NSMicrophoneUsageDescription: "Ryco uses the microphone when you dictate into a message.",
+      });
       assert.notDeepInclude(nightly.extraResources as ReadonlyArray<unknown>, catalog);
     }),
   );
@@ -643,7 +650,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           target: ["dmg", "zip"],
           minimumSystemVersion: "13.0",
           icon: "icon.icns",
-          extendInfo: { CFBundleIconName: "AppIcon" },
+          extendInfo: {
+            CFBundleIconName: "AppIcon",
+            NSMicrophoneUsageDescription:
+              "Ryco uses the microphone when you dictate into a message.",
+          },
           category: "public.app-category.developer-tools",
           identity: "-",
           hardenedRuntime: false,
@@ -654,6 +665,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
             "Contents/Resources/cua-driver/cua-driver",
             "Contents/Resources/ryco-computer-use-helper",
             "Contents/Resources/ryco-desktop-security-helper",
+            "Contents/Resources/ryco-desktop-speech-helper",
             "Contents/Resources/ryco-window-material.node",
           ],
         });
@@ -795,6 +807,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "!apps/desktop/prod-resources/ryco-computer-use-app",
       "!apps/desktop/resources/ryco-desktop-security-helper",
       "!apps/desktop/prod-resources/ryco-desktop-security-helper",
+      "!apps/desktop/resources/ryco-desktop-speech-helper",
+      "!apps/desktop/prod-resources/ryco-desktop-speech-helper",
+      "!apps/desktop/resources/entitlements.mac.plist",
+      "!apps/desktop/prod-resources/entitlements.mac.plist",
       "!apps/desktop/resources/ryco-window-material.node",
       "!apps/desktop/resources/Assets.car",
       "!apps/desktop/prod-resources/Assets.car",
@@ -844,6 +860,24 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.equal(COPILOT_SDK_PACKAGE_JSON_PATH, "node_modules/@github/copilot-sdk/package.json");
   });
 
+  it("signs the Mac app with electron-builder's entitlements plus the microphone", () => {
+    // electron-builder reads this file by name from buildResources for the app bundle.
+    const plist = readFileSync(
+      new URL(
+        `../${DESKTOP_BUILD_RESOURCES_RELATIVE_DIR}/${MAC_ENTITLEMENTS_FILE_NAME}`,
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const keys = [...plist.matchAll(/<key>([^<]+)<\/key>\s*<true\/>/g)].map((match) => match[1]);
+    assert.deepStrictEqual(keys, [
+      "com.apple.security.cs.allow-jit",
+      "com.apple.security.cs.allow-unsigned-executable-memory",
+      "com.apple.security.cs.disable-library-validation",
+      "com.apple.security.device.audio-input",
+    ]);
+  });
+
   it.effect("packages the macOS security helper outside the app archive", () =>
     Effect.gen(function* () {
       const config = yield* createBuildConfig(
@@ -866,6 +900,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         {
           from: "apps/desktop/resources/ryco-desktop-security-helper",
           to: "ryco-desktop-security-helper",
+        },
+        {
+          from: "apps/desktop/resources/ryco-desktop-speech-helper",
+          to: "ryco-desktop-speech-helper",
         },
         {
           from: "apps/desktop/resources/ryco-window-material.node",

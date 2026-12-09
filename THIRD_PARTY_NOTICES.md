@@ -86,6 +86,14 @@ touch and press-off-screen to orbit (`phoneInteraction.ts`,
 orbit and pinch (`apps/web/src/components/device/phoneTrackpad.ts`), in
 `apps/web/src/components/device/scene3d/` and `DeviceView3D.tsx`.
 
+Dictation and read aloud follow upstream's PRs #30623, #30625, #31769, #34027 and #35910, under
+the same copyright and license: the PCM resampler (`packages/shared/src/voicePcm.ts`), the cloud
+transcription requests to OpenAI, xAI and OpenRouter (`apps/server/src/voice/cloudTranscription.ts`),
+the Apple Speech helper built on SpeechAnalyzer
+(`apps/desktop/native/macos/RycoDesktopSpeechHelper.swift`, from upstream's
+`native/apple-speech/AppleSpeechEngine.swift`) and the speakable text of a reply
+(`packages/client-runtime/src/readAloud/speakable.ts`).
+
 ### MIT License
 
 Copyright (c) 2026 T3 Tools Inc.
