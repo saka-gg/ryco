@@ -22,16 +22,22 @@ export interface CheckoutHead {
 
 const readText = (filePath: string) => readFile(filePath, "utf8").catch(() => null);
 
-async function resolveGitDir(checkoutRoot: string): Promise<string | null> {
+/** The checkout's gitdir and its HEAD file's contents; null when either cannot be read. */
+async function readGitDirHead(
+  checkoutRoot: string,
+): Promise<{ readonly gitDir: string; readonly headContents: string } | null> {
   const dotGit = path.join(checkoutRoot, ".git");
   const pointer = await readText(dotGit);
+  // `.git` is a file (`gitdir: <path>`, relative to the checkout) or, read as an error, a
+  // directory: the gitdir when it holds HEAD.
+  let gitDir = dotGit;
   if (pointer !== null) {
-    // `.git` is a file: `gitdir: <path>`, relative to the checkout.
     const match = /^gitdir:\s*(.+?)\s*$/m.exec(pointer);
-    return match?.[1] ? path.resolve(checkoutRoot, match[1]) : null;
+    if (!match?.[1]) return null;
+    gitDir = path.resolve(checkoutRoot, match[1]);
   }
-  // A directory reads as an error; it is the gitdir when it holds HEAD.
-  return (await readText(path.join(dotGit, "HEAD"))) === null ? null : dotGit;
+  const headContents = await readText(path.join(gitDir, "HEAD"));
+  return headContents === null ? null : { gitDir, headContents };
 }
 
 export function parseHeadFile(contents: string): { readonly branch: string | null } | null {
@@ -46,11 +52,10 @@ export function parseHeadFile(contents: string): { readonly branch: string | nul
 }
 
 async function readCheckoutHeadAsync(checkoutRoot: string): Promise<CheckoutHead | null> {
-  const gitDir = await resolveGitDir(checkoutRoot);
-  if (gitDir === null) return null;
-  const headContents = await readText(path.join(gitDir, "HEAD"));
-  const head = headContents === null ? null : parseHeadFile(headContents);
-  if (head === null) return null;
+  const found = await readGitDirHead(checkoutRoot);
+  const head = found === null ? null : parseHeadFile(found.headContents);
+  if (found === null || head === null) return null;
+  const { gitDir } = found;
   const commonDirPointer = await readText(path.join(gitDir, "commondir"));
   const commonDir = commonDirPointer?.trim()
     ? path.resolve(gitDir, commonDirPointer.trim())
@@ -64,3 +69,16 @@ async function readCheckoutHeadAsync(checkoutRoot: string): Promise<CheckoutHead
 
 export const readCheckoutHead = (checkoutRoot: string): Effect.Effect<CheckoutHead | null> =>
   Effect.promise(() => readCheckoutHeadAsync(checkoutRoot).catch(() => null));
+
+/**
+ * Only the checked-out branch (null while detached), in two file reads: for a poll that watches
+ * for a checkout switch and needs neither the common dir nor origin's default branch.
+ */
+export const readCheckoutBranch = (
+  checkoutRoot: string,
+): Effect.Effect<{ readonly branch: string | null } | null> =>
+  Effect.promise(() =>
+    readGitDirHead(checkoutRoot)
+      .then((found) => (found === null ? null : parseHeadFile(found.headContents)))
+      .catch(() => null),
+  );
