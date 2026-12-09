@@ -172,6 +172,7 @@ import {
 } from "./push.ts";
 import {
   DiagnosticsError,
+  DiagnosticsHostResources,
   DiagnosticsSnapshot,
   DiagnosticsSignalProcessInput,
   DiagnosticsSignalProcessResult,
@@ -664,6 +665,7 @@ export const WS_METHODS = {
   serverCheckOpinionatedPlugins: "server.checkOpinionatedPlugins",
   serverInstallOpinionatedPlugin: "server.installOpinionatedPlugin",
   serverGetDiagnosticsSnapshot: "server.getDiagnosticsSnapshot",
+  serverGetHostResources: "server.getHostResources",
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverSignalDiagnosticProcess: "server.signalDiagnosticProcess",
@@ -1246,6 +1248,13 @@ export const WsServerGetDiagnosticsSnapshotRpc = Rpc.make(WS_METHODS.serverGetDi
   payload: Schema.Struct({}),
   success: DiagnosticsSnapshot,
   error: Schema.Union([DiagnosticsError, AuthRpcError]),
+});
+
+/** A cheap sample of the node's machine (CPU, memory, disk) with pressure levels. */
+export const WsServerGetHostResourcesRpc = Rpc.make(WS_METHODS.serverGetHostResources, {
+  payload: Schema.Struct({}),
+  success: DiagnosticsHostResources,
+  error: AuthRpcError,
 });
 
 export const WsServerGetResourceTelemetryHistoryRpc = Rpc.make(
@@ -2904,6 +2913,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsServerGetSettingsRpc
   | typeof WsServerUpdateSettingsRpc
   | typeof WsServerGetDiagnosticsSnapshotRpc
+  | typeof WsServerGetHostResourcesRpc
   | typeof WsServerSignalDiagnosticProcessRpc
   | typeof WsServerGetResourceTelemetryHistoryRpc
   | typeof WsServerRetryResourceTelemetryRpc
@@ -3157,6 +3167,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsServerGetSettingsRpc,
   WsServerUpdateSettingsRpc,
   WsServerGetDiagnosticsSnapshotRpc,
+  WsServerGetHostResourcesRpc,
   WsServerSignalDiagnosticProcessRpc,
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,

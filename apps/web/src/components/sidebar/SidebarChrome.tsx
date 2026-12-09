@@ -6,10 +6,13 @@ import {
   SettingsIcon,
 } from "lucide-react";
 import React, { memo, useCallback, useEffect } from "react";
-import { Link, useLocation } from "@tanstack/react-router";
-import { WS_METHODS } from "@ryco/contracts";
+import { Link, useLocation, useParams } from "@tanstack/react-router";
+import { WS_METHODS, type EnvironmentId } from "@ryco/contracts";
 import { APP_BASE_NAME, APP_STAGE_LABEL, APP_VERSION } from "../../branding";
 import { isHostedHubMode } from "../../env";
+import { usePrimaryEnvironmentId } from "../../environments/primary";
+import { usePresentationTier } from "../../hooks/usePresentationTier";
+import { resolveThreadRouteRef } from "../../threadRoutes";
 import { loadAccountProfile, useAccountIdentity } from "../../hostedHub/accountIdentity";
 import { navigateHub } from "../../hostedHub/hubRoutes";
 import { useSettingsDialogStore } from "../../settingsDialogStore";
@@ -237,9 +240,35 @@ function DeferredSidebarUpdateEverythingPill() {
   return ready ? <LazySidebarUpdateEverythingPill /> : null;
 }
 
+// Shown only while a machine runs low, so it loads in an idle slot like the update pill.
+const LazySidebarHostPressureWarning = preloadableLazy(() =>
+  import("./SidebarHostPressureWarning").then((module) => module.SidebarHostPressureWarning),
+);
+
+function DeferredSidebarHostPressureWarning(props: { readonly environmentId: EnvironmentId }) {
+  const ready = useIdleLazyComponentReady(LazySidebarHostPressureWarning, "Machine warning");
+  return ready ? <LazySidebarHostPressureWarning environmentId={props.environmentId} /> : null;
+}
+
+/** The machine the warning watches: the open thread's node, else this app's own. */
+function useHostPressureEnvironmentId(): EnvironmentId | null {
+  const routeEnvironmentId = useParams({
+    strict: false,
+    select: (params) => resolveThreadRouteRef(params)?.environmentId ?? null,
+  });
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  return routeEnvironmentId ?? primaryEnvironmentId;
+}
+
 export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
+  const hostPressureEnvironmentId = useHostPressureEnvironmentId();
+  // The web phone tier is frozen: it gets no new notices.
+  const phone = usePresentationTier() === "phone";
   return (
     <SidebarFooter className="p-2">
+      {hostPressureEnvironmentId !== null && !phone ? (
+        <DeferredSidebarHostPressureWarning environmentId={hostPressureEnvironmentId} />
+      ) : null}
       <DeferredSidebarUpdateEverythingPill />
       {isHostedHubMode() ? <SidebarHubAccountEntry /> : null}
     </SidebarFooter>

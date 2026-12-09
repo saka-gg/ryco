@@ -52,10 +52,46 @@ export const DiagnosticsResourceSample = Schema.Struct({
 });
 export type DiagnosticsResourceSample = typeof DiagnosticsResourceSample.Type;
 
+/** How strained one host resource is: `severe` is worth interrupting the user for. */
+export const HostPressureLevel = Schema.Literals(["none", "elevated", "severe"]);
+export type HostPressureLevel = typeof HostPressureLevel.Type;
+
+export const HostPressureReading = Schema.Struct({
+  level: HostPressureLevel,
+  /**
+   * When the current episode (the stretch the level has not been `none`) began. A sample after a
+   * long unwatched gap starts a new episode, so a dismissal "until it clears" never outlives a
+   * problem nobody saw clear.
+   */
+  since: Schema.optional(IsoDateTime),
+});
+export type HostPressureReading = typeof HostPressureReading.Type;
+
+export const HostPressure = Schema.Struct({
+  memory: HostPressureReading,
+  cpu: HostPressureReading,
+  disk: HostPressureReading,
+});
+export type HostPressure = typeof HostPressure.Type;
+
+/**
+ * The node's machine. The fields after the first three come from `server.getHostResources`
+ * (absent from older nodes and from the diagnostics snapshot's own copy where not sampled).
+ */
 export const DiagnosticsHostResources = Schema.Struct({
   cpuCount: NonNegativeInt,
   totalMemoryBytes: NonNegativeInt,
+  /** Memory the OS can hand out without swapping (macOS: the kernel's memorystatus level). */
   availableMemoryBytes: NonNegativeInt,
+  sampledAt: Schema.optional(IsoDateTime),
+  /** Busy share of all CPUs since the previous sample, 0-100; absent without a recent one. */
+  cpuUtilizationPercent: Schema.optional(Schema.Number),
+  /** One-minute load average divided by the CPU count; absent on Windows. */
+  loadAveragePerCpu: Schema.optional(Schema.Number),
+  /** Free (writable by the node's user) and total bytes of the fullest data volume. */
+  diskFreeBytes: Schema.optional(NonNegativeInt),
+  diskTotalBytes: Schema.optional(NonNegativeInt),
+  pressure: Schema.optional(HostPressure),
 });
 export type DiagnosticsHostResources = typeof DiagnosticsHostResources.Type;
 

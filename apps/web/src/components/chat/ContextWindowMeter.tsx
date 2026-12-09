@@ -54,6 +54,8 @@ export interface ContextWindowMeterProps {
   rateLimits?: ServerProviderRateLimits | undefined;
   claudeCache?: ClaudeCacheObservation | null | undefined;
   account?: ContextWindowAccount | undefined;
+  /** The thread's node: the popup shows its machine load, read only while it is open. */
+  environmentId?: EnvironmentId | undefined;
   compactNow?: ContextWindowCompactNow | undefined;
 }
 

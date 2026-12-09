@@ -620,6 +620,7 @@ export interface WsRpcClient {
     readonly getDiagnosticsSnapshot: RpcUnaryNoArgMethod<
       typeof WS_METHODS.serverGetDiagnosticsSnapshot
     >;
+    readonly getHostResources: RpcUnaryNoArgMethod<typeof WS_METHODS.serverGetHostResources>;
     /**
      * Pass `{ cached: true }` for background revalidation to accept the
      * server's recent result; an explicit user refresh passes nothing.
@@ -1429,6 +1430,8 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.serverSignalDiagnosticProcess](input)),
       getDiagnosticsSnapshot: () =>
         transport.request((client) => client[WS_METHODS.serverGetDiagnosticsSnapshot]({})),
+      getHostResources: () =>
+        transport.request((client) => client[WS_METHODS.serverGetHostResources]({})),
       discoverSourceControl: (input) =>
         transport.request((client) => client[WS_METHODS.serverDiscoverSourceControl](input ?? {})),
       listOpinionatedPlugins: () =>

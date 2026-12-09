@@ -47,6 +47,7 @@ export function createEnvironmentApi(rpcClient: WsRpcClient): EnvironmentApi {
       retryResourceTelemetry: rpcClient.server.retryResourceTelemetry,
       signalDiagnosticProcess: rpcClient.server.signalDiagnosticProcess,
       getDiagnosticsSnapshot: rpcClient.server.getDiagnosticsSnapshot,
+      getHostResources: rpcClient.server.getHostResources,
       discoverSourceControl: rpcClient.server.discoverSourceControl,
       listOpinionatedPlugins: rpcClient.server.listOpinionatedPlugins,
       checkOpinionatedPlugins: rpcClient.server.checkOpinionatedPlugins,

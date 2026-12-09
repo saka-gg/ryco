@@ -327,6 +327,7 @@ import type {
 } from "./orchestration.ts";
 import type { AuthSessionId, EnvironmentId, ProjectId, ThreadId } from "./baseSchemas.ts";
 import type {
+  DiagnosticsHostResources,
   DiagnosticsSnapshot,
   DiagnosticsSignalProcessInput,
   DiagnosticsSignalProcessResult,
@@ -1647,6 +1648,8 @@ export interface EnvironmentApi {
     updateSettings: (patch: ServerSettingsPatch) => Promise<ServerSettings>;
     upsertKeybinding: (input: ServerUpsertKeybindingInput) => Promise<ServerUpsertKeybindingResult>;
     getDiagnosticsSnapshot: () => Promise<DiagnosticsSnapshot>;
+    /** The node's machine load; older nodes reject it as an unknown request. */
+    getHostResources?: () => Promise<DiagnosticsHostResources>;
     getResourceTelemetryHistory?: (
       input: ResourceTelemetryHistoryInput,
     ) => Promise<ResourceTelemetryHistory>;

@@ -3214,6 +3214,7 @@ export const ChatComposer = memo(
                     : undefined
                 }
                 contextWindowAccount={contextWindowAccount}
+                contextWindowEnvironmentId={environmentId}
                 claudeCacheObservation={claudeCacheObservation}
                 compactNow={compactNow}
                 pendingAction={pendingPrimaryAction}

@@ -186,6 +186,8 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.serverGetConfig]: "viewer",
   [WS_METHODS.serverGetDiagnosticsMetrics]: "owner",
   [WS_METHODS.serverGetDiagnosticsSnapshot]: "owner",
+  // Machine load and free space only: no paths, processes or names.
+  [WS_METHODS.serverGetHostResources]: "viewer",
   [WS_METHODS.serverSignalDiagnosticProcess]: "owner",
   [WS_METHODS.serverGetResourceTelemetryHistory]: "owner",
   [WS_METHODS.serverRetryResourceTelemetry]: "owner",
@@ -537,6 +539,7 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.serverGetConfig]: "read",
   [WS_METHODS.serverGetDiagnosticsMetrics]: "read",
   [WS_METHODS.serverGetDiagnosticsSnapshot]: "read",
+  [WS_METHODS.serverGetHostResources]: "read",
   [WS_METHODS.serverSignalDiagnosticProcess]: "mutation",
   [WS_METHODS.serverGetResourceTelemetryHistory]: "read",
   [WS_METHODS.serverRetryResourceTelemetry]: "mutation",
