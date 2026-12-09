@@ -516,6 +516,7 @@ describe("server boot import boundaries", () => {
     const monitor = [
       "apps/server/src/localServers/threadLocalServerMonitor.ts",
       "apps/server/src/localServers/localServerScan.ts",
+      "apps/server/src/localServers/linuxProcScan.ts",
       "apps/server/src/localServers/localServerTitles.ts",
     ];
     const boot = staticGraph("src/cliMain.ts").files;
@@ -993,7 +994,7 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       expect(source).not.toMatch(/^\/\/#region src\/workspace\/workspaceFileWatch\.ts$/mu);
       // Loaded with the first thread local server subscription or stop.
       expect(source).not.toMatch(
-        /^\/\/#region src\/localServers\/(?:threadLocalServerMonitor|localServerScan|localServerTitles)\.ts$/mu,
+        /^\/\/#region src\/localServers\/(?:threadLocalServerMonitor|localServerScan|linuxProcScan|localServerTitles)\.ts$/mu,
       );
       // Loaded once an OpenCode server is detected as 2.x.
       expect(source).not.toMatch(/^\/\/#region .*@opencode\//mu);

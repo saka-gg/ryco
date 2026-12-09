@@ -12,7 +12,9 @@ import {
 } from "@ryco/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { normalizeBrowserUrl, projectBrowserKey, useBrowserUi } from "~/browser/browserState";
+import { resolveNodePortPageTarget } from "~/browser/browserMode";
+import { openProjectBrowserPage } from "~/browser/openProjectBrowserPage";
+import { isDesktopOwnBackend, useBrowserMode } from "~/browser/useBrowserMode";
 import { readEnvironmentApi } from "~/environmentApi";
 import { isPrimaryLoopbackHostname } from "~/environments/primary";
 import { getEnvironmentHttpBaseUrl } from "~/environments/runtime";
@@ -50,8 +52,10 @@ function nodeIsThisComputer(environmentId: EnvironmentId): boolean {
  * `threads.subscribeLocalServers`, followed only while the crown is open and the page visible, on
  * nodes that list them and for roles that may. Undefined when the section cannot show.
  *
- * `openInBrowserPanel` is set when the thread runs on this desktop's own backend: Open then puts
- * the page in a Browser panel tab for the thread's workspace (`cwd`) and shows that panel.
+ * `openInBrowserPanel` is set when the thread's workspace has a Browser panel. Open then puts the
+ * page in a panel tab for the workspace (`cwd`) whose `localhost` is the node: the node's tabs,
+ * the desktop app's own tabs on its own backend, or the frame when this client runs on the node
+ * (`resolveNodePortPageTarget`), and shows that panel. Otherwise it opens the system browser.
  */
 export function useCrownServersBinding(input: {
   readonly environmentId: EnvironmentId | null;
@@ -91,26 +95,34 @@ export function useCrownServersBinding(input: {
     listsServers && listCapability.allowed && list !== null && list.threadId === threadId
       ? list.servers
       : NO_SERVERS;
-  const browserPanel = openInBrowserPanel !== null && window.desktopBridge?.browser !== undefined;
-  const thisComputer =
-    environmentId !== null && (browserPanel || nodeIsThisComputer(environmentId));
+  // The node's side: there `localhost` is the node, wherever this client runs.
+  const browser = useBrowserMode(environmentId, "node");
+  const ownBackend = isDesktopOwnBackend(environmentId);
+  const thisComputer = environmentId !== null && (ownBackend || nodeIsThisComputer(environmentId));
+  const target = resolveNodePortPageTarget({
+    mode: browser.nodeClient === null && browser.mode === "node" ? "iframe" : browser.mode,
+    panel: openInBrowserPanel !== null,
+    ownBackend,
+    nodeIsThisComputer: thisComputer,
+  });
+  const nodeClient = browser.nodeClient;
 
   const open = useCallback(
     (server: ThreadLocalServer) => {
       // Built here from the port, never taken from the node: Open only ever goes to localhost.
       const url = `http://localhost:${server.port}/`;
-      const api = window.desktopBridge?.browser;
-      if (!browserPanel || api === undefined || openInBrowserPanel === null) {
+      if (target === "external" || openInBrowserPanel === null) {
         openExternalLink(url, "Could not open the server");
         return;
       }
-      const project = projectBrowserKey(environmentId, cwd);
-      void api
-        .open({ url: normalizeBrowserUrl(url), project })
-        .then((tab) => {
-          useBrowserUi.getState().select(project, tab);
-          openInBrowserPanel();
-        })
+      const page =
+        target === "node" && nodeClient !== null
+          ? ({ kind: "node", client: nodeClient } as const)
+          : target === "native"
+            ? ({ kind: "native" } as const)
+            : ({ kind: "frame" } as const);
+      void openProjectBrowserPage(page, { environmentId, cwd, url })
+        .then(openInBrowserPanel)
         .catch((error: unknown) =>
           toastManager.add({
             type: "error",
@@ -119,7 +131,7 @@ export function useCrownServersBinding(input: {
           }),
         );
     },
-    [browserPanel, cwd, environmentId, openInBrowserPanel],
+    [cwd, environmentId, nodeClient, openInBrowserPanel, target],
   );
 
   const canStop = stopsServers && stopCapability.allowed;
@@ -187,11 +199,13 @@ export function useCrownServersBinding(input: {
         : {
             servers,
             open,
-            opensIn: browserPanel ? "browser-panel" : "external",
-            remoteNodeLabel: thisComputer ? null : (nodeLabel ?? "the node's computer"),
+            opensIn: target === "external" ? "external" : "browser-panel",
+            // The node's tabs reach its localhost; anything else does only on that computer.
+            remoteNodeLabel:
+              thisComputer || target === "node" ? null : (nodeLabel ?? "the node's computer"),
             stop: canStop ? stop : null,
             stopping,
           },
-    [browserPanel, canStop, nodeLabel, open, servers, stop, stopping, thisComputer],
+    [canStop, nodeLabel, open, servers, stop, stopping, target, thisComputer],
   );
 }

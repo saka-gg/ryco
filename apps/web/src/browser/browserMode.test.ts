@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { type BrowserModeInput, resolveBrowserMode } from "./browserMode";
+import {
+  type BrowserModeInput,
+  resolveBrowserMode,
+  resolveNodePortPageTarget,
+} from "./browserMode";
 
 const web: BrowserModeInput = {
   nativeBrowser: false,
@@ -50,5 +54,40 @@ describe("the Browser panel's browser", () => {
       mode: "native",
       choice: false,
     });
+  });
+});
+
+describe("where a page on the node's own port opens", () => {
+  const target = (input: Partial<Parameters<typeof resolveNodePortPageTarget>[0]>) =>
+    resolveNodePortPageTarget({
+      mode: "node",
+      panel: true,
+      ownBackend: false,
+      nodeIsThisComputer: false,
+      ...input,
+    });
+
+  it("uses the node's tabs whenever the panel shows them, also for a remote node", () => {
+    expect(target({})).toBe("node");
+    expect(target({ nodeIsThisComputer: true })).toBe("node");
+  });
+
+  it("uses the desktop app's own tabs only for its own backend", () => {
+    expect(target({ mode: "native", ownBackend: true, nodeIsThisComputer: true })).toBe("native");
+    // A remote node without node tabs: this computer's localhost is not the node's.
+    expect(target({ mode: "native" })).toBe("external");
+  });
+
+  it("uses the frame only when this client's localhost is the node's", () => {
+    expect(target({ mode: "iframe", nodeIsThisComputer: true })).toBe("frame");
+    expect(target({ mode: "iframe" })).toBe("external");
+  });
+
+  it("opens outside Ryco without a Browser panel", () => {
+    for (const mode of ["node", "native", "iframe"] as const) {
+      expect(target({ mode, panel: false, ownBackend: true, nodeIsThisComputer: true })).toBe(
+        "external",
+      );
+    }
   });
 });

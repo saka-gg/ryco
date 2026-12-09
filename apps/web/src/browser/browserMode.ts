@@ -49,3 +49,35 @@ export function resolveBrowserMode(input: BrowserModeInput): {
   }
   return { mode: nodeTabs ? "node" : "iframe", choice: false };
 }
+
+/**
+ * Where a page on one of the node's own ports (a thread's dev server) opens: in the Browser
+ * panel's tab kind whose `localhost` is the node, else outside Ryco.
+ *
+ * - `node`: the node's tabs, whose `localhost` is always the node.
+ * - `native`: the desktop app's own tabs, only for its own backend.
+ * - `frame`: the panel's frame, only when this client's `localhost` is the node's.
+ * - `external`: the system browser. For a remote node that only reaches the port when it is
+ *   forwarded, so the caller says so.
+ */
+export type NodePortPageTarget = "node" | "native" | "frame" | "external";
+
+export function resolveNodePortPageTarget(input: {
+  /** The panel's browser for the environment, resolved with `side: "node"`. */
+  readonly mode: BrowserMode;
+  /** The workspace can show its Browser panel (a project, off the phone tier). */
+  readonly panel: boolean;
+  readonly ownBackend: boolean;
+  /** This client's `localhost` is the node's: it reaches the node over loopback. */
+  readonly nodeIsThisComputer: boolean;
+}): NodePortPageTarget {
+  if (!input.panel) return "external";
+  switch (input.mode) {
+    case "node":
+      return "node";
+    case "native":
+      return input.ownBackend ? "native" : "external";
+    case "iframe":
+      return input.nodeIsThisComputer ? "frame" : "external";
+  }
+}

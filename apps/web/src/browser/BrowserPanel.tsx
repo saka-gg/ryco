@@ -24,6 +24,7 @@ import { preloadableLazy, useLazyComponentReady } from "../lib/preloadableLazy";
 import { useBrowserElementPicker } from "./BrowserElementPicker";
 import { BrowserHandoffBanner } from "./BrowserHandoffBanner";
 import { BrowserSurface } from "./BrowserSurface";
+import { openProjectBrowserPage } from "./openProjectBrowserPage";
 import type { BrowserSide } from "./browserMode";
 import {
   normalizeBrowserUrl,
@@ -55,13 +56,24 @@ export interface BrowserProject {
  * desktop app offers both its own tabs and the node's.
  */
 export function BrowserPanel(props: BrowserProject) {
-  const [side, setSide] = useState<BrowserSide>("node");
+  const project = projectBrowserKey(props.environmentId, props.cwd);
+  const side = useBrowserUi((state) => state.side[project] ?? "node");
   const browser = useBrowserMode(props.environmentId, side);
   const nodePanelReady = useLazyComponentReady(NodeBrowserPanel, browser.mode === "node");
-  const choice = browser.choice ? <BrowserSideChoice side={side} onChange={setSide} /> : null;
+  const choice = browser.choice ? (
+    <BrowserSideChoice
+      side={side}
+      onChange={(next) => useBrowserUi.getState().setSide(project, next)}
+    />
+  ) : null;
   if (browser.mode === "node" && browser.nodeClient) {
     return nodePanelReady ? (
-      <NodeBrowserPanel client={browser.nodeClient} cwd={props.cwd} choice={choice} />
+      <NodeBrowserPanel
+        client={browser.nodeClient}
+        environmentId={props.environmentId}
+        cwd={props.cwd}
+        choice={choice}
+      />
     ) : (
       <p role="status" className="p-4 text-sm text-muted-foreground">
         Loading browser…
@@ -193,10 +205,11 @@ function ProjectBrowserPanel({
     const normalized = normalizeBrowserUrl(url);
     setOpening(true);
     try {
-      if (api) {
-        const id = await api.open({ url: normalized, project });
-        useBrowserUi.getState().select(project, id);
-      } else useBrowserUi.getState().openFallback(normalized, project);
+      await openProjectBrowserPage(api ? { kind: "native" } : { kind: "frame" }, {
+        environmentId,
+        cwd,
+        url: normalized,
+      });
       setNewTab(false);
     } finally {
       setOpening(false);
