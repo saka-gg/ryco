@@ -45,10 +45,6 @@ export interface SecretRequestView {
 
 export type SecretRequestActivity = PendingThreadRequestActivity;
 
-export function isSecretRequestActivityKind(kind: string): boolean {
-  return kind === SECRET_REQUESTED_ACTIVITY_KIND || kind === SECRET_RESOLVED_ACTIVITY_KIND;
-}
-
 // Built on first use, like every guard of a lazily read payload.
 let secretPayloadGuards:
   | {
