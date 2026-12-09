@@ -27,6 +27,7 @@ import {
   CodexSettings,
   CopilotSettings,
   CursorSettings,
+  DevinSettings,
   GrokSettings,
   OpenCodeSettings,
   ProviderDriverKind,
@@ -40,6 +41,7 @@ import type { CopilotDriverEnv } from "./Drivers/CopilotDriver.ts";
 import type { CursorDriverEnv } from "./Drivers/CursorDriver.ts";
 import type { GrokDriverEnv } from "./Drivers/GrokDriver.ts";
 import type { AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
+import type { DevinDriverEnv } from "./Drivers/DevinDriver.ts";
 import type { OpenCodeDriverEnv } from "./Drivers/OpenCodeDriver.ts";
 import { ProviderDriverError } from "./Errors.ts";
 import type {
@@ -62,6 +64,7 @@ export type BuiltInDriversEnv =
   | CursorDriverEnv
   | GrokDriverEnv
   | AntigravityDriverEnv
+  | DevinDriverEnv
   | OpenCodeDriverEnv;
 
 const codexDriverKind = ProviderDriverKind.make("codex");
@@ -71,6 +74,7 @@ const cursorDriverKind = ProviderDriverKind.make("cursor");
 const grokDriverKind = ProviderDriverKind.make("grok");
 const openCodeDriverKind = ProviderDriverKind.make("opencode");
 const antigravityDriverKind = ProviderDriverKind.make("antigravity");
+const devinDriverKind = ProviderDriverKind.make("devin");
 
 const driverImportError = (
   driver: ProviderDriverKind,
@@ -180,6 +184,22 @@ const AntigravityLazyDriver: ProviderDriver<AntigravitySettings, AntigravityDriv
     }).pipe(Effect.flatMap(({ AntigravityDriver }) => AntigravityDriver.create(input))),
 };
 
+const DevinLazyDriver: ProviderDriver<DevinSettings, DevinDriverEnv> = {
+  driverKind: devinDriverKind,
+  metadata: {
+    displayName: "Devin",
+    supportsMultipleInstances: true,
+    agentControl: agentControlSupportForDriver(devinDriverKind),
+  },
+  configSchema: DevinSettings,
+  defaultConfig: (): DevinSettings => Schema.decodeSync(DevinSettings)({}),
+  create: (input) =>
+    Effect.tryPromise({
+      try: () => import("./Drivers/DevinDriver.ts"),
+      catch: (cause) => driverImportError(devinDriverKind, input, cause),
+    }).pipe(Effect.flatMap(({ DevinDriver }) => DevinDriver.create(input))),
+};
+
 const OpenCodeLazyDriver: ProviderDriver<OpenCodeSettings, OpenCodeDriverEnv> = {
   driverKind: openCodeDriverKind,
   metadata: {
@@ -220,6 +240,7 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   CursorLazyDriver,
   GrokLazyDriver,
   AntigravityLazyDriver,
+  DevinLazyDriver,
   OpenCodeLazyDriver,
   AcpRegistryLazyDriver,
 ];

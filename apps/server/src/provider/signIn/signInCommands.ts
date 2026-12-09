@@ -14,6 +14,7 @@ import {
   AntigravitySettings,
   ClaudeSettings,
   CursorSettings,
+  DevinSettings,
   GrokSettings,
   OpenCodeSettings,
   type ProviderInstanceConfig,
@@ -22,11 +23,18 @@ import { claudeNonLoginCredentialSource } from "@ryco/shared/claudeCredentialVar
 import { Option, Schema } from "effect";
 
 import { ANTIGRAVITY_SIGN_IN_COMMAND_ARGS } from "../acp/AntigravityAcpSupport.ts";
+import { DEVIN_SIGN_IN_COMMAND_ARGS, devinApiKeyVariable } from "../acp/DevinAcpSupport.ts";
 import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
 import { isSecretReference } from "@ryco/shared/secretReferences";
 import { resolveInstanceEnabled } from "../providerInstanceConfig.ts";
 
-export type TerminalSignInDriver = "antigravity" | "claudeAgent" | "cursor" | "grok" | "opencode";
+export type TerminalSignInDriver =
+  | "antigravity"
+  | "claudeAgent"
+  | "cursor"
+  | "devin"
+  | "grok"
+  | "opencode";
 
 export interface TerminalSignInLaunch {
   readonly driver: TerminalSignInDriver;
@@ -150,6 +158,26 @@ export const planTerminalSignIn = (
           args: [...ANTIGRAVITY_SIGN_IN_COMMAND_ARGS],
           homePath: "",
         }),
+        environment,
+      );
+    case "devin":
+      return plan(
+        instance,
+        Schema.decodeUnknownOption(DevinSettings)(instance.config ?? {}),
+        // The CLI's own login, stored where `devin acp` sessions read it. An API key set for the
+        // instance or on the node takes precedence over any login, so none is made. Named, never
+        // shown.
+        (devin) => {
+          const apiKey = devinApiKeyVariable(environment);
+          return apiKey !== undefined
+            ? `Devin uses ${apiKey}, set for this instance or on the node, instead of a Devin login, so it has no login to sign in to.`
+            : {
+                driver: "devin",
+                command: devin.binaryPath,
+                args: [...DEVIN_SIGN_IN_COMMAND_ARGS],
+                homePath: "",
+              };
+        },
         environment,
       );
     case "opencode":

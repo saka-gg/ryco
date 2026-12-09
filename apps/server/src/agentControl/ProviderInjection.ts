@@ -68,6 +68,15 @@ export const AGENT_CONTROL_PROVIDER_SUPPORT = {
     credentialIsolation: "scoped-header-or-bootstrap",
     reason: null,
   }),
+  // `devin acp` takes MCP servers in `session/new` and `session/load` (HTTP and SSE included,
+  // per Devin's changelog), scoped to that ACP session; the lease is revoked with the runtime.
+  devin: supported({
+    http: "advertised",
+    stdio: "proxy",
+    configurationScope: "runtime-session",
+    credentialIsolation: "scoped-header-or-bootstrap",
+    reason: null,
+  }),
   copilot: supported({
     http: "native",
     stdio: "native",
