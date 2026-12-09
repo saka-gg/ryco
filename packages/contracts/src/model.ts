@@ -134,9 +134,16 @@ const CURSOR_DRIVER_KIND = ProviderDriverKind.make("cursor");
 const GROK_DRIVER_KIND = ProviderDriverKind.make("grok");
 const OPENCODE_DRIVER_KIND = ProviderDriverKind.make("opencode");
 const ANTIGRAVITY_DRIVER_KIND = ProviderDriverKind.make("antigravity");
+const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 
 /** Keep the Antigravity session's current model. Never sent to the agent. */
 export const ANTIGRAVITY_DEFAULT_MODEL = "default";
+
+/**
+ * Keep the model Pi itself starts with (its saved default). Never sent to Pi. Other Pi model
+ * slugs are `<provider>/<model id>`, as Pi's own `--model` accepts them.
+ */
+export const PI_DEFAULT_MODEL = "default";
 
 export const DEFAULT_MODEL = "gpt-5.6-terra";
 export const DEFAULT_GIT_TEXT_GENERATION_MODEL = "gpt-5.6-luna";
@@ -149,6 +156,7 @@ export const DEFAULT_MODEL_BY_PROVIDER: Partial<Record<ProviderDriverKind, strin
   [GROK_DRIVER_KIND]: "grok-build",
   [OPENCODE_DRIVER_KIND]: "openai/gpt-5",
   [ANTIGRAVITY_DRIVER_KIND]: ANTIGRAVITY_DEFAULT_MODEL,
+  [PI_DRIVER_KIND]: PI_DEFAULT_MODEL,
 };
 
 /** Provider options paired with auxiliary text-generation defaults. */
@@ -173,6 +181,7 @@ export const DEFAULT_GIT_TEXT_GENERATION_MODEL_BY_PROVIDER: Partial<
   [GROK_DRIVER_KIND]: "grok-build",
   [OPENCODE_DRIVER_KIND]: "openai/gpt-5",
   [ANTIGRAVITY_DRIVER_KIND]: ANTIGRAVITY_DEFAULT_MODEL,
+  [PI_DRIVER_KIND]: PI_DEFAULT_MODEL,
 };
 
 export const MODEL_SLUG_ALIASES_BY_PROVIDER: Partial<
@@ -246,6 +255,7 @@ export const MODEL_SLUG_ALIASES_BY_PROVIDER: Partial<
   [GROK_DRIVER_KIND]: {},
   [OPENCODE_DRIVER_KIND]: {},
   [ANTIGRAVITY_DRIVER_KIND]: {},
+  [PI_DRIVER_KIND]: {},
 };
 
 // ── Provider display names ────────────────────────────────────────────
@@ -258,4 +268,5 @@ export const PROVIDER_DISPLAY_NAMES: Partial<Record<ProviderDriverKind, string>>
   [GROK_DRIVER_KIND]: "Grok",
   [OPENCODE_DRIVER_KIND]: "OpenCode",
   [ANTIGRAVITY_DRIVER_KIND]: "Antigravity",
+  [PI_DRIVER_KIND]: "Pi",
 };

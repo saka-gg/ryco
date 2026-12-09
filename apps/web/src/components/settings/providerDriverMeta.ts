@@ -13,6 +13,7 @@ import {
   type Icon,
   OpenAI,
   OpenCodeIcon,
+  PiAgentIcon,
 } from "../Icons";
 
 /**
@@ -30,6 +31,7 @@ const ICON_BY_DRIVER: Readonly<Record<string, Icon>> = {
   cursor: CursorIcon,
   grok: GrokIcon,
   antigravity: Gemini,
+  pi: PiAgentIcon,
   opencode: OpenCodeIcon,
   acpRegistry: ACPRegistryIcon,
 };

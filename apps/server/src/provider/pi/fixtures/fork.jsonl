@@ -1,0 +1,25 @@
+>> {"id":"fm","type":"get_fork_messages"}
+<< {"id":"fm","type":"response","command":"get_fork_messages","success":true,"data":{"messages":[{"entryId":"90b758e2","text":"go slow"},{"entryId":"d1780669","text":"use bash then slow"},{"entryId":"6982f5f8","text":"also say steered"}]}}
+>> {"id":"f","type":"fork","entryId":"d1780669"}
+<< {"id":"f","type":"response","command":"fork","success":true,"data":{"text":"use bash then slow","cancelled":false}}
+>> {"id":"st","type":"get_state"}
+<< {"id":"st","type":"response","command":"get_state","success":true,"data":{"model":{"id":"mock-1","name":"Mock One","api":"openai-completions","provider":"mock","baseUrl":"http://127.0.0.1:18765/v1","reasoning":true,"input":["text"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":32000,"maxTokens":4000},"thinkingLevel":"medium","isStreaming":false,"isCompacting":false,"steeringMode":"one-at-a-time","followUpMode":"one-at-a-time","sessionFile":"/tmp/pi/sessions/2026-12-09T19-54-55-806Z_01a25c5f-8dbc-711d-9e21-ce3fb32c767a.jsonl","sessionId":"01a25c5f-8dbc-711d-9e21-ce3fb32c767a","autoCompactionEnabled":true,"messageCount":3,"pendingMessageCount":0}}
+>> {"id":"msgs","type":"get_messages"}
+<< {"id":"msgs","type":"response","command":"get_messages","success":true,"data":{"messages":"(trimmed)"}}
+>> {"id":"p","type":"prompt","message":"after fork"}
+<< {"id":"p","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+<< {"type":"agent_start"}
+<< {"type":"turn_start"}
+<< {"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"after fork"}],"timestamp":1796846095875}}
+<< {"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"after fork"}],"timestamp":1796846095875}}
+<< {"type":"message_start","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"mock","model":"mock-1","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"pending","timestamp":1796846095893}}
+<< {"type":"message_update","usage":{"input":120,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":128,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0,"totalFromProvider":false}},"assistantMessageEvent":{"type":"text_start","contentIndex":0}}
+<< {"type":"message_update","usage":{"input":120,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":128,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0,"totalFromProvider":false}},"assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"Hello "}}
+<< {"type":"message_update","usage":{"input":120,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":128,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0,"totalFromProvider":false}},"assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"you said: after fork"}}
+<< {"type":"message_update","usage":{"input":120,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":128,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0,"totalFromProvider":false}},"assistantMessageEvent":{"type":"text_end","contentIndex":0,"content":"Hello you said: after fork"}}
+<< {"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"Hello you said: after fork"}],"api":"openai-completions","provider":"mock","model":"mock-1","usage":{"input":120,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":128,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0,"totalFromProvider":false}},"stopReason":"stop","timestamp":1796846095893,"responseId":"c1","responseModel":"mock","rawStopReason":"stop","durationMs":30,"thinkingLevel":"medium"}}
+<< {"type":"turn_end","message":{"role":"assistant","content":[{"type":"text","text":"Hello you said: after fork"}],"api":"openai-completions","provider":"mock","model":"mock-1","usage":{"input":120,"output":8,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":128,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0,"totalFromProvider":false}},"stopReason":"stop","timestamp":1796846095893,"responseId":"c1","responseModel":"mock","rawStopReason":"stop","durationMs":30,"thinkingLevel":"medium"},"toolResults":[]}
+<< {"type":"agent_end","messages":[],"willRetry":false}
+<< {"type":"agent_settled","aborted":false}
+>> {"id":"fm2","type":"get_fork_messages"}
+<< {"id":"fm2","type":"response","command":"get_fork_messages","success":true,"data":{"messages":[{"entryId":"90b758e2","text":"go slow"},{"entryId":"f51da30b","text":"after fork"}]}}
