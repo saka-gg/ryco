@@ -299,6 +299,7 @@ describe("ProviderCommandReactor", () => {
       readonly call: number;
     }) => Effect.Effect<void, ProviderServiceError> | undefined;
     readonly listRuntimeActivity?: ProviderServiceShape["listRuntimeActivity"];
+    readonly forgetRuntimeActivity?: ProviderServiceShape["forgetRuntimeActivity"];
     /** Additional threads created in project-1 next to thread-1. */
     readonly extraThreadIds?: ReadonlyArray<string>;
     readonly reactorOptions?: ProviderCommandReactorOptions;
@@ -610,6 +611,9 @@ describe("ProviderCommandReactor", () => {
       },
       rollbackConversation: () => unsupported(),
       ...(input?.listRuntimeActivity ? { listRuntimeActivity: input.listRuntimeActivity } : {}),
+      ...(input?.forgetRuntimeActivity
+        ? { forgetRuntimeActivity: input.forgetRuntimeActivity }
+        : {}),
       get streamEvents() {
         return Stream.fromPubSub(runtimeEventPubSub);
       },
@@ -8370,6 +8374,51 @@ describe("ProviderCommandReactor", () => {
       });
       expect((await readThread(harness))?.session?.status).toBe("running");
       expect(harness.stopSession).not.toHaveBeenCalled();
+    });
+
+    it("drops the activity entry of a settled thread, so idle sweeps read no thread", async () => {
+      const activity = {
+        threadId: T1,
+        runtimeSessionId: RuntimeSessionId.make("runtime-1"),
+        lastActivityAtMs: 0,
+      };
+      let entries = [activity];
+      const forgotten: Array<typeof activity> = [];
+      const harness = await createHarness({
+        listRuntimeActivity: () => Effect.sync(() => entries),
+        forgetRuntimeActivity: (entry) =>
+          Effect.sync(() => {
+            forgotten.push(entry);
+            entries = entries.filter((each) => each !== entry);
+          }),
+      });
+      // A running turn keeps its entry: liveness applies to it.
+      await setRunning(harness, "settled-later");
+      await harness.run(harness.reactor.sweepLiveness);
+      await harness.drain();
+      expect(forgotten).toEqual([]);
+      // Once the thread settles, the next sweep drops the entry and later sweeps see nothing.
+      await Effect.runPromise(
+        harness.engine.dispatch({
+          type: "thread.session.set",
+          commandId: CommandId.make("cmd-session-settled"),
+          threadId: T1,
+          session: {
+            threadId: T1,
+            status: "ready",
+            providerName: "codex",
+            runtimeMode: "approval-required",
+            activeTurnId: null,
+            lastError: null,
+            updatedAt: new Date().toISOString(),
+          },
+          createdAt: new Date().toISOString(),
+        }),
+      );
+      await harness.run(harness.reactor.sweepLiveness);
+      await harness.drain();
+      expect(forgotten).toEqual([activity]);
+      expect(entries).toEqual([]);
     });
 
     const silentLiveTurn = async (live: { readonly status: "ready" | "running" }) => {

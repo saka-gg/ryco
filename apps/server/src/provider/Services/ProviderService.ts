@@ -316,6 +316,13 @@ export interface ProviderServiceShape {
    */
   readonly listRuntimeActivity?: () => Effect.Effect<ReadonlyArray<ProviderRuntimeActivity>>;
 
+  /**
+   * Drops `activity` from the map when it is still the thread's latest entry (same runtime and
+   * time), so an entry no turn liveness applies to stops costing the sweep a thread read. Any
+   * later send or runtime event records the thread again.
+   */
+  readonly forgetRuntimeActivity?: (activity: ProviderRuntimeActivity) => Effect.Effect<void>;
+
   /** Newest-first bounded metadata only; never includes payload/raw/session data. */
   readonly readRecentEventSummaries?: (input: {
     readonly since: string;

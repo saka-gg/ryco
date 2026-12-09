@@ -6,7 +6,7 @@ import path from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import { parseHeadFile, readCheckoutHead } from "./gitCheckoutHead.ts";
+import { makeCheckoutBranchProbe, parseHeadFile, readCheckoutHead } from "./gitCheckoutHead.ts";
 
 const git = (cwd: string, args: ReadonlyArray<string>) =>
   execFileSync("git", [...args], {
@@ -68,6 +68,40 @@ describe("readCheckoutHead", () => {
       mkdirSync(path.join(repo, "sub"));
       assert.strictEqual(yield* readCheckoutHead(path.join(repo, "sub")), null);
       assert.strictEqual(yield* readCheckoutHead(base), null);
+    }).pipe(Effect.ensuring(Effect.sync(() => rmSync(base, { recursive: true, force: true }))));
+  });
+});
+
+describe("makeCheckoutBranchProbe", () => {
+  it.effect("follows branch switches in a main checkout and a linked worktree", () => {
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ryco-branch-probe-")));
+    const repo = path.join(base, "repo");
+    const worktree = path.join(base, "worktree");
+    mkdirSync(repo);
+    git(repo, ["init", "--initial-branch=main"]);
+    git(repo, ["commit", "--allow-empty", "-m", "initial"]);
+    git(repo, ["worktree", "add", "-b", "feature/probe", worktree]);
+
+    return Effect.gen(function* () {
+      const main = makeCheckoutBranchProbe(repo);
+      const linked = makeCheckoutBranchProbe(worktree);
+      assert.strictEqual(yield* main, "main");
+      assert.strictEqual(yield* main, "main");
+      assert.strictEqual(yield* linked, "feature/probe");
+
+      git(repo, ["checkout", "-b", "other"]);
+      assert.strictEqual(yield* main, "other");
+      git(worktree, ["checkout", "--detach"]);
+      assert.strictEqual(yield* linked, null);
+      git(worktree, ["checkout", "feature/probe"]);
+      assert.strictEqual(yield* linked, "feature/probe");
+
+      // Not a checkout root: the same answer as readCheckoutHead.
+      mkdirSync(path.join(repo, "sub"));
+      assert.strictEqual(yield* makeCheckoutBranchProbe(path.join(repo, "sub")), null);
+      // A removed checkout reads as no branch rather than the last one.
+      rmSync(worktree, { recursive: true, force: true });
+      assert.strictEqual(yield* linked, null);
     }).pipe(Effect.ensuring(Effect.sync(() => rmSync(base, { recursive: true, force: true }))));
   });
 });

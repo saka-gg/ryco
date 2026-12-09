@@ -2743,6 +2743,16 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     getInstanceInfo,
     rollbackConversation,
     listRuntimeActivity: () => Effect.sync(() => [...runtimeActivity.values()]),
+    forgetRuntimeActivity: (activity) =>
+      Effect.sync(() => {
+        const entry = runtimeActivity.get(activity.threadId);
+        if (
+          entry?.runtimeSessionId === activity.runtimeSessionId &&
+          entry.lastActivityAtMs === activity.lastActivityAtMs
+        ) {
+          runtimeActivity.delete(activity.threadId);
+        }
+      }),
     readRecentEventSummaries: (input) =>
       Effect.sync(() => {
         const limit = Math.min(Math.max(1, Math.floor(input.limit)), 50);

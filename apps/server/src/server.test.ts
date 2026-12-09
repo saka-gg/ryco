@@ -909,6 +909,8 @@ const buildAppUnderTest = (options?: {
       Layer.provide(
         Layer.mock(TerminalManager)({
           listDiagnostics: Effect.succeed([]),
+          // Local server subscriptions follow the thread's terminals for activity.
+          subscribe: () => Effect.succeed(() => undefined),
           ...options?.layers?.terminalManager,
         }),
       ),
