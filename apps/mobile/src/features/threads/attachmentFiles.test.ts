@@ -107,7 +107,7 @@ describe("attachment files", () => {
     expect(await second.promise).toBe(uri);
     expect(machineA.readChunk).toHaveBeenCalledTimes(1);
     expect(machineB.readChunk).not.toHaveBeenCalled();
-    expect(uri).toBe("file:///cache/attachment-files/env-a/att-1/shot.png");
+    expect(uri).toBe("file:///cache/attachment-files/env-a/thread-1/message-1/att-1/shot.png");
     expect(new TextDecoder().decode(hoisted.files.get(uri))).toBe("abc");
     // Kept for this run: the next caller reads nothing.
     expect(readStoredAttachmentFile(attachmentFileKey(reference("env-a")))).toBe(uri);
@@ -220,6 +220,27 @@ describe("attachment files", () => {
     expect(hoisted.files.has("file:///cache/attachment-files/env-old/x/old.png")).toBe(false);
   });
 
+  it("gives an attachment id two messages share a file per message", async () => {
+    const source = reference("env-a");
+    const fork = {
+      ...source,
+      threadId: "thread-2" as ThreadId,
+      messageId: "message-2" as MessageId,
+    };
+    const machine = transport();
+    const sourceUri = await acquireAttachmentFile({
+      reference: source,
+      currentTransport: () => machine,
+    }).promise;
+    const forkUri = await acquireAttachmentFile({
+      reference: fork,
+      currentTransport: () => machine,
+    }).promise;
+    expect(forkUri).not.toBe(sourceUri);
+    expect(hoisted.files.has(sourceUri)).toBe(true);
+    expect(hoisted.files.has(forkUri)).toBe(true);
+  });
+
   it("keeps file names inside their folder", () => {
     expect(attachmentFileSegment("../../etc/passwd", "x")).toBe("__.._etc_passwd");
     expect(attachmentFileSegment("", "fallback")).toBe("fallback");
@@ -241,7 +262,9 @@ describe("attachment files", () => {
       reference: thumbnail,
       currentTransport: () => previews,
     }).promise;
-    expect(previewUri).toBe("file:///cache/attachment-files/env-a/att-1/preview-512/shot.png");
+    expect(previewUri).toBe(
+      "file:///cache/attachment-files/env-a/thread-1/message-1/att-1/preview-512/shot.png",
+    );
     expect(new TextDecoder().decode(hoisted.files.get(previewUri))).toBe("pv");
     expect(previews.readChunk).toHaveBeenCalledWith(expect.objectContaining({ preview: 512 }));
     expect(readStoredAttachmentFile(attachmentFileKey(reference("env-a")))).toBeUndefined();
@@ -250,7 +273,9 @@ describe("attachment files", () => {
       reference: reference("env-a"),
       currentTransport: () => original,
     }).promise;
-    expect(originalUri).toBe("file:///cache/attachment-files/env-a/att-1/shot.png");
+    expect(originalUri).toBe(
+      "file:///cache/attachment-files/env-a/thread-1/message-1/att-1/shot.png",
+    );
     expect(original.readChunk).toHaveBeenCalledWith(
       expect.not.objectContaining({ preview: expect.anything() }),
     );

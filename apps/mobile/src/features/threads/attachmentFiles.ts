@@ -153,11 +153,15 @@ export function holdAttachmentFile(key: string): () => void {
 
 function writeAttachmentFile(reference: AttachmentFileReference, bytes: Uint8Array): StoredFile {
   clearRootOnce();
-  // One folder per attachment keeps the file's own name for the share sheet.
+  // One folder per attachment keeps the file's own name for the share sheet. The folder follows
+  // the key (`attachmentFileKey`): an attachment id two messages share (a fork's inherited
+  // history) gets a file per message, so evicting one entry never deletes another's file.
   const directory = new Directory(
     Paths.cache,
     ROOT_DIRECTORY,
     attachmentFileSegment(reference.environmentId, "environment"),
+    attachmentFileSegment(reference.threadId, "thread"),
+    attachmentFileSegment(reference.messageId, "message"),
     attachmentFileSegment(reference.attachmentId, "attachment"),
     ...(reference.preview === undefined ? [] : [`preview-${reference.preview}`]),
   );
