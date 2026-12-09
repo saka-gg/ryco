@@ -240,6 +240,13 @@ export interface AcpAdapterLiveOptions {
     decision: Exclude<ProviderApprovalDecision, "cancel">,
   ) => string | undefined;
   /**
+   * The option full access selects on its own; unset takes an "allow always" option, else "allow
+   * once".
+   */
+  readonly selectAutoApprovedPermissionOptionId?: (
+    request: EffectAcpSchema.RequestPermissionRequest,
+  ) => string | undefined;
+  /**
    * A resume cursor this adapter cannot read: `"reject"` (default) fails `startSession`,
    * `"start-fresh"` starts a new agent session instead.
    */
@@ -858,7 +865,10 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
                 Effect.gen(function* () {
                   yield* logNative(input.threadId, "session/request_permission", params);
                   if (input.runtimeMode === "full-access") {
-                    const autoApprovedOptionId = selectAutoApprovedPermissionOption(params);
+                    const autoApprovedOptionId = (
+                      options.selectAutoApprovedPermissionOptionId ??
+                      selectAutoApprovedPermissionOption
+                    )(params);
                     if (autoApprovedOptionId !== undefined) {
                       return {
                         outcome: {

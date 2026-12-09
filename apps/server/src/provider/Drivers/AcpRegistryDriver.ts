@@ -18,6 +18,7 @@ import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment
 import { makeManualOnlyProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
 import { acpAvailableCommandsToSlashCommands } from "../providerSlashCommands.ts";
 import { acpLocalCommandDisplayName, AcpLocalCommandUnavailable } from "../acp/AcpLocalCommand.ts";
+import { acpSessionModelChoices } from "../acp/AcpModelSelection.ts";
 import { makeRegistryAcpRuntime, resolveAcpAgentCommand } from "../acp/AcpRegistrySupport.ts";
 import type { TextGenerationShape } from "../../textGeneration/TextGeneration.ts";
 
@@ -54,30 +55,14 @@ export function projectAcpRegistrySession(
   source: AcpRegistrySettings["source"] = "registry",
 ): ServerProvider {
   const capabilities = result.initializeResult.agentCapabilities;
-  const models: ServerProviderModel[] = (result.sessionSetupResult.models?.availableModels ?? [])
-    .filter((model) => model.modelId.trim())
-    .map((model) => ({
-      slug: model.modelId,
-      name: model.name || model.modelId,
+  const models: ServerProviderModel[] = acpSessionModelChoices(result.sessionSetupResult).map(
+    (model) => ({
+      slug: model.slug,
+      name: model.name,
       isCustom: false,
       capabilities: { optionDescriptors: [] },
-    }));
-  const modelOption = result.sessionSetupResult.configOptions?.find(
-    (option) => option.category === "model" && option.type === "select",
+    }),
   );
-  if (models.length === 0 && modelOption?.type === "select") {
-    for (const option of modelOption.options.flatMap((entry) =>
-      "value" in entry ? [entry] : entry.options,
-    )) {
-      if (option.value.trim())
-        models.push({
-          slug: option.value,
-          name: option.name || option.value,
-          isCustom: false,
-          capabilities: { optionDescriptors: [] },
-        });
-    }
-  }
   return {
     ...value,
     // A registry agent's version is its pinned install; a local one reports its own.

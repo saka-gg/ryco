@@ -58,6 +58,10 @@ describe("planTerminalSignIn", () => {
       command: "agy",
       args: ["acp", "--login"],
     });
+    expect(launch(instance("devin", { enabled: true }))).toEqual({
+      command: "devin",
+      args: ["auth", "login"],
+    });
     expect(launch(instance("opencode", { binaryPath: "/opt/opencode" }))).toEqual({
       command: "/opt/opencode",
       args: ["auth", "login"],
@@ -94,6 +98,26 @@ describe("planTerminalSignIn", () => {
     expect(planTerminalSignIn(instance("cursor"), NODE)).toEqual({ _tag: "disabled" });
     // So is Antigravity: a signed-out `agy acp` would open Google's sign-in page.
     expect(planTerminalSignIn(instance("antigravity"), NODE)).toEqual({ _tag: "disabled" });
+    // And Devin, which is Early Access.
+    expect(planTerminalSignIn(instance("devin"), NODE)).toEqual({ _tag: "disabled" });
+  });
+
+  it("refuses Devin when an API key replaces its login, naming it and never its value", () => {
+    for (const plan of [
+      planTerminalSignIn(
+        instance("devin", { enabled: true }, { WINDSURF_API_KEY: "secret-value-123" }),
+        NODE,
+      ),
+      planTerminalSignIn(instance("devin", { enabled: true }), {
+        ...NODE,
+        WINDSURF_API_KEY: "secret-value-123",
+      }),
+    ]) {
+      expect(plan?._tag).toBe("refused");
+      const reason = plan?._tag === "refused" ? plan.reason : "";
+      expect(reason).toContain("WINDSURF_API_KEY");
+      expect(reason).not.toContain("secret-value-123");
+    }
   });
 
   it("refuses Claude for every credential it would use instead, naming it and never its value", () => {

@@ -15,6 +15,7 @@ export type TextGenerationProvider =
   | "cursor"
   | "grok"
   | "antigravity"
+  | "devin"
   | "opencode";
 
 export interface SideQuestionInput {

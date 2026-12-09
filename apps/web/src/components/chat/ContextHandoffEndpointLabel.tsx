@@ -13,6 +13,7 @@ const BUILT_IN_PROVIDER_LABELS: Readonly<Record<string, string>> = {
   cursor: "Cursor",
   grok: "Grok",
   antigravity: "Antigravity",
+  devin: "Devin",
 };
 
 export function contextHandoffProviderLabel(endpoint: ContextHandoffEndpointSnapshot): string {

@@ -35,6 +35,7 @@ const CUSTOM_MODEL_PLACEHOLDER_BY_KIND: Partial<Record<ProviderDriverKind, strin
   [ProviderDriverKind.make("cursor")]: "claude-sonnet-4-6",
   [ProviderDriverKind.make("grok")]: "grok-build",
   [ProviderDriverKind.make("antigravity")]: "gemini-4-neon-high",
+  [ProviderDriverKind.make("devin")]: "opus",
   [ProviderDriverKind.make("opencode")]: "openai/gpt-5",
 };
 

@@ -30,6 +30,7 @@ export {
   ACPRegistryIcon,
   ClaudeAI,
   CursorIcon,
+  DevinIcon,
   Gemini,
   GithubCopilotIcon,
   GrokIcon,

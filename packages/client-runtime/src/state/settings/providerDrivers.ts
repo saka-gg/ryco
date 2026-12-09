@@ -6,6 +6,7 @@ import {
   AntigravitySettings,
   CopilotSettings,
   CursorSettings,
+  DevinSettings,
   GrokSettings,
   OpenCodeSettings,
 } from "@ryco/contracts/settings";
@@ -61,6 +62,12 @@ export const PROVIDER_DRIVER_DEFINITIONS: readonly ProviderDriverDefinition[] = 
     label: "Antigravity",
     badgeLabel: "Early Access",
     settingsSchema: AntigravitySettings,
+  },
+  {
+    value: ProviderDriverKind.make("devin"),
+    label: "Devin",
+    badgeLabel: "Early Access",
+    settingsSchema: DevinSettings,
   },
   {
     value: ProviderDriverKind.make("opencode"),
