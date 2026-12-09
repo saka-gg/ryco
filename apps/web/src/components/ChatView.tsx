@@ -1593,15 +1593,11 @@ export default function ChatView(props: ChatViewProps) {
   }, [draftThreadsByThreadKey, activeProjectRef]);
   const activeWorktreeSessionTabs = useStore((state) => {
     if (!activeProjectRef || !activeThread) return EMPTY_SESSION_TABS;
-    const serverThreads = selectSidebarThreadsForProjectRef(state, activeProjectRef);
-    const allThreads =
-      draftThreadSummariesForProject.length > 0
-        ? [...serverThreads, ...draftThreadSummariesForProject]
-        : serverThreads;
-    return sessionTabsSelector(allThreads, {
-      worktreeId: tabsWorktreeId ?? null,
-      worktreePath: tabsWorktreePath ?? null,
-    });
+    return sessionTabsSelector(
+      selectSidebarThreadsForProjectRef(state, activeProjectRef),
+      { worktreeId: tabsWorktreeId ?? null, worktreePath: tabsWorktreePath ?? null },
+      draftThreadSummariesForProject,
+    );
   });
   const activeSessionTabKey = activeThread
     ? scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id))

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { ThreadId } from "@ryco/contracts";
 import type { DraftThreadState } from "./composerDraftStore";
 import { createSessionTabsSelector, draftThreadToSidebarSummary } from "./sessionTabs.selectors";
 import type { SidebarThreadSummary } from "./types";
@@ -170,5 +171,45 @@ describe("createSessionTabsSelector", () => {
     const result = select(threads, { worktreeId: "wt-1", worktreePath: "/tmp/wt" });
     const ids = result.map((item) => item.key.split(":").at(-1)).toSorted();
     expect(ids).toEqual(["a", "b"]);
+  });
+
+  // It runs on every store commit, each streamed frame included: rows the store
+  // kept must not be filtered, parsed and sorted again.
+  it("answers from its last result while rows, drafts and filter hold", () => {
+    const select = createSessionTabsSelector();
+    const threads = Array.from({ length: 50 }, (_, index) =>
+      makeThread({ id: ThreadId.make(`t-${index}`), updatedAt: `2026-01-01T00:00:${index % 60}Z` }),
+    );
+    const drafts = [makeThread({ id: ThreadId.make("draft") })];
+    const first = select(threads, { worktreeId: "wt-1", worktreePath: "/tmp/wt" }, drafts);
+    const parse = vi.spyOn(Date, "parse");
+    try {
+      for (let frame = 0; frame < 10; frame += 1) {
+        expect(select(threads, { worktreeId: "wt-1", worktreePath: "/tmp/wt" }, drafts)).toBe(
+          first,
+        );
+      }
+      expect(parse).not.toHaveBeenCalled();
+
+      // New rows recompute, and parse each row once rather than per comparison.
+      const next = [...threads];
+      select(next, { worktreeId: "wt-1", worktreePath: "/tmp/wt" }, drafts);
+      expect(parse).toHaveBeenCalledTimes(threads.length + drafts.length);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
+  it("recomputes when the drafts or the filter change", () => {
+    const select = createSessionTabsSelector();
+    const threads = [makeThread({ id: ThreadId.make("a") })];
+    const first = select(threads, { worktreeId: "wt-1", worktreePath: "/tmp/wt" });
+    const withDraft = select(threads, { worktreeId: "wt-1", worktreePath: "/tmp/wt" }, [
+      makeThread({ id: ThreadId.make("draft"), updatedAt: "2026-02-01T00:00:00Z" }),
+    ]);
+    expect(withDraft.map((item) => item.key.split(":").at(-1))).toEqual(["draft", "a"]);
+    const otherWorktree = select(threads, { worktreeId: "wt-2", worktreePath: "/tmp/other" });
+    expect(otherWorktree).toEqual([]);
+    expect(select(threads, { worktreeId: "wt-1", worktreePath: "/tmp/wt" })).toEqual(first);
   });
 });
