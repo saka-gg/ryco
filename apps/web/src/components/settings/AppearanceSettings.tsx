@@ -654,7 +654,7 @@ export function AppearanceSettingsPanel({
           resetAction={
             hasAppearancePreferenceOverride("fontFamilySans") ? (
               <SettingResetButton
-                label={t("font.interface")}
+                label={t("font.interfaceName")}
                 onClick={() => handleAppearancePreferenceReset("fontFamilySans")}
               />
             ) : null
@@ -669,6 +669,7 @@ export function AppearanceSettingsPanel({
         >
           <FontPreferencePicker
             ariaLabel={t("font.interface")}
+            settingName={t("font.interfaceName")}
             options={sansOptions}
             value={appearancePreferences.fontFamilySans}
             onChange={(value) => handleAppearancePreferenceChange("fontFamilySans", value)}
@@ -682,7 +683,7 @@ export function AppearanceSettingsPanel({
             resetAction={
               hasAppearancePreferenceOverride("fontFamilyMono") ? (
                 <SettingResetButton
-                  label={t("font.code")}
+                  label={t("font.codeName")}
                   onClick={() => handleAppearancePreferenceReset("fontFamilyMono")}
                 />
               ) : null
@@ -697,6 +698,7 @@ export function AppearanceSettingsPanel({
           >
             <FontPreferencePicker
               ariaLabel={t("font.code")}
+              settingName={t("font.codeName")}
               options={monoOptions}
               value={appearancePreferences.fontFamilyMono}
               onChange={(value) => handleAppearancePreferenceChange("fontFamilyMono", value)}
@@ -710,7 +712,7 @@ export function AppearanceSettingsPanel({
           resetAction={
             hasAppearancePreferenceOverride("fontSizeBase") ? (
               <SettingResetButton
-                label={t("textSize.title")}
+                label={t("textSize.name")}
                 onClick={() => handleAppearancePreferenceReset("fontSizeBase")}
               />
             ) : null
@@ -729,6 +731,7 @@ export function AppearanceSettingsPanel({
         >
           <AppearancePreferenceSlider
             ariaLabel={t("textSize.title")}
+            settingName={t("textSize.name")}
             options={textSizeOptions}
             value={appearancePreferences.fontSizeBase}
             onChange={(value) => handleAppearancePreferenceChange("fontSizeBase", value)}
@@ -741,7 +744,7 @@ export function AppearanceSettingsPanel({
           resetAction={
             hasAppearancePreferenceOverride("contrast") ? (
               <SettingResetButton
-                label={t("contrast.title")}
+                label={t("contrast.name")}
                 onClick={() => handleAppearancePreferenceReset("contrast")}
               />
             ) : null
@@ -761,6 +764,7 @@ export function AppearanceSettingsPanel({
         >
           <AppearancePreferenceSlider
             ariaLabel={t("contrast.title")}
+            settingName={t("contrast.name")}
             options={contrastOptions}
             value={appearancePreferences.contrast}
             onChange={(value) => handleAppearancePreferenceChange("contrast", value)}
@@ -786,7 +790,7 @@ export function AppearanceSettingsPanel({
           resetAction={
             hasAppearancePreferenceOverride("primaryColorMode") ||
             hasAppearancePreferenceOverride("primaryColor") ? (
-              <SettingResetButton label={t("primary.title")} onClick={handlePrimaryColorReset} />
+              <SettingResetButton label={t("primary.name")} onClick={handlePrimaryColorReset} />
             ) : null
           }
           control={
@@ -923,11 +927,14 @@ function FontPreferenceValue({
 
 function FontPreferencePicker({
   ariaLabel,
+  settingName,
   options,
   value,
   onChange,
 }: {
   ariaLabel: string;
+  /** The setting's name as it reads inside a sentence ("interface font"). */
+  settingName: string;
   options: ReadonlyArray<AppearancePreferenceOption>;
   value: string;
   onChange: (value: string) => void;
@@ -953,7 +960,7 @@ function FontPreferencePicker({
               type="button"
               role="radio"
               aria-checked={selected}
-              aria-label={t("font.use", { font: option.label, setting: ariaLabel })}
+              aria-label={t("font.use", { font: option.label, setting: settingName })}
               title={`${option.label} (${option.description})`}
               onClick={() => onChange(option.value)}
               className={cn(
@@ -1109,11 +1116,14 @@ function SliderPreferenceValue({
 
 function AppearancePreferenceSlider({
   ariaLabel,
+  settingName,
   options,
   value,
   onChange,
 }: {
   ariaLabel: string;
+  /** The setting's name as it reads inside a sentence ("text size"). */
+  settingName: string;
   options: ReadonlyArray<AppearancePreferenceOption>;
   value: string;
   onChange: (value: string) => void;
@@ -1161,7 +1171,7 @@ function AppearancePreferenceSlider({
             <button
               key={option.value}
               type="button"
-              aria-label={t("slider.setTo", { setting: ariaLabel, value: option.label })}
+              aria-label={t("slider.setTo", { setting: settingName, value: option.label })}
               title={`${option.label} (${option.description})`}
               onClick={() => onChange(option.value)}
               className={cn(

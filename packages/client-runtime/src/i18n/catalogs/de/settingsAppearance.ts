@@ -58,9 +58,11 @@ export default {
 
   "typography.title": "Typografie",
   "font.interface": "Oberflächenschrift",
+  "font.interfaceName": "Oberflächenschrift",
   "font.interfaceDescription": "Normaler App-Text, Navigation, Dialoge und Bedienelemente.",
   "font.interfaceSample": "Franz jagt im Taxi",
   "font.code": "Code-Schrift",
+  "font.codeName": "Code-Schrift",
   "font.codeDescription": "Codeblöcke, Diffs, Dateipfade und Terminals.",
   "font.use": "{font} für {setting} verwenden",
   "font.custom": "Eigene",
@@ -74,6 +76,7 @@ export default {
   "fontTag.Ligatures": "Ligaturen",
   "fontTag.Adobe": "Adobe",
   "textSize.title": "Textgröße",
+  "textSize.name": "Textgröße",
   "textSize.description": "Die Oberfläche unabhängig vom aktiven Farbschema skalieren.",
   "textSize.14px": "Kompakt",
   "textSize.15px": "Klein",
@@ -82,6 +85,7 @@ export default {
   "textSize.18px": "Groß",
   "textSize.20px": "Sehr groß",
   "contrast.title": "Kontrast",
+  "contrast.name": "Kontrast",
   "contrast.description":
     "Text und Rahmen kräftiger oder weicher darstellen, als das Farbschema sie zeichnet.",
   "contrast.default": "Wie das Farbschema es zeichnet",
@@ -91,6 +95,7 @@ export default {
 
   "interface.title": "Oberfläche",
   "primary.title": "Akzentfarbe",
+  "primary.name": "Akzentfarbe",
   "primary.description":
     "Farbschemas bestimmen standardmäßig die Farbe von Schaltflächen; aktiviere eine eigene Farbe, um einen festen App-Akzent zu setzen.",
   "primary.useTheme": "Farbe des Schemas",
@@ -114,12 +119,15 @@ export default {
   "colorTag.#a855f7": "Scharf",
 
   "chatWidth.title": "Chatbreite",
+
+  "chatWidth.name": "Chatbreite",
   "chatWidth.description":
     "Wie breit Nachrichten und das Eingabefeld auf großen Bildschirmen werden.",
   "chatWidth.comfortable": "Angenehm",
   "chatWidth.wide": "Breit",
   "chatWidth.full": "Volle Breite",
   "chatBackground.title": "Chat-Hintergrund",
+  "chatBackground.name": "Chat-Hintergrund",
   "chatBackground.description":
     "Ein animiertes Feld hinter neuen, leeren Chats. Klicke auf eine freie Stelle, um es aufzuwirbeln. Bei reduzierter Bewegung bleibt es still.",
   "chatBackground.flow": "Strömungsfeld",
@@ -135,6 +143,8 @@ export default {
   "timeFormat.example": "Zum Beispiel {time}",
 
   "language.title": "Sprache",
+
+  "language.name": "Sprache",
   "language.description":
     "Die Sprache der Oberfläche von Ryco. Noch nicht übersetzte Teile bleiben auf Englisch.",
   "language.system": "Systemvorgabe",

@@ -52,9 +52,11 @@ export const settingsAppearanceMessages = defineMessages("settingsAppearance", {
 
   "typography.title": "Typography",
   "font.interface": "Interface font",
+  "font.interfaceName": "interface font",
   "font.interfaceDescription": "Normal app text, navigation, dialogs, and controls.",
   "font.interfaceSample": "The quick brown fox",
   "font.code": "Code font",
+  "font.codeName": "code font",
   "font.codeDescription": "Code blocks, diffs, file paths, and terminal surfaces.",
   "font.use": "Use {font} for {setting}",
   "font.custom": "Custom",
@@ -68,6 +70,7 @@ export const settingsAppearanceMessages = defineMessages("settingsAppearance", {
   "fontTag.Ligatures": "Ligatures",
   "fontTag.Adobe": "Adobe",
   "textSize.title": "Text size",
+  "textSize.name": "text size",
   "textSize.description": "Scale the interface independently from the active theme.",
   "textSize.14px": "Compact",
   "textSize.15px": "Small",
@@ -76,6 +79,7 @@ export const settingsAppearanceMessages = defineMessages("settingsAppearance", {
   "textSize.18px": "Large",
   "textSize.20px": "Display",
   "contrast.title": "Contrast",
+  "contrast.name": "contrast",
   "contrast.description": "Make text and borders stronger, or softer, than the theme draws them.",
   "contrast.default": "As the theme draws it",
   "contrast.softer": "Softer: text can fall below the usual readability level",
@@ -84,6 +88,7 @@ export const settingsAppearanceMessages = defineMessages("settingsAppearance", {
 
   "interface.title": "Interface",
   "primary.title": "Primary color",
+  "primary.name": "primary color",
   "primary.description":
     "Theme palettes control buttons by default; enable a custom color to pin one app accent.",
   "primary.useTheme": "Use theme color",
@@ -107,11 +112,14 @@ export const settingsAppearanceMessages = defineMessages("settingsAppearance", {
   "colorTag.#a855f7": "Sharp",
 
   "chatWidth.title": "Chat width",
+
+  "chatWidth.name": "chat width",
   "chatWidth.description": "How wide messages and the composer grow on large screens.",
   "chatWidth.comfortable": "Comfortable",
   "chatWidth.wide": "Wide",
   "chatWidth.full": "Full",
   "chatBackground.title": "Chat background",
+  "chatBackground.name": "chat background",
   "chatBackground.description":
     "An animated field behind new, empty chats. Click empty space to stir it. Reduced motion keeps it still.",
   "chatBackground.flow": "Flow field",
@@ -126,6 +134,8 @@ export const settingsAppearanceMessages = defineMessages("settingsAppearance", {
   "timeFormat.example": "For example {time}",
 
   "language.title": "Language",
+
+  "language.name": "language",
   "language.description":
     "The language of Ryco's interface. Parts not yet translated stay in English.",
   "language.system": "System default",

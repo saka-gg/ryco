@@ -29,7 +29,10 @@ export function ChatBackgroundSetting({
       description={t("chatBackground.description")}
       resetAction={
         hasAppearancePreferenceOverride("chatBackground") ? (
-          <SettingResetButton label={title} onClick={() => onReset("chatBackground")} />
+          <SettingResetButton
+            label={t("chatBackground.name")}
+            onClick={() => onReset("chatBackground")}
+          />
         ) : null
       }
       control={

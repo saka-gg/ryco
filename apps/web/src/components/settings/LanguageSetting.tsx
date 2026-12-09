@@ -70,7 +70,7 @@ export function LanguageSetting() {
       resetAction={
         language !== DEFAULT_UNIFIED_SETTINGS.language ? (
           <SettingResetButton
-            label={title}
+            label={t("language.name")}
             onClick={() => updateSettings({ language: DEFAULT_UNIFIED_SETTINGS.language })}
           />
         ) : null

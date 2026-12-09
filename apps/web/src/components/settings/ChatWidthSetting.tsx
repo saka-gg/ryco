@@ -20,7 +20,7 @@ export function ChatWidthSetting() {
       resetAction={
         chatWidth !== DEFAULT_UNIFIED_SETTINGS.chatWidth ? (
           <SettingResetButton
-            label={title}
+            label={t("chatWidth.name")}
             onClick={() => updateSettings({ chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth })}
           />
         ) : null
