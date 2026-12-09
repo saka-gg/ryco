@@ -90,6 +90,7 @@ describe("pre-auth server environment descriptor", () => {
       "threadBranchAdoption",
       "threadFork",
       "threadForkCarried",
+      "threadForkCarriedWorkspace",
       "threadLocalServerStop",
       "threadLocalServers",
       "threadSettlement",
