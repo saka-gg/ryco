@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { ThreadId } from "@ryco/contracts";
 import type { DraftThreadState } from "./composerDraftStore";
 import { createSessionTabsSelector, draftThreadToSidebarSummary } from "./sessionTabs.selectors";
@@ -177,27 +177,29 @@ describe("createSessionTabsSelector", () => {
   // kept must not be filtered, parsed and sorted again.
   it("answers from its last result while rows, drafts and filter hold", () => {
     const select = createSessionTabsSelector();
+    // Counts how often the selector reads a row's recency.
+    let recencyReads = 0;
+    const countingThread = (id: string, updatedAt: string): SidebarThreadSummary => ({
+      ...makeThread({ id: ThreadId.make(id) }),
+      get updatedAt() {
+        recencyReads += 1;
+        return updatedAt;
+      },
+    });
     const threads = Array.from({ length: 50 }, (_, index) =>
-      makeThread({ id: ThreadId.make(`t-${index}`), updatedAt: `2026-01-01T00:00:${index % 60}Z` }),
+      countingThread(`t-${index}`, `2026-01-01T00:00:${String(index % 60).padStart(2, "0")}Z`),
     );
-    const drafts = [makeThread({ id: ThreadId.make("draft") })];
+    const drafts = [countingThread("draft", "2026-01-01T00:00:00Z")];
     const first = select(threads, { worktreeId: "wt-1", worktreePath: "/tmp/wt" }, drafts);
-    const parse = vi.spyOn(Date, "parse");
-    try {
-      for (let frame = 0; frame < 10; frame += 1) {
-        expect(select(threads, { worktreeId: "wt-1", worktreePath: "/tmp/wt" }, drafts)).toBe(
-          first,
-        );
-      }
-      expect(parse).not.toHaveBeenCalled();
-
-      // New rows recompute, and parse each row once rather than per comparison.
-      const next = [...threads];
-      select(next, { worktreeId: "wt-1", worktreePath: "/tmp/wt" }, drafts);
-      expect(parse).toHaveBeenCalledTimes(threads.length + drafts.length);
-    } finally {
-      parse.mockRestore();
+    recencyReads = 0;
+    for (let frame = 0; frame < 10; frame += 1) {
+      expect(select(threads, { worktreeId: "wt-1", worktreePath: "/tmp/wt" }, drafts)).toBe(first);
     }
+    expect(recencyReads).toBe(0);
+
+    // New rows recompute, and read each row once rather than per comparison.
+    select([...threads], { worktreeId: "wt-1", worktreePath: "/tmp/wt" }, drafts);
+    expect(recencyReads).toBe(threads.length + drafts.length);
   });
 
   it("recomputes when the drafts or the filter change", () => {
