@@ -653,6 +653,17 @@ function mapSessionRow(
   };
 }
 
+/** A project's pin and archive times, only while set, so other projects' rows do not grow. */
+function projectOrganizationFields(row: {
+  readonly pinnedAt?: string | null | undefined;
+  readonly archivedAt?: string | null | undefined;
+}): { readonly pinnedAt?: string; readonly archivedAt?: string } {
+  return {
+    ...(row.pinnedAt ? { pinnedAt: row.pinnedAt } : {}),
+    ...(row.archivedAt ? { archivedAt: row.archivedAt } : {}),
+  };
+}
+
 function mapProjectShellRow(
   row: Schema.Schema.Type<typeof ProjectionProjectDbRowSchema>,
   repositoryIdentity: OrchestrationProject["repositoryIdentity"],
@@ -669,6 +680,7 @@ function mapProjectShellRow(
     customAvatarContentHash: row.customAvatarContentHash ?? null,
     preferredRemoteName: row.preferredRemoteName ?? null,
     scripts: row.scripts,
+    ...projectOrganizationFields(row),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -1016,6 +1028,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     custom_system_prompt AS "customSystemPrompt",
     custom_avatar_content_hash AS "customAvatarContentHash",
     preferred_remote_name AS "preferredRemoteName",
+    pinned_at AS "pinnedAt",
+    archived_at AS "archivedAt",
     scripts_json AS "scripts",
     created_at AS "createdAt",
     updated_at AS "updatedAt",
@@ -1841,6 +1855,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           custom_system_prompt AS "customSystemPrompt",
           custom_avatar_content_hash AS "customAvatarContentHash",
           preferred_remote_name AS "preferredRemoteName",
+          pinned_at AS "pinnedAt",
+          archived_at AS "archivedAt",
           scripts_json AS "scripts",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -1869,6 +1885,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           custom_system_prompt AS "customSystemPrompt",
           custom_avatar_content_hash AS "customAvatarContentHash",
           preferred_remote_name AS "preferredRemoteName",
+          pinned_at AS "pinnedAt",
+          archived_at AS "archivedAt",
           scripts_json AS "scripts",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -3257,6 +3275,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                 repositoryIdentity: decodePersistedRepositoryIdentity(row.repositoryIdentityJson),
                 defaultModelSelection: row.defaultModelSelection,
                 scripts: row.scripts,
+                ...projectOrganizationFields(row),
                 createdAt: row.createdAt,
                 updatedAt: row.updatedAt,
                 deletedAt: row.deletedAt,
@@ -3459,6 +3478,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                   projectMetadataDir: row.projectMetadataDir,
                   defaultModelSelection: row.defaultModelSelection,
                   scripts: row.scripts,
+                  ...projectOrganizationFields(row),
                   createdAt: row.createdAt,
                   updatedAt: row.updatedAt,
                   deletedAt: row.deletedAt,
@@ -4116,6 +4136,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
             repositoryIdentity: decodePersistedRepositoryIdentity(row.repositoryIdentityJson),
             defaultModelSelection: row.defaultModelSelection,
             scripts: row.scripts,
+            ...projectOrganizationFields(row),
             createdAt: row.createdAt,
             updatedAt: row.updatedAt,
             deletedAt: row.deletedAt,

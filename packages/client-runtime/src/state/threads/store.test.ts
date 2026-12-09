@@ -909,6 +909,55 @@ describe("incremental orchestration updates", () => {
     expect(nextAfterThreadDelete).toBe(state);
   });
 
+  it("applies and clears a project's pin and archive from project.meta-updated", () => {
+    const projectId = ProjectId.make("project-1");
+    const state: AppState = makeEmptyState({
+      projectIds: [projectId],
+      projectById: {
+        [projectId]: {
+          id: projectId,
+          environmentId: localEnvironmentId,
+          name: "Project",
+          cwd: "/tmp/project",
+          defaultModelSelection: null,
+          createdAt: "2026-02-27T00:00:00.000Z",
+          updatedAt: "2026-02-27T00:00:00.000Z",
+          scripts: [],
+        },
+      },
+    });
+    const organized = applyOrchestrationEvent(
+      state,
+      makeEvent("project.meta-updated", {
+        projectId,
+        pinnedAt: "2026-02-27T00:00:01.000Z",
+        archivedAt: "2026-02-27T00:00:02.000Z",
+        updatedAt: "2026-02-27T00:00:02.000Z",
+      }),
+      localEnvironmentId,
+    );
+    expect(projectsOf(organized)[0]).toMatchObject({
+      pinnedAt: "2026-02-27T00:00:01.000Z",
+      archivedAt: "2026-02-27T00:00:02.000Z",
+    });
+
+    // A rename keeps both; null clears one.
+    const renamed = applyOrchestrationEvent(
+      organized,
+      makeEvent(
+        "project.meta-updated",
+        { projectId, title: "Renamed", archivedAt: null, updatedAt: "2026-02-27T00:00:03.000Z" },
+        { sequence: 2 },
+      ),
+      localEnvironmentId,
+    );
+    expect(projectsOf(renamed)[0]).toMatchObject({
+      name: "Renamed",
+      pinnedAt: "2026-02-27T00:00:01.000Z",
+      archivedAt: null,
+    });
+  });
+
   it("reuses an existing project row when project.created arrives with a new id for the same cwd", () => {
     const originalProjectId = ProjectId.make("project-1");
     const recreatedProjectId = ProjectId.make("project-2");

@@ -159,6 +159,9 @@ import Migration0100 from "./Migrations/100_EventRetention.ts";
 import Migration0101, { ensureProjectImportsTable } from "./Migrations/101_ProjectImports.ts";
 import Migration0102, { ensureAutomationHookTables } from "./Migrations/102_AutomationHooks.ts";
 import Migration0103 from "./Migrations/103_EventLogTurnStartIndex.ts";
+import Migration0104, {
+  ensureProjectionProjectOrganizationColumns,
+} from "./Migrations/104_ProjectionProjectOrganization.ts";
 
 /**
  * Migration loader with all migrations defined inline.
@@ -273,6 +276,7 @@ export const migrationEntries = [
   [101, "ProjectImports", Migration0101],
   [102, "AutomationHooks", Migration0102],
   [103, "EventLogTurnStartIndex", Migration0103],
+  [104, "ProjectionProjectOrganization", Migration0104],
 ] as const;
 
 export const makeMigrationLoader = (throughId?: number) =>
@@ -695,6 +699,16 @@ export const repairProjectImportsTable = Effect.fn("repairProjectImportsTable")(
   }
 });
 
+// Project pin and archive columns: run 104 again as a repair when a later id was recorded first
+// (parallel branches claim the same next id).
+export const repairProjectionProjectOrganizationColumns = Effect.fn(
+  "repairProjectionProjectOrganizationColumns",
+)(function* () {
+  if (yield* ensureProjectionProjectOrganizationColumns) {
+    yield* Effect.log("Repaired projection_projects organization columns");
+  }
+});
+
 // Webhook triggers' tables: run 102 again as a repair when a later id was recorded first
 // (parallel branches claim the same next id).
 export const repairAutomationHookTables = Effect.fn("repairAutomationHookTables")(function* () {
@@ -907,6 +921,11 @@ const compatibilityRepairs = [
   { key: "automation-hooks", since: 102, run: () => repairAutomationHookTables() },
   // 103 again when another branch recorded 103 (or a later id) first; it is idempotent.
   { key: "event-log-turn-start-index", since: 103, run: () => Migration0103 },
+  {
+    key: "projection-project-organization",
+    since: 104,
+    run: () => repairProjectionProjectOrganizationColumns(),
+  },
 ] as const;
 
 export type CompatibilityRepairKey = (typeof compatibilityRepairs)[number]["key"];

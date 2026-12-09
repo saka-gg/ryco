@@ -6,6 +6,7 @@
 // Layer: Web UI logic. Rendering stays with each surface; nothing here reads a store reactively.
 
 import { isSavedEnvironmentSwitchedOff } from "@ryco/client-runtime/connection";
+import { isProjectArchived } from "@ryco/client-runtime/projectSettings/organization";
 import { scopeProjectRef, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import type {
   EnvironmentApi,
@@ -33,6 +34,7 @@ import {
 } from "@ryco/shared/projectPaths";
 import { getLatestThreadForProject, type ThreadSortInput } from "../../lib/threadSort";
 import { buildProjectCreateCommand } from "../../lib/projectCreateCommand";
+import { updateProjectMeta } from "../../projectMutations";
 import { isMacPlatform, isWindowsPlatform, newProjectId } from "../../lib/utils";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -595,8 +597,9 @@ export type OpenOrCreateProjectOutcome =
 
 /**
  * Adds the folder at `cwd` on a node as a project and lands on it. A folder that
- * already is a project there opens instead: its group expands and its latest
- * thread opens, or a new thread starts when it has none. Otherwise the project is
+ * already is a project there opens instead (and leaves the archive, if it was
+ * archived): its group expands and its latest thread opens, or a new thread
+ * starts when it has none. Otherwise the project is
  * created (a missing folder is created with it) and a new thread starts. Only a
  * failed create resolves `create-failed`; a failed new thread is ignored.
  */
@@ -625,6 +628,10 @@ export async function openOrCreateProjectAtPath<
     input.cwd,
   );
   if (existing) {
+    // Adding an archived project again brings it back; the open below does not wait on it.
+    if (isProjectArchived(existing)) {
+      void updateProjectMeta(existing, { archived: false }).catch(() => undefined);
+    }
     useUiStateStore
       .getState()
       .setProjectExpanded(deriveLogicalProjectKeyFromSettings(existing, settings), true);

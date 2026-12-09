@@ -306,6 +306,10 @@
       "types": "./src/projectSettings/diskUsage.ts",
       "import": "./src/projectSettings/diskUsage.ts"
     },
+    "./projectSettings/organization": {
+      "types": "./src/projectSettings/organization.ts",
+      "import": "./src/projectSettings/organization.ts"
+    },
     "./projectSettings/removal": {
       "types": "./src/projectSettings/removal.ts",
       "import": "./src/projectSettings/removal.ts"

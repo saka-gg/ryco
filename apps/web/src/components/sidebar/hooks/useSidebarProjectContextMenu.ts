@@ -2,6 +2,11 @@ import React, { useCallback } from "react";
 import { scopedProjectKey, scopeProjectRef } from "@ryco/client-runtime/scoped";
 import { type ContextMenuItem } from "@ryco/contracts";
 import { readLocalApi } from "../../../localApi";
+import {
+  readProjectGroupOrganization,
+  setProjectGroupArchived,
+  setProjectGroupPinned,
+} from "../../../projectOrganization";
 import type { CrossNodeProjectActions } from "../../projectNodes/projectNodesDialogStore";
 import type {
   SidebarProjectGroupMember,
@@ -24,6 +29,8 @@ export function useSidebarProjectContextMenu(params: {
   handleRemoveProject: (member: SidebarProjectGroupMember) => Promise<void>;
   /** Copy and link across nodes; left unset where the menu must not offer them (the phone tier). */
   crossNodeActions?: CrossNodeProjectActions | undefined;
+  /** Pin and archive; left unset where the menu must not offer them (the phone tier). */
+  offerOrganization?: boolean | undefined;
 }) {
   const {
     project,
@@ -38,6 +45,7 @@ export function useSidebarProjectContextMenu(params: {
     copyPathToClipboard,
     handleRemoveProject,
     crossNodeActions,
+    offerOrganization,
   } = params;
 
   // The shared opener: builds the single project action inventory and
@@ -158,8 +166,21 @@ export function useSidebarProjectContextMenu(params: {
             scopedProjectKey(scopeProjectRef(member.environmentId, member.id)),
           ),
         );
+        // Read as the menu opens: the nodes' capabilities and the project's state now.
+        const organization = offerOrganization ? readProjectGroupOrganization(project) : null;
+        if (organization) {
+          actionHandlers.set("toggle-pin", () =>
+            setProjectGroupPinned(project, !organization.pinned),
+          );
+          actionHandlers.set("toggle-archive", () =>
+            setProjectGroupArchived(project, !organization.archived),
+          );
+        }
         const menuItems: ContextMenuItem<string>[] = [
           { id: "project-overview", label: "Project overview" },
+          ...(organization
+            ? [{ id: "toggle-pin", label: organization.pinned ? "Unpin project" : "Pin project" }]
+            : []),
           buildTargetedItem("settings", "Project settings"),
           ...(hasAnyRemoteLink
             ? [
@@ -191,6 +212,14 @@ export function useSidebarProjectContextMenu(params: {
             : []),
           buildTargetedItem("grouping", "Project grouping…"),
           buildTargetedItem("copy-path", "Copy Project Path"),
+          ...(organization
+            ? [
+                {
+                  id: "toggle-archive",
+                  label: organization.archived ? "Unarchive project" : "Archive project",
+                },
+              ]
+            : []),
           buildTargetedItem("delete", "Remove project", {
             destructive: true,
           }),
@@ -210,14 +239,14 @@ export function useSidebarProjectContextMenu(params: {
       crossNodeActions,
       handleRemoveProject,
       jiraProjectOpenUrlByProjectKey,
+      offerOrganization,
       onOpenOverview,
       openProjectGroupingDialog,
       openProjectJiraLink,
       openProjectRemoteLink,
       openProjectRenameDialog,
       openProjectSettingsDialog,
-      project.groupedProjectCount,
-      project.memberProjects,
+      project,
     ],
   );
 

@@ -20,6 +20,7 @@ import type {
   OrchestrationCommand,
   OrchestrationEvent,
   OrchestrationMessage,
+  OrchestrationProject,
   OrchestrationReadModel,
   PullRequestWatchEndReason,
   ServerWakeSource,
@@ -946,6 +947,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         ...(command.preferredRemoteName !== undefined
           ? { preferredRemoteName: command.preferredRemoteName }
           : {}),
+        ...projectOrganizationChanges(project, command, occurredAt),
       };
       return {
         ...withEventBase({
@@ -3915,6 +3917,28 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
  * Decides one command: its own events, then the follow-up queue events they cause in the same
  * batch (a Stop's hold, a sent message leaving the queue, Trash ending it; `followUpQueueFollowOns`).
  */
+
+/**
+ * The pin and archive changes of a `project.meta.update`: only a flag that changes the state
+ * stamps a time, so re-pinning keeps the first pin's order and a no-op stays one.
+ */
+function projectOrganizationChanges(
+  project: Pick<OrchestrationProject, "pinnedAt" | "archivedAt">,
+  command: { readonly pinned?: boolean | undefined; readonly archived?: boolean | undefined },
+  occurredAt: string,
+): { pinnedAt?: string | null; archivedAt?: string | null } {
+  const pinned = (project.pinnedAt ?? null) !== null;
+  const archived = (project.archivedAt ?? null) !== null;
+  return {
+    ...(command.pinned !== undefined && command.pinned !== pinned
+      ? { pinnedAt: command.pinned ? occurredAt : null }
+      : {}),
+    ...(command.archived !== undefined && command.archived !== archived
+      ? { archivedAt: command.archived ? occurredAt : null }
+      : {}),
+  };
+}
+
 export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand")(function* ({
   command,
   readModel,

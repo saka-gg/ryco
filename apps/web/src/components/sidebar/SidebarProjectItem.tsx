@@ -397,6 +397,7 @@ export const SidebarProjectItem = memo(function SidebarProjectItem(props: Sideba
     copyPathToClipboard,
     handleRemoveProject,
     crossNodeActions: contextMenuCrossNodeActions,
+    offerOrganization: presentationTier !== "phone",
   });
 
   const handleProjectButtonClick = useCallback(
@@ -538,6 +539,7 @@ export const SidebarProjectItem = memo(function SidebarProjectItem(props: Sideba
         onRename={projectDialogs.openRename}
         onSettings={projectDialogs.openSettings}
         crossNodeActions={kebabCrossNodeActions}
+        offerOrganization={presentationTier !== "phone"}
       />
 
       {projectExpanded ? (

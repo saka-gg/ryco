@@ -880,6 +880,16 @@ export const OrchestrationProject = Schema.Struct({
   preferredRemoteName: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)).pipe(
     Schema.withDecodingDefault(Effect.succeed(null as string | null)),
   ),
+  /**
+   * When the user pinned the project: pinned projects lead the sidebar and project pickers.
+   * Optional so mixed-version snapshots decode; absent or null means not pinned.
+   */
+  pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /**
+   * When the user archived the project: it leaves the sidebar and project pickers, and keeps
+   * its threads, settings and files. Optional like `pinnedAt`.
+   */
+  archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   deletedAt: Schema.NullOr(IsoDateTime),
@@ -1456,6 +1466,10 @@ export const OrchestrationProjectShell = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null as string | null)),
   ),
   scripts: Schema.Array(ProjectScript),
+  /** See `OrchestrationProject.pinnedAt`. */
+  pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** See `OrchestrationProject.archivedAt`. */
+  archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -2141,6 +2155,13 @@ const ProjectMetaUpdateCommand = Schema.Struct({
   customSystemPrompt: Schema.optional(Schema.NullOr(ProjectCustomSystemPrompt)),
   scripts: Schema.optional(Schema.Array(ProjectScript)),
   preferredRemoteName: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /**
+   * Pin or unpin the project; the node stamps `pinnedAt`. Nodes without the
+   * `projectOrganization` capability ignore it, so clients only offer it where advertised.
+   */
+  pinned: Schema.optional(Schema.Boolean),
+  /** Archive or unarchive the project; the node stamps `archivedAt`. Like `pinned`. */
+  archived: Schema.optional(Schema.Boolean),
 });
 
 const ProjectAvatarSetCommand = Schema.Struct({
@@ -3643,6 +3664,10 @@ export const ProjectMetaUpdatedPayload = Schema.Struct({
   customSystemPrompt: Schema.optional(Schema.NullOr(ProjectCustomSystemPrompt)),
   scripts: Schema.optional(Schema.Array(ProjectScript)),
   preferredRemoteName: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /** Present only when the pin changed; null unpins. Older clients strip it. */
+  pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** Present only when the archive state changed; null unarchives. Older clients strip it. */
+  archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   updatedAt: IsoDateTime,
 });
 

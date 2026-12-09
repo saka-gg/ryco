@@ -406,6 +406,9 @@ function mapProject(
     customSystemPrompt: project.customSystemPrompt ?? null,
     customAvatarContentHash: project.customAvatarContentHash ?? null,
     preferredRemoteName: project.preferredRemoteName ?? null,
+    // Only while set, like the node's shells.
+    ...(project.pinnedAt ? { pinnedAt: project.pinnedAt } : {}),
+    ...(project.archivedAt ? { archivedAt: project.archivedAt } : {}),
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
     scripts: mapProjectScripts(project.scripts),
@@ -2936,6 +2939,8 @@ function applyEnvironmentOrchestrationEvent(
         ...(event.payload.preferredRemoteName !== undefined
           ? { preferredRemoteName: event.payload.preferredRemoteName ?? null }
           : {}),
+        ...(event.payload.pinnedAt !== undefined ? { pinnedAt: event.payload.pinnedAt } : {}),
+        ...(event.payload.archivedAt !== undefined ? { archivedAt: event.payload.archivedAt } : {}),
         updatedAt: event.payload.updatedAt,
       };
       return {

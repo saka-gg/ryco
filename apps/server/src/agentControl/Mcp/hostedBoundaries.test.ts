@@ -68,6 +68,7 @@ describe("pre-auth server environment descriptor", () => {
       "projectCopyFolders",
       "projectFileWatch",
       "projectIcons",
+      "projectOrganization",
       "projectPreferences",
       "projectReadFileChunk",
       "projectSearchEmptyQuery",

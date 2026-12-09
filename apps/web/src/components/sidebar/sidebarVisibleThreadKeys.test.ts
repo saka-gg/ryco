@@ -15,6 +15,7 @@ import {
   computeSidebarProjectThreadKeys,
   createSidebarProjectThreadKeysCache,
   groupByLogicalProjectKey,
+  listedSidebarProjects,
 } from "./sidebarVisibleThreadKeys";
 
 const environmentId = EnvironmentId.make("environment-local");
@@ -239,5 +240,41 @@ describe("sidebar project groups", () => {
     expect(second.get("p1")).toBe(first.get("p1"));
     expect(second.get("p2")).not.toBe(first.get("p2"));
     expect(second.get("p2")).toEqual([b, c]);
+  });
+});
+
+describe("listed sidebar projects", () => {
+  const archivedProject = (): SidebarProjectSnapshot => {
+    const project = makeProject();
+    return {
+      ...project,
+      memberProjects: project.memberProjects.map((member) => ({
+        ...member,
+        archivedAt: "2026-05-02T00:00:00.000Z",
+      })),
+    };
+  };
+
+  it("returns the input when nothing is archived", () => {
+    const sidebarProjects = [makeProject()];
+    expect(listedSidebarProjects({ sidebarProjects, visibleThreads: [] })).toBe(sidebarProjects);
+  });
+
+  it("leaves out an archived project without active threads", () => {
+    const settled = { ...makeThread("settled", "2026-05-03T00:00:00.000Z") };
+    settled.settledAt = "2026-05-03T00:00:00.000Z";
+    expect(
+      listedSidebarProjects({ sidebarProjects: [archivedProject()], visibleThreads: [settled] }),
+    ).toEqual([]);
+  });
+
+  it("keeps an archived project while it has an active thread", () => {
+    const project = archivedProject();
+    expect(
+      listedSidebarProjects({
+        sidebarProjects: [project],
+        visibleThreads: [makeThread("active", "2026-05-03T00:00:00.000Z")],
+      }),
+    ).toEqual([project]);
   });
 });

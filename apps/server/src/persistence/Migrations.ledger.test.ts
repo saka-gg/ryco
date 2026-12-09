@@ -200,6 +200,7 @@ const undoRepairEffect: Record<string, string | ReadonlyArray<string>> = {
   "project-imports": "DROP TABLE project_imports",
   "automation-hooks": "DROP TABLE automation_hooks",
   "event-log-turn-start-index": "DROP INDEX idx_orch_events_thread_turn_starts",
+  "projection-project-organization": "ALTER TABLE projection_projects DROP COLUMN archived_at",
 };
 
 it.effect("finds exactly the repair whose effect a database from before the records lacks", () =>

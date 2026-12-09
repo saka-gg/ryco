@@ -143,6 +143,7 @@ export function ProjectSelectorBody(props: ProjectSelectorBodyProps) {
   const projects = useProjectSelectorProjects({
     enabled: true,
     currentEnvironmentId: activeProjectEnvironmentId,
+    currentProjectId: isChatDraft ? null : activeProjectId,
   });
   const nodes = useNodeCatalog();
   const active = useMemo(

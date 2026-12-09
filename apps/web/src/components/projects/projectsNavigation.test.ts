@@ -47,6 +47,8 @@ function row(key: string, environmentId: string, id: string, remote = true): Pro
     devices: [],
     lastActivityAt: null,
     running: false,
+    pinned: false,
+    archived: false,
     searchText: key,
   };
 }

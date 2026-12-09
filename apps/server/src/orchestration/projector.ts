@@ -262,6 +262,8 @@ export function projectEvent(
                   ...(payload.preferredRemoteName !== undefined
                     ? { preferredRemoteName: payload.preferredRemoteName }
                     : {}),
+                  ...(payload.pinnedAt !== undefined ? { pinnedAt: payload.pinnedAt } : {}),
+                  ...(payload.archivedAt !== undefined ? { archivedAt: payload.archivedAt } : {}),
                   updatedAt: payload.updatedAt,
                 }
               : project,

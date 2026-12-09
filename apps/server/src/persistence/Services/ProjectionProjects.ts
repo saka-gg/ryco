@@ -29,6 +29,9 @@ export const ProjectionProject = Schema.Struct({
   customSystemPrompt: Schema.optional(Schema.NullOr(Schema.String)),
   customAvatarContentHash: Schema.NullOr(Schema.String),
   preferredRemoteName: Schema.NullOr(Schema.String),
+  /** Migration 104; absent where a writer predates it, which stores null. */
+  pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   scripts: Schema.Array(ProjectScript),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,

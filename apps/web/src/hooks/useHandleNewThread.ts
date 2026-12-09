@@ -1,3 +1,4 @@
+import { pickableProjectGroups } from "@ryco/client-runtime/projectSettings/organization";
 import { nodeMutationLeaseIsCurrent } from "@ryco/client-runtime/authorization/nodeMutationLease";
 import { toastManager } from "../components/ui/toastManager";
 import { resolveNewDraftModelSelection } from "@ryco/client-runtime/state/settings";
@@ -659,12 +660,16 @@ export function useHandleNewThread() {
   );
   const projects = useStore(useShallow((store) => selectProjectsAcrossEnvironments(store)));
   const orderedProjects = useMemo(() => {
-    return orderItemsByPreferredIds({
-      // A chat is never the default target of "new thread".
-      items: excludeChatProjects(projects),
-      preferredIds: projectOrder,
-      getId: getProjectOrderKey,
-    });
+    // A chat or an archived project is never the default target of "new thread";
+    // a pinned one leads.
+    return pickableProjectGroups(
+      orderItemsByPreferredIds({
+        items: excludeChatProjects(projects),
+        preferredIds: projectOrder,
+        getId: getProjectOrderKey,
+      }),
+      (project) => [project],
+    );
   }, [projectOrder, projects]);
   const { handleNewThread, handleNewChat } = useNewThreadState();
   const primaryDeviceName = useDeviceName();

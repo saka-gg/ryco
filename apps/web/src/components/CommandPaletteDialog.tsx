@@ -1,5 +1,6 @@
 "use client";
 
+import { pickableProjectGroups } from "@ryco/client-runtime/projectSettings/organization";
 import { useAppKeybindings } from "../appKeybindings";
 
 import { usePresentationTier } from "../hooks/usePresentationTier";
@@ -393,8 +394,12 @@ function OpenCommandPaletteDialog() {
     handleNewThread,
   } = useHandleNewThread();
   const projects = useStore(useShallow(selectProjectsAcrossEnvironments));
-  // Project lists never offer chats; "No project" entries stand in for them.
-  const pickerProjects = useMemo(() => excludeChatProjects(projects), [projects]);
+  // Project lists never offer chats; "No project" entries stand in for them. Archived
+  // projects leave them too, and pinned ones lead.
+  const pickerProjects = useMemo(
+    () => pickableProjectGroups(excludeChatProjects(projects), (project) => [project]),
+    [projects],
+  );
   // Archived threads may be stubs: they still name message-search results
   // (title, project), while thread actions list only unarchived threads.
   const threads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
@@ -742,7 +747,8 @@ function OpenCommandPaletteDialog() {
 
   // One entry per checkout (a project on one environment), labelled like the
   // pages' checkout switchers (environment only when checkouts share a name).
-  const { snapshots: logicalProjects } = useLogicalProjectSnapshots();
+  // Archived projects stay here, last, so their pages (and Unarchive) remain reachable.
+  const { rankedSnapshots: logicalProjects } = useLogicalProjectSnapshots();
   const checkoutOptions = useMemo(
     () => buildProjectCheckoutOptions(logicalProjects),
     [logicalProjects],

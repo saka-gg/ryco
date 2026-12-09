@@ -114,6 +114,7 @@ export const makeServerEnvironment = Effect.fn("makeServerEnvironment")(function
       crossRepositoryChangeRequests: true,
       environmentIcon: true,
       projectPreferences: true,
+      projectOrganization: true,
       usageLimitRecovery: true,
       promptSuggestions: true,
       responseStreamingModes: true,

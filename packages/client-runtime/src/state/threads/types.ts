@@ -163,6 +163,10 @@ export interface Project {
   customSystemPrompt?: string | null;
   customAvatarContentHash?: string | null;
   preferredRemoteName?: string | null;
+  /** Pinned since; absent or null when not pinned (and from older servers). */
+  pinnedAt?: string | null | undefined;
+  /** Archived since; absent or null when not archived (and from older servers). */
+  archivedAt?: string | null | undefined;
   createdAt?: string | undefined;
   updatedAt?: string | undefined;
   scripts: ProjectScript[];

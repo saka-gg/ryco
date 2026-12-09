@@ -757,6 +757,10 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
             ...(event.payload.preferredRemoteName !== undefined
               ? { preferredRemoteName: event.payload.preferredRemoteName }
               : {}),
+            ...(event.payload.pinnedAt !== undefined ? { pinnedAt: event.payload.pinnedAt } : {}),
+            ...(event.payload.archivedAt !== undefined
+              ? { archivedAt: event.payload.archivedAt }
+              : {}),
             updatedAt: event.payload.updatedAt,
           });
           return;

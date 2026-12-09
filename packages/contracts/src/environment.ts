@@ -117,6 +117,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * which also warms the workspace index); absent on older servers.
    */
   projectSearchEmptyQuery: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Project pins and archive (`project.meta.update` with `pinned` / `archived`, and the
+   * projects' `pinnedAt` / `archivedAt`); absent on older servers, which ignore both fields.
+   */
+  projectOrganization: Schema.optionalKey(Schema.Boolean),
   /** `projects.searchContent` (find in files); absent on older servers. */
   projectContentSearch: Schema.optionalKey(Schema.Boolean),
   /** `projects.readFileChunk` (PDF and image previews in bounded chunks); absent on older servers. */
