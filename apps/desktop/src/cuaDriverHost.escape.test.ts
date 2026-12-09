@@ -15,6 +15,20 @@ import {
 
 afterEach(cleanupFixtures);
 
+/**
+ * The host reads its Escape cooldown only from its injected clock, so a test steps this clock
+ * past the cooldown instead of sleeping through it. Otherwise it follows real time.
+ */
+function cooldownClock() {
+  let skipped = 0;
+  return {
+    now: () => Date.now() + skipped,
+    passCooldown: () => {
+      skipped += ESCAPE_INPUT_COOLDOWN_MS + 50;
+    },
+  };
+}
+
 describe("physical Escape interrupt", () => {
   const pressKey = (endpoint: string) =>
     cuaRequest<CuaReply>(endpoint, {
@@ -33,7 +47,9 @@ describe("physical Escape interrupt", () => {
 
   it("drains native input, keeps the generation, and requires fresh observation after Escape", async () => {
     let releaseCalls = 0;
+    const clock = cooldownClock();
     const f = await fixture(capability, {
+      now: clock.now,
       releaseHeldInput: async () => {
         releaseCalls += 1;
       },
@@ -78,7 +94,7 @@ describe("physical Escape interrupt", () => {
 
     // Time alone cannot make the model's old target state fresh. A preview
     // or target-readiness probe cannot clear the model-observation gate.
-    await new Promise((resolve) => setTimeout(resolve, ESCAPE_INPUT_COOLDOWN_MS + 50));
+    clock.passCooldown();
     await expect(pressKey(f.endpoint)).resolves.toMatchObject({
       result: { structuredContent: { code: "computer_input_paused" } },
       desktopInterruptions: 0,
@@ -137,7 +153,9 @@ describe("physical Escape interrupt", () => {
 
   it("keeps admission closed after a driver crash until the held-input release is confirmed", async () => {
     const release = deferred<void>();
+    const clock = cooldownClock();
     const f = await fixture(capability, {
+      now: clock.now,
       crash: true,
       releaseHeldInput: async () => {
         await release.promise;
@@ -164,7 +182,7 @@ describe("physical Escape interrupt", () => {
     await f.host.stop();
     // The replacement generation still needs a fresh model observation;
     // successful crash cleanup does not validate the interrupted model state.
-    await new Promise((resolve) => setTimeout(resolve, ESCAPE_INPUT_COOLDOWN_MS + 50));
+    clock.passCooldown();
     await cuaRequest(f.endpoint, {
       method: "call",
       name: "get_window_state",
@@ -589,7 +607,8 @@ describe("physical Escape interrupt", () => {
   });
 
   it("does not let another task, window, preview, or mismatched read clear native takeover", async () => {
-    const f = await fixture();
+    const clock = cooldownClock();
+    const f = await fixture(capability, { now: clock.now });
     const taskA = { threadId: "task-a", turnId: "turn" };
     const taskB = { threadId: "task-b", turnId: "turn" };
     const windowA = { pid: 701, window_id: 901 };
@@ -622,7 +641,7 @@ describe("physical Escape interrupt", () => {
       modelObservation: true,
       task: taskB,
     });
-    await new Promise((resolve) => setTimeout(resolve, ESCAPE_INPUT_COOLDOWN_MS + 50));
+    clock.passCooldown();
     await expect(click(taskA, windowA)).resolves.toMatchObject({ ok: true, result: {} });
     await expect(click(taskB, windowB)).resolves.toMatchObject({
       result: { structuredContent: { code: "computer_input_paused" } },
@@ -666,7 +685,8 @@ describe("physical Escape interrupt", () => {
   });
 
   it("recovers native takeover through a fresh usable sibling, never an empty or stale read", async () => {
-    const f = await fixture();
+    const clock = cooldownClock();
+    const f = await fixture(capability, { now: clock.now });
     const task = { threadId: "sibling-recovery", turnId: "turn" };
     const observe = (args: Record<string, unknown>) =>
       cuaRequest(f.endpoint, {
@@ -688,7 +708,7 @@ describe("physical Escape interrupt", () => {
     const cooldown = await act();
     expect(cooldown.result?.structuredContent?.wait_seconds).toBeGreaterThan(0);
     expect(cooldown.result?.structuredContent?.requery_hint).toBeTypeOf("string");
-    await new Promise((resolve) => setTimeout(resolve, ESCAPE_INPUT_COOLDOWN_MS + 50));
+    clock.passCooldown();
     for (const extra of [
       {},
       { fixture_usable: true, fixture_degraded: "ax_window_unresolved" },
@@ -704,7 +724,8 @@ describe("physical Escape interrupt", () => {
   it.each(["dom_refs_v1", "semantic_v2"])(
     "requires the affected task's exact %s browser snapshot after an interrupt",
     async (snapshot_format) => {
-      const f = await fixture(capability, { browserObservations: true });
+      const clock = cooldownClock();
+      const f = await fixture(capability, { browserObservations: true, now: clock.now });
       const task = { threadId: "browser-takeover", turnId: "turn" };
       const otherTask = { threadId: "other-browser-task", turnId: "turn" };
       const window = { pid: 700, window_id: 900 };
@@ -744,7 +765,7 @@ describe("physical Escape interrupt", () => {
         modelObservation: true,
         task,
       });
-      await new Promise((resolve) => setTimeout(resolve, ESCAPE_INPUT_COOLDOWN_MS + 50));
+      clock.passCooldown();
       await expect(action()).resolves.toMatchObject({
         result: { structuredContent: { code: "computer_input_paused" } },
         desktopInterruptions: 0,
@@ -755,9 +776,11 @@ describe("physical Escape interrupt", () => {
   );
 
   it("keeps Escape browser recovery separate from native reads and rejects an interrupted browser snapshot", async () => {
+    const clock = cooldownClock();
     const f = await fixture(capability, {
       browserObservations: true,
       delayBrowserObservation: true,
+      now: clock.now,
     });
     const task = { threadId: "browser-escape", turnId: "turn" };
     const window = { pid: 700, window_id: 900 };
@@ -790,7 +813,7 @@ describe("physical Escape interrupt", () => {
     await expect(reading).resolves.toMatchObject({
       result: { structuredContent: { code: "computer_input_paused" } },
     });
-    await new Promise((resolve) => setTimeout(resolve, ESCAPE_INPUT_COOLDOWN_MS + 50));
+    clock.passCooldown();
     await expect(
       cuaRequest(f.endpoint, { method: "call", name: "browser_navigate", args: browser, task }),
     ).resolves.toMatchObject({ result: { isError: true } });
