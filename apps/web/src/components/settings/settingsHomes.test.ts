@@ -42,6 +42,7 @@ const CLIENT_SETTING_HOMES = {
   // This app's own rule, for devices too old to keep one (`InboxSettings`).
   sidebarAutoSettleAfterDays: "inbox",
   timestampFormat: "appearance",
+  language: "appearance",
   preferredEditor: "projects",
   gitStatusPollIntervalMs: "source-control",
   sourceControlRefreshMode: "source-control",

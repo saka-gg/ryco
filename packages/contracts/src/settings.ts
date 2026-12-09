@@ -56,6 +56,16 @@ export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"])
 export type TimestampFormat = typeof TimestampFormat.Type;
 export const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
 
+/**
+ * The interface language: `"system"` follows the system's languages, anything else is a BCP 47
+ * tag the client matches against the languages it ships (`@ryco/client-runtime/i18n`). An open
+ * string, so a newer build's language or a downgrade decodes unchanged and falls back to the
+ * system's.
+ */
+export const UiLanguage = Schema.String.check(Schema.isMaxLength(64));
+export type UiLanguage = typeof UiLanguage.Type;
+export const DEFAULT_UI_LANGUAGE: UiLanguage = "system";
+
 export const SidebarProjectSortOrder = Schema.Literals(["updated_at", "created_at", "manual"]);
 export type SidebarProjectSortOrder = typeof SidebarProjectSortOrder.Type;
 export const DEFAULT_SIDEBAR_PROJECT_SORT_ORDER: SidebarProjectSortOrder = "updated_at";
@@ -216,6 +226,7 @@ export const ClientSettingsSchema = Schema.Struct({
   timestampFormat: TimestampFormat.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_TIMESTAMP_FORMAT)),
   ),
+  language: UiLanguage.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_UI_LANGUAGE))),
   // When set, pins the editor used by the "Open in" picker and any other
   // "open in your preferred editor" affordance. `null` falls back to
   // last-used (localStorage) → first-available behavior.
@@ -1489,6 +1500,7 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
   sidebarAutoSettleAfterDays: Schema.optionalKey(SidebarAutoSettleAfterDays),
   timestampFormat: Schema.optionalKey(TimestampFormat),
+  language: Schema.optionalKey(UiLanguage),
   preferredEditor: Schema.optionalKey(Schema.NullOr(EditorId)),
   gitStatusPollIntervalMs: Schema.optionalKey(GitStatusPollIntervalMs),
   sourceControlRefreshMode: Schema.optionalKey(SourceControlRefreshMode),

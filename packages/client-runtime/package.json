@@ -668,6 +668,26 @@
     "./projectCopy/addProject": {
       "types": "./src/projectCopy/addProject.ts",
       "import": "./src/projectCopy/addProject.ts"
+    },
+    "./i18n": {
+      "types": "./src/i18n/index.ts",
+      "import": "./src/i18n/index.ts"
+    },
+    "./i18n/format": {
+      "types": "./src/i18n/format.ts",
+      "import": "./src/i18n/format.ts"
+    },
+    "./i18n/messages/settings": {
+      "types": "./src/i18n/catalogs/en/settings.ts",
+      "import": "./src/i18n/catalogs/en/settings.ts"
+    },
+    "./i18n/messages/settingsAppearance": {
+      "types": "./src/i18n/catalogs/en/settingsAppearance.ts",
+      "import": "./src/i18n/catalogs/en/settingsAppearance.ts"
+    },
+    "./i18n/messages/sidebar": {
+      "types": "./src/i18n/catalogs/en/sidebar.ts",
+      "import": "./src/i18n/catalogs/en/sidebar.ts"
     }
   },
   "scripts": {

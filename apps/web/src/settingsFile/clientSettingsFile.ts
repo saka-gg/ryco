@@ -74,6 +74,7 @@ export const CLIENT_SETTINGS_FILE_SCOPE = {
   sidebarThreadSortOrder: true,
   sidebarAutoSettleAfterDays: true,
   timestampFormat: true,
+  language: true,
   preferredEditor: false,
   gitStatusPollIntervalMs: true,
   sourceControlRefreshMode: true,

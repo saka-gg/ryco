@@ -5,11 +5,13 @@ import {
   threadNotificationModePatch,
   type ThreadNotificationMode,
 } from "@ryco/client-runtime/state/settings";
+import { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
 import { DEFAULT_UNIFIED_SETTINGS } from "@ryco/contracts/settings";
 import { useEffect, useState } from "react";
 
 import { isElectron } from "../../env";
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
+import { useTranslation } from "../../i18n";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -48,20 +50,33 @@ function useBrowserNotificationPermission() {
   return { permission: isElectron ? null : permission, request };
 }
 
-const PERMISSION_NOTICE: Partial<Record<BrowserNotificationPermission, string>> = {
-  denied: "Notifications are blocked in this browser. Badges and sound still work.",
-  unsupported: "This browser can't show notifications here. Badges and sound still work.",
-};
+const PERMISSION_NOTICE = {
+  denied: "notifications.blocked",
+  unsupported: "notifications.unsupported",
+} as const satisfies Partial<Record<BrowserNotificationPermission, string>>;
+
+function permissionNoticeKey(permission: BrowserNotificationPermission) {
+  return permission === "denied" || permission === "unsupported"
+    ? PERMISSION_NOTICE[permission]
+    : null;
+}
 
 /** How thread alerts reach this device: the alert mode and in-app toasts. */
 export function ThreadNotificationSettings({ scope }: { scope?: string }) {
+  const t = useTranslation(settingsMessages);
   const mode = useSettings(threadNotificationModeOf);
   const toasts = useSettings((settings) => settings.threadNotificationToasts);
   const { updateSettings } = useUpdateSettings();
   const { permission, request } = useBrowserNotificationPermission();
   const wantsNotifications = hasThreadSystemNotifications(mode);
-  const permissionNotice =
-    wantsNotifications && permission ? (PERMISSION_NOTICE[permission] ?? null) : null;
+  const noticeKey = wantsNotifications && permission ? permissionNoticeKey(permission) : null;
+  const permissionNotice = noticeKey ? t(noticeKey) : null;
+  const modeOptions = THREAD_NOTIFICATION_MODE_OPTIONS.map((option) => ({
+    value: option.value,
+    label: t(`notifications.mode.${option.value}`),
+  }));
+  const alertsTitle = t("notifications.alertsTitle");
+  const inAppTitle = t("notifications.inAppTitle");
 
   const changeMode = (next: ThreadNotificationMode) => {
     updateSettings(threadNotificationModePatch(next));
@@ -69,17 +84,18 @@ export function ThreadNotificationSettings({ scope }: { scope?: string }) {
   };
 
   return (
-    <SettingsSection title="Notifications" owner="client">
+    <SettingsSection title={t("notifications.title")} owner="client">
       <SettingsRow
-        title="Thread alerts"
-        description="Get alerted when a thread on any connected machine finishes, fails, or needs you. Works while Ryco is open on this device."
+        id="settings-thread-alerts"
+        title={alertsTitle}
+        description={t("notifications.alertsDescription")}
         owner="client"
         {...(scope ? { scope } : {})}
         status={permissionNotice ?? undefined}
         resetAction={
           mode !== DEFAULT_MODE ? (
             <SettingResetButton
-              label="thread alerts"
+              label={alertsTitle}
               onClick={() => updateSettings(threadNotificationModePatch(DEFAULT_MODE))}
             />
           ) : null
@@ -88,28 +104,29 @@ export function ThreadNotificationSettings({ scope }: { scope?: string }) {
           <>
             {wantsNotifications && permission === "default" ? (
               <Button type="button" size="xs" variant="outline" onClick={request}>
-                Allow notifications
+                {t("notifications.allow")}
               </Button>
             ) : null}
             <SettingsSelect
               value={mode}
               onValueChange={changeMode}
-              options={THREAD_NOTIFICATION_MODE_OPTIONS}
-              ariaLabel="Thread alerts"
+              options={modeOptions}
+              ariaLabel={alertsTitle}
               width="lg"
             />
           </>
         }
       />
       <SettingsRow
-        title="In-app alerts"
-        description="Show a toast with Open thread when another thread finishes or needs you while Ryco is in front."
+        id="settings-in-app-alerts"
+        title={inAppTitle}
+        description={t("notifications.inAppDescription")}
         owner="client"
         {...(scope ? { scope } : {})}
         resetAction={
           toasts !== DEFAULT_UNIFIED_SETTINGS.threadNotificationToasts ? (
             <SettingResetButton
-              label="in-app alerts"
+              label={inAppTitle}
               onClick={() =>
                 updateSettings({
                   threadNotificationToasts: DEFAULT_UNIFIED_SETTINGS.threadNotificationToasts,
@@ -124,7 +141,7 @@ export function ThreadNotificationSettings({ scope }: { scope?: string }) {
             onCheckedChange={(checked) =>
               updateSettings({ threadNotificationToasts: Boolean(checked) })
             }
-            aria-label="Show in-app alerts for other threads"
+            aria-label={t("notifications.inAppLabel")}
           />
         }
       />

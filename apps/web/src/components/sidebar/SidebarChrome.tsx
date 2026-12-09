@@ -8,10 +8,12 @@ import {
 import React, { memo, useCallback, useEffect } from "react";
 import { Link, useLocation, useParams } from "@tanstack/react-router";
 import { WS_METHODS, type EnvironmentId } from "@ryco/contracts";
+import { sidebarMessages } from "@ryco/client-runtime/i18n/messages/sidebar";
 import { APP_BASE_NAME, APP_STAGE_LABEL, APP_VERSION } from "../../branding";
 import { isHostedHubMode } from "../../env";
 import { usePrimaryEnvironmentId } from "../../environments/primary";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
+import { useTranslation } from "../../i18n";
 import { resolveThreadRouteRef } from "../../threadRoutes";
 import { loadAccountProfile, useAccountIdentity } from "../../hostedHub/accountIdentity";
 import { navigateHub } from "../../hostedHub/hubRoutes";
@@ -45,6 +47,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   mode: SidebarMode;
   onModeChange: (mode: SidebarMode) => void;
 }) {
+  const t = useTranslation(sidebarMessages);
   const { isMobile, setOpenMobile, toggleSidebar } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
   // hosted-capability: routed node
@@ -58,7 +61,6 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   }, [isMobile, openSettings, setOpenMobile]);
   const nextMode = mode === "inbox" ? "projects" : "inbox";
   const ModeIcon = mode === "inbox" ? InboxIcon : FolderTreeIcon;
-  const nextModeLabel = nextMode === "inbox" ? "Inbox" : "Projects";
 
   const actionButtons = (
     <div className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -68,7 +70,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
             render={
               <Link
                 to="/statistics"
-                aria-label="Open statistics"
+                aria-label={t("header.openStatistics")}
                 aria-current={pathname === "/statistics" ? "page" : undefined}
                 onClick={() => {
                   if (isMobile) setOpenMobile(false);
@@ -85,7 +87,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
             }
           />
           <TooltipPopup side="bottom" sideOffset={2}>
-            Statistics
+            {t("header.statistics")}
           </TooltipPopup>
         </Tooltip>
       ) : null}
@@ -94,7 +96,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           render={
             <button
               type="button"
-              aria-label="Settings"
+              aria-label={t("header.settings")}
               aria-current={pathname === SETTINGS_ROUTE_PATH ? "page" : undefined}
               onClick={handleSettingsClick}
               // Settings opens imperatively, so intent preloading is ours:
@@ -112,7 +114,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           }
         />
         <TooltipPopup side="bottom" sideOffset={2}>
-          Settings
+          {t("header.settings")}
         </TooltipPopup>
       </Tooltip>
       <Tooltip>
@@ -120,7 +122,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           render={
             <button
               type="button"
-              aria-label="Hide sidebar"
+              aria-label={t("header.hideSidebar")}
               onClick={toggleSidebar}
               className={SIDEBAR_HEADER_ACTION_CLASS_NAME}
             >
@@ -129,7 +131,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           }
         />
         <TooltipPopup side="bottom" sideOffset={2}>
-          Hide sidebar
+          {t("header.hideSidebar")}
         </TooltipPopup>
       </Tooltip>
     </div>
@@ -141,7 +143,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         <TooltipTrigger
           render={
             <Link
-              aria-label="Go to threads"
+              aria-label={t("brand.goToThreads")}
               className="ml-1 flex shrink-0 cursor-pointer items-center rounded-md outline-hidden ring-ring transition-opacity hover:opacity-80 focus-visible:ring-2"
               to="/"
             >
@@ -153,7 +155,11 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
             the tooltip carries it — a Dev or Nightly build still has to be
             identifiable without opening settings. */}
         <TooltipPopup side="bottom" sideOffset={2}>
-          {APP_BASE_NAME} {APP_STAGE_LABEL} · Version {APP_VERSION}
+          {t("brand.versionTooltip", {
+            name: APP_BASE_NAME,
+            stage: APP_STAGE_LABEL,
+            version: APP_VERSION,
+          })}
         </TooltipPopup>
       </Tooltip>
       <Tooltip>
@@ -161,7 +167,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           render={
             <button
               type="button"
-              aria-label={`Show ${nextModeLabel} sidebar`}
+              aria-label={t(nextMode === "inbox" ? "mode.showInbox" : "mode.showProjects")}
               aria-pressed={mode === "inbox"}
               onClick={() => onModeChange(nextMode)}
               className={cn(
@@ -176,7 +182,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           }
         />
         <TooltipPopup side="bottom" sideOffset={2}>
-          Switch to {nextModeLabel}
+          {t(nextMode === "inbox" ? "mode.switchToInbox" : "mode.switchToProjects")}
         </TooltipPopup>
       </Tooltip>
       {actionButtons}
@@ -198,6 +204,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
  * are one entry here, the way Settings is one entry in the header.
  */
 function SidebarHubAccountEntry() {
+  const t = useTranslation(sidebarMessages);
   const { isMobile, setOpenMobile } = useSidebar();
   const identity = useAccountIdentity();
   useEffect(() => loadAccountProfile(), []);
@@ -206,7 +213,7 @@ function SidebarHubAccountEntry() {
       <SidebarMenuItem>
         <SidebarMenuButton
           size="sm"
-          aria-label={`Account: ${identity.handle}`}
+          aria-label={t("account.label", { handle: identity.handle })}
           className="text-muted-foreground"
           onClick={() => {
             if (isMobile) setOpenMobile(false);

@@ -2,6 +2,7 @@ import * as path from "node:path";
 import { defineConfig, mergeConfig } from "vite-plus";
 
 import { REAL_TIME_WAIT_LEGACY_FILES } from "./scripts/oxlint-plugin/legacy/realTimeWaitFiles.ts";
+import { TRANSLATED_UI_FILES } from "./scripts/oxlint-plugin/translatedFiles.ts";
 
 /**
  * `effect`'s root re-exports every module. Metro does not tree-shake, so one
@@ -218,6 +219,8 @@ const rootConfig = {
       "ryco/no-partial-runtime-mock-in-browser-tests": "error",
       "ryco/no-raw-mcp-dispatch": "error",
       "ryco/no-real-time-wait-in-tests": "error",
+      // On only for the files the interface language fully covers (the override below).
+      "ryco/no-untranslated-text": "off",
       "ryco/prefer-shared-error-message": "error",
       "ryco/require-suppression-reason": "error",
     },
@@ -249,6 +252,11 @@ const rootConfig = {
         // Waited on the real clock before the rule existed; the list only shrinks.
         files: [...REAL_TIME_WAIT_LEGACY_FILES],
         rules: { "ryco/no-real-time-wait-in-tests": "off" },
+      },
+      {
+        // Translated UI stays translated; the list only grows (docs/i18n.md).
+        files: [...TRANSLATED_UI_FILES],
+        rules: { "ryco/no-untranslated-text": "error" },
       },
       {
         files: ["packages/client-runtime/src/**/*.{ts,tsx}"],

@@ -88,6 +88,7 @@ const clientSettings: ClientSettings = {
   readAloudVoice: "",
   readAloudRate: 1,
   readAloudSkipCode: true,
+  language: "system",
 };
 
 const savedRegistryRecord: PersistedSavedEnvironmentRecord = {

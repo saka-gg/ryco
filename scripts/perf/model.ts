@@ -587,6 +587,11 @@ const TRACING_EXPORTER_SOURCES: readonly ForbiddenBundleSource[] = [
  * selection each user message records, title regeneration and host resources.
  * Title regeneration's hosted role check loads on demand, so the hosted
  * capability modules stay out of boot.
+ * 526 KiB on 2026-12-09 (boot about 523.6 → 525.4 KiB): the interface language. Boot
+ * resolves the language and starts loading a translated bundle before the first
+ * render, so the runtime, locale rules and message formatter ride along (about
+ * 1.8 KiB); dates and relative times (`i18n/format`) and every catalog but the
+ * sidebar's load later.
  */
 export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
   bootChunk: "main",

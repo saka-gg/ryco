@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { BarChart3Icon, PanelLeftOpenIcon, SettingsIcon } from "lucide-react";
 import { WS_METHODS } from "@ryco/contracts";
+import { sidebarMessages } from "@ryco/client-runtime/i18n/messages/sidebar";
 import { Link, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 
@@ -8,6 +9,7 @@ import ThreadSidebar from "./Sidebar";
 import { RycoLetterMark } from "./RycoLetterMark";
 import { APP_BASE_NAME, APP_STAGE_LABEL, APP_VERSION } from "../branding";
 import { isElectron } from "../env";
+import { useTranslation } from "../i18n";
 import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
 import { usePresentationTier } from "../hooks/usePresentationTier";
 import { cn } from "~/lib/utils";
@@ -150,6 +152,7 @@ function useAppShellGlobalEffects(): void {
  * it out as that one arrives keeps one continuous logo in the corner.
  */
 function CollapsedAppSidebarChrome({ sidebarOpen }: { sidebarOpen: boolean }) {
+  const t = useTranslation(sidebarMessages);
   const { toggleSidebar } = useSidebar();
   const openSettings = useSettingsDialogStore((s) => s.openSettings);
   // hosted-capability: routed node
@@ -187,7 +190,7 @@ function CollapsedAppSidebarChrome({ sidebarOpen }: { sidebarOpen: boolean }) {
         <TooltipTrigger
           render={
             <Link
-              aria-label="Go to threads"
+              aria-label={t("brand.goToThreads")}
               // Sets the brand apart from the controls beside it; the two
               // controls stay tight to each other since they belong together.
               className="pointer-events-auto mr-2.5 flex cursor-pointer items-center rounded-md text-foreground outline-hidden ring-ring transition-opacity hover:opacity-80 focus-visible:ring-2"
@@ -198,7 +201,11 @@ function CollapsedAppSidebarChrome({ sidebarOpen }: { sidebarOpen: boolean }) {
           }
         />
         <TooltipPopup side="bottom">
-          {APP_BASE_NAME} {APP_STAGE_LABEL} · Version {APP_VERSION}
+          {t("brand.versionTooltip", {
+            name: APP_BASE_NAME,
+            stage: APP_STAGE_LABEL,
+            version: APP_VERSION,
+          })}
         </TooltipPopup>
       </Tooltip>
       {/* Only the mark has a counterpart to hand off to, so only the mark
@@ -217,7 +224,7 @@ function CollapsedAppSidebarChrome({ sidebarOpen }: { sidebarOpen: boolean }) {
             <TooltipTrigger
               render={
                 <Link
-                  aria-label="Open statistics"
+                  aria-label={t("header.openStatistics")}
                   className="pointer-events-auto flex size-8 items-center justify-center rounded-md text-muted-foreground/72 hover:bg-accent hover:text-foreground"
                   to="/statistics"
                 >
@@ -225,14 +232,14 @@ function CollapsedAppSidebarChrome({ sidebarOpen }: { sidebarOpen: boolean }) {
                 </Link>
               }
             />
-            <TooltipPopup side="bottom">Statistics</TooltipPopup>
+            <TooltipPopup side="bottom">{t("header.statistics")}</TooltipPopup>
           </Tooltip>
         ) : null}
         <Tooltip>
           <TooltipTrigger
             render={
               <Button
-                aria-label="Settings"
+                aria-label={t("header.settings")}
                 className="pointer-events-auto text-muted-foreground/72 hover:text-foreground"
                 onClick={() => openSettings()}
                 size="icon-sm"
@@ -242,13 +249,13 @@ function CollapsedAppSidebarChrome({ sidebarOpen }: { sidebarOpen: boolean }) {
               </Button>
             }
           />
-          <TooltipPopup side="bottom">Settings</TooltipPopup>
+          <TooltipPopup side="bottom">{t("header.settings")}</TooltipPopup>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger
             render={
               <Button
-                aria-label="Show sidebar"
+                aria-label={t("header.showSidebar")}
                 className="pointer-events-auto text-muted-foreground/72 hover:text-foreground"
                 onClick={toggleSidebar}
                 size="icon-sm"
@@ -258,7 +265,7 @@ function CollapsedAppSidebarChrome({ sidebarOpen }: { sidebarOpen: boolean }) {
               </Button>
             }
           />
-          <TooltipPopup side="bottom">Show sidebar</TooltipPopup>
+          <TooltipPopup side="bottom">{t("header.showSidebar")}</TooltipPopup>
         </Tooltip>
       </div>
     </div>
