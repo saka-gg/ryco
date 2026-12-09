@@ -66,6 +66,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
 import { IssueTrackerDetail, issueStateBadgeKind } from "./IssueTrackerDetail";
+import { IssueViewsMenu } from "./IssueViewsMenu";
 import {
   addIssueToTasks,
   linkChatToIssue,
@@ -251,6 +252,7 @@ function IssuesPageContent(props: {
           }
         />
       ) : null}
+      <IssueViewsMenu search={search} onSearchChange={onSearchChange} />
     </>
   );
 
