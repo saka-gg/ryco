@@ -7,9 +7,11 @@ import {
   ThreadId,
 } from "@ryco/contracts";
 import { Deferred, Effect, Fiber, Option, PubSub, Stream } from "effect";
+import { TestClock } from "effect/testing";
 
 import type { OrchestrationEngineShape } from "../../orchestration/Services/OrchestrationEngine.ts";
 import type { ProjectionSnapshotQueryShape } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import { makeConnectionVisibility } from "../connectionVisibility.ts";
 import { ORCHESTRATION_STREAM_CHUNK_MAX_BYTES } from "./constants.ts";
 import { rechunkByBudget, splitByChunkBudget } from "../streamBatching.ts";
 import { orchestrationEventBytes } from "./orchestrationStreamBatching.ts";
@@ -75,6 +77,7 @@ const makeHarnessWith = (options: {
   /** Serve the shell's replay as payload-free headers, counting reads in `headerPageReads`. */
   readonly headerPages?: boolean;
   readonly getShellChangesSince?: ProjectionSnapshotQueryShape["getShellChangesSince"];
+  readonly backgroundFrameIntervalMs?: number;
 }) =>
   Effect.gen(function* () {
     const harness: Harness = {
@@ -117,6 +120,9 @@ const makeHarnessWith = (options: {
       projectionSnapshotQuery,
       repositoryIdentityResolver: { resolve: () => Effect.succeed(null) },
       probeResume: () => Effect.sync(() => ({ ...harness.probe })),
+      ...(options.backgroundFrameIntervalMs === undefined
+        ? {}
+        : { backgroundFrameIntervalMs: options.backgroundFrameIntervalMs }),
       ...(options.headerPages === true
         ? {
             readEventHeadersPage: (fromSequenceExclusive: number, limit: number) =>
@@ -535,6 +541,100 @@ describe("project event enrichment", () => {
         workspaceRoot: "/repo",
         repositoryIdentity,
       });
+    }),
+  );
+});
+
+describe("shell stream pacing by connection visibility", () => {
+  // Long enough that no real time a slow machine spends can stand in for it (the coalescer reads
+  // the wall clock for its window; the test clock drives every wait).
+  const INTERVAL_MS = 60_000;
+  const range = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) => from + index);
+
+  const subscribePaced = Effect.gen(function* () {
+    const { harness, helpers } = yield* makeHarnessWith({ backgroundFrameIntervalMs: INTERVAL_MS });
+    const visibility = makeConnectionVisibility();
+    const frames: Array<Array<{ readonly kind: string; readonly sequence?: number }>> = [];
+    const fiber = yield* helpers
+      .makeReplayableShellStream(neverSnapshot, { resumeFromSequence: 1, visibility })
+      .pipe(
+        Stream.runForEachArray((items) => Effect.sync(() => frames.push([...items]))),
+        Effect.forkChild,
+      );
+    /** Lets every fiber run until nothing moves (no clock involved). */
+    const settle = Effect.gen(function* () {
+      for (let turn = 0; turn < 200; turn += 1) yield* Effect.yieldNow;
+    });
+    // The head (`resumed`) arrives once the subscription listens to live events.
+    yield* settle;
+    assert.equal(frames.length, 1);
+    frames.length = 0;
+    const publish = (events: ReadonlyArray<OrchestrationEvent>) =>
+      Effect.forEach(
+        events,
+        (event) => PubSub.publish(harness.live, event).pipe(Effect.andThen(settle)),
+        { discard: true },
+      );
+    const itemCount = () => frames.reduce((total, frame) => total + frame.length, 0);
+    const sequences = () => frames.flatMap((frame) => frame.map((item) => item.sequence));
+    return { harness, fiber, frames, visibility, settle, publish, itemCount, sequences };
+  });
+
+  it.effect(
+    "sends live frames as they come in the foreground and batches them in the background",
+    () =>
+      Effect.gen(function* () {
+        const { fiber, frames, visibility, settle, publish, itemCount, sequences } =
+          yield* subscribePaced;
+        const removed = (sequence: number) =>
+          deletedEvent(sequence, ThreadId.make(`thread-batching-removed-${sequence}`));
+
+        // Foreground: one frame per structural event, at once.
+        yield* publish(range(10, 8).map(removed));
+        assert.equal(frames.length, 8);
+
+        // Background, after a quiet spell: the first event goes out at once, the rest of the burst
+        // waits for the interval and leaves as one frame, in order and complete.
+        visibility.set("background");
+        yield* TestClock.adjust(INTERVAL_MS + 1);
+        frames.length = 0;
+        yield* publish(range(20, 8).map(removed));
+        assert.equal(itemCount(), 1);
+        yield* TestClock.adjust(INTERVAL_MS);
+        yield* settle;
+        assert.equal(frames.length, 2);
+        assert.deepEqual(sequences(), range(20, 8));
+
+        // Returning to the foreground ends the wait: what is held goes out without the clock.
+        frames.length = 0;
+        yield* publish([removed(40), removed(41)]);
+        assert.equal(itemCount(), 0);
+        visibility.set("foreground");
+        yield* settle;
+        assert.deepEqual(sequences(), [40, 41]);
+
+        yield* Fiber.interrupt(fiber);
+      }),
+  );
+
+  it.effect("collapses a background burst of deltas to one row read when the client returns", () =>
+    Effect.gen(function* () {
+      const { harness, fiber, frames, visibility, settle, publish } = yield* subscribePaced;
+      visibility.set("background");
+      yield* publish(range(100, 20).map((sequence) => messageEvent(sequence, THREAD, 10)));
+      // Past the foreground window (250 ms), short of the background interval.
+      yield* TestClock.adjust(INTERVAL_MS / 2);
+      yield* settle;
+      assert.equal(frames.length, 0);
+      visibility.set("foreground");
+      yield* settle;
+      assert.deepEqual(
+        frames.flat().map((item) => [item.kind, item.sequence]),
+        [["thread-upserted", 119]],
+      );
+      assert.deepEqual(harness.shellReads, [THREAD]);
+      yield* Fiber.interrupt(fiber);
     }),
   );
 });

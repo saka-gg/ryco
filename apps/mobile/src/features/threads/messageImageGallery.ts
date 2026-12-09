@@ -58,6 +58,19 @@ export function messageImageGallery(
   return images;
 }
 
+/**
+ * Whether a gallery page reads its original now: the page shown and its neighbours only, so
+ * opening one image of a message with many does not download every original at once.
+ */
+export function galleryPageLoads(pageIndex: number, shownIndex: number): boolean {
+  return Math.abs(pageIndex - shownIndex) <= 1;
+}
+
+/** A thumbnail of a gallery image (the artifacts sheet): the smallest preview, not the original. */
+export function galleryThumbnailReference(image: GalleryImage): AttachmentFileReference {
+  return { ...image.reference, preview: 512 };
+}
+
 /** A downward drag past this, or a fling, closes the gallery. */
 const DISMISS_DISTANCE = 120;
 const DISMISS_VELOCITY = 900;

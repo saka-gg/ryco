@@ -56,6 +56,21 @@ let storedBytes = 0;
 let rootCleared = false;
 /** Kept files a mounted row shows, by key: eviction skips them until released. */
 const holds = new Map<string, number>();
+/**
+ * Preview keys whose read the machine answered with the original (a small image, a GIF, a
+ * machine without previews): the file is kept once, under the original's key, so opening the
+ * image reads nothing again.
+ */
+const originalOfPreview = new Map<string, string>();
+
+/** The key a file is kept under: the original's, for a preview answered with it. */
+function storedKeyOf(key: string): string {
+  if (stored.has(key)) return key;
+  const original = originalOfPreview.get(key);
+  if (original === undefined) return key;
+  if (!stored.has(original)) originalOfPreview.delete(key);
+  return original;
+}
 
 export function attachmentFileKey(reference: AttachmentFileReference): string {
   return JSON.stringify([
@@ -117,11 +132,12 @@ function evictOverBudget() {
 
 /** The file of an attachment already read in this run, without touching it: for rendering. */
 export function peekStoredAttachmentFile(key: string): string | undefined {
-  return stored.get(key)?.uri;
+  return stored.get(storedKeyOf(key))?.uri;
 }
 
 /** The file of an attachment already read in this run, if it is still kept. */
-export function readStoredAttachmentFile(key: string): string | undefined {
+export function readStoredAttachmentFile(requestedKey: string): string | undefined {
+  const key = storedKeyOf(requestedKey);
   const entry = stored.get(key);
   if (entry === undefined) return undefined;
   if (!entry.file.exists) {
@@ -138,7 +154,8 @@ export function readStoredAttachmentFile(key: string): string | undefined {
  * Keeps an attachment's file while a row shows it: eviction passes it over (the budget can
  * run over by what is on screen), and the release trims anything over the budget.
  */
-export function holdAttachmentFile(key: string): () => void {
+export function holdAttachmentFile(requestedKey: string): () => void {
+  const key = storedKeyOf(requestedKey);
   holds.set(key, (holds.get(key) ?? 0) + 1);
   let released = false;
   return () => {
@@ -202,6 +219,8 @@ export function acquireAttachmentFile(request: {
 }): AttachmentFileLease {
   const { reference } = request;
   const key = attachmentFileKey(reference);
+  const originalReference = { ...reference, preview: undefined };
+  const originalKey = attachmentFileKey(originalReference);
   const kept = readStoredAttachmentFile(key);
   if (kept !== undefined) return { promise: Promise.resolve(kept), release: () => undefined };
   let read = inflight.get(key);
@@ -217,21 +236,24 @@ export function acquireAttachmentFile(request: {
       signal: controller.signal,
       currentTransport: request.currentTransport,
     };
-    const bytesRead =
+    const bytesRead: Promise<{ readonly bytes: Uint8Array; readonly original: boolean }> =
       reference.preview === undefined
-        ? readAttachmentBytesFromTransport(source)
+        ? readAttachmentBytesFromTransport(source).then((bytes) => ({ bytes, original: true }))
         : readAttachmentPreviewFromTransport({ ...source, size: reference.preview }).then(
             (preview) => {
               // Without `maxBytes` a preview read always answers.
               if (preview === null) throw new Error("Attachment preview unavailable.");
-              return preview.bytes;
+              return { bytes: preview.bytes, original: !preview.preview };
             },
           );
-    const promise = bytesRead.then((bytes) => {
+    const promise = bytesRead.then(({ bytes, original }) => {
       if (controller.signal.aborted) throw new Error("Attachment load cancelled.");
-      const entry = writeAttachmentFile(reference, bytes);
-      forget(key);
-      stored.set(key, entry);
+      // The machine sent the original for a preview: keep it as the original.
+      const storedKey = original ? originalKey : key;
+      const entry = writeAttachmentFile(original ? originalReference : reference, bytes);
+      if (storedKey !== key) originalOfPreview.set(key, storedKey);
+      forget(storedKey);
+      stored.set(storedKey, entry);
       storedBytes += entry.sizeBytes;
       evictOverBudget();
       return entry.uri;
@@ -281,6 +303,7 @@ export function purgeAttachmentFiles(environmentId: EnvironmentId): void {
 export function resetAttachmentFilesForTests(): void {
   stored.clear();
   holds.clear();
+  originalOfPreview.clear();
   inflight.clear();
   storedBytes = 0;
   rootCleared = false;

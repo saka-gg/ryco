@@ -8,6 +8,7 @@ import { resolveEditorOpenRoute, type EditorOpenRoute } from "./editorOpenRoute"
 import { getPrimaryKnownEnvironment } from "./environments/primary";
 import { getSavedEnvironmentRecord } from "./environments/runtime/catalog";
 import { readLocalApi } from "./localApi";
+import { getServerConfig } from "./rpc/serverState";
 import { useSettings } from "./hooks/useSettings";
 import { errorMessage } from "~/lib/errorMessage";
 
@@ -64,8 +65,17 @@ export function resolveAndPersistPreferredEditor(
   return editor ?? null;
 }
 
+/**
+ * This computer's editors: the primary environment's live config (its config stream keeps it
+ * current), read from the server only before that config arrived. A `getConfig` per click
+ * built and sent the whole config, provider catalogs included.
+ */
+async function readLocalAvailableEditors(api: LocalApi): Promise<ReadonlyArray<EditorId>> {
+  return getServerConfig()?.availableEditors ?? (await api.server.getConfig()).availableEditors;
+}
+
 export async function openInPreferredEditor(api: LocalApi, targetPath: string): Promise<EditorId> {
-  const { availableEditors } = await api.server.getConfig();
+  const availableEditors = await readLocalAvailableEditors(api);
   const editor = resolveAndPersistPreferredEditor(availableEditors);
   if (!editor) throw new Error("No available editors found.");
   await api.shell.openInEditor(targetPath, editor);
@@ -114,7 +124,7 @@ async function openRemoteInEditor(
   target: string,
 ): Promise<EditorId> {
   // This computer's editors: the primary environment is this computer.
-  const { availableEditors } = await api.server.getConfig();
+  const availableEditors = await readLocalAvailableEditors(api);
   const editor = resolveAndPersistPreferredEditor(
     availableEditors.filter((candidate) => REMOTE_CAPABLE_EDITOR_IDS.includes(candidate)),
   );

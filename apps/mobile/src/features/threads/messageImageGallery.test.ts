@@ -1,10 +1,14 @@
 import type { ChatMessage } from "@ryco/client-runtime/state/threads";
+import { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   galleryBackdropOpacity,
+  galleryPageLoads,
+  galleryThumbnailReference,
   messageImageGallery,
   shouldDismissGallery,
+  type GalleryImage,
   type GalleryImageContext,
 } from "./messageImageGallery";
 
@@ -60,5 +64,30 @@ describe("message image gallery", () => {
     expect(galleryBackdropOpacity(0)).toBe(1);
     expect(galleryBackdropOpacity(120)).toBe(0.5);
     expect(galleryBackdropOpacity(10_000)).toBe(0.25);
+  });
+
+  it("reads originals only for the page shown and its neighbours, thumbnails as previews", () => {
+    const loading = Array.from({ length: 6 }, (_, page) => page).filter((page) =>
+      galleryPageLoads(page, 0),
+    );
+    expect(loading).toEqual([0, 1]);
+    expect(
+      Array.from({ length: 6 }, (_, page) => page).filter((page) => galleryPageLoads(page, 3)),
+    ).toEqual([2, 3, 4]);
+    const image: GalleryImage = {
+      id: "a",
+      name: "a.png",
+      aspectRatio: null,
+      reference: {
+        environmentId: EnvironmentId.make("env-1"),
+        threadId: ThreadId.make("thread-1"),
+        messageId: MessageId.make("message-1"),
+        attachmentId: "a",
+        name: "a.png",
+        sizeBytes: 10,
+      },
+    };
+    expect(galleryThumbnailReference(image).preview).toBe(512);
+    expect(image.reference.preview).toBeUndefined();
   });
 });

@@ -29,7 +29,10 @@ import {
   type WsReplayStreamKind,
   makeWsReplayMetrics,
 } from "../../wsReplayMetrics.ts";
+import type { ConnectionVisibility } from "../connectionVisibility.ts";
+import { type BackgroundPacing, makeBackgroundPacing, paceLivePulls } from "./backgroundPacing.ts";
 import {
+  ORCHESTRATION_BACKGROUND_FRAME_INTERVAL_MS,
   ORCHESTRATION_LIVE_QUEUE_MAX_BYTES,
   ORCHESTRATION_LIVE_QUEUE_MAX_EVENTS,
   ORCHESTRATION_PROGRESS_COALESCE_WINDOW_MS,
@@ -430,8 +433,12 @@ export const makeOrchestrationStreamHelpers = (deps: {
   readonly readReplayFloor?: OrchestrationEventStoreShape["readReplayFloor"];
   /** Payload-free event pages; without it the shell's resume replay decodes whole events. */
   readonly readEventHeadersPage?: OrchestrationEventStoreShape["readEventHeadersPage"];
+  /** Overrides `ORCHESTRATION_BACKGROUND_FRAME_INTERVAL_MS` (tests). */
+  readonly backgroundFrameIntervalMs?: number;
 }) => {
   const { orchestrationEngine, projectionSnapshotQuery, repositoryIdentityResolver } = deps;
+  const backgroundFrameIntervalMs =
+    deps.backgroundFrameIntervalMs ?? ORCHESTRATION_BACKGROUND_FRAME_INTERVAL_MS;
 
   const enrichProjectEvent = (
     event: OrchestrationEvent,
@@ -644,6 +651,8 @@ export const makeOrchestrationStreamHelpers = (deps: {
     readonly replayMetrics: WsReplayMetrics;
     readonly coalesceKey: (event: OrchestrationEvent) => string | null;
     readonly coalesceWindowMs: number;
+    /** Widens the window while the client is in the background, and ends a held wait on return. */
+    readonly pacing: BackgroundPacing;
     readonly onEvent: (
       event: OrchestrationEvent,
       push: (event: OrchestrationEvent) => Effect.Effect<void, OrchestrationGetSnapshotError>,
@@ -663,7 +672,7 @@ export const makeOrchestrationStreamHelpers = (deps: {
             eventBytes,
           }),
         onCoalesced: (sequence) => input.replayMetrics.recordCoalesced(sequence),
-        windowMs: input.coalesceWindowMs,
+        windowMs: () => input.pacing.windowMs(input.coalesceWindowMs),
         keyOf: input.coalesceKey,
       });
 
@@ -676,15 +685,17 @@ export const makeOrchestrationStreamHelpers = (deps: {
       const armFlush = Effect.suspend(() => {
         if (flushArmed || input.coalesceWindowMs <= 0) return Effect.void;
         flushArmed = true;
-        const flushHeldFrames = Effect.sleep(input.coalesceWindowMs).pipe(
-          Effect.andThen(
-            Effect.suspend(() => {
-              flushArmed = false;
-              return coalescer.flush;
-            }),
-          ),
-          Effect.ignoreCause({ log: true }),
-        );
+        const flushHeldFrames = input.pacing
+          .sleep(input.pacing.windowMs(input.coalesceWindowMs))
+          .pipe(
+            Effect.andThen(
+              Effect.suspend(() => {
+                flushArmed = false;
+                return coalescer.flush;
+              }),
+            ),
+            Effect.ignoreCause({ log: true }),
+          );
         return Effect.forkIn(flushHeldFrames, scope).pipe(
           Effect.map((fiber) => {
             flushFiber = fiber;
@@ -727,8 +738,17 @@ export const makeOrchestrationStreamHelpers = (deps: {
     readonly liveQueue: Queue.Queue<OrchestrationEvent, OrchestrationGetSnapshotError>;
     readonly queuedBytesRef: Ref.Ref<number>;
     readonly replayMetrics: WsReplayMetrics;
+    readonly pacing: BackgroundPacing;
   }) =>
     Stream.fromQueue(input.liveQueue).pipe(
+      paceLivePulls({
+        pacing: input.pacing,
+        intervalMs: backgroundFrameIntervalMs,
+        queue: input.liveQueue,
+        maxQueuedEvents: ORCHESTRATION_LIVE_QUEUE_MAX_EVENTS,
+        queuedBytesRef: input.queuedBytesRef,
+        maxQueuedBytes: ORCHESTRATION_LIVE_QUEUE_MAX_BYTES,
+      }),
       tapArray((events) =>
         releaseQueuedEventsBytes(input.queuedBytesRef, events).pipe(
           Effect.andThen(
@@ -851,6 +871,8 @@ export const makeOrchestrationStreamHelpers = (deps: {
       readonly stubbedSnapshot?:
         | Effect.Effect<OrchestrationStubbedShellSnapshot, OrchestrationGetSnapshotError>
         | undefined;
+      /** The connection's visibility: live frames are paced while it is in the background. */
+      readonly visibility?: ConnectionVisibility | undefined;
     } = {},
   ) =>
     Stream.unwrap(
@@ -879,6 +901,7 @@ export const makeOrchestrationStreamHelpers = (deps: {
           changes?.snapshotSequence ??
           (resumed ? resumeFromSequence : 0);
         const liveEvents = yield* orchestrationEngine.subscribeDomainEvents;
+        const pacing = yield* makeBackgroundPacing(options.visibility, backgroundFrameIntervalMs);
         const liveQueue = yield* Queue.bounded<OrchestrationEvent, OrchestrationGetSnapshotError>(
           ORCHESTRATION_LIVE_QUEUE_MAX_EVENTS,
         );
@@ -898,6 +921,7 @@ export const makeOrchestrationStreamHelpers = (deps: {
           replayMetrics,
           coalesceKey: orchestrationShellFrameKey,
           coalesceWindowMs: ORCHESTRATION_SHELL_THREAD_COALESCE_WINDOW_MS,
+          pacing,
           onEvent: (event, push) =>
             Effect.gen(function* () {
               yield* replayBoundary.recordLiveSequence(event.sequence);
@@ -917,7 +941,7 @@ export const makeOrchestrationStreamHelpers = (deps: {
             ? { replayFloor: deps.readReplayFloor({ aggregateKind: "log", streamId: "" }) }
             : {}),
         }).pipe(tapArray((events) => replayMetrics.recordReplayEvent(lastSequenceOf(events))));
-        const liveStream = drainLiveQueue({ liveQueue, queuedBytesRef, replayMetrics });
+        const liveStream = drainLiveQueue({ liveQueue, queuedBytesRef, replayMetrics, pacing });
 
         // Rows this client already has, or that only moved `updatedAt`, are not sent again.
         const keepRow = makeShellThreadResendFilter();
@@ -960,6 +984,8 @@ export const makeOrchestrationStreamHelpers = (deps: {
       readonly liveActivityPayloads?: OrchestrationActivityPayloadMode | undefined;
       /** `"slim"`: events go out as `slim-event` items (`OrchestrationSlimThreadEvent`). */
       readonly liveEventForm?: "full" | "slim" | undefined;
+      /** The connection's visibility: live frames are paced while it is in the background. */
+      readonly visibility?: ConnectionVisibility | undefined;
     } = {},
   ) =>
     Stream.unwrap(
@@ -975,6 +1001,7 @@ export const makeOrchestrationStreamHelpers = (deps: {
           ORCHESTRATION_LIVE_QUEUE_MAX_EVENTS,
         );
         const overflowedRef = yield* Ref.make(false);
+        const pacing = yield* makeBackgroundPacing(options.visibility, backgroundFrameIntervalMs);
         // Bounds the replay by what the shared router has routed (see threadEventRouter.ts).
         // Captured once the router routed past the snapshot, then fixed (as in
         // `makeReplayBoundaryTracker`).
@@ -1027,6 +1054,7 @@ export const makeOrchestrationStreamHelpers = (deps: {
           replayMetrics,
           coalesceKey: orchestrationProgressFrameKey,
           coalesceWindowMs: ORCHESTRATION_PROGRESS_COALESCE_WINDOW_MS,
+          pacing,
           // The router hands over only this thread's detail events.
           onEvent: (event, push) => push(event),
         });
@@ -1053,7 +1081,7 @@ export const makeOrchestrationStreamHelpers = (deps: {
                   }),
               }),
         }).pipe(tapArray((events) => replayMetrics.recordReplayEvent(lastSequenceOf(events))));
-        const liveStream = drainLiveQueue({ liveQueue, queuedBytesRef, replayMetrics });
+        const liveStream = drainLiveQueue({ liveQueue, queuedBytesRef, replayMetrics, pacing });
 
         const eventStream = Stream.concat(
           threadEvents(replayStream),

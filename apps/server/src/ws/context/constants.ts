@@ -34,6 +34,12 @@ export const ORCHESTRATION_PROGRESS_COALESCE_WINDOW_MS = 150;
  */
 export const ORCHESTRATION_SHELL_THREAD_COALESCE_WINDOW_MS = 250;
 /**
+ * While a connection's client is in the background (`server.setConnectionVisibility`), its shell
+ * and thread streams send at most one live frame per this interval and coalesce over it
+ * (`backgroundPacing.ts`). Returning to the foreground sends what is held at once.
+ */
+export const ORCHESTRATION_BACKGROUND_FRAME_INTERVAL_MS = 2_000;
+/**
  * Ceiling on one streamed RPC chunk. Each chunk is one WebSocket frame that the
  * server waits to see acknowledged before sending the next, so batches are the
  * unit of throughput; this keeps a batch far below the 4 MiB relay message cap.

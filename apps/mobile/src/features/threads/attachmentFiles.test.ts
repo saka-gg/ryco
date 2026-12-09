@@ -288,4 +288,36 @@ describe("attachment files", () => {
     }).promise;
     expect(new TextDecoder().decode(hoisted.files.get(fallback))).toBe("abc");
   });
+
+  it("keeps an original a preview read got once, so opening the image reads nothing again", async () => {
+    // A small image (or a GIF): the machine answers the preview read with the original.
+    const machine = {
+      readChunk: vi.fn(async (input: { offset: number; preview?: number | undefined }) => ({
+        offset: input.offset,
+        totalBytes: 3,
+        dataBase64: btoa("abc"),
+        ...(input.preview === undefined ? {} : { preview: false }),
+      })),
+    };
+    const shown = { ...reference("env-a"), preview: 512 as const };
+    const shownUri = await acquireAttachmentFile({
+      reference: shown,
+      currentTransport: () => machine,
+    }).promise;
+    expect(shownUri).toBe("file:///cache/attachment-files/env-a/att-1/shot.png");
+    expect(peekStoredAttachmentFile(attachmentFileKey(shown))).toBe(shownUri);
+
+    // The gallery opens the original: nothing is read again.
+    const opened = await acquireAttachmentFile({
+      reference: reference("env-a"),
+      currentTransport: () => machine,
+    }).promise;
+    expect(opened).toBe(shownUri);
+    expect(machine.readChunk).toHaveBeenCalledTimes(1);
+    expect(hoisted.files.size).toBe(1);
+
+    // A row holding it by its preview key holds the original's file.
+    const release = holdAttachmentFile(attachmentFileKey(shown));
+    release();
+  });
 });

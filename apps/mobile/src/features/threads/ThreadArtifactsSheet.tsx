@@ -45,7 +45,7 @@ import {
 } from "./HtmlRenderCards";
 import { useHtmlRenderFullScreenModal } from "./HtmlRenderFullScreen";
 import { useImageGalleryModal } from "./ImageGalleryModal";
-import { galleryImage, type GalleryImage } from "./messageImageGallery";
+import { galleryImage, galleryThumbnailReference, type GalleryImage } from "./messageImageGallery";
 import { useAttachmentFile } from "./useAttachmentFile";
 import {
   useEarlierThreadArtifacts,
@@ -95,7 +95,7 @@ function RowThumbnail(props: { readonly children: ReactNode; readonly tinted?: s
 function ImageThumbnail(props: { readonly image: GalleryImage; readonly sizeBytes: number }) {
   const iconColor = useThemeColor("--color-icon-muted") as string;
   const file = useAttachmentFile({
-    reference: props.image.reference,
+    reference: galleryThumbnailReference(props.image),
     auto: props.sizeBytes <= ATTACHMENT_FILE_AUTO_LOAD_MAX_BYTES,
     uri: props.image.uri,
   });
