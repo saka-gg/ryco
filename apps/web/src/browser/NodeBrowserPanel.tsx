@@ -1,4 +1,5 @@
 import { isUnknownUnionMember } from "@ryco/contracts/base-schemas";
+import type { EnvironmentId } from "@ryco/contracts";
 import type { NodeBrowserCapability, NodeBrowserTab } from "@ryco/contracts/node-browser";
 import {
   ArrowLeftIcon,
@@ -12,8 +13,9 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "../components/ui/button";
-import { normalizeBrowserUrl } from "./browserState";
+import { normalizeBrowserUrl, projectBrowserKey, useBrowserUi } from "./browserState";
 import { NodeBrowserSurface } from "./NodeBrowserSurface";
+import { openProjectBrowserPage } from "./openProjectBrowserPage";
 import type { NodeBrowserViewerClient } from "./useBrowserMode";
 
 const unavailableMessage = (capability: NodeBrowserCapability) =>
@@ -37,13 +39,17 @@ const errorText = (error: unknown) =>
  * The Browser panel for tabs that run on the node: its tab strip (the
  * project's tabs, from `nodeBrowser.subscribe`), the toolbar (through
  * `nodeBrowser.command`) and the streamed page. `localhost` here is the node.
+ * The selected tab lives in `useBrowserUi` under the project's key, so a page
+ * opened from elsewhere (a thread's server) comes forward.
  */
 export function NodeBrowserPanel({
   client,
+  environmentId,
   cwd,
   choice,
 }: {
   readonly client: NodeBrowserViewerClient;
+  readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   /** The desktop app's choice between the node and this computer, when it offers one. */
   readonly choice?: ReactNode;
@@ -52,8 +58,12 @@ export function NodeBrowserPanel({
   const [tabs, setTabs] = useState<ReadonlyArray<NodeBrowserTab>>([]);
   const [capability, setCapability] = useState<NodeBrowserCapability | null>(null);
   const [subscriptionFailed, setSubscriptionFailed] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const project = projectBrowserKey(environmentId, cwd);
+  const selectedId = useBrowserUi((state) => state.selected[project] ?? null);
+  const setSelectedId = (id: string) => useBrowserUi.getState().select(project, id);
   const [newTab, setNewTab] = useState(false);
+  // A tab selected from outside the panel replaces the new-tab page.
+  useEffect(() => setNewTab(false), [selectedId]);
   const [address, setAddress] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
@@ -103,10 +113,9 @@ export function NodeBrowserPanel({
         return;
       }
       setOpening(true);
-      const opened = await client
-        .command({ type: "open", scope, url })
-        .finally(() => setOpening(false));
-      if (opened.tab) setSelectedId(opened.tab.id);
+      await openProjectBrowserPage({ kind: "node", client }, { environmentId, cwd, url }).finally(
+        () => setOpening(false),
+      );
       setNewTab(false);
     });
 

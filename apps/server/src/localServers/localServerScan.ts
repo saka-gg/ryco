@@ -6,6 +6,7 @@
  * - Listeners: `lsof -nP -iTCP -sTCP:LISTEN -F pcn`, loopback and wildcard addresses only.
  * - The process table: `ps -A -o pid=,ppid=,pgid=,stat=,tty=,lstart=` in the C locale. A start
  *   time (whole seconds) makes a pid name one process.
+ * - Linux without `lsof` or `ps` reads the same from `/proc` (`linuxProcScan`).
  * - Thread markers: only `RYCO_THREAD_ID`, from a listener's launch environment. Linux reads
  *   `/proc/<pid>/environ`; macOS compares `ps -E` (argv followed by the environment) with plain
  *   `ps`, so a marker spelled out in the arguments never counts. The rest of the environment can
@@ -15,10 +16,10 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { open } from "node:fs/promises";
 
 import { sanitizeUntrustedLine } from "@ryco/shared/untrustedText";
 
+import { readBoundedFile, readProcListeners, readProcProcessTable } from "./linuxProcScan.ts";
 import { RYCO_THREAD_ID_ENV } from "./threadAttributionEnv.ts";
 
 export const LSOF_TIMEOUT_MS = 5_000;
@@ -313,54 +314,85 @@ const PS_CANDIDATES = ["/bin/ps", "/usr/bin/ps"];
 const firstExisting = (candidates: ReadonlyArray<string>, fallback: string) =>
   candidates.find((candidate) => existsSync(candidate)) ?? fallback;
 
+const isMissing = (cause: unknown) => (cause as { readonly missing?: boolean }).missing === true;
+
 /**
- * Listening loopback and wildcard TCP sockets. Null when `lsof` failed this time (a timeout, its
- * output cap), so the caller keeps what it last knew; none on a machine without `lsof`.
+ * The system reads, and which tools this machine lacks. A tool found missing stays missing for the
+ * process: on Linux its `/proc` reader takes over for good, so start times keep one source.
  */
-export async function readLocalListeners(): Promise<ReadonlyArray<LocalListener> | null> {
-  try {
-    const result = await runSystemCommand(
+export interface SystemReaders {
+  readonly platform: NodeJS.Platform;
+  readonly lsof: () => Promise<CommandOutput>;
+  readonly ps: () => Promise<CommandOutput>;
+  readonly procListeners: () => Promise<ReadonlyArray<LocalListener>>;
+  readonly procProcessTable: () => Promise<ProcessTable>;
+  lsofMissing: boolean;
+  psMissing: boolean;
+}
+
+export const systemReaders = (platform: NodeJS.Platform = process.platform): SystemReaders => ({
+  platform,
+  lsof: () =>
+    runSystemCommand(
       firstExisting(LSOF_CANDIDATES, "lsof"),
       ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn"],
       { timeoutMs: LSOF_TIMEOUT_MS, maxBytes: LSOF_MAX_BYTES },
-    );
-    if (result.code !== 0 && result.stdout.length === 0) return result.code === 1 ? [] : null;
-    return parseLsofListeners(result.stdout);
-  } catch (cause) {
-    return (cause as { readonly missing?: boolean }).missing === true ? [] : null;
-  }
-}
+    ),
+  ps: () =>
+    runSystemCommand(
+      firstExisting(PS_CANDIDATES, "ps"),
+      ["-A", "-o", "pid=,ppid=,pgid=,stat=,tty=,lstart="],
+      { timeoutMs: PS_TIMEOUT_MS, maxBytes: PS_MAX_BYTES },
+    ),
+  procListeners: () => readProcListeners(isLocalListenHost),
+  procProcessTable: () => readProcProcessTable(),
+  lsofMissing: false,
+  psMissing: false,
+});
 
-/** Every process's pid, parent, group, flags and start time. Fails rather than reading partly. */
-export async function readProcessTable(): Promise<ProcessTable> {
-  const result = await runSystemCommand(
-    firstExisting(PS_CANDIDATES, "ps"),
-    ["-A", "-o", "pid=,ppid=,pgid=,stat=,tty=,lstart="],
-    { timeoutMs: PS_TIMEOUT_MS, maxBytes: PS_MAX_BYTES },
-  );
-  if (result.code !== 0) throw new Error("ps failed");
-  return parseProcessTable(result.stdout);
-}
+let readers: SystemReaders | null = null;
+const defaultReaders = () => (readers ??= systemReaders());
 
-const READ_CHUNK_BYTES = 64 * 1024;
-
-/** At most `maxBytes` of a file whose size `stat` does not report (`/proc` files). */
-async function readBoundedFile(path: string, maxBytes: number): Promise<string> {
-  const handle = await open(path, "r");
-  try {
-    const chunks: Buffer[] = [];
-    let length = 0;
-    while (length < maxBytes) {
-      const chunk = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, maxBytes - length));
-      const { bytesRead } = await handle.read(chunk, 0, chunk.length, length);
-      if (bytesRead === 0) break;
-      chunks.push(chunk.subarray(0, bytesRead));
-      length += bytesRead;
+/**
+ * Listening loopback and wildcard TCP sockets. Null when the read failed this time (an `lsof`
+ * timeout, its output cap, an unreadable `/proc/net/tcp`), so the caller keeps what it last knew.
+ * Linux without `lsof` reads `/proc`; another machine without it lists none.
+ */
+export async function readLocalListeners(
+  system: SystemReaders = defaultReaders(),
+): Promise<ReadonlyArray<LocalListener> | null> {
+  if (!system.lsofMissing) {
+    try {
+      const result = await system.lsof();
+      if (result.code !== 0 && result.stdout.length === 0) return result.code === 1 ? [] : null;
+      return parseLsofListeners(result.stdout);
+    } catch (cause) {
+      if (!isMissing(cause)) return null;
+      system.lsofMissing = true;
     }
-    return Buffer.concat(chunks, length).toString("utf8");
-  } finally {
-    await handle.close();
   }
+  if (system.platform !== "linux") return [];
+  return system.procListeners().catch(() => null);
+}
+
+/**
+ * Every process's pid, parent, group, flags and start time. Fails rather than reading partly.
+ * Linux without `ps` reads `/proc`.
+ */
+export async function readProcessTable(
+  system: SystemReaders = defaultReaders(),
+): Promise<ProcessTable> {
+  if (!system.psMissing) {
+    try {
+      const result = await system.ps();
+      if (result.code !== 0) throw new Error("ps failed");
+      return parseProcessTable(result.stdout);
+    } catch (cause) {
+      if (!isMissing(cause) || system.platform !== "linux") throw cause;
+      system.psMissing = true;
+    }
+  }
+  return system.procProcessTable();
 }
 
 /**
