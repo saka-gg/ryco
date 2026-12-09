@@ -84,6 +84,8 @@ import {
   isPendingCompletionReturn,
 } from "../../persistence/Layers/AgentControlCompletionReturns.ts";
 
+import { agentControlSettingsChangeProblem } from "../settingsControl.ts";
+
 const fail = (
   reason: ConstructorParameters<typeof AgentControlPlanValidationError>[0]["reason"],
   detail: string,
@@ -1188,7 +1190,10 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
         yield* validateWorktreeHandoff(input.plan, caller.id);
         yield* refuseAwaitedDelegation(input.plan, caller.id);
       } else if (input.plan.kind === "changeSettings") {
-        // Closed schema: only non-secret boolean preferences are supported.
+        // Closed schema: non-secret boolean preferences, and MCP servers that only name
+        // environment variables.
+        const problem = agentControlSettingsChangeProblem(input.plan.change);
+        if (problem !== undefined) return yield* fail("invalid-plan", problem);
       } else if (input.plan.kind === "deleteLocalTask") {
         // Tasks are the node's own list, not one project's: no project scope applies.
         yield* validateLocalTaskDelete(input.plan);
@@ -1666,6 +1671,8 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
             "privilege-escalation",
             "External integrations cannot change settings.",
           );
+        const problem = agentControlSettingsChangeProblem(proposal.plan.change);
+        if (problem !== undefined) return yield* fail("invalid-plan", problem);
         return;
       }
       if (proposal.plan.kind === "deleteLocalTask") {

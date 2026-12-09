@@ -364,6 +364,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           ...(options?.environment ? { environment: options.environment } : {}),
           ...(codexConfig.homePath ? { homePath: codexConfig.homePath } : {}),
           ...(agentControlInjection ? { agentControl: agentControlInjection } : {}),
+          ...(input.agentTools ? { agentTools: input.agentTools } : {}),
           ...(input.resumePolicy !== "fresh" &&
           Schema.is(CodexResumeCursorSchema)(input.resumeCursor)
             ? { resumeCursor: input.resumeCursor }

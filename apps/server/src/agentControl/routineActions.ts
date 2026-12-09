@@ -9,7 +9,9 @@ export const isRoutineAgentControlAction = (
   switch (plan.kind) {
     case "changeSettings":
       // Turning provider update checks on while the owner's automatic updates are on would let
-      // Ryco install provider CLIs on its own: that waits for the owner.
+      // Ryco install provider CLIs on its own: that waits for the owner. So does an MCP server:
+      // a command this node runs in every session.
+      if (plan.change.kind === "mcpServer") return false;
       return (
         plan.change.kind !== "providerUpdateChecks" || plan.change.startsAutomaticUpdates !== true
       );

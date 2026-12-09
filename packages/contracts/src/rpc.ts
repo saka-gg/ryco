@@ -395,6 +395,7 @@ import {
   NodeUpdateState,
 } from "./nodeUpdate.ts";
 import { ServerSettings, ServerSettingsError, ServerSettingsPatch } from "./settings.ts";
+import { AgentToolsList, AgentToolsListError, AgentToolsListInput } from "./agentTools.ts";
 import {
   SourceControlGetChangeRequestFilesViewedInput,
   SourceControlChangeRequestFilesViewed,
@@ -642,6 +643,7 @@ export const WS_METHODS = {
   providerSignInRespond: "provider.signIn.respond",
   providerPrewarmSession: "provider.prewarmSession",
   providerReadProjectCommands: "provider.readProjectCommands",
+  toolsList: "tools.list",
   serverUpdateProvider: "server.updateProvider",
   serverNoteClientInteraction: "server.noteClientInteraction",
   serverSetConnectionVisibility: "server.setConnectionVisibility",
@@ -1129,6 +1131,13 @@ export const WsProviderReadProjectCommandsRpc = Rpc.make(WS_METHODS.providerRead
   payload: ProviderProjectCommandsInput,
   success: ProviderProjectCommands,
   error: AuthRpcError,
+});
+
+/** Ryco's own MCP servers and skills, and what a thread (or a new one in a project) gets. */
+export const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
+  payload: AgentToolsListInput,
+  success: AgentToolsList,
+  error: Schema.Union([AgentToolsListError, ServerSettingsError, AuthRpcError]),
 });
 
 export const WsServerRefreshProvidersRpc = Rpc.make(WS_METHODS.serverRefreshProviders, {
@@ -2879,6 +2888,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsProviderSignInRespondRpc
   | typeof WsProviderPrewarmSessionRpc
   | typeof WsProviderReadProjectCommandsRpc
+  | typeof WsToolsListRpc
   | typeof WsServerUpdateProviderRpc
   | typeof WsServerNoteClientInteractionRpc
   | typeof WsServerSetConnectionVisibilityRpc
@@ -3131,6 +3141,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsProviderSignInRespondRpc,
   WsProviderPrewarmSessionRpc,
   WsProviderReadProjectCommandsRpc,
+  WsToolsListRpc,
   WsServerUpdateProviderRpc,
   WsServerNoteClientInteractionRpc,
   WsServerSetConnectionVisibilityRpc,

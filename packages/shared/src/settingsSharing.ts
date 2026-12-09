@@ -85,6 +85,11 @@ export const SERVER_SETTING_SHARING = {
   observability: "device-only",
   // On/off and delegation limits.
   agentControl: "shareable",
+  // Commands this machine runs, addresses it calls and their secrets; the project map is keyed
+  // by node-local ids.
+  mcpServers: "device-only",
+  disabledSkills: "device-only",
+  projectAgentTools: "device-only",
   settingsSharing: "device-only",
 } as const satisfies Record<keyof ServerSettings, SettingSharingClass>;
 

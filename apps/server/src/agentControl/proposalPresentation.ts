@@ -8,9 +8,30 @@
 import {
   AGENT_CONTROL_RISK_TAGS,
   type AgentControlActionPlan,
+  type AgentControlMcpServerChange,
   type AgentControlRiskTag,
   type RuntimeMode,
 } from "@ryco/contracts";
+import { agentMcpServerSummary } from "@ryco/shared/agentTools";
+
+/** The whole server, so the owner approves exactly the command or address and the names. */
+const mcpServerChangeSummary = (change: AgentControlMcpServerChange): string => {
+  if (change.server === null) return `Remove MCP server ${change.name}`;
+  const transport = change.server.transport;
+  const variables = (transport.type === "stdio" ? transport.env : transport.headers)
+    .map((variable) => `${variable.name}=${variable.value}`)
+    .join(", ");
+  return [
+    `${change.replaces ? "Replace" : "Add"} MCP server ${change.name}: ${transport.type === "stdio" ? "runs" : "calls"} ${agentMcpServerSummary(transport)}`,
+    variables.length > 0
+      ? `${transport.type === "stdio" ? "environment" : "headers"} ${variables}`
+      : undefined,
+    change.server.enabled ? "on for every thread on this node" : undefined,
+    change.projectId !== undefined ? `on for project ${change.projectId}` : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join("; ");
+};
 
 /** The setup command and follow-up thread an `importProject` or `copyProjectToNode` plan runs. */
 const projectSetupRiskTags = (plan: {
@@ -74,7 +95,9 @@ export const agentControlRiskTagsForPlan = (
         ...(plan.expectedThreadIds.length > 0 ? [AGENT_CONTROL_RISK_TAGS.removesThreads] : []),
       ];
     case "changeSettings":
-      return [AGENT_CONTROL_RISK_TAGS.changesSettings];
+      return plan.change.kind === "mcpServer" && plan.change.server !== null
+        ? [AGENT_CONTROL_RISK_TAGS.changesSettings, AGENT_CONTROL_RISK_TAGS.runsCommands]
+        : [AGENT_CONTROL_RISK_TAGS.changesSettings];
     case "createAutomation":
       return [AGENT_CONTROL_RISK_TAGS.createsAutomation];
     case "updateAutomation":
@@ -167,6 +190,7 @@ export const agentControlPromptSummaryForPlan = (plan: AgentControlActionPlan): 
     case "removeProject":
       return `Unlink project ${plan.expected.title}; workspace files will be retained`;
     case "changeSettings":
+      if (plan.change.kind === "mcpServer") return mcpServerChangeSummary(plan.change);
       return plan.change.kind === "providerUpdateChecks" && plan.change.startsAutomaticUpdates
         ? "Turn on provider update checks; this node's automatic updates would start installing CLI updates (and, on a CLI service node, Ryco's own releases)"
         : `Change ${plan.change.kind}`;

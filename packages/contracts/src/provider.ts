@@ -31,6 +31,7 @@ import {
   AgentTokenMode,
 } from "./orchestration.ts";
 import { ProviderInstanceId, ProviderDriverKind } from "./providerInstance.ts";
+import { AgentToolOverrides, ProviderSessionAgentTools } from "./agentTools.ts";
 import { ComposerSourceControlContext } from "./sourceControl.ts";
 
 export const PROVIDER_SEND_TURN_MAX_SOURCE_CONTROL_CONTEXTS = 10;
@@ -86,6 +87,11 @@ export const ProviderSessionStartInput = Schema.Struct({
   runtimeMode: RuntimeMode,
   tokenMode: Schema.optionalKey(AgentTokenMode),
   customSystemPrompt: Schema.optional(ProjectCustomSystemPrompt),
+  /**
+   * Ryco's own MCP servers and hidden skills for this session, resolved from settings, the
+   * project and the thread. Secrets stay `Redacted`; never persisted. Absent: none.
+   */
+  agentTools: Schema.optionalKey(ProviderSessionAgentTools),
 });
 type DecodedProviderSessionStartInput = typeof ProviderSessionStartInput.Type;
 /**
@@ -221,6 +227,8 @@ export const ProviderSessionPrewarmInput = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
   runtimeMode: Schema.optional(RuntimeMode),
   tokenMode: Schema.optional(AgentTokenMode),
+  /** The draft's tool switches, for a thread not created yet. Ignored for existing threads. */
+  toolOverrides: Schema.optional(AgentToolOverrides),
 });
 export type ProviderSessionPrewarmInput = typeof ProviderSessionPrewarmInput.Type;
 

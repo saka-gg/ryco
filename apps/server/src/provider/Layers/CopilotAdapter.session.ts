@@ -15,11 +15,13 @@ import {
 import {
   CopilotClient,
   type CopilotClientOptions,
+  type MCPServerConfig,
   type MessageOptions,
   type SessionConfig,
   type SessionEvent,
 } from "@github/copilot-sdk";
 import { Effect, Option, type Scope } from "effect";
+import { sessionDisabledSkills, sessionMcpServers } from "../../agentTools/providerSessionTools.ts";
 import { appendAttachmentPathLines } from "@ryco/shared/attachmentPrompt";
 import { getModelSelectionStringOptionValue } from "@ryco/shared/model";
 
@@ -262,18 +264,42 @@ export const makeStartSession =
           stoppedRef,
           callbacks,
         );
-        return {
-          ...baseSessionConfig,
+        // Ryco's servers for this thread; its own (Agent Control, devices) win a name clash.
+        const threadServers: Record<string, MCPServerConfig> = Object.fromEntries(
+          sessionMcpServers(input.agentTools).map((server): [string, MCPServerConfig] => [
+            server.name,
+            server.type === "stdio"
+              ? {
+                  type: "stdio",
+                  command: server.command,
+                  args: [...server.args],
+                  env: { ...server.env },
+                }
+              : { type: "http", url: server.url, headers: { ...server.headers } },
+          ]),
+        );
+        const mcpServers: Record<string, MCPServerConfig> = {
+          ...threadServers,
+          ...baseSessionConfig.mcpServers,
           ...(deviceToolBinding
             ? {
-                mcpServers: {
-                  ...baseSessionConfig.mcpServers,
-                  ryco_device: {
-                    type: "http",
-                    url: deviceToolBinding.url,
-                    headers: { ...deviceToolBinding.headers },
-                  },
+                ryco_device: {
+                  type: "http",
+                  url: deviceToolBinding.url,
+                  headers: { ...deviceToolBinding.headers },
                 },
+              }
+            : {}),
+        };
+        const disabledSkills = sessionDisabledSkills(input.agentTools);
+        return {
+          ...baseSessionConfig,
+          ...(Object.keys(mcpServers).length > 0 ? { mcpServers } : {}),
+          ...(disabledSkills.length > 0
+            ? {
+                disabledSkills: [
+                  ...new Set([...(baseSessionConfig.disabledSkills ?? []), ...disabledSkills]),
+                ],
               }
             : {}),
         };

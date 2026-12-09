@@ -73,6 +73,7 @@ const THREAD_WAIT_ROUTES = {
   "thread.runtime-mode-set": "ignore",
   "thread.interaction-mode-set": "ignore",
   "thread.token-mode-set": "ignore",
+  "thread.tool-overrides-set": "ignore",
   "thread.goal-updated": "ignore",
   "thread.goal-cleared": "ignore",
   "thread.context-handoff-requested": "ignore",

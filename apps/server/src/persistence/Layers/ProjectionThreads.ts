@@ -22,6 +22,7 @@ import {
   ThreadGoal,
   ThreadId,
   ThreadUsageLimit,
+  AgentToolOverrides,
 } from "@ryco/contracts";
 
 const ProjectionThreadDbRow = ProjectionThread.mapFields(
@@ -29,6 +30,7 @@ const ProjectionThreadDbRow = ProjectionThread.mapFields(
     modelSelection: Schema.fromJsonString(ModelSelection),
     goal: Schema.NullOr(Schema.fromJsonString(ThreadGoal)),
     usageLimit: Schema.NullOr(Schema.fromJsonString(ThreadUsageLimit)),
+    toolOverrides: Schema.NullOr(Schema.fromJsonString(AgentToolOverrides)),
   }),
 );
 
@@ -72,6 +74,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           pending_user_input_count,
           has_actionable_proposed_plan,
           usage_limit_json,
+          tool_overrides_json,
           deleted_at,
           trashed_at,
           lineage_parent_thread_id,
@@ -109,6 +112,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           ${row.pendingUserInputCount},
           ${row.hasActionableProposedPlan},
           ${row.usageLimit == null ? null : JSON.stringify(row.usageLimit)},
+          ${row.toolOverrides == null ? null : JSON.stringify(row.toolOverrides)},
           ${row.deletedAt},
           ${row.trashedAt ?? null},
           ${row.lineageParentThreadId},
@@ -146,6 +150,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           pending_user_input_count = excluded.pending_user_input_count,
           has_actionable_proposed_plan = excluded.has_actionable_proposed_plan,
           usage_limit_json = excluded.usage_limit_json,
+          tool_overrides_json = excluded.tool_overrides_json,
           deleted_at = excluded.deleted_at,
           trashed_at = excluded.trashed_at,
           lineage_parent_thread_id = excluded.lineage_parent_thread_id,
@@ -190,6 +195,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           pending_user_input_count AS "pendingUserInputCount",
           has_actionable_proposed_plan AS "hasActionableProposedPlan",
           usage_limit_json AS "usageLimit",
+          tool_overrides_json AS "toolOverrides",
           deleted_at AS "deletedAt",
           trashed_at AS "trashedAt",
           lineage_parent_thread_id AS "lineageParentThreadId",
@@ -236,6 +242,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           pending_user_input_count AS "pendingUserInputCount",
           has_actionable_proposed_plan AS "hasActionableProposedPlan",
           usage_limit_json AS "usageLimit",
+          tool_overrides_json AS "toolOverrides",
           deleted_at AS "deletedAt",
           trashed_at AS "trashedAt",
           lineage_parent_thread_id AS "lineageParentThreadId",

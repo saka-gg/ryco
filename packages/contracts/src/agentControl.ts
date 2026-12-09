@@ -32,6 +32,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
+import { AgentMcpServerConfig, AgentMcpServerName } from "./agentTools.ts";
 import {
   CommandId,
   EnvironmentId,
@@ -717,10 +718,29 @@ export const AgentControlProviderUpdateChecksChange = Schema.Struct({
 export type AgentControlProviderUpdateChecksChange =
   typeof AgentControlProviderUpdateChecksChange.Type;
 
+/**
+ * Adds, replaces or removes one of Ryco's own MCP servers (`agentTools.ts`). Its variables only
+ * name environment variables (`${NAME}`), so the plan, its approval card and the proposal store
+ * never hold a secret: the node reads the value when a session starts. Always waits for the
+ * owner: a server is a command this node runs or an address it sends headers to.
+ */
+export const AgentControlMcpServerChange = Schema.Struct({
+  kind: Schema.Literal("mcpServer"),
+  name: AgentMcpServerName,
+  /** Whether a server of this name existed when the request was prepared. */
+  replaces: Schema.Boolean,
+  /** The server after the change; null removes it. */
+  server: Schema.NullOr(AgentMcpServerConfig),
+  /** Also switched on for this project's threads. */
+  projectId: Schema.optionalKey(ProjectId),
+}).pipe(rejectExcessProperties);
+export type AgentControlMcpServerChange = typeof AgentControlMcpServerChange.Type;
+
 /** Finite, non-secret settings allowlist. It is intentionally not a key/value patch. */
 export const AgentControlSettingsChange = Schema.Union([
   AgentControlLegacyTokenStreamingChange,
   AgentControlProviderUpdateChecksChange,
+  AgentControlMcpServerChange,
 ]);
 export type AgentControlSettingsChange = typeof AgentControlSettingsChange.Type;
 

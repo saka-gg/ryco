@@ -15,6 +15,7 @@ import { threadProjectMoveBlocker, threadProjectMoveBlockerMessage } from "@ryco
 import type {
   AgentTokenMode,
   CommandId,
+  OrchestrationThread,
   DelegationReturnGuard,
   MessageId,
   OrchestrationCommand,
@@ -97,6 +98,7 @@ import {
   requireThreadReadyForCheckpointRevert,
 } from "./checkpointRevertPolicy.ts";
 import { isUserOriginatedCommandId } from "./commandOrigin.ts";
+import { normalizeAgentToolOverrides } from "@ryco/shared/agentTools";
 import { loadCommandWatchRules } from "./commandWatchLoader.ts";
 import type { FollowUpQueueDraft, FollowUpQueueRules } from "./followUpQueue.ts";
 import {
@@ -188,6 +190,16 @@ type ThreadCreateFields = Omit<Extract<OrchestrationCommand, { type: "thread.cre
  * original command (used for invariant-error `commandType`); `lineage` is only
  * ever computed by the decider, never taken from input.
  */
+/** `fields` with `from`'s tool switches when the command names none of its own. */
+function withInheritedToolOverrides<Fields extends ThreadCreateFields>(
+  fields: Fields,
+  from: Pick<OrchestrationThread, "toolOverrides">,
+): Fields {
+  return fields.toolOverrides !== undefined || from.toolOverrides === undefined
+    ? fields
+    : { ...fields, toolOverrides: from.toolOverrides };
+}
+
 const decideThreadCreated = Effect.fn("decideThreadCreated")(function* ({
   readModel,
   command,
@@ -217,6 +229,7 @@ const decideThreadCreated = Effect.fn("decideThreadCreated")(function* ({
     });
   }
   const tokenMode = normalizeTokenMode(fields.tokenMode);
+  const toolOverrides = normalizeAgentToolOverrides(fields.toolOverrides);
   const event: PlannedOrchestrationEvent = {
     ...withEventBase({
       aggregateKind: "thread",
@@ -233,6 +246,7 @@ const decideThreadCreated = Effect.fn("decideThreadCreated")(function* ({
       runtimeMode: fields.runtimeMode,
       interactionMode: fields.interactionMode,
       tokenMode,
+      ...(toolOverrides === undefined ? {} : { toolOverrides }),
       branch: fields.branch,
       worktreePath: fields.worktreePath,
       createdAt: fields.createdAt,
@@ -1168,7 +1182,9 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
       return yield* decideThreadCreated({
         readModel,
         command,
-        fields,
+        // A delegated child starts with a copy of its parent's tool switches; later changes on
+        // the parent don't follow.
+        fields: withInheritedToolOverrides(fields, parent),
         lineage: resolved.lineage,
       });
     }
@@ -1281,7 +1297,8 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
       const createdEvent = yield* decideThreadCreated({
         readModel,
         command,
-        fields,
+        // A fork keeps its source's tool switches, as it keeps its model and modes.
+        fields: source === null ? fields : withInheritedToolOverrides(fields, source),
         lineage: resolved.lineage,
       });
       const base = () =>
@@ -2015,6 +2032,40 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         payload: {
           threadId: command.threadId,
           tokenMode: command.tokenMode,
+          updatedAt: occurredAt,
+        },
+      };
+    }
+
+    case "thread.tool-overrides.set": {
+      const thread = yield* requireThread({
+        readModel,
+        command,
+        threadId: command.threadId,
+      });
+      // Tools are fixed when a session starts: the idle session restarts with the new ones, and
+      // a running turn would lose its work to that restart.
+      if (
+        (thread.session?.activeTurnId ?? null) !== null ||
+        thread.latestTurn?.state === "running"
+      ) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: "Change this chat's tools once its turn has finished.",
+        });
+      }
+      const occurredAt = nowIso();
+      return {
+        ...withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt,
+          commandId: command.commandId,
+        }),
+        type: "thread.tool-overrides-set",
+        payload: {
+          threadId: command.threadId,
+          toolOverrides: normalizeAgentToolOverrides(command.toolOverrides) ?? {},
           updatedAt: occurredAt,
         },
       };

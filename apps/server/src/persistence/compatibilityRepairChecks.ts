@@ -274,6 +274,9 @@ const checks: Record<CompatibilityRepairKey, (c: SchemaCatalog) => RepairApplied
   "project-imports": (c) => c.has("table", "project_imports"),
   "automation-hooks": (c) => c.has("table", "automation_hooks"),
   "event-log-turn-start-index": (c) => c.has("index", "idx_orch_events_thread_turn_starts"),
+  "projection-thread-tool-overrides": (c) =>
+    !c.has("table", "projection_threads") ||
+    c.hasColumns("projection_threads", ["tool_overrides_json"]),
 };
 
 /** Of `keys`, the repairs whose effect this database already has, read without writing. */

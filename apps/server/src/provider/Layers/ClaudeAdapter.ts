@@ -99,6 +99,7 @@ import {
   TurnId,
   type UserInputQuestion,
 } from "@ryco/contracts";
+import { sessionDisabledSkills, sessionMcpServers } from "../../agentTools/providerSessionTools.ts";
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
@@ -4614,6 +4615,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       ...(nativeAutoCompactWindow !== undefined
         ? { autoCompactWindow: nativeAutoCompactWindow }
         : {}),
+      // Skills the thread's switches hide: off for the model and as a slash command.
+      ...(sessionDisabledSkills(input.agentTools).length > 0
+        ? {
+            skillOverrides: Object.fromEntries(
+              sessionDisabledSkills(input.agentTools).map((name) => [name, "off" as const]),
+            ),
+          }
+        : {}),
     };
     const tokenMode = input.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE;
     const tokenReductionInstructions = yield* readTokenReductionInstructions(tokenMode);
@@ -4636,6 +4645,20 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       }),
     );
     const mcpServers: Record<string, McpServerConfig> = {
+      // Ryco's servers for this thread (settings, project, thread switches); its own below win.
+      ...Object.fromEntries(
+        sessionMcpServers(input.agentTools).map((server): [string, McpServerConfig] => [
+          server.name,
+          server.type === "stdio"
+            ? {
+                type: "stdio",
+                command: server.command,
+                args: [...server.args],
+                env: { ...server.env },
+              }
+            : { type: "http", url: server.url, headers: { ...server.headers } },
+        ]),
+      ),
       ...(deviceToolBinding
         ? {
             // Deferred behind tool search where Claude Code offers it: a session that never

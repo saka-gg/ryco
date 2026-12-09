@@ -533,6 +533,13 @@ export const SETTINGS_SEARCH_INDEX: ReadonlyArray<SettingsSearchEntry> = [
     keywords: "model context protocol tools add server oauth profiles providers",
   },
   {
+    section: "plugins",
+    storage: "device",
+    title: "Ryco servers and skills",
+    description: "MCP servers Ryco adds to every thread, and skills hidden from agents.",
+    keywords: "mcp model context protocol tools server skills hide disable thread project",
+  },
+  {
     section: "keybindings",
     storage: "app",
     title: "Keyboard shortcuts",

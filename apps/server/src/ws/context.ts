@@ -973,6 +973,9 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
                 ...(bootstrap.createThread.tokenMode === undefined
                   ? {}
                   : { tokenMode: bootstrap.createThread.tokenMode }),
+                ...(bootstrap.createThread.toolOverrides === undefined
+                  ? {}
+                  : { toolOverrides: bootstrap.createThread.toolOverrides }),
                 branch: checkout?.branch ?? bootstrap.createThread.branch,
                 worktreePath: checkout?.worktreePath ?? bootstrap.createThread.worktreePath,
                 createdAt: bootstrap.createThread.createdAt,

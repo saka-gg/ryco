@@ -33,6 +33,7 @@ import { makeProjectCopyHandlers } from "./projectCopyRpc.ts";
 import { makeSourceControlHandlers } from "./sourceControlRpc.ts";
 import { makeSourceControlInvolvedHandlers } from "./sourceControlInvolvedRpc.ts";
 import { makeProviderHandlers } from "./providerRpc.ts";
+import { makeAgentToolsHandlers } from "./agentToolsRpc.ts";
 import { makeProviderSessionPrewarmHandlers } from "./providerSessionPrewarmRpc.ts";
 import { makeProviderProjectCommandsHandlers } from "./providerProjectCommandsRpc.ts";
 import { makeStatisticsHandlers } from "./statisticsRpc.ts";
@@ -75,7 +76,8 @@ type WsRpcHandlerMap = ReturnType<typeof makeAgentControlHandlers> &
   ReturnType<typeof makeGitHandlers> &
   ReturnType<typeof makeTerminalHandlers> &
   ReturnType<typeof makeConnectionVisibilityHandlers> &
-  ReturnType<typeof makeNodeBrowserHandlers>;
+  ReturnType<typeof makeNodeBrowserHandlers> &
+  ReturnType<typeof makeAgentToolsHandlers>;
 
 type WsRpcContextBuild = ReturnType<typeof makeWsRpcContext>;
 
@@ -123,6 +125,7 @@ const makeWsRpcHandlers = (
       ...makeTerminalHandlers(ctx),
       ...makeConnectionVisibilityHandlers(ctx),
       ...makeNodeBrowserHandlers(ctx),
+      ...makeAgentToolsHandlers(ctx),
     });
   });
 

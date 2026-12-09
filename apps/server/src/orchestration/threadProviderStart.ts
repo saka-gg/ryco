@@ -11,6 +11,7 @@ import type {
   AgentTokenMode,
   ModelSelection,
   ProviderDriverKind,
+  ProviderSessionAgentTools,
   ProviderInstanceId,
   ProviderSessionResumePolicy,
   ProviderSessionStartInput,
@@ -34,6 +35,12 @@ export interface ThreadProviderStart {
    * only while a plan is staged, so a session started without one cannot serve a Computer turn.
    */
   readonly computerTurn: boolean;
+  /**
+   * Ryco's MCP servers and hidden skills for the session (`agentTools/sessionAgentTools`),
+   * with `agentToolsKey` standing for them in the start key: the values are `Redacted`.
+   */
+  readonly agentTools: ProviderSessionAgentTools | undefined;
+  readonly agentToolsKey: string;
 }
 
 export function threadProviderStartInput(
@@ -56,6 +63,7 @@ export function threadProviderStartInput(
     ...(start.customSystemPrompt !== undefined
       ? { customSystemPrompt: start.customSystemPrompt }
       : {}),
+    ...(start.agentTools !== undefined ? { agentTools: start.agentTools } : {}),
   };
 }
 
@@ -91,5 +99,6 @@ export function threadProviderStartKey(start: ThreadProviderStart): string {
     tokenMode: start.tokenMode,
     customSystemPrompt: start.customSystemPrompt ?? null,
     computerTurn: start.computerTurn,
+    agentTools: start.agentToolsKey,
   });
 }

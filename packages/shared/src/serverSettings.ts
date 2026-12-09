@@ -176,6 +176,9 @@ function applyResolvedServerSettingsPatch(
     projectPreferences: _projects,
     cliProxyHubs: _cliProxyHubs,
     usagePriceOverrides: _usagePriceOverrides,
+    mcpServers: _mcpServers,
+    disabledSkills: _disabledSkills,
+    projectAgentTools: _projectAgentTools,
     enableLegacyTokenStreaming: legacyTokenStreaming,
     settingsSharing: _settingsSharing,
     ...persistedPatch
@@ -259,6 +262,29 @@ function applyResolvedServerSettingsPatch(
     }
     next = { ...next, cliProxyHubs: Object.fromEntries(hubs) as ServerSettings["cliProxyHubs"] };
   }
+  if (patch.mcpServers !== undefined) {
+    // Servers are replaced whole: deepMerge would mix a stdio and an http transport, or keep a
+    // variable the client removed.
+    const servers = new Map(Object.entries(current.mcpServers));
+    for (const [name, server] of Object.entries(patch.mcpServers)) {
+      if (server === null) servers.delete(name);
+      else servers.set(name, server);
+    }
+    next = { ...next, mcpServers: Object.fromEntries(servers) };
+  }
+  if (patch.disabledSkills !== undefined)
+    next = { ...next, disabledSkills: [...new Set(patch.disabledSkills)].toSorted() };
+  if (patch.projectAgentTools !== undefined)
+    next = {
+      ...next,
+      // Empty switches inherit too.
+      projectAgentTools: patchProjectOverrides(
+        current.projectAgentTools,
+        patch.projectAgentTools,
+        (tools) =>
+          Object.keys(tools.mcpServers ?? {}).length + Object.keys(tools.skills ?? {}).length > 0,
+      ),
+    };
   if (patch.usagePriceOverrides !== undefined) {
     // Entries are replaced whole: a mapping never keeps the price it replaces.
     const overrides = new Map(Object.entries(current.usagePriceOverrides));

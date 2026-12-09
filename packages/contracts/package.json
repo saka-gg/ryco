@@ -6,6 +6,11 @@
   "sideEffects": false,
   "types": "./src/index.ts",
   "exports": {
+    "./agent-tools": {
+      "types": "./src/agentTools.ts",
+      "import": "./src/agentTools.ts",
+      "require": "./src/agentTools.ts"
+    },
     "./hub-session": {
       "types": "./src/hubSession.ts",
       "import": "./src/hubSession.ts",

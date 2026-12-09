@@ -5396,6 +5396,9 @@ export default function ChatView(props: ChatViewProps) {
           worktreePath: activeThread.worktreePath,
           createdAt: activeThread.createdAt,
           projectId: activeThread.projectId,
+          ...(isLocalDraftThread && draftThread?.toolOverrides
+            ? { toolOverrides: draftThread.toolOverrides }
+            : {}),
           // Every send of an unsent chat draft: the server allocates its folder
           // and creates the chat project with this id. The project can already
           // be here when an earlier first send failed after creating it; only
@@ -6613,6 +6616,8 @@ export default function ChatView(props: ChatViewProps) {
         runtimeMode,
         interactionMode: "default",
         tokenMode,
+        // The plan's implementation keeps the planning thread's tool switches.
+        ...(activeThread.toolOverrides ? { toolOverrides: activeThread.toolOverrides } : {}),
         branch: activeThreadBranch,
         worktreePath: activeThread.worktreePath,
         createdAt,
@@ -6868,6 +6873,7 @@ export default function ChatView(props: ChatViewProps) {
         modelSelection: readComposer()?.getSendContext().selectedModelSelection,
         runtimeMode,
         tokenMode,
+        toolOverrides: draftThread?.toolOverrides,
       });
       if (request === null) return;
       requestProviderSessionPrewarm({
