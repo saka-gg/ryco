@@ -66,6 +66,9 @@ export const GUEST_EVENT_POLICY = {
   "thread.unhidden": "deny",
   "thread.usage-limit-set": "deny",
   "thread.usage-limit-cleared": "deny",
+  // Owner-side organisation and tool switches; a guest sees neither.
+  "thread.tags-updated": "deny",
+  "thread.tool-overrides-set": "deny",
   // Its title only; model, branch and worktree path are dropped.
   "thread.meta-updated": "project",
   "thread.project-moved": "deny",
