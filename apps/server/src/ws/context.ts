@@ -5,6 +5,8 @@ import { readNoticeableStall } from "../observability/NoticeableStall.ts";
 import { LocalTaskService } from "../tasks/LocalTaskService.ts";
 import { PullRequestWatchService } from "../sourceControl/PullRequestWatchService.ts";
 import { WorktreeNotesService } from "../notes/WorktreeNotesService.ts";
+import { IssueTrackerService } from "../issueTracker/IssueTrackerService.ts";
+import { LinearService } from "../linear/LinearService.ts";
 import { NodeUpdateService } from "../nodeUpdate/NodeUpdateService.ts";
 import { ClientInteraction } from "../updates/ClientInteraction.ts";
 import { ProviderSignIn } from "../provider/signIn/ProviderSignIn.ts";
@@ -312,6 +314,9 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
     // Optional for the route-test reason above; without it the node offers no pull request watch.
     const pullRequestWatch = yield* Effect.serviceOption(PullRequestWatchService);
     const worktreeNotesService = yield* Effect.serviceOption(WorktreeNotesService);
+    // Optional for the route-test reason above; production provides both with the runtime.
+    const issueTracker = yield* Effect.serviceOption(IssueTrackerService);
+    const linear = yield* Effect.serviceOption(LinearService);
     // Optional for the route-test reason above; production provides it with the runtime.
     const nodeUpdate = yield* Effect.serviceOption(NodeUpdateService);
     const clientInteraction = yield* Effect.serviceOption(ClientInteraction);
@@ -1548,6 +1553,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       localTaskService,
       pullRequestWatch,
       worktreeNotesService,
+      issueTracker,
+      linear,
       nodeUpdate,
       clientInteraction,
       providerSignIn,

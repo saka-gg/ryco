@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as ChatRouteImport } from './routes/_chat'
+import { Route as IssuesRouteImport } from './routes/issues'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as PullRequestsRouteImport } from './routes/pull-requests'
@@ -25,6 +26,11 @@ import { Route as NativeAuthorizeHandoffIdRouteImport } from './routes/native.au
 
 const ChatRoute = ChatRouteImport.update({
   id: '/_chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IssuesRoute = IssuesRouteImport.update({
+  id: '/issues',
+  path: '/issues',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PairRoute = PairRouteImport.update({
@@ -92,6 +98,7 @@ const NativeAuthorizeHandoffIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof ChatIndexRoute
+  '/issues': typeof IssuesRoute
   '/pair': typeof PairRoute
   '/projects': typeof ProjectsRoute
   '/pull-requests': typeof PullRequestsRoute
@@ -105,6 +112,7 @@ export interface FileRoutesByFullPath {
   '/native/authorize/$handoffId': typeof NativeAuthorizeHandoffIdRoute
 }
 export interface FileRoutesByTo {
+  '/issues': typeof IssuesRoute
   '/pair': typeof PairRoute
   '/projects': typeof ProjectsRoute
   '/pull-requests': typeof PullRequestsRoute
@@ -121,6 +129,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_chat': typeof ChatRouteWithChildren
+  '/issues': typeof IssuesRoute
   '/pair': typeof PairRoute
   '/projects': typeof ProjectsRoute
   '/pull-requests': typeof PullRequestsRoute
@@ -138,6 +147,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/issues'
     | '/pair'
     | '/projects'
     | '/pull-requests'
@@ -151,6 +161,7 @@ export interface FileRouteTypes {
     | '/native/authorize/$handoffId'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/issues'
     | '/pair'
     | '/projects'
     | '/pull-requests'
@@ -166,6 +177,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_chat'
+    | '/issues'
     | '/pair'
     | '/projects'
     | '/pull-requests'
@@ -182,6 +194,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
+  IssuesRoute: typeof IssuesRoute
   PairRoute: typeof PairRoute
   ProjectsRoute: typeof ProjectsRoute
   PullRequestsRoute: typeof PullRequestsRoute
@@ -199,6 +212,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof ChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/issues': {
+      id: '/issues'
+      path: '/issues'
+      fullPath: '/issues'
+      preLoaderRoute: typeof IssuesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pair': {
@@ -306,6 +326,7 @@ const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
+  IssuesRoute: IssuesRoute,
   PairRoute: PairRoute,
   ProjectsRoute: ProjectsRoute,
   PullRequestsRoute: PullRequestsRoute,

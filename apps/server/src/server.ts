@@ -1,5 +1,7 @@
 import { LocalTaskServiceLive } from "./tasks/LocalTaskService.ts";
 import { WorktreeNotesServiceLive } from "./notes/WorktreeNotesService.ts";
+import * as IssueTrackerService from "./issueTracker/IssueTrackerService.ts";
+import * as LinearService from "./linear/LinearService.ts";
 import {
   confirmNodeUpdateAfterServe,
   NodeUpdateServiceLive,
@@ -556,9 +558,11 @@ const AuthLayerLive = trackStartupLayer("auth.layer.build", ServerAuthLive).pipe
   Layer.provide(ServerSecretStoreLive),
 );
 
+// Jira and Linear: the issue trackers reached through their own connections.
 const AtlassianLayerLive = Layer.mergeAll(
   AtlassianConnectionService.layer,
   JiraWorkItemService.layer,
+  LinearService.layer,
 ).pipe(
   Layer.provideMerge(AtlassianConnectionRepositoryLive),
   Layer.provideMerge(AtlassianResourceRepositoryLive),
@@ -693,6 +697,8 @@ const RuntimeServicesLive = Layer.mergeAll(
   // layers never build it.
   DatabaseMaintenanceLive.pipe(Layer.provide(EventLogCompactionUsageReaderLive)),
   WorktreeNotesServiceLive,
+  // The Issues page's one tracker over a project's repository host, Jira link and Linear.
+  IssueTrackerService.layer,
   // Compaction state for the database report (the same memoized layer the upkeep uses), and the
   // once-per-boot log line suggesting `ryco doctor` when the database could shrink a lot.
   Layer.mergeAll(
@@ -739,6 +745,8 @@ const RuntimeServicesLive = Layer.mergeAll(
     // HTML render tools exist only on the private listener; the external
     // endpoint below never sees this service.
     Layer.provide(HtmlRenderLive),
+    // The issue read tools; the same memoized layer the Issues page's RPC uses.
+    Layer.provide(IssueTrackerService.layer),
     Layer.provideMerge(AgentControlDiagnosticsServiceLive),
     Layer.provideMerge(AgentControlActionValidatorLive),
     Layer.provideMerge(AgentControlProjectPlansLive),

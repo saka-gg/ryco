@@ -282,6 +282,10 @@
       "types": "./src/state/notes/index.ts",
       "import": "./src/state/notes/index.ts"
     },
+    "./state/issues": {
+      "types": "./src/state/issues/index.ts",
+      "import": "./src/state/issues/index.ts"
+    },
     "./state/tasks": {
       "types": "./src/state/tasks/index.ts",
       "import": "./src/state/tasks/index.ts"

@@ -1,3 +1,4 @@
+import type { WorkItemProviderKind } from "@ryco/contracts";
 import {
   visiblePullRequestLinks,
   type WorktreePullRequestLink,
@@ -26,7 +27,7 @@ export interface WorktreeSourceControlBadgesProps {
   issueState?: "open" | "closed" | null | undefined;
   prState?: "open" | "closed" | "merged" | null | undefined;
   prIsDraft?: boolean | null | undefined;
-  workItemProvider?: "jira" | null | undefined;
+  workItemProvider?: WorkItemProviderKind | null | undefined;
   workItemKey?: string | null | undefined;
   workItemState?: "open" | "in_progress" | "done" | "closed" | "unknown" | null | undefined;
   workItemStateName?: string | null | undefined;
@@ -67,7 +68,8 @@ export function WorktreeSourceControlBadges({
   const prNumber = props.prNumber ?? null;
   const issueNumber =
     props.displayMode === "prefer-pr" && prNumber !== null ? null : (props.issueNumber ?? null);
-  const workItemKey = props.workItemProvider === "jira" ? (props.workItemKey ?? null) : null;
+  const workItemProvider = props.workItemProvider ?? null;
+  const workItemKey = workItemProvider !== null ? (props.workItemKey ?? null) : null;
 
   if (issueNumber === null && prNumber === null && workItemKey === null) {
     return null;
@@ -86,7 +88,7 @@ export function WorktreeSourceControlBadges({
               ? () =>
                   props.onOpenLinkedItem?.({
                     kind: "workItem",
-                    provider: "jira",
+                    provider: workItemProvider ?? "jira",
                     key: workItemKey,
                   })
               : undefined

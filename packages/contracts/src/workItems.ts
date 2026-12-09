@@ -7,7 +7,7 @@ import {
   SourceControlProviderKind,
 } from "./sourceControl.ts";
 
-export const WorkItemProviderKind = Schema.Literals(["jira"]);
+export const WorkItemProviderKind = Schema.Literals(["jira", "linear"]);
 export type WorkItemProviderKind = typeof WorkItemProviderKind.Type;
 
 export const WorkItemState = Schema.Literals(["open", "in_progress", "done", "closed", "unknown"]);

@@ -36,6 +36,7 @@ import type {
   ThreadUsageLimit,
   ThreadPullRequestWatchShell,
   ThreadFollowUpQueueShell,
+  WorkItemProviderKind,
 } from "@ryco/contracts";
 import { DEFAULT_AGENT_TOKEN_MODE as CONTRACT_DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
 
@@ -422,7 +423,7 @@ export interface SidebarWorktreeSummary {
    */
   prTerminalAt?: string | null | undefined;
   issueState: "open" | "closed" | null;
-  workItemProvider: "jira" | null;
+  workItemProvider: WorkItemProviderKind | null;
   workItemKey: string | null;
   workItemTitle: string | null;
   workItemState: "open" | "in_progress" | "done" | "closed" | "unknown" | null;

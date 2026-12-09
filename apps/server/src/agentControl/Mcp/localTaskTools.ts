@@ -101,7 +101,7 @@ const linkSchema = {
       type: "object",
       properties: {
         kind: { const: "workItem" },
-        provider: { const: "jira" },
+        provider: { enum: ["jira", "linear"] },
         key: { type: "string", pattern: "^[A-Z][A-Z0-9_]*-\\d+$" },
         url: urlProperty,
         title: linkTitleProperty,

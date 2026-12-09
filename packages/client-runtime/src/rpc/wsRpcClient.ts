@@ -418,6 +418,17 @@ export interface WsRpcClient {
     readonly listTransitions: RpcUnaryMethod<typeof WS_METHODS.workItemsListTransitions>;
     readonly transition: RpcUnaryMethod<typeof WS_METHODS.workItemsTransition>;
   };
+  /** Every tracker a project has (its repository host, Jira, Linear), as one list. */
+  readonly issues: {
+    readonly list: RpcUnaryMethod<typeof WS_METHODS.issuesList>;
+    readonly get: RpcUnaryMethod<typeof WS_METHODS.issuesGet>;
+    readonly addComment: RpcUnaryMethod<typeof WS_METHODS.issuesAddComment>;
+  };
+  readonly linear: {
+    readonly getConnection: RpcUnaryMethod<typeof WS_METHODS.linearGetConnection>;
+    readonly saveApiKey: RpcUnaryMethod<typeof WS_METHODS.linearSaveApiKey>;
+    readonly removeApiKey: RpcUnaryMethod<typeof WS_METHODS.linearRemoveApiKey>;
+  };
   readonly chatAttachments: {
     readonly readChunk: RpcUnaryMethod<typeof WS_METHODS.chatAttachmentsReadChunk>;
     readonly createFileUpload: RpcUnaryMethod<typeof WS_METHODS.chatAttachmentsCreateFileUpload>;
@@ -1197,6 +1208,20 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.workItemsListTransitions](input)),
       transition: (input) =>
         transport.request((client) => client[WS_METHODS.workItemsTransition](input)),
+    },
+    issues: {
+      list: (input) => transport.request((client) => client[WS_METHODS.issuesList](input)),
+      get: (input) => transport.request((client) => client[WS_METHODS.issuesGet](input)),
+      addComment: (input) =>
+        transport.request((client) => client[WS_METHODS.issuesAddComment](input)),
+    },
+    linear: {
+      getConnection: (input) =>
+        transport.request((client) => client[WS_METHODS.linearGetConnection](input)),
+      saveApiKey: (input) =>
+        transport.request((client) => client[WS_METHODS.linearSaveApiKey](input)),
+      removeApiKey: (input) =>
+        transport.request((client) => client[WS_METHODS.linearRemoveApiKey](input)),
     },
     chatAttachments: {
       readChunk: (input) =>

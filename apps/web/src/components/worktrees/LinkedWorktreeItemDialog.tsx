@@ -1,5 +1,6 @@
-import type { EnvironmentId, ProjectId } from "@ryco/contracts";
+import type { EnvironmentId, ProjectId, WorkItemProviderKind } from "@ryco/contracts";
 import { useCallback, useState } from "react";
+import { IssueTrackerDetail } from "../issueTracker/IssueTrackerDetail";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { IssueDetail } from "../projectExplorer/IssueDetail";
 import { PullRequestDetail } from "../projectExplorer/PullRequestDetail";
@@ -8,7 +9,7 @@ import { WorkItemDetail } from "../projectExplorer/WorkItemDetail";
 export type LinkedWorktreeItem =
   | { kind: "pr"; number: number }
   | { kind: "issue"; number: number }
-  | { kind: "workItem"; provider: "jira"; key: string };
+  | { kind: "workItem"; provider: WorkItemProviderKind; key: string };
 
 export interface LinkedWorktreeItemDialogProps {
   open: boolean;
@@ -82,6 +83,15 @@ export function LinkedWorktreeItemDialog(props: LinkedWorktreeItemDialogProps) {
               onSelectPullRequest={handleSelectLinkedChangeRequest}
             />
           )
+        ) : item.kind === "workItem" && item.provider === "linear" ? (
+          // Linear is read through the issue tracker service; Jira keeps its richer detail.
+          <IssueTrackerDetail
+            className="min-h-0 flex-1"
+            environmentId={props.environmentId}
+            projectId={props.projectId}
+            issueRef={{ tracker: "linear", key: item.key }}
+            onClose={close}
+          />
         ) : item.kind === "workItem" ? (
           <WorkItemDetail
             environmentId={props.environmentId}

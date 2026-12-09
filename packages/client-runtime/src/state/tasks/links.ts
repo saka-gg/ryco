@@ -35,6 +35,10 @@ const JIRA_BROWSE_URL =
   /^https?:\/\/[^/\s]+\/(?:\S*\/)?browse\/([A-Za-z][A-Za-z0-9_]*-\d+)(?:[/?#].*)?$/;
 const JIRA_SELECTED_ISSUE = /[?&]selectedIssue=([A-Za-z][A-Za-z0-9_]*-\d+)(?:[&#]|$)/;
 const JIRA_KEY = /^[A-Za-z][A-Za-z0-9_]*-\d+$/;
+/** GitLab (gitlab.com or self-hosted) issue pages end in `/-/issues/N`. */
+const GITLAB_ISSUE_URL = /^https:\/\/[^/\s]+\/[^\s]+\/-\/issues\/(\d+)(?:[/?#].*)?$/i;
+const LINEAR_ISSUE_URL =
+  /^https:\/\/linear\.app\/[^/\s]+\/issue\/([A-Za-z][A-Za-z0-9_]*-\d+)(?:[/?#].*)?$/i;
 // `git check-ref-format --branch`, minus the rules no one types by accident.
 const INVALID_BRANCH =
   // oxlint-disable-next-line no-control-regex -- control characters are exactly what git rejects
@@ -105,13 +109,18 @@ export function taskLinkFromSource(source: TaskLinkSource): LocalTaskLink | null
   }
 }
 
-/** A link from a pasted URL: a pull request, a GitHub issue, a Jira issue, else the URL itself. */
+/**
+ * A link from a pasted URL: a pull request, a GitHub or GitLab issue, a Linear
+ * or Jira issue, else the URL itself.
+ */
 function parseTaskLinkUrl(url: string): LocalTaskLink | null {
   if (url.length > MAX_URL_LENGTH) return null;
   const pr = parsePullRequestReferenceNumber(url);
   if (pr !== null) return { kind: "pr", number: pr, url };
-  const issue = positiveNumber(GITHUB_ISSUE_URL.exec(url)?.[1]);
+  const issue = positiveNumber(GITHUB_ISSUE_URL.exec(url)?.[1] ?? GITLAB_ISSUE_URL.exec(url)?.[1]);
   if (issue !== null) return { kind: "issue", number: issue, url };
+  const linearKey = workItemKey(LINEAR_ISSUE_URL.exec(url)?.[1]);
+  if (linearKey !== null) return { kind: "workItem", provider: "linear", key: linearKey, url };
   const key = workItemKey(JIRA_BROWSE_URL.exec(url)?.[1] ?? JIRA_SELECTED_ISSUE.exec(url)?.[1]);
   if (key !== null) return { kind: "workItem", provider: "jira", key, url };
   return { kind: "url", url };

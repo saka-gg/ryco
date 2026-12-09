@@ -1,6 +1,6 @@
 import type { ScopedProjectRef, ScopedThreadRef } from "@ryco/contracts";
 import { type EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts/base-schemas";
-import { WorkItemState } from "@ryco/contracts/work-items";
+import { WorkItemProviderKind, WorkItemState } from "@ryco/contracts/work-items";
 import {
   DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
@@ -246,7 +246,7 @@ const PersistedDraftWorktreeSource = Schema.Union([
   }),
   Schema.Struct({
     kind: Schema.Literal("workItem"),
-    provider: Schema.Literal("jira"),
+    provider: WorkItemProviderKind,
     key: Schema.String,
     title: Schema.String,
     state: Schema.optional(WorkItemState),

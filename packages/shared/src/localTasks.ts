@@ -44,7 +44,10 @@ export function aggregateLocalTaskStatus(
   return best;
 }
 
-const WORK_ITEM_PROVIDER_LABELS: Record<WorkItemProviderKind, string> = { jira: "Jira" };
+const WORK_ITEM_PROVIDER_LABELS: Record<WorkItemProviderKind, string> = {
+  jira: "Jira",
+  linear: "Linear",
+};
 
 export interface TaskStartPromptInput {
   readonly title: string;
