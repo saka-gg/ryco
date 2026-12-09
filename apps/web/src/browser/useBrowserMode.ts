@@ -4,7 +4,7 @@ import type { EnvironmentId, ServerConfig } from "@ryco/contracts";
 import { relayRoleOf, useNodeRole } from "../environments/nodeRole";
 import { getEnvironmentHttpBaseUrl, readEnvironmentConnection } from "../environments/runtime";
 import { useEnvironmentServerConfigSelector } from "../hooks/useChatsAvailability";
-import { type BrowserSide, resolveBrowserMode } from "./browserMode";
+import { type BrowserSide, resolveBrowserMode, resolvePreviewForwarding } from "./browserMode";
 
 /** The node's tabs over a connection that can open their frame socket. */
 export type NodeBrowserViewerClient = WsRpcClient["nodeBrowser"] & {
@@ -18,6 +18,9 @@ const canStream = (
 // Module level, so unrelated config pushes never re-render.
 const selectNodeBrowserAvailable = (config: ServerConfig | null) =>
   config?.nodeBrowser?.available === true;
+const selectPreviewTunnel = (config: ServerConfig | null) => config?.previewTunnel === true;
+const selectPreviewPortForwarding = (config: ServerConfig | null) =>
+  config?.settings.previewPortForwarding === true;
 
 /**
  * Whether the environment is the desktop app's own backend, judged by exact
@@ -57,4 +60,23 @@ export function useBrowserMode(environmentId: EnvironmentId | null, side: Browse
   });
   // The connection's own object, so it stays the same across renders.
   return { ...resolved, nodeClient: canStream(client) ? client : null };
+}
+
+/**
+ * Whether this computer's own tabs show the environment's localhost through port forwards
+ * (`resolvePreviewForwarding`).
+ */
+export function usePreviewForwarding(environmentId: EnvironmentId | null) {
+  const nodeTunnel = useEnvironmentServerConfigSelector(environmentId, selectPreviewTunnel);
+  const nodeAllows = useEnvironmentServerConfigSelector(environmentId, selectPreviewPortForwarding);
+  const directConnection =
+    environmentId !== null &&
+    readEnvironmentConnection(environmentId)?.client.previewTunnel !== undefined;
+  return resolvePreviewForwarding({
+    desktopForwarding: Boolean(window.desktopBridge?.previewForward),
+    ownBackend: environmentId === null || isDesktopOwnBackend(environmentId),
+    nodeTunnel,
+    nodeAllows,
+    directConnection,
+  });
 }

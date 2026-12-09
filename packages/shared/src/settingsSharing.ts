@@ -47,6 +47,8 @@ export const SERVER_SETTING_SHARING = {
   agentDevicesEnabled: "device-only",
   deviceOnboardingCompleted: "device-only",
   deviceHosts: "device-only",
+  // Opens this machine's loopback ports to clients: each node decides for itself.
+  previewPortForwarding: "device-only",
   autoResumeLimitedThreads: "shareable",
   snoozeLimitedThreads: "shareable",
   promptSuggestions: "shareable",

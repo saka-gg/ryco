@@ -558,6 +558,60 @@ export function SimulatorSettings() {
   );
 }
 
+/**
+ * Preview port forwarding on the device: whether clients with terminal access may forward its
+ * localhost ports to their own machine (`@ryco/shared/previewTunnel`). A device page's Access tab.
+ */
+export function PreviewForwardingSettings() {
+  const settings = useSettings();
+  const { updateSettings } = useUpdateSettings();
+  const serverConfig = useServerConfig();
+  // An older node has no tunnel and would drop the key.
+  const supported = serverConfig?.previewTunnel === true;
+  const settingsTarget = useSettingsTarget();
+  const editingScope = useSettingsEditingScope();
+  const disabled = !supported || isNodeSettingsTargetReadOnly(editingScope, settingsTarget);
+  const nodeScopeLabel = useGeneralScopeLabels().node;
+  return (
+    <SettingsSection title="Previews" owner="node">
+      <SettingsRow
+        title="Forward preview ports"
+        description="Let the desktop app show this device's localhost dev servers on the computer you sit at. Only ports someone opens are forwarded, only to this device's own loopback, and only for sessions that can use its terminal. Off refuses new forwards and closes open ones."
+        owner="node"
+        scope={nodeScopeLabel}
+        status={
+          supported
+            ? undefined
+            : "This node does not support port forwarding. Update the node to change this."
+        }
+        resetAction={
+          !disabled &&
+          settings.previewPortForwarding !== DEFAULT_UNIFIED_SETTINGS.previewPortForwarding ? (
+            <SettingResetButton
+              label="forward preview ports"
+              onClick={() =>
+                updateSettings({
+                  previewPortForwarding: DEFAULT_UNIFIED_SETTINGS.previewPortForwarding,
+                })
+              }
+            />
+          ) : null
+        }
+        control={
+          <Switch
+            checked={supported && settings.previewPortForwarding}
+            disabled={disabled}
+            onCheckedChange={(checked) =>
+              updateSettings({ previewPortForwarding: Boolean(checked) })
+            }
+            aria-label="Forward preview ports"
+          />
+        }
+      />
+    </SettingsSection>
+  );
+}
+
 /** New threads and worktree defaults stored on the device. Projects & worktrees on the settings page. */
 export function ProjectsAndThreadsSettings() {
   const isPhoneTier = usePresentationTier() === "phone";

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { type BrowserModeInput, resolveBrowserMode } from "./browserMode";
+import {
+  type BrowserModeInput,
+  type PreviewForwardingInput,
+  resolveBrowserMode,
+  resolvePreviewForwarding,
+} from "./browserMode";
 
 const web: BrowserModeInput = {
   nativeBrowser: false,
@@ -50,5 +55,33 @@ describe("the Browser panel's browser", () => {
       mode: "native",
       choice: false,
     });
+  });
+});
+
+describe("resolvePreviewForwarding", () => {
+  const remote: PreviewForwardingInput = {
+    desktopForwarding: true,
+    ownBackend: false,
+    nodeTunnel: true,
+    nodeAllows: true,
+    directConnection: true,
+  };
+
+  it("forwards a remote environment's localhost over a direct connection", () => {
+    expect(resolvePreviewForwarding(remote)).toBe("forward");
+  });
+
+  it("has nothing to decide without desktop forwarding or for the desktop's own backend", () => {
+    expect(resolvePreviewForwarding({ ...remote, desktopForwarding: false })).toBeNull();
+    expect(resolvePreviewForwarding({ ...remote, ownBackend: true })).toBeNull();
+  });
+
+  it("says when the node turned it off", () => {
+    expect(resolvePreviewForwarding({ ...remote, nodeAllows: false })).toBe("off");
+  });
+
+  it("is unsupported over a Hub relay or on a node without the tunnel", () => {
+    expect(resolvePreviewForwarding({ ...remote, directConnection: false })).toBe("unsupported");
+    expect(resolvePreviewForwarding({ ...remote, nodeTunnel: false })).toBe("unsupported");
   });
 });

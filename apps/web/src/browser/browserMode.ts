@@ -49,3 +49,32 @@ export function resolveBrowserMode(input: BrowserModeInput): {
   }
   return { mode: nodeTabs ? "node" : "iframe", choice: false };
 }
+
+/**
+ * Whether the desktop app's own tabs show a remote environment's localhost (`forward`), through
+ * port forwards it opens on the node's preview tunnel (`@ryco/shared/previewTunnel`):
+ * - `null`: nothing to decide. No desktop forwarding, or the environment is the desktop's own
+ *   backend, whose localhost is this computer's anyway.
+ * - `unsupported`: the node predates the tunnel, or the connection cannot carry it (a Hub
+ *   relay carries RPC only). Localhost in these tabs is this computer's.
+ * - `off`: the node's owner turned forwarding off (`previewPortForwarding`).
+ */
+export type PreviewForwarding = "forward" | "off" | "unsupported";
+
+export interface PreviewForwardingInput {
+  /** The desktop shell can forward ports (`desktopBridge.previewForward`). */
+  readonly desktopForwarding: boolean;
+  readonly ownBackend: boolean;
+  /** The node serves the tunnel (`ServerConfig.previewTunnel`). */
+  readonly nodeTunnel: boolean;
+  /** The node's `previewPortForwarding`. */
+  readonly nodeAllows: boolean;
+  /** The connection mints tunnel URLs (`WsRpcClient.previewTunnel`): a direct one. */
+  readonly directConnection: boolean;
+}
+
+export function resolvePreviewForwarding(input: PreviewForwardingInput): PreviewForwarding | null {
+  if (!input.desktopForwarding || input.ownBackend) return null;
+  if (!input.nodeTunnel || !input.directConnection) return "unsupported";
+  return input.nodeAllows ? "forward" : "off";
+}

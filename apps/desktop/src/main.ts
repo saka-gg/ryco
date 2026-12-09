@@ -5446,6 +5446,8 @@ async function startDesktopComputerUse(): Promise<void> {
     registerComputerUseStackIpc = (runtime) => {
       stack.registerComputerUseIpc(runtime, () => mainWindow);
       stack.registerProjectBrowserIpc(runtime.embedded, () => mainWindow);
+      // Other environments' localhost in those tabs, through port forwards the tabs hold.
+      stack.registerPreviewForwardIpc(runtime.embedded, () => mainWindow);
     };
     computerUseRuntime = new stack.DesktopComputerUseRuntime({
       stateDir: STATE_DIR,

@@ -68,6 +68,7 @@ import { DeviceThreadLifecycleLive } from "./device/Layers/DeviceThreadLifecycle
 import { DeviceHostSettingsLive } from "./device/Layers/DeviceHostSettings.ts";
 import { deviceFrameRouteLayer } from "./device/deviceFrameRoute.ts";
 import { nodeBrowserFrameRouteLayer } from "./nodeBrowser/nodeBrowserRoute.ts";
+import { previewTunnelRouteLayer } from "./previewTunnel/previewTunnelRoute.ts";
 import { NodeBrowserLive } from "./nodeBrowser/NodeBrowser.ts";
 import {
   HubConnectorDeferredLive,
@@ -854,6 +855,7 @@ export const makeRoutesLayer = Layer.mergeAll(
   deviceWebsocketRpcRouteLayer,
   deviceFrameRouteLayer,
   nodeBrowserFrameRouteLayer,
+  previewTunnelRouteLayer,
   hubConnectorRoutesLayer,
   desktopLocalIntroductionRoutesLayer,
   desktopNativeNodeClaimRoutesLayer,

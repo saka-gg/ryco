@@ -922,6 +922,30 @@ export type DesktopQuitRunningChatsReport =
       readonly continueThreadsAfterRestart: boolean | null;
     };
 
+/** One forward of another environment's loopback port to this computer's `127.0.0.1`. */
+export interface DesktopPreviewForward {
+  readonly environmentId: string;
+  readonly remotePort: number;
+  readonly localPort: number;
+}
+
+/** A preview tab opened through a forward. */
+export interface DesktopPreviewForwardOpenResult {
+  readonly tab: string;
+  /** The address the tab loads: the same path on `localhost` at the forward's port. */
+  readonly url: string;
+  readonly forward: DesktopPreviewForward;
+}
+
+/**
+ * Mints a fresh preview tunnel URL (`@ryco/shared/previewTunnel`) for one connection, or `null`
+ * when the environment has no route that carries tunnels right now.
+ */
+export type DesktopPreviewTunnelResolver = (request: {
+  readonly environmentId: string;
+  readonly port: number;
+}) => Promise<string | null>;
+
 /** Answers Desktop main's questions before a quit. One per window; the last registration wins. */
 export interface DesktopQuitGuardResponder {
   readonly runningChats: () => DesktopQuitRunningChatsReport;
@@ -1039,6 +1063,29 @@ export interface DesktopBridge {
     discover(cwd?: string): Promise<readonly DiscoveredProjectSite[]>;
     onFocusAddress(listener: (tab: string) => void): () => void;
     onState(listener: (state: ProjectBrowserState) => void): () => void;
+  };
+  /**
+   * Shows another environment's localhost in this computer's own browser tabs, through a port
+   * forward the tab holds (`previewForward/ipc.ts`). Absent on shells without it.
+   */
+  previewForward?: {
+    /**
+     * Forwards the loopback port `url` names from the environment and opens `url` on the
+     * forward's local port: in `tab` when given, else as a new tab of `project`. The forward
+     * stops once no tab holds it. Rejects when the environment refuses the port.
+     */
+    open(input: {
+      environmentId: string;
+      url: string;
+      project: string;
+      tab?: string;
+    }): Promise<DesktopPreviewForwardOpenResult>;
+    list(): Promise<readonly DesktopPreviewForward[]>;
+    /** Stops every forward of the environment and closes what they carry. */
+    stopEnvironment(environmentId: string): Promise<void>;
+    onChange(listener: (forwards: readonly DesktopPreviewForward[]) => void): () => void;
+    /** Answers main's tunnel URL requests from this window. The last registration wins. */
+    registerTunnelResolver(resolver: DesktopPreviewTunnelResolver): () => void;
   };
   computerBeta?: {
     getHistory(input?: ComputerGetAuditHistoryInput): Promise<ComputerGetAuditHistoryResult>;
