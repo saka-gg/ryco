@@ -8,7 +8,6 @@ import {
   defaultInstanceIdForDriver,
   EnvironmentId,
   type DesktopBridge,
-  type DesktopUpdateChannel,
   type DesktopUpdateState,
   type LocalApi,
   ProviderDriverKind,

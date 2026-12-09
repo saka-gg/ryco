@@ -24,7 +24,6 @@ import {
   AgentControlRequestId,
   CommandId,
   EventId,
-  TerminalBusyError,
   USER_ACTION_HINT_ACTIVITY_KIND,
   USER_ACTION_HINTS_MAX_PER_REQUEST,
   USER_ACTION_REQUEST_MAX_PENDING_PER_THREAD,
@@ -374,8 +373,6 @@ function toPattern(value: string): RegExp {
     return new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
   }
 }
-
-const isBusyError = Schema.is(TerminalBusyError);
 
 const waitMs = (seconds: number | undefined, fallback: number) =>
   Math.round(Math.min(MAX_WAIT_SECONDS, Math.max(0, seconds ?? fallback)) * 1000);

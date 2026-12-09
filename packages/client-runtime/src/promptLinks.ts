@@ -11,7 +11,6 @@ import { isChatProject, type ProjectKindCarrier } from "@ryco/shared/projectKind
 import {
   parsePromptLinkPullRequest,
   promptLinkRepositoryKey,
-  promptLinkRepositoryName,
   type LinkedPrompt,
   type PromptLinkPullRequest,
   type PromptLinkRepository,

@@ -1,10 +1,4 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
-import type {
-  AgentControlProposalId,
-  AgentControlProposalView,
-  EnvironmentId,
-} from "@ryco/contracts";
-import type { AgentControlClientExecutionCheck } from "@ryco/client-runtime/state/agentControl";
 
 import type {
   AgentControlClientExecutionInput,

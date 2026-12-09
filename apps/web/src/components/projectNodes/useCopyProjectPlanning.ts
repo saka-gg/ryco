@@ -11,27 +11,17 @@
 import {
   judgeCopyDestination,
   nodePathBasename,
-  planProjectCopyOptions,
   projectCopySourceCanonicalKey,
   resolveCopyDestination,
   type CopyDestinationRequest,
   type CopyDestinationSuggestion,
-  type ProjectCopyChoices,
   type ProjectCopyJobRecord,
-  type ProjectCopyLegacyProject,
-  type ProjectCopyOptionsPlan,
   type ProjectCopyRunPlan,
   type ProjectCopySourceFacts,
-  type ProjectCopyTargetFacts,
   type ProjectCopyTransport,
 } from "@ryco/client-runtime/projectCopy";
 import { catalogPlatformOs, type NodeCatalogEntry } from "@ryco/client-runtime/state/nodes";
-import {
-  DEFAULT_PROJECT_METADATA_DIR,
-  type EnvironmentId,
-  type ScopedProjectRef,
-  type ServerConfig,
-} from "@ryco/contracts";
+import { type EnvironmentId, type ScopedProjectRef, type ServerConfig } from "@ryco/contracts";
 import type { NodePathHints, ProjectCheckRemoteAccessResult } from "@ryco/contracts/project-copy";
 import {
   copyExplicitDestinationPath,

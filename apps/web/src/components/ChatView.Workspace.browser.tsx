@@ -4,7 +4,6 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   TerminalBusyError,
-  type ThreadId,
   WS_METHODS,
 } from "@ryco/contracts";
 import { createModelCapabilities, createModelSelection } from "@ryco/shared/model";

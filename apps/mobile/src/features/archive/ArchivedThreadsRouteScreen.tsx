@@ -15,7 +15,6 @@ import { relativeTime } from "../../lib/time";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { openThread } from "../../navigation/openThread";
 import { useInboxSource } from "../home/useInboxSource";
-import { canChangeThreadsOn } from "../inbox/inboxModel";
 import { dispatchThreadListCommand } from "../threadList/threadListCommands";
 import {
   SwipeableScrollGateProvider,

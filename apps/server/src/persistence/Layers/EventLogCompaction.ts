@@ -66,7 +66,6 @@ import {
   EMPTY_COMPACTION_STATE,
   EventLogCompaction,
   type EventLogCompactionMode,
-  type EventLogCompactionPassOptions,
   type EventLogCompactionShape,
   type RetentionPassResult,
   type ThreadUsageReader,

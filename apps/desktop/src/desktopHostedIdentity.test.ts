@@ -4,7 +4,7 @@ import type { HostedHubApi } from "@ryco/client-runtime/authorization";
 import { HostedHubApiError } from "@ryco/client-runtime/authorization";
 import type { NativeE2eeEnrollmentRecovery } from "@ryco/client-runtime/authorization/e2ee";
 import type { NativeE2eePlatformService } from "@ryco/client-runtime/platform";
-import { derSignatureToRaw, encodeBase64Url } from "@ryco/client-runtime/relay";
+import { derSignatureToRaw } from "@ryco/client-runtime/relay";
 import {
   e2eeKeyFingerprint,
   e2eeSha256,

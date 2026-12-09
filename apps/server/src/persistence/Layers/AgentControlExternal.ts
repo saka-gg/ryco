@@ -33,7 +33,6 @@ const TaskDbRow = StoredAgentControlExternalTask;
 const AuditDbRow = AgentControlExternalAuditRecord;
 const IntegrationIdResult = Schema.Struct({ integrationId: AgentControlIntegrationId });
 const TaskIdResult = Schema.Struct({ taskId: AgentControlExternalTaskId });
-const ProposalIdResult = Schema.Struct({ proposalId: AgentControlProposalId });
 
 const toError =
   (sqlOperation: string, decodeOperation: string) =>

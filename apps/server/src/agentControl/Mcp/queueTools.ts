@@ -24,7 +24,7 @@ import {
   type TurnId,
 } from "@ryco/contracts";
 import type { extractThreadReferences } from "@ryco/shared/threadMentions";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option } from "effect";
 
 import type { OrchestrationEngineShape } from "../../orchestration/Services/OrchestrationEngine.ts";
 import type { ProjectionSnapshotQueryShape } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";

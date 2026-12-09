@@ -1,6 +1,5 @@
 import {
   AGENT_CONTROL_CAPABILITIES,
-  AgentControlExternalTaskId,
   AgentControlIntegrationId,
   AgentControlProposalId,
   AgentControlRequestId,

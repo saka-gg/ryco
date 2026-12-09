@@ -1,5 +1,5 @@
 import { IconGitFork } from "../../components/icons";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import type { DraftWorktreeSource } from "@ryco/client-runtime/state/composer";
 import { Modal, Pressable, ScrollView, TextInput, View } from "react-native";
 
