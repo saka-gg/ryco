@@ -1593,15 +1593,11 @@ export default function ChatView(props: ChatViewProps) {
   }, [draftThreadsByThreadKey, activeProjectRef]);
   const activeWorktreeSessionTabs = useStore((state) => {
     if (!activeProjectRef || !activeThread) return EMPTY_SESSION_TABS;
-    const serverThreads = selectSidebarThreadsForProjectRef(state, activeProjectRef);
-    const allThreads =
-      draftThreadSummariesForProject.length > 0
-        ? [...serverThreads, ...draftThreadSummariesForProject]
-        : serverThreads;
-    return sessionTabsSelector(allThreads, {
-      worktreeId: tabsWorktreeId ?? null,
-      worktreePath: tabsWorktreePath ?? null,
-    });
+    return sessionTabsSelector(
+      selectSidebarThreadsForProjectRef(state, activeProjectRef),
+      { worktreeId: tabsWorktreeId ?? null, worktreePath: tabsWorktreePath ?? null },
+      draftThreadSummariesForProject,
+    );
   });
   const activeSessionTabKey = activeThread
     ? scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id))
@@ -4024,6 +4020,21 @@ export default function ChatView(props: ChatViewProps) {
         return false;
       });
   }, [dispatchCapability.allowed, environmentId, serverThread]);
+
+  // Stable so `memo(ChatComposer)` holds when this (uncompiled) view re-renders.
+  const handleGoalBudgetChange = useCallback(
+    (tokenBudget: number | null) => dispatchThreadGoalUpdate({ tokenBudget }),
+    [dispatchThreadGoalUpdate],
+  );
+  const goalSynchronizationAction = serverThread?.goal?.synchronization?.action;
+  const goalStatus = serverThread?.goal?.status;
+  const handleRetryGoal = useCallback(() => {
+    if (goalSynchronizationAction === "clear") void handleClearGoal();
+    else
+      void dispatchThreadGoalUpdate({
+        startTurn: goalStatus === "active" && phase !== "running",
+      });
+  }, [dispatchThreadGoalUpdate, goalStatus, goalSynchronizationAction, handleClearGoal, phase]);
 
   // Scroll helpers — LegendList handles auto-scroll via maintainScrollAtEnd.
   // Explicit pins (the pill, the composer resizing, a send) are verified against the
@@ -8076,15 +8087,8 @@ export default function ChatView(props: ChatViewProps) {
                     scheduleComposerFocus={scheduleComposerFocus}
                     setThreadError={setThreadError}
                     onExpandImage={onExpandTimelineImage}
-                    onGoalBudgetChange={(tokenBudget) => dispatchThreadGoalUpdate({ tokenBudget })}
-                    onRetryGoal={() => {
-                      if (serverThread?.goal?.synchronization?.action === "clear")
-                        void handleClearGoal();
-                      else
-                        void dispatchThreadGoalUpdate({
-                          startTurn: serverThread?.goal?.status === "active" && phase !== "running",
-                        });
-                    }}
+                    onGoalBudgetChange={handleGoalBudgetChange}
+                    onRetryGoal={handleRetryGoal}
                     onEditGoal={handleEditGoal}
                     onGoalStatusChange={handleGoalStatusChange}
                     onClearGoal={handleClearGoal}

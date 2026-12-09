@@ -258,6 +258,9 @@ export function BranchToolbarBranchSelector({
     environmentId,
     cwd: branchCwd,
     query: deferredTrimmedBranchQuery,
+    // Closed, the toolbar only shows the prefetched list (its current branch comes
+    // from git status): polling it every minute on every open thread is idle work.
+    live: isBranchMenuOpen,
   });
   const currentGitBranch =
     branchStatusQuery.data?.refName ?? refs.find((refName) => refName.current)?.name ?? null;

@@ -31,13 +31,22 @@ export function mergeThreadMessageSearchOccurrences(
   return [...loadedThreadMessageSearchOccurrences, ...unloadedOccurrences];
 }
 
-/** The open search's occurrences per message; none while the search is closed. */
+const NO_THREAD_MESSAGE_SEARCH_OCCURRENCES: ReadonlyMap<
+  MessageId,
+  ReadonlyArray<ThreadMessageSearchOccurrence>
+> = new Map();
+
+/**
+ * The open search's occurrences per message; none while the search is closed.
+ * No occurrences is one shared map: the timeline's stable context holds it, and
+ * a new empty map on every thread update would re-render every mounted row.
+ */
 export function groupThreadMessageSearchOccurrences(
   threadMessageSearchOccurrences: ReadonlyArray<ThreadMessageSearchOccurrence>,
   threadMessageSearchOpen: boolean,
-) {
-  if (!threadMessageSearchOpen) {
-    return new Map<MessageId, ReadonlyArray<ThreadMessageSearchOccurrence>>();
+): ReadonlyMap<MessageId, ReadonlyArray<ThreadMessageSearchOccurrence>> {
+  if (!threadMessageSearchOpen || threadMessageSearchOccurrences.length === 0) {
+    return NO_THREAD_MESSAGE_SEARCH_OCCURRENCES;
   }
 
   const byMessageId = new Map<MessageId, ThreadMessageSearchOccurrence[]>();

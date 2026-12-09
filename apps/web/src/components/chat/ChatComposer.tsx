@@ -183,6 +183,7 @@ import {
   terminalContextIdListsEqual,
 } from "./ChatComposer.helpers";
 import type { ChatComposerHandle, ChatComposerProps } from "./ChatComposer.types";
+import { usePerfMark } from "../../perf/tabSwitchInstrumentation";
 import { useSetPromptFromTraits } from "./useSetPromptFromTraits";
 
 export type { ChatComposerHandle, ChatComposerProps, ComposerIntent } from "./ChatComposer.types";
@@ -193,6 +194,7 @@ export type { ChatComposerHandle, ChatComposerProps, ComposerIntent } from "./Ch
 
 export const ChatComposer = memo(
   forwardRef<ChatComposerHandle, ChatComposerProps>(function ChatComposer(props, ref) {
+    usePerfMark("ChatComposer");
     const {
       onComposerIntent,
       composerDraftTarget,

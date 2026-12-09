@@ -13,7 +13,6 @@ import {
   type TimelineEntry,
   type WorkLogEntry,
 } from "../../session-logic";
-import { emptyAgentPanelModel } from "../../threadWorkspaceViewModel";
 import { type ChatAttachment, type TurnDiffSummary } from "../../types";
 import {
   buildTimelineStableState,
@@ -2448,7 +2447,6 @@ describe("timeline context split", () => {
     "isWorking",
     "isRevertingCheckpoint",
     "openDiffTurnId",
-    "agentPanelModel",
   ];
   const STABLE_KEYS = [
     "timestampFormat",
@@ -2480,7 +2478,6 @@ describe("timeline context split", () => {
       isWorking: true,
       isRevertingCheckpoint: false,
       openDiffTurnId: null,
-      agentPanelModel: emptyAgentPanelModel(),
       timestampFormat: "locale",
       routeThreadKey: "environment-local:thread-1",
       markdownCwd: "/repo",
