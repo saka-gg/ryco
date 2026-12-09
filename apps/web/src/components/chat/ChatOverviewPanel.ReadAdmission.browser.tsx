@@ -44,6 +44,12 @@ vi.mock("~/environments/runtime", () => ({
   useSavedEnvironmentRegistryStore: (select: (state: unknown) => unknown) => select({ byId: {} }),
   useSavedEnvironmentRuntimeStore: (select: (state: unknown) => unknown) => select({ byId: {} }),
   getPrimaryEnvironmentConnection: () => null,
+  // The servers binding reads the Browser panel's mode, which reaches the
+  // desktop workspace module and its connection calls.
+  connectPrimaryEnvironment: vi.fn(),
+  connectDesktopWorkspaceEnvironment: vi.fn(),
+  disconnectPrimaryEnvironment: vi.fn(),
+  disconnectSavedEnvironment: vi.fn(),
   requireEnvironmentConnection: () => ({
     client: { sourceControl: { getChangeRequestDetail: getDetail } },
   }),
