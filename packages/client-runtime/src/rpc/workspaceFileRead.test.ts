@@ -111,6 +111,16 @@ describe("readWorkspaceFileBytes", () => {
   });
 });
 
+/**
+ * Byte equality reported as the first differing offset. `toEqual` walks a
+ * typed array element by element and took about 6 s per 4 MiB comparison.
+ */
+function expectSameBytes(actual: Uint8Array, expected: Uint8Array): void {
+  expect(actual.byteLength).toBe(expected.byteLength);
+  const firstDifference = actual.findIndex((byte, index) => byte !== expected[index]);
+  expect(firstDifference).toBe(-1);
+}
+
 describe("readWorkspaceFileBytes in flight and cached (D7)", () => {
   /** A 4 MiB image served by a node with one round trip of latency per request. */
   function imageNode(fingerprint = FINGERPRINT, answersUnchanged = true) {
@@ -165,7 +175,7 @@ describe("readWorkspaceFileBytes in flight and cached (D7)", () => {
     const read = () =>
       readWorkspaceFileBytes({ reference, readChunk: node.readChunk, cacheScope: "env-a" });
     const first = await read();
-    expect(first.bytes).toEqual(node.file);
+    expectSameBytes(first.bytes, node.file);
     const opened = node.stats();
     // 16 chunks: the first alone, then 15 three at a time (6 round trips instead of 16).
     expect(opened.requests).toBe(16);
@@ -173,7 +183,7 @@ describe("readWorkspaceFileBytes in flight and cached (D7)", () => {
     expect(opened.roundTrips).toBe(6);
 
     const again = await read();
-    expect(again.bytes).toEqual(node.file);
+    expectSameBytes(again.bytes, node.file);
     expect(again.bytes).not.toBe(first.bytes);
     const reopened = node.stats();
     expect(reopened.requests - opened.requests).toBe(1);

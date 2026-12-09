@@ -32,7 +32,6 @@
         "@ryco/tailscale": "workspace:*",
         "@types/node": "catalog:",
         "@types/ws": "catalog:",
-        "effect-acp": "workspace:*",
         "electron-builder": "26.15.3",
         "electron-builder-squirrel-windows": "26.15.3",
         "tsdown": "catalog:",

@@ -15,7 +15,6 @@ import { DESKTOP_BACKEND_FATAL_EXIT_CODE } from "@ryco/shared/desktopResourceTel
 import { writeDesktopLifecycleFrame } from "./desktopLifecycle.ts";
 
 export const FATAL_STARTUP_EXIT_CODE = DESKTOP_BACKEND_FATAL_EXIT_CODE;
-export const DEFAULT_FAILURE_EXIT_CODE = 1;
 
 export type FatalStartupErrorCode =
   | "database-schema-newer"

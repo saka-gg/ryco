@@ -48,12 +48,6 @@ export interface UserActionRequestView {
 
 export type UserActionRequestActivity = PendingThreadRequestActivity;
 
-export function isUserActionRequestActivityKind(kind: string): boolean {
-  return (
-    kind === USER_ACTION_REQUESTED_ACTIVITY_KIND || kind === USER_ACTION_RESOLVED_ACTIVITY_KIND
-  );
-}
-
 // Built on first use, like every guard of a lazily read payload.
 let guards:
   | {

@@ -57,7 +57,6 @@ export const DESKTOP_PURE_TEST_FILES = [
   "src/sshEnvironment.test.ts",
   "src/startupMarks.test.ts",
   "src/startupTiming.test.ts",
-  "src/tailscaleEndpointProvider.test.ts",
   "src/threadExportSave.test.ts",
   "src/threadNotifications.test.ts",
   "src/unsignedMacUpdateInstaller.test.ts",

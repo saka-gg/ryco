@@ -77,7 +77,7 @@ import {
  * ceiling, as qualified in the "Hosted Web warm set qualification (measured)"
  * section of docs/relay-capacity-assessment-3b.md. Concurrent full-PNG browser
  * streams stay bounded by the one sampling preview a tab may hold at a time
- * (`hostedPreviewLease.ts`). Raising this constant beyond the unified ceiling
+ * (client-runtime `state/device/previewLease.ts`). Raising this constant beyond the unified ceiling
  * is refused by the demand state; lowering it needs no new measurement.
  */
 export const MAX_HOSTED_WEB_CONNECTIONS = 3;

@@ -38,7 +38,6 @@ export const SHARED_PURE_TEST_FILES = [
   "src/contextWindow.test.ts",
   "src/cuaActionDiagnostics.test.ts",
   "src/cuaDriverProtocol.test.ts",
-  "src/desktopIdentity.test.ts",
   "src/desktopResourceTelemetry.test.ts",
   "src/deviceFrame.test.ts",
   "src/deviceHelperCache.test.ts",

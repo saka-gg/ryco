@@ -13,7 +13,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../../config.ts";
 import {
   AgentControlExternalRepository,
-  type AgentControlExternalAuditRecord,
   type StoredAgentControlExternalIntegration,
 } from "../../persistence/Services/AgentControlExternal.ts";
 import { AgentControlExternalIntegrationError } from "../Errors.ts";

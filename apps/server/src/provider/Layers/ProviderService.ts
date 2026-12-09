@@ -149,7 +149,20 @@ const DEFAULT_MAX_CONCURRENT_PROVIDER_STARTS_PER_INSTANCE = 4;
 const DEFAULT_MAX_PENDING_PROVIDER_STARTS_PER_INSTANCE = 64;
 /** Provider runtime events kept for `readRecentEventSummaries` (Agent Control diagnostics). */
 const RECENT_RUNTIME_EVENT_LIMIT = 500;
-const DEFAULT_STALE_SESSION_STOP_TIMEOUT_MS = 2_000;
+/**
+ * How long a send waits for the runtime it replaces to stop. A provider stop ends only when its
+ * process has exited, and a provider may take a while to exit gracefully: `codex app-server`
+ * gives its stdio MCP servers 2 s to exit before it does, so a 2 s budget failed every Codex
+ * replacement (Agent Control turned on, a model or mode that needs a restart) for users with
+ * one slow MCP server.
+ */
+export const DEFAULT_STALE_SESSION_STOP_TIMEOUT_MS = 5_000;
+/**
+ * A stop that missed its deadline keeps running this long before it is interrupted. Interrupting
+ * a provider stop mid-teardown skips the finalizers it has not reached yet, among them the one
+ * that kills the provider's process, which then outlives its session.
+ */
+const ABANDONED_STOP_GRACE_MS = 30_000;
 /** Project skills and commands change rarely; a stale list is refreshed behind the reader. */
 const PROJECT_COMMANDS_FRESH_MS = 5 * 60_000;
 /** A Claude probe boots the CLI in the directory; a hung one must not hold the composer. */
@@ -987,7 +1000,11 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     // Detached: the deadline holds even when the adapter stop cannot be interrupted.
     const stopped = yield* runDetachedWithDeadlineOption(
       exact.adapter.stopSession(binding.threadId),
-      { scope: serviceScope, timeoutMs: staleSessionStopTimeoutMs },
+      {
+        scope: serviceScope,
+        timeoutMs: staleSessionStopTimeoutMs,
+        abandonGraceMs: ABANDONED_STOP_GRACE_MS,
+      },
     ).pipe(Effect.onError(() => (queueOnTimeout ? rememberStaleBinding(binding) : Effect.void)));
     if (Option.isNone(stopped)) {
       if (queueOnTimeout) {

@@ -10,8 +10,6 @@ export const WEB_PERF_BUDGETS = {
   nodeSwitchContentMs: 200,
 } as const satisfies Record<string, number>;
 
-export type WebPerfBudgetKey = keyof typeof WEB_PERF_BUDGETS;
-
 export interface PerfBudgetEvaluation {
   readonly measureName: string;
   readonly durationMs: number;

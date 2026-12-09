@@ -45,7 +45,6 @@ import { Effect, Equal, Exit, PubSub, Ref, Schema, Scope, Stream } from "effect"
 import * as Semaphore from "effect/Semaphore";
 
 import { trackStartupPhase } from "../../startupStallMonitor.ts";
-import { resolveInstanceEnabled } from "../providerInstanceConfig.ts";
 import { buildUnavailableProviderSnapshot } from "../unavailableProviderSnapshot.ts";
 import type {
   ConfiguredProviderIdentity,

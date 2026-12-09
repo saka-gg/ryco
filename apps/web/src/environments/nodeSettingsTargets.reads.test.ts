@@ -20,14 +20,14 @@ const state = vi.hoisted(() => ({
   updateEnvironmentServerSettings: vi.fn(),
 }));
 
-vi.mock("../../env", () => ({ isElectron: false, isHostedHubMode: () => state.hosted }));
-vi.mock("../../environments/primary", () => ({
+vi.mock("../env", () => ({ isElectron: false, isHostedHubMode: () => state.hosted }));
+vi.mock("./primary", () => ({
   fetchSessionState: async () => ({ authenticated: true, role: "owner" }),
   getPrimaryKnownEnvironment: () =>
     state.primaryEnvironmentId === null ? null : { environmentId: state.primaryEnvironmentId },
   usePrimaryEnvironmentDescriptor: () => null,
 }));
-vi.mock("../../environments/runtime", () => ({
+vi.mock("./runtime", () => ({
   readEnvironmentConnection: (environmentId: string) =>
     state.connected.has(environmentId) ? {} : null,
   subscribeEnvironmentConnections: () => () => undefined,
@@ -35,19 +35,19 @@ vi.mock("../../environments/runtime", () => ({
   useSavedEnvironmentRegistryStore: () => ({}),
   useSavedEnvironmentRuntimeStore: { getState: () => ({ byId: state.saved }) },
 }));
-vi.mock("../../hostedHub/capabilities", () => ({
+vi.mock("../hostedHub/capabilities", () => ({
   readHostedRpcCapability: (_method: string, environmentId: string) => ({
     allowed: state.hostedWritable.has(environmentId),
   }),
 }));
-vi.mock("../../hostedHub/state", () => ({
+vi.mock("../hostedHub/state", () => ({
   useHostedHubStore: { getState: () => ({ nodes: [] }) },
 }));
-vi.mock("../../platform/desktopWorkspace", () => ({
+vi.mock("../platform/desktopWorkspace", () => ({
   readDesktopWorkspaceState: () => ({ machines: state.machines }),
   useDesktopWorkspaceState: () => ({ machines: state.machines, localEnvironmentId: null }),
 }));
-vi.mock("../../rpc/serverState", () => ({ getServerConfig: () => null }));
+vi.mock("../rpc/serverState", () => ({ getServerConfig: () => null }));
 vi.mock("@ryco/client-runtime/rpc", () => ({
   getWsConnectionStatusForEnvironment: (environmentId: string) => ({
     phase: state.connected.has(environmentId) ? "connected" : "disconnected",

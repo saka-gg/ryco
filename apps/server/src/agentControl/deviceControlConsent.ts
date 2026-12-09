@@ -8,11 +8,8 @@
  * @module agentControl/deviceControlConsent
  */
 import {
-  TASK_CONSENT_MAX_ATTEMPTS,
-  TASK_CONSENT_MAX_THREADS,
   TaskConsents,
   taskConsentRequestId,
-  taskConsentStateFor,
   type TaskConsentEntry,
   type TaskConsentKey,
   type TaskConsentOutcome,
@@ -26,10 +23,6 @@ export interface DeviceConsentKey extends TaskConsentKey {
 export type DeviceConsentOutcome = TaskConsentOutcome;
 export type DeviceConsentEntry = TaskConsentEntry<DeviceConsentKey>;
 export type DeviceConsentState = TaskConsentState;
-
-export const DEVICE_CONSENT_MAX_ATTEMPTS = TASK_CONSENT_MAX_ATTEMPTS;
-export const DEVICE_CONSENT_MAX_THREADS = TASK_CONSENT_MAX_THREADS;
-export const deviceConsentStateFor = taskConsentStateFor;
 
 export class DeviceControlConsents extends TaskConsents<DeviceConsentKey> {
   constructor() {

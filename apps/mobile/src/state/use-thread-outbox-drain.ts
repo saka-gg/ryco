@@ -216,12 +216,20 @@ export function runOutboxDrain(): void {
  * because its thread was mid-turn (§3-14) must be delivered when that thread
  * SETTLES (latestTurn no longer running / pending cleared), not only on the next
  * socket reconnect. Returns an unsubscribe. Exported for testing; the debounce
- * coalesces the store's per-event notifications.
+ * coalesces the store's per-event notifications. A change while the outbox is
+ * empty schedules nothing: the store changes every frame while a reply streams,
+ * and a pass over an empty outbox has nothing to deliver. Whether it holds
+ * messages is read at each change, so the first change after a message is
+ * queued schedules the drain, as before.
  */
-export function subscribeOutboxSettleDrain(runDrain: () => void, debounceMs = 50): () => void {
+export function subscribeOutboxSettleDrain(
+  runDrain: () => void,
+  debounceMs = 50,
+  hasMessages: () => boolean = () => listThreadOutboxMessages().length > 0,
+): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const unsubscribe = useStore.subscribe(() => {
-    if (timer !== null) return;
+    if (timer !== null || !hasMessages()) return;
     timer = setTimeout(() => {
       timer = null;
       runDrain();

@@ -39,4 +39,18 @@ describe("home summary stabilizer", () => {
     const again = row("t1", "2026-11-10T10:00:05.000Z");
     expect(stabilize([again, b])[0]).toBe(again);
   });
+
+  it("returns its previous result for the same rows, and for rows it keeps", () => {
+    const stabilize = createHomeSummaryStabilizer(30_000);
+    const rows = [row("t1", "2026-11-10T10:00:00.000Z"), row("t2", "2026-11-10T10:00:00.000Z")];
+    const first = stabilize(rows);
+    // A store change that left the summaries alone: the shared selector's same array.
+    expect(stabilize(rows)).toBe(first);
+    // A streamed delta that moved only an `updatedAt`: every row kept, so the same array.
+    expect(stabilize([rows[0]!, row("t2", "2026-11-10T10:00:04.000Z")])).toBe(first);
+    const renamed = row("t2", "2026-11-10T10:00:05.000Z", { title: "Renamed" });
+    const next = stabilize([rows[0]!, renamed]);
+    expect(next).not.toBe(first);
+    expect(next).toEqual([rows[0], renamed]);
+  });
 });

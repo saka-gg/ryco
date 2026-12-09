@@ -4,7 +4,7 @@ import { useMemo, useState, type Ref } from "react";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 
 import { useThreadTimeline } from "../../state/threadTimeline";
-import { buildThreadTimelineRows } from "./threadActivityFold";
+import { buildThreadTimelineRows, createThreadTimelineRowKeeper } from "./threadActivityFold";
 import { useThreadStreamHaptics } from "./threadStreamHaptics";
 import {
   createThreadListRowAnnotator,
@@ -37,18 +37,23 @@ export function ThreadFeedList(props: {
     props.streamHapticsEnabled,
   );
   const timeline = built?.timeline;
+  // Keeps each row's object while it shows the same thing, so a streamed delta re-renders the
+  // streaming reply's row alone, not every row on screen.
+  const [keepRows] = useState(createThreadTimelineRowKeeper);
   const timelineRows = useMemo(
     () =>
-      buildThreadTimelineRows({
-        entries: timeline ?? [],
-        runningTurnId,
-        expandedFoldIds,
-        // Running folds deliberately use a stable "Working…" label. Sampling
-        // the clock only when the timeline changes avoids rebuilding the whole
-        // virtualized list every second for a duration that is not displayed.
-        now: new Date().toISOString(),
-      }),
-    [timeline, expandedFoldIds, runningTurnId],
+      keepRows(
+        buildThreadTimelineRows({
+          entries: timeline ?? [],
+          runningTurnId,
+          expandedFoldIds,
+          // Running folds deliberately use a stable "Working…" label. Sampling
+          // the clock only when the timeline changes avoids rebuilding the whole
+          // virtualized list every second for a duration that is not displayed.
+          now: new Date().toISOString(),
+        }),
+      ),
+    [keepRows, timeline, expandedFoldIds, runningTurnId],
   );
   // Keeps each row's object while its content and flags are unchanged, so rows skip renders.
   const [annotateRows] = useState(createThreadListRowAnnotator);

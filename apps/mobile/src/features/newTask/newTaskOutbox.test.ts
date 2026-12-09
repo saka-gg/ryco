@@ -27,7 +27,11 @@ import {
   type NewTaskLaunchDraft,
 } from "./newTaskLaunch";
 import { buildWaitingTaskRows } from "./newTaskLaunchStore";
-import { createNewTaskOutboxPersistence, drainNewTaskOutbox } from "./newTaskOutbox";
+import {
+  createNewTaskOutboxPersistence,
+  drainNewTaskOutbox,
+  hasDrainableNewTaskLaunch,
+} from "./newTaskOutbox";
 
 const STORAGE_KEY = "ryco.newTaskOutbox.v1";
 const away = EnvironmentId.make("environment-away");
@@ -140,6 +144,21 @@ describe("New Task outbox", () => {
     });
     // Nothing was sent, so the draft can come back as it was.
     expect(readNewTaskLaunchDraftForEdit(key)?.prompt).toBe("Task a");
+  });
+
+  it("has a launch for the drain only while one is queued or failed", async () => {
+    expect(hasDrainableNewTaskLaunch()).toBe(false);
+    const key = queue(away, "a", "2026-10-30T08:00:00.000Z");
+    expect(hasDrainableNewTaskLaunch()).toBe(true);
+    const remote = node();
+    drainNewTaskOutbox({
+      isEnvironmentReady: () => true,
+      depsFor: () => remote.deps,
+      isThreadStarted: () => false,
+    });
+    await settle();
+    expect(readNewTaskLaunch(key)?.status).toBe("started");
+    expect(hasDrainableNewTaskLaunch()).toBe(false);
   });
 
   it("starts queued tasks only on a machine that is live, under the ids they were written with", async () => {

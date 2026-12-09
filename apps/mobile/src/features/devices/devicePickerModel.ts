@@ -22,7 +22,6 @@ import {
 import type {
   DeviceAttachPhase,
   DeviceAvailability,
-  DeviceBootResult,
   DeviceDescriptor,
   DeviceHostSummary,
   DeviceInstallAppInput,
@@ -34,7 +33,6 @@ import type {
   DeviceUdid,
   ThreadDeviceAttachment,
   ThreadDeviceState,
-  ThreadId,
 } from "@ryco/contracts";
 
 import { errorMessageOr } from "../../lib/errorMessage";

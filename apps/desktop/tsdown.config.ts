@@ -28,7 +28,7 @@ export default defineConfig([
     },
     clean: true,
     deps: {
-      alwaysBundle: (id) => id.startsWith("@ryco/") || id.startsWith("effect-acp"),
+      alwaysBundle: (id) => id.startsWith("@ryco/"),
     },
   },
   {

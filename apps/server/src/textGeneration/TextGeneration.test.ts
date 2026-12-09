@@ -148,6 +148,25 @@ describe("makeTextGenerationFromRegistry", () => {
     }),
   );
 
+  it.effect("refuses every operation on a disabled instance without calling it", () =>
+    Effect.gen(function* () {
+      const disabledId = ProviderInstanceId.make("codex_disabled");
+      // Every stub operation dies, so reaching the instance fails the test.
+      const tg = makeTextGenerationFromRegistry(
+        makeStubRegistry([makeStubInstance(disabledId, makeStubTextGeneration({}), false)]),
+      );
+      const calls = callEveryOperation(createModelSelection(disabledId, "gpt-5"));
+      for (const [operation, call] of Object.entries(calls)) {
+        const result = yield* call(tg).pipe(Effect.result);
+        expect(Result.isFailure(result), operation).toBe(true);
+        if (Result.isFailure(result)) {
+          expect(result.failure.operation).toBe(operation);
+          expect(isTextGenerationInstanceUnavailable(result.failure.detail), operation).toBe(true);
+        }
+      }
+    }),
+  );
+
   it.effect("fails with TextGenerationError when the instance is unknown", () =>
     Effect.gen(function* () {
       const tg = makeTextGenerationFromRegistry(makeStubRegistry([]));

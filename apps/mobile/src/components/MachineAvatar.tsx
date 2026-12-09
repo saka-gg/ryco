@@ -13,6 +13,7 @@ import Animated, {
 
 import type { MachineTone } from "../features/home/machinePickerModel";
 import { useThemeColor } from "../lib/useThemeColor";
+import { useScreenFocused } from "../navigation/useScreenFocused";
 import { type AppSymbolName, SymbolView } from "./AppSymbol";
 
 // The machine avatar of the approved machine-picker mockup ("Icon + name"): the machine
@@ -46,10 +47,16 @@ const AVATAR_PALETTE = {
   light: { avatar: "rgba(0,0,0,0.06)", icon: "#262626" },
 } as const;
 
-/** The machine's ring: steady, or pulsing amber while it connects. */
+/**
+ * The machine's ring: steady, or pulsing amber while it connects. The pulse animates layout (the
+ * ring's insets and border), a layout pass every frame, and a machine can read as connecting for
+ * a long time (a laptop asleep). The picker sits in every tab's header, so the pulse runs only on
+ * the focused screen: a background tab or a screen under a thread shows the ring steady.
+ */
 function ToneRing(props: { readonly tone: MachineTone; readonly size: number }) {
   const reduceMotion = useReducedMotion();
-  const pulsing = props.tone === "connecting" && !reduceMotion;
+  const focused = useScreenFocused();
+  const pulsing = props.tone === "connecting" && !reduceMotion && focused;
   const pulse = useSharedValue(0);
   const color = useSharedValue(RING_COLOR[props.tone]);
   useEffect(() => {

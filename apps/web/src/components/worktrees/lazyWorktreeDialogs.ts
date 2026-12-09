@@ -20,11 +20,6 @@ export const LazyWorkspacePullRequestsPopover = preloadableLazy(() =>
   import("./WorkspacePullRequestsPopover").then((module) => module.WorkspacePullRequestsPopover),
 );
 
-/** Pointer or focus intent toward a badge that opens the linked-item dialog. */
-export function preloadLinkedWorktreeItemDialog(): void {
-  void LazyLinkedWorktreeItemDialog.preload();
-}
-
 /** Pointer or focus intent toward a control that opens the pull requests popover. */
 export function preloadWorkspacePullRequestsPopover(): void {
   void LazyWorkspacePullRequestsPopover.preload();

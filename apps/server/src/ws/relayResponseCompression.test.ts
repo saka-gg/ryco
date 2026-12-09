@@ -266,6 +266,36 @@ describe("RelayResponseCompressor", () => {
     }
   });
 
+  it("compresses chunks of the node's own image previews, never of an original", async () => {
+    // Base64 of high-entropy bytes, as a WebP preview is: deflate wins back the base64 overhead.
+    let state = 7;
+    const bytes = Uint8Array.from({ length: 96 * 1024 }, () => {
+      state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return state >>> 23;
+    });
+    const dataBase64 = Buffer.from(bytes).toString("base64");
+    const read = (preview: boolean | undefined) =>
+      success("1", {
+        offset: 0,
+        totalBytes: bytes.length,
+        dataBase64,
+        ...(preview === undefined ? {} : { preview }),
+      });
+    const [preview] = await encode(
+      advertisedCompressor([WS_METHODS.chatAttachmentsReadChunk]),
+      read(true),
+    );
+    expect(isCompressedRelayPayload(preview!)).toBe(true);
+    expect(preview!.length).toBeLessThan(encoded(read(true)).length * 0.8);
+    expect(JSON.parse(new TextDecoder().decode(inflate(preview!)))).toEqual(read(true));
+    // The original (answered for a preview read, or asked for) stays as it is.
+    for (const original of [read(false), read(undefined)]) {
+      expect(
+        await encode(advertisedCompressor([WS_METHODS.chatAttachmentsReadChunk]), original),
+      ).toEqual([encoded(original)]);
+    }
+  });
+
   it("compresses thread windows with coarse padding, but never their failure", async () => {
     const compressor = advertisedCompressor([
       ORCHESTRATION_WS_METHODS.getThreadWindow,
@@ -362,6 +392,7 @@ describe("RelayResponseCompressor", () => {
         ORCHESTRATION_WS_METHODS.getThreadWindow,
         ORCHESTRATION_WS_METHODS.subscribeThreadWindow,
       ].toSorted(),
+      imagePreviews: [WS_METHODS.chatAttachmentsReadChunk],
     });
   });
 

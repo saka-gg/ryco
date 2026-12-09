@@ -94,4 +94,24 @@ describe("outbox settle-edge drain (MAJOR 4)", () => {
 
     vi.useRealTimers();
   });
+
+  it("schedules no drain for store changes while the outbox is empty", async () => {
+    vi.useFakeTimers();
+    const runDrain = vi.fn();
+    const unsubscribe = subscribeOutboxSettleDrain(runDrain, 50);
+    // One second of a streaming reply: the store changes every frame.
+    for (let frame = 0; frame < 60; frame += 1) {
+      useStore.setState((state) => ({ ...state }));
+      await vi.advanceTimersByTimeAsync(16);
+    }
+    expect(runDrain).not.toHaveBeenCalled();
+
+    // The first change after a message is queued drains it, as before.
+    enqueueThreadOutboxMessage(queued());
+    useStore.setState((state) => ({ ...state }));
+    await vi.advanceTimersByTimeAsync(60);
+    expect(runDrain).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    vi.useRealTimers();
+  });
 });

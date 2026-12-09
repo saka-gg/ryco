@@ -12,10 +12,6 @@ import { useWsConnectionOpenedCount } from "../../rpc/wsConnectionState";
 
 const reads = createEarlierArtifactReads();
 
-export function __resetEarlierThreadArtifactsForTests(): void {
-  reads.clear();
-}
-
 export interface EarlierThreadArtifacts {
   /** The artifact messages read further back so far. */
   readonly messages: ReadonlyArray<ThreadArtifactSource>;

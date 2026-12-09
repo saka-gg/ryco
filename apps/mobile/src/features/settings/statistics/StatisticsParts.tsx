@@ -293,26 +293,6 @@ export function MiniMetric(props: {
     </View>
   );
 }
-export function Metrics(props: { values: readonly [string, string][] }) {
-  return (
-    <View className="flex-row flex-wrap gap-y-4">
-      {props.values.map(([label, value]) => (
-        <View key={label} className="w-1/2 gap-1 pr-2">
-          <Text
-            className="text-2xl font-ryco-medium text-foreground"
-            selectable
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.65}
-          >
-            {value}
-          </Text>
-          <Note>{label}</Note>
-        </View>
-      ))}
-    </View>
-  );
-}
 export function Row(props: { label: string; value: string; detail?: string }) {
   return (
     <View className="flex-row items-center gap-3">

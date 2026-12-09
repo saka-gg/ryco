@@ -1,12 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  TrimmedNonEmptyString,
-  TurnId,
-} from "./baseSchemas.ts";
+import { EnvironmentId, ThreadId, TrimmedNonEmptyString, TurnId } from "./baseSchemas.ts";
 import { GitCommitOid } from "./git.ts";
 import { AgentTokenMode, ProviderInteractionMode } from "./orchestration.ts";
 import { ProviderDriverKind } from "./providerInstance.ts";

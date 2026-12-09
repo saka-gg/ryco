@@ -12,6 +12,7 @@ const workspaceRoot = path.resolve(__dirname, "../..");
 const escapedWorkspaceRoot = workspaceRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const mobileShikiRoot = path.dirname(require.resolve("shiki/package.json", { paths: [__dirname] }));
 const clientRuntimeSourceRoot = path.join(workspaceRoot, "packages/client-runtime/src");
+const mobileSourceRoot = path.join(__dirname, "src");
 const resolveShikiDependencyRoot = (packageName) => {
   const entryPath = require.resolve(packageName, { paths: [mobileShikiRoot] });
   let currentDir = path.dirname(entryPath);
@@ -82,6 +83,17 @@ config.resolver = {
     if (moduleName.startsWith("@ryco/") && context.isESMImport !== true) {
       return context.resolveRequest({ ...context, isESMImport: true }, moduleName, platform);
     }
+    // A `require()` in app source is a deferred import (lazy screens, the thread prewarm), so it
+    // resolves under the same `import` condition as the static imports of that package. Under
+    // `require`, a package with separate ESM and CommonJS builds is bundled twice
+    // (`@legendapp/list/react-native` was), and a warm-up evaluates the copy no screen renders.
+    if (
+      context.isESMImport !== true &&
+      context.originModulePath.startsWith(mobileSourceRoot) &&
+      !moduleName.startsWith(".")
+    ) {
+      return context.resolveRequest({ ...context, isESMImport: true }, moduleName, platform);
+    }
     return context.resolveRequest(context, moduleName, platform);
   },
   blockList: [
@@ -144,8 +156,9 @@ const finalConfig = withUniwindConfig(config, {
 
 // A release bundle may not ship an npm package the license manifest leaves out (one a
 // `buildOnlyDependencies` rule in third-party-licenses.config.json skipped by mistake, say):
-// production serialization fails and names it. Development bundles carry dev-only modules and
-// are not checked.
+// production serialization fails and names it. So does one that holds two builds of a module
+// (scripts/duplicateModuleBuilds.mts). Development bundles carry dev-only modules and are not
+// checked.
 const serializeBundle = finalConfig.serializer.customSerializer;
 if (typeof serializeBundle !== "function") {
   throw new Error("expo/metro-config no longer sets serializer.customSerializer; adapt the check.");
@@ -167,6 +180,15 @@ finalConfig.serializer = {
       if (unlisted.length > 0) {
         throw new Error(
           `The bundle includes npm packages the open source license manifest does not list: ${unlisted.join(", ")}. Remove the third-party-licenses.config.json rule that skips them.`,
+        );
+      }
+      const { findDuplicateModuleBuilds } = await import(
+        pathToFileURL(path.join(__dirname, "scripts", "duplicateModuleBuilds.mts")).href
+      );
+      const duplicates = findDuplicateModuleBuilds(graph.dependencies.keys());
+      if (duplicates.length > 0) {
+        throw new Error(
+          `The bundle includes two builds of the same module (one resolved under \`import\`, one under \`require\`): ${duplicates.map((files) => files.join(" + ")).join("; ")}. Import the package the same way everywhere.`,
         );
       }
     }

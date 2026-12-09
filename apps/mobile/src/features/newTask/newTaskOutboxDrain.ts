@@ -4,7 +4,11 @@ import { mobileKV } from "../../platform/kv";
 import { useStore } from "../../state/threadsRuntime";
 import { readThreadOutboxEnvironment } from "../../state/use-thread-outbox-drain";
 import { createNewTaskLaunchDeps, isNewTaskThreadStarted } from "./newTaskLaunchRuntime";
-import { createNewTaskOutboxPersistence, drainNewTaskOutbox } from "./newTaskOutbox";
+import {
+  createNewTaskOutboxPersistence,
+  drainNewTaskOutbox,
+  hasDrainableNewTaskLaunch,
+} from "./newTaskOutbox";
 
 const DRAIN_DEBOUNCE_MS = 50;
 
@@ -27,8 +31,10 @@ export function startNewTaskOutboxDrain(): () => void {
       isThreadStarted: isNewTaskThreadStarted,
     });
   };
+  // The store changes every frame while a reply streams; with no launch waiting there is nothing
+  // to start, and the first change after one is queued schedules the drain.
   const schedule = () => {
-    if (timer !== null) return;
+    if (timer !== null || !hasDrainableNewTaskLaunch()) return;
     timer = setTimeout(() => {
       timer = null;
       drain();

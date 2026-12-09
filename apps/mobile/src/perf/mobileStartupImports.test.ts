@@ -365,6 +365,31 @@ describe("mobile launch graph boundaries", () => {
     ).toEqual([]);
   });
 
+  it("renders the project copy notice without loading the copy manager", () => {
+    // The manager reads its stored copies with a synchronous SQLite read when it loads, and
+    // brings the shared manager and the project copy schemas; the root host rendered it.
+    const reachable = [...staticGraph(LAUNCH_ENTRY).keys()].map(display);
+    expect(reachable).toContain("apps/mobile/src/features/projectCopy/ProjectCopyRuntimeHost.tsx");
+    expect(reachable).toContain("apps/mobile/src/features/projectCopy/projectCopyNotice.ts");
+    expect(
+      chainsTo(LAUNCH_ENTRY, [
+        /^apps\/mobile\/src\/features\/projectCopy\/mobileCopyManager\.ts$/u,
+        /^packages\/client-runtime\/src\/projectCopy\/manager\.ts$/u,
+      ]),
+    ).toEqual([]);
+  });
+
+  it("clears the previous run's attachment files once the launch is idle", () => {
+    // The clear deletes a folder of up to 160 files synchronously and loads expo-file-system with
+    // the rpc barrel; at the first render it ran one microtask in. (The first write clears too.)
+    const bootstrap = read("runtime/bootstrap.ts");
+    const clear = bootstrap.indexOf("clearAttachmentFilesFromEarlierRuns()");
+    expect(clear).toBeGreaterThan(-1);
+    expect(bootstrap.lastIndexOf("runWhenIdle(() => {", clear)).toBeGreaterThan(
+      bootstrap.lastIndexOf("});", clear),
+    );
+  });
+
   it("loads the Live Activity only after idle, once its switch was turned on", () => {
     const reachable = [...staticGraph(LAUNCH_ENTRY).keys()].map(display);
     expect(reachable).toContain("apps/mobile/src/liveActivity/LiveActivityBridge.tsx");

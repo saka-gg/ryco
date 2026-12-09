@@ -57,17 +57,22 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     hydratePreferences();
   }, []);
 
-  const storedPreferences = usePreferences();
   const hydrated = useIsPreferencesHydrated();
+  // The stored preferences hold every app preference; this keeps its object while the four
+  // appearance values stay, so a change to another preference (or hydration that keeps them)
+  // neither renders the consumers nor re-applies the text scale.
+  const { baseFontSize, terminalFontSize, codeFontSize, codeWordBreak } =
+    resolveAppearancePreferences(usePreferences());
   const preferences = useMemo(
-    () => resolveAppearancePreferences(storedPreferences),
-    [storedPreferences],
+    (): AppearancePreferences => ({ baseFontSize, terminalFontSize, codeFontSize, codeWordBreak }),
+    [baseFontSize, terminalFontSize, codeFontSize, codeWordBreak],
   );
   const isReady = hydrated;
 
+  // Each update re-resolves the style of every mounted className component (two per apply).
   useEffect(() => {
-    applyTextScaleVariables(preferences.baseFontSize);
-  }, [preferences]);
+    applyTextScaleVariables(baseFontSize);
+  }, [baseFontSize]);
 
   const updatePreferences = useCallback((patch: Partial<AppearancePreferences>) => {
     persistPreferences(patch);

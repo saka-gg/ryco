@@ -26,12 +26,20 @@ function updatedAtWithin(previous: SummaryRow, next: SummaryRow, toleranceMs: nu
  * Keeps each thread summary's previous object while it differs only by an `updatedAt` that moved
  * less than the tolerance, so a shallow-compared selection of all threads stays the same array
  * and Home neither re-renders nor rebuilds its inbox while a reply streams. One per subscriber.
+ *
+ * It runs in a store selector, on every store change of every subscriber, and most changes (each
+ * streamed delta) leave the summaries alone: the shared selector then hands back the same rows
+ * array, which returns the previous result without visiting a row. A result whose rows are all the
+ * previous ones is the previous array too.
  */
 export function createHomeSummaryStabilizer<T extends SummaryRow>(
   toleranceMs = HOME_SUMMARY_UPDATED_AT_TOLERANCE_MS,
 ): (rows: ReadonlyArray<T>) => ReadonlyArray<T> {
   let previous = new Map<string, T>();
+  let lastRows: ReadonlyArray<T> | null = null;
+  let lastStable: ReadonlyArray<T> = [];
   return (rows) => {
+    if (rows === lastRows) return lastStable;
     const next = new Map<string, T>();
     const stable = rows.map((row) => {
       const key = `${row.environmentId}\u0000${row.id}`;
@@ -47,6 +55,13 @@ export function createHomeSummaryStabilizer<T extends SummaryRow>(
       return kept;
     });
     previous = next;
-    return stable;
+    lastRows = rows;
+    if (
+      stable.length !== lastStable.length ||
+      stable.some((row, index) => row !== lastStable[index])
+    ) {
+      lastStable = stable;
+    }
+    return lastStable;
   };
 }

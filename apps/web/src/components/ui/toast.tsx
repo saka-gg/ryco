@@ -7,12 +7,11 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
-  type ComponentPropsWithoutRef,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { useParams } from "@tanstack/react-router";
-import { type ScopedThreadRef, type ThreadId } from "@ryco/contracts";
+import { type ScopedThreadRef } from "@ryco/contracts";
 import {
   CheckIcon,
   ChevronDownIcon,

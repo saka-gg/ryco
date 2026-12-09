@@ -361,3 +361,84 @@ export function toggleFold(
   }
   return next;
 }
+
+/** Equal plain data (strings, numbers, arrays, plain objects), by value; identical objects at once. */
+function sameData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((value, index) => sameData(value, b[index]));
+  }
+  if (Array.isArray(b)) return false;
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  return aKeys.every(
+    (key) =>
+      Object.hasOwn(b, key) &&
+      sameData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+  );
+}
+
+/** `next`, or `previous` when it shows the same thing. Timeline entries compare by identity. */
+function keepRow(previous: ThreadTimelineRow, next: ThreadTimelineRow): ThreadTimelineRow {
+  if (previous.kind === "entry" || next.kind === "entry") {
+    return previous.kind === "entry" &&
+      next.kind === "entry" &&
+      previous.entry === next.entry &&
+      previous.forkReply === next.forkReply &&
+      sameData(previous.turnHtmlRenders, next.turnHtmlRenders)
+      ? previous
+      : next;
+  }
+  const previousSteps = new Map(previous.rows.map((row) => [row.id, row]));
+  let stepsKept = previous.rows.length === next.rows.length;
+  const rows = next.rows.map((row, index) => {
+    const kept = previousSteps.get(row.id);
+    const step = kept !== undefined && sameData(kept, row) ? kept : row;
+    if (step !== previous.rows[index]) stepsKept = false;
+    return step;
+  });
+  if (
+    stepsKept &&
+    previous.id === next.id &&
+    previous.turnId === next.turnId &&
+    previous.status === next.status &&
+    previous.label === next.label &&
+    previous.durationLabel === next.durationLabel &&
+    previous.expanded === next.expanded &&
+    sameData(previous.liveThought, next.liveThought)
+  ) {
+    return previous;
+  }
+  return { ...next, rows };
+}
+
+/**
+ * Keeps each row's object while it shows the same thing. `buildThreadTimelineRows` makes every
+ * row anew, and the feed's list re-renders a mounted row whenever its item object changes (it
+ * compares items by identity), so without this every row on screen re-rendered on each streamed
+ * text delta; now only the streaming reply's row does. When no row changed, the previous array
+ * itself comes back, so the list skips the update. One keeper per list.
+ */
+export function createThreadTimelineRowKeeper(): (
+  rows: ReadonlyArray<ThreadTimelineRow>,
+) => ReadonlyArray<ThreadTimelineRow> {
+  let previousRows: ReadonlyArray<ThreadTimelineRow> = [];
+  let previousById = new Map<string, ThreadTimelineRow>();
+  return (rows) => {
+    const byId = new Map<string, ThreadTimelineRow>();
+    let unchanged = rows.length === previousRows.length;
+    const kept = rows.map((row, index) => {
+      const previous = previousById.get(row.id);
+      const keptRow = previous === undefined ? row : keepRow(previous, row);
+      byId.set(row.id, keptRow);
+      if (keptRow !== previousRows[index]) unchanged = false;
+      return keptRow;
+    });
+    previousById = byId;
+    if (unchanged) return previousRows;
+    previousRows = kept;
+    return kept;
+  };
+}

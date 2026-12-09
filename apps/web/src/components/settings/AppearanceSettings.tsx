@@ -124,7 +124,6 @@ export function AppearanceSettingsPanel({
     setTheme,
     resolvedTheme,
     activeThemeId,
-    setActiveTheme,
     darkThemeId,
     setDarkTheme,
     shownThemeId,

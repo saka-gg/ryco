@@ -12,7 +12,7 @@ import { useDeviceStateStore } from "@ryco/client-runtime/state/device";
 import { useDeviceTabsStore } from "../../deviceWorkspace/deviceTabsStore";
 import SimulatorPanel from "./SimulatorPanel";
 import { HOSTED_PREVIEW_IDLE_PAUSE_MS } from "./useDeviceScreenshotStream";
-import { resetHostedPreviewLeaseForTests } from "./hostedPreviewLease";
+import { resetHostedPreviewLeaseForTests } from "@ryco/client-runtime/state/device/previewLease";
 
 // The panel runs with the real screenshot stream here, so its sampling pace, the
 // idle pause and the resume paths are exercised through the rendered panel.

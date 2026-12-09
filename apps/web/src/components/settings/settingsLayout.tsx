@@ -1,14 +1,6 @@
 import { useSettingsEditingScope } from "../../settingsTarget";
 import { AlertCircleIcon, InfoIcon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
-import {
-  type ComponentPropsWithoutRef,
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ComponentPropsWithoutRef, createContext, type ReactNode, useContext } from "react";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";

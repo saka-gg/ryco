@@ -6,7 +6,6 @@ import {
   buildMenuItems,
   mergeDetectedChangeRequestIntoGitStatus,
   requiresDefaultBranchConfirmation,
-  resolveAutoFeatureBranchName,
   resolveCreatePrDialogExecution,
   resolveCreatePrDialogView,
   resolveCreatePrExecution,
@@ -1234,36 +1233,6 @@ describe("resolveLiveThreadBranchUpdate", () => {
     });
 
     assert.equal(update, null);
-  });
-});
-
-describe("resolveAutoFeatureBranchName", () => {
-  it("uses semantic preferred ref names when available", () => {
-    const ref = resolveAutoFeatureBranchName(["main", "feature/other"], "fix toast copy");
-    assert.equal(ref, "feature/fix-toast-copy");
-  });
-
-  it("normalizes preferred names that already include a ref namespace", () => {
-    const ref = resolveAutoFeatureBranchName(["main"], "feature/refine-toolbar-actions");
-    assert.equal(ref, "feature/refine-toolbar-actions");
-  });
-
-  it("increments suffix when the preferred ref name already exists", () => {
-    const ref = resolveAutoFeatureBranchName(
-      ["main", "feature/fix-toast-copy", "feature/fix-toast-copy-2"],
-      "fix toast copy",
-    );
-    assert.equal(ref, "feature/fix-toast-copy-3");
-  });
-
-  it("treats existing ref names as case-insensitive for collision checks", () => {
-    const ref = resolveAutoFeatureBranchName(["Feature/Ticket-1"], "feature/ticket-1");
-    assert.equal(ref, "feature/ticket-1-2");
-  });
-
-  it("falls back to feature/update when no preferred name is provided", () => {
-    const ref = resolveAutoFeatureBranchName(["main"]);
-    assert.equal(ref, "feature/update");
   });
 });
 

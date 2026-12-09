@@ -34,7 +34,7 @@ vi.mock("../rpc/useComparison", () => ({
 import "../index.css";
 
 import { EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 
@@ -47,7 +47,6 @@ import { checkpointDiffFilePatches } from "../rpc/checkpointDiffFilePatches";
 import DiffPanel from "./DiffPanel";
 
 const FILE_COUNT = 12;
-const LINES_PER_FILE = 150;
 const node = vi.hoisted(() => {
   const patchOf = (index: number) =>
     [

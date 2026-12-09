@@ -18,7 +18,6 @@ import type {
   DevicePlatform,
   DeviceUdid,
   ServerConfig,
-  ThreadDeviceAttachment,
   ThreadDeviceState,
   ThreadId,
 } from "@ryco/contracts";
