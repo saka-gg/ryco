@@ -31,8 +31,8 @@ import {
 } from "@ryco/contracts";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 import { useRouter } from "@tanstack/react-router";
-import { CloudOffIcon, LockIcon, MonitorSmartphoneIcon, RefreshCwIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { CloudOffIcon, LockIcon, RefreshCwIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { isHostedHubMode } from "~/env";
@@ -42,8 +42,6 @@ import { useLocalDayNow } from "~/hooks/useLocalDayNow";
 import { prefetchWorktreeSend } from "~/hooks/worktreeSendPrefetch";
 import { preloadRouteChunk } from "~/lib/routeChunkPreload";
 import { useHostedRpcCapability } from "~/hostedHub/capabilities";
-import { getRoutedHostedNode, subscribeRoutedHostedNode } from "~/hostedHub/nodeRoutes";
-import { useHostedHubStore } from "~/hostedHub/state";
 import { useHostedNodePageDemand } from "~/hostedHub/useHostedNodePageDemand";
 import { getProjectOrderKey } from "~/logicalProject";
 import { selectEnvironmentState, useStore } from "~/store";
@@ -51,7 +49,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import type { Project } from "~/types";
 import { useUiStateStore } from "~/uiStateStore";
 
-import { HostedNodeChooser } from "../hostedHub/HostedNodeChooser";
+import { HostedChooseNodePanel } from "../hostedHub/HostedChooseNodePanel";
 import { modelDisplayName } from "../inboxSidebar/inboxSidebarModel";
 import { StatePanel } from "../settings/statistics/parts";
 import { orderItemsByPreferredIds } from "../Sidebar.logic";
@@ -78,6 +76,7 @@ import type {
   TasksViewHandlers,
   TasksViewModel,
 } from "./tasksViewModel";
+import { newLocalTaskId } from "./localTaskIds";
 import { localTaskWriterFor, taskThreadSummaryReader, useLocalTasksSync } from "./useLocalTasks";
 import { tasksAvailable, useTasksEnvironment } from "./useTasksEnvironment";
 
@@ -123,32 +122,6 @@ export function TasksPage(props: {
       environmentId={tasks.environmentId}
       search={props.search}
       onSearchChange={props.onSearchChange}
-    />
-  );
-}
-
-/**
- * Hosted, with the selection cursor on no node: a reload or a new tab on
- * Tasks, whose address names no node. Once the directory has answered, and no
- * older address is moving the cursor to its node, the page offers the nodes to
- * choose from.
- */
-function HostedChooseNodePanel() {
-  const routedNodeId = useSyncExternalStore(
-    subscribeRoutedHostedNode,
-    () => getRoutedHostedNode().nodeId,
-    () => null,
-  );
-  const directorySettled = useHostedHubStore(
-    (state) => state.directoryStatus === "ready" || state.directoryStatus === "stale",
-  );
-  if (routedNodeId !== null || !directorySettled) return null;
-  return (
-    <StatePanel
-      icon={MonitorSmartphoneIcon}
-      title="Choose a device"
-      description="Tasks belong to one device. Open a thread on it, or choose it here."
-      action={<HostedNodeChooser label="Devices" />}
     />
   );
 }
@@ -355,22 +328,6 @@ function useTaskDraftKeys(environmentId: EnvironmentId): ReadonlySet<string> {
     return keys.toSorted().join("\n");
   });
   return useMemo(() => new Set(key ? key.split("\n") : []), [key]);
-}
-
-let taskIdSequence = 0;
-
-/**
- * A new task's id. Ids sort in creation order, so tasks added together
- * (a pasted list) keep their order when their creation times tie.
- */
-function newLocalTaskId(): string {
-  taskIdSequence = (taskIdSequence + 1) % 36 ** 4;
-  const time = Date.now().toString(36).padStart(9, "0");
-  const sequence = taskIdSequence.toString(36).padStart(4, "0");
-  const random = Math.floor(Math.random() * 36 ** 6)
-    .toString(36)
-    .padStart(6, "0");
-  return `task-${time}${sequence}${random}`;
 }
 
 function TasksPageContent(props: {

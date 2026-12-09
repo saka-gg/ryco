@@ -2,6 +2,7 @@ import { AGENT_CONTROL_WS_METHODS, type EnvironmentId, WS_METHODS } from "@ryco/
 import { Link, useLocation } from "@tanstack/react-router";
 import {
   CalendarClockIcon,
+  CircleDotIcon,
   FoldersIcon,
   GitPullRequestIcon,
   ListTodoIcon,
@@ -13,6 +14,7 @@ import { useCommandPaletteStore } from "../../commandPaletteStore";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
 import { cn } from "../../lib/utils";
+import { ISSUES_ROUTE_PATH } from "../../issuesRoute";
 import { PROJECTS_ROUTE_PATH } from "../../projectsRoute";
 import { PULL_REQUESTS_ROUTE_PATH } from "../../pullRequestsRoute";
 import { TASKS_ROUTE_PATH } from "../../tasksRoute";
@@ -58,7 +60,7 @@ export interface SidebarPrimaryActionsProps {
  * opens the palette, the one place for everything else. "+" starts a thread in
  * the project you last worked in. "Automations" opens the schedules dialog,
  * with a badge for runs waiting for approval on any connected device; "Tasks"
- * (with a badge for tasks whose chat needs you), "Pull requests" and "Projects"
+ * (with a badge for tasks whose chat needs you), "Issues", "Pull requests" and "Projects"
  * open their pages.
  *
  * While a list is scrolled, all of it folds into one toolbar row
@@ -86,6 +88,8 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
   const projectsCapability = useHostedRpcCapability(WS_METHODS.projectsList, null, {
     requireSnapshot: true,
   });
+  // hosted-capability: routed node
+  const issuesCapability = useHostedRpcCapability(WS_METHODS.issuesList, null);
   const tasks = useTasksEnvironment();
   const folded = useSidebarFoldStore((store) => store.folded);
   const setFoldEnabled = useSidebarFoldStore((store) => store.setEnabled);
@@ -95,9 +99,12 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
   const showAutomations = automationsCapability.allowed && !phone;
   // The frozen phone tier has no Tasks page (AGENTS.md).
   const showTasks = tasksAvailable(tasks) && !phone;
+  // Issues start and link chats through Tasks, so they show together (and not on phone either).
+  const showIssues = showTasks && issuesCapability.allowed;
   // Destinations stack (or, folded, line up) in this order; each takes the next slot.
   const tasksIndex = Number(showAutomations);
-  const pullRequestsIndex = tasksIndex + Number(showTasks);
+  const issuesIndex = tasksIndex + Number(showTasks);
+  const pullRequestsIndex = issuesIndex + Number(showIssues);
   const projectsIndex = pullRequestsIndex + Number(pullRequestsCapability.allowed);
   const destinationCount = projectsIndex + Number(projectsCapability.allowed);
 
@@ -169,6 +176,22 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
           current={pathname === TASKS_ROUTE_PATH}
         />
       ) : null}
+      {showIssues ? (
+        <FoldedTooltip folded={folded} label="Issues">
+          <Link
+            to={ISSUES_ROUTE_PATH}
+            aria-current={pathname === ISSUES_ROUTE_PATH ? "page" : undefined}
+            data-testid="sidebar-issues-link"
+            style={destinationStyle(issuesIndex)}
+            className={cn(
+              DESTINATION_CLASS_NAME,
+              pathname === ISSUES_ROUTE_PATH
+                ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                : "text-muted-foreground/70",
+            )}
+          />
+        </FoldedTooltip>
+      ) : null}
       {pullRequestsCapability.allowed ? (
         <FoldedTooltip folded={folded} label="Pull requests">
           <Link
@@ -211,6 +234,7 @@ export function destinationStyle(index: number): CSSProperties {
 
 const DESTINATION_ICONS = {
   Tasks: ListTodoIcon,
+  Issues: CircleDotIcon,
   "Pull requests": GitPullRequestIcon,
   Projects: FoldersIcon,
 } as const;

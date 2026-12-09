@@ -36,6 +36,7 @@ import {
   JujutsuIcon,
   type Icon,
 } from "../Icons";
+import { LinearConfiguration } from "./LinearSettings";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import {
   SettingsBlock,
@@ -798,6 +799,7 @@ export function NodeSourceControlSettingsPanel({
       {includeWriting ? <GitWritingSettingsSection /> : null}
 
       <AtlassianConfiguration environmentId={environmentId} />
+      <LinearConfiguration environmentId={environmentId} />
     </SettingsPageContainer>
   );
 }

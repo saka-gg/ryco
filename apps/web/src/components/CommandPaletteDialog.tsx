@@ -1639,6 +1639,26 @@ function OpenCommandPaletteDialog() {
           await navigate({ to: "/tasks", search: {} });
         },
       });
+      // Issues start and link chats through Tasks, so the page is offered with them.
+      actionItems.push({
+        kind: "action",
+        value: "action:issues",
+        searchTerms: [
+          "issues",
+          "issue tracker",
+          "linear",
+          "jira",
+          "github issues",
+          "gitlab issues",
+          "bugs",
+        ],
+        title: "Open issues",
+        icon: <CircleDotIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          setOpen(false);
+          await navigate({ to: "/issues", search: {} });
+        },
+      });
     }
     actionItems.push({
       kind: "action",
