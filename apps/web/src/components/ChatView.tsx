@@ -372,6 +372,7 @@ import {
 import { usePromptLinkCheckoutBannerItem } from "./chat/promptLinkCheckoutBanner";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { useSnoozeBannerItem } from "./chat/snoozeBanner";
+import { useGuestShareSurface } from "./chat/guestShare/useGuestShareSurface";
 import { useUsageLimitBannerItem } from "./chat/usageLimitBanner";
 import {
   CONTINUE_AFTER_FAILURE_PROMPT,
@@ -3037,8 +3038,16 @@ export default function ChatView(props: ChatViewProps) {
     dispatchAllowed: dispatchCapability.allowed,
     canSnooze: usageLimitSnoozeEligibility.canSnooze,
   });
+  const guestShare = useGuestShareSurface({
+    environmentId,
+    threadId,
+    // The web phone tier is frozen: guest sharing is not offered there.
+    enabled: isServerThread && presentationTier !== "phone",
+  });
+  const guestShareBannerItem = guestShare.bannerItem;
   const composerBannerStackItems = useMemo<ComposerBannerStackItem[]>(() => {
     const baseItems = [
+      ...(guestShareBannerItem ? [guestShareBannerItem] : []),
       ...(usageLimitBannerItem ? [usageLimitBannerItem] : []),
       ...composerBannerItems,
       ...(snoozeBannerItem ? [snoozeBannerItem] : []),
@@ -3066,7 +3075,13 @@ export default function ChatView(props: ChatViewProps) {
         },
       },
     ];
-  }, [composerBannerItems, snoozeBannerItem, usageLimitBannerItem, visibleProviderStatusNotice]);
+  }, [
+    composerBannerItems,
+    guestShareBannerItem,
+    snoozeBannerItem,
+    usageLimitBannerItem,
+    visibleProviderStatusNotice,
+  ]);
 
   useEffect(() => {
     if (routeKind !== "server" || !sourceControlCwd) return;
@@ -8177,6 +8192,7 @@ export default function ChatView(props: ChatViewProps) {
             request={revertChoice.request}
             onSettle={settleRevertChoice}
           />
+          {guestShare.dialog}
           {htmlRenderMessageConfirmation}
         </div>
         {/* end chat column */}

@@ -1,6 +1,7 @@
 import type { RelayEffectiveRole } from "@ryco/contracts";
 import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control";
 import { DEVICE_WS_METHODS } from "@ryco/contracts/device";
+import { GUEST_SHARE_WS_METHODS } from "@ryco/contracts/guest-share-methods";
 import { NODE_BROWSER_WS_METHODS } from "@ryco/contracts/node-browser";
 import {
   CONTEXT_HANDOFF_WS_METHODS,
@@ -16,7 +17,8 @@ export type RpcMethod =
   | (typeof CONTEXT_HANDOFF_WS_METHODS)[keyof typeof CONTEXT_HANDOFF_WS_METHODS]
   | (typeof DEVICE_WS_METHODS)[keyof typeof DEVICE_WS_METHODS]
   | (typeof NODE_BROWSER_WS_METHODS)[keyof typeof NODE_BROWSER_WS_METHODS]
-  | (typeof AGENT_CONTROL_WS_METHODS)[keyof typeof AGENT_CONTROL_WS_METHODS];
+  | (typeof AGENT_CONTROL_WS_METHODS)[keyof typeof AGENT_CONTROL_WS_METHODS]
+  | (typeof GUEST_SHARE_WS_METHODS)[keyof typeof GUEST_SHARE_WS_METHODS];
 
 /**
  * `relay_native`: a Hub relay channel whose E2EE handshake authenticated a
@@ -49,6 +51,13 @@ export const RPC_ACCESS_POLICY = {
   [DEVICE_WS_METHODS.recording]: "owner",
   // A node browser page is as private as terminal output (its sessions, its logins), and
   // driving it reaches what the node reaches: the terminal tier, reads included.
+  // Guest sharing hands a thread to someone outside the node and decides what reaches its
+  // agent: creating, watching, revoking and approving are owner-only, reads included.
+  [GUEST_SHARE_WS_METHODS.create]: "owner",
+  [GUEST_SHARE_WS_METHODS.subscribe]: "owner",
+  [GUEST_SHARE_WS_METHODS.revoke]: "owner",
+  [GUEST_SHARE_WS_METHODS.removeGuest]: "owner",
+  [GUEST_SHARE_WS_METHODS.decideMessage]: "owner",
   [NODE_BROWSER_WS_METHODS.read]: "operator",
   [NODE_BROWSER_WS_METHODS.subscribe]: "operator",
   [NODE_BROWSER_WS_METHODS.command]: "operator",
@@ -392,6 +401,11 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [DEVICE_WS_METHODS.input]: "mutation",
   [DEVICE_WS_METHODS.app]: "mutation",
   [DEVICE_WS_METHODS.recording]: "mutation",
+  [GUEST_SHARE_WS_METHODS.create]: "mutation",
+  [GUEST_SHARE_WS_METHODS.subscribe]: "read",
+  [GUEST_SHARE_WS_METHODS.revoke]: "mutation",
+  [GUEST_SHARE_WS_METHODS.removeGuest]: "mutation",
+  [GUEST_SHARE_WS_METHODS.decideMessage]: "mutation",
   [NODE_BROWSER_WS_METHODS.read]: "read",
   [NODE_BROWSER_WS_METHODS.subscribe]: "read",
   [NODE_BROWSER_WS_METHODS.command]: "mutation",

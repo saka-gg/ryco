@@ -30,6 +30,7 @@ import { sessionExpiresAtMs } from "../auth/Layers/SessionCredentialService.ts";
 import { AuthSessionRepository } from "../persistence/Services/AuthSessions.ts";
 import { base64UrlEncode } from "../auth/utils.ts";
 import { makeDeviceWsRpcLayer } from "../ws/index.ts";
+import { makeGuestShareWsRpcLayer } from "../ws/guestShareRpc.ts";
 import { makeServerWsRpcLayer } from "../ws.ts";
 import { HubConnector } from "./HubConnector.ts";
 import { hubConnectorConfigWithoutKeyCustody } from "./HubConnectorStandby.ts";
@@ -835,10 +836,15 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
             makeRpcByteSession(
               WsNodeRpcGroup,
               Layer.merge(
-                makeServerWsRpcLayer(
+                Layer.merge(
+                  makeServerWsRpcLayer(
+                    relayChannelPrincipal(effectiveRole, channelId, e2ee, () => channelAuthority),
+                  ).pipe(Layer.provide(pushRegistryLayer)),
+                  makeDeviceWsRpcLayer(relayRpcPrincipal(effectiveRole, channelId)),
+                ),
+                makeGuestShareWsRpcLayer(
                   relayChannelPrincipal(effectiveRole, channelId, e2ee, () => channelAuthority),
-                ).pipe(Layer.provide(pushRegistryLayer)),
-                makeDeviceWsRpcLayer(relayRpcPrincipal(effectiveRole, channelId)),
+                ),
               ),
               // A refused response is a value carrying its reason, not a defect,
               // which would kill the RPC server fiber and every request on it.

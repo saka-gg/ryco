@@ -29,6 +29,7 @@ import {
   AgentControlReportClientExecutionResult,
 } from "./agentControlProjectCopy.ts";
 import { AuthRpcError } from "./auth.ts";
+import { WsGuestShareRpcGroup } from "./guestShare.ts";
 import {
   FilesystemSearchDirectoriesInput,
   FilesystemSearchDirectoriesResult,
@@ -226,8 +227,11 @@ export const WsApplicationRpcGroup: RpcGroup.RpcGroup<
 
 /**
  * Everything a current node serves on its main socket and its relay channels:
- * the hosted group (application and device RPCs) and the copy RPCs.
+ * the hosted group (application and device RPCs), the copy RPCs and the owner's
+ * guest-sharing RPCs (`@ryco/contracts/guest-share`).
  */
 export const WsNodeRpcGroup: RpcGroup.RpcGroup<
-  RpcGroup.Rpcs<typeof WsHostedRpcGroup> | RpcGroup.Rpcs<typeof WsProjectCopyRpcGroup>
-> = WsHostedRpcGroup.merge(WsProjectCopyRpcGroup);
+  | RpcGroup.Rpcs<typeof WsHostedRpcGroup>
+  | RpcGroup.Rpcs<typeof WsProjectCopyRpcGroup>
+  | RpcGroup.Rpcs<typeof WsGuestShareRpcGroup>
+> = WsHostedRpcGroup.merge(WsProjectCopyRpcGroup, WsGuestShareRpcGroup);
