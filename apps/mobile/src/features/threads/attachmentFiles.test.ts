@@ -304,7 +304,7 @@ describe("attachment files", () => {
       reference: shown,
       currentTransport: () => machine,
     }).promise;
-    expect(shownUri).toBe("file:///cache/attachment-files/env-a/att-1/shot.png");
+    expect(shownUri).toBe("file:///cache/attachment-files/env-a/thread-1/message-1/att-1/shot.png");
     expect(peekStoredAttachmentFile(attachmentFileKey(shown))).toBe(shownUri);
 
     // The gallery opens the original: nothing is read again.
