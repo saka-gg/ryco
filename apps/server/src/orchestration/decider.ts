@@ -9,6 +9,8 @@ import {
   CARRIED_FORK_SOURCE_ID_SUFFIX,
   forkContextHandoffPending,
   isCarriedForkSourceThreadId,
+  threadFilesActivityId,
+  threadFilesArriving,
 } from "@ryco/shared/threadFork";
 import { applicableUsageLimit } from "@ryco/shared/usageLimit";
 import { threadProjectMoveBlocker, threadProjectMoveBlockerMessage } from "@ryco/shared/threadMove";
@@ -27,6 +29,7 @@ import type {
   PullRequestWatchEndReason,
   ServerWakeSource,
   ThreadCommandWatchUpdatedPayload,
+  ThreadForkCarriedPublicationState,
   ThreadForkCreateCommand,
   ThreadLineage,
   ThreadUsageLimit,
@@ -42,6 +45,9 @@ import {
   EventId,
   NonNegativeInt,
   THREAD_FORKED_ACTIVITY_KIND,
+  THREAD_FILES_ARRIVED_ACTIVITY_KIND,
+  THREAD_FILES_ARRIVING_ACTIVITY_KIND,
+  THREAD_CONTINUED_ELSEWHERE_ACTIVITY_KIND,
   THREAD_MOVED_ACTIVITY_KIND,
   THREAD_TAGS_MAX_PER_THREAD,
   type ThreadMovedActivityPayload,
@@ -287,6 +293,142 @@ function historyMessageSentEvent(
       updatedAt: message.updatedAt,
     },
   };
+}
+
+/**
+ * A moved thread's carried state, as the events a person's own changes would have recorded, in
+ * the publication's commit: nothing shows the thread without it. The queue arrives held.
+ */
+function carriedStateEvents(
+  base: () => Omit<OrchestrationEvent, "sequence" | "type" | "payload">,
+  threadId: ThreadId,
+  carried: ThreadForkCarriedPublicationState,
+): ReadonlyArray<PlannedOrchestrationEvent> {
+  const events: PlannedOrchestrationEvent[] = [];
+  const at = base().occurredAt;
+  if (carried.goal !== undefined) {
+    events.push({
+      ...base(),
+      type: "thread.goal-updated",
+      payload: { threadId, goal: carried.goal, origin: "client" },
+    });
+  }
+  if (carried.manualStatusBucket !== undefined) {
+    events.push({
+      ...base(),
+      type: "thread.statusBucketOverridden",
+      payload: { threadId, bucket: carried.manualStatusBucket, changedAt: at },
+    });
+  }
+  if (carried.manualPosition !== undefined) {
+    events.push({
+      ...base(),
+      type: "thread.manualPositionSet",
+      payload: { threadId, position: carried.manualPosition, changedAt: at },
+    });
+  }
+  if (carried.settlement?.override === "settled" && carried.settlement.settledAt !== null) {
+    events.push({
+      ...base(),
+      type: "thread.settled",
+      payload: { threadId, settledAt: carried.settlement.settledAt, updatedAt: at },
+    });
+  } else if (carried.settlement?.override === "active") {
+    events.push({
+      ...base(),
+      type: "thread.unsettled",
+      payload: { threadId, reason: "user", updatedAt: at },
+    });
+  }
+  if (carried.snooze !== undefined) {
+    events.push({
+      ...base(),
+      type: "thread.snoozed",
+      payload: {
+        threadId,
+        snoozedUntil: carried.snooze.snoozedUntil,
+        snoozedAt: carried.snooze.snoozedAt,
+        updatedAt: at,
+      },
+    });
+  }
+  if (carried.hiddenAt !== undefined) {
+    events.push({
+      ...base(),
+      type: "thread.hidden",
+      payload: { threadId, hiddenAt: carried.hiddenAt, updatedAt: at },
+    });
+  }
+  if (carried.filesArriving !== undefined) {
+    events.push({
+      ...base(),
+      type: "thread.activity-appended",
+      payload: {
+        threadId,
+        activity: {
+          id: EventId.make(threadFilesActivityId(threadId, "arriving")),
+          tone: "info",
+          kind: THREAD_FILES_ARRIVING_ACTIVITY_KIND,
+          summary: `Files arriving from ${carried.filesArriving.machineLabel}`,
+          payload: { machineLabel: carried.filesArriving.machineLabel },
+          turnId: null,
+          createdAt: at,
+        },
+      },
+    });
+  }
+  const queue = carried.followUpQueue;
+  if (queue !== undefined && queue.entries.length > 0) {
+    for (const entry of queue.entries) {
+      events.push({
+        ...base(),
+        type: "thread.queue-entry-added",
+        payload: { threadId, entry, beforeMessageId: null },
+      });
+    }
+    if (queue.hold !== null) {
+      events.push({
+        ...base(),
+        type: "thread.queue-held",
+        payload: { threadId, hold: queue.hold, updatedAt: at },
+      });
+    }
+  }
+  return events;
+}
+
+/** Why a moved thread's carried state cannot be published, or null (see `carriedStateEvents`). */
+function carriedStateBlocker(command: ThreadForkCreateCommand): string | null {
+  const carried = command.carried;
+  if (carried === undefined) return null;
+  if (
+    carried.filesArriving !== undefined &&
+    (command.worktreeId !== null || command.newWorktree !== null || command.worktreePath !== null)
+  ) {
+    return "A moved thread whose files are still arriving works in no checkout yet.";
+  }
+  const queue = carried.followUpQueue;
+  if (queue === undefined) return null;
+  if (queue.entries.length > 0 && queue.hold === null) {
+    return "A moved thread's follow-up queue must arrive held.";
+  }
+  const attachmentSegment = toSafeThreadAttachmentSegment(command.threadId);
+  const ids = new Set<string>();
+  for (const entry of queue.entries) {
+    if (!isInheritedItemId(command.threadId, entry.messageId) || ids.has(entry.messageId)) {
+      return `Queued follow-up '${entry.messageId}' does not carry a new id of the thread.`;
+    }
+    ids.add(entry.messageId);
+    for (const attachment of entry.attachments) {
+      if (
+        attachment.id !== undefined &&
+        parseThreadSegmentFromAttachmentId(attachment.id) !== attachmentSegment
+      ) {
+        return `Queued attachment '${attachment.id}' is not a copy of the thread's own.`;
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -1207,10 +1349,14 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         proposedPlans,
         activities,
         forked,
+        carried,
         ...fields
       } = command;
       const reject = (detail: string) =>
         new OrchestrationCommandInvariantError({ commandType: command.type, detail });
+      if (carried !== undefined && forked.origin === undefined) {
+        return yield* reject("Only a thread moved from another machine carries its state.");
+      }
       // A carried fork's source is on another node: nothing of it is looked up here.
       const carriedBlocker =
         forked.origin === undefined ? null : carriedForkBlocker(readModel, command);
@@ -1244,7 +1390,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
       ) {
         return yield* reject("Fork provenance does not match the fork's source.");
       }
-      const historyBlocker = forkInheritedHistoryBlocker(command);
+      const historyBlocker = forkInheritedHistoryBlocker(command) ?? carriedStateBlocker(command);
       if (historyBlocker !== null) {
         return yield* reject(historyBlocker);
       }
@@ -1381,7 +1527,91 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
             ]),
         ...messages.map((message) => historyMessageSentEvent(base(), fields.threadId, message)),
         ...followUpEvents,
+        ...(carried === undefined ? [] : carriedStateEvents(base, fields.threadId, carried)),
       ];
+    }
+
+    case "thread.carried-files.arrive": {
+      const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
+      const reject = (detail: string) =>
+        new OrchestrationCommandInvariantError({ commandType: command.type, detail });
+      if (isThreadTrashed(thread) || !isThreadLive(thread)) {
+        return yield* reject("The moved thread is in Trash or was deleted.");
+      }
+      if (threadFilesArriving(thread.activities) === null) {
+        return yield* reject("This thread's files are not arriving.");
+      }
+      // Published at the project's root with no checkout: nothing else may have moved it since.
+      if (thread.worktreeId != null || thread.worktreePath !== null) {
+        return yield* reject("The moved thread already works in a checkout.");
+      }
+      if (findWorktreeById(readModel, command.worktreeId) !== undefined) {
+        return yield* reject(`Worktree '${command.worktreeId}' already exists.`);
+      }
+      const worktreeEvents = plannedEventList(
+        yield* decideCommand({
+          readModel,
+          command: {
+            type: "worktree.create",
+            commandId: command.commandId,
+            worktreeId: command.worktreeId,
+            projectId: thread.projectId,
+            branch: command.branch,
+            worktreePath: command.worktreePath,
+            origin: "branch",
+            prNumber: null,
+            issueNumber: null,
+            prTitle: null,
+            issueTitle: null,
+            createdAt: command.createdAt,
+          },
+        }),
+      );
+      const base = () =>
+        withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt: command.createdAt,
+          commandId: command.commandId,
+        });
+      return [
+        ...worktreeEvents,
+        {
+          ...base(),
+          type: "thread.meta-updated",
+          payload: {
+            threadId: command.threadId,
+            branch: command.branch,
+            worktreePath: command.worktreePath,
+            updatedAt: command.createdAt,
+          },
+        },
+        {
+          ...base(),
+          type: "thread.attachedToWorktree",
+          payload: {
+            threadId: command.threadId,
+            worktreeId: command.worktreeId,
+            attachedAt: command.createdAt,
+          },
+        },
+        {
+          ...base(),
+          type: "thread.activity-appended",
+          payload: {
+            threadId: command.threadId,
+            activity: {
+              id: EventId.make(threadFilesActivityId(command.threadId, "arrived")),
+              tone: "info",
+              kind: THREAD_FILES_ARRIVED_ACTIVITY_KIND,
+              summary: "Files arrived",
+              payload: {},
+              turnId: null,
+              createdAt: command.createdAt,
+            },
+          },
+        },
+      ] satisfies ReadonlyArray<PlannedOrchestrationEvent>;
     }
 
     case "thread.delete": {
@@ -2004,6 +2234,74 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
           ? [movedEvent, activityEvent]
           : [movedEvent, activityEvent, sessionStopEvent],
         yield* watchesEnded(command, thread, "scope-changed", occurredAt),
+      );
+    }
+
+    case "thread.continuation.record": {
+      // The move was verified on the other machine before the client sent this: the original
+      // leaves the thread lists (archived, so it stays restorable) and names where it went.
+      const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
+      const activityId = EventId.make(`thread-continued:${command.commandId}`);
+      const occurredAt = nowIso();
+      const blocker = threadProjectMoveBlocker({
+        archived: false,
+        deleted: !isThreadLive(thread),
+        ...threadMoveIdleInput(readModel, thread, occurredAt),
+        // Liveness is not in the read model; clients refuse while background work runs.
+        backgroundWorking: false,
+      });
+      if (blocker !== null) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `${threadProjectMoveBlockerMessage(blocker)}, then move the thread again.`,
+        });
+      }
+      const { continuation } = command;
+      const activityEvent: PlannedOrchestrationEvent = {
+        ...withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt,
+          commandId: command.commandId,
+        }),
+        type: "thread.activity-appended",
+        payload: {
+          threadId: command.threadId,
+          activity: {
+            id: activityId,
+            tone: "info",
+            kind: THREAD_CONTINUED_ELSEWHERE_ACTIVITY_KIND,
+            summary: `Moved to ${continuation.machineLabel}`,
+            payload: continuation,
+            turnId: null,
+            createdAt: occurredAt,
+          },
+        },
+      };
+      if (thread.archivedAt !== null) return activityEvent;
+      const archivedEvent: PlannedOrchestrationEvent = {
+        ...withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt,
+          commandId: command.commandId,
+        }),
+        causationEventId: activityEvent.eventId,
+        type: "thread.archived",
+        payload: { threadId: command.threadId, archivedAt: occurredAt, updatedAt: occurredAt },
+      };
+      const limitCleared = usageLimitClearedEvent({
+        command,
+        thread,
+        reason: "archived",
+        occurredAt,
+      });
+      // The continuation watches its pull requests on the other machine from now on.
+      return withWatchesEnded(
+        limitCleared === null
+          ? [activityEvent, archivedEvent]
+          : [activityEvent, archivedEvent, limitCleared],
+        yield* watchesEnded(command, thread, "archived", occurredAt),
       );
     }
 

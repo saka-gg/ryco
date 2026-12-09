@@ -14,6 +14,8 @@ import {
   type ThreadForkInput,
   type ThreadForkResult,
   ThreadId,
+  TrimmedNonEmptyString,
+  WorktreeId,
   WS_METHODS,
 } from "@ryco/contracts";
 import { hostedRoleAllows } from "@ryco/shared/rpcAccessPolicy";
@@ -62,6 +64,13 @@ const forked: ThreadForkResult = {
   notices: [],
 };
 
+const arrived = {
+  threadId: ThreadId.make("thread-moved"),
+  worktreeId: WorktreeId.make("worktree-moved"),
+  worktreePath: TrimmedNonEmptyString.make("/work/moved"),
+  branch: TrimmedNonEmptyString.make("ryco/moved"),
+};
+
 /** The handler with ws/context's guard (`ownerEffect` → the policy tier) and counters. */
 function fixture(
   principal: RpcPrincipal,
@@ -74,6 +83,7 @@ function fixture(
   } = {},
 ) {
   const counts = { fork: 0, forkCarried: 0, gate: 0, forkInsideGate: 0 };
+  const arrivals = { count: 0 };
   let insideGate = false;
   const service: ThreadForkShape = {
     fork: () =>
@@ -87,6 +97,11 @@ function fixture(
         counts.forkCarried++;
         if (insideGate) counts.forkInsideGate++;
         return forked;
+      }),
+    forkCarriedArrive: () =>
+      Effect.sync(() => {
+        arrivals.count++;
+        return arrived;
       }),
     attemptState: () => Effect.succeed(options.attempt ?? "none"),
     recover: () => Effect.void,
@@ -116,7 +131,17 @@ function fixture(
   const run = () => Effect.runPromise(Effect.exit(handlers[WS_METHODS.threadsFork](request)));
   const runCarried = () =>
     Effect.runPromise(Effect.exit(handlers[WS_METHODS.threadsForkCarried](carriedRequest)));
-  return { counts, run, runCarried };
+  const runArrive = () =>
+    Effect.runPromise(
+      Effect.exit(
+        handlers[WS_METHODS.threadsForkCarriedArrive]({
+          forkKey: carriedRequest.forkKey,
+          workspace: {},
+          attachments: [],
+        }),
+      ),
+    );
+  return { counts, arrivals, run, runCarried, runArrive };
 }
 
 const directSession = (role: "owner" | "client") =>
@@ -187,6 +212,31 @@ describe("threads.fork RPC", () => {
     }
     for (const role of ["viewer", "operator", "owner"] as const) {
       expect(hostedRoleAllows(role, WS_METHODS.threadsForkCarried)).toBe(role !== "viewer");
+    }
+  });
+
+  it("refuses threads.forkCarriedArrive to viewers before the files are read", async () => {
+    expect(rpcAccessFor(WS_METHODS.threadsForkCarriedArrive)).toBe("operator");
+    const cases: ReadonlyArray<readonly [string, RpcPrincipal, boolean]> = [
+      ["relay viewer", relayRpcPrincipal("viewer", "fixture"), false],
+      ["direct client", directRpcPrincipal(directSession("client")), false],
+      ["relay operator", relayRpcPrincipal("operator", "fixture"), true],
+      ["direct owner", directRpcPrincipal(directSession("owner")), true],
+    ];
+    for (const [label, principal, allowed] of cases) {
+      const { arrivals, runArrive } = fixture(principal);
+      const exit = await runArrive();
+      if (allowed) {
+        expect(exit, label).toMatchObject({ _tag: "Success", value: arrived });
+        expect(arrivals.count, label).toBe(1);
+      } else {
+        const error = exit._tag === "Failure" ? Cause.squash(exit.cause) : null;
+        expect(error, label).toBeInstanceOf(AuthRpcError);
+        expect(arrivals.count, label).toBe(0);
+      }
+    }
+    for (const role of ["viewer", "operator", "owner"] as const) {
+      expect(hostedRoleAllows(role, WS_METHODS.threadsForkCarriedArrive)).toBe(role !== "viewer");
     }
   });
 

@@ -189,6 +189,36 @@ export interface StartProjectCopyInput {
   readonly onProgress?: ((progress: ProjectCopyProgress) => void) | undefined;
   /** Every change of the job record, for the app to persist. */
   readonly onRecord?: ((record: ProjectCopyJobRecord) => void) | undefined;
+  /**
+   * Replaces the import: once every artifact is committed on the target, the copy hands the
+   * export and its transfers to this call, which has the target claim them some other way
+   * (moving a thread: `threads.forkCarried`). The copy is `done` when it resolves; when it
+   * rejects (a {@link ProjectCopyDeliveryError} to choose the code and message), the copy fails,
+   * its transfers are aborted and the export disposed. Not resumable: a delivered copy keeps no
+   * import to follow after a reload.
+   */
+  readonly deliver?: ((delivery: ProjectCopyDelivery) => Promise<void>) | undefined;
+}
+
+/** What {@link StartProjectCopyInput.deliver} gets: the export and its committed transfers. */
+export interface ProjectCopyDelivery {
+  readonly result: ProjectExportResult;
+  readonly transfers: Partial<Record<ProjectExportArtifactKind, ProjectTransferId>>;
+  readonly warnings: ReadonlyArray<string>;
+  /** Aborts when the copy is cancelled. */
+  readonly signal: AbortSignal;
+}
+
+/** A delivery's own failure: shown as the copy's error with this code and message. */
+export class ProjectCopyDeliveryError extends Error {
+  readonly _tag = "ProjectCopyDeliveryError";
+  readonly code: ProjectCopyFailureCode;
+
+  constructor(code: ProjectCopyFailureCode, message: string) {
+    super(message);
+    this.name = "ProjectCopyDeliveryError";
+    this.code = code;
+  }
 }
 
 class CopyFailure extends Error {
@@ -1177,6 +1207,31 @@ export function startProjectCopy(input: StartProjectCopyInput): ProjectCopyRun {
     }
   };
 
+  /** The `deliver` path: the target claims the transfers through the caller instead. */
+  const deliver = async (uploaded: Awaited<ReturnType<typeof exportAndUpload>>) => {
+    if (uploaded === null || input.deliver === undefined) {
+      throw new CopyFailure("export-failed", "There was nothing to export.", null);
+    }
+    emit({ phase: "import" });
+    try {
+      await input.deliver({
+        result: uploaded.result,
+        transfers: uploaded.transfers,
+        warnings: [...warnings],
+        signal: cancelController.signal,
+      });
+    } catch (error) {
+      throwIfStopped();
+      if (error instanceof ProjectCopyDeliveryError) {
+        throw new CopyFailure(error.code, error.message, null);
+      }
+      throw new CopyFailure("import-rejected", errorMessage(error, "The copy failed."), null);
+    }
+    dispatch({ type: "finished", outcome: "completed" });
+    emit({ phase: "done", error: null });
+    await disposeExport();
+  };
+
   const runFollow = async () => {
     const terminal = await follow();
     finishFromImport(terminal);
@@ -1228,6 +1283,7 @@ export function startProjectCopy(input: StartProjectCopyInput): ProjectCopyRun {
     }
     const uploaded = await exportAndUpload();
     throwIfStopped();
+    if (input.deliver !== undefined) return deliver(uploaded);
     // Only this export's own transfers: one left from an earlier export never rides along.
     const built = buildProjectImportStartInput({
       plan,
@@ -1329,6 +1385,8 @@ const ARTIFACT_ORDER: ReadonlyArray<ProjectExportArtifactKind> = [
   "repository-bundle",
   "commits-bundle",
   "changes-patch",
+  "staged-patch",
+  "thread-attachments",
   "avatar",
 ];
 
@@ -1344,4 +1402,7 @@ const SKIPPED_WARNINGS: Record<ProjectExportArtifactKind, (reason: string) => st
   "changes-patch": (reason) => `Uncommitted changes were not copied (${reason}).`,
   avatar: (reason) => `The avatar was not copied (${reason}).`,
   "folder-archive": (reason) => `The files were not sent (${reason}).`,
+  "thread-attachments": (reason) => `An attachment was not sent (${reason}).`,
+  "staged-patch": (reason) =>
+    `What was staged was not kept apart; it arrives unstaged (${reason}).`,
 };

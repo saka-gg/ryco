@@ -46,11 +46,14 @@ export function forkPinRefs(forkThreadId: ThreadId): {
   readonly base: CheckpointRef;
   /** The checkpoint snapshot overlaid on it. */
   readonly checkpoint: CheckpointRef;
+  /** The index laid over that (a moved thread's staged changes). */
+  readonly staged: CheckpointRef;
 } {
   const root = `${FORK_PIN_REFS_PREFIX}/${Base64Url.encode(forkThreadId)}`;
   return {
     base: CheckpointRef.make(`${root}/base`),
     checkpoint: CheckpointRef.make(`${root}/checkpoint`),
+    staged: CheckpointRef.make(`${root}/staged`),
   };
 }
 

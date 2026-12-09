@@ -36,6 +36,7 @@ import {
   ArchiveIcon,
   ArrowDownIcon,
   ArrowLeftIcon,
+  ArrowRightLeftIcon,
   ArrowUpIcon,
   BarChart3Icon,
   CalendarClockIcon,
@@ -226,6 +227,11 @@ import { openSessionImportDialog } from "./sessionImport/sessionImportDialogStor
 import { openWhatsNewDialog } from "./whatsNew/whatsNewDialogStore";
 import { APP_BASE_NAME, APP_VERSION } from "../branding";
 import { openPromoteChatDialog, useCanPromoteChat } from "./chat/promoteChatDialogStore";
+import {
+  continueElsewhereSourceSupported,
+  openContinueElsewhereDialog,
+} from "./chat/continueElsewhereDialogStore";
+import { readEnvironmentServerConfig } from "../hooks/useChatsAvailability";
 import { getPresentationTier } from "../lib/presentationTier";
 import { buildProjectsPageLocation } from "../projectsRoute";
 import { buildPullRequestsPageLocation } from "../pullRequestsRoute";
@@ -875,6 +881,14 @@ function OpenCommandPaletteDialog() {
         }
       : null;
   }, [activeThread, projects]);
+  // "Continue on another computer…" for the active thread: offered where its machine can send a
+  // move, as in the thread's menu. The dialog says why a thread can't go yet (a running turn…).
+  const continueElsewhereThreadRef =
+    activeThread &&
+    activeChatPromotion === null &&
+    continueElsewhereSourceSupported(readEnvironmentServerConfig(activeThread.environmentId))
+      ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+      : null;
   const canPromoteActiveChat = useCanPromoteChat(
     activeChatPromotion?.projectRef.environmentId ?? null,
   );
@@ -1434,6 +1448,26 @@ function OpenCommandPaletteDialog() {
   });
   if (currentThreadActions) {
     actionItems.push(...currentThreadActions.items);
+  }
+  if (continueElsewhereThreadRef) {
+    actionItems.push({
+      kind: "action",
+      value: "action:continue-elsewhere",
+      searchTerms: [
+        "continue on another computer",
+        "move",
+        "machine",
+        "computer",
+        "device",
+        "handoff",
+        "transfer",
+      ],
+      title: "Continue on another computer…",
+      icon: <ArrowRightLeftIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openContinueElsewhereDialog(continueElsewhereThreadRef);
+      },
+    });
   }
 
   if (chatTarget) {

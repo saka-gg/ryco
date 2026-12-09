@@ -59,6 +59,8 @@ import {
   SessionImportError,
 } from "./sessionImport.ts";
 import {
+  ThreadForkCarriedArriveRequest,
+  ThreadForkCarriedArriveResult,
   ThreadForkCarriedRequest,
   ThreadForkError,
   ThreadForkInput,
@@ -622,6 +624,7 @@ export const WS_METHODS = {
   threadsFork: "threads.fork",
   threadsForkCarried: "threads.forkCarried",
   threadsRegenerateTitle: "threads.regenerateTitle",
+  threadsForkCarriedArrive: "threads.forkCarriedArrive",
   threadsSubscribeLocalServers: "threads.subscribeLocalServers",
   threadsStopLocalServer: "threads.stopLocalServer",
   secretsAnswerRequest: "secrets.answerRequest",
@@ -2385,6 +2388,17 @@ export const WsThreadsForkCarriedRpc = Rpc.make(WS_METHODS.threadsForkCarried, {
   error: Schema.Union([ThreadForkError, AuthRpcError]),
 });
 
+/**
+ * Brings the files of a thread moved here with an `arriving` start and moves it into its new
+ * worktree. Only on nodes that advertise `threadForkCarriedArriving`; see
+ * `ThreadForkCarriedArriveRequest`.
+ */
+export const WsThreadsForkCarriedArriveRpc = Rpc.make(WS_METHODS.threadsForkCarriedArrive, {
+  payload: ThreadForkCarriedArriveRequest,
+  success: ThreadForkCarriedArriveResult,
+  error: Schema.Union([ThreadForkError, AuthRpcError]),
+});
+
 /** Only on nodes that advertise `threadLocalServers`; see `ThreadLocalServerList`. */
 export const WsThreadsSubscribeLocalServersRpc = Rpc.make(WS_METHODS.threadsSubscribeLocalServers, {
   payload: ThreadSubscribeLocalServersInput,
@@ -3173,6 +3187,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsThreadsForkRpc
   | typeof WsThreadsRegenerateTitleRpc
   | typeof WsThreadsForkCarriedRpc
+  | typeof WsThreadsForkCarriedArriveRpc
   | typeof WsThreadsSubscribeLocalServersRpc
   | typeof WsThreadsStopLocalServerRpc
   | typeof WsSecretsAnswerRequestRpc
@@ -3440,6 +3455,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsThreadsForkRpc,
   WsThreadsRegenerateTitleRpc,
   WsThreadsForkCarriedRpc,
+  WsThreadsForkCarriedArriveRpc,
   WsThreadsSubscribeLocalServersRpc,
   WsThreadsStopLocalServerRpc,
   WsSecretsAnswerRequestRpc,

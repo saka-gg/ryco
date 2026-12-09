@@ -1,9 +1,4 @@
-import {
-  ThreadForkError,
-  type ThreadForkKey,
-  type ThreadForkResult,
-  WS_METHODS,
-} from "@ryco/contracts";
+import { ThreadForkError, type ThreadForkKey, WS_METHODS } from "@ryco/contracts";
 import { Effect, Option } from "effect";
 
 import { observeRpcEffect } from "../observability/RpcInstrumentation.ts";
@@ -11,7 +6,7 @@ import type { ThreadForkShape } from "../threadFork/Services/ThreadFork.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
 
 /**
- * `threads.fork` and `threads.forkCarried`. Operator access is checked before anything is read,
+ * `threads.fork`, `threads.forkCarried` and `threads.forkCarriedArrive`. Operator access is checked before anything is read,
  * decoded further or written: a carried conversation is only decoded by the fork service, after
  * this guard. The fork is admitted like every other mutation, once startup command readiness
  * allows it, so it never races startup recovery of worktrees, relocations or unfinished forks; it
@@ -30,10 +25,13 @@ export const makeThreadForkHandlers = (ctx: WsRpcContext) => {
       ),
     onSome: Effect.succeed,
   });
-  const guarded = (
-    method: typeof WS_METHODS.threadsFork | typeof WS_METHODS.threadsForkCarried,
+  const guarded = <A>(
+    method:
+      | typeof WS_METHODS.threadsFork
+      | typeof WS_METHODS.threadsForkCarried
+      | typeof WS_METHODS.threadsForkCarriedArrive,
     forkKey: ThreadForkKey,
-    run: (forks: ThreadForkShape) => Effect.Effect<ThreadForkResult, ThreadForkError>,
+    run: (forks: ThreadForkShape) => Effect.Effect<A, ThreadForkError>,
   ) =>
     observeRpcEffect(
       method,
@@ -69,5 +67,9 @@ export const makeThreadForkHandlers = (ctx: WsRpcContext) => {
       guarded(WS_METHODS.threadsFork, input.forkKey, (forks) => forks.fork(input)),
     [WS_METHODS.threadsForkCarried]: (input) =>
       guarded(WS_METHODS.threadsForkCarried, input.forkKey, (forks) => forks.forkCarried(input)),
+    [WS_METHODS.threadsForkCarriedArrive]: (input) =>
+      guarded(WS_METHODS.threadsForkCarriedArrive, input.forkKey, (forks) =>
+        forks.forkCarriedArrive(input),
+      ),
   });
 };

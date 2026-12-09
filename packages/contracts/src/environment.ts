@@ -107,6 +107,18 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    */
   threadForkCarried: Schema.optionalKey(Schema.Boolean),
   /**
+   * `threads.forkCarried` with a `workspace` start ("Continue on another computer": the source
+   * checkout's unpushed commits and uncommitted changes travel with the conversation as project
+   * copy transfers). Absent on older servers, which clients do not offer as a target for it.
+   */
+  threadForkCarriedWorkspace: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `threads.forkCarried` with an `arriving` start and `threads.forkCarriedArrive`: a moved
+   * thread opens here at once and its files follow. Absent on older servers, where clients move
+   * the thread in one step (`workspace` start).
+   */
+  threadForkCarriedArriving: Schema.optionalKey(Schema.Boolean),
+  /**
    * `thread.conversation.revert` (rewind the conversation and keep the files); absent on
    * older servers, which offer only the revert that restores files.
    */

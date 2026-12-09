@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
   CommandId,
+  EnvironmentId,
   IsoDateTime,
   MessageId,
   NonNegativeInt,
@@ -97,6 +98,13 @@ export const LocalTaskLink = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("thread"),
     threadId: ThreadId,
+    /**
+     * The machine the chat lives on when it is not the task's own: a chat moved to another
+     * computer ("Continue on another computer"). Absent for a chat of the task's node.
+     */
+    environmentId: Schema.optionalKey(EnvironmentId),
+    /** That machine's name when the link was made, for showing it. */
+    machineLabel: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
   }),
   Schema.Struct({
     kind: Schema.Literal("url"),

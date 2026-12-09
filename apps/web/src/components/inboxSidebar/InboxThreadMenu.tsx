@@ -2,6 +2,7 @@ import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
   AlarmClockOffIcon,
   ArchiveIcon,
+  ArrowRightLeftIcon,
   ArchiveRestoreIcon,
   CheckIcon,
   CircleDotIcon,
@@ -84,6 +85,7 @@ const ACTION_PRESENTATION: Record<
   "regenerate-title": { icon: SparklesIcon, group: "organize" },
   tags: { icon: TagIcon, group: "organize" },
   "mark-unread": { icon: CircleDotIcon, group: "organize" },
+  "continue-elsewhere": { icon: ArrowRightLeftIcon, group: "organize" },
   "interrupt-turn": { icon: CircleStopIcon, group: "session" },
   "stop-session": { icon: PowerOffIcon, group: "session" },
   "project-settings": { icon: Settings2Icon, group: "copy" },

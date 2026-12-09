@@ -9,6 +9,7 @@ import path from "node:path";
 
 import {
   type CarriedThreadHistory,
+  type ChatAttachment,
   CommandId,
   CONTEXT_HANDOFF_ACTIVITY_KIND,
   MessageId,
@@ -20,9 +21,10 @@ import {
   ThreadForkError,
   ThreadId,
 } from "@ryco/contracts";
-import { readThreadForkedActivity } from "@ryco/shared/threadFork";
+import { readThreadForkedActivity, threadFilesArriving } from "@ryco/shared/threadFork";
 import { Effect } from "effect";
 
+import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { GitWorkflowService } from "../../git/GitWorkflowService.ts";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -106,6 +108,7 @@ const history: CarriedThreadHistory = {
     threadTitle: "Feature work",
     threadId: "thread-on-a" as CarriedThreadHistory["source"]["threadId"],
     environmentId: "environment-a" as CarriedThreadHistory["source"]["environmentId"],
+    targetMachineLabel: "Machine B",
   },
   messages: [
     { role: "user", text: "Start the feature", createdAt: historyAt(0), turnId: turn(1) },
@@ -196,6 +199,10 @@ describe("ThreadFork carried from another machine", () => {
       checkout: { kind: "new-worktree", baseRef: "origin/feature" },
       origin: { kind: "other-machine", machineLabel: "Machine A", sourceThreadId: "thread-on-a" },
     });
+    // A conversation-only fork is no move: it never names a destination, whatever was sent.
+    expect(
+      provenance === undefined ? null : readThreadForkedActivity(provenance)?.origin,
+    ).not.toHaveProperty("targetMachineLabel");
 
     // The first send hands the carried conversation to a fresh session as a fork handoff.
     const firstMessageId = MessageId.make("carried-first-own-message");
@@ -468,5 +475,469 @@ describe("ThreadFork carried from another machine", () => {
       await refused(publication(placeholder, { worktreeId: "worktree-shared-on-b" })),
     ).toContain("has a checkout of its own");
     expect(await h.threadIds()).toEqual([localThread]);
+  });
+});
+
+/**
+ * "Continue on another computer": the client exported A's checkout (`projects.exportStart`) and
+ * uploaded its commits bundle and changes patch to B as project copy transfers; the fork claims
+ * them by id. The fake below stands in for the claimed files.
+ */
+describe("ThreadFork carried with its workspace", () => {
+  const BUNDLE_ID = "6f2b1c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d";
+  const PATCH_ID = "7a3c2d4e-5f6a-4b7c-9d8e-9f0a1b2c3d4e";
+  const STAGED_ID = "9c5e4f6a-7b8c-4d9e-8f0a-1b2c3d4e5f6a";
+
+  /** A's unpushed commit on `feature` and every kind of uncommitted change, exported. */
+  async function exportWorkspace(root: string, a: string) {
+    await writeFile(path.join(a, "local.txt"), "only on A\n");
+    git(a, "add", "local.txt");
+    git(a, "commit", "-m", "unpushed on A");
+    const commit = git(a, "rev-parse", "HEAD");
+    await writeFile(path.join(a, "app.txt"), "uncommitted on A\n");
+    await writeFile(path.join(a, "new.txt"), "untracked on A\n");
+    await writeFile(path.join(a, "staged.txt"), "only staged on A\n");
+    git(a, "add", "staged.txt");
+    const staged = path.join(root, "staged.patch");
+    git(a, "diff", "--cached", "--binary", "--full-index", `--output=${staged}`, "HEAD");
+    const bundle = path.join(root, "commits.bundle");
+    git(a, "bundle", "create", bundle, "HEAD", "--not", "--remotes=origin");
+    const index = path.join(root, "export-index");
+    await writeFile(index, await readFile(path.join(a, ".git", "index")));
+    const withIndex = { ...process.env, GIT_INDEX_FILE: index };
+    execFileSync("git", ["add", "-A"], { cwd: a, env: withIndex });
+    const patch = path.join(root, "changes.patch");
+    execFileSync(
+      "git",
+      ["diff", "--cached", "--binary", "--full-index", `--output=${patch}`, "HEAD"],
+      {
+        cwd: a,
+        env: withIndex,
+      },
+    );
+    return { commit, bundle, patch, staged };
+  }
+
+  function transfers(files: Record<string, string>) {
+    const claims: string[] = [];
+    const releases: string[] = [];
+    const shape = {
+      claimForImport: ({ importId, transfers: wanted }) =>
+        Effect.sync(() => {
+          claims.push(importId);
+          return wanted.map((entry) => ({
+            transferId: entry.transferId,
+            purpose: entry.purpose,
+            path: files[entry.transferId]!,
+            byteLength: 1,
+            sha256: "0".repeat(64),
+          }));
+        }),
+      releaseImport: (importId) => Effect.sync(() => void releases.push(importId)),
+    } as Partial<NonNullable<ForkHarnessOptions["projectTransfers"]>>;
+    return {
+      claims,
+      releases,
+      shape: shape as NonNullable<ForkHarnessOptions["projectTransfers"]>,
+    };
+  }
+
+  const workspaceRequest = (
+    forkKey: string,
+    commit: string,
+    options: {
+      readonly bundle: boolean;
+      readonly patch: boolean;
+      readonly staged?: boolean;
+      readonly attachments?: string;
+      readonly history?: CarriedThreadHistory;
+    },
+  ): ThreadForkCarriedRequest => ({
+    forkKey,
+    projectId,
+    destination: {
+      kind: "new-worktree",
+      start: {
+        kind: "workspace",
+        workspace: {
+          commit,
+          branch: "feature",
+          commitsTransferId: options.bundle ? BUNDLE_ID : null,
+          unpushedCommitCount: options.bundle ? 1 : 0,
+          changesTransferId: options.patch ? PATCH_ID : null,
+          ...(options.attachments === undefined
+            ? {}
+            : { attachmentsTransferId: options.attachments }),
+          ...(options.staged === true ? { stagedTransferId: STAGED_ID } : {}),
+        },
+      },
+    },
+    history: options.history ?? history,
+  });
+
+  it("starts a worktree at the unpushed commit with the changes uncommitted, in approval-required mode", async () => {
+    const { root, a, b } = await machines();
+    const exported = await exportWorkspace(root, a);
+    const aBefore = {
+      refs: git(a, "for-each-ref", "--format=%(refname) %(objectname)"),
+      status: git(a, "status", "--porcelain"),
+    };
+    const fake = transfers({
+      [BUNDLE_ID]: exported.bundle,
+      [PATCH_ID]: exported.patch,
+      [STAGED_ID]: exported.staged,
+    });
+    const h = await harness(root, { projectTransfers: fake.shape });
+    await seedProject(h, { projectId, workspaceRoot: b });
+
+    const forkKey = "carried-workspace-key-0001";
+    const result = await h.run(
+      h.forks.forkCarried(
+        workspaceRequest(forkKey, exported.commit, { bundle: true, patch: true, staged: true }),
+      ),
+    );
+    const forkThreadId = threadForkIdentity(forkKey).forkThreadId;
+    if (result.checkout.kind !== "new-worktree") throw new Error("expected a new worktree");
+    const worktree = result.checkout.worktreePath;
+    expect(git(worktree, "rev-parse", "HEAD")).toBe(exported.commit);
+    expect(await readFile(path.join(worktree, "local.txt"), "utf8")).toBe("only on A\n");
+    expect(await readFile(path.join(worktree, "app.txt"), "utf8")).toBe("uncommitted on A\n");
+    expect(await readFile(path.join(worktree, "new.txt"), "utf8")).toBe("untracked on A\n");
+    expect(
+      git(worktree, "status", "--porcelain")
+        .split("\n")
+        .map((line) => line.trim())
+        .toSorted(),
+    ).toEqual(["?? new.txt", "A  staged.txt", "M app.txt"]);
+    // Staged stays staged, unstaged stays unstaged: exactly as on A.
+    expect(git(worktree, "status", "--porcelain")).toBe(aBefore.status);
+    // B's own checkout is untouched.
+    expect(git(b, "status", "--porcelain")).toBe("");
+
+    const fork = await h.detail(forkThreadId);
+    expect(fork?.runtimeMode).toBe("approval-required");
+    expect(fork?.worktreePath).toBe(worktree);
+    // The claimed files were released once the fork was recorded.
+    expect(fake.claims).toHaveLength(1);
+    expect(fake.releases).toEqual(fake.claims);
+    // A was never touched.
+    expect(git(a, "for-each-ref", "--format=%(refname) %(objectname)")).toBe(aBefore.refs);
+    expect(git(a, "status", "--porcelain")).toBe(aBefore.status);
+
+    // A retry of the same move answers the same fork.
+    const replay = await h.run(
+      h.forks.forkCarried(
+        workspaceRequest(forkKey, exported.commit, { bundle: true, patch: true, staged: true }),
+      ),
+    );
+    expect(replay).toMatchObject({ threadId: forkThreadId, replayed: true });
+  });
+
+  it("carries the attachments and the thread's state with it, the queue held", async () => {
+    const ATTACHMENTS_ID = "8b4d3e5f-6a7b-4c8d-ae9f-0a1b2c3d4e5f";
+    const { root, b, featureCommit } = await machines();
+    // A's attachment store, packed as A's export packs it.
+    const store = path.join(root, "a-attachments");
+    await mkdir(store);
+    const imageId = "thread-on-a-1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+    const logId = "thread-on-a-2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e-txt";
+    await writeFile(path.join(store, `${imageId}.png`), "png bytes");
+    await writeFile(path.join(store, logId), "log bytes");
+    const archive = path.join(root, "thread-attachments.tar.gz");
+    const tar = await import("tar");
+    await tar.create({ gzip: true, file: archive, cwd: store, portable: true }, [
+      `${imageId}.png`,
+      logId,
+    ]);
+    const image = {
+      type: "image" as const,
+      id: imageId,
+      name: "screen.png",
+      mimeType: "image/png",
+      sizeBytes: 9,
+    };
+    const log = {
+      type: "file" as const,
+      id: logId,
+      name: "build.txt",
+      mimeType: "text/plain",
+      sizeBytes: 9,
+    };
+    const moved: CarriedThreadHistory = {
+      ...history,
+      messages: history.messages.map((message, index) =>
+        index === 0 ? { ...message, attachments: [image] } : message,
+      ),
+      state: {
+        goal: {
+          objective: "Ship the feature",
+          status: "active",
+          tokenBudget: 10_000,
+          tokensUsed: 2_000,
+          timeUsedSeconds: 60,
+          createdAt: historyAt(1),
+        },
+        snooze: { until: "2099-01-01T00:00:00.000Z", at: historyAt(14) },
+        settlement: { override: "active", settledAt: null },
+        manualPosition: 3,
+        followUpQueue: {
+          entries: [
+            {
+              text: "Then add a test",
+              model: { driver: ProviderDriverKind.make("claudeAgent"), model: "claude-fixture" },
+              interactionMode: "default",
+              attachments: [log],
+              createdAt: historyAt(15),
+            },
+          ],
+          hold: null,
+        },
+      },
+    };
+    const fake = transfers({ [ATTACHMENTS_ID]: archive });
+    const h = await harness(root, { projectTransfers: fake.shape });
+    await seedProject(h, { projectId, workspaceRoot: b });
+
+    const forkKey = "carried-workspace-state-0001";
+    await h.run(
+      h.forks.forkCarried(
+        workspaceRequest(forkKey, featureCommit, {
+          bundle: false,
+          patch: false,
+          attachments: ATTACHMENTS_ID,
+          history: moved,
+        }),
+      ),
+    );
+    const forkThreadId = threadForkIdentity(forkKey).forkThreadId;
+    const fork = await h.detail(forkThreadId);
+    // A moved thread keeps its title; its attachments are stored under ids of its own.
+    expect(fork?.title).toBe("Feature work");
+    const [carriedImage] = fork?.messages[0]?.attachments ?? [];
+    expect(carriedImage).toMatchObject({ type: "image", name: "screen.png" });
+    expect(carriedImage?.id).not.toBe(image.id);
+    const stored = async (attachment: ChatAttachment | undefined) =>
+      readFile(
+        resolveAttachmentPath({
+          attachmentsDir: h.config.attachmentsDir,
+          attachment: attachment!,
+        })!,
+        "utf8",
+      );
+    expect(await stored(carriedImage)).toBe("png bytes");
+
+    expect(fork?.goal).toMatchObject({
+      objective: "Ship the feature",
+      status: "active",
+      tokenBudget: 10_000,
+      tokensUsed: 2_000,
+      timeUsedSeconds: 60,
+    });
+    expect(fork?.snoozedUntil).toBe("2099-01-01T00:00:00.000Z");
+    expect(fork?.settledOverride).toBe("active");
+    expect(fork?.manualPosition).toBe(3);
+    // The queue arrives held, in approval-required mode, with this node's instance of its driver.
+    const queue = fork?.followUpQueue;
+    expect(queue?.hold).toMatchObject({ reason: "paused" });
+    expect(queue?.hold?.detail).toContain("Machine A");
+    expect(queue?.entries).toHaveLength(1);
+    const [entry] = queue?.entries ?? [];
+    expect(entry).toMatchObject({
+      text: "Then add a test",
+      modelSelection: { instanceId: "claudeAgent", model: "claude-fixture" },
+      runtimeMode: "approval-required",
+      status: "queued",
+      author: "user",
+    });
+    expect(entry?.attachments[0]?.id).not.toBe(logId);
+    expect(await stored(entry?.attachments[0])).toBe("log bytes");
+    expect(fake.releases).toEqual(fake.claims);
+  });
+
+  it("refuses changes that do not apply, recording nothing and leaving no worktree", async () => {
+    const { root, a, b, featureCommit } = await machines();
+    const broken = path.join(root, "broken.patch");
+    await writeFile(
+      broken,
+      "diff --git a/missing.txt b/missing.txt\n--- a/missing.txt\n+++ b/missing.txt\n@@ -1 +1 @@\n-gone\n+changed\n",
+    );
+    const fake = transfers({ [PATCH_ID]: broken });
+    const h = await harness(root, { projectTransfers: fake.shape });
+    await seedProject(h, { projectId, workspaceRoot: b });
+    const refused = await h.run(
+      Effect.flip(
+        h.forks.forkCarried(
+          workspaceRequest("carried-workspace-bad-0001", featureCommit, {
+            bundle: false,
+            patch: true,
+          }),
+        ),
+      ),
+    );
+    expect(refused).toBeInstanceOf(ThreadForkError);
+    expect(refused).toMatchObject({ reason: "preparation-failed" });
+    expect(String(refused.message)).toContain("could not be laid over");
+    // The claimed files went with the refusal: nothing is left behind for a key never retried.
+    expect(fake.claims).toHaveLength(1);
+    expect(fake.releases).toEqual(fake.claims);
+    expect(await h.threadIds()).toEqual([]);
+    expect(forkWorktrees(b)).toHaveLength(0);
+    expect(git(b, "for-each-ref", "refs/ryco")).toBe("");
+    expect(git(a, "status", "--porcelain")).toBe("");
+  });
+
+  it("opens a moved thread at once, blocked until its files arrive in a worktree", async () => {
+    const ATTACHMENTS_ID = "5d7f6a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
+    const { root, a, b } = await machines();
+    const exported = await exportWorkspace(root, a);
+    const aStatus = git(a, "status", "--porcelain");
+    const store = path.join(root, "a-attachments");
+    await mkdir(store);
+    const imageId = "thread-on-a-4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f";
+    await writeFile(path.join(store, `${imageId}.png`), "png bytes");
+    const archive = path.join(root, "thread-attachments.tar.gz");
+    const tar = await import("tar");
+    await tar.create({ gzip: true, file: archive, cwd: store, portable: true }, [`${imageId}.png`]);
+    const image = {
+      type: "image" as const,
+      id: imageId,
+      name: "screen.png",
+      mimeType: "image/png",
+      sizeBytes: 9,
+    };
+    const moved: CarriedThreadHistory = {
+      ...history,
+      messages: history.messages.map((message, index) =>
+        index === 0 ? { ...message, attachments: [image] } : message,
+      ),
+    };
+    const fake = transfers({
+      [BUNDLE_ID]: exported.bundle,
+      [PATCH_ID]: exported.patch,
+      [STAGED_ID]: exported.staged,
+      [ATTACHMENTS_ID]: archive,
+    });
+    const h = await harness(root, { projectTransfers: fake.shape });
+    await seedProject(h, { projectId, workspaceRoot: b });
+
+    // Step one: the conversation alone. The thread is there at once, at the project's root.
+    const forkKey = "carried-arriving-key-0001";
+    const forkThreadId = threadForkIdentity(forkKey).forkThreadId;
+    const opened = await h.run(
+      h.forks.forkCarried({
+        forkKey,
+        projectId,
+        destination: { kind: "new-worktree", start: { kind: "arriving" } },
+        history: moved,
+      }),
+    );
+    expect(opened.threadId).toBe(forkThreadId);
+    expect(fake.claims).toEqual([]);
+    const arriving = await h.detail(forkThreadId);
+    expect(arriving?.title).toBe("Feature work");
+    expect(arriving?.runtimeMode).toBe("approval-required");
+    expect(arriving?.worktreePath).toBeNull();
+    expect(threadFilesArriving(arriving?.activities ?? [])).toEqual({ machineLabel: "Machine A" });
+    expect(forkWorktrees(b)).toHaveLength(0);
+    // A move's divider names both machines.
+    const provenance = arriving?.activities.find(
+      (activity) => activity.kind === THREAD_FORKED_ACTIVITY_KIND,
+    );
+    expect(
+      provenance === undefined ? null : readThreadForkedActivity(provenance)?.origin,
+    ).toMatchObject({ machineLabel: "Machine A", targetMachineLabel: "Machine B" });
+
+    // Nothing runs before the files are here: not a turn, not in B's own checkout.
+    const turn = (commandId: string) =>
+      h.engine.dispatch({
+        type: "thread.turn.start",
+        commandId: CommandId.make(commandId),
+        threadId: forkThreadId,
+        message: {
+          messageId: MessageId.make(`${commandId}-message`),
+          role: "user",
+          text: "Continue",
+          attachments: [],
+        },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        createdAt: new Date().toISOString(),
+      });
+    const blocked = await h.run(Effect.flip(turn("arriving-turn-blocked")));
+    expect(String(blocked.message)).toContain("still arriving from Machine A");
+
+    // An attachment the thread does not reference is refused before anything is written.
+    const arrival = {
+      forkKey,
+      workspace: {
+        commit: exported.commit,
+        branch: "feature",
+        commitsTransferId: BUNDLE_ID,
+        unpushedCommitCount: 1,
+        changesTransferId: PATCH_ID,
+        stagedTransferId: STAGED_ID,
+        attachmentsTransferId: ATTACHMENTS_ID,
+      },
+      attachments: [image],
+    };
+    const stranger = await h.run(
+      Effect.flip(
+        h.forks.forkCarriedArrive({
+          ...arrival,
+          attachments: [{ ...image, id: "thread-on-a-5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a" }],
+        }),
+      ),
+    );
+    expect(stranger).toMatchObject({ reason: "history-invalid" });
+    expect(fake.claims).toEqual([]);
+
+    // Step two: the files. The thread moves into its new worktree, as A's checkout was.
+    const result = await h.run(h.forks.forkCarriedArrive(arrival));
+    expect(result.threadId).toBe(forkThreadId);
+    const worktree = result.worktreePath;
+    expect(git(worktree, "rev-parse", "HEAD")).toBe(exported.commit);
+    expect(git(worktree, "status", "--porcelain")).toBe(aStatus);
+    const arrived = await h.detail(forkThreadId);
+    expect(arrived?.worktreePath).toBe(worktree);
+    expect(arrived?.branch).toBe(result.branch);
+    expect(arrived?.worktreeId).not.toBeNull();
+    expect(threadFilesArriving(arrived?.activities ?? [])).toBeNull();
+    const [carriedImage] = arrived?.messages[0]?.attachments ?? [];
+    expect(
+      await readFile(
+        resolveAttachmentPath({
+          attachmentsDir: h.config.attachmentsDir,
+          attachment: carriedImage!,
+        })!,
+        "utf8",
+      ),
+    ).toBe("png bytes");
+    expect(fake.releases).toEqual(fake.claims);
+    // Its pins went with the arrival; B's own checkout is untouched.
+    expect(git(b, "for-each-ref", "refs/ryco")).toBe("");
+    expect(git(b, "status", "--porcelain")).toBe("");
+
+    // Now it may run turns; a repeat of the arrival answers the same worktree.
+    await h.run(turn("arrived-turn"));
+    expect(await h.run(h.forks.forkCarriedArrive(arrival))).toEqual(result);
+    expect(fake.claims).toHaveLength(1);
+  });
+
+  it("is refused as unavailable on a node without project copy transfers", async () => {
+    const { root, b, featureCommit } = await machines();
+    const h = await harness(root);
+    await seedProject(h, { projectId, workspaceRoot: b });
+    const refused = await h.run(
+      Effect.flip(
+        h.forks.forkCarried(
+          workspaceRequest("carried-workspace-old-0001", featureCommit, {
+            bundle: false,
+            patch: false,
+          }),
+        ),
+      ),
+    );
+    expect(refused).toMatchObject({ reason: "unavailable" });
+    expect(await h.threadIds()).toEqual([]);
   });
 });

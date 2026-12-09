@@ -746,6 +746,49 @@ describe("ProjectExportLive", () => {
   });
 
   it.effect(
+    "writes what is staged as its own patch when asked, and nothing when nothing is",
+    () => {
+      const harness = makeHarness();
+      return withFixtureRoot((root) =>
+        Effect.gen(function* () {
+          const { source } = makeRemoteAndClone(root);
+          commitFile(source, "tracked.txt", "one\n");
+          write(path.join(source, "tracked.txt"), "one\nstaged\n");
+          git(source, "add", "tracked.txt");
+          write(path.join(source, "tracked.txt"), "one\nstaged\nunstaged\n");
+          write(path.join(source, "only-staged.txt"), "staged only\n");
+          git(source, "add", "only-staged.txt");
+          write(path.join(source, "untracked.txt"), "untracked\n");
+          const project = harness.addProject(source);
+          const exporter = yield* ProjectExport;
+
+          const input = startInput(project.id, {
+            include: { workingTreeChanges: true, stagedChanges: true },
+          });
+          const result = yield* exporter.start({ input, channel: "encrypted" });
+          const staged = Buffer.from(
+            yield* readArtifact(input.exportId, artifactOf(result, "staged-patch")),
+          ).toString("utf8");
+          // The index against HEAD: the staged line and file, never the unstaged or untracked.
+          expect(staged).toContain("+staged");
+          expect(staged).toContain("only-staged.txt");
+          expect(staged).not.toContain("unstaged");
+          expect(staged).not.toContain("untracked.txt");
+          expect(result.artifacts.map((artifact) => artifact.kind)).toContain("changes-patch");
+
+          git(source, "reset", "-q");
+          const unstagedOnly = startInput(project.id, {
+            include: { workingTreeChanges: true, stagedChanges: true },
+          });
+          const second = yield* exporter.start({ input: unstagedOnly, channel: "encrypted" });
+          expect(second.artifacts.map((artifact) => artifact.kind)).not.toContain("staged-patch");
+          expect(second.skipped).toEqual([]);
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect(
     "carries an opted-in ignored .env only when asked and never over an unencrypted connection",
     () => {
       const harness = makeHarness();

@@ -161,7 +161,12 @@ export function taskLinkLabel(link: LocalTaskLink, chatTitle?: string | null): s
     case "branch":
       return link.name;
     case "thread":
-      return chatTitle ?? "Linked chat";
+      return (
+        chatTitle ??
+        (link.environmentId === undefined
+          ? "Linked chat"
+          : `Chat on ${link.machineLabel ?? "another machine"}`)
+      );
     case "url":
       return link.label ?? shortUrl(link.url);
   }
@@ -193,8 +198,9 @@ export function taskLinkLabelIn(
   link: LocalTaskLink,
   chats: ReadonlyArray<{ readonly threadId: string; readonly title: string | null }>,
 ): string {
+  // A chat on another machine is never one of the task's own chats here.
   const title =
-    link.kind === "thread"
+    link.kind === "thread" && link.environmentId === undefined
       ? (chats.find((chat) => chat.threadId === link.threadId)?.title ?? null)
       : null;
   return taskLinkLabel(link, title);

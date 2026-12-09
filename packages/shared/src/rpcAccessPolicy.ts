@@ -320,6 +320,8 @@ export const RPC_ACCESS_POLICY = {
   // The same tier as a fork on the node itself: the caller's own role on this node decides, never
   // anything the carried conversation says about its source.
   [WS_METHODS.threadsForkCarried]: "operator",
+  // Finishes a move that `threads.forkCarried` accepted: the same tier, the same key.
+  [WS_METHODS.threadsForkCarriedArrive]: "operator",
   // The servers a thread's agents and terminals started: ports, pids, process names and page
   // titles, which an operator who can open the thread's terminal sees there anyway.
   [WS_METHODS.threadsSubscribeLocalServers]: "operator",
@@ -687,6 +689,8 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.threadsRegenerateTitle]: "mutation",
   // Idempotent by forkKey and the carried conversation's digest, like `threads.fork`.
   [WS_METHODS.threadsForkCarried]: "mutation",
+  // Idempotent by forkKey: once the files arrived, a repeat answers with the same worktree.
+  [WS_METHODS.threadsForkCarriedArrive]: "mutation",
   [WS_METHODS.threadsSubscribeLocalServers]: "read",
   // Signals a process group: never replayed (a repeat finds the server gone).
   [WS_METHODS.threadsStopLocalServer]: "mutation",

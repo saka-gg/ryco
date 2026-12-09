@@ -5,6 +5,28 @@
  * Pure module.
  */
 import { defaultInstanceIdForDriver } from "@ryco/contracts/provider-instance";
+import type {
+  CarriedThreadAttachment,
+  CarriedThreadHistory,
+} from "@ryco/contracts/thread-fork-carried";
+
+/**
+ * Every attachment a moved thread carries, once each: its messages' and its queued follow-ups'.
+ * The source packs these files, the client weighs them against the relay budget, and the target
+ * publishes them under ids of its own.
+ */
+export function carriedThreadAttachments(
+  history: Pick<CarriedThreadHistory, "messages" | "state">,
+): ReadonlyArray<CarriedThreadAttachment> {
+  const byId = new Map<string, CarriedThreadAttachment>();
+  for (const message of history.messages) {
+    for (const attachment of message.attachments ?? []) byId.set(attachment.id, attachment);
+  }
+  for (const entry of history.state?.followUpQueue?.entries ?? []) {
+    for (const attachment of entry.attachments) byId.set(attachment.id, attachment);
+  }
+  return [...byId.values()];
+}
 
 export interface CarriedForkInstanceCandidate {
   readonly instanceId: string;

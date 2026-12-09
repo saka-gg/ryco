@@ -971,6 +971,13 @@ export type ProjectCopyRunSource =
       readonly checkoutPath: string | null;
       /** Not a git repository: its files travel as a `folder-archive` (send-files only). */
       readonly plainFolder?: boolean;
+      /**
+       * Moving a thread (a `deliver`ed copy only): these attachments of the thread travel as a
+       * `thread-attachments` archive.
+       */
+      readonly threadAttachments?: NonNullable<ProjectExportInclude["threadAttachments"]>;
+      /** Moving a thread: what is staged also travels, as a `staged-patch` beside the changes. */
+      readonly stagedChanges?: boolean;
     }
   /** Cloned from a remote with no export: an old source (A23) or an agent's repository URL. */
   | {
@@ -1187,6 +1194,10 @@ export function projectCopyExportInclude(plan: ProjectCopyRunPlan): ProjectExpor
     ignoredPaths: changes ? choices.ignoredPaths : [],
     wholeRepository: choices.mode === "send-files",
     avatar: choices.copyAvatar,
+    ...(plan.source.threadAttachments === undefined
+      ? {}
+      : { threadAttachments: plan.source.threadAttachments }),
+    ...(changes && plan.source.stagedChanges === true ? { stagedChanges: true } : {}),
   };
 }
 
@@ -1202,6 +1213,8 @@ export function projectCopyTransferKinds(
   if (include.folderFiles === true) kinds.add("folder-archive");
   if (include.workingTreeChanges) kinds.add("changes-patch");
   if (include.avatar) kinds.add("avatar");
+  if (include.threadAttachments !== undefined) kinds.add("thread-attachments");
+  if (include.stagedChanges === true) kinds.add("staged-patch");
   return kinds;
 }
 

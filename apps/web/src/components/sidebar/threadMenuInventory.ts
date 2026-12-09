@@ -34,7 +34,11 @@ export type ThreadMenuActionId =
   | "chat-copy-folder-path"
   | `chat-extension:${string}`
   | typeof MOVE_TO_PROJECT_ACTION_ID
-  | `${typeof MOVE_TO_PROJECT_ACTION_ID}:${string}`;
+  | `${typeof MOVE_TO_PROJECT_ACTION_ID}:${string}`
+  | typeof CONTINUE_ELSEWHERE_ACTION_ID;
+
+/** "Continue on another computer…": opens the move dialog. */
+export const CONTINUE_ELSEWHERE_ACTION_ID = "continue-elsewhere";
 
 /** "Move to project" and its entries: `move-to-project:project:<id>`, `…:no-project`. */
 export const MOVE_TO_PROJECT_ACTION_ID = "move-to-project";
@@ -108,6 +112,13 @@ export interface ThreadMenuInventoryInput {
    * where the presenter does not offer it.
    */
   readonly regenerateTitle?: { readonly pending: boolean } | null;
+  /**
+   * "Continue on another computer…" and why the thread cannot move now (null: it can). Absent
+   * where the thread's machine or the presenter does not offer it, and for chats.
+   */
+  readonly continueElsewhere?: {
+    readonly blockedReason: string | null;
+  } | null;
 }
 
 /**
@@ -164,6 +175,17 @@ export function buildThreadMenuInventory(input: ThreadMenuInventoryInput): Threa
       label: "Move to project",
       children: moveToProjectEntries(move),
     });
+  const continueElsewhere = chat ? null : (input.continueElsewhere ?? null);
+  if (continueElsewhere)
+    items.push(
+      continueElsewhere.blockedReason === null
+        ? { id: CONTINUE_ELSEWHERE_ACTION_ID, label: "Continue on another computer…" }
+        : {
+            id: CONTINUE_ELSEWHERE_ACTION_ID,
+            label: `Continue on another computer: ${continueElsewhere.blockedReason}`,
+            disabled: true,
+          },
+    );
   // A chat folder is not a Git workspace, and a deleted workspace is gone.
   if (
     input.workspace &&

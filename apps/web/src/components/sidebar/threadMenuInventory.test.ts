@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildThreadMenuInventory,
+  CONTINUE_ELSEWHERE_ACTION_ID,
   moveToProjectTargetOf,
   threadMenuActionIds,
   type ThreadMenuInventoryInput,
@@ -242,6 +243,37 @@ describe("thread menu inventory", () => {
       expect(ids({ ...base, isDraft: true, regenerateTitle: { pending: false } })).not.toContain(
         "regenerate-title",
       );
+    });
+  });
+
+  describe("Continue on another computer", () => {
+    const entry = (input: Partial<ThreadMenuInventoryInput>) =>
+      buildThreadMenuInventory({ ...base, ...input }).find(
+        (item) => item.id === CONTINUE_ELSEWHERE_ACTION_ID,
+      );
+
+    it("is offered for a thread at rest, and disabled with the reason otherwise", () => {
+      expect(entry({ continueElsewhere: { blockedReason: null } })).toEqual({
+        id: CONTINUE_ELSEWHERE_ACTION_ID,
+        label: "Continue on another computer…",
+      });
+      expect(
+        entry({ continueElsewhere: { blockedReason: "Wait for the turn to finish" } }),
+      ).toEqual({
+        id: CONTINUE_ELSEWHERE_ACTION_ID,
+        label: "Continue on another computer: Wait for the turn to finish",
+        disabled: true,
+      });
+    });
+
+    it("is left out where it is not offered, and for chats", () => {
+      expect(entry({})).toBeUndefined();
+      expect(
+        entry({
+          continueElsewhere: { blockedReason: null },
+          chat: { localFolder: true, fileManagerLabel: "Finder", extensions: [] },
+        }),
+      ).toBeUndefined();
     });
   });
 });

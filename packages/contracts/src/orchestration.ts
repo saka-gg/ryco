@@ -32,7 +32,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { ComposerSourceControlContext } from "./sourceControl.ts";
 import { WorkItemProviderKind, WorkItemState } from "./workItems.ts";
 import { ThreadGoal, ThreadGoalEventOrigin, ThreadGoalUpdate } from "./threadGoal.ts";
-import { ThreadForkedActivityPayload } from "./threadFork.ts";
+import { ThreadContinuedElsewherePayload, ThreadForkedActivityPayload } from "./threadFork.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { SidebarAutoSettleAfterDays } from "./threadAutoSettlement.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./runtimeMode.ts";
@@ -1119,6 +1119,8 @@ export const ThreadActivityKind = /* @__PURE__ */ Schema.Literals([
   "history.imported",
   "thread.moved",
   "thread.forked",
+  "thread.files-arriving",
+  "thread.files-arrived",
   "setup-script.requested",
   "setup-script.started",
   "setup-script.failed",
@@ -2485,6 +2487,22 @@ const ThreadTurnStartBootstrap = Schema.Struct({
 export type ThreadTurnStartBootstrap = typeof ThreadTurnStartBootstrap.Type;
 
 /**
+ * "Continue on another computer": records on the original thread that its conversation continues
+ * on another machine (`thread.continued-elsewhere` activity). Sent by the client to the original's
+ * node once the other machine created the continuation; the original is otherwise unchanged. The
+ * decider refuses it while the thread works or waits on the user (`threadProjectMoveBlocker`),
+ * so a thread that started a turn after the conversation was read is never marked.
+ */
+const ThreadContinuationRecordCommand = Schema.Struct({
+  type: Schema.Literal("thread.continuation.record"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  continuation: ThreadContinuedElsewherePayload,
+  createdAt: IsoDateTime,
+});
+export type ThreadContinuationRecordCommand = typeof ThreadContinuationRecordCommand.Type;
+
+/**
  * "Move to project": the thread changes project on the same node (see `threadMove.ts`). The
  * decider refuses it while the thread works or waits on the user, and for a stale client: the
  * move applies only while the thread is still in `expectedProjectId`, so a replayed or late
@@ -3198,6 +3216,7 @@ const DispatchableClientOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ThreadUnsettleCommand,
   ThreadMetaUpdateCommand,
   ThreadProjectMoveCommand,
+  ThreadContinuationRecordCommand,
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ThreadTokenModeSetCommand,
@@ -3258,6 +3277,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadUnsettleCommand,
   ThreadMetaUpdateCommand,
   ThreadProjectMoveCommand,
+  ThreadContinuationRecordCommand,
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ThreadTokenModeSetCommand,
@@ -3539,6 +3559,31 @@ const ThreadQueueHoldRecordCommand = Schema.Struct({
 });
 
 /**
+ * What a moved thread carries besides its history ("Continue on another computer"), published
+ * with it: the goal with what it used so far, the snooze, the user's settle or auto-settle opt-out,
+ * the Hidden shelf, the sidebar position and status override, and the follow-up queue (always
+ * held). Its times are the source's, clamped to this node's clock.
+ */
+export const ThreadForkCarriedPublicationState = Schema.Struct({
+  goal: Schema.optional(ThreadGoal),
+  snooze: Schema.optional(Schema.Struct({ snoozedUntil: IsoDateTime, snoozedAt: IsoDateTime })),
+  settlement: Schema.optional(
+    Schema.Struct({ override: ThreadSettlementOverride, settledAt: Schema.NullOr(IsoDateTime) }),
+  ),
+  hiddenAt: Schema.optional(IsoDateTime),
+  manualPosition: Schema.optional(Schema.Finite),
+  manualStatusBucket: Schema.optional(StatusBucket),
+  followUpQueue: Schema.optional(ThreadFollowUpQueue),
+  /**
+   * Published before its files are here (an `arriving` move): the thread records
+   * `thread.files-arriving` and runs no turn until `thread.carried-files.arrive` moves it into its
+   * worktree. Such a thread works in no checkout meanwhile (no `worktreeId`, no path).
+   */
+  filesArriving: Schema.optional(Schema.Struct({ machineLabel: TrimmedNonEmptyString })),
+});
+export type ThreadForkCarriedPublicationState = typeof ThreadForkCarriedPublicationState.Type;
+
+/**
  * Server-originated only (`threads.fork`). Publishes a fork atomically: optional new worktree
  * record, the thread with "forked" lineage, its inherited history (fresh ids, original order and
  * timestamps), the `thread.forked` provenance activity, and the worktree attachment.
@@ -3563,8 +3608,25 @@ const ThreadForkCreateCommand = Schema.Struct({
   proposedPlans: Schema.Array(OrchestrationProposedPlan).check(Schema.isMaxLength(200)),
   activities: Schema.Array(OrchestrationThreadActivity).check(Schema.isMaxLength(2000)),
   forked: ThreadForkedActivityPayload,
+  /** A moved thread's carried state (`forked.origin` set); absent for every other fork. */
+  carried: Schema.optional(ThreadForkCarriedPublicationState),
 });
 export type ThreadForkCreateCommand = typeof ThreadForkCreateCommand.Type;
+
+/**
+ * Server-only (`threads.forkCarriedArrive`): a moved thread's files are here. Records the new
+ * worktree, moves the thread into it and records `thread.files-arrived`, in one commit, so the
+ * thread never runs a turn anywhere else. Only a thread whose files are still arriving takes it.
+ */
+const ThreadCarriedFilesArriveCommand = Schema.Struct({
+  type: Schema.Literal("thread.carried-files.arrive"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  worktreeId: WorktreeId,
+  branch: TrimmedNonEmptyString,
+  worktreePath: TrimmedNonEmptyString,
+  createdAt: IsoDateTime,
+});
 
 /**
  * Server-only (the settle-when-idle runtime): settles a thread the user settled while it was
@@ -3582,6 +3644,7 @@ const InternalOrchestrationCommand = Schema.Union([
   ThreadSettleWhenIdleCommand,
   ThreadDelegatedCreateCommand,
   ThreadForkCreateCommand,
+  ThreadCarriedFilesArriveCommand,
   Schema.Struct({
     ...ThreadCreateCommand.fields,
     type: Schema.Literal("thread.history.import"),

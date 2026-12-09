@@ -5,7 +5,11 @@ import {
   type OrchestrationThreadActivity,
   type ThreadActivityKind,
 } from "@ryco/contracts/orchestration";
-import { THREAD_FORKED_ACTIVITY_KIND } from "@ryco/contracts/thread-fork";
+import {
+  THREAD_FILES_ARRIVED_ACTIVITY_KIND,
+  THREAD_FILES_ARRIVING_ACTIVITY_KIND,
+  THREAD_FORKED_ACTIVITY_KIND,
+} from "@ryco/contracts/thread-fork";
 import { THREAD_MOVED_ACTIVITY_KIND } from "@ryco/contracts/thread-move";
 import {
   SECRET_REQUESTED_ACTIVITY_KIND,
@@ -101,6 +105,9 @@ export function isThreadActivityMilestone(
     isThreadForkedActivity(activity) ||
     // A move's record marks where the thread's usable checkpoints start, so it is never dropped.
     hasActivityKind(activity, THREAD_MOVED_ACTIVITY_KIND) ||
+    // A moved thread's files arriving, then arrived: whether it may run turns (`threadFilesArriving`).
+    hasActivityKind(activity, THREAD_FILES_ARRIVING_ACTIVITY_KIND) ||
+    hasActivityKind(activity, THREAD_FILES_ARRIVED_ACTIVITY_KIND) ||
     // Rare, small and long-lived (a request waits up to a day): the cap never drops a pending
     // secret request's card or the answer that closed it.
     hasActivityKind(activity, SECRET_REQUESTED_ACTIVITY_KIND) ||

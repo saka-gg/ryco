@@ -26,6 +26,8 @@
  * @module ThreadForkLive
  */
 import {
+  CommandId,
+  IsoDateTime,
   type OrchestrationProjectShell,
   ProviderDriverKind,
   type ProviderInstanceConfig,
@@ -39,6 +41,7 @@ import {
   type ThreadForkInput,
   type ThreadForkResult,
   type ThreadId,
+  TrimmedNonEmptyString,
   type TurnId,
   VcsUnsupportedOperationError,
   type WorktreeId,
@@ -70,6 +73,7 @@ import {
   materializeInheritedAttachment,
 } from "../../attachmentStore.ts";
 import { canonicalJson, sha256Hex } from "../../canonicalJson.ts";
+import type { CarriedForkDeps } from "../carriedFork.ts";
 import { CheckpointStore } from "../../checkpointing/Services/CheckpointStore.ts";
 import { CHECKPOINT_REFS_PREFIX, forkPinRefs } from "../../checkpointing/Utils.ts";
 import { ServerConfig } from "../../config.ts";
@@ -93,6 +97,9 @@ import { ProviderSessionDirectory } from "../../provider/Services/ProviderSessio
 import { ServerRuntimeStartup } from "../../serverRuntimeStartup.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { VcsStatusBroadcaster } from "../../vcs/VcsStatusBroadcaster.ts";
+import { VcsDriverRegistry } from "../../vcs/VcsDriverRegistry.ts";
+import { NON_INTERACTIVE_GIT_ENV } from "../../vcs/GitVcsDriver.ts";
+import { ProjectTransfers } from "../../projectCopy/Services/ProjectTransfers.ts";
 import { WorkspaceAccessPolicy } from "../../workspace/Services/WorkspaceAccessPolicy.ts";
 import {
   type ChatBootstrapDependencies,
@@ -491,6 +498,10 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
     const projectSetupScriptRunner = yield* ProjectSetupScriptRunner;
     const vcsStatus = yield* VcsStatusBroadcaster;
     const chatFolders = Option.getOrUndefined(yield* Effect.serviceOption(ChatFolders));
+    // A workspace carried with a conversation needs the project copy transfers and git; a node
+    // (or a test) without them refuses such a request before anything is written.
+    const projectTransfers = Option.getOrUndefined(yield* Effect.serviceOption(ProjectTransfers));
+    const vcsRegistry = Option.getOrUndefined(yield* Effect.serviceOption(VcsDriverRegistry));
     const projectRecords = Option.getOrUndefined(
       yield* Effect.serviceOption(ProjectionProjectRepository),
     );
@@ -1418,6 +1429,35 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
               "The turn's checkpoint could not be restored into the new worktree.",
             );
           }
+          // A moved thread: its staged changes go back into the index; the working tree keeps
+          // every change, so the rest shows unstaged, as on the source.
+          if (plan.stagedCommitRef != null) {
+            const stagedRef = plan.stagedCommitRef;
+            const staged =
+              vcsRegistry === undefined
+                ? false
+                : yield* vcsRegistry.get("git").pipe(
+                    Effect.flatMap((driver) =>
+                      driver.execute({
+                        operation: "threads.forkCarried.restoreStaged",
+                        cwd: created.worktreePath,
+                        // Our own pin ref (`refs/ryco/…`): the index only, no file is touched.
+                        args: ["read-tree", stagedRef],
+                        env: { ...NON_INTERACTIVE_GIT_ENV },
+                        allowNonZeroExit: true,
+                        timeoutMs: 60_000,
+                      }),
+                    ),
+                    Effect.map((result) => result.exitCode === 0),
+                    Effect.orElseSucceed(() => false),
+                  );
+            if (!staged) {
+              return yield* forkError(
+                "checkpoint-unavailable",
+                "The staged changes could not be restored into the new worktree.",
+              );
+            }
+          }
         }
         const submoduleNotice = worktreeSubmoduleSetupNotice(created.submoduleInitialization);
         return {
@@ -2329,6 +2369,127 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
      * first call; this node's own services and helpers are handed over, so the lazy chunk imports
      * no module of the server's boot path. Refused input never reaches the ledger.
      */
+    const carriedWorkspaceDeps =
+      projectTransfers === undefined || vcsRegistry === undefined
+        ? undefined
+        : {
+            claimTransfers: (input: {
+              readonly claimId: string;
+              readonly transfers: ReadonlyArray<{
+                readonly transferId: string;
+                readonly purpose:
+                  | "commits-bundle"
+                  | "changes-patch"
+                  | "staged-patch"
+                  | "thread-attachments";
+              }>;
+            }) =>
+              projectTransfers.claimForImport({
+                importId: input.claimId as Parameters<
+                  typeof projectTransfers.claimForImport
+                >[0]["importId"],
+                transfers: input.transfers.map((entry) => ({
+                  transferId: entry.transferId as Parameters<
+                    typeof projectTransfers.claimForImport
+                  >[0]["transfers"][number]["transferId"],
+                  purpose: entry.purpose,
+                })),
+              }),
+            attachmentsDir: config.attachmentsDir,
+            releaseTransfers: (claimId: string) =>
+              projectTransfers.releaseImport(
+                claimId as Parameters<typeof projectTransfers.releaseImport>[0],
+              ),
+            git: (command: {
+              readonly operation: string;
+              readonly cwd: string;
+              readonly args: ReadonlyArray<string>;
+              readonly env?: NodeJS.ProcessEnv;
+              readonly timeoutMs?: number;
+            }) =>
+              vcsRegistry.get("git").pipe(
+                Effect.flatMap((driver) =>
+                  driver.execute({
+                    operation: command.operation,
+                    cwd: command.cwd,
+                    args: command.args,
+                    ...(command.env === undefined ? {} : { env: command.env }),
+                    ...(command.timeoutMs === undefined ? {} : { timeoutMs: command.timeoutMs }),
+                    allowNonZeroExit: true,
+                  }),
+                ),
+                Effect.map((result) => ({
+                  exitCode: Number(result.exitCode),
+                  stdout: result.stdout,
+                  stderr: result.stderr,
+                })),
+                Effect.mapError(
+                  (cause) =>
+                    new Error(`Git could not run (${describeCause(cause, "unknown error")}).`, {
+                      cause,
+                    }),
+                ),
+              ),
+            fetchOrigin: (cwd: string) =>
+              vcsRegistry.get("git").pipe(
+                Effect.flatMap((driver) =>
+                  driver.execute({
+                    operation: "threads.forkCarried.fetchOrigin",
+                    cwd,
+                    args: ["fetch", "--no-tags", "--quiet", "origin"],
+                    env: { ...NON_INTERACTIVE_GIT_ENV },
+                    timeoutMs: 5 * 60 * 1000,
+                  }),
+                ),
+                Effect.asVoid,
+                Effect.mapError(
+                  (cause) =>
+                    new Error(
+                      `Fetching origin failed (${describeCause(cause, "unknown error")}).`,
+                      {
+                        cause,
+                      },
+                    ),
+                ),
+              ),
+            pinRefs: (forkThreadId: ThreadId) => forkPinRefs(forkThreadId),
+            deletePins: (cwd: string, forkThreadId: ThreadId) =>
+              checkpoints
+                .deleteCheckpointRefs({
+                  cwd,
+                  checkpointRefs: Object.values(forkPinRefs(forkThreadId)),
+                })
+                .pipe(Effect.ignoreCause({ log: true })),
+          };
+
+    const carriedDeps: CarriedForkDeps = {
+      join,
+      attemptState,
+      now,
+      nowIso,
+      forkError,
+      conflictError,
+      planCheckout,
+      deletePinRefs,
+      readRow,
+      ledger,
+      snapshots,
+      serverSettings,
+      chatFolders,
+      gitWorkflow,
+      workspace: carriedWorkspaceDeps,
+      helpers: {
+        threadForkIdentity,
+        canonicalJson,
+        sha256Hex,
+        deriveProviderInstanceConfigMap,
+        finalizeForkPublication,
+        forkThreadTitle,
+        plannedOutcome,
+        isChatProject,
+      },
+    };
+
     const forkCarried: ThreadForkShape["forkCarried"] = (input) =>
       Effect.flatMap(
         loadCarriedFork.pipe(
@@ -2336,33 +2497,130 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
             reportError(input.forkKey, error).pipe(Effect.flatMap(Effect.fail)),
           ),
         ),
+        (carried) => carried.forkCarried(input, carriedDeps),
+      );
+
+    /** Keys whose files are being laid into a worktree right now (`forkCarriedArrive`). */
+    const arrivalsInFlight = new Set<string>();
+
+    /** A moved thread's new worktree, made like a fork's: reserved, created, then restored. */
+    const createArrivedWorktree = (input: {
+      readonly row: ThreadForkLedgerRow;
+      readonly plan: WorktreeCheckoutPlan;
+    }) =>
+      Effect.gen(function* () {
+        const { row, plan } = input;
+        const settings = yield* loadSettings;
+        const project = yield* requireProject(row.plan.projectId);
+        const worktreePath = yield* resolveManagedCheckoutPath(managedCheckoutDeps, {
+          operation: "threads.forkCarriedArrive",
+          project,
+          settings,
+          initialName: row.plan.command.title,
+          branchName: plan.branch,
+        }).pipe(
+          Effect.mapError((error) =>
+            isManagedCheckoutPathRefusal(error)
+              ? forkError(
+                  "destination-unavailable",
+                  `The new worktree cannot be created where this project's worktrees go: ${error.detail}`,
+                )
+              : interruptedRunError(
+                  `Ryco could not reserve a folder for the new worktree (${error.detail}). Try again in a moment.`,
+                ),
+          ),
+        );
+        const created = yield* Effect.exit(createWorktree(row, plan, worktreePath));
+        if (Exit.isSuccess(created)) return { worktreePath: created.value.worktreePath };
+        if (Cause.hasInterrupts(created.cause)) {
+          yield* removeArrivedWorktree({ plan, worktreePath });
+          return yield* Effect.failCause(created.cause);
+        }
+        const failure = Cause.squash(created.cause);
+        yield* Effect.logWarning("moved thread worktree preparation failed", {
+          forkKey: row.forkKey,
+          cause: Cause.pretty(created.cause),
+        });
+        yield* removeArrivedWorktree({ plan, worktreePath });
+        return yield* isForkRunError(failure)
+          ? failure
+          : forkError(
+              "preparation-failed",
+              `Preparing the worktree failed: ${describeCause(failure, "Git reported an error.")}`,
+              true,
+            );
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.fail(
+            isForkRunError(error)
+              ? error
+              : interruptedRunError("The worktree could not be prepared yet. Try again."),
+          ),
+        ),
+      );
+
+    const removeArrivedWorktree = (input: {
+      readonly plan: WorktreeCheckoutPlan;
+      readonly worktreePath: string;
+    }) =>
+      removeRecordedWorktree(
+        input.plan,
+        {
+          kind: "new-worktree",
+          worktreeId: input.plan.worktreeId,
+          branch: input.plan.branch,
+          worktreePath: input.worktreePath,
+        },
+        "threads.forkCarriedArrive.cleanup",
+      ).pipe(Effect.ignoreCause({ log: true }));
+
+    const forkCarriedArrive: ThreadForkShape["forkCarriedArrive"] = (input) =>
+      Effect.flatMap(
+        loadCarriedFork.pipe(
+          Effect.catch((error) =>
+            reportError(input.forkKey, error).pipe(Effect.flatMap(Effect.fail)),
+          ),
+        ),
         (carried) =>
-          carried.forkCarried(input, {
-            join,
-            attemptState,
-            now,
-            nowIso,
-            forkError,
-            conflictError,
-            planCheckout,
-            deletePinRefs,
-            readRow,
-            ledger,
-            snapshots,
-            serverSettings,
-            chatFolders,
-            gitWorkflow,
-            helpers: {
-              threadForkIdentity,
-              canonicalJson,
-              sha256Hex,
-              deriveProviderInstanceConfigMap,
-              finalizeForkPublication,
-              forkThreadTitle,
-              plannedOutcome,
-              isChatProject,
+          carried.arriveCarriedFork(
+            input,
+            {
+              ...carriedDeps,
+              readThread: (threadId) =>
+                snapshots.getThreadDetailById(threadId).pipe(Effect.map(Option.getOrUndefined)),
+              createWorktree: createArrivedWorktree,
+              removeWorktree: removeArrivedWorktree,
+              dispatchArrival: (command) =>
+                engine
+                  .dispatch({
+                    ...command,
+                    // One per attempt: a refused attempt's receipt never blocks a retry. A
+                    // repeat after one that committed finds the files arrived instead.
+                    commandId: CommandId.make(`${command.commandId}:${crypto.randomUUID()}`),
+                    branch: TrimmedNonEmptyString.make(command.branch),
+                    worktreePath: TrimmedNonEmptyString.make(command.worktreePath),
+                    createdAt: IsoDateTime.make(command.createdAt),
+                  })
+                  .pipe(
+                    Effect.asVoid,
+                    Effect.catch((failure) =>
+                      Effect.fail(
+                        Schema.is(OrchestrationCommandInvariantError)(failure) ||
+                          Schema.is(OrchestrationCommandPreviouslyRejectedError)(failure)
+                          ? forkError(
+                              "preparation-failed",
+                              `The thread could not move into its worktree: ${failure.detail}`,
+                            )
+                          : interruptedRunError(
+                              "The thread could not move into its worktree yet. Try again.",
+                            ),
+                      ),
+                    ),
+                  ),
+              reportError,
             },
-          }),
+            arrivalsInFlight,
+          ),
       );
 
     /**
@@ -2412,7 +2670,13 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
         ),
       );
 
-    return { fork, forkCarried, attemptState, recover } satisfies ThreadForkShape;
+    return {
+      fork,
+      forkCarried,
+      forkCarriedArrive,
+      attemptState,
+      recover,
+    } satisfies ThreadForkShape;
   });
 
 /**

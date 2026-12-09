@@ -533,6 +533,8 @@ export interface WsRpcClient {
     readonly regenerateTitle: RpcUnaryMethod<typeof WS_METHODS.threadsRegenerateTitle>;
     /** Idempotent per `forkKey`; never retried here (see `runCarriedFork`). */
     readonly forkCarried: RpcUnaryMethod<typeof WS_METHODS.threadsForkCarried>;
+    /** Idempotent per `forkKey` once the files arrived. */
+    readonly forkCarriedArrive: RpcUnaryMethod<typeof WS_METHODS.threadsForkCarriedArrive>;
     /** Only for nodes that advertise `threadLocalServers`; `watchThreadLocalServers` shares it. */
     readonly subscribeLocalServers: (
       input: RpcInput<typeof WS_METHODS.threadsSubscribeLocalServers>,
@@ -1417,6 +1419,8 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.threadsRegenerateTitle](input)),
       forkCarried: (input) =>
         transport.request((client) => client[WS_METHODS.threadsForkCarried](input)),
+      forkCarriedArrive: (input) =>
+        transport.request((client) => client[WS_METHODS.threadsForkCarriedArrive](input)),
       subscribeLocalServers: (input, listener, options) =>
         transport.subscribe(
           (client) => client[WS_METHODS.threadsSubscribeLocalServers](input),
