@@ -117,3 +117,71 @@ describe("resolveNewThreadProjectKey", () => {
     expect(target).toBe(remote);
   });
 });
+
+describe("resolveNewThreadProjectKey with unreachable nodes", () => {
+  const OFFLINE = "env-offline:project-a";
+
+  function resolveReachable(input: {
+    threads: TestThread[];
+    orderedProjectKeys: string[];
+    reachable: (projectKey: string) => boolean;
+  }) {
+    return resolveNewThreadProjectKey({
+      orderedProjectKeys: input.orderedProjectKeys,
+      threads: input.threads,
+      lastVisitedAtByThreadKey: new Map(),
+      threadKey: (candidate) => candidate.id,
+      threadProjectKey: (candidate) => candidate.projectKey,
+      isProjectReachable: input.reachable,
+    });
+  }
+
+  it("passes over the last-used project when its node is offline", () => {
+    const target = resolveReachable({
+      orderedProjectKeys: [OFFLINE, PROJECT_A, PROJECT_B],
+      threads: [
+        thread({
+          id: "thread-offline",
+          projectKey: OFFLINE,
+          updatedAt: "2026-09-01T00:00:00.000Z",
+        }),
+        thread({ id: "thread-b", projectKey: PROJECT_B, updatedAt: "2026-05-01T00:00:00.000Z" }),
+      ],
+      reachable: (projectKey) => projectKey !== OFFLINE,
+    });
+
+    expect(target).toBe(PROJECT_B);
+  });
+
+  it("falls back to the first reachable project in sidebar order", () => {
+    const target = resolveReachable({
+      orderedProjectKeys: [OFFLINE, PROJECT_A],
+      threads: [
+        thread({
+          id: "thread-offline",
+          projectKey: OFFLINE,
+          updatedAt: "2026-09-01T00:00:00.000Z",
+        }),
+      ],
+      reachable: (projectKey) => projectKey !== OFFLINE,
+    });
+
+    expect(target).toBe(PROJECT_A);
+  });
+
+  it("keeps the last-used project when no project is reachable", () => {
+    const target = resolveReachable({
+      orderedProjectKeys: [PROJECT_A, OFFLINE],
+      threads: [
+        thread({
+          id: "thread-offline",
+          projectKey: OFFLINE,
+          updatedAt: "2026-09-01T00:00:00.000Z",
+        }),
+      ],
+      reachable: () => false,
+    });
+
+    expect(target).toBe(OFFLINE);
+  });
+});

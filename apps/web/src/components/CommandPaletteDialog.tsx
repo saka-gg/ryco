@@ -385,6 +385,7 @@ function OpenCommandPaletteDialog() {
   const primaryServerConfig = useServerConfig();
   const {
     activeContextIsChat,
+    activeContextOffline,
     activeDraftThread,
     activeThread,
     chatTarget,
@@ -830,6 +831,7 @@ function OpenCommandPaletteDialog() {
   const threadActionContext = useMemo(
     () => ({
       activeContextIsChat,
+      activeContextOffline,
       activeDraftThread,
       activeThread,
       chatTarget,
@@ -840,6 +842,7 @@ function OpenCommandPaletteDialog() {
     }),
     [
       activeContextIsChat,
+      activeContextOffline,
       activeDraftThread,
       activeThread,
       chatTarget,

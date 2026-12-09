@@ -29,6 +29,7 @@ const selectDefaultThreadEnvMode = (settings: UnifiedSettings) => settings.defau
 export function NewChatShortcuts() {
   const {
     activeContextIsChat,
+    activeContextOffline,
     activeDraftThread,
     activeThread,
     chatTarget,
@@ -79,6 +80,7 @@ export function NewChatShortcuts() {
     event.stopPropagation();
     const context = {
       activeContextIsChat,
+      activeContextOffline,
       activeDraftThread,
       activeThread,
       chatTarget,

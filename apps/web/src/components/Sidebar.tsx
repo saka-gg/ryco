@@ -123,6 +123,7 @@ import { SidebarChromeHeader, SidebarChromeFooter } from "./sidebar/SidebarChrom
 import { SidebarPrimaryActions } from "./sidebar/SidebarPrimaryActions";
 import { ThreadLifecycleShortcuts } from "./sidebar/ThreadLifecycleShortcuts";
 import { resolveNewThreadProjectKey } from "./sidebar/sidebarNewThreadTarget";
+import { useOfflineEnvironmentIds } from "../environments/nodeReachability";
 import { ConnectedInboxSidebar } from "./inboxSidebar/ConnectedInboxSidebar";
 import type { InboxAttentionInput, InboxAttentionPress } from "./inboxSidebar/inboxAttention";
 import {
@@ -678,6 +679,7 @@ export default function Sidebar() {
   // was most recently opened or updated, falling back to sidebar order on a
   // fresh install so the button is never a dead end.
   const threadLastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
+  const offlineEnvironmentIds = useOfflineEnvironmentIds();
   const newThreadTargetProject = useMemo(() => {
     const targetProjects =
       selectedHostedEnvironmentId === null
@@ -687,6 +689,9 @@ export default function Sidebar() {
           );
     const projectKeyOf = (project: (typeof orderedProjects)[number]) =>
       scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+    const environmentIdByProjectKey = new Map(
+      targetProjects.map((project) => [projectKeyOf(project), project.environmentId] as const),
+    );
     const targetKey = resolveNewThreadProjectKey({
       orderedProjectKeys: targetProjects.map(projectKeyOf),
       threads:
@@ -702,11 +707,22 @@ export default function Sidebar() {
       threadKey: (thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
       threadProjectKey: (thread) =>
         scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId)),
+      // Not a project on an offline node: a draft cannot start there.
+      isProjectReachable: (projectKey) => {
+        const environmentId = environmentIdByProjectKey.get(projectKey);
+        return environmentId === undefined || !offlineEnvironmentIds.has(environmentId);
+      },
     });
     return targetKey
       ? (targetProjects.find((project) => projectKeyOf(project) === targetKey) ?? null)
       : null;
-  }, [orderedProjects, selectedHostedEnvironmentId, sidebarThreads, threadLastVisitedAtById]);
+  }, [
+    offlineEnvironmentIds,
+    orderedProjects,
+    selectedHostedEnvironmentId,
+    sidebarThreads,
+    threadLastVisitedAtById,
+  ]);
   const startNewThreadFromSidebar = useCallback(() => {
     if (!newThreadTargetProject) return;
     if (isMobile) {

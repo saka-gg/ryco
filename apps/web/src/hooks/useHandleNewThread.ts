@@ -1,7 +1,8 @@
 import { nodeMutationLeaseIsCurrent } from "@ryco/client-runtime/authorization/nodeMutationLease";
 import { toastManager } from "../components/ui/toastManager";
 import { resolveNewDraftModelSelection } from "@ryco/client-runtime/state/settings";
-import { ensureEnvironmentApi } from "../environmentApi";
+import { readEnvironmentApi } from "../environmentApi";
+import { unreachableNodeMessage, useOfflineEnvironmentIds } from "../environments/nodeReachability";
 import { isHostedHubMode } from "../env";
 import { preloadRouteChunk } from "../lib/routeChunkPreload";
 import {
@@ -171,7 +172,9 @@ function useNewThreadState() {
         void preloadRouteChunk("/_chat/draft/$draftId");
         const hosted = nodeIdForHostedEnvironment(input.environmentId) !== null;
         const leaseBefore = hosted ? readHostedNodeMutationLease(input.environmentId) : null;
-        const api = ensureEnvironmentApi(input.environmentId);
+        const api = readEnvironmentApi(input.environmentId);
+        // An offline node says so by name rather than as a missing API.
+        if (!api) throw new Error(unreachableNodeMessage(input.environmentId));
         // Hosted targets trust only the scoped connection's live config for
         // the current socket attempt and hosted generation: the primary cache
         // can still contain the previous node's settings while switching
@@ -658,14 +661,21 @@ export function useHandleNewThread() {
       : null,
   );
   const projects = useStore(useShallow((store) => selectProjectsAcrossEnvironments(store)));
+  const offlineEnvironmentIds = useOfflineEnvironmentIds();
   const orderedProjects = useMemo(() => {
-    return orderItemsByPreferredIds({
+    const ordered = orderItemsByPreferredIds({
       // A chat is never the default target of "new thread".
       items: excludeChatProjects(projects),
       preferredIds: projectOrder,
       getId: getProjectOrderKey,
     });
-  }, [projectOrder, projects]);
+    // A node that is offline cannot take a draft: the default is a project on
+    // a node that can, unless every node is offline.
+    const reachable = ordered.filter(
+      (project) => !offlineEnvironmentIds.has(project.environmentId),
+    );
+    return reachable.length > 0 ? reachable : ordered;
+  }, [offlineEnvironmentIds, projectOrder, projects]);
   const { handleNewThread, handleNewChat } = useNewThreadState();
   const primaryDeviceName = useDeviceName();
   const desktopWorkspace = useDesktopWorkspaceState();
@@ -740,9 +750,13 @@ export function useHandleNewThread() {
             project.environmentId === activeContextProjectRef.environmentId,
         ),
       ));
+  // An active thread on an offline node is no place to start the next one.
+  const activeContextOffline =
+    activeContextProjectRef !== null &&
+    offlineEnvironmentIds.has(activeContextProjectRef.environmentId);
   // Chats start where the user already is, else on the default project's node.
   const chatEnvironmentId =
-    activeContextProjectRef?.environmentId ??
+    (activeContextOffline ? null : activeContextProjectRef?.environmentId) ??
     defaultProjectRef?.environmentId ??
     selectedHostedEnvironmentId ??
     primaryEnvironmentId;
@@ -759,6 +773,7 @@ export function useHandleNewThread() {
     activeDraftThread: actionActiveDraftThread,
     activeThread: actionActiveThread,
     activeContextIsChat,
+    activeContextOffline,
     defaultProjectRef,
     handleNewThread,
     handleNewChat,

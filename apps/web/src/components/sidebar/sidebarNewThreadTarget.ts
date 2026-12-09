@@ -6,6 +6,11 @@
  * persisted field: the sidebar already records when each thread was last
  * opened, and the project of the most recently opened thread *is* the project
  * you last worked in. One source of truth, nothing extra to keep in sync.
+ *
+ * A project whose node cannot take a draft right now (it is offline) is passed
+ * over: the button would otherwise keep aiming at the last-used node after it
+ * went away and fail every time. Only when no project can take one does the
+ * choice fall back to every project, so the attempt can say why it failed.
  */
 
 export interface NewThreadTargetThread {
@@ -33,9 +38,16 @@ export function resolveNewThreadProjectKey<TThread extends NewThreadTargetThread
   readonly threadKey: (thread: TThread) => string;
   /** The key of the project a thread belongs to, in the same key space. */
   readonly threadProjectKey: (thread: TThread) => string;
+  /** Whether a new draft can start in the project now; every project when absent. */
+  readonly isProjectReachable?: (projectKey: string) => boolean;
 }): string | null {
-  const { orderedProjectKeys, threads, lastVisitedAtByThreadKey, threadKey, threadProjectKey } =
+  const { threads, lastVisitedAtByThreadKey, threadKey, threadProjectKey, isProjectReachable } =
     input;
+  const reachableProjectKeys = isProjectReachable
+    ? input.orderedProjectKeys.filter(isProjectReachable)
+    : input.orderedProjectKeys;
+  const orderedProjectKeys =
+    reachableProjectKeys.length > 0 ? reachableProjectKeys : input.orderedProjectKeys;
   if (orderedProjectKeys.length === 0) {
     return null;
   }
@@ -48,7 +60,8 @@ export function resolveNewThreadProjectKey<TThread extends NewThreadTargetThread
     }
     const candidate = threadProjectKey(thread);
     // A thread can outlive its project (removed from the sidebar while its
-    // history stays on disk); those must not win the vote.
+    // history stays on disk), or belong to an offline node; those must not
+    // win the vote.
     if (!knownProjectKeys.has(candidate)) {
       continue;
     }
