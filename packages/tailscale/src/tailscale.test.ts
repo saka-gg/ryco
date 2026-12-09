@@ -83,6 +83,8 @@ describe("tailscale", () => {
       const dnsName = yield* parseTailscaleMagicDnsName(tailscaleStatusJson);
       assert.equal(dnsName, "desktop.tail.ts.net");
       assert.equal(yield* parseTailscaleMagicDnsName("{}"), null);
+      const invalid = yield* Effect.exit(parseTailscaleMagicDnsName("not-json"));
+      assert.equal(invalid._tag, "Failure");
     }),
   );
 
