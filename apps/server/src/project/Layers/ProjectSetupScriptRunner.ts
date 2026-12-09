@@ -4,10 +4,11 @@ import {
   projectSetupTerminalId,
   setupProjectScript,
 } from "@ryco/shared/projectScripts";
-import { Effect, Layer, Option } from "effect";
+import { Cause, Deferred, Effect, Layer, Option } from "effect";
 
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { TerminalManager } from "../../terminal/Services/Manager.ts";
+import { pendingWorktreeDependencyReuse } from "../../vcs/worktreeDependencyReuseRegistry.ts";
 import {
   type ProjectSetupScriptRunnerShape,
   ProjectSetupScriptRunner,
@@ -59,20 +60,44 @@ const makeProjectSetupScriptRunner = Effect.gen(function* () {
       });
       // The setup terminal's id is fixed per thread and script, so the open above may have
       // reattached a shell that is still running an earlier setup or something typed into it.
-      yield* terminalManager.write({
-        threadId: input.threadId,
-        terminalId,
-        data: `${script.command}\r`,
-        requireIdle: true,
-      });
-
-      return {
+      const writeCommand = Effect.suspend(() =>
+        terminalManager.write({
+          threadId: input.threadId,
+          terminalId,
+          data: `${script.command}\r`,
+          requireIdle: true,
+        }),
+      );
+      const started = {
         status: "started",
         scriptId: script.id,
         scriptName: script.name,
         terminalId,
         cwd,
       } as const;
+
+      // A dependency reuse still cloning into this worktree: the install waits for it and then
+      // finds the trees in place. The caller does not wait (the reuse is bounded, but a first
+      // turn need not start later for it); a command that cannot be typed then is logged.
+      const pendingReuse = yield* pendingWorktreeDependencyReuse(input.worktreePath);
+      if (Option.isNone(pendingReuse)) {
+        yield* writeCommand;
+        return started;
+      }
+      const written = yield* Deferred.make<void>();
+      yield* pendingReuse.value.pipe(
+        Effect.andThen(writeCommand),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("worktree setup script could not be typed after dependency reuse", {
+            threadId: input.threadId,
+            terminalId,
+            cause: Cause.pretty(cause),
+          }),
+        ),
+        Effect.ensuring(Deferred.succeed(written, undefined)),
+        Effect.forkDetach,
+      );
+      return { ...started, commandWritten: Deferred.await(written) };
     });
 
   return {

@@ -1,11 +1,16 @@
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
+
 import { ProjectId, type OrchestrationProject } from "@ryco/contracts";
-import { Effect, Layer, Option } from "effect";
+import { Deferred, Effect, Layer, Option } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { TerminalManager } from "../../terminal/Services/Manager.ts";
 import { ProjectSetupScriptRunner } from "../Services/ProjectSetupScriptRunner.ts";
 import { ProjectSetupScriptRunnerLive } from "./ProjectSetupScriptRunner.ts";
+import { startWorktreeDependencyReuse } from "../../vcs/worktreeDependencyReuseRegistry.ts";
 
 const makeProject = (scripts: OrchestrationProject["scripts"]): OrchestrationProject => ({
   id: ProjectId.make("project-1"),
@@ -158,5 +163,87 @@ describe("ProjectSetupScriptRunner", () => {
       data: "bun install\r",
       requireIdle: true,
     });
+  });
+
+  it("types the command only once the worktree's dependency reuse settled, without waiting", async () => {
+    const worktreePath = await realpath(
+      await mkdtemp(nodePath.join(tmpdir(), "ryco-setup-after-reuse-")),
+    );
+    try {
+      const open = vi.fn((_input: unknown) => undefined);
+      const write = vi.fn(() => Effect.void);
+      const project = makeProject([
+        {
+          id: "setup",
+          name: "Setup",
+          command: "bun install",
+          icon: "configure",
+          runOnWorktreeCreate: true,
+        },
+      ]);
+      const runner = await Effect.runPromise(
+        Effect.service(ProjectSetupScriptRunner).pipe(
+          Effect.provide(
+            ProjectSetupScriptRunnerLive.pipe(
+              Layer.provideMerge(makeProjectionSnapshotQueryLayer(project)),
+              Layer.provideMerge(
+                Layer.succeed(TerminalManager, {
+                  open: (input) => {
+                    open(input);
+                    return Effect.succeed({
+                      threadId: "thread-1",
+                      terminalId: "setup-setup",
+                      cwd: worktreePath,
+                      worktreePath,
+                      status: "running" as const,
+                      pid: 123,
+                      history: "",
+                      exitCode: null,
+                      exitSignal: null,
+                      updatedAt: "2026-01-01T00:00:00.000Z",
+                    });
+                  },
+                  write,
+                  resize: () => Effect.void,
+                  clear: () => Effect.void,
+                  restart: () => Effect.die(new Error("unused")),
+                  close: () => Effect.void,
+                  listDiagnostics: Effect.succeed([]),
+                  listSessions: Effect.succeed([]),
+                  subscribe: () => Effect.succeed(() => undefined),
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      const reuseDone = await Effect.runPromise(Deferred.make<void>());
+      await Effect.runPromise(
+        startWorktreeDependencyReuse(worktreePath, Deferred.await(reuseDone)),
+      );
+
+      const result = await Effect.runPromise(
+        runner.runForThread({ threadId: "thread-1", projectId: "project-1", worktreePath }),
+      );
+
+      // Started (the terminal is open), but nothing typed while the reuse still clones.
+      expect(result).toMatchObject({ status: "started", terminalId: "setup-setup" });
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(write).not.toHaveBeenCalled();
+      if (result.status !== "started" || !result.commandWritten) {
+        throw new Error("expected a command typed later");
+      }
+
+      await Effect.runPromise(Deferred.succeed(reuseDone, undefined));
+      await Effect.runPromise(result.commandWritten);
+      expect(write).toHaveBeenCalledWith({
+        threadId: "thread-1",
+        terminalId: "setup-setup",
+        data: "bun install\r",
+        requireIdle: true,
+      });
+    } finally {
+      await rm(worktreePath, { recursive: true, force: true });
+    }
   });
 });

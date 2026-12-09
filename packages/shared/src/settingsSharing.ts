@@ -64,6 +64,8 @@ export const SERVER_SETTING_SHARING = {
   projectWorktreeRoots: "device-only",
   worktreeBranchPrefix: "shareable",
   worktreeBranchChangeTypes: "shareable",
+  // On a node that cannot clone (not macOS) it changes nothing.
+  worktreeDependencyReuse: "shareable",
   defaultThreadEnvMode: "shareable",
   defaultAgentTokenMode: "shareable",
   addProjectBaseDirectory: "shareable",
@@ -142,6 +144,7 @@ export const SHAREABLE_SETTING_SINCE_VERSION = {
   agentControl: 1,
   promptSuggestions: 2,
   threadTitleMaxWords: 3,
+  worktreeDependencyReuse: 3,
 } as const satisfies Record<ShareableServerSettingKey, number>;
 
 /** This build's sharing version: the highest version of any key it shares. */

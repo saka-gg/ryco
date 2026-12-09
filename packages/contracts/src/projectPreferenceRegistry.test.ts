@@ -37,12 +37,15 @@ const REVIEWED_PROJECT_PREFERENCE_KEYS = [
   // Both only shape generated text: branch names and pull request descriptions.
   "worktreeBranchChangeTypes",
   "pullRequestTemplates",
+  // How a new worktree gets its installed dependencies; never what runs there.
+  "worktreeDependencyReuse",
 ] as const;
 
 /** Added after nodes first reported effective preferences: an older node's reply omits them. */
 const ADDED_PROJECT_PREFERENCE_KEYS = [
   "worktreeBranchChangeTypes",
   "pullRequestTemplates",
+  "worktreeDependencyReuse",
 ] as const;
 
 /** Node settings that grant authority or name a path; none may become a project override. */
@@ -70,6 +73,7 @@ const LegacyProjectPreferences = Schema.Struct({
   runSetupScript: Schema.optionalKey(Schema.Boolean),
   worktreeBranchChangeTypes: Schema.optionalKey(Schema.Boolean),
   pullRequestTemplates: Schema.optionalKey(Schema.Boolean),
+  worktreeDependencyReuse: Schema.optionalKey(Schema.Boolean),
 });
 const LegacyProjectPreferencesPatch = Schema.Struct({
   initialModelSelection: Schema.optionalKey(Schema.NullOr(InitialModelSelection)),
@@ -78,6 +82,7 @@ const LegacyProjectPreferencesPatch = Schema.Struct({
   runSetupScript: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
   worktreeBranchChangeTypes: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
   pullRequestTemplates: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  worktreeDependencyReuse: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 }).pipe(rejectExcessProperties);
 const LegacyProjectPreferencesExpected = Schema.Struct({
   ...LegacyProjectPreferencesPatch.fields,
@@ -94,6 +99,7 @@ const LegacyEffectiveProjectPreferences = Schema.Struct({
   runSetupScript: legacySourced(Schema.Boolean),
   worktreeBranchChangeTypes: Schema.optionalKey(legacySourced(Schema.Boolean)),
   pullRequestTemplates: Schema.optionalKey(legacySourced(Schema.Boolean)),
+  worktreeDependencyReuse: Schema.optionalKey(legacySourced(Schema.Boolean)),
   worktreeRoot: legacySourced(WorktreeRoot),
   overrides: LegacyProjectPreferences.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
@@ -226,6 +232,7 @@ describe("project preference registry", () => {
       ...older,
       worktreeBranchChangeTypes: { value: false, source: "project" },
       pullRequestTemplates: { value: true, source: "node" },
+      worktreeDependencyReuse: { value: false, source: "project" },
     };
     expect(decode(newer)).toMatchObject({ _tag: "Success", value: newer });
   });

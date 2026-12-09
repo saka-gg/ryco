@@ -154,6 +154,7 @@ const INHERITANCE: {
   runSetupScript: { node: false, project: true },
   worktreeBranchChangeTypes: { node: false, project: true },
   pullRequestTemplates: { node: false, project: true },
+  worktreeDependencyReuse: { node: true, project: false },
 };
 
 describe("registry inheritance", () => {

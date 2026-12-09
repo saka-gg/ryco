@@ -105,6 +105,18 @@ export const PROJECT_PREFERENCE_FIELDS: {
       { value: false, label: "No template" },
     ],
   },
+  worktreeDependencyReuse: {
+    kind: "select",
+    title: "Worktree dependencies",
+    description:
+      "Start new worktrees with a copy-on-write clone of the project's installed node_modules when the lockfiles match (macOS), so the setup script's install has nothing to do. Bun and pnpm projects keep their own installs, which are about as fast.",
+    controlLabel: "Worktree dependencies",
+    resetLabel: "worktree dependencies",
+    options: [
+      { value: true, label: "Reuse installed" },
+      { value: false, label: "Install fresh" },
+    ],
+  },
 };
 
 /** The trimmed value a text field saves, or null when the setting's schema rejects it. */

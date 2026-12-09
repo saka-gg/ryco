@@ -53,6 +53,7 @@ const CLIENT_SETTING_HOMES = {
 const SERVER_SETTING_HOMES = {
   initialModelSelection: "projects",
   runSetupScript: "projects",
+  worktreeDependencyReuse: "projects",
   projectPreferences: "projects",
   environmentIcon: "device",
   responseStreamingMode: "chat",

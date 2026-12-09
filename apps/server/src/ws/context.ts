@@ -922,6 +922,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
                                     terminalManager,
                                     threadId: command.threadId,
                                     terminalId: setupResult.terminalId,
+                                    commandWritten: setupResult.commandWritten,
                                   });
                                 })
                               : Effect.void,

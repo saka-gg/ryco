@@ -29,8 +29,11 @@ Appearance and notifications remain client-owned.
 `projectPreferences` is a map keyed by project ID with a bounded allowlist:
 `initialModelSelection`, `defaultThreadEnvMode`, `worktreeBranchPrefix`,
 `runSetupScript`, `worktreeBranchChangeTypes` (generated worktree branches start
-with `fix/`, `feat/` and so on instead of the prefix) and `pullRequestTemplates`
-(generated pull request descriptions follow the repository's template). Node
+with `fix/`, `feat/` and so on instead of the prefix), `pullRequestTemplates`
+(generated pull request descriptions follow the repository's template) and
+`worktreeDependencyReuse` (on by default: whether a new worktree
+starts with a copy-on-write clone of the project's installed `node_modules`; see
+[Worktree dependency reuse](#worktree-dependency-reuse)). Node
 `defaultThreadEnvMode` and `worktreeBranchPrefix` retain their existing keys.
 The node defaults of the last two keep their own rows (General → branch naming,
 Source control → Pull request templates), because older nodes answer only those;
@@ -133,3 +136,31 @@ setup, and narrow policy integration do not reread different settings versions.
 Standalone server callers resolve the project by ID or canonical repository root;
 unregistered repositories retain node defaults. This internal snapshot is never
 accepted through the public RPC schema and does not grant filesystem authority.
+
+## Worktree dependency reuse
+
+On macOS a new worktree can start with the source checkout's installed
+`node_modules` trees, cloned copy-on-write with one `clonefile(2)` call per tree,
+so the setup script's `bun install` / `npm ci` finds them in place and has
+nothing to do, and an agent in a project without a setup script does not start
+without dependencies. The implementation is `apps/server/src/vcs/worktreeDependencyReuse.ts`.
+
+- Worktree creation never waits for it: `GitVcsDriverCore.createWorktree` starts
+  it in the background once the checkout exists. The setup script's terminal opens
+  at once, but its command is typed only after the reuse settles (bounded by a 15 s
+  deadline), and removing the worktree stops it first.
+- A tree is reused only when every lockfile the new checkout tracks is
+  byte-identical to the source's, the same lockfiles sit beside them, each
+  `packageManager` field matches, and the source tree was installed after its
+  lockfile last changed. Trees are cloned into a private staging folder beside the
+  checkout, audited (absolute links and links that climb out of the checkout keep
+  their tree out), stripped of path-keyed caches (`.cache`, `.vite`, `.vite-temp`),
+  and moved in with an exclusive atomic rename only to Git-ignored paths where
+  nothing exists yet. The source checkout is only read.
+- Turned on (the default), it still skips projects whose lockfiles are all Bun's or pnpm's:
+  those package managers already clone or link from a global store in parallel,
+  and on Ryco's own tree a warm `bun install` is as fast as the clone. npm and Yarn
+  copy every file out of their caches, which is where the clone wins by far.
+- Elsewhere (Linux, Windows, or across volumes) nothing is cloned and the setup
+  script installs as before. `dependencyHydration: "none"` on a creation and pull
+  requests from other repositories opt out.
