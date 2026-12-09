@@ -402,6 +402,10 @@
       "types": "./src/settingsSecrets.ts",
       "import": "./src/settingsSecrets.ts"
     },
+    "./secretReferences": {
+      "types": "./src/secretReferences.ts",
+      "import": "./src/secretReferences.ts"
+    },
     "./String": {
       "types": "./src/String.ts",
       "import": "./src/String.ts"

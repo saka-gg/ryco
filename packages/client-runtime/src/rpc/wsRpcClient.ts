@@ -528,6 +528,8 @@ export interface WsRpcClient {
   };
   readonly server: {
     readonly getConfig: RpcUnaryNoArgMethod<typeof WS_METHODS.serverGetConfig>;
+    /** Only for nodes that advertise `secretReferences`: whether references resolve, never values. */
+    readonly checkSecretReferences: RpcUnaryMethod<typeof WS_METHODS.secretsCheckReferences>;
     readonly getAdvertisedEndpoints: RpcUnaryNoArgMethod<
       typeof WS_METHODS.serverGetAdvertisedEndpoints
     >;
@@ -1324,6 +1326,8 @@ export function createWsRpcClient(
     },
     server: {
       getConfig: () => transport.request((client) => client[WS_METHODS.serverGetConfig]({})),
+      checkSecretReferences: (input) =>
+        transport.request((client) => client[WS_METHODS.secretsCheckReferences](input)),
       getAdvertisedEndpoints: () =>
         transport.request((client) => client[WS_METHODS.serverGetAdvertisedEndpoints]({})),
       issueLinkedDirectAccess: (input) =>

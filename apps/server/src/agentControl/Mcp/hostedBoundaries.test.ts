@@ -79,6 +79,7 @@ describe("pre-auth server environment descriptor", () => {
       "repositoryIdentity",
       "requiredWorktreeBootstrap",
       "responseStreamingModes",
+      "secretReferences",
       "secretRequests",
       "serverFollowUpQueue",
       "settingsSharingVersion",

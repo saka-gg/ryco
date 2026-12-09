@@ -44,6 +44,11 @@ import { providerInstanceEnvelopeEnabled } from "@ryco/shared/providerInstanceEn
 import { Effect, Equal, Exit, PubSub, Ref, Schema, Scope, Stream } from "effect";
 import * as Semaphore from "effect/Semaphore";
 
+import { SecretResolver } from "../../secrets/SecretResolver.ts";
+import {
+  environmentHasSecretReferences,
+  resolveProviderInstanceEnvironment,
+} from "../../secrets/secretSettingValue.ts";
 import { trackStartupPhase } from "../../startupStallMonitor.ts";
 import { resolveInstanceEnabled } from "../providerInstanceConfig.ts";
 import { buildUnavailableProviderSnapshot } from "../unavailableProviderSnapshot.ts";
@@ -68,6 +73,11 @@ interface LiveEntry {
 interface UnavailableEntry {
   readonly snapshot: ServerProvider;
   readonly entry: ProviderInstanceConfig;
+  /**
+   * Built again by the next reconcile even with an unchanged config: its secret references did
+   * not resolve, and unlocking the provider is enough to fix that.
+   */
+  readonly retryable?: boolean;
 }
 
 /**
@@ -82,7 +92,11 @@ interface RegistryState {
 
 type BuildEntryResult =
   | { readonly kind: "live"; readonly live: LiveEntry }
-  | { readonly kind: "unavailable"; readonly snapshot: ServerProvider };
+  | {
+      readonly kind: "unavailable";
+      readonly snapshot: ServerProvider;
+      readonly retryable?: boolean;
+    };
 
 type ReconcileBuildPlan =
   | { readonly kind: "existing"; readonly instanceId: ProviderInstanceId; readonly live: LiveEntry }
@@ -245,20 +259,60 @@ const buildEntry = <R>(input: {
     }
 
     const typedConfig = decodeResult.success;
+    const enabled = providerInstanceEnvelopeEnabled(entry);
+
+    // Secret references in the environment are read now, when the instance is built, and never
+    // stored: the driver gets the values, settings keep the references. A disabled instance
+    // starts nothing and reads none. A reference that does not resolve leaves this one instance
+    // unavailable with the reason, and the next reconcile (or the reference resolving again,
+    // see the hydration layer) builds it again.
+    let environment = entry.environment ?? [];
+    if (enabled && environmentHasSecretReferences(environment)) {
+      const resolver = yield* Effect.serviceOption(SecretResolver);
+      const resolved = yield* resolveProviderInstanceEnvironment(resolver, environment).pipe(
+        Effect.result,
+      );
+      if (resolved._tag === "Failure") {
+        yield* Effect.logWarning("provider instance secret reference did not resolve", {
+          instanceId: rawInstanceId,
+          driver: entry.driver,
+          variable: resolved.failure.variable,
+          state: resolved.failure.cause.state,
+        });
+        yield* Effect.logInfo("provider instance registry entry resolved", {
+          instanceId: rawInstanceId,
+          driver: entry.driver,
+          outcome: "unavailable",
+          reason: "secret-unresolved",
+          durationMs: Date.now() - startedAt,
+        });
+        return {
+          kind: "unavailable" as const,
+          retryable: true,
+          snapshot: buildUnavailableProviderSnapshot({
+            driverKind: entry.driver,
+            instanceId,
+            displayName: entry.displayName,
+            accentColor: entry.accentColor,
+            reason: resolved.failure.message,
+          }),
+        };
+      }
+      environment = resolved.success;
+    }
     // A child of the registry's instances scope: closing the registry closes
     // every surviving instance (in parallel, see `makeProviderInstanceRegistry`).
     // `reconcile` closes it directly on remove/replace, which also detaches it
     // from the parent, so replaced instances leave no finalizer behind.
     const childScope = yield* Scope.fork(parentScope);
 
-    const enabled = providerInstanceEnvelopeEnabled(entry);
     const createResult = yield* trackStartupPhase(
       `provider.instance.create:${rawInstanceId}`,
       driver.create({
         instanceId,
         displayName: entry.displayName,
         accentColor: entry.accentColor,
-        environment: entry.environment ?? [],
+        environment,
         enabled,
         config: typedConfig,
       }),
@@ -386,7 +440,11 @@ const makeReconcile = <R>(input: {
           }
 
           const existingUnavailable = previousUnavailable.get(instanceId);
-          if (existingUnavailable !== undefined && entryEqual(existingUnavailable.entry, entry)) {
+          if (
+            existingUnavailable !== undefined &&
+            existingUnavailable.retryable !== true &&
+            entryEqual(existingUnavailable.entry, entry)
+          ) {
             return {
               kind: "existingUnavailable" as const,
               instanceId,
@@ -465,6 +523,7 @@ const makeReconcile = <R>(input: {
           builtUnavailable.set(result.instanceId, {
             snapshot: result.result.snapshot,
             entry: result.entry,
+            ...(result.result.retryable === true ? { retryable: true } : {}),
           });
         }
       }

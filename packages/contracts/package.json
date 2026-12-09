@@ -326,6 +326,11 @@
       "import": "./src/threadForkCarried.ts",
       "require": "./src/threadForkCarried.ts"
     },
+    "./secret-reference": {
+      "types": "./src/secretReference.ts",
+      "import": "./src/secretReference.ts",
+      "require": "./src/secretReference.ts"
+    },
     "./secret-request": {
       "types": "./src/secretRequest.ts",
       "import": "./src/secretRequest.ts",

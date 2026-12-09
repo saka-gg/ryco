@@ -92,6 +92,7 @@ import * as ProviderMaintenanceRunner from "../provider/providerMaintenanceRunne
 import { ServerLifecycleEvents } from "../serverLifecycleEvents.ts";
 import { ServerRuntimeStartup } from "../serverRuntimeStartup.ts";
 import { redactServerSettingsForClient, ServerSettingsService } from "../serverSettings.ts";
+import { SecretResolver } from "../secrets/SecretResolver.ts";
 import { redactUrlCredentials } from "@ryco/shared/settingsSecrets";
 import { TerminalManager } from "../terminal/Services/Manager.ts";
 import { TextGeneration } from "../textGeneration/TextGeneration.ts";
@@ -293,6 +294,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
     const config = yield* ServerConfig;
     const lifecycleEvents = yield* ServerLifecycleEvents;
     const serverSettings = yield* ServerSettingsService;
+    const secretResolver = yield* Effect.serviceOption(SecretResolver);
     const storageService = yield* Effect.serviceOption(StorageService);
     // Optional for the route-test reason above; production provides it with the runtime.
     const workspaceLifecycle = yield* Effect.serviceOption(WorkspaceLifecycle);
@@ -1544,6 +1546,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       config,
       lifecycleEvents,
       serverSettings,
+      /** Resolves secret references in settings; absent in stripped-down test stacks. */
+      secretResolver,
       mcpRegistry,
       projectionProjects,
       projectionThreads,

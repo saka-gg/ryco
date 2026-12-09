@@ -14,6 +14,7 @@ import { makeThreadLocalServerHandlers } from "./threadLocalServersRpc.ts";
 import { makeAutomationCentreHandlers } from "./automationCentreRpc.ts";
 import { makeSideQuestionHandlers } from "./sideQuestionRpc.ts";
 import { makeSecretRequestHandlers } from "./secretRequestRpc.ts";
+import { makeSecretReferenceHandlers } from "./secretReferenceRpc.ts";
 import { makeUserActionRequestHandlers } from "./userActionRequestRpc.ts";
 import { Effect, Layer, Option, type Scope, type Stream } from "effect";
 import { WsDeviceRpcGroup } from "@ryco/contracts";
@@ -64,6 +65,7 @@ type WsRpcHandlerMap = ReturnType<typeof makeAgentControlHandlers> &
   ReturnType<typeof makeThreadForkHandlers> &
   ReturnType<typeof makeThreadLocalServerHandlers> &
   ReturnType<typeof makeSecretRequestHandlers> &
+  ReturnType<typeof makeSecretReferenceHandlers> &
   ReturnType<typeof makeUserActionRequestHandlers> &
   ReturnType<typeof makeStorageHandlers> &
   ReturnType<typeof makeLifecycleHandlers> &
@@ -110,6 +112,7 @@ const makeWsRpcHandlers = (
       ...makeThreadForkHandlers(ctx),
       ...makeThreadLocalServerHandlers(ctx),
       ...makeSecretRequestHandlers(ctx),
+      ...makeSecretReferenceHandlers(ctx),
       ...makeUserActionRequestHandlers(ctx),
       ...makeStorageHandlers(ctx),
       ...makeLifecycleHandlers(ctx),
