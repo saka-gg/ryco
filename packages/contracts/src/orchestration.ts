@@ -30,7 +30,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { ComposerSourceControlContext } from "./sourceControl.ts";
 import { WorkItemProviderKind, WorkItemState } from "./workItems.ts";
 import { ThreadGoal, ThreadGoalEventOrigin, ThreadGoalUpdate } from "./threadGoal.ts";
-import { ThreadForkedActivityPayload } from "./threadFork.ts";
+import { ThreadContinuedElsewherePayload, ThreadForkedActivityPayload } from "./threadFork.ts";
 import { SidebarAutoSettleAfterDays } from "./threadAutoSettlement.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./runtimeMode.ts";
 import {
@@ -2399,6 +2399,22 @@ const ThreadTurnStartBootstrap = Schema.Struct({
 export type ThreadTurnStartBootstrap = typeof ThreadTurnStartBootstrap.Type;
 
 /**
+ * "Continue on another computer": records on the original thread that its conversation continues
+ * on another machine (`thread.continued-elsewhere` activity). Sent by the client to the original's
+ * node once the other machine created the continuation; the original is otherwise unchanged. The
+ * decider refuses it while the thread works or waits on the user (`threadProjectMoveBlocker`),
+ * so a thread that started a turn after the conversation was read is never marked.
+ */
+const ThreadContinuationRecordCommand = Schema.Struct({
+  type: Schema.Literal("thread.continuation.record"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  continuation: ThreadContinuedElsewherePayload,
+  createdAt: IsoDateTime,
+});
+export type ThreadContinuationRecordCommand = typeof ThreadContinuationRecordCommand.Type;
+
+/**
  * "Move to project": the thread changes project on the same node (see `threadMove.ts`). The
  * decider refuses it while the thread works or waits on the user, and for a stale client: the
  * move applies only while the thread is still in `expectedProjectId`, so a replayed or late
@@ -3111,6 +3127,7 @@ const DispatchableClientOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ThreadUnsettleCommand,
   ThreadMetaUpdateCommand,
   ThreadProjectMoveCommand,
+  ThreadContinuationRecordCommand,
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ThreadTokenModeSetCommand,
@@ -3169,6 +3186,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadUnsettleCommand,
   ThreadMetaUpdateCommand,
   ThreadProjectMoveCommand,
+  ThreadContinuationRecordCommand,
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ThreadTokenModeSetCommand,

@@ -252,3 +252,34 @@ export const ThreadForkedActivityPayload = Schema.Struct({
   origin: Schema.optional(ThreadForkOrigin),
 });
 export type ThreadForkedActivityPayload = typeof ThreadForkedActivityPayload.Type;
+
+/**
+ * "Continue on another computer" (docs/thread-forks.md#continue-on-another-computer): recorded on
+ * the original thread, on its own node, once the other machine created the continuation. The same
+ * command archives the original, so every client drops it from its lists while it stays
+ * restorable (nothing is deleted or rewound, its checkout and branch stay); its timeline names
+ * where the conversation continues. Display-only: the node never contacts the other machine.
+ */
+export const THREAD_CONTINUED_ELSEWHERE_ACTIVITY_KIND = "thread.continued-elsewhere";
+
+export const ThreadContinuedElsewherePayload = Schema.Struct({
+  schemaVersion: Schema.Literal(1),
+  /** The other machine's name as the client showed it. */
+  machineLabel: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  /** The other machine's environment id, so a client connected to it can open the thread. */
+  targetEnvironmentId: EnvironmentId.check(Schema.isMaxLength(128)),
+  /** The continuation's thread id on the other machine. Never an id of this node. */
+  targetThreadId: ThreadId.check(Schema.isMaxLength(128)),
+  /** What travelled with the conversation; null when only the conversation did. */
+  workspace: Schema.NullOr(
+    Schema.Struct({
+      /** The commit the checkout was at. */
+      commit: Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)),
+      branch: Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+      unpushedCommitCount: NonNegativeInt,
+      /** Uncommitted changes travelled too. */
+      changes: Schema.Boolean,
+    }),
+  ),
+});
+export type ThreadContinuedElsewherePayload = typeof ThreadContinuedElsewherePayload.Type;

@@ -124,6 +124,7 @@ export const makeServerEnvironment = Effect.fn("makeServerEnvironment")(function
       terminalOutputScope: true,
       threadFork: true,
       threadForkCarried: true,
+      threadForkCarriedWorkspace: true,
       conversationRevert: true,
       threadBranchAdoption: true,
       filesRevert: true,

@@ -62,6 +62,10 @@ import {
   ProjectSetupScriptRunner,
   type ProjectSetupScriptRunnerShape,
 } from "../project/Services/ProjectSetupScriptRunner.ts";
+import {
+  ProjectTransfers,
+  type ProjectTransfersShape,
+} from "../projectCopy/Services/ProjectTransfers.ts";
 import { ProviderSessionDirectoryLive } from "../provider/Layers/ProviderSessionDirectory.ts";
 import { ProviderSessionDirectory } from "../provider/Services/ProviderSessionDirectory.ts";
 import { ServerRuntimeStartup } from "../serverRuntimeStartup.ts";
@@ -129,6 +133,11 @@ export interface ForkHarnessOptions {
    * recovery sweep (every `service.recoverySweepInterval`) as it does in production.
    */
   readonly startup?: boolean;
+  /**
+   * Project copy transfers the fork service may claim (a carried workspace). Also gives the
+   * service the Git driver registry; without it, workspace starts are refused as unavailable.
+   */
+  readonly projectTransfers?: ProjectTransfersShape;
 }
 
 const MockProjectAvatarStoreLive = Layer.succeed(ProjectAvatarStore, {
@@ -242,6 +251,9 @@ export async function createForkHarness(options: ForkHarnessOptions = {}) {
     wrapCheckpoints === undefined
       ? Layer.empty
       : Layer.effect(CheckpointStore, Effect.map(Effect.service(CheckpointStore), wrapCheckpoints)),
+    options.projectTransfers === undefined
+      ? Layer.empty
+      : Layer.mergeAll(Layer.succeed(ProjectTransfers, options.projectTransfers), vcs),
     options.startup === true
       ? Layer.succeed(ServerRuntimeStartup, {
           awaitCommandReady: Effect.void,

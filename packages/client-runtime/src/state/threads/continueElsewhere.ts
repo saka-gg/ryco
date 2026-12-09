@@ -1,0 +1,598 @@
+/**
+ * "Continue on another computer" (docs/thread-forks.md#continue-on-another-computer): moves a
+ * thread that is at rest, with its checkout's unpushed commits and uncommitted changes, to another
+ * of the user's machines, where it continues in a new worktree.
+ *
+ * The client is the only carrier, as for every cross-node flow; the nodes never talk to each other:
+ *
+ * 1. read the conversation on the source (`readCarriedForkSource`), ending at its last reply;
+ * 2. export the thread's checkout on the source and upload the commits bundle and changes patch to
+ *    the target as project copy transfers (`startProjectCopy` with `deliver`: the same export,
+ *    chunked upload, relay budget and lease checks as a project copy);
+ * 3. `threads.forkCarried` with a `workspace` start: the target claims the files, pins the commit
+ *    and a checkpoint of the changes, creates the worktree and publishes the thread, in
+ *    approval-required mode, all before it answers;
+ * 4. only then `thread.continuation.record` on the source: a "Moved to …" marker, and the original
+ *    is archived (so every client drops it from its lists, even while this one is offline).
+ *
+ * Nothing on the source changes before step 4, and a refusal on the target leaves nothing there
+ * but expiring transfers. So a move that fails or is interrupted at any point leaves the original
+ * fully usable; "Try again" resends the very same request when the target may have recorded it
+ * (the target answers with the fork it already made), else starts afresh.
+ *
+ * Loaded only with the move dialog (subpath `@ryco/client-runtime/state/threads/continueElsewhere`).
+ */
+import type {
+  EnvironmentId,
+  ProjectId,
+  ThreadContinuationRecordCommand,
+  ThreadForkKey,
+  ThreadForkResult,
+  ThreadId,
+} from "@ryco/contracts";
+import { CommandId } from "@ryco/contracts/base-schemas";
+import {
+  type CarriedThreadHistory,
+  ThreadForkCarriedInput,
+} from "@ryco/contracts/thread-fork-carried";
+import * as Schema from "effect/Schema";
+
+import type { ProjectCopyIo } from "../../projectCopy/io.ts";
+import {
+  type ProjectCopyDelivery,
+  ProjectCopyDeliveryError,
+  type ProjectCopyProgress,
+  startProjectCopy,
+} from "../../projectCopy/run.ts";
+import {
+  buildCarriedThreadHistory,
+  type CarriedForkSourceRead,
+  type CarriedForkTarget,
+  type CarriedForkTargetCandidate,
+  carriedForkSource,
+  listCarriedForkTargets,
+} from "./carriedFork.ts";
+import { describeThreadForkFailure, type ThreadForkOutcome } from "./threadFork.ts";
+
+export const CONTINUE_ELSEWHERE_COPY = {
+  menuLabel: "Continue on another computer…",
+  title: "Continue on another computer",
+  description:
+    "Move this thread, its unpushed commits and its uncommitted changes to another of your machines. It continues there in a new worktree.",
+  targetHeading: "Machine",
+  noTargets: "None of your other machines is connected.",
+  travels:
+    "Moves the conversation, the title, the model and modes, unpushed commits, and staged and unstaged changes (all arrive uncommitted). The new session starts in approval-required mode.",
+  stays:
+    "This machine keeps the original, archived and marked as moved, with its checkout and branch. Tool activity, checkpoints, attachments and queued follow-ups stay with it.",
+  submit: "Move thread",
+  retry: "Try again",
+  cancel: "Cancel",
+  phases: {
+    reading: "Reading the conversation…",
+    packing: (machine: string) => `Packing the work on ${machine}…`,
+    uploading: (sent: string, total: string) => `Sending ${sent} of ${total}…`,
+    creating: (machine: string) => `Creating the thread on ${machine}…`,
+    marking: (machine: string) => `Marking the original as moved to ${machine}…`,
+  },
+  target: {
+    model: (instance: string, model: string) => `Continues with ${model} on ${instance}.`,
+    offline: "Not connected right now.",
+    notAllowed: "This session can't make changes there.",
+    outdated: (machine: string) => `Update Ryco on ${machine} to move threads there.`,
+    noProject: (machine: string) =>
+      `${machine} doesn't have this project yet. Copy the project there first.`,
+    ambiguousProject: (machine: string) =>
+      `${machine} has this project more than once. Remove the extra copy first.`,
+  },
+  blocked: {
+    chat: "Only threads of a project can move to another computer for now.",
+    sourceOutdated: "Update Ryco on this machine to move threads.",
+    noReply: "Nothing to move yet: this thread has no reply.",
+    conflicts: "Resolve the merge conflicts first: they can't be carried.",
+    detachedUnborn: "This checkout has no commit yet. Commit once, then move the thread.",
+  },
+  notMarked: (machine: string, reason: string) =>
+    `The thread now continues on ${machine}, but the original here couldn't be marked as moved (${reason}). It stays usable; archive it once you are done with it.`,
+  failedNothingChanged: "Nothing changed on this machine; the thread stays usable here.",
+  unsendable:
+    "This checkout's branch or commit can't be described to the other machine. Check out a branch, then try again.",
+} as const;
+
+// ── Targets ────────────────────────────────────────────────────────────
+
+/** What a client knows about one other machine, for a move. */
+export interface ContinueElsewhereCandidate extends CarriedForkTargetCandidate {
+  /** Connected now (a disconnected machine is listed, disabled). */
+  readonly connected: boolean;
+  /** The node advertises `threadForkCarriedWorkspace` and `projectCopy`. */
+  readonly workspaceSupported: boolean;
+}
+
+export interface ContinueElsewhereTarget extends Omit<CarriedForkTarget, "projectId"> {
+  readonly projectId: ProjectId | null;
+}
+
+/**
+ * Every other machine, each enabled only when it can take this thread now, else with the reason
+ * (#51168: no provider of the thread's driver; an older node; no copy of the project). Shares the
+ * project and provider rules with "Continue on another machine" (`listCarriedForkTargets`).
+ */
+export function listContinueElsewhereTargets(input: {
+  readonly sourceEnvironmentId: EnvironmentId;
+  readonly source: {
+    readonly projectId: ProjectId;
+    readonly cwd: string;
+    readonly repositoryIdentity: CarriedForkTargetCandidate["projects"][number]["repositoryIdentity"];
+  };
+  readonly driver: string | null;
+  readonly candidates: ReadonlyArray<ContinueElsewhereCandidate>;
+}): ReadonlyArray<ContinueElsewhereTarget> {
+  const eligible = listCarriedForkTargets({
+    sourceEnvironmentId: input.sourceEnvironmentId,
+    source: { isChat: false, ...input.source },
+    driver: input.driver,
+    candidates: input.candidates.map((candidate) => ({
+      ...candidate,
+      supported: candidate.supported && candidate.workspaceSupported,
+    })),
+  });
+  const byId = new Map(eligible.map((target) => [target.environmentId, target]));
+  const targets: ContinueElsewhereTarget[] = [];
+  for (const candidate of input.candidates) {
+    if (candidate.environmentId === input.sourceEnvironmentId) continue;
+    const listed = byId.get(candidate.environmentId);
+    if (listed !== undefined) {
+      targets.push(listed);
+      continue;
+    }
+    const disabledReason = !candidate.connected
+      ? CONTINUE_ELSEWHERE_COPY.target.offline
+      : !(candidate.supported && candidate.workspaceSupported)
+        ? CONTINUE_ELSEWHERE_COPY.target.outdated(candidate.label)
+        : !allowedForMove(candidate)
+          ? CONTINUE_ELSEWHERE_COPY.target.notAllowed
+          : projectCopies(input, candidate) > 1
+            ? CONTINUE_ELSEWHERE_COPY.target.ambiguousProject(candidate.label)
+            : CONTINUE_ELSEWHERE_COPY.target.noProject(candidate.label);
+    targets.push({
+      environmentId: candidate.environmentId,
+      label: candidate.label,
+      projectId: null,
+      instance: null,
+      enabled: false,
+      disabledReason,
+    });
+  }
+  return targets.toSorted(
+    (left, right) =>
+      Number(right.enabled) - Number(left.enabled) ||
+      left.label.localeCompare(right.label) ||
+      left.environmentId.localeCompare(right.environmentId),
+  );
+}
+
+function allowedForMove(candidate: ContinueElsewhereCandidate): boolean {
+  // Listed by `listCarriedForkTargets` only when allowed; probe it alone with a stand-in project.
+  return (
+    listCarriedForkTargets({
+      sourceEnvironmentId: "" as EnvironmentId,
+      source: { isChat: true },
+      driver: null,
+      candidates: [{ ...candidate, supported: true, chatsAvailable: true }],
+    }).length === 1
+  );
+}
+
+function projectCopies(
+  input: Parameters<typeof listContinueElsewhereTargets>[0],
+  candidate: ContinueElsewhereCandidate,
+): number {
+  let copies = 0;
+  for (const project of candidate.projects) {
+    if (project.isChat) continue;
+    const probe = listCarriedForkTargets({
+      sourceEnvironmentId: input.sourceEnvironmentId,
+      source: { isChat: false, ...input.source },
+      driver: null,
+      candidates: [{ ...candidate, supported: true, projects: [project] }],
+    });
+    if (probe.length === 1) copies += 1;
+  }
+  return copies;
+}
+
+// ── The move ───────────────────────────────────────────────────────────
+
+export type ContinueElsewherePhase =
+  | "reading"
+  | "packing"
+  | "uploading"
+  | "creating"
+  | "marking"
+  | "done"
+  | "failed"
+  | "cancelled";
+
+export interface ContinueElsewhereProgress {
+  readonly phase: ContinueElsewherePhase;
+  readonly uploadedBytes: number;
+  readonly totalBytes: number;
+}
+
+/** How a failed move goes on, kept by the caller for "Try again". */
+export interface ContinueElsewhereRetry {
+  readonly forkKey: ThreadForkKey;
+  /** The request that may have reached the target: sent again as it is. Null: start afresh. */
+  readonly sent: ThreadForkCarriedInput | null;
+}
+
+export type ContinueElsewhereOutcome =
+  | {
+      readonly status: "moved";
+      readonly result: ThreadForkResult;
+      /** Null when the original was marked; else why not (it stays usable). */
+      readonly notMarkedReason: string | null;
+      readonly warnings: ReadonlyArray<string>;
+    }
+  | {
+      readonly status: "failed";
+      readonly message: string;
+      readonly detail: string | null;
+      /** Null when trying again can't help (the same refusal would come back). */
+      readonly retry: ContinueElsewhereRetry | null;
+    }
+  | { readonly status: "cancelled" };
+
+export interface StartContinueElsewhereInput {
+  readonly source: {
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+    readonly threadId: ThreadId;
+    readonly projectId: ProjectId;
+    /** The thread's checkout: its worktree, else the project root. */
+    readonly checkoutPath: string | null;
+  };
+  readonly target: {
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+    readonly projectId: ProjectId;
+  };
+  /** Holds both nodes and checks their leases for the export and upload (`ProjectCopyIo`). */
+  readonly io: ProjectCopyIo;
+  readonly readSource: (signal: AbortSignal) => Promise<CarriedForkSourceRead>;
+  /** The carried model, by driver (`carriedForkModel` with the source's providers). */
+  readonly model: (read: CarriedForkSourceRead) => CarriedThreadHistory["model"] | null;
+  /** `runCarriedFork` against the target, behind its reviewed send readiness. */
+  readonly forkCarried: (input: ThreadForkCarriedInput) => Promise<ThreadForkOutcome>;
+  /** Dispatches on the source, behind its reviewed send readiness; rejects when refused. */
+  readonly recordOnSource: (command: ThreadContinuationRecordCommand) => Promise<void>;
+  readonly mintForkKey: () => ThreadForkKey;
+  readonly uuid: () => string;
+  readonly now: () => Date;
+  /** A failed attempt's retry: its key, and the request to send again when it may have landed. */
+  readonly retry?: ContinueElsewhereRetry | null | undefined;
+  readonly onProgress?: ((progress: ContinueElsewhereProgress) => void) | undefined;
+  /**
+   * The target made the thread (its worktree and files included): the client can switch to it
+   * now, while the original is marked as moved behind it.
+   */
+  readonly onCreated?: ((result: ThreadForkResult) => void) | undefined;
+}
+
+export interface ContinueElsewhereRun {
+  readonly done: Promise<ContinueElsewhereOutcome>;
+  /** Stops before the request goes to the target; ignored after. */
+  readonly cancel: () => void;
+}
+
+const isCarriedInput = Schema.is(ThreadForkCarriedInput);
+
+class MoveFailure extends Error {
+  readonly detail: string | null;
+  readonly retry: ContinueElsewhereRetry | null;
+
+  constructor(message: string, detail: string | null, retry: ContinueElsewhereRetry | null) {
+    super(message);
+    this.detail = detail;
+    this.retry = retry;
+  }
+}
+
+const errorMessage = (error: unknown, fallback: string): string =>
+  error instanceof Error && error.message.trim().length > 0 ? error.message : fallback;
+
+/** The carried conversation: every message up to the newest settled reply, approval-required. */
+export function buildContinueElsewhereHistory(input: {
+  readonly read: CarriedForkSourceRead;
+  readonly source: StartContinueElsewhereInput["source"];
+  readonly model: CarriedThreadHistory["model"];
+}):
+  | { readonly ok: true; readonly history: CarriedThreadHistory }
+  | { readonly ok: false; readonly message: string } {
+  const { read } = input;
+  const boundary = read.messages
+    .filter((message) => message.role === "assistant" && !message.streaming && message.turnId)
+    .toSorted((left, right) =>
+      left.createdAt === right.createdAt
+        ? left.id.localeCompare(right.id)
+        : left.createdAt.localeCompare(right.createdAt),
+    )
+    .at(-1);
+  if (boundary === undefined)
+    return { ok: false, message: CONTINUE_ELSEWHERE_COPY.blocked.noReply };
+  const built = buildCarriedThreadHistory({
+    messages: read.messages,
+    proposedPlans: read.proposedPlans,
+    turnOutcomes: read.turnOutcomes,
+    boundaryMessageId: boundary.id,
+    source: carriedForkSource({
+      machineLabel: input.source.label,
+      threadTitle: read.thread.title,
+      threadId: input.source.threadId,
+      environmentId: input.source.environmentId,
+    }),
+    model: input.model,
+    // The brief: a moved thread starts asking before it acts (the target enforces it too).
+    runtimeMode: "approval-required",
+    interactionMode: read.thread.interactionMode,
+    ...(read.thread.tokenMode !== undefined ? { tokenMode: read.thread.tokenMode } : {}),
+  });
+  return built.ok ? built : { ok: false, message: built.message };
+}
+
+/** The `workspace` start for an export, or why the checkout can't travel. */
+export function continueElsewhereWorkspace(
+  delivery: Pick<ProjectCopyDelivery, "result" | "transfers">,
+): Extract<ThreadForkCarriedInput["destination"], { kind: "new-worktree" }>["start"] | string {
+  const { result, transfers } = delivery;
+  if (result.workingTree.hasConflicts) return CONTINUE_ELSEWHERE_COPY.blocked.conflicts;
+  const commit = result.repository.headOid;
+  if (!result.repository.isGitRepository || commit === null) {
+    return CONTINUE_ELSEWHERE_COPY.blocked.detachedUnborn;
+  }
+  const commitsTransferId = transfers["commits-bundle"] ?? null;
+  return {
+    kind: "workspace",
+    workspace: {
+      commit: commit as never,
+      branch:
+        result.repository.isDetached || result.repository.branch === null
+          ? null
+          : (result.repository.branch as never),
+      commitsTransferId: commitsTransferId as never,
+      unpushedCommitCount: commitsTransferId === null ? 0 : result.pushedState.unpushedCommitCount,
+      changesTransferId: (transfers["changes-patch"] ?? null) as never,
+    },
+  };
+}
+
+export function startContinueElsewhere(input: StartContinueElsewhereInput): ContinueElsewhereRun {
+  const { source, target } = input;
+  const cancelController = new AbortController();
+  let progress: ContinueElsewhereProgress = { phase: "reading", uploadedBytes: 0, totalBytes: 0 };
+  let sentToTarget = false;
+  let cancelCopy: (() => void) | null = null;
+  const emit = (patch: Partial<ContinueElsewhereProgress>) => {
+    progress = { ...progress, ...patch };
+    try {
+      input.onProgress?.(progress);
+    } catch {
+      // A listener's failure must not stop the move.
+    }
+  };
+  const forkKey = input.retry?.forkKey ?? input.mintForkKey();
+
+  /** One request to the target; an outcome that may have landed keeps it for "Try again". */
+  /** The request that reached the target, for the original's marker. */
+  let lastSent: ThreadForkCarriedInput | null = null;
+  const create = async (request: ThreadForkCarriedInput): Promise<ThreadForkResult> => {
+    emit({ phase: "creating" });
+    sentToTarget = true;
+    lastSent = request;
+    const outcome = await input.forkCarried(request);
+    if (outcome.status === "succeeded") return outcome.result;
+    const described = describeThreadForkFailure(outcome);
+    // The target may hold this request (an answer that never came, a connection not ready yet,
+    // an attempt still running there): send it again as it is, so the target answers with what
+    // it made. Any other retryable refusal starts afresh under a new key.
+    const mayHaveLanded =
+      outcome.status === "uncertain" ||
+      (outcome.status === "refused" && outcome.awaiting) ||
+      (outcome.status === "failed" &&
+        outcome.reason !== "idempotency-conflict" &&
+        outcome.attempt === "running");
+    throw new MoveFailure(
+      described.message,
+      outcome.status === "failed" ? outcome.detail : null,
+      mayHaveLanded
+        ? { forkKey, sent: request }
+        : described.canRetry
+          ? { forkKey: input.mintForkKey(), sent: null }
+          : null,
+    );
+  };
+
+  const exportAndCreate = async (
+    history: CarriedThreadHistory,
+  ): Promise<{ readonly result: ThreadForkResult; readonly warnings: ReadonlyArray<string> }> => {
+    let created: ThreadForkResult | null = null;
+    let failure: MoveFailure | null = null;
+    let warnings: ReadonlyArray<string> = [];
+    const copy = startProjectCopy({
+      io: input.io,
+      plan: {
+        title: history.source.threadTitle,
+        source: {
+          kind: "export",
+          environmentId: source.environmentId,
+          label: source.label,
+          projectId: source.projectId,
+          checkoutPath: source.checkoutPath,
+        },
+        // Not imported: the fork claims the transfers (`deliver`); path and separator are unused.
+        target: { environmentId: target.environmentId, label: target.label, pathSeparator: "/" },
+        destinationPath: "/",
+        choices: {
+          mode: "clone",
+          bringCommits: true,
+          bringChanges: true,
+          ignoredPaths: [],
+          copySettings: false,
+          copyAvatar: false,
+        },
+        expectedCanonicalKey: null,
+        setup: null,
+        followUpThread: null,
+        origin: { kind: "user", sourceLabel: null, proposalId: null },
+        sendFilesFallback: false,
+      },
+      onProgress: (copyProgress: ProjectCopyProgress) => {
+        if (copyProgress.phase === "upload") {
+          emit({
+            phase: "uploading",
+            uploadedBytes: copyProgress.uploadedBytes,
+            totalBytes: copyProgress.totalBytes,
+          });
+        } else if (copyProgress.phase === "acquire" || copyProgress.phase === "export") {
+          if (progress.phase !== "uploading") emit({ phase: "packing" });
+        }
+      },
+      deliver: async (delivery) => {
+        warnings = delivery.warnings;
+        const start = continueElsewhereWorkspace(delivery);
+        if (typeof start === "string") {
+          failure = new MoveFailure(start, null, null);
+          throw new ProjectCopyDeliveryError("export-failed", start);
+        }
+        const request: ThreadForkCarriedInput = {
+          forkKey,
+          projectId: target.projectId,
+          destination: { kind: "new-worktree", start },
+          history,
+        };
+        // The export's own strings, checked against the target's schema before anything goes.
+        if (!isCarriedInput(request)) {
+          failure = new MoveFailure(CONTINUE_ELSEWHERE_COPY.unsendable, null, null);
+          throw new ProjectCopyDeliveryError("export-failed", failure.message);
+        }
+        try {
+          created = await create(request);
+        } catch (error) {
+          failure =
+            error instanceof MoveFailure
+              ? error
+              : new MoveFailure(errorMessage(error, "The move failed."), null, null);
+          throw new ProjectCopyDeliveryError("import-rejected", failure.message);
+        }
+      },
+    });
+    cancelCopy = copy.cancel;
+    const outcome = await copy.done;
+    cancelCopy = null;
+    if (created !== null) return { result: created, warnings };
+    if (failure !== null) throw failure;
+    if (outcome.progress.phase === "cancelled") throw new MoveCancelled();
+    const error = outcome.progress.error;
+    throw new MoveFailure(
+      error?.message ?? "The work couldn't be sent.",
+      null,
+      error?.code === "too-large" ? null : { forkKey, sent: null },
+    );
+  };
+
+  const run = async (): Promise<ContinueElsewhereOutcome> => {
+    emit({ phase: "reading" });
+    let read: CarriedForkSourceRead;
+    try {
+      read = await input.readSource(cancelController.signal);
+    } catch (error) {
+      if (cancelController.signal.aborted) throw new MoveCancelled();
+      throw new MoveFailure(errorMessage(error, "The conversation couldn't be read."), null, {
+        forkKey,
+        sent: input.retry?.sent ?? null,
+      });
+    }
+    if (cancelController.signal.aborted) throw new MoveCancelled();
+    let created: { readonly result: ThreadForkResult; readonly warnings: ReadonlyArray<string> };
+    if (input.retry?.sent) {
+      // The target may hold this exact request: it answers with the thread it made, if any.
+      created = { result: await create(input.retry.sent), warnings: [] };
+    } else {
+      const model = input.model(read);
+      if (model === null) {
+        throw new MoveFailure("This thread's provider is not turned on here.", null, null);
+      }
+      const built = buildContinueElsewhereHistory({ read, source, model });
+      if (!built.ok) throw new MoveFailure(built.message, null, null);
+      created = await exportAndCreate(built.history);
+    }
+    // The target answered with the thread, its worktree and its files: the move is verified.
+    // Only now is the original marked as moved (and archived).
+    try {
+      input.onCreated?.(created.result);
+    } catch {
+      // Opening the thread is the caller's; the original is still marked.
+    }
+    emit({ phase: "marking" });
+    const sent = lastSent as ThreadForkCarriedInput | null;
+    const start = sent?.destination.kind === "new-worktree" ? sent.destination.start : null;
+    const workspace = start?.kind === "workspace" ? start.workspace : null;
+    let notMarkedReason: string | null = null;
+    try {
+      await input.recordOnSource({
+        type: "thread.continuation.record",
+        commandId: CommandId.make(input.uuid()),
+        threadId: source.threadId,
+        continuation: {
+          schemaVersion: 1,
+          machineLabel: target.label.slice(0, 120) || "Another machine",
+          targetEnvironmentId: target.environmentId,
+          targetThreadId: created.result.threadId,
+          workspace:
+            workspace === null
+              ? null
+              : {
+                  commit: workspace.commit,
+                  branch: workspace.branch,
+                  unpushedCommitCount: workspace.unpushedCommitCount,
+                  changes: workspace.changesTransferId !== null,
+                },
+        },
+        createdAt: input.now().toISOString(),
+      } as ThreadContinuationRecordCommand);
+    } catch (error) {
+      notMarkedReason = errorMessage(error, "the connection changed");
+    }
+    emit({ phase: "done" });
+    return { status: "moved", result: created.result, notMarkedReason, warnings: created.warnings };
+  };
+
+  const done = run().catch((error: unknown): ContinueElsewhereOutcome => {
+    if (error instanceof MoveCancelled) {
+      emit({ phase: "cancelled" });
+      return { status: "cancelled" };
+    }
+    emit({ phase: "failed" });
+    if (error instanceof MoveFailure) {
+      return { status: "failed", message: error.message, detail: error.detail, retry: error.retry };
+    }
+    return {
+      status: "failed",
+      message: errorMessage(error, "The move failed."),
+      detail: null,
+      retry: { forkKey, sent: null },
+    };
+  });
+
+  return {
+    done,
+    cancel: () => {
+      if (sentToTarget) return;
+      cancelController.abort();
+      cancelCopy?.();
+    },
+  };
+}
+
+class MoveCancelled extends Error {}

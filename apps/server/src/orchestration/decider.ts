@@ -39,6 +39,7 @@ import {
   EventId,
   NonNegativeInt,
   THREAD_FORKED_ACTIVITY_KIND,
+  THREAD_CONTINUED_ELSEWHERE_ACTIVITY_KIND,
   THREAD_MOVED_ACTIVITY_KIND,
   type ThreadMovedActivityPayload,
 } from "@ryco/contracts";
@@ -1936,6 +1937,74 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
           ? [movedEvent, activityEvent]
           : [movedEvent, activityEvent, sessionStopEvent],
         yield* watchesEnded(command, thread, "scope-changed", occurredAt),
+      );
+    }
+
+    case "thread.continuation.record": {
+      // The move was verified on the other machine before the client sent this: the original
+      // leaves the thread lists (archived, so it stays restorable) and names where it went.
+      const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
+      const activityId = EventId.make(`thread-continued:${command.commandId}`);
+      const occurredAt = nowIso();
+      const blocker = threadProjectMoveBlocker({
+        archived: false,
+        deleted: !isThreadLive(thread),
+        ...threadMoveIdleInput(readModel, thread, occurredAt),
+        // Liveness is not in the read model; clients refuse while background work runs.
+        backgroundWorking: false,
+      });
+      if (blocker !== null) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `${threadProjectMoveBlockerMessage(blocker)}, then move the thread again.`,
+        });
+      }
+      const { continuation } = command;
+      const activityEvent: PlannedOrchestrationEvent = {
+        ...withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt,
+          commandId: command.commandId,
+        }),
+        type: "thread.activity-appended",
+        payload: {
+          threadId: command.threadId,
+          activity: {
+            id: activityId,
+            tone: "info",
+            kind: THREAD_CONTINUED_ELSEWHERE_ACTIVITY_KIND,
+            summary: `Moved to ${continuation.machineLabel}`,
+            payload: continuation,
+            turnId: null,
+            createdAt: occurredAt,
+          },
+        },
+      };
+      if (thread.archivedAt !== null) return activityEvent;
+      const archivedEvent: PlannedOrchestrationEvent = {
+        ...withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt,
+          commandId: command.commandId,
+        }),
+        causationEventId: activityEvent.eventId,
+        type: "thread.archived",
+        payload: { threadId: command.threadId, archivedAt: occurredAt, updatedAt: occurredAt },
+      };
+      const limitCleared = usageLimitClearedEvent({
+        command,
+        thread,
+        reason: "archived",
+        occurredAt,
+      });
+      // The continuation watches its pull requests on the other machine from now on.
+      return withWatchesEnded(
+        limitCleared === null
+          ? [activityEvent, archivedEvent]
+          : [activityEvent, archivedEvent, limitCleared],
+        yield* watchesEnded(command, thread, "archived", occurredAt),
       );
     }
 

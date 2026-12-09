@@ -37,6 +37,7 @@ import {
   ProviderInstanceId,
   type ServerSettings,
   ThreadForkCarriedDestination,
+  type ThreadForkCarriedWorkspace,
   type ThreadForkAttemptState,
   type ThreadForkCarriedRequest,
   type ThreadForkCreateCommand,
@@ -73,6 +74,12 @@ import type {
 } from "./forkLedger.ts";
 import type { finalizeForkPublication, forkThreadTitle } from "./forkPlan.ts";
 import type { plannedOutcome, ThreadForkRunError } from "./Layers/ThreadFork.ts";
+import {
+  type CarriedWorkspaceGit,
+  carriedWorkspaceClaimId,
+  CarriedWorkspaceRefusal,
+  prepareCarriedWorkspace,
+} from "./carriedWorkspace.ts";
 
 /** How far ahead of this node's clock a carried time may be (another machine's clock). */
 export const CARRIED_FORK_CLOCK_SKEW_MS = 5 * 60 * 1000;
@@ -130,6 +137,35 @@ export interface CarriedForkDeps {
    * `isAncestorCommit` checks the fetched branch holds the carried commit.
    */
   readonly gitWorkflow: Pick<GitWorkflowServiceShape, "prefetchWorktreeBase" | "isAncestorCommit">;
+  /**
+   * A carried workspace (`workspace` start): this node's project copy transfers and git. Absent
+   * where the node cannot take one; such a request is refused before anything is written.
+   */
+  readonly workspace:
+    | {
+        readonly claimTransfers: (input: {
+          readonly claimId: string;
+          readonly transfers: ReadonlyArray<{
+            readonly transferId: string;
+            readonly purpose: "commits-bundle" | "changes-patch";
+          }>;
+        }) => Effect.Effect<
+          ReadonlyArray<{ readonly transferId: string; readonly path: string }>,
+          Error
+        >;
+        /** Deletes the claimed files; never fails. */
+        readonly releaseTransfers: (claimId: string) => Effect.Effect<void>;
+        readonly git: CarriedWorkspaceGit;
+        /** Fetches `origin` in `cwd` with this node's own remote and credentials. */
+        readonly fetchOrigin: (cwd: string) => Effect.Effect<void, Error>;
+        readonly pinRefs: (forkThreadId: ThreadId) => {
+          readonly base: string;
+          readonly checkpoint: string;
+        };
+        /** Deletes the fork's pin refs in `cwd`; never fails. */
+        readonly deletePins: (cwd: string, forkThreadId: ThreadId) => Effect.Effect<void>;
+      }
+    | undefined;
   readonly nowIso: () => string;
   readonly helpers: {
     readonly threadForkIdentity: typeof threadForkIdentity;
@@ -173,6 +209,8 @@ export interface CarriedForkRequest {
   readonly remoteBranch: string | null;
   /** The commit on that branch a `new-worktree` starts from; null for `new-chat`. */
   readonly commit: string | null;
+  /** The carried workspace of a `workspace` start; null otherwise. */
+  readonly workspace: ThreadForkCarriedWorkspace | null;
   readonly history: CarriedThreadHistory;
 }
 
@@ -230,7 +268,7 @@ function decodeDetail(cause: unknown): string {
 export function checkCarriedForkRequest(
   input: ThreadForkCarriedRequest,
   nowMs: number,
-  deps: Pick<CarriedForkDeps, "helpers">,
+  deps: Pick<CarriedForkDeps, "helpers" | "workspace">,
 ): CarriedForkCheck {
   // The destination is the size of a few words: its shape is checked before anything else.
   const decodedDestination = decodeDestination(input.destination);
@@ -240,12 +278,24 @@ export function checkCarriedForkRequest(
   const destination = decodedDestination.value;
   let remoteBranch: string | null = null;
   let commit: string | null = null;
-  if (destination.kind === "new-worktree") {
-    commit = destination.start.commit;
+  let workspace: ThreadForkCarriedWorkspace | null = null;
+  if (destination.kind === "new-worktree" && destination.start.kind === "workspace") {
+    if (input.projectId === null) {
+      return refuse("destination-unavailable", "Pick a project on this machine for the thread.");
+    }
+    if (deps.workspace === undefined) {
+      return refuse("unavailable", "This machine can't take a thread with its files. Update it.");
+    }
+    workspace = destination.start.workspace;
+    commit = workspace.commit;
+  } else if (destination.kind === "new-worktree") {
+    const start = destination.start;
+    if (start.kind !== "base-ref") return refuse("destination-unavailable", "Unknown start.");
+    commit = start.commit;
     if (input.projectId === null) {
       return refuse("destination-unavailable", "Pick a project on this machine for the fork.");
     }
-    remoteBranch = carriedForkRemoteBranch(destination.start.baseRef);
+    remoteBranch = carriedForkRemoteBranch(start.baseRef);
     if (remoteBranch === null) {
       return refuse(
         "base-ref-invalid",
@@ -285,6 +335,7 @@ export function checkCarriedForkRequest(
       destination,
       remoteBranch,
       commit,
+      workspace,
       history: structure.history,
     },
     // The history as sent, before its times were clamped: a retry of the same request matches.
@@ -445,7 +496,8 @@ function carriedPublication(input: {
     projectId: input.projectId,
     title: input.deps.helpers.forkThreadTitle(sourceTitle),
     modelSelection: input.modelSelection,
-    runtimeMode: history.runtimeMode,
+    // A thread that arrives with its files continues in a fresh session that asks first.
+    runtimeMode: input.request.workspace !== null ? "approval-required" : history.runtimeMode,
     interactionMode: history.interactionMode,
     ...(history.tokenMode !== undefined ? { tokenMode: history.tokenMode } : {}),
     branch: null,
@@ -495,6 +547,12 @@ type PreparedCarriedFork = {
       readonly project: OrchestrationProjectShell;
       readonly branch: string;
       readonly commit: string;
+    }
+  | {
+      readonly kind: "workspace";
+      readonly project: OrchestrationProjectShell;
+      readonly workspace: ThreadForkCarriedWorkspace;
+      readonly checkpointCommit: string | null;
     }
 );
 
@@ -566,8 +624,8 @@ const prepareCarriedFork = (deps: CarriedForkDeps, request: CarriedForkRequest) 
     if (
       request.destination.kind === "new-chat" ||
       request.projectId === null ||
-      request.remoteBranch === null ||
-      request.commit === null
+      request.commit === null ||
+      (request.remoteBranch === null && request.workspace === null)
     ) {
       const chats = deps.chatFolders === undefined ? null : yield* deps.chatFolders.capability;
       if (chats?.available !== true) {
@@ -592,8 +650,17 @@ const prepareCarriedFork = (deps: CarriedForkDeps, request: CarriedForkRequest) 
         "This project is not on this machine anymore.",
       );
     }
+    if (request.workspace !== null) {
+      return yield* prepareCarriedForkWorkspace(deps, request, request.workspace, project, {
+        settings,
+        modelSelection,
+      });
+    }
     const branch = request.remoteBranch;
     const commit = request.commit;
+    if (branch === null) {
+      return yield* deps.forkError("base-ref-invalid", "The fork names no branch to start from.");
+    }
     const remoteRef = `refs/remotes/origin/${branch}`;
     // This node's own remote and credentials; the client sent a branch name, never a path. Always
     // a new fetch: one from a moment ago may predate the push the source machine just made.
@@ -641,6 +708,89 @@ const prepareCarriedFork = (deps: CarriedForkDeps, request: CarriedForkRequest) 
     } satisfies PreparedCarriedFork;
   });
 
+/**
+ * A `workspace` start: claims the carried transfers and pins the source's commit and its
+ * changes in this project's repository (`prepareCarriedWorkspace`), before the fork takes a
+ * permit. The claimed files are released once the pins exist (or the preparation failed); a
+ * refusal deletes the pins too, so nothing else was written on this machine, and the source was
+ * never touched.
+ */
+const prepareCarriedForkWorkspace = (
+  deps: CarriedForkDeps,
+  request: CarriedForkRequest,
+  workspace: ThreadForkCarriedWorkspace,
+  project: OrchestrationProjectShell,
+  base: { readonly settings: ServerSettings; readonly modelSelection: ModelSelection },
+) =>
+  Effect.gen(function* () {
+    const carried = deps.workspace;
+    if (carried === undefined) {
+      return yield* deps.forkError(
+        "unavailable",
+        "This machine can't take a thread with its files.",
+      );
+    }
+    const identity = deps.helpers.threadForkIdentity(request.forkKey);
+    const claimId = carriedWorkspaceClaimId(identity.keyHash);
+    const wanted = [
+      ...(workspace.commitsTransferId === null
+        ? []
+        : [{ transferId: workspace.commitsTransferId, purpose: "commits-bundle" as const }]),
+      ...(workspace.changesTransferId === null
+        ? []
+        : [{ transferId: workspace.changesTransferId, purpose: "changes-patch" as const }]),
+    ];
+    const claimed =
+      wanted.length === 0
+        ? []
+        : yield* carried
+            .claimTransfers({ claimId, transfers: wanted })
+            .pipe(
+              Effect.mapError((cause) =>
+                deps.forkError(
+                  "preparation-failed",
+                  `This machine no longer holds the files sent for the thread (${cause.message.slice(0, 200)}). Try again to send them anew.`,
+                ),
+              ),
+            );
+    const pathOf = (transferId: string | null) =>
+      transferId === null
+        ? null
+        : (claimed.find((entry) => entry.transferId === transferId)?.path ?? null);
+    const pins = carried.pinRefs(identity.forkThreadId);
+    const prepared = yield* prepareCarriedWorkspace({
+      git: carried.git,
+      repositoryRoot: project.workspaceRoot,
+      commit: workspace.commit,
+      bundlePath: pathOf(workspace.commitsTransferId),
+      patchPath: pathOf(workspace.changesTransferId),
+      pins,
+      fetchOrigin: () => carried.fetchOrigin(project.workspaceRoot),
+      sourceLabel: request.history.source.machineLabel,
+    }).pipe(
+      Effect.onError(() => carried.deletePins(project.workspaceRoot, identity.forkThreadId)),
+      // The files are in the pinned commits now, or of no use: either way they go. A retry of
+      // the same key that still needs them is refused and the client sends them anew.
+      Effect.ensuring(wanted.length === 0 ? Effect.void : carried.releaseTransfers(claimId)),
+      Effect.mapError((error) =>
+        error instanceof CarriedWorkspaceRefusal
+          ? deps.forkError(
+              error.reason === "base-unavailable" ? "base-ref-unavailable" : "preparation-failed",
+              error.message,
+              error.reason === "base-unavailable",
+            )
+          : error,
+      ),
+    );
+    return {
+      ...base,
+      kind: "workspace",
+      project,
+      workspace,
+      checkpointCommit: prepared.checkpointCommit,
+    } satisfies PreparedCarriedFork;
+  });
+
 const recordCarriedFork = (
   deps: CarriedForkDeps,
   request: CarriedForkRequest,
@@ -655,7 +805,42 @@ const recordCarriedFork = (
 
     let checkout: ThreadForkCheckoutPlan;
     let projectId: ProjectId;
-    if (prepared.kind === "new-chat") {
+    if (prepared.kind === "workspace") {
+      const { project, workspace } = prepared;
+      const planned = yield* deps.planCheckout({
+        destination: {
+          kind: "new-worktree",
+          start: { kind: "base-ref", baseRef: workspace.commit },
+        },
+        identity,
+        settings: prepared.settings,
+        project,
+        source: {
+          id: ThreadId.make(carriedForkSourceThreadId(identity.forkThreadId)),
+          title: history.source.threadTitle,
+          worktreeId: null,
+          worktreePath: null,
+          branch: null,
+        },
+        boundary: null,
+      });
+      const pins = deps.workspace!.pinRefs(identity.forkThreadId);
+      checkout =
+        planned.kind === "new-worktree"
+          ? {
+              ...planned,
+              baseRef: workspace.branch ?? workspace.commit,
+              // The carried changes, laid over the new worktree like a turn's checkpoint.
+              ...(prepared.checkpointCommit === null
+                ? {}
+                : {
+                    checkpointCommit: prepared.checkpointCommit,
+                    checkpointCommitRef: pins.checkpoint as typeof planned.baseCommitRef,
+                  }),
+            }
+          : planned;
+      projectId = project.id;
+    } else if (prepared.kind === "new-chat") {
       projectId = prepared.projectId;
       checkout = {
         kind: "new-chat",
@@ -700,7 +885,12 @@ const recordCarriedFork = (
             kind: "new-worktree",
             start: { kind: "base-ref", baseRef: `origin/${prepared.branch}` },
           }
-        : { kind: "new-chat" };
+        : prepared.kind === "workspace"
+          ? {
+              kind: "new-worktree",
+              start: { kind: "base-ref", baseRef: prepared.workspace.commit },
+            }
+          : { kind: "new-chat" };
     const row = yield* Effect.sync(() => {
       const publication = carriedPublication({
         deps,
@@ -749,7 +939,9 @@ const recordCarriedFork = (
       } satisfies ThreadForkLedgerRow;
     });
     const dropPins = () => deps.deletePinRefs(checkout, identity.forkThreadId);
-    if (yield* deps.ledger.insertIfAbsent(row).pipe(Effect.onError(dropPins))) return row;
+    if (yield* deps.ledger.insertIfAbsent(row).pipe(Effect.onError(dropPins))) {
+      return row;
+    }
     // The key was recorded meanwhile: continue with its row when it asks for the same.
     const existing = yield* deps.readRow(request.forkKey);
     if (existing === undefined) {

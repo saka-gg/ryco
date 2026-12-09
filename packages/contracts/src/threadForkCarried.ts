@@ -2,10 +2,12 @@ import * as Schema from "effect/Schema";
 
 import {
   EnvironmentId,
+  NonNegativeInt,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
   TurnId,
+  UuidV4,
 } from "./baseSchemas.ts";
 import { GitCommitOid } from "./git.ts";
 import { AgentTokenMode, ProviderInteractionMode } from "./orchestration.ts";
@@ -108,22 +110,58 @@ export const CarriedThreadHistory = Schema.Struct({
 export type CarriedThreadHistory = typeof CarriedThreadHistory.Type;
 
 /**
+ * The source checkout's workspace, carried with the conversation ("Continue on another
+ * computer", docs/thread-forks.md#continue-on-another-computer). The client exported it from the
+ * source node (`projects.exportStart` of the thread's checkout) and uploaded its artifacts to the
+ * target as project copy transfers (`projects.transferBegin`/`Append`/`Commit`); the target
+ * claims them by id. Nothing here is a path or a credential of the source.
+ *
+ * The target starts the new worktree at `commit`: from the commits bundle when one was sent (its
+ * prerequisites are commits the target's own `origin` has, fetched when missing), else from its
+ * own repository or `origin`. The changes patch (staged, unstaged and untracked files, against
+ * `commit`) is laid over it, so the worktree holds the source's files with the changes uncommitted.
+ */
+export const ThreadForkCarriedWorkspace = Schema.Struct({
+  /** The commit the source checkout is at (HEAD). */
+  commit: GitCommitOid,
+  /** The source checkout's branch when it is on one; display only. */
+  branch: Schema.NullOr(ThreadForkBaseRef),
+  /** The committed `commits-bundle` transfer: the commits the source's clone remote lacks. */
+  commitsTransferId: Schema.NullOr(UuidV4),
+  /** How many commits the bundle carries; display only. */
+  unpushedCommitCount: NonNegativeInt,
+  /** The committed `changes-patch` transfer: staged, unstaged and untracked changes. */
+  changesTransferId: Schema.NullOr(UuidV4),
+});
+export type ThreadForkCarriedWorkspace = typeof ThreadForkCarriedWorkspace.Type;
+
+/**
  * Where a fork carried from another node works:
- * - `new-worktree`: a new worktree of the target's own project, from the source's published
- *   branch (`baseRef` is `origin/<branch>`), which the target fetches with its own remote and
- *   credentials. `commit` is the commit the source checkout is at (with nothing left to push it
- *   is on that branch): the target starts the worktree from exactly that commit, and refuses
- *   unless its own fresh `origin/<branch>` is that commit or descends from it.
+ * - `new-worktree`, start `base-ref`: a new worktree of the target's own project, from the
+ *   source's published branch (`baseRef` is `origin/<branch>`), which the target fetches with its
+ *   own remote and credentials. `commit` is the commit the source checkout is at (with nothing
+ *   left to push it is on that branch): the target starts the worktree from exactly that commit,
+ *   and refuses unless its own fresh `origin/<branch>` is that commit or descends from it.
+ * - `new-worktree`, start `workspace`: a new worktree of the target's own project holding the
+ *   source checkout's commit, unpushed commits and uncommitted changes, carried as transfers
+ *   (`ThreadForkCarriedWorkspace`). The fork starts in `approval-required` mode whatever the
+ *   source's mode was. Nodes advertise it with `capabilities.threadForkCarriedWorkspace`.
  * - `new-chat`: a new chat with an empty folder, for a chat without a project.
  */
 export const ThreadForkCarriedDestination = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("new-worktree"),
-    start: Schema.Struct({
-      kind: Schema.Literal("base-ref"),
-      baseRef: ThreadForkBaseRef,
-      commit: GitCommitOid,
-    }),
+    start: Schema.Union([
+      Schema.Struct({
+        kind: Schema.Literal("base-ref"),
+        baseRef: ThreadForkBaseRef,
+        commit: GitCommitOid,
+      }),
+      Schema.Struct({
+        kind: Schema.Literal("workspace"),
+        workspace: ThreadForkCarriedWorkspace,
+      }),
+    ]),
   }),
   Schema.Struct({ kind: Schema.Literal("new-chat") }),
 ]);

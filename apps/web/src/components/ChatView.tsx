@@ -364,6 +364,7 @@ import {
   isProviderStatusNoticeDismissed,
   resolveProviderStatusNotice,
 } from "./chat/providerStatusNotice";
+import { useContinuedElsewhereBannerItem } from "./chat/continuedElsewhereBanner";
 import { ThreadErrorBanner } from "./chat/ThreadErrorBanner";
 import {
   useFailedTurnBannerItem,
@@ -2157,8 +2158,16 @@ export default function ChatView(props: ChatViewProps) {
     onContinue: continueAfterFailure,
     onChangeModel: changeModelAfterFailure,
   });
+  const continuedElsewhereBanner = useContinuedElsewhereBannerItem(
+    isServerThread && activeThreadDetailLoaded && presentationTier !== "phone"
+      ? (activeThread ?? null)
+      : null,
+  );
   const composerBannerItems = useMemo<ComposerBannerStackItem[]>(() => {
     const items: ComposerBannerStackItem[] = [];
+    if (continuedElsewhereBanner) {
+      items.push(continuedElsewhereBanner);
+    }
     if (hostedDeliveryNotice) {
       // Shown where the user would retry, not in the connection menu. It also
       // explains why sending is paused, so it replaces the read-only banner.
@@ -2313,6 +2322,7 @@ export default function ChatView(props: ChatViewProps) {
     restartInterruptionBannerItem,
     promptLinkCheckoutBannerItem,
     failedTurnBanner.item,
+    continuedElsewhereBanner,
     showVersionMismatchBanner,
     versionMismatch,
     versionMismatchDismissKey,

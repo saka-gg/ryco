@@ -93,6 +93,9 @@ import { ProviderSessionDirectory } from "../../provider/Services/ProviderSessio
 import { ServerRuntimeStartup } from "../../serverRuntimeStartup.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { VcsStatusBroadcaster } from "../../vcs/VcsStatusBroadcaster.ts";
+import { VcsDriverRegistry } from "../../vcs/VcsDriverRegistry.ts";
+import { NON_INTERACTIVE_GIT_ENV } from "../../vcs/GitVcsDriver.ts";
+import { ProjectTransfers } from "../../projectCopy/Services/ProjectTransfers.ts";
 import { WorkspaceAccessPolicy } from "../../workspace/Services/WorkspaceAccessPolicy.ts";
 import {
   type ChatBootstrapDependencies,
@@ -491,6 +494,10 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
     const projectSetupScriptRunner = yield* ProjectSetupScriptRunner;
     const vcsStatus = yield* VcsStatusBroadcaster;
     const chatFolders = Option.getOrUndefined(yield* Effect.serviceOption(ChatFolders));
+    // A workspace carried with a conversation needs the project copy transfers and git; a node
+    // (or a test) without them refuses such a request before anything is written.
+    const projectTransfers = Option.getOrUndefined(yield* Effect.serviceOption(ProjectTransfers));
+    const vcsRegistry = Option.getOrUndefined(yield* Effect.serviceOption(VcsDriverRegistry));
     const projectRecords = Option.getOrUndefined(
       yield* Effect.serviceOption(ProjectionProjectRepository),
     );
@@ -2329,6 +2336,94 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
      * first call; this node's own services and helpers are handed over, so the lazy chunk imports
      * no module of the server's boot path. Refused input never reaches the ledger.
      */
+    const carriedWorkspaceDeps =
+      projectTransfers === undefined || vcsRegistry === undefined
+        ? undefined
+        : {
+            claimTransfers: (input: {
+              readonly claimId: string;
+              readonly transfers: ReadonlyArray<{
+                readonly transferId: string;
+                readonly purpose: "commits-bundle" | "changes-patch";
+              }>;
+            }) =>
+              projectTransfers.claimForImport({
+                importId: input.claimId as Parameters<
+                  typeof projectTransfers.claimForImport
+                >[0]["importId"],
+                transfers: input.transfers.map((entry) => ({
+                  transferId: entry.transferId as Parameters<
+                    typeof projectTransfers.claimForImport
+                  >[0]["transfers"][number]["transferId"],
+                  purpose: entry.purpose,
+                })),
+              }),
+            releaseTransfers: (claimId: string) =>
+              projectTransfers.releaseImport(
+                claimId as Parameters<typeof projectTransfers.releaseImport>[0],
+              ),
+            git: (command: {
+              readonly operation: string;
+              readonly cwd: string;
+              readonly args: ReadonlyArray<string>;
+              readonly env?: NodeJS.ProcessEnv;
+              readonly timeoutMs?: number;
+            }) =>
+              vcsRegistry.get("git").pipe(
+                Effect.flatMap((driver) =>
+                  driver.execute({
+                    operation: command.operation,
+                    cwd: command.cwd,
+                    args: command.args,
+                    ...(command.env === undefined ? {} : { env: command.env }),
+                    ...(command.timeoutMs === undefined ? {} : { timeoutMs: command.timeoutMs }),
+                    allowNonZeroExit: true,
+                  }),
+                ),
+                Effect.map((result) => ({
+                  exitCode: Number(result.exitCode),
+                  stdout: result.stdout,
+                  stderr: result.stderr,
+                })),
+                Effect.mapError(
+                  (cause) =>
+                    new Error(`Git could not run (${describeCause(cause, "unknown error")}).`, {
+                      cause,
+                    }),
+                ),
+              ),
+            fetchOrigin: (cwd: string) =>
+              vcsRegistry.get("git").pipe(
+                Effect.flatMap((driver) =>
+                  driver.execute({
+                    operation: "threads.forkCarried.fetchOrigin",
+                    cwd,
+                    args: ["fetch", "--no-tags", "--quiet", "origin"],
+                    env: { ...NON_INTERACTIVE_GIT_ENV },
+                    timeoutMs: 5 * 60 * 1000,
+                  }),
+                ),
+                Effect.asVoid,
+                Effect.mapError(
+                  (cause) =>
+                    new Error(
+                      `Fetching origin failed (${describeCause(cause, "unknown error")}).`,
+                      {
+                        cause,
+                      },
+                    ),
+                ),
+              ),
+            pinRefs: (forkThreadId: ThreadId) => forkPinRefs(forkThreadId),
+            deletePins: (cwd: string, forkThreadId: ThreadId) =>
+              checkpoints
+                .deleteCheckpointRefs({
+                  cwd,
+                  checkpointRefs: Object.values(forkPinRefs(forkThreadId)),
+                })
+                .pipe(Effect.ignoreCause({ log: true })),
+          };
+
     const forkCarried: ThreadForkShape["forkCarried"] = (input) =>
       Effect.flatMap(
         loadCarriedFork.pipe(
@@ -2352,6 +2447,7 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
             serverSettings,
             chatFolders,
             gitWorkflow,
+            workspace: carriedWorkspaceDeps,
             helpers: {
               threadForkIdentity,
               canonicalJson,

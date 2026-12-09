@@ -46,7 +46,12 @@ import { readEnvironmentServerConfig } from "../../../hooks/useChatsAvailability
 import { renameThread } from "../../../threadMutations";
 import { buildWorkspaceLocation, runWorkspaceLifecycleAction } from "../../../workspaceLifecycle";
 import {
+  continueElsewhereSourceSupported,
+  openContinueElsewhereDialog,
+} from "../../chat/continueElsewhereDialogStore";
+import {
   buildThreadMenuInventory,
+  CONTINUE_ELSEWHERE_ACTION_ID,
   moveToProjectTargetOf,
   type ThreadMenuActionId,
   type ThreadMenuActionItem,
@@ -290,6 +295,20 @@ export function useThreadMenuActions(params: {
     [readMoveContext],
   );
 
+  /** "Continue on another computer…": offered where the thread's machine can send a move. */
+  const continueElsewhereMenu = useCallback(
+    (thread: SidebarThreadSummary) => {
+      const { source } = readMoveContext(thread);
+      if (isChatProject(source)) return null;
+      if (!continueElsewhereSourceSupported(readEnvironmentServerConfig(thread.environmentId))) {
+        return null;
+      }
+      const blocker = threadSummaryMoveBlocker(thread);
+      return { blockedReason: blocker === null ? null : threadProjectMoveBlockerMessage(blocker) };
+    },
+    [readMoveContext],
+  );
+
   const moveThreadToProject = useCallback(
     async (threadRef: ScopedThreadRef, actionId: ThreadMenuActionId): Promise<boolean> => {
       const target = moveToProjectTargetOf(actionId);
@@ -370,6 +389,8 @@ export function useThreadMenuActions(params: {
       const panes = useChatPanesStore.getState();
       const chatSubject = chat?.resolveSubject(thread) ?? null;
       const moveToProject = includeMoveToProject && !draftId ? moveToProjectMenu(thread) : null;
+      const continueElsewhere =
+        includeMoveToProject && !draftId ? continueElsewhereMenu(thread) : null;
       return buildThreadMenuInventory({
         thread,
         isDraft: Boolean(draftId),
@@ -402,10 +423,12 @@ export function useThreadMenuActions(params: {
               }
             : null,
         moveToProject,
+        continueElsewhere,
       });
     },
     [
       chat,
+      continueElsewhereMenu,
       includeMoveToProject,
       includeWorkspaceSubmenu,
       memberProjectByScopedKey,
@@ -464,6 +487,10 @@ export function useThreadMenuActions(params: {
 
       if (await performChatMenuAction(thread, actionId)) return;
       if (await moveThreadToProject(threadRef, actionId)) return;
+      if (actionId === CONTINUE_ELSEWHERE_ACTION_ID) {
+        openContinueElsewhereDialog(threadRef);
+        return;
+      }
       if (actionId === "project-settings") {
         if (threadProject)
           openProjectSettings?.(scopeProjectRef(thread.environmentId, thread.projectId));
