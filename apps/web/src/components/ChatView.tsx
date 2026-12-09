@@ -4025,6 +4025,21 @@ export default function ChatView(props: ChatViewProps) {
       });
   }, [dispatchCapability.allowed, environmentId, serverThread]);
 
+  // Stable so `memo(ChatComposer)` holds when this (uncompiled) view re-renders.
+  const handleGoalBudgetChange = useCallback(
+    (tokenBudget: number | null) => dispatchThreadGoalUpdate({ tokenBudget }),
+    [dispatchThreadGoalUpdate],
+  );
+  const goalSynchronizationAction = serverThread?.goal?.synchronization?.action;
+  const goalStatus = serverThread?.goal?.status;
+  const handleRetryGoal = useCallback(() => {
+    if (goalSynchronizationAction === "clear") void handleClearGoal();
+    else
+      void dispatchThreadGoalUpdate({
+        startTurn: goalStatus === "active" && phase !== "running",
+      });
+  }, [dispatchThreadGoalUpdate, goalStatus, goalSynchronizationAction, handleClearGoal, phase]);
+
   // Scroll helpers — LegendList handles auto-scroll via maintainScrollAtEnd.
   // Explicit pins (the pill, the composer resizing, a send) are verified against the
   // live scroller: a composer that grows while a just-opened thread is still
@@ -8076,15 +8091,8 @@ export default function ChatView(props: ChatViewProps) {
                     scheduleComposerFocus={scheduleComposerFocus}
                     setThreadError={setThreadError}
                     onExpandImage={onExpandTimelineImage}
-                    onGoalBudgetChange={(tokenBudget) => dispatchThreadGoalUpdate({ tokenBudget })}
-                    onRetryGoal={() => {
-                      if (serverThread?.goal?.synchronization?.action === "clear")
-                        void handleClearGoal();
-                      else
-                        void dispatchThreadGoalUpdate({
-                          startTurn: serverThread?.goal?.status === "active" && phase !== "running",
-                        });
-                    }}
+                    onGoalBudgetChange={handleGoalBudgetChange}
+                    onRetryGoal={handleRetryGoal}
                     onEditGoal={handleEditGoal}
                     onGoalStatusChange={handleGoalStatusChange}
                     onClearGoal={handleClearGoal}
