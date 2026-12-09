@@ -248,18 +248,30 @@ import { useTimelineRowHeightHints } from "./useTimelineRowHeightHints";
 
 const TimelineStreamingCtx = createContext<TimelineStreamingState>(null!);
 const TimelineStableCtx = createContext<TimelineStableState>(null!);
+// The agent fold changes with every activity of a thread with subagents; only
+// spawn CTA rows read it, so it has its own context instead of re-rendering
+// every row through the streaming one.
+const TimelineAgentPanelCtx = createContext<AgentPanelModel>(emptyAgentPanelModel());
 function TimelineStableProvider({
   value,
+  agentPanelModel,
   children,
 }: {
   value: TimelineStableState;
+  agentPanelModel: AgentPanelModel;
   children: ReactNode;
 }) {
   const threadRef = useMemo(
     () => parseScopedThreadKey(value.routeThreadKey),
     [value.routeThreadKey],
   );
-  const content = <TimelineStableCtx.Provider value={value}>{children}</TimelineStableCtx.Provider>;
+  const content = (
+    <TimelineStableCtx.Provider value={value}>
+      <TimelineAgentPanelCtx.Provider value={agentPanelModel}>
+        {children}
+      </TimelineAgentPanelCtx.Provider>
+    </TimelineStableCtx.Provider>
+  );
   return threadRef ? (
     <TerminalSnippetActions key={value.routeThreadKey} threadRef={threadRef}>
       {content}
@@ -999,16 +1011,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         isWorking,
         isRevertingCheckpoint,
         openDiffTurnId,
-        agentPanelModel,
       }),
-    [
-      activeTurnInProgress,
-      activeTurnId,
-      agentPanelModel,
-      isWorking,
-      isRevertingCheckpoint,
-      openDiffTurnId,
-    ],
+    [activeTurnInProgress, activeTurnId, isWorking, isRevertingCheckpoint, openDiffTurnId],
   );
 
   // Stable context — identity preserved across streaming transitions so rows
@@ -1092,7 +1096,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   }
 
   return (
-    <TimelineStableProvider value={stableState}>
+    <TimelineStableProvider value={stableState} agentPanelModel={agentPanelModel}>
       <TimelineStreamingCtx.Provider value={streamingState}>
         <WorktreeSetupTimelineCtx.Provider value={worktreeSetup}>
           <EnteringMessageIdCtx.Provider value={enteringMessageId}>
@@ -2446,7 +2450,7 @@ const WorkGroupSection = memo(function WorkGroupSection({
  */
 const AgentSpawnCtaRow = memo(function AgentSpawnCtaRow(props: { workEntry: TimelineWorkEntry }) {
   const { workEntry } = props;
-  const { agentPanelModel } = use(TimelineStreamingCtx);
+  const agentPanelModel = use(TimelineAgentPanelCtx);
   const { routeThreadKey, onOpenAgents, onOpenAgent } = use(TimelineStableCtx);
   const expanded = useUiStateStore(
     (store) => store.threadWorkEntryExpandedById[routeThreadKey]?.[workEntry.id] ?? false,

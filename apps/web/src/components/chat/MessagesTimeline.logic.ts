@@ -5,7 +5,6 @@ import {
   type TimelineEntry,
   type WorkLogEntry,
 } from "../../session-logic";
-import type { AgentPanelModel } from "../../threadWorkspaceViewModel";
 import type { PresentationTier } from "../../lib/presentationTier";
 import { deriveDisplayedUserMessageForTier } from "../../lib/userMessageDisplay";
 import {
@@ -255,9 +254,6 @@ export interface TimelineStreamingState {
   isWorking: boolean;
   isRevertingCheckpoint: boolean;
   openDiffTurnId: TurnId | null;
-  /** Shared agent fold, read at render time by spawn CTA rows (the CTA
-   * itself never carries a roster; the Agents panel is the only roster). */
-  agentPanelModel: AgentPanelModel;
 }
 
 /**
@@ -331,7 +327,6 @@ export function buildTimelineStreamingState(input: TimelineStreamingState): Time
     isWorking: input.isWorking,
     isRevertingCheckpoint: input.isRevertingCheckpoint,
     openDiffTurnId: input.openDiffTurnId,
-    agentPanelModel: input.agentPanelModel,
   };
 }
 
