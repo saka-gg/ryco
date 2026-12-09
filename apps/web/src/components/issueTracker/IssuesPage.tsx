@@ -31,7 +31,7 @@ import {
   RefreshCwIcon,
   SearchIcon,
 } from "lucide-react";
-import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
 
 import { PAGE_BAR_CLASS, PAGE_BAR_TRAILING_WCO_INSET_CLASS } from "~/appChrome";
 import { isHostedHubMode } from "~/env";
@@ -180,14 +180,16 @@ function useDebouncedQuery(value: string | undefined, commit: (next: string) => 
     setCommitted(value ?? "");
     setText(value ?? "");
   }
+  // The latest `commit` without restarting the timer: only typing restarts it.
+  const commitLatest = useEffectEvent(commit);
   useEffect(() => {
     if (text.trim() === committed.trim()) return;
     const timer = setTimeout(() => {
       setCommitted(text.trim());
-      commit(text.trim());
+      commitLatest(text.trim());
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [commit, committed, text]);
+  }, [committed, text]);
   return [text, setText] as const;
 }
 
