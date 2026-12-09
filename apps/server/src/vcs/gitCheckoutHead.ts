@@ -82,3 +82,16 @@ export const readCheckoutBranch = (
       .then((found) => (found === null ? null : parseHeadFile(found.headContents)))
       .catch(() => null),
   );
+
+/**
+ * The checkout's gitdir (the main checkout's `.git`, or a linked worktree's or submodule's own
+ * gitdir), where its index lives; null when the layout needs git to answer, as for HEAD.
+ */
+export const readCheckoutGitDir = (checkoutRoot: string): Effect.Effect<string | null> =>
+  Effect.promise(() =>
+    readGitDirHead(checkoutRoot)
+      .then((found) =>
+        found === null || parseHeadFile(found.headContents) === null ? null : found.gitDir,
+      )
+      .catch(() => null),
+  );

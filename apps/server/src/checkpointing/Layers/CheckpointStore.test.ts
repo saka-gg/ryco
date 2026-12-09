@@ -365,6 +365,41 @@ it.layer(TestLayer)("CheckpointStoreLive", (it) => {
       }),
     );
 
+    it.effect("seeds a plain checkout's capture with no git process beyond the four writes", () =>
+      Effect.gen(function* () {
+        const repo = yield* makeTmpDir();
+        yield* initRepoWithCommit(repo);
+        const worktreeParent = yield* makeTmpDir("checkpoint-store-linked-");
+        const worktree = path.join(worktreeParent, "linked");
+        yield* git(repo, ["worktree", "add", "-b", "plain-linked", worktree]);
+        const { executions, layer } = recordingCheckpointStore();
+
+        yield* Effect.gen(function* () {
+          const checkpointStore = yield* CheckpointStore;
+          for (const [cwd, name] of [
+            [repo, "main"],
+            [worktree, "linked"],
+          ] as const) {
+            yield* writeTextFile(path.join(cwd, "README.md"), `# ${name} edit\n`);
+            executions.length = 0;
+            const checkpointRef = checkpointRefForThreadTurn(ThreadId.make(`plain-${name}`), 1);
+            yield* checkpointStore.captureCheckpoint({ cwd, checkpointRef });
+            // The index is found through `.git` and read in process: no `rev-parse
+            // --git-path`, no `ls-files -v`, and not the HEAD-seeded `read-tree`.
+            expect(executions.map((execution) => gitSubcommand(execution.args))).toEqual([
+              "add",
+              "write-tree",
+              "commit-tree",
+              "update-ref",
+            ]);
+            expect(yield* checkpointTree(cwd, checkpointRef)).toBe(
+              yield* referenceCaptureTree(cwd),
+            );
+          }
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+
     it.effect("falls back to HEAD for checkouts with skip-worktree entries", () =>
       Effect.gen(function* () {
         const tmp = yield* makeTmpDir();
