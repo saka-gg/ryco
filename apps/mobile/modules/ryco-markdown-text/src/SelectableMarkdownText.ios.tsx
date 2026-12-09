@@ -1,11 +1,10 @@
-import { useMemo } from "react";
+import { memo, useMemo, useRef } from "react";
 import { View } from "react-native";
 import { parseMarkdownWithOptions } from "react-native-nitro-markdown/headless";
 
+import { createMarkdownChunker, type MarkdownChunk } from "./markdownChunker";
 import {
   nativeMarkdownChunkSpacing,
-  nativeMarkdownDocumentChunks,
-  nativeMarkdownDocumentRuns,
   nativeMarkdownWithPreservedSoftBreaks,
 } from "./nativeMarkdownText";
 import { NativeMarkdownBlock } from "./NativeMarkdownBlock.ios";
@@ -29,6 +28,83 @@ export function hasNativeSelectableMarkdownText(): boolean {
   return true;
 }
 
+const PARSER_OPTIONS = { gfm: true, html: true, math: false } as const;
+
+function parseDocument(markdown: string) {
+  return parseMarkdownWithOptions(markdown, PARSER_OPTIONS);
+}
+
+function parseDocumentPreservingSoftBreaks(markdown: string) {
+  return nativeMarkdownWithPreservedSoftBreaks(parseMarkdownWithOptions(markdown, PARSER_OPTIONS));
+}
+
+type Chunker = {
+  readonly preserveSoftBreaks: boolean;
+  readonly skills: ReadonlyArray<SelectableMarkdownSkill>;
+  readonly chunks: (markdown: string) => ReadonlyArray<MarkdownChunk>;
+};
+
+/**
+ * The view's chunks. A growing text (a streaming reply) goes through this view's own chunker,
+ * which parses only what changed and keeps unchanged chunks as the same objects.
+ */
+function useMarkdownChunks(
+  markdown: string,
+  preserveSoftBreaks: boolean,
+  skills: ReadonlyArray<SelectableMarkdownSkill>,
+): ReadonlyArray<MarkdownChunk> {
+  const chunker = useRef<Chunker | null>(null);
+  return useMemo(() => {
+    let current = chunker.current;
+    if (
+      current === null ||
+      current.preserveSoftBreaks !== preserveSoftBreaks ||
+      current.skills !== skills
+    ) {
+      current = {
+        preserveSoftBreaks,
+        skills,
+        chunks: createMarkdownChunker(
+          preserveSoftBreaks ? parseDocumentPreservingSoftBreaks : parseDocument,
+          skills,
+        ),
+      };
+      chunker.current = current;
+    }
+    return current.chunks(markdown);
+  }, [markdown, preserveSoftBreaks, skills]);
+}
+
+// A chunk's view renders again only when its chunk object changes: while a reply streams, only
+// the growing last chunk does.
+const MarkdownChunkView = memo(function MarkdownChunkView(props: {
+  readonly chunk: MarkdownChunk;
+  readonly paddingTop: number;
+  readonly textStyle: SelectableMarkdownTextProps["textStyle"];
+  readonly highlightCode: SelectableMarkdownTextProps["highlightCode"];
+  readonly onLinkPress: SelectableMarkdownTextProps["onLinkPress"];
+}) {
+  const { chunk } = props;
+  return (
+    <View style={{ paddingTop: props.paddingTop }}>
+      {chunk.kind === "rich" ? (
+        <NativeMarkdownBlock
+          node={chunk.node}
+          textStyle={props.textStyle}
+          highlightCode={props.highlightCode}
+          onLinkPress={props.onLinkPress}
+        />
+      ) : (
+        <NativeMarkdownSelectableText
+          runs={chunk.runs}
+          textStyle={props.textStyle}
+          onLinkPress={props.onLinkPress}
+        />
+      )}
+    </View>
+  );
+});
+
 export function SelectableMarkdownText({
   markdown,
   skills = EMPTY_SKILLS,
@@ -39,24 +115,7 @@ export function SelectableMarkdownText({
   marginTop = 0,
   marginBottom = 0,
 }: SelectableMarkdownTextProps) {
-  const chunks = useMemo(() => {
-    const parsedDocument = parseMarkdownWithOptions(markdown, {
-      gfm: true,
-      html: true,
-      math: false,
-    });
-    const document = preserveSoftBreaks
-      ? nativeMarkdownWithPreservedSoftBreaks(parsedDocument)
-      : parsedDocument;
-    return nativeMarkdownDocumentChunks(document).map((chunk) =>
-      chunk.kind === "selectable"
-        ? {
-            ...chunk,
-            runs: nativeMarkdownDocumentRuns(chunk.node, skills),
-          }
-        : chunk,
-    );
-  }, [markdown, preserveSoftBreaks, skills]);
+  const chunks = useMarkdownChunks(markdown, preserveSoftBreaks, skills);
 
   return (
     // A percentage width here creates a cyclic intrinsic measurement inside
@@ -64,32 +123,16 @@ export function SelectableMarkdownText({
     // the native text node an unbounded second pass and the parent only clips
     // the resulting single-line width instead of reflowing it.
     <View style={{ flexShrink: 1, minWidth: 0, marginTop, marginBottom }}>
-      {chunks.map((chunk, index) => {
-        const content =
-          chunk.kind === "rich" ? (
-            <NativeMarkdownBlock
-              node={chunk.node}
-              textStyle={textStyle}
-              highlightCode={highlightCode}
-              onLinkPress={onLinkPress}
-            />
-          ) : (
-            <NativeMarkdownSelectableText
-              runs={chunk.runs}
-              textStyle={textStyle}
-              onLinkPress={onLinkPress}
-            />
-          );
-
-        return (
-          <View
-            key={chunk.key}
-            style={{ paddingTop: nativeMarkdownChunkSpacing(chunks[index - 1], chunk) }}
-          >
-            {content}
-          </View>
-        );
-      })}
+      {chunks.map((chunk, index) => (
+        <MarkdownChunkView
+          key={chunk.key}
+          chunk={chunk}
+          paddingTop={nativeMarkdownChunkSpacing(chunks[index - 1], chunk)}
+          textStyle={textStyle}
+          highlightCode={highlightCode}
+          onLinkPress={onLinkPress}
+        />
+      ))}
     </View>
   );
 }

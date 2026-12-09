@@ -568,6 +568,38 @@ function appendTable(
   return runs;
 }
 
+/**
+ * The runs of each top-level block, by node object. A streaming reply keeps the node objects of
+ * its finished blocks (`createIncrementalMarkdownParser`), so building its runs again per frame
+ * only walks the growing block.
+ */
+const topLevelBlockRunsCache = new WeakMap<MarkdownNode, ReadonlyArray<NativeMarkdownTextRun>>();
+
+function topLevelBlockRuns(node: MarkdownNode): ReadonlyArray<NativeMarkdownTextRun> {
+  let runs = topLevelBlockRunsCache.get(node);
+  if (!runs) {
+    runs = appendDocumentBlock([], node, 0);
+    topLevelBlockRunsCache.set(node, runs);
+  }
+  return runs;
+}
+
+/** Appends finished runs as `appendRun` would have, merging the first into a same-styled last run. */
+function appendRuns(
+  runs: NativeMarkdownTextRun[],
+  appended: ReadonlyArray<NativeMarkdownTextRun>,
+): NativeMarkdownTextRun[] {
+  for (const [index, run] of appended.entries()) {
+    const previous = index === 0 ? runs.at(-1) : undefined;
+    if (previous && sameRunStyle(previous, run)) {
+      runs[runs.length - 1] = { ...previous, text: previous.text + run.text };
+    } else {
+      runs.push(run);
+    }
+  }
+  return runs;
+}
+
 function appendDocumentBlock(
   runs: NativeMarkdownTextRun[],
   node: MarkdownNode,
@@ -584,7 +616,11 @@ function appendDocumentBlock(
             child.type === "heading" ? 20 : previous?.type === "heading" ? 10 : 12,
           );
         }
-        appendDocumentBlock(runs, child, depth);
+        if (depth === 0) {
+          appendRuns(runs, topLevelBlockRuns(child));
+        } else {
+          appendDocumentBlock(runs, child, depth);
+        }
       }
       return runs;
     }
@@ -658,7 +694,18 @@ function appendDocumentBlock(
   }
 }
 
+const containsRichBlockCache = new WeakMap<MarkdownNode, boolean>();
+
 function containsRichBlock(node: MarkdownNode): boolean {
+  let contains = containsRichBlockCache.get(node);
+  if (contains === undefined) {
+    contains = nodeContainsRichBlock(node);
+    containsRichBlockCache.set(node, contains);
+  }
+  return contains;
+}
+
+function nodeContainsRichBlock(node: MarkdownNode): boolean {
   if (
     node.type === "code_block" ||
     node.type === "table" ||
@@ -669,7 +716,7 @@ function containsRichBlock(node: MarkdownNode): boolean {
   ) {
     return true;
   }
-  return (node.children ?? []).some(containsRichBlock);
+  return (node.children ?? []).some(nodeContainsRichBlock);
 }
 
 export function nativeMarkdownDocumentChunks(
