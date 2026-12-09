@@ -140,6 +140,7 @@ import { QuoteCitationContext } from "./quoteCitationContext";
 import { useQuoteSourceHighlight } from "./useQuoteSourceHighlight";
 import { usePendingQuoteHighlight } from "./usePendingQuoteHighlight";
 import type { NumberedQuoteCitation } from "@ryco/shared/quoteCitations";
+import { proseDirection } from "@ryco/shared/textDirection";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   agentMessageFoldOf,
@@ -2972,6 +2973,8 @@ const UserMessageBody = memo(function UserMessageBody(props: {
         keyPrefix: "user-message",
       }
     : undefined;
+  // Plain text is one block: it reads in the direction of its dominant script.
+  const direction = proseDirection(props.text);
 
   if (props.terminalContexts.length > 0) {
     const hasEmbeddedInlineLabels = textContainsInlineTerminalContextLabels(
@@ -3027,7 +3030,10 @@ const UserMessageBody = memo(function UserMessageBody(props: {
         }
 
         return (
-          <div className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground">
+          <div
+            dir={direction}
+            className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground"
+          >
             {inlineNodes}
           </div>
         );
@@ -3064,7 +3070,10 @@ const UserMessageBody = memo(function UserMessageBody(props: {
     }
 
     return (
-      <div className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground">
+      <div
+        dir={direction}
+        className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground"
+      >
         {inlineNodes}
       </div>
     );
@@ -3075,7 +3084,10 @@ const UserMessageBody = memo(function UserMessageBody(props: {
   }
 
   return (
-    <div className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground">
+    <div
+      dir={direction}
+      className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground"
+    >
       <SkillInlineText
         text={props.text}
         skills={props.skills}

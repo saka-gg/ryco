@@ -765,6 +765,10 @@
       "types": "./src/textQuoteSelector.ts",
       "import": "./src/textQuoteSelector.ts"
     },
+    "./textDirection": {
+      "types": "./src/textDirection.ts",
+      "import": "./src/textDirection.ts"
+    },
     "./automationCalendar": {
       "types": "./src/automationCalendar.ts",
       "import": "./src/automationCalendar.ts"

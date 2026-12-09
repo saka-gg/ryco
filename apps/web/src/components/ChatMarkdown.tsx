@@ -10,6 +10,7 @@ import {
   requestCodeHighlight,
 } from "./chat/codeHighlightQueue";
 import { terminalFenceSource } from "../lib/terminalFenceSource";
+import { rehypeBlockDirection } from "../lib/markdownBlockDirection";
 import type { EnvironmentId, ServerProviderSkill } from "@ryco/contracts";
 import { isQuoteCitationHref, parseQuoteCitationHref } from "@ryco/shared/quoteCitations";
 import {
@@ -123,9 +124,13 @@ interface ChatMarkdownProps {
 const EMPTY_MARKDOWN_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">> = [];
 
 const MARKDOWN_REMARK_PLUGINS: PluggableList = [remarkGfm];
+// Each prose block reads in the direction of its own dominant script, so
+// right-to-left replies (Persian, Arabic, Hebrew) lay out right to left.
+const MARKDOWN_REHYPE_PLUGINS: PluggableList = [rehypeBlockDirection];
 
 interface MarkdownParseOptions {
   readonly remarkPlugins: PluggableList;
+  readonly rehypePlugins: PluggableList;
   /** The plugins of a stream's tail block: the streaming renderer's prefix cache too. */
   readonly tailRemarkPlugins: PluggableList;
   readonly components: Components;
@@ -139,6 +144,7 @@ function parseMarkdownBlock(
 ): readonly ReactNode[] {
   return renderMarkdownBlock(block, {
     remarkPlugins: tail ? options.tailRemarkPlugins : options.remarkPlugins,
+    rehypePlugins: options.rehypePlugins,
     components: options.components,
     urlTransform: options.urlTransform,
   });
@@ -1180,6 +1186,7 @@ const RenderedChatMarkdown = memo(function RenderedChatMarkdown({
     isStreaming && searchHighlight === undefined,
     {
       remarkPlugins: MARKDOWN_REMARK_PLUGINS,
+      rehypePlugins: MARKDOWN_REHYPE_PLUGINS,
       tailRemarkPlugins,
       components: markdownComponents,
       urlTransform: markdownUrlTransform,

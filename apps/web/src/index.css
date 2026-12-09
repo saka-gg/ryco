@@ -1757,13 +1757,15 @@ label:has(> select#reasoning-effort) select {
   font-size: 1em;
 }
 
+/* Logical sides throughout: a right-to-left block (markdownBlockDirection)
+   carries its list gutter, quote border and cell alignment on its right. */
 .chat-markdown ul {
-  padding-left: 1.25rem;
+  padding-inline-start: 1.25rem;
   list-style-type: disc;
 }
 
 .chat-markdown ol {
-  padding-left: 1.25rem;
+  padding-inline-start: 1.25rem;
   list-style-type: decimal;
 }
 
@@ -1826,9 +1828,17 @@ label:has(> select#reasoning-effort) select {
 }
 
 .chat-markdown blockquote {
-  border-left: 2px solid var(--border);
-  padding-left: 0.8rem;
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 0.8rem;
   color: var(--muted-foreground);
+}
+
+/* Code and file paths read left to right inside right-to-left prose too, as
+   isolated runs that cannot reorder the text around them. */
+.chat-markdown code,
+.chat-markdown-file-link {
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .chat-markdown :not(pre) > code {
@@ -1884,6 +1894,7 @@ label:has(> select#reasoning-effort) select {
 }
 
 .chat-markdown pre {
+  direction: ltr;
   max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--border);
@@ -1919,6 +1930,7 @@ label:has(> select#reasoning-effort) select {
 
 .chat-markdown .chat-markdown-codeblock {
   --chat-markdown-codeblock-copy-button-space: 1.5rem;
+  direction: ltr;
   position: relative;
   margin: 0.65rem 0;
 }
@@ -1991,7 +2003,9 @@ label:has(> select#reasoning-effort) select {
   background: color-mix(in srgb, var(--muted) 78%, var(--background)) !important;
 }
 
+/* Columns stay in source order; each cell takes its own direction. */
 .chat-markdown table {
+  direction: ltr;
   width: 100%;
   border-collapse: collapse;
 }
@@ -2006,7 +2020,7 @@ label:has(> select#reasoning-effort) select {
 .chat-markdown td {
   border: 1px solid var(--border);
   padding: 0.35rem 0.45rem;
-  text-align: left;
+  text-align: start;
 }
 
 /* Diffs theme bridge (match diff surfaces to app palette) */
