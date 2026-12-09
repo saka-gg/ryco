@@ -74,7 +74,11 @@ import { ASSISTANT_ATTACHMENT_INSTRUCTIONS } from "../../assistantAttachments.ts
 import { ProviderInstallLock } from "../Services/ProviderInstallLock.ts";
 import { ProviderService } from "../Services/ProviderService.ts";
 import { ProviderSessionDirectory } from "../Services/ProviderSessionDirectory.ts";
-import { makeProviderServiceLive, type ProviderServiceLiveOptions } from "./ProviderService.ts";
+import {
+  DEFAULT_STALE_SESSION_STOP_TIMEOUT_MS,
+  makeProviderServiceLive,
+  type ProviderServiceLiveOptions,
+} from "./ProviderService.ts";
 import { NoOpProviderEventLoggers, ProviderEventLoggers } from "./ProviderEventLoggers.ts";
 import { ProviderSessionDirectoryLive } from "./ProviderSessionDirectory.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -4216,6 +4220,79 @@ describe("provider operation deadlines", () => {
         assert.equal(yield* Fiber.join(stopping), "timed-out");
         yield* Deferred.succeed(release, undefined);
       }),
+    );
+  });
+
+  // `codex app-server` waits 2 s for its stdio MCP servers before it exits; a stop that ends
+  // only when the process has exited must fit in the replacement budget.
+  it.effect("waits out a provider stop that takes a few seconds", () => {
+    const codex = makeFakeCodexAdapter();
+    return withService(
+      [codex],
+      Effect.gen(function* () {
+        const provider = yield* ProviderService;
+        const threadId = asThreadId("stale-stop-slow-exit");
+        const session = yield* provider.startSession(threadId, startInput(threadId));
+        codex.stopSession.mockImplementation((stoppedThreadId) =>
+          Effect.sleep(Duration.millis(2_700)).pipe(
+            Effect.andThen(Effect.sync(() => codex.removeSession(stoppedThreadId))),
+          ),
+        );
+        const stopping = yield* provider
+          .stopSessionBinding({
+            threadId,
+            provider: CODEX_DRIVER,
+            providerInstanceId: codexInstanceId,
+            runtimeSessionId: session.runtimeSessionId!,
+          })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust(Duration.millis(3_000));
+        assert.equal(yield* Fiber.join(stopping), "stopped");
+      }),
+      // The lock deadline (`controlRequestMs`) is 30 s in production; only the stop's own counts here.
+      { operationTimeouts: { ...timeouts, controlRequestMs: 60_000 } },
+    );
+  });
+
+  // Interrupting a stop mid-teardown skips the finalizers it has not reached, among them the one
+  // that kills the provider process: the process would outlive its session.
+  it.effect("lets a stop that missed its deadline finish instead of interrupting it", () => {
+    const codex = makeFakeCodexAdapter();
+    let finished = false;
+    return withService(
+      [codex],
+      Effect.gen(function* () {
+        const provider = yield* ProviderService;
+        const threadId = asThreadId("stale-stop-late-finish");
+        const session = yield* provider.startSession(threadId, startInput(threadId));
+        codex.stopSession.mockImplementation(() =>
+          Effect.sleep(Duration.millis(DEFAULT_STALE_SESSION_STOP_TIMEOUT_MS + 2_000)).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                finished = true;
+              }),
+            ),
+          ),
+        );
+        const stopping = yield* provider
+          .stopSessionBinding({
+            threadId,
+            provider: CODEX_DRIVER,
+            providerInstanceId: codexInstanceId,
+            runtimeSessionId: session.runtimeSessionId!,
+          })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust(Duration.millis(DEFAULT_STALE_SESSION_STOP_TIMEOUT_MS));
+        assert.equal(yield* Fiber.join(stopping), "timed-out");
+        assert.equal(finished, false);
+        yield* TestClock.adjust(Duration.millis(2_000));
+        for (let attempt = 0; attempt < 10 && !finished; attempt += 1) yield* Effect.yieldNow;
+        assert.equal(finished, true);
+      }),
+      // The lock deadline (`controlRequestMs`) is 30 s in production; only the stop's own counts here.
+      { operationTimeouts: { ...timeouts, controlRequestMs: 60_000 } },
     );
   });
 
