@@ -7,6 +7,7 @@ import {
   sessionMcpSecretValues,
   sessionMcpServers,
 } from "./providerSessionTools.ts";
+import { SecretResolutionError } from "../secrets/SecretProvider.ts";
 import { type EnvironmentReader, resolveSessionAgentTools } from "./sessionAgentTools.ts";
 
 const settings: Pick<ServerSettings, "mcpServers" | "disabledSkills" | "projectAgentTools"> = {
@@ -122,6 +123,92 @@ describe("resolveSessionAgentTools", () => {
       assert.isUndefined(resolved.tools);
       assert.equal(resolved.key, "");
       assert.isFalse(read);
+    }),
+  );
+
+  it.effect("reads secret references through the resolver and never expands them", () =>
+    Effect.gen(function* () {
+      const referenced: Pick<
+        ServerSettings,
+        "mcpServers" | "disabledSkills" | "projectAgentTools"
+      > = {
+        mcpServers: {
+          vault: {
+            enabled: true,
+            transport: {
+              type: "stdio",
+              command: "vault-mcp",
+              args: [],
+              env: [
+                { name: "VAULT_TOKEN", value: "op://Work/Vault/token", sensitive: true },
+                { name: "VAULT_ADDR", value: "${VAULT_ADDR}", sensitive: false },
+              ],
+            },
+          },
+          locked: {
+            enabled: true,
+            transport: {
+              type: "http",
+              url: "https://mcp.example/locked",
+              headers: [
+                { name: "Authorization", value: "keychain://ryco/locked", sensitive: false },
+              ],
+            },
+          },
+        },
+        disabledSkills: [],
+        projectAgentTools: {},
+      };
+      const read: string[] = [];
+      const resolved = yield* resolveSessionAgentTools({
+        settings: referenced,
+        projectId: undefined,
+        toolOverrides: undefined,
+        driver: "claudeAgent",
+        readEnvironment: environment({ VAULT_ADDR: "https://vault.example" }),
+        readSecret: (reference) => {
+          read.push(reference);
+          return reference.startsWith("op://")
+            ? Effect.succeed("vault-secret-${NOT_EXPANDED}")
+            : Effect.fail(
+                new SecretResolutionError({
+                  provider: "keychain",
+                  reference,
+                  state: "notFound",
+                  message: "no such item",
+                }),
+              );
+        },
+      });
+      assert.deepEqual(read, ["keychain://ryco/locked", "op://Work/Vault/token"]);
+      // A server whose secret cannot be read is left out, by variable name.
+      assert.deepEqual(resolved.missing, [{ server: "locked", variables: ["Authorization"] }]);
+      assert.deepEqual(sessionMcpServers(resolved.tools), [
+        {
+          name: "vault",
+          type: "stdio",
+          command: "vault-mcp",
+          args: [],
+          env: { VAULT_TOKEN: "vault-secret-${NOT_EXPANDED}", VAULT_ADDR: "https://vault.example" },
+        },
+      ]);
+      const transport = resolved.tools?.mcpServers[0]?.transport;
+      assert.isTrue(transport?.type === "stdio" && Redacted.isRedacted(transport.env.VAULT_TOKEN));
+      assert.notInclude(resolved.key, "vault-secret");
+
+      // Without a resolver, a referencing server is left out rather than sent the reference.
+      const unresolved = yield* resolveSessionAgentTools({
+        settings: referenced,
+        projectId: undefined,
+        toolOverrides: undefined,
+        driver: "claudeAgent",
+        readEnvironment: environment({ VAULT_ADDR: "https://vault.example" }),
+      });
+      assert.isUndefined(unresolved.tools);
+      assert.deepEqual(
+        unresolved.missing.map((entry) => entry.server),
+        ["locked", "vault"],
+      );
     }),
   );
 

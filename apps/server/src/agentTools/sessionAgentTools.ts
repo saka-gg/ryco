@@ -6,7 +6,9 @@
  * the session starts, from the node's environment and then the user's login shell, so a key
  * kept in a shell profile never has to be written into settings, and a rotated key reaches the
  * next session. A server naming an unset variable is left out: it would start without its
- * credential. Values reach the start input `Redacted`; nothing here is persisted.
+ * credential. A value that is a secret reference (`op://…`, `keychain://…`) is read through the
+ * node's `SecretResolver` instead and never expanded; a server whose reference cannot be read is
+ * left out the same way. Values reach the start input `Redacted`; nothing here is persisted.
  *
  * @module agentTools/sessionAgentTools
  */
@@ -31,8 +33,13 @@ import {
   loginShellEnvironmentArgs,
   parseLoginShellEnvironmentOutput,
 } from "@ryco/shared/shell";
+import { isSecretReference } from "@ryco/shared/secretReferences";
 import { createBoundedShellExecFile } from "@ryco/shared/shellEnvironment";
 import { Effect, Redacted } from "effect";
+
+import type { SecretResolutionError } from "../secrets/SecretProvider.ts";
+import { SecretResolver } from "../secrets/SecretResolver.ts";
+import { resolveSecretSettingValue } from "../secrets/secretSettingValue.ts";
 
 type ToolSettings = Pick<ServerSettings, "mcpServers" | "disabledSkills" | "projectAgentTools">;
 
@@ -40,6 +47,16 @@ type ToolSettings = Pick<ServerSettings, "mcpServers" | "disabledSkills" | "proj
 export type EnvironmentReader = (
   names: ReadonlyArray<string>,
 ) => Effect.Effect<Readonly<Record<string, string | undefined>>>;
+
+/** Reads the secret a settings value names (`resolveSecretSettingValue`). */
+export type SecretReferenceReader = (
+  reference: string,
+) => Effect.Effect<string, SecretResolutionError>;
+
+/** Secret values read for a server's variables, by variable (never expanded further). */
+type ResolvedSecrets = ReadonlyMap<AgentMcpServerVariable, string>;
+
+const NO_RESOLVED_SECRETS: ResolvedSecrets = new Map();
 
 export interface MissingServerVariables {
   readonly server: string;
@@ -61,15 +78,59 @@ function expandVariables(
   variables: ReadonlyArray<AgentMcpServerVariable>,
   lookup: (name: string) => string | undefined,
   missing: Set<string>,
+  secrets: ResolvedSecrets,
 ): Record<string, string> {
   const record: Record<string, string> = {};
   for (const variable of variables) {
     // A sensitive value whose secret is no longer stored would send an empty credential.
     if (variable.valueRedacted === true && variable.value.length === 0) continue;
-    record[variable.name] = expandEnvironmentReferences(variable.value, lookup, missing);
+    record[variable.name] =
+      secrets.get(variable) ?? expandEnvironmentReferences(variable.value, lookup, missing);
   }
   return record;
 }
+
+function secretReferenceVariables(
+  config: AgentMcpServerConfig,
+): ReadonlyArray<AgentMcpServerVariable> {
+  const variables =
+    config.transport.type === "stdio" ? config.transport.env : config.transport.headers;
+  return variables.filter((variable) => isSecretReference(variable.value.trim()));
+}
+
+/**
+ * Reads the secrets a server's variables name. Variables whose secret cannot be read (no
+ * resolver, 1Password locked, a missing item) come back in `missing`, by name only.
+ */
+const resolveServerSecrets = Effect.fn("resolveServerSecrets")(function* (
+  server: string,
+  config: AgentMcpServerConfig,
+  readSecret: SecretReferenceReader | undefined,
+) {
+  const references = secretReferenceVariables(config);
+  if (references.length === 0) return { secrets: NO_RESOLVED_SECRETS, missing: [] };
+  const secrets = new Map<AgentMcpServerVariable, string>();
+  const missing: string[] = [];
+  for (const variable of references) {
+    if (readSecret === undefined) {
+      missing.push(variable.name);
+      continue;
+    }
+    const value = yield* readSecret(variable.value).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not read the secret an MCP server variable refers to.", {
+          server,
+          variable: variable.name,
+          provider: error.provider,
+          state: error.state,
+        }).pipe(Effect.as(undefined)),
+      ),
+    );
+    if (value === undefined) missing.push(variable.name);
+    else secrets.set(variable, value);
+  }
+  return { secrets, missing };
+});
 
 const redactAll = (record: Record<string, string>) =>
   Object.fromEntries(Object.entries(record).map(([name, value]) => [name, Redacted.make(value)]));
@@ -79,6 +140,7 @@ export function sessionMcpServer(
   name: string,
   config: AgentMcpServerConfig,
   lookup: (name: string) => string | undefined,
+  secrets: ResolvedSecrets = NO_RESOLVED_SECRETS,
 ):
   | { readonly server: ProviderSessionMcpServer; readonly plain: unknown }
   | { readonly missing: ReadonlyArray<string> } {
@@ -90,7 +152,7 @@ export function sessionMcpServer(
       type: "stdio" as const,
       command: expand(transport.command),
       args: transport.args.map(expand),
-      env: expandVariables(transport.env, lookup, missing),
+      env: expandVariables(transport.env, lookup, missing, secrets),
     };
     if (missing.size > 0) return { missing: [...missing].toSorted() };
     return {
@@ -104,7 +166,7 @@ export function sessionMcpServer(
   const plain = {
     type: "http" as const,
     url: expand(transport.url),
-    headers: expandVariables(transport.headers, lookup, missing),
+    headers: expandVariables(transport.headers, lookup, missing, secrets),
   };
   if (missing.size > 0) return { missing: [...missing].toSorted() };
   return {
@@ -127,6 +189,8 @@ export const resolveSessionAgentTools = Effect.fn("resolveSessionAgentTools")(fu
   readonly toolOverrides: AgentToolOverrides | undefined;
   readonly driver: string;
   readonly readEnvironment: EnvironmentReader;
+  /** Absent: a server with a secret reference is left out. */
+  readonly readSecret?: SecretReferenceReader;
 }) {
   const support = agentToolsSupportForDriver(input.driver);
   const resolved = resolveAgentTools(input.settings, input.projectId, input.toolOverrides);
@@ -150,7 +214,12 @@ export const resolveSessionAgentTools = Effect.fn("resolveSessionAgentTools")(fu
   const plain: unknown[] = [];
   const missing: MissingServerVariables[] = [];
   for (const server of servers) {
-    const result = sessionMcpServer(server.name, server.config, lookup);
+    const secrets = yield* resolveServerSecrets(server.name, server.config, input.readSecret);
+    if (secrets.missing.length > 0) {
+      missing.push({ server: server.name, variables: secrets.missing.toSorted() });
+      continue;
+    }
+    const result = sessionMcpServer(server.name, server.config, lookup, secrets.secrets);
     if ("missing" in result) {
       missing.push({ server: server.name, variables: result.missing });
       continue;
@@ -242,18 +311,23 @@ export const sessionAgentToolsForStart = Effect.fn("sessionAgentToolsForStart")(
   readonly toolOverrides: AgentToolOverrides | undefined;
   readonly driver: string;
 }) {
+  const secretResolver = yield* Effect.serviceOption(SecretResolver);
   const resolved = yield* resolveSessionAgentTools({
     settings: input.settings,
     projectId: input.projectId,
     toolOverrides: input.toolOverrides,
     driver: input.driver,
     readEnvironment: readProcessOrLoginShellEnvironment,
+    readSecret: (reference) => resolveSecretSettingValue(secretResolver, reference),
   });
   if (resolved.missing.length > 0) {
-    yield* Effect.logWarning("MCP servers left out of a session: environment variables not set", {
-      threadId: input.threadId,
-      servers: resolved.missing.map((entry) => `${entry.server} (${entry.variables.join(", ")})`),
-    });
+    yield* Effect.logWarning(
+      "MCP servers left out of a session: variables not set or secrets not readable",
+      {
+        threadId: input.threadId,
+        servers: resolved.missing.map((entry) => `${entry.server} (${entry.variables.join(", ")})`),
+      },
+    );
   }
   return resolved;
 });

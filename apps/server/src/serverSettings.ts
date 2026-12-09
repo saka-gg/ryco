@@ -1209,7 +1209,12 @@ export const makeServerSettings = Effect.gen(function* () {
         const stored = new Set<string>();
         for (const [variable, kind] of agentMcpServerVariables(config)) {
           const name = agentMcpSecretName(server, { kind, name: variable.name });
-          if (!variable.sensitive) {
+          if (
+            !variable.sensitive ||
+            (!variable.valueRedacted && isSecretReference(variable.value))
+          ) {
+            // Not stored: a plain value, or a secret reference kept in settings.json as written
+            // (a value saved before is removed).
             unreferenced.add(name);
           } else if (variable.valueRedacted) {
             referenced.add(name);

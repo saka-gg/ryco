@@ -1234,6 +1234,29 @@ it.layer(NodeServices.layer)("server settings", (it) => {
         value: reference,
         sensitive: true,
       });
+
+      // The same holds for an MCP server variable: the reference is kept, nothing is stored.
+      const mcp = yield* serverSettings.updateSettings({
+        mcpServers: {
+          vault: {
+            enabled: true,
+            transport: {
+              type: "stdio",
+              command: "vault-mcp",
+              args: [],
+              env: [{ name: "VAULT_TOKEN", value: reference, sensitive: true }],
+            },
+          },
+        },
+      });
+      assert.deepEqual(mcp.mcpServers.vault?.transport, {
+        type: "stdio",
+        command: "vault-mcp",
+        args: [],
+        env: [{ name: "VAULT_TOKEN", value: reference, sensitive: true }],
+      });
+      assert.lengthOf(fake.values, 0);
+      assert.include(yield* fileSystem.readFileString(serverConfig.settingsPath), reference);
     }).pipe(Effect.provide(makeServerSettingsLayer(fake.store)));
   });
 
