@@ -82,12 +82,4 @@ function GroupSeparator({
   );
 }
 
-export {
-  Group,
-  Group as ButtonGroup,
-  GroupText,
-  GroupText as ButtonGroupText,
-  GroupSeparator,
-  GroupSeparator as ButtonGroupSeparator,
-  groupVariants,
-};
+export { Group, GroupText, GroupSeparator, groupVariants };

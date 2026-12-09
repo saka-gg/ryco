@@ -13,8 +13,6 @@ import {
   useSurfaceMorphRef,
 } from "./surfaceMorph";
 
-const PopoverCreateHandle = PopoverPrimitive.createHandle;
-
 const Popover = PopoverPrimitive.Root;
 
 function PopoverTrigger({ className, children, ...props }: PopoverPrimitive.Trigger.Props) {
@@ -134,10 +132,6 @@ function PopoverPopup({
   );
 }
 
-function PopoverClose({ ...props }: PopoverPrimitive.Close.Props) {
-  return <PopoverPrimitive.Close data-slot="popover-close" {...props} />;
-}
-
 function PopoverTitle({ className, ...props }: PopoverPrimitive.Title.Props) {
   return (
     <PopoverPrimitive.Title
@@ -159,12 +153,10 @@ function PopoverDescription({ className, ...props }: PopoverPrimitive.Descriptio
 }
 
 export {
-  PopoverCreateHandle,
   Popover,
   PopoverTrigger,
   PopoverPopup,
   PopoverPopup as PopoverContent,
   PopoverTitle,
   PopoverDescription,
-  PopoverClose,
 };
