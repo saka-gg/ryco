@@ -2,7 +2,18 @@ import path from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, FileSystem, Layer, PlatformError, Schema, Scope } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  PlatformError,
+  Schema,
+  Scope,
+} from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect } from "vite-plus/test";
 
 import { parseTurnDiffFilesFromUnifiedDiff } from "../Diffs.ts";
@@ -396,6 +407,76 @@ it.layer(TestLayer)("CheckpointStoreLive", (it) => {
               yield* referenceCaptureTree(cwd),
             );
           }
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+
+    it.effect(
+      "captures a checkout noted fresh as HEAD's tree, once, without reading its files",
+      () =>
+        Effect.gen(function* () {
+          const repo = yield* makeTmpDir();
+          yield* initRepoWithCommit(repo);
+          const worktreeParent = yield* makeTmpDir("checkpoint-store-fresh-");
+          const worktree = path.join(worktreeParent, "fresh");
+          yield* git(repo, ["worktree", "add", "-b", "fresh", worktree]);
+          const { executions, layer } = recordingCheckpointStore();
+
+          yield* Effect.gen(function* () {
+            const checkpointStore = yield* CheckpointStore;
+            yield* checkpointStore.noteFreshCheckout(worktree);
+            const baseline = checkpointRefForThreadTurn(ThreadId.make("fresh-baseline"), 0);
+            yield* checkpointStore.captureCheckpoint({ cwd: worktree, checkpointRef: baseline });
+            expect(executions.map((execution) => gitSubcommand(execution.args))).toEqual([
+              "commit-tree",
+              "update-ref",
+            ]);
+            // The tree a full capture records, as the same parentless checkpoint commit.
+            expect(yield* checkpointTree(worktree, baseline)).toBe(
+              yield* referenceCaptureTree(worktree),
+            );
+            expect(yield* git(worktree, ["log", "--format=%P|%an|%s", "-1", baseline])).toBe(
+              `|Ryco|ryco checkpoint ref=${baseline}`,
+            );
+
+            // The note is used up: the next capture reads the checkout's files again.
+            yield* writeTextFile(path.join(worktree, "README.md"), "# turn one\n");
+            executions.length = 0;
+            const completion = checkpointRefForThreadTurn(ThreadId.make("fresh-baseline"), 1);
+            yield* checkpointStore.captureCheckpoint({ cwd: worktree, checkpointRef: completion });
+            expect(executions.map((execution) => gitSubcommand(execution.args))).toContain("add");
+            expect(yield* git(worktree, ["show", `${completion}:README.md`])).toBe("# turn one");
+          }).pipe(Effect.provide(layer));
+        }),
+    );
+
+    it.effect("reads the files of a checkout whose fresh note lapsed or cannot be used", () =>
+      Effect.gen(function* () {
+        const repo = yield* makeTmpDir();
+        yield* initRepoWithCommit(repo);
+        const empty = yield* makeTmpDir();
+        yield* git(empty, ["init"]);
+        yield* configureTestGitCommitIdentity(empty, git);
+        yield* writeTextFile(path.join(empty, "first.txt"), "first\n");
+        const { executions, layer } = recordingCheckpointStore();
+
+        yield* Effect.gen(function* () {
+          const checkpointStore = yield* CheckpointStore;
+          // Noted, then two minutes pass without a turn: something may have written meanwhile.
+          yield* writeTextFile(path.join(repo, "README.md"), "# edited later\n");
+          yield* checkpointStore.noteFreshCheckout(repo);
+          yield* TestClock.adjust(Duration.seconds(121));
+          const lapsed = checkpointRefForThreadTurn(ThreadId.make("fresh-lapsed"), 0);
+          yield* checkpointStore.captureCheckpoint({ cwd: repo, checkpointRef: lapsed });
+          expect(yield* git(repo, ["show", `${lapsed}:README.md`])).toBe("# edited later");
+
+          // No HEAD to take the tree of: the full capture still records the files.
+          yield* checkpointStore.noteFreshCheckout(empty);
+          executions.length = 0;
+          const unborn = checkpointRefForThreadTurn(ThreadId.make("fresh-unborn"), 0);
+          yield* checkpointStore.captureCheckpoint({ cwd: empty, checkpointRef: unborn });
+          expect(executions.map((execution) => gitSubcommand(execution.args))).toContain("add");
+          expect(yield* git(empty, ["show", `${unborn}:first.txt`])).toBe("first");
         }).pipe(Effect.provide(layer));
       }),
     );

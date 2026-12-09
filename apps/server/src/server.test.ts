@@ -100,6 +100,10 @@ import {
   CheckpointDiffQuery,
   type CheckpointDiffQueryShape,
 } from "./checkpointing/Services/CheckpointDiffQuery.ts";
+import {
+  CheckpointStore,
+  type CheckpointStoreShape,
+} from "./checkpointing/Services/CheckpointStore.ts";
 import { GitManager, type GitManagerShape } from "./git/GitManager.ts";
 import { Keybindings, type KeybindingsShape } from "./keybindings.ts";
 import { Open, type OpenShape } from "./open.ts";
@@ -571,6 +575,7 @@ const buildAppUnderTest = (options?: {
     statisticsQuery?: Partial<StatisticsQueryShape>;
     projectionWorktreeRepository?: Partial<ProjectionWorktreeRepositoryShape>;
     checkpointDiffQuery?: Partial<CheckpointDiffQueryShape>;
+    checkpointStore?: Partial<CheckpointStoreShape>;
     browserTraceCollector?: Partial<BrowserTraceCollectorShape>;
     serverLifecycleEvents?: Partial<ServerLifecycleEventsShape>;
     serverRuntimeStartup?: Partial<ServerRuntimeStartupShape>;
@@ -901,10 +906,16 @@ const buildAppUnderTest = (options?: {
       ),
       Layer.provideMerge(vcsStatusBroadcasterLayer),
       Layer.provide(
-        Layer.mock(ProjectSetupScriptRunner)({
-          runForThread: () => Effect.succeed({ status: "no-script" as const }),
-          ...options?.layers?.projectSetupScriptRunner,
-        }),
+        Layer.mergeAll(
+          Layer.mock(ProjectSetupScriptRunner)({
+            runForThread: () => Effect.succeed({ status: "no-script" as const }),
+            ...options?.layers?.projectSetupScriptRunner,
+          }),
+          Layer.mock(CheckpointStore)({
+            noteFreshCheckout: () => Effect.void,
+            ...options?.layers?.checkpointStore,
+          }),
+        ),
       ),
       Layer.provide(
         Layer.mock(TerminalManager)({
@@ -9840,6 +9851,99 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
           { type: "thread.turn.start", threadId },
         ],
       );
+    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
+  it.effect("notes a first-send worktree fresh only when no setup script can write into it", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeAuthorizedBootstrapFixture();
+      const project = Option.getOrThrow(
+        yield* fixture.projectionSnapshotQuery.getProjectShellById(defaultProjectId),
+      );
+      let scripts: OrchestrationProjectShell["scripts"] = [];
+      const noteFreshCheckout = vi.fn<CheckpointStoreShape["noteFreshCheckout"]>(() => Effect.void);
+      let sequence = 0;
+      yield* buildAppUnderTest({
+        config: fixture.config,
+        layers: {
+          projectionSnapshotQuery: {
+            ...fixture.projectionSnapshotQuery,
+            getProjectShellById: (id) =>
+              Effect.succeed(
+                id === project.id ? Option.some({ ...project, scripts }) : Option.none(),
+              ),
+          },
+          gitVcsDriver: {
+            createWorktree: () =>
+              Effect.succeed({
+                worktree: { refName: "ryco/fresh", path: fixture.worktreePath },
+              }),
+          },
+          orchestrationEngine: {
+            dispatch: () => Effect.sync(() => ({ sequence: ++sequence })),
+            readEvents: () => Stream.empty,
+          },
+          checkpointStore: { noteFreshCheckout },
+        },
+      });
+      const wsUrl = yield* getWsServerUrl("/ws");
+      const firstSend = (key: string, runSetupScript: boolean) => {
+        const createdAt = new Date().toISOString();
+        return Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[ORCHESTRATION_WS_METHODS.dispatchCommand]({
+              type: "thread.turn.start",
+              commandId: CommandId.make(`cmd-fresh-${key}`),
+              threadId: ThreadId.make(`thread-fresh-${key}`),
+              message: {
+                messageId: MessageId.make(`msg-fresh-${key}`),
+                role: "user",
+                text: "hello",
+                attachments: [],
+              },
+              modelSelection: defaultModelSelection,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              bootstrap: {
+                createThread: {
+                  projectId: defaultProjectId,
+                  title: "Fresh",
+                  modelSelection: defaultModelSelection,
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  branch: "main",
+                  worktreePath: null,
+                  createdAt,
+                },
+                prepareWorktree: { projectCwd: fixture.projectCwd, baseBranch: "main" },
+                runSetupScript,
+              },
+              createdAt,
+            }),
+          ),
+        );
+      };
+
+      // No setup script asked for, or none to run: the new checkout is HEAD's files.
+      yield* firstSend("no-setup", false);
+      yield* firstSend("no-script", true);
+      assert.deepEqual(noteFreshCheckout.mock.calls, [
+        [fixture.worktreePath],
+        [fixture.worktreePath],
+      ]);
+
+      // A setup script writes into the checkout before or during the turn: never noted.
+      scripts = [
+        {
+          id: "setup",
+          name: "Setup",
+          command: "bun install",
+          icon: "configure",
+          runOnWorktreeCreate: true,
+        },
+      ];
+      yield* firstSend("setup", true);
+      assert.equal(noteFreshCheckout.mock.calls.length, 2);
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
 
