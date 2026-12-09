@@ -20,6 +20,7 @@ import {
   createAttachmentId,
   decodeUploadAttachmentDataUrl,
   resolveAttachmentPath,
+  warmChatAttachmentPreviews,
 } from "../attachmentStore.ts";
 import { probeAttachmentMediaDimensions } from "../attachmentMedia.ts";
 import { ChatAttachmentUploads } from "../attachmentUpload.ts";
@@ -491,6 +492,19 @@ export const normalizeDispatchCommand = (command: ClientOrchestrationCommand) =>
           : Effect.succeed(prepared.attachment),
       { concurrency: 1 },
     );
+
+    // The images' thread previews, made in the background before any device asks for them.
+    const storedImages = preparedAttachments.flatMap((prepared) =>
+      prepared.kind === "prepared" ? [prepared.attachment] : [],
+    );
+    if (storedImages.length > 0) {
+      yield* Effect.sync(() =>
+        warmChatAttachmentPreviews({
+          attachmentsDir: serverConfig.attachmentsDir,
+          attachments: storedImages,
+        }),
+      );
+    }
 
     switch (command.type) {
       case "thread.queue.add":

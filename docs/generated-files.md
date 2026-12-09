@@ -47,7 +47,7 @@ The browser releases temporary blob URLs when their rows unmount. No direct node
 worker data caching are introduced. Native clients can consume the same platform-neutral chunk API;
 the current native timeline uses its existing attachment URLs.
 
-Each fallback reply accepts up to 8 files and 50 MiB in total. The MCP tool enforces those limits per
+Each fallback reply accepts up to 20 files and 50 MiB in total. The MCP tool enforces those limits per
 turn. Raster images up to 10 MiB get image previews; larger images and other formats are file
 attachments. Empty files, paths outside the thread workspace, symbolic links, hard links and special
 files are rejected. Media generated elsewhere must first be copied into the workspace.

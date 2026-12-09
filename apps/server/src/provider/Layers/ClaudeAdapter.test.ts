@@ -1698,6 +1698,72 @@ describe("ClaudeAdapterLive", () => {
     );
   });
 
+  it.effect("leaves images past Anthropic's request size out of the request, as path lines", () => {
+    const baseDir = mkdtempSync(path.join(os.tmpdir(), "claude-attachments-"));
+    const harness = makeHarness({
+      cwd: "/tmp/project-claude-attachments",
+      baseDir,
+    });
+    return Effect.gen(function* () {
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => rmSync(baseDir, { recursive: true, force: true })),
+      );
+
+      const adapter = yield* ClaudeAdapter;
+      const { attachmentsDir } = yield* ServerConfig;
+      // Three 8 MiB screenshots: two fit the 20 MiB inline budget, the third does not.
+      const attachments = [0, 1, 2].map((index) => ({
+        type: "image" as const,
+        id: `thread-claude-budget-${index}2345678-1234-1234-1234-123456789abc`,
+        name: `shot-${index}.png`,
+        mimeType: "image/png",
+        sizeBytes: 8 * 1024 * 1024,
+      }));
+      const paths = attachments.map((attachment, index) => {
+        const attachmentPath = path.join(attachmentsDir, attachmentRelativePath(attachment)!);
+        mkdirSync(path.dirname(attachmentPath), { recursive: true });
+        writeFileSync(attachmentPath, Uint8Array.from([index]));
+        return attachmentPath;
+      });
+
+      const session = yield* adapter.startSession({
+        runtimeSessionId: RuntimeSessionId.make("test-claudeadapter-budget"),
+        threadId: THREAD_ID,
+        provider: ProviderDriverKind.make("claudeAgent"),
+        runtimeMode: "full-access",
+      });
+      yield* adapter.sendTurn({
+        threadId: session.threadId,
+        input: "Compare these",
+        attachments,
+      });
+
+      const createInput = harness.getLastCreateQueryInput();
+      const promptMessage = yield* Effect.promise(() => readFirstPromptMessage(createInput));
+      const content = promptMessage?.message.content as ReadonlyArray<{
+        type: string;
+        text?: string;
+      }>;
+      assert.deepEqual(
+        content.map((block) => block.type),
+        ["text", "image", "image"],
+      );
+      assert.deepEqual(content[0], {
+        type: "text",
+        text: [
+          "Compare these",
+          "",
+          `[Attached image "shot-0.png" is saved at: ${paths[0]}]`,
+          `[Attached image "shot-1.png" is saved at: ${paths[1]}]`,
+          `[Attached image "shot-2.png" (not shown inline: open it from its path) is saved at: ${paths[2]}]`,
+        ].join("\n"),
+      });
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
   it.effect("a turn whose attachment cannot be read is never opened", () => {
     const baseDir = mkdtempSync(path.join(os.tmpdir(), "claude-attachments-missing-"));
     const harness = makeHarness({

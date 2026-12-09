@@ -1,3 +1,4 @@
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@ryco/contracts/orchestration";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -119,7 +120,10 @@ describe("admitDraftAttachments", () => {
   });
 
   it("keeps shared files within the draft's count and total size", () => {
-    const existing = Array.from({ length: 6 }, (_, index) => fileOf(`old${index}`, MB));
+    // Two slots left.
+    const existing = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 2 }, (_, index) =>
+      fileOf(`old${index}`, MB),
+    );
     const result = admitDraftAttachments({
       existing,
       incoming: [fileOf("a", MB), fileOf("b", MB), fileOf("c", MB)],
@@ -127,7 +131,9 @@ describe("admitDraftAttachments", () => {
     });
     expect(result.accepted.map((entry) => entry.id)).toEqual(["a", "b"]);
     expect(result.rejected.map((entry) => entry.id)).toEqual(["c"]);
-    expect(result.warnings).toEqual(["You can attach up to 8 files per message."]);
+    expect(result.warnings).toEqual([
+      `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files per message.`,
+    ]);
 
     const big = admitDraftAttachments({
       existing: [],

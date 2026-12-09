@@ -26,6 +26,10 @@ import {
 import { buildTokenReductionInstructions, checkRtkAvailability } from "../../tokenReduction.ts";
 import { getClaudeModelCapabilities, normalizeClaudeCliEffort } from "./ClaudeProvider.ts";
 import { ProviderAdapterRequestError } from "../Errors.ts";
+import {
+  CLAUDE_INLINE_ATTACHMENT_BUDGET,
+  splitInlineAttachments,
+} from "../inlineAttachmentBudget.ts";
 import { toMessage } from "./ClaudeAdapter.errors.ts";
 import { type ClaudeSdkEffort, PROVIDER } from "./ClaudeAdapter.types.ts";
 
@@ -152,12 +156,16 @@ export const buildUserMessageEffect = Effect.fn("buildUserMessageEffect")(functi
 ) {
   const promptText = buildPromptText(input, dependencies.boundInstanceId);
   const nativeBlocks: Array<Record<string, unknown>> = [];
+  const { inline, notInline } = splitInlineAttachments(
+    (input.attachments ?? []).filter(
+      (attachment): attachment is ChatImageAttachment | ChatFileAttachment =>
+        isPersistableChatAttachment(attachment) && isClaudeNativeAttachment(attachment),
+    ),
+    (attachment) => attachment.sizeBytes,
+    CLAUDE_INLINE_ATTACHMENT_BUDGET,
+  );
 
-  for (const attachment of input.attachments ?? []) {
-    if (!isPersistableChatAttachment(attachment) || !isClaudeNativeAttachment(attachment)) {
-      continue;
-    }
-
+  for (const attachment of inline) {
     const attachmentPath = resolveAttachmentPath({
       attachmentsDir: dependencies.attachmentsDir,
       attachment,
@@ -200,6 +208,7 @@ export const buildUserMessageEffect = Effect.fn("buildUserMessageEffect")(functi
     attachmentPathLines({
       attachmentsDir: dependencies.attachmentsDir,
       attachments: input.attachments,
+      notInlineIds: new Set(notInline.map((attachment) => attachment.id)),
     }),
   );
   const sdkContent: Array<Record<string, unknown>> = [];

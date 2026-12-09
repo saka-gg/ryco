@@ -1,3 +1,4 @@
+import { parseScopedThreadKey, scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
   composerTargetKey,
   type PersistedComposerImageAttachment,
@@ -18,6 +19,7 @@ import {
   type DraftId,
 } from "./composerDraftStore";
 import { composerFileUploadEngine, useComposerFileUploadRecords } from "./composerFileUpload";
+import { persistComposerImageBytes } from "./composerDraftPersistence";
 import { recoverHeldSend } from "./heldSendRecovery";
 import { useMessageQueueStore, type WebQueuedMessage } from "./messageQueueStore";
 import {
@@ -30,7 +32,13 @@ import {
 } from "./heldSendRecords";
 
 // ---------------------------------------------------------------------------
-// Messages sent while their attachments were still uploading.
+// Messages waiting in this tab's queue, among them messages sent while their
+// attachments were still uploading.
+//
+// Every message in the tab's queue has a recovery record, so a reload or a
+// closed tab gives it back (text and images) instead of losing it: the queue
+// itself is memory only. A queued message's images keep their bytes in the
+// draft's IndexedDB store until the record is settled.
 //
 // Send accepts the message at once: it waits in its thread's queue (this
 // tab's), in its place, with `uploadHold` listing the uploads it needs. This
@@ -118,6 +126,57 @@ export function holdSendForUploads(input: {
   scheduleSync();
 }
 
+/** A queue that can be given back after a reload: one of a thread, or of a new-thread draft. */
+function isRecoverable(threadKey: string): boolean {
+  return parseScopedThreadKey(threadKey) !== null;
+}
+
+/** Where a queued message goes back: its new-thread draft while the thread is one, else the thread's. */
+function draftTargetOfQueue(threadKey: string): HeldSendRecord["draftTarget"] {
+  for (const [draftId, draft] of Object.entries(
+    useComposerDraftStore.getState().draftThreadsByThreadKey,
+  )) {
+    if (scopedThreadKey(scopeThreadRef(draft.environmentId, draft.threadId)) === threadKey) {
+      return { kind: "draft", draftId };
+    }
+  }
+  return { kind: "thread" };
+}
+
+/**
+ * The recovery record of a message queued in this tab. The draft it came from is cleared by now,
+ * so its images' bytes are written again from the queued `File`s (a no-op when the draft's are
+ * still stored); an image whose bytes never land is reported missing when it is given back.
+ */
+function queuedRecordOf(threadKey: string, entry: WebQueuedMessage): HeldSendRecord {
+  const attachments = entry.composer.images.flatMap((image): PersistedComposerImageAttachment[] => {
+    if (image.type === "file") return attachmentRows([image], []);
+    const { file } = image;
+    if (file) void persistComposerImageBytes({ ...image, file }).catch(() => null);
+    return [
+      {
+        type: image.type,
+        id: image.id,
+        name: image.name,
+        mimeType: image.mimeType,
+        sizeBytes: image.sizeBytes,
+        bytes: "local",
+      },
+    ];
+  });
+  return {
+    messageId: entry.id,
+    threadKey,
+    draftTarget: draftTargetOfQueue(threadKey),
+    tabId: heldSendTabId(),
+    heartbeatAt: Date.now(),
+    prompt: entry.composer.promptForRestore ?? entry.composer.prompt,
+    attachments,
+    terminalContexts: entry.composer.sendableTerminalContexts,
+    fileReferences: entry.composer.fileReferences ?? [],
+  };
+}
+
 /** Attachment ids the thread queues still carry: their uploads must not be released. */
 export function collectQueuedAttachmentIds(): Set<string> {
   const ids = new Set<string>();
@@ -141,6 +200,8 @@ function referencedAttachmentIds(): Set<string> {
 
 interface KnownHeldEntry {
   readonly threadKey: string;
+  /** Waited for uploads: the uploads it leaves are released with it. */
+  readonly held: boolean;
   readonly fileIds: ReadonlyArray<string>;
   /** What the record was last written from: the uploads still awaited and the tokens known. */
   readonly signature: string;
@@ -192,12 +253,22 @@ function sync(): void {
       });
     }
   }
-  // 2. The entries held now, against the ones known before.
+  // 2. The entries queued now, against the ones known before. One queued without a record (any
+  // tab queue entry but a held send, which writes its own) gets one.
   const live = new Map<string, { threadKey: string; entry: WebQueuedMessage }>();
   for (const [threadKey, queue] of Object.entries(
     useMessageQueueStore.getState().queuesByThreadKey,
   )) {
-    for (const entry of queue) if (entry.uploadHold) live.set(entry.id, { threadKey, entry });
+    for (const entry of queue)
+      if (isRecoverable(threadKey)) live.set(entry.id, { threadKey, entry });
+  }
+  const unrecorded = [...live.entries()].filter(([id]) => !known.has(id));
+  if (unrecorded.length > 0) {
+    const recorded = new Set(readHeldSendRecords().map((record) => record.messageId));
+    const records = unrecorded.flatMap(([id, { threadKey, entry }]) =>
+      recorded.has(id) ? [] : [queuedRecordOf(threadKey, entry)],
+    );
+    if (records.length > 0) updateHeldSendRecords((current) => [...current, ...records]);
   }
   const gone = [...known.entries()].filter(([id]) => !live.has(id));
   const changed = [...live.entries()].filter(
@@ -233,11 +304,12 @@ function sync(): void {
       }),
     );
   }
-  // 3. Uploads of a message that left the queue (sent, cancelled) are no longer needed,
+  // 3. Uploads of a held message that left the queue (sent, cancelled) are no longer needed,
   // unless its files went back into a draft.
   if (gone.length > 0) {
     const referenced = referencedAttachmentIds();
     for (const [, entry] of gone) {
+      if (!entry.held) continue;
       for (const id of entry.fileIds) {
         if (!referenced.has(id)) composerFileUploadEngine.release(id);
       }
@@ -247,6 +319,7 @@ function sync(): void {
   for (const [id, { threadKey, entry }] of live) {
     known.set(id, {
       threadKey,
+      held: entry.uploadHold !== undefined,
       fileIds: entry.composer.images.filter((image) => image.type === "file").map((i) => i.id),
       signature: entrySignature(entry),
     });
@@ -291,9 +364,9 @@ export function ensureHeldSendWatcher(): void {
 // Recovery: a record whose message is no longer held by a live tab.
 // ---------------------------------------------------------------------------
 
-function heldEntryIds(): string[] {
+function queuedEntryIds(): string[] {
   return Object.values(useMessageQueueStore.getState().queuesByThreadKey).flatMap((queue) =>
-    queue.flatMap((entry) => (entry.uploadHold ? [entry.id] : [])),
+    queue.map((entry) => entry.id),
   );
 }
 
@@ -303,8 +376,8 @@ function adoptOrphanedRecords(): void {
   const orphans = selectOrphanedHeldSendRecords({
     records: readHeldSendRecords(),
     tabId,
-    // Held by this tab right now (even before the watcher first saw it), or being settled.
-    liveIds: new Set([...heldEntryIds(), ...recovering]),
+    // Queued in this tab right now (even before the watcher first saw it), or being settled.
+    liveIds: new Set([...queuedEntryIds(), ...recovering]),
     nowMs: now,
   });
   if (orphans.length === 0) return;

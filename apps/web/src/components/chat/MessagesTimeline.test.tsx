@@ -1004,6 +1004,48 @@ describe("MessagesTimeline", () => {
     expect(markup).toContain('aria-label="Preview unknown-size.png"');
   });
 
+  it("shows a message's many images as tiles that read the smaller preview", async () => {
+    const { MessagesTimeline } = await import("./MessagesTimeline");
+    const { COMPACT_IMAGE_TILES_MIN_IMAGES } = await import("./MessageAttachments");
+    const markup = renderToStaticMarkup(
+      <MessagesTimeline
+        {...buildProps()}
+        timelineEntries={[
+          {
+            id: "entry-1",
+            kind: "message",
+            createdAt: "2026-07-24T12:00:00.000Z",
+            message: {
+              id: MessageId.make("user-1"),
+              role: "user",
+              text: "Screenshots",
+              createdAt: "2026-07-24T12:00:00.000Z",
+              streaming: false,
+              attachments: Array.from({ length: COMPACT_IMAGE_TILES_MIN_IMAGES }, (_, index) => ({
+                type: "image" as const,
+                id: `shot-${index}`,
+                name: `shot-${index}.png`,
+                mimeType: "image/png",
+                sizeBytes: 3 * 1024 * 1024,
+                previewUrl: `http://localhost:0/attachments/shot-${index}`,
+                width: 2880,
+                height: 1800,
+              })),
+            },
+          },
+        ]}
+      />,
+    );
+
+    const imageTags = markup.match(/<img\b[^>]*>/g) ?? [];
+    expect(imageTags).toHaveLength(COMPACT_IMAGE_TILES_MIN_IMAGES);
+    for (const [index, tag] of imageTags.entries()) {
+      expect(tag).toContain(`src="http://localhost:0/attachments/shot-${index}?preview=512"`);
+      expect(tag).toContain("object-cover");
+    }
+    expect(markup).toContain('data-compact-images="true"');
+  });
+
   it("renders received video file attachments inline with a download affordance and keeps other files as rows", async () => {
     const { MessagesTimeline } = await import("./MessagesTimeline");
     const markup = renderToStaticMarkup(

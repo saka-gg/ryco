@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import { AGENT_CONTROL_CAPABILITIES, CommandId, MessageId } from "@ryco/contracts";
+import {
+  AGENT_CONTROL_CAPABILITIES,
+  CommandId,
+  MessageId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+} from "@ryco/contracts";
 import { formatThreadArtifactId } from "@ryco/shared/threadArtifacts";
 import { Effect, Option, Schema } from "effect";
 import {
@@ -24,8 +29,7 @@ import {
 
 const descriptor: AgentControlMcpToolDescriptor = {
   name: "ryco_attach_file",
-  description:
-    "Deliver a generated file to the user in this thread's timeline. Images are previewed, audio/video can be played, other files can be downloaded. Call only for user-requested files or task outputs. The path must be relative to this thread's workspace, with no symlinks or parent traversal. Ryco stores a snapshot, so later edits do not change the delivered file. Up to 8 files and 50 MiB per turn, 10 MiB per inline image. A successful call already displays the file; do not repeat it in a ryco-attachments block. This tool does not generate media.",
+  description: `Deliver a generated file to the user in this thread's timeline. Images are previewed, audio/video can be played, other files can be downloaded. Call only for user-requested files or task outputs. The path must be relative to this thread's workspace, with no symlinks or parent traversal. Ryco stores a snapshot, so later edits do not change the delivered file. Up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files and 50 MiB per turn, 10 MiB per inline image. A successful call already displays the file; do not repeat it in a ryco-attachments block. This tool does not generate media.`,
   inputSchema: {
     type: "object",
     additionalProperties: false,
@@ -137,7 +141,7 @@ export const withAssistantAttachmentTools = (
                 content: [
                   {
                     type: "text",
-                    text: "File was not delivered. An exact active turn and file-delivery permission are required. Use an existing regular file inside this thread's workspace (no links), at most 8 files and 50 MiB total per turn.",
+                    text: `File was not delivered. An exact active turn and file-delivery permission are required. Use an existing regular file inside this thread's workspace (no links), at most ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files and 50 MiB total per turn.`,
                   },
                 ],
               }),

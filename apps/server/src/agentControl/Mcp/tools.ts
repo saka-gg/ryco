@@ -1,6 +1,7 @@
 import { AgentControlWorkspaces } from "../workspaceLifecycle.ts";
 import { computeAgentControlPlanDigest } from "../planDigest.ts";
 import {
+  AGENT_CONTROL_HANDOFF_ARTIFACTS_MAX,
   AgentControlListWorkspacesInput,
   AgentControlReadWorkspaceInput,
   AgentControlPlanWorkspaceInput,
@@ -667,7 +668,7 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
               },
               artifacts: {
                 type: "array",
-                maxItems: 8,
+                maxItems: AGENT_CONTROL_HANDOFF_ARTIFACTS_MAX,
                 uniqueItems: true,
                 items: { type: "string", minLength: 3, maxLength: 512 },
                 description:

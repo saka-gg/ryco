@@ -8,6 +8,7 @@ import {
   type ChatAttachment,
   type ChatFileAttachment,
   type OrchestrationMessage,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
 } from "@ryco/contracts";
 import { formatThreadArtifactId } from "@ryco/shared/threadArtifacts";
 import { Effect, Option } from "effect";
@@ -93,9 +94,11 @@ describe("resolveThreadArtifacts", () => {
       const result = await resolve([upload], ids);
       expect(result).toHaveProperty("error");
     }
-    const tooMany = Array.from({ length: 9 }, (_, index) => own(`m${index}`));
+    const tooMany = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS + 1 }, (_, index) =>
+      own(`m${index}`),
+    );
     expect(await resolve([upload], tooMany)).toEqual({
-      error: "At most 8 artifacts can be handed over at once.",
+      error: `At most ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} artifacts can be handed over at once.`,
     });
   });
 

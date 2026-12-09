@@ -1,3 +1,4 @@
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@ryco/contracts/orchestration";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -105,23 +106,24 @@ describe("buildIncomingShareDraft", () => {
     const payloads: IncomingSharePayload[] = [
       { shareType: "file", value: "file:///tmp/empty.bin" },
       { shareType: "video", value: "file:///tmp/huge.mov", mimeType: "video/quicktime" },
-      ...Array.from({ length: 9 }, (_, index) => ({
+      ...Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS + 1 }, (_, index) => ({
         shareType: "file" as const,
         value: `file:///tmp/f${index}.txt`,
         mimeType: "text/plain",
       })),
     ];
     const sizes: Record<string, number> = { "file:///tmp/huge.mov": big };
-    for (let index = 0; index < 9; index += 1) sizes[`file:///tmp/f${index}.txt`] = 10;
+    for (let index = 0; index <= PROVIDER_SEND_TURN_MAX_ATTACHMENTS; index += 1)
+      sizes[`file:///tmp/f${index}.txt`] = 10;
     const draft = await buildIncomingShareDraft({
       payloads,
       files: files(sizes),
     });
-    expect(draft.attachments).toHaveLength(8);
+    expect(draft.attachments).toHaveLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
     expect(draft.warnings).toEqual([
       "'empty.bin' is empty or could not be read.",
       "'huge.mov' is larger than the 50 MB file limit.",
-      "Only the first 8 shared items were attached.",
+      `Only the first ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} shared items were attached.`,
     ]);
   });
 });

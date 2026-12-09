@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   EventId,
   MessageId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ThreadId,
   TurnId,
   type OrchestrationMessage,
@@ -233,7 +234,7 @@ describe("provider history recovery of attachment deliveries", () => {
       at,
     );
     expect(restored.map((entry) => entry.text)).toEqual([
-      "Done.\n\nAn attachment could not be delivered: invalid file list (maximum 8 files).",
+      `Done.\n\nAn attachment could not be delivered: invalid file list (maximum ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files).`,
     ]);
   });
 

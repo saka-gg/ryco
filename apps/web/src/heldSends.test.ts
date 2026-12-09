@@ -38,6 +38,7 @@ const harness = vi.hoisted(() => {
   };
   const drafts = {
     draftsByThreadKey: {} as Record<string, { prompt: string; images: Array<{ id: string }> }>,
+    draftThreadsByThreadKey: {} as Record<string, { environmentId: string; threadId: string }>,
     setPrompt: vi.fn(),
     addImages: vi.fn(),
     setTerminalContexts: vi.fn(),
@@ -59,6 +60,7 @@ const harness = vi.hoisted(() => {
     toast: vi.fn(),
     retainDetail: vi.fn(() => () => undefined),
     restoreBytes: vi.fn(async () => undefined),
+    persistBytes: vi.fn(async () => null),
   };
 });
 
@@ -76,6 +78,7 @@ vi.mock("./composerDraftStore", () => ({
 vi.mock("./composerDraftPersistence", () => ({
   hydrateDraftImagesFromPersisted: (rows: Array<{ id: string }>) =>
     rows.map((row) => ({ ...row, file: null, previewUrl: "" })),
+  persistComposerImageBytes: harness.persistBytes,
 }));
 vi.mock("./components/ui/toast", () => ({
   toastManager: { add: harness.toast },
@@ -123,7 +126,10 @@ function file(id: string, extra: object = {}) {
   };
 }
 
-function snapshot(images: ReturnType<typeof file>[], prompt = "Read these") {
+/** The queue never reads an entry's settings here. */
+const NO_SETTINGS = {} as never;
+
+function snapshot(images: ReadonlyArray<object>, prompt = "Read these") {
   return {
     prompt,
     trimmedPrompt: prompt,
@@ -155,6 +161,7 @@ beforeEach(() => {
   harness.sessionStorage.clear();
   harness.statuses.clear();
   harness.drafts.draftsByThreadKey = {};
+  harness.drafts.draftThreadsByThreadKey = {};
   harness.environment = { shellLive: true, mutationReady: true };
   harness.view = null;
   harness.serverQueue = null;
@@ -172,7 +179,7 @@ describe("held sends", () => {
     harness.statuses.set("f2", { kind: "pending" });
     held.holdSendForUploads({
       threadKey: KEY,
-      entry: { id: "m1", composer: snapshot([file("f1"), file("f2")]), settings: {} as never },
+      entry: { id: "m1", composer: snapshot([file("f1"), file("f2")]), settings: NO_SETTINGS },
       awaiting: ["f1", "f2"],
       sentAs: "send",
       draftTarget: REF,
@@ -211,7 +218,7 @@ describe("held sends", () => {
     harness.statuses.set("f1", { kind: "uploading", progress: 0.5 });
     held.holdSendForUploads({
       threadKey: KEY,
-      entry: { id: "m1", composer: snapshot([file("f1")]), settings: {} as never },
+      entry: { id: "m1", composer: snapshot([file("f1")]), settings: NO_SETTINGS },
       awaiting: ["f1"],
       sentAs: "queue",
       draftTarget: REF,
@@ -231,14 +238,14 @@ describe("held sends", () => {
     harness.statuses.set("f1", { kind: "failed", retryable: false, message: "Too big" });
     held.holdSendForUploads({
       threadKey: KEY,
-      entry: { id: "m1", composer: snapshot([file("f1")]), settings: {} as never },
+      entry: { id: "m1", composer: snapshot([file("f1")]), settings: NO_SETTINGS },
       awaiting: ["f1"],
       sentAs: "send",
       draftTarget: REF,
     });
     held.holdSendForUploads({
       threadKey: KEY,
-      entry: { id: "m2", composer: snapshot([file("f2")], ""), settings: {} as never },
+      entry: { id: "m2", composer: snapshot([file("f2")], ""), settings: NO_SETTINGS },
       awaiting: ["f2"],
       sentAs: "send",
       draftTarget: REF,
@@ -258,14 +265,14 @@ describe("held sends", () => {
     harness.statuses.set("f2", { kind: "uploading", progress: 0 });
     held.holdSendForUploads({
       threadKey: KEY,
-      entry: { id: "m1", composer: snapshot([file("f1")]), settings: {} as never },
+      entry: { id: "m1", composer: snapshot([file("f1")]), settings: NO_SETTINGS },
       awaiting: ["f1"],
       sentAs: "send",
       draftTarget: REF,
     });
     held.holdSendForUploads({
       threadKey: KEY,
-      entry: { id: "m2", composer: snapshot([file("f2")]), settings: {} as never },
+      entry: { id: "m2", composer: snapshot([file("f2")]), settings: NO_SETTINGS },
       awaiting: ["f2"],
       sentAs: "send",
       draftTarget: REF,
@@ -290,7 +297,7 @@ describe("held sends", () => {
       entry: {
         id: "m1",
         composer: snapshot([file("f1", { uploadToken: "t", expiresAt: EXPIRES })]),
-        settings: {} as never,
+        settings: NO_SETTINGS,
       },
       awaiting: [],
       sentAs: "send",
@@ -298,6 +305,78 @@ describe("held sends", () => {
     });
     expect(queue.getState().beginSend(KEY, "m1")).toBe(true);
     expect(held.takeHeldSend(KEY, "m1")).toBeNull();
+  });
+});
+
+describe("messages queued in this tab", () => {
+  function image(id: string) {
+    return {
+      type: "image" as const,
+      id,
+      name: `${id}.png`,
+      mimeType: "image/png",
+      sizeBytes: 3,
+      previewUrl: `blob:${id}`,
+      file: new File([new Uint8Array([1, 2, 3])], `${id}.png`, { type: "image/png" }),
+    };
+  }
+
+  it("keeps a recovery record, with the images' bytes, until the message leaves the queue", async () => {
+    const { held, queue, records } = await load();
+    held.ensureHeldSendWatcher();
+    queue.getState().enqueue(KEY, {
+      id: "q1",
+      composer: snapshot([image("i1"), image("i2")]),
+      settings: NO_SETTINGS,
+    });
+    await flush();
+    expect(records.readHeldSendRecords()).toEqual([
+      expect.objectContaining({
+        messageId: "q1",
+        threadKey: KEY,
+        draftTarget: { kind: "thread" },
+        prompt: "Read these",
+        attachments: [
+          expect.objectContaining({ id: "i1", bytes: "local" }),
+          expect.objectContaining({ id: "i2", bytes: "local" }),
+        ],
+      }),
+    ]);
+    // Their bytes are written again (the cleared draft may release them) and kept from clean-up.
+    expect(harness.persistBytes).toHaveBeenCalledTimes(2);
+    expect(records.readHeldSendAttachmentIds()).toEqual(["i1", "i2"]);
+
+    queue.getState().remove(KEY, "q1");
+    await flush();
+    expect(records.readHeldSendRecords()).toEqual([]);
+    expect(harness.engine.release).not.toHaveBeenCalled();
+  });
+
+  it("gives a new-thread draft's queued message back to that draft", async () => {
+    const { held, queue, records } = await load();
+    harness.drafts.draftThreadsByThreadKey = {
+      "draft-1": { environmentId: "env-1", threadId: "thread-1" },
+    };
+    held.ensureHeldSendWatcher();
+    queue.getState().enqueue(KEY, { id: "q1", composer: snapshot([]), settings: NO_SETTINGS });
+    await flush();
+    expect(records.readHeldSendRecords()[0]?.draftTarget).toEqual({
+      kind: "draft",
+      draftId: "draft-1",
+    });
+  });
+
+  it("writes no second record for a held send", async () => {
+    const { held, records } = await load();
+    held.holdSendForUploads({
+      threadKey: KEY,
+      entry: { id: "m1", composer: snapshot([file("f1")]), settings: NO_SETTINGS },
+      awaiting: ["f1"],
+      sentAs: "send",
+      draftTarget: REF,
+    });
+    await flush();
+    expect(records.readHeldSendRecords().map((record) => record.messageId)).toEqual(["m1"]);
   });
 });
 

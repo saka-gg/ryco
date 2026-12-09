@@ -11,6 +11,7 @@ import {
   removeThreadAttachmentPreviews,
   resetAttachmentPreviewMemoForTests,
   resolveAttachmentPreview,
+  warmAttachmentPreviews,
 } from "./attachmentPreview.ts";
 import { parseAttachmentPreviewSize } from "./attachmentPaths.ts";
 
@@ -84,6 +85,77 @@ it("makes one preview for concurrent requests", async () => {
   expect(new Set(results.map((result) => result.kind))).toEqual(new Set(["preview"]));
   const files = await fs.readdir(path.join(root, ".previews", ID));
   expect(files).toEqual(["512.webp"]);
+});
+
+it("makes every size ahead from one call, and a read then serves it without a generation", async () => {
+  const source = await writeScreenshot(`${ID}.png`);
+  await warmAttachmentPreviews({
+    attachmentsDir: root,
+    attachments: [{ attachmentId: ID, sourcePath: source }],
+  });
+  const directory = path.join(root, ".previews", ID);
+  expect((await fs.readdir(directory)).toSorted()).toEqual(["1024.webp", "512.webp"]);
+  for (const [size, width, height] of [
+    [512, 512, 320],
+    [1024, 1024, 640],
+  ] as const) {
+    const previewPath = path.join(directory, `${size}.webp`);
+    const metadata = await sharp(previewPath).metadata();
+    expect([metadata.format, metadata.width, metadata.height]).toEqual(["webp", width, height]);
+    const mtime = (await fs.stat(previewPath)).mtimeMs;
+    const read = await resolveAttachmentPreview({
+      attachmentsDir: root,
+      attachmentId: ID,
+      sourcePath: source,
+      size,
+    });
+    expect(read).toMatchObject({ kind: "preview", path: previewPath });
+    expect((await fs.stat(previewPath)).mtimeMs).toBe(mtime);
+  }
+});
+
+it("lets a read join a preview being made ahead", async () => {
+  const source = await writeScreenshot(`${ID}.png`);
+  const warming = warmAttachmentPreviews({
+    attachmentsDir: root,
+    attachments: [{ attachmentId: ID, sourcePath: source }],
+  });
+  const read = await resolveAttachmentPreview({
+    attachmentsDir: root,
+    attachmentId: ID,
+    sourcePath: source,
+    size: 512,
+  });
+  await warming;
+  expect(read).toMatchObject({
+    kind: "preview",
+    path: path.join(root, ".previews", ID, "512.webp"),
+  });
+  expect((await fs.readdir(path.join(root, ".previews", ID))).toSorted()).toEqual([
+    "1024.webp",
+    "512.webp",
+  ]);
+});
+
+it("makes nothing ahead for small originals, other types or a missing file", async () => {
+  const small = path.join(root, `${ID}.png`);
+  await sharp({ create: { width: 40, height: 40, channels: 3, background: "#fff" } })
+    .png()
+    .toFile(small);
+  const svgId = "thread-0a1b2c3d-1111-2222-3333-444455558888";
+  await fs.writeFile(path.join(root, `${svgId}.svg`), Buffer.alloc(200 * 1024, 32));
+  await warmAttachmentPreviews({
+    attachmentsDir: root,
+    attachments: [
+      { attachmentId: ID, sourcePath: small },
+      { attachmentId: svgId, sourcePath: path.join(root, `${svgId}.svg`) },
+      {
+        attachmentId: "thread-0a1b2c3d-1111-2222-3333-444455559999",
+        sourcePath: path.join(root, "missing.png"),
+      },
+    ],
+  });
+  await expect(fs.readdir(path.join(root, ".previews"))).rejects.toThrow();
 });
 
 it("serves the original for small files, animations and types it does not decode", async () => {

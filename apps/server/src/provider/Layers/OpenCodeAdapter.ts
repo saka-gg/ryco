@@ -89,6 +89,10 @@ import {
 
 import { OpenCodeTaskLifecycle, type OpenCodeTaskTransition } from "../openCodeTaskLifecycle.ts";
 import { OpenCodePartIndex } from "../openCodePartIndex.ts";
+import {
+  MODEL_AGNOSTIC_INLINE_ATTACHMENT_BUDGET,
+  splitInlineAttachments,
+} from "../inlineAttachmentBudget.ts";
 import { openCodeCommandsToSlashCommands } from "../openCodeCommands.ts";
 import { parseSlashCommandInput } from "../providerSlashCommands.ts";
 import { ToolUpdateGate, toolUpdateVisibleKey } from "../toolUpdateGate.ts";
@@ -2712,10 +2716,12 @@ export function makeOpenCodeAdapter(
             });
           }
           let attachmentTotalBytes = 0;
-          for (const attachment of input.attachments ?? []) {
-            if (!isOpenCodeNativeAttachment(attachment)) {
-              continue;
-            }
+          const { inline, notInline } = splitInlineAttachments(
+            (input.attachments ?? []).filter(isOpenCodeNativeAttachment),
+            (attachment) => attachment.sizeBytes,
+            MODEL_AGNOSTIC_INLINE_ATTACHMENT_BUDGET,
+          );
+          for (const attachment of inline) {
             const persisted = yield* Effect.promise(() =>
               readPersistedAttachment({
                 attachmentsDir: serverConfig.attachmentsDir,
@@ -2747,6 +2753,7 @@ export function makeOpenCodeAdapter(
             attachmentPathLines({
               attachmentsDir: serverConfig.attachmentsDir,
               attachments: input.attachments,
+              notInlineIds: new Set(notInline.map((attachment) => attachment.id)),
             }),
           );
           const fileParts = toOpenCodeFileParts({

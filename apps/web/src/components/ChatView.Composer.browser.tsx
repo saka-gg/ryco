@@ -4,6 +4,7 @@ import {
   type EventId,
   type MessageId,
   type OrchestrationReadModel,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ProviderInstanceId,
   type ServerConfig,
   ThreadId,
@@ -626,7 +627,8 @@ describe("ChatView Composer (full app)", () => {
           id: "current-duplicate",
           name: "duplicate.png",
         }),
-        ...Array.from({ length: 6 }, (_, index) =>
+        // With the duplicate and the accepted one, the composer is full.
+        ...Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 2 }, (_, index) =>
           createBrowserComposerImage({
             id: `current-${index}`,
             name: `current-${index}.png`,
@@ -679,7 +681,7 @@ describe("ChatView Composer (full app)", () => {
       await vi.waitFor(() => {
         const draft = useComposerDraftStore.getState().getComposerDraft(THREAD_REF);
         expect(draft?.prompt).toBe("Current cap text\n\nSaved cap text");
-        expect(draft?.images).toHaveLength(8);
+        expect(draft?.images).toHaveLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
         expect(draft?.images.map((image) => image.name)).toContain("accepted.png");
         expect(draft?.images.map((image) => image.name)).not.toContain("overflow.png");
         expect(draft?.images.filter((image) => image.name === "duplicate.png")).toHaveLength(1);

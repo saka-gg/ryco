@@ -124,7 +124,7 @@ export function withArtifactTools(
       const limit = Math.min(input.limit ?? LIST_LIMIT_DEFAULT, LIST_LIMIT_MAX);
       const read = deps.projections.listThreadArtifactMessages;
       if (!read) return errorResult("Artifacts are unavailable on this server.");
-      // One message carries up to 8 artifacts; `limit` messages always cover `limit` artifacts.
+      // One message carries up to PROVIDER_SEND_TURN_MAX_ATTACHMENTS artifacts; `limit` messages always cover `limit` artifacts.
       const messages = yield* read({ threadId: session.threadId, limit });
       const artifacts = listMessageArtifacts(messages).slice(0, limit);
       const value = { threadId: session.threadId, artifacts };

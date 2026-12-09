@@ -125,7 +125,7 @@ copy such a file into the temp directory first.
 ## Storage
 
 A published page is stored like a file the agent delivered: as an attachment on its own message in
-that turn. It counts toward the turn's attachment budget (8 attachments, 50 MiB). Deleting the
+that turn. It counts toward the turn's attachment budget (20 attachments, 50 MiB). Deleting the
 thread, or reverting past the turn, deletes its pages. A page's HTML is at most 512,000 characters.
 Its thumbnails are small images (under 36 KB each) kept with the attachment. Tool calls in the work
 log show the page title or the preview's width and mode, never the page's markup.

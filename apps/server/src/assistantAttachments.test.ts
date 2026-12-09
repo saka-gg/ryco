@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@ryco/contracts";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   formatAssistantDeliveryText,
@@ -31,7 +32,7 @@ describe("assistant file delivery format", () => {
     for (const text of [
       "```ryco-attachments\nnope\n```",
       '```ryco-attachments\n{"files":[]}',
-      `~~~ryco-attachments\n${JSON.stringify({ files: Array.from({ length: 9 }, () => ({ path: "a" })) })}\n~~~`,
+      `~~~ryco-attachments\n${JSON.stringify({ files: Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS + 1 }, () => ({ path: "a" })) })}\n~~~`,
     ]) {
       expect(parseAssistantAttachments(text).errors).toHaveLength(1);
       expect(parseAssistantAttachments(text).files).toEqual([]);

@@ -1,3 +1,4 @@
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@ryco/contracts/orchestration";
 import type { ConfirmDialogRequest } from "../../components/ConfirmDialogHost";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -119,7 +120,9 @@ describe("loadSentMessageDrafts", () => {
     await expect(
       loadSentMessageDrafts({
         message: message as never,
-        composerAttachments: Array.from({ length: 7 }, () => ({ sizeBytes: 1 })),
+        composerAttachments: Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 1 }, () => ({
+          sizeBytes: 1,
+        })),
         fileUploadsSupported: true,
         readBytes,
       }),

@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { Effect, Option } from "effect";
 import {
   AGENT_CONTROL_CAPABILITIES,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ProjectId,
   ProviderInstanceId,
   RuntimeSessionId,
@@ -138,7 +139,7 @@ it("refuses invalid paths and bounds concurrent delivery requests", async () => 
   ).toBe(true);
   expect(dispatch).not.toHaveBeenCalled();
   const results = await Promise.all(
-    Array.from({ length: 9 }, (_, index) =>
+    Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS + 1 }, (_, index) =>
       Effect.runPromise(
         tools.callTool(session, "ryco_attach_file", {
           path: "report.pdf",
@@ -148,7 +149,7 @@ it("refuses invalid paths and bounds concurrent delivery requests", async () => 
     ),
   );
   expect(results.filter((result) => result.isError)).toHaveLength(1);
-  expect(messages).toHaveLength(8);
+  expect(messages).toHaveLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
 });
 
 it("does not publish if turn authority is revoked during delivery", async () => {
