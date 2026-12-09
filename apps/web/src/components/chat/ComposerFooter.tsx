@@ -510,6 +510,8 @@ export interface ComposerFooterProps {
   providerExtraTraitsMenuContent: ReactNode;
   /** Chips for the options the tuning dial does not own (agent, variants). */
   providerTraitsChips: ReactNode;
+  /** The thread's Tools menu (Ryco's MCP servers and skills); not on the phone tier. */
+  toolsMenu?: ReactNode;
   /** Effort / fast mode / context dial docked in the model picker (desktop). */
   providerModelTuning: ReactNode;
   /** The model pill's readout of the same options. */
@@ -710,6 +712,8 @@ export const ComposerFooter = memo(function ComposerFooter(props: ComposerFooter
             />
           </>
         )}
+        {/* The frozen phone tier gets no new controls (see AGENTS.md). */}
+        {isPhoneTier ? null : props.toolsMenu}
       </div>
 
       {/* Right side: send / stop button */}

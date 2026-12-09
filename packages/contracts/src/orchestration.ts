@@ -3,6 +3,7 @@ import { ChatMcpAppMetadata } from "./mcpApp.ts";
 import { ApprovalResponseIdentity } from "./approvalResponses.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { AgentToolOverrides } from "./agentTools.ts";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
@@ -1391,6 +1392,8 @@ export const OrchestrationThread = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROVIDER_INTERACTION_MODE)),
   ),
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  /** MCP servers and skills this thread switches on or off (`agentTools.ts`). Absent: inherit. */
+  toolOverrides: Schema.optionalKey(AgentToolOverrides),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   worktreeId: Schema.optional(Schema.NullOr(WorktreeId)),
@@ -1510,6 +1513,8 @@ export const OrchestrationThreadShell = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROVIDER_INTERACTION_MODE)),
   ),
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  /** MCP servers and skills this thread switches on or off (`agentTools.ts`). Absent: inherit. */
+  toolOverrides: Schema.optionalKey(AgentToolOverrides),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   worktreeId: Schema.optional(Schema.NullOr(WorktreeId)),
@@ -2223,6 +2228,8 @@ const ThreadCreateCommand = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROVIDER_INTERACTION_MODE)),
   ),
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  /** MCP servers and skills this thread switches on or off (`agentTools.ts`). Absent: inherit. */
+  toolOverrides: Schema.optionalKey(AgentToolOverrides),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
@@ -2389,6 +2396,15 @@ const ThreadTokenModeSetCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
+/** Replaces the thread's tool switches; a live idle session restarts with them. */
+const ThreadToolOverridesSetCommand = Schema.Struct({
+  type: Schema.Literal("thread.tool-overrides.set"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  toolOverrides: AgentToolOverrides,
+  createdAt: IsoDateTime,
+});
+
 const ThreadGoalSetCommand = Schema.Struct({
   type: Schema.Literal("thread.goal.set"),
   startTurn: Schema.optional(Schema.Boolean),
@@ -2412,6 +2428,8 @@ const ThreadTurnStartBootstrapCreateThread = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  /** MCP servers and skills this thread switches on or off (`agentTools.ts`). Absent: inherit. */
+  toolOverrides: Schema.optionalKey(AgentToolOverrides),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
@@ -3183,6 +3201,7 @@ const DispatchableClientOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ThreadTokenModeSetCommand,
+  ThreadToolOverridesSetCommand,
   ThreadGoalSetCommand,
   ThreadGoalClearCommand,
   ThreadTurnStartCommand,
@@ -3242,6 +3261,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ThreadTokenModeSetCommand,
+  ThreadToolOverridesSetCommand,
   ThreadGoalSetCommand,
   ThreadGoalClearCommand,
   ClientThreadTurnStartCommand,
@@ -3635,6 +3655,7 @@ export const OrchestrationEventType = /* @__PURE__ */ Schema.Literals([
   "thread.runtime-mode-set",
   "thread.interaction-mode-set",
   "thread.token-mode-set",
+  "thread.tool-overrides-set",
   "thread.goal-updated",
   "thread.goal-cleared",
   "thread.pull-request-watch-updated",
@@ -3742,6 +3763,8 @@ export const ThreadCreatedPayload = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROVIDER_INTERACTION_MODE)),
   ),
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  /** MCP servers and skills this thread switches on or off (`agentTools.ts`). Absent: inherit. */
+  toolOverrides: Schema.optionalKey(AgentToolOverrides),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
@@ -3870,6 +3893,12 @@ export const ThreadInteractionModeSetPayload = Schema.Struct({
 export const ThreadTokenModeSetPayload = Schema.Struct({
   threadId: ThreadId,
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  updatedAt: IsoDateTime,
+});
+
+export const ThreadToolOverridesSetPayload = Schema.Struct({
+  threadId: ThreadId,
+  toolOverrides: AgentToolOverrides,
   updatedAt: IsoDateTime,
 });
 
@@ -4422,6 +4451,11 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("thread.token-mode-set"),
     payload: ThreadTokenModeSetPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.tool-overrides-set"),
+    payload: ThreadToolOverridesSetPayload,
   }),
   Schema.Struct({
     ...EventBaseFields,

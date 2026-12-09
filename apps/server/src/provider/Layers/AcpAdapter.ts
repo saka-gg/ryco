@@ -97,6 +97,10 @@ type AcpAdapterShape = ProviderAdapterShape<ProviderAdapterError>;
 import { type EventNdjsonLogger, makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
 import type { AgentProcessPriorityShape } from "../agentProcessPriority.ts";
 import {
+  sessionMcpSecretValues,
+  sessionMcpServers,
+} from "../../agentTools/providerSessionTools.ts";
+import {
   agentControlHostContext,
   installAgentControlAcp,
   type AgentControlAcpInjection,
@@ -762,7 +766,28 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
             nativeEventLogger,
             provider: PROVIDER,
             threadId: input.threadId,
+            mcpSecrets: sessionMcpSecretValues(input.agentTools),
           });
+          // ACP has no skill switch: `agentTools.disabledSkills` is never set for these drivers.
+          const threadMcpServers = sessionMcpServers(input.agentTools).map(
+            (server): EffectAcpSchema.McpServer =>
+              server.type === "stdio"
+                ? {
+                    name: server.name,
+                    command: server.command,
+                    args: [...server.args],
+                    env: Object.entries(server.env).map(([name, value]) => ({ name, value })),
+                  }
+                : {
+                    type: "http",
+                    name: server.name,
+                    url: server.url,
+                    headers: Object.entries(server.headers).map(([name, value]) => ({
+                      name,
+                      value,
+                    })),
+                  },
+          );
 
           const acp = yield* options
             .makeRuntime({
@@ -789,6 +814,7 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
                   }
                 : {}),
               ...agentControlRuntimeHooks,
+              ...(threadMcpServers.length > 0 ? { threadMcpServers } : {}),
               onProcessExit,
               ...acpNativeLoggers,
             })

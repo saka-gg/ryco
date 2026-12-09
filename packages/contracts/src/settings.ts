@@ -31,6 +31,13 @@ import {
 import { AgentTokenMode, DEFAULT_AGENT_TOKEN_MODE, ModelSelection } from "./orchestration.ts";
 import { ProviderInstanceConfig, ProviderInstanceId } from "./providerInstance.ts";
 import {
+  AgentMcpServerConfig,
+  AgentMcpServerName,
+  AgentMcpServers,
+  AgentToolOverrides,
+  DisabledSkills,
+} from "./agentTools.ts";
+import {
   DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   SIDEBAR_AUTO_SETTLE_DAY_OPTIONS,
   SidebarAutoSettleAfterDays,
@@ -1169,6 +1176,17 @@ export const ServerSettings = Schema.Struct({
   statisticsOutsideSessions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   agentControl: AgentControlSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  // Ryco's own MCP servers, added to every provider session that can take them per session
+  // (`agentTools.ts`). Node-scoped: each is a command this node runs or an address it calls, so
+  // never shared between devices. Sensitive values live in the secret store.
+  mcpServers: AgentMcpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  // Skill names hidden from every agent on this node, matched ignoring case.
+  disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  // Per project id: switches by name over `mcpServers` and `disabledSkills`. A thread's own
+  // switches go on top. Switches only; a project never defines a server here.
+  projectAgentTools: Schema.Record(Schema.String, AgentToolOverrides).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   // Shared or per-device state of each shareable key. Nodes that advertise the `settingsSharing`
   // capability keep it; an older node decodes it to the empty default, so read that capability,
   // never this record, to tell them apart.
@@ -1376,6 +1394,18 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Record(CliProxyHubId, Schema.NullOr(CliProxyHubConfigInput)),
   ),
   statisticsOutsideSessions: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Per-server replacement; `null` removes the server (and its stored secrets). A sensitive
+   * variable sent back with `valueRedacted` and no value keeps its stored secret.
+   */
+  mcpServers: Schema.optionalKey(
+    Schema.Record(AgentMcpServerName, Schema.NullOr(AgentMcpServerConfig)),
+  ),
+  disabledSkills: Schema.optionalKey(DisabledSkills),
+  // Per-project replacement; `null` (or empty switches) makes the project inherit again.
+  projectAgentTools: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.NullOr(AgentToolOverrides)),
+  ),
   // Per-model replacement; `null` removes the model's entry.
   usagePriceOverrides: Schema.optionalKey(
     Schema.Record(UsageModelId, Schema.NullOr(UsagePriceOverride)),

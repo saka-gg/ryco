@@ -56,6 +56,7 @@ import {
   TrimmedNonEmptyString,
   StoredThreadTags,
   ThreadUsageLimit,
+  AgentToolOverrides,
   TurnDispatchMode,
   WorktreeId,
 } from "@ryco/contracts";
@@ -158,6 +159,7 @@ const ProjectionThreadDbRowSchema = ProjectionThread.mapFields(
     modelSelection: Schema.fromJsonString(ModelSelection),
     goal: Schema.NullOr(Schema.fromJsonString(ThreadGoal)),
     usageLimit: Schema.NullOr(Schema.fromJsonString(ThreadUsageLimit)),
+    toolOverrides: Schema.NullOr(Schema.fromJsonString(AgentToolOverrides)),
     latestCompletedTurnAt: Schema.NullOr(IsoDateTime),
     // The projector's shell summary (`summary_json`), never the full watch state.
     pullRequestWatches: Schema.NullOr(Schema.fromJsonString(ThreadPullRequestWatchShell)),
@@ -1125,6 +1127,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     pending_user_input_count AS "pendingUserInputCount",
     has_actionable_proposed_plan AS "hasActionableProposedPlan",
     usage_limit_json AS "usageLimit",
+    tool_overrides_json AS "toolOverrides",
     deleted_at AS "deletedAt",
     trashed_at AS "trashedAt",
     lineage_parent_thread_id AS "lineageParentThreadId",
@@ -1979,6 +1982,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           pending_user_input_count AS "pendingUserInputCount",
           has_actionable_proposed_plan AS "hasActionableProposedPlan",
           usage_limit_json AS "usageLimit",
+          tool_overrides_json AS "toolOverrides",
           deleted_at AS "deletedAt",
           trashed_at AS "trashedAt",
           lineage_parent_thread_id AS "lineageParentThreadId",
@@ -3031,6 +3035,10 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
             : {}),
           ...threadTagsField(input.threadRow.tags),
           usageLimit: input.threadRow.usageLimit ?? null,
+          // Only while set, so the shells of other threads do not grow.
+          ...(input.threadRow.toolOverrides
+            ? { toolOverrides: input.threadRow.toolOverrides }
+            : {}),
           ...(input.followUpQueue === undefined ? {} : { followUpQueue: input.followUpQueue }),
           deletedAt: null,
           trashedAt: null,
@@ -3333,6 +3341,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
                     ...threadTagsField(row.tags),
                     usageLimit: row.usageLimit ?? null,
+                    // Only while set, so the shells of other threads do not grow.
+                    ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
                     deletedAt: row.deletedAt,
                     trashedAt: row.trashedAt,
                     messages: messagesByThread.get(row.threadId) ?? [],
@@ -3654,6 +3664,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                       ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
                       ...threadTagsField(row.tags),
                       usageLimit: row.usageLimit ?? null,
+                      // Only while set, so the shells of other threads do not grow.
+                      ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
                       ...(pullRequestWatchState === undefined ? {} : { pullRequestWatchState }),
                       ...(followUpQueue === undefined ? {} : { followUpQueue }),
                       ...(commandWatchState === undefined ? {} : { commandWatchState }),
@@ -3902,6 +3914,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
                     ...threadTagsField(row.tags),
                     usageLimit: row.usageLimit ?? null,
+                    // Only while set, so the shells of other threads do not grow.
+                    ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
                     session: sessionByThread.get(row.threadId) ?? null,
                     latestUserMessageAt: row.latestUserMessageAt,
                     latestCompletedTurnAt: row.latestCompletedTurnAt,
@@ -4327,6 +4341,10 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
               : {}),
             ...threadTagsField(threadRow.value.tags),
             usageLimit: threadRow.value.usageLimit ?? null,
+            // Only while set, so the shells of other threads do not grow.
+            ...(threadRow.value.toolOverrides
+              ? { toolOverrides: threadRow.value.toolOverrides }
+              : {}),
             session: Option.isSome(sessionRow) ? mapSessionRow(sessionRow.value) : null,
             latestUserMessageAt: threadRow.value.latestUserMessageAt,
             latestCompletedTurnAt: threadRow.value.latestCompletedTurnAt,

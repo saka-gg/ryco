@@ -102,6 +102,11 @@ const SERVER_SETTING_HOMES = {
   statisticsOutsideSessions: "usage",
   observability: "diagnostics",
   agentControl: "agent-control",
+  // Ryco's own MCP servers and hidden skills (Settings → MCP servers); project switches also
+  // on each project's page.
+  mcpServers: "plugins",
+  disabledSkills: "plugins",
+  projectAgentTools: "plugins",
   // Bookkeeping for shared device settings, written with the values it describes.
   settingsSharing: null,
 } as const satisfies Record<keyof ServerSettings, SettingsPageSectionId | null>;

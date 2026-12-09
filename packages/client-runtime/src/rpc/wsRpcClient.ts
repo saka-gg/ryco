@@ -583,6 +583,8 @@ export interface WsRpcClient {
     readonly readProjectProviderCommands: RpcUnaryMethod<
       typeof WS_METHODS.providerReadProjectCommands
     >;
+    /** Ryco's own MCP servers and skills (`tools.list`); only on nodes with `agentTools`. */
+    readonly listAgentTools: RpcUnaryMethod<typeof WS_METHODS.toolsList>;
     readonly refreshProviders: (
       input?: RpcInput<typeof WS_METHODS.serverRefreshProviders>,
     ) => ReturnType<RpcUnaryMethod<typeof WS_METHODS.serverRefreshProviders>>;
@@ -1396,6 +1398,7 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.providerReleasePrewarmedSession](input)),
       readProjectProviderCommands: (input) =>
         transport.request((client) => client[WS_METHODS.providerReadProjectCommands](input)),
+      listAgentTools: (input) => transport.request((client) => client[WS_METHODS.toolsList](input)),
       refreshProviders: (input) =>
         transport.request((client) => client[WS_METHODS.serverRefreshProviders](input ?? {})),
       searchAcpRegistry: (input) =>

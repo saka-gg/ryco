@@ -324,6 +324,8 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.providerReleasePrewarmedSession]: "operator",
   // Starts the provider's CLI in the directory (project settings and hooks apply), as a send does.
   [WS_METHODS.providerReadProjectCommands]: "operator",
+  // Command lines and URLs only, as settings show them; never a secret.
+  [WS_METHODS.toolsList]: "viewer",
   [WS_METHODS.vcsCreateRef]: "operator",
   [WS_METHODS.vcsCreateWorktree]: "operator",
   [WS_METHODS.vcsInit]: "operator",
@@ -663,6 +665,7 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   // Idempotent per thread: a repeat finds nothing left to release.
   [WS_METHODS.providerReleasePrewarmedSession]: "read",
   [WS_METHODS.providerReadProjectCommands]: "read",
+  [WS_METHODS.toolsList]: "read",
   [WS_METHODS.vcsCreateRef]: "mutation",
   [WS_METHODS.vcsCreateWorktree]: "mutation",
   [WS_METHODS.vcsInit]: "mutation",

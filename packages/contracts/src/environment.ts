@@ -174,6 +174,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** `provider.readProjectCommands` (per-directory skills and slash commands); absent on older servers. */
   providerProjectCommands: Schema.optionalKey(Schema.Boolean),
   /**
+   * Ryco's own MCP servers and skill switches (`agentTools.ts`): the settings keys
+   * `mcpServers`, `disabledSkills` and `projectAgentTools`, `thread.tool-overrides.set`, and
+   * `tools.list`. Absent on older servers, which drop those keys and refuse the command.
+   */
+  agentTools: Schema.optionalKey(Schema.Boolean),
+  /**
    * `git.runStackedAction` honours `recoverable` (the action outlives its request), with
    * `git.resumeStackedAction` and `git.cancelStackedAction`; absent on older servers, which
    * drop the key and stop the action when its request closes.

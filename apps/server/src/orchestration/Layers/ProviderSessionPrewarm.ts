@@ -17,6 +17,11 @@ import { AgentControlSessionRegistry } from "../../agentControl/Services/AgentCo
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
 import { computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
 import { ProviderSessionHolds } from "../../provider/ProviderSessionHolds.ts";
+import {
+  NO_SESSION_AGENT_TOOLS,
+  sessionAgentToolsForStart,
+} from "../../agentTools/sessionAgentTools.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
 import { ProviderService } from "../../provider/Services/ProviderService.ts";
 import { findThreadSession } from "../../provider/threadSessionLookup.ts";
@@ -98,6 +103,8 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
   const agentControlRegistry = yield* Effect.serviceOption(AgentControlSessionRegistry);
   // Optional: without it the idle reaper may stop a prewarmed session it finds idle.
   const sessionHolds = yield* Effect.serviceOption(ProviderSessionHolds);
+  // Optional: without it a prewarmed session gets no MCP servers or skill switches.
+  const serverSettings = yield* Effect.serviceOption(ServerSettingsService);
   const scope = yield* Effect.scope;
   const idleTimeout = Duration.fromInputUnsafe(options?.idleTimeout ?? Duration.minutes(2));
   const releaseGrace = Duration.fromInputUnsafe(options?.releaseGrace ?? Duration.seconds(3));
@@ -273,6 +280,18 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
     ) {
       return "resume target differs";
     }
+    let agentTools = NO_SESSION_AGENT_TOOLS;
+    if (Option.isSome(serverSettings)) {
+      const settings = yield* serverSettings.value.getSettings.pipe(Effect.option);
+      if (Option.isNone(settings)) return "settings unavailable";
+      agentTools = yield* sessionAgentToolsForStart({
+        settings: settings.value,
+        threadId: input.threadId,
+        projectId,
+        toolOverrides: thread ? thread.toolOverrides : input.toolOverrides,
+        driver: driverKind,
+      });
+    }
     const start: ThreadProviderStart = {
       threadId: input.threadId,
       provider: driverKind,
@@ -283,6 +302,8 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
       tokenMode: input.tokenMode ?? thread?.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
       customSystemPrompt: projectStartSystemPrompt(project),
       computerTurn: computerTurnPlan(input.threadId) !== undefined,
+      agentTools: agentTools.tools,
+      agentToolsKey: agentTools.key,
     };
     return { start, opensNativeConversation: target?.hasResumeCursor !== true };
   });

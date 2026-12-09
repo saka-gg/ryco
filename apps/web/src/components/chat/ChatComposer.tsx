@@ -76,6 +76,7 @@ import {
   shouldBlurComposerOnSubmit,
 } from "./ComposerSendPipeline";
 import { ComposerFooter } from "./ComposerFooter";
+import { ComposerToolsMenu } from "./ComposerToolsMenu";
 import type { ContextWindowAccount } from "./ContextWindowMeter";
 import {
   type ComposerImageAttachment,
@@ -2817,6 +2818,35 @@ export const ChatComposer = memo(
       threadMentionDrop.verdict === null &&
       workspaceFileDrop.verdict === null;
 
+    // Memoized: the footer is, and a fresh element would re-render it on every keystroke.
+    const toolsMenuThreadId = isServerThread ? activeThreadId : null;
+    const toolsMenuDraftTarget = isServerThread ? null : composerDraftTarget;
+    const toolsMenuDisabledReason = mutationUnavailableReason ?? traitsMutationCapability.reason;
+    const composerToolsMenu = useMemo(
+      () => (
+        <ComposerToolsMenu
+          environmentId={environmentId}
+          threadId={toolsMenuThreadId}
+          draftTarget={toolsMenuDraftTarget}
+          driver={selectedProvider}
+          running={phase === "running"}
+          disabled={!traitsMutationCapability.allowed}
+          disabledReason={toolsMenuDisabledReason}
+          compact={isComposerFooterCompact}
+        />
+      ),
+      [
+        environmentId,
+        toolsMenuThreadId,
+        toolsMenuDraftTarget,
+        selectedProvider,
+        phase,
+        traitsMutationCapability.allowed,
+        toolsMenuDisabledReason,
+        isComposerFooterCompact,
+      ],
+    );
+
     // Render
     // ------------------------------------------------------------------
     return (
@@ -3215,6 +3245,7 @@ export const ChatComposer = memo(
                 providerTraitsMenuContent={providerTraitsMenuContent}
                 providerExtraTraitsMenuContent={providerExtraTraitsMenuContent}
                 providerTraitsChips={providerTraitsChips}
+                toolsMenu={composerToolsMenu}
                 providerModelTuning={providerModelTuning}
                 providerModelTuningSummary={providerModelTuningSummary}
                 onInteractionModeChange={handleInteractionModeChange}

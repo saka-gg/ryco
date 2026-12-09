@@ -8,7 +8,11 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { isRoutineAgentControlAction } from "./routineActions.ts";
-import { agentControlSettingsPlan, agentControlSettingsSummary } from "./settingsControl.ts";
+import {
+  agentControlSettingsChangeProblem,
+  agentControlSettingsPlan,
+  agentControlSettingsSummary,
+} from "./settingsControl.ts";
 
 const decodeChange = Schema.decodeUnknownSync(AgentControlMcpSettingsChangeRequest);
 
@@ -16,6 +20,21 @@ const decodeChange = Schema.decodeUnknownSync(AgentControlMcpSettingsChangeReque
 const CHANGE_KINDS = AgentControlMcpSettingsChangeRequest.members.map(
   (member) => member.fields.kind.literal,
 );
+/** The boolean preferences; `mcpServer` (reviewed below) carries a server, not a value. */
+const BOOLEAN_CHANGE_KINDS = CHANGE_KINDS.filter((kind) => kind !== "mcpServer");
+
+/** One server that only names its key, as an agent may write it. */
+const MCP_SERVER_CHANGE = {
+  kind: "mcpServer",
+  name: "docs",
+  server: {
+    transport: {
+      type: "http",
+      url: "https://mcp.example/docs",
+      headers: [{ name: "Authorization", value: "Bearer ${DOCS_TOKEN}" }],
+    },
+  },
+} as const;
 
 describe("Agent Control settings allowlist", () => {
   // Pinned, so any new entry (under any alias) is a deliberate, reviewed test change.
@@ -23,7 +42,7 @@ describe("Agent Control settings allowlist", () => {
     expect(
       agentControlSettingsSummary(DEFAULT_SERVER_SETTINGS).settings.map((setting) => setting.kind),
     ).toEqual(["legacyTokenStreaming", "providerUpdateChecks"]);
-    expect(CHANGE_KINDS).toEqual(["legacyTokenStreaming", "providerUpdateChecks"]);
+    expect(CHANGE_KINDS).toEqual(["legacyTokenStreaming", "providerUpdateChecks", "mcpServer"]);
   });
 
   it("reads the legacy token switch from the response streaming mode", () => {
@@ -68,7 +87,7 @@ describe("Agent Control settings allowlist", () => {
     const enabled = { ...DEFAULT_SERVER_SETTINGS, continueThreadsAfterRestart: true };
     const disabled = { ...DEFAULT_SERVER_SETTINGS, continueThreadsAfterRestart: false };
     expect(agentControlSettingsSummary(enabled)).toEqual(agentControlSettingsSummary(disabled));
-    for (const kind of CHANGE_KINDS) {
+    for (const kind of BOOLEAN_CHANGE_KINDS) {
       for (const value of [true, false]) {
         const change = decodeChange({ kind, value });
         expect(agentControlSettingsPlan(enabled, change)).toEqual(
@@ -76,6 +95,10 @@ describe("Agent Control settings allowlist", () => {
         );
       }
     }
+    const server = decodeChange(MCP_SERVER_CHANGE);
+    expect(agentControlSettingsPlan(enabled, server)).toEqual(
+      agentControlSettingsPlan(disabled, server),
+    );
     expect(() => decodeChange({ kind: "continueThreadsAfterRestart", value: true })).toThrow();
   });
 
@@ -86,7 +109,7 @@ describe("Agent Control settings allowlist", () => {
     const disabled = { ...DEFAULT_SERVER_SETTINGS, automaticUpdates: false };
     expect(agentControlSettingsSummary(enabled)).toEqual(agentControlSettingsSummary(disabled));
     // With provider update checks on, no change the agent can ask for depends on it.
-    for (const kind of CHANGE_KINDS) {
+    for (const kind of BOOLEAN_CHANGE_KINDS) {
       for (const value of [true, false]) {
         const change = decodeChange({ kind, value });
         expect(agentControlSettingsPlan(enabled, change)).toEqual(
@@ -94,7 +117,44 @@ describe("Agent Control settings allowlist", () => {
         );
       }
     }
+    const server = decodeChange(MCP_SERVER_CHANGE);
+    expect(agentControlSettingsPlan(enabled, server)).toEqual(
+      agentControlSettingsPlan(disabled, server),
+    );
     expect(() => decodeChange({ kind: "automaticUpdates", value: true })).toThrow();
+  });
+
+  // A server is a command the node runs in every session: always the owner's decision, and the
+  // plan never holds a key.
+  it("asks the owner for every MCP server change and refuses written keys", () => {
+    const principal = {
+      kind: "provider-session",
+      threadId: ThreadId.make("thread-1"),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    } as const;
+    const change = decodeChange(MCP_SERVER_CHANGE);
+    expect(agentControlSettingsChangeProblem(change)).toBeUndefined();
+    const plan = agentControlSettingsPlan(DEFAULT_SERVER_SETTINGS, change);
+    expect(plan.change).toMatchObject({ kind: "mcpServer", name: "docs", replaces: false });
+    expect(isRoutineAgentControlAction(principal, plan)).toBe(false);
+    const removal = agentControlSettingsPlan(
+      DEFAULT_SERVER_SETTINGS,
+      decodeChange({ kind: "mcpServer", name: "docs", server: null }),
+    );
+    expect(isRoutineAgentControlAction(principal, removal)).toBe(false);
+
+    const withKey = decodeChange({
+      ...MCP_SERVER_CHANGE,
+      server: {
+        transport: {
+          type: "http",
+          url: "https://mcp.example/docs",
+          headers: [{ name: "Authorization", value: "Bearer sk-live-123" }],
+        },
+      },
+    });
+    expect(agentControlSettingsChangeProblem(withKey)).toContain("only name environment variables");
+    expect(() => decodeChange({ ...MCP_SERVER_CHANGE, name: "ryco_shadow" })).toThrow();
   });
 
   // Checks on while the owner's automatic updates are on means Ryco installs CLIs on its own.

@@ -31,6 +31,7 @@ import {
   ThreadRuntimeModeSetPayload as ContractsThreadRuntimeModeSetPayloadSchema,
   ThreadInteractionModeSetPayload as ContractsThreadInteractionModeSetPayloadSchema,
   ThreadTokenModeSetPayload as ContractsThreadTokenModeSetPayloadSchema,
+  ThreadToolOverridesSetPayload as ContractsThreadToolOverridesSetPayloadSchema,
   ThreadGoalUpdatedPayload as ContractsThreadGoalUpdatedPayloadSchema,
   ThreadGoalClearedPayload as ContractsThreadGoalClearedPayloadSchema,
   ThreadDeletedPayload as ContractsThreadDeletedPayloadSchema,
@@ -76,6 +77,7 @@ export const ThreadProjectMovedPayload = ContractsThreadProjectMovedPayloadSchem
 export const ThreadRuntimeModeSetPayload = ContractsThreadRuntimeModeSetPayloadSchema;
 export const ThreadInteractionModeSetPayload = ContractsThreadInteractionModeSetPayloadSchema;
 export const ThreadTokenModeSetPayload = ContractsThreadTokenModeSetPayloadSchema;
+export const ThreadToolOverridesSetPayload = ContractsThreadToolOverridesSetPayloadSchema;
 export const ThreadGoalUpdatedPayload = ContractsThreadGoalUpdatedPayloadSchema;
 export const ThreadGoalClearedPayload = ContractsThreadGoalClearedPayloadSchema;
 export const ThreadDeletedPayload = ContractsThreadDeletedPayloadSchema;

@@ -24,6 +24,7 @@ import type {
   ProviderInteractionMode,
   RuntimeMode,
   AgentTokenMode,
+  AgentToolOverrides,
   StatusBucket,
   ThreadSettlementOverride,
   WorktreeCheckoutRemovalReason,
@@ -187,6 +188,8 @@ export interface Thread {
   runtimeMode: RuntimeMode;
   interactionMode: ProviderInteractionMode;
   tokenMode?: AgentTokenMode;
+  /** MCP servers and skills this thread switches on or off; absent inherits (and on older servers). */
+  toolOverrides?: AgentToolOverrides;
   session: ThreadSession | null;
   messages: ChatMessage[];
   proposedPlans: ProposedPlan[];
@@ -232,6 +235,8 @@ export interface ThreadShell {
   runtimeMode: RuntimeMode;
   interactionMode: ProviderInteractionMode;
   tokenMode?: AgentTokenMode;
+  /** MCP servers and skills this thread switches on or off; absent inherits (and on older servers). */
+  toolOverrides?: AgentToolOverrides;
   error: string | null;
   createdAt: string;
   archivedAt: string | null;

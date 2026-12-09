@@ -29,7 +29,9 @@ import {
   RuntimeMode,
   ThreadId,
   TurnId,
+  type ProviderSessionAgentTools,
 } from "@ryco/contracts";
+import { sessionDisabledSkills, sessionMcpServers } from "../../agentTools/providerSessionTools.ts";
 import { normalizeModelSlug } from "@ryco/shared/model";
 import { timeoutWhileResponsiveOrElse } from "@ryco/shared/responsiveDeadline";
 import {
@@ -154,6 +156,8 @@ export interface CodexSessionRuntimeOptions {
   readonly serviceTier?: CodexServiceTier | undefined;
   readonly tokenReductionInstructions?: string | undefined;
   readonly agentControl?: CodexAgentControlInjection | undefined;
+  /** Ryco's MCP servers and hidden skills for this thread (`agentTools/sessionAgentTools`). */
+  readonly agentTools?: ProviderSessionAgentTools | undefined;
   readonly resumeCursor?: CodexResumeCursor;
   /** Per-phase startup deadlines; unset phases use `DEFAULT_CODEX_STARTUP_PHASE_TIMEOUTS`. */
   readonly startupPhaseTimeouts?: Partial<Record<CodexStartupPhase, Duration.Input>>;
@@ -513,12 +517,24 @@ function buildThreadStartParams(input: {
   readonly serviceTier: CodexServiceTier | undefined;
   readonly deviceToolBinding?: DeviceToolBinding | null;
   readonly agentControl?: CodexAgentControlInjection | undefined;
+  readonly agentTools?: ProviderSessionAgentTools | undefined;
 }): EffectCodexSchema.V2ThreadStartParams {
   const config = runtimeModeToThreadConfig(input.runtimeMode);
+  const disabledSkills = sessionDisabledSkills(input.agentTools);
   const agentControlMcpServers = input.agentControl
     ? (buildAgentControlThreadConfig(input.agentControl).mcp_servers as Record<string, unknown>)
     : {};
   const mcpServers = {
+    // Thread config merges with the user's by server name: Ryco's names never start with
+    // `ryco` (`AGENT_MCP_RESERVED_NAME_PREFIX`), so its own servers below stay whole.
+    ...Object.fromEntries(
+      sessionMcpServers(input.agentTools).map((server) => [
+        server.name,
+        server.type === "stdio"
+          ? { command: server.command, args: [...server.args], env: { ...server.env } }
+          : { url: server.url, http_headers: { ...server.headers } },
+      ]),
+    ),
     ...(input.deviceToolBinding
       ? {
           ryco_device: {
@@ -537,6 +553,11 @@ function buildThreadStartParams(input: {
     config: {
       "features.goals": true,
       ...(Object.keys(mcpServers).length > 0 ? { mcp_servers: mcpServers } : {}),
+      // A session-flags layer of `[[skills.config]]`: Codex applies each layer's entries in
+      // turn, so these hide skills for this thread only and leave the user's own entries be.
+      ...(disabledSkills.length > 0
+        ? { "skills.config": disabledSkills.map((name) => ({ name, enabled: false })) }
+        : {}),
     },
     ...(input.model ? { model: input.model } : {}),
     ...(input.serviceTier ? { serviceTier: input.serviceTier } : {}),
@@ -737,6 +758,7 @@ export const openCodexThread = (input: {
   readonly resumeThreadId: string | undefined;
   readonly deviceToolBinding?: DeviceToolBinding | null;
   readonly agentControl?: CodexAgentControlInjection | undefined;
+  readonly agentTools?: ProviderSessionAgentTools | undefined;
 }): Effect.Effect<CodexThreadOpenResponse, CodexErrors.CodexAppServerError> => {
   const resumeThreadId = input.resumeThreadId;
   const startParams = buildThreadStartParams({
@@ -748,6 +770,7 @@ export const openCodexThread = (input: {
       ? { deviceToolBinding: input.deviceToolBinding }
       : {}),
     ...(input.agentControl ? { agentControl: input.agentControl } : {}),
+    ...(input.agentTools ? { agentTools: input.agentTools } : {}),
   });
 
   if (resumeThreadId === undefined) {
@@ -2627,6 +2650,7 @@ export const makeCodexSessionRuntime = (
           resumeThreadId,
           deviceToolBinding,
           ...(options.agentControl ? { agentControl: options.agentControl } : {}),
+          ...(options.agentTools ? { agentTools: options.agentTools } : {}),
         }),
       );
 

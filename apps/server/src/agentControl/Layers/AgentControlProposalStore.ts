@@ -101,11 +101,21 @@ const auditMetadataForProposal = (proposal: AgentControlProposal): AgentControlA
           expectedThreadCount: String(proposal.plan.expectedThreadIds.length),
         };
       case "changeSettings":
-        return {
-          settingKind: proposal.plan.change.kind,
-          before: String(proposal.plan.change.before),
-          after: String(proposal.plan.change.after),
-        };
+        return proposal.plan.change.kind === "mcpServer"
+          ? {
+              settingKind: proposal.plan.change.kind,
+              name: proposal.plan.change.name,
+              replaces: String(proposal.plan.change.replaces),
+              removes: String(proposal.plan.change.server === null),
+              ...(proposal.plan.change.projectId !== undefined
+                ? { projectId: proposal.plan.change.projectId }
+                : {}),
+            }
+          : {
+              settingKind: proposal.plan.change.kind,
+              before: String(proposal.plan.change.before),
+              after: String(proposal.plan.change.after),
+            };
       case "createAutomation":
         return {
           automationId: proposal.plan.automationId,

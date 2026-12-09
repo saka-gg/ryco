@@ -68,6 +68,7 @@ import {
   ThreadUsageLimitClearedPayload,
   ThreadUsageLimitSetPayload,
   ThreadTokenModeSetPayload,
+  ThreadToolOverridesSetPayload,
   ThreadGoalUpdatedPayload,
   ThreadGoalClearedPayload,
   ThreadPullRequestWatchUpdatedPayload,
@@ -324,6 +325,9 @@ export function projectEvent(
               runtimeMode: payload.runtimeMode,
               interactionMode: payload.interactionMode,
               tokenMode: payload.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+              ...(payload.toolOverrides === undefined
+                ? {}
+                : { toolOverrides: payload.toolOverrides }),
               branch: payload.branch,
               worktreePath: payload.worktreePath,
               worktreeId: null,
@@ -798,6 +802,22 @@ export function projectEvent(
           ...nextBase,
           threads: updateThread(nextBase.threads, payload.threadId, {
             tokenMode: payload.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+            updatedAt: payload.updatedAt,
+          }),
+        })),
+      );
+
+    case "thread.tool-overrides-set":
+      return decodeForEvent(
+        ThreadToolOverridesSetPayload,
+        event.payload,
+        event.type,
+        "payload",
+      ).pipe(
+        Effect.map((payload) => ({
+          ...nextBase,
+          threads: updateThread(nextBase.threads, payload.threadId, {
+            toolOverrides: payload.toolOverrides,
             updatedAt: payload.updatedAt,
           }),
         })),

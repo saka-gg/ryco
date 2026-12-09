@@ -134,6 +134,7 @@ export const makeServerEnvironment = Effect.fn("makeServerEnvironment")(function
       providerSessionPrewarm: true,
       providerSessionPrewarmRelease: true,
       providerProjectCommands: true,
+      agentTools: true,
       recoverableGitActions: true,
       projectSearchEmptyQuery: true,
       projectContentSearch: true,

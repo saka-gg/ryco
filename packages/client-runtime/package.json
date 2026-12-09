@@ -462,6 +462,10 @@
       "types": "./src/state/settings/deviceHosts.ts",
       "import": "./src/state/settings/deviceHosts.ts"
     },
+    "./state/settings/agentMcpServers": {
+      "types": "./src/state/settings/agentMcpServers.ts",
+      "import": "./src/state/settings/agentMcpServers.ts"
+    },
     "./state/settings/mcpServers": {
       "types": "./src/state/settings/mcpServers.ts",
       "import": "./src/state/settings/mcpServers.ts"

@@ -144,6 +144,7 @@ export const ORCHESTRATION_EVENT_PROJECTORS = {
   "thread.runtime-mode-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.interaction-mode-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.token-mode-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
+  "thread.tool-overrides-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.snoozed": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.unsnoozed": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.settled": [ORCHESTRATION_PROJECTOR_NAMES.threads],
@@ -906,6 +907,7 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
             pendingUserInputCount: 0,
             hasActionableProposedPlan: 0,
             usageLimit: null,
+            toolOverrides: event.payload.toolOverrides ?? null,
             deletedAt: null,
             trashedAt: null,
             // Always written so re-creating a soft-deleted id resets lineage.
@@ -1174,6 +1176,27 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
           yield* projectionThreadRepository.upsert({
             ...existingRow.value,
             tokenMode: event.payload.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+            updatedAt: event.payload.updatedAt,
+          });
+          return;
+        }
+
+        case "thread.tool-overrides-set": {
+          const existingRow = yield* projectionThreadRepository.getById({
+            threadId: event.payload.threadId,
+          });
+          if (Option.isNone(existingRow)) {
+            return;
+          }
+          const switches = event.payload.toolOverrides;
+          yield* projectionThreadRepository.upsert({
+            ...existingRow.value,
+            toolOverrides:
+              Object.keys(switches.mcpServers ?? {}).length +
+                Object.keys(switches.skills ?? {}).length ===
+              0
+                ? null
+                : switches,
             updatedAt: event.payload.updatedAt,
           });
           return;

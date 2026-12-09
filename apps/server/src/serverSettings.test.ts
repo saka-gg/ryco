@@ -1093,6 +1093,92 @@ it.layer(NodeServices.layer)("server settings", (it) => {
     }).pipe(Effect.provide(makeServerSettingsLayer())),
   );
 
+  it.effect("stores sensitive MCP server variables outside settings.json and clients", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsService;
+      const serverConfig = yield* ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+
+      const next = yield* serverSettings.updateSettings({
+        mcpServers: {
+          docs: {
+            enabled: true,
+            transport: {
+              type: "http",
+              url: "https://mcp.example/docs",
+              headers: [
+                { name: "Authorization", value: "Bearer mcp-header-secret", sensitive: true },
+                { name: "X-Team", value: "${TEAM_ID}", sensitive: false },
+              ],
+            },
+          },
+        },
+      });
+      assert.deepEqual(next.mcpServers.docs?.transport, {
+        type: "http",
+        url: "https://mcp.example/docs",
+        headers: [
+          {
+            name: "Authorization",
+            value: "Bearer mcp-header-secret",
+            sensitive: true,
+            valueRedacted: true,
+          },
+          { name: "X-Team", value: "${TEAM_ID}", sensitive: false },
+        ],
+      });
+
+      const raw = yield* fileSystem.readFileString(serverConfig.settingsPath);
+      assert.notInclude(raw, "mcp-header-secret");
+      assert.notInclude(JSON.stringify(redactServerSettingsForClient(next)), "mcp-header-secret");
+
+      // A client sends the redacted value back with another change: the secret stays.
+      const kept = yield* serverSettings.updateSettings({
+        mcpServers: {
+          docs: {
+            enabled: false,
+            transport: {
+              type: "http",
+              url: "https://mcp.example/docs",
+              headers: [
+                { name: "Authorization", value: "", sensitive: true, valueRedacted: true },
+                { name: "X-Team", value: "${TEAM_ID}", sensitive: false },
+              ],
+            },
+          },
+        },
+      });
+      const header =
+        kept.mcpServers.docs?.transport.type === "http"
+          ? kept.mcpServers.docs.transport.headers[0]
+          : undefined;
+      assert.equal(header?.value, "Bearer mcp-header-secret");
+      assert.equal(kept.mcpServers.docs?.enabled, false);
+
+      // Removing the server drops it and its secret.
+      const removed = yield* serverSettings.updateSettings({ mcpServers: { docs: null } });
+      assert.isUndefined(removed.mcpServers.docs);
+      const readded = yield* serverSettings.updateSettings({
+        mcpServers: {
+          docs: {
+            enabled: true,
+            transport: {
+              type: "http",
+              url: "https://mcp.example/docs",
+              headers: [{ name: "Authorization", value: "", sensitive: true, valueRedacted: true }],
+            },
+          },
+        },
+      });
+      const readdedHeader =
+        readded.mcpServers.docs?.transport.type === "http"
+          ? readded.mcpServers.docs.transport.headers[0]
+          : undefined;
+      assert.equal(readdedHeader?.value, "");
+      assert.isUndefined(readdedHeader?.valueRedacted);
+    }).pipe(Effect.provide(makeServerSettingsLayer())),
+  );
+
   it.effect("sends clients no OpenCode password, URL credential or telemetry token", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsService;

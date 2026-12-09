@@ -1,5 +1,7 @@
+import { normalizeAgentToolOverrides } from "@ryco/shared/agentTools";
 import type {
   AgentTokenMode,
+  AgentToolOverrides,
   EnvironmentApi,
   ModelSelection,
   OrchestrationSessionStatus,
@@ -40,6 +42,7 @@ function requestKey(input: ProviderSessionPrewarmInput): string {
     input.modelSelection ?? null,
     input.runtimeMode ?? null,
     input.tokenMode ?? null,
+    input.toolOverrides ?? null,
   ]);
 }
 
@@ -180,6 +183,8 @@ export interface ProviderSessionPrewarmContext {
   readonly modelSelection?: ModelSelection | undefined;
   readonly runtimeMode: RuntimeMode;
   readonly tokenMode: AgentTokenMode;
+  /** A draft's tool switches, which its first send creates the thread with. */
+  readonly toolOverrides?: AgentToolOverrides | undefined;
 }
 
 /**
@@ -214,5 +219,15 @@ export function resolveProviderSessionPrewarmRequest(
     ...(context.modelSelection ? { modelSelection: context.modelSelection } : {}),
     runtimeMode: context.runtimeMode,
     tokenMode: context.tokenMode,
+    ...draftToolOverridesField(context),
   };
+}
+
+/** Only a draft's switches: the node reads an existing thread's own. */
+function draftToolOverridesField(context: ProviderSessionPrewarmContext): {
+  readonly toolOverrides?: AgentToolOverrides;
+} {
+  if (context.isServerThread) return {};
+  const toolOverrides = normalizeAgentToolOverrides(context.toolOverrides);
+  return toolOverrides === undefined ? {} : { toolOverrides };
 }

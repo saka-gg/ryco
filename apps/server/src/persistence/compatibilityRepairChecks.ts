@@ -281,6 +281,9 @@ const checks: Record<CompatibilityRepairKey, (c: SchemaCatalog) => RepairApplied
   // The column only; no backfill.
   "projection-message-model-selection": (c) =>
     columnsUnlessAbsent(c, "projection_thread_messages", ["model_selection_json"]),
+  // The column only; no backfill.
+  "projection-thread-tool-overrides": (c) =>
+    columnsUnlessAbsent(c, "projection_threads", ["tool_overrides_json"]),
 };
 
 /** Of `keys`, the repairs whose effect this database already has, read without writing. */

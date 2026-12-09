@@ -139,6 +139,7 @@ import {
   type ThreadProviderStart,
   threadProviderStartInput,
 } from "../threadProviderStart.ts";
+import { sessionAgentToolsForStart } from "../../agentTools/sessionAgentTools.ts";
 import { OrchestrationEngineService } from "../Services/OrchestrationEngine.ts";
 import {
   ProjectionSnapshotQuery,
@@ -245,6 +246,7 @@ const isCallbackResponseEvent = (event: ProviderIntentEvent): event is CallbackR
 const isProviderIntentEvent = (event: OrchestrationEvent): event is ProviderIntentEvent =>
   event.type === "thread.runtime-mode-set" ||
   event.type === "thread.token-mode-set" ||
+  event.type === "thread.tool-overrides-set" ||
   event.type === "thread.goal-updated" ||
   event.type === "thread.goal-cleared" ||
   event.type === "thread.turn-start-requested" ||
@@ -276,6 +278,7 @@ const DEFAULT_MAX_CONCURRENT_RECOVERIES = 4;
 const DEFAULT_FIRST_TURN_GENERATION_DELAY_MS = 1_000;
 const DEFAULT_GENERATION_RETRY_DELAY_MS = 2_000;
 const GOALLESS_RUNTIMES_MAX = 4_096;
+const SESSION_AGENT_TOOLS_KEYS_MAX = 4_096;
 /** First-turn generation starts by then even when the turn never visibly starts. */
 const FIRST_TURN_GENERATION_MAX_WAIT = Duration.seconds(15);
 /** A generated branch name is dropped when the agent works longer than this. */
@@ -508,6 +511,27 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
   const threadModelSelections = yield* ThreadSessionModelSelectionsService;
   // Optional: without it a turn that names no selection never counts as stopping background work.
   const backgroundLiveness = yield* Effect.serviceOption(ThreadBackgroundLivenessService);
+  /**
+   * The `agentToolsKey` each thread's live runtime started with. In memory: a runtime outlives
+   * no node restart, and one this reactor did not start (a recovery) reads as started without
+   * tools, so its next turn restarts it when the thread has some.
+   */
+  const sessionAgentToolsKeys = new Map<
+    ThreadId,
+    { readonly runtimeSessionId: string; readonly key: string }
+  >();
+  const rememberSessionAgentTools = (threadId: ThreadId, runtimeSessionId: string, key: string) => {
+    sessionAgentToolsKeys.delete(threadId);
+    sessionAgentToolsKeys.set(threadId, { runtimeSessionId, key });
+    for (const oldest of sessionAgentToolsKeys.keys()) {
+      if (sessionAgentToolsKeys.size <= SESSION_AGENT_TOOLS_KEYS_MAX) break;
+      sessionAgentToolsKeys.delete(oldest);
+    }
+  };
+  const sessionAgentToolsKey = (threadId: ThreadId, runtimeSessionId: string | undefined) => {
+    const entry = sessionAgentToolsKeys.get(threadId);
+    return entry !== undefined && entry.runtimeSessionId === runtimeSessionId ? entry.key : "";
+  };
   /** `threadId:runtimeSessionId` of runtimes that reported no goal, and whether goals are native there. */
   const goallessRuntimes = new Map<string, "native" | "unsupported">();
   const rememberGoallessRuntime = (runtimeKey: string, kind: "native" | "unsupported") => {
@@ -939,6 +963,25 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       thread,
       projects: project ? [project] : [],
     });
+    const agentTools = yield* serverSettingsService.getSettings.pipe(
+      Effect.flatMap((settings) =>
+        sessionAgentToolsForStart({
+          settings,
+          threadId,
+          projectId: thread.projectId,
+          toolOverrides: thread.toolOverrides,
+          driver: preferredProvider,
+        }),
+      ),
+      Effect.mapError(
+        () =>
+          new ProviderAdapterRequestError({
+            provider: preferredProvider,
+            method: "thread.turn.start",
+            detail: "Could not read the MCP server settings for this thread's session.",
+          }),
+      ),
+    );
     const desiredStart: ThreadProviderStart = {
       threadId,
       provider: preferredProvider,
@@ -951,6 +994,8 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       // Staged by the turn start before this call: a Computer turn never adopts a prewarmed
       // session that listed its tools without the Computer catalog.
       computerTurn: computerTurnPlan(threadId) !== undefined,
+      agentTools: agentTools.tools,
+      agentToolsKey: agentTools.key,
     };
 
     // Fenced: a Stop cancels the start (pending or in flight). The start is
@@ -977,6 +1022,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
             detail: `Provider session '${session.threadId}' started without a provider instance id or runtime session id.`,
           });
         }
+        rememberSessionAgentTools(threadId, session.runtimeSessionId, desiredStart.agentToolsKey);
         yield* setThreadSession({
           threadId,
           session: {
@@ -1067,6 +1113,11 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
         desiredTokenMode !== currentThreadSessionTokenMode ||
         desiredTokenMode !== activeSessionTokenMode;
       const cwdChanged = effectiveCwd !== activeSession?.cwd;
+      // Thread switches, project switches or the node's servers (or a variable they name)
+      // changed since the session started.
+      const agentToolsChanged =
+        sessionAgentToolsKey(threadId, activeSession?.runtimeSessionId) !==
+        desiredStart.agentToolsKey;
       const sessionModelSwitch = (yield* providerService.getCapabilities(desiredInstanceId))
         .sessionModelSwitch;
       const instanceChanged =
@@ -1111,6 +1162,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
         !agentControlMissed &&
         !runtimeModeChanged &&
         !tokenModeChanged &&
+        !agentToolsChanged &&
         !cwdChanged &&
         !instanceChanged &&
         !shouldRestartForModelSelectionChange
@@ -1191,6 +1243,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
         activeTokenMode: activeSession?.tokenMode,
         desiredTokenMode,
         tokenModeChanged,
+        agentToolsChanged,
         previousCwd: activeSession?.cwd,
         desiredCwd: effectiveCwd,
         cwdChanged,
@@ -3122,6 +3175,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
 
     // A stopped session runs nothing: the next turn starts one on the chat's stored selection.
     threadModelSelections.forget(threadId);
+    sessionAgentToolsKeys.delete(threadId);
     const now = input.at === "now" ? new Date().toISOString() : event.payload.createdAt;
     if (Option.isNone(outOfBand) && thread.session && thread.session.status !== "stopped") {
       // Bounded inside ProviderService; a timed-out stop is retried by the reaper.
@@ -3185,14 +3239,14 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
   });
 
   /**
-   * A runtime-mode or token-mode restart that did not complete. A Stop cancel
+   * A runtime-mode, token-mode or tool-switch restart that did not complete. A Stop cancel
    * only settles the projection. Any other failure is reported visibly, and the
    * session is projected stopped when no live runtime matches it any more.
    */
   const reportRestartFailure = (
     event: Extract<
       ProviderIntentEvent,
-      { type: "thread.runtime-mode-set" | "thread.token-mode-set" }
+      { type: "thread.runtime-mode-set" | "thread.token-mode-set" | "thread.tool-overrides-set" }
     >,
     cause: Cause.Cause<unknown>,
   ): Effect.Effect<void, never> => {
@@ -3262,7 +3316,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
   const processModeChange = Effect.fn("processModeChange")(function* (
     event: Extract<
       ProviderIntentEvent,
-      { type: "thread.runtime-mode-set" | "thread.token-mode-set" }
+      { type: "thread.runtime-mode-set" | "thread.token-mode-set" | "thread.tool-overrides-set" }
     >,
     fenceSequence: number,
   ) {
@@ -3299,6 +3353,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     switch (event.type) {
       case "thread.runtime-mode-set":
       case "thread.token-mode-set":
+      case "thread.tool-overrides-set":
         yield* processModeChange(event, fenceSequence);
         return;
       case "thread.goal-updated":

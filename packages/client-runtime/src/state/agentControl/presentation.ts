@@ -11,6 +11,7 @@
  * (`requiresClientExecutor`) are presented, but `agentControlCardDecisions`
  * decides whether this client may offer Approve for them.
  */
+import { agentMcpServerSummary } from "@ryco/shared/agentTools";
 import type { ThreadId } from "@ryco/contracts";
 import {
   AGENT_CONTROL_AUTOMATION_MAX_ACTIVE_PER_PROJECT,
@@ -577,6 +578,55 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
         ],
       };
     case "changeSettings":
+      if (plan.change.kind === "mcpServer") {
+        const change = plan.change;
+        const server = change.server;
+        const transport = server?.transport;
+        const variables =
+          transport === undefined
+            ? []
+            : transport.type === "stdio"
+              ? transport.env
+              : transport.headers;
+        return {
+          actionLabel:
+            server === null
+              ? "Remove MCP server"
+              : change.replaces
+                ? "Replace MCP server"
+                : "Add MCP server",
+          targetLabel: change.name,
+          runtimeLabel: null,
+          detailSections: [
+            {
+              heading: server === null ? "Server removed" : "Exact server",
+              lines:
+                server === null || transport === undefined
+                  ? [
+                      `Ryco stops adding ${change.name} to new sessions; its stored secrets are deleted.`,
+                      "Fresh owner reauthentication is required at approval and execution.",
+                    ]
+                  : [
+                      transport.type === "stdio"
+                        ? `Runs: ${agentMcpServerSummary(transport)}`
+                        : `Calls: ${agentMcpServerSummary(transport)}`,
+                      ...variables.map(
+                        (variable) =>
+                          `${transport.type === "stdio" ? "Environment" : "Header"} ${variable.name}: ${variable.value}`,
+                      ),
+                      server.enabled
+                        ? "On for every new thread on this device."
+                        : "Off for new threads unless a project or thread switches it on.",
+                      ...(change.projectId !== undefined
+                        ? [`On for project ${change.projectId}.`]
+                        : []),
+                      "Values only name environment variables; the node reads them when a session starts.",
+                      "Fresh owner reauthentication is required at approval and execution.",
+                    ],
+            },
+          ],
+        };
+      }
       return {
         actionLabel: "Change setting",
         targetLabel: plan.change.kind,

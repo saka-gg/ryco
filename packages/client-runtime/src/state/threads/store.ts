@@ -1,5 +1,6 @@
 import { pendingRequestActivityInOrchestrationOrder } from "@ryco/shared/threadActivity";
 import type {
+  AgentToolOverrides,
   EnvironmentId,
   MessageId,
   OrchestrationCheckpointSummary,
@@ -32,6 +33,7 @@ import type {
 import { isProviderDriverKind, ProviderDriverKind } from "@ryco/contracts/provider-instance";
 import type { ThreadId, TurnId } from "@ryco/contracts";
 import * as Schema from "effect/Schema";
+import { agentToolOverridesEqual, normalizeAgentToolOverrides } from "@ryco/shared/agentTools";
 import { resolveModelSlugForProvider } from "@ryco/shared/model";
 import { projectKindOf } from "@ryco/shared/projectKind";
 import {
@@ -455,6 +457,18 @@ export function mapWorktreeShellSummary(
   };
 }
 
+/** A thread's tool switches only when it has some: absent and empty both inherit. */
+function threadToolOverridesField(overrides: AgentToolOverrides | undefined): {
+  toolOverrides?: AgentToolOverrides;
+} {
+  const normalized = normalizeAgentToolOverrides(overrides);
+  if (normalized === undefined || overrides === undefined) return {};
+  // Switches with nothing to drop keep their identity, so selectors reading them do not
+  // re-render on unrelated thread updates.
+  const unchanged = Object.keys(normalized).length === Object.keys(overrides).length;
+  return { toolOverrides: unchanged ? overrides : normalized };
+}
+
 function mapThread(thread: OrchestrationThread, environmentId: EnvironmentId): Thread {
   return {
     id: thread.id,
@@ -466,6 +480,7 @@ function mapThread(thread: OrchestrationThread, environmentId: EnvironmentId): T
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     tokenMode: thread.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+    ...threadToolOverridesField(thread.toolOverrides),
     session: thread.session ? mapSession(thread.session) : null,
     messages: thread.messages.map((message) => mapMessage(environmentId, message)),
     proposedPlans: thread.proposedPlans.map(mapProposedPlan),
@@ -514,6 +529,7 @@ function mapThreadShell(
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     tokenMode: thread.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+    ...threadToolOverridesField(thread.toolOverrides),
     error: sanitizeThreadErrorMessage(sessionFailureDetail(thread.session)),
     createdAt: thread.createdAt,
     archivedAt: thread.archivedAt,
@@ -702,6 +718,7 @@ function toThreadShell(thread: Thread): ThreadShell {
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     tokenMode: thread.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+    ...threadToolOverridesField(thread.toolOverrides),
     error: thread.error,
     createdAt: thread.createdAt,
     archivedAt: thread.archivedAt,
@@ -911,6 +928,7 @@ function threadShellsEqual(left: ThreadShellOrStub | undefined, right: ThreadShe
     left.runtimeMode === right.runtimeMode &&
     left.interactionMode === right.interactionMode &&
     left.tokenMode === right.tokenMode &&
+    agentToolOverridesEqual(left.toolOverrides, right.toolOverrides) &&
     left.error === right.error &&
     left.createdAt === right.createdAt &&
     left.archivedAt === right.archivedAt &&
@@ -3061,6 +3079,9 @@ function applyEnvironmentOrchestrationEvent(
           runtimeMode: event.payload.runtimeMode,
           interactionMode: event.payload.interactionMode,
           tokenMode: event.payload.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+          ...(event.payload.toolOverrides === undefined
+            ? {}
+            : { toolOverrides: event.payload.toolOverrides }),
           branch: event.payload.branch,
           worktreePath: event.payload.worktreePath,
           worktreeId: null,
@@ -3210,6 +3231,16 @@ function applyEnvironmentOrchestrationEvent(
         tokenMode: event.payload.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
         updatedAt: event.payload.updatedAt,
       }));
+
+    case "thread.tool-overrides-set":
+      return updateThreadState(state, event.payload.threadId, (thread) => {
+        const { toolOverrides: _previous, ...rest } = thread;
+        return {
+          ...rest,
+          ...threadToolOverridesField(event.payload.toolOverrides),
+          updatedAt: event.payload.updatedAt,
+        };
+      });
 
     case "thread.goal-updated":
       return updateThreadState(state, event.payload.threadId, (thread) => ({

@@ -128,6 +128,10 @@ it("routes each event only to its explicit projection owners", () => {
   assert.deepEqual(ORCHESTRATION_EVENT_PROJECTORS["thread.queue-entry-added"], [
     ORCHESTRATION_PROJECTOR_NAMES.threadFollowUpQueues,
   ]);
+  // Tool switches live on the thread row.
+  assert.deepEqual(ORCHESTRATION_EVENT_PROJECTORS["thread.tool-overrides-set"], [
+    ORCHESTRATION_PROJECTOR_NAMES.threads,
+  ]);
   // A project move rewrites the thread row only.
   assert.deepEqual(ORCHESTRATION_EVENT_PROJECTORS["thread.project-moved"], [
     ORCHESTRATION_PROJECTOR_NAMES.threads,
@@ -136,7 +140,7 @@ it("routes each event only to its explicit projection owners", () => {
   assert.deepEqual(ORCHESTRATION_EVENT_PROJECTORS["thread.tags-updated"], [
     ORCHESTRATION_PROJECTOR_NAMES.threads,
   ]);
-  assert.equal(Object.keys(ORCHESTRATION_EVENT_PROJECTORS).length, 65);
+  assert.equal(Object.keys(ORCHESTRATION_EVENT_PROJECTORS).length, 66);
 });
 
 it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {

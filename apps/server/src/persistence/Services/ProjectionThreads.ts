@@ -23,6 +23,7 @@ import {
   ThreadUsageLimit,
   TurnId,
   WorktreeId,
+  AgentToolOverrides,
 } from "@ryco/contracts";
 import { Option, Schema, Context } from "effect";
 import type { Effect } from "effect";
@@ -58,6 +59,8 @@ export const ProjectionThread = Schema.Struct({
   pendingUserInputCount: NonNegativeInt,
   hasActionableProposedPlan: NonNegativeInt,
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
+  /** The thread's MCP server and skill switches; null inherits (`agentTools.ts`). */
+  toolOverrides: Schema.optional(Schema.NullOr(AgentToolOverrides)),
   deletedAt: Schema.NullOr(IsoDateTime),
   /**
    * Set while the thread is in Trash (`deletedAt` is set too, hiding it everywhere).

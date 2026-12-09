@@ -1270,6 +1270,36 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             return yield* Effect.fail(new Error("Settings service unavailable."));
           const change = proposal.plan.change;
           const settings = yield* settingsService.value.getSettings;
+          if (change.kind === "mcpServer") {
+            if (Object.hasOwn(settings.mcpServers, change.name) !== change.replaces)
+              return yield* Effect.fail(
+                new Error(
+                  `MCP server ${change.name} was ${change.replaces ? "removed" : "added"} after the request was prepared.`,
+                ),
+              );
+            const project =
+              change.projectId !== undefined && change.server !== null
+                ? settings.projectAgentTools[change.projectId]
+                : undefined;
+            yield* settingsService.value.updateSettings({
+              mcpServers: { [change.name]: change.server },
+              ...(change.projectId !== undefined && change.server !== null
+                ? {
+                    projectAgentTools: {
+                      [change.projectId]: {
+                        ...project,
+                        mcpServers: { ...project?.mcpServers, [change.name]: true },
+                      },
+                    },
+                  }
+                : {}),
+            });
+            yield* checkpoint({
+              ...operation.state,
+              completedSteps: unique([...operation.state.completedSteps, "settings-updated"]),
+            });
+            return operation;
+          }
           // The legacy token switch maps onto `responseStreamingMode` through the patch alias.
           const [current, patch] =
             change.kind === "legacyTokenStreaming"
