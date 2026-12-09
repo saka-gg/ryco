@@ -32,7 +32,7 @@ import {
   type LocalTaskError,
   type ThreadId,
 } from "@ryco/contracts";
-import { buildTaskStartPrompt } from "@ryco/shared/localTasks";
+import { buildTaskStartPrompt, localTaskThreadId } from "@ryco/shared/localTasks";
 import { Effect, Option, Schema } from "effect";
 
 import type { ProjectionSnapshotQueryShape } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
@@ -614,8 +614,10 @@ export function withLocalTaskTools(
           ),
         );
       const titles = new Map<ThreadId, string | null>();
-      for (const link of current.links)
-        if (link.kind === "thread") titles.set(link.threadId, yield* describeThread(link.threadId));
+      for (const link of current.links) {
+        const threadId = localTaskThreadId(link);
+        if (threadId !== null) titles.set(threadId, yield* describeThread(threadId));
+      }
       const prompt =
         input.prompt ??
         buildTaskStartPrompt({

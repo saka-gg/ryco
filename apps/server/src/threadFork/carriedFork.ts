@@ -27,7 +27,11 @@ import {
   CARRIED_THREAD_HISTORY_MAX_MESSAGES,
   CARRIED_THREAD_HISTORY_MAX_PLANS,
   CARRIED_THREAD_HISTORY_MAX_TURN_OUTCOMES,
+  CARRIED_THREAD_MAX_ATTACHMENTS,
+  type CarriedThreadAttachment,
   CarriedThreadHistory,
+  type CarriedThreadState,
+  type ChatAttachment,
   MessageId,
   type ModelSelection,
   type OrchestrationMessage,
@@ -37,6 +41,7 @@ import {
   ProviderInstanceId,
   type ServerSettings,
   ThreadForkCarriedDestination,
+  type ThreadForkCarriedPublicationState,
   type ThreadForkCarriedWorkspace,
   type ThreadForkAttemptState,
   type ThreadForkCarriedRequest,
@@ -51,7 +56,12 @@ import {
   type TurnId,
   type WorktreeId,
 } from "@ryco/contracts";
-import { carriedForkRemoteBranch, pickCarriedForkInstance } from "@ryco/shared/carriedFork";
+import {
+  carriedForkRemoteBranch,
+  carriedThreadAttachments,
+  pickCarriedForkInstance,
+} from "@ryco/shared/carriedFork";
+import { pausedCauseKey } from "@ryco/shared/queueHold";
 import { carriedForkSourceThreadId, inheritedItemId } from "@ryco/shared/threadFork";
 import { Effect, Exit, Option, Schema } from "effect";
 
@@ -74,6 +84,11 @@ import type {
 } from "./forkLedger.ts";
 import type { finalizeForkPublication, forkThreadTitle } from "./forkPlan.ts";
 import type { plannedOutcome, ThreadForkRunError } from "./Layers/ThreadFork.ts";
+import {
+  carriedAttachmentCopy,
+  publishCarriedAttachments,
+  removeCarriedAttachments,
+} from "./carriedAttachments.ts";
 import {
   type CarriedWorkspaceGit,
   carriedWorkspaceClaimId,
@@ -147,7 +162,7 @@ export interface CarriedForkDeps {
           readonly claimId: string;
           readonly transfers: ReadonlyArray<{
             readonly transferId: string;
-            readonly purpose: "commits-bundle" | "changes-patch";
+            readonly purpose: "commits-bundle" | "changes-patch" | "thread-attachments";
           }>;
         }) => Effect.Effect<
           ReadonlyArray<{ readonly transferId: string; readonly path: string }>,
@@ -155,6 +170,8 @@ export interface CarriedForkDeps {
         >;
         /** Deletes the claimed files; never fails. */
         readonly releaseTransfers: (claimId: string) => Effect.Effect<void>;
+        /** Where this node stores chat attachments: a moved thread's arrive there. */
+        readonly attachmentsDir: string;
         readonly git: CarriedWorkspaceGit;
         /** Fetches `origin` in `cwd` with this node's own remote and credentials. */
         readonly fetchOrigin: (cwd: string) => Effect.Effect<void, Error>;
@@ -325,6 +342,16 @@ export function checkCarriedForkRequest(
     );
   }
   const history = decoded.value;
+  const attachmentCount = carriedThreadAttachments(history).length;
+  if (workspace === null && (history.state !== undefined || attachmentCount > 0)) {
+    return refuse(
+      "history-invalid",
+      "Only a thread moved with its files carries its attachments and state.",
+    );
+  }
+  if (attachmentCount > CARRIED_THREAD_MAX_ATTACHMENTS) {
+    return refuse("history-too-large", TOO_LARGE_MESSAGE);
+  }
   const structure = checkHistoryStructure(history, nowMs);
   if (structure.kind === "refused") return structure;
   return {
@@ -388,6 +415,7 @@ function checkHistoryStructure(
     createdAt: clamp(plan.createdAt),
     implementedAt: plan.implementedAt === null ? null : clamp(plan.implementedAt),
   }));
+  const state = history.state === undefined ? undefined : clampCarriedState(history.state, clamp);
   if (tooLate !== null) return invalid(tooLate);
 
   const boundary = messages.at(-1);
@@ -432,7 +460,47 @@ function checkHistoryStructure(
       return invalid("a proposed plan is not part of the carried turns.");
     }
   }
-  return { kind: "accepted", history: { ...history, messages, proposedPlans } };
+  return {
+    kind: "accepted",
+    history: { ...history, messages, proposedPlans, ...(state === undefined ? {} : { state }) },
+  };
+}
+
+/** A moved thread's state with its past times clamped (a snooze's wake time stays ahead). */
+function clampCarriedState(
+  state: CarriedThreadState,
+  clamp: (time: string) => string,
+): CarriedThreadState {
+  return {
+    ...state,
+    ...(state.goal === undefined
+      ? {}
+      : { goal: { ...state.goal, createdAt: clamp(state.goal.createdAt) } }),
+    ...(state.snooze === undefined
+      ? {}
+      : { snooze: { until: state.snooze.until, at: clamp(state.snooze.at) } }),
+    ...(state.settlement === undefined
+      ? {}
+      : {
+          settlement: {
+            override: state.settlement.override,
+            settledAt:
+              state.settlement.settledAt === null ? null : clamp(state.settlement.settledAt),
+          },
+        }),
+    ...(state.hiddenAt === undefined ? {} : { hiddenAt: clamp(state.hiddenAt) }),
+    ...(state.followUpQueue === undefined
+      ? {}
+      : {
+          followUpQueue: {
+            ...state.followUpQueue,
+            entries: state.followUpQueue.entries.map((entry) => ({
+              ...entry,
+              createdAt: clamp(entry.createdAt),
+            })),
+          },
+        }),
+  };
 }
 
 /** The four-digit position of a carried item: ids sort like the carried order. */
@@ -447,6 +515,7 @@ function carriedPublication(input: {
   readonly projectId: ProjectId;
   readonly createdAt: string;
   readonly modelSelection: ModelSelection;
+  readonly instanceByDriver: ReadonlyMap<string, string>;
   readonly checkout: ThreadForkCheckoutPlan;
   readonly origin: ThreadForkOrigin;
 }) {
@@ -458,10 +527,16 @@ function carriedPublication(input: {
   const sourceThreadId = ThreadId.make(carriedForkSourceThreadId(forkThreadId));
   const inheritedId = (sourceItemId: string) =>
     inheritedItemId({ forkThreadId, sourceThreadId, sourceItemId });
+  const copies = (attachments: ReadonlyArray<CarriedThreadAttachment>) =>
+    attachments.flatMap((attachment) => {
+      const copy = carriedAttachmentCopy(attachment, forkThreadId);
+      return copy === null ? [] : [copy];
+    });
   const messages = history.messages.map((message, index): OrchestrationMessage => ({
     id: MessageId.make(inheritedId(`carried-${position(index)}`)),
     role: message.role,
     text: message.text,
+    ...(message.attachments === undefined ? {} : { attachments: copies(message.attachments) }),
     turnId: message.turnId,
     streaming: false,
     createdAt: message.createdAt,
@@ -494,7 +569,11 @@ function carriedPublication(input: {
     commandId: input.commandId,
     threadId: forkThreadId,
     projectId: input.projectId,
-    title: input.deps.helpers.forkThreadTitle(sourceTitle),
+    // A moved thread keeps its title (a user's rename included); a fork is named as one.
+    title:
+      input.request.workspace !== null
+        ? sourceTitle
+        : input.deps.helpers.forkThreadTitle(sourceTitle),
     modelSelection: input.modelSelection,
     // A thread that arrives with its files continues in a fresh session that asks first.
     runtimeMode: input.request.workspace !== null ? "approval-required" : history.runtimeMode,
@@ -511,6 +590,22 @@ function carriedPublication(input: {
     messages,
     proposedPlans,
     activities: [],
+    ...(history.state === undefined
+      ? {}
+      : {
+          carried: carriedPublicationState({
+            state: history.state,
+            machineLabel: history.source.machineLabel,
+            threadModel: history.model,
+            modelSelection: input.modelSelection,
+            instanceByDriver: input.instanceByDriver,
+            commandId: input.commandId,
+            createdAt: input.createdAt,
+            queuedMessageId: (index) =>
+              MessageId.make(inheritedId(`carried-queue-${position(index)}`)),
+            copies,
+          }),
+        }),
     forked: {
       schemaVersion: 1,
       sourceThreadId,
@@ -536,10 +631,110 @@ function carriedPublication(input: {
   };
 }
 
+/**
+ * A moved thread's carried state as its publication records it. The goal is synchronized to the
+ * new session as a person's update would be; a snooze already over is dropped; the queue arrives
+ * held (the source's hold, else a pause naming the source machine), its entries asking first like
+ * the thread, on this node's instance of the thread's driver (an entry of another driver takes the
+ * thread's model).
+ */
+function carriedPublicationState(input: {
+  readonly state: CarriedThreadState;
+  readonly machineLabel: string;
+  readonly threadModel: CarriedThreadHistory["model"];
+  readonly modelSelection: ModelSelection;
+  readonly instanceByDriver: ReadonlyMap<string, string>;
+  readonly commandId: ThreadForkCreateCommand["commandId"];
+  readonly createdAt: string;
+  readonly queuedMessageId: (index: number) => MessageId;
+  readonly copies: (
+    attachments: ReadonlyArray<CarriedThreadAttachment>,
+  ) => ReadonlyArray<ChatAttachment>;
+}): ThreadForkCarriedPublicationState {
+  const { state, createdAt } = input;
+  const queuedModelSelection = (model: CarriedThreadHistory["model"]): ModelSelection => {
+    const instanceId =
+      model.driver === input.threadModel.driver
+        ? input.modelSelection.instanceId
+        : input.instanceByDriver.get(model.driver);
+    return instanceId === undefined
+      ? input.modelSelection
+      : { instanceId: ProviderInstanceId.make(instanceId), model: model.model };
+  };
+  const goal = state.goal;
+  const queue = state.followUpQueue;
+  return {
+    ...(goal === undefined
+      ? {}
+      : {
+          goal: {
+            objective: goal.objective,
+            status: goal.status,
+            tokenBudget: goal.tokenBudget,
+            tokensUsed: goal.tokensUsed,
+            timeUsedSeconds: goal.timeUsedSeconds,
+            createdAt: goal.createdAt,
+            updatedAt: createdAt,
+            ...(goal.checks === undefined ? {} : { checks: goal.checks }),
+            ...(goal.lastCheck === undefined ? {} : { lastCheck: goal.lastCheck }),
+            synchronization: {
+              requestId: input.commandId,
+              state: "pending",
+              action: "set",
+              fields: ["objective", "status", "tokenBudget"],
+            },
+          },
+        }),
+    ...(state.snooze === undefined || state.snooze.until <= createdAt
+      ? {}
+      : { snooze: { snoozedUntil: state.snooze.until, snoozedAt: state.snooze.at } }),
+    ...(state.settlement === undefined ? {} : { settlement: state.settlement }),
+    ...(state.hiddenAt === undefined ? {} : { hiddenAt: state.hiddenAt }),
+    ...(state.manualPosition === undefined ? {} : { manualPosition: state.manualPosition }),
+    ...(state.manualStatusBucket === undefined
+      ? {}
+      : { manualStatusBucket: state.manualStatusBucket }),
+    ...(queue === undefined
+      ? {}
+      : {
+          followUpQueue: {
+            entries: queue.entries.map((entry, index) => ({
+              messageId: input.queuedMessageId(index),
+              text: entry.text,
+              // This node's instance of the follow-up's own driver; the thread's model when it
+              // has none (the follow-up then runs as the thread would).
+              modelSelection: queuedModelSelection(entry.model),
+              runtimeMode: "approval-required" as const,
+              interactionMode: entry.interactionMode,
+              ...(entry.tokenMode === undefined ? {} : { tokenMode: entry.tokenMode }),
+              attachments: input.copies(entry.attachments),
+              createdAt: entry.createdAt,
+              updatedAt: entry.createdAt,
+              revision: 1,
+              status: entry.failure === undefined ? ("queued" as const) : ("failed" as const),
+              ...(entry.failure === undefined ? {} : { failure: entry.failure }),
+              author: "user" as const,
+            })),
+            hold:
+              queue.hold === null
+                ? {
+                    reason: "paused" as const,
+                    detail: `Moved from ${input.machineLabel}. Resume to send.`,
+                    causeKeys: [pausedCauseKey(createdAt)],
+                    heldAt: createdAt,
+                  }
+                : { ...queue.hold, causeKeys: [...queue.hold.causeKeys], heldAt: createdAt },
+          },
+        }),
+  };
+}
+
 /** What a carried fork's acceptance found before it took a fork permit. */
 type PreparedCarriedFork = {
   readonly settings: ServerSettings;
   readonly modelSelection: ModelSelection;
+  /** This node's instance of each queued follow-up's driver (a move); absent: the thread's. */
+  readonly instanceByDriver: ReadonlyMap<string, string>;
 } & (
   | { readonly kind: "new-chat"; readonly projectId: ProjectId }
   | {
@@ -620,6 +815,13 @@ const prepareCarriedFork = (deps: CarriedForkDeps, request: CarriedForkRequest) 
       instanceId: ProviderInstanceId.make(instance.instanceId),
       model: history.model.model,
     };
+    const instanceByDriver = new Map<string, string>();
+    for (const entry of history.state?.followUpQueue?.entries ?? []) {
+      const driver = entry.model.driver as string;
+      if (instanceByDriver.has(driver)) continue;
+      const picked = pickCarriedForkInstance(instances, driver);
+      if (picked !== null) instanceByDriver.set(driver, picked.instanceId);
+    }
 
     if (
       request.destination.kind === "new-chat" ||
@@ -637,6 +839,7 @@ const prepareCarriedFork = (deps: CarriedForkDeps, request: CarriedForkRequest) 
       return {
         settings,
         modelSelection,
+        instanceByDriver,
         kind: "new-chat",
         projectId: helpers.threadForkIdentity(request.forkKey).chatProjectId,
       } satisfies PreparedCarriedFork;
@@ -654,6 +857,7 @@ const prepareCarriedFork = (deps: CarriedForkDeps, request: CarriedForkRequest) 
       return yield* prepareCarriedForkWorkspace(deps, request, request.workspace, project, {
         settings,
         modelSelection,
+        instanceByDriver,
       });
     }
     const branch = request.remoteBranch;
@@ -701,6 +905,7 @@ const prepareCarriedFork = (deps: CarriedForkDeps, request: CarriedForkRequest) 
     return {
       settings,
       modelSelection,
+      instanceByDriver,
       kind: "new-worktree",
       project,
       branch,
@@ -720,7 +925,7 @@ const prepareCarriedForkWorkspace = (
   request: CarriedForkRequest,
   workspace: ThreadForkCarriedWorkspace,
   project: OrchestrationProjectShell,
-  base: { readonly settings: ServerSettings; readonly modelSelection: ModelSelection },
+  base: Pick<PreparedCarriedFork, "settings" | "modelSelection" | "instanceByDriver">,
 ) =>
   Effect.gen(function* () {
     const carried = deps.workspace;
@@ -739,7 +944,25 @@ const prepareCarriedForkWorkspace = (
       ...(workspace.changesTransferId === null
         ? []
         : [{ transferId: workspace.changesTransferId, purpose: "changes-patch" as const }]),
+      ...(workspace.attachmentsTransferId == null
+        ? []
+        : [
+            {
+              transferId: workspace.attachmentsTransferId,
+              purpose: "thread-attachments" as const,
+            },
+          ]),
     ];
+    const attachments = carriedThreadAttachments(request.history);
+    const attachmentIds = attachments.flatMap((attachment) => {
+      const copy = carriedAttachmentCopy(attachment, identity.forkThreadId);
+      return copy?.id === undefined ? [] : [copy.id];
+    });
+    const removeAttachments = removeCarriedAttachments({
+      attachmentsDir: carried.attachmentsDir,
+      forkThreadId: identity.forkThreadId,
+      attachmentIds,
+    });
     const claimed =
       wanted.length === 0
         ? []
@@ -758,17 +981,40 @@ const prepareCarriedForkWorkspace = (
         ? null
         : (claimed.find((entry) => entry.transferId === transferId)?.path ?? null);
     const pins = carried.pinRefs(identity.forkThreadId);
-    const prepared = yield* prepareCarriedWorkspace({
-      git: carried.git,
-      repositoryRoot: project.workspaceRoot,
-      commit: workspace.commit,
-      bundlePath: pathOf(workspace.commitsTransferId),
-      patchPath: pathOf(workspace.changesTransferId),
-      pins,
-      fetchOrigin: () => carried.fetchOrigin(project.workspaceRoot),
-      sourceLabel: request.history.source.machineLabel,
+    const prepared = yield* Effect.gen(function* () {
+      const pinned = yield* prepareCarriedWorkspace({
+        git: carried.git,
+        repositoryRoot: project.workspaceRoot,
+        commit: workspace.commit,
+        bundlePath: pathOf(workspace.commitsTransferId),
+        patchPath: pathOf(workspace.changesTransferId),
+        pins,
+        fetchOrigin: () => carried.fetchOrigin(project.workspaceRoot),
+        sourceLabel: request.history.source.machineLabel,
+      });
+      // Stored under the moved thread's own ids before it exists: it shows them from the start.
+      yield* publishCarriedAttachments({
+        attachmentsDir: carried.attachmentsDir,
+        forkThreadId: identity.forkThreadId,
+        archivePath: pathOf(workspace.attachmentsTransferId ?? null),
+        attachments,
+      }).pipe(
+        Effect.mapError((error) =>
+          deps.forkError(
+            "preparation-failed",
+            `The thread's attachments could not be stored here (${error.message.slice(0, 200)}). Try again.`,
+            true,
+          ),
+        ),
+      );
+      return pinned;
     }).pipe(
-      Effect.onError(() => carried.deletePins(project.workspaceRoot, identity.forkThreadId)),
+      Effect.onError(() =>
+        Effect.andThen(
+          carried.deletePins(project.workspaceRoot, identity.forkThreadId),
+          removeAttachments,
+        ),
+      ),
       // The files are in the pinned commits now, or of no use: either way they go. A retry of
       // the same key that still needs them is refused and the client sends them anew.
       Effect.ensuring(wanted.length === 0 ? Effect.void : carried.releaseTransfers(claimId)),
@@ -900,6 +1146,7 @@ const recordCarriedFork = (
         projectId,
         createdAt,
         modelSelection: prepared.modelSelection,
+        instanceByDriver: prepared.instanceByDriver,
         checkout,
         origin,
       });

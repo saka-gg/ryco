@@ -31,6 +31,7 @@ import {
   rejectExcessProperties,
 } from "./baseSchemas.ts";
 import {
+  ChatAttachmentId,
   ModelSelection,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProjectCustomSystemPrompt,
@@ -319,6 +320,12 @@ export const ProjectExportArtifactKind = Schema.Literals([
    * imported through a `folder-archive` source, so nodes that predate it never see one.
    */
   "folder-archive",
+  /**
+   * A gzipped tar of a thread's attachment files, named as the source stores them. Only exported
+   * for `include.threadAttachments` and only claimed by a moved thread (`threads.forkCarried`),
+   * so nodes that predate it never see one.
+   */
+  "thread-attachments",
 ]);
 export type ProjectExportArtifactKind = typeof ProjectExportArtifactKind.Type;
 
@@ -482,6 +489,9 @@ export const ProjectExportInspection = Schema.Struct({
 });
 export type ProjectExportInspection = typeof ProjectExportInspection.Type;
 
+/** Attachments one `thread-attachments` archive holds at most. */
+export const PROJECT_EXPORT_MAX_THREAD_ATTACHMENTS = 1_000;
+
 export const ProjectExportInclude = Schema.Struct({
   /** A bundle of the commits the primary remote lacks, always including HEAD. */
   commits: Schema.Boolean,
@@ -499,6 +509,20 @@ export const ProjectExportInclude = Schema.Struct({
    * source whose inspection has `folder`: older nodes refuse the key.
    */
   folderFiles: Schema.optionalKey(Schema.Boolean),
+  /**
+   * A `thread-attachments` archive of these attachments of the thread (a message's or a queued
+   * follow-up's; any other id is refused), for moving the thread to another machine. Send it
+   * only to a source that advertises `threadForkCarriedWorkspace`: older nodes refuse the key.
+   */
+  threadAttachments: Schema.optionalKey(
+    Schema.Struct({
+      threadId: ThreadId,
+      attachmentIds: Schema.Array(ChatAttachmentId).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(PROJECT_EXPORT_MAX_THREAD_ATTACHMENTS),
+      ),
+    }),
+  ),
 }).pipe(rejectExcessProperties);
 export type ProjectExportInclude = typeof ProjectExportInclude.Type;
 

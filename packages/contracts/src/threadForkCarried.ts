@@ -6,14 +6,31 @@ import {
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
+  PositiveInt,
   TurnId,
   UuidV4,
 } from "./baseSchemas.ts";
 import { GitCommitOid } from "./git.ts";
-import { AgentTokenMode, ProviderInteractionMode } from "./orchestration.ts";
+import {
+  AgentTokenMode,
+  ChatFileAttachment,
+  ChatImageAttachment,
+  FollowUpQueueEntryFailure,
+  FollowUpQueueHoldInput,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  ProviderInteractionMode,
+  ThreadSettlementOverride,
+} from "./orchestration.ts";
 import { ProviderDriverKind } from "./providerInstance.ts";
 import { RuntimeMode } from "./runtimeMode.ts";
 import { ThreadForkBaseRef, ThreadForkCarriedRequest } from "./threadFork.ts";
+import {
+  THREAD_GOAL_LAST_CHECK_MAX_CHARS,
+  ThreadGoalObjective,
+  ThreadGoalStatus,
+} from "./threadGoal.ts";
+import { StatusBucket } from "./worktree.ts";
 
 /**
  * Continue a thread on another machine (`threads.forkCarried`, docs/thread-forks.md).
@@ -50,12 +67,31 @@ export const CarriedThreadSource = Schema.Struct({
 });
 export type CarriedThreadSource = typeof CarriedThreadSource.Type;
 
+/** Attachments the carried messages and queued follow-ups hold, together, at most. */
+export const CARRIED_THREAD_MAX_ATTACHMENTS = 1_000;
+
+/**
+ * A stored attachment of a carried message or queued follow-up, with its id on the source node.
+ * Its bytes travel in the move's `thread-attachments` archive (`ThreadForkCarriedWorkspace`); the
+ * target stores them under an id of its own (`inheritedAttachmentId`). Images, files, agent pages
+ * (`htmlRender`) and handed-over artifacts (`handoff`, provenance only) all travel as they are.
+ */
+export const CarriedThreadAttachment = Schema.Union([ChatImageAttachment, ChatFileAttachment]);
+export type CarriedThreadAttachment = typeof CarriedThreadAttachment.Type;
+
 export const CarriedThreadMessage = Schema.Struct({
   role: Schema.Literals(["user", "assistant"]),
   text: Schema.String.check(Schema.isMaxLength(CARRIED_THREAD_TEXT_MAX_CHARS)),
   createdAt: CarriedThreadTime,
   /** The turn the message belongs to (a prompt: the turn it started). Every reply has one. */
   turnId: Schema.NullOr(TurnId.check(Schema.isMaxLength(128))),
+  /** Its stored attachments (a move only); absent when it has none. */
+  attachments: Schema.optional(
+    Schema.Array(CarriedThreadAttachment).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS),
+    ),
+  ),
 });
 export type CarriedThreadMessage = typeof CarriedThreadMessage.Type;
 
@@ -85,9 +121,87 @@ export const CarriedThreadModel = Schema.Struct({
 });
 export type CarriedThreadModel = typeof CarriedThreadModel.Type;
 
+/** The persistent goal of a moved thread, with what it used so far. */
+export const CarriedThreadGoal = Schema.Struct({
+  objective: ThreadGoalObjective,
+  status: ThreadGoalStatus,
+  tokenBudget: Schema.NullOr(PositiveInt),
+  tokensUsed: NonNegativeInt,
+  timeUsedSeconds: NonNegativeInt,
+  createdAt: CarriedThreadTime,
+  checks: Schema.optional(NonNegativeInt),
+  lastCheck: Schema.optional(
+    Schema.String.check(Schema.isMaxLength(THREAD_GOAL_LAST_CHECK_MAX_CHARS)),
+  ),
+});
+export type CarriedThreadGoal = typeof CarriedThreadGoal.Type;
+
+/** Queued follow-ups a moved thread holds at most (the node's own queue limit). */
+export const CARRIED_THREAD_MAX_QUEUED_FOLLOW_UPS = 20;
+
+/**
+ * One queued follow-up of a moved thread. Its model is carried by driver, like the thread's; the
+ * target queues it in approval-required mode. Mentions of other threads stay behind: they name
+ * threads of the source node.
+ */
+export const CarriedQueuedFollowUp = Schema.Struct({
+  text: Schema.String.check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS)),
+  model: Schema.Struct({
+    driver: ProviderDriverKind,
+    model: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  }),
+  interactionMode: ProviderInteractionMode,
+  tokenMode: Schema.optional(AgentTokenMode),
+  attachments: Schema.Array(CarriedThreadAttachment).check(
+    Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS),
+  ),
+  createdAt: CarriedThreadTime,
+  /** Waiting for the user on the source (its start failed, or a steer may have landed). */
+  failure: Schema.optional(FollowUpQueueEntryFailure),
+});
+export type CarriedQueuedFollowUp = typeof CarriedQueuedFollowUp.Type;
+
+/**
+ * What else of a thread a move carries ("Continue on another computer"), applied by the target
+ * with the publication itself, so the moved thread never shows without it. Every field is optional:
+ * an absent one is the thread's default. Kept out: anything that names the source node's own
+ * resources (provider sessions, checkpoints, command watches, usage limits).
+ */
+export const CarriedThreadState = Schema.Struct({
+  goal: Schema.optional(CarriedThreadGoal),
+  /** Still snoozed: the target snoozes it until then (a time already past is dropped). */
+  snooze: Schema.optional(Schema.Struct({ until: CarriedThreadTime, at: CarriedThreadTime })),
+  /** The user's settle (`settled`, since `settledAt`) or auto-settle opt-out (`active`). */
+  settlement: Schema.optional(
+    Schema.Struct({
+      override: ThreadSettlementOverride,
+      settledAt: Schema.NullOr(CarriedThreadTime),
+    }),
+  ),
+  /** On the Hidden shelf since then. */
+  hiddenAt: Schema.optional(CarriedThreadTime),
+  manualPosition: Schema.optional(Schema.Finite),
+  manualStatusBucket: Schema.optional(StatusBucket),
+  /**
+   * The follow-up queue, head first. The target always holds it (`hold`, else a `paused` hold),
+   * so nothing is sent on a machine the user has not looked at yet.
+   */
+  followUpQueue: Schema.optional(
+    Schema.Struct({
+      entries: Schema.Array(CarriedQueuedFollowUp).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(CARRIED_THREAD_MAX_QUEUED_FOLLOW_UPS),
+      ),
+      hold: Schema.NullOr(FollowUpQueueHoldInput),
+    }),
+  ),
+});
+export type CarriedThreadState = typeof CarriedThreadState.Type;
+
 /**
  * A thread's conversation up to and including the picked reply: the last message is that reply.
- * Not carried: attachments, tool activity, checkpoints, approvals, provider sessions and files.
+ * Not carried: tool activity, checkpoints, approvals, provider sessions and files. A move also
+ * carries attachments and `state`.
  */
 export const CarriedThreadHistory = Schema.Struct({
   schemaVersion: Schema.Literal(1),
@@ -106,6 +220,8 @@ export const CarriedThreadHistory = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   tokenMode: Schema.optional(AgentTokenMode),
+  /** A move only ("Continue on another computer"); absent for a carried fork. */
+  state: Schema.optional(CarriedThreadState),
 });
 export type CarriedThreadHistory = typeof CarriedThreadHistory.Type;
 
@@ -132,6 +248,11 @@ export const ThreadForkCarriedWorkspace = Schema.Struct({
   unpushedCommitCount: NonNegativeInt,
   /** The committed `changes-patch` transfer: staged, unstaged and untracked changes. */
   changesTransferId: Schema.NullOr(UuidV4),
+  /**
+   * The committed `thread-attachments` transfer: the files of the carried messages' and queued
+   * follow-ups' attachments. Absent or null when none has a file to carry.
+   */
+  attachmentsTransferId: Schema.optional(Schema.NullOr(UuidV4)),
 });
 export type ThreadForkCarriedWorkspace = typeof ThreadForkCarriedWorkspace.Type;
 

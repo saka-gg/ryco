@@ -29,6 +29,7 @@ import {
   type ServerProvider,
   type ThreadId,
 } from "@ryco/contracts";
+import { localTaskThreadId } from "@ryco/shared/localTasks";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 import { useRouter } from "@tanstack/react-router";
 import { CloudOffIcon, LockIcon, MonitorSmartphoneIcon, RefreshCwIcon } from "lucide-react";
@@ -184,7 +185,7 @@ function chatThreadIds(task: LocalTaskView): ThreadId[] {
   return [
     ...task.delegations.map((delegation) => delegation.threadId),
     ...task.optimisticStarts.map((start) => start.threadId),
-    ...task.links.flatMap((link) => (link.kind === "thread" ? [link.threadId] : [])),
+    ...task.links.flatMap((link) => localTaskThreadId(link) ?? []),
   ];
 }
 
@@ -696,9 +697,7 @@ function TasksPageContent(props: {
           .slice(0, CHAT_OPTION_LIMIT)
           .map((summary) => summary.id);
         // The task's own linked chats always have their titles, wherever they are.
-        const linked = (task?.links ?? []).flatMap((link) =>
-          link.kind === "thread" ? [link.threadId] : [],
-        );
+        const linked = (task?.links ?? []).flatMap((link) => localTaskThreadId(link) ?? []);
         return [...new Set([...recent, ...linked])].flatMap((threadId) => toOption(threadId) ?? []);
       },
     };

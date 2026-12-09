@@ -24,6 +24,7 @@ import type {
   PullRequestWatchEndReason,
   ServerWakeSource,
   ThreadCommandWatchUpdatedPayload,
+  ThreadForkCarriedPublicationState,
   ThreadForkCreateCommand,
   ThreadLineage,
   ThreadUsageLimit,
@@ -269,6 +270,118 @@ function historyMessageSentEvent(
       updatedAt: message.updatedAt,
     },
   };
+}
+
+/**
+ * A moved thread's carried state, as the events a person's own changes would have recorded, in
+ * the publication's commit: nothing shows the thread without it. The queue arrives held.
+ */
+function carriedStateEvents(
+  base: () => Omit<OrchestrationEvent, "sequence" | "type" | "payload">,
+  threadId: ThreadId,
+  carried: ThreadForkCarriedPublicationState,
+): ReadonlyArray<PlannedOrchestrationEvent> {
+  const events: PlannedOrchestrationEvent[] = [];
+  const at = base().occurredAt;
+  if (carried.goal !== undefined) {
+    events.push({
+      ...base(),
+      type: "thread.goal-updated",
+      payload: { threadId, goal: carried.goal, origin: "client" },
+    });
+  }
+  if (carried.manualStatusBucket !== undefined) {
+    events.push({
+      ...base(),
+      type: "thread.statusBucketOverridden",
+      payload: { threadId, bucket: carried.manualStatusBucket, changedAt: at },
+    });
+  }
+  if (carried.manualPosition !== undefined) {
+    events.push({
+      ...base(),
+      type: "thread.manualPositionSet",
+      payload: { threadId, position: carried.manualPosition, changedAt: at },
+    });
+  }
+  if (carried.settlement?.override === "settled" && carried.settlement.settledAt !== null) {
+    events.push({
+      ...base(),
+      type: "thread.settled",
+      payload: { threadId, settledAt: carried.settlement.settledAt, updatedAt: at },
+    });
+  } else if (carried.settlement?.override === "active") {
+    events.push({
+      ...base(),
+      type: "thread.unsettled",
+      payload: { threadId, reason: "user", updatedAt: at },
+    });
+  }
+  if (carried.snooze !== undefined) {
+    events.push({
+      ...base(),
+      type: "thread.snoozed",
+      payload: {
+        threadId,
+        snoozedUntil: carried.snooze.snoozedUntil,
+        snoozedAt: carried.snooze.snoozedAt,
+        updatedAt: at,
+      },
+    });
+  }
+  if (carried.hiddenAt !== undefined) {
+    events.push({
+      ...base(),
+      type: "thread.hidden",
+      payload: { threadId, hiddenAt: carried.hiddenAt, updatedAt: at },
+    });
+  }
+  const queue = carried.followUpQueue;
+  if (queue !== undefined && queue.entries.length > 0) {
+    for (const entry of queue.entries) {
+      events.push({
+        ...base(),
+        type: "thread.queue-entry-added",
+        payload: { threadId, entry, beforeMessageId: null },
+      });
+    }
+    if (queue.hold !== null) {
+      events.push({
+        ...base(),
+        type: "thread.queue-held",
+        payload: { threadId, hold: queue.hold, updatedAt: at },
+      });
+    }
+  }
+  return events;
+}
+
+/** Why a moved thread's carried state cannot be published, or null (see `carriedStateEvents`). */
+function carriedStateBlocker(command: ThreadForkCreateCommand): string | null {
+  const carried = command.carried;
+  if (carried === undefined) return null;
+  const queue = carried.followUpQueue;
+  if (queue === undefined) return null;
+  if (queue.entries.length > 0 && queue.hold === null) {
+    return "A moved thread's follow-up queue must arrive held.";
+  }
+  const attachmentSegment = toSafeThreadAttachmentSegment(command.threadId);
+  const ids = new Set<string>();
+  for (const entry of queue.entries) {
+    if (!isInheritedItemId(command.threadId, entry.messageId) || ids.has(entry.messageId)) {
+      return `Queued follow-up '${entry.messageId}' does not carry a new id of the thread.`;
+    }
+    ids.add(entry.messageId);
+    for (const attachment of entry.attachments) {
+      if (
+        attachment.id !== undefined &&
+        parseThreadSegmentFromAttachmentId(attachment.id) !== attachmentSegment
+      ) {
+        return `Queued attachment '${attachment.id}' is not a copy of the thread's own.`;
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -1186,10 +1299,14 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         proposedPlans,
         activities,
         forked,
+        carried,
         ...fields
       } = command;
       const reject = (detail: string) =>
         new OrchestrationCommandInvariantError({ commandType: command.type, detail });
+      if (carried !== undefined && forked.origin === undefined) {
+        return yield* reject("Only a thread moved from another machine carries its state.");
+      }
       // A carried fork's source is on another node: nothing of it is looked up here.
       const carriedBlocker =
         forked.origin === undefined ? null : carriedForkBlocker(readModel, command);
@@ -1223,7 +1340,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
       ) {
         return yield* reject("Fork provenance does not match the fork's source.");
       }
-      const historyBlocker = forkInheritedHistoryBlocker(command);
+      const historyBlocker = forkInheritedHistoryBlocker(command) ?? carriedStateBlocker(command);
       if (historyBlocker !== null) {
         return yield* reject(historyBlocker);
       }
@@ -1348,6 +1465,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         createdEvent,
         ...messages.map((message) => historyMessageSentEvent(base(), fields.threadId, message)),
         ...followUpEvents,
+        ...(carried === undefined ? [] : carriedStateEvents(base, fields.threadId, carried)),
       ];
     }
 

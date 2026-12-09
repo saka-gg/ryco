@@ -33,6 +33,7 @@ import {
   CARRIED_THREAD_HISTORY_MAX_MESSAGES,
   CARRIED_THREAD_HISTORY_MAX_PLANS,
   CARRIED_THREAD_TEXT_MAX_CHARS,
+  type CarriedThreadAttachment,
   type CarriedThreadHistory,
   type CarriedThreadSource,
   type CarriedThreadTurnOutcome,
@@ -327,8 +328,18 @@ export function carriedForkBranchLine(branch: CarriedForkBranch): string {
 
 type SourceMessage = Pick<
   OrchestrationMessage,
-  "id" | "role" | "text" | "turnId" | "createdAt" | "streaming"
+  "id" | "role" | "text" | "turnId" | "createdAt" | "streaming" | "attachments"
 >;
+
+/** The stored attachments of a message a move carries: images and files with an id. */
+export function carriedMessageAttachments(
+  attachments: OrchestrationMessage["attachments"],
+): ReadonlyArray<CarriedThreadAttachment> {
+  return (attachments ?? []).filter(
+    (attachment): attachment is CarriedThreadAttachment =>
+      (attachment.type === "image" || attachment.type === "file") && attachment.id !== undefined,
+  );
+}
 type SourcePlan = Pick<
   OrchestrationProposedPlan,
   "id" | "turnId" | "planMarkdown" | "createdAt" | "implementedAt"
@@ -409,6 +420,8 @@ export function buildCarriedThreadHistory(input: {
   readonly runtimeMode: CarriedThreadHistory["runtimeMode"];
   readonly interactionMode: CarriedThreadHistory["interactionMode"];
   readonly tokenMode?: CarriedThreadHistory["tokenMode"];
+  /** A move: the messages keep their attachments, and the thread's state travels. */
+  readonly move?: { readonly state: CarriedThreadHistory["state"] } | undefined;
 }): BuildCarriedThreadHistoryResult {
   const ordered = input.messages.toSorted(byHistoryOrder);
   const boundaryIndex = ordered.findIndex((message) => message.id === input.boundaryMessageId);
@@ -425,12 +438,17 @@ export function buildCarriedThreadHistory(input: {
     .filter(
       (message) => !message.streaming && (message.role === "user" || message.role === "assistant"),
     )
-    .map((message) => ({
-      role: message.role as "user" | "assistant",
-      text: boundedText(message.text),
-      createdAt: new Date(message.createdAt).toISOString(),
-      turnId: message.turnId,
-    }));
+    .map((message) => {
+      const attachments =
+        input.move === undefined ? [] : carriedMessageAttachments(message.attachments);
+      return {
+        role: message.role as "user" | "assistant",
+        text: boundedText(message.text),
+        createdAt: new Date(message.createdAt).toISOString(),
+        turnId: message.turnId,
+        ...(attachments.length === 0 ? {} : { attachments }),
+      };
+    });
   if (messages.length > CARRIED_THREAD_HISTORY_MAX_MESSAGES) {
     return { ok: false, reason: "too-large", message: CARRIED_FORK_COPY.tooLong };
   }
@@ -479,6 +497,7 @@ export function buildCarriedThreadHistory(input: {
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
     ...(input.tokenMode !== undefined ? { tokenMode: input.tokenMode } : {}),
+    ...(input.move?.state === undefined ? {} : { state: input.move.state }),
   };
   if (utf8.encode(JSON.stringify(history)).length > CARRIED_THREAD_HISTORY_MAX_BYTES) {
     return { ok: false, reason: "too-large", message: CARRIED_FORK_COPY.tooLong };
@@ -531,7 +550,22 @@ export interface CarriedForkSourceRead {
     | "interactionMode"
     | "tokenMode"
     | "latestTurn"
-  >;
+  > &
+    /** What a move carries besides the conversation; absent from a window that lacks it. */
+    Partial<
+      Pick<
+        OrchestrationThread,
+        | "goal"
+        | "snoozedUntil"
+        | "snoozedAt"
+        | "settledOverride"
+        | "settledAt"
+        | "hiddenAt"
+        | "manualPosition"
+        | "manualStatusBucket"
+        | "followUpQueue"
+      >
+    >;
   readonly messages: ReadonlyArray<SourceMessage>;
   readonly proposedPlans: ReadonlyArray<SourcePlan>;
   readonly turnOutcomes: ReadonlyArray<CarriedThreadTurnOutcome>;
@@ -575,13 +609,30 @@ export async function readCarriedForkSource(input: {
         interactionMode: raw.interactionMode,
         ...(raw.tokenMode !== undefined ? { tokenMode: raw.tokenMode } : {}),
         latestTurn: raw.latestTurn,
+        goal: raw.goal ?? null,
+        snoozedUntil: raw.snoozedUntil ?? null,
+        snoozedAt: raw.snoozedAt ?? null,
+        settledOverride: raw.settledOverride,
+        settledAt: raw.settledAt,
+        hiddenAt: raw.hiddenAt ?? null,
+        ...(raw.manualPosition !== undefined ? { manualPosition: raw.manualPosition } : {}),
+        manualStatusBucket: raw.manualStatusBucket ?? null,
+        ...(raw.followUpQueue !== undefined ? { followUpQueue: raw.followUpQueue } : {}),
       };
     },
     onItem: (entry) => {
       if (entry.collection === "messages") {
-        const { id, role, text, turnId, createdAt, streaming } = entry.item;
+        const { id, role, text, turnId, createdAt, streaming, attachments } = entry.item;
         retain(text);
-        messages.push({ id, role, text, turnId, createdAt, streaming });
+        messages.push({
+          id,
+          role,
+          text,
+          turnId,
+          createdAt,
+          streaming,
+          ...(attachments === undefined ? {} : { attachments }),
+        });
       } else if (entry.collection === "proposedPlans") {
         const { id, turnId, planMarkdown, createdAt, implementedAt } = entry.item;
         retain(planMarkdown);

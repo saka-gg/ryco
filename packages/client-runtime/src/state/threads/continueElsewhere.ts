@@ -32,7 +32,20 @@ import type {
 } from "@ryco/contracts";
 import { CommandId } from "@ryco/contracts/base-schemas";
 import {
+  FOLLOW_UP_QUEUE_CAUSE_KEY_MAX_CHARS,
+  FOLLOW_UP_QUEUE_HOLD_DETAIL_MAX_CHARS,
+  FOLLOW_UP_QUEUE_MAX_CAUSE_KEYS,
+} from "@ryco/contracts/orchestration";
+import {
+  PROJECT_COPY_RELAY_MAX_ARTIFACT_BYTES,
+  type ProjectExportArtifactEstimate,
+} from "@ryco/contracts/project-copy";
+import {
+  CARRIED_THREAD_MAX_QUEUED_FOLLOW_UPS,
+  type CarriedQueuedFollowUp,
+  type CarriedThreadAttachment,
   type CarriedThreadHistory,
+  type CarriedThreadState,
   ThreadForkCarriedInput,
 } from "@ryco/contracts/thread-fork-carried";
 import * as Schema from "effect/Schema";
@@ -44,8 +57,12 @@ import {
   type ProjectCopyProgress,
   startProjectCopy,
 } from "../../projectCopy/run.ts";
+import { carriedThreadAttachments } from "@ryco/shared/carriedFork";
+import { relayTooLargeMessage } from "../../projectCopy/plan.ts";
 import {
   buildCarriedThreadHistory,
+  carriedForkModel,
+  carriedMessageAttachments,
   type CarriedForkSourceRead,
   type CarriedForkTarget,
   type CarriedForkTargetCandidate,
@@ -62,9 +79,11 @@ export const CONTINUE_ELSEWHERE_COPY = {
   targetHeading: "Machine",
   noTargets: "None of your other machines is connected.",
   travels:
-    "Moves the conversation, the title, the model and modes, unpushed commits, and staged and unstaged changes (all arrive uncommitted). The new session starts in approval-required mode.",
+    "Moves the conversation with its attachments, the title, the model and modes, the goal, queued follow-ups (held until you resume them), the draft, pin, snooze and sidebar place, linked pull requests and their watches, linked Tasks, unpushed commits, and staged and unstaged changes. The new session starts in approval-required mode.",
   stays:
-    "This machine keeps the original, archived and marked as moved, with its checkout and branch. Tool activity, checkpoints, attachments and queued follow-ups stay with it.",
+    "This machine keeps the original, archived and marked as moved, with its checkout and branch.",
+  notMoving:
+    "Doesn't move: the agent's own session (the new one starts from the carried conversation), tool activity and checkpoints, a prompt still waiting for its first reply, and command watches.",
   submit: "Move thread",
   retry: "Try again",
   cancel: "Cancel",
@@ -261,8 +280,27 @@ export interface StartContinueElsewhereInput {
   /** Holds both nodes and checks their leases for the export and upload (`ProjectCopyIo`). */
   readonly io: ProjectCopyIo;
   readonly readSource: (signal: AbortSignal) => Promise<CarriedForkSourceRead>;
-  /** The carried model, by driver (`carriedForkModel` with the source's providers). */
-  readonly model: (read: CarriedForkSourceRead) => CarriedThreadHistory["model"] | null;
+  /** The source's provider instances and their drivers: models travel by driver. */
+  readonly sourceProviders: () => ReadonlyArray<ContinueElsewhereSourceProvider>;
+  /**
+   * Whether the move fits the way it goes (`continueElsewhereSizeCheck`): asked after the read,
+   * before anything is packed. Resolves with the message to show, or null.
+   */
+  readonly checkSize?:
+    | ((input: { readonly attachmentBytes: number }) => Promise<string | null>)
+    | undefined;
+  /**
+   * What travels besides the thread and lives elsewhere on the nodes (pull requests and their
+   * watches, linked Tasks, the pin and the draft; `carryOverContinueElsewhere`): moved once the
+   * target made the thread and the original was marked (or failed to be). Resolves with warnings
+   * for what could not move.
+   */
+  readonly carryOver?:
+    | ((
+        result: ThreadForkResult,
+        context: { readonly sourceMarked: boolean },
+      ) => Promise<ReadonlyArray<string>>)
+    | undefined;
   /** `runCarriedFork` against the target, behind its reviewed send readiness. */
   readonly forkCarried: (input: ThreadForkCarriedInput) => Promise<ThreadForkOutcome>;
   /** Dispatches on the source, behind its reviewed send readiness; rejects when refused. */
@@ -302,11 +340,154 @@ class MoveFailure extends Error {
 const errorMessage = (error: unknown, fallback: string): string =>
   error instanceof Error && error.message.trim().length > 0 ? error.message : fallback;
 
+/** A provider instance of the source and its driver (instance ids are machine-local). */
+export interface ContinueElsewhereSourceProvider {
+  readonly instanceId: string;
+  readonly driver: string;
+}
+
+/** A source time in the carried form (UTC, milliseconds); null when absent or unreadable. */
+function carriedTime(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+/**
+ * What else of the thread travels with it: goal, snooze, the user's settle or auto-settle opt-out,
+ * the Hidden shelf, its sidebar position and the follow-up queue (#48622). Undefined when the
+ * thread has none of it. A queued follow-up keeps its model by driver; its mentions of other
+ * threads stay behind (they name threads of this machine). The queue arrives held: the source's
+ * own pause as it is, any other hold (a usage limit, an error here) as a pause of the target's.
+ */
+export function buildContinueElsewhereState(input: {
+  readonly thread: CarriedForkSourceRead["thread"];
+  readonly sourceProviders: ReadonlyArray<ContinueElsewhereSourceProvider>;
+  readonly now: Date;
+}): CarriedThreadState | undefined {
+  const { thread } = input;
+  const state: {
+    -readonly [Key in keyof CarriedThreadState]: CarriedThreadState[Key];
+  } = {};
+  const goal = thread.goal;
+  const goalCreatedAt = carriedTime(goal?.createdAt);
+  if (goal && goalCreatedAt !== null) {
+    state.goal = {
+      objective: goal.objective,
+      status: goal.status,
+      tokenBudget: goal.tokenBudget,
+      tokensUsed: goal.tokensUsed,
+      timeUsedSeconds: goal.timeUsedSeconds,
+      createdAt: goalCreatedAt,
+      ...(goal.checks !== undefined ? { checks: goal.checks } : {}),
+      ...(goal.lastCheck !== undefined ? { lastCheck: goal.lastCheck } : {}),
+    };
+  }
+  const snoozedUntil = carriedTime(thread.snoozedUntil);
+  const snoozedAt = carriedTime(thread.snoozedAt);
+  if (
+    snoozedUntil !== null &&
+    snoozedAt !== null &&
+    Date.parse(snoozedUntil) > input.now.getTime()
+  ) {
+    state.snooze = { until: snoozedUntil, at: snoozedAt };
+  }
+  if (thread.settledOverride === "settled" || thread.settledOverride === "active") {
+    state.settlement = {
+      override: thread.settledOverride,
+      settledAt: carriedTime(thread.settledAt),
+    };
+  }
+  const hiddenAt = carriedTime(thread.hiddenAt);
+  if (hiddenAt !== null) state.hiddenAt = hiddenAt;
+  if (thread.manualPosition !== undefined && Number.isFinite(thread.manualPosition)) {
+    state.manualPosition = thread.manualPosition;
+  }
+  if (thread.manualStatusBucket !== undefined && thread.manualStatusBucket !== null) {
+    state.manualStatusBucket = thread.manualStatusBucket;
+  }
+  const queue = thread.followUpQueue;
+  const threadModel = carriedForkModel(thread.modelSelection, input.sourceProviders);
+  if (queue && queue.entries.length > 0 && threadModel !== null) {
+    const entries = queue.entries
+      .slice(0, CARRIED_THREAD_MAX_QUEUED_FOLLOW_UPS)
+      .map((entry): CarriedQueuedFollowUp => {
+        const failure =
+          entry.status === "steering"
+            ? { reason: "steer-uncertain" as const, detail: null }
+            : entry.status === "failed"
+              ? (entry.failure ?? { reason: "start-failed" as const, detail: null })
+              : undefined;
+        return {
+          text: entry.text,
+          model: carriedForkModel(entry.modelSelection, input.sourceProviders) ?? threadModel,
+          interactionMode: entry.interactionMode,
+          ...(entry.tokenMode !== undefined ? { tokenMode: entry.tokenMode } : {}),
+          attachments: carriedMessageAttachments(entry.attachments),
+          createdAt: carriedTime(entry.createdAt) ?? input.now.toISOString(),
+          ...(failure !== undefined ? { failure } : {}),
+        };
+      });
+    const hold = queue.hold;
+    const causeKeys = (hold?.causeKeys ?? [])
+      .map((key) => key.trim())
+      .filter((key) => key.length > 0 && key.length <= FOLLOW_UP_QUEUE_CAUSE_KEY_MAX_CHARS)
+      .slice(0, FOLLOW_UP_QUEUE_MAX_CAUSE_KEYS);
+    state.followUpQueue = {
+      entries,
+      hold:
+        hold?.reason === "paused" && causeKeys.length > 0
+          ? {
+              reason: "paused",
+              detail: hold.detail?.slice(0, FOLLOW_UP_QUEUE_HOLD_DETAIL_MAX_CHARS) ?? null,
+              causeKeys,
+            }
+          : null,
+    };
+  }
+  return Object.keys(state).length === 0 ? undefined : state;
+}
+
+/** The attachments a move carries, and the bytes of their files (as this machine stores them). */
+export function continueElsewhereAttachments(
+  history: Pick<CarriedThreadHistory, "messages" | "state">,
+): {
+  readonly attachments: ReadonlyArray<CarriedThreadAttachment>;
+  readonly bytes: number;
+} {
+  const attachments = carriedThreadAttachments(history);
+  return {
+    attachments,
+    bytes: attachments.reduce((sum, attachment) => sum + attachment.sizeBytes, 0),
+  };
+}
+
+/**
+ * Whether a move fits through the Hub, from the export's estimates and the attachments' bytes:
+ * the message to show before anything is packed, or null. A direct connection has no cap.
+ */
+export function continueElsewhereSizeCheck(input: {
+  readonly relayed: boolean;
+  readonly estimates: ReadonlyArray<ProjectExportArtifactEstimate> | null;
+  readonly attachmentBytes: number;
+}): string | null {
+  if (!input.relayed) return null;
+  let bytes = input.attachmentBytes;
+  for (const estimate of input.estimates ?? []) {
+    if (estimate.skippedReason !== null) continue;
+    if (estimate.kind === "commits-bundle" || estimate.kind === "changes-patch") {
+      bytes += estimate.estimatedBytes;
+    }
+  }
+  return bytes > PROJECT_COPY_RELAY_MAX_ARTIFACT_BYTES ? relayTooLargeMessage(bytes) : null;
+}
+
 /** The carried conversation: every message up to the newest settled reply, approval-required. */
 export function buildContinueElsewhereHistory(input: {
   readonly read: CarriedForkSourceRead;
   readonly source: StartContinueElsewhereInput["source"];
   readonly model: CarriedThreadHistory["model"];
+  readonly state: CarriedThreadState | undefined;
 }):
   | { readonly ok: true; readonly history: CarriedThreadHistory }
   | { readonly ok: false; readonly message: string } {
@@ -337,6 +518,7 @@ export function buildContinueElsewhereHistory(input: {
     runtimeMode: "approval-required",
     interactionMode: read.thread.interactionMode,
     ...(read.thread.tokenMode !== undefined ? { tokenMode: read.thread.tokenMode } : {}),
+    move: { state: input.state },
   });
   return built.ok ? built : { ok: false, message: built.message };
 }
@@ -363,9 +545,18 @@ export function continueElsewhereWorkspace(
       commitsTransferId: commitsTransferId as never,
       unpushedCommitCount: commitsTransferId === null ? 0 : result.pushedState.unpushedCommitCount,
       changesTransferId: (transfers["changes-patch"] ?? null) as never,
+      attachmentsTransferId: (transfers["thread-attachments"] ?? null) as never,
     },
   };
 }
+
+export {
+  carryOverContinueElsewhere,
+  type ContinueElsewhereCarryOverInput,
+  type ContinueElsewherePullRequest,
+  type ContinueElsewhereWatch,
+  movedTaskLinks,
+} from "./continueElsewhereCarryOver.ts";
 
 export function startContinueElsewhere(input: StartContinueElsewhereInput): ContinueElsewhereRun {
   const { source, target } = input;
@@ -415,6 +606,7 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
 
   const exportAndCreate = async (
     history: CarriedThreadHistory,
+    attachmentIds: ReadonlyArray<string>,
   ): Promise<{ readonly result: ThreadForkResult; readonly warnings: ReadonlyArray<string> }> => {
     let created: ThreadForkResult | null = null;
     let failure: MoveFailure | null = null;
@@ -429,6 +621,14 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
           label: source.label,
           projectId: source.projectId,
           checkoutPath: source.checkoutPath,
+          ...(attachmentIds.length === 0
+            ? {}
+            : {
+                threadAttachments: {
+                  threadId: source.threadId,
+                  attachmentIds: attachmentIds as never,
+                },
+              }),
         },
         // Not imported: the fork claims the transfers (`deliver`); path and separator are unused.
         target: { environmentId: target.environmentId, label: target.label, pathSeparator: "/" },
@@ -519,13 +719,29 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
       // The target may hold this exact request: it answers with the thread it made, if any.
       created = { result: await create(input.retry.sent), warnings: [] };
     } else {
-      const model = input.model(read);
+      const sourceProviders = input.sourceProviders();
+      const model = carriedForkModel(read.thread.modelSelection, sourceProviders);
       if (model === null) {
         throw new MoveFailure("This thread's provider is not turned on here.", null, null);
       }
-      const built = buildContinueElsewhereHistory({ read, source, model });
+      const state = buildContinueElsewhereState({
+        thread: read.thread,
+        sourceProviders,
+        now: input.now(),
+      });
+      const built = buildContinueElsewhereHistory({ read, source, model, state });
       if (!built.ok) throw new MoveFailure(built.message, null, null);
-      created = await exportAndCreate(built.history);
+      const carried = continueElsewhereAttachments(built.history);
+      // Too large for the way it goes: said now, before anything is packed or sent.
+      const tooLarge = await input
+        .checkSize?.({ attachmentBytes: carried.bytes })
+        .catch(() => null);
+      if (cancelController.signal.aborted) throw new MoveCancelled();
+      if (tooLarge) throw new MoveFailure(tooLarge, null, null);
+      created = await exportAndCreate(
+        built.history,
+        carried.attachments.map((attachment) => attachment.id),
+      );
     }
     // The target answered with the thread, its worktree and its files: the move is verified.
     // Only now is the original marked as moved (and archived).
@@ -564,8 +780,19 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
     } catch (error) {
       notMarkedReason = errorMessage(error, "the connection changed");
     }
+    const carriedOver = await (
+      input.carryOver?.(created.result, { sourceMarked: notMarkedReason === null }) ??
+      Promise.resolve([])
+    ).catch((error: unknown) => [
+      errorMessage(error, "Some links of the thread stayed on this machine."),
+    ]);
     emit({ phase: "done" });
-    return { status: "moved", result: created.result, notMarkedReason, warnings: created.warnings };
+    return {
+      status: "moved",
+      result: created.result,
+      notMarkedReason,
+      warnings: [...created.warnings, ...carriedOver],
+    };
   };
 
   const done = run().catch((error: unknown): ContinueElsewhereOutcome => {

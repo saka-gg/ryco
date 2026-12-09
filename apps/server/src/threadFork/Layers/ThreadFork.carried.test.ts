@@ -9,6 +9,7 @@ import path from "node:path";
 
 import {
   type CarriedThreadHistory,
+  type ChatAttachment,
   CommandId,
   CONTEXT_HANDOFF_ACTIVITY_KIND,
   MessageId,
@@ -23,6 +24,7 @@ import {
 import { readThreadForkedActivity } from "@ryco/shared/threadFork";
 import { Effect } from "effect";
 
+import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { GitWorkflowService } from "../../git/GitWorkflowService.ts";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -533,7 +535,12 @@ describe("ThreadFork carried with its workspace", () => {
   const workspaceRequest = (
     forkKey: string,
     commit: string,
-    options: { readonly bundle: boolean; readonly patch: boolean },
+    options: {
+      readonly bundle: boolean;
+      readonly patch: boolean;
+      readonly attachments?: string;
+      readonly history?: CarriedThreadHistory;
+    },
   ): ThreadForkCarriedRequest => ({
     forkKey,
     projectId,
@@ -547,10 +554,13 @@ describe("ThreadFork carried with its workspace", () => {
           commitsTransferId: options.bundle ? BUNDLE_ID : null,
           unpushedCommitCount: options.bundle ? 1 : 0,
           changesTransferId: options.patch ? PATCH_ID : null,
+          ...(options.attachments === undefined
+            ? {}
+            : { attachmentsTransferId: options.attachments }),
         },
       },
     },
-    history,
+    history: options.history ?? history,
   });
 
   it("starts a worktree at the unpushed commit with the changes uncommitted, in approval-required mode", async () => {
@@ -603,6 +613,127 @@ describe("ThreadFork carried with its workspace", () => {
       ),
     );
     expect(replay).toMatchObject({ threadId: forkThreadId, replayed: true });
+  });
+
+  it("carries the attachments and the thread's state with it, the queue held", async () => {
+    const ATTACHMENTS_ID = "8b4d3e5f-6a7b-4c8d-ae9f-0a1b2c3d4e5f";
+    const { root, b, featureCommit } = await machines();
+    // A's attachment store, packed as A's export packs it.
+    const store = path.join(root, "a-attachments");
+    await mkdir(store);
+    const imageId = "thread-on-a-1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+    const logId = "thread-on-a-2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e-txt";
+    await writeFile(path.join(store, `${imageId}.png`), "png bytes");
+    await writeFile(path.join(store, logId), "log bytes");
+    const archive = path.join(root, "thread-attachments.tar.gz");
+    const tar = await import("tar");
+    await tar.create({ gzip: true, file: archive, cwd: store, portable: true }, [
+      `${imageId}.png`,
+      logId,
+    ]);
+    const image = {
+      type: "image" as const,
+      id: imageId,
+      name: "screen.png",
+      mimeType: "image/png",
+      sizeBytes: 9,
+    };
+    const log = {
+      type: "file" as const,
+      id: logId,
+      name: "build.txt",
+      mimeType: "text/plain",
+      sizeBytes: 9,
+    };
+    const moved: CarriedThreadHistory = {
+      ...history,
+      messages: history.messages.map((message, index) =>
+        index === 0 ? { ...message, attachments: [image] } : message,
+      ),
+      state: {
+        goal: {
+          objective: "Ship the feature",
+          status: "active",
+          tokenBudget: 10_000,
+          tokensUsed: 2_000,
+          timeUsedSeconds: 60,
+          createdAt: historyAt(1),
+        },
+        snooze: { until: "2099-01-01T00:00:00.000Z", at: historyAt(14) },
+        settlement: { override: "active", settledAt: null },
+        manualPosition: 3,
+        followUpQueue: {
+          entries: [
+            {
+              text: "Then add a test",
+              model: { driver: ProviderDriverKind.make("claudeAgent"), model: "claude-fixture" },
+              interactionMode: "default",
+              attachments: [log],
+              createdAt: historyAt(15),
+            },
+          ],
+          hold: null,
+        },
+      },
+    };
+    const fake = transfers({ [ATTACHMENTS_ID]: archive });
+    const h = await harness(root, { projectTransfers: fake.shape });
+    await seedProject(h, { projectId, workspaceRoot: b });
+
+    const forkKey = "carried-workspace-state-0001";
+    await h.run(
+      h.forks.forkCarried(
+        workspaceRequest(forkKey, featureCommit, {
+          bundle: false,
+          patch: false,
+          attachments: ATTACHMENTS_ID,
+          history: moved,
+        }),
+      ),
+    );
+    const forkThreadId = threadForkIdentity(forkKey).forkThreadId;
+    const fork = await h.detail(forkThreadId);
+    // A moved thread keeps its title; its attachments are stored under ids of its own.
+    expect(fork?.title).toBe("Feature work");
+    const [carriedImage] = fork?.messages[0]?.attachments ?? [];
+    expect(carriedImage).toMatchObject({ type: "image", name: "screen.png" });
+    expect(carriedImage?.id).not.toBe(image.id);
+    const stored = async (attachment: ChatAttachment | undefined) =>
+      readFile(
+        resolveAttachmentPath({
+          attachmentsDir: h.config.attachmentsDir,
+          attachment: attachment!,
+        })!,
+        "utf8",
+      );
+    expect(await stored(carriedImage)).toBe("png bytes");
+
+    expect(fork?.goal).toMatchObject({
+      objective: "Ship the feature",
+      status: "active",
+      tokenBudget: 10_000,
+      tokensUsed: 2_000,
+      timeUsedSeconds: 60,
+    });
+    expect(fork?.snoozedUntil).toBe("2099-01-01T00:00:00.000Z");
+    expect(fork?.settledOverride).toBe("active");
+    expect(fork?.manualPosition).toBe(3);
+    // The queue arrives held, in approval-required mode, with this node's instance of its driver.
+    const queue = fork?.followUpQueue;
+    expect(queue?.hold).toMatchObject({ reason: "paused" });
+    expect(queue?.hold?.detail).toContain("Machine A");
+    expect(queue?.entries).toHaveLength(1);
+    const [entry] = queue?.entries ?? [];
+    expect(entry).toMatchObject({
+      text: "Then add a test",
+      modelSelection: { instanceId: "claudeAgent", model: "claude-fixture" },
+      runtimeMode: "approval-required",
+      status: "queued",
+      author: "user",
+    });
+    expect(entry?.attachments[0]?.id).not.toBe(logId);
+    expect(await stored(entry?.attachments[0])).toBe("log bytes");
+    expect(fake.releases).toEqual(fake.claims);
   });
 
   it("refuses changes that do not apply, recording nothing and leaving no worktree", async () => {

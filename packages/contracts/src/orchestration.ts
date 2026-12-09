@@ -3467,6 +3467,25 @@ const ThreadQueueHoldRecordCommand = Schema.Struct({
 });
 
 /**
+ * What a moved thread carries besides its history ("Continue on another computer"), published
+ * with it: the goal with what it used so far, the snooze, the user's settle or auto-settle opt-out,
+ * the Hidden shelf, the sidebar position and status override, and the follow-up queue (always
+ * held). Its times are the source's, clamped to this node's clock.
+ */
+export const ThreadForkCarriedPublicationState = Schema.Struct({
+  goal: Schema.optional(ThreadGoal),
+  snooze: Schema.optional(Schema.Struct({ snoozedUntil: IsoDateTime, snoozedAt: IsoDateTime })),
+  settlement: Schema.optional(
+    Schema.Struct({ override: ThreadSettlementOverride, settledAt: Schema.NullOr(IsoDateTime) }),
+  ),
+  hiddenAt: Schema.optional(IsoDateTime),
+  manualPosition: Schema.optional(Schema.Finite),
+  manualStatusBucket: Schema.optional(StatusBucket),
+  followUpQueue: Schema.optional(ThreadFollowUpQueue),
+});
+export type ThreadForkCarriedPublicationState = typeof ThreadForkCarriedPublicationState.Type;
+
+/**
  * Server-originated only (`threads.fork`). Publishes a fork atomically: optional new worktree
  * record, the thread with "forked" lineage, its inherited history (fresh ids, original order and
  * timestamps), the `thread.forked` provenance activity, and the worktree attachment.
@@ -3491,6 +3510,8 @@ const ThreadForkCreateCommand = Schema.Struct({
   proposedPlans: Schema.Array(OrchestrationProposedPlan).check(Schema.isMaxLength(200)),
   activities: Schema.Array(OrchestrationThreadActivity).check(Schema.isMaxLength(2000)),
   forked: ThreadForkedActivityPayload,
+  /** A moved thread's carried state (`forked.origin` set); absent for every other fork. */
+  carried: Schema.optional(ThreadForkCarriedPublicationState),
 });
 export type ThreadForkCreateCommand = typeof ThreadForkCreateCommand.Type;
 

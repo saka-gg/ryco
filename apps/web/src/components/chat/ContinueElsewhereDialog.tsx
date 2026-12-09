@@ -28,7 +28,9 @@ import {
   runCarriedFork,
 } from "@ryco/client-runtime/state/threads/carriedFork";
 import {
+  carryOverContinueElsewhere,
   CONTINUE_ELSEWHERE_COPY,
+  continueElsewhereSizeCheck,
   type ContinueElsewherePhase,
   type ContinueElsewhereProgress,
   type ContinueElsewhereRetry,
@@ -83,6 +85,14 @@ import { RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { providersOf, useCarriedForkCandidates } from "./carriedForkCandidates";
+import {
+  carryOverContinueElsewhereLocal,
+  continueElsewhereCarryOverPorts,
+  continueElsewhereEstimates,
+  continueElsewhereLoadedAttachmentBytes,
+  continueElsewhereRelayed,
+  continueElsewhereSourceLinks,
+} from "./continueElsewhereCarryOver";
 import {
   closeContinueElsewhereDialog,
   continueElsewhereSourceSupported,
@@ -204,6 +214,35 @@ function ContinueElsewhereBody(props: {
   const [retryTarget, setRetryTarget] = useState<ContinueElsewhereTarget | null>(null);
   const cancelRef = useRef<(() => void) | null>(null);
   const busy = phase !== "idle" && phase !== "failed" && phase !== "cancelled";
+
+  // Before confirming: would the move pass the Hub's cap? The checkout's export estimates and the
+  // loaded attachments, checked again with every attachment once the move reads the thread.
+  const pickedTarget = retryTarget ?? target;
+  const attachmentBytes = useStore(
+    useMemo(
+      () => (state: AppState) => continueElsewhereLoadedAttachmentBytes(state, threadRef),
+      [threadRef],
+    ),
+  );
+  const [tooLarge, setTooLarge] = useState<string | null>(null);
+  const checkoutPath = shell?.worktreePath ?? null;
+  useEffect(() => {
+    setTooLarge(null);
+    if (!project || !pickedTarget?.enabled) return;
+    if (!continueElsewhereRelayed(sourceEnvironmentId, pickedTarget.environmentId)) return;
+    let current = true;
+    void continueElsewhereEstimates({
+      environmentId: sourceEnvironmentId,
+      projectId: project.id,
+      checkoutPath,
+    }).then((estimates) => {
+      if (!current) return;
+      setTooLarge(continueElsewhereSizeCheck({ relayed: true, estimates, attachmentBytes }));
+    });
+    return () => {
+      current = false;
+    };
+  }, [attachmentBytes, checkoutPath, pickedTarget, project, sourceEnvironmentId]);
   const cancellable = phase === "reading" || phase === "packing" || phase === "uploading";
   useEffect(() => {
     onBusyChange(busy);
@@ -240,7 +279,8 @@ function ContinueElsewhereBody(props: {
 
   const submit = useEvent(async () => {
     const picked = retry !== null && retryTarget !== null ? retryTarget : target;
-    if (busy || blockedReason !== null || picked === null || !picked.enabled) return;
+    if (busy || blockedReason !== null || tooLarge !== null || picked === null || !picked.enabled)
+      return;
     if (picked.projectId === null || !project) return;
     setNotice(null);
     // The target connection the user picked under: if it changes before the request leaves,
@@ -259,6 +299,8 @@ function ContinueElsewhereBody(props: {
       readEnvironmentConnection(sourceEnvironmentId)?.knownEnvironment.label ?? "This machine";
     const io = createWebProjectCopyIo();
     const navigateAbort = new AbortController();
+    // Read before the move: the original's archive ends its watches.
+    const sourceLinks = continueElsewhereSourceLinks(useStore.getState(), threadRef);
     setPhase("reading");
     const run = startContinueElsewhere({
       source: {
@@ -281,11 +323,31 @@ function ContinueElsewhereBody(props: {
           signal,
           isCurrent: () => readEnvironmentApi(sourceEnvironmentId) === sourceApi,
         }),
-      model: (read) =>
-        carriedForkModel(
-          read.thread.modelSelection,
-          providersOf(readEnvironmentServerConfig(sourceEnvironmentId)),
-        ),
+      sourceProviders: () => providersOf(readEnvironmentServerConfig(sourceEnvironmentId)),
+      checkSize: async ({ attachmentBytes: bytes }) => {
+        if (!continueElsewhereRelayed(sourceEnvironmentId, picked.environmentId)) return null;
+        const estimates = await continueElsewhereEstimates({
+          environmentId: sourceEnvironmentId,
+          projectId: project.id,
+          checkoutPath: shell?.worktreePath ?? null,
+        });
+        return continueElsewhereSizeCheck({ relayed: true, estimates, attachmentBytes: bytes });
+      },
+      carryOver: async (result, context) => {
+        const targetRef = scopeThreadRef(picked.environmentId, result.threadId);
+        carryOverContinueElsewhereLocal({ source: threadRef, target: targetRef });
+        return carryOverContinueElsewhere({
+          result,
+          source: { threadId: threadRef.threadId },
+          target: { environmentId: picked.environmentId, label: picked.label },
+          ...sourceLinks,
+          sourceMarked: context.sourceMarked,
+          ports: continueElsewhereCarryOverPorts({
+            sourceEnvironmentId,
+            targetEnvironmentId: picked.environmentId,
+          }),
+        });
+      },
       forkCarried: async (input) => {
         const api = readCarriedForkApi(readEnvironmentApi(picked.environmentId));
         if (api === null) {
@@ -508,7 +570,17 @@ function ContinueElsewhereBody(props: {
           <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
             <p data-testid="continue-elsewhere-travels">{CONTINUE_ELSEWHERE_COPY.travels}</p>
             <p data-testid="continue-elsewhere-stays">{CONTINUE_ELSEWHERE_COPY.stays}</p>
+            <p data-testid="continue-elsewhere-not-moving">{CONTINUE_ELSEWHERE_COPY.notMoving}</p>
           </div>
+          {tooLarge !== null && !busy ? (
+            <div
+              role="status"
+              className="rounded-xl border border-warning/30 bg-warning/6 px-3 py-2.5 text-sm"
+              data-testid="continue-elsewhere-too-large"
+            >
+              {tooLarge}
+            </div>
+          ) : null}
           {busy ? (
             <div className="flex flex-col gap-1.5" data-testid="continue-elsewhere-progress">
               <div
@@ -557,7 +629,9 @@ function ContinueElsewhereBody(props: {
           type="submit"
           form={FORM_ID}
           data-testid="continue-elsewhere-submit"
-          disabled={busy || blockedReason !== null || (retryTarget ?? target) === null}
+          disabled={
+            busy || blockedReason !== null || tooLarge !== null || (retryTarget ?? target) === null
+          }
         >
           {busy ? (
             <>

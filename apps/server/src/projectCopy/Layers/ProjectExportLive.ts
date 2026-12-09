@@ -93,6 +93,7 @@ import {
   type ProjectCopyCallerChannel,
 } from "../callerChannel.ts";
 import { buildFolderArchive, type FolderScan, scanFolder } from "../exportFolder.ts";
+import { buildThreadAttachmentsArchive } from "../exportThreadAttachments.ts";
 import { sha256File } from "../fileSha256.ts";
 import { PROJECT_EXPORTS_DIRECTORY } from "../projectCopyStartup.ts";
 import { GitNetwork } from "../Services/GitNetwork.ts";
@@ -116,6 +117,7 @@ const ARTIFACT_FILE_NAMES: Record<ProjectExportArtifactKind, string> = {
   "changes-patch": "changes.patch",
   avatar: "avatar.png",
   "folder-archive": "folder.tar.gz",
+  "thread-attachments": "thread-attachments.tar.gz",
 };
 const PATCH_WORK_DIRECTORY = "patch-work";
 
@@ -596,6 +598,35 @@ export const makeProjectExport = Effect.fn("makeProjectExport")(function* (
           yield* io("Writing the avatar", () => fsp.writeFile(fileOf("avatar"), avatar.bytes));
           yield* collect("avatar", { built: true, skipped: [] });
         }
+      }
+      const threadAttachments = input.include.threadAttachments;
+      if (threadAttachments !== undefined) {
+        const thread = Option.getOrUndefined(
+          yield* projections
+            .getThreadDetailById(threadAttachments.threadId)
+            .pipe(
+              Effect.mapError(() =>
+                projectCopyError("internal", "The thread's attachments could not be read."),
+              ),
+            ),
+        );
+        // Only a live thread of this very project hands over its files.
+        if (
+          thread === undefined ||
+          thread.projectId !== input.projectId ||
+          thread.deletedAt !== null
+        ) {
+          return yield* projectCopyError("invalid", "Not a thread of this project.");
+        }
+        yield* collect(
+          "thread-attachments",
+          yield* buildThreadAttachmentsArchive({
+            attachmentsDir: config.attachmentsDir,
+            thread,
+            attachmentIds: threadAttachments.attachmentIds,
+            file: fileOf("thread-attachments"),
+          }),
+        );
       }
       return { source, artifacts, skipped } satisfies ExportBuild;
     });

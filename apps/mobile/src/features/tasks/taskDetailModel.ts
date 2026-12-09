@@ -96,7 +96,7 @@ export function taskLinkRows(
       detail: titled ?? describeTaskLink(link),
       target:
         link.kind === "thread"
-          ? readThread(link.threadId)
+          ? link.environmentId === undefined && readThread(link.threadId)
             ? { kind: "thread", threadId: link.threadId }
             : null
           : url
@@ -120,7 +120,9 @@ export function linkableTaskChats(
 ): ReadonlyArray<TaskThreadInfo> {
   const taken = new Set<string>([
     ...task.delegations.map((delegation) => delegation.threadId as string),
-    ...task.links.flatMap((link) => (link.kind === "thread" ? [link.threadId as string] : [])),
+    ...task.links.flatMap((link) =>
+      link.kind === "thread" && link.environmentId === undefined ? [link.threadId as string] : [],
+    ),
   ]);
   const candidates: TaskThreadInfo[] = [];
   for (const thread of threads) {

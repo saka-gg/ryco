@@ -2344,7 +2344,7 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
               readonly claimId: string;
               readonly transfers: ReadonlyArray<{
                 readonly transferId: string;
-                readonly purpose: "commits-bundle" | "changes-patch";
+                readonly purpose: "commits-bundle" | "changes-patch" | "thread-attachments";
               }>;
             }) =>
               projectTransfers.claimForImport({
@@ -2358,6 +2358,7 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
                   purpose: entry.purpose,
                 })),
               }),
+            attachmentsDir: config.attachmentsDir,
             releaseTransfers: (claimId: string) =>
               projectTransfers.releaseImport(
                 claimId as Parameters<typeof projectTransfers.releaseImport>[0],

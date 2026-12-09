@@ -44,6 +44,25 @@ export function aggregateLocalTaskStatus(
   return best;
 }
 
+/**
+ * A link to a chat on another machine than the task's: one that moved there ("Continue on
+ * another computer"). Its thread id means nothing on the task's node, so it is never resolved,
+ * mentioned or counted there.
+ */
+export function isForeignTaskThreadLink(link: LocalTaskLink): link is Extract<
+  LocalTaskLink,
+  { kind: "thread" }
+> & {
+  readonly environmentId: NonNullable<Extract<LocalTaskLink, { kind: "thread" }>["environmentId"]>;
+} {
+  return link.kind === "thread" && link.environmentId !== undefined;
+}
+
+/** The node-local chat a link names, or null (another kind, or a chat on another machine). */
+export function localTaskThreadId(link: LocalTaskLink): ThreadId | null {
+  return link.kind === "thread" && link.environmentId === undefined ? link.threadId : null;
+}
+
 const WORK_ITEM_PROVIDER_LABELS: Record<WorkItemProviderKind, string> = { jira: "Jira" };
 
 export interface TaskStartPromptInput {
@@ -80,6 +99,7 @@ function describeTaskLink(
     case "branch":
       return `Branch ${link.name}`;
     case "thread": {
+      if (isForeignTaskThreadLink(link)) return `Chat on ${link.machineLabel ?? "another machine"}`;
       // The mention token becomes one of the message's `threadReferences`,
       // so the node hands the agent an excerpt of that chat.
       const mention = isThreadMentionableId(link.threadId)

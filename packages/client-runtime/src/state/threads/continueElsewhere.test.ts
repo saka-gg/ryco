@@ -66,10 +66,14 @@ class FakeNode {
         await tick();
         this.calls.push("exportStart");
         this.exports.push(input);
-        const kinds = (["commits-bundle", "changes-patch"] as const).filter(
+        const kinds = (["commits-bundle", "changes-patch", "thread-attachments"] as const).filter(
           (kind) =>
             this.artifacts[kind] !== undefined &&
-            (kind === "commits-bundle" ? input.include.commits : input.include.workingTreeChanges),
+            (kind === "commits-bundle"
+              ? input.include.commits
+              : kind === "changes-patch"
+                ? input.include.workingTreeChanges
+                : input.include.threadAttachments !== undefined),
         );
         return {
           exportId: input.exportId,
@@ -112,7 +116,9 @@ class FakeNode {
             artifactId: `artifact-${kind}`,
             kind,
             byteLength: this.artifacts[kind]!.length,
-            sha256: kind === "commits-bundle" ? "1".repeat(64) : "2".repeat(64),
+            sha256: (kind === "commits-bundle" ? "1" : kind === "changes-patch" ? "2" : "3").repeat(
+              64,
+            ),
           })),
           skipped: [],
           expiresAt: "2026-12-09T12:00:00.000Z",
@@ -247,6 +253,12 @@ function move(
     readonly recordOnSource?: (command: ThreadContinuationRecordCommand) => Promise<void>;
     readonly retry?: ContinueElsewhereRetry | null;
     readonly machines?: ReturnType<typeof setup>;
+    readonly read?: CarriedForkSourceRead;
+    readonly checkSize?: (input: { readonly attachmentBytes: number }) => Promise<string | null>;
+    readonly carryOver?: (
+      result: ThreadForkResult,
+      context: { readonly sourceMarked: boolean },
+    ) => Promise<ReadonlyArray<string>>;
   } = {},
 ) {
   const machines = options.machines ?? setup();
@@ -264,8 +276,13 @@ function move(
     },
     target: { environmentId: TARGET, label: "Mac mini", projectId: targetProject },
     io: machines.io,
-    readSource: async () => read,
-    model: () => ({ driver: ProviderDriverKind.make("codex"), model: "gpt-fixture" }),
+    readSource: async () => options.read ?? read,
+    sourceProviders: () => [
+      { instanceId: "codex", driver: "codex" },
+      { instanceId: "claude-work", driver: "claude" },
+    ],
+    checkSize: options.checkSize,
+    carryOver: options.carryOver,
     forkCarried: async (input) => {
       sent.push(input);
       return options.forkCarried
@@ -429,6 +446,169 @@ describe("startContinueElsewhere", () => {
     });
     expect(m.sent).toEqual([]);
     expect(m.recorded).toEqual([]);
+  });
+
+  it("carries the attachments' files and the thread's state with the conversation", async () => {
+    const image = {
+      type: "image" as const,
+      id: "thread-on-laptop-img1",
+      name: "screen.png",
+      mimeType: "image/png",
+      sizeBytes: 1_000,
+    };
+    const file = {
+      type: "file" as const,
+      id: "thread-on-laptop-log2",
+      name: "build.log",
+      mimeType: "text/plain",
+      sizeBytes: 500,
+    };
+    const machines = setup();
+    machines.source.artifacts["thread-attachments"] = "tar bytes";
+    const sizes: number[] = [];
+    const m = move({
+      machines,
+      checkSize: async (input) => {
+        sizes.push(input.attachmentBytes);
+        return null;
+      },
+      read: {
+        ...read,
+        thread: {
+          ...read.thread,
+          goal: {
+            objective: "Ship the login fix",
+            status: "active",
+            tokenBudget: 50_000,
+            tokensUsed: 1_200,
+            timeUsedSeconds: 90,
+            createdAt: at(1),
+            updatedAt: at(2),
+          },
+          snoozedUntil: "2026-12-10T09:00:00.000Z",
+          snoozedAt: at(3),
+          settledOverride: "active",
+          settledAt: null,
+          hiddenAt: null,
+          manualPosition: 2.5,
+          manualStatusBucket: null,
+          followUpQueue: {
+            entries: [
+              {
+                messageId: "queued-1" as MessageId,
+                text: "Now add a test",
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("claude-work"),
+                  model: "claude-fixture",
+                },
+                runtimeMode: "full-access",
+                interactionMode: "default",
+                attachments: [file],
+                createdAt: at(6),
+                updatedAt: at(6),
+                revision: 1,
+                status: "queued",
+                author: "user",
+              },
+            ],
+            hold: {
+              reason: "limit",
+              detail: "Usage limit",
+              causeKeys: ["limit:codex"],
+              heldAt: at(7),
+            },
+          },
+        },
+        messages: read.messages.map((message) =>
+          message.id === "m1" ? { ...message, attachments: [image] } : message,
+        ),
+      },
+    });
+    expect(await m.run.done).toMatchObject({ status: "moved" });
+    expect(sizes).toEqual([1_500]);
+
+    // Only the thread's own attachments were packed, and their archive reached the target.
+    expect(m.source.exports[0]!.include.threadAttachments).toEqual({
+      threadId,
+      attachmentIds: [image.id, file.id],
+    });
+    const transfers = Array.from(m.target.transfers.entries());
+    const attachmentsTransfer = transfers.find(
+      ([, transfer]) => transfer.purpose === "thread-attachments",
+    );
+    expect(attachmentsTransfer?.[1].committed).toBe(true);
+
+    const [request] = m.sent;
+    expect(request!.destination).toMatchObject({
+      start: { workspace: { attachmentsTransferId: attachmentsTransfer![0] } },
+    });
+    expect(request!.history.messages[0]!.attachments).toEqual([image]);
+    expect(request!.history.state).toEqual({
+      goal: {
+        objective: "Ship the login fix",
+        status: "active",
+        tokenBudget: 50_000,
+        tokensUsed: 1_200,
+        timeUsedSeconds: 90,
+        createdAt: at(1),
+      },
+      snooze: { until: "2026-12-10T09:00:00.000Z", at: at(3) },
+      settlement: { override: "active", settledAt: null },
+      manualPosition: 2.5,
+      followUpQueue: {
+        // The follow-up keeps its own model by driver; a usage limit here is no hold there.
+        entries: [
+          {
+            text: "Now add a test",
+            model: { driver: "claude", model: "claude-fixture" },
+            interactionMode: "default",
+            attachments: [file],
+            createdAt: at(6),
+          },
+        ],
+        hold: null,
+      },
+    });
+  });
+
+  it("says a move is too large before anything is packed", async () => {
+    const m = move({ checkSize: async () => "Too large to send through the Hub (30 MB)." });
+    expect(await m.run.done).toMatchObject({
+      status: "failed",
+      message: "Too large to send through the Hub (30 MB).",
+      retry: null,
+    });
+    expect(m.source.exports).toEqual([]);
+    expect(m.sent).toEqual([]);
+  });
+
+  it("carries the thread's links over once the original is marked, and reports what stayed", async () => {
+    const contexts: boolean[] = [];
+    const m = move({
+      carryOver: async (result, context) => {
+        expect(result.threadId).toBe("thread-on-mini");
+        contexts.push(context.sourceMarked);
+        return ["Pull request #7 couldn't be linked on Mac mini (offline)."];
+      },
+    });
+    const outcome = await m.run.done;
+    expect(outcome).toMatchObject({
+      status: "moved",
+      warnings: ["Pull request #7 couldn't be linked on Mac mini (offline)."],
+    });
+    expect(contexts).toEqual([true]);
+
+    const unmarked = move({
+      recordOnSource: async () => {
+        throw new Error("refused");
+      },
+      carryOver: async (_result, context) => {
+        contexts.push(context.sourceMarked);
+        return [];
+      },
+    });
+    await unmarked.run.done;
+    expect(contexts).toEqual([true, false]);
   });
 
   it("can be cancelled before the request goes out", async () => {
