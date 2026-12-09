@@ -238,6 +238,12 @@ export const ThreadForkOrigin = Schema.Struct({
   /** The source thread's id on its own node. Never an id of this node. */
   sourceThreadId: ThreadId,
   sourceThreadTitle: TrimmedNonEmptyString,
+  /**
+   * This machine's name as the moving client showed it, set only on a move ("Continue on another
+   * computer"), so its divider reads "Moved from <source> to <this machine>". Absent on a
+   * conversation-only fork, or when the client did not name it.
+   */
+  targetMachineLabel: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type ThreadForkOrigin = typeof ThreadForkOrigin.Type;
 

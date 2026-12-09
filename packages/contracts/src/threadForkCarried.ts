@@ -68,6 +68,8 @@ export const CarriedThreadSource = Schema.Struct({
   threadTitle: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   threadId: ThreadId.check(Schema.isMaxLength(128)),
   environmentId: EnvironmentId.check(Schema.isMaxLength(128)),
+  /** The machine it moves to, as the client names it (the destination's divider). Optional. */
+  targetMachineLabel: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
 });
 export type CarriedThreadSource = typeof CarriedThreadSource.Type;
 

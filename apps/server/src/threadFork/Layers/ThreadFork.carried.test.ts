@@ -108,6 +108,7 @@ const history: CarriedThreadHistory = {
     threadTitle: "Feature work",
     threadId: "thread-on-a" as CarriedThreadHistory["source"]["threadId"],
     environmentId: "environment-a" as CarriedThreadHistory["source"]["environmentId"],
+    targetMachineLabel: "Machine B",
   },
   messages: [
     { role: "user", text: "Start the feature", createdAt: historyAt(0), turnId: turn(1) },
@@ -198,6 +199,10 @@ describe("ThreadFork carried from another machine", () => {
       checkout: { kind: "new-worktree", baseRef: "origin/feature" },
       origin: { kind: "other-machine", machineLabel: "Machine A", sourceThreadId: "thread-on-a" },
     });
+    // A conversation-only fork is no move: it never names a destination, whatever was sent.
+    expect(
+      provenance === undefined ? null : readThreadForkedActivity(provenance)?.origin,
+    ).not.toHaveProperty("targetMachineLabel");
 
     // The first send hands the carried conversation to a fresh session as a fork handoff.
     const firstMessageId = MessageId.make("carried-first-own-message");
@@ -834,6 +839,13 @@ describe("ThreadFork carried with its workspace", () => {
     expect(arriving?.worktreePath).toBeNull();
     expect(threadFilesArriving(arriving?.activities ?? [])).toEqual({ machineLabel: "Machine A" });
     expect(forkWorktrees(b)).toHaveLength(0);
+    // A move's divider names both machines.
+    const provenance = arriving?.activities.find(
+      (activity) => activity.kind === THREAD_FORKED_ACTIVITY_KIND,
+    );
+    expect(
+      provenance === undefined ? null : readThreadForkedActivity(provenance)?.origin,
+    ).toMatchObject({ machineLabel: "Machine A", targetMachineLabel: "Machine B" });
 
     // Nothing runs before the files are here: not a turn, not in B's own checkout.
     const turn = (commandId: string) =>

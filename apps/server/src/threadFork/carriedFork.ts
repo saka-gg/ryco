@@ -1224,6 +1224,11 @@ const recordCarriedFork = (
       sourceEnvironmentId: history.source.environmentId,
       sourceThreadId: history.source.threadId,
       sourceThreadTitle: history.source.threadTitle,
+      // Only a move names where it went: its divider reads "Moved from A to B". A conversation-only
+      // fork (no workspace) stays "Forked from" whatever the client sent.
+      ...(history.source.targetMachineLabel && (request.workspace !== null || request.arriving)
+        ? { targetMachineLabel: history.source.targetMachineLabel }
+        : {}),
     };
     const destination: ThreadForkDestination =
       prepared.kind === "new-worktree"

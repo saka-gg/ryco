@@ -3,7 +3,7 @@ import {
   forkOriginAccessibleLabel,
   type ForkOriginTimelineEntry,
 } from "@ryco/client-runtime/state/session";
-import { MessageId, ThreadId, TurnId, WorktreeId } from "@ryco/contracts";
+import { EnvironmentId, MessageId, ThreadId, TurnId, WorktreeId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildForkOriginRowModel } from "./forkOriginRowModel";
@@ -49,6 +49,23 @@ describe("buildForkOriginRowModel", () => {
     expect(model.accessibilityLabel).toBe(
       `${forkOriginAccessibleLabel(marker())}. The original thread is no longer available`,
     );
+  });
+
+  it("names both machines for a moved thread, without linking or calling the original gone", () => {
+    const moved = marker({
+      origin: {
+        kind: "other-machine",
+        machineLabel: "Laptop",
+        sourceEnvironmentId: EnvironmentId.make("env-laptop"),
+        sourceThreadId: ThreadId.make("original-thread"),
+        sourceThreadTitle: "Refactor the parser",
+        targetMachineLabel: "Mac mini",
+      },
+    });
+    const model = buildForkOriginRowModel({ marker: moved, source: "missing" });
+    expect(model.headline).toBe("Moved from Laptop to Mac mini: “Refactor the parser”");
+    expect(model.sourceThreadId).toBeNull();
+    expect(model.sourceUnavailable).toBeNull();
   });
 
   it("claims nothing about the source before the shell snapshot arrived", () => {

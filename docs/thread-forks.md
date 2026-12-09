@@ -298,9 +298,12 @@ The other node:
   otherwise the first one by id) with the original's model name, access mode and interaction mode,
   and refuses when it has no enabled instance of that kind;
 - continues by [context handoff](context-handoffs.md#forks): your first message there starts a fresh
-  session that receives the carried conversation, built on that node. The divider says the thread
-  was forked from the original's title on the original's machine; older apps show a plain divider
-  whose link says the original is not available.
+  session that receives the carried conversation, built on that node. The divider reads **Forked from “<title>”**, or
+  for a [move](#continue-on-another-computer) **Moved from Laptop to Mac mini: “<title>”** (the
+  destination's name is the one the moving app showed; the node records it only on a move). It
+  links to the original on its own machine when your app is connected to it, and never calls the
+  original gone from here: this node can't tell. Older apps show a plain divider whose link says
+  the original is not available.
 
 Where the fork works on the other node:
 
@@ -331,8 +334,8 @@ the original's machine arrives as completed.
 
 ## Continue on another computer
 
-**Continue on another computer…** in a thread's menu moves the thread, with its work, to another of
-your machines. It continues there in a new worktree; the original here is archived. Unlike
+**Continue on another computer…** in a thread's menu (or the command palette, for the thread you
+are viewing) moves the thread, with its work, to another of your machines. It continues there in a new worktree; the original here is archived. Unlike
 [Continue on another machine](#continue-on-another-machine), the work moves too: the commits the
 thread's checkout has that its `origin` lacks, and its uncommitted changes (staged, unstaged and
 untracked files that git does not ignore).
@@ -340,7 +343,7 @@ untracked files that git does not ignore).
 The menu offers it for a thread of a project whose machine supports it, and only while the thread is
 at rest, by the rule **Move to project** uses: no turn starting or running, no approval or question
 waiting, no queued turn, no context handoff or checkpoint revert in progress, no background work.
-Otherwise the entry is disabled and says why. The dialog lists every other connected machine; one
+Otherwise the entry is disabled and says why (the palette entry opens the dialog, which says it). The dialog lists every other connected machine; one
 that cannot take the thread is listed disabled, with the reason: not connected, a Ryco that does not
 support it, no enabled provider of the thread's kind, no copy of the project (with **Copy project
 there…**, which opens the project copy dialog for that machine), or two copies of it.
@@ -416,28 +419,29 @@ dialog also says what does not move.
 
 What travels, and what stays with the original:
 
-| Per-thread state                                                                                                           | Travels                                                                                           |
-| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Messages (user and assistant text) up to the newest finished reply, proposed plans, which turns failed or were interrupted | Yes                                                                                               |
-| A prompt after the newest finished reply (its turn never replied)                                                          | No                                                                                                |
-| Title, model (by provider kind), interaction mode, token mode                                                              | Yes                                                                                               |
-| Access mode                                                                                                                | No: the moved thread starts in approval-required mode                                             |
-| Unpushed commits, uncommitted changes                                                                                      | Yes, uncommitted, with staged and unstaged changes kept apart (a file only staged arrives staged) |
-| Branch                                                                                                                     | Named in the marker; the new worktree gets its own branch, as every fork does                     |
-| Tool activity, reasoning, checkpoints, the provider's own session                                                          | No                                                                                                |
-| Attachments (images and files on messages and queued follow-ups), agent pages and handed-over artifacts                    | Yes, stored under the moved thread's ids                                                          |
-| Queued follow-ups                                                                                                          | Yes, held until you resume them, in approval-required mode                                        |
-| Composer draft                                                                                                             | Yes, in the browser that moved it (drafts live in each browser, not on the machine)               |
-| Persistent goal                                                                                                            | Yes, with the time and tokens used                                                                |
-| Auto-settle opt-out, your settle, snooze, Hidden shelf, sidebar status and position                                        | Yes (a snooze already over is dropped)                                                            |
-| Usage limit                                                                                                                | No: it is this machine's account                                                                  |
-| Pin                                                                                                                        | Yes, in the browser that moved it (pins live in each browser)                                     |
-| Manual-rename flag                                                                                                         | Nothing to carry: titles are not renamed automatically once a thread has replies                  |
-| Linked pull requests and their watches                                                                                     | Yes: linked to the new workspace and watched from the moved thread with the same choices          |
-| Command watches                                                                                                            | No: they run commands on this machine; the original's end when it is archived                     |
-| Linked Tasks                                                                                                               | Yes: this machine's Tasks that link or started the thread link the moved thread                   |
-| Delegated child threads                                                                                                    | No: they stay on this machine                                                                     |
-| Files ignored by git, submodules, Git LFS objects                                                                          | No, as for a project copy                                                                         |
+| Per-thread state                                                                                                           | Travels                                                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Messages (user and assistant text) up to the newest finished reply, proposed plans, which turns failed or were interrupted | Yes                                                                                                                       |
+| A prompt after the newest finished reply (its turn never replied)                                                          | No                                                                                                                        |
+| Title, model (by provider kind), interaction mode, token mode                                                              | Yes                                                                                                                       |
+| Access mode                                                                                                                | No: the moved thread starts in approval-required mode                                                                     |
+| Unpushed commits, uncommitted changes                                                                                      | Yes, uncommitted, with staged and unstaged changes kept apart (a file only staged arrives staged)                         |
+| Branch                                                                                                                     | Named in the marker; the new worktree gets its own branch, as every fork does                                             |
+| Tool activity, reasoning, checkpoints, the provider's own session                                                          | No                                                                                                                        |
+| Attachments (images and files on messages and queued follow-ups), agent pages and handed-over artifacts                    | Yes, stored under the moved thread's ids                                                                                  |
+| Queued follow-ups                                                                                                          | Yes, held until you resume them, in approval-required mode                                                                |
+| Composer draft                                                                                                             | Yes, in the browser that moved it (drafts live in each browser, not on the machine)                                       |
+| Persistent goal                                                                                                            | Yes, with the time and tokens used                                                                                        |
+| Auto-settle opt-out, your settle, snooze, Hidden shelf, sidebar status and position                                        | Yes (a snooze already over is dropped)                                                                                    |
+| Usage limit                                                                                                                | No: it is this machine's account                                                                                          |
+| Pin                                                                                                                        | Yes, in the browser that moved it (pins live in each browser)                                                             |
+| Manual-rename flag                                                                                                         | Nothing to carry: titles are not renamed automatically once a thread has replies                                          |
+| Linked pull requests and their watches                                                                                     | Yes: linked to the new workspace and watched from the moved thread with the same choices                                  |
+| Command watches                                                                                                            | No: they run commands on this machine; the original's end when it is archived                                             |
+| Linked Tasks                                                                                                               | Yes: this machine's Tasks that link or started the thread link the moved thread                                           |
+| Delegated child threads                                                                                                    | No: they stay on this machine                                                                                             |
+| Files ignored by git, submodules, Git LFS objects                                                                          | No, as for a project copy                                                                                                 |
+| The original thread                                                                                                        | Stays here, archived and marked **Moved to <machine>**; the moved thread's divider reads **Moved from <here> to <there>** |
 
 Limits: the thread must belong to a project with Git on both machines, with exactly one copy of the
 project on the other machine; a chat without a project cannot move. A checkout with merge conflicts

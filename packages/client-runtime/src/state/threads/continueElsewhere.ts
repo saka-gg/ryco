@@ -527,6 +527,8 @@ export function continueElsewhereSizeCheck(input: {
 export function buildContinueElsewhereHistory(input: {
   readonly read: CarriedForkSourceRead;
   readonly source: StartContinueElsewhereInput["source"];
+  /** The machine it moves to, named on its divider there. */
+  readonly targetLabel?: string;
   readonly model: CarriedThreadHistory["model"];
   readonly state: CarriedThreadState | undefined;
 }):
@@ -553,6 +555,7 @@ export function buildContinueElsewhereHistory(input: {
       threadTitle: read.thread.title,
       threadId: input.source.threadId,
       environmentId: input.source.environmentId,
+      targetMachineLabel: input.targetLabel,
     }),
     model: input.model,
     // The brief: a moved thread starts asking before it acts (the target enforces it too).
@@ -863,7 +866,13 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
           sourceProviders,
           now: input.now(),
         });
-        const built = buildContinueElsewhereHistory({ read, source, model, state });
+        const built = buildContinueElsewhereHistory({
+          read,
+          source,
+          targetLabel: target.label,
+          model,
+          state,
+        });
         if (!built.ok) throw new MoveFailure(built.message, null, null);
         history = built.history;
       }

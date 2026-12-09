@@ -386,12 +386,16 @@ export function carriedForkSource(input: {
   readonly threadTitle: string;
   readonly threadId: ThreadId;
   readonly environmentId: EnvironmentId;
+  /** The machine it moves to; omitted when unnamed. */
+  readonly targetMachineLabel?: string | null | undefined;
 }): CarriedThreadSource {
+  const target = input.targetMachineLabel?.trim().slice(0, 120).trim();
   return {
     machineLabel: boundedLabel(input.machineLabel ?? "", 120, "Another machine"),
     threadTitle: boundedLabel(input.threadTitle, 200, "Untitled"),
     threadId: input.threadId,
     environmentId: input.environmentId,
+    ...(target ? { targetMachineLabel: target } : {}),
   };
 }
 
