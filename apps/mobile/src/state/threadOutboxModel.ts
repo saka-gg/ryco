@@ -57,17 +57,6 @@ export interface ThreadSettingsSnapshot {
   readonly interactionMode: ProviderInteractionMode;
 }
 
-export function resolveQueuedThreadSettings(
-  message: QueuedThreadMessage,
-  thread: ThreadSettingsSnapshot,
-): ThreadSettingsSnapshot {
-  return {
-    modelSelection: message.modelSelection ?? thread.modelSelection,
-    runtimeMode: message.runtimeMode ?? thread.runtimeMode,
-    interactionMode: message.interactionMode ?? thread.interactionMode,
-  };
-}
-
 export function modelSelectionsEqual(left: ModelSelection, right: ModelSelection): boolean {
   return (
     left.instanceId === right.instanceId &&

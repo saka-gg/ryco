@@ -1,26 +1,10 @@
 import type { ComponentProps, ReactNode } from "react";
-import { useCallback, useMemo, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  View,
-  useColorScheme,
-  type LayoutChangeEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
+import { Pressable, View, useColorScheme, type StyleProp, type ViewStyle } from "react-native";
 
 import { useThemeColor } from "../lib/useThemeColor";
 import { cn } from "../lib/cn";
 import { AppText as Text } from "./AppText";
 import { SymbolView } from "./AppSymbol";
-
-export const COMPOSER_TOOLBAR_CONTROL_HEIGHT = 44;
-export const COMPOSER_TOOLBAR_GAP = 8;
-export const COMPOSER_TOOLBAR_FADE_WIDTH = 18;
-const COMPOSER_TOOLBAR_SCROLL_EPSILON = 4;
 
 export function ComposerToolbarRow(props: {
   readonly children: ReactNode;
@@ -42,95 +26,6 @@ export function ComposerToolbarRow(props: {
       ]}
     >
       {props.children}
-    </View>
-  );
-}
-
-export function ComposerToolbarScroller(props: {
-  readonly children: ReactNode;
-  readonly fadeOpaque: string;
-  readonly fadeTransparent: string;
-  readonly contentPaddingRight?: number;
-}) {
-  const [metrics, setMetrics] = useState({
-    contentWidth: 0,
-    offsetX: 0,
-    viewportWidth: 0,
-  });
-
-  const scrollEdges = useMemo(() => {
-    const maxOffset = Math.max(0, metrics.contentWidth - metrics.viewportWidth);
-    return {
-      showLeftFade: metrics.offsetX > COMPOSER_TOOLBAR_SCROLL_EPSILON,
-      showRightFade: metrics.offsetX < maxOffset - COMPOSER_TOOLBAR_SCROLL_EPSILON,
-    };
-  }, [metrics]);
-
-  const handleLayout = useCallback((event: LayoutChangeEvent) => {
-    const viewportWidth = event.nativeEvent.layout.width;
-    setMetrics((current) =>
-      current.viewportWidth === viewportWidth ? current : { ...current, viewportWidth },
-    );
-  }, []);
-
-  const handleContentSizeChange = useCallback((contentWidth: number) => {
-    setMetrics((current) =>
-      current.contentWidth === contentWidth ? current : { ...current, contentWidth },
-    );
-  }, []);
-
-  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const offsetX = event.nativeEvent.contentOffset.x;
-    setMetrics((current) =>
-      Math.abs(current.offsetX - offsetX) < 1 ? current : { ...current, offsetX },
-    );
-  }, []);
-
-  return (
-    <View className="relative min-w-0 flex-1">
-      <ScrollView
-        horizontal
-        keyboardShouldPersistTaps="always"
-        onContentSizeChange={handleContentSizeChange}
-        onLayout={handleLayout}
-        onScroll={handleScroll}
-        scrollEventThrottle={16}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{
-          alignItems: "center",
-          gap: COMPOSER_TOOLBAR_GAP,
-          paddingLeft: 0,
-          paddingRight: props.contentPaddingRight ?? 1,
-        }}
-      >
-        {props.children}
-      </ScrollView>
-      {scrollEdges.showLeftFade ? (
-        <View
-          pointerEvents="none"
-          style={{
-            bottom: 0,
-            experimental_backgroundImage: `linear-gradient(to right, ${props.fadeOpaque} 0%, ${props.fadeTransparent} 100%)`,
-            left: 0,
-            position: "absolute",
-            top: 0,
-            width: COMPOSER_TOOLBAR_FADE_WIDTH,
-          }}
-        />
-      ) : null}
-      {scrollEdges.showRightFade ? (
-        <View
-          pointerEvents="none"
-          style={{
-            bottom: 0,
-            experimental_backgroundImage: `linear-gradient(to right, ${props.fadeTransparent} 0%, ${props.fadeOpaque} 100%)`,
-            position: "absolute",
-            right: 0,
-            top: 0,
-            width: COMPOSER_TOOLBAR_FADE_WIDTH,
-          }}
-        />
-      ) : null}
     </View>
   );
 }
@@ -268,5 +163,3 @@ export function ComposerToolbarButton(props: {
     </Pressable>
   );
 }
-
-export const ComposerToolbarTrigger = ComposerToolbarButton;
