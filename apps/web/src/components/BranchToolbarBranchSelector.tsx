@@ -258,7 +258,13 @@ export function BranchToolbarBranchSelector({
     environmentId,
     cwd: branchCwd,
     query: deferredTrimmedBranchQuery,
+    // Closed, the toolbar reads the page prefetched above (the current branch while status
+    // loads); the list is kept fresh only while the menu shows it, which refetches on opening.
+    live: isBranchMenuOpen,
   });
+  // Only an open menu loads the list; closed, an unfinished (or failed) prefetch must not lock
+  // the trigger, since opening the menu is what loads it.
+  const isBranchListLoading = isBranchMenuOpen && isBranchesSearchPending && refs.length === 0;
   const currentGitBranch =
     branchStatusQuery.data?.refName ?? refs.find((refName) => refName.current)?.name ?? null;
   const sourceControlPresentation = useMemo(
@@ -744,7 +750,7 @@ export function BranchToolbarBranchSelector({
           <ComboboxTrigger
             render={<Button variant="ghost" size="sm" />}
             className="h-full min-w-0 flex-1 justify-start gap-1.5 rounded-none border-0 bg-transparent pr-2.5 pl-0 text-[11.5px] font-semibold text-foreground shadow-none before:shadow-none hover:bg-accent"
-            disabled={(isBranchesSearchPending && refs.length === 0) || isBranchActionPending}
+            disabled={isBranchListLoading || isBranchActionPending}
           >
             <span className="min-w-0 flex-1 truncate text-left font-mono">{triggerLabel}</span>
             {/* Ahead/behind come from the current checkout, so only show them when
@@ -774,7 +780,7 @@ export function BranchToolbarBranchSelector({
         <ComboboxTrigger
           render={<Button variant="ghost" size="xs" />}
           className={cn("min-w-0 text-muted-foreground/70 hover:text-foreground/80", className)}
-          disabled={(isBranchesSearchPending && refs.length === 0) || isBranchActionPending}
+          disabled={isBranchListLoading || isBranchActionPending}
         >
           <span className="min-w-0 max-w-[240px] truncate">{triggerLabel}</span>
           <ChevronDownIcon className="shrink-0" />

@@ -40,6 +40,11 @@ export interface UseGitBranchesTarget {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly query: string;
+  /**
+   * Whether to keep the list fresh (poll, refetch on focus and git changes); default true. False
+   * only reads what an earlier read or prefetch left, for a list that is not on screen.
+   */
+  readonly live?: boolean;
 }
 
 export interface UseGitBranchesResult {
@@ -55,9 +60,13 @@ export interface UseGitBranchesResult {
 
 export function useGitBranches(target: UseGitBranchesTarget): UseGitBranchesResult {
   const { environmentId, cwd, query } = target;
+  const live = target.live ?? true;
   const targetKey = getBranchesTargetKey({ environmentId, cwd, query });
 
-  useEffect(() => watchBranches({ environmentId, cwd, query }), [environmentId, cwd, query]);
+  useEffect(
+    () => (live ? watchBranches({ environmentId, cwd, query }) : undefined),
+    [environmentId, cwd, query, live],
+  );
 
   const state = useAtomValue(getBranchesAtom(targetKey));
   const refs = useMemo(() => flattenBranchRefs(state.pages), [state.pages]);
