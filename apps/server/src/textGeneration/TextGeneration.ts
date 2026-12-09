@@ -21,6 +21,7 @@ export type TextGenerationProvider =
   | "grok"
   | "antigravity"
   | "devin"
+  | "pi"
   | "opencode";
 
 export interface SideQuestionInput {

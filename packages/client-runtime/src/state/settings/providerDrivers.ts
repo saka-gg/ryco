@@ -9,6 +9,7 @@ import {
   DevinSettings,
   GrokSettings,
   OpenCodeSettings,
+  PiSettings,
 } from "@ryco/contracts/settings";
 import type * as Schema from "effect/Schema";
 
@@ -68,6 +69,12 @@ export const PROVIDER_DRIVER_DEFINITIONS: readonly ProviderDriverDefinition[] = 
     label: "Devin",
     badgeLabel: "Early Access",
     settingsSchema: DevinSettings,
+  },
+  {
+    value: ProviderDriverKind.make("pi"),
+    label: "Pi",
+    badgeLabel: "Early Access",
+    settingsSchema: PiSettings,
   },
   {
     value: ProviderDriverKind.make("opencode"),

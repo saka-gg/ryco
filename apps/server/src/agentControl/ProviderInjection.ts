@@ -99,6 +99,14 @@ export const AGENT_CONTROL_PROVIDER_SUPPORT = {
     credentialIsolation: "unavailable",
     reason: "The Grok runtime does not expose a per-session MCP configuration surface.",
   }),
+  pi: unsupported({
+    http: "unsupported",
+    stdio: "unsupported",
+    configurationScope: "unknown",
+    credentialIsolation: "unavailable",
+    reason:
+      "Pi's MCP servers come from user and project mcp.json files, which take precedence over a server an extension registers, and an extension's credential reaches every command Pi runs; no audited per-session boundary yet.",
+  }),
 } as const satisfies Record<string, AgentControlProviderSupport>;
 
 export const agentControlSupportForDriver = (

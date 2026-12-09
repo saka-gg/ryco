@@ -1,5 +1,5 @@
 import { useColorScheme } from "react-native";
-import { Path, Svg } from "react-native-svg";
+import { Path, Rect, Svg } from "react-native-svg";
 
 // Provider brand marks. Every path is byte-identical to apps/web's Icons.tsx,
 // and the driver-id mapping is copied from its `PROVIDER_ICON_BY_PROVIDER`.
@@ -80,6 +80,20 @@ export function ProviderIcon(props: ProviderIconProps) {
             fill={mono}
             d="M7.62249 16.7237C4.83113 14.0422 5.3124 9.89222 7.69417 7.49905C9.45541 5.72786 12.341 5.00497 14.86 6.06768L17.5653 4.81138C17.0779 4.45714 16.4533 4.07613 15.7365 3.80839C12.4966 2.46764 8.6178 3.13492 5.98413 5.78141C3.45081 8.32904 2.65415 12.2463 4.02219 15.5889C5.04412 18.0871 3.36889 19.8541 1.68137 21.6377C1.08337 22.2699 0.483318 22.9022 0 23.5716L7.62045 16.7257"
           />
+        </Svg>
+      );
+
+    case "pi":
+      // The web's Pi mark: a black rounded square with the white pixel π.
+      return (
+        <Svg width={size} height={size} viewBox="0 0 800 800" fill="none">
+          <Rect width={800} height={800} rx={160} fill="#000" />
+          <Path
+            fill="#fff"
+            fillRule="evenodd"
+            d="M165.29 165.29H517.36V400H400V517.36H282.65V634.72H165.29ZM282.65 282.65V400H400V282.65Z"
+          />
+          <Path fill="#fff" d="M517.36 400H634.72V634.72H517.36Z" />
         </Svg>
       );
 
