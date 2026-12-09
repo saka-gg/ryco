@@ -8,13 +8,9 @@ import type {
 } from "@ryco/contracts";
 import { inferEnvironmentMachineKind } from "@ryco/shared/environmentIcon";
 
-import type {
-  NodeCatalogEntry,
-  NodePresence,
-  NodeProjectCopySupport,
-  NodeTransport,
-} from "../nodes/types.js";
+import type { NodeCatalogEntry, NodeProjectCopySupport, NodeTransport } from "../nodes/types.js";
 import { nodeProjectCopySupport, reconcileWorkspaceMachine } from "./machineCatalog.js";
+import { nodePresenceOf } from "./nodePresence.js";
 import type { WorkspaceMachineAccessReason, WorkspaceMachineCatalogEntry } from "./types.js";
 
 /**
@@ -157,12 +153,6 @@ export function nodeMutateBlockedReason(input: {
   return `${label} is not available right now`;
 }
 
-function presenceFor(facts: NodeFacts): NodePresence {
-  if (facts.connectionState === "connected") return "online";
-  if (facts.connectionState === "connecting") return "connecting";
-  return facts.online ? "online" : "offline";
-}
-
 function knownOs(os: string | null | undefined): string | null {
   return os && os !== "unknown" ? os : null;
 }
@@ -200,7 +190,7 @@ function toEntry(
     label: facts.label,
     isPrimary: facts.environmentId === primaryEnvironmentId,
     isThisDevice: facts.environmentId === input.thisDeviceEnvironmentId,
-    presence: presenceFor(facts),
+    presence: nodePresenceOf(facts),
     platformOs,
     iconKind: live?.iconKind ?? inferEnvironmentMachineKind(platformOs ?? undefined, facts.label),
     canMutate: facts.canMutate,

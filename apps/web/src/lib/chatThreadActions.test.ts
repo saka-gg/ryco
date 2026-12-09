@@ -165,4 +165,28 @@ describe("chatThreadActions", () => {
     );
     expect(handleNewChat).not.toHaveBeenCalled();
   });
+  it("starts in the default project when the active thread's node is offline", async () => {
+    const handleNewThread = vi.fn<ChatThreadActionContext["handleNewThread"]>(async () => {});
+    const offlineEnvironmentId = EnvironmentId.make("environment-offline");
+
+    const didStart = await startNewThreadFromContext(
+      createContext({
+        activeThread: {
+          environmentId: offlineEnvironmentId,
+          projectId: PROJECT_ID,
+          branch: "feature/offline",
+          worktreePath: "/tmp/offline-worktree",
+        },
+        activeContextOffline: true,
+        handleNewThread,
+      }),
+    );
+
+    expect(didStart).toBe(true);
+    // Neither the offline project nor its branch and worktree carry over.
+    expect(handleNewThread).toHaveBeenCalledWith(
+      scopeProjectRef(ENVIRONMENT_ID, FALLBACK_PROJECT_ID),
+      {},
+    );
+  });
 });

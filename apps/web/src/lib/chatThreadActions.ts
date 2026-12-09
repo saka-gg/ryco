@@ -38,16 +38,28 @@ export interface ChatThreadActionContext {
    * the same chat folder.
    */
   readonly activeContextIsChat?: boolean;
+  /**
+   * The active thread or draft is on a node that is offline. Nothing can start
+   * there, so "new thread" goes to the default project instead of failing on
+   * the active one every time.
+   */
+  readonly activeContextOffline?: boolean;
   /** Where a new "No project" chat starts; null/absent when chats are unavailable. */
   readonly chatTarget?: { readonly environmentId: EnvironmentId } | null;
   readonly handleNewChat?: (environmentId: EnvironmentId) => Promise<void>;
 }
 
+/** Whether the active thread or draft is where a new thread starts, with its branch and worktree. */
+function startsFromActiveContext(context: ChatThreadActionContext): boolean {
+  // A chat's project is never a "new thread" target, nor is a node that is
+  // offline; both fall back to the default.
+  return !context.activeContextIsChat && !context.activeContextOffline;
+}
+
 export function resolveThreadActionProjectRef(
   context: ChatThreadActionContext,
 ): ScopedProjectRef | null {
-  // A chat's project is never a "new thread" target; fall back to the default.
-  if (!context.activeContextIsChat) {
+  if (startsFromActiveContext(context)) {
     if (context.activeThread) {
       return scopeProjectRef(context.activeThread.environmentId, context.activeThread.projectId);
     }
@@ -83,7 +95,7 @@ export async function startNewThreadInProjectFromContext(
 ): Promise<void> {
   await context.handleNewThread(
     projectRef,
-    !context.activeContextIsChat && (context.activeThread || context.activeDraftThread)
+    startsFromActiveContext(context) && (context.activeThread || context.activeDraftThread)
       ? buildContextualThreadOptions(context)
       : buildDefaultThreadOptions(),
   );
