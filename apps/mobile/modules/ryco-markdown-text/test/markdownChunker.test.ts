@@ -1,9 +1,12 @@
 import type { MarkdownNode } from "react-native-nitro-markdown/headless";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  clearRenderedMarkdownChunksForTests,
   createIncrementalMarkdownParser,
   createMarkdownChunker,
+  readRenderedMarkdownChunks,
+  rememberRenderedMarkdownChunks,
   type MarkdownChunk,
 } from "../src/markdownChunker";
 
@@ -156,5 +159,31 @@ describe("createMarkdownChunker", () => {
     const versions = streamed(text, 24).length;
     // About one chunk per delta (the growing one) plus one per finished block.
     expect(rerenderedChunks).toBeLessThan(versions + 60);
+  });
+});
+
+describe("rendered markdown chunks", () => {
+  beforeEach(() => {
+    clearRenderedMarkdownChunksForTests();
+  });
+
+  it("keeps one entry per view however often its text changes", () => {
+    let last: string | null = null;
+    for (const version of streamed(reply(10), 10)) {
+      rememberRenderedMarkdownChunks(version, [], last);
+      last = version;
+    }
+    expect(readRenderedMarkdownChunks(reply(10))).toEqual([]);
+    expect(readRenderedMarkdownChunks(reply(10).slice(0, 10))).toBeUndefined();
+  });
+
+  it("drops the least recently used entries past its character budget", () => {
+    const big = "x".repeat(600_000);
+    rememberRenderedMarkdownChunks(`a${big}`, []);
+    rememberRenderedMarkdownChunks(`b${big}`, []);
+    readRenderedMarkdownChunks(`a${big}`);
+    rememberRenderedMarkdownChunks(`c${big}`, []);
+    expect(readRenderedMarkdownChunks(`a${big}`)).toBeDefined();
+    expect(readRenderedMarkdownChunks(`b${big}`)).toBeUndefined();
   });
 });

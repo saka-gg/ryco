@@ -119,3 +119,58 @@ export function createMarkdownChunker(
     return chunks;
   };
 }
+
+const RENDERED_CACHE_CHARACTER_BUDGET = 1_500_000;
+const renderedChunks = new Map<string, ReadonlyArray<MarkdownChunk>>();
+let renderedCharacters = 0;
+
+/**
+ * Chunks of texts drawn before, so a message row that mounts again (scrolled back into view,
+ * reopened thread) does not parse its markdown again. Bounded by the characters of markdown held,
+ * least recently used first out.
+ */
+export function readRenderedMarkdownChunks(key: string): ReadonlyArray<MarkdownChunk> | undefined {
+  const chunks = renderedChunks.get(key);
+  if (chunks) {
+    renderedChunks.delete(key);
+    renderedChunks.set(key, chunks);
+  }
+  return chunks;
+}
+
+/**
+ * Remembers `key`'s chunks; `replacing` is the entry the same view wrote before, dropped so a
+ * view holds one entry however often its text changes.
+ */
+export function rememberRenderedMarkdownChunks(
+  key: string,
+  chunks: ReadonlyArray<MarkdownChunk>,
+  replacing: string | null = null,
+): void {
+  if (replacing !== null && replacing !== key) {
+    forget(replacing);
+  }
+  forget(key);
+  if (key.length > RENDERED_CACHE_CHARACTER_BUDGET) {
+    return;
+  }
+  renderedChunks.set(key, chunks);
+  renderedCharacters += key.length;
+  for (const oldest of renderedChunks.keys()) {
+    if (renderedCharacters <= RENDERED_CACHE_CHARACTER_BUDGET) {
+      break;
+    }
+    forget(oldest);
+  }
+}
+
+function forget(key: string): void {
+  if (renderedChunks.delete(key)) {
+    renderedCharacters -= key.length;
+  }
+}
+
+export function clearRenderedMarkdownChunksForTests(): void {
+  renderedChunks.clear();
+  renderedCharacters = 0;
+}

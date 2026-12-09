@@ -2,7 +2,12 @@ import { memo, useMemo, useRef } from "react";
 import { View } from "react-native";
 import { parseMarkdownWithOptions } from "react-native-nitro-markdown/headless";
 
-import { createMarkdownChunker, type MarkdownChunk } from "./markdownChunker";
+import {
+  createMarkdownChunker,
+  readRenderedMarkdownChunks,
+  rememberRenderedMarkdownChunks,
+  type MarkdownChunk,
+} from "./markdownChunker";
 import {
   nativeMarkdownChunkSpacing,
   nativeMarkdownWithPreservedSoftBreaks,
@@ -42,11 +47,15 @@ type Chunker = {
   readonly preserveSoftBreaks: boolean;
   readonly skills: ReadonlyArray<SelectableMarkdownSkill>;
   readonly chunks: (markdown: string) => ReadonlyArray<MarkdownChunk>;
+  /** The rendered-chunks cache entry this view wrote last. */
+  cacheKey: string | null;
 };
 
 /**
- * The view's chunks. A growing text (a streaming reply) goes through this view's own chunker,
- * which parses only what changed and keeps unchanged chunks as the same objects.
+ * The view's chunks. A row mounting again with text drawn before reads them from the rendered
+ * cache; a growing text (a streaming reply) goes through this view's own chunker, which parses
+ * only what changed and keeps unchanged chunks as the same objects. Each view keeps one cache
+ * entry, so a streaming reply does not fill the cache with its intermediate versions.
  */
 function useMarkdownChunks(
   markdown: string,
@@ -55,6 +64,12 @@ function useMarkdownChunks(
 ): ReadonlyArray<MarkdownChunk> {
   const chunker = useRef<Chunker | null>(null);
   return useMemo(() => {
+    const cacheKey =
+      skills === EMPTY_SKILLS ? `${preserveSoftBreaks ? "b" : "s"}${markdown}` : null;
+    const cached = cacheKey === null ? undefined : readRenderedMarkdownChunks(cacheKey);
+    if (cached) {
+      return cached;
+    }
     let current = chunker.current;
     if (
       current === null ||
@@ -68,10 +83,16 @@ function useMarkdownChunks(
           preserveSoftBreaks ? parseDocumentPreservingSoftBreaks : parseDocument,
           skills,
         ),
+        cacheKey: null,
       };
       chunker.current = current;
     }
-    return current.chunks(markdown);
+    const chunks = current.chunks(markdown);
+    if (cacheKey !== null) {
+      rememberRenderedMarkdownChunks(cacheKey, chunks, current.cacheKey);
+      current.cacheKey = cacheKey;
+    }
+    return chunks;
   }, [markdown, preserveSoftBreaks, skills]);
 }
 
