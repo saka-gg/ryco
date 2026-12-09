@@ -511,6 +511,8 @@ export interface WsRpcClient {
     readonly searchMessages: RpcUnaryMethod<typeof WS_METHODS.searchThreadMessages>;
     /** Idempotent per `forkKey`; never retried here (see `runThreadFork`). */
     readonly fork: RpcUnaryMethod<typeof WS_METHODS.threadsFork>;
+    /** Only for nodes that advertise `threadTitleRegeneration`; never retried (a model call). */
+    readonly regenerateTitle: RpcUnaryMethod<typeof WS_METHODS.threadsRegenerateTitle>;
     /** Idempotent per `forkKey`; never retried here (see `runCarriedFork`). */
     readonly forkCarried: RpcUnaryMethod<typeof WS_METHODS.threadsForkCarried>;
     /** Only for nodes that advertise `threadLocalServers`; `watchThreadLocalServers` shares it. */
@@ -618,6 +620,7 @@ export interface WsRpcClient {
     readonly getDiagnosticsSnapshot: RpcUnaryNoArgMethod<
       typeof WS_METHODS.serverGetDiagnosticsSnapshot
     >;
+    readonly getHostResources: RpcUnaryNoArgMethod<typeof WS_METHODS.serverGetHostResources>;
     /**
      * Pass `{ cached: true }` for background revalidation to accept the
      * server's recent result; an explicit user refresh passes nothing.
@@ -1307,6 +1310,8 @@ export function createWsRpcClient(
       searchMessages: (input) =>
         transport.request((client) => client[WS_METHODS.searchThreadMessages](input)),
       fork: (input) => transport.request((client) => client[WS_METHODS.threadsFork](input)),
+      regenerateTitle: (input) =>
+        transport.request((client) => client[WS_METHODS.threadsRegenerateTitle](input)),
       forkCarried: (input) =>
         transport.request((client) => client[WS_METHODS.threadsForkCarried](input)),
       subscribeLocalServers: (input, listener, options) =>
@@ -1425,6 +1430,8 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.serverSignalDiagnosticProcess](input)),
       getDiagnosticsSnapshot: () =>
         transport.request((client) => client[WS_METHODS.serverGetDiagnosticsSnapshot]({})),
+      getHostResources: () =>
+        transport.request((client) => client[WS_METHODS.serverGetHostResources]({})),
       discoverSourceControl: (input) =>
         transport.request((client) => client[WS_METHODS.serverDiscoverSourceControl](input ?? {})),
       listOpinionatedPlugins: () =>

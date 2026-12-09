@@ -1,6 +1,7 @@
 import { isChatProject } from "@ryco/shared/projectKind";
 import { threadHasConversation } from "@ryco/shared/threadFork";
 import { canSnoozeThread, isThreadSnoozed } from "@ryco/shared/threadSnooze";
+import { threadMatchesTagFilter } from "@ryco/shared/threadTags";
 import { deriveThreadActivityStatus } from "./threadActivityStatus.ts";
 import { isThreadFailed } from "./threadFailure.ts";
 import type {
@@ -87,6 +88,8 @@ export interface ThreadInboxFilters {
   readonly environmentIds?: ReadonlyArray<EnvironmentId> | undefined;
   readonly projectKeys?: ReadonlyArray<string> | undefined;
   readonly worktreeKeys?: ReadonlyArray<string> | undefined;
+  /** Tags a thread must all carry (case-insensitive); a draft carries none. */
+  readonly tags?: ReadonlyArray<string> | undefined;
   readonly text?: string | undefined;
   /**
    * Thread keys the text found elsewhere (a message search on the node): they
@@ -571,11 +574,14 @@ function filterEntry(entry: ThreadInboxEntry, filters: ThreadInboxFilters | unde
     }
   }
 
+  if (filters.tags && !threadMatchesTagFilter(entry.thread?.tags, filters.tags)) return false;
+
   const text = filters.text?.trim().toLocaleLowerCase();
   if (!text) return true;
   if (filters.textMatchedKeys?.has(entry.key)) return true;
   return [
     entry.title,
+    ...(entry.thread?.tags ?? []),
     entry.environment.label,
     entry.project?.name,
     // A chat reads "No project" everywhere it is listed, so that is what finds it.

@@ -409,12 +409,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
   const generateThreadTitle: TextGenerationShape["generateThreadTitle"] = Effect.fn(
     "ClaudeTextGeneration.generateThreadTitle",
   )(function* (input) {
-    const { prompt, outputSchema } = buildThreadTitlePrompt({
-      message: input.message,
-      attachments: input.attachments,
-      includeBranch: input.includeBranch,
-      branchChangeTypes: input.branchChangeTypes,
-    });
+    const { prompt, outputSchema } = buildThreadTitlePrompt(input);
 
     const generated = yield* runClaudeNamingJson({
       operation: "generateThreadTitle",
@@ -424,7 +419,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       modelSelection: input.modelSelection,
     });
 
-    return sanitizeThreadTitleResult(generated);
+    return sanitizeThreadTitleResult(generated, input);
   });
 
   const generateIssueContent: TextGenerationShape["generateIssueContent"] = Effect.fn(

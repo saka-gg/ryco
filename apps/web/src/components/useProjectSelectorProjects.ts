@@ -4,7 +4,8 @@
 // Layer: Web hook. Grouping is the sidebar's (`useLogicalProjectSnapshots`), nodes are the
 //        node catalog's; nothing here connects to, wakes or retains a node.
 
-import type { EnvironmentId } from "@ryco/contracts";
+import { withoutArchivedProjectGroups } from "@ryco/client-runtime/projectSettings/organization";
+import type { EnvironmentId, ProjectId } from "@ryco/contracts";
 import { useMemo, useSyncExternalStore } from "react";
 
 import { useNodeCatalog } from "../environments/nodeCatalog";
@@ -53,8 +54,9 @@ export function useHostedWorkspaceStatus() {
 }
 
 /**
- * Every logical project with its checkouts, in sidebar order, while `enabled`
- * (an empty list otherwise, so a closed selector builds nothing).
+ * Every logical project with its checkouts, in sidebar order with pinned ones
+ * first, while `enabled` (an empty list otherwise, so a closed selector builds
+ * nothing). Archived projects are left out, except the draft's own, last.
  *
  * A checkout is unavailable when its node is offline, or when the Hub
  * workspace (hosted, or Desktop signed in to the Hub) says this client cannot
@@ -69,9 +71,24 @@ export function useProjectSelectorProjects(input: {
   readonly enabled: boolean;
   /** The draft's node: moving within it needs no Hub switch. */
   readonly currentEnvironmentId: EnvironmentId;
+  /** The draft's project, listed even while archived. */
+  readonly currentProjectId?: ProjectId | null | undefined;
 }): ReadonlyArray<ProjectSelectorProject> {
-  const { enabled, currentEnvironmentId } = input;
-  const { snapshots } = useLogicalProjectSnapshots();
+  const { enabled, currentEnvironmentId, currentProjectId } = input;
+  const { rankedSnapshots } = useLogicalProjectSnapshots();
+  const snapshots = useMemo(
+    () =>
+      withoutArchivedProjectGroups(
+        rankedSnapshots,
+        (snapshot) => snapshot.memberProjects,
+        (snapshot) =>
+          snapshot.memberProjects.some(
+            (member) =>
+              member.environmentId === currentEnvironmentId && member.id === currentProjectId,
+          ),
+      ),
+    [currentEnvironmentId, currentProjectId, rankedSnapshots],
+  );
   const nodes = useNodeCatalog();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const hostedStatus = useHostedWorkspaceStatus();

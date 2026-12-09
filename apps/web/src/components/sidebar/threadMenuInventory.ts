@@ -12,6 +12,8 @@ export type ThreadMenuActionId =
   | "pin"
   | "unpin"
   | "rename"
+  | "regenerate-title"
+  | "tags"
   | "mark-unread"
   | "project-settings"
   | "copy-project-path"
@@ -68,6 +70,8 @@ export interface ThreadMenuInventoryInput {
   readonly isDraft: boolean;
   readonly isPinned: boolean;
   readonly splitAvailable: boolean;
+  /** "Tags…": the thread's node supports tags and the presenter is not the frozen phone tier. */
+  readonly offerTags?: boolean;
   /** Full project section (sidebar and Inbox) versus the plain "Copy Path" fallback. */
   readonly projectActions: { readonly memberProject: boolean } | null;
   /**
@@ -99,6 +103,11 @@ export interface ThreadMenuInventoryInput {
     readonly offerNoProject: boolean;
     readonly blockedReason: string | null;
   } | null;
+  /**
+   * "Regenerate title", on nodes that can; `pending` while this client waits for one. Absent
+   * where the presenter does not offer it.
+   */
+  readonly regenerateTitle?: { readonly pending: boolean } | null;
 }
 
 /**
@@ -114,8 +123,17 @@ export function buildThreadMenuInventory(input: ThreadMenuInventoryInput): Threa
   items.push(
     input.isPinned ? { id: "unpin", label: "Unpin thread" } : { id: "pin", label: "Pin thread" },
     { id: "rename", label: chat ? "Rename chat" : "Rename thread" },
-    { id: "mark-unread", label: "Mark unread" },
   );
+  const regenerateTitle = input.regenerateTitle ?? null;
+  if (regenerateTitle) {
+    items.push(
+      regenerateTitle.pending
+        ? { id: "regenerate-title", label: "Regenerating title…", disabled: true }
+        : { id: "regenerate-title", label: "Regenerate title" },
+    );
+  }
+  if (input.offerTags) items.push({ id: "tags", label: "Tags…" });
+  items.push({ id: "mark-unread", label: "Mark unread" });
   if (chat) {
     if (chat.localFolder) {
       items.push(

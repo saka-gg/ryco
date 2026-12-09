@@ -12,6 +12,7 @@ import {
 } from "@ryco/shared/threadFork";
 import { applicableUsageLimit } from "@ryco/shared/usageLimit";
 import { threadProjectMoveBlocker, threadProjectMoveBlockerMessage } from "@ryco/shared/threadMove";
+import { setThreadTag } from "@ryco/shared/threadTags";
 import type {
   AgentTokenMode,
   CommandId,
@@ -20,6 +21,7 @@ import type {
   OrchestrationCommand,
   OrchestrationEvent,
   OrchestrationMessage,
+  OrchestrationProject,
   OrchestrationReadModel,
   PullRequestWatchEndReason,
   ServerWakeSource,
@@ -40,6 +42,7 @@ import {
   NonNegativeInt,
   THREAD_FORKED_ACTIVITY_KIND,
   THREAD_MOVED_ACTIVITY_KIND,
+  THREAD_TAGS_MAX_PER_THREAD,
   type ThreadMovedActivityPayload,
 } from "@ryco/contracts";
 import { modelSelectionRequiresContextHandoff } from "@ryco/shared/model";
@@ -78,6 +81,7 @@ import {
   listThreadsByWorktree,
   requireActiveProject,
   requireBranchPrecondition,
+  requireTitlePrecondition,
   requireProject,
   requireProjectAbsent,
   requireThread,
@@ -262,6 +266,7 @@ function historyMessageSentEvent(
       text: message.text,
       ...(message.attachments !== undefined ? { attachments: message.attachments } : {}),
       ...(message.dispatchMode !== undefined ? { dispatchMode: message.dispatchMode } : {}),
+      ...(message.modelSelection !== undefined ? { modelSelection: message.modelSelection } : {}),
       turnId: message.turnId,
       streaming: false,
       createdAt: message.createdAt,
@@ -946,6 +951,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         ...(command.preferredRemoteName !== undefined
           ? { preferredRemoteName: command.preferredRemoteName }
           : {}),
+        ...projectOrganizationChanges(project, command, occurredAt),
       };
       return {
         ...withEventBase({
@@ -1342,9 +1348,20 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
           ...plannedEventList(yield* decideCommand({ readModel: withThread, command: followUp })),
         );
       }
+      // A fork keeps its source's tags (a carried fork's source is on another node: none here).
+      const sourceTags = source?.tags ?? [];
       return [
         ...worktreeEvents,
         createdEvent,
+        ...(sourceTags.length === 0
+          ? []
+          : [
+              {
+                ...base(),
+                type: "thread.tags-updated" as const,
+                payload: { threadId: fields.threadId, tags: sourceTags },
+              },
+            ]),
         ...messages.map((message) => historyMessageSentEvent(base(), fields.threadId, message)),
         ...followUpEvents,
       ];
@@ -1598,6 +1615,35 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         ? { ...base, type: "thread.hidden", payload: { ...payload, hiddenAt: occurredAt } }
         : { ...base, type: "thread.unhidden", payload };
     }
+    case "thread.tag.set": {
+      const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
+      if (!isThreadLive(thread)) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Thread '${command.threadId}' was deleted.`,
+        });
+      }
+      const change = setThreadTag(thread.tags, command.tag, command.tagged);
+      if (!change.ok) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `A thread carries at most ${THREAD_TAGS_MAX_PER_THREAD} tags.`,
+        });
+      }
+      // A retry, or a tag the thread already has in another case: nothing to record.
+      if (!change.changed) return [];
+      // Tags are not thread activity: no `updatedAt`, so the thread keeps its place in lists.
+      return {
+        ...withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt: nowIso(),
+          commandId: command.commandId,
+        }),
+        type: "thread.tags-updated",
+        payload: { threadId: command.threadId, tags: change.tags },
+      };
+    }
     case "thread.usage-limit.record": {
       const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
       if (thread.archivedAt !== null || thread.deletedAt !== null) {
@@ -1804,6 +1850,11 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         command,
         subject: `Thread '${command.threadId}'`,
         current: thread.branch,
+      });
+      yield* requireTitlePrecondition({
+        command,
+        subject: `Thread '${command.threadId}'`,
+        current: thread.title,
       });
       const occurredAt = nowIso();
       return {
@@ -2485,6 +2536,11 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
           role: "user",
           text: command.message.text,
           attachments: command.message.attachments,
+          // Only a selection the start names: one that names none may keep the session's own
+          // (`implicitTurnModelSelection`), so the thread's stored one could misreport it.
+          ...(command.modelSelection !== undefined
+            ? { modelSelection: command.modelSelection }
+            : {}),
           turnId: null,
           streaming: false,
           createdAt: command.createdAt,
@@ -3915,6 +3971,28 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
  * Decides one command: its own events, then the follow-up queue events they cause in the same
  * batch (a Stop's hold, a sent message leaving the queue, Trash ending it; `followUpQueueFollowOns`).
  */
+
+/**
+ * The pin and archive changes of a `project.meta.update`: only a flag that changes the state
+ * stamps a time, so re-pinning keeps the first pin's order and a no-op stays one.
+ */
+function projectOrganizationChanges(
+  project: Pick<OrchestrationProject, "pinnedAt" | "archivedAt">,
+  command: { readonly pinned?: boolean | undefined; readonly archived?: boolean | undefined },
+  occurredAt: string,
+): { pinnedAt?: string | null; archivedAt?: string | null } {
+  const pinned = (project.pinnedAt ?? null) !== null;
+  const archived = (project.archivedAt ?? null) !== null;
+  return {
+    ...(command.pinned !== undefined && command.pinned !== pinned
+      ? { pinnedAt: command.pinned ? occurredAt : null }
+      : {}),
+    ...(command.archived !== undefined && command.archived !== archived
+      ? { archivedAt: command.archived ? occurredAt : null }
+      : {}),
+  };
+}
+
 export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand")(function* ({
   command,
   readModel,

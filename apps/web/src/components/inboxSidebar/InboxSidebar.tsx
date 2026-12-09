@@ -1,14 +1,24 @@
 import { scopedProjectKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
-import type {
-  Project,
-  SidebarThreadOrStub,
-  SidebarWorktreeSummary,
+import {
+  isUnarchivedThreadEntry,
+  type Project,
+  type SidebarThreadOrStub,
+  type SidebarWorktreeSummary,
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
 import type { DraftId } from "../../composerDraftStore";
 import type { SidebarAutoSettleAfterDays } from "@ryco/contracts/settings";
+import { collectThreadTags } from "@ryco/shared/threadTags";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useState,
+} from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
@@ -18,7 +28,8 @@ import { PREFERS_REDUCED_MOTION_QUERY, shouldEnableAutoAnimate } from "../../lib
 import { preloadableLazy } from "../../lib/preloadableLazy";
 import { deriveLogicalProjectKeyFromSettings } from "../../logicalProject";
 import { dispatchThreadSettlementBatch } from "../../threadLifecycleCommands";
-import { SIDEBAR_AUTO_ANIMATE_VISIBLE_THREAD_LIMIT } from "../Sidebar.logic";
+import { registerNextThreadPlanner } from "../../sidebarNextThread";
+import { resolveNextThreadKey, SIDEBAR_AUTO_ANIMATE_VISIBLE_THREAD_LIMIT } from "../Sidebar.logic";
 import { handleSidebarListScroll } from "../sidebar/sidebarFold";
 import { omnifieldListQuery } from "../sidebar/sidebarOmnifield.logic";
 import { Button } from "../ui/button";
@@ -36,6 +47,7 @@ import { InboxSourceControlPause } from "./InboxSourceControlPause";
 import {
   buildInboxSidebarModel,
   createInboxSidebarModelSharing,
+  isNextThreadInboxRow,
   type InboxSidebarEnvironment,
   type InboxSidebarRow,
   type InboxSidebarSectionKey,
@@ -99,7 +111,9 @@ export function InboxSidebar(props: InboxSidebarProps) {
   const environmentId = useInboxFilterStore((store) => store.environmentId);
   const project = useInboxFilterStore((store) => store.project);
   const status = useInboxFilterStore((store) => store.status);
+  const tag = useInboxFilterStore((store) => store.tag);
   const publishCounts = useInboxFilterStore((store) => store.publishCounts);
+  const publishAvailableTags = useInboxFilterStore((store) => store.publishAvailableTags);
   const query = useMemo(() => omnifieldListQuery(draft), [draft]);
   const projectGroupingSettings = useProjectGroupingSettings();
   // The filter names a logical project: its members on every machine match.
@@ -149,7 +163,7 @@ export function InboxSidebar(props: InboxSidebarProps) {
           worktrees: props.worktrees,
           threads: props.threads,
           environments: props.environments,
-          filters: { query, environmentId, projectKeys, status: "all" },
+          filters: { query, environmentId, projectKeys, tag, status: "all" },
           deliveryUnknownThreadKeys: props.deliveryUnknownThreadKeys,
           localQueuedThreadKeys: props.localQueuedThreadKeys,
           activeThreadKey: props.activeThreadKey,
@@ -179,8 +193,17 @@ export function InboxSidebar(props: InboxSidebarProps) {
       props.worktrees,
       query,
       settlementNowMs,
+      tag,
     ],
   );
+  // The field's `tag:` suggestions: what the threads the Inbox can list carry.
+  const availableTags = useMemo(
+    () => collectThreadTags(props.threads.filter(isUnarchivedThreadEntry)),
+    [props.threads],
+  );
+  useEffect(() => {
+    publishAvailableTags(availableTags);
+  }, [availableTags, publishAvailableTags]);
   // While the user aims at the list, rows keep their places and show live
   // data; once the pointer leaves, they glide to their live order. Changing
   // what the list shows starts a new hold.
@@ -198,6 +221,7 @@ export function InboxSidebar(props: InboxSidebarProps) {
     query,
     environmentId,
     project?.logicalKey ?? null,
+    tag,
     nestDelegated,
   ]);
   const [heldOrder, setHeldOrder] = useState<InboxOrderSnapshot | null>(null);
@@ -247,7 +271,11 @@ export function InboxSidebar(props: InboxSidebarProps) {
     publishCounts(total, status === "all" ? counts : null);
   }, [publishCounts, sections, status]);
   const hasFilters =
-    query.trim().length > 0 || environmentId !== null || project !== null || status !== "all";
+    query.trim().length > 0 ||
+    environmentId !== null ||
+    project !== null ||
+    tag !== null ||
+    status !== "all";
   const hasNoProjects = props.projects.length === 0;
   const isExpanded = (key: string) =>
     (key !== "settled" && key !== "snoozed" && key !== "hidden") ||
@@ -304,6 +332,21 @@ export function InboxSidebar(props: InboxSidebarProps) {
     },
     [onOpenDraft, onOpenThread],
   );
+  // Send and go to the next thread while the inbox is on screen: the next row it shows, in its
+  // order, sections it folds included, skipping drafts and the rows at rest.
+  const planNextThread = useEffectEvent((threadKey: string) => {
+    const rows = sections.flatMap((section) => section.rows.flatMap(visibleRows));
+    const nextKey = resolveNextThreadKey({
+      rows,
+      currentKey: threadKey,
+      keyOf: (row) => row.key,
+      isCandidate: isNextThreadInboxRow,
+    });
+    const next = nextKey === null ? undefined : rows.find((row) => row.key === nextKey);
+    if (!next) return null;
+    return () => onOpenThread(scopeThreadRef(next.environmentId, next.threadId));
+  });
+  useEffect(() => registerNextThreadPlanner((threadKey) => planNextThread(threadKey)), []);
   const renderRow = (row: InboxSidebarRow) => (
     <InboxThreadRow
       threadActions={props.threadActions}

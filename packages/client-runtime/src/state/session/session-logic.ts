@@ -68,6 +68,7 @@ import {
   toContextHandoffTimelineEntry,
   type ContextHandoffTimelineEntry,
 } from "./contextHandoff.ts";
+import { deriveModelSwitchEntries, type ModelSwitchTimelineEntry } from "./modelSwitch.ts";
 import {
   forkBoundaryTurnId,
   forkTimelineBand,
@@ -312,6 +313,16 @@ export type TimelineEntry =
       kind: "context-handoff";
       createdAt: string;
       marker: ContextHandoffTimelineEntry;
+    }
+  | {
+      id: string;
+      /**
+       * A model or effort change within one provider instance, right above the user message it
+       * took effect with (`deriveModelSwitchEntries`).
+       */
+      kind: "model-switch";
+      createdAt: string;
+      marker: ModelSwitchTimelineEntry;
     }
   | {
       id: string;
@@ -2349,6 +2360,12 @@ export function deriveTimelineEntries(
   }));
 
   const messageIds = new Set(messages.map((message) => message.id));
+  const modelSwitchRows = new Map(
+    deriveModelSwitchEntries(messages).map((marker): [MessageId, TimelineEntry] => [
+      marker.targetMessageId,
+      { id: marker.id, kind: "model-switch", createdAt: marker.createdAt, marker },
+    ]),
+  );
   const anchoredHandoffRows = new Map<MessageId, TimelineEntry[]>();
   const fallbackHandoffRows: TimelineEntry[] = [];
   for (const row of contextHandoffRows) {
@@ -2380,13 +2397,17 @@ export function deriveTimelineEntries(
       a.createdAt.localeCompare(b.createdAt),
   );
 
-  return chronologicalRows.flatMap((row) => {
-    if (row.kind !== "message") {
-      return [row];
+  const timeline: TimelineEntry[] = [];
+  for (const row of chronologicalRows) {
+    if (row.kind === "message") {
+      const markers = anchoredHandoffRows.get(row.message.id);
+      if (markers) timeline.push(...markers);
+      const modelSwitch = modelSwitchRows.get(row.message.id);
+      if (modelSwitch) timeline.push(modelSwitch);
     }
-    const markers = anchoredHandoffRows.get(row.message.id);
-    return markers ? markers.concat(row) : [row];
-  });
+    timeline.push(row);
+  }
+  return timeline;
 }
 
 export function deriveCompletionDividerBeforeEntryId(

@@ -169,6 +169,8 @@ function threadMetadata(
             snoozedAt: thread.snoozedAt ?? null,
             hiddenAt: thread.hiddenAt ?? null,
             settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
+            // Cached so tag chips and the tag filter hold on a cold start.
+            ...(thread.tags && thread.tags.length > 0 ? { tags: thread.tags } : {}),
             modelSelection: thread.modelSelection ?? null,
             providerDriver: thread.providerDriver ?? null,
             branch: thread.branch,
@@ -318,6 +320,7 @@ export function workspaceMetadataToCachedShellSnapshot(
       };
       // Cached lineage is untrusted storage: drop it unless it is well formed.
       const lineage = isThreadLineage(thread.lineage) ? thread.lineage : null;
+      const tags = readCachedTags(thread.tags);
       const shell = {
         id: thread.id,
         environmentId: thread.environmentId,
@@ -336,6 +339,7 @@ export function workspaceMetadataToCachedShellSnapshot(
         snoozedAt: thread.snoozedAt ?? null,
         hiddenAt: thread.hiddenAt ?? null,
         settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
+        ...tags,
         updatedAt: thread.updatedAt ?? undefined,
         branch: thread.branch,
         worktreePath: null,
@@ -361,6 +365,7 @@ export function workspaceMetadataToCachedShellSnapshot(
           snoozedAt: thread.snoozedAt ?? null,
           hiddenAt: thread.hiddenAt ?? null,
           settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
+          ...tags,
           updatedAt: thread.updatedAt ?? undefined,
           latestTurn: readCachedLatestTurn(thread.latestTurn),
           branch: thread.branch,
@@ -392,6 +397,13 @@ function endedLatestTurn(
 }
 
 const ENDED_TURN_STATES = new Set(["interrupted", "completed", "error"]);
+
+/** Cached tags are untrusted storage: only strings are kept, and none leaves the key out. */
+function readCachedTags(value: unknown): { readonly tags?: ReadonlyArray<string> } {
+  if (!Array.isArray(value)) return {};
+  const tags = value.filter((tag): tag is string => typeof tag === "string" && tag.length > 0);
+  return tags.length > 0 ? { tags } : {};
+}
 
 function readCachedTimestamp(value: unknown): string | null {
   return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null;

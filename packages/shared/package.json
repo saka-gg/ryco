@@ -634,6 +634,10 @@
       "types": "./src/threadMove.ts",
       "import": "./src/threadMove.ts"
     },
+    "./threadTags": {
+      "types": "./src/threadTags.ts",
+      "import": "./src/threadTags.ts"
+    },
     "./threadFork": {
       "types": "./src/threadFork.ts",
       "import": "./src/threadFork.ts"
@@ -760,6 +764,10 @@
     "./textQuoteSelector": {
       "types": "./src/textQuoteSelector.ts",
       "import": "./src/textQuoteSelector.ts"
+    },
+    "./textDirection": {
+      "types": "./src/textDirection.ts",
+      "import": "./src/textDirection.ts"
     },
     "./automationCalendar": {
       "types": "./src/automationCalendar.ts",

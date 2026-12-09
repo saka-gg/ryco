@@ -1,3 +1,4 @@
+import { pickableProjectGroups } from "@ryco/client-runtime/projectSettings/organization";
 import { nodeMutationLeaseIsCurrent } from "@ryco/client-runtime/authorization/nodeMutationLease";
 import { toastManager } from "../components/ui/toastManager";
 import { resolveNewDraftModelSelection } from "@ryco/client-runtime/state/settings";
@@ -663,12 +664,16 @@ export function useHandleNewThread() {
   const projects = useStore(useShallow((store) => selectProjectsAcrossEnvironments(store)));
   const offlineEnvironmentIds = useOfflineEnvironmentIds();
   const orderedProjects = useMemo(() => {
-    const ordered = orderItemsByPreferredIds({
-      // A chat is never the default target of "new thread".
-      items: excludeChatProjects(projects),
-      preferredIds: projectOrder,
-      getId: getProjectOrderKey,
-    });
+    // A chat or an archived project is never the default target of "new thread";
+    // a pinned one leads.
+    const ordered = pickableProjectGroups(
+      orderItemsByPreferredIds({
+        items: excludeChatProjects(projects),
+        preferredIds: projectOrder,
+        getId: getProjectOrderKey,
+      }),
+      (project) => [project],
+    );
     // A node that is offline cannot take a draft: the default is a project on
     // a node that can, unless every node is offline.
     const reachable = ordered.filter(

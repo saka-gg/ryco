@@ -128,7 +128,11 @@ import {
 } from "../../provider/Services/ProviderService.ts";
 import { findThreadSession } from "../../provider/threadSessionLookup.ts";
 import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
-import { resolveReadyTextGenerationSelection } from "../../serverSettings.ts";
+import {
+  applyGeneratedThreadTitle as writeGeneratedThreadTitle,
+  canReplaceThreadTitle,
+  readyTextGenerationSelection,
+} from "../threadTitleGeneration.ts";
 import { ProviderSessionPrewarm } from "../Services/ProviderSessionPrewarm.ts";
 import {
   projectStartSystemPrompt,
@@ -372,7 +376,6 @@ const HANDLED_TURN_START_KEY_MAX = 10_000;
 const HANDLED_TURN_START_KEY_TTL = Duration.minutes(30);
 const DEFAULT_RUNTIME_MODE: RuntimeMode = "full-access";
 const DEFAULT_TOKEN_MODE: AgentTokenMode = DEFAULT_AGENT_TOKEN_MODE;
-const DEFAULT_THREAD_TITLE = "New thread";
 
 function pathEntryExists(targetPath: string): boolean {
   try {
@@ -399,18 +402,6 @@ export function providerErrorLabelFromInstanceHint(input: {
   return providerErrorLabel(
     input.instanceId ?? input.modelSelectionInstanceId ?? input.sessionProvider,
   );
-}
-
-function canReplaceThreadTitle(currentTitle: string, titleSeed?: string): boolean {
-  const trimmedCurrentTitle = currentTitle.trim();
-  if (trimmedCurrentTitle === DEFAULT_THREAD_TITLE) {
-    return true;
-  }
-
-  const trimmedTitleSeed = titleSeed?.trim();
-  return trimmedTitleSeed !== undefined && trimmedTitleSeed.length > 0
-    ? trimmedCurrentTitle === trimmedTitleSeed
-    : false;
 }
 
 function findProviderAdapterRequestError(
@@ -1586,11 +1577,11 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
   }) {
     const thread = yield* resolveThread(input.threadId);
     if (!thread || !canReplaceThreadTitle(thread.title, input.titleSeed)) return;
-    yield* orchestrationEngine.dispatch({
-      type: "thread.meta.update",
-      commandId: serverCommandId("thread-title-rename"),
+    // Guarded by the title just read: a rename racing this write stands.
+    yield* writeGeneratedThreadTitle(orchestrationEngine, {
       threadId: input.threadId,
       title: input.title,
+      expectedTitle: thread.title,
     });
   });
 
@@ -1722,12 +1713,10 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       const { textGenerationModelSelection } = settings.value;
       // A signed-out or failing provider would only retry its errors in the
       // background: generation moves to a ready provider, or is skipped.
-      const modelSelection = Option.isSome(providerRegistry)
-        ? resolveReadyTextGenerationSelection(
-            textGenerationModelSelection,
-            yield* providerRegistry.value.getProviders,
-          )
-        : textGenerationModelSelection;
+      const modelSelection = yield* readyTextGenerationSelection(
+        providerRegistry,
+        textGenerationModelSelection,
+      );
       if (modelSelection === null) {
         yield* Effect.logDebug("provider command reactor skipped first-turn generation", {
           threadId,
@@ -1762,6 +1751,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
         ? yield* textGeneration
             .generateThreadTitle({
               ...generationInput,
+              maxWords: settings.value.threadTitleMaxWords,
               ...(branchPrefix !== null ? { includeBranch: true } : {}),
             })
             .pipe(

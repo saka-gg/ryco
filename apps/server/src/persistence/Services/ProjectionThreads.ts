@@ -136,6 +136,12 @@ export const SetProjectionThreadManualPositionInput = Schema.Struct({
 export type SetProjectionThreadManualPositionInput =
   typeof SetProjectionThreadManualPositionInput.Type;
 
+export const SetProjectionThreadTagsInput = Schema.Struct({
+  threadId: ThreadId,
+  tags: Schema.Array(Schema.String),
+});
+export type SetProjectionThreadTagsInput = typeof SetProjectionThreadTagsInput.Type;
+
 export const TouchProjectionThreadInput = Schema.Struct({
   threadId: ThreadId,
   updatedAt: IsoDateTime,
@@ -206,6 +212,14 @@ export interface ProjectionThreadRepositoryShape {
 
   readonly setManualPosition: (
     input: SetProjectionThreadManualPositionInput,
+  ) => Effect.Effect<void, ProjectionRepositoryError>;
+
+  /**
+   * Replaces one thread's tags (`tags_json`), touching no other column: tags are not activity.
+   * The only writer of the column; `upsert` leaves it out, so no other write can drop them.
+   */
+  readonly setTags: (
+    input: SetProjectionThreadTagsInput,
   ) => Effect.Effect<void, ProjectionRepositoryError>;
 
   /**

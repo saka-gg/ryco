@@ -316,6 +316,11 @@
       "import": "./src/threadMove.ts",
       "require": "./src/threadMove.ts"
     },
+    "./thread-tags": {
+      "types": "./src/threadTags.ts",
+      "import": "./src/threadTags.ts",
+      "require": "./src/threadTags.ts"
+    },
     "./thread-fork": {
       "types": "./src/threadFork.ts",
       "import": "./src/threadFork.ts",

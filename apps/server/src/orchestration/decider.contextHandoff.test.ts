@@ -159,6 +159,27 @@ describe("context handoff decider", () => {
     });
   });
 
+  it("records on the user message only the selection its turn start names", async () => {
+    const sentSelection = async (command: typeof ThreadTurnStartCommand.Type) => {
+      const result = await Effect.runPromise(
+        decideOrchestrationCommand({ command, readModel: makeReadModel(makeThread()) }),
+      );
+      const message = (Array.isArray(result) ? result : [result]).find(
+        (event) => event.type === "thread.message-sent",
+      );
+      return message?.type === "thread.message-sent" ? message.payload.modelSelection : null;
+    };
+    const named = {
+      instanceId: ProviderInstanceId.make("codex_work"),
+      model: "gpt-5.7",
+      options: [{ id: "reasoningEffort", value: "high" }],
+    };
+    expect(await sentSelection(makeCommand({ modelSelection: named }))).toEqual(named);
+    // One that names none may keep the session's own selection, so the thread's is not recorded.
+    const { modelSelection: _omitted, ...implicit } = makeCommand();
+    expect(await sentSelection(implicit)).toBeUndefined();
+  });
+
   it("does not hand off on a first turn or same-instance selection change", async () => {
     const firstTurn = await Effect.runPromise(
       decideOrchestrationCommand({

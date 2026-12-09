@@ -32,6 +32,11 @@ export interface ShortcutMatchContext {
   composerFocus: boolean;
   /** The platform is macOS, for defaults that need another chord there (`threadTab.next`). */
   isMac: boolean;
+  /**
+   * The Send shortcut is one of the Mod+Enter options, so Mod+Enter is the composer's plain send
+   * (see `shortcutForContext`).
+   */
+  modEnterSends: boolean;
   [key: string]: boolean;
 }
 
@@ -287,9 +292,35 @@ function resolveContext(options: ShortcutMatchOptions | undefined): ShortcutMatc
     modelPickerOpen: false,
     commandPaletteOpen: false,
     composerFocus: false,
+    modEnterSends: false,
     ...options?.context,
     isMac: isMacPlatform(resolvePlatform(options)),
   };
+}
+
+/**
+ * The shortcut a binding takes in `context`. While Mod+Enter is the composer's plain send
+ * (`modEnterSends`), `composer.sendAndNextThread` bound to Mod+Enter takes Mod+Shift+Enter, the key
+ * that does the opposite of the follow-up setting while a turn runs. Any other binding of it stays.
+ */
+function shortcutForContext(
+  binding: ResolvedKeybindingsConfig[number],
+  context: ShortcutMatchContext,
+): KeybindingShortcut {
+  const { shortcut } = binding;
+  if (
+    context.modEnterSends &&
+    binding.command === "composer.sendAndNextThread" &&
+    shortcut.key === "enter" &&
+    shortcut.modKey &&
+    !shortcut.shiftKey &&
+    !shortcut.altKey &&
+    !shortcut.metaKey &&
+    !shortcut.ctrlKey
+  ) {
+    return { ...shortcut, shiftKey: true };
+  }
+  return shortcut;
 }
 
 function evaluateWhenNode(node: KeybindingWhenNode, context: ShortcutMatchContext): boolean {
@@ -343,14 +374,15 @@ function findEffectiveShortcutForCommand(
     if (!binding) continue;
     if (!matchesWhenClause(binding.whenAst, context)) continue;
 
-    const conflictKey = shortcutConflictKey(binding.shortcut, platform);
+    const shortcut = shortcutForContext(binding, context);
+    const conflictKey = shortcutConflictKey(shortcut, platform);
     if (claimedShortcuts.has(conflictKey)) {
       continue;
     }
 
     claimedShortcuts.add(conflictKey);
     if (binding.command === command) {
-      return binding.shortcut;
+      return shortcut;
     }
   }
 
@@ -382,7 +414,9 @@ export function resolveShortcutCommand(
     const binding = keybindings[index];
     if (!binding) continue;
     if (!matchesWhenClause(binding.whenAst, context)) continue;
-    if (!matchesShortcut(event, binding.shortcut, platform, editableTarget)) continue;
+    if (!matchesShortcut(event, shortcutForContext(binding, context), platform, editableTarget)) {
+      continue;
+    }
     return binding.command;
   }
   return null;

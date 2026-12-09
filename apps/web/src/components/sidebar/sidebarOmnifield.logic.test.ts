@@ -48,6 +48,7 @@ function suggestions(overrides: Partial<OmnifieldSuggestionInput>) {
     value: "",
     showAllFilters: false,
     machines,
+    tags: [],
     statusCounts: { "needs-input": 3, pinned: 2 },
     matchCount: 0,
     paletteShortcutLabel: "⌘K",
@@ -72,6 +73,15 @@ describe("parseOmnifieldInput", () => {
     expect(parseOmnifieldInput("  relay ", "inbox")).toEqual({ kind: "text", term: "relay" });
     expect(parseOmnifieldInput("me@host", "inbox")).toEqual({ kind: "text", term: "me@host" });
     expect(parseOmnifieldInput("   ", "inbox")).toEqual({ kind: "idle" });
+  });
+
+  it("reads a trailing tag: as a token that may hold spaces", () => {
+    expect(parseOmnifieldInput("relay tag:Client W", "inbox")).toEqual({
+      kind: "tag",
+      term: "client w",
+      cut: 13,
+    });
+    expect(omnifieldListQuery("relay tag:cli")).toBe("");
   });
 
   it("has no tokens in Projects mode", () => {
@@ -174,6 +184,25 @@ describe("buildOmnifieldSuggestions", () => {
     const rows = suggestions({ value: "relay", matchCount: 1 });
     expect(rows[0]).toEqual({ type: "hint", parts: ["1 thread here matches “relay”"] });
     expect(rows[1]).toMatchObject({ option: { kind: "everywhere", query: "relay" } });
+  });
+
+  it("offers tag: only once a thread has a tag, with the tags in use", () => {
+    const tags = [
+      { tag: "client", count: 3 },
+      { tag: "demo", count: 1 },
+    ];
+    expect(optionLabels(suggestions({ tags }))).toEqual(["Machine", "Status", "Tag"]);
+    expect(optionLabels(suggestions({ tags, showAllFilters: true })).slice(-2)).toEqual([
+      "client",
+      "demo",
+    ]);
+    expect(suggestions({ tags, value: "tag:dem" }).find((row) => row.type === "option")).toEqual(
+      expect.objectContaining({ option: { kind: "tag", tag: "demo" }, meta: "1" }),
+    );
+    expect(suggestions({ value: "tag:x" })).toEqual([
+      { type: "group", label: "Tag" },
+      { type: "hint", parts: ["No thread has a tag yet"] },
+    ]);
   });
 
   it("only searches in Projects mode", () => {

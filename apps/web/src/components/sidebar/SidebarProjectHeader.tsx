@@ -2,9 +2,14 @@ import {
   CloudIcon,
   FolderOpenIcon,
   MoreHorizontalIcon,
+  PinIcon,
   PlusIcon,
   SquarePenIcon,
 } from "lucide-react";
+import {
+  isProjectGroupArchived,
+  isProjectGroupPinned,
+} from "@ryco/client-runtime/projectSettings/organization";
 import { scopedProjectKey } from "@ryco/client-runtime/scoped";
 import React from "react";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -61,6 +66,8 @@ export function SidebarProjectHeader(props: {
   onSettings: (member: SidebarProjectGroupMember) => void;
   /** Copy and link across nodes in the kebab; unset on the phone tier (A26). */
   crossNodeActions?: CrossNodeProjectActions | undefined;
+  /** Pin and archive in the kebab; unset on the phone tier. */
+  offerOrganization?: boolean | undefined;
 }) {
   const {
     project,
@@ -84,6 +91,8 @@ export function SidebarProjectHeader(props: {
     [project.memberProjectRefs],
   );
   const memberProjectKeys = memberProjectKeyList.join(" ");
+  const archived = isProjectGroupArchived(project.memberProjects);
+  const pinned = !archived && isProjectGroupPinned(project.memberProjects);
   // A copy of one of the project's checkouts runs in the background: its percent.
   const copyBadge = useProjectNodesDialogStore((state) =>
     projectCopyBadgeFor(state.copyBadges, memberProjectKeyList),
@@ -157,6 +166,16 @@ export function SidebarProjectHeader(props: {
             <span className="shrink-0 text-[10px] text-muted-foreground/60">
               {project.groupedProjectCount} projects
             </span>
+          ) : null}
+          {archived ? (
+            <span
+              className="shrink-0 text-[10px] text-muted-foreground/60"
+              title="Archived: listed while it has active threads"
+            >
+              Archived
+            </span>
+          ) : pinned ? (
+            <PinIcon aria-label="Pinned" className="size-3 shrink-0 text-muted-foreground/60" />
           ) : null}
         </span>
       </SidebarMenuButton>
@@ -277,6 +296,7 @@ export function SidebarProjectHeader(props: {
             onRename={props.onRename}
             onSettings={props.onSettings}
             crossNodeActions={props.crossNodeActions}
+            offerOrganization={props.offerOrganization}
           />
         </MenuPopup>
       </Menu>

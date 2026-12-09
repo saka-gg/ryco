@@ -99,9 +99,11 @@ import { SidebarSeparator, useSidebar } from "./ui/sidebar";
 import { toastManager } from "./ui/toast";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useCommandPaletteStore } from "../commandPaletteStore";
+import { registerNextThreadPlanner } from "../sidebarNextThread";
 import {
   getSidebarThreadIdsToPrewarm,
   resolveAdjacentThreadId,
+  resolveNextThreadKey,
   shouldAutoAnimateSidebarProjectList,
   shouldAutoAnimateSidebarThreadLists,
   shouldClearThreadSelectionOnMouseDown,
@@ -1409,6 +1411,25 @@ export default function Sidebar() {
     routeThreadKey,
     sidebarThreadByKey,
   ]);
+
+  // Send and go to the next thread while the project tree is on screen: the next thread in its
+  // `thread.next` order. The inbox plans its own while it is on screen.
+  const planNextProjectThread = useEffectEvent((threadKey: string) => {
+    const nextKey = resolveNextThreadKey({
+      rows: readShortcutThreadOrder().orderedThreadKeys,
+      currentKey: threadKey,
+      keyOf: (key) => key,
+      isCandidate: (key) => sidebarThreadByKey.has(key),
+    });
+    const target = nextKey === null ? undefined : sidebarThreadByKey.get(nextKey);
+    if (!target) return null;
+    const targetRef = scopeThreadRef(target.environmentId, target.id);
+    return () => navigateToThread(targetRef);
+  });
+  useEffect(() => {
+    if (!projectsPaneVisible) return;
+    return registerNextThreadPlanner((threadKey) => planNextProjectThread(threadKey));
+  }, [projectsPaneVisible]);
 
   useEffect(() => {
     const onMouseDown = (event: globalThis.MouseEvent) => {

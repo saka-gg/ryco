@@ -49,6 +49,7 @@ export const DEVICE_SETTINGS_FILE_SCOPE = {
   autoResumeLimitedThreads: true,
   snoozeLimitedThreads: true,
   promptSuggestions: true,
+  threadTitleMaxWords: true,
   storageRetention: true,
   lifecycleSuggestions: true,
   worktreeRoot: false,

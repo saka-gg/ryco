@@ -32,6 +32,7 @@ export const SET_THEME_CHANNEL = "desktop:set-theme";
 export const SET_WINDOW_MATERIAL_CHANNEL = "desktop:set-window-material";
 export const CONTEXT_MENU_CHANNEL = "desktop:context-menu";
 export const OPEN_EXTERNAL_CHANNEL = "desktop:open-external";
+export const OPEN_FOLDER_CHANNEL = "desktop:open-folder";
 
 // Updates.
 export const UPDATE_GET_STATE_CHANNEL = "desktop:update-get-state";

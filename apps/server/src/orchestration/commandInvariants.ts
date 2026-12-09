@@ -436,6 +436,34 @@ export const isBranchPreconditionFailure = (error: unknown): boolean =>
   Schema.is(OrchestrationCommandInvariantError)(error) &&
   error.failedPrecondition === "expectedBranch";
 
+/**
+ * Fails a `thread.meta.update` whose `expectedTitle` no longer holds: the thread was renamed
+ * since the caller read it. A thread that already has the new title passes.
+ */
+export function requireTitlePrecondition(input: {
+  readonly command: Extract<OrchestrationCommand, { type: "thread.meta.update" }>;
+  readonly subject: string;
+  /** The title the thread has now. */
+  readonly current: string;
+}): Effect.Effect<void, OrchestrationCommandInvariantError> {
+  const { expectedTitle, title } = input.command;
+  if (expectedTitle === undefined || input.current === expectedTitle || input.current === title) {
+    return Effect.void;
+  }
+  return Effect.fail(
+    new OrchestrationCommandInvariantError({
+      commandType: input.command.type,
+      detail: `${input.subject} was renamed since the update read its title.`,
+      failedPrecondition: "expectedTitle",
+    }),
+  );
+}
+
+/** Whether a dispatch failed only because its `expectedTitle` lost a race to a rename. */
+export const isTitlePreconditionFailure = (error: unknown): boolean =>
+  Schema.is(OrchestrationCommandInvariantError)(error) &&
+  error.failedPrecondition === "expectedTitle";
+
 /** Why a conversation of a deleted workspace cannot continue. */
 export const deletedWorkspaceTurnBlocker = (
   worktree: Pick<OrchestrationWorktreeShell, "title" | "branch">,

@@ -18,6 +18,7 @@ import { WorkspaceLifecycle } from "../workspace/WorkspaceLifecycle.ts";
 import { WorkspaceChangeSummary } from "../workspace/WorkspaceChangeSummary.ts";
 import { SessionImport } from "../imports/SessionImport.ts";
 import { ThreadFork } from "../threadFork/Services/ThreadFork.ts";
+import { ThreadTitleRegeneration } from "../orchestration/Services/ThreadTitleRegeneration.ts";
 import { AutomationCentre } from "../agentControl/Services/AutomationCentre.ts";
 import { AgentControlNodeDirectory } from "../agentControl/Services/AgentControlNodeDirectory.ts";
 import { AgentControlExecution } from "../agentControl/Services/AgentControlExecution.ts";
@@ -83,6 +84,7 @@ import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSna
 import { StatisticsQuery } from "../statistics/StatisticsQuery.ts";
 import { UsageService, UsageServiceTest } from "../usage/UsageServiceTag.ts";
 import { CliProxyService, CliProxyServiceUnavailable } from "../cliProxy/CliProxyService.ts";
+import { HostResources, makeHostResources } from "../diagnostics/HostResources.ts";
 import { ProviderRegistry } from "../provider/Services/ProviderRegistry.ts";
 import { ModelManifest } from "../provider/ModelManifest.ts";
 import { ProviderService } from "../provider/Services/ProviderService.ts";
@@ -222,6 +224,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       yield* Effect.serviceOption(CliProxyService),
       () => CliProxyServiceUnavailable,
     );
+    // Optional for route tests; production provides one sampler for the server.
+    const hostResourcesOption = yield* Effect.serviceOption(HostResources);
     const orchestrationEngine = yield* OrchestrationEngineService;
     const threadDeletionReactor = yield* ThreadDeletionReactor;
     // Most server route tests intentionally provide only the services used by
@@ -243,6 +247,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
     const sessionImport = yield* Effect.serviceOption(SessionImport);
     // Optional for the same route-test reason; production provides it in the runtime services.
     const threadFork = yield* Effect.serviceOption(ThreadFork);
+    // Optional for the same route-test reason; production provides it in the runtime services.
+    const threadTitleRegeneration = yield* Effect.serviceOption(ThreadTitleRegeneration);
     const automationCentre = yield* Effect.serviceOption(AutomationCentre);
     const agentControlProposals = yield* Effect.serviceOption(AgentControlProposalService);
     const agentControlExternalIntegrations = yield* Effect.serviceOption(
@@ -291,6 +297,9 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
     const threadViewers = yield* Effect.serviceOption(ThreadViewersService);
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
     const config = yield* ServerConfig;
+    const hostResources = Option.getOrElse(hostResourcesOption, () =>
+      makeHostResources([config.stateDir, config.worktreesDir]),
+    );
     const lifecycleEvents = yield* ServerLifecycleEvents;
     const serverSettings = yield* ServerSettingsService;
     const storageService = yield* Effect.serviceOption(StorageService);
@@ -1497,11 +1506,13 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       statisticsQuery,
       usageService,
       cliProxyService,
+      hostResources,
       orchestrationEngine,
       contextHandoffInspection,
       chatAttachmentUploads,
       sessionImport,
       threadFork,
+      threadTitleRegeneration,
       automationCentre,
       agentControlProposals,
       agentControlExternalIntegrations,

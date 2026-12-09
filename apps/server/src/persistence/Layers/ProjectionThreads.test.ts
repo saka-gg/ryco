@@ -503,3 +503,21 @@ layer("ProjectionThreadRepository touch", (it) => {
     }),
   );
 });
+
+layer("ProjectionThreadRepository tags", (it) => {
+  it.effect("keeps tags_json through thread upserts; only setTags writes it", () =>
+    Effect.gen(function* () {
+      const repository = yield* ProjectionThreadRepository;
+      const threadId = ThreadId.make("thread-tagged");
+      const tagsOf = () => Effect.map(rawThreadRow(threadId), (row) => row?.tags_json);
+
+      yield* repository.upsert({ ...BASE_ROW, threadId });
+      assert.equal(yield* tagsOf(), "[]");
+      yield* repository.setTags({ threadId, tags: ["Client", "demo"] });
+      yield* repository.upsert({ ...BASE_ROW, threadId, title: "Renamed" });
+      assert.equal(yield* tagsOf(), JSON.stringify(["Client", "demo"]));
+      yield* repository.setTags({ threadId, tags: [] });
+      assert.equal(yield* tagsOf(), "[]");
+    }),
+  );
+});

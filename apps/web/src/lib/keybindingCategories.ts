@@ -141,6 +141,16 @@ const THREAD_TAB_COMMAND_META = {
   "threadTab.previous": { title: "Previous chat tab", sortWeight: 2 },
 } satisfies StaticCommandMetaGroup;
 
+// Send, then open the next thread of the sidebar's list (Composer, sort weights from 10).
+const SEND_AND_NEXT_THREAD_COMMAND_META = {
+  "composer.sendAndNextThread": { title: "Send and go to next thread", sortWeight: 10 },
+} satisfies StaticCommandMetaGroup;
+
+// A new title for the open thread from its conversation (Threads, sort weights from 50).
+const THREAD_TITLE_COMMAND_META = {
+  "thread.regenerateTitle": { title: "Regenerate current thread's title", sortWeight: 50 },
+} satisfies StaticCommandMetaGroup;
+
 // Typed over every static command, so a command without a title fails typecheck.
 const STATIC_COMMAND_META: Readonly<Record<StaticKeybindingCommand, StaticCommandMeta>> = {
   ...CORE_COMMAND_META,
@@ -152,6 +162,8 @@ const STATIC_COMMAND_META: Readonly<Record<StaticKeybindingCommand, StaticComman
   ...SIDE_CHAT_COMMAND_META,
   ...DIFF_HUNK_COMMAND_META,
   ...THREAD_TAB_COMMAND_META,
+  ...SEND_AND_NEXT_THREAD_COMMAND_META,
+  ...THREAD_TITLE_COMMAND_META,
 };
 
 function isStaticCommand(command: KeybindingCommand): command is StaticKeybindingCommand {

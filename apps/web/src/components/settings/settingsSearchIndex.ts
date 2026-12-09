@@ -227,6 +227,14 @@ export const SETTINGS_SEARCH_INDEX: ReadonlyArray<SettingsSearchEntry> = [
     targetId: "shared-setting-promptSuggestions",
   },
   {
+    section: "chat",
+    storage: "device",
+    title: "Generated title length",
+    description: "The most words a generated thread title may have, from 3 to 8.",
+    keywords: "thread chat title name naming auto generated rename short long words limit",
+    targetId: "shared-setting-threadTitleMaxWords",
+  },
+  {
     section: "updates",
     storage: "device",
     title: "Provider update checks",

@@ -186,6 +186,8 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.serverGetConfig]: "viewer",
   [WS_METHODS.serverGetDiagnosticsMetrics]: "owner",
   [WS_METHODS.serverGetDiagnosticsSnapshot]: "owner",
+  // Machine load and free space only: no paths, processes or names.
+  [WS_METHODS.serverGetHostResources]: "viewer",
   [WS_METHODS.serverSignalDiagnosticProcess]: "owner",
   [WS_METHODS.serverGetResourceTelemetryHistory]: "owner",
   [WS_METHODS.serverRetryResourceTelemetry]: "owner",
@@ -299,6 +301,8 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.threadsSetManualPosition]: "operator",
   // Creates a thread (and possibly a worktree) without starting a turn, like dispatchCommand.
   [WS_METHODS.threadsFork]: "operator",
+  // Renames the thread, as an operator's thread.meta.update may, with one text generation call.
+  [WS_METHODS.threadsRegenerateTitle]: "operator",
   // The same tier as a fork on the node itself: the caller's own role on this node decides, never
   // anything the carried conversation says about its source.
   [WS_METHODS.threadsForkCarried]: "operator",
@@ -535,6 +539,7 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.serverGetConfig]: "read",
   [WS_METHODS.serverGetDiagnosticsMetrics]: "read",
   [WS_METHODS.serverGetDiagnosticsSnapshot]: "read",
+  [WS_METHODS.serverGetHostResources]: "read",
   [WS_METHODS.serverSignalDiagnosticProcess]: "mutation",
   [WS_METHODS.serverGetResourceTelemetryHistory]: "read",
   [WS_METHODS.serverRetryResourceTelemetry]: "mutation",
@@ -641,6 +646,7 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.threadsSetManualPosition]: "mutation",
   // Idempotent by forkKey: a dropped request is retried with the same key after acknowledgement.
   [WS_METHODS.threadsFork]: "mutation",
+  [WS_METHODS.threadsRegenerateTitle]: "mutation",
   // Idempotent by forkKey and the carried conversation's digest, like `threads.fork`.
   [WS_METHODS.threadsForkCarried]: "mutation",
   [WS_METHODS.threadsSubscribeLocalServers]: "read",

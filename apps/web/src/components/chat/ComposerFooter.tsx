@@ -386,6 +386,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   contextWindowRateLimits: ServerProvider["rateLimits"] | undefined;
   contextWindowRateLimitsCheckedAt?: string | undefined;
   contextWindowAccount?: ContextWindowAccount | undefined;
+  contextWindowEnvironmentId?: EnvironmentId | undefined;
   claudeCacheObservation?: ClaudeCacheObservation | null | undefined;
   compactNow?: ContextWindowCompactNow | undefined;
   isPreparingWorktree: boolean;
@@ -421,6 +422,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
         available={!props.isEnvironmentUnavailable}
         claudeCache={props.claudeCacheObservation}
         account={props.contextWindowAccount}
+        environmentId={props.contextWindowEnvironmentId}
         compactNow={props.compactNow}
       />
       <ComposerPrimaryActions
@@ -522,6 +524,8 @@ export interface ComposerFooterProps {
   contextWindowRateLimitsCheckedAt?: string | undefined;
   /** The selected instance and its login, for the context popup's account details. */
   contextWindowAccount?: ContextWindowAccount | undefined;
+  /** The thread's node, whose machine load the context popup shows. */
+  contextWindowEnvironmentId?: EnvironmentId | undefined;
   claudeCacheObservation?: ClaudeCacheObservation | null | undefined;
   /** Compact now in the context meter, for a thread whose provider can compact on request. */
   compactNow?: ContextWindowCompactNow | undefined;
@@ -722,6 +726,7 @@ export const ComposerFooter = memo(function ComposerFooter(props: ComposerFooter
           contextWindowRateLimits={props.contextWindowRateLimits}
           contextWindowRateLimitsCheckedAt={props.contextWindowRateLimitsCheckedAt}
           contextWindowAccount={props.contextWindowAccount}
+          contextWindowEnvironmentId={props.contextWindowEnvironmentId}
           claudeCacheObservation={props.claudeCacheObservation}
           compactNow={props.compactNow}
           pendingAction={props.pendingAction}

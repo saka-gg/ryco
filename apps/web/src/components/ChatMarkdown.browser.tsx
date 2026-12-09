@@ -89,6 +89,18 @@ vi.mock("../workspaceFileNavigation", () => ({
   useWorkspaceFileOpener: () => workspaceFileOpenerMock,
 }));
 
+// Whether a link names a folder on the Desktop app's own node is `desktopFolders.test.ts`'s
+// concern; here no link does unless a test says so.
+const { openFolderInFileManagerMock, shouldTryFolderInFileManagerMock } = vi.hoisted(() => ({
+  openFolderInFileManagerMock: vi.fn(async (_path: string) => false),
+  shouldTryFolderInFileManagerMock: vi.fn((_input: unknown) => false),
+}));
+vi.mock("../lib/desktopFolders", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/desktopFolders")>()),
+  openFolderInFileManager: openFolderInFileManagerMock,
+  shouldTryFolderInFileManager: shouldTryFolderInFileManagerMock,
+}));
+
 import ChatMarkdown from "./ChatMarkdown";
 import { resetCodeHighlightQueueForTests } from "./chat/codeHighlightQueue";
 import { syncDocumentPresentationTier } from "../lib/presentationTier";
@@ -652,6 +664,50 @@ it("resolves delegated result child and origin links within the current environm
     .toHaveAttribute("href", "/fixture-env/parent");
 });
 
+describe("chat table copy menu", () => {
+  const TABLE = "| Check | Result |\n| :--- | ---: |\n| `a \\| b` | **42** |";
+  let stopTier: () => void;
+  beforeEach(async () => {
+    await page.viewport(1024, 768);
+    stopTier = syncDocumentPresentationTier();
+  });
+  afterEach(() => stopTier());
+
+  it("copies a table as Markdown or as tab-separated values", async () => {
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const screen = await render(<ChatMarkdown cwd={undefined} text={TABLE} />);
+    try {
+      await screen.getByRole("button", { name: "Copy table" }).click();
+      await screen.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+      await vi.waitFor(() =>
+        expect(write).toHaveBeenLastCalledWith(
+          "| Check    | Result |\n| :------- | -----: |\n| `a \\| b` | **42** |",
+        ),
+      );
+      await expect.element(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+      await screen.getByRole("button", { name: "Copied" }).click();
+      await screen.getByRole("menuitem", { name: "Copy as TSV" }).click();
+      await vi.waitFor(() => expect(write).toHaveBeenLastCalledWith("Check\tResult\na | b\t42"));
+    } finally {
+      write.mockRestore();
+      await screen.unmount();
+    }
+  });
+
+  it("keeps the frozen phone tier without the copy menu", async () => {
+    await page.viewport(390, 844);
+    const screen = await render(<ChatMarkdown cwd={undefined} text={TABLE} />);
+    try {
+      await expect.element(screen.getByRole("table")).toBeInTheDocument();
+      await vi.waitFor(() =>
+        expect(document.querySelector(".chat-markdown-table-copy-button")).toBeNull(),
+      );
+    } finally {
+      await screen.unmount();
+    }
+  });
+});
+
 describe("file links open in Ryco", () => {
   let stopTier: () => void;
   beforeEach(async () => {
@@ -686,6 +742,47 @@ describe("file links open in Ryco", () => {
       });
       expect(openInPreferredEditorMock).not.toHaveBeenCalled();
     } finally {
+      await screen.unmount();
+    }
+  });
+
+  it("opens a folder on this computer in the file manager and anything else as a file", async () => {
+    workspaceFileOpenerMock.canOpen.mockReturnValue(true);
+    shouldTryFolderInFileManagerMock.mockReturnValue(true);
+    const environmentId = EnvironmentId.make("local-node");
+    const screen = await render(
+      <ChatMarkdown
+        text="[components](src/components) [Makefile](./Makefile)"
+        cwd="/repo/project"
+        environmentId={environmentId}
+      />,
+    );
+
+    try {
+      openFolderInFileManagerMock.mockResolvedValueOnce(true);
+      await page.getByRole("link", { name: "components" }).click();
+      await vi.waitFor(() =>
+        expect(openFolderInFileManagerMock).toHaveBeenCalledWith("/repo/project/src/components"),
+      );
+      expect(shouldTryFolderInFileManagerMock).toHaveBeenCalledWith({
+        environmentId,
+        path: "/repo/project/src/components",
+        line: undefined,
+      });
+      expect(workspaceFileOpenerMock.open).not.toHaveBeenCalled();
+
+      // Not a folder after all: it opens as a file, as before.
+      await page.getByRole("link", { name: "Makefile" }).click();
+      await vi.waitFor(() =>
+        expect(workspaceFileOpenerMock.open).toHaveBeenCalledWith({
+          path: "Makefile",
+          line: undefined,
+        }),
+      );
+      expect(openInPreferredEditorMock).not.toHaveBeenCalled();
+    } finally {
+      shouldTryFolderInFileManagerMock.mockReset().mockReturnValue(false);
+      openFolderInFileManagerMock.mockReset().mockResolvedValue(false);
       await screen.unmount();
     }
   });

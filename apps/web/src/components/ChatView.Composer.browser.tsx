@@ -963,6 +963,47 @@ describe("ChatView Composer (full app)", () => {
     }
   });
 
+  it("sends with Mod+Enter in an idle thread, then opens a new thread after the list's last", async () => {
+    const mounted = await mountChatView({
+      viewport: DEFAULT_VIEWPORT,
+      snapshot: createSnapshotForTargetUser({
+        targetMessageId: "msg-user-send-and-next" as MessageId,
+        targetText: "send and next",
+      }),
+      resolveRpc: (body) =>
+        body._tag === ORCHESTRATION_WS_METHODS.dispatchCommand
+          ? { sequence: fixture.snapshot.snapshotSequence + 1 }
+          : undefined,
+    });
+    const turnStarts = () =>
+      wsRequests.filter(
+        (request) =>
+          request._tag === ORCHESTRATION_WS_METHODS.dispatchCommand &&
+          request.type === "thread.turn.start",
+      );
+
+    try {
+      const threadPath = mounted.router.state.location.pathname;
+      useComposerDraftStore.getState().setPrompt(THREAD_REF, "Reply and move on");
+      await waitForComposerText("Reply and move on");
+      const editor = await waitForComposerEditor();
+      editor.focus();
+      pressComposerEnter(editor, { mod: true });
+      await vi.waitFor(() => expect(turnStarts()).toHaveLength(1), {
+        timeout: 8_000,
+        interval: 16,
+      });
+      // The thread is the sidebar's only one, so the move ends on a new thread.
+      await vi.waitFor(() => expect(mounted.router.state.location.pathname).not.toBe(threadPath), {
+        timeout: 8_000,
+        interval: 16,
+      });
+      expect(mounted.router.state.location.pathname).toMatch(/^\/draft\//);
+    } finally {
+      await mounted.cleanup();
+    }
+  });
+
   it("contains the active chat and composer at 320 CSS pixels", async () => {
     const mounted = await mountChatView({
       viewport: NARROW_PHONE_VIEWPORT,

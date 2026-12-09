@@ -66,6 +66,8 @@ import {
   appendReturnedComposerPrompt,
 } from "@ryco/client-runtime/state/composer";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { startNewThreadFromContext } from "../lib/chatThreadActions";
+import { planNextThread } from "../sidebarNextThread";
 import { flushPreviewFiles, hasUnsavedPreviewFiles } from "./previewFileSessionRegistry";
 import type { BackgroundTask } from "@ryco/shared/backgroundWork";
 import {
@@ -314,7 +316,12 @@ import {
 } from "../hooks/chatSendShared";
 import { selectThreadTerminalState, useTerminalStateStore } from "../terminalStateStore";
 import type { ModelPickMeta } from "./chat/modelPickerTuningBridge";
-import { ChatComposer, type ChatComposerHandle, type ComposerIntent } from "./chat/ChatComposer";
+import {
+  ChatComposer,
+  type ChatComposerHandle,
+  type ComposerIntent,
+  type ComposerSendOptions,
+} from "./chat/ChatComposer";
 import { noteComposerModelSelectionPicked } from "./chat/liveThreadModelSelection";
 import { PersistentThreadTerminalDrawer } from "./chat/ChatTerminalShell";
 import type { LinkedWorktreeItem } from "./worktrees/LinkedWorktreeItemDialog";
@@ -751,7 +758,7 @@ export default function ChatView(props: ChatViewProps) {
     (options) => (paneFocusedRef.current ? routerNavigate(options) : Promise.resolve()),
     [paneFocusedRef, routerNavigate],
   );
-  const { handleNewThread } = useNewThreadHandler();
+  const { handleNewThread, handleNewChat } = useNewThreadHandler();
   const openSettings = useSettingsDialogStore((s) => s.openSettings);
   const routeSearch = useSearch({
     strict: false,
@@ -1540,6 +1547,23 @@ export default function ChatView(props: ChatViewProps) {
   const isPendingChat = !isServerThread && isPendingChatDraft(draftThread);
   const isChatContext = isPendingChat || isChatProject(activeProject);
   const chatsAvailability = useChatsAvailability(activeThread?.environmentId ?? environmentId);
+  // Where send and go to the next thread ends after the sidebar's last thread: `chat.new` from
+  // this thread, a new thread in its project on its branch and worktree, or a new chat from a chat.
+  const openNewThreadFromThisThread = () => {
+    if (!activeThread) return;
+    void startNewThreadFromContext({
+      activeThread,
+      activeDraftThread: null,
+      defaultProjectRef: null,
+      defaultThreadEnvMode: settings.defaultThreadEnvMode,
+      handleNewThread,
+      activeContextIsChat: isChatContext,
+      chatTarget: chatsAvailability.available
+        ? { environmentId: activeThread.environmentId }
+        : null,
+      handleNewChat,
+    });
+  };
   // A sent chat (its project exists) offers "Turn into project…" in the header.
   const chatThreadId = isServerThread ? (activeThread?.id ?? null) : null;
   const chatThreadTitle = activeThread?.title ?? null;
@@ -5559,10 +5583,7 @@ export default function ChatView(props: ChatViewProps) {
     );
   };
 
-  const runSend = async (
-    e?: { preventDefault: () => void },
-    options?: { readonly invertFollowUp?: boolean },
-  ) => {
+  const runSend = async (e?: { preventDefault: () => void }, options?: ComposerSendOptions) => {
     e?.preventDefault();
     // The approvals on screen when the user sent: a redirecting send declines only those.
     const approvalsAtSend = pendingApprovals;
@@ -5649,6 +5670,17 @@ export default function ChatView(props: ChatViewProps) {
       threadSendsInFlight.has(routeThreadKey)
     )
       return;
+    // Send and go to the next thread, for a send that starts a turn in a thread the node has.
+    // Planned before the turn starts, which can move this thread in the sidebar's list; run only
+    // once the node accepted the turn, while this view still shows the thread and has the focus.
+    const planAdvanceToNextThread = (): (() => void) | null => {
+      if (options?.advanceToNextThread !== true || !isServerThread) return null;
+      const openNext = planNextThread(routeThreadKey) ?? openNewThreadFromThisThread;
+      const showsSendThread = bindToShownThread();
+      return () => {
+        if (showsSendThread() && paneFocusedRef.current) openNext();
+      };
+    };
     if (activePendingProgress) {
       // Moving between questions stays local; only the last one's answer
       // reaches the node.
@@ -5802,10 +5834,12 @@ export default function ChatView(props: ChatViewProps) {
       clearComposerDraftContent(composerDraftTarget);
       setComposerDraftTokenMode(composerDraftTarget, tokenMode);
       readComposer()?.resetCursorState();
+      const advanceToNextThread = planAdvanceToNextThread();
       const sent = await onSubmitPlanFollowUp({
         text: followUp.text,
         interactionMode: followUp.interactionMode,
       });
+      if (sent) advanceToNextThread?.();
       // A refinement that did not go out comes back, chips included, as a failed send does.
       if (!sent) {
         restoreUnsentComposerContent({
@@ -6304,13 +6338,17 @@ export default function ChatView(props: ChatViewProps) {
       return;
     }
 
-    await dispatchComposerSnapshotRef.current(composerSnapshot, settingsSnapshot);
+    const advanceToNextThread = planAdvanceToNextThread();
+    // True only once the node accepted the turn: a failed send stays here with its error.
+    if (await dispatchComposerSnapshotRef.current(composerSnapshot, settingsSnapshot)) {
+      advanceToNextThread?.();
+    }
   };
   const [composerSubmitGuard] = useState(createThreadSubmitGuard);
   const runSendRef = useRef({ send: runSend, threadKey: routeThreadKey });
   runSendRef.current = { send: runSend, threadKey: routeThreadKey };
   const onSend = useCallback(
-    (e?: { preventDefault: () => void }, options?: { readonly invertFollowUp?: boolean }) => {
+    (e?: { preventDefault: () => void }, options?: ComposerSendOptions) => {
       const { send, threadKey } = runSendRef.current;
       composerSubmitGuard.run(threadKey, () => send(e, options));
     },

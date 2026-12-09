@@ -22,6 +22,17 @@ when the Send shortcut is **Enter**, and `Cmd+Shift+Enter` with either `⌘↵` 
 `Cmd+Enter` is the normal send however many lines the prompt has. The composer's hint while a turn
 runs and the setting's description name the shortcut that applies.
 
+## Send and go to the next thread
+
+On web and desktop, the same shortcut in an idle thread sends the message and opens the next
+thread of the sidebar's list, so you can answer thread after thread: `Cmd+Enter` when the Send
+shortcut is **Enter**, and `Cmd+Shift+Enter` with either `⌘↵` option. In the Inbox the next thread
+is the next row it shows, skipping drafts and settled, snoozed and hidden threads; in the project
+tree it is the next thread of the tree. The list does not wrap: after its last thread, a new thread
+opens in the same project (a new chat, from a chat). The thread changes only once the message went out; if it fails, you stay
+on the thread with the error. In a new thread and while a turn runs the shortcut keeps doing what
+it did. Rebind it as **Send and go to next thread** in **App preferences → Keybindings**.
+
 ## Chat width
 
 In **Settings > Appearance > Interface > Chat width**, choose how wide messages and the composer

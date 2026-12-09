@@ -1,4 +1,8 @@
 import type { EnvironmentId, RepositoryIdentity } from "@ryco/contracts";
+import {
+  isProjectGroupArchived,
+  isProjectGroupPinned,
+} from "@ryco/client-runtime/projectSettings/organization";
 import { deriveThreadActivityStatus } from "@ryco/client-runtime/state/threads";
 
 import type {
@@ -27,6 +31,10 @@ export interface ProjectListRow {
   readonly lastActivityAt: number | null;
   /** Some thread in the project is working right now. */
   readonly running: boolean;
+  /** Pinned: it leads the sidebar and project pickers. */
+  readonly pinned: boolean;
+  /** Archived: it is left out of the sidebar and project pickers. */
+  readonly archived: boolean;
   /** Lower-cased haystack for the list filter. */
   readonly searchText: string;
 }
@@ -141,6 +149,7 @@ export function buildProjectListRows(input: {
     }
     const repository = projectRepositoryLabel(snapshot.repositoryIdentity);
     const devices = deriveProjectDevices(snapshot.memberProjects, input.primaryEnvironmentId);
+    const archived = isProjectGroupArchived(snapshot.memberProjects);
     // One fact once: when the name already is the repository, show where it lives.
     const subtitle =
       repository && repository !== snapshot.displayName
@@ -154,6 +163,8 @@ export function buildProjectListRows(input: {
       devices,
       lastActivityAt: at > 0 ? at : null,
       running,
+      archived,
+      pinned: !archived && isProjectGroupPinned(snapshot.memberProjects),
       searchText: [
         snapshot.displayName,
         repository ?? "",

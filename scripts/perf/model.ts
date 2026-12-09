@@ -581,6 +581,12 @@ const TRACING_EXPORTER_SOURCES: readonly ForbiddenBundleSource[] = [
  * Five boot modules imported the toast manager from the UI module and carried
  * all of it; they import `ui/toastManager` now, and the capsule renders with
  * the shell.
+ * 527 KiB on 2026-12-09 (boot 523.5 → 526.4 KiB): the batch of small features
+ * ported from T3 Code and Synara. Most of it is contract fields and RPCs the boot
+ * client decodes: project pin and archive, thread tags and their event, the model
+ * selection each user message records, title regeneration and host resources.
+ * Title regeneration's hosted role check loads on demand, so the hosted
+ * capability modules stay out of boot.
  */
 export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
   bootChunk: "main",
@@ -589,7 +595,7 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       name: "boot",
       chunk: "main",
       beyondBoot: false,
-      maxGzipBytes: 525 * KIB,
+      maxGzipBytes: 527 * KIB,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,
         ...MARKDOWN_SOURCES,
@@ -620,7 +626,10 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       // 428 KiB on 2026-11-10 (425.7 KiB, 93 files): the toast UI, which boot
       // no longer carries. 429 KiB on 2026-12-05: the shell sat at 428 KiB, and the goal
       // header's unmet-check count and last check for Claude goals passed it by a few bytes.
-      maxGzipBytes: 429 * KIB,
+      // 434 KiB on 2026-12-09 (428.0 → 432.9 KiB, 96 files): thread tags' sidebar chips, tag
+      // filter and shared tag rules (3.3 KiB; the tag dialog loads on demand), project pin and
+      // archive in the sidebar, and the low memory and disk warning.
+      maxGzipBytes: 434 * KIB,
       maxFiles: 115,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,

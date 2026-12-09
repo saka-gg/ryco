@@ -176,6 +176,8 @@ const CONTEXT_COMPACTION_REM = 1 + 0.75 + 0.5;
 const CONTEXT_COMPACTION_PX = 10 * BODY_LINE_HEIGHT + 2;
 const CONTEXT_HANDOFF_REM = 3.5;
 const FORK_ORIGIN_REM = 1 + 1 + 1 + 0.25 + 1;
+/** `py-2`, one `leading-4` line, and the row's `pb-4`. */
+const MODEL_SWITCH_REM = 1 + 1 + 1;
 /** Question cards: `gap-2`, card `py-2` + border, 11px header, `mt-1`, `mt-1.5` options. */
 const EXCHANGE_GAP_REM = 0.5;
 const EXCHANGE_HEADER_PX = 11 * BODY_LINE_HEIGHT;
@@ -934,6 +936,9 @@ export function estimateTimelineRowHeight(
     case "context-handoff":
       height = CONTEXT_HANDOFF_REM * remPx;
       break;
+    case "model-switch":
+      height = MODEL_SWITCH_REM * remPx;
+      break;
     case "fork-origin":
       // The frozen phone tier renders no divider, only the row's padding.
       height = layout.tier === "phone" ? ROW_PAD_REM * remPx : FORK_ORIGIN_REM * remPx;
@@ -1070,6 +1075,7 @@ function computeSignature(row: MessagesTimelineRow): string {
     case "context-compaction":
     case "context-handoff":
     case "fork-origin":
+    case "model-switch":
       return `k|${row.kind}`;
     case "working":
       return "";

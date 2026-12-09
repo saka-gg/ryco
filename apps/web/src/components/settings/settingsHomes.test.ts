@@ -67,6 +67,7 @@ const SERVER_SETTING_HOMES = {
   autoResumeLimitedThreads: "usage",
   snoozeLimitedThreads: "usage",
   promptSuggestions: "chat",
+  threadTitleMaxWords: "chat",
   storageRetention: "data",
   projectStorageRetention: "data",
   lifecycleSuggestions: "data",

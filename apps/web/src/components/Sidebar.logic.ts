@@ -552,6 +552,28 @@ export function resolveAdjacentThreadId<T>(input: {
   return currentIndex < threadIds.length - 1 ? (threadIds[currentIndex + 1] ?? null) : null;
 }
 
+/**
+ * Where "send and go to the next thread" goes: the first row after the current thread's that
+ * `isCandidate` accepts, in the list's order and without wrapping to the top. Null after the last
+ * candidate, and when the current thread is not in the list.
+ */
+export function resolveNextThreadKey<Row>(input: {
+  readonly rows: readonly Row[];
+  readonly currentKey: string;
+  readonly keyOf: (row: Row) => string;
+  readonly isCandidate: (row: Row) => boolean;
+}): string | null {
+  const { currentKey, isCandidate, keyOf } = input;
+  return resolveAdjacentThreadId({
+    threadIds: input.rows.flatMap((row) => {
+      const key = keyOf(row);
+      return key === currentKey || isCandidate(row) ? [key] : [];
+    }),
+    currentThreadId: currentKey,
+    direction: "next",
+  });
+}
+
 export function isContextMenuPointerDown(input: {
   button: number;
   ctrlKey: boolean;

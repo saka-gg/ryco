@@ -10,6 +10,14 @@ import {
   requestCodeHighlight,
 } from "./chat/codeHighlightQueue";
 import { terminalFenceSource } from "../lib/terminalFenceSource";
+import { rehypeBlockDirection } from "../lib/markdownBlockDirection";
+import {
+  formatMarkdownTable,
+  formatTsvTable,
+  readMarkdownTable,
+  type TableHastNode,
+} from "../lib/markdownTableCopy";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import type { EnvironmentId, ServerProviderSkill } from "@ryco/contracts";
 import { isQuoteCitationHref, parseQuoteCitationHref } from "@ryco/shared/quoteCitations";
 import {
@@ -48,8 +56,10 @@ import {
   type SkillInlineTextSearchHighlight,
 } from "./chat/SkillInlineText";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { openPathInEditor } from "../editorPreferences";
+import { openFolderInFileManager, shouldTryFolderInFileManager } from "../lib/desktopFolders";
 import { resolveDiffThemeName, type DiffThemeName } from "../lib/diffRendering";
 import {
   isClosedMermaidFence,
@@ -123,9 +133,13 @@ interface ChatMarkdownProps {
 const EMPTY_MARKDOWN_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">> = [];
 
 const MARKDOWN_REMARK_PLUGINS: PluggableList = [remarkGfm];
+// Each prose block reads in the direction of its own dominant script, so
+// right-to-left replies (Persian, Arabic, Hebrew) lay out right to left.
+const MARKDOWN_REHYPE_PLUGINS: PluggableList = [rehypeBlockDirection];
 
 interface MarkdownParseOptions {
   readonly remarkPlugins: PluggableList;
+  readonly rehypePlugins: PluggableList;
   /** The plugins of a stream's tail block: the streaming renderer's prefix cache too. */
   readonly tailRemarkPlugins: PluggableList;
   readonly components: Components;
@@ -139,6 +153,7 @@ function parseMarkdownBlock(
 ): readonly ReactNode[] {
   return renderMarkdownBlock(block, {
     remarkPlugins: tail ? options.tailRemarkPlugins : options.remarkPlugins,
+    rehypePlugins: options.rehypePlugins,
     components: options.components,
     urlTransform: options.urlTransform,
   });
@@ -202,6 +217,9 @@ const WorkspaceMarkdownImage = memo(function WorkspaceMarkdownImage(props: {
   );
 });
 
+/** Copy buttons show their copied state briefly; a failed copy changes nothing. */
+const MARKDOWN_COPY_OPTIONS = { timeout: 1200, onError: () => undefined };
+
 const CODE_FENCE_LANGUAGE_REGEX = /(?:^|\s)language-([^\s]+)/;
 // Finalized code blocks render as plain text first and swap in Shiki output
 // that `codeHighlightQueue` produces in idle time (blocks on screen first).
@@ -262,36 +280,8 @@ function MarkdownCodeBlock({
   const isPhone = usePresentationTier() === "phone";
   const [inserting, setInserting] = useState(false);
   const insertionError = terminalSource === undefined ? null : terminalSnippetError(terminalSource);
-  const [copied, setCopied] = useState(false);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const handleCopy = useCallback(() => {
-    if (typeof navigator === "undefined" || navigator.clipboard == null) {
-      return;
-    }
-    void navigator.clipboard
-      .writeText(code)
-      .then(() => {
-        if (copiedTimerRef.current != null) {
-          clearTimeout(copiedTimerRef.current);
-        }
-        setCopied(true);
-        copiedTimerRef.current = setTimeout(() => {
-          setCopied(false);
-          copiedTimerRef.current = null;
-        }, 1200);
-      })
-      .catch(() => undefined);
-  }, [code]);
-
-  useEffect(
-    () => () => {
-      if (copiedTimerRef.current != null) {
-        clearTimeout(copiedTimerRef.current);
-        copiedTimerRef.current = null;
-      }
-    },
-    [],
-  );
+  const { copyToClipboard, isCopied: copied } = useCopyToClipboard(MARKDOWN_COPY_OPTIONS);
+  const handleCopy = useCallback(() => copyToClipboard(code), [code, copyToClipboard]);
 
   return (
     <div className="chat-markdown-codeblock leading-snug">
@@ -341,6 +331,54 @@ function MarkdownCodeBlock({
         {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
       </button>
       {children}
+    </div>
+  );
+}
+
+type MarkdownTableCopyFormat = "markdown" | "tsv";
+
+/**
+ * A chat table in its own horizontal scroller, with a hover-revealed menu that
+ * copies it as Markdown or as tab-separated values. The table is serialized
+ * from its hast node only when the reader copies.
+ */
+function MarkdownTable({
+  node,
+  children,
+}: {
+  node: TableHastNode | undefined;
+  children: ReactNode;
+}) {
+  // The frozen phone tier keeps its tables as they were: no hover to reveal a button.
+  const isPhone = usePresentationTier() === "phone";
+  const { copyToClipboard, isCopied } = useCopyToClipboard(MARKDOWN_COPY_OPTIONS);
+  const copyTable = (format: MarkdownTableCopyFormat) => {
+    const table = node ? readMarkdownTable(node) : null;
+    if (!table) return;
+    copyToClipboard(format === "markdown" ? formatMarkdownTable(table) : formatTsvTable(table));
+  };
+  const label = isCopied ? "Copied" : "Copy table";
+
+  return (
+    <div className="chat-markdown-table">
+      {!isPhone && node ? (
+        <Menu>
+          <MenuTrigger
+            className="chat-markdown-copy-button chat-markdown-table-copy-button"
+            title={label}
+            aria-label={label}
+          >
+            {isCopied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={() => copyTable("markdown")}>Copy as Markdown</MenuItem>
+            <MenuItem onClick={() => copyTable("tsv")}>Copy as TSV</MenuItem>
+          </MenuPopup>
+        </Menu>
+      ) : null}
+      {/* Timeline rows clip horizontal overflow, so wide tables need their own
+          contained horizontal scroll instead of being silently cut off. */}
+      <div className="chat-markdown-table-scroll">{children}</div>
     </div>
   );
 }
@@ -571,6 +609,20 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
     });
   }, [environmentId, targetPath]);
 
+  // A plain click opens the file in Ryco when it can.
+  const handlePlainClick = () => {
+    if (handleOpenInRyco()) return;
+    if (editorOnPlainClick) handleOpen();
+    else
+      toastManager.add({
+        type: "info",
+        title:
+          workspacePath === null
+            ? "This file is outside the thread's workspace."
+            : "This file cannot be opened here.",
+      });
+  };
+
   const handleCopy = useCallback((value: string, title: string) => {
     if (typeof window === "undefined" || !navigator.clipboard?.writeText) {
       toastManager.add(
@@ -669,20 +721,18 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              // Cmd/Ctrl-click asks for the editor; a plain click opens the
-              // file in Ryco when it can.
+              // Cmd/Ctrl-click asks for the editor.
               if (event.metaKey || event.ctrlKey) handleOpen();
-              else if (!handleOpenInRyco()) {
-                if (editorOnPlainClick) handleOpen();
-                else
-                  toastManager.add({
-                    type: "info",
-                    title:
-                      workspacePath === null
-                        ? "This file is outside the thread's workspace."
-                        : "This file cannot be opened here.",
-                  });
-              }
+              // In the Desktop app a folder on this computer opens in the file
+              // manager; anything else opens as a file.
+              else if (
+                !isPhoneTier &&
+                shouldTryFolderInFileManager({ environmentId, path: filePath, line })
+              ) {
+                void openFolderInFileManager(filePath).then((opened) => {
+                  if (!opened) handlePlainClick();
+                });
+              } else handlePlainClick();
             }}
             {...(editorOnPlainClick
               ? {}
@@ -923,13 +973,11 @@ const RenderedChatMarkdown = memo(function RenderedChatMarkdown({
           </blockquote>
         );
       },
-      table({ node: _node, children, ...props }) {
-        // Timeline rows clip horizontal overflow, so wide tables need their own
-        // contained horizontal scroll instead of being silently cut off.
+      table({ node, children, ...props }) {
         return (
-          <div className="chat-markdown-table-scroll">
+          <MarkdownTable node={node}>
             <table {...props}>{children}</table>
-          </div>
+          </MarkdownTable>
         );
       },
       td({ node: _node, children, ...props }) {
@@ -1180,6 +1228,7 @@ const RenderedChatMarkdown = memo(function RenderedChatMarkdown({
     isStreaming && searchHighlight === undefined,
     {
       remarkPlugins: MARKDOWN_REMARK_PLUGINS,
+      rehypePlugins: MARKDOWN_REHYPE_PLUGINS,
       tailRemarkPlugins,
       components: markdownComponents,
       urlTransform: markdownUrlTransform,

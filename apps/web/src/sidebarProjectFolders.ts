@@ -1,3 +1,8 @@
+import {
+  orderByRank,
+  PROJECT_RANK_OPEN,
+  projectGroupRank,
+} from "@ryco/client-runtime/projectSettings/organization";
 import type { SidebarProjectSortOrder } from "@ryco/contracts/settings";
 import {
   parseProjectTreeItemId,
@@ -108,7 +113,24 @@ function sortFolderProjects(input: {
   });
 }
 
+const projectRank = (project: SidebarProjectSnapshot) => projectGroupRank(project.memberProjects);
+
+/**
+ * The sidebar's rows: folders and projects in the user's tree order, with pinned projects first
+ * and archived ones (listed while they have active threads) last, at the root and in each
+ * folder. Folders rank with unpinned projects.
+ */
 export function buildSidebarProjectFolderTree(
+  input: BuildSidebarProjectFolderTreeInput,
+): SidebarProjectTreeRow[] {
+  return [
+    ...orderByRank(buildUnrankedSidebarProjectFolderTree(input), (row) =>
+      row.kind === "project" ? projectRank(row.project) : PROJECT_RANK_OPEN,
+    ),
+  ];
+}
+
+function buildUnrankedSidebarProjectFolderTree(
   input: BuildSidebarProjectFolderTreeInput,
 ): SidebarProjectTreeRow[] {
   const folderIds = orderedFolderIds(input);
@@ -194,12 +216,17 @@ export function buildSidebarProjectFolderTree(
           kind: "folder",
           itemId,
           folder,
-          projects: sortFolderProjects({
-            folder,
-            projects: folderProjectsById.get(parsed.folderId) ?? [],
-            projectSortOrder: input.projectSortOrder,
-            sourceIndexByProjectKey,
-          }),
+          projects: [
+            ...orderByRank(
+              sortFolderProjects({
+                folder,
+                projects: folderProjectsById.get(parsed.folderId) ?? [],
+                projectSortOrder: input.projectSortOrder,
+                sourceIndexByProjectKey,
+              }),
+              projectRank,
+            ),
+          ],
         },
       ];
     }

@@ -22,6 +22,10 @@
       "types": "./src/promptLinks.ts",
       "import": "./src/promptLinks.ts"
     },
+    "./hostPressure": {
+      "types": "./src/hostPressure.ts",
+      "import": "./src/hostPressure.ts"
+    },
     "./knownEnvironment": {
       "types": "./src/knownEnvironment.ts",
       "import": "./src/knownEnvironment.ts"
@@ -305,6 +309,10 @@
     "./projectSettings/diskUsage": {
       "types": "./src/projectSettings/diskUsage.ts",
       "import": "./src/projectSettings/diskUsage.ts"
+    },
+    "./projectSettings/organization": {
+      "types": "./src/projectSettings/organization.ts",
+      "import": "./src/projectSettings/organization.ts"
     },
     "./projectSettings/removal": {
       "types": "./src/projectSettings/removal.ts",

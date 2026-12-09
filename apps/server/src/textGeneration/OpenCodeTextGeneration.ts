@@ -433,12 +433,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
   const generateThreadTitle: TextGenerationShape["generateThreadTitle"] = Effect.fn(
     "OpenCodeTextGeneration.generateThreadTitle",
   )(function* (input) {
-    const { prompt, outputSchema } = buildThreadTitlePrompt({
-      message: input.message,
-      attachments: input.attachments,
-      includeBranch: input.includeBranch,
-      branchChangeTypes: input.branchChangeTypes,
-    });
+    const { prompt, outputSchema } = buildThreadTitlePrompt(input);
     const generated = yield* runOpenCodeJson({
       operation: "generateThreadTitle",
       cwd: input.cwd,
@@ -450,7 +445,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
     });
 
     return {
-      ...sanitizeThreadTitleResult(generated),
+      ...sanitizeThreadTitleResult(generated, input),
     };
   });
 

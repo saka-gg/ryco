@@ -31,6 +31,7 @@ import { ComposerSourceControlContext } from "./sourceControl.ts";
 import { WorkItemProviderKind, WorkItemState } from "./workItems.ts";
 import { ThreadGoal, ThreadGoalEventOrigin, ThreadGoalUpdate } from "./threadGoal.ts";
 import { ThreadForkedActivityPayload } from "./threadFork.ts";
+import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { SidebarAutoSettleAfterDays } from "./threadAutoSettlement.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./runtimeMode.ts";
 import {
@@ -880,6 +881,16 @@ export const OrchestrationProject = Schema.Struct({
   preferredRemoteName: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)).pipe(
     Schema.withDecodingDefault(Effect.succeed(null as string | null)),
   ),
+  /**
+   * When the user pinned the project: pinned projects lead the sidebar and project pickers.
+   * Optional so mixed-version snapshots decode; absent or null means not pinned.
+   */
+  pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /**
+   * When the user archived the project: it leaves the sidebar and project pickers, and keeps
+   * its threads, settings and files. Optional like `pinnedAt`.
+   */
+  archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   deletedAt: Schema.NullOr(IsoDateTime),
@@ -921,6 +932,12 @@ export const OrchestrationMessage = Schema.Struct({
   text: Schema.String,
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   dispatchMode: Schema.optional(TurnDispatchMode),
+  /**
+   * The model selection the turn this user message started was sent with. Clients compare
+   * consecutive ones to show where the model or effort changed. Absent on steers, assistant
+   * messages, and messages from nodes that did not record it.
+   */
+  modelSelection: Schema.optional(ModelSelection),
   turnId: Schema.NullOr(TurnId),
   streaming: Schema.Boolean,
   createdAt: IsoDateTime,
@@ -1392,6 +1409,11 @@ export const OrchestrationThread = Schema.Struct({
    * that work ends (`thread.settle-deferred`). Optional, like `hiddenAt`.
    */
   settleWhenIdleAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /**
+   * The thread's tags (`thread.tag.set`), present only while it has one, so shells of other
+   * threads do not grow. Absent from older servers; older clients strip it.
+   */
+  tags: Schema.optionalKey(StoredThreadTags),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   /**
@@ -1456,6 +1478,10 @@ export const OrchestrationProjectShell = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null as string | null)),
   ),
   scripts: Schema.Array(ProjectScript),
+  /** See `OrchestrationProject.pinnedAt`. */
+  pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** See `OrchestrationProject.archivedAt`. */
+  archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -1500,6 +1526,11 @@ export const OrchestrationThreadShell = Schema.Struct({
    * that work ends (`thread.settle-deferred`). Optional, like `hiddenAt`.
    */
   settleWhenIdleAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /**
+   * The thread's tags (`thread.tag.set`), present only while it has one, so shells of other
+   * threads do not grow. Absent from older servers; older clients strip it.
+   */
+  tags: Schema.optionalKey(StoredThreadTags),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   session: Schema.NullOr(OrchestrationSession),
@@ -2141,6 +2172,13 @@ const ProjectMetaUpdateCommand = Schema.Struct({
   customSystemPrompt: Schema.optional(Schema.NullOr(ProjectCustomSystemPrompt)),
   scripts: Schema.optional(Schema.Array(ProjectScript)),
   preferredRemoteName: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /**
+   * Pin or unpin the project; the node stamps `pinnedAt`. Nodes without the
+   * `projectOrganization` capability ignore it, so clients only offer it where advertised.
+   */
+  pinned: Schema.optional(Schema.Boolean),
+  /** Archive or unarchive the project; the node stamps `archivedAt`. Like `pinned`. */
+  archived: Schema.optional(Schema.Boolean),
 });
 
 const ProjectAvatarSetCommand = Schema.Struct({
@@ -2259,6 +2297,18 @@ const ThreadUnhideCommand = Schema.Struct({
   threadId: ThreadId,
 });
 
+/**
+ * Adds (`tagged: true`) or removes a tag. Matches case-insensitively, so adding a tag the thread
+ * has in another case changes nothing. Not thread activity: `updatedAt` stays.
+ */
+const ThreadTagSetCommand = Schema.Struct({
+  type: Schema.Literal("thread.tag.set"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  tag: ThreadTag,
+  tagged: Schema.Boolean,
+});
+
 /** Per-thread auto-resume override for the thread's current usage limit. */
 const ThreadUsageLimitConfigureCommand = Schema.Struct({
   type: Schema.Literal("thread.usage-limit.configure"),
@@ -2294,6 +2344,11 @@ const ThreadMetaUpdateCommand = Schema.Struct({
    * records `branch`: a late automatic branch write never overwrites a newer branch change.
    */
   expectedBranch: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /**
+   * Applies the update only while the thread's title is this one, or already is `title`: a
+   * generated title never overwrites a rename made while it was generated.
+   */
+  expectedTitle: Schema.optional(TrimmedNonEmptyString),
   worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
 });
 
@@ -3106,6 +3161,7 @@ const DispatchableClientOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ThreadUnsnoozeCommand,
   ThreadHideCommand,
   ThreadUnhideCommand,
+  ThreadTagSetCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
@@ -3164,6 +3220,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadUnsnoozeCommand,
   ThreadHideCommand,
   ThreadUnhideCommand,
+  ThreadTagSetCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
@@ -3557,6 +3614,7 @@ export const OrchestrationEventType = /* @__PURE__ */ Schema.Literals([
   "thread.settle-deferred",
   "thread.hidden",
   "thread.unhidden",
+  "thread.tags-updated",
   "thread.usage-limit-set",
   "thread.usage-limit-cleared",
   "thread.meta-updated",
@@ -3643,6 +3701,10 @@ export const ProjectMetaUpdatedPayload = Schema.Struct({
   customSystemPrompt: Schema.optional(Schema.NullOr(ProjectCustomSystemPrompt)),
   scripts: Schema.optional(Schema.Array(ProjectScript)),
   preferredRemoteName: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /** Present only when the pin changed; null unpins. Older clients strip it. */
+  pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** Present only when the archive state changed; null unarchives. Older clients strip it. */
+  archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   updatedAt: IsoDateTime,
 });
 
@@ -3749,6 +3811,12 @@ export const ThreadHiddenPayload = Schema.Struct({
 export const ThreadUnhiddenPayload = Schema.Struct({
   threadId: ThreadId,
   updatedAt: IsoDateTime,
+});
+
+/** The thread's tags after a `thread.tag.set`, whole. */
+export const ThreadTagsUpdatedPayload = Schema.Struct({
+  threadId: ThreadId,
+  tags: StoredThreadTags,
 });
 
 export const ThreadUsageLimitSetPayload = Schema.Struct({
@@ -3903,6 +3971,8 @@ export const ThreadMessageSentPayload = Schema.Struct({
   text: Schema.String,
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   dispatchMode: Schema.optional(TurnDispatchMode),
+  /** `OrchestrationMessage.modelSelection`. */
+  modelSelection: Schema.optional(ModelSelection),
   turnId: Schema.NullOr(TurnId),
   streaming: Schema.Boolean,
   createdAt: IsoDateTime,
@@ -4299,6 +4369,11 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("thread.unhidden"),
     payload: ThreadUnhiddenPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.tags-updated"),
+    payload: ThreadTagsUpdatedPayload,
   }),
   Schema.Struct({
     ...EventBaseFields,

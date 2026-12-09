@@ -9,7 +9,7 @@
  *
  * @module sqliteSwap
  */
-import { open, readdir, realpath, rename, rm, stat, statfs } from "node:fs/promises";
+import { open, readdir, realpath, rename, rm, stat } from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { syncDirectory } from "../fsDurability.ts";
@@ -49,12 +49,6 @@ export async function removeDoctorCopy(copyPath: string): Promise<void> {
 
 /** Removes a file; a missing one is fine, any other error is thrown. */
 export const removeFileIfPresent = (path: string): Promise<void> => rm(path, { force: true });
-
-/** Bytes this user may still write on the volume holding `directory`. */
-export async function freeBytesOnVolume(directory: string): Promise<number> {
-  const info = await statfs(directory);
-  return Number(info.bavail) * Number(info.bsize);
-}
 
 /** A file's size, 0 when it does not exist. */
 export const fileSize = (path: string): Promise<number> =>

@@ -14,6 +14,7 @@ import { ChatFoldersLive } from "./project/chatFolders.ts";
 import { ProviderProtectedPathsLive } from "./storage/providerProtection.ts";
 import { SessionImportLive } from "./imports/SessionImport.ts";
 import { ThreadForkLive } from "./threadFork/Layers/ThreadFork.ts";
+import { ThreadTitleRegenerationLive } from "./orchestration/Layers/ThreadTitleRegeneration.ts";
 import { ThreadForkRepositoryLive } from "./persistence/Layers/ThreadForks.ts";
 import { CompletionReturnRepositoryLive } from "./persistence/Layers/AgentControlCompletionReturns.ts";
 import { ProviderEffectIntentRepositoryLive } from "./persistence/Layers/ProviderEffectIntents.ts";
@@ -147,6 +148,7 @@ import { ObservabilityLive } from "./observability/Layers/Observability.ts";
 import { ServerEnvironmentLive } from "./environment/Layers/ServerEnvironment.ts";
 import { UsageServiceDeferredLive } from "./usage/UsageServiceDeferred.ts";
 import { CliProxyServiceLive } from "./cliProxy/CliProxyService.ts";
+import { HostResourcesLive } from "./diagnostics/HostResources.ts";
 import { AdvertisedEndpointRegistryLive } from "./remote/AdvertisedEndpointRegistry.ts";
 import { SleepInhibitorLive } from "./service/sleepInhibitor.ts";
 import { EventLoopMonitorLive } from "./observability/EventLoopMonitor.ts";
@@ -624,6 +626,7 @@ const RuntimeCoreBaseWithSettingsLive = Layer.mergeAll(
   RuntimeCoreBaseDependenciesLive,
   UsageServiceDeferredLive,
   CliProxyServiceLive,
+  HostResourcesLive,
 ).pipe(Layer.provideMerge(ServerSettingsLive));
 
 const RuntimeCoreDependenciesLive = RuntimeCoreBaseWithSettingsLive.pipe(
@@ -696,6 +699,8 @@ const RuntimeServicesLive = Layer.mergeAll(
   // Chat forks: recovery of unfinished forks once commands are admitted. The ledger is provided
   // beneath the services (below), so startup's orphan-chat sweep sees the chats forks still need.
   ThreadForkLive.pipe(Layer.provideMerge(ServerRuntimeStartupLive)),
+  // "Regenerate title": one per process, so a running regeneration is seen by every connection.
+  ThreadTitleRegenerationLive,
   AutomationCentreLive.pipe(
     Layer.provideMerge(AgentControlActionValidatorLive),
     Layer.provideMerge(AgentControlProjectPlansLive),

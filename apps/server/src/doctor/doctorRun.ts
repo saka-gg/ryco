@@ -36,7 +36,7 @@ import { databaseOwnerLockOwnership, nodeServiceControl } from "./doctorOwnershi
 import { makeJsonLinesDoctorReporter, makeTerminalDoctorReporter } from "./doctorReporter.ts";
 import { doctorApplyCommand } from "./doctorSuggestion.ts";
 import { findFileHolders } from "./fileHolders.ts";
-import { freeBytesOnVolume } from "./sqliteSwap.ts";
+import { freeBytesOnVolume } from "../volumeSpace.ts";
 
 export interface DoctorFlags {
   readonly json: boolean;

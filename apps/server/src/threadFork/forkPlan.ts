@@ -164,6 +164,7 @@ export function buildForkPublication(input: ForkPublicationInput): ForkPublicati
       text: message.text,
       ...(attachments !== undefined ? { attachments } : {}),
       ...(message.dispatchMode !== undefined ? { dispatchMode: message.dispatchMode } : {}),
+      ...(message.modelSelection !== undefined ? { modelSelection: message.modelSelection } : {}),
       turnId:
         message.turnId ??
         (message.role === "user" ? (promptTurnIds.get(message.id) ?? null) : null),

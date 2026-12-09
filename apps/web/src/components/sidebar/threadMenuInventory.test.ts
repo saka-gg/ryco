@@ -208,4 +208,40 @@ describe("thread menu inventory", () => {
       ).toBe(false);
     });
   });
+
+  describe("regenerate title", () => {
+    const ids = (input: ThreadMenuInventoryInput) =>
+      buildThreadMenuInventory(input).map((item) => item.id);
+
+    it("sits right after rename where the presenter offers it", () => {
+      const offered = ids({ ...base, regenerateTitle: { pending: false } });
+      const rename = offered.indexOf("rename");
+      expect(offered.slice(rename, rename + 3)).toEqual([
+        "rename",
+        "regenerate-title",
+        "mark-unread",
+      ]);
+      expect(ids(base)).not.toContain("regenerate-title");
+      expect(ids({ ...base, regenerateTitle: null })).not.toContain("regenerate-title");
+    });
+
+    it("is disabled and says so while a regeneration runs", () => {
+      const item = (pending: boolean) =>
+        buildThreadMenuInventory({ ...base, regenerateTitle: { pending } }).find(
+          (entry) => entry.id === "regenerate-title",
+        );
+      expect(item(false)).toEqual({ id: "regenerate-title", label: "Regenerate title" });
+      expect(item(true)).toEqual({
+        id: "regenerate-title",
+        label: "Regenerating title…",
+        disabled: true,
+      });
+    });
+
+    it("is never offered for a draft", () => {
+      expect(ids({ ...base, isDraft: true, regenerateTitle: { pending: false } })).not.toContain(
+        "regenerate-title",
+      );
+    });
+  });
 });

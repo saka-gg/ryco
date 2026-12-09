@@ -7,6 +7,7 @@ import type {
   WorkLogEntry,
 } from "./session-logic.ts";
 import type { ContextHandoffTimelineEntry } from "./contextHandoff.ts";
+import { deriveModelSwitchEntries } from "./modelSwitch.ts";
 import {
   forkTimelineBand,
   forkTimelineInheritedPrefix,
@@ -41,6 +42,7 @@ export interface TimelineEntryIndex {
 }
 
 type SourceKind = TimelineEntry["kind"];
+type ModelSwitchEntry = Extract<TimelineEntry, { kind: "model-switch" }>;
 
 interface IndexedTimelineEntry {
   readonly key: string;
@@ -62,6 +64,8 @@ const SOURCE_RANK: Record<SourceKind, number> = {
   // Its own band on a fork (`forkTimelineBand`); the rank only matters without one.
   "fork-origin": 5,
   "user-input-exchange": 6,
+  // Always anchored above its message; the rank is never compared.
+  "model-switch": 7,
 };
 
 /**
@@ -150,6 +154,8 @@ export function createTimelineEntryIndex(): TimelineEntryIndex {
   let mode: "full" | "incremental" | "reuse" = "full";
   // The bands `sortedBaseEntries` was ordered with; when the divider arrives, they all change.
   let sortedInheritedPrefix: string | null = null;
+  // The last model switch rows by target message: unchanged ones keep their identity.
+  let modelSwitchRows = new Map<MessageId, ModelSwitchEntry>();
 
   return {
     update: (sources) => {
@@ -315,11 +321,29 @@ export function createTimelineEntryIndex(): TimelineEntryIndex {
         mode = sorted ? "incremental" : "full";
       }
 
+      const previousModelSwitchRows = modelSwitchRows;
+      const nextModelSwitchRows = new Map<MessageId, ModelSwitchEntry>();
+      for (const marker of deriveModelSwitchEntries(
+        sources.messages,
+        (messageId) => previousModelSwitchRows.get(messageId)?.marker,
+      )) {
+        const previousRow = previousModelSwitchRows.get(marker.targetMessageId);
+        nextModelSwitchRows.set(
+          marker.targetMessageId,
+          previousRow?.marker === marker
+            ? previousRow
+            : { id: marker.id, kind: "model-switch", createdAt: marker.createdAt, marker },
+        );
+      }
+      modelSwitchRows = nextModelSwitchRows;
+
       const nextResult: TimelineEntry[] = [];
       for (const indexed of sortedBaseEntries) {
         if (indexed.entry.kind === "message") {
           const markers = anchoredHandoffs.get(indexed.entry.message.id);
           if (markers) nextResult.push(...markers.map((marker) => marker.entry));
+          const modelSwitch = nextModelSwitchRows.get(indexed.entry.message.id);
+          if (modelSwitch) nextResult.push(modelSwitch);
         }
         nextResult.push(indexed.entry);
       }

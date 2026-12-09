@@ -1,4 +1,8 @@
 import {
+  isProjectGroupArchived,
+  withoutArchivedProjectGroups,
+} from "@ryco/client-runtime/projectSettings/organization";
+import {
   scopedProjectKey,
   scopedThreadKey,
   scopeProjectRef,
@@ -135,9 +139,34 @@ export interface SidebarProjectOrderInput {
   readonly sortOrder: SidebarProjectSortOrder;
 }
 
-/** The sidebar's project order: logical projects sorted by their threads' activity. */
+/**
+ * The projects the sidebar lists: archived ones leave it, except while they still have active
+ * (unarchived, unsettled) threads, so work in progress never disappears with its project.
+ * `buildSidebarProjectFolderTree` then lists those last.
+ */
+export function listedSidebarProjects(
+  input: Pick<SidebarProjectOrderInput, "sidebarProjects" | "visibleThreads">,
+): readonly SidebarProjectSnapshot[] {
+  // Most sidebars archive nothing: skip the thread pass.
+  const membersOf = (project: SidebarProjectSnapshot) => project.memberProjects;
+  if (!input.sidebarProjects.some((project) => isProjectGroupArchived(membersOf(project)))) {
+    return input.sidebarProjects;
+  }
+  const activeProjectKeys = new Set<string>();
+  for (const thread of input.visibleThreads) {
+    if (thread.archivedAt !== null || (thread.settledAt ?? null) !== null) continue;
+    activeProjectKeys.add(
+      scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId)),
+    );
+  }
+  return withoutArchivedProjectGroups(input.sidebarProjects, membersOf, (project) =>
+    project.memberProjectRefs.some((ref) => activeProjectKeys.has(scopedProjectKey(ref))),
+  );
+}
+
+/** The sidebar's project order: listed logical projects sorted by their threads' activity. */
 export function sortSidebarProjects(input: SidebarProjectOrderInput): SidebarProjectSnapshot[] {
-  const sortableProjects = input.sidebarProjects.map((project) => ({
+  const sortableProjects = listedSidebarProjects(input).map((project) => ({
     ...project,
     id: project.projectKey,
   }));

@@ -35,6 +35,9 @@ const option = <T extends string>(
   value: T,
 ): string => options.find((entry) => entry.value === value)?.label ?? value;
 
+/** How a generated title length reads, in the setting's own control and in the device list. */
+export const threadTitleWordsLabel = (words: number): string => `Up to ${words} words`;
+
 const STREAMING_LABELS: Record<ServerSettings["responseStreamingMode"], string> = {
   paragraph: "Paragraphs",
   turn: "Whole messages",
@@ -77,6 +80,11 @@ export const SHARED_SETTING_DISPLAY: {
   },
   snoozeLimitedThreads: { section: "usage", title: "Snooze limited threads", format: onOff },
   promptSuggestions: { section: "chat", title: "Suggest next prompt", format: onOff },
+  threadTitleMaxWords: {
+    section: "chat",
+    title: "Generated title length",
+    format: threadTitleWordsLabel,
+  },
   storageRetention: {
     section: "data",
     title: "Retention policy",

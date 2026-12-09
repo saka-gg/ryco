@@ -1,9 +1,13 @@
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   CopyIcon,
   Edit3Icon,
   FolderPlusIcon,
   FolderOpenIcon,
   LinkIcon,
+  PinIcon,
+  PinOffIcon,
   SettingsIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -17,6 +21,11 @@ import type {
   SidebarProjectGroupMember,
   SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
+import {
+  readProjectGroupOrganization,
+  setProjectGroupArchived,
+  setProjectGroupPinned,
+} from "../../projectOrganization";
 import { formatProjectMemberActionLabel } from "./sidebarProjectGroupingLabels";
 import {
   resolveProjectRemoteLink,
@@ -37,9 +46,38 @@ export function ProjectSettingsMenu(props: {
   onSettings: (member: SidebarProjectGroupMember) => void;
   /** Copy and link across nodes; left unset where the menu must not offer them (the phone tier). */
   crossNodeActions?: CrossNodeProjectActions | undefined;
+  /** Pin and archive; left unset where the menu must not offer them (the phone tier). */
+  offerOrganization?: boolean | undefined;
 }) {
   const crossNode = props.crossNodeActions ? (
     <CrossNodeMenuSection project={props.project} actions={props.crossNodeActions} />
+  ) : null;
+  // The popup renders as it opens: the nodes' capabilities and the project's state now.
+  const organization = props.offerOrganization ? readProjectGroupOrganization(props.project) : null;
+  const pinItem = organization ? (
+    <MenuItem
+      onClick={() => void setProjectGroupPinned(props.project, !organization.pinned)}
+      className="min-h-7 py-1 sm:text-xs"
+    >
+      {organization.pinned ? <PinOffIcon className="size-3.5" /> : <PinIcon className="size-3.5" />}
+      {organization.pinned ? "Unpin project" : "Pin project"}
+    </MenuItem>
+  ) : null;
+  const archiveItems = organization ? (
+    <>
+      <MenuSeparator />
+      <MenuItem
+        onClick={() => void setProjectGroupArchived(props.project, !organization.archived)}
+        className="min-h-7 py-1 sm:text-xs"
+      >
+        {organization.archived ? (
+          <ArchiveRestoreIcon className="size-3.5" />
+        ) : (
+          <ArchiveIcon className="size-3.5" />
+        )}
+        {organization.archived ? "Unarchive project" : "Archive project"}
+      </MenuItem>
+    </>
   ) : null;
   const renderActions = (member: SidebarProjectGroupMember) => {
     const remoteLink = resolveProjectRemoteLink(
@@ -112,9 +150,11 @@ export function ProjectSettingsMenu(props: {
           <FolderPlusIcon className="size-3.5" />
           New folder with project
         </MenuItem>
+        {pinItem}
         {crossNode}
         <MenuSeparator />
         {renderActions(props.project.memberProjects[0]!)}
+        {archiveItems}
       </MenuGroup>
     );
   }
@@ -133,7 +173,9 @@ export function ProjectSettingsMenu(props: {
           <FolderPlusIcon className="size-3.5" />
           New folder with grouped project
         </MenuItem>
+        {pinItem}
         {crossNode}
+        {archiveItems}
       </MenuGroup>
       <MenuSeparator />
       {props.project.memberProjects.map((member, index) => (

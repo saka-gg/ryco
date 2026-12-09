@@ -114,6 +114,10 @@ import type {
   ThreadSubscribeLocalServersInput,
 } from "./threadLocalServers.ts";
 import type {
+  ThreadTitleRegenerateInput,
+  ThreadTitleRegenerateResult,
+} from "./threadTitleRegeneration.ts";
+import type {
   ComputerUseState,
   ComputerUsePolicy,
   ComputerUsePairing,
@@ -323,6 +327,7 @@ import type {
 } from "./orchestration.ts";
 import type { AuthSessionId, EnvironmentId, ProjectId, ThreadId } from "./baseSchemas.ts";
 import type {
+  DiagnosticsHostResources,
   DiagnosticsSnapshot,
   DiagnosticsSignalProcessInput,
   DiagnosticsSignalProcessResult,
@@ -1328,6 +1333,13 @@ export interface DesktopBridge {
     position?: { x: number; y: number },
   ) => Promise<T | null>;
   openExternal: (url: string) => Promise<boolean>;
+  /**
+   * Opens `path` in the system file manager (Finder, Explorer, the desktop's file manager) when
+   * it is an absolute path to a folder on this computer. Resolves false and opens nothing for a
+   * file, a missing or a relative path, so the caller can open it as a file instead. Absent in
+   * desktop builds that predate it.
+   */
+  openFolder?: (path: string) => Promise<boolean>;
   onMenuAction: (listener: (action: string) => void) => () => void;
   /**
    * Pastes the clipboard as plain text into the calling window's focused element. The Edit
@@ -1636,6 +1648,8 @@ export interface EnvironmentApi {
     updateSettings: (patch: ServerSettingsPatch) => Promise<ServerSettings>;
     upsertKeybinding: (input: ServerUpsertKeybindingInput) => Promise<ServerUpsertKeybindingResult>;
     getDiagnosticsSnapshot: () => Promise<DiagnosticsSnapshot>;
+    /** The node's machine load; older nodes reject it as an unknown request. */
+    getHostResources?: () => Promise<DiagnosticsHostResources>;
     getResourceTelemetryHistory?: (
       input: ResourceTelemetryHistoryInput,
     ) => Promise<ResourceTelemetryHistory>;
@@ -1912,6 +1926,8 @@ export interface EnvironmentApi {
     setManualPosition: (input: ThreadsSetManualPositionInput) => Promise<EmptyRpcResult>;
     /** Optional so clients can feature-detect against older environments. */
     fork?: (input: ThreadForkInput) => Promise<ThreadForkResult>;
+    /** A new title from the conversation; only for nodes that advertise `threadTitleRegeneration`. */
+    regenerateTitle?: (input: ThreadTitleRegenerateInput) => Promise<ThreadTitleRegenerateResult>;
     /**
      * Continues a conversation carried from another node here (`threads.forkCarried`). Present
      * when the client can send it; offer it only for nodes that advertise `threadForkCarried`.

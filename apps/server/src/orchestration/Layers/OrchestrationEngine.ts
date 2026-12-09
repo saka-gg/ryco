@@ -137,6 +137,7 @@ function commandToAggregateRef(command: OrchestrationCommand): {
     case "thread.project.move":
     case "thread.hide":
     case "thread.unhide":
+    case "thread.tag.set":
     case "thread.settle-when-idle":
     case "thread.usage-limit.record":
     case "thread.usage-limit.configure":

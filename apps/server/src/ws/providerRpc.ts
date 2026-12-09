@@ -108,6 +108,7 @@ export const makeProviderHandlers = (ctx: WsRpcContext) => {
     streamChatsConfigSnapshots,
     loadDiagnosticsMetrics,
     loadDiagnosticsSnapshot,
+    hostResources,
     loadAuthAccessSnapshot,
     loadAdvertisedEndpoints,
     issueLinkedDirectAccessForChannel,
@@ -266,6 +267,12 @@ export const makeProviderHandlers = (ctx: WsRpcContext) => {
         {
           "rpc.aggregate": "server",
         },
+      ),
+    [WS_METHODS.serverGetHostResources]: (_input) =>
+      observeRpcEffect(
+        WS_METHODS.serverGetHostResources,
+        ownerEffect(WS_METHODS.serverGetHostResources, hostResources.sample),
+        { "rpc.aggregate": "server" },
       ),
     [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>
       observeRpcEffect(

@@ -151,6 +151,8 @@ export const ORCHESTRATION_EVENT_PROJECTORS = {
   "thread.settle-deferred": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.hidden": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.unhidden": [ORCHESTRATION_PROJECTOR_NAMES.threads],
+  // Only `tags_json`: tags are not thread activity, so `updated_at` stays.
+  "thread.tags-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.usage-limit-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.usage-limit-cleared": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.goal-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
@@ -757,6 +759,10 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
             ...(event.payload.preferredRemoteName !== undefined
               ? { preferredRemoteName: event.payload.preferredRemoteName }
               : {}),
+            ...(event.payload.pinnedAt !== undefined ? { pinnedAt: event.payload.pinnedAt } : {}),
+            ...(event.payload.archivedAt !== undefined
+              ? { archivedAt: event.payload.archivedAt }
+              : {}),
             updatedAt: event.payload.updatedAt,
           });
           return;
@@ -1058,6 +1064,14 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
             ...existingRow.value,
             hiddenAt: event.type === "thread.hidden" ? event.payload.hiddenAt : null,
             updatedAt: event.payload.updatedAt,
+          });
+          return;
+        }
+
+        case "thread.tags-updated": {
+          yield* projectionThreadRepository.setTags({
+            threadId: event.payload.threadId,
+            tags: event.payload.tags,
           });
           return;
         }
@@ -1698,6 +1712,9 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
               ...(attachments !== undefined ? { attachments: [...attachments] } : {}),
               ...(event.payload.dispatchMode !== undefined
                 ? { dispatchMode: event.payload.dispatchMode }
+                : {}),
+              ...(event.payload.modelSelection !== undefined
+                ? { modelSelection: event.payload.modelSelection }
                 : {}),
               isStreaming: event.payload.streaming,
               createdAt: event.payload.createdAt,

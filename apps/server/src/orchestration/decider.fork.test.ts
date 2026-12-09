@@ -375,6 +375,32 @@ describe("decider thread.fork.create", () => {
     }),
   );
 
+  it.effect("keeps the source's tags on the fork", () =>
+    Effect.gen(function* () {
+      const tagged = yield* dispatch(yield* seed, {
+        type: "thread.tag.set",
+        commandId: CommandId.make("cmd-tag-source"),
+        threadId: SOURCE,
+        tag: "Client",
+        tagged: true,
+      });
+      const events = yield* decide(tagged, forkCommand());
+      assert.deepStrictEqual(
+        events.slice(0, 2).map((event) => event.type),
+        ["thread.created", "thread.tags-updated"],
+      );
+      assert.deepStrictEqual(events[1]?.payload, { threadId: FORK, tags: ["Client"] });
+      const projected = yield* projectAll(tagged, events);
+      assert.deepStrictEqual(projected.threads.find((thread) => thread.id === FORK)?.tags, [
+        "Client",
+      ]);
+
+      // An untagged source forks without a tag event.
+      const untagged = yield* decide(yield* seed, forkCommand());
+      assert.isFalse(untagged.some((event) => event.type === "thread.tags-updated"));
+    }),
+  );
+
   it.effect("forks a chat into a new chat, and nothing else across projects", () =>
     Effect.gen(function* () {
       const chatSource = ThreadId.make("thread-chat-source");

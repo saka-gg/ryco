@@ -62,6 +62,7 @@ import {
   ThreadSettleDeferredPayload,
   ThreadSettledPayload,
   ThreadSnoozedPayload,
+  ThreadTagsUpdatedPayload,
   ThreadUnhiddenPayload,
   ThreadUnsnoozedPayload,
   ThreadUsageLimitClearedPayload,
@@ -262,6 +263,8 @@ export function projectEvent(
                   ...(payload.preferredRemoteName !== undefined
                     ? { preferredRemoteName: payload.preferredRemoteName }
                     : {}),
+                  ...(payload.pinnedAt !== undefined ? { pinnedAt: payload.pinnedAt } : {}),
+                  ...(payload.archivedAt !== undefined ? { archivedAt: payload.archivedAt } : {}),
                   updatedAt: payload.updatedAt,
                 }
               : project,
@@ -668,6 +671,18 @@ export function projectEvent(
           threads: updateThread(nextBase.threads, payload.threadId, {
             hiddenAt: null,
             updatedAt: payload.updatedAt,
+          }),
+        })),
+      );
+
+    // Not activity: `updatedAt` stays. Absent while the thread has no tag, like the shell.
+    case "thread.tags-updated":
+      return decodeForEvent(ThreadTagsUpdatedPayload, event.payload, event.type, "payload").pipe(
+        Effect.map((payload) => ({
+          ...nextBase,
+          threads: updateThreadInArray(nextBase.threads, payload.threadId, (thread) => {
+            const { tags: _previous, ...rest } = thread;
+            return payload.tags.length === 0 ? rest : { ...rest, tags: payload.tags };
           }),
         })),
       );

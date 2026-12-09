@@ -1,6 +1,8 @@
 import { scopeProjectRef } from "@ryco/client-runtime/scoped";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   ArrowDownIcon,
   ArrowUpIcon,
   ArrowUpRightIcon,
@@ -10,6 +12,8 @@ import {
   GitBranchIcon,
   ImageUpIcon,
   PencilIcon,
+  PinIcon,
+  PinOffIcon,
   SquarePenIcon,
   SquareTerminalIcon,
   Trash2Icon,
@@ -29,6 +33,11 @@ import {
   updateProjectMeta,
   uploadProjectAvatar,
 } from "../../../projectMutations";
+import {
+  setProjectGroupArchived,
+  setProjectGroupPinned,
+  useProjectGroupOrganization,
+} from "../../../projectOrganization";
 import { buildPullRequestsPageLocation } from "../../../pullRequestsRoute";
 import type {
   SidebarProjectGroupMember,
@@ -371,6 +380,7 @@ export function ProjectHero(props: { readonly canEdit: boolean }) {
     snapshot.memberProjects.length > 1 && snapshot.displayName !== member.name
       ? snapshot.displayName
       : null;
+  const organization = useProjectGroupOrganization(snapshot, member.environmentId);
 
   return (
     <header className="flex min-w-0 flex-col gap-5">
@@ -382,6 +392,12 @@ export function ProjectHero(props: { readonly canEdit: boolean }) {
           {listedAs ? (
             <p className="mt-1 text-[11px] text-muted-foreground">
               Grouped in the sidebar as “{listedAs}”.
+            </p>
+          ) : null}
+          {organization?.archived ? (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Archived: hidden from the sidebar and project pickers while it has no active threads.
+              Its threads, settings and files are kept.
             </p>
           ) : null}
         </div>
@@ -426,6 +442,36 @@ export function ProjectHero(props: { readonly canEdit: boolean }) {
             Pull requests
             <ArrowUpRightIcon className="size-3.5 opacity-60" />
           </Button>
+        ) : null}
+        {organization ? (
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!props.canEdit}
+              onClick={() => void setProjectGroupPinned(snapshot, !organization.pinned)}
+            >
+              {organization.pinned ? (
+                <PinOffIcon className="size-3.5" />
+              ) : (
+                <PinIcon className="size-3.5" />
+              )}
+              {organization.pinned ? "Unpin" : "Pin"}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!props.canEdit}
+              onClick={() => void setProjectGroupArchived(snapshot, !organization.archived)}
+            >
+              {organization.archived ? (
+                <ArchiveRestoreIcon className="size-3.5" />
+              ) : (
+                <ArchiveIcon className="size-3.5" />
+              )}
+              {organization.archived ? "Unarchive" : "Archive"}
+            </Button>
+          </>
         ) : null}
       </div>
       <span ref={sentinelRef} aria-hidden className="block h-px" />

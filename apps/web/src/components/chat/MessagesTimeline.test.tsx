@@ -319,6 +319,33 @@ describe("MessagesTimeline", () => {
     expect(markup).not.toContain("Work log");
   });
 
+  it("renders a model switch as a quiet divider showing only what changed", async () => {
+    const { MessagesTimeline } = await import("./MessagesTimeline");
+    const instanceId = ProviderInstanceId.make("codex");
+    const effort = (value: string) => [{ id: "reasoningEffort", value }];
+    const marker = {
+      id: "model-switch:user-2",
+      createdAt: "2026-03-17T19:12:30.000Z",
+      targetMessageId: MessageId.make("user-2"),
+      from: { instanceId, model: "gpt-6", options: effort("low") },
+      to: { instanceId, model: "gpt-6", options: effort("high") },
+    };
+    const markup = renderToStaticMarkup(
+      <MessagesTimeline
+        {...buildProps()}
+        timelineEntries={[
+          { id: marker.id, kind: "model-switch", createdAt: marker.createdAt, marker },
+        ]}
+      />,
+    );
+
+    expect(markup).toContain('data-timeline-row-kind="model-switch"');
+    // Without a catalog entry the stated efforts name the change.
+    expect(markup).toContain('aria-label="Switched from Low to High"');
+    expect(markup).toContain("lucide-arrow-right");
+    expect(markup).not.toContain("Context handoff");
+  });
+
   it("renders an accessible persisted context handoff with multiple and unknown providers", async () => {
     const { MessagesTimeline } = await import("./MessagesTimeline");
     const marker = makeContextHandoffMarker({

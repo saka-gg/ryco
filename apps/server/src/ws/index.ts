@@ -10,6 +10,7 @@ import { makeStorageHandlers } from "./storageRpc.ts";
 import { makeLifecycleHandlers } from "./lifecycleRpc.ts";
 import { makeSessionImportHandlers } from "./sessionImportRpc.ts";
 import { makeThreadForkHandlers } from "./threadForkRpc.ts";
+import { makeThreadTitleHandlers } from "./threadTitleRpc.ts";
 import { makeThreadLocalServerHandlers } from "./threadLocalServersRpc.ts";
 import { makeAutomationCentreHandlers } from "./automationCentreRpc.ts";
 import { makeSideQuestionHandlers } from "./sideQuestionRpc.ts";
@@ -62,6 +63,7 @@ type WsRpcHandlerMap = ReturnType<typeof makeAgentControlHandlers> &
   ReturnType<typeof makeChatProjectHandlers> &
   ReturnType<typeof makeSessionImportHandlers> &
   ReturnType<typeof makeThreadForkHandlers> &
+  ReturnType<typeof makeThreadTitleHandlers> &
   ReturnType<typeof makeThreadLocalServerHandlers> &
   ReturnType<typeof makeSecretRequestHandlers> &
   ReturnType<typeof makeUserActionRequestHandlers> &
@@ -108,6 +110,7 @@ const makeWsRpcHandlers = (
       ...makeProjectCopyHandlers(ctx),
       ...makeSessionImportHandlers(ctx),
       ...makeThreadForkHandlers(ctx),
+      ...makeThreadTitleHandlers(ctx),
       ...makeThreadLocalServerHandlers(ctx),
       ...makeSecretRequestHandlers(ctx),
       ...makeUserActionRequestHandlers(ctx),
