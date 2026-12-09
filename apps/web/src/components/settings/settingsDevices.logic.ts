@@ -32,13 +32,6 @@ export function settingsNodeStatus(facts: {
  */
 export type SettingsDeviceKind = "this-computer" | "hub" | "remote" | "ssh";
 
-export const SETTINGS_DEVICE_KIND_LABELS: Readonly<Record<SettingsDeviceKind, string>> = {
-  "this-computer": "This computer",
-  hub: "Hub device",
-  remote: "Remote environment",
-  ssh: "SSH environment",
-};
-
 /** The Ryco version a device runs and the one an update would bring, as the Updates plan has them. */
 export interface SettingsDeviceVersion {
   readonly version: string | null;
@@ -77,19 +70,6 @@ export function readSettingsDeviceVersion(
     case "unknown":
       return node.version === null ? null : { version: node.version, updateTo: null };
   }
-}
-
-/**
- * "Online", "Connecting", or "Offline · Last seen 2 h ago" when the last
- * sighting is known.
- */
-export function settingsDeviceStatusLine(
-  status: SettingsNodeStatus | null,
-  lastSeen: string | null,
-): string {
-  if (status === null) return "Online";
-  if (status === "connecting") return "Connecting";
-  return lastSeen ? `Offline · ${lastSeen}` : "Offline";
 }
 
 /** How many devices the device bar shows as pills before the rest go into "More". */

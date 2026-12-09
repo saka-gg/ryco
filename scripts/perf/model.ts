@@ -581,6 +581,11 @@ const TRACING_EXPORTER_SOURCES: readonly ForbiddenBundleSource[] = [
  * Five boot modules imported the toast manager from the UI module and carried
  * all of it; they import `ui/toastManager` now, and the capsule renders with
  * the shell.
+ * 526 KiB on 2026-12-09 (boot about 523.6 → 525.4 KiB): the interface language. Boot
+ * resolves the language and starts loading a translated bundle before the first
+ * render, so the runtime, locale rules and message formatter ride along (about
+ * 1.8 KiB); dates and relative times (`i18n/format`) and every catalog but the
+ * sidebar's load later.
  */
 export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
   bootChunk: "main",
@@ -589,7 +594,7 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       name: "boot",
       chunk: "main",
       beyondBoot: false,
-      maxGzipBytes: 525 * KIB,
+      maxGzipBytes: 526 * KIB,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,
         ...MARKDOWN_SOURCES,
@@ -620,7 +625,9 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       // 428 KiB on 2026-11-10 (425.7 KiB, 93 files): the toast UI, which boot
       // no longer carries. 429 KiB on 2026-12-05: the shell sat at 428 KiB, and the goal
       // header's unmet-check count and last check for Claude goals passed it by a few bytes.
-      maxGzipBytes: 429 * KIB,
+      // 430 KiB on 2026-12-09 (about 428.3 → 429.5 KiB): the translated sidebar chrome and its
+      // English catalog (about 1.2 KiB).
+      maxGzipBytes: 430 * KIB,
       maxFiles: 115,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,

@@ -1,31 +1,33 @@
-import { DEFAULT_UNIFIED_SETTINGS } from "@ryco/contracts/settings";
+import { settingsAppearanceMessages } from "@ryco/client-runtime/i18n/messages/settingsAppearance";
+import { DEFAULT_UNIFIED_SETTINGS, TimestampFormat } from "@ryco/contracts/settings";
 
 import { useAppPreferencesLabel } from "../../deviceName";
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { useTranslation } from "../../i18n";
+import { FORMAT_PREVIEW_DATE, useLocaleFormatters } from "../../i18n/formatters";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
-
-const TIMESTAMP_FORMAT_LABELS = {
-  locale: "System default",
-  "12-hour": "12-hour",
-  "24-hour": "24-hour",
-} as const;
+import { SettingsSelect } from "./SettingsSelect";
 
 /** The clock format timestamps use. Appearance on the settings page. */
 export function TimeFormatSetting() {
+  const t = useTranslation(settingsAppearanceMessages);
+  const formatters = useLocaleFormatters();
   const settings = useSettings();
   const { updateSettings } = useUpdateSettings();
   const localScopeLabel = useAppPreferencesLabel();
+  const title = t("timeFormat.title");
   return (
     <SettingsRow
-      title="Time format"
-      description="System default follows your browser or OS clock preference."
+      id="settings-time-format"
+      title={title}
+      description={t("timeFormat.description")}
+      status={t("timeFormat.example", { time: formatters.date(FORMAT_PREVIEW_DATE, "time") })}
       owner="client"
       scope={localScopeLabel}
       resetAction={
         settings.timestampFormat !== DEFAULT_UNIFIED_SETTINGS.timestampFormat ? (
           <SettingResetButton
-            label="time format"
+            label={title}
             onClick={() =>
               updateSettings({
                 timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
@@ -35,29 +37,16 @@ export function TimeFormatSetting() {
         ) : null
       }
       control={
-        <Select
+        <SettingsSelect
           value={settings.timestampFormat}
-          onValueChange={(value) => {
-            if (value === "locale" || value === "12-hour" || value === "24-hour") {
-              updateSettings({ timestampFormat: value });
-            }
-          }}
-        >
-          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label="Timestamp format">
-            <SelectValue>{TIMESTAMP_FORMAT_LABELS[settings.timestampFormat]}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="end" alignItemWithTrigger={false}>
-            <SelectItem hideIndicator value="locale">
-              {TIMESTAMP_FORMAT_LABELS.locale}
-            </SelectItem>
-            <SelectItem hideIndicator value="12-hour">
-              {TIMESTAMP_FORMAT_LABELS["12-hour"]}
-            </SelectItem>
-            <SelectItem hideIndicator value="24-hour">
-              {TIMESTAMP_FORMAT_LABELS["24-hour"]}
-            </SelectItem>
-          </SelectPopup>
-        </Select>
+          onValueChange={(value) => updateSettings({ timestampFormat: value })}
+          options={TimestampFormat.literals.map((value) => ({
+            value,
+            label: t(`timeFormat.${value}`),
+          }))}
+          ariaLabel={title}
+          width="sm"
+        />
       }
     />
   );

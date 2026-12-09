@@ -4,6 +4,7 @@ import { Equal } from "effect";
 
 const RESTORABLE_SETTINGS = {
   timestampFormat: "Time format",
+  language: "Language",
   diffWordWrap: "Diff line wrapping",
   diffIgnoreWhitespace: "Diff whitespace changes",
   changeRequestLinkTarget: "Pull request links",

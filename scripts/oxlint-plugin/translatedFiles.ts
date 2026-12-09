@@ -1,0 +1,23 @@
+/**
+ * Web files the interface language fully covers: `ryco/no-untranslated-text` is an error in
+ * exactly these, so a translated surface cannot drift back to English. Add a file once every
+ * string it shows comes from a catalog (docs/i18n.md); the list only grows.
+ * `translatedFiles.test.ts` fails on a listed path that no longer exists.
+ */
+export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
+  "apps/web/src/components/AppSidebarLayout.tsx",
+  "apps/web/src/components/settings/AppearanceSettings.tsx",
+  "apps/web/src/components/settings/ChatBackgroundSetting.tsx",
+  "apps/web/src/components/settings/ChatWidthSetting.tsx",
+  "apps/web/src/components/settings/LanguageSetting.tsx",
+  "apps/web/src/components/settings/SettingsDeviceCards.tsx",
+  "apps/web/src/components/settings/SettingsPage.tsx",
+  "apps/web/src/components/settings/SettingsSectionPanels.tsx",
+  "apps/web/src/components/settings/SettingsSelect.tsx",
+  "apps/web/src/components/settings/ThreadNotificationSettings.tsx",
+  "apps/web/src/components/settings/TimeFormatSetting.tsx",
+  "apps/web/src/components/settings/settingsLayout.tsx",
+  "apps/web/src/components/sidebar/SidebarChrome.tsx",
+  "apps/web/src/components/sidebar/SidebarPrimaryActions.tsx",
+  "apps/web/src/components/tasks/TasksSidebarEntry.tsx",
+];

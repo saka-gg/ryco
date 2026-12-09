@@ -82,6 +82,7 @@ const clientSettings: ClientSettings = {
   notifyOnTurnCompleteWhenUnfocused: true,
   threadNotificationSound: false,
   threadNotificationToasts: true,
+  language: "system",
 };
 
 const savedRegistryRecord: PersistedSavedEnvironmentRecord = {

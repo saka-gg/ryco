@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   readSettingsDeviceVersion,
-  settingsDeviceStatusLine,
   settingsNodeStatus,
   splitDeviceBarChoices,
 } from "./settingsDevices.logic";
@@ -37,16 +36,7 @@ describe("a device's version on its card", () => {
   });
 });
 
-describe("a device's status line", () => {
-  it("names offline devices with their last sighting when known", () => {
-    expect(settingsDeviceStatusLine(null, null)).toBe("Online");
-    expect(settingsDeviceStatusLine("connecting", "Last seen 2 h ago")).toBe("Connecting");
-    expect(settingsDeviceStatusLine("offline", "Last seen 2 h ago")).toBe(
-      "Offline · Last seen 2 h ago",
-    );
-    expect(settingsDeviceStatusLine("offline", null)).toBe("Offline");
-  });
-
+describe("a device's status", () => {
   it("keeps a connected device online", () => {
     expect(settingsNodeStatus({ connection: "connected" })).toBeNull();
     expect(settingsNodeStatus({ connection: "connected", online: false })).toBe("offline");

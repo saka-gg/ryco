@@ -64,11 +64,6 @@ function readSavedConnectionStates(key: string): ReadonlyMap<string, SavedConnec
   );
 }
 
-export const SETTINGS_NODE_STATUS_LABELS: Record<SettingsNodeStatus, string> = {
-  offline: "Offline",
-  connecting: "Connecting",
-};
-
 /**
  * The one list of devices the settings page offers, for the nav's device items
  * and the device bar: the primary, then every

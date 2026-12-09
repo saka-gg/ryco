@@ -20,6 +20,7 @@ import { isWindowTranslucencySupported } from "./themes/windowTranslucency";
 import { syncDocumentWindowControlsOverlayClass } from "./lib/windowControlsOverlay";
 import { initializeWsConnectionState } from "./rpc/wsConnectionState";
 import { syncDocumentMotionVisibility } from "./lib/perf/motion";
+import { startWebI18n } from "./i18n/webI18n";
 
 // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
 // Hosted-hub builds scope browser URLs under the selected node's stable route
@@ -45,6 +46,10 @@ const DesktopQuitFeedback = React.lazy(() =>
 
 initializeWsConnectionState();
 syncDocumentMotionVisibility();
+
+// The interface language: starts loading a translated bundle before the first render and keeps
+// the document's `lang` and `dir` on the language that shows.
+startWebI18n();
 
 if (isElectron) {
   syncDocumentWindowControlsOverlayClass();

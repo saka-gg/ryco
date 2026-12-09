@@ -1,3 +1,4 @@
+import { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
 import { useSettingsEditingScope } from "../../settingsTarget";
 import { AlertCircleIcon, InfoIcon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
 import {
@@ -10,6 +11,7 @@ import {
   useState,
 } from "react";
 
+import { useTranslation } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -412,16 +414,18 @@ export function SettingsField({
 export function SettingResetButton({
   label,
   onClick,
-  tooltip = "Reset to default",
+  tooltip,
   ariaLabel,
   disabled,
 }: {
+  /** The setting's name, already in the interface language. */
   label: string;
   onClick: () => void;
   tooltip?: string | undefined;
   ariaLabel?: string | undefined;
   disabled?: boolean | undefined;
 }) {
+  const t = useTranslation(settingsMessages);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -429,7 +433,7 @@ export function SettingResetButton({
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={ariaLabel ?? `Reset ${label} to default`}
+            aria-label={ariaLabel ?? t("row.resetLabel", { setting: label })}
             disabled={disabled}
             className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground sm:size-5"
             onClick={(event) => {
@@ -441,7 +445,7 @@ export function SettingResetButton({
           </Button>
         }
       />
-      <TooltipPopup side="top">{tooltip}</TooltipPopup>
+      <TooltipPopup side="top">{tooltip ?? t("row.resetTooltip")}</TooltipPopup>
     </Tooltip>
   );
 }

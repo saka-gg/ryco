@@ -8,7 +8,7 @@ import { useMemo, useRef, useSyncExternalStore } from "react";
 import { cn } from "../../lib/utils";
 import type { SettingsTarget } from "../../settingsTarget";
 import { Button } from "../ui/button";
-import { DeviceStatusDot, settingsDeviceStatusText } from "./SettingsDeviceCards";
+import { DeviceStatusDot, useSettingsDeviceText } from "./SettingsDeviceCards";
 import { getDriverOption } from "./providerDriverMeta";
 import {
   groupProviderInstancesAcrossDevices,
@@ -157,6 +157,7 @@ export function ProviderDeviceTable({
   const sourceDevices = useSourceDevices(source);
   const { mode } = useSharedSettingsMode();
   const nowMs = useRelativeLabelTick(choices.map((choice) => choice.lastSeenAt ?? undefined));
+  const deviceText = useSettingsDeviceText();
 
   const columns = useMemo(
     () =>
@@ -219,7 +220,7 @@ export function ProviderDeviceTable({
                   </span>
                   {choice.status !== null ? (
                     <span className="block font-normal text-muted-foreground/80">
-                      {settingsDeviceStatusText(choice, nowMs)}
+                      {deviceText.status(choice, nowMs)}
                     </span>
                   ) : null}
                 </th>
