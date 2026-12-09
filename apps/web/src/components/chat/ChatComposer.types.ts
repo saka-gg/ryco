@@ -35,6 +35,17 @@ import type { SessionPhase, Thread } from "../../types";
 import type { PendingUserInputDraftAnswer } from "../../pendingUserInput";
 import type { PendingApproval, PendingUserInput } from "../../session-logic";
 
+/** How a submit from the composer sends. */
+export interface ComposerSendOptions {
+  /** While a turn runs, do the opposite of the follow-up setting (queue or steer). */
+  readonly invertFollowUp?: boolean;
+  /**
+   * `composer.sendAndNextThread`: once the node accepted the turn, open the next thread of the
+   * sidebar's list, or a new thread after its last.
+   */
+  readonly advanceToNextThread?: boolean;
+}
+
 // --------------------------------------------------------------------------
 // Handle exposed to ChatView
 // --------------------------------------------------------------------------
@@ -247,10 +258,7 @@ export interface ChatComposerProps {
   }) => string | null;
 
   // Callbacks
-  onSend: (
-    e?: { preventDefault: () => void },
-    options?: { readonly invertFollowUp?: boolean },
-  ) => void;
+  onSend: (e?: { preventDefault: () => void }, options?: ComposerSendOptions) => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
   onRespondToApproval: (

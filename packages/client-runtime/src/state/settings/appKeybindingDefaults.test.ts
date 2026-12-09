@@ -129,6 +129,24 @@ describe("app default keybindings", () => {
     ).toEqual([]);
   });
 
+  it("gives send and go to the next thread Mod+Enter in the composer, in this app only", () => {
+    const rule = {
+      key: "mod+enter",
+      command: "composer.sendAndNextThread",
+      when: "composerFocus",
+    } as const;
+    expect(NODE_DEFAULT_KEYBINDINGS.some((nodeRule) => nodeRule.command === rule.command)).toBe(
+      false,
+    );
+    expect(APP_DEFAULT_KEYBINDINGS).toContainEqual(rule);
+    // The composer's own Enter keys are not configurable: no other default claims them.
+    expect(
+      APP_DEFAULT_KEYBINDINGS.filter(
+        (other) => other.key.endsWith("+enter") && other.command !== rule.command,
+      ),
+    ).toEqual([]);
+  });
+
   it("resolves the app defaults and stores nothing for an untouched editor", () => {
     expect(resolveAppKeybindings()).toEqual(APP_DEFAULT_RESOLVED_KEYBINDINGS);
     expect(appKeybindingsFromRules(APP_DEFAULT_KEYBINDINGS)).toEqual(DEFAULT_APP_KEYBINDINGS);

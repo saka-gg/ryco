@@ -119,7 +119,7 @@ import { ComposerPromptShell } from "./ComposerPromptShell";
 import { readPromptSuggestionKey } from "./promptSuggestionKey";
 import { usePromptSuggestion } from "./usePromptSuggestion";
 import { ComposerTaskChip } from "../tasks/ComposerTaskChip";
-import { describeRunningFollowUp, resolveComposerEnter } from "./composerFollowUp";
+import { describeRunningFollowUp, modEnterSends, resolveComposerEnter } from "./composerFollowUp";
 import { useSendShortcut } from "./useSendShortcut";
 import { LazyPhoneThreadDock } from "../shell/phone/lazyPhoneThreadSurfaces";
 import { usePhoneThreadSurfaceReady } from "../shell/phone/usePhoneThreadSurfaceReady";
@@ -182,10 +182,19 @@ import {
   syncTerminalContextsByIds,
   terminalContextIdListsEqual,
 } from "./ChatComposer.helpers";
-import type { ChatComposerHandle, ChatComposerProps } from "./ChatComposer.types";
+import type {
+  ChatComposerHandle,
+  ChatComposerProps,
+  ComposerSendOptions,
+} from "./ChatComposer.types";
 import { useSetPromptFromTraits } from "./useSetPromptFromTraits";
 
-export type { ChatComposerHandle, ChatComposerProps, ComposerIntent } from "./ChatComposer.types";
+export type {
+  ChatComposerHandle,
+  ChatComposerProps,
+  ComposerIntent,
+  ComposerSendOptions,
+} from "./ChatComposer.types";
 
 // --------------------------------------------------------------------------
 // Component
@@ -747,6 +756,7 @@ export const ChatComposer = memo(
       >(),
     );
     const stashCommandHandlerRef = useRef<() => void>(() => {});
+    const sendAndNextThreadHandlerRef = useRef<() => boolean>(() => false);
 
     const releaseStashSnapshot = useCallback((id: string) => {
       const snapshot = stashSnapshotsRef.current.get(id);
@@ -1745,7 +1755,7 @@ export const ChatComposer = memo(
     );
 
     const submitComposer = useCallback(
-      (event?: { preventDefault: () => void }, options?: { readonly invertFollowUp?: boolean }) => {
+      (event?: { preventDefault: () => void }, options?: ComposerSendOptions) => {
         onSend(event, options);
         if (shouldBlurMobileComposerOnSubmit()) {
           blurMobileComposerAfterSend();
@@ -1866,6 +1876,25 @@ export const ChatComposer = memo(
       }
       return false;
     };
+
+    // `composer.sendAndNextThread`: in an idle thread the node already has, send, then open the
+    // next thread of the sidebar's list. Returns false to leave the key to the composer, where it
+    // keeps its own meaning: while a turn runs (Mod+Enter queues or steers), in a draft, with a
+    // menu open, and in the frozen phone tier.
+    const sendAndNextThread = (): boolean => {
+      if (isMobileViewport || phase === "running" || routeKind !== "server" || !isServerThread) {
+        return false;
+      }
+      if (composerMenuOpenRef.current || resolveActiveComposerTrigger().trigger !== null) {
+        return false;
+      }
+      submitComposer(undefined, { advanceToNextThread: true });
+      return true;
+    };
+    // The window shortcut listener below calls the latest committed handler.
+    useLayoutEffect(() => {
+      sendAndNextThreadHandlerRef.current = sendAndNextThread;
+    });
 
     // Slash input never steers, so it never redirects either.
     const promptIsSlashCommand = prompt.trimStart().startsWith("/");
@@ -2533,8 +2562,17 @@ export const ChatComposer = memo(
             terminalOpen,
             modelPickerOpen: isComposerModelPickerOpen,
             composerFocus: isComposerFocused,
+            modEnterSends: modEnterSends(composerSendShortcut),
           },
         });
+        // Captured at the window, so it runs before the editor's own Enter handling, which gets
+        // the key whenever this declines it.
+        if (command === "composer.sendAndNextThread") {
+          if (!isComposerTarget || !sendAndNextThreadHandlerRef.current()) return;
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (command !== "composer.stash") return;
         event.preventDefault();
         event.stopPropagation();
@@ -2542,7 +2580,13 @@ export const ChatComposer = memo(
       };
       window.addEventListener("keydown", handler, true);
       return () => window.removeEventListener("keydown", handler, true);
-    }, [isComposerFocused, isComposerModelPickerOpen, keybindings, terminalOpen]);
+    }, [
+      composerSendShortcut,
+      isComposerFocused,
+      isComposerModelPickerOpen,
+      keybindings,
+      terminalOpen,
+    ]);
 
     useEffect(() => {
       setIsStashPickerOpen(false);

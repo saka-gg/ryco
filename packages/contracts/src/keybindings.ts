@@ -96,6 +96,9 @@ export const DIFF_HUNK_KEYBINDING_COMMANDS = ["diff.hunk.next", "diff.hunk.previ
 // The next or previous open chat tab in the chat header.
 export const THREAD_TAB_KEYBINDING_COMMANDS = ["threadTab.next", "threadTab.previous"] as const;
 
+// Send the composer's message, then open the next thread of the sidebar's list.
+export const SEND_AND_NEXT_THREAD_KEYBINDING_COMMANDS = ["composer.sendAndNextThread"] as const;
+
 /**
  * Every built-in command a key can be bound to. Some ship without a default
  * key, so this — not the default keymap — is the list a keybindings editor
@@ -138,6 +141,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   ...SIDE_CHAT_KEYBINDING_COMMANDS,
   ...DIFF_HUNK_KEYBINDING_COMMANDS,
   ...THREAD_TAB_KEYBINDING_COMMANDS,
+  ...SEND_AND_NEXT_THREAD_KEYBINDING_COMMANDS,
 ] as const;
 export type StaticKeybindingCommand = (typeof STATIC_KEYBINDING_COMMANDS)[number];
 

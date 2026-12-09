@@ -10,6 +10,7 @@ import {
   getVisibleSidebarThreadIds,
   resolveSharedSidebarGitStatusTarget,
   resolveAdjacentThreadId,
+  resolveNextThreadKey,
   getFallbackThreadIdAfterDelete,
   getVisibleThreadsForProject,
   getProjectSortTimestamp,
@@ -669,6 +670,39 @@ describe("resolveAdjacentThreadId", () => {
         direction: "previous",
       }),
     ).toBeNull();
+  });
+});
+
+describe("resolveNextThreadKey", () => {
+  const rows = [
+    { key: "a", resting: false },
+    { key: "b", resting: true },
+    { key: "c", resting: false },
+    { key: "d", resting: true },
+  ];
+  const next = (currentKey: string) =>
+    resolveNextThreadKey({
+      rows,
+      currentKey,
+      keyOf: (row) => row.key,
+      isCandidate: (row) => !row.resting,
+    });
+
+  it("skips rows that are not candidates", () => {
+    expect(next("a")).toBe("c");
+  });
+
+  it("goes on from a current row that is not a candidate itself", () => {
+    expect(next("b")).toBe("c");
+  });
+
+  it("never wraps to the top after the last candidate", () => {
+    expect(next("c")).toBeNull();
+    expect(next("d")).toBeNull();
+  });
+
+  it("finds nothing for a thread the list does not show", () => {
+    expect(next("missing")).toBeNull();
   });
 });
 

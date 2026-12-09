@@ -303,6 +303,16 @@ export interface InboxSidebarRow {
   readonly delegatedState: boolean;
 }
 
+/**
+ * Whether "send and go to the next thread" may open the row: a thread the node has (not a draft)
+ * that is not at rest (settled, snoozed or on the Hidden shelf).
+ */
+export function isNextThreadInboxRow(
+  row: Pick<InboxSidebarRow, "draftId" | "settled" | "snoozedUntil" | "hidden">,
+): boolean {
+  return row.draftId === undefined && !row.settled && row.snoozedUntil === null && !row.hidden;
+}
+
 export interface InboxSidebarSection {
   readonly key: InboxSidebarSectionKey;
   readonly title:

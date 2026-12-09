@@ -9,7 +9,15 @@ import type { EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
 import type { DraftId } from "../../composerDraftStore";
 import type { SidebarAutoSettleAfterDays } from "@ryco/contracts/settings";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useState,
+} from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
@@ -19,7 +27,8 @@ import { PREFERS_REDUCED_MOTION_QUERY, shouldEnableAutoAnimate } from "../../lib
 import { preloadableLazy } from "../../lib/preloadableLazy";
 import { deriveLogicalProjectKeyFromSettings } from "../../logicalProject";
 import { dispatchThreadSettlementBatch } from "../../threadLifecycleCommands";
-import { SIDEBAR_AUTO_ANIMATE_VISIBLE_THREAD_LIMIT } from "../Sidebar.logic";
+import { registerNextThreadPlanner } from "../../sidebarNextThread";
+import { resolveNextThreadKey, SIDEBAR_AUTO_ANIMATE_VISIBLE_THREAD_LIMIT } from "../Sidebar.logic";
 import { handleSidebarListScroll } from "../sidebar/sidebarFold";
 import { omnifieldListQuery } from "../sidebar/sidebarOmnifield.logic";
 import { Button } from "../ui/button";
@@ -37,6 +46,7 @@ import { InboxSourceControlPause } from "./InboxSourceControlPause";
 import {
   buildInboxSidebarModel,
   createInboxSidebarModelSharing,
+  isNextThreadInboxRow,
   type InboxSidebarEnvironment,
   type InboxSidebarRow,
   type InboxSidebarSectionKey,
@@ -305,6 +315,21 @@ export function InboxSidebar(props: InboxSidebarProps) {
     },
     [onOpenDraft, onOpenThread],
   );
+  // Send and go to the next thread while the inbox is on screen: the next row it shows, in its
+  // order, sections it folds included, skipping drafts and the rows at rest.
+  const planNextThread = useEffectEvent((threadKey: string) => {
+    const rows = sections.flatMap((section) => section.rows.flatMap(visibleRows));
+    const nextKey = resolveNextThreadKey({
+      rows,
+      currentKey: threadKey,
+      keyOf: (row) => row.key,
+      isCandidate: isNextThreadInboxRow,
+    });
+    const next = nextKey === null ? undefined : rows.find((row) => row.key === nextKey);
+    if (!next) return null;
+    return () => onOpenThread(scopeThreadRef(next.environmentId, next.threadId));
+  });
+  useEffect(() => registerNextThreadPlanner((threadKey) => planNextThread(threadKey)), []);
   const renderRow = (row: InboxSidebarRow) => (
     <InboxThreadRow
       threadActions={props.threadActions}

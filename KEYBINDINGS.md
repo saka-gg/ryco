@@ -273,6 +273,21 @@ This default lives in the app, not on the node, so older apps have no key for it
 
 These defaults live in the app, not on the node, so older apps have no keys for them.
 
+#### Send and go to the next thread
+
+- `composer.sendAndNextThread`: in an idle thread, send the message, then open the next thread of
+  the sidebar's list. In the Inbox that is the next row it shows, in its order, skipping drafts and
+  settled, snoozed and hidden threads; in the project tree it is the thread `thread.next` would
+  open. Neither wraps to the top: after the last thread it opens a new thread, as `chat.new` does.
+  The move waits for the node to accept the message; a send that fails, waits in the queue (its
+  machine is not ready, or its attachments are still uploading) or that answers a question stays
+  on the thread. It defaults to `mod+enter` in the focused composer. When the Send shortcut is one
+  of the `mod+enter` options, `mod+enter` is the plain send, so a `mod+enter` binding of this
+  command takes `mod+shift+enter` instead. While a turn runs, in a new thread and on the phone
+  layout, the key keeps what the composer does with it (see `when` Conditions below).
+
+This default lives in the app, not on the node, so older apps have no key for it.
+
 #### Scripts
 
 - `projectScript.{environment}/{project}/{id}.run`: a locally assigned script shortcut. The app constructs these scoped IDs; legacy `script.{id}.run` rules are supported only through explicit import.
@@ -322,8 +337,9 @@ Enter in the focused composer is reserved. The **Send shortcut** setting (Settin
 Composer controls) decides when it sends: `enter` always, `mod+enter` for multiline prompts, or
 always `mod+enter`. `shift+enter` adds a new line. While a turn runs, `mod+enter` does the opposite
 of the follow-up setting when the Send shortcut is `enter`; with either `mod+enter` option,
-`mod+enter` is the plain send and `mod+shift+enter` does the opposite. Do not bind `mod+enter` or
-`mod+shift+enter` to commands that can fire while the composer is focused.
+`mod+enter` is the plain send and `mod+shift+enter` does the opposite. In an idle thread the same
+key is `composer.sendAndNextThread`'s default. Do not bind `mod+enter` or `mod+shift+enter` to
+other commands that can fire while the composer is focused.
 
 The focused composer also keeps these keys, which are not configurable (see
 [docs/user/composer.md](docs/user/composer.md)):

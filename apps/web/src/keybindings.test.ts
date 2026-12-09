@@ -1224,3 +1224,66 @@ describe("open chat tab shortcuts", () => {
     );
   });
 });
+
+describe("send and go to the next thread", () => {
+  const resolve = (
+    overrides: Partial<ShortcutEventLike>,
+    platform: string,
+    context: { composerFocus?: boolean; modEnterSends?: boolean } = {},
+  ) =>
+    resolveShortcutCommand(event(overrides), APP_DEFAULT_RESOLVED_KEYBINDINGS, {
+      platform,
+      context: { composerFocus: true, ...context },
+    });
+  const modEnter = { key: "Enter", metaKey: true };
+  const modShiftEnter = { key: "Enter", metaKey: true, shiftKey: true };
+
+  it("takes Mod+Enter in the focused composer while Enter sends", () => {
+    assert.strictEqual(resolve(modEnter, "MacIntel"), "composer.sendAndNextThread");
+    assert.strictEqual(
+      resolve({ key: "Enter", ctrlKey: true }, "Linux"),
+      "composer.sendAndNextThread",
+    );
+    assert.isNull(resolve(modShiftEnter, "MacIntel"));
+    assert.isNull(resolve({ key: "Enter" }, "MacIntel"));
+    assert.isNull(resolve(modEnter, "MacIntel", { composerFocus: false }));
+    assert.strictEqual(
+      shortcutLabelForCommand(APP_DEFAULT_RESOLVED_KEYBINDINGS, "composer.sendAndNextThread", {
+        platform: "MacIntel",
+        context: { composerFocus: true },
+      }),
+      "⌘Enter",
+    );
+  });
+
+  it("moves to Mod+Shift+Enter while Mod+Enter is the plain send", () => {
+    const sends = { modEnterSends: true };
+    assert.strictEqual(resolve(modShiftEnter, "MacIntel", sends), "composer.sendAndNextThread");
+    assert.strictEqual(
+      resolve({ key: "Enter", ctrlKey: true, shiftKey: true }, "Win32", sends),
+      "composer.sendAndNextThread",
+    );
+    assert.isNull(resolve(modEnter, "MacIntel", sends));
+    assert.strictEqual(
+      shortcutLabelForCommand(APP_DEFAULT_RESOLVED_KEYBINDINGS, "composer.sendAndNextThread", {
+        platform: "Linux",
+        context: { composerFocus: true, modEnterSends: true },
+      }),
+      "Ctrl+Shift+Enter",
+    );
+  });
+
+  it("keeps any other key it is bound to", () => {
+    const bindings = compile([
+      { shortcut: modShortcut("j"), command: "composer.sendAndNextThread" },
+      { shortcut: modShortcut("enter", { shiftKey: true }), command: "terminal.toggle" },
+    ]);
+    const resolveCustom = (overrides: Partial<ShortcutEventLike>) =>
+      resolveShortcutCommand(event(overrides), bindings, {
+        platform: "MacIntel",
+        context: { modEnterSends: true },
+      });
+    assert.strictEqual(resolveCustom({ key: "j", metaKey: true }), "composer.sendAndNextThread");
+    assert.strictEqual(resolveCustom(modShiftEnter), "terminal.toggle");
+  });
+});
