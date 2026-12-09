@@ -652,6 +652,50 @@ it("resolves delegated result child and origin links within the current environm
     .toHaveAttribute("href", "/fixture-env/parent");
 });
 
+describe("chat table copy menu", () => {
+  const TABLE = "| Check | Result |\n| :--- | ---: |\n| `a \\| b` | **42** |";
+  let stopTier: () => void;
+  beforeEach(async () => {
+    await page.viewport(1024, 768);
+    stopTier = syncDocumentPresentationTier();
+  });
+  afterEach(() => stopTier());
+
+  it("copies a table as Markdown or as tab-separated values", async () => {
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const screen = await render(<ChatMarkdown cwd={undefined} text={TABLE} />);
+    try {
+      await screen.getByRole("button", { name: "Copy table" }).click();
+      await screen.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+      await vi.waitFor(() =>
+        expect(write).toHaveBeenLastCalledWith(
+          "| Check    | Result |\n| :------- | -----: |\n| `a \\| b` | **42** |",
+        ),
+      );
+      await expect.element(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+      await screen.getByRole("button", { name: "Copied" }).click();
+      await screen.getByRole("menuitem", { name: "Copy as TSV" }).click();
+      await vi.waitFor(() => expect(write).toHaveBeenLastCalledWith("Check\tResult\na | b\t42"));
+    } finally {
+      write.mockRestore();
+      await screen.unmount();
+    }
+  });
+
+  it("keeps the frozen phone tier without the copy menu", async () => {
+    await page.viewport(390, 844);
+    const screen = await render(<ChatMarkdown cwd={undefined} text={TABLE} />);
+    try {
+      await expect.element(screen.getByRole("table")).toBeInTheDocument();
+      await vi.waitFor(() =>
+        expect(document.querySelector(".chat-markdown-table-copy-button")).toBeNull(),
+      );
+    } finally {
+      await screen.unmount();
+    }
+  });
+});
+
 describe("file links open in Ryco", () => {
   let stopTier: () => void;
   beforeEach(async () => {

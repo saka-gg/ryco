@@ -11,6 +11,13 @@ import {
 } from "./chat/codeHighlightQueue";
 import { terminalFenceSource } from "../lib/terminalFenceSource";
 import { rehypeBlockDirection } from "../lib/markdownBlockDirection";
+import {
+  formatMarkdownTable,
+  formatTsvTable,
+  readMarkdownTable,
+  type TableHastNode,
+} from "../lib/markdownTableCopy";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import type { EnvironmentId, ServerProviderSkill } from "@ryco/contracts";
 import { isQuoteCitationHref, parseQuoteCitationHref } from "@ryco/shared/quoteCitations";
 import {
@@ -49,6 +56,7 @@ import {
   type SkillInlineTextSearchHighlight,
 } from "./chat/SkillInlineText";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { openPathInEditor } from "../editorPreferences";
 import { resolveDiffThemeName, type DiffThemeName } from "../lib/diffRendering";
@@ -208,6 +216,9 @@ const WorkspaceMarkdownImage = memo(function WorkspaceMarkdownImage(props: {
   );
 });
 
+/** Copy buttons show their copied state briefly; a failed copy changes nothing. */
+const MARKDOWN_COPY_OPTIONS = { timeout: 1200, onError: () => undefined };
+
 const CODE_FENCE_LANGUAGE_REGEX = /(?:^|\s)language-([^\s]+)/;
 // Finalized code blocks render as plain text first and swap in Shiki output
 // that `codeHighlightQueue` produces in idle time (blocks on screen first).
@@ -268,36 +279,8 @@ function MarkdownCodeBlock({
   const isPhone = usePresentationTier() === "phone";
   const [inserting, setInserting] = useState(false);
   const insertionError = terminalSource === undefined ? null : terminalSnippetError(terminalSource);
-  const [copied, setCopied] = useState(false);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const handleCopy = useCallback(() => {
-    if (typeof navigator === "undefined" || navigator.clipboard == null) {
-      return;
-    }
-    void navigator.clipboard
-      .writeText(code)
-      .then(() => {
-        if (copiedTimerRef.current != null) {
-          clearTimeout(copiedTimerRef.current);
-        }
-        setCopied(true);
-        copiedTimerRef.current = setTimeout(() => {
-          setCopied(false);
-          copiedTimerRef.current = null;
-        }, 1200);
-      })
-      .catch(() => undefined);
-  }, [code]);
-
-  useEffect(
-    () => () => {
-      if (copiedTimerRef.current != null) {
-        clearTimeout(copiedTimerRef.current);
-        copiedTimerRef.current = null;
-      }
-    },
-    [],
-  );
+  const { copyToClipboard, isCopied: copied } = useCopyToClipboard(MARKDOWN_COPY_OPTIONS);
+  const handleCopy = useCallback(() => copyToClipboard(code), [code, copyToClipboard]);
 
   return (
     <div className="chat-markdown-codeblock leading-snug">
@@ -347,6 +330,54 @@ function MarkdownCodeBlock({
         {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
       </button>
       {children}
+    </div>
+  );
+}
+
+type MarkdownTableCopyFormat = "markdown" | "tsv";
+
+/**
+ * A chat table in its own horizontal scroller, with a hover-revealed menu that
+ * copies it as Markdown or as tab-separated values. The table is serialized
+ * from its hast node only when the reader copies.
+ */
+function MarkdownTable({
+  node,
+  children,
+}: {
+  node: TableHastNode | undefined;
+  children: ReactNode;
+}) {
+  // The frozen phone tier keeps its tables as they were: no hover to reveal a button.
+  const isPhone = usePresentationTier() === "phone";
+  const { copyToClipboard, isCopied } = useCopyToClipboard(MARKDOWN_COPY_OPTIONS);
+  const copyTable = (format: MarkdownTableCopyFormat) => {
+    const table = node ? readMarkdownTable(node) : null;
+    if (!table) return;
+    copyToClipboard(format === "markdown" ? formatMarkdownTable(table) : formatTsvTable(table));
+  };
+  const label = isCopied ? "Copied" : "Copy table";
+
+  return (
+    <div className="chat-markdown-table">
+      {!isPhone && node ? (
+        <Menu>
+          <MenuTrigger
+            className="chat-markdown-copy-button chat-markdown-table-copy-button"
+            title={label}
+            aria-label={label}
+          >
+            {isCopied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={() => copyTable("markdown")}>Copy as Markdown</MenuItem>
+            <MenuItem onClick={() => copyTable("tsv")}>Copy as TSV</MenuItem>
+          </MenuPopup>
+        </Menu>
+      ) : null}
+      {/* Timeline rows clip horizontal overflow, so wide tables need their own
+          contained horizontal scroll instead of being silently cut off. */}
+      <div className="chat-markdown-table-scroll">{children}</div>
     </div>
   );
 }
@@ -929,13 +960,11 @@ const RenderedChatMarkdown = memo(function RenderedChatMarkdown({
           </blockquote>
         );
       },
-      table({ node: _node, children, ...props }) {
-        // Timeline rows clip horizontal overflow, so wide tables need their own
-        // contained horizontal scroll instead of being silently cut off.
+      table({ node, children, ...props }) {
         return (
-          <div className="chat-markdown-table-scroll">
+          <MarkdownTable node={node}>
             <table {...props}>{children}</table>
-          </div>
+          </MarkdownTable>
         );
       },
       td({ node: _node, children, ...props }) {
