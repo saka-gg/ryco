@@ -5,5 +5,6 @@ export * from "./hostedNodeCatalogInput.js";
 export * from "./logicalProjects.js";
 export * from "./machineCatalog.js";
 export * from "./metadataSnapshot.js";
+export * from "./nodePresence.js";
 export * from "./types.js";
 export * from "./workspaceIndex.js";
