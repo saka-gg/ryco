@@ -251,6 +251,7 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
     readLogReplayFloor,
     recordThreadSnapshotDurationMs,
     reconcileAllWorktrees,
+    connectionVisibility,
   } = ctx;
 
   // The legacy replay RPCs read from any cursor: one below the retention floor would get a
@@ -898,6 +899,7 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
               {
                 resumeFromSequence: input.resumeFromSequence,
                 snapshotDelivery: input.snapshotDelivery,
+                visibility: connectionVisibility,
                 ...(input.archivedThreads === "stub"
                   ? {
                       stubbedSnapshot: shellSnapshotLoad(
@@ -970,7 +972,7 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
               return snapshot;
             }),
             input.threadId,
-            { resumeFromSequence: input.resumeFromSequence },
+            { resumeFromSequence: input.resumeFromSequence, visibility: connectionVisibility },
           ).pipe(
             // Slim events are only sent to window subscribers that ask; never here.
             Stream.filter(
@@ -1017,6 +1019,7 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
               resumeFromSequence: input.resumeFromSequence,
               liveActivityPayloads: input.liveActivityPayloads,
               liveEventForm: input.liveEventForm,
+              visibility: connectionVisibility,
             },
           ).pipe(
             (stream) => withHistoryRecovery(input.threadId, stream, input.historyRecovery),

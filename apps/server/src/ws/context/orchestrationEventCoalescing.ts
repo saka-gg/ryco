@@ -88,9 +88,10 @@ export const makeOrchestrationEventCoalescer = (input: {
    * Maximum dwell time for held progress frames. A burst collapses to at most
    * one frame per key per window; `0` degrades to pass-through. The caller
    * flushes once the window has elapsed, which keeps the newest state visible
-   * even between bursts.
+   * even between bursts. A function is read on every push (a window that
+   * widens while the client is in the background, `backgroundPacing.ts`).
    */
-  readonly windowMs: number;
+  readonly windowMs: number | (() => number);
   readonly maxKeys?: number;
   /** Byte ceiling on held frames; overflow flushes through, never drops. */
   readonly maxPendingBytes?: number;
@@ -104,6 +105,8 @@ export const makeOrchestrationEventCoalescer = (input: {
     const maxKeys = Math.max(1, input.maxKeys ?? 128);
     const maxPendingBytes = Math.max(1, input.maxPendingBytes ?? 512 * 1024);
     const keyOf = input.keyOf ?? orchestrationProgressFrameKey;
+    const windowMsOf = input.windowMs;
+    const currentWindowMs = typeof windowMsOf === "number" ? () => windowMsOf : windowMsOf;
     const semaphore = yield* Semaphore.make(1);
     const pending = new Map<string, OrchestrationEvent>();
     let pendingBytes = 0;
@@ -161,9 +164,10 @@ export const makeOrchestrationEventCoalescer = (input: {
             oldestPushedAtMs = now;
           }
 
-          const windowExpired = now - oldestPushedAtMs >= input.windowMs;
+          const windowMs = currentWindowMs();
+          const windowExpired = now - oldestPushedAtMs >= windowMs;
           if (
-            input.windowMs <= 0 ||
+            windowMs <= 0 ||
             windowExpired ||
             pending.size > maxKeys ||
             pendingBytes > maxPendingBytes
