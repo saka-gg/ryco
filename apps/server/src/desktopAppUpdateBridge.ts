@@ -52,12 +52,6 @@ export function detachDesktopAppUpdateChannel(): void {
   latest = null;
 }
 
-export function resetDesktopAppUpdateBridgeForTests(): void {
-  channel = null;
-  latest = null;
-  listeners.clear();
-}
-
 export const desktopAppUpdateBridge: DesktopAppUpdateBridge = {
   current: () => latest,
   subscribe: (listener) => {

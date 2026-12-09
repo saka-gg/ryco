@@ -297,11 +297,6 @@ const PersistedComposerDraftStoreState = Schema.Struct({
 });
 export type PersistedComposerDraftStoreState = typeof PersistedComposerDraftStoreState.Type;
 
-export const PersistedComposerDraftStoreStorage = Schema.Struct({
-  version: Schema.Number,
-  state: PersistedComposerDraftStoreState,
-});
-
 function cloneModelSelection(selection: ModelSelection): DeepMutable<ModelSelection> {
   return {
     ...selection,

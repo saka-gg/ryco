@@ -28,7 +28,7 @@ import {
 import { useMachinePickerFacts } from "../features/home/useMachinePickerFacts";
 import { appMotion } from "../lib/motion";
 import { useThemeColor } from "../lib/useThemeColor";
-import { type AppSymbolName, SymbolView } from "./AppSymbol";
+import { SymbolView } from "./AppSymbol";
 import { MachineAvatar, RING_PULSE_WIDTH, TONE_COLOR } from "./MachineAvatar";
 import { AppText as Text } from "./AppText";
 import { OverlayPortal } from "./OverlayPortal";

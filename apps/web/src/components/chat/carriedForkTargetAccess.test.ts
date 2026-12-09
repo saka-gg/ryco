@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId } from "@ryco/contracts";
+import { EnvironmentId } from "@ryco/contracts";
 import {
   type CarriedForkTargetCandidate,
   listCarriedForkTargets,

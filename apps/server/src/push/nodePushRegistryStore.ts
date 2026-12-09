@@ -18,7 +18,7 @@ import type { PushDeviceStatus, PushHubDelivery } from "@ryco/contracts/push";
 import { Effect, FileSystem, Option, Path, Semaphore } from "effect";
 
 import { writeFileStringAtomically } from "../atomicWrite.ts";
-import type { NodePushRegistry, NodePushRegistryShape } from "./NodePushRegistry.ts";
+import type { NodePushRegistryShape } from "./NodePushRegistry.ts";
 
 /** Beside the node's Hub identity state, so it moves and is erased with it. */
 export const PUSH_REGISTRATION_FILE_NAME = "hub-push.json";

@@ -181,6 +181,3 @@ export const makeOrchestrationEventCoalescer = (input: {
 
     return { push, flush };
   });
-
-export const isProgressGradeOrchestrationEvent = (event: OrchestrationEvent): boolean =>
-  orchestrationProgressFrameKey(event) !== null;

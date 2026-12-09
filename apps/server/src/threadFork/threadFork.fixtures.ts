@@ -10,16 +10,16 @@ import path from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   type ChatAttachment,
-  CheckpointRef,
+  type CheckpointRef,
   CommandId,
   MessageId,
   type ModelSelection,
-  ProjectId,
+  type ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   RuntimeSessionId,
   type ServerSettings,
-  ThreadId,
+  type ThreadId,
   TurnId,
 } from "@ryco/contracts";
 import type { DeepPartial } from "@ryco/shared/Struct";
@@ -511,12 +511,6 @@ export async function seedNativeBinding(
     }),
   );
 }
-
-export const forkTestIds = {
-  project: ProjectId.make("fork-test-project"),
-  source: ThreadId.make("fork-test-source"),
-  checkpointRef: (ref: string) => CheckpointRef.make(ref),
-};
 
 /** A native forker that records its calls (and removals) and succeeds unless told otherwise. */
 export function fakeNative(

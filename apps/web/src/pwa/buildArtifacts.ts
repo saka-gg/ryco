@@ -185,8 +185,6 @@ export function resolveHostedPwaPrecache(input: {
   };
 }
 
-export const HOSTED_PWA_CACHE_NAME_PREFIX = CACHE_NAME_PREFIX;
-
 export function renderHostedPwaServiceWorker(input: HostedPwaPrecache): string {
   return `"use strict";
 const CACHE_NAME = ${JSON.stringify(input.cacheName)};

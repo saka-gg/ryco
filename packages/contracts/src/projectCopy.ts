@@ -61,8 +61,6 @@ export * from "./projectCopyPrimitives.ts";
  * 256 KiB relay data chunk.
  */
 export const PROJECT_COPY_CHUNK_BYTES = 160 * 1024;
-/** Base64 characters of one full chunk. */
-export const PROJECT_COPY_CHUNK_BASE64_MAX_CHARS = Math.ceil(PROJECT_COPY_CHUNK_BYTES / 3) * 4;
 /**
  * The largest raw chunk over a direct connection. A node announces what it takes and serves over
  * the caller's connection as `maxChunkBytes` in its `projects.exportStart` and

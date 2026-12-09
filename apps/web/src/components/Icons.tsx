@@ -14,7 +14,6 @@ export {
   ForgejoIcon,
   GitIcon,
   GitLabIcon,
-  JiraIcon,
   JujutsuIcon,
 } from "./icons/SourceControlIcons";
 export {

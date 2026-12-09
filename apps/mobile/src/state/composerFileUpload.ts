@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@ryco/contracts";
+import type { EnvironmentId } from "@ryco/contracts";
 import {
   createChatFileUploadEngine,
   watchDirectChatFileUploadReadiness,
@@ -50,47 +50,6 @@ export const composerFileUploadEngine = createChatFileUploadEngine(mobileChatFil
     });
   },
 });
-
-/** Seeds an uploaded file restored from persisted outbox state. */
-export function seedComposerFileUploadFromPersisted(input: {
-  attachmentId: string;
-  name: string;
-  mimeType: string;
-  sizeBytes: number;
-  uploadToken: string;
-  expiresAt: string;
-}): void {
-  composerFileUploadEngine.seedUploaded({
-    ...input,
-    threadId: "" as ThreadId,
-    environmentId: "" as EnvironmentId,
-  });
-}
-
-/** Seeds a needsReattach row for a streamed file whose bytes were never kept. */
-export function seedComposerFileNeedsReattach(attachmentId: string): void {
-  composerFileUploadEngine.seedNeedsReattach(attachmentId);
-}
-
-/**
- * Returns the still-usable upload token for a file attachment, demoting the
- * record to needsReattach when its token expired.
- */
-export function getUsableComposerFileUploadToken(
-  attachmentId: string,
-): { uploadToken: string; expiresAt: string } | null {
-  const record = composerFileUploadEngine.get(attachmentId);
-  if (!record || record.status.kind !== "uploaded") {
-    return null;
-  }
-  if (!composerFileUploadEngine.verifyUsable(attachmentId, Date.now())) {
-    return null;
-  }
-  const status = composerFileUploadEngine.get(attachmentId)?.status;
-  return status?.kind === "uploaded"
-    ? { uploadToken: status.uploadToken, expiresAt: status.expiresAt }
-    : null;
-}
 
 /** Live upload records for the composer UI; one snapshot per engine change. */
 export function useComposerFileUploadRecords(): ReadonlyMap<string, ChatFileUploadRecord> {

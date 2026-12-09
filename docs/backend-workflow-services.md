@@ -8,24 +8,12 @@ remain compatible; a method's presence does not guarantee an older server suppor
 
 ## Provider maintenance
 
-Import `createProviderMaintenanceController` from `@ryco/client-runtime/connection`.
-Supply `readEnvironment(environmentId)` with the current RPC client, provider snapshots,
-active provider instance IDs, and `NodeMutationReadiness` from the existing lifecycle owner.
-Do not infer owner authority from an open socket or invent a separate hosted readiness rule.
-
-Call `preview(environmentIds)` to capture eligible environment/instance/driver identities
-and versions, then pass that same preview to `execute(preview, signal?)` after the user's
-update action. Preview excludes disabled, unavailable, uninstalled, current, manually
-updated, active-session, and already-updating providers. Dispatch revalidates eligibility,
-client identity, owner authority, and generations. The node's existing `server.updateProvider`
-RPC remains responsible for installation and server-side authorization.
-
-Execution defaults to three concurrent requests, returns immutable outcomes in preview
-order, and runs each preview at most once. Cancelling skips requests not yet dispatched;
-it does not claim to stop an installer already running. `unknown` means the response was
-lost, rejected, nonterminal, or belonged to obsolete connection authority. Check the node's
-current status before explicitly previewing again. The controller never retries ambiguous
-updates or publishes returned provider snapshots; authoritative push streams own that state.
+Provider updates run through the update-everything flow in `@ryco/client-runtime/updates`:
+`buildUpdateEverythingPlan` decides which providers one click may update (only on nodes the
+caller may mutate, using `isProviderUpdateEligible`), and the runner calls each node's
+`server.updateProvider` RPC with bounded concurrency. The node remains responsible for
+installation and server-side authorization; `readProviderUpdateResult` reads one instance's
+terminal result out of the answer; a nonterminal answer counts as `unknown`.
 
 ## Refreshing an agent session
 

@@ -1,8 +1,10 @@
 import { canonicalRepositoryPath } from "@ryco/shared/git";
-import { isUncPath, isWindowsDrivePath } from "@ryco/shared/path";
+import { normalizeProjectPathForComparison } from "@ryco/shared/projectPaths";
 import type { RepositoryIdentity, SidebarProjectGroupingMode } from "@ryco/contracts";
 
 import type { WorkspaceLogicalProject, WorkspacePhysicalProjectVariant } from "./types.js";
+
+export { normalizeProjectPathForComparison };
 
 export interface LogicalProjectSource {
   readonly environmentId: string;
@@ -10,34 +12,6 @@ export interface LogicalProjectSource {
   readonly name: string;
   readonly cwd: string;
   readonly repositoryIdentity?: RepositoryIdentity | null;
-}
-
-function isRootPath(value: string): boolean {
-  return value === "/" || value === "\\" || /^[a-zA-Z]:[/\\]?$/.test(value);
-}
-
-function getAbsolutePathKind(value: string): "unix" | "windows" | null {
-  if (isWindowsDrivePath(value) || isUncPath(value)) return "windows";
-  if (value.startsWith("/")) return "unix";
-  return null;
-}
-
-function trimTrailingPathSeparators(value: string): string {
-  if (value.length === 0 || isRootPath(value)) return value;
-  const trimmed =
-    getAbsolutePathKind(value) === "unix"
-      ? value.replace(/\/+$/g, "")
-      : value.replace(/[\\/]+$/g, "");
-  if (trimmed.length === 0) return value;
-  return /^[a-zA-Z]:$/.test(trimmed) ? `${trimmed}\\` : trimmed;
-}
-
-export function normalizeProjectPathForComparison(value: string): string {
-  const normalized = trimTrailingPathSeparators(value.trim());
-  if (isWindowsDrivePath(normalized) || normalized.startsWith("\\\\")) {
-    return normalized.replaceAll("/", "\\").toLowerCase();
-  }
-  return normalized;
 }
 
 function uniqueNonEmptyValues(values: ReadonlyArray<string | null | undefined>): string[] {

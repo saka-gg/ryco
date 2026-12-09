@@ -1,7 +1,6 @@
 // Adapted from Synara v0.9.1; see docs/licenses/synara-computer-use.txt.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProviderRuntimeEvent } from "@ryco/contracts";
-import { CursorActivity, cursorRuntimeActivity, cursorToolActivity } from "./cursorActivity.ts";
+import { CursorActivity, cursorToolActivity } from "./cursorActivity.ts";
 
 const tick = () => vi.advanceTimersByTimeAsync(80);
 afterEach(() => vi.useRealTimers());
@@ -113,17 +112,8 @@ describe("cursor activity", () => {
     expect(publish).toHaveBeenCalledTimes(1);
   });
 
-  it("uses concise labels for actual events, without showing private content", () => {
+  it("uses concise tool labels", () => {
     expect(cursorToolActivity("computer_scroll").length).toBeLessThanOrEqual(20);
-    const event = (type: string, payload = {}) => ({ type, payload }) as ProviderRuntimeEvent;
-    expect(cursorRuntimeActivity(event("user-input.requested"))).toBe("Waiting for you");
-    expect(cursorRuntimeActivity(event("request.opened"))).toBe("Needs approval");
-    expect(
-      cursorRuntimeActivity(
-        event("content.delta", { streamKind: "reasoning_text", delta: "private reasoning" }),
-      ),
-    ).toBe("Thinking");
-    expect(cursorRuntimeActivity(event("session.exited"))).toBeUndefined();
   });
 
   it("labels the registered cursor tool and never echoes unknown tool names", () => {

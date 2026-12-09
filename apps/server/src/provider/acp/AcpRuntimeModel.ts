@@ -1,6 +1,7 @@
 import { extractToolResultText, extractToolContentText } from "@ryco/shared/toolOutput";
 import type * as EffectAcpSchema from "effect-acp/schema";
 import { deriveToolActivityPresentation } from "@ryco/shared/toolActivity";
+import { isRecord } from "@ryco/shared/unknownValue";
 import {
   type HtmlRenderToolKind,
   htmlRenderToolPresentation,
@@ -15,10 +16,6 @@ import {
   type ThreadTokenUsageSnapshot,
   type ToolLifecycleItemType,
 } from "@ryco/contracts";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export interface AcpSessionMode {
   readonly id: string;

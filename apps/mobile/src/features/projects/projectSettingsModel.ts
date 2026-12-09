@@ -37,7 +37,7 @@ import type { SFSymbol } from "expo-symbols";
 
 import { nodeRoleAllows } from "../../connection/nodeRoleAccess";
 import { validateNodeWorkspacePath, workspaceActionErrorMessage } from "./projectActions";
-import { deriveLogicalProjectKey } from "../../lib/logicalProject";
+import { deriveLogicalProjectKey } from "@ryco/client-runtime/state/workspace";
 import type { InboxEnvironment } from "../inbox/inboxModel";
 import { canChangeNodeSettings } from "../settings/nodeSettingsTargets";
 

@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 import { rm } from "node:fs/promises";
 
 import {
-  FileAttachmentCreateUploadUrlError,
   type FileAttachmentCreateUploadUrlInput,
   type FileAttachmentCreateUploadUrlResult,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
@@ -550,6 +549,3 @@ export const ChatAttachmentUploadsLive = Layer.effect(
     });
   }),
 );
-
-export const toFileAttachmentCreateUploadUrlError = (error: ChatAttachmentUploadError) =>
-  new FileAttachmentCreateUploadUrlError({ message: error.message });

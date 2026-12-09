@@ -57,7 +57,6 @@ import {
   T_KEEPALIVE_FLUSH_MARGIN,
 } from "@ryco/shared/relayE2eeConstants";
 import {
-  decodeHubDeviceGrant,
   encodeHubDeviceGrantClaims,
   encodeHubDeviceGrantEnvelope,
   encodeHubDeviceGrantSigningEnvelope,

@@ -32,12 +32,14 @@ import { TURN_START_ENDED_ACTIVITY_KINDS, turnStartEndedMessageId } from "@ryco/
 import { Option, Schema } from "effect";
 import { SERVER_WAKE_COPY } from "./serverWake.ts";
 
+/**
+ * After process loss, "turn-start" and "turn-steer" are process-bound: settled
+ * visibly and never re-sent (t3 PROCESS_BOUND_EFFECT_TYPES). "session-stop" is
+ * idempotent and retried (t3 REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS). The
+ * recovery in ProviderCommandReactor applies this per kind.
+ */
 export const PROVIDER_EFFECT_INTENT_KINDS = ["turn-start", "turn-steer", "session-stop"] as const;
 export type ProviderEffectIntentKind = (typeof PROVIDER_EFFECT_INTENT_KINDS)[number];
-/** Cancelled visibly after process loss; never re-sent (t3 PROCESS_BOUND_EFFECT_TYPES). */
-export const PROCESS_BOUND_INTENT_KINDS = ["turn-start", "turn-steer"] as const;
-/** Idempotent; retried after process loss (t3 REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS). */
-export const REPLAY_SAFE_INTENT_KINDS = ["session-stop"] as const;
 /** Boots a prior-process row may survive before it is settled with only a log line. */
 export const MAX_PROVIDER_INTENT_RECOVERY_ATTEMPTS = 5;
 

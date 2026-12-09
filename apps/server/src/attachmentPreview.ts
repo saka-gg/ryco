@@ -26,7 +26,6 @@ import { normalizeAttachmentRelativePath } from "./attachmentPaths.ts";
 import { loadSharp } from "./loadSharp.ts";
 
 export const ATTACHMENT_PREVIEWS_DIRECTORY = ".previews";
-export const ATTACHMENT_PREVIEW_CONTENT_TYPE = "image/webp";
 
 /** Still images sharp decodes. GIFs are often animated; SVGs and icons are small. */
 const PREVIEWABLE_EXTENSIONS = new Set([

@@ -2,7 +2,6 @@ import { scopedProjectKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import type {
   Project,
   SidebarThreadOrStub,
-  SidebarThreadSummary,
   SidebarWorktreeSummary,
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ScopedThreadRef } from "@ryco/contracts";

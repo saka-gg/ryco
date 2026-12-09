@@ -38,7 +38,6 @@ import {
   runtimeModeConfig,
   runtimeModeOptions,
 } from "./sessionPolicyPresentation";
-import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { cn } from "~/lib/utils";
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";

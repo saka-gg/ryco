@@ -31,7 +31,6 @@ vi.mock("../worktrees/lazyWorktreeDialogs", async (importOriginal) => {
   return {
     ...actual,
     LazyLinkedWorktreeItemDialog,
-    preloadLinkedWorktreeItemDialog: () => void LazyLinkedWorktreeItemDialog.preload(),
   };
 });
 vi.mock("../ui/surfaceLoadFailure", () => ({

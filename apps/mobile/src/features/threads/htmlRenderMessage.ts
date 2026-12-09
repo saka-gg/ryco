@@ -106,7 +106,7 @@ export function createHtmlRenderMessageDelivery(deps: {
 
 /**
  * A page's message as an outbox entry: the text alone. Without its own model
- * and modes, the outbox sends it with the thread's (`resolveQueuedThreadSettings`).
+ * and modes, the outbox sends it with the thread's.
  */
 export function buildHtmlRenderOutboxMessage(input: {
   readonly environmentId: EnvironmentId;

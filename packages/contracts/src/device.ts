@@ -174,10 +174,6 @@ export type DeviceDescriptor = typeof DeviceDescriptor.Type;
 
 export type DeviceGeometry = NonNullable<DeviceDescriptor["geometry"]>;
 
-/** Alias kept because the pane talks about "device state" while the manager stores descriptors. */
-export const DeviceState = DeviceDescriptor;
-export type DeviceState = DeviceDescriptor;
-
 // ── Availability / setup gating ──────────────────────────────────────
 
 export const DeviceSetupStepId = Schema.Literals([

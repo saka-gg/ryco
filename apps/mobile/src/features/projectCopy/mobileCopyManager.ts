@@ -6,7 +6,6 @@ import {
   type ProjectCopyRuntime,
   type ProjectCopyStoreState,
 } from "@ryco/client-runtime/projectCopy/manager";
-import type { ProjectCopyJobRecord } from "@ryco/client-runtime/projectCopy";
 import {
   COPY_DESTINATIONS_STORAGE_KEY,
   createCopyDestinationMemory,
@@ -185,12 +184,4 @@ function useProjectCopyStore<T>(selector: (state: ProjectCopyStoreState) => T): 
 
 export function useProjectCopyEntry(copyId: string | null): ProjectCopyEntry | null {
   return useProjectCopyStore((state) => (copyId ? (state.entries[copyId] ?? null) : null));
-}
-
-export function useProjectCopyEntries(): Readonly<Record<string, ProjectCopyEntry>> {
-  return useProjectCopyStore((state) => state.entries);
-}
-
-export function useProjectCopyRecords(): ReadonlyArray<ProjectCopyJobRecord> {
-  return useProjectCopyStore((state) => state.records);
 }
