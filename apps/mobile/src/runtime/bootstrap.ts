@@ -26,6 +26,7 @@ import {
 import { forgetEnvironmentsServerState } from "@ryco/client-runtime/rpc";
 import type { EnvironmentId } from "@ryco/contracts";
 import { registerEnvironmentDevicePurge } from "../persistence/environmentDevicePurge";
+import { runWhenIdle } from "../navigation/idlePrewarm";
 import { mobileRuntimeStartupBarrier } from "./startupBarrier";
 
 type Catalog = ReturnType<typeof createMobileSavedEnvironmentCatalog>;
@@ -134,16 +135,20 @@ export function initializeMobileRuntime(): MobileConnectionRegistry {
       ),
     );
     // Attachment files read over a machine's connection live for one run of
-    // the app: the previous run's go now, and a machine's go with its cached
-    // content. Loaded off the launch path (expo-file-system stays out of it).
+    // the app: the previous run's go once the launch is idle (the delete is
+    // synchronous and recursive, and the module pulls in expo-file-system and
+    // the rpc barrel), or before this run's first write if that comes sooner;
+    // a machine's go with its cached content.
     registerEnvironmentDevicePurge((environmentId) =>
       import("../features/threads/attachmentFiles").then((module) =>
         module.purgeAttachmentFiles(environmentId),
       ),
     );
-    void import("../features/threads/attachmentFiles")
-      .then((module) => module.clearAttachmentFilesFromEarlierRuns())
-      .catch(() => undefined);
+    runWhenIdle(() => {
+      void import("../features/threads/attachmentFiles")
+        .then((module) => module.clearAttachmentFilesFromEarlierRuns())
+        .catch(() => undefined);
+    });
     // Wave 2: hydrate the snapshot cache (cached node roster + per-environment
     // projections) before the hosted lifecycle can attempt a connection.
     // Catalog hydration must land first or the orphan check would misread
