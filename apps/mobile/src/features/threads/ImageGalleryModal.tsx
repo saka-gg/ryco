@@ -26,6 +26,7 @@ import { appMotion } from "../../lib/motion";
 import { shareAttachment } from "./attachmentShare";
 import {
   galleryBackdropOpacity,
+  galleryPageLoads,
   shouldDismissGallery,
   type GalleryImage,
 } from "./messageImageGallery";
@@ -99,7 +100,7 @@ export function ImageGalleryModal(props: {
                 setZoomed(false);
               }}
             >
-              {props.images.map((image) => (
+              {props.images.map((image, pageIndex) => (
                 <ScrollView
                   key={image.id}
                   style={{ width, height }}
@@ -115,7 +116,12 @@ export function ImageGalleryModal(props: {
                   showsHorizontalScrollIndicator={false}
                   showsVerticalScrollIndicator={false}
                 >
-                  <GalleryImagePage image={image} width={width} height={height} />
+                  <GalleryImagePage
+                    image={image}
+                    width={width}
+                    height={height}
+                    near={galleryPageLoads(pageIndex, index)}
+                  />
                 </ScrollView>
               ))}
             </ScrollView>
@@ -170,14 +176,20 @@ export function ImageGalleryModal(props: {
   );
 }
 
-/** One image of the gallery: read over its machine's connection as it comes up. */
+/**
+ * One image of the gallery: read over its machine's connection as it comes up. Only the page
+ * shown and its neighbours read their original (`near`), so opening one image of a message with
+ * many does not download every original at once.
+ */
 function GalleryImagePage(props: {
   readonly image: GalleryImage;
   readonly width: number;
   readonly height: number;
+  readonly near: boolean;
 }) {
   const { image, width, height } = props;
-  const file = useAttachmentFile({ reference: image.reference, auto: true, uri: image.uri });
+  const file = useAttachmentFile({ reference: image.reference, auto: props.near, uri: image.uri });
+  if (file.status === "idle" && !props.near) return <View style={{ width, height }} />;
   if (file.status !== "ready") {
     return (
       <View style={{ width, height }} className="items-center justify-center">
