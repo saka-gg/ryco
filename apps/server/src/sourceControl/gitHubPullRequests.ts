@@ -14,6 +14,7 @@ import {
   RawGitHubReactionGroupSchema,
   type NormalizedGitHubReaction,
 } from "./gitHubReactions.ts";
+import { trimOrNull } from "@ryco/shared/model";
 
 export interface NormalizedGitHubLabel {
   readonly name: string;
@@ -241,18 +242,13 @@ const GitHubPullRequestSchema = Schema.Struct({
   ),
 });
 
-function trimOptionalString(value: string | null | undefined): string | null {
-  const trimmed = value?.trim() ?? "";
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 function optionFromTrimmedString(value: string | null | undefined): Option.Option<string> {
-  const trimmed = trimOptionalString(value);
+  const trimmed = trimOrNull(value);
   return trimmed ? Option.some(trimmed) : Option.none();
 }
 
 function optionFromIsoDateTime(value: string | null | undefined): Option.Option<DateTime.Utc> {
-  const trimmed = trimOptionalString(value);
+  const trimmed = trimOrNull(value);
   if (!trimmed) return Option.none();
   const date = new Date(trimmed);
   if (!Number.isFinite(date.getTime())) return Option.none();
@@ -304,10 +300,9 @@ function normalizeCheckRollupItem(
   raw: NonNullable<Schema.Schema.Type<typeof GitHubPullRequestSchema>["statusCheckRollup"]>[number],
   index: number,
 ): NormalizedGitHubCheckRollupItem {
-  const name =
-    trimOptionalString(raw.name) ?? trimOptionalString(raw.context) ?? `Status check ${index + 1}`;
-  const workflowName = trimOptionalString(raw.workflowName);
-  const url = trimOptionalString(raw.detailsUrl) ?? trimOptionalString(raw.targetUrl);
+  const name = trimOrNull(raw.name) ?? trimOrNull(raw.context) ?? `Status check ${index + 1}`;
+  const workflowName = trimOrNull(raw.workflowName);
+  const url = trimOrNull(raw.detailsUrl) ?? trimOrNull(raw.targetUrl);
   return {
     kind: normalizeCheckRollupKind(raw.__typename),
     name,
@@ -342,9 +337,9 @@ function nonNegativeInt(value: number | null | undefined): number | null {
 function normalizeGitHubPullRequestRecord(
   raw: Schema.Schema.Type<typeof GitHubPullRequestSchema>,
 ): NormalizedGitHubPullRequestRecord {
-  const headRepositoryNameWithOwner = trimOptionalString(raw.headRepository?.nameWithOwner);
+  const headRepositoryNameWithOwner = trimOrNull(raw.headRepository?.nameWithOwner);
   const headRepositoryOwnerLogin =
-    trimOptionalString(raw.headRepositoryOwner?.login) ??
+    trimOrNull(raw.headRepositoryOwner?.login) ??
     (typeof headRepositoryNameWithOwner === "string" && headRepositoryNameWithOwner.includes("/")
       ? (headRepositoryNameWithOwner.split("/")[0] ?? null)
       : null);
@@ -354,7 +349,7 @@ function normalizeGitHubPullRequestRecord(
       : Array.isArray(raw.comments)
         ? raw.comments.length
         : null;
-  const headSha = trimOptionalString(raw.headRefOid);
+  const headSha = trimOrNull(raw.headRefOid);
   const mergeability = normalizeMergeability(raw.mergeable);
   const createdAt = Option.getOrNull(optionFromIsoDateTime(raw.createdAt));
   const mergedAt = Option.getOrNull(optionFromIsoDateTime(raw.mergedAt));

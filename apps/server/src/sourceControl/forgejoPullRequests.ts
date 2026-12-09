@@ -20,6 +20,7 @@ import {
   normalizeForgejoComment,
   type NormalizedForgejoComment,
 } from "./forgejoIssues.ts";
+import { trimOrNull } from "@ryco/shared/model";
 
 export interface NormalizedForgejoRepository {
   readonly nameWithOwner: string;
@@ -207,11 +208,6 @@ export const ForgejoChangedFileListSchema = Schema.Array(ForgejoChangedFileSchem
 
 export const formatForgejoPullRequestDecodeError = formatSchemaError;
 
-function trimOptionalString(value: string | null | undefined): string | null {
-  const trimmed = value?.trim() ?? "";
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 function normalizeState(input: {
   readonly state?: string | null | undefined;
   readonly merged?: boolean | undefined;
@@ -223,7 +219,7 @@ function normalizeState(input: {
 }
 
 function ownerLoginFromNameWithOwner(nameWithOwner: string | null): string | null {
-  return trimOptionalString(nameWithOwner?.split("/")[0]);
+  return trimOrNull(nameWithOwner?.split("/")[0]);
 }
 
 function normalizeRepository(
@@ -233,7 +229,7 @@ function normalizeRepository(
     nameWithOwner: raw.full_name,
     url: raw.clone_url ?? raw.html_url ?? raw.full_name,
     sshUrl: raw.ssh_url ?? raw.clone_url ?? raw.html_url ?? raw.full_name,
-    defaultBranch: trimOptionalString(raw.default_branch),
+    defaultBranch: trimOrNull(raw.default_branch),
   };
 }
 
@@ -253,7 +249,7 @@ export function normalizeForgejoRepositoryCloneUrls(
 }
 
 function parseUtc(value: string | null | undefined): DateTime.Utc | undefined {
-  const text = trimOptionalString(value);
+  const text = trimOrNull(value);
   if (!text) return undefined;
   const date = new Date(text);
   // Forgejo reports unset times as the zero time (0001-01-01T00:00:00Z).
@@ -281,10 +277,10 @@ function normalizeLabels(
     | undefined,
 ): ReadonlyArray<SourceControlLabel> {
   return (labels ?? []).flatMap((label) => {
-    const name = trimOptionalString(label.name);
+    const name = trimOrNull(label.name);
     if (!name) return [];
-    const color = trimOptionalString(label.color)?.replace(/^#/u, "");
-    const description = trimOptionalString(label.description);
+    const color = trimOrNull(label.color)?.replace(/^#/u, "");
+    const description = trimOrNull(label.description);
     return [{ name, ...(color ? { color } : {}), ...(description ? { description } : {}) }];
   });
 }
@@ -307,9 +303,9 @@ export function normalizeForgejoPullRequestRecord(
     number: raw.number,
     title: raw.title,
     url: raw.html_url ?? raw.url ?? `#${raw.number}`,
-    baseRefName: trimOptionalString(raw.base.ref) ?? "main",
-    headRefName: trimOptionalString(raw.head.ref) ?? trimOptionalString(raw.head.label) ?? "HEAD",
-    headLabel: trimOptionalString(raw.head.label),
+    baseRefName: trimOrNull(raw.base.ref) ?? "main",
+    headRefName: trimOrNull(raw.head.ref) ?? trimOrNull(raw.head.label) ?? "HEAD",
+    headLabel: trimOrNull(raw.head.label),
     state: normalizeState({ state: raw.state, merged: raw.merged }),
     updatedAt: raw.updated_at ?? Option.none(),
     ...(typeof isCrossRepository === "boolean" ? { isCrossRepository } : {}),
@@ -327,14 +323,14 @@ export function normalizeForgejoPullRequestRecord(
 function optionalRecordFields(
   raw: Schema.Schema.Type<typeof ForgejoPullRequestSchema>,
 ): Partial<NormalizedForgejoPullRequestRecord> {
-  const headSha = trimOptionalString(raw.head.sha);
-  const baseSha = trimOptionalString(raw.base.sha);
-  const mergeBase = trimOptionalString(raw.merge_base);
+  const headSha = trimOrNull(raw.head.sha);
+  const baseSha = trimOrNull(raw.base.sha);
+  const mergeBase = trimOrNull(raw.merge_base);
   const labels = normalizeLabels(raw.labels);
   const assignees = logins(raw.assignees);
   const requestedReviewers = logins(raw.requested_reviewers);
   const requestedTeams = (raw.requested_reviewers_teams ?? []).flatMap((team) => {
-    const name = trimOptionalString(team.name);
+    const name = trimOrNull(team.name);
     return name ? [name] : [];
   });
   const createdAt = parseUtc(raw.created_at);
@@ -370,9 +366,9 @@ function optionalRecordFields(
 function normalizeCommit(
   raw: Schema.Schema.Type<typeof ForgejoCommitSchema>,
 ): SourceControlChangeRequestCommit | null {
-  const oid = trimOptionalString(raw.sha);
+  const oid = trimOrNull(raw.sha);
   if (!oid) return null;
-  const headline = trimOptionalString(raw.commit?.message?.split(/\r?\n/)[0]) ?? "";
+  const headline = trimOrNull(raw.commit?.message?.split(/\r?\n/)[0]) ?? "";
   return {
     oid,
     shortOid: oid.slice(0, 12),

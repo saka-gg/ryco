@@ -11,6 +11,7 @@ import {
   type SourceControlCheckRollupItem,
 } from "@ryco/contracts";
 import { decodeJsonResult } from "@ryco/shared/schemaJson";
+import { trimOrNull } from "@ryco/shared/model";
 
 export interface NormalizedBitbucketPullRequestRecord {
   readonly number: number;
@@ -122,14 +123,9 @@ export function normalizeBitbucketChangeRequestId(reference: string): string {
   return urlMatch?.[1] ?? trimmed;
 }
 
-function trimOptionalString(value: string | null | undefined): string | null {
-  const trimmed = value?.trim() ?? "";
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 function repositoryOwner(repository: Schema.Schema.Type<typeof BitbucketRepositoryRefSchema>) {
   return (
-    trimOptionalString(repository.workspace?.slug) ??
+    trimOrNull(repository.workspace?.slug) ??
     (repository.full_name?.includes("/") ? (repository.full_name.split("/")[0] ?? null) : null)
   );
 }
@@ -156,19 +152,19 @@ export function bitbucketUserDisplayName(
   user: typeof BitbucketPullRequestUserSchema.Type | null | undefined,
 ): string | null {
   const display =
-    trimOptionalString(user?.display_name) ??
-    trimOptionalString(user?.nickname) ??
-    trimOptionalString(user?.username) ??
-    trimOptionalString(user?.account_id) ??
-    trimOptionalString(user?.uuid);
+    trimOrNull(user?.display_name) ??
+    trimOrNull(user?.nickname) ??
+    trimOrNull(user?.username) ??
+    trimOrNull(user?.account_id) ??
+    trimOrNull(user?.uuid);
   return display;
 }
 
 export function normalizeBitbucketPullRequestRecord(
   raw: Schema.Schema.Type<typeof BitbucketPullRequestSchema>,
 ): NormalizedBitbucketPullRequestRecord {
-  const headRepositoryNameWithOwner = trimOptionalString(raw.source.repository?.full_name);
-  const baseRepositoryNameWithOwner = trimOptionalString(raw.destination.repository?.full_name);
+  const headRepositoryNameWithOwner = trimOrNull(raw.source.repository?.full_name);
+  const baseRepositoryNameWithOwner = trimOrNull(raw.destination.repository?.full_name);
   const headRepositoryOwnerLogin = raw.source.repository
     ? repositoryOwner(raw.source.repository)
     : null;
