@@ -64,10 +64,19 @@ const SOURCE_RANK: Record<SourceKind, number> = {
   "user-input-exchange": 6,
 };
 
+/**
+ * `createdAt` values are ISO 8601 UTC timestamps (`IsoDateTime`), whose code-unit order is their
+ * time order, so they compare as plain strings: `localeCompare` is a collator call per comparison
+ * (slow on Hermes), and the index compares on every streamed delta.
+ */
+function compareCreatedAt(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function compareIndexedEntries(left: IndexedTimelineEntry, right: IndexedTimelineEntry): number {
   return (
     left.band - right.band ||
-    left.entry.createdAt.localeCompare(right.entry.createdAt) ||
+    compareCreatedAt(left.entry.createdAt, right.entry.createdAt) ||
     left.sourceRank - right.sourceRank ||
     left.sourceIndex - right.sourceIndex ||
     left.key.localeCompare(right.key)
@@ -299,10 +308,11 @@ export function createTimelineEntryIndex(): TimelineEntryIndex {
           (entry) => baseByKey.has(entry.key) && !changedKeys.has(entry.key),
         );
         for (const entry of changedEntries) insertSorted(nextSorted, entry);
-        sortedBaseEntries = isSorted(nextSorted)
+        const sorted = isSorted(nextSorted);
+        sortedBaseEntries = sorted
           ? nextSorted
           : [...baseByKey.values()].toSorted(compareIndexedEntries);
-        mode = isSorted(nextSorted) ? "incremental" : "full";
+        mode = sorted ? "incremental" : "full";
       }
 
       const nextResult: TimelineEntry[] = [];
