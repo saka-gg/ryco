@@ -481,6 +481,7 @@ describe("ThreadFork carried from another machine", () => {
 describe("ThreadFork carried with its workspace", () => {
   const BUNDLE_ID = "6f2b1c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d";
   const PATCH_ID = "7a3c2d4e-5f6a-4b7c-9d8e-9f0a1b2c3d4e";
+  const STAGED_ID = "9c5e4f6a-7b8c-4d9e-8f0a-1b2c3d4e5f6a";
 
   /** A's unpushed commit on `feature` and every kind of uncommitted change, exported. */
   async function exportWorkspace(root: string, a: string) {
@@ -490,6 +491,10 @@ describe("ThreadFork carried with its workspace", () => {
     const commit = git(a, "rev-parse", "HEAD");
     await writeFile(path.join(a, "app.txt"), "uncommitted on A\n");
     await writeFile(path.join(a, "new.txt"), "untracked on A\n");
+    await writeFile(path.join(a, "staged.txt"), "only staged on A\n");
+    git(a, "add", "staged.txt");
+    const staged = path.join(root, "staged.patch");
+    git(a, "diff", "--cached", "--binary", "--full-index", `--output=${staged}`, "HEAD");
     const bundle = path.join(root, "commits.bundle");
     git(a, "bundle", "create", bundle, "HEAD", "--not", "--remotes=origin");
     const index = path.join(root, "export-index");
@@ -505,7 +510,7 @@ describe("ThreadFork carried with its workspace", () => {
         env: withIndex,
       },
     );
-    return { commit, bundle, patch };
+    return { commit, bundle, patch, staged };
   }
 
   function transfers(files: Record<string, string>) {
@@ -538,6 +543,7 @@ describe("ThreadFork carried with its workspace", () => {
     options: {
       readonly bundle: boolean;
       readonly patch: boolean;
+      readonly staged?: boolean;
       readonly attachments?: string;
       readonly history?: CarriedThreadHistory;
     },
@@ -557,6 +563,7 @@ describe("ThreadFork carried with its workspace", () => {
           ...(options.attachments === undefined
             ? {}
             : { attachmentsTransferId: options.attachments }),
+          ...(options.staged === true ? { stagedTransferId: STAGED_ID } : {}),
         },
       },
     },
@@ -570,14 +577,18 @@ describe("ThreadFork carried with its workspace", () => {
       refs: git(a, "for-each-ref", "--format=%(refname) %(objectname)"),
       status: git(a, "status", "--porcelain"),
     };
-    const fake = transfers({ [BUNDLE_ID]: exported.bundle, [PATCH_ID]: exported.patch });
+    const fake = transfers({
+      [BUNDLE_ID]: exported.bundle,
+      [PATCH_ID]: exported.patch,
+      [STAGED_ID]: exported.staged,
+    });
     const h = await harness(root, { projectTransfers: fake.shape });
     await seedProject(h, { projectId, workspaceRoot: b });
 
     const forkKey = "carried-workspace-key-0001";
     const result = await h.run(
       h.forks.forkCarried(
-        workspaceRequest(forkKey, exported.commit, { bundle: true, patch: true }),
+        workspaceRequest(forkKey, exported.commit, { bundle: true, patch: true, staged: true }),
       ),
     );
     const forkThreadId = threadForkIdentity(forkKey).forkThreadId;
@@ -592,7 +603,9 @@ describe("ThreadFork carried with its workspace", () => {
         .split("\n")
         .map((line) => line.trim())
         .toSorted(),
-    ).toEqual(["?? new.txt", "M app.txt"]);
+    ).toEqual(["?? new.txt", "A  staged.txt", "M app.txt"]);
+    // Staged stays staged, unstaged stays unstaged: exactly as on A.
+    expect(git(worktree, "status", "--porcelain")).toBe(aBefore.status);
     // B's own checkout is untouched.
     expect(git(b, "status", "--porcelain")).toBe("");
 
@@ -609,7 +622,7 @@ describe("ThreadFork carried with its workspace", () => {
     // A retry of the same move answers the same fork.
     const replay = await h.run(
       h.forks.forkCarried(
-        workspaceRequest(forkKey, exported.commit, { bundle: true, patch: true }),
+        workspaceRequest(forkKey, exported.commit, { bundle: true, patch: true, staged: true }),
       ),
     );
     expect(replay).toMatchObject({ threadId: forkThreadId, replayed: true });

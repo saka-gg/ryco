@@ -253,6 +253,13 @@ export const ThreadForkCarriedWorkspace = Schema.Struct({
    * follow-ups' attachments. Absent or null when none has a file to carry.
    */
   attachmentsTransferId: Schema.optional(Schema.NullOr(UuidV4)),
+  /**
+   * The committed `staged-patch` transfer: what the source's index held against `commit`. The
+   * target lays it over the new worktree's index, so a staged change arrives staged and the rest
+   * of `changesTransferId` unstaged. Absent or null: nothing was staged (everything arrives
+   * unstaged, as from a source that predates it).
+   */
+  stagedTransferId: Schema.optional(Schema.NullOr(UuidV4)),
 });
 export type ThreadForkCarriedWorkspace = typeof ThreadForkCarriedWorkspace.Type;
 

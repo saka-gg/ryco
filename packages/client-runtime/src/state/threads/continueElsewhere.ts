@@ -79,7 +79,7 @@ export const CONTINUE_ELSEWHERE_COPY = {
   targetHeading: "Machine",
   noTargets: "None of your other machines is connected.",
   travels:
-    "Moves the conversation with its attachments, the title, the model and modes, the goal, queued follow-ups (held until you resume them), the draft, pin, snooze and sidebar place, linked pull requests and their watches, linked Tasks, unpushed commits, and staged and unstaged changes. The new session starts in approval-required mode.",
+    "Moves the conversation with its attachments, the title, the model and modes, the goal, queued follow-ups (held until you resume them), the draft, pin, snooze and sidebar place, linked pull requests and their watches, linked Tasks, unpushed commits, and staged and unstaged changes (each kept as it was). The new session starts in approval-required mode.",
   stays:
     "This machine keeps the original, archived and marked as moved, with its checkout and branch.",
   notMoving:
@@ -546,6 +546,7 @@ export function continueElsewhereWorkspace(
       unpushedCommitCount: commitsTransferId === null ? 0 : result.pushedState.unpushedCommitCount,
       changesTransferId: (transfers["changes-patch"] ?? null) as never,
       attachmentsTransferId: (transfers["thread-attachments"] ?? null) as never,
+      stagedTransferId: (transfers["staged-patch"] ?? null) as never,
     },
   };
 }
@@ -621,6 +622,8 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
           label: source.label,
           projectId: source.projectId,
           checkoutPath: source.checkoutPath,
+          // Staged and unstaged changes arrive apart.
+          stagedChanges: true,
           ...(attachmentIds.length === 0
             ? {}
             : {

@@ -976,6 +976,8 @@ export type ProjectCopyRunSource =
        * `thread-attachments` archive.
        */
       readonly threadAttachments?: NonNullable<ProjectExportInclude["threadAttachments"]>;
+      /** Moving a thread: what is staged also travels, as a `staged-patch` beside the changes. */
+      readonly stagedChanges?: boolean;
     }
   /** Cloned from a remote with no export: an old source (A23) or an agent's repository URL. */
   | {
@@ -1195,6 +1197,7 @@ export function projectCopyExportInclude(plan: ProjectCopyRunPlan): ProjectExpor
     ...(plan.source.threadAttachments === undefined
       ? {}
       : { threadAttachments: plan.source.threadAttachments }),
+    ...(changes && plan.source.stagedChanges === true ? { stagedChanges: true } : {}),
   };
 }
 
@@ -1211,6 +1214,7 @@ export function projectCopyTransferKinds(
   if (include.workingTreeChanges) kinds.add("changes-patch");
   if (include.avatar) kinds.add("avatar");
   if (include.threadAttachments !== undefined) kinds.add("thread-attachments");
+  if (include.stagedChanges === true) kinds.add("staged-patch");
   return kinds;
 }
 

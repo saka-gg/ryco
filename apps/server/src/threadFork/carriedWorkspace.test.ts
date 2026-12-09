@@ -66,6 +66,7 @@ const runner: CarriedWorkspaceGit = (command) =>
 const PINS = {
   base: "refs/ryco/fork-pins/test/base",
   checkpoint: "refs/ryco/fork-pins/test/checkpoint",
+  staged: "refs/ryco/fork-pins/test/staged",
 };
 
 /**
@@ -101,10 +102,19 @@ async function twoMachines() {
   // Staged, unstaged, untracked, deleted and an executable bit.
   await writeFile(path.join(source, "staged.txt"), "staged\n");
   git(source, ["add", "staged.txt"]);
+  // Staged, then changed again: staged and unstaged at once.
+  await writeFile(path.join(source, "local.txt"), "local, staged\n");
+  git(source, ["add", "local.txt"]);
+  await writeFile(path.join(source, "local.txt"), "local, staged, then edited\n");
   await writeFile(path.join(source, "README.md"), "hello, changed\n");
   await writeFile(path.join(source, "untracked.bin"), Buffer.from([0, 1, 2, 255, 0, 42]));
   await unlink(path.join(source, "gone.txt"));
   await chmod(path.join(source, "script.sh"), 0o755);
+
+  // The export's staged patch: the checkout's own index against HEAD.
+  const staged = path.join(root, "staged.patch");
+  git(source, ["diff", "--cached", "--binary", "--full-index", `--output=${staged}`, "HEAD"]);
+  const sourceStatus = git(source, ["status", "--porcelain"]);
 
   const bundle = path.join(root, "commits.bundle");
   git(source, ["bundle", "create", bundle, "HEAD", "--not", "--remotes=origin"]);
@@ -116,7 +126,7 @@ async function twoMachines() {
   git(source, ["diff", "--cached", "--binary", "--full-index", `--output=${patch}`, "HEAD"], {
     GIT_INDEX_FILE: index,
   });
-  return { root, origin, source, target, commit, bundle, patch };
+  return { root, origin, source, target, commit, bundle, patch, staged, sourceStatus };
 }
 
 const fetchOrigin = (cwd: string, calls: string[]) => () =>
@@ -178,6 +188,67 @@ describe("prepareCarriedWorkspace", () => {
     );
   });
 
+  it("keeps staged and unstaged changes apart when the staged patch came", async () => {
+    const m = await twoMachines();
+    const prepared = await Effect.runPromise(
+      prepareCarriedWorkspace({
+        git: runner,
+        repositoryRoot: m.target,
+        commit: m.commit,
+        bundlePath: m.bundle,
+        patchPath: m.patch,
+        stagedPatchPath: m.staged,
+        pins: PINS,
+        fetchOrigin: fetchOrigin(m.target, []),
+        sourceLabel: "Laptop",
+      }),
+    );
+    expect(prepared.stagedCommit).not.toBeNull();
+    expect(git(m.target, ["rev-parse", PINS.staged])).toBe(prepared.stagedCommit);
+    expect(git(m.target, ["status", "--porcelain"])).toBe("");
+
+    // The fork's worktree step: the checkpoint over the base, then the staged index.
+    const worktree = path.join(m.root, "worktree");
+    git(m.target, ["worktree", "add", "--detach", worktree, PINS.base]);
+    git(worktree, ["restore", "--source", PINS.checkpoint, "--worktree", "--staged", "--", "."]);
+    git(worktree, ["reset", "--quiet", "--", "."]);
+    git(worktree, ["read-tree", PINS.staged]);
+    // Exactly as on the source: a file only staged is staged, one staged then edited is both.
+    const sorted = (text: string) => text.split("\n").toSorted();
+    expect(sorted(git(worktree, ["status", "--porcelain"]))).toEqual(sorted(m.sourceStatus));
+    expect(git(worktree, ["status", "--porcelain"])).toContain("A  staged.txt");
+    expect(git(worktree, ["status", "--porcelain"])).toContain("MM local.txt");
+  });
+
+  it("refuses a staged patch that does not apply, like the changes", async () => {
+    const m = await twoMachines();
+    const broken = path.join(m.root, "broken-staged.patch");
+    await writeFile(
+      broken,
+      "diff --git a/missing.txt b/missing.txt\n--- a/missing.txt\n+++ b/missing.txt\n@@ -1 +1 @@\n-gone\n+changed\n",
+    );
+    const refused = await Effect.runPromise(
+      Effect.flip(
+        prepareCarriedWorkspace({
+          git: runner,
+          repositoryRoot: m.target,
+          commit: m.commit,
+          bundlePath: m.bundle,
+          patchPath: m.patch,
+          stagedPatchPath: broken,
+          pins: PINS,
+          fetchOrigin: fetchOrigin(m.target, []),
+          sourceLabel: "Laptop",
+        }),
+      ),
+    );
+    expect(refused).toMatchObject({
+      _tag: "CarriedWorkspaceRefusal",
+      reason: "changes-unappliable",
+    });
+    expect(String(refused.message)).toContain("The staged changes");
+  });
+
   it("starts from the target's own commit when nothing was unpushed and nothing changed", async () => {
     const m = await twoMachines();
     const pushed = git(m.source, ["rev-parse", "HEAD~1"]);
@@ -194,7 +265,7 @@ describe("prepareCarriedWorkspace", () => {
         sourceLabel: "Laptop",
       }),
     );
-    expect(prepared).toEqual({ baseCommit: pushed, checkpointCommit: null });
+    expect(prepared).toEqual({ baseCommit: pushed, checkpointCommit: null, stagedCommit: null });
     expect(fetches).toEqual([m.target]);
     expect(git(m.target, ["rev-parse", PINS.base])).toBe(pushed);
   });

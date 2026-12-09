@@ -115,6 +115,7 @@ const ARTIFACT_FILE_NAMES: Record<ProjectExportArtifactKind, string> = {
   "commits-bundle": "commits.bundle",
   "repository-bundle": "repository.bundle",
   "changes-patch": "changes.patch",
+  "staged-patch": "staged.patch",
   avatar: "avatar.png",
   "folder-archive": "folder.tar.gz",
   "thread-attachments": "thread-attachments.tar.gz",
@@ -584,8 +585,16 @@ export const makeProjectExport = Effect.fn("makeProjectExport")(function* (
             limitBytes: input.patchLimitBytes ?? PROJECT_COPY_DEFAULT_PATCH_LIMIT_BYTES,
             workDirectory,
             file: fileOf("changes-patch"),
+            stagedFile:
+              input.include.stagedChanges === true && input.include.workingTreeChanges
+                ? fileOf("staged-patch")
+                : null,
           }).pipe(Effect.ensuring(removeQuietly(workDirectory)));
           yield* collect("changes-patch", patch, ignoredPaths.length > 0);
+          // Only beside the changes it is a part of; nothing staged is no warning.
+          if (patch.built && "stagedBuilt" in patch && patch.stagedBuilt) {
+            yield* collect("staged-patch", { built: true, skipped: [] });
+          }
         } else notGit("changes-patch");
       }
       if (input.include.avatar) {

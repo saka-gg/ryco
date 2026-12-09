@@ -13,6 +13,9 @@
  *   the project's index nor any checkout changes. The fork's existing worktree step lays it over
  *   the new worktree (`restoreCheckpoint`), which leaves the changes uncommitted there, exactly as
  *   a fork from a turn's checkpoint does.
+ * - `staged`: `base` with the staged patch applied, built the same way: what the source's index
+ *   held. The worktree step reads it into the new worktree's index after the checkpoint, so a
+ *   staged change arrives staged (a file only staged included) and the rest unstaged.
  *
  * Nothing here touches a working tree, a branch or the source: a refusal leaves at most the two
  * pin refs, which the caller deletes. Every git call names its arguments after `--` where git
@@ -71,7 +74,9 @@ export interface PrepareCarriedWorkspaceInput {
   readonly bundlePath: string | null;
   /** The claimed `changes-patch` file, or null when the checkout had no changes. */
   readonly patchPath: string | null;
-  readonly pins: { readonly base: string; readonly checkpoint: string };
+  /** The claimed `staged-patch` file, or null when nothing was staged (or it did not come). */
+  readonly stagedPatchPath?: string | null;
+  readonly pins: { readonly base: string; readonly checkpoint: string; readonly staged: string };
   /** Fetches the target's own `origin` (its remote and credentials). Best effort. */
   readonly fetchOrigin: () => Effect.Effect<void, Error>;
   /** The source machine's name, for the checkpoint commit's message. */
@@ -82,6 +87,8 @@ export interface PreparedCarriedWorkspace {
   readonly baseCommit: string;
   /** Null when no changes came. */
   readonly checkpointCommit: string | null;
+  /** The index to restore over the checkpoint; null when nothing was staged. */
+  readonly stagedCommit: string | null;
 }
 
 const LOCAL_TIMEOUT_MS = 5 * 60 * 1000;
@@ -206,76 +213,101 @@ export const prepareCarriedWorkspace = (input: PrepareCarriedWorkspaceInput) =>
       }
     }
     if (input.patchPath === null) {
-      return { baseCommit: commit, checkpointCommit: null } satisfies PreparedCarriedWorkspace;
+      return {
+        baseCommit: commit,
+        checkpointCommit: null,
+        stagedCommit: null,
+      } satisfies PreparedCarriedWorkspace;
     }
 
-    const patchPath = input.patchPath;
-    const checkpointCommit = yield* Effect.acquireUseRelease(
-      Effect.promise(() => mkdtemp(nodePath.join(tmpdir(), "ryco-carried-index-"))),
-      (directory) =>
-        Effect.gen(function* () {
-          const env: NodeJS.ProcessEnv = {
-            GIT_INDEX_FILE: nodePath.join(directory, "index"),
-            ...CHECKPOINT_IDENTITY,
-          };
-          const readTree = yield* run("readTree", ["read-tree", commit], env);
-          if (readTree.exitCode !== 0) {
-            return yield* new CarriedWorkspaceGitFailure({
-              message: `git read-tree failed: ${detail(readTree)}`,
-            });
-          }
-          // Index only (`--cached`): no working tree is read or written, and the index starts
-          // at exactly the commit the patch was made against.
-          const apply = yield* run(
-            "applyChanges",
-            ["apply", "--cached", "--binary", "--whitespace=nowarn", "--", patchPath],
-            env,
-          );
-          if (apply.exitCode !== 0) {
-            return yield* new CarriedWorkspaceRefusal({
-              reason: "changes-unappliable",
-              message: `The uncommitted changes could not be laid over ${commit.slice(0, 12)} here (${detail(apply)}). Nothing was changed on either machine.`,
-            });
-          }
-          const tree = yield* run("writeTree", ["write-tree"], env);
-          if (tree.exitCode !== 0) {
-            return yield* new CarriedWorkspaceGitFailure({
-              message: `git write-tree failed: ${detail(tree)}`,
-            });
-          }
-          const created = yield* run(
-            "commitTree",
-            [
-              "commit-tree",
-              tree.stdout.trim(),
-              "-p",
-              commit,
-              "-m",
-              `Uncommitted changes carried from ${input.sourceLabel}`,
-            ],
-            env,
-          );
-          if (created.exitCode !== 0) {
-            return yield* new CarriedWorkspaceGitFailure({
-              message: `git commit-tree failed: ${detail(created)}`,
-            });
-          }
-          return created.stdout.trim();
-        }),
-      (directory) =>
-        Effect.promise(() => rm(directory, { recursive: true, force: true })).pipe(Effect.ignore),
-    );
-    const pinned = yield* run("pinCheckpoint", [
-      "update-ref",
-      input.pins.checkpoint,
-      checkpointCommit,
-    ]);
-    if (pinned.exitCode !== 0) {
-      return yield* new CarriedWorkspaceGitFailure({
-        message: `git update-ref failed: ${detail(pinned)}`,
+    /** `base` with a patch applied, in a temporary index; a pinned commit of its tree. */
+    const commitWithPatch = (patchPath: string, message: string, pin: string, what: string) =>
+      Effect.gen(function* () {
+        const built = yield* Effect.acquireUseRelease(
+          Effect.promise(() => mkdtemp(nodePath.join(tmpdir(), "ryco-carried-index-"))),
+          (directory) => applyInTemporaryIndex(directory, patchPath, message, what),
+          (directory) =>
+            Effect.promise(() => rm(directory, { recursive: true, force: true })).pipe(
+              Effect.ignore,
+            ),
+        );
+        const pinned = yield* run("pinCheckpoint", ["update-ref", pin, built]);
+        if (pinned.exitCode !== 0) {
+          return yield* new CarriedWorkspaceGitFailure({
+            message: `git update-ref failed: ${detail(pinned)}`,
+          });
+        }
+        return built;
       });
-    }
-    return { baseCommit: commit, checkpointCommit } satisfies PreparedCarriedWorkspace;
+    const applyInTemporaryIndex = (
+      directory: string,
+      patchPath: string,
+      message: string,
+      what: string,
+    ) =>
+      Effect.gen(function* () {
+        const env: NodeJS.ProcessEnv = {
+          GIT_INDEX_FILE: nodePath.join(directory, "index"),
+          ...CHECKPOINT_IDENTITY,
+        };
+        const readTree = yield* run("readTree", ["read-tree", commit], env);
+        if (readTree.exitCode !== 0) {
+          return yield* new CarriedWorkspaceGitFailure({
+            message: `git read-tree failed: ${detail(readTree)}`,
+          });
+        }
+        // Index only (`--cached`): no working tree is read or written, and the index starts
+        // at exactly the commit the patch was made against.
+        const apply = yield* run(
+          "applyChanges",
+          ["apply", "--cached", "--binary", "--whitespace=nowarn", "--", patchPath],
+          env,
+        );
+        if (apply.exitCode !== 0) {
+          return yield* new CarriedWorkspaceRefusal({
+            reason: "changes-unappliable",
+            message: `${what} could not be laid over ${commit.slice(0, 12)} here (${detail(apply)}). Nothing was changed on either machine.`,
+          });
+        }
+        const tree = yield* run("writeTree", ["write-tree"], env);
+        if (tree.exitCode !== 0) {
+          return yield* new CarriedWorkspaceGitFailure({
+            message: `git write-tree failed: ${detail(tree)}`,
+          });
+        }
+        const created = yield* run(
+          "commitTree",
+          ["commit-tree", tree.stdout.trim(), "-p", commit, "-m", message],
+          env,
+        );
+        if (created.exitCode !== 0) {
+          return yield* new CarriedWorkspaceGitFailure({
+            message: `git commit-tree failed: ${detail(created)}`,
+          });
+        }
+        return created.stdout.trim();
+      });
+
+    const checkpointCommit = yield* commitWithPatch(
+      input.patchPath,
+      `Uncommitted changes carried from ${input.sourceLabel}`,
+      input.pins.checkpoint,
+      "The uncommitted changes",
+    );
+    const stagedCommit =
+      input.stagedPatchPath === null || input.stagedPatchPath === undefined
+        ? null
+        : yield* commitWithPatch(
+            input.stagedPatchPath,
+            `Staged changes carried from ${input.sourceLabel}`,
+            input.pins.staged,
+            "The staged changes",
+          );
+    return {
+      baseCommit: commit,
+      checkpointCommit,
+      stagedCommit,
+    } satisfies PreparedCarriedWorkspace;
   });
 
 /**

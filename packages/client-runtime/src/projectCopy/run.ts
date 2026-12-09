@@ -1385,6 +1385,7 @@ const ARTIFACT_ORDER: ReadonlyArray<ProjectExportArtifactKind> = [
   "repository-bundle",
   "commits-bundle",
   "changes-patch",
+  "staged-patch",
   "thread-attachments",
   "avatar",
 ];
@@ -1402,4 +1403,6 @@ const SKIPPED_WARNINGS: Record<ProjectExportArtifactKind, (reason: string) => st
   avatar: (reason) => `The avatar was not copied (${reason}).`,
   "folder-archive": (reason) => `The files were not sent (${reason}).`,
   "thread-attachments": (reason) => `An attachment was not sent (${reason}).`,
+  "staged-patch": (reason) =>
+    `What was staged was not kept apart; it arrives unstaged (${reason}).`,
 };

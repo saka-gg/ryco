@@ -162,7 +162,11 @@ export interface CarriedForkDeps {
           readonly claimId: string;
           readonly transfers: ReadonlyArray<{
             readonly transferId: string;
-            readonly purpose: "commits-bundle" | "changes-patch" | "thread-attachments";
+            readonly purpose:
+              | "commits-bundle"
+              | "changes-patch"
+              | "staged-patch"
+              | "thread-attachments";
           }>;
         }) => Effect.Effect<
           ReadonlyArray<{ readonly transferId: string; readonly path: string }>,
@@ -178,6 +182,7 @@ export interface CarriedForkDeps {
         readonly pinRefs: (forkThreadId: ThreadId) => {
           readonly base: string;
           readonly checkpoint: string;
+          readonly staged: string;
         };
         /** Deletes the fork's pin refs in `cwd`; never fails. */
         readonly deletePins: (cwd: string, forkThreadId: ThreadId) => Effect.Effect<void>;
@@ -748,6 +753,7 @@ type PreparedCarriedFork = {
       readonly project: OrchestrationProjectShell;
       readonly workspace: ThreadForkCarriedWorkspace;
       readonly checkpointCommit: string | null;
+      readonly stagedCommit: string | null;
     }
 );
 
@@ -952,6 +958,10 @@ const prepareCarriedForkWorkspace = (
               purpose: "thread-attachments" as const,
             },
           ]),
+      // What was staged is part of the changes: it only comes with them.
+      ...(workspace.stagedTransferId == null || workspace.changesTransferId === null
+        ? []
+        : [{ transferId: workspace.stagedTransferId, purpose: "staged-patch" as const }]),
     ];
     const attachments = carriedThreadAttachments(request.history);
     const attachmentIds = attachments.flatMap((attachment) => {
@@ -988,6 +998,8 @@ const prepareCarriedForkWorkspace = (
         commit: workspace.commit,
         bundlePath: pathOf(workspace.commitsTransferId),
         patchPath: pathOf(workspace.changesTransferId),
+        stagedPatchPath:
+          workspace.changesTransferId === null ? null : pathOf(workspace.stagedTransferId ?? null),
         pins,
         fetchOrigin: () => carried.fetchOrigin(project.workspaceRoot),
         sourceLabel: request.history.source.machineLabel,
@@ -1034,6 +1046,7 @@ const prepareCarriedForkWorkspace = (
       project,
       workspace,
       checkpointCommit: prepared.checkpointCommit,
+      stagedCommit: prepared.stagedCommit,
     } satisfies PreparedCarriedFork;
   });
 
@@ -1083,6 +1096,10 @@ const recordCarriedFork = (
                     checkpointCommit: prepared.checkpointCommit,
                     checkpointCommitRef: pins.checkpoint as typeof planned.baseCommitRef,
                   }),
+              // What was staged, read into the new worktree's index after the changes.
+              ...(prepared.checkpointCommit === null || prepared.stagedCommit === null
+                ? {}
+                : { stagedCommitRef: pins.staged as typeof planned.baseCommitRef }),
             }
           : planned;
       projectId = project.id;

@@ -326,6 +326,12 @@ export const ProjectExportArtifactKind = Schema.Literals([
    * so nodes that predate it never see one.
    */
   "thread-attachments",
+  /**
+   * A binary patch of the checkout's index against HEAD: what is staged. Only exported for
+   * `include.stagedChanges` beside a `changes-patch`, and only claimed by a moved thread, which
+   * lays it over the new worktree's index so staged and unstaged changes arrive apart.
+   */
+  "staged-patch",
 ]);
 export type ProjectExportArtifactKind = typeof ProjectExportArtifactKind.Type;
 
@@ -509,6 +515,11 @@ export const ProjectExportInclude = Schema.Struct({
    * source whose inspection has `folder`: older nodes refuse the key.
    */
   folderFiles: Schema.optionalKey(Schema.Boolean),
+  /**
+   * With `workingTreeChanges`, also a `staged-patch` of what the index holds. Send it only to a
+   * source that advertises `threadForkCarriedWorkspace`: older nodes refuse the key.
+   */
+  stagedChanges: Schema.optionalKey(Schema.Boolean),
   /**
    * A `thread-attachments` archive of these attachments of the thread (a message's or a queued
    * follow-up's; any other id is refused), for moving the thread to another machine. Send it

@@ -1425,6 +1425,35 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
               "The turn's checkpoint could not be restored into the new worktree.",
             );
           }
+          // A moved thread: its staged changes go back into the index; the working tree keeps
+          // every change, so the rest shows unstaged, as on the source.
+          if (plan.stagedCommitRef != null) {
+            const stagedRef = plan.stagedCommitRef;
+            const staged =
+              vcsRegistry === undefined
+                ? false
+                : yield* vcsRegistry.get("git").pipe(
+                    Effect.flatMap((driver) =>
+                      driver.execute({
+                        operation: "threads.forkCarried.restoreStaged",
+                        cwd: created.worktreePath,
+                        // Our own pin ref (`refs/ryco/…`): the index only, no file is touched.
+                        args: ["read-tree", stagedRef],
+                        env: { ...NON_INTERACTIVE_GIT_ENV },
+                        allowNonZeroExit: true,
+                        timeoutMs: 60_000,
+                      }),
+                    ),
+                    Effect.map((result) => result.exitCode === 0),
+                    Effect.orElseSucceed(() => false),
+                  );
+            if (!staged) {
+              return yield* forkError(
+                "checkpoint-unavailable",
+                "The staged changes could not be restored into the new worktree.",
+              );
+            }
+          }
         }
         const submoduleNotice = worktreeSubmoduleSetupNotice(created.submoduleInitialization);
         return {
@@ -2344,7 +2373,11 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
               readonly claimId: string;
               readonly transfers: ReadonlyArray<{
                 readonly transferId: string;
-                readonly purpose: "commits-bundle" | "changes-patch" | "thread-attachments";
+                readonly purpose:
+                  | "commits-bundle"
+                  | "changes-patch"
+                  | "staged-patch"
+                  | "thread-attachments";
               }>;
             }) =>
               projectTransfers.claimForImport({
