@@ -237,8 +237,10 @@ export const VcsCreateWorktreeInput = Schema.Struct({
   refName: TrimmedNonEmptyStringSchema,
   newRefName: Schema.optional(TrimmedNonEmptyStringSchema),
   path: Schema.NullOr(TrimmedNonEmptyStringSchema),
-  // "copyInstallDirs" preserves the legacy node_modules copy behavior. It is
-  // deprecated because it can dominate worktree creation and deletion time.
+  // "none": the new checkout never reuses the source's installed dependencies. Otherwise the
+  // `worktreeDependencyReuse` preference decides, in the background (copy-on-write clones on
+  // macOS). "copyInstallDirs", the full copy it replaced, is accepted for older callers and
+  // means the same as leaving the field out.
   dependencyHydration: Schema.optional(Schema.Literals(["none", "copyInstallDirs"])),
 });
 export type VcsCreateWorktreeInput = typeof VcsCreateWorktreeInput.Type;

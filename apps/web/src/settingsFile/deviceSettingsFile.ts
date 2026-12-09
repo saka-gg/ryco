@@ -57,6 +57,7 @@ export const DEVICE_SETTINGS_FILE_SCOPE = {
   worktreeSubmodules: true,
   worktreeBranchPrefix: true,
   worktreeBranchChangeTypes: true,
+  worktreeDependencyReuse: true,
   defaultThreadEnvMode: true,
   defaultAgentTokenMode: true,
   addProjectBaseDirectory: false,

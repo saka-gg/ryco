@@ -54,10 +54,12 @@ export const watchSetupScriptTerminal = (input: {
   readonly terminalManager: Pick<TerminalManagerShape, "subscribe">;
   readonly threadId: ThreadId;
   readonly terminalId: string;
+  /** Completes once the command is typed, when the runner types it later. */
+  readonly commandWritten?: Effect.Effect<void> | undefined;
 }) =>
   Effect.gen(function* () {
     const { handle } = input;
-    const startedAtMs = Date.now();
+    let startedAtMs = Date.now();
     let lastOutputAtMs = startedAtMs;
     let sawRunning = false;
     const ended = yield* Deferred.make<void>();
@@ -86,6 +88,13 @@ export const watchSetupScriptTerminal = (input: {
     });
 
     const watchdog = Effect.gen(function* () {
+      // A script typed later (after the worktree's dependency reuse) is timed from then, so
+      // the quiet wait before it is not taken for a quick script that already ended.
+      if (input.commandWritten) {
+        yield* input.commandWritten;
+        startedAtMs = Date.now();
+        lastOutputAtMs = startedAtMs;
+      }
       while (true) {
         yield* Effect.sleep(WATCH_TICK_MS);
         const nowMs = Date.now();

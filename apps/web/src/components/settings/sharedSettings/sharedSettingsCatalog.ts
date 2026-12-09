@@ -111,6 +111,11 @@ export const SHARED_SETTING_DISPLAY: {
     title: "Name branches by change type",
     format: onOff,
   },
+  worktreeDependencyReuse: {
+    section: "projects",
+    title: "Worktree dependencies",
+    format: (value) => projectPreferenceValueLabel("worktreeDependencyReuse", value),
+  },
   defaultThreadEnvMode: {
     section: "projects",
     title: "New threads",

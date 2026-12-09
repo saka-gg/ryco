@@ -1,8 +1,6 @@
 import { resolveWorktreeCheckoutPath } from "../project/worktreeCheckoutPaths.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { acquireWorktreeCreationLease, recordCreatedWorktree } from "../storage/lifecycle.ts";
-import type { Dirent } from "node:fs";
-import fsPromises from "node:fs/promises";
 import nodePath from "node:path";
 
 import {
@@ -32,6 +30,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   GitCommandError,
   GitStagedIndexChangedError,
+  type ServerSettings,
   type VcsRef,
 } from "@ryco/contracts";
 import { dedupeRemoteBranchesWithLocalMatches } from "@ryco/shared/git";
@@ -48,7 +47,8 @@ import {
   parseRemoteRefWithRemoteNames,
 } from "../git/remoteRefs.ts";
 import { ServerConfig } from "../config.ts";
-import { governChildProcess } from "../processGovernor.ts";
+import { governChildProcess, inBackgroundProcessLane } from "../processGovernor.ts";
+import { resolveProjectPreferenceValue } from "../project/projectPreferences.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import {
   canonicalizeWorktreePath,
@@ -67,6 +67,10 @@ import { makeWorkspaceAccessPolicy } from "../workspace/Layers/WorkspaceAccessPo
 import { WorkspaceAccessPolicy } from "../workspace/Services/WorkspaceAccessPolicy.ts";
 import { resolveGitExecutable } from "./gitExecutable.ts";
 import { readGitStagedIndex } from "./GitIndexReview.ts";
+import {
+  cancelWorktreeDependencyReuse,
+  startWorktreeDependencyReuse,
+} from "./worktreeDependencyReuseRegistry.ts";
 import { PULL_REQUEST_HEAD_REFS_PREFIX } from "../checkpointing/Utils.ts";
 import { decodeJsonResult } from "@ryco/shared/schemaJson";
 
@@ -102,8 +106,6 @@ const CONFIG_SNAPSHOT_CACHE_TTL = Duration.seconds(5);
 const BRANCH_LISTING_CACHE_CAPACITY = 256;
 const BRANCH_LISTING_CACHE_TTL = Duration.seconds(5);
 const GIT_LIST_BRANCHES_DEFAULT_LIMIT = 100;
-const DEPENDENCY_INSTALL_DIR_NAME = "node_modules";
-const DEPENDENCY_INSTALL_DIR_SCAN_SKIP_DIRS = new Set([".git", ".ryco"]);
 const NON_REPOSITORY_STATUS_DETAILS = Object.freeze<GitVcsDriver.GitStatusDetails>({
   isRepo: false,
   hasOriginRemote: false,
@@ -920,113 +922,6 @@ const collectOutputBytes = Effect.fn("collectOutputBytes")(function* <E>(
   }).pipe(Effect.mapError(toGitCommandError(input, "output stream failed.")));
   return Buffer.concat(chunks, bytes);
 });
-
-const copyWorktreeDependencyInstallDirs = Effect.fn("copyWorktreeDependencyInstallDirs")(
-  function* (input: {
-    readonly cwd: string;
-    readonly worktreePath: string;
-  }): Effect.fn.Return<void, GitCommandError> {
-    const dependencyInstallDirs = yield* Effect.tryPromise({
-      try: async () => {
-        const dirs: string[] = [];
-
-        const walk = async (dir: string): Promise<void> => {
-          let entries: Dirent[];
-          try {
-            entries = await fsPromises.readdir(dir, { withFileTypes: true });
-          } catch (cause) {
-            if ((cause as NodeJS.ErrnoException).code === "ENOENT") {
-              return;
-            }
-            throw cause;
-          }
-
-          for (const entry of entries) {
-            const entryPath = nodePath.join(dir, entry.name);
-            if (DEPENDENCY_INSTALL_DIR_SCAN_SKIP_DIRS.has(entry.name)) {
-              continue;
-            }
-            if (entry.name === DEPENDENCY_INSTALL_DIR_NAME) {
-              dirs.push(entryPath);
-              continue;
-            }
-            if (entry.isDirectory()) {
-              await walk(entryPath);
-            }
-          }
-        };
-
-        await walk(input.cwd);
-        return dirs.toSorted((left, right) => {
-          const leftRelative = nodePath.relative(input.cwd, left);
-          const rightRelative = nodePath.relative(input.cwd, right);
-          const leftDepth = leftRelative.split(nodePath.sep).length;
-          const rightDepth = rightRelative.split(nodePath.sep).length;
-          return leftDepth - rightDepth || leftRelative.localeCompare(rightRelative);
-        });
-      },
-      catch: (cause) =>
-        new GitCommandError({
-          operation: "GitVcsDriver.createWorktree",
-          command: `find ${DEPENDENCY_INSTALL_DIR_NAME}`,
-          cwd: input.cwd,
-          detail: `Failed to find dependency install directories to copy into ${input.worktreePath}.`,
-          cause,
-        }),
-    });
-
-    yield* Effect.forEach(
-      dependencyInstallDirs,
-      (sourceDir) => {
-        const relativeDir = nodePath.relative(input.cwd, sourceDir);
-        const targetDir = nodePath.join(input.worktreePath, relativeDir);
-
-        return Effect.tryPromise({
-          try: async () => {
-            try {
-              await fsPromises.lstat(targetDir);
-              return;
-            } catch (cause) {
-              if ((cause as NodeJS.ErrnoException).code !== "ENOENT") {
-                throw cause;
-              }
-            }
-
-            await fsPromises.mkdir(nodePath.dirname(targetDir), { recursive: true });
-            await fsPromises.cp(sourceDir, targetDir, {
-              dereference: false,
-              errorOnExist: false,
-              force: false,
-              recursive: true,
-              verbatimSymlinks: true,
-            });
-          },
-          catch: (cause) =>
-            new GitCommandError({
-              operation: "GitVcsDriver.createWorktree",
-              command: `copy ${DEPENDENCY_INSTALL_DIR_NAME}`,
-              cwd: input.cwd,
-              detail: `Failed to copy ${relativeDir} into ${input.worktreePath}.`,
-              cause,
-            }),
-        }).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning(
-              `${error.message} The worktree was created without this dependency directory; run your package manager (e.g. bun install) inside the worktree to populate it.`,
-              {
-                cause:
-                  error.cause instanceof Error
-                    ? `${error.cause.name}: ${error.cause.message}`
-                    : String(error.cause),
-              },
-            ).pipe(Effect.asVoid),
-          ),
-        );
-      },
-      { concurrency: 1 },
-    ).pipe(Effect.asVoid);
-  },
-);
 
 /**
  * How long a finished worktree base prefetch stands in for the fetch a worktree
@@ -3066,6 +2961,82 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
 
   /**
+   * Starts cloning the source checkout's installed dependencies into a new worktree, without
+   * waiting (see `worktreeDependencyReuse.ts`): the setup script waits for it instead, and
+   * removing the worktree stops it, unless the `worktreeDependencyReuse` preference (node or
+   * project, on by default) turns it off. Bun and pnpm projects are left to their own installs.
+   * macOS only; elsewhere this loads nothing.
+   */
+  const startDependencyReuse = (input: {
+    readonly cwd: string;
+    readonly worktreePath: string;
+    readonly settings: ServerSettings;
+    readonly projectId: string | undefined;
+    /** The caller opted out, or the checkout holds code that must not get local state. */
+    readonly skip: boolean;
+  }) =>
+    Effect.gen(function* () {
+      const enabled = resolveProjectPreferenceValue(
+        input.settings,
+        input.projectId,
+        "worktreeDependencyReuse",
+      );
+      if (input.skip || !enabled || process.platform !== "darwin") return;
+      const job = Effect.gen(function* () {
+        const reuse = yield* Effect.promise(() => import("./worktreeDependencyReuse.ts"));
+        const startedAt = Date.now();
+        const result = yield* reuse.reuseWorktreeDependencies({
+          sourceRoot: input.cwd,
+          worktreeRoot: input.worktreePath,
+          mode: "auto",
+          git: {
+            listTracked: (worktreeRoot) =>
+              executeGit(
+                "GitVcsDriver.reuseDependencies.listTracked",
+                worktreeRoot,
+                ["ls-files", "-z", "--", ...reuse.DEPENDENCY_REUSE_PATHSPECS],
+                { maxOutputBytes: 8 * 1024 * 1024, fallbackErrorMessage: "git ls-files failed" },
+              ).pipe(
+                Effect.map((result) => result.stdout.split("\0").filter(Boolean)),
+                Effect.mapError(
+                  (cause) => new reuse.DependencyReuseError({ detail: cause.detail, cause }),
+                ),
+              ),
+            listIgnored: (worktreeRoot, relativePaths) =>
+              executeGit(
+                "GitVcsDriver.reuseDependencies.checkIgnored",
+                worktreeRoot,
+                ["check-ignore", "--stdin", "-z"],
+                { stdin: `${relativePaths.join("\0")}\0`, allowNonZeroExit: true },
+              ).pipe(
+                Effect.flatMap((result) =>
+                  // Exit 1: none of them is ignored.
+                  result.exitCode === 0 || result.exitCode === 1
+                    ? Effect.succeed(new Set(result.stdout.split("\0").filter(Boolean)))
+                    : Effect.fail(
+                        new reuse.DependencyReuseError({
+                          detail: result.stderr.trim() || "git check-ignore failed",
+                        }),
+                      ),
+                ),
+                Effect.mapError((cause) =>
+                  cause instanceof reuse.DependencyReuseError
+                    ? cause
+                    : new reuse.DependencyReuseError({ detail: cause.detail, cause }),
+                ),
+              ),
+          },
+        });
+        yield* Effect.logInfo("worktree dependency reuse finished", {
+          worktreePath: input.worktreePath,
+          durationMs: Date.now() - startedAt,
+          ...result,
+        });
+      }).pipe(inBackgroundProcessLane);
+      yield* startWorktreeDependencyReuse(input.worktreePath, job);
+    });
+
+  /**
    * Whether recreating the missing checkout `worktreePath` on `branch` must replace Git's
    * registration of that path (`missingRegistrationReplacement` decides; a refusal fails here,
    * before anything changes).
@@ -3380,10 +3351,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 yield* copyDeclaredWorktreeIncludes(input.cwd, worktreePath);
               }
 
-              if (input.dependencyHydration === "copyInstallDirs") {
-                yield* copyWorktreeDependencyInstallDirs({ cwd: input.cwd, worktreePath });
-              }
-
               yield* finishWorktreeSetup(config.stateDir, worktreePath);
               // Only completed setup becomes cleanup-owned. A retained failed
               // checkout keeps its incomplete journal and remains protected.
@@ -3397,6 +3364,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                   ),
                 );
               }
+
+              yield* startDependencyReuse({
+                cwd: input.cwd,
+                worktreePath,
+                settings,
+                projectId: input.projectId,
+                skip: input.dependencyHydration === "none" || input.copyDeclaredIncludes === false,
+              });
 
               return {
                 worktree: {
@@ -3568,6 +3543,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const removeWorktree: GitVcsDriver.GitVcsDriverShape["removeWorktree"] = Effect.fn(
     "removeWorktree",
   )(function* (input) {
+    // A dependency reuse still running there would move a tree into a folder being removed.
+    yield* cancelWorktreeDependencyReuse(input.path);
     if (input.cleanup) {
       if (input.force)
         return yield* createGitCommandError(

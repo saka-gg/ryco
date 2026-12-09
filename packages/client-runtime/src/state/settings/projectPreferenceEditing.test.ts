@@ -64,6 +64,10 @@ function effectiveFor(
       value: overrides.pullRequestTemplates ?? settings.pullRequestTemplates,
       source: overrides.pullRequestTemplates === undefined ? "node" : "project",
     },
+    worktreeDependencyReuse: {
+      value: overrides.worktreeDependencyReuse ?? settings.worktreeDependencyReuse,
+      source: overrides.worktreeDependencyReuse === undefined ? "node" : "project",
+    },
     worktreeRoot: { value: "", source: "builtin" },
   };
 }

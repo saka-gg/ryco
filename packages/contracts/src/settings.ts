@@ -760,6 +760,7 @@ const REPORTED_PROJECT_PREFERENCE_VALUES = {
 const ADDED_PROJECT_PREFERENCE_VALUES = {
   worktreeBranchChangeTypes: Schema.Boolean,
   pullRequestTemplates: Schema.Boolean,
+  worktreeDependencyReuse: Schema.Boolean,
 };
 /**
  * The whole opt-in for project overrides. Each key is the node setting of the same name, with
@@ -1066,6 +1067,11 @@ export const ServerSettings = Schema.Struct({
   // Generated worktree branch names start with the kind of change (fix/, feat/, ...)
   // instead of the prefix. The prefix still names the temporary branch of the first turn.
   worktreeBranchChangeTypes: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // A new worktree starts with a copy-on-write clone of the project's installed node_modules
+  // (macOS) when the lockfiles match, so the setup script's install has nothing to do. Projects
+  // that install with Bun or pnpm are left to those installs, which link from a global store
+  // about as fast as the clone.
+  worktreeDependencyReuse: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   defaultThreadEnvMode: ThreadEnvMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("local" as const satisfies ThreadEnvMode)),
   ),
@@ -1287,6 +1293,7 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   worktreeBranchPrefix: Schema.optionalKey(WorktreeBranchPrefix),
   worktreeBranchChangeTypes: Schema.optionalKey(Schema.Boolean),
+  worktreeDependencyReuse: Schema.optionalKey(Schema.Boolean),
   defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
   defaultAgentTokenMode: Schema.optionalKey(AgentTokenMode),
   addProjectBaseDirectory: Schema.optionalKey(Schema.String),
