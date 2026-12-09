@@ -320,6 +320,8 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.userActionsAnswerRequest]: "owner",
   // Starts the provider process a send by the same operator would start.
   [WS_METHODS.providerPrewarmSession]: "operator",
+  // Stops only a prewarmed session nobody adopted, which the same operator could have started.
+  [WS_METHODS.providerReleasePrewarmedSession]: "operator",
   // Starts the provider's CLI in the directory (project settings and hooks apply), as a send does.
   [WS_METHODS.providerReadProjectCommands]: "operator",
   [WS_METHODS.vcsCreateRef]: "operator",
@@ -658,6 +660,8 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.userActionsAnswerRequest]: "mutation",
   // Idempotent per thread: a repeat finds the session it already started.
   [WS_METHODS.providerPrewarmSession]: "read",
+  // Idempotent per thread: a repeat finds nothing left to release.
+  [WS_METHODS.providerReleasePrewarmedSession]: "read",
   [WS_METHODS.providerReadProjectCommands]: "read",
   [WS_METHODS.vcsCreateRef]: "mutation",
   [WS_METHODS.vcsCreateWorktree]: "mutation",

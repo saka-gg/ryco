@@ -99,15 +99,19 @@ export interface ChatComposerHandle {
 // --------------------------------------------------------------------------
 
 /**
- * What suggests the user is about to write (the composer gained focus, or its
- * first keystroke), or no longer is (focus left the composer).
+ * What suggests the user is about to write, still is, or no longer is:
+ * - `focus`: the composer gained focus; `blur`: focus left it.
+ * - `type`: the first keystroke into an empty draft; `edit`: any later one.
+ * - `clear`: the user's own edit emptied the draft (a send clears it without one).
+ * - `settings`: the model or its options the next send would use changed.
  */
-export type ComposerIntent = "focus" | "type" | "blur";
+export type ComposerIntent = "focus" | "type" | "edit" | "clear" | "blur" | "settings";
 
 export interface ChatComposerProps {
   /**
-   * The user is about to write (focus, first keystroke): a cue to warm what the
-   * send needs; `blur` withdraws a focus that did not stay.
+   * The user is about to write (focus, typing): a cue to warm what the send
+   * needs; `blur` withdraws a focus that did not stay, `clear` gives up what a
+   * typed draft warmed, and `settings` says the send would now need something else.
    */
   onComposerIntent?: (intent: ComposerIntent) => void;
   composerDraftTarget: ScopedThreadRef | DraftId;

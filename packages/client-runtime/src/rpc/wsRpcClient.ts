@@ -577,6 +577,9 @@ export interface WsRpcClient {
       options?: { readonly signal?: AbortSignal | undefined },
     ) => ReturnType<RpcUnaryMethod<typeof WS_METHODS.serverGetDailyRecap>>;
     readonly prewarmProviderSession: RpcUnaryMethod<typeof WS_METHODS.providerPrewarmSession>;
+    readonly releasePrewarmedProviderSession: RpcUnaryMethod<
+      typeof WS_METHODS.providerReleasePrewarmedSession
+    >;
     readonly readProjectProviderCommands: RpcUnaryMethod<
       typeof WS_METHODS.providerReadProjectCommands
     >;
@@ -1389,6 +1392,8 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.serverGetDailyRecap](input), options),
       prewarmProviderSession: (input) =>
         transport.request((client) => client[WS_METHODS.providerPrewarmSession](input)),
+      releasePrewarmedProviderSession: (input) =>
+        transport.request((client) => client[WS_METHODS.providerReleasePrewarmedSession](input)),
       readProjectProviderCommands: (input) =>
         transport.request((client) => client[WS_METHODS.providerReadProjectCommands](input)),
       refreshProviders: (input) =>

@@ -38,6 +38,7 @@ export function createEnvironmentApi(rpcClient: WsRpcClient): EnvironmentApi {
         }),
       getDailyRecap: rpcClient.server.getDailyRecap,
       prewarmProviderSession: rpcClient.server.prewarmProviderSession,
+      releasePrewarmedProviderSession: rpcClient.server.releasePrewarmedProviderSession,
       readProjectProviderCommands: rpcClient.server.readProjectProviderCommands,
       getSettings: rpcClient.server.getSettings,
       getProjectPreferences: rpcClient.server.getProjectPreferences,

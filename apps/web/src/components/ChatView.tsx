@@ -49,10 +49,16 @@ import {
   outgoingPromptOverflow,
   pendingApprovalSourceFromStore,
   recordApprovalSightings,
+  releaseProviderSessionPrewarm,
   requestProviderSessionPrewarm,
   resolveApprovalRedirect,
   resolveProviderSessionPrewarmRequest,
+  selectProviderSessionPrewarmReleaseSupported,
   selectProviderSessionPrewarmSupported,
+  SESSION_PREWARM_REPEAT_MS,
+  SESSION_PREWARM_SETTINGS_DELAY_MS,
+  SESSION_PREWARM_TYPING_DELAY_MS,
+  updateProviderSessionPrewarm,
   type ApprovalRedirect,
   type ApprovalRedirectedTurns,
   type ApprovalRedirectRefusal,
@@ -6883,22 +6889,40 @@ export default function ChatView(props: ChatViewProps) {
   const onUndoTurn = useCallback((turnCount: number) => {
     void onUndoToTurnCountRef.current(turnCount);
   }, []);
-  // Composer focus or the first keystroke starts the provider session the next send
-  // would start (`provider.prewarmSession`), so the send does not wait for the provider
-  // to boot. The gating is shared with the mobile composer
-  // (`resolveProviderSessionPrewarmRequest`): among others, it skips sends that first
-  // create a worktree or a chat folder, whose directory does not exist yet. Ref
-  // indirection keeps the callback stable for the memoized composer.
+  // Composer focus or typing starts the provider session the next send would start
+  // (`provider.prewarmSession`), so the send does not wait for the provider to boot. The
+  // gating is shared with the mobile composer (`resolveProviderSessionPrewarmRequest`):
+  // among others, it skips sends that first create a worktree or a chat folder, whose
+  // directory does not exist yet, and threads whose session is live. Ref indirection keeps
+  // the callbacks stable for the memoized composer.
+  //
+  // - Typing asks shortly after the first keystroke (a stray key deleted at once boots
+  //   nothing) and again every `SESSION_PREWARM_REPEAT_MS` while the user keeps typing, which
+  //   renews the node's idle deadline for the session.
+  // - A new model, option, runtime or token mode asks at once for the session the send
+  //   would now start, in place of the stale one.
+  // - Emptying the draft by hand, or leaving the thread, releases the session: the node
+  //   stops it after a short grace in which a send on its way still adopts it.
   const providerSessionPrewarmSupported = useEnvironmentServerConfigSelector(
     environmentId,
     selectProviderSessionPrewarmSupported,
   );
-  const prewarmProviderSessionRef = useRef<(threadId: ThreadId | null) => void>(() => undefined);
+  const providerSessionPrewarmReleaseSupported = useEnvironmentServerConfigSelector(
+    environmentId,
+    selectProviderSessionPrewarmReleaseSupported,
+  );
+  const prewarmProviderSessionRef = useRef<
+    (threadId: ThreadId | null, mode: "request" | "update") => void
+  >(() => undefined);
+  // The environment defaults to the current one; leaving a thread names the one it was on.
+  const releaseProviderSessionRef = useRef<
+    (threadId: ThreadId, releaseEnvironmentId?: EnvironmentId) => void
+  >(() => undefined);
   // Refreshed after each commit, never during render.
   useLayoutEffect(() => {
-    prewarmProviderSessionRef.current = (threadId) => {
+    prewarmProviderSessionRef.current = (threadId, mode) => {
       const thread = activeThread;
-      // A dwell that outlived its thread (see onComposerIntent).
+      // A timer that outlived its thread (see onComposerIntent).
       if (!thread || (threadId !== null && thread.id !== threadId)) return;
       const request = resolveProviderSessionPrewarmRequest({
         thread,
@@ -6919,10 +6943,19 @@ export default function ChatView(props: ChatViewProps) {
         tokenMode,
       });
       if (request === null) return;
-      requestProviderSessionPrewarm({
+      const prewarm = {
         api: readEnvironmentApi(environmentId),
         supported: providerSessionPrewarmSupported,
         request,
+      };
+      if (mode === "update") updateProviderSessionPrewarm(prewarm);
+      else requestProviderSessionPrewarm(prewarm);
+    };
+    releaseProviderSessionRef.current = (threadId, releaseEnvironmentId = environmentId) => {
+      releaseProviderSessionPrewarm({
+        api: readEnvironmentApi(releaseEnvironmentId),
+        supported: providerSessionPrewarmReleaseSupported,
+        threadId,
       });
     };
   });
@@ -6930,47 +6963,114 @@ export default function ChatView(props: ChatViewProps) {
   // prewarm on focus waits until the composer has stayed on the thread for a
   // moment, and browsing threads never boots (or, past the node's pool limit,
   // retires) a provider process per thread passed through. Typing is intent
-  // enough and asks at once.
+  // enough and asks after a short delay.
   const focusPrewarmTimerRef = useRef<{
     readonly threadId: ThreadId | null;
     readonly timer: number;
   } | null>(null);
+  const typingPrewarmTimerRef = useRef<number | null>(null);
+  const settingsPrewarmTimerRef = useRef<number | null>(null);
+  // When typing last asked; 0 before it did on this thread (an edit to restored text asks).
+  const lastTypingPrewarmAtRef = useRef(0);
   const cancelFocusPrewarm = useCallback(() => {
     const pending = focusPrewarmTimerRef.current;
     if (pending === null) return;
     window.clearTimeout(pending.timer);
     focusPrewarmTimerRef.current = null;
   }, []);
+  const cancelPendingPrewarms = useCallback(() => {
+    cancelFocusPrewarm();
+    if (typingPrewarmTimerRef.current !== null) {
+      window.clearTimeout(typingPrewarmTimerRef.current);
+      typingPrewarmTimerRef.current = null;
+    }
+    if (settingsPrewarmTimerRef.current !== null) {
+      window.clearTimeout(settingsPrewarmTimerRef.current);
+      settingsPrewarmTimerRef.current = null;
+    }
+  }, [cancelFocusPrewarm]);
   const prewarmThreadId = activeThread?.id ?? null;
   const prewarmThreadIdRef = useRef(prewarmThreadId);
   useLayoutEffect(() => {
     prewarmThreadIdRef.current = prewarmThreadId;
-    return cancelFocusPrewarm;
-  }, [cancelFocusPrewarm, prewarmThreadId]);
+    lastTypingPrewarmAtRef.current = 0;
+    // Leaving the thread (or this view) gives up what was warmed for it.
+    return () => {
+      cancelPendingPrewarms();
+      if (prewarmThreadId !== null)
+        releaseProviderSessionRef.current(prewarmThreadId, environmentId);
+    };
+  }, [cancelPendingPrewarms, environmentId, prewarmThreadId]);
+  const schedulePrewarmUpdate = useCallback(() => {
+    if (settingsPrewarmTimerRef.current !== null) {
+      window.clearTimeout(settingsPrewarmTimerRef.current);
+    }
+    const threadId = prewarmThreadIdRef.current;
+    settingsPrewarmTimerRef.current = window.setTimeout(() => {
+      settingsPrewarmTimerRef.current = null;
+      prewarmProviderSessionRef.current(threadId, "update");
+    }, SESSION_PREWARM_SETTINGS_DELAY_MS);
+  }, []);
+  // The composer reports model changes (`settings`); runtime and token mode live here.
+  const prewarmModesKey = `${runtimeMode}\u0000${tokenMode}`;
+  const announcedPrewarmModesKeyRef = useRef(prewarmModesKey);
+  useEffect(() => {
+    if (announcedPrewarmModesKeyRef.current === prewarmModesKey) return;
+    announcedPrewarmModesKeyRef.current = prewarmModesKey;
+    schedulePrewarmUpdate();
+  }, [prewarmModesKey, schedulePrewarmUpdate]);
   const onComposerIntent = useCallback(
     (intent: ComposerIntent) => {
-      if (intent === "type") {
-        cancelFocusPrewarm();
-        prewarmProviderSessionRef.current(null);
-        return;
+      switch (intent) {
+        case "type":
+        case "edit": {
+          cancelFocusPrewarm();
+          if (typingPrewarmTimerRef.current !== null) return;
+          // Later keystrokes only renew a session asked for a while ago.
+          if (
+            intent === "edit" &&
+            Date.now() - lastTypingPrewarmAtRef.current < SESSION_PREWARM_REPEAT_MS
+          ) {
+            return;
+          }
+          const threadId = prewarmThreadIdRef.current;
+          typingPrewarmTimerRef.current = window.setTimeout(() => {
+            typingPrewarmTimerRef.current = null;
+            lastTypingPrewarmAtRef.current = Date.now();
+            prewarmProviderSessionRef.current(threadId, "request");
+          }, SESSION_PREWARM_TYPING_DELAY_MS);
+          return;
+        }
+        case "clear": {
+          cancelPendingPrewarms();
+          lastTypingPrewarmAtRef.current = 0;
+          const threadId = prewarmThreadIdRef.current;
+          if (threadId !== null) releaseProviderSessionRef.current(threadId);
+          return;
+        }
+        case "settings":
+          schedulePrewarmUpdate();
+          return;
+        case "blur":
+          // Focus that left before the dwell ran out was no intent to write.
+          cancelFocusPrewarm();
+          return;
+        case "focus": {
+          const threadId = prewarmThreadIdRef.current;
+          if (focusPrewarmTimerRef.current?.threadId === threadId) return;
+          cancelFocusPrewarm();
+          focusPrewarmTimerRef.current = {
+            threadId,
+            timer: window.setTimeout(() => {
+              focusPrewarmTimerRef.current = null;
+              prewarmProviderSessionRef.current(threadId, "request");
+            }, PROVIDER_SESSION_PREWARM_FOCUS_DWELL_MS),
+          };
+          return;
+        }
       }
-      // Focus that left before the dwell ran out was no intent to write.
-      if (intent === "blur") {
-        cancelFocusPrewarm();
-        return;
-      }
-      const threadId = prewarmThreadIdRef.current;
-      if (focusPrewarmTimerRef.current?.threadId === threadId) return;
-      cancelFocusPrewarm();
-      focusPrewarmTimerRef.current = {
-        threadId,
-        timer: window.setTimeout(() => {
-          focusPrewarmTimerRef.current = null;
-          prewarmProviderSessionRef.current(threadId);
-        }, PROVIDER_SESSION_PREWARM_FOCUS_DWELL_MS),
-      };
     },
-    [cancelFocusPrewarm],
+    [cancelFocusPrewarm, cancelPendingPrewarms, schedulePrewarmUpdate],
   );
   // "Fork from here": desktop and tablet only (the frozen phone tier never
   // offers it), on server threads of machines that advertise `threadFork`.

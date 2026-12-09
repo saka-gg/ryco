@@ -4,8 +4,10 @@ import {
 } from "@ryco/client-runtime/rpc";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
+  releaseProviderSessionPrewarm,
   requestProviderSessionPrewarm,
   resolveProviderSessionPrewarmRequest,
+  selectProviderSessionPrewarmReleaseSupported,
   selectProviderSessionPrewarmSupported,
 } from "@ryco/client-runtime/state/composer";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
@@ -67,5 +69,22 @@ export function prewarmThreadProviderSession(input: {
       readEnvironmentServerConfig(input.environmentId),
     ),
     request,
+  });
+}
+
+/**
+ * Leaving the thread screen gives up the session prewarmed for it: the node stops it after a
+ * short grace (a send on its way still adopts it). Nothing is sent when none was asked for.
+ */
+export function releaseThreadProviderSession(input: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}): boolean {
+  return releaseProviderSessionPrewarm({
+    api: readEnvironmentApi(input.environmentId),
+    supported: selectProviderSessionPrewarmReleaseSupported(
+      readEnvironmentServerConfig(input.environmentId),
+    ),
+    threadId: input.threadId,
   });
 }

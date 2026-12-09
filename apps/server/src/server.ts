@@ -101,6 +101,7 @@ import * as ModelManifest from "./provider/ModelManifest.ts";
 import { AgentProcessPriorityLive } from "./provider/agentProcessPriority.ts";
 import { ProviderServiceLive } from "./provider/Layers/ProviderService.ts";
 import { ProviderSessionReaperLive } from "./provider/Layers/ProviderSessionReaper.ts";
+import * as ProviderSessionHolds from "./provider/ProviderSessionHolds.ts";
 import { OpenCodeRuntimeLive } from "./provider/opencodeRuntime.ts";
 import { CheckpointDiffQueryLive } from "./checkpointing/Layers/CheckpointDiffQuery.ts";
 import { CheckpointStoreLive } from "./checkpointing/Layers/CheckpointStore.ts";
@@ -404,6 +405,8 @@ const ProviderLayerLive = ProviderServiceLive.pipe(
   // The host-wide provider install lock: ProviderService waits for it before it launches a
   // provider process, and the maintenance runner takes it around an install.
   Layer.provideMerge(ProviderInstallLockLive),
+  // One set of held runtimes, shared by the session prewarm (which holds) and the idle reaper.
+  Layer.provideMerge(ProviderSessionHolds.layer),
 );
 
 const PersistenceLayerLive = Layer.empty.pipe(Layer.provideMerge(SqlitePersistenceLayerLive));

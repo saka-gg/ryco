@@ -1,8 +1,9 @@
-import type { ThreadId } from "@ryco/contracts";
+import type { RuntimeSessionId, ThreadId } from "@ryco/contracts";
 import { Duration, Effect, Layer, Option, Schedule } from "effect";
 
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { ThreadViewersService } from "../../orchestration/ThreadViewers.ts";
+import { ProviderSessionHolds } from "../ProviderSessionHolds.ts";
 import { ProviderSessionDirectory } from "../Services/ProviderSessionDirectory.ts";
 import {
   ProviderSessionReaper,
@@ -35,6 +36,8 @@ const makeProviderSessionReaper = (options?: ProviderSessionReaperLiveOptions) =
     const projectionSnapshotQuery = yield* ProjectionSnapshotQuery;
     // Optional: without it no thread counts as viewed.
     const threadViewers = yield* Effect.serviceOption(ThreadViewersService);
+    // Optional: without it no runtime counts as held.
+    const sessionHolds = yield* Effect.serviceOption(ProviderSessionHolds);
 
     const inactivityThresholdMs = Math.max(
       1,
@@ -51,6 +54,19 @@ const makeProviderSessionReaper = (options?: ProviderSessionReaperLiveOptions) =
     );
     const isViewed = (threadId: ThreadId) =>
       Option.isSome(threadViewers) && threadViewers.value.isViewed(threadId);
+
+    // A runtime an owner with its own deadline holds (a prewarmed session waiting for its
+    // send) is that owner's to stop.
+    const isHeld = (binding: {
+      readonly threadId: ThreadId;
+      readonly runtimeSessionId?: RuntimeSessionId;
+    }) =>
+      Option.isSome(sessionHolds) &&
+      binding.runtimeSessionId !== undefined &&
+      sessionHolds.value.isHeld({
+        threadId: binding.threadId,
+        runtimeSessionId: binding.runtimeSessionId,
+      });
 
     // Reads the thread shell now: whether the thread still has work the session must
     // keep running for.
@@ -130,6 +146,15 @@ const makeProviderSessionReaper = (options?: ProviderSessionReaperLiveOptions) =
           continue;
         }
 
+        if (isHeld(binding)) {
+          yield* Effect.logDebug("provider.session.reaper.skipped-held", {
+            threadId: binding.threadId,
+            provider: binding.provider,
+            idleDurationMs,
+          });
+          continue;
+        }
+
         if (yield* isBusy(binding.threadId, idleDurationMs)) {
           continue;
         }
@@ -160,7 +185,7 @@ const makeProviderSessionReaper = (options?: ProviderSessionReaperLiveOptions) =
         }
         // Each stop can take a while, so a turn may have started on this thread since the
         // first pass: check again right before stopping it.
-        if (yield* isBusy(binding.threadId, idleDurationMs)) {
+        if (isHeld(binding) || (yield* isBusy(binding.threadId, idleDurationMs))) {
           continue;
         }
         const viewed = isViewed(binding.threadId);

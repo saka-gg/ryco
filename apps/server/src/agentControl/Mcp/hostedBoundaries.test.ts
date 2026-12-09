@@ -75,6 +75,7 @@ describe("pre-auth server environment descriptor", () => {
       "promptSuggestions",
       "providerProjectCommands",
       "providerSessionPrewarm",
+      "providerSessionPrewarmRelease",
       "pullRequestOptions",
       "recoverableGitActions",
       "repositoryIdentity",

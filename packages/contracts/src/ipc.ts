@@ -1638,6 +1638,10 @@ export interface EnvironmentApi {
       input: import("./provider.ts").ProviderSessionPrewarmInput,
     ) => Promise<import("./provider.ts").ProviderSessionPrewarmResult>;
     /** Absent on transports without it; call only when the server advertises the capability. */
+    releasePrewarmedProviderSession?: (
+      input: import("./provider.ts").ProviderSessionPrewarmReleaseInput,
+    ) => Promise<import("./provider.ts").ProviderSessionPrewarmReleaseResult>;
+    /** Absent on transports without it; call only when the server advertises the capability. */
     readProjectProviderCommands?: (
       input: import("./provider.ts").ProviderProjectCommandsInput,
     ) => Promise<import("./server.ts").ProviderProjectCommands>;

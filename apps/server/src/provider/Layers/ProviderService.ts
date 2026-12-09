@@ -1519,6 +1519,12 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
           runtimeSessionId,
         };
         yield* requireEnabledInstance("ProviderService.startSession", instanceInfo);
+        if (options?.speculative === true && Option.isSome(yield* getSessionForThread(threadId))) {
+          return yield* toValidationError(
+            "ProviderService.startSession",
+            `Thread '${threadId}' already has a live provider session; a speculative start never replaces it.`,
+          );
+        }
         const persistedBinding = Option.getOrUndefined(yield* directory.getBinding(threadId));
         const replacesPersistedRuntime =
           persistedBinding?.providerInstanceId === resolvedInstanceId &&

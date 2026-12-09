@@ -3,7 +3,7 @@ import { ClaudeCacheSheet } from "./ClaudeCacheSheet";
 import { latestClaudeCacheObservation } from "@ryco/shared/claudeCacheReview";
 import { mobileClaudeCacheReview } from "./claudeCacheReview";
 import { mobileConfirmStopBackgroundWork } from "./stopBackgroundWork";
-import { prewarmThreadProviderSession } from "./threadSessionPrewarm";
+import { prewarmThreadProviderSession, releaseThreadProviderSession } from "./threadSessionPrewarm";
 import { liveThreadModelSelectionSupported } from "./liveThreadModelSelection";
 import { useLiveThreadModelSelection } from "./useLiveThreadModelSelection";
 import {
@@ -429,6 +429,11 @@ export function ThreadDetailScreen(props: {
   readonly targetMessageId?: MessageId | null;
 }) {
   const { environmentId, threadId } = props;
+  // Leaving the thread gives up the provider session its composer prewarmed.
+  useEffect(
+    () => () => void releaseThreadProviderSession({ environmentId, threadId }),
+    [environmentId, threadId],
+  );
   // Find in chat steps through messages by anchoring at each, the way a link to a message does;
   // the step counter lets a message found again scroll back to it.
   // It belongs to the chat and the link it was found under: another chat, or a new link to a

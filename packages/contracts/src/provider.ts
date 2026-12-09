@@ -209,9 +209,10 @@ export type ProviderEvent = typeof ProviderEvent.Type;
 
 /**
  * `provider.prewarmSession`: start the provider session a thread's next send would start, ahead
- * of the send (on composer focus or first keystroke). A send adopts it when it asks for the
- * same session; an unused one stops after a short idle period. Starting a session never starts
- * a turn. Clients call it only when the server advertises `providerSessionPrewarm`.
+ * of the send (on composer focus or while the user types). A send adopts it when it asks for the
+ * same session; an unused one stops after a short idle period, which a repeat of the same request
+ * renews. A thread whose session runs (or starts for a turn) is never prewarmed. Starting a
+ * session never starts a turn. Clients call it only when the server advertises `providerSessionPrewarm`.
  */
 export const ProviderSessionPrewarmInput = Schema.Struct({
   threadId: ThreadId,
@@ -233,6 +234,24 @@ export const ProviderSessionPrewarmResult = Schema.Struct({
   reason: Schema.optional(Schema.String),
 });
 export type ProviderSessionPrewarmResult = typeof ProviderSessionPrewarmResult.Type;
+
+/**
+ * `provider.releasePrewarmedSession`: the composer no longer needs the session it prewarmed for
+ * the thread (its draft was cleared, or the user left the thread). The node stops it after a short
+ * grace, in which a send already on its way still adopts it and a new prewarm with the same
+ * settings keeps it. Never touches a session a turn uses. Clients call it only when the server
+ * advertises `providerSessionPrewarmRelease`.
+ */
+export const ProviderSessionPrewarmReleaseInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type ProviderSessionPrewarmReleaseInput = typeof ProviderSessionPrewarmReleaseInput.Type;
+
+export const ProviderSessionPrewarmReleaseResult = Schema.Struct({
+  /** `released`: the thread's prewarmed session stops after the grace. `none`: there was none. */
+  status: Schema.Literals(["released", "none"]),
+});
+export type ProviderSessionPrewarmReleaseResult = typeof ProviderSessionPrewarmReleaseResult.Type;
 
 /**
  * `provider.readProjectCommands`: the skills and slash commands a provider instance offers in

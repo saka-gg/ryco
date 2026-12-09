@@ -551,6 +551,18 @@ export const ChatComposer = memo(
         createModelSelection(selectedInstanceId, selectedModel, selectedModelOptionsForDispatch),
       [selectedInstanceId, selectedModel, selectedModelOptionsForDispatch],
     );
+    // A different model or option for the next send: what was warmed for the old one is stale.
+    // By value, so a re-created but equal selection says nothing.
+    const selectedModelSelectionKey = useMemo(
+      () => JSON.stringify(selectedModelSelection),
+      [selectedModelSelection],
+    );
+    const announcedModelSelectionKeyRef = useRef(selectedModelSelectionKey);
+    useEffect(() => {
+      if (announcedModelSelectionKeyRef.current === selectedModelSelectionKey) return;
+      announcedModelSelectionKeyRef.current = selectedModelSelectionKey;
+      onComposerIntent?.("settings");
+    }, [onComposerIntent, selectedModelSelectionKey]);
     // A started chat's model, effort and speed follow the selection its node stores, live.
     const liveThreadModelSelectionSupported = useEnvironmentServerConfigSelector(
       environmentId,
@@ -1430,7 +1442,11 @@ export const ChatComposer = memo(
           );
           return;
         }
-        if (promptRef.current.length === 0 && nextPrompt.length > 0) onComposerIntent?.("type");
+        if (nextPrompt.length > 0) {
+          onComposerIntent?.(promptRef.current.length === 0 ? "type" : "edit");
+        } else if (promptRef.current.length > 0) {
+          onComposerIntent?.("clear");
+        }
         promptRef.current = nextPrompt;
         setPrompt(nextPrompt);
         // Any edit ends prompt recall, even one undone by hand: the text then equals the

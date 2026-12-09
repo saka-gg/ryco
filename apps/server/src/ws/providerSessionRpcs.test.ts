@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { authorizeRpcPrincipal } from "../auth/wsAuthorization.ts";
 import type { RpcPrincipal, RpcPrincipalRole } from "./RpcPrincipal.ts";
+import type { ProviderSessionPrewarmShape } from "../orchestration/Services/ProviderSessionPrewarm.ts";
 import type { WsRpcContext } from "./context.ts";
 import { makeProviderProjectCommandsHandlers } from "./providerProjectCommandsRpc.ts";
 import { makeProviderSessionPrewarmHandlers } from "./providerSessionPrewarmRpc.ts";
@@ -23,6 +24,13 @@ const ownerEffect =
     ).pipe(Effect.andThen(effect));
 
 const commands = { skills: [], slashCommands: [{ name: "ship" }] };
+
+function prewarmContext(
+  role: RpcPrincipalRole,
+  sessionPrewarm: Option.Option<Partial<ProviderSessionPrewarmShape>>,
+) {
+  return { ownerEffect: ownerEffect(role), sessionPrewarm } as unknown as WsRpcContext;
+}
 
 function projectCommandsContext(input: {
   readonly role: RpcPrincipalRole;
@@ -49,9 +57,10 @@ function projectCommandsContext(input: {
 }
 
 describe("provider session RPCs", () => {
-  it("lets operators prewarm and read project commands, but not viewers", () => {
+  it("lets operators prewarm, release and read project commands, but not viewers", () => {
     for (const method of [
       WS_METHODS.providerPrewarmSession,
+      WS_METHODS.providerReleasePrewarmedSession,
       WS_METHODS.providerReadProjectCommands,
     ]) {
       expect(rpcAccessFor(method)).toBe("operator");
@@ -61,15 +70,39 @@ describe("provider session RPCs", () => {
   });
 
   it("answers skipped when the node runs no prewarm service", async () => {
-    const handlers = makeProviderSessionPrewarmHandlers({
-      ownerEffect: ownerEffect("owner"),
-      sessionPrewarm: Option.none(),
-    } as unknown as WsRpcContext);
+    const handlers = makeProviderSessionPrewarmHandlers(prewarmContext("owner", Option.none()));
     await expect(
       Effect.runPromise(
         handlers[WS_METHODS.providerPrewarmSession]({ threadId: ThreadId.make("t") }),
       ),
     ).resolves.toEqual({ status: "skipped", reason: "prewarm unavailable" });
+    await expect(
+      Effect.runPromise(
+        handlers[WS_METHODS.providerReleasePrewarmedSession]({ threadId: ThreadId.make("t") }),
+      ),
+    ).resolves.toEqual({ status: "none" });
+  });
+
+  it("routes a release to the node's prewarm pool", async () => {
+    const released: Array<string> = [];
+    const handlers = makeProviderSessionPrewarmHandlers(
+      prewarmContext(
+        "operator",
+        Option.some({
+          release: (input) =>
+            Effect.sync(() => {
+              released.push(input.threadId);
+              return { status: "released" as const };
+            }),
+        }),
+      ),
+    );
+    await expect(
+      Effect.runPromise(
+        handlers[WS_METHODS.providerReleasePrewarmedSession]({ threadId: ThreadId.make("t") }),
+      ),
+    ).resolves.toEqual({ status: "released" });
+    expect(released).toEqual(["t"]);
   });
 
   it("reads project commands only for a directory the node works in", async () => {
