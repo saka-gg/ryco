@@ -1,0 +1,16 @@
+$ bun scripts/perf/cli.ts bundle-budget
+# Web bundle budgets
+
+| Closure | Chunk | Files | Raw | Gzip | Budget |
+| --- | --- | ---: | ---: | ---: | ---: |
+| boot | `main-YZvmhQqz.js` | 4 | 1681.8 KiB | 523.5 KiB | 525.0 KiB |
+| RootAppShell (beyond boot) | `RootAppShell-C82BFw7Q.js` | 93 | 1244.3 KiB | 428.0 KiB | 429.0 KiB |
+| ChatThreadRouteView (beyond boot) | `ChatThreadRouteView-Cy01U9tf.js` | 112 | 2259.9 KiB | 765.9 KiB | 788.0 KiB |
+| DraftChatThreadRouteView (beyond boot) | `DraftChatThreadRouteView-BZFgk_F1.js` | 109 | 2207.1 KiB | 746.9 KiB | 788.0 KiB |
+| PullRequestsRouteView (beyond boot) | `PullRequestsRouteView-B1Q1lak7.js` | 77 | 1223.6 KiB | 409.5 KiB | - |
+| SettingsRouteView (beyond boot) | `SettingsRouteView-g60D4t4d.js` | 85 | 770.5 KiB | 278.4 KiB | - |
+| Device 3D view (beyond boot and SimulatorPanel) | `deviceViewer3d-C92e22U0.js` | 1 | 576.6 KiB | 146.4 KiB | 150.0 KiB |
+| Device panel (beyond boot) | `SimulatorPanel-Bz5pgobR.js` | 113 | 2332.2 KiB | 791.2 KiB | - |
+
+All budgets and forbidden-module rules pass.
+

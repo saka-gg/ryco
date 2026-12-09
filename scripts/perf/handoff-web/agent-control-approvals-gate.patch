@@ -1,0 +1,18 @@
+diff --git a/apps/web/src/components/agent-control/AgentControlApprovals.tsx b/apps/web/src/components/agent-control/AgentControlApprovals.tsx
+index cb1eb38cd..c8fa2d957 100644
+--- a/apps/web/src/components/agent-control/AgentControlApprovals.tsx
++++ b/apps/web/src/components/agent-control/AgentControlApprovals.tsx
+@@ -38,8 +38,11 @@ export function AgentControlApprovals({ environmentId }: AgentControlApprovalsPr
+     () => selectAgentControlExternalActivity(queueState ?? EMPTY_AGENT_CONTROL_QUEUE_STATE),
+     [queueState],
+   );
+-  const threadShells = useStore(
+-    (state) => state.environmentStateById[environmentId]?.threadShellById,
++  // Mounted on every thread, and the shells record changes with every streamed
++  // frame of any thread: follow it only while there is a proposal to title.
++  const hasProposals = selection.pending.length > 0 || selection.activity.length > 0;
++  const threadShells = useStore((state) =>
++    hasProposals ? state.environmentStateById[environmentId]?.threadShellById : undefined,
+   );
+   const getThreadTitle = useMemo(
+     () => (threadId: ThreadId) => threadShells?.[threadId]?.title,

@@ -1,0 +1,163 @@
+$ vp test run --config vitest.browser.config.ts src/components/ChatView.perfProbe.browser.tsx "--hookTimeout=400000" "--testTimeout=400000"
+
+ RUN  v5.0.3 __REPO__/apps/web
+      API started at http://localhost:63315/
+
+stderr | src/components/ChatView.perfProbe.browser.tsx > perf probe > measures activity appends and warm thread switches
+WebSocket RPC subscription failed
+stderr | src/components/ChatView.perfProbe.browser.tsx > perf probe > measures activity appends and warm thread switches
+WebSocket RPC subscription failed
+ ❯ |chromium| src/components/ChatView.perfProbe.browser.tsx (1 test | 1 failed) 67790ms
+   ❯ perf probe (1)
+     × measures activity appends and warm thread switches 33145ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |chromium| src/components/ChatView.perfProbe.browser.tsx > perf probe > measures activity appends and warm thread switches
+Error: REPORT
+PROBE activity x5: commits=14 fibers=480
+  23	?
+  23	PositionViewState2
+  15	PopoverRoot
+  15	FloatingTree
+  15	PopoverRootComponent
+  15	PopoverPopup
+  15	PopoverPortal
+  13	PreloadableLazy
+  10	Placeholder
+  10	LayoutView
+  8	Container2
+  7	Button
+  6	ChatView
+  6	CheckpointRevertChoiceDialog
+  6	ComposerQueuedMessages
+  6	AgentControlApprovals
+  6	ComposerBannerStack
+  6	ComposerBannerStackAlert
+  6	Alert
+  6	AlertAction
+  6	X
+  6	AlertDescription
+  6	TriangleAlert
+  6	WorkspaceMiniPlayerHost
+  6	ThreadErrorBanner
+  6	SideChatPanel
+  6	TranscriptSelectionActions
+  5	ChatThreadRouteView
+  5	BranchToolbar
+  5	BranchToolbarBranchSelector
+  5	Combobox
+  5	ComboboxRoot
+  5	AriaCombobox
+  5	ComboboxPopup
+  5	ComboboxPortal
+  5	ChatComposer
+  5	ComposerFooter
+  5	ComposerFooterPrimaryActions
+  5	ComposerPrimaryActions
+  5	ContextWindowMeter
+PROBE warm switch to second: commits=11 fibers=797
+  45	ContainerSlotBase
+  44	ContainerSlot2
+  42	TooltipTrigger
+  36	?
+  30	SafeFragment
+  23	Button
+  21	TooltipRoot
+  18	TooltipPopup
+  18	TooltipPortal
+  16	Container2
+  16	PositionViewState2
+  16	TimelineRowContent
+  16	MessageCopyButton
+  16	Copy
+  16	MessageAttachments
+  16	SkillInlineText
+  12	PreloadableLazy
+  10	MatchImpl
+  10	MatchView
+  10	MatchInnerImpl
+  9	CatchBoundary
+  8	ToastPortal
+  8	FloatingPortalLite
+  8	ToastViewport
+  8	AssistantChangedFilesSection
+  8	StreamedMessageMarkdown
+  8	ChatMarkdown
+  8	RenderedChatMarkdown
+  8	p
+  8	UserMessageMeta
+  8	UserMessageQuotes
+  8	UserMessageBody
+  7	DialogRoot
+  6	X
+  5	MatchesInner
+  4	Toasts
+  4	AnchoredToasts
+  4	CommandPalette
+  4	LazyCommandPaletteDialogMount
+  4	Sidebar
+PROBE warm switch back to first: commits=11 fibers=798
+  47	ContainerSlotBase
+  46	ContainerSlot2
+  42	TooltipTrigger
+  35	?
+  30	SafeFragment
+  23	Button
+  21	TooltipRoot
+  18	TooltipPopup
+  18	TooltipPortal
+  16	Container2
+  16	PositionViewState2
+  16	TimelineRowContent
+  16	MessageCopyButton
+  16	Copy
+  16	MessageAttachments
+  16	SkillInlineText
+  12	PreloadableLazy
+  10	MatchImpl
+  10	MatchView
+  10	MatchInnerImpl
+  9	CatchBoundary
+  8	ToastPortal
+  8	FloatingPortalLite
+  8	ToastViewport
+  8	AssistantChangedFilesSection
+  8	StreamedMessageMarkdown
+  8	ChatMarkdown
+  8	RenderedChatMarkdown
+  8	p
+  8	UserMessageMeta
+  8	UserMessageQuotes
+  8	UserMessageBody
+  7	DialogRoot
+  6	X
+  5	MatchesInner
+  4	Toasts
+  4	AnchoredToasts
+  4	CommandPalette
+  4	LazyCommandPaletteDialogMount
+  4	Sidebar
+
+
+Failure screenshot:
+  - .vitest/attachments/failure-screenshots/ChatView.perfProbe.browser.tsx/perf-probe---measures-activity-appends-and-warm-thread-switches.png
+
+ ❯ src/components/ChatView.perfProbe.browser.tsx:216:11
+    214|       await mounted.cleanup();
+    215|     }
+    216|     throw new Error("REPORT\n" + (globalThis as any).__probeReports);
+       |           ^
+    217|   });
+    218| });
+ ❯ node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/deps/plugins.D2ut1V9b-DRn1TdtU.js?v=962736e8:5211:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  18:44:48
+   Duration  144.79s (import 49%, tests 49%, worker 1%)
+
+error: script "test:browser" exited with code 1

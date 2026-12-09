@@ -1,0 +1,40 @@
+$ vp test run --config vitest.browser.config.ts src/components/ChatView.perfProbe.browser.tsx "--hookTimeout=120000" "--testTimeout=180000"
+
+ RUN  v5.0.3 __REPO__/apps/web
+      API started at http://localhost:63315/
+
+stderr | src/components/ChatView.perfProbe.browser.tsx > perf probe
+[MSW] Found a redundant "worker.stop()" call. Notice that stopping the worker after it has already been stopped has no effect. Consider removing this "worker.stop()" call.
+ ❯ |chromium| src/components/ChatView.perfProbe.browser.tsx (1 test | 1 skipped) 121226ms
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |chromium| src/components/ChatView.perfProbe.browser.tsx > perf probe
+Error: Hook timed out in 120000ms.
+If this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout".
+ ❯ beforeAll node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/deps/plugins.D2ut1V9b-DRn1TdtU.js?v=962736e8:4379:42
+ ❯ Module.setupChatViewBrowserSuite src/components/ChatView.browser.helpers.tsx:2730:3
+    2728| /** Register a fresh app/transport lifecycle for each independently sh…
+    2729| export function setupChatViewBrowserSuite() {
+    2730|   beforeAll(async () => {
+       |   ^
+    2731|     // This suite exercises the route after it has rendered, not the l…
+    2732|     // boundary itself. Warm the lazy route module once so a cold Vite
+ ❯ src/components/ChatView.perfProbe.browser.tsx:178:3
+ ❯ node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/deps/plugins.D2ut1V9b-DRn1TdtU.js?v=962736e8:5191:52
+ ❯ runWithSuite node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/deps/plugins.D2ut1V9b-DRn1TdtU.js?v=962736e8:5640:8
+ ❯ Object.collect node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/deps/plugins.D2ut1V9b-DRn1TdtU.js?v=962736e8:5191:22
+ ❯ Object.collect node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/deps/plugins.D2ut1V9b-DRn1TdtU.js?v=962736e8:5196:51
+ ❯ node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/deps/plugins.D2ut1V9b-DRn1TdtU.js?v=962736e8:5825:26
+ ❯ collectTests node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/deps/plugins.D2ut1V9b-DRn1TdtU.js?v=962736e8:5798:3
+ ❯ startTests node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/deps/plugins.D2ut1V9b-DRn1TdtU.js?v=962736e8:6480:17
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 skipped (1)
+   Start at  18:21:26
+   Duration  268.68s (tests 50%, import 49%, worker 1%)
+
+error: script "test:browser" exited with code 1
