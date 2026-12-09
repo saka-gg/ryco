@@ -1511,8 +1511,9 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
           ...plannedEventList(yield* decideCommand({ readModel: withThread, command: followUp })),
         );
       }
-      // A fork keeps its source's tags (a carried fork's source is on another node: none here).
-      const sourceTags = source?.tags ?? [];
+      // A fork keeps its source's tags; a moved thread brings them (a carried fork's source is on
+      // another node and brings none).
+      const sourceTags = source?.tags ?? carried?.tags ?? [];
       return [
         ...worktreeEvents,
         createdEvent,

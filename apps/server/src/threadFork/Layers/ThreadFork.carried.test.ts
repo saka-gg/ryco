@@ -677,6 +677,7 @@ describe("ThreadFork carried with its workspace", () => {
           timeUsedSeconds: 60,
           createdAt: historyAt(1),
         },
+        tags: ["Client", "Urgent"],
         snooze: { until: "2099-01-01T00:00:00.000Z", at: historyAt(14) },
         settlement: { override: "active", settledAt: null },
         manualPosition: 3,
@@ -733,6 +734,7 @@ describe("ThreadFork carried with its workspace", () => {
       tokensUsed: 2_000,
       timeUsedSeconds: 60,
     });
+    expect(fork?.tags).toEqual(["Client", "Urgent"]);
     expect(fork?.snoozedUntil).toBe("2099-01-01T00:00:00.000Z");
     expect(fork?.settledOverride).toBe("active");
     expect(fork?.manualPosition).toBe(3);

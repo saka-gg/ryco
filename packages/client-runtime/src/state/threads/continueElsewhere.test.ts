@@ -576,6 +576,8 @@ describe("startContinueElsewhere", () => {
             createdAt: at(1),
             updatedAt: at(2),
           },
+          // A tag the current rules refuse (two lines) stays behind.
+          tags: ["Client", "bad\ntag"],
           snoozedUntil: "2026-12-10T09:00:00.000Z",
           snoozedAt: at(3),
           settledOverride: "active",
@@ -643,6 +645,7 @@ describe("startContinueElsewhere", () => {
         timeUsedSeconds: 90,
         createdAt: at(1),
       },
+      tags: ["Client"],
       snooze: { until: "2026-12-10T09:00:00.000Z", at: at(3) },
       settlement: { override: "active", settledAt: null },
       manualPosition: 2.5,

@@ -560,6 +560,7 @@ export interface CarriedForkSourceRead {
       Pick<
         OrchestrationThread,
         | "goal"
+        | "tags"
         | "snoozedUntil"
         | "snoozedAt"
         | "settledOverride"
@@ -614,6 +615,7 @@ export async function readCarriedForkSource(input: {
         ...(raw.tokenMode !== undefined ? { tokenMode: raw.tokenMode } : {}),
         latestTurn: raw.latestTurn,
         goal: raw.goal ?? null,
+        ...(raw.tags !== undefined ? { tags: raw.tags } : {}),
         snoozedUntil: raw.snoozedUntil ?? null,
         snoozedAt: raw.snoozedAt ?? null,
         settledOverride: raw.settledOverride,

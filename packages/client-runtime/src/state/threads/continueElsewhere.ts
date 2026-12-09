@@ -58,6 +58,7 @@ import {
   ThreadForkCarriedInput,
   type ThreadForkCarriedWorkspace,
 } from "@ryco/contracts/thread-fork-carried";
+import { THREAD_TAGS_MAX_PER_THREAD, ThreadTag } from "@ryco/contracts/thread-tags";
 import * as Schema from "effect/Schema";
 
 import type { ProjectCopyIo } from "../../projectCopy/io.ts";
@@ -89,11 +90,11 @@ export const CONTINUE_ELSEWHERE_COPY = {
   targetHeading: "Machine",
   noTargets: "None of your other machines is connected.",
   travels:
-    "Moves the conversation with its attachments, the title, the model and modes, the goal, queued follow-ups (held until you resume them), the draft, pin, snooze and sidebar place, linked pull requests and their watches, linked Tasks, unpushed commits, and staged and unstaged changes (each kept as it was). The new session starts in approval-required mode.",
+    "Moves the conversation with its attachments, the title, the model and modes, the goal, tags, queued follow-ups (held until you resume them), the draft, pin, snooze and sidebar place, linked pull requests and their watches, linked Tasks, unpushed commits, and staged and unstaged changes (each kept as it was). The new session starts in approval-required mode.",
   stays:
     "This machine keeps the original, archived and marked as moved, with its checkout and branch.",
   notMoving:
-    "Doesn't move: the agent's own session (the new one starts from the carried conversation), tool activity and checkpoints, a prompt still waiting for its first reply, and command watches.",
+    "Doesn't move: the agent's own session (the new one starts from the carried conversation), tool activity and checkpoints, a prompt still waiting for its first reply, command watches, the thread's MCP server and skill switches, guest links, and servers it started.",
   submit: "Move thread",
   retry: "Try again",
   cancel: "Cancel",
@@ -395,7 +396,7 @@ function carriedTime(value: string | null | undefined): string | null {
 }
 
 /**
- * What else of the thread travels with it: goal, snooze, the user's settle or auto-settle opt-out,
+ * What else of the thread travels with it: goal, tags, snooze, the user's settle or auto-settle opt-out,
  * the Hidden shelf, its sidebar position and the follow-up queue (#48622). Undefined when the
  * thread has none of it. A queued follow-up keeps its model by driver; its mentions of other
  * threads stay behind (they name threads of this machine). The queue arrives held: the source's
@@ -424,6 +425,11 @@ export function buildContinueElsewhereState(input: {
       ...(goal.lastCheck !== undefined ? { lastCheck: goal.lastCheck } : {}),
     };
   }
+  // A stored tag the current rules refuse stays behind rather than failing the move.
+  const tags = (thread.tags ?? [])
+    .filter((tag) => Schema.is(ThreadTag)(tag))
+    .slice(0, THREAD_TAGS_MAX_PER_THREAD);
+  if (tags.length > 0) state.tags = tags;
   const snoozedUntil = carriedTime(thread.snoozedUntil);
   const snoozedAt = carriedTime(thread.snoozedAt);
   if (

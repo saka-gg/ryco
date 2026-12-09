@@ -398,7 +398,7 @@ so; archive the original yourself.
 
 Besides the conversation, a move carries the thread's state, applied by the other machine with
 the thread itself so it never shows without it: the persistent goal (with the time and tokens it
-used), a snooze still running, your settle or auto-settle opt-out, the Hidden shelf, the sidebar
+used), its tags, a snooze still running, your settle or auto-settle opt-out, the Hidden shelf, the sidebar
 status and position, and the follow-up queue. The queue arrives held ("Moved from <machine>.
 Resume to send.", or your own pause as it was), each follow-up with its model by provider kind and
 in approval-required mode, so nothing is sent on a machine you have not looked at yet. Attachments
@@ -433,11 +433,15 @@ What travels, and what stays with the original:
 | Composer draft                                                                                                             | Yes, in the browser that moved it (drafts live in each browser, not on the machine)                                       |
 | Persistent goal                                                                                                            | Yes, with the time and tokens used                                                                                        |
 | Auto-settle opt-out, your settle, snooze, Hidden shelf, sidebar status and position                                        | Yes (a snooze already over is dropped)                                                                                    |
+| Tags                                                                                                                       | Yes                                                                                                                       |
 | Usage limit                                                                                                                | No: it is this machine's account                                                                                          |
 | Pin                                                                                                                        | Yes, in the browser that moved it (pins live in each browser)                                                             |
 | Manual-rename flag                                                                                                         | Nothing to carry: titles are not renamed automatically once a thread has replies                                          |
 | Linked pull requests and their watches                                                                                     | Yes: linked to the new workspace and watched from the moved thread with the same choices                                  |
 | Command watches                                                                                                            | No: they run commands on this machine; the original's end when it is archived                                             |
+| MCP server and skill switches of the thread                                                                                | No: they name the servers and skills this machine is set up with                                                          |
+| Guest links                                                                                                                | No: they end when the original is archived                                                                                |
+| Servers the thread started                                                                                                 | No: they run on this machine                                                                                              |
 | Linked Tasks                                                                                                               | Yes: this machine's Tasks that link or started the thread link the moved thread                                           |
 | Delegated child threads                                                                                                    | No: they stay on this machine                                                                                             |
 | Files ignored by git, submodules, Git LFS objects                                                                          | No, as for a project copy                                                                                                 |

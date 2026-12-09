@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 import {
   EnvironmentId,
   NonNegativeInt,
-  ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
   PositiveInt,
@@ -34,6 +33,7 @@ import {
   ThreadGoalObjective,
   ThreadGoalStatus,
 } from "./threadGoal.ts";
+import { THREAD_TAGS_MAX_PER_THREAD, ThreadTag } from "./threadTags.ts";
 import { StatusBucket } from "./worktree.ts";
 
 /**
@@ -171,10 +171,18 @@ export type CarriedQueuedFollowUp = typeof CarriedQueuedFollowUp.Type;
  * What else of a thread a move carries ("Continue on another computer"), applied by the target
  * with the publication itself, so the moved thread never shows without it. Every field is optional:
  * an absent one is the thread's default. Kept out: anything that names the source node's own
- * resources (provider sessions, checkpoints, command watches, usage limits).
+ * resources (provider sessions, checkpoints, command watches, usage limits, MCP server and skill
+ * switches, guest links, servers the thread started).
  */
 export const CarriedThreadState = Schema.Struct({
   goal: Schema.optional(CarriedThreadGoal),
+  /** The thread's tags, as spelled there. */
+  tags: Schema.optional(
+    Schema.Array(ThreadTag).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(THREAD_TAGS_MAX_PER_THREAD),
+    ),
+  ),
   /** Still snoozed: the target snoozes it until then (a time already past is dropped). */
   snooze: Schema.optional(Schema.Struct({ until: CarriedThreadTime, at: CarriedThreadTime })),
   /** The user's settle (`settled`, since `settledAt`) or auto-settle opt-out (`active`). */

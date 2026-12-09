@@ -713,6 +713,7 @@ function carriedPublicationState(input: {
             },
           },
         }),
+    ...(state.tags === undefined ? {} : { tags: state.tags }),
     ...(state.snooze === undefined || state.snooze.until <= createdAt
       ? {}
       : { snooze: { snoozedUntil: state.snooze.until, snoozedAt: state.snooze.at } }),

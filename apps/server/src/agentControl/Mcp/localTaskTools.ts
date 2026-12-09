@@ -34,7 +34,7 @@ import {
   type ThreadId,
 } from "@ryco/contracts";
 import { buildTaskStartPrompt, localTaskThreadId } from "@ryco/shared/localTasks";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option } from "effect";
 
 import type { ProjectionSnapshotQueryShape } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import type { LocalTaskServiceShape } from "../../tasks/LocalTaskService.ts";

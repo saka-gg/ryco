@@ -33,7 +33,7 @@ import { ComposerSourceControlContext } from "./sourceControl.ts";
 import { WorkItemProviderKind, WorkItemState } from "./workItems.ts";
 import { ThreadGoal, ThreadGoalEventOrigin, ThreadGoalUpdate } from "./threadGoal.ts";
 import { ThreadContinuedElsewherePayload, ThreadForkedActivityPayload } from "./threadFork.ts";
-import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
+import { StoredThreadTags, THREAD_TAGS_MAX_PER_THREAD, ThreadTag } from "./threadTags.ts";
 import { SidebarAutoSettleAfterDays } from "./threadAutoSettlement.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./runtimeMode.ts";
 import {
@@ -3560,12 +3560,18 @@ const ThreadQueueHoldRecordCommand = Schema.Struct({
 
 /**
  * What a moved thread carries besides its history ("Continue on another computer"), published
- * with it: the goal with what it used so far, the snooze, the user's settle or auto-settle opt-out,
- * the Hidden shelf, the sidebar position and status override, and the follow-up queue (always
- * held). Its times are the source's, clamped to this node's clock.
+ * with it: the goal with what it used so far, its tags, the snooze, the user's settle or
+ * auto-settle opt-out, the Hidden shelf, the sidebar position and status override, and the
+ * follow-up queue (always held). Its times are the source's, clamped to this node's clock.
  */
 export const ThreadForkCarriedPublicationState = Schema.Struct({
   goal: Schema.optional(ThreadGoal),
+  tags: Schema.optional(
+    Schema.Array(ThreadTag).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(THREAD_TAGS_MAX_PER_THREAD),
+    ),
+  ),
   snooze: Schema.optional(Schema.Struct({ snoozedUntil: IsoDateTime, snoozedAt: IsoDateTime })),
   settlement: Schema.optional(
     Schema.Struct({ override: ThreadSettlementOverride, settledAt: Schema.NullOr(IsoDateTime) }),
