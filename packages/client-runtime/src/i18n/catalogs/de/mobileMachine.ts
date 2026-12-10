@@ -83,4 +83,147 @@ export default {
     one: "{count} Unterhaltung importieren",
     other: "{count} Unterhaltungen importieren",
   },
+
+  "machine.cancel": "Abbrechen",
+  "machine.save": "Speichern",
+  "machine.saving": "Speichert …",
+  "machine.add": "Hinzufügen",
+  "machine.next": "Weiter",
+  "machine.remove": "Entfernen",
+  "machine.fallbackLabel": "Rechner",
+  "machine.noLongerPaired": "Dieser Rechner ist nicht mehr gekoppelt.",
+  "machine.saveFailed": "Die Änderung konnte nicht gespeichert werden.",
+  "summary.providersNone": "Keiner an",
+  "summary.providersOn": "{count} an",
+  "summary.agentControlOn": "Agent Control an",
+
+  "providers.title": "Anbieter",
+  "providers.footer":
+    "Jede Instanz führt die CLI ihres Anbieters auf diesem Rechner aus, mit eigenen Einstellungen, eigenem Konto und eigener Umgebung.",
+  "providers.loading": "Anbieter werden geladen …",
+  "providers.notConnectedDetail": "Verbinde diesen Rechner, um seine Anbieter zu sehen.",
+  "providers.add": "Anbieter hinzufügen",
+  "providers.addMenuTitle": "Instanz hinzufügen von",
+  "providers.addTitle": "{driver} hinzufügen",
+  "providers.addMessage":
+    "Gib dieser Instanz einen Namen, etwa „Arbeit“. Der Name unterscheidet sie in Auswahllisten.",
+  "providers.localCommandMessage":
+    "Ein absoluter Pfad oder ein Befehlsname im PATH von {machine}. Ryco startet ihn ohne Shell.",
+  "providers.addAgentFailed": "Dieser Agent kann nicht hinzugefügt werden",
+  "providers.sourceMessage":
+    "Installiere einen Agent aus der ACP-Registry oder führe einen aus, der schon auf dem Rechner ist.",
+
+  "provider.status.disabled": "Deaktiviert",
+  "provider.status.checking": "Wird geprüft …",
+  "provider.added": "Hinzugefügt",
+  "provider.field.on": "An",
+  "provider.field.off": "Aus",
+  "provider.field.set": "Gesetzt",
+  "provider.field.notSet": "Nicht gesetzt",
+  "provider.field.hiddenCredentials":
+    "Zugangsdaten in dieser Adresse sind verborgen. Um sie zu ändern, gib sie noch einmal vollständig ein.",
+  "provider.env.empty": "Leer",
+  "provider.env.missing": "{name} ist bei diesem Anbieter nicht mehr gesetzt.",
+  "provider.title": "Anbieter",
+  "provider.missing": "Nicht auf diesem Rechner",
+  "provider.missingDetail": "{machine} hat keine Anbieter-Instanz {instance} mehr.",
+  "provider.envSaveFailed": "Diese Variable kann nicht gespeichert werden",
+  "provider.removeTitle": "{name} entfernen?",
+  "provider.removeMessage":
+    "Das entfernt die Instanz und ihre Umgebungsvariablen vom Rechner. Chats, die sie nutzen, starten womöglich nicht mehr; die Textgenerierung kehrt zu ihrem Standard zurück, falls sie diese Instanz nutzte.",
+  "provider.resetTitle": "{name} zurücksetzen?",
+  "provider.resetMessage":
+    "Das stellt die eingebauten Einstellungen wieder her, löscht ihre Umgebungsvariablen und gespeicherten Secrets und setzt die Textgenerierung zurück, falls sie diese Instanz nutzt.",
+  "provider.reset": "Zurücksetzen",
+  "provider.enabled": "Aktiviert",
+  "provider.enabledOffDetail": "Neue Chats können ihn nicht nutzen, solange er aus ist.",
+  "provider.status": "Status",
+  "provider.version": "Version",
+  "provider.displayName": "Anzeigename",
+  "provider.unsupportedDriver": "Treiber hier nicht unterstützt",
+  "provider.unsupportedDriverDetail":
+    "Diese Instanz nutzt einen Treiber ({driver}), den diese Ryco-Version nicht mitbringt. Seine Treibereinstellungen bleiben erhalten, lassen sich hier aber nicht ändern.",
+  "provider.advanced": "Erweitert",
+  "provider.instanceId": "Instanz-ID",
+  "provider.driver": "Treiber",
+  "provider.remove": "Anbieter entfernen",
+  "provider.resetDefaults": "Auf Standard zurücksetzen",
+  "provider.secret.replaceMessage": "Gib einen neuen Wert ein, um den gespeicherten zu ersetzen.",
+  "provider.secret.setMessage": "Gib den Wert ein, der gespeichert werden soll.",
+  "provider.secret.replace": "Ersetzen …",
+  "provider.secret.set": "Festlegen …",
+  "provider.secret.clear": "Löschen",
+  "provider.models.title": "Eigene Modelle",
+  "provider.models.footer":
+    "Modelle, die dieser Anbieter nicht selbst auflistet. Sie erscheinen in der Modellauswahl.",
+  "provider.models.footerBuiltIn": {
+    one: "{count} eingebautes Modell, danach diese in der Modellauswahl.",
+    other: "{count} eingebaute Modelle, danach diese in der Modellauswahl.",
+  },
+  "provider.models.addTitle": "Modell hinzufügen",
+  "provider.models.addMessage": "Sein Slug, wie der Anbieter ihn nennt.",
+  "provider.models.addFailed": "Dieses Modell kann nicht hinzugefügt werden",
+  "provider.models.add": "Modell hinzufügen",
+  "provider.env.title": "Umgebungsvariablen",
+  "provider.env.footer":
+    "Wird an die CLI dieses Anbieters übergeben. Vertrauliche Werte werden auf dem Rechner gespeichert und nie wieder angezeigt, weder hier noch anderswo.",
+  "provider.env.addTitle": "Variable hinzufügen",
+  "provider.env.addMessage": "Ihr Name, etwa ANTHROPIC_BASE_URL.",
+  "provider.env.valueMessage": "Ihr Wert. Ein vertraulicher Wert wird nie wieder angezeigt.",
+  "provider.env.savePlain": "Als Klartext speichern",
+  "provider.env.saveSensitive": "Vertraulich speichern",
+  "provider.env.replaceMessage":
+    "Gib einen neuen Wert ein. Der gespeicherte bleibt, wenn du das Feld leer lässt.",
+  "provider.env.plainValueMessage": "Ihr Wert.",
+  "provider.env.plainAgainMessage":
+    "Gib den Wert noch einmal ein, um ihn als Klartext zu speichern. Er ist dann in den Einstellungen sichtbar.",
+  "provider.env.replaceValue": "Wert ersetzen …",
+  "provider.env.editValue": "Wert bearbeiten …",
+  "provider.env.storePlain": "Als Klartext speichern",
+  "provider.env.markSensitive": "Als vertraulich markieren",
+  "provider.env.sensitive": "Vertraulich",
+  "provider.env.add": "Variable hinzufügen",
+  "provider.env.addDetail":
+    "API-Schlüssel, Basis-URLs und andere Einstellungen der CLI dieser Instanz.",
+
+  "acp.title": "Agent",
+  "acp.registryFooter": "Aus der ACP-Registry in einer festen Version installiert.",
+  "acp.localFooter":
+    "Ryco startet diesen Befehl auf dem Rechner ohne Shell. Argumente sind für alle sichtbar, die Einstellungen sehen können; bewahre Zugangsdaten in vertraulichen Umgebungsvariablen auf.",
+  "acp.executableMissing": "Gib das Programm ein.",
+  "acp.addArgumentTitle": "Argument hinzufügen",
+  "acp.argumentMessage":
+    "Ein wörtliches Argument. Anführungszeichen, Variablen und Platzhalter werden so übergeben, wie sie getippt sind.",
+  "acp.edit": "Bearbeiten …",
+  "acp.auth.title": "Anmeldung",
+  "acp.auth.optional": "optional",
+  "acp.auth.sensitive": "vertraulich",
+  "acp.auth.envVars":
+    "Setze {variables} unter Umgebungsvariablen und starte dann einen neuen Chat.",
+  "acp.auth.envVarsUnnamed":
+    "Setze seine Variablen unter Umgebungsvariablen und starte dann einen neuen Chat.",
+  "acp.auth.terminal":
+    "Schließe diese Anmeldung in einem Terminal auf dem Rechner ab und starte dann einen neuen Chat.",
+  "acp.auth.noMethods":
+    "Dieser Agent bietet keine Anmeldemethoden an. Richte seine Zugangsdaten über seine eigene Einrichtung oder als vertrauliche Umgebungsvariablen ein.",
+  "acp.auth.checkFailed": "Die Prüfung ist fehlgeschlagen.",
+  "acp.auth.signedIn": "Angemeldet. Starte einen Chat, um den Zugriff zu prüfen.",
+  "acp.auth.notFinished": "Der Agent hat die Anmeldung nicht abgeschlossen.",
+  "acp.auth.signInFailed": "Anmeldung fehlgeschlagen.",
+  "acp.auth.connect":
+    "Verbinde dich mit dem Rechner, um zu prüfen, wie sich dieser Agent anmeldet.",
+  "acp.auth.checkLocal":
+    "Startet den Befehl auf dem Rechner, um seine Anmeldemethoden aufzulisten.",
+  "acp.auth.checkRegistry":
+    "Startet den Agent auf dem Rechner, um seine Anmeldemethoden aufzulisten.",
+  "acp.auth.check": "Anmeldemethoden prüfen",
+  "acp.picker.on": "Auf {machine}",
+  "acp.picker.close": "Registry schließen",
+  "acp.picker.done": "Fertig",
+  "acp.picker.description":
+    "Installiert einen Agent in der angezeigten Version auf diesem Rechner. Ryco prüft vorher seine Prüfsumme. Agents laufen mit den Rechten des Rechners.",
+  "acp.picker.searchLabel": "ACP-Registry durchsuchen",
+  "acp.picker.connect": "Verbinde dich mit {machine}, um die ACP-Registry zu durchsuchen.",
+  "acp.picker.ownerOnly":
+    "Agents installieren kann der Besitzer des Rechners, solange er verbunden ist.",
 } as const satisfies TranslationCatalog<typeof mobileMachineMessages.source>;

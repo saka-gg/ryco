@@ -5,6 +5,8 @@ import {
   localCommandConfig,
   registryAgentConfig,
 } from "@ryco/client-runtime/state/settings/acpAgentConfig";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import type { ProviderInstanceId } from "@ryco/contracts";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 import type { ProviderDriverKind } from "@ryco/contracts/provider-instance";
@@ -13,6 +15,7 @@ import { Alert, ScrollView } from "react-native";
 
 import { AppText as Text } from "../../../components/AppText";
 import { ProviderIcon } from "../../../components/ProviderIcon";
+import { useTranslation } from "../../../i18n";
 import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
 import { AcpRegistryPickerSheet, type AcpAgentInstallation } from "./AcpRegistryPickerSheet";
@@ -39,14 +42,19 @@ function promptText(value: string | undefined): string {
  * an ACP agent), only from the machine's owner.
  */
 export function SettingsMachineProvidersRouteScreen(props: Props) {
+  const t = useTranslation(mobileMachineMessages);
+  const tProviders = useTranslation(settingsProvidersMessages);
   const navigation = useNavigation();
   const environmentId = EnvironmentId.make(props.route.params.environmentId);
   const machine = useMachineSettings(environmentId);
-  const view = buildProviderInstancesList({
-    node: machine.node,
-    config: machine.config,
-    connected: machine.connected,
-  });
+  const view = buildProviderInstancesList(
+    {
+      node: machine.node,
+      config: machine.config,
+      connected: machine.connected,
+    },
+    t,
+  );
   // The name of an ACP instance waiting for its registry agent.
   const [pendingAcp, setPendingAcp] = useState<{ readonly label: string } | null>(null);
 
@@ -72,18 +80,18 @@ export function SettingsMachineProvidersRouteScreen(props: Props) {
 
   const promptLocalCommand = (driver: ProviderDriverKind, label: string) =>
     Alert.prompt(
-      "Local command",
-      `An absolute path or a command name on ${machine.label}'s PATH. Ryco starts it without a shell.`,
+      tProviders("acp.localCommand"),
+      t("providers.localCommandMessage", { machine: machine.label }),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("machine.cancel"), style: "cancel" },
         {
-          text: "Add",
+          text: t("machine.add"),
           onPress: (value?: string) => {
             const command = promptText(value).trim();
             const problem =
-              command.length === 0 ? "Enter the executable." : acpLocalCommandError(command);
+              command.length === 0 ? t("acp.executableMissing") : acpLocalCommandError(command);
             if (problem !== null) {
-              Alert.alert("Can't add this agent", problem);
+              Alert.alert(t("providers.addAgentFailed"), problem);
               return;
             }
             void add(driver, label, localCommandConfig({}, { command, args: [] }));
@@ -94,24 +102,20 @@ export function SettingsMachineProvidersRouteScreen(props: Props) {
     );
 
   const chooseAcpSource = (driver: ProviderDriverKind, label: string) =>
-    Alert.alert(
-      "Agent source",
-      "Install an agent from the ACP registry, or run one already on the machine.",
-      [
-        { text: "Registry agent", onPress: () => setPendingAcp({ label }) },
-        { text: "Local command", onPress: () => promptLocalCommand(driver, label) },
-        { text: "Cancel", style: "cancel" },
-      ],
-    );
+    Alert.alert(tProviders("acp.source"), t("providers.sourceMessage"), [
+      { text: tProviders("acp.registryAgent"), onPress: () => setPendingAcp({ label }) },
+      { text: tProviders("acp.localCommand"), onPress: () => promptLocalCommand(driver, label) },
+      { text: t("machine.cancel"), style: "cancel" },
+    ]);
 
   const startAdd = (choice: AddProviderChoice) =>
     Alert.prompt(
-      `Add ${choice.label}`,
-      "Name this instance, such as Work. The name tells it apart in pickers.",
+      t("providers.addTitle", { driver: choice.label }),
+      t("providers.addMessage"),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("machine.cancel"), style: "cancel" },
         {
-          text: choice.driver === ACP_DRIVER ? "Next" : "Add",
+          text: choice.driver === ACP_DRIVER ? t("machine.next") : t("machine.add"),
           onPress: (value?: string) => {
             const label = promptText(value).trim();
             if (choice.driver === ACP_DRIVER) chooseAcpSource(choice.driver, label);
@@ -133,7 +137,7 @@ export function SettingsMachineProvidersRouteScreen(props: Props) {
     <SettingsRow
       first={view.rows === null || view.rows.length === 0}
       icon={{ ios: "plus", android: "add" }}
-      label="Add provider"
+      label={t("providers.add")}
       disabled={!canAdd}
     />
   );
@@ -151,15 +155,12 @@ export function SettingsMachineProvidersRouteScreen(props: Props) {
         {machine.error ? (
           <Text className="px-6 pt-3 text-xs text-danger-foreground">{machine.error}</Text>
         ) : null}
-        <SettingsSection
-          title="Providers"
-          footer="Each instance runs its provider's CLI on this machine with its own settings, account and environment."
-        >
+        <SettingsSection title={t("providers.title")} footer={t("providers.footer")}>
           {view.rows === null ? (
             <SettingsRow
               first
-              label={machine.connected ? "Loading providers…" : "Not connected"}
-              detail={machine.connected ? undefined : "Connect this machine to see its providers."}
+              label={machine.connected ? t("providers.loading") : t("machine.notConnected")}
+              detail={machine.connected ? undefined : t("providers.notConnectedDetail")}
             />
           ) : (
             view.rows.map((row, index) => (
@@ -179,7 +180,7 @@ export function SettingsMachineProvidersRouteScreen(props: Props) {
           {canAdd ? (
             <MenuView
               shouldOpenOnLongPress={false}
-              title="Add an instance of"
+              title={t("providers.addMenuTitle")}
               actions={ADD_PROVIDER_CHOICES.map((choice) => ({
                 id: choice.driver,
                 title: choice.label,
