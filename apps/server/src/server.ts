@@ -2,6 +2,7 @@ import { LocalTaskServiceLive } from "./tasks/LocalTaskService.ts";
 import { WorktreeNotesServiceLive } from "./notes/WorktreeNotesService.ts";
 import { IssueTrackerServiceDeferredLive } from "./issueTracker/IssueTrackerServiceDeferred.ts";
 import { LinearServiceDeferredLive } from "./linear/LinearServiceDeferred.ts";
+import { McpAppCallsDeferredLive } from "./mcpApps/McpAppCallsDeferred.ts";
 import {
   confirmNodeUpdateAfterServe,
   NodeUpdateServiceLive,
@@ -702,6 +703,9 @@ const RuntimeServicesLive = Layer.mergeAll(
   WorktreeNotesServiceLive,
   // The Issues page's one tracker over a project's repository host, Jira link and Linear.
   IssueTrackerServiceDeferredLive,
+  // MCP app calls (an app's own tool calls and resource reads): one per process, so a retry
+  // from another connection joins the same call.
+  McpAppCallsDeferredLive,
   // Compaction state for the database report (the same memoized layer the upkeep uses), and the
   // once-per-boot log line suggesting `ryco doctor` when the database could shrink a lot.
   Layer.mergeAll(

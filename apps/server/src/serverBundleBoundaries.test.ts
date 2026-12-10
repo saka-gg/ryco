@@ -786,7 +786,7 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     ]);
   });
 
-  it("loads guest sharing, issue trackers, Linear, secret readers, cloud dictation, port forwarding's pump, title regeneration, the machine-load sampler and per-thread MCP resolution on first use", () => {
+  it("loads guest sharing, issue trackers, Linear, MCP app calls, secret readers, cloud dictation, port forwarding's pump, title regeneration, the machine-load sampler and per-thread MCP resolution on first use", () => {
     // Boot holds each feature's tag or facade, its RPC handlers and routes; the implementation
     // loads through import() with the first request (guestRoutes.ts, GuestShareService.ts,
     // *Deferred.ts, HostResourcesService.ts, SecretResolver.ts, voiceRpc.ts, previewTunnelRoute.ts,
@@ -807,6 +807,7 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       "apps/server/src/issueTracker/issueTrackerMapping.ts",
       "apps/server/src/linear/LinearService.ts",
       "apps/server/src/linear/linearIssues.ts",
+      "apps/server/src/mcpApps/McpAppCalls.ts",
       "apps/server/src/secrets/onePasswordSecretProvider.ts",
       "apps/server/src/secrets/keychainSecretProvider.ts",
       "apps/server/src/secrets/windowsCredentialSecretProvider.ts",
@@ -828,6 +829,7 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     expect(boot).toContain("apps/server/src/guestShare/GuestShareService.ts");
     expect(boot).toContain("apps/server/src/issueTracker/IssueTrackerServiceDeferred.ts");
     expect(boot).toContain("apps/server/src/linear/LinearServiceDeferred.ts");
+    expect(boot).toContain("apps/server/src/mcpApps/McpAppCallsDeferred.ts");
     const reachable = staticGraph("src/cliMain.ts", { dynamic: true }).files;
     expect(lazy.filter((file) => !reachable.includes(file))).toEqual([]);
   });
@@ -1112,7 +1114,13 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // capability schemas in the contracts (0.6 KB), the ledger's arrival record queries (0.7 KB)
     // and the fork layer's crash-recovery wiring (1 KB). Recording, decoding and settling an
     // interrupted arrival, the LFS checks and the export's LFS read load through import().
-    expect(bytes).toBeLessThan(7_007_500);
+    // 7.01 MB on 2026-12-10 for MCP app calls to their own server (measured 7.008477 MB, +5.3 KB
+    // over 7.003142 MB): the `mcpApp.call`/`mcpApp.cancel` schemas every node serves (1.5 KB)
+    // and their error class (0.6 KB), the handlers, the deferred service and its tag, the
+    // provider session routing and access-policy entries (2.9 KB), and the approval origin in
+    // the runtime event and activity schemas (0.4 KB). The call runner and Claude's `mcp_call`
+    // load through import() on first use.
+    expect(bytes).toBeLessThan(7_010_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.

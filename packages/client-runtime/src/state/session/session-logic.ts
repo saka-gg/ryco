@@ -241,6 +241,8 @@ export interface PendingApproval {
   reason?: string;
   /** The provider refused a session-wide grant for this request. */
   acceptForSessionOffered?: false;
+  /** An MCP app's own call asked, not the agent: the app's server and tool. */
+  originApp?: { readonly server: string; readonly tool: string };
 }
 
 export interface PendingUserInput {
@@ -504,6 +506,9 @@ function updatePendingApprovalState(
       ...(detail ? { detail } : {}),
       ...(payload.reason !== undefined ? { reason: payload.reason } : {}),
       ...(payload.acceptForSessionOffered === false ? { acceptForSessionOffered: false } : {}),
+      ...(payload.originAppServer !== undefined && payload.originAppTool !== undefined
+        ? { originApp: { server: payload.originAppServer, tool: payload.originAppTool } }
+        : {}),
     });
     return;
   }

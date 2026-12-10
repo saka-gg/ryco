@@ -1,5 +1,5 @@
 import { ClaudeCacheObservation } from "./claudeCache.ts";
-import { McpAppSnapshotReference } from "./mcpApp.ts";
+import { McpAppOrigin, McpAppSnapshotReference } from "./mcpApp.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { ApprovalResponseIdentity } from "./approvalResponses.ts";
@@ -516,6 +516,12 @@ const RequestOpenedPayload = Schema.Struct({
    * clients still offer the choice; the adapter then answers it as one approval.
    */
   acceptForSessionOffered: Schema.optional(Schema.Boolean),
+  /**
+   * Set when an MCP app's own call raised the request rather than the agent
+   * (docs/mcp-apps.md); clients name the app with the approval. Older clients
+   * show it as the agent's.
+   */
+  origin: Schema.optional(McpAppOrigin),
   args: Schema.optional(Schema.Unknown),
 });
 export type RequestOpenedPayload = typeof RequestOpenedPayload.Type;

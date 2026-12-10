@@ -5694,6 +5694,7 @@ describe("ProviderRuntimeIngestion", () => {
         detail: "pwd",
         reason: "pwd runs outside the allowed directories",
         acceptForSessionOffered: false,
+        origin: { server: "weather", tool: "show_weather" },
       },
     });
 
@@ -5741,6 +5742,8 @@ describe("ProviderRuntimeIngestion", () => {
     expect(requestedPayload?.requestType).toBe("command_execution_approval");
     expect(requestedPayload?.reason).toBe("pwd runs outside the allowed directories");
     expect(requestedPayload?.acceptForSessionOffered).toBe(false);
+    expect(requestedPayload?.originAppServer).toBe("weather");
+    expect(requestedPayload?.originAppTool).toBe("show_weather");
 
     const resolved = thread?.activities.find(
       (activity: ProviderRuntimeTestActivity) => activity.id === "evt-request-resolved",

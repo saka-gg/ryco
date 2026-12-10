@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   pendingApprovalOffersAcceptForSession,
+  pendingApprovalOriginLabel,
   pendingApprovalReason,
 } from "./approvalPresentation.ts";
 
@@ -22,5 +23,14 @@ describe("pendingApprovalOffersAcceptForSession", () => {
   it("offers the session grant unless the provider refused it", () => {
     expect(pendingApprovalOffersAcceptForSession({})).toBe(true);
     expect(pendingApprovalOffersAcceptForSession({ acceptForSessionOffered: false })).toBe(false);
+  });
+});
+
+describe("pendingApprovalOriginLabel", () => {
+  it("names the app that asked, and nothing for the agent's own requests", () => {
+    expect(
+      pendingApprovalOriginLabel({ originApp: { server: "weather", tool: "show_weather" } }),
+    ).toBe("Requested by the app show_weather (weather)");
+    expect(pendingApprovalOriginLabel({})).toBeNull();
   });
 });

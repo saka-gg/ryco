@@ -278,6 +278,7 @@ export const MessageAttachments = memo(function MessageAttachments(
                   props.messageRole !== undefined &&
                   canHtmlRenderSendFromMessage({ role: props.messageRole }, attachment)
                 }
+                canCallServer={props.messageRole === "assistant"}
               />
             </Suspense>
           ))}

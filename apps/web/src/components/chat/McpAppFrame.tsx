@@ -4,7 +4,9 @@ import {
   type MessageId,
   McpAppSnapshotDocument,
   type ThreadId,
+  WS_METHODS,
 } from "@ryco/contracts";
+import type { McpAppServerRequest } from "@ryco/contracts/mcp-app-rpc";
 import {
   HTML_RENDER_COLUMN_WIDTH,
   htmlRenderError,
@@ -39,6 +41,8 @@ import {
 
 import { APP_VERSION } from "~/branding";
 import { isElectron } from "~/env";
+import { requireEnvironmentConnection } from "~/environments/runtime/service";
+import { useHostedRpcCapability } from "~/hostedHub/capabilities";
 import { LRUCache } from "~/lib/lruCache";
 import { cn } from "~/lib/utils";
 import { useHtmlRenderTheme } from "~/themes/htmlRenderTheme";
@@ -85,6 +89,58 @@ function mcpAppHostContext(theme: HtmlRenderTheme, width: number): McpAppHostCon
 }
 
 /**
+ * Sends an app's requests of its own server to the node (`mcpApp.call`). Each gets a fresh call
+ * id, so the node runs it once even when the connection replays it after a reconnect. Aborting
+ * (the app cancelled it, or the frame went away) withdraws the request and tells the node to
+ * cancel the call, which withdraws an approval it waits for.
+ */
+function mcpAppServerRequester(target: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly messageId: MessageId;
+  readonly attachmentId: string;
+}) {
+  return {
+    request: async (request: McpAppServerRequest, signal: AbortSignal) => {
+      const { client } = requireEnvironmentConnection(target.environmentId);
+      const callId = crypto.randomUUID();
+      const onAbort = () => {
+        void client.mcpApp.cancel({ threadId: target.threadId, callIds: [callId] }).catch(() => {});
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      try {
+        const { result } = await client.mcpApp.call(
+          {
+            threadId: target.threadId,
+            messageId: target.messageId,
+            attachmentId: target.attachmentId,
+            callId,
+            request,
+          },
+          { signal },
+        );
+        return result;
+      } catch (cause) {
+        throw new Error(mcpAppCallErrorMessage(cause), { cause });
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+      }
+    },
+  };
+}
+
+/** The node's words for a failed call, for the app; nothing else of the error reaches it. */
+function mcpAppCallErrorMessage(cause: unknown): string {
+  if (typeof cause === "object" && cause !== null) {
+    const record = cause as { readonly _tag?: unknown; readonly message?: unknown };
+    if (record._tag === "McpAppCallError" && typeof record.message === "string") {
+      return record.message;
+    }
+  }
+  return "The call could not reach the node.";
+}
+
+/**
  * An MCP app (SEP-1865) a tool call returned, inline in the thread. Its
  * snapshot (the `ui://` document with the call's input and result) is read
  * over the environment's authorized attachment transport like any other
@@ -98,6 +154,11 @@ const McpAppFrame = memo(function McpAppFrame(props: {
   readonly attachment: McpAppAttachment;
   /** The app may ask to post the reader's message to this thread (each one confirmed). */
   readonly canSendMessages?: boolean;
+  /**
+   * The app may call its own MCP server's tools and read its `ui://` resources, through the
+   * node and under the thread's access mode (docs/mcp-apps.md).
+   */
+  readonly canCallServer?: boolean;
 }) {
   const { attachment } = props;
   const app = attachment.mcpApp;
@@ -142,6 +203,13 @@ const McpAppFrame = memo(function McpAppFrame(props: {
   const [stopped, setStopped] = useState(false);
   const onStopped = useCallback(() => setStopped(true), []);
   const bordered = app.prefersBorder !== false;
+  const callCapability = useHostedRpcCapability(WS_METHODS.mcpAppCall, props.environmentId ?? null);
+  const canCallServer =
+    props.canCallServer === true &&
+    callCapability.allowed &&
+    props.environmentId !== undefined &&
+    props.threadId !== undefined &&
+    props.messageId !== undefined;
 
   return (
     <div data-mcp-app-frame="" className="flex w-full flex-col gap-1">
@@ -194,6 +262,9 @@ const McpAppFrame = memo(function McpAppFrame(props: {
             key={generation}
             environmentId={props.environmentId}
             threadId={props.threadId}
+            messageId={props.messageId}
+            attachmentId={attachment.id}
+            canCallServer={canCallServer}
             snapshot={snapshot.value}
             app={app}
             title={title}
@@ -224,6 +295,9 @@ const McpAppFrame = memo(function McpAppFrame(props: {
 function McpAppDocument(props: {
   readonly environmentId: EnvironmentId | undefined;
   readonly threadId: ThreadId | undefined;
+  readonly messageId: MessageId | undefined;
+  readonly attachmentId: string;
+  readonly canCallServer: boolean;
   readonly snapshot: McpAppSnapshotDocument;
   readonly app: ChatMcpAppMetadata;
   readonly title: string;
@@ -245,6 +319,18 @@ function McpAppDocument(props: {
       snapshot: props.snapshot,
       app: props.app,
       canSendMessages: props.canSendMessages,
+      server:
+        props.canCallServer &&
+        props.environmentId !== undefined &&
+        props.threadId !== undefined &&
+        props.messageId !== undefined
+          ? mcpAppServerRequester({
+              environmentId: props.environmentId,
+              threadId: props.threadId,
+              messageId: props.messageId,
+              attachmentId: props.attachmentId,
+            })
+          : undefined,
       proof,
       html: prepareMcpAppDocument(props.snapshot.html, {
         csp: props.app.csp,
@@ -314,6 +400,7 @@ function McpAppDocument(props: {
             : htmlRenderError(request.id, "Links open only from a click in the app."),
         ),
       onMessage: gate.handle,
+      ...(initial.server === undefined ? {} : { server: initial.server }),
     });
     bridgeRef.current = bridge;
     // Whether the app's original document is still the frame's, asked over its port.

@@ -43,6 +43,7 @@ import {
   type ProviderSession,
   type ProviderTurnStartResult,
 } from "@ryco/contracts";
+import { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
 import {
   Cause,
   Clock,
@@ -1913,6 +1914,29 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     );
   });
 
+  const mcpAppRequest: NonNullable<ProviderServiceShape["mcpAppRequest"]> = (input) =>
+    Effect.gen(function* () {
+      const unavailable = (message: string) =>
+        new McpAppCallError({ reason: "unavailable", message });
+      const routed = yield* resolveRoutableSession({
+        threadId: input.threadId,
+        operation: "ProviderService.mcpAppRequest",
+        allowRecovery: false,
+      }).pipe(
+        Effect.mapError(() => unavailable("This thread has no session that can reach the app.")),
+      );
+      if (!routed.isActive) {
+        return yield* unavailable(
+          "The thread's session is not running. Send a message to start it, then try again.",
+        );
+      }
+      const request = routed.adapter.mcpAppRequest;
+      if (request === undefined) {
+        return yield* unavailable("This thread's provider cannot reach an app's MCP server.");
+      }
+      return yield* request({ ...input, threadId: routed.threadId });
+    }).pipe(Effect.withSpan("ProviderService.mcpAppRequest"));
+
   const setThreadGoal: NonNullable<ProviderServiceShape["setThreadGoal"]> = Effect.fn(
     "setThreadGoal",
   )(function* (threadId, goal) {
@@ -2734,6 +2758,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     listStaleSessionBindings,
     sendTurn,
     setThreadGoal,
+    mcpAppRequest,
     getThreadGoal,
     clearThreadGoal,
     steerTurn,

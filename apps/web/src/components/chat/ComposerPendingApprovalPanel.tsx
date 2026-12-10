@@ -1,5 +1,9 @@
 import type { ApprovalRequestId } from "@ryco/contracts";
-import { APPROVAL_REASON_LABEL, pendingApprovalReason } from "@ryco/client-runtime/state/session";
+import {
+  APPROVAL_REASON_LABEL,
+  pendingApprovalOriginLabel,
+  pendingApprovalReason,
+} from "@ryco/client-runtime/state/session";
 import { memo, useState } from "react";
 import { type PendingApproval } from "../../session-logic";
 import { DisclosureChevron } from "../ui/DisclosureChevron";
@@ -27,6 +31,7 @@ export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprova
   showReason = false,
 }: ComposerPendingApprovalPanelProps) {
   const approvalSummary = pendingApprovalSummaryLabel(approval);
+  const origin = pendingApprovalOriginLabel(approval);
   const reason = showReason ? pendingApprovalReason(approval) : null;
   // Keyed by request so the next approval starts collapsed.
   const [reasonOpenFor, setReasonOpenFor] = useState<ApprovalRequestId | null>(null);
@@ -41,6 +46,11 @@ export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprova
           <span className="text-xs text-muted-foreground">1/{pendingCount}</span>
         ) : null}
       </div>
+      {origin ? (
+        <p data-testid="pending-approval-origin" className="mt-2 text-sm font-medium">
+          {origin}
+        </p>
+      ) : null}
       {approval.responseState === "submitting" || approval.responseState === "uncertain" ? (
         <p role="status" className="mt-2 text-sm text-muted-foreground">
           {approval.responseState === "uncertain"
