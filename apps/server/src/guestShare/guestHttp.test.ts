@@ -102,11 +102,14 @@ interface Harness {
   >;
 }
 
-const withGuestServer = <A, E>(run: (harness: Harness) => Effect.Effect<A, E, Scope.Scope>) =>
+const withGuestServer = <A, E>(
+  run: (harness: Harness) => Effect.Effect<A, E, Scope.Scope>,
+  options: { readonly now?: () => number } = {},
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       const events = yield* PubSub.unbounded<OrchestrationEvent>();
-      const guests = yield* makeGuestShareService();
+      const guests = yield* makeGuestShareService(options);
       const engine = Layer.mock(OrchestrationEngineService)({
         bootSequence: 0,
         subscribeDomainEvents: PubSub.subscribe(events).pipe(Effect.map(Stream.fromSubscription)),
@@ -391,28 +394,32 @@ it.layer(NodeServices.layer)("guest routes", (it) => {
     ),
   );
 
-  it.effect("end an open stream the moment its link expires", () =>
-    withGuestServer(({ origin, guests }) =>
-      Effect.gen(function* () {
-        const link = yield* createLink(guests, 500);
-        const guest = yield* join(origin, link.token);
-        const stream = yield* openStream(origin, guest.guestToken);
-        yield* Effect.promise(() => stream.nextOf(["snapshot"]));
-        // The link's time passes (the store reads the wall clock), then the stream's timer fires:
-        // no change and no keepalive tick (15 s) is due, so the expiry alone ends it.
-        yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 600)));
-        yield* TestClock.adjust(600);
-        expect(yield* Effect.promise(() => stream.nextOf(["ended"]))).toEqual({
-          kind: "ended",
-          reason: "expired",
-        });
-        expect(yield* Effect.promise(() => stream.next())).toBeNull();
-        const after = yield* request(origin, "/api/guest/stream", { token: guest.guestToken });
-        expect(after.status).toBe(410);
-        expect(after.json).toEqual({ error: "expired" });
-      }),
-    ),
-  );
+  it.effect("end an open stream the moment its link expires", () => {
+    // The store's clock, moved by hand together with the test clock of the stream's timer.
+    let nowMs = Date.now();
+    return withGuestServer(
+      ({ origin, guests }) =>
+        Effect.gen(function* () {
+          const link = yield* createLink(guests, 500);
+          const guest = yield* join(origin, link.token);
+          const stream = yield* openStream(origin, guest.guestToken);
+          yield* Effect.promise(() => stream.nextOf(["snapshot"]));
+          // The link's time passes, then the stream's timer fires: no change and no keepalive tick
+          // (15 s) is due, so the expiry alone ends it.
+          nowMs += 600;
+          yield* TestClock.adjust(600);
+          expect(yield* Effect.promise(() => stream.nextOf(["ended"]))).toEqual({
+            kind: "ended",
+            reason: "expired",
+          });
+          expect(yield* Effect.promise(() => stream.next())).toBeNull();
+          const after = yield* request(origin, "/api/guest/stream", { token: guest.guestToken });
+          expect(after.status).toBe(410);
+          expect(after.json).toEqual({ error: "expired" });
+        }),
+      { now: () => nowMs },
+    );
+  });
 
   it.effect("close every open stream of a thread when all its links are revoked", () =>
     withGuestServer(({ origin, guests }) =>

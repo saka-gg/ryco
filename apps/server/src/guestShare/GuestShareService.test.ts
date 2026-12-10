@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { EventId, type OrchestrationEvent, ThreadId } from "@ryco/contracts";
-import { Effect, Layer, PubSub, Stream } from "effect";
+import { Deferred, Effect, Layer, Option, Stream } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
@@ -125,18 +125,20 @@ it.effect("revokes a removed thread's links in the database before the store loa
   ),
 );
 
-it.live("revokes a thread's links when the thread is archived", () =>
+it.effect("revokes a thread's links when the thread is archived", () =>
   withDatabase(
     Effect.gen(function* () {
-      const events = yield* PubSub.unbounded<OrchestrationEvent>();
+      // The engine's one event, held until the link exists, whenever the reactor subscribes.
+      const event = yield* Deferred.make<OrchestrationEvent>();
       const engine = Layer.mock(OrchestrationEngineService)({
         bootSequence: 0,
-        streamDomainEvents: Stream.fromPubSub(events),
+        streamDomainEvents: Stream.fromEffect(Deferred.await(event)),
       });
       const sql = yield* SqlClient.SqlClient;
       yield* Effect.gen(function* () {
         const node = yield* GuestShareService;
         const link = yield* createLink(node);
+        const changes = yield* node.subscribeChanges;
         const archived: OrchestrationEvent = {
           sequence: 1,
           eventId: EventId.make("event-archived"),
@@ -154,18 +156,15 @@ it.live("revokes a thread's links when the thread is archived", () =>
             updatedAt: "2026-12-09T10:00:00.000Z",
           },
         };
-        // The reactor subscribes on its own fiber: publish until it has seen the event.
-        for (let attempt = 0; attempt < 100; attempt += 1) {
-          yield* PubSub.publish(events, archived);
-          yield* Effect.sleep(10);
-          if ((yield* node.threadState(THREAD)).shares.length === 0) break;
-        }
+        yield* Deferred.succeed(event, archived);
+        assert.deepStrictEqual(yield* Stream.runHead(changes), Option.some(THREAD));
         assert.deepStrictEqual((yield* node.threadState(THREAD)).shares, []);
         assert.deepStrictEqual(yield* node.join(link.token, "Ada"), {
           ok: false,
           reason: "revoked",
         });
       }).pipe(
+        Effect.scoped,
         Effect.provide(
           GuestShareServiceLive.pipe(
             Layer.provide(engine),

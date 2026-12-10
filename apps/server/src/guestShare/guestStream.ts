@@ -38,6 +38,8 @@ export interface GuestStreamDeps {
 }
 
 const DEFAULT_RECHECK_INTERVAL = Duration.seconds(15);
+/** How long after a link's expiry its open streams re-check. */
+const EXPIRY_MARGIN_MS = 5;
 
 type LoadedThread = {
   readonly snapshotSequence: number;
@@ -162,11 +164,12 @@ export const makeGuestStream = (
           return { kind: "items", items } as GuestEventProjection;
         });
 
-      // A re-check at the link's expiry, on the store's own clock: it then answers `expired`.
+      // A re-check just past the link's expiry (the store's default clock is the wall clock, and a
+      // timer may fire a millisecond early): the store then answers `expired`.
       const expiry = Stream.fromEffect(
-        Effect.suspend(() => Effect.sleep(Math.max(0, principal.expiresAt - Date.now()))).pipe(
-          Effect.as(false),
-        ),
+        Effect.suspend(() =>
+          Effect.sleep(Math.max(0, principal.expiresAt - Date.now()) + EXPIRY_MARGIN_MS),
+        ).pipe(Effect.as(false)),
       );
 
       const control: Stream.Stream<GuestEventProjection> = Stream.mergeAll(
