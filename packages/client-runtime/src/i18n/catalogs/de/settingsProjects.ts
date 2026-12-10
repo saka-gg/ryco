@@ -32,4 +32,86 @@ export default {
   "threads.baseDirectory.name": "Basisordner für neue Projekte",
   "threads.baseDirectory.description":
     "Leer lassen, damit der Dialog „Projekt hinzufügen“ in „~/“ startet.",
+  "common.saving": "Wird gespeichert …",
+  "common.thisNode": "Dieses Gerät",
+  "common.useDeviceDefault": "Geräte-Standard verwenden",
+  "common.resetToDefault": "Auf Standard zurücksetzen",
+  "common.useDeviceDefaultFor": "Geräte-Standard für {setting} verwenden",
+  "common.inherit": "Übernehmen",
+  "defaults.title": "Projekt-Standards",
+  "defaults.description": "Gilt für neue Threads und Worktrees in jedem Projekt auf diesem Gerät.",
+  "defaults.overrides": "Abweichungen pro Projekt",
+  "defaults.unsupported":
+    "Aktualisiere den Ryco-Server dieses Geräts, um übernommene Projekt-Standards einzustellen.",
+  "defaults.saveFailed": "Projekt-Standards konnten nicht gespeichert werden.",
+  "defaults.reload": "Neu laden",
+  "scope.label": "Geltungsbereich der Projekt-Standards",
+  "scope.all": "Alle Projekte",
+  "scope.removed": "Projekt entfernt",
+  "model.title": "Anfangsmodell und Aufwand",
+  "model.description": "Das Modell und der Denkaufwand, mit denen neue Threads beginnen.",
+  "model.name": "das Anfangsmodell",
+  "worktreeRoot.title": "Worktree-Stammordner",
+  "worktreeRoot.description":
+    "Wo neue Worktrees angelegt werden. Gib einen absoluten Pfad oder ~/ an; leer lassen für den Standard. Bestehende Checkouts behalten ihre Pfade.",
+  "worktreeRoot.descriptionProject":
+    "Wo neue Worktrees angelegt werden. Gib einen absoluten Pfad oder ~/ an; leer lassen, um ihn zu übernehmen. Bestehende Checkouts behalten ihre Pfade.",
+  "worktreeRoot.name": "den Worktree-Stammordner",
+  "worktreeRoot.inherited": "Übernommen: {path}",
+  "worktreeRoot.effective": "Wirksam: {path}",
+  "worktreeRoot.managed": "Von Ryco verwalteter Ordner",
+  "worktreeRoot.inheritPlaceholder": "Geräte-Standard übernehmen",
+  "worktreeRoot.inputLabel": "Worktree-Stammordner",
+  "worktreeRoot.saveFailed":
+    "Der Worktree-Stammordner konnte nicht gespeichert werden. Versuche es noch einmal.",
+  "submodules.title": "Worktree-Submodule",
+  "submodules.description":
+    "Wie neue Worktrees Submodule initialisieren. Abweichungen eines Projekts haben Vorrang vor der Konfiguration des Repositorys und dem Geräte-Standard.",
+  "submodules.ariaLabel": "Initialisierung der Worktree-Submodule",
+  "submodules.unsupported":
+    "Dieses Gerät unterstützt keine einstellbaren Submodule. Aktualisiere es, um diese Einstellung zu ändern.",
+  "submodules.inherit":
+    "Nutzt die Konfiguration des Repositorys, wenn vorhanden, sonst den Geräte-Standard.",
+  "submodules.saveFailed":
+    "Die Initialisierung der Submodule konnte nicht gespeichert werden. Versuche es noch einmal.",
+  "submodules.option.recursive.label": "Rekursiv",
+  "submodules.option.recursive.description": "Alle Submodule initialisieren, auch verschachtelte.",
+  "submodules.option.top-level.label": "Nur oberste Ebene",
+  "submodules.option.top-level.description":
+    "Direkte Submodule initialisieren; verschachtelte bleiben uninitialisiert.",
+  "submodules.option.none.label": "Keine",
+  "submodules.option.none.description":
+    "Nicht initialisieren; nutze ein Setup-Skript oder initialisiere von Hand.",
+  "cleanup.title": "Aufräumvorschläge",
+  "cleanup.description":
+    "Vorschläge erscheinen auf der Seite jedes Projekts unter Workspaces, wo ein Projekt sie auch ändern kann. Sie brauchen immer deine Freigabe: Laufende Arbeit, Hintergrundaufgaben, offene Terminals, angeheftete Threads und unerledigte Ziele werden nie vorgeschlagen, und nichts wird entfernt, nur weil ein Pull Request gemergt wurde.",
+  "cleanup.archive.title": "Archivieren inaktiver Unterhaltungen vorschlagen",
+  "cleanup.archive.description": "Nach so vielen Tagen ohne Aktivität.",
+  "cleanup.archive.ariaLabel": "Vorschlag für inaktive Unterhaltungen",
+  "cleanup.remove.title": "Löschen abgeschlossener Workspaces vorschlagen",
+  "cleanup.remove.description":
+    "Sobald jede Unterhaltung eines Workspaces so lange archiviert ist. Gelöscht wird erst, wenn du es geprüft hast.",
+  "cleanup.remove.ariaLabel": "Vorschlag für abgeschlossene Workspaces",
+  "cleanup.off": "Aus",
+  "cleanup.days": { one: "{count} Tag", other: "{count} Tage" },
+  "cleanup.saveFailed": "Die Einstellungen für Vorschläge konnten nicht gespeichert werden",
+  "cleanup.errorOccurred": "Ein Fehler ist aufgetreten.",
+  "cleanup.hintProject": "Dieses Projekt · {values}",
+  "cleanup.hintDevice": "Geräteeinstellung · {values}",
+  "cleanup.deviceOption": "Geräteeinstellung ({days})",
+  "cli.title": "Befehlszeile",
+  "cli.command": "Terminal-Befehl",
+  "cli.shadowed":
+    "Ein anderes {name} unter {path} wird in einem neuen Terminal zuerst ausgeführt. Entferne es, um das dieser App zu nutzen.",
+  "cli.notInstalled":
+    "Führe `{name}` in einem beliebigen Terminal aus (Kopplung, Hub, Threads und mehr), mit dem Gerät dieser App.",
+  "cli.installed": "Installiert unter {path}. Öffne ein neues Terminal, um ihn zu nutzen.",
+  "cli.notOnPath":
+    "Installiert unter {path}, das noch nicht in deinem PATH liegt. Füge den Ordner zu deinem PATH hinzu, um `{name}` auszuführen.",
+  "cli.readFailed": "Der Zustand des Terminal-Befehls konnte nicht gelesen werden.",
+  "cli.failed": "Etwas ist schiefgelaufen.",
+  "cli.install": "Installieren",
+  "cli.remove": "Entfernen",
+  "cli.installAria": "Befehl {name} installieren",
+  "cli.removeAria": "Befehl {name} entfernen",
 } as const satisfies TranslationCatalog<typeof settingsProjectsMessages.source>;

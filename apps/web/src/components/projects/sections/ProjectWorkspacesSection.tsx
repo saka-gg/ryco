@@ -24,7 +24,7 @@ import { formatRelativeTimeLabel } from "../../../timestampFormat";
 import { useUiStateStore } from "../../../uiStateStore";
 import {
   formatSuggestionDays,
-  LIFECYCLE_SUGGESTION_COPY,
+  lifecycleSuggestionCopy,
   parseSuggestionDays,
   suggestionDayOptions,
   suggestionDaysValue,
@@ -58,6 +58,8 @@ import {
 } from "./useProjectWorkspaceInspection";
 import { errorMessage } from "~/lib/errorMessage";
 import { formatCount } from "@ryco/shared/String";
+import { settingsProjectsMessages } from "@ryco/client-runtime/i18n/messages/settingsProjects";
+import { useTranslation } from "../../../i18n";
 
 /** Approval-only suggestions for this project; nothing happens until one is chosen. */
 function WorkspaceSuggestions(props: {
@@ -321,6 +323,7 @@ function DiskUsageBreakdown(props: {
  */
 function CleanupSuggestionSettings(props: { readonly member: SidebarProjectGroupMember }) {
   const { member } = props;
+  const t = useTranslation(settingsProjectsMessages);
   const editor = useLifecycleSuggestionPolicyEditor({
     environmentId: member.environmentId,
     projectId: member.id,
@@ -330,19 +333,19 @@ function CleanupSuggestionSettings(props: { readonly member: SidebarProjectGroup
   const busy = editor.saving || policy === null || devicePolicy === null;
   const fields = ["archiveInactiveThreadsDays", "removeArchivedCheckoutsDays"] as const;
   const hint = policy
-    ? `${overridden ? "This project" : "Device setting"} · ${fields
-        .map((field) => formatSuggestionDays(policy[field]))
-        .join(" / ")}`
+    ? t(overridden ? "cleanup.hintProject" : "cleanup.hintDevice", {
+        values: fields.map((field) => formatSuggestionDays(policy[field], t)).join(" / "),
+      })
     : null;
   return (
     <Disclosure
       open={open}
       onToggle={() => setOpen((value) => !value)}
-      label="Cleanup suggestions"
+      label={t("cleanup.title")}
       hint={hint}
     >
       {fields.map((field) => {
-        const copy = LIFECYCLE_SUGGESTION_COPY[field];
+        const copy = lifecycleSuggestionCopy(field, t);
         const days = policy?.[field] ?? null;
         const deviceDays = devicePolicy?.[field] ?? null;
         return (
@@ -366,10 +369,12 @@ function CleanupSuggestionSettings(props: { readonly member: SidebarProjectGroup
                     : [
                         {
                           value: "device",
-                          label: `Device setting (${formatSuggestionDays(deviceDays)})`,
+                          label: t("cleanup.deviceOption", {
+                            days: formatSuggestionDays(deviceDays, t),
+                          }),
                         },
                       ]),
-                  ...suggestionDayOptions(days),
+                  ...suggestionDayOptions(days, t),
                 ]}
               />
             }

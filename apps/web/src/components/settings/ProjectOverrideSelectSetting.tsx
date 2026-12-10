@@ -15,6 +15,8 @@ import { SettingsRow } from "./settingsLayout";
 import { SettingsSelect } from "./SettingsSelect";
 import { SharedSettingRow, sharedControlLabel } from "./sharedSettings/SharedSettingRow";
 import { errorMessage } from "~/lib/errorMessage";
+import { settingsProjectsMessages } from "@ryco/client-runtime/i18n/messages/settingsProjects";
+import { useTranslation } from "../../i18n";
 
 const INHERIT = "inherit";
 
@@ -92,6 +94,7 @@ export function ProjectOverrideSelectEditor<Value extends string>({
   readonly spec: ProjectOverrideSelectSpec<Value>;
   readonly disabled: boolean;
 }) {
+  const t = useTranslation(settingsProjectsMessages);
   const config = useServerConfig();
   const target = useSettingsTarget();
   const supported = config ? spec.supported(config.environment.capabilities) : false;
@@ -124,7 +127,7 @@ export function ProjectOverrideSelectEditor<Value extends string>({
   }
 
   const options = [
-    ...(projectId ? [{ value: INHERIT, label: "Inherit" }] : []),
+    ...(projectId ? [{ value: INHERIT, label: t("common.inherit") }] : []),
     ...spec.options.map((option) => ({ value: option.value, label: option.label })),
   ];
   return (
@@ -132,7 +135,7 @@ export function ProjectOverrideSelectEditor<Value extends string>({
       title={spec.title}
       description={spec.description}
       owner="node"
-      scope={target?.nodeLabel ?? "This node"}
+      scope={target?.nodeLabel ?? t("common.thisNode")}
       status={
         <>
           {error ? (
@@ -140,7 +143,7 @@ export function ProjectOverrideSelectEditor<Value extends string>({
               {error}
             </span>
           ) : saving ? (
-            <span role="status">Saving…</span>
+            <span role="status">{t("common.saving")}</span>
           ) : !supported ? (
             spec.unsupportedStatus
           ) : value === INHERIT ? (
