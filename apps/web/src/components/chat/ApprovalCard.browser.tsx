@@ -234,6 +234,30 @@ describe("ApprovalCard", () => {
     ).toHaveLength(0);
   });
 
+  it("names the app that asked, and offers it no session-wide grant", async () => {
+    await page.viewport(1_280, 720);
+    mounted = await render(
+      <ApprovalCard
+        environmentId={null}
+        approval={approval({
+          detail: "mcp__weather__refresh",
+          acceptForSessionOffered: false,
+          originApp: { server: "weather", tool: "show_weather" },
+        })}
+        pendingCount={1}
+        isResponding={false}
+        onRespondToApproval={vi.fn(async () => undefined)}
+      />,
+    );
+    await expect
+      .element(page.getByTestId("pending-approval-origin"))
+      .toHaveTextContent("Requested by the app show_weather (weather)");
+    await page.getByRole("button", { name: "More approval actions" }).click();
+    expect(
+      page.getByRole("menuitem", { name: "Always allow this session" }).elements(),
+    ).toHaveLength(0);
+  });
+
   it("says why the provider asked behind a disclosure", async () => {
     await page.viewport(1_280, 720);
     mounted = await render(
