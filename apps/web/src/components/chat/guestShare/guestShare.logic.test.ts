@@ -10,13 +10,12 @@ import { describe, expect, it } from "vitest";
 
 import { formatExpiresInLabel } from "~/timestampFormat";
 
+import { guestShareBannerTitle, summarizeGuestShares } from "./guestShare.logic";
 import {
   GUEST_SHARE_TTL_OPTIONS,
-  guestShareBannerTitle,
   guestShareLink,
   guestShareLinkDetail,
-  summarizeGuestShares,
-} from "./guestShare.logic";
+} from "./guestShareDialog.logic";
 
 const THREAD = ThreadId.make("thread-1");
 

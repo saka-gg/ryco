@@ -25,7 +25,11 @@ import {
 import { Input } from "../../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { toastManager } from "../../ui/toast";
-import { GUEST_SHARE_TTL_OPTIONS, guestShareLink, guestShareLinkDetail } from "./guestShare.logic";
+import {
+  GUEST_SHARE_TTL_OPTIONS,
+  guestShareLink,
+  guestShareLinkDetail,
+} from "./guestShareDialog.logic";
 import type { GuestShareStateResult } from "./useGuestShareState";
 
 /** Runs one owner action, marking it busy and toasting a failure. */
