@@ -1,3 +1,4 @@
+import { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
 import { TriangleAlertIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
@@ -19,6 +20,8 @@ import {
   unlinkDesktopMachineDirectAccess,
 } from "../../platform/desktopHubLinkedDirectAccess";
 import { useSavedEnvironmentRegistryStore } from "../../environments/runtime";
+import { useTranslation } from "../../i18n";
+import { useLocaleFormatters } from "../../i18n/formatters";
 import {
   retainDesktopWorkspaceInteractiveScope,
   retainDesktopWorkspaceProviderScope,
@@ -94,18 +97,10 @@ type HubSnapshot = {
   readonly readAt: number;
 };
 
-const ACTION_LABELS: Record<Exclude<HubAction, "none">, string> = {
-  enable: "Enable",
-  disable: "Turn off",
-  enroll: "Start enrollment",
-  "cancel-enrollment": "Cancel",
-  "open-hub": "Open Hub",
-  retry: "Retry now",
-  leave: "Leave this Hub",
-  restart: "Restart Ryco",
-};
-
 const VERIFICATION_METADATA_BOOTSTRAP_MS = 10_000;
+
+/** A product name every language keeps. */
+const GITHUB = "GitHub";
 
 function readIntentStorage(): Storage | null {
   try {
@@ -120,6 +115,8 @@ export function HubSection({
 }: {
   readonly desktopBridge: typeof window.desktopBridge;
 }) {
+  const t = useTranslation(settingsAccountMessages);
+  const formatters = useLocaleFormatters();
   const nowMs = useRelativeTimeTick(1_000);
   const desktopWorkspace = useDesktopWorkspaceState();
   const [snapshot, setSnapshot] = useState<HubSnapshot | null>(null);
@@ -133,7 +130,7 @@ export function HubSection({
       .join("\n"),
   );
   const trust = (machine: (typeof desktopWorkspace.machines)[number]) =>
-    desktopWorkspaceMachineTrustPresentation({
+    desktopWorkspaceMachineTrustPresentation(t, {
       nativeTrust: machine.nativeTrust,
       online: machine.online,
       connected: machine.connectionState === "connected",
@@ -212,9 +209,9 @@ export function HubSection({
       // Keep the last good snapshot, but stop calling it current. See the
       // staleness note below. Never let a dead control plane keep rendering
       // "Connected".
-      setError(errorMessage(cause, "Unable to read Hub status."));
+      setError(errorMessage(cause, t("error.readStatus")));
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     const poller = createVisibilityAwarePoller({
@@ -256,9 +253,9 @@ export function HubSection({
       })
       .catch((cause: unknown) => {
         if (!mountedRef.current) return;
-        setConfigError(errorMessage(cause, "Unable to read Hub launch configuration."));
+        setConfigError(errorMessage(cause, t("error.readConfig")));
       });
-  }, [desktopBridge]);
+  }, [desktopBridge, t]);
 
   useEffect(
     () => () => {
@@ -280,9 +277,9 @@ export function HubSection({
       .catch(() => {
         if (!mountedRef.current) return;
         setHostedIdentity({ status: "unavailable" });
-        setHostedIdentityError("Unable to read the native account setup state.");
+        setHostedIdentityError(t("error.readIdentity"));
       });
-  }, [desktopBridge]);
+  }, [desktopBridge, t]);
 
   const runHostedIdentityAction = useCallback(
     async (action: "connect" | "disconnect") => {
@@ -308,15 +305,13 @@ export function HubSection({
         if (!mountedRef.current) return;
         setHostedIdentity({ status: "unavailable" });
         setHostedIdentityError(
-          action === "connect"
-            ? "Automatic secure setup did not finish. Retry when the Hub is reachable."
-            : "Unable to clear the native account session.",
+          action === "connect" ? t("error.secureSetup") : t("error.clearSession"),
         );
       } finally {
         if (mountedRef.current) setHostedIdentityPending(false);
       }
     },
-    [desktopBridge, guardRelaunch],
+    [desktopBridge, guardRelaunch, t],
   );
 
   const refreshDesktopWorkspace = useCallback(async () => {
@@ -325,9 +320,9 @@ export function HubSection({
     try {
       await desktopBridge.refreshDesktopWorkspaceCatalog();
     } catch {
-      setWorkspaceError("Unable to refresh this account's machine directory.");
+      setWorkspaceError(t("error.refreshMachines"));
     }
-  }, [desktopBridge]);
+  }, [desktopBridge, t]);
 
   useEffect(() => {
     if (hostedIdentity?.status === "ready") void refreshDesktopWorkspace();
@@ -377,11 +372,9 @@ export function HubSection({
       setVerificationTarget(null);
       setVerificationPayload("");
     } catch {
-      setWorkspaceError(
-        "That approval code does not match this Desktop client, machine, account, or current node security state.",
-      );
+      setWorkspaceError(t("error.approvalMismatch"));
     }
-  }, [desktopBridge, verificationPayload, verificationTarget]);
+  }, [desktopBridge, t, verificationPayload, verificationTarget]);
 
   const beginDesktopMachineVerification = useCallback(
     async (input: { readonly nodeId: string; readonly environmentId: string }) => {
@@ -400,12 +393,10 @@ export function HubSection({
         setVerificationTarget({ ...input, handle: prepared.handle });
         setVerificationPayload("");
       } catch {
-        setWorkspaceError(
-          "Unable to introduce this Desktop client to that machine. Confirm it is online and retry.",
-        );
+        setWorkspaceError(t("error.introduce"));
       }
     },
-    [desktopBridge, verificationTarget],
+    [desktopBridge, t, verificationTarget],
   );
 
   const runHostedGitHubAction = useCallback(
@@ -429,24 +420,24 @@ export function HubSection({
           setHostedGitHubTotpCode("");
           setHostedGitHubDisconnectOpen(false);
           if (result.outcome === "last-primary-credential") {
-            setHostedGitHubError("Add another primary sign-in method before disconnecting GitHub.");
+            setHostedGitHubError(t("error.githubLastMethod"));
           } else if (result.outcome === "unavailable") {
-            setHostedGitHubError("GitHub account access is temporarily unavailable.");
+            setHostedGitHubError(t("error.githubUnavailable"));
           }
         }
       } catch {
         if (mountedRef.current) {
-          setHostedGitHubError("GitHub account access is temporarily unavailable.");
+          setHostedGitHubError(t("error.githubUnavailable"));
         }
       } finally {
         if (mountedRef.current) setHostedGitHubPending(false);
       }
     },
-    [desktopBridge],
+    [desktopBridge, t],
   );
 
   const presentation =
-    snapshot === null ? null : presentHubStatus(snapshot.status, snapshot.identity, nowMs);
+    snapshot === null ? null : presentHubStatus(t, snapshot.status, snapshot.identity, nowMs);
   const setup = presentHubSetup({
     config,
     bridgeOffersAccountSetup:
@@ -477,9 +468,7 @@ export function HubSection({
               await desktopBridge
                 .setHubLaunchConfig({ enabled: true, applyOnNextLaunch: true })
                 .catch(() => {
-                  throw new Error(
-                    "Ryco couldn't save the Hub connection setting, so enrollment didn't start.",
-                  );
+                  throw new Error(t("error.enableFailed"));
                 });
               if (mountedRef.current) {
                 setConfig((current) => (current === null ? null : { ...current, enabled: true }));
@@ -517,7 +506,7 @@ export function HubSection({
           }
           case "restart": {
             const restartApp = desktopBridge?.restartApp;
-            if (!restartApp) throw new Error("Desktop restart is unavailable.");
+            if (!restartApp) throw new Error(t("error.restartUnavailable"));
             await guardRelaunch(savedChangeRelaunch(restartApp));
             return;
           }
@@ -535,12 +524,12 @@ export function HubSection({
         await refreshCurrent();
       } catch (cause) {
         if (!mountedRef.current) return;
-        setError(errorMessage(cause, "That didn't work."));
+        setError(errorMessage(cause, t("error.generic")));
       } finally {
         if (mountedRef.current) setPendingAction(null);
       }
     },
-    [config, desktopBridge, enrollAfterEnable, guardRelaunch, refreshCurrent, reloadConfig],
+    [config, desktopBridge, enrollAfterEnable, guardRelaunch, refreshCurrent, reloadConfig, t],
   );
 
   // Turning the connector on relaunched Ryco; finish what the operator started
@@ -572,18 +561,8 @@ export function HubSection({
       return;
     }
     setOriginSuggestion(result.suggestion ?? null);
-    setOriginError(
-      {
-        empty: "Enter a Hub address.",
-        too_long: "That address is too long.",
-        not_a_url: "That doesn't look like an address.",
-        insecure_scheme: "A Hub address must use https.",
-        has_credentials: "Remove the username and password from the address.",
-        has_path: "Use the Hub's address only, without a path.",
-        invalid: "That address can't be used.",
-      }[result.reason],
-    );
-  }, [desktopBridge, originDraft]);
+    setOriginError(t(`origin.${result.reason}`));
+  }, [desktopBridge, originDraft, t]);
 
   const saveOrigin = useCallback(
     async (origin: string) => {
@@ -595,23 +574,26 @@ export function HubSection({
         if (outcome !== "relaunched" && mountedRef.current) setPendingAction(null);
       } catch (cause) {
         if (!mountedRef.current) return;
-        setError(errorMessage(cause, "Unable to save the Hub address."));
+        setError(errorMessage(cause, t("error.saveOrigin")));
         setPendingAction(null);
       }
     },
-    [desktopBridge, guardRelaunch, reloadConfig],
+    [desktopBridge, guardRelaunch, reloadConfig, t],
   );
 
-  const updateNodeNameDraft = useCallback((value: string) => {
-    setNodeNameDraft(value);
-    setNodeNameError(value.trim().length > 100 ? "Use 100 characters or fewer." : null);
-  }, []);
+  const updateNodeNameDraft = useCallback(
+    (value: string) => {
+      setNodeNameDraft(value);
+      setNodeNameError(value.trim().length > 100 ? t("error.nodeNameLength") : null);
+    },
+    [t],
+  );
 
   const saveNodeName = useCallback(async () => {
     if (!desktopBridge) return;
     const nodeName = nodeNameDraft.trim();
     if (nodeName.length > 100) {
-      setNodeNameError("Use 100 characters or fewer.");
+      setNodeNameError(t("error.nodeNameLength"));
       return;
     }
 
@@ -625,18 +607,16 @@ export function HubSection({
       if (outcome !== "relaunched" && mountedRef.current) setSavingNodeName(false);
     } catch (cause) {
       if (!mountedRef.current) return;
-      setNodeNameError(errorMessage(cause, "Unable to save the Hub node name."));
+      setNodeNameError(errorMessage(cause, t("error.saveNodeName")));
       setSavingNodeName(false);
     }
-  }, [desktopBridge, guardRelaunch, nodeNameDraft, reloadConfig]);
+  }, [desktopBridge, guardRelaunch, nodeNameDraft, reloadConfig, t]);
 
   const setFileSecretStoreFallback = useCallback(
     async (enabled: boolean) => {
       if (!desktopBridge) return;
       const confirmed = await desktopBridge.confirm(
-        enabled
-          ? "Allow permissioned-file storage when the system credential store is unavailable? Ryco will restart. Existing keys are not moved."
-          : "Stop allowing permissioned-file Hub key storage? Ryco will restart.",
+        enabled ? t("confirm.allowFileStore") : t("confirm.stopFileStore"),
       );
       if (!confirmed || !mountedRef.current) return;
       setSavingFileFallback(true);
@@ -649,11 +629,11 @@ export function HubSection({
         if (outcome !== "relaunched" && mountedRef.current) setSavingFileFallback(false);
       } catch (cause) {
         if (!mountedRef.current) return;
-        setConfigError(errorMessage(cause, "Unable to save the key storage setting."));
+        setConfigError(errorMessage(cause, t("error.saveKeyStorage")));
         setSavingFileFallback(false);
       }
     },
-    [desktopBridge, guardRelaunch, reloadConfig],
+    [desktopBridge, guardRelaunch, reloadConfig, t],
   );
 
   const openRelayGuide = useCallback(async () => {
@@ -661,13 +641,13 @@ export function HubSection({
     try {
       const guideUrl = new URL(relayArchitectureGuideUrl, window.location.href).toString();
       const opened = await desktopBridge.openExternal(guideUrl);
-      if (!opened) throw new Error("The relay guide could not be opened.");
+      if (!opened) throw new Error(t("error.guideNotOpened"));
       setConfigError(null);
     } catch (cause) {
       if (!mountedRef.current) return;
-      setConfigError(errorMessage(cause, "Unable to open the relay guide."));
+      setConfigError(errorMessage(cause, t("error.openGuide")));
     }
-  }, [desktopBridge]);
+  }, [desktopBridge, t]);
 
   if (!desktopBridge) return null;
 
@@ -691,21 +671,21 @@ export function HubSection({
           void runAction(action);
         }}
       >
-        {pendingAction === action ? "Working…" : ACTION_LABELS[action]}
+        {pendingAction === action ? t("action.working") : t(`action.${action}`)}
       </Button>
     );
 
   return (
-    <SettingsSection title="Hub">
+    <SettingsSection title={t("hub.title")}>
       <SettingsRow
-        title="Connection"
+        title={t("hub.connection")}
         description={
           automaticNativeSetupWaiting
-            ? "Connect your Ryco account below. Ryco will register this computer with this Hub automatically."
+            ? t("hub.connectAccountBelow")
             : presentation === null
-              ? "Loading…"
+              ? t("hub.loading")
               : presentation.detail === null
-                ? "Reach this computer from anywhere, including behind NAT or CGNAT, without opening a port."
+                ? t("hub.connectionDescription")
                 : presentation.detail
         }
         status={
@@ -727,17 +707,18 @@ export function HubSection({
                   aria-hidden
                 />
                 {stale
-                  ? `${presentation.headline} · last checked ${Math.round((nowMs - snapshot.readAt) / 1000)}s ago`
+                  ? t("hub.stale", {
+                      status: presentation.headline,
+                      seconds: Math.round((nowMs - snapshot.readAt) / 1000),
+                    })
                   : automaticNativeSetupWaiting
-                    ? "Ready for account setup"
+                    ? t("hub.readyForAccount")
                     : presentation.headline}
               </span>
             )}
             {error ? <span className="block text-destructive">{error}</span> : null}
             {restartRequired ? (
-              <span className="block text-warning">
-                Saved Hub settings apply after Ryco restarts.
-              </span>
+              <span className="block text-warning">{t("hub.restartRequired")}</span>
             ) : null}
           </>
         }
@@ -770,33 +751,35 @@ export function HubSection({
         <AnimatedHeight>
           {snapshot?.enrollment ? (
             <div className="pb-3.5">
-              <p className="pb-2 text-xs text-muted-foreground/80">
-                Compare every field with the Hub&apos;s approval screen before approving.
-              </p>
+              <p className="pb-2 text-xs text-muted-foreground/80">{t("enrollment.compare")}</p>
               {/* The same primitive, fields and order the approval screen uses.
                   A fingerprint that wraps differently on the two screens a
                   reviewer holds side by side is a security-review finding, so
                   `mono` owns that decision in one place rather than here. */}
               <DataList className="rounded-[min(var(--radius-lg),0.625rem)] bg-muted/40 p-3">
-                <DataListItem term="Label">{snapshot.enrollment.label}</DataListItem>
-                <DataListItem term="Platform">
+                <DataListItem term={t("enrollment.label")}>
+                  {snapshot.enrollment.label}
+                </DataListItem>
+                <DataListItem term={t("enrollment.platform")}>
                   {`${snapshot.enrollment.platformOs} · ${snapshot.enrollment.platformArch}`}
                 </DataListItem>
-                <DataListItem term="Version" mono>
+                <DataListItem term={t("enrollment.version")} mono>
                   {snapshot.enrollment.clientVersion}
                 </DataListItem>
-                <DataListItem term="Algorithm">{snapshot.enrollment.algorithm}</DataListItem>
-                <DataListItem term="Fingerprint" mono>
+                <DataListItem term={t("enrollment.algorithm")}>
+                  {snapshot.enrollment.algorithm}
+                </DataListItem>
+                <DataListItem term={t("enrollment.fingerprint")} mono>
                   {snapshot.enrollment.fingerprint}
                 </DataListItem>
-                <DataListItem term="Expires">
-                  {new Date(snapshot.enrollment.expiresAt).toLocaleString()}
+                <DataListItem term={t("enrollment.expires")}>
+                  {formatters.date(snapshot.enrollment.expiresAt, "dateTime")}
                 </DataListItem>
                 {/* Copy belongs on the device code, not the fingerprint: the
                     Hub's entry point is a device-code field, and there is
                     nowhere to paste a fingerprint. */}
                 <DataListItem
-                  term="Device code"
+                  term={t("enrollment.deviceCode")}
                   mono
                   action={
                     canCopyToClipboard ? (
@@ -805,7 +788,7 @@ export function HubSection({
                         variant="outline"
                         onClick={() => copyToClipboard(snapshot.enrollment!.deviceCode)}
                       >
-                        Copy
+                        {t("enrollment.copy")}
                       </Button>
                     ) : null
                   }
@@ -817,17 +800,15 @@ export function HubSection({
                   saved change waits on a restart; never name another Hub. */}
               <p className="pt-2 text-xs text-muted-foreground/80">
                 {config?.origin && !restartRequired
-                  ? `Approve it at ${config.origin}: open your machines, choose Enroll node, and enter the device code.`
-                  : "Approve it on your Hub: open your machines, choose Enroll node, and enter the device code."}
+                  ? t("enrollment.approveAt", { origin: config.origin })
+                  : t("enrollment.approveOnHub")}
               </p>
               <p className="pt-2 text-[11px] text-muted-foreground/70">
-                The device code only routes the request. It does not prove which machine you are
-                approving.
+                {t("enrollment.codeRoutesOnly")}
               </p>
               <p className="flex items-center gap-1.5 pt-2 text-xs text-warning">
                 <TriangleAlertIcon className="size-3.5 shrink-0" />
-                If the fingerprint on the Hub differs by even one character, deny it there and
-                cancel here.
+                {t("enrollment.fingerprintDiffers")}
               </p>
             </div>
           ) : null}
@@ -836,17 +817,17 @@ export function HubSection({
 
       {setup.showAccountRow ? (
         <SettingsRow
-          title="Ryco account"
+          title={t("account.title")}
           description={
             hostedIdentity === null
-              ? "Checking this Mac's native account setup…"
+              ? t("account.checking")
               : automaticNativeSetupWaiting && hostedIdentity.status === "ready"
-                ? "You are signed in. Finish setup to register this Mac with the Hub and verify local trust automatically."
+                ? t("account.finishDescription")
                 : hostedIdentity.status === "ready"
-                  ? "You are signed in. Ryco chooses this device's secure connection automatically; this Mac's node status is shown above."
+                  ? t("account.readyDescription")
                   : hostedIdentity.status === "signed-out"
-                    ? "Sign in in your browser. Ryco will claim this Mac's node and verify its local trust automatically."
-                    : "Automatic secure setup did not finish. Existing node and trust state are preserved while you retry."
+                    ? t("account.signedOutDescription")
+                    : t("account.failedDescription")
           }
           status={
             <>
@@ -866,11 +847,11 @@ export function HubSection({
                   />
                   {hostedIdentity.status === "ready"
                     ? automaticNativeSetupWaiting
-                      ? "Signed in · Node setup needed"
-                      : "Secure setup complete"
+                      ? t("account.status.nodeSetupNeeded")
+                      : t("account.status.complete")
                     : hostedIdentity.status === "unavailable"
-                      ? "Setup needs attention"
-                      : "Not signed in"}
+                      ? t("account.status.attention")
+                      : t("account.status.signedOut")}
                 </span>
               )}
               {hostedIdentityError ? (
@@ -886,7 +867,7 @@ export function HubSection({
                 disabled={hostedIdentityPending || !desktopBridge.connectHostedIdentity}
                 onClick={() => void runHostedIdentityAction("connect")}
               >
-                {hostedIdentityPending ? "Finishing setup…" : "Finish setup"}
+                {hostedIdentityPending ? t("account.finishing") : t("account.finish")}
               </Button>
             ) : hostedIdentity.status === "ready" ? (
               <div className="flex flex-wrap gap-2">
@@ -896,7 +877,7 @@ export function HubSection({
                     variant="outline"
                     onClick={() => window.open(accountPagesUrl, "_blank", "noopener,noreferrer")}
                   >
-                    Manage account
+                    {t("account.manage")}
                   </Button>
                 )}
                 <Button
@@ -905,7 +886,7 @@ export function HubSection({
                   disabled={hostedIdentityPending || !desktopBridge.disconnectHostedIdentity}
                   onClick={() => void runHostedIdentityAction("disconnect")}
                 >
-                  {hostedIdentityPending ? "Working…" : "Sign out"}
+                  {hostedIdentityPending ? t("action.working") : t("account.signOut")}
                 </Button>
               </div>
             ) : (
@@ -916,10 +897,10 @@ export function HubSection({
                 onClick={() => void runHostedIdentityAction("connect")}
               >
                 {hostedIdentityPending
-                  ? "Opening browser…"
+                  ? t("account.openingBrowser")
                   : hostedIdentity.status === "unavailable"
-                    ? "Retry secure setup"
-                    : "Connect account"}
+                    ? t("account.retrySetup")
+                    : t("account.connect")}
               </Button>
             )
           }
@@ -928,15 +909,18 @@ export function HubSection({
 
       {hostedIdentity?.status === "ready" && desktopBridge?.getDesktopWorkspaceState ? (
         <SettingsRow
-          title="Workspace machines"
-          description="Connect, open, and manage each machine independently. Cached lists remain read-only until connected."
+          title={t("machines.title")}
+          description={t("machines.description")}
           status={
             workspaceError ??
-            `${desktopWorkspace.machines.filter((machine) => machine.online).length} online · ${desktopWorkspace.activeConnectionCount} connected`
+            t("machines.summary", {
+              online: desktopWorkspace.machines.filter((machine) => machine.online).length,
+              connected: desktopWorkspace.activeConnectionCount,
+            })
           }
           control={
             <Button size="xs" variant="outline" onClick={() => void refreshDesktopWorkspace()}>
-              Refresh
+              {t("machines.refresh")}
             </Button>
           }
         >
@@ -965,8 +949,8 @@ export function HubSection({
                           }}
                         >
                           {presentation.verifyAction === "verify-independently"
-                            ? "Verify independently"
-                            : "Verify"}
+                            ? t("machines.verifyIndependently")
+                            : t("machines.verify")}
                         </Button>
                       ) : null}
                       {presentation.directAccessAction ? (
@@ -977,8 +961,8 @@ export function HubSection({
                           onClick={() => void addDirectAccess(machine)}
                         >
                           {linkingEnvironmentId === machine.environmentId
-                            ? "Adding direct access…"
-                            : "Add direct access"}
+                            ? t("machines.addingDirect")
+                            : t("machines.addDirect")}
                         </Button>
                       ) : null}
                       {presentation.removeDirectAccessAction ? (
@@ -991,7 +975,7 @@ export function HubSection({
                             )
                           }
                         >
-                          Remove direct access
+                          {t("machines.removeDirect")}
                         </Button>
                       ) : null}
                       {presentation.connectionActions ? (
@@ -1002,14 +986,14 @@ export function HubSection({
                               variant="outline"
                               onClick={() => openDesktopMachine(machine.environmentId)}
                             >
-                              Open
+                              {t("machines.open")}
                             </Button>
                             <Button
                               size="xs"
                               variant="ghost"
                               onClick={() => disconnectDesktopMachine(machine.environmentId)}
                             >
-                              Disconnect
+                              {t("machines.disconnect")}
                             </Button>
                           </>
                         ) : (
@@ -1018,7 +1002,7 @@ export function HubSection({
                             variant="outline"
                             onClick={() => connectDesktopMachine(machine.environmentId)}
                           >
-                            Connect
+                            {t("machines.connect")}
                           </Button>
                         )
                       ) : null}
@@ -1035,15 +1019,15 @@ export function HubSection({
               <Input
                 value={verificationPayload}
                 onChange={(event) => setVerificationPayload(event.target.value)}
-                placeholder="Paste the approval code shown by this exact node"
-                aria-label="Machine approval code"
+                placeholder={t("machines.codePlaceholder")}
+                aria-label={t("machines.codeLabel")}
               />
               <Button
                 size="sm"
                 disabled={verificationPayload.trim().length === 0}
                 onClick={() => void verifyDesktopMachine()}
               >
-                Verify
+                {t("machines.verify")}
               </Button>
               <Button
                 size="sm"
@@ -1056,7 +1040,7 @@ export function HubSection({
                   setVerificationPayload("");
                 }}
               >
-                Cancel
+                {t("action.cancel-enrollment")}
               </Button>
             </div>
           ) : null}
@@ -1067,13 +1051,11 @@ export function HubSection({
         <SettingsRow
           title={
             hostedIdentity.github.identity
-              ? `GitHub · @${hostedIdentity.github.identity.login}`
-              : "GitHub"
+              ? `${GITHUB} · @${hostedIdentity.github.identity.login}`
+              : GITHUB
           }
           description={
-            hostedIdentity.github.identity
-              ? "Use this GitHub identity to sign in to Ryco. Repository access remains separate."
-              : "Connect GitHub as another way to sign in. Ryco requests no repository access."
+            hostedIdentity.github.identity ? t("github.linkedDescription") : t("github.description")
           }
           status={
             hostedGitHubError ? (
@@ -1090,7 +1072,7 @@ export function HubSection({
                 disabled={hostedGitHubPending || !desktopBridge?.disconnectHostedGitHub}
                 onClick={() => setHostedGitHubDisconnectOpen(true)}
               >
-                {hostedGitHubPending ? "Working…" : "Disconnect"}
+                {hostedGitHubPending ? t("action.working") : t("github.disconnect")}
               </Button>
             ) : (
               <Button
@@ -1099,7 +1081,7 @@ export function HubSection({
                 disabled={hostedGitHubPending || !desktopBridge?.connectHostedGitHub}
                 onClick={() => void runHostedGitHubAction("connect")}
               >
-                {hostedGitHubPending ? "Opening browser…" : "Connect GitHub"}
+                {hostedGitHubPending ? t("account.openingBrowser") : t("github.connect")}
               </Button>
             )
           }
@@ -1107,12 +1089,8 @@ export function HubSection({
       ) : null}
 
       <SettingsRow
-        title="Hub address"
-        description={
-          editable
-            ? "The address of the Hub you or your team operate."
-            : "Locked while this machine is enrolled. Leave this Hub to change it."
-        }
+        title={t("address.title")}
+        description={editable ? t("address.description") : t("address.locked")}
         status={
           originError ? (
             <span className="block text-destructive">
@@ -1127,7 +1105,7 @@ export function HubSection({
                     setOriginSuggestion(null);
                   }}
                 >
-                  Use {originSuggestion}
+                  {t("address.useSuggestion", { origin: originSuggestion })}
                 </button>
               ) : null}
             </span>
@@ -1138,6 +1116,7 @@ export function HubSection({
             <Input
               value={originDraft}
               disabled={!editable || pendingAction !== null}
+              // oxlint-disable-next-line ryco/no-untranslated-text -- the start of an address
               placeholder="https://…"
               className="w-64 font-mono text-xs"
               onChange={(event) => setOriginDraft(event.currentTarget.value)}
@@ -1150,7 +1129,7 @@ export function HubSection({
                 disabled={pendingAction !== null}
                 onClick={() => void saveOrigin(originDraft.trim())}
               >
-                Save and restart
+                {t("address.saveAndRestart")}
               </Button>
             ) : null}
           </>
@@ -1158,13 +1137,13 @@ export function HubSection({
       />
 
       <SettingsRow
-        title="Device name"
+        title={t("name.title")}
         description={
           editable
-            ? "Choose the name proposed on the Hub approval screen. Leave it blank for a stable automatic name."
+            ? t("name.description")
             : snapshot?.identity.enrolled === "pending"
-              ? "Locked while enrollment is pending. Cancel enrollment to change the proposed name."
-              : "After enrollment, rename the device in Device settings or its Hub details. The name is shared across your apps."
+              ? t("name.lockedPending")
+              : t("name.lockedEnrolled")
         }
         status={
           nodeNameError ? <span className="block text-destructive">{nodeNameError}</span> : null
@@ -1174,8 +1153,8 @@ export function HubSection({
             <Input
               value={nodeNameDraft}
               disabled={!editable || pendingAction !== null || savingNodeName}
-              placeholder="Automatic: machine name · node code"
-              aria-label="Hub node name"
+              placeholder={t("name.placeholder")}
+              aria-label={t("name.label")}
               className="w-64 text-xs"
               onChange={(event) => updateNodeNameDraft(event.currentTarget.value)}
             />
@@ -1186,7 +1165,7 @@ export function HubSection({
                 disabled={pendingAction !== null || savingNodeName}
                 onClick={() => void saveNodeName()}
               >
-                {savingNodeName ? "Saving…" : "Save and restart"}
+                {savingNodeName ? t("name.saving") : t("address.saveAndRestart")}
               </Button>
             ) : null}
           </>
@@ -1194,10 +1173,7 @@ export function HubSection({
       />
 
       {snapshot !== null && snapshot.status.state === "online" ? (
-        <SettingsRow
-          title="Who can connect"
-          description="Managed on the Hub, not here. Sessions arriving through the Hub carry a role: viewer reads, operator edits files and runs terminals, owner also changes credentials and server policy."
-        />
+        <SettingsRow title={t("access.title")} description={t("access.description")} />
       ) : null}
 
       <HubAdvancedOptions
@@ -1216,18 +1192,20 @@ export function HubSection({
       <AlertDialog open={leaveOpen} onOpenChange={setLeaveOpen}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Leave this Hub?</AlertDialogTitle>
+            <AlertDialogTitle>{t("leave.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              This erases this machine&apos;s Hub key. You can enrol again afterwards, but it will
-              join as a new machine and needs a new approval.
+              {t("leave.description")}
               <br />
               <br />
-              It does <strong>not</strong> revoke anything on the Hub. The old entry stays there
-              until an owner removes it.
+              {t.rich("leave.notRevoked", {
+                not: <strong key="not">{t("leave.not")}</strong>,
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Keep it</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("leave.keep")}
+            </AlertDialogClose>
             <Button
               variant="destructive"
               disabled={pendingAction !== null}
@@ -1236,7 +1214,7 @@ export function HubSection({
                 void runAction("leave");
               }}
             >
-              Erase this machine&apos;s key
+              {t("leave.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -1245,20 +1223,19 @@ export function HubSection({
       <AlertDialog open={hostedGitHubDisconnectOpen} onOpenChange={setHostedGitHubDisconnectOpen}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Disconnect GitHub?</AlertDialogTitle>
-            <AlertDialogDescription>
-              GitHub stops working as a Ryco sign-in method. Ryco refuses this change when it is
-              your only primary sign-in method. Repository access is separate.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("github.disconnectTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("github.disconnectDescription")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("dialog.cancel")}
+            </AlertDialogClose>
             <Button
               variant="destructive"
               disabled={hostedGitHubPending}
               onClick={() => void runHostedGitHubAction("disconnect")}
             >
-              Disconnect GitHub
+              {t("github.disconnectConfirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -1278,15 +1255,12 @@ export function HubSection({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirm this account change</AlertDialogTitle>
-            <AlertDialogDescription>
-              Enter a current code from your authenticator app. The pending GitHub authorization is
-              reused; Ryco does not reopen the browser.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("stepUp.title")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("stepUp.description")}</AlertDialogDescription>
           </AlertDialogHeader>
           <div className="px-6 pb-4">
             <Input
-              aria-label="Authenticator code"
+              aria-label={t("stepUp.codeLabel")}
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={16}
@@ -1297,7 +1271,9 @@ export function HubSection({
             />
           </div>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("dialog.cancel")}
+            </AlertDialogClose>
             <Button
               disabled={hostedGitHubPending || hostedGitHubTotpCode.length < 6}
               onClick={() => {
@@ -1306,7 +1282,7 @@ export function HubSection({
                 }
               }}
             >
-              Confirm
+              {t("stepUp.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
