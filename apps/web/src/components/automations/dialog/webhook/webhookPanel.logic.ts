@@ -8,25 +8,14 @@
 import type { AutomationHookRequestOutcome, AutomationHookView } from "@ryco/contracts";
 import { isLoopbackHostname } from "@ryco/shared/loopbackHost";
 
-/** The address a sender reaches this machine at, when the app knows none it can use. */
-export const DIRECT_ORIGIN_PLACEHOLDER = "<this machine's address>";
-
-const OUTCOME_WORDS: Readonly<Record<AutomationHookRequestOutcome, string>> = {
-  started: "started a run",
-  "awaiting-approval": "waiting for approval",
-  duplicate: "duplicate, nothing new ran",
-  ping: "GitHub ping",
-  unauthorized: "refused: bad signature",
-  "not-accepting": "refused: paused",
-  "rate-limited": "refused: rate limited",
-  busy: "refused for now: a run was still waiting or starting",
-  "too-large": "refused: too large",
-  failed: "failed",
-};
+import type { AutomationsTranslator } from "../../scheduleWords";
 
 /** What the node did with a request, in words ("started a run", "refused: bad signature"). */
-export function hookOutcomeWords(outcome: AutomationHookRequestOutcome): string {
-  return OUTCOME_WORDS[outcome];
+export function hookOutcomeWords(
+  outcome: AutomationHookRequestOutcome,
+  t: AutomationsTranslator,
+): string {
+  return t(`webhook.outcome.${outcome}`);
 }
 
 /** Whether the outcome is a refusal or a failure (said in the error tone). */
@@ -42,8 +31,8 @@ export function hookOutcomeRefused(outcome: AutomationHookRequestOutcome): boole
 }
 
 /** How a request came: "through the Hub" or "directly". */
-export function hookViaWords(via: "cloud" | "direct"): string {
-  return via === "cloud" ? "through the Hub" : "directly";
+export function hookViaWords(via: "cloud" | "direct", t: AutomationsTranslator): string {
+  return via === "cloud" ? t("webhook.via.cloud") : t("webhook.via.direct");
 }
 
 /**
@@ -58,6 +47,7 @@ export interface HookCloudRow {
 
 export function hookCloudRow(
   view: Pick<AutomationHookView, "cloudUrl" | "cloudState">,
+  t: AutomationsTranslator,
 ): HookCloudRow | null {
   switch (view.cloudState) {
     case "none":
@@ -65,16 +55,14 @@ export function hookCloudRow(
     case "unsupported":
       return {
         url: null,
-        note: "The Cloud URL isn't available yet: this Hub doesn't support webhooks.",
+        note: t("webhook.cloud.unsupported"),
       };
     case "registered":
       return view.cloudUrl ? { url: view.cloudUrl, note: null } : null;
     case "pending":
-      return view.cloudUrl ? { url: view.cloudUrl, note: "Registering with the Hub…" } : null;
+      return view.cloudUrl ? { url: view.cloudUrl, note: t("webhook.cloud.pending") } : null;
     case "paused":
-      return view.cloudUrl
-        ? { url: view.cloudUrl, note: "Paused: the Hub refuses requests until you resume it." }
-        : null;
+      return view.cloudUrl ? { url: view.cloudUrl, note: t("webhook.cloud.paused") } : null;
   }
 }
 
@@ -98,7 +86,11 @@ export interface HookDirectUrl {
   readonly hint: string | null;
 }
 
-export function hookDirectUrl(origin: string | null, directPath: string): HookDirectUrl {
+export function hookDirectUrl(
+  origin: string | null,
+  directPath: string,
+  t: AutomationsTranslator,
+): HookDirectUrl {
   let parsed: URL | null = null;
   if (origin) {
     try {
@@ -110,17 +102,15 @@ export function hookDirectUrl(origin: string | null, directPath: string): HookDi
   if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
     return {
       url: null,
-      display: `${DIRECT_ORIGIN_PLACEHOLDER}${directPath}`,
-      hint: "Put the address senders reach this machine at in front: its name on your network or its Tailscale address.",
+      display: `${t("webhook.direct.placeholder")}${directPath}`,
+      hint: t("webhook.direct.unknownHint"),
     };
   }
   const url = `${parsed.origin}${directPath}`;
   return {
     url,
     display: url,
-    hint: isLoopbackHost(parsed.hostname)
-      ? "This address works only on this machine. Other senders use its name on your network or its Tailscale address instead."
-      : null,
+    hint: isLoopbackHost(parsed.hostname) ? t("webhook.direct.loopbackHint") : null,
   };
 }
 
@@ -178,14 +168,22 @@ export interface HookGithubField {
   readonly copy: "value" | "secret" | null;
 }
 
-export function hookGithubFields(url: string): readonly HookGithubField[] {
+/** GitHub's own (English) field names, so they match its form. */
+export function hookGithubFields(
+  url: string,
+  t: AutomationsTranslator,
+): readonly HookGithubField[] {
   return [
+    // oxlint-disable-next-line ryco/no-untranslated-text -- GitHub's English field name
     { label: "Payload URL", value: url, copy: "value" },
+    // oxlint-disable-next-line ryco/no-untranslated-text -- GitHub's English field name
     { label: "Content type", value: "application/json", copy: "value" },
-    { label: "Secret", value: "This webhook's secret", copy: "secret" },
+    // oxlint-disable-next-line ryco/no-untranslated-text -- GitHub's English field name
+    { label: "Secret", value: t("webhook.github.secretValue"), copy: "secret" },
     {
+      // oxlint-disable-next-line ryco/no-untranslated-text -- GitHub's English field name
       label: "Events",
-      value: "Just the push event, or the events you choose",
+      value: t("webhook.github.eventsValue"),
       copy: null,
     },
   ];
