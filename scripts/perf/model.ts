@@ -680,7 +680,12 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       // filter and rules, project pin and archive, the low memory and disk warning, the
       // translated sidebar chrome and its English catalog, the Issues destination, and the
       // Issues and Tasks link rules that left boot.
-      maxGzipBytes: 442 * KIB,
+      // 442.5 KiB on 2026-12-10 (441.8 → 442.4 KiB, 109 files): the usage fallback's decision
+      // left boot for a chunk loaded on first use, so boot's exports were renumbered and every
+      // name the shell imports from boot got a new minified alias. Per-source raw bytes are
+      // unchanged (within 36 bytes); the growth is gzip losing matches over the renamed
+      // identifiers, plus the 145-byte usage-limit reset formatter both chunks share.
+      maxGzipBytes: 442.5 * KIB,
       maxFiles: 115,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,

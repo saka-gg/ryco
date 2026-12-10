@@ -6,8 +6,10 @@ import {
   GIT_REF_NAME_PATTERN,
   type ChatFolderCleanupAfterDays,
   type GitWritingStyle,
+  type NewThreadProviderFallbackMode,
   type ResponseStreamingMode,
 } from "@ryco/contracts/settings";
+import { NEW_THREAD_PROVIDER_FALLBACK_OPTIONS } from "@ryco/client-runtime/state/settings/usageFallbackSettings";
 import { ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../../components/AppText";
@@ -15,6 +17,7 @@ import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
 import { SettingsSwitchRow } from "../components/SettingsSwitchRow";
 import { ChoiceSettingRow, TextSettingRow } from "./MachineSettingRows";
+import { UsageFallbackProviderRows } from "./UsageFallbackProviderRows";
 import { useMachineSettings } from "./useMachineSettings";
 
 type SettingsMachineWorkRouteScreenProps = StaticScreenProps<{ readonly environmentId: string }>;
@@ -275,13 +278,33 @@ export function SettingsMachineWorkRouteScreen(props: SettingsMachineWorkRouteSc
             />
             <SettingsSwitchRow
               label="New threads skip limited accounts"
-              detail="Opens a new thread on another account or provider when its default model is out of usage."
+              detail="Opens a new thread on another account of the same provider when its default model is out of usage."
               value={settings.newThreadsAvoidLimitedAccounts}
               disabled={off}
               onValueChange={(value) =>
                 void machine.writeShared("newThreadsAvoidLimitedAccounts", value)
               }
             />
+          </>
+        ) : null}
+        {capabilities?.usageLimitProviderFallback === true ? (
+          <>
+            <ChoiceSettingRow<NewThreadProviderFallbackMode>
+              label="Other providers for new threads"
+              detail="When no other account of the provider has usage left. Running threads, automations and Agent Control threads keep their provider."
+              value={settings.newThreadsProviderFallback}
+              options={NEW_THREAD_PROVIDER_FALLBACK_OPTIONS}
+              disabled={off}
+              onPick={(mode) => void machine.writeShared("newThreadsProviderFallback", mode)}
+            />
+            {settings.newThreadsProviderFallback !== "off" && machine.config ? (
+              <UsageFallbackProviderRows
+                providers={machine.config.providers}
+                value={settings.usageFallbackProviders}
+                disabled={off}
+                onChange={(value) => void machine.write({ usageFallbackProviders: value })}
+              />
+            ) : null}
           </>
         ) : null}
         {capabilities?.usagePriceOverrides === true ? (

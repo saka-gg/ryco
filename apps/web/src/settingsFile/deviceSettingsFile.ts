@@ -50,6 +50,7 @@ export const DEVICE_SETTINGS_FILE_SCOPE = {
   snoozeLimitedThreads: true,
   handOffLimitedThreads: true,
   newThreadsAvoidLimitedAccounts: true,
+  newThreadsProviderFallback: true,
   promptSuggestions: true,
   threadTitleMaxWords: true,
   storageRetention: true,

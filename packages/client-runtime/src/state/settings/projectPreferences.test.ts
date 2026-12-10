@@ -18,7 +18,6 @@ import {
   initialDraftModelSelection,
   readEffectiveProjectPreferences,
   resolveNewDraftModelSelection,
-  resolveNewDraftUsageFallback,
   type StickyModelSelectionState,
 } from "./projectPreferences.ts";
 import { createComposerDraftStore, DraftId } from "../composer/draftStore.ts";
@@ -362,117 +361,6 @@ describe("new draft model selection", () => {
         sticky: sticky(),
         providers: [provider(codex, "codex", signedOut), provider(cursor, "cursor")],
       }),
-    ).toBeNull();
-  });
-});
-
-describe("resolveNewDraftUsageFallback", () => {
-  const NOW_MS = Date.parse("2026-10-04T10:00:00.000Z");
-  const resetAt = "2026-10-04T12:00:00.000Z";
-  const full = { primary: { usedPercent: 100, resetsAt: Date.parse(resetAt) / 1000 } };
-  const snapshot = (
-    instanceId: string,
-    driver: string,
-    overrides: Partial<ServerProvider> = {},
-  ): ServerProvider =>
-    ({
-      instanceId: ProviderInstanceId.make(instanceId),
-      driver: ProviderDriverKind.make(driver),
-      enabled: true,
-      installed: true,
-      status: "ready",
-      availability: "available",
-      auth: { status: "authenticated" },
-      models: [
-        { slug: "claude-sonnet-4-5", name: "Sonnet", isCustom: false, capabilities: null },
-        { slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: null },
-      ],
-      ...overrides,
-    }) as ServerProvider;
-  const defaultSelection: ModelSelection = {
-    instanceId: ProviderInstanceId.make("claudeAgent"),
-    model: "claude-sonnet-4-5",
-    options: [],
-  };
-  const noSticky: StickyModelSelectionState = {
-    stickyActiveProvider: null,
-    stickyModelSelectionByProvider: {},
-  };
-  const resolve = (
-    providers: ReadonlyArray<ServerProvider>,
-    options: {
-      readonly enabled?: boolean;
-      readonly explicit?: ModelSelection;
-      readonly sticky?: StickyModelSelectionState;
-    } = {},
-  ) =>
-    resolveNewDraftUsageFallback({
-      selection: defaultSelection,
-      explicit: options.explicit,
-      sticky: options.sticky ?? noSticky,
-      providers,
-      enabled: options.enabled ?? true,
-      nowMs: NOW_MS,
-    });
-
-  it("keeps a default whose account has usage, an explicit choice, and the opt-out", () => {
-    const providers = [snapshot("claudeAgent", "claudeAgent"), snapshot("codex", "codex")];
-    expect(resolve(providers)).toBeNull();
-    const limited = [
-      snapshot("claudeAgent", "claudeAgent", { rateLimits: full }),
-      snapshot("codex", "codex"),
-    ];
-    expect(resolve(limited, { explicit: defaultSelection })).toBeNull();
-    expect(resolve(limited, { enabled: false })).toBeNull();
-  });
-
-  it("prefers the same model on another account of the same provider", () => {
-    expect(
-      resolve([
-        snapshot("claudeAgent", "claudeAgent", { rateLimits: full }),
-        snapshot("codex", "codex"),
-        snapshot("claude-work", "claudeAgent"),
-      ]),
-    ).toEqual({
-      from: defaultSelection,
-      to: { ...defaultSelection, instanceId: "claude-work" },
-      kind: "account",
-      resetAt,
-    });
-  });
-
-  it("falls back to the last-used, then the first ready provider with usage left", () => {
-    const providers = [
-      snapshot("claudeAgent", "claudeAgent", { rateLimits: full }),
-      snapshot("codex-full", "codex", { rateLimits: full }),
-      snapshot("codex", "codex", {
-        models: [{ slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: null }],
-      }),
-      snapshot("opencode", "opencode"),
-    ];
-    expect(resolve(providers)?.to).toEqual({
-      instanceId: "codex",
-      model: "gpt-5.4",
-      options: [],
-    });
-    const lastUsed = {
-      instanceId: ProviderInstanceId.make("opencode"),
-      model: "gpt-5.4",
-      options: [],
-    };
-    expect(
-      resolve(providers, {
-        sticky: {
-          stickyActiveProvider: lastUsed.instanceId,
-          stickyModelSelectionByProvider: { [lastUsed.instanceId]: lastUsed },
-        },
-      }),
-    ).toMatchObject({ to: lastUsed, kind: "provider" });
-    expect(
-      resolve([
-        snapshot("claudeAgent", "claudeAgent", { rateLimits: full }),
-        snapshot("codex", "codex", { rateLimits: full }),
-      ]),
     ).toBeNull();
   });
 });

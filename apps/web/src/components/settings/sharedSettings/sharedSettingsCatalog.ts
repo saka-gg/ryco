@@ -1,3 +1,4 @@
+import { newThreadProviderFallbackLabel } from "@ryco/client-runtime/state/settings/usageFallbackSettings";
 import type { ServerSettings } from "@ryco/contracts/settings";
 import { GIT_WRITING_STYLE_OPTIONS } from "@ryco/shared/gitWritingStyle";
 import { projectPreferenceValueLabel } from "@ryco/shared/projectPreferences";
@@ -88,6 +89,11 @@ export const SHARED_SETTING_DISPLAY: {
     section: "usage",
     title: "New threads skip accounts out of usage",
     format: onOff,
+  },
+  newThreadsProviderFallback: {
+    section: "usage",
+    title: "Other providers for new threads",
+    format: newThreadProviderFallbackLabel,
   },
   promptSuggestions: { section: "chat", title: "Suggest next prompt", format: onOff },
   threadTitleMaxWords: {

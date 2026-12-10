@@ -62,3 +62,21 @@ export function isProviderDefinitelyUnusable(
 export function isProviderReady(provider: ProviderReadinessFields): boolean {
   return provider.status === "ready" && !isProviderKnownUnusable(provider);
 }
+
+/**
+ * Whether Ryco's sessions of this driver receive Agent Control's private tools when it is on: the
+ * drivers the node's audited support matrix (`AGENT_CONTROL_PROVIDER_SUPPORT`) marks supported.
+ * A server test keeps the two in step.
+ */
+export function providerSessionsReceiveAgentControl(driver: ProviderDriverKind | string): boolean {
+  switch (driver) {
+    case "codex":
+    case "claudeAgent":
+    case "cursor":
+    case "devin":
+    case "copilot":
+      return true;
+    default:
+      return false;
+  }
+}

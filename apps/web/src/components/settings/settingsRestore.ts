@@ -27,6 +27,8 @@ const RESTORABLE_SETTINGS = {
   snoozeLimitedThreads: "Snooze limited threads",
   handOffLimitedThreads: "Switch accounts when a thread hits a limit",
   newThreadsAvoidLimitedAccounts: "New threads skip accounts out of usage",
+  newThreadsProviderFallback: "Other providers for new threads",
+  usageFallbackProviders: "Fallback provider order",
   promptSuggestions: "Suggest next prompt",
   threadTitleMaxWords: "Generated title length",
   statisticsOutsideSessions: "Count sessions outside Ryco",
