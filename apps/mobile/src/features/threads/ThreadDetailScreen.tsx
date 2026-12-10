@@ -120,6 +120,8 @@ import {
   type ProposedPlan,
 } from "@ryco/client-runtime/state/threads";
 import { isChatProject } from "@ryco/shared/projectKind";
+import { CONTINUE_ELSEWHERE_COPY } from "@ryco/client-runtime/state/threads/continueElsewhere";
+import { continueElsewhereBlockedReason } from "@ryco/client-runtime/state/threads/continueElsewhereView";
 import { listThreadLifecycleActions } from "@ryco/client-runtime/state/lifecycle";
 import { goBackOrHome } from "../../navigation/goBackOrHome";
 import { ThreadUsageLimitBanner } from "./ThreadUsageLimitBanner";
@@ -311,6 +313,7 @@ import {
 } from "./threadHeaderNativeMenu";
 import { ThreadHeaderMenuButton } from "./ThreadHeaderMenuButton";
 import { ThreadRenameSheet } from "./ThreadRenameSheet";
+import { registerComposerTextReader, takeHandedOffComposerText } from "./composerDraftHandoff";
 import { useTerminalHeaderActivity } from "../terminal/useTerminalHeaderActivity";
 import { ThreadTitlePill } from "./ThreadTitlePill";
 import { ThreadContextCard } from "./ThreadContextCard";
@@ -595,6 +598,18 @@ export function ThreadDetailScreen(props: {
     [environmentId, outboxMessages, threadId],
   );
   const outboxThreadKey = scopedThreadKey(scopeThreadRef(environmentId, threadId));
+  // The unsent text travels with a thread moved to another computer (`composerDraftHandoff`):
+  // this screen reads it out for the move, and takes the text a move handed to this thread.
+  useEffect(
+    () => registerComposerTextReader(outboxThreadKey, () => composerRef.current?.getText() ?? ""),
+    [outboxThreadKey],
+  );
+  useEffect(() => {
+    const composer = composerRef.current;
+    if (!composer) return;
+    const handed = takeHandedOffComposerText(outboxThreadKey);
+    if (handed !== null && !composer.hasText()) composer.setText(handed);
+  });
   const restoreFailedSend = useFailedSendRestore({
     threadKey: outboxThreadKey,
     composer: composerRef,
@@ -2947,6 +2962,18 @@ export function ThreadDetailScreen(props: {
         addTaskAvailable: thread !== undefined,
         findAvailable: thread !== undefined,
         promoteChatAvailable: thread !== undefined && project !== null && isChatProject(project),
+        ...(thread !== undefined
+          ? {
+              continueElsewhere: {
+                title: CONTINUE_ELSEWHERE_COPY.menuLabel,
+                blockedReason: continueElsewhereBlockedReason({
+                  project,
+                  sourceConfig: environmentServerConfig,
+                  summary: sidebarThread,
+                }),
+              },
+            }
+          : {}),
         // The live thread, not its list row: the row's session lags a Stop.
         sessionStoppable:
           thread !== undefined &&
@@ -3046,6 +3073,8 @@ export function ThreadDetailScreen(props: {
         return setArtifactsOpenFor(outboxThreadKey);
       case "turn-into-project":
         return navigation.navigate("ThreadPromoteChat", { environmentId, threadId });
+      case "continue-elsewhere":
+        return navigation.navigate("ThreadContinueElsewhere", { environmentId, threadId });
       case "add-task":
         if (thread && headerModel) {
           openTaskCapture({

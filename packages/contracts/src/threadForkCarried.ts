@@ -24,9 +24,11 @@ import {
 import { ProviderDriverKind } from "./providerInstance.ts";
 import { RuntimeMode } from "./runtimeMode.ts";
 import {
+  THREAD_FORK_ORIGIN_MAX_TASKS,
   ThreadForkBaseRef,
   ThreadForkCarriedArriveRequest,
   ThreadForkCarriedRequest,
+  ThreadForkOriginTask,
 } from "./threadFork.ts";
 import {
   THREAD_GOAL_LAST_CHECK_MAX_CHARS,
@@ -70,6 +72,17 @@ export const CarriedThreadSource = Schema.Struct({
   environmentId: EnvironmentId.check(Schema.isMaxLength(128)),
   /** The machine it moves to, as the client names it (the destination's divider). Optional. */
   targetMachineLabel: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
+  /**
+   * A move only: the source machine's Tasks that link the thread or started it, shown on the
+   * destination's divider as living on the source machine. Send it only to a node that
+   * advertises `threadForkCarriedTasks`: older nodes refuse the key.
+   */
+  tasks: Schema.optionalKey(
+    Schema.Array(ThreadForkOriginTask).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(THREAD_FORK_ORIGIN_MAX_TASKS),
+    ),
+  ),
 });
 export type CarriedThreadSource = typeof CarriedThreadSource.Type;
 

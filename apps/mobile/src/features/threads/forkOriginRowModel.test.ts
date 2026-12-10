@@ -36,6 +36,7 @@ describe("buildForkOriginRowModel", () => {
       providerLine: FORK_ORIGIN_COPY.native,
       checkoutLine: `Shares the original's checkout on main. ${FORK_ORIGIN_COPY.unchangedFiles}`,
       notices: [],
+      tasks: [],
       accessibilityLabel: forkOriginAccessibleLabel(marker()),
     });
   });
@@ -66,6 +67,48 @@ describe("buildForkOriginRowModel", () => {
     expect(model.headline).toBe("Moved from Laptop to Mac mini: “Refactor the parser”");
     expect(model.sourceThreadId).toBeNull();
     expect(model.sourceUnavailable).toBeNull();
+  });
+
+  it("names the source machine's Tasks of a moved thread, opening them only while connected", () => {
+    const laptop = EnvironmentId.make("env-laptop");
+    const moved = marker({
+      origin: {
+        kind: "other-machine",
+        machineLabel: "Laptop",
+        sourceEnvironmentId: laptop,
+        sourceThreadId: ThreadId.make("original-thread"),
+        sourceThreadTitle: "Refactor the parser",
+        targetMachineLabel: "Mac mini",
+        tasks: [
+          { taskId: "task-1", title: "Ship the parser" },
+          { taskId: "task-2", title: "Release notes" },
+        ],
+      },
+    });
+    const connected = buildForkOriginRowModel({
+      marker: moved,
+      source: "unknown",
+      originConnected: true,
+    });
+    expect(connected.tasks).toEqual([
+      {
+        taskId: "task-1",
+        text: FORK_ORIGIN_COPY.task("Ship the parser", "Laptop"),
+        open: { environmentId: laptop, taskId: "task-1" },
+        offline: null,
+      },
+      {
+        taskId: "task-2",
+        text: FORK_ORIGIN_COPY.task("Release notes", "Laptop"),
+        open: { environmentId: laptop, taskId: "task-2" },
+        offline: null,
+      },
+    ]);
+    const offline = buildForkOriginRowModel({ marker: moved, source: "unknown" });
+    expect(offline.tasks.map((task) => [task.open, task.offline])).toEqual([
+      [null, FORK_ORIGIN_COPY.taskOffline("Laptop")],
+      [null, FORK_ORIGIN_COPY.taskOffline("Laptop")],
+    ]);
   });
 
   it("claims nothing about the source before the shell snapshot arrived", () => {

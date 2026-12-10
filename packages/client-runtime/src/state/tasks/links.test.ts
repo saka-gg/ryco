@@ -1,4 +1,5 @@
 import {
+  EnvironmentId,
   ThreadId,
   type ChangeRequest,
   type SourceControlIssueSummary,
@@ -15,6 +16,7 @@ import {
   taskLinkFromSource,
   taskLinkLabel,
   taskLinkLabelIn,
+  taskThreadLinkTarget,
 } from "./links.ts";
 
 const encodes = Schema.is(LocalTaskLink);
@@ -185,5 +187,39 @@ describe("link labels and keys", () => {
       "Linked chat",
     );
     expect(taskLinkLabelIn({ kind: "branch", name: "feature/x" }, chats)).toBe("feature/x");
+  });
+});
+
+describe("taskThreadLinkTarget", () => {
+  const threadId = ThreadId.make("thread-moved");
+  const macMini = EnvironmentId.make("env-mac-mini");
+  it("opens a chat of the Task's own machine here", () => {
+    expect(taskThreadLinkTarget({ kind: "thread", threadId }, () => false)).toEqual({
+      kind: "here",
+      threadId,
+    });
+  });
+
+  it("says where a chat on another machine lives, and whether it can open now", () => {
+    const link = {
+      kind: "thread",
+      threadId,
+      environmentId: macMini,
+      machineLabel: "Mac mini",
+    } as const;
+    expect(taskThreadLinkTarget(link, (id) => id === macMini)).toEqual({
+      kind: "elsewhere",
+      environmentId: macMini,
+      threadId,
+      machineLabel: "Mac mini",
+      connected: true,
+    });
+    expect(
+      taskThreadLinkTarget({ kind: "thread", threadId, environmentId: macMini }, () => false),
+    ).toMatchObject({ kind: "elsewhere", machineLabel: "another machine", connected: false });
+  });
+
+  it("leaves every other link alone", () => {
+    expect(taskThreadLinkTarget({ kind: "branch", name: "main" }, () => true)).toBeNull();
   });
 });

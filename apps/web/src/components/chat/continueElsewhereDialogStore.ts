@@ -4,7 +4,7 @@
 // Layer: Web UI state. The dialog (`ContinueElsewhereDialog.tsx`) loads lazily
 //        on first open; entry points import only this module.
 
-import type { ScopedThreadRef, ServerConfig } from "@ryco/contracts";
+import type { ScopedThreadRef } from "@ryco/contracts";
 import { create } from "zustand";
 
 export interface ContinueElsewhereDialogState {
@@ -34,13 +34,5 @@ export function closeContinueElsewhereDialog(): void {
   useContinueElsewhereDialogStore.setState({ open: false });
 }
 
-/**
- * The thread's own machine can send a move: it exports checkouts (`projectCopy`) and records the
- * continuation (`threadForkCarriedWorkspace` comes with `thread.continuation.record`).
- */
-export function continueElsewhereSourceSupported(
-  config: Pick<ServerConfig, "environment"> | null | undefined,
-): boolean {
-  const capabilities = config?.environment.capabilities;
-  return capabilities?.projectCopy === true && capabilities?.threadForkCarriedWorkspace === true;
-}
+/** The thread's own machine can send a move (the rule every client shares). */
+export { continueElsewhereSourceSupported } from "@ryco/client-runtime/state/threads/continueElsewhereSupport";

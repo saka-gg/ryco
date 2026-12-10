@@ -28,6 +28,7 @@ import type {
   ThreadId,
 } from "@ryco/contracts";
 import { LOCAL_TASK_MAX_LINKS } from "@ryco/contracts/local-tasks";
+import { THREAD_FORK_ORIGIN_MAX_TASKS } from "@ryco/contracts/thread-fork";
 
 import { pullRequestWatchInput } from "./pullRequestWatch.ts";
 
@@ -113,6 +114,59 @@ export function movedTaskLinks(
   return task.links.length >= LOCAL_TASK_MAX_LINKS ? "full" : [...task.links, moved];
 }
 
+/** One page of a node's Tasks, as much of each as the caller reads. */
+type TaskPage<T> = { readonly tasks: ReadonlyArray<T>; readonly nextCursor: string | null };
+
+/** Every Task of a node, page by page (at most `MAX_TASK_PAGES` of 100). */
+async function* everyTask<T>(
+  listTasks: (input: LocalTaskListInput) => Promise<TaskPage<T>>,
+): AsyncGenerator<T> {
+  let afterId: string | undefined;
+  for (let page = 0; page < MAX_TASK_PAGES; page += 1) {
+    const listed = await listTasks({ limit: 100, ...(afterId !== undefined ? { afterId } : {}) });
+    yield* listed.tasks;
+    if (listed.nextCursor === null) return;
+    afterId = listed.nextCursor;
+  }
+}
+
+/** What of a Task says which threads it holds. */
+interface TaskThreads {
+  readonly links: ReadonlyArray<LocalTaskLink>;
+  readonly delegations: ReadonlyArray<{ readonly threadId: ThreadId }>;
+}
+
+/** Whether a Task links a thread of its own node, or started it. */
+function taskHasThread(task: TaskThreads, threadId: ThreadId) {
+  return (
+    task.links.some(
+      (link) =>
+        link.kind === "thread" && link.environmentId === undefined && link.threadId === threadId,
+    ) || task.delegations.some((delegation) => delegation.threadId === threadId)
+  );
+}
+
+/**
+ * The source's Tasks a moving thread belongs to (it links them, or they started it), read before
+ * the move so the moved thread's divider names them (`history.source.tasks`), newest first, at
+ * most `THREAD_FORK_ORIGIN_MAX_TASKS`.
+ */
+export async function listContinueElsewhereLinkedTasks(input: {
+  readonly listTasks: (
+    input: LocalTaskListInput,
+  ) => Promise<TaskPage<Pick<LocalTask, "taskId" | "title" | "updatedAt"> & TaskThreads>>;
+  readonly threadId: ThreadId;
+}): Promise<ReadonlyArray<{ readonly taskId: string; readonly title: string }>> {
+  const tasks: Array<Pick<LocalTask, "taskId" | "title" | "updatedAt">> = [];
+  for await (const task of everyTask(input.listTasks)) {
+    if (taskHasThread(task, input.threadId)) tasks.push(task);
+  }
+  return tasks
+    .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+    .slice(0, THREAD_FORK_ORIGIN_MAX_TASKS)
+    .map((task) => ({ taskId: task.taskId, title: task.title }));
+}
+
 const reasonOf = (error: unknown): string =>
   error instanceof Error && error.message.trim().length > 0 ? error.message : "it was refused";
 
@@ -179,36 +233,28 @@ export async function carryOverContinueElsewhere(
   // Tasks of the source that point at the thread now point at the moved one.
   if (ports.listTasks !== undefined && ports.updateTask !== undefined) {
     try {
-      let afterId: string | undefined;
-      for (let page = 0; page < MAX_TASK_PAGES; page += 1) {
-        const listed = await ports.listTasks({
-          limit: 100,
-          ...(afterId !== undefined ? { afterId } : {}),
+      for await (const task of everyTask(ports.listTasks)) {
+        const links = movedTaskLinks(task, {
+          sourceThreadId: input.source.threadId,
+          targetEnvironmentId: target.environmentId,
+          targetThreadId: result.threadId,
+          machineLabel: target.label,
         });
-        for (const task of listed.tasks) {
-          const links = movedTaskLinks(task, {
-            sourceThreadId: input.source.threadId,
-            targetEnvironmentId: target.environmentId,
-            targetThreadId: result.threadId,
-            machineLabel: target.label,
-          });
-          if (links === null) continue;
-          if (links === "full") {
-            warnings.push(
-              `The task "${task.title}" has no room for a link to the moved thread; it still links the original.`,
-            );
-            continue;
-          }
-          await ports
-            .updateTask({ taskId: task.taskId, expectedRevision: task.revision, links })
-            .catch((error: unknown) => {
-              warnings.push(
-                `The task "${task.title}" still links the original (${reasonOf(error)}).`,
-              );
-            });
+        if (links === null) continue;
+        if (links === "full") {
+          warnings.push(
+            `The task "${task.title}" has no room for a link to the moved thread; it still links the original.`,
+          );
+          continue;
         }
-        if (listed.nextCursor === null) break;
-        afterId = listed.nextCursor;
+        const updateTask = ports.updateTask;
+        await updateTask({ taskId: task.taskId, expectedRevision: task.revision, links }).catch(
+          (error: unknown) => {
+            warnings.push(
+              `The task "${task.title}" still links the original (${reasonOf(error)}).`,
+            );
+          },
+        );
       }
     } catch (error) {
       warnings.push(`Linked tasks still point at the original (${reasonOf(error)}).`);

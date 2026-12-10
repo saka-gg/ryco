@@ -1,6 +1,8 @@
 import type {
   ChangeRequest,
+  EnvironmentId,
   LocalTaskLink,
+  ThreadId,
   SourceControlIssueSummary,
   WorkItemSummary,
 } from "@ryco/contracts";
@@ -205,3 +207,40 @@ export function taskLinkLabelIn(
       : null;
   return taskLinkLabel(link, title);
 }
+
+/**
+ * Where a task's chat link leads: a chat of the task's own node, or one moved to another machine
+ * ("Continue on another computer"), which opens there when the client is connected to it and
+ * otherwise says where it lives, never a dead link. Null for links that are not chats.
+ */
+export type TaskThreadLinkTarget =
+  | { readonly kind: "here"; readonly threadId: ThreadId }
+  | {
+      readonly kind: "elsewhere";
+      readonly environmentId: EnvironmentId;
+      readonly threadId: ThreadId;
+      readonly machineLabel: string;
+      /** The client is connected to that machine now, so it can open the chat there. */
+      readonly connected: boolean;
+    };
+
+export function taskThreadLinkTarget(
+  link: LocalTaskLink,
+  isConnected: (environmentId: EnvironmentId) => boolean,
+): TaskThreadLinkTarget | null {
+  if (link.kind !== "thread") return null;
+  if (link.environmentId === undefined) return { kind: "here", threadId: link.threadId };
+  return {
+    kind: "elsewhere",
+    environmentId: link.environmentId,
+    threadId: link.threadId,
+    machineLabel: link.machineLabel ?? "another machine",
+    connected: isConnected(link.environmentId),
+  };
+}
+
+/** What a chat link to another machine says beside its label. */
+export const TASK_ELSEWHERE_COPY = {
+  open: (machine: string) => `Open on ${machine}`,
+  offline: (machine: string) => `Lives on ${machine}. Connect to it to open the chat.`,
+} as const;

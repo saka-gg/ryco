@@ -42,10 +42,14 @@ import {
   FOLLOW_UP_QUEUE_CAUSE_KEY_MAX_CHARS,
   FOLLOW_UP_QUEUE_HOLD_DETAIL_MAX_CHARS,
   FOLLOW_UP_QUEUE_MAX_CAUSE_KEYS,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "@ryco/contracts/orchestration";
 import {
   PROJECT_COPY_RELAY_MAX_ARTIFACT_BYTES,
+  PROJECT_EXPORT_SKIPPED_LFS_PREFIX,
   type ProjectExportArtifactEstimate,
+  type ProjectExportInspection,
 } from "@ryco/contracts/project-copy";
 import type { ThreadForkCarriedArriveResult } from "@ryco/contracts/thread-fork";
 import {
@@ -90,11 +94,11 @@ export const CONTINUE_ELSEWHERE_COPY = {
   targetHeading: "Machine",
   noTargets: "None of your other machines is connected.",
   travels:
-    "Moves the conversation with its attachments, the title, the model and modes, the goal, tags, queued follow-ups (held until you resume them), the draft, pin, snooze and sidebar place, linked pull requests and their watches, linked Tasks, unpushed commits, and staged and unstaged changes (each kept as it was). The new session starts in approval-required mode.",
+    "Moves the conversation with its attachments, the title, the model and modes, the goal, tags, queued follow-ups (held until you resume them), a prompt that got no reply yet (waiting for you to send it again there), the draft, pin, snooze and sidebar place, linked pull requests and their watches, linked Tasks, unpushed commits, and staged and unstaged changes (each kept as it was). The new session starts in approval-required mode.",
   stays:
     "This machine keeps the original, archived and marked as moved, with its checkout and branch.",
   notMoving:
-    "Doesn't move: the agent's own session (the new one starts from the carried conversation), tool activity and checkpoints, a prompt still waiting for its first reply, command watches, the thread's MCP server and skill switches, guest links, and servers it started.",
+    "Doesn't move: the agent's own session (the new one starts from the carried conversation), tool activity and checkpoints, command watches, the thread's MCP server and skill switches, guest links, and servers it started.",
   submit: "Move thread",
   retry: "Try again",
   cancel: "Cancel",
@@ -125,7 +129,19 @@ export const CONTINUE_ELSEWHERE_COPY = {
     noReply: "Nothing to move yet: this thread has no reply.",
     conflicts: "Resolve the merge conflicts first: they can't be carried.",
     detachedUnborn: "This checkout has no commit yet. Commit once, then move the thread.",
+    /** Changed Git LFS files can't travel uncommitted (docs/thread-forks.md#git-lfs). */
+    lfsUncommitted: (paths: string) =>
+      `Files stored with Git LFS have changes that aren't pushed: ${paths}. Their contents can't travel uncommitted. Commit and push them (a push uploads their contents), then move the thread.`,
+    lfsUnpushed: (paths: string) =>
+      `Unpushed commits change files stored with Git LFS: ${paths}. Push them first (a push uploads their contents), then move the thread.`,
+    tooManyFollowUps: (max: number) =>
+      `This thread has more queued follow-ups and unanswered prompts than a move carries (${max}). Send or remove some, then move it.`,
+    promptTooLong:
+      "A prompt that got no reply is too long to carry. Shorten or remove it, then move the thread.",
   },
+  /** The failure an unanswered prompt arrives with: it waits for Retry, never sends by itself. */
+  unansweredPrompt: (machine: string) =>
+    `Sent on ${machine}, where it got no reply. It wasn't sent here yet: retry to send it, or remove it.`,
   notMarked: (machine: string, reason: string) =>
     `The thread now continues on ${machine}, but the original here couldn't be marked as moved (${reason}). It stays usable; archive it once you are done with it.`,
   failedNothingChanged: "Nothing changed on this machine; the thread stays usable here.",
@@ -333,6 +349,14 @@ export interface StartContinueElsewhereInput {
     | undefined;
   /** Puts the target's half-made thread in Trash after its files failed to arrive. */
   readonly discardOnTarget?: ((threadId: ThreadId) => Promise<void>) | undefined;
+  /**
+   * The source's Tasks that link the thread or started it (`listContinueElsewhereLinkedTasks`),
+   * named on the moved thread's divider there. Give it only when the target advertises
+   * `threadForkCarriedTasks`; a failure moves the thread without them.
+   */
+  readonly linkedTasks?:
+    | (() => Promise<ReadonlyArray<{ readonly taskId: string; readonly title: string }>>)
+    | undefined;
   /** Dispatches on the source, behind its reviewed send readiness; rejects when refused. */
   readonly recordOnSource: (command: ThreadContinuationRecordCommand) => Promise<void>;
   readonly mintForkKey: () => ThreadForkKey;
@@ -529,6 +553,104 @@ export function continueElsewhereSizeCheck(input: {
   return bytes > PROJECT_COPY_RELAY_MAX_ARTIFACT_BYTES ? relayTooLargeMessage(bytes) : null;
 }
 
+/** The newest reply a move ends at: its turn's last finished assistant message. */
+function continueElsewhereBoundary(read: CarriedForkSourceRead) {
+  return read.messages
+    .filter((message) => message.role === "assistant" && !message.streaming && message.turnId)
+    .toSorted(byMessageOrder)
+    .at(-1);
+}
+
+const byMessageOrder = (
+  left: { readonly createdAt: string; readonly id: string },
+  right: { readonly createdAt: string; readonly id: string },
+) =>
+  left.createdAt === right.createdAt
+    ? left.id.localeCompare(right.id)
+    : left.createdAt.localeCompare(right.createdAt);
+
+/**
+ * The prompts after the newest finished reply (#item: "a prompt sent after it"): a turn that was
+ * interrupted or failed before it replied, or ended without a reply. The carried conversation
+ * ends at the reply, so they can't be messages there; each travels as a queued follow-up at the
+ * head of the queue, with the thread's model and a `start-failed` failure, so it waits for the
+ * user's Retry on the target and is never sent by itself, and never twice. The original keeps
+ * them as they were. Null when one can't be carried (too long).
+ */
+export function continueElsewhereUnansweredPrompts(input: {
+  readonly read: Pick<CarriedForkSourceRead, "messages" | "thread">;
+  readonly model: CarriedThreadHistory["model"];
+  readonly sourceLabel: string;
+  readonly now: Date;
+}): ReadonlyArray<CarriedQueuedFollowUp> | null {
+  const boundary = continueElsewhereBoundary(input.read as CarriedForkSourceRead);
+  if (boundary === undefined) return [];
+  const after = input.read.messages
+    .filter(
+      (message) =>
+        message.role === "user" && !message.streaming && byMessageOrder(message, boundary) > 0,
+    )
+    .toSorted(byMessageOrder);
+  const prompts: CarriedQueuedFollowUp[] = [];
+  for (const message of after) {
+    const attachments = carriedMessageAttachments(message.attachments);
+    if (message.text.trim().length === 0 && attachments.length === 0) continue;
+    if (message.text.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) return null;
+    prompts.push({
+      text: message.text,
+      model: input.model,
+      interactionMode: input.read.thread.interactionMode,
+      ...(input.read.thread.tokenMode !== undefined
+        ? { tokenMode: input.read.thread.tokenMode }
+        : {}),
+      attachments: attachments.slice(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS),
+      createdAt: carriedTime(message.createdAt) ?? input.now.toISOString(),
+      failure: {
+        reason: "start-failed",
+        detail: CONTINUE_ELSEWHERE_COPY.unansweredPrompt(input.sourceLabel),
+      },
+    });
+  }
+  return prompts;
+}
+
+/** "a.psd, b.bin and 3 more": the paths an inspection lists, with what it left out. */
+function listedLfsPaths(paths: ReadonlyArray<string>, count: number): string {
+  const shown = paths.slice(0, 5);
+  const more = Math.max(count, paths.length) - shown.length;
+  return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
+}
+
+/**
+ * Whether the checkout can move, from the source's export inspection (`projects.exportInspect`),
+ * asked before anything is packed or sent: the message to show, or null. Changed Git LFS files
+ * stop it (their contents can't travel; docs/thread-forks.md#git-lfs), then the Hub's cap when
+ * the move goes through it. An inspection from a node that predates `lfsChanges` passes the
+ * LFS check; the export's own refusal (`continueElsewhereWorkspace`) still stops it.
+ */
+export function continueElsewhereExportCheck(input: {
+  readonly relayed: boolean;
+  readonly inspection: Pick<ProjectExportInspection, "estimates" | "lfsChanges"> | null;
+  readonly attachmentBytes: number;
+}): string | null {
+  const lfs = input.inspection?.lfsChanges;
+  if (lfs !== undefined && (lfs.uncommittedCount > 0 || lfs.uncommittedPaths.length > 0)) {
+    return CONTINUE_ELSEWHERE_COPY.blocked.lfsUncommitted(
+      listedLfsPaths(lfs.uncommittedPaths, lfs.uncommittedCount),
+    );
+  }
+  if (lfs !== undefined && (lfs.unpushedCount > 0 || lfs.unpushedPaths.length > 0)) {
+    return CONTINUE_ELSEWHERE_COPY.blocked.lfsUnpushed(
+      listedLfsPaths(lfs.unpushedPaths, lfs.unpushedCount),
+    );
+  }
+  return continueElsewhereSizeCheck({
+    relayed: input.relayed,
+    estimates: input.inspection?.estimates ?? null,
+    attachmentBytes: input.attachmentBytes,
+  });
+}
+
 /** The carried conversation: every message up to the newest settled reply, approval-required. */
 export function buildContinueElsewhereHistory(input: {
   readonly read: CarriedForkSourceRead;
@@ -537,20 +659,34 @@ export function buildContinueElsewhereHistory(input: {
   readonly targetLabel?: string;
   readonly model: CarriedThreadHistory["model"];
   readonly state: CarriedThreadState | undefined;
+  /** The source's Tasks the thread belongs to, for a target that takes them. */
+  readonly tasks?: ReadonlyArray<{ readonly taskId: string; readonly title: string }> | undefined;
+  /** For the unanswered prompts' `createdAt` when the source's is unreadable. */
+  readonly now?: Date | undefined;
 }):
   | { readonly ok: true; readonly history: CarriedThreadHistory }
   | { readonly ok: false; readonly message: string } {
   const { read } = input;
-  const boundary = read.messages
-    .filter((message) => message.role === "assistant" && !message.streaming && message.turnId)
-    .toSorted((left, right) =>
-      left.createdAt === right.createdAt
-        ? left.id.localeCompare(right.id)
-        : left.createdAt.localeCompare(right.createdAt),
-    )
-    .at(-1);
+  const boundary = continueElsewhereBoundary(read);
   if (boundary === undefined)
     return { ok: false, message: CONTINUE_ELSEWHERE_COPY.blocked.noReply };
+  const unanswered = continueElsewhereUnansweredPrompts({
+    read,
+    model: input.model,
+    sourceLabel: input.source.label,
+    now: input.now ?? new Date(),
+  });
+  if (unanswered === null)
+    return { ok: false, message: CONTINUE_ELSEWHERE_COPY.blocked.promptTooLong };
+  const state = withUnansweredPrompts(input.state, unanswered);
+  if (state === "too-many") {
+    return {
+      ok: false,
+      message: CONTINUE_ELSEWHERE_COPY.blocked.tooManyFollowUps(
+        CARRIED_THREAD_MAX_QUEUED_FOLLOW_UPS,
+      ),
+    };
+  }
   const built = buildCarriedThreadHistory({
     messages: read.messages,
     proposedPlans: read.proposedPlans,
@@ -562,15 +698,33 @@ export function buildContinueElsewhereHistory(input: {
       threadId: input.source.threadId,
       environmentId: input.source.environmentId,
       targetMachineLabel: input.targetLabel,
+      tasks: input.tasks,
     }),
     model: input.model,
     // The brief: a moved thread starts asking before it acts (the target enforces it too).
     runtimeMode: "approval-required",
     interactionMode: read.thread.interactionMode,
     ...(read.thread.tokenMode !== undefined ? { tokenMode: read.thread.tokenMode } : {}),
-    move: { state: input.state },
+    move: { state },
   });
   return built.ok ? built : { ok: false, message: built.message };
+}
+
+/** The queue with the unanswered prompts first: they were sent before anything queued now. */
+function withUnansweredPrompts(
+  state: CarriedThreadState | undefined,
+  prompts: ReadonlyArray<CarriedQueuedFollowUp>,
+): CarriedThreadState | undefined | "too-many" {
+  if (prompts.length === 0) return state;
+  const queued = state?.followUpQueue?.entries ?? [];
+  if (prompts.length + queued.length > CARRIED_THREAD_MAX_QUEUED_FOLLOW_UPS) return "too-many";
+  return {
+    ...state,
+    followUpQueue: {
+      entries: [...prompts, ...queued] as never,
+      hold: state?.followUpQueue?.hold ?? null,
+    },
+  };
 }
 
 /** The `workspace` start for an export, or why the checkout can't travel. */
@@ -579,6 +733,15 @@ export function continueElsewhereWorkspace(
 ): WorkspaceStart | string {
   const { result, transfers } = delivery;
   if (result.workingTree.hasConflicts) return CONTINUE_ELSEWHERE_COPY.blocked.conflicts;
+  // The export leaves changed LFS files out of the patch; a move must not arrive without them.
+  const lfsLeftOut = (result.skipped ?? []).flatMap((entry) =>
+    entry.kind === "changes-patch" && entry.reason.startsWith(PROJECT_EXPORT_SKIPPED_LFS_PREFIX)
+      ? [entry.reason.slice(PROJECT_EXPORT_SKIPPED_LFS_PREFIX.length)]
+      : [],
+  );
+  if (lfsLeftOut.length > 0) {
+    return CONTINUE_ELSEWHERE_COPY.blocked.lfsUncommitted(lfsLeftOut.slice(0, 5).join(", "));
+  }
   const commit = result.repository.headOid;
   if (!result.repository.isGitRepository || commit === null) {
     return CONTINUE_ELSEWHERE_COPY.blocked.detachedUnborn;
@@ -606,6 +769,7 @@ export {
   type ContinueElsewhereCarryOverInput,
   type ContinueElsewherePullRequest,
   type ContinueElsewhereWatch,
+  listContinueElsewhereLinkedTasks,
   movedTaskLinks,
 } from "./continueElsewhereCarryOver.ts";
 
@@ -872,12 +1036,16 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
           sourceProviders,
           now: input.now(),
         });
+        const tasks = await (input.linkedTasks?.() ?? Promise.resolve([])).catch(() => []);
+        if (cancelController.signal.aborted) throw new MoveCancelled();
         const built = buildContinueElsewhereHistory({
           read,
           source,
           targetLabel: target.label,
           model,
           state,
+          tasks,
+          now: input.now(),
         });
         if (!built.ok) throw new MoveFailure(built.message, null, null);
         history = built.history;

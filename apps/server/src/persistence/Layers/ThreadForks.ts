@@ -21,6 +21,7 @@ import {
   CompareAndSetThreadForkPhaseInput,
   GetThreadForkInput,
   ListRetryableFailedThreadForksInput,
+  type ThreadForkArrivalRow,
   ThreadForkRepository,
   type ThreadForkRepositoryShape,
   UnfinishedThreadFork,
@@ -301,8 +302,28 @@ const makeThreadForkRepository = Effect.gen(function* () {
       ),
     );
 
+  const setArrival: ThreadForkRepositoryShape["setArrival"] = (input) =>
+    sql`
+      UPDATE thread_forks
+      SET arrival_json = ${input.arrivalJson}, updated_at = ${input.updatedAt}
+      WHERE fork_key = ${input.forkKey} AND phase = 'completed'
+      RETURNING fork_key
+    `.pipe(
+      Effect.map((rows) => rows.length > 0),
+      Effect.mapError(toPersistenceSqlError("ThreadForkRepository.setArrival:query")),
+    );
+
+  const listArrivals: ThreadForkRepositoryShape["listArrivals"] = () =>
+    sql<ThreadForkArrivalRow>`
+      SELECT fork_key AS "forkKey", fork_thread_id AS "forkThreadId", arrival_json AS "arrivalJson"
+      FROM thread_forks
+      WHERE arrival_json IS NOT NULL
+    `.pipe(Effect.mapError(toPersistenceSqlError("ThreadForkRepository.listArrivals:query")));
+
   return {
     insertIfAbsent,
+    setArrival,
+    listArrivals,
     getByKey,
     getStateByKey,
     compareAndSetPhase,

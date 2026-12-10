@@ -224,6 +224,21 @@ export class ThreadForkError extends Schema.TaggedError<ThreadForkError>()("Thre
   attempt: ThreadForkAttemptState,
 }) {}
 
+/** Tasks of its source machine a moved thread names at most. */
+export const THREAD_FORK_ORIGIN_MAX_TASKS = 10;
+
+/**
+ * A Task of the source machine that links a moved thread or started it ("Continue on another
+ * computer"). The Task stays on that machine: a client connected to it opens it there, any other
+ * says where it lives. Display-only, like the rest of `ThreadForkOrigin`.
+ */
+export const ThreadForkOriginTask = Schema.Struct({
+  /** The Task's id on the source node (`LocalTaskId`'s shape). */
+  taskId: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,128}$/)),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+});
+export type ThreadForkOriginTask = typeof ThreadForkOriginTask.Type;
+
 /**
  * Where a fork carried from another node came from (`threads.forkCarried`). Display-only
  * provenance the client sent: the node never looks anything up, authorizes or connects with it.
@@ -244,6 +259,16 @@ export const ThreadForkOrigin = Schema.Struct({
    * conversation-only fork, or when the client did not name it.
    */
   targetMachineLabel: Schema.optionalKey(TrimmedNonEmptyString),
+  /**
+   * A move only: the source machine's Tasks that link the thread or started it. Absent when none
+   * does, or when the moving client predates it.
+   */
+  tasks: Schema.optionalKey(
+    Schema.Array(ThreadForkOriginTask).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(THREAD_FORK_ORIGIN_MAX_TASKS),
+    ),
+  ),
 });
 export type ThreadForkOrigin = typeof ThreadForkOrigin.Type;
 

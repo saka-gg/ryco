@@ -1,4 +1,3 @@
-import { resolveHostedRpcCapability } from "@ryco/client-runtime/authorization";
 import { createEnvironmentApi } from "@ryco/client-runtime/connection";
 import {
   nodeDirectoryEntries,
@@ -11,7 +10,7 @@ import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constant
 import type { EnvironmentId } from "@ryco/contracts";
 import type { NodePathHints } from "@ryco/contracts/project-copy";
 
-import { getMobileHostedConnectionCoordinator } from "../../connection/hostedConnectionCoordinator";
+import { mobileNodeMethodCapability } from "../../connection/nodeMethodCapability";
 import { createMobileConnectionRegistry } from "../../runtime/bootstrap";
 import { useStore } from "../../state/threadsRuntime";
 import { subscribeMobileNodeConnections } from "./mobileAcquireNode";
@@ -34,17 +33,8 @@ function notifyPathHints(): void {
 }
 
 function admits(environmentId: EnvironmentId): boolean {
-  const connection = createMobileConnectionRegistry().driver.supervisor.read(environmentId);
-  if (!connection || connection.knownEnvironment.source !== "hub-hosted") return true;
-  const record = getMobileHostedConnectionCoordinator().read(environmentId);
-  return resolveHostedRpcCapability({
-    hosted: true,
-    role: record?.effectiveRole ?? null,
-    fresh:
-      record?.transportStatus === "online" && record.attemptPrepared && record.sessionEstablished,
-    sessionReady: record?.sessionStatus === "ready",
-    method: AGENT_CONTROL_WS_METHODS.publishNodeDirectory,
-  }).allowed;
+  return mobileNodeMethodCapability(environmentId, AGENT_CONTROL_WS_METHODS.publishNodeDirectory)
+    .allowed;
 }
 
 function connectionFor(environmentId: EnvironmentId) {

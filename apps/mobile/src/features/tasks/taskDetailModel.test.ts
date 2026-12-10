@@ -1,5 +1,5 @@
-import type { LocalTaskView } from "@ryco/client-runtime/state/tasks";
-import { CommandId, MessageId, ProjectId, ThreadId } from "@ryco/contracts";
+import { TASK_ELSEWHERE_COPY, type LocalTaskView } from "@ryco/client-runtime/state/tasks";
+import { CommandId, EnvironmentId, MessageId, ProjectId, ThreadId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { calendarMonth, shiftCalendarMonth } from "./taskDueCalendarModel";
@@ -86,12 +86,53 @@ describe("taskLinkRows", () => {
         { kind: "thread", threadId: ThreadId.make("c") },
       ],
       (threadId) => (threadId === "c" ? thread("c", { title: "Design chat" }) : undefined),
+      () => false,
     );
     expect(rows.map((row) => [row.label, row.detail, row.target?.kind ?? null])).toEqual([
       ["#7", "Fix it", "url"],
       ["feature/x", "Branch feature/x", null],
       ["Design chat", "Chat", "thread"],
     ]);
+  });
+
+  it("opens a chat that moved to another machine there while the phone reaches it", () => {
+    const studio = EnvironmentId.make("env-studio");
+    const moved = {
+      kind: "thread",
+      threadId: ThreadId.make("moved"),
+      environmentId: studio,
+      machineLabel: "Studio",
+    } as const;
+    const [connected] = taskLinkRows(
+      [moved],
+      () => undefined,
+      (id) => id === studio,
+    );
+    expect(connected).toMatchObject({
+      label: "Chat on Studio",
+      detail: TASK_ELSEWHERE_COPY.open("Studio"),
+      target: { kind: "elsewhere", environmentId: studio, threadId: "moved" },
+    });
+    // A thread of the same id on the task's own machine never stands in for it.
+    const [offline] = taskLinkRows(
+      [moved],
+      (threadId) => (threadId === "moved" ? thread("moved") : undefined),
+      () => false,
+    );
+    expect(offline).toMatchObject({
+      label: "Chat on Studio",
+      detail: TASK_ELSEWHERE_COPY.offline("Studio"),
+      target: null,
+    });
+  });
+
+  it("names a moved chat's machine even when the link has no label", () => {
+    const [row] = taskLinkRows(
+      [{ kind: "thread", threadId: ThreadId.make("x"), environmentId: EnvironmentId.make("e") }],
+      () => undefined,
+      () => false,
+    );
+    expect(row?.detail).toBe(TASK_ELSEWHERE_COPY.offline("another machine"));
   });
 });
 

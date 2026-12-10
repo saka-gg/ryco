@@ -422,7 +422,7 @@ What travels, and what stays with the original:
 | Per-thread state                                                                                                           | Travels                                                                                                                   |
 | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Messages (user and assistant text) up to the newest finished reply, proposed plans, which turns failed or were interrupted | Yes                                                                                                                       |
-| A prompt after the newest finished reply (its turn never replied)                                                          | No                                                                                                                        |
+| A prompt after the newest finished reply (its turn never replied)                                                          | Yes, as a queued follow-up that waits for you: sent there only when you retry it ([below](#a-prompt-that-got-no-reply))   |
 | Title, model (by provider kind), interaction mode, token mode                                                              | Yes                                                                                                                       |
 | Access mode                                                                                                                | No: the moved thread starts in approval-required mode                                                                     |
 | Unpushed commits, uncommitted changes                                                                                      | Yes, uncommitted, with staged and unstaged changes kept apart (a file only staged arrives staged)                         |
@@ -442,11 +442,133 @@ What travels, and what stays with the original:
 | MCP server and skill switches of the thread                                                                                | No: they name the servers and skills this machine is set up with                                                          |
 | Guest links                                                                                                                | No: they end when the original is archived                                                                                |
 | Servers the thread started                                                                                                 | No: they run on this machine                                                                                              |
-| Linked Tasks                                                                                                               | Yes: this machine's Tasks that link or started the thread link the moved thread                                           |
+| Linked Tasks                                                                                                               | The Tasks stay here and link the moved thread; its divider there names them ([below](#linked-tasks))                      |
 | Delegated child threads                                                                                                    | No: they stay on this machine                                                                                             |
-| Files ignored by git, submodules, Git LFS objects                                                                          | No, as for a project copy                                                                                                 |
+| Files ignored by git, submodules, Git LFS objects                                                                          | No, as for a project copy; the other machine fetches LFS files from its own `origin` ([below](#git-lfs))                  |
 | The original thread                                                                                                        | Stays here, archived and marked **Moved to <machine>**; the moved thread's divider reads **Moved from <here> to <there>** |
 
 Limits: the thread must belong to a project with Git on both machines, with exactly one copy of the
 project on the other machine; a chat without a project cannot move. A checkout with merge conflicts
-cannot move. The native mobile app does not offer it yet.
+cannot move.
+
+### A prompt that got no reply
+
+A thread moves only at rest, so a prompt after its newest finished reply is one whose turn ended
+without a reply (it failed or was interrupted) or never started. Each such prompt travels as a
+follow-up at the head of the moved thread's queue, in the order you sent them and ahead of the
+queued ones, with its attachments, the thread's model (by provider kind), interaction mode and token
+mode. It is marked **Sent on <machine>, where it got no reply. It wasn't sent here yet: retry to
+send it, or remove it.** and waits like a follow-up whose start failed: resuming the queue does not
+send it, only **Retry** on it does, once, or you remove it. So it arrives in a defined state, is
+never dropped, and is never sent twice by Ryco. The original keeps the prompt as it was, archived.
+
+A move stops before anything is packed when those prompts and the queued follow-ups are more than a
+move carries (20), or a prompt is longer than a turn takes. A prompt you send while the move runs
+makes this machine refuse to mark the original (it got busy): the move stands without that prompt,
+and the original stays here, unarchived, with the prompt and its reply.
+
+### Git LFS
+
+A move never carries Git LFS objects. The other machine downloads them from its own `origin`, with
+its own Git LFS and credentials, when it creates the new worktree, so the move checks both sides
+before that could go wrong:
+
+- **Here, before anything is packed.** The dialog reads which LFS files changed
+  (`projects.exportInspect` answers `lfsChanges`). Uncommitted changes to LFS files stop the move:
+  commit and push them first. Unpushed commits that touch LFS files stop it too, because their
+  contents reach `origin` only with a push. A source that predates that answer still lists each LFS
+  file it left out of the changes patch (`lfs: <path>`), and the move stops on it before the other
+  machine gets anything.
+- **In the patches.** Neither the changes patch nor the staged patch carries an LFS file (both
+  leave out paths whose `filter` attribute is `lfs`), so applying one never replaces a file's
+  contents with a pointer. The other machine refuses a patch that would lay LFS pointer files (from
+  a source that predates this).
+- **There.** A repository whose commit names `filter=lfs` in a `.gitattributes` needs Git LFS on the
+  other machine; without it the move is refused there, before any worktree exists (for a two-step
+  move, both when the thread opens and when the files arrive), with a message to install it. When
+  Git LFS cannot download the files while the worktree is created, nothing is kept and the error
+  says so; **Try again** retries.
+
+### Crashes during arrival
+
+Before Git creates the new worktree, the other machine records the arrival in its fork ledger (the
+worktree's folder, branch and base commit), and it clears that record once the thread moved into the
+worktree or the attempt removed what it made. A record left behind means the machine stopped
+mid-arrival (a crash or a restart). It is settled at the next start and, before anything else, by
+the next arrival for the same key:
+
+- While the thread still waits for its files, nobody has worked in the folder: the thread never
+  moved into it and no turn could run. Its worktree is removed only while it is a linked worktree
+  still at the base commit (or missing), and its branch only while it still points there; the pin
+  refs go too. Uncommitted files in that folder are the arrival's own copy of the changes, which the
+  original still has. A worktree with commits of its own is kept, and the arrival is refused with
+  its path, so you can look at it before moving again.
+- Once the thread moved into the worktree (the crash came after that), or when the thread is gone,
+  nothing is removed; only the record is cleared.
+
+The thread stays **Files still arriving** meanwhile, and **Try again** sends the very same arrival:
+it lays the files again from a clean start, or, when they had arrived, answers with the same worktree.
+An arrival is idempotent for its key.
+
+### Linked Tasks
+
+Tasks belong to the machine they were made on; a move does not copy them, since a copy would drift
+from the original. Each Task here that links the thread, or started it, links the moved thread
+instead: **Chat on <machine>**, which opens it there while your app is connected to that machine
+and otherwise says **Lives on <machine>. Connect to it to open the chat.** instead of a dead link.
+
+The moved thread's divider names those Tasks (up to 10, newest first): **Task “<title>” lives on
+<machine>.**, with **Open task** when the app can show that machine's Tasks (in the web app, when it
+is the machine whose Tasks page you see; in the native app, while connected to it), and otherwise
+**Connect to <machine> to open it.** A machine that predates this
+(`threadForkCarriedTasks` not advertised) gets no names.
+
+### Through a Hub relay
+
+The machines never talk to each other: your app holds two connections, one to each machine, and
+over a Hub relay both are relay channels whose payloads the relay forwards without reading them. A
+move through a relay needs exactly this from it. These are protocol requirements on any relay; they
+name no deployment.
+
+| Call                                                                                                                                                                 | Channel      | Caller's role on that machine | Sizes the machines assume                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Reading the thread (`orchestration` reads)                                                                                                                           | app → source | viewer or above               | Ordinary RPC messages                                                                                                          |
+| `projects.exportInspect`, `exportStart`, `exportReadChunk`, `exportDispose`                                                                                          | app → source | operator or above             | Chunks of at most 160 KiB raw (about 213 KiB base64)                                                                           |
+| `projects.transferBegin`, `transferAppend`, `transferCommit`, `transferAbort` with purpose `commits-bundle`, `changes-patch`, `staged-patch` or `thread-attachments` | app → target | operator or above             | Chunks of at most 160 KiB raw; all artifacts of one move together at most 24 MiB raw (`PROJECT_COPY_RELAY_MAX_ARTIFACT_BYTES`) |
+| `threads.forkCarried`                                                                                                                                                | app → target | operator or above             | The conversation at most 3.5 MiB of JSON, under the 4 MiB reassembled RPC message (`RELAY_MAX_RPC_MESSAGE_BYTES`)              |
+| `threads.forkCarriedArrive`                                                                                                                                          | app → target | operator or above             | Small: the key, the workspace's transfer ids and at most 1,000 attachment references                                           |
+| `orchestration.dispatchCommand` (`thread.continuation.record`)                                                                                                       | app → source | operator or above             | Ordinary RPC messages                                                                                                          |
+
+- Every call goes from the app to one machine and its answer comes back on the same channel; a
+  machine never calls the other or the relay.
+- The relay must route these calls for a caller whose effective role on that machine is operator or
+  owner; each machine checks the role itself (`rpcAccessPolicy`) and refuses a viewer.
+- The transfer purpose is inside the payload. A relay never needs to see it, and on an encrypted
+  channel cannot; one that filters by method must pass the methods above for all four purposes.
+- A channel must carry a whole move: up to 24 MiB of artifacts as base64 (about 32 MiB) to the
+  target and the same read from the source, on top of the session's own traffic, at the relay's
+  paced rate ([relay protocol](relay-protocol.md#stable-close-reasons), `transfer_limit`). The app
+  refuses a larger move before it packs anything, and says so in the dialog.
+
+When the relay refuses or drops something, the move fails before the original is marked, and the
+original stays usable:
+
+- **A transfer** (a closed or rejected channel, `transfer_limit`, a rate limit): the app resumes it
+  on a fresh channel from the bytes the target confirmed (`receivedBytes`). When it cannot, the move
+  stops; what reached the target expires there, and a thread a two-step move opened goes to Trash.
+- **`threads.forkCarried` or `threads.forkCarriedArrive`** with no answer: delivery is uncertain and
+  never replayed by itself. **Try again** sends the same request under the same key, and the target
+  answers with what it made (settling an interrupted arrival first) instead of making it twice.
+- **Marking the original**: the move stands; the app says so, and you archive the original yourself.
+
+In the native mobile app the entry sits behind **More** in the thread's ⋯ menu, disabled with the
+same reasons, and opens a sheet with the same machines, notes and checks. The phone runs the very
+same move, retry and carry-over; it switches to the moved thread as soon as it exists there, and the
+rest of the move goes on behind it, shown in the app's top notice and ending in an alert when
+something could not move (or, for a two-step move whose files failed, back on the original). The
+phone keeps its unsent text in the open thread only, so that text follows the move to the new
+thread; its pin moves too. It has no **Files still arriving** composer banner yet: the other machine
+refuses a send until the files are there. A Task's link to a chat on another machine opens that chat
+there while the app is connected to that machine, and otherwise says where it lives; the moved
+thread's divider names the Tasks it belongs to on the machine it came from, with **Open task** while
+the app is connected there.

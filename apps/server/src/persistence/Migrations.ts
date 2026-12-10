@@ -168,6 +168,7 @@ import Migration0105, {
 import Migration0106 from "./Migrations/106_ProjectionThreadMessageModelSelection.ts";
 import Migration0107 from "./Migrations/107_ProjectionThreadsToolOverrides.ts";
 import Migration0108 from "./Migrations/108_GuestShareLinks.ts";
+import Migration0109 from "./Migrations/109_ThreadForkArrival.ts";
 
 /**
  * Migration loader with all migrations defined inline.
@@ -287,6 +288,7 @@ export const migrationEntries = [
   [106, "ProjectionThreadMessageModelSelection", Migration0106],
   [107, "ProjectionThreadsToolOverrides", Migration0107],
   [108, "GuestShareLinks", Migration0108],
+  [109, "ThreadForkArrival", Migration0109],
 ] as const;
 
 export const makeMigrationLoader = (throughId?: number) =>
@@ -957,6 +959,8 @@ const compatibilityRepairs = [
   { key: "projection-thread-tool-overrides", since: 107, run: () => Migration0107 },
   // 108 again when another branch recorded 108 (or a later id) first; it is idempotent.
   { key: "guest-share-links", since: 108, run: () => Migration0108 },
+  // 109 again when another branch recorded 109 (or a later id) first; it is idempotent.
+  { key: "thread-fork-arrival", since: 109, run: () => Migration0109 },
 ] as const;
 
 export type CompatibilityRepairKey = (typeof compatibilityRepairs)[number]["key"];

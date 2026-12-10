@@ -486,10 +486,38 @@ export const ProjectExportArtifactEstimate = Schema.Struct({
 });
 export type ProjectExportArtifactEstimate = typeof ProjectExportArtifactEstimate.Type;
 
+/** Paths a `ProjectExportLfsChanges` list names at most; the counts say how many there are. */
+export const PROJECT_EXPORT_LFS_PATHS_MAX = 20;
+
+/**
+ * Changed files Git LFS stores, which no export carries: their contents live in the LFS store,
+ * not in a bundle or patch, so the other machine could only fetch them from the remote's LFS
+ * server once they are pushed. A move refuses while either list is not empty
+ * (docs/thread-forks.md#git-lfs).
+ */
+export const ProjectExportLfsChanges = Schema.Struct({
+  /** Staged, unstaged or untracked changes to LFS files (relative, slash-separated). */
+  uncommittedPaths: Schema.Array(Schema.String).check(
+    Schema.isMaxLength(PROJECT_EXPORT_LFS_PATHS_MAX),
+  ),
+  uncommittedCount: NonNegativeInt,
+  /** LFS files the unpushed commits change. */
+  unpushedPaths: Schema.Array(Schema.String).check(
+    Schema.isMaxLength(PROJECT_EXPORT_LFS_PATHS_MAX),
+  ),
+  unpushedCount: NonNegativeInt,
+});
+export type ProjectExportLfsChanges = typeof ProjectExportLfsChanges.Type;
+
 export const ProjectExportInspection = Schema.Struct({
   projectId: ProjectId,
   ...projectExportSourceFields,
   estimates: Schema.Array(ProjectExportArtifactEstimate),
+  /**
+   * Present when the repository uses Git LFS and the checkout has LFS changes a move can't
+   * carry. Absent on older nodes, and when there are none.
+   */
+  lfsChanges: Schema.optionalKey(ProjectExportLfsChanges),
 });
 export type ProjectExportInspection = typeof ProjectExportInspection.Type;
 
@@ -565,6 +593,12 @@ export type ProjectExportArtifact = typeof ProjectExportArtifact.Type;
  * caller's connection is not encrypted (A33). The patch itself is still in `artifacts`.
  */
 export const PROJECT_EXPORT_INSECURE_CHANNEL_REASON = "insecure-channel";
+
+/**
+ * How a `changes-patch` skip names a changed file Git LFS stores, which the patch leaves out:
+ * `lfs: <path>`. A move refuses an export that left one out (docs/thread-forks.md#git-lfs).
+ */
+export const PROJECT_EXPORT_SKIPPED_LFS_PREFIX = "lfs: ";
 
 export const ProjectExportSkippedArtifact = Schema.Struct({
   kind: ProjectExportArtifactKind,

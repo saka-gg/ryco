@@ -8,6 +8,7 @@
 
 import { resolveChatsAvailability } from "@ryco/client-runtime/state/composer";
 import type { CarriedForkTargetCandidate } from "@ryco/client-runtime/state/threads/carriedFork";
+import { carriedForkProvidersOf } from "@ryco/client-runtime/state/threads/continueElsewhereView";
 import type { ServerConfig } from "@ryco/contracts";
 import { isChatProject } from "@ryco/shared/projectKind";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
@@ -47,15 +48,6 @@ function readConnections() {
     cachedConnections = next;
   }
   return cachedConnections;
-}
-
-export function providersOf(config: ServerConfig | null): CarriedForkTargetCandidate["providers"] {
-  return (config?.providers ?? []).map((provider) => ({
-    instanceId: provider.instanceId,
-    driver: provider.driver,
-    enabled: provider.enabled,
-    label: provider.displayName ?? provider.instanceId,
-  }));
 }
 
 /** This client's view of the other machines, read from its own stores. */
@@ -102,7 +94,7 @@ export function useCarriedForkCandidates(): ReadonlyArray<CarriedForkCandidate> 
           capabilities?.threadForkCarriedWorkspace === true && capabilities?.projectCopy === true,
         supported: capabilities?.threadForkCarried === true,
         chatsAvailable: resolveChatsAvailability(config).available,
-        providers: providersOf(config),
+        providers: carriedForkProvidersOf(config),
         projects: Object.values(projectRecords[index] ?? {}).flatMap((project) =>
           project
             ? [

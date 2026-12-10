@@ -2533,6 +2533,46 @@ describe("MessagesTimeline", () => {
       });
     });
 
+    it("names a moved thread's linked Tasks and the machine they live on", async () => {
+      const moved = {
+        ...forkOrigin,
+        origin: {
+          kind: "other-machine" as const,
+          machineLabel: "Studio Mac",
+          sourceEnvironmentId: EnvironmentId.make("environment-studio"),
+          sourceThreadId: ThreadId.make("source-thread"),
+          sourceThreadTitle: "Refactor auth",
+          targetMachineLabel: "Laptop",
+          tasks: [{ taskId: "task-1", title: "Ship the auth refactor" }],
+        },
+      };
+      await withTier("desktop", async () => {
+        const screen = await render(
+          <MessagesTimeline
+            {...buildProps()}
+            timelineEntries={[
+              ...entries.slice(0, 2),
+              {
+                id: forkOrigin.id,
+                kind: "fork-origin" as const,
+                createdAt: forkOrigin.createdAt,
+                marker: moved,
+              },
+            ]}
+          />,
+        );
+        try {
+          const line = page.getByText("Task “Ship the auth refactor” lives on Studio Mac.");
+          await expect.element(line).toBeVisible();
+          expect((line.element() as HTMLElement).dataset.forkOriginTask).toBe("task-1");
+          // This app does not show the Studio Mac's Tasks: nothing to open here.
+          expect(document.querySelector("[data-fork-origin-task-link]")).toBeNull();
+        } finally {
+          await screen.unmount();
+        }
+      });
+    });
+
     it("renders no fork divider on the frozen phone tier", async () => {
       await withTier("phone", async () => {
         const screen = await render(

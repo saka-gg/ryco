@@ -1107,7 +1107,12 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // 7.0045 MB later on 2026-12-10 (measured 7.003142 MB, +1.1 KB): the RPC contracts split
     // into domain groups the web client loads on first use (`@ryco/contracts/node-rpc`); the
     // server still serves them all, so it carries the same schemas in one more module.
-    expect(bytes).toBeLessThan(7_004_500);
+    // 7.0075 MB later on 2026-12-10 for hardening a chat's move (measured 7.006130 MB, +3.0 KB
+    // over 7.003142 MB): migration 109 and its repair check (0.6 KB), the linked-Task, LFS and
+    // capability schemas in the contracts (0.6 KB), the ledger's arrival record queries (0.7 KB)
+    // and the fork layer's crash-recovery wiring (1 KB). Recording, decoding and settling an
+    // interrupted arrival, the LFS checks and the export's LFS read load through import().
+    expect(bytes).toBeLessThan(7_007_500);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.

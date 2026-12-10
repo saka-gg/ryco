@@ -17,8 +17,11 @@ import nodePath from "node:path";
 import {
   PROJECT_COPY_MAX_IGNORED_FILE_BYTES,
   PROJECT_EXPORT_INSECURE_CHANNEL_REASON,
+  PROJECT_EXPORT_LFS_PATHS_MAX,
+  PROJECT_EXPORT_SKIPPED_LFS_PREFIX,
   ProjectCopyError,
   ProjectCopyRelativePath,
+  type ProjectExportLfsChanges,
   type ProjectExportPushedState,
   type ProjectExportSkippedArtifact,
 } from "@ryco/contracts/project-copy";
@@ -75,7 +78,7 @@ export const PROJECT_EXPORT_SKIP_REASON = {
 export const PROJECT_EXPORT_SKIPPED_PATH_PREFIX = {
   nestedRepository: "nested repository: ",
   submodule: "submodule: ",
-  lfs: "lfs: ",
+  lfs: PROJECT_EXPORT_SKIPPED_LFS_PREFIX,
 } as const;
 
 /**
@@ -731,6 +734,48 @@ const lfsPaths = (git: ExportGit, cwd: string, paths: ReadonlyArray<string>) =>
         }),
       );
 
+/**
+ * The changed files Git LFS stores, which no export carries (`ProjectExportLfsChanges`): in the
+ * working tree (staged, unstaged, untracked) and in the commits the clone remote lacks. Null when
+ * the repository doesn't use LFS or nothing of it changed. A move refuses while there are any.
+ */
+export const readLfsChanges = (
+  git: ExportGit,
+  facts: ExportRepositoryFacts,
+  pushed: ExportPushedState,
+  scan: ExportWorkingTreeScan,
+) =>
+  Effect.gen(function* () {
+    if (!facts.usesLfs || facts.headOid === null) return null;
+    const cwd = facts.repositoryRoot;
+    const uncommitted = yield* lfsPaths(git, cwd, [...scan.trackedChanged, ...scan.untrackedFiles]);
+    let unpushed: ReadonlyArray<string> = [];
+    if (pushed.exclusion !== null && pushed.state.unpushedCommitCount > 0) {
+      const range = headMinus(pushed.exclusion);
+      const changed = yield* git({
+        operation: "ProjectExport.unpushedPaths",
+        cwd,
+        args: ["log", "--format=", "--name-only", "-z", "--no-renames", ...range.args, "--"],
+        ...(range.stdin === undefined ? {} : { stdin: range.stdin }),
+        readOnly: true,
+        timeoutMs: EXPORT_READ_TIMEOUT_MS,
+        maxOutputBytes: EXPORT_LISTING_MAX_BYTES,
+        truncateOutputAtMaxBytes: true,
+      });
+      const paths = [
+        ...new Set(changed.stdout.split(/[\0\n]/).filter((entry) => entry.length > 0)),
+      ];
+      unpushed = yield* lfsPaths(git, cwd, paths);
+    }
+    if (uncommitted.length === 0 && unpushed.length === 0) return null;
+    return {
+      uncommittedPaths: uncommitted.slice(0, PROJECT_EXPORT_LFS_PATHS_MAX),
+      uncommittedCount: uncommitted.length,
+      unpushedPaths: unpushed.slice(0, PROJECT_EXPORT_LFS_PATHS_MAX),
+      unpushedCount: unpushed.length,
+    } satisfies ProjectExportLfsChanges;
+  });
+
 /** Submodules whose recorded commit the patch's index moved (`--raw`, mode 160000). */
 const movedSubmodules = (git: ExportGit, cwd: string, env: NodeJS.ProcessEnv) =>
   git({
@@ -872,14 +917,20 @@ export const buildChangesPatch = (input: {
     if (seeded && input.stagedFile) {
       yield* requireSuccess(
         "git diff",
-        yield* step("ProjectExport.stagedDiff", [
-          ...BINARY_PATCH_DIFF_ARGS,
-          "--cached",
-          "--ignore-submodules=all",
-          `--output=${input.stagedFile}`,
-          "HEAD",
-          "--",
-        ]),
+        yield* step(
+          "ProjectExport.stagedDiff",
+          [
+            ...BINARY_PATCH_DIFF_ARGS,
+            "--cached",
+            "--ignore-submodules=all",
+            `--output=${input.stagedFile}`,
+            "HEAD",
+            "--",
+            // Like the changes patch: an LFS file's index entry is its pointer, never its contents.
+            ...(facts.usesLfs ? [".", ":(exclude,attr:filter=lfs)"] : []),
+          ],
+          { env: { GIT_LITERAL_PATHSPECS: "0" } },
+        ),
       );
       const stagedFile = input.stagedFile;
       const stagedSize = (yield* projectCopyIo("Reading the patch", () => fsp.stat(stagedFile)))

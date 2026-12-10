@@ -26,6 +26,15 @@ describe("parseTasksSearch", () => {
     expect(parseTasksSearch({ project: " p-ryco ", tab: "x" })).toEqual({ project: "p-ryco" });
   });
 
+  it("keeps a task to open, trimmed, beside the project", () => {
+    expect(parseTasksSearch({ task: " task-login ", project: "p-ryco" })).toEqual({
+      project: "p-ryco",
+      task: "task-login",
+    });
+    expect(parseTasksSearch({ task: "" })).toEqual({});
+    expect(parseTasksSearch({ task: 7 })).toEqual({});
+  });
+
   it("ignores empty, oversized and non-string projects", () => {
     expect(parseTasksSearch({})).toEqual({});
     expect(parseTasksSearch({ project: "  " })).toEqual({});

@@ -17,9 +17,12 @@ import { Effect, Exit } from "effect";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  CARRIED_LFS_MISSING_MESSAGE,
   type CarriedWorkspaceGit,
   carriedWorkspaceClaimId,
   CarriedWorkspaceRefusal,
+  commitUsesLfs,
+  patchCarriesLfsPointers,
   prepareCarriedWorkspace,
 } from "./carriedWorkspace.ts";
 
@@ -348,6 +351,173 @@ describe("prepareCarriedWorkspace in a project that is one folder of its reposit
       "hello, changed",
     );
     expect(git(m.target, ["show", `${prepared.checkpointCommit}:staged.txt`])).toBe("staged");
+  });
+});
+
+/**
+ * The runner with `git lfs` answered as this test says, so the test means the same whether or
+ * not this machine has Git LFS installed. Every other call runs for real.
+ */
+const withLfs =
+  (installed: boolean): CarriedWorkspaceGit =>
+  (command) =>
+    command.args[0] === "lfs"
+      ? Effect.succeed(
+          installed
+            ? { exitCode: 0, stdout: "git-lfs/3.6.0\n", stderr: "" }
+            : { exitCode: 1, stdout: "", stderr: "git: 'lfs' is not a git command." },
+        )
+      : runner(command);
+
+/** Makes the source's unpushed commit track `*.psd` with Git LFS (in a nested folder). */
+async function lfsMachines() {
+  const m = await twoMachines();
+  // Tracking is set up on the source and committed with the attributes, like `git lfs track`.
+  // Only the attributes are committed; the checkout's other changes stay uncommitted.
+  await mkdir(path.join(m.source, "assets"), { recursive: true });
+  await writeFile(
+    path.join(m.source, "assets", ".gitattributes"),
+    "*.psd filter=lfs diff=lfs merge=lfs -text\n",
+  );
+  git(m.source, ["add", "assets/.gitattributes"]);
+  git(m.source, ["commit", "-m", "track psd with lfs", "--only", "assets/.gitattributes"]);
+  const commit = git(m.source, ["rev-parse", "HEAD"]);
+  const bundle = path.join(m.root, "lfs.bundle");
+  git(m.source, ["bundle", "create", bundle, "HEAD", "--not", "--remotes=origin"]);
+  return { ...m, commit, bundle };
+}
+
+const POINTER = [
+  "version https://git-lfs.github.com/spec/v1",
+  `oid sha256:${"ab".repeat(32)}`,
+  "size 1048576",
+];
+
+describe("prepareCarriedWorkspace with Git LFS", () => {
+  it("knows a commit whose attributes route files through LFS", async () => {
+    const m = await lfsMachines();
+    expect(await Effect.runPromise(commitUsesLfs(runner, m.source, m.commit))).toBe(true);
+    expect(await Effect.runPromise(commitUsesLfs(runner, m.source, "HEAD~1"))).toBe(false);
+    // A commit this repository lacks counts as no: the base step refuses it on its own.
+    expect(await Effect.runPromise(commitUsesLfs(runner, m.target, m.commit))).toBe(false);
+  });
+
+  it("refuses before any worktree when the target has no Git LFS, leaving no pointers", async () => {
+    const m = await lfsMachines();
+    const refused = await Effect.runPromise(
+      Effect.flip(
+        prepareCarriedWorkspace({
+          git: withLfs(false),
+          repositoryRoot: m.target,
+          commit: m.commit,
+          bundlePath: m.bundle,
+          patchPath: null,
+          pins: PINS,
+          fetchOrigin: fetchOrigin(m.target, []),
+          sourceLabel: "Laptop",
+        }),
+      ),
+    );
+    expect(refused).toMatchObject({
+      reason: "lfs-unavailable",
+      message: CARRIED_LFS_MISSING_MESSAGE,
+    });
+    expect(() => git(m.target, ["rev-parse", "--verify", "--quiet", PINS.checkpoint])).toThrow();
+    expect(git(m.target, ["status", "--porcelain"])).toBe("");
+  });
+
+  it("starts a repository that uses LFS when the target has it", async () => {
+    const m = await lfsMachines();
+    const prepared = await Effect.runPromise(
+      prepareCarriedWorkspace({
+        git: withLfs(true),
+        repositoryRoot: m.target,
+        commit: m.commit,
+        bundlePath: m.bundle,
+        patchPath: null,
+        pins: PINS,
+        fetchOrigin: fetchOrigin(m.target, []),
+        sourceLabel: "Laptop",
+      }),
+    );
+    expect(prepared.baseCommit).toBe(m.commit);
+  });
+
+  it("refuses changes or staged changes that would lay LFS pointer files", async () => {
+    const m = await lfsMachines();
+    const pointerPatch = path.join(m.root, "pointer.patch");
+    await writeFile(
+      pointerPatch,
+      [
+        "diff --git a/assets/logo.psd b/assets/logo.psd",
+        "new file mode 100644",
+        "index 0000000000000000000000000000000000000000..1111111111111111111111111111111111111111",
+        "--- /dev/null",
+        "+++ b/assets/logo.psd",
+        "@@ -0,0 +1,3 @@",
+        ...POINTER.map((line) => `+${line}`),
+        "",
+      ].join("\n"),
+    );
+    for (const patches of [
+      { patchPath: pointerPatch },
+      { patchPath: m.patch, stagedPatchPath: pointerPatch },
+    ]) {
+      const refused = await Effect.runPromise(
+        Effect.flip(
+          prepareCarriedWorkspace({
+            git: withLfs(true),
+            repositoryRoot: m.target,
+            commit: m.commit,
+            bundlePath: m.bundle,
+            ...patches,
+            pins: PINS,
+            fetchOrigin: fetchOrigin(m.target, []),
+            sourceLabel: "Laptop",
+          }),
+        ),
+      );
+      expect(refused).toMatchObject({ reason: "changes-unappliable" });
+      expect(String(refused.message)).toContain("Git LFS pointer files");
+    }
+  });
+});
+
+describe("patchCarriesLfsPointers", () => {
+  const scan = async (text: string) => {
+    const root = await realpath(await mkdtemp(path.join(tmpdir(), "ryco-lfs-pointer-")));
+    roots.push(root);
+    const file = path.join(root, "changes.patch");
+    await writeFile(file, text);
+    return Effect.runPromise(patchCarriesLfsPointers(file));
+  };
+
+  it("finds an added, kept or removed pointer, and nothing in ordinary text", async () => {
+    expect(await scan(["@@ -0,0 +1,3 @@", ...POINTER.map((l) => `+${l}`)].join("\n"))).toBe(true);
+    // A changed pointer: the version line is context, the oid changes.
+    expect(
+      await scan(
+        [
+          "@@ -1,3 +1,3 @@",
+          ` ${POINTER[0]}`,
+          `-oid sha256:${"cd".repeat(32)}`,
+          `+${POINTER[1]}`,
+        ].join("\n"),
+      ),
+    ).toBe(true);
+    // Docs that quote the spec URL alone, or an oid far from it, are not pointers.
+    expect(
+      await scan(
+        [
+          "+See version https://git-lfs.github.com/spec/v1 for details",
+          "+a",
+          "+b",
+          "+c",
+          `+${POINTER[1]}`,
+        ].join("\n"),
+      ),
+    ).toBe(false);
+    expect(await Effect.runPromise(patchCarriesLfsPointers("/nonexistent/patch"))).toBe(false);
   });
 });
 

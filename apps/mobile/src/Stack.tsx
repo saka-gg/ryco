@@ -95,6 +95,7 @@ import {
   ThreadTerminalRouteScreen,
   ThreadDeviceRouteScreen,
   PromoteChatRouteScreen,
+  ContinueElsewhereRouteScreen,
 } from "./navigation/lazyRouteScreens";
 import {
   MVP_ALL_ROOT_ROUTES,
@@ -504,6 +505,11 @@ export const ROOT_STACK_SCREENS = {
     screen: PromoteChatRouteScreen,
     linking: MVP_ROOT_ROUTES.ThreadPromoteChat.linking,
     options: routeOptions("ThreadPromoteChat", { title: "Turn into Project" }),
+  }),
+  ThreadContinueElsewhere: createNativeStackScreen({
+    screen: ContinueElsewhereRouteScreen,
+    linking: MVP_ROOT_ROUTES.ThreadContinueElsewhere.linking,
+    options: routeOptions("ThreadContinueElsewhere", { title: "Continue on Another Computer" }),
   }),
   ThreadTerminal: createNativeStackScreen({
     screen: ThreadTerminalRouteScreen,
