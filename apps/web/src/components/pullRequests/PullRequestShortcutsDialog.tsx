@@ -1,4 +1,6 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import type { ScriptShortcutScope } from "@ryco/client-runtime/state/settings";
+import { useTranslation } from "~/i18n";
 
 import { useAppKeybindings } from "../../appKeybindings";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -12,47 +14,70 @@ import {
 } from "../ui/dialog";
 import { KeyHint } from "./primitives";
 
-type ShortcutRow = readonly [keys: ReadonlyArray<string>, label: string];
+type ShortcutRowId =
+  | "nextInList"
+  | "nextPullRequest"
+  | "stackLayer"
+  | "tabs"
+  | "nextThread"
+  | "search"
+  | "toggleList"
+  | "review"
+  | "markViewed"
+  | "fileTree"
+  | "diffStyle"
+  | "commitScope"
+  | "submit"
+  | "nextAction"
+  | "stack"
+  | "askAgent"
+  | "editTitle"
+  | "openOnHost"
+  | "thisList";
+
+/** Keys, then the row's label (`shortcuts.row.<id>`). */
+type ShortcutRow = readonly [keys: ReadonlyArray<string>, id: ShortcutRowId];
 
 const SHORTCUT_GROUPS: ReadonlyArray<{
-  readonly title: string;
+  /** `shortcuts.group.<id>`. */
+  readonly id: "move" | "review" | "act";
   readonly rows: ReadonlyArray<ShortcutRow>;
   /** Also lists the find key (the user's thread-find binding) here. */
   readonly findRow?: true;
 }> = [
   {
-    title: "Move",
+    id: "move",
     rows: [
-      [["J", "K"], "Next / previous in the list (files on Files)"],
-      [["⇧J", "⇧K"], "Next / previous pull request"],
-      [["[", "]"], "Layer below / above in the stack"],
-      [["1", "2", "3", "4"], "Conversation, Files, Checks, Commits"],
-      [["N", "P"], "Next / previous unresolved thread"],
-      [["/"], "Search"],
-      [["\\"], "Show or hide the list"],
+      [["J", "K"], "nextInList"],
+      [["⇧J", "⇧K"], "nextPullRequest"],
+      [["[", "]"], "stackLayer"],
+      [["1", "2", "3", "4"], "tabs"],
+      [["N", "P"], "nextThread"],
+      [["/"], "search"],
+      [["\\"], "toggleList"],
     ],
   },
   {
-    title: "Review",
+    id: "review",
     rows: [
-      [["R"], "Review"],
-      [["V"], "Mark file viewed and go to the next"],
-      [["F"], "File tree"],
-      [["U"], "Unified / split diff"],
-      [["C"], "Commit scope"],
-      [["⌘", "↵"], "Submit comment or review"],
+      [["R"], "review"],
+      [["V"], "markViewed"],
+      [["F"], "fileTree"],
+      [["U"], "diffStyle"],
+      [["C"], "commitScope"],
+      [["⌘", "↵"], "submit"],
     ],
     findRow: true,
   },
   {
-    title: "Act",
+    id: "act",
     rows: [
-      [["M"], "Next action"],
-      [["S"], "Stack"],
-      [["A"], "Ask an agent"],
-      [["E"], "Edit title"],
-      [["O"], "Open on GitHub"],
-      [["?"], "This list"],
+      [["M"], "nextAction"],
+      [["S"], "stack"],
+      [["A"], "askAgent"],
+      [["E"], "editTitle"],
+      [["O"], "openOnHost"],
+      [["?"], "thisList"],
     ],
   },
 ];
@@ -63,6 +88,7 @@ export function PullRequestShortcutsDialog(props: {
   /** The repository's project: a project shortcut on the same key takes it there. */
   readonly scope?: ScriptShortcutScope | null | undefined;
 }) {
+  const t = useTranslation(pullRequestsMessages);
   const keybindings = useAppKeybindings(props.scope ?? null);
   // Find in the diff follows the thread-find binding, so the row shows that key;
   // none when nothing is bound to it (or the key runs a project shortcut here).
@@ -71,19 +97,21 @@ export function PullRequestShortcutsDialog(props: {
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <DialogDescription>Pull requests page. Shortcuts pause while you type.</DialogDescription>
+          <DialogTitle>{t("shortcuts.title")}</DialogTitle>
+          <DialogDescription>{t("shortcuts.description")}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="grid gap-6 pb-6">
           {SHORTCUT_GROUPS.map((group) => (
-            <section key={group.title} className="grid gap-2">
-              <h3 className="text-[11px] text-muted-foreground">{group.title}</h3>
+            <section key={group.id} className="grid gap-2">
+              <h3 className="text-[11px] text-muted-foreground">
+                {t(`shortcuts.group.${group.id}`)}
+              </h3>
               <dl className="grid gap-1.5">
-                {group.rows.map(([keys, label]) => (
-                  <ShortcutRowView key={label} keys={keys} label={label} />
+                {group.rows.map(([keys, id]) => (
+                  <ShortcutRowView key={id} keys={keys} label={t(`shortcuts.row.${id}`)} />
                 ))}
                 {group.findRow && findKey !== null ? (
-                  <ShortcutRowView keys={[findKey]} label="Find in the diff" />
+                  <ShortcutRowView keys={[findKey]} label={t("shortcuts.row.find")} />
                 ) : null}
               </dl>
             </section>

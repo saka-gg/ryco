@@ -1,3 +1,4 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import { scopeProjectRef, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
   readEffectiveProjectPreferences,
@@ -18,6 +19,7 @@ import {
 import { useRouter } from "@tanstack/react-router";
 import { DateTime } from "effect";
 import { useLayoutEffect, useMemo, useRef } from "react";
+import { useTranslation, type Translator } from "~/i18n";
 
 import { useComposerDraftStore, type ComposerThreadTarget } from "../../composerDraftStore";
 import { readEnvironmentApi } from "../../environmentApi";
@@ -279,6 +281,7 @@ async function openOnCheckout(input: {
   readonly prompt: string;
   /** Read alongside the checkout; null leaves the composer without context. */
   readonly context: Promise<ComposerSourceControlContext | null> | null;
+  readonly t: Translator<typeof pullRequestsMessages.source>;
 }): Promise<void> {
   const { target, api, router } = input;
   const location = resolveLocation(target);
@@ -293,7 +296,7 @@ async function openOnCheckout(input: {
   const createWorktree = input.requireWorktreeCreation();
   const pending = toastManager.add({
     type: "loading",
-    title: `Checking out #${target.link.number}…`,
+    title: input.t("handoff.checkingOut", { number: String(target.link.number) }),
     timeout: 0,
   });
   try {
@@ -317,6 +320,7 @@ async function openOnCheckout(input: {
 }
 
 export function usePullRequestAgentHandoff(): PullRequestAgentHandoff {
+  const t = useTranslation(pullRequestsMessages);
   const { repository, model } = usePullRequestsPage();
   const router = useRouter({ warn: false });
   const environmentId = repository?.environmentId ?? null;
@@ -358,16 +362,18 @@ export function usePullRequestAgentHandoff(): PullRequestAgentHandoff {
   const dispatchAllowed = dispatchCapability.allowed;
   const dispatchReason = hostedCapabilityCopy(dispatchCapability, environmentLabel);
   const supported = model.capabilities.checkout;
-  const hostName = model.provider?.name ?? "This host";
+  const hostName = model.provider?.name ?? null;
   return useMemo<PullRequestAgentHandoff>(() => {
     const unavailableReason = !supported
-      ? `${hostName} change requests can’t be checked out here.`
+      ? hostName !== null
+        ? t("handoff.hostCannotCheckOut", { host: hostName })
+        : t("handoff.unnamedHostCannotCheckOut")
       : !repository
-        ? "Choose a repository first."
+        ? t("handoff.chooseRepository")
         : !target
-          ? "Select a pull request first."
+          ? t("handoff.selectPullRequest")
           : !dispatchAllowed
-            ? (dispatchReason ?? "Agent threads are unavailable on this connection.")
+            ? (dispatchReason ?? t("handoff.noDispatch"))
             : undefined;
 
     const guard = async (failure: string, run: () => Promise<void>) => {
@@ -387,19 +393,19 @@ export function usePullRequestAgentHandoff(): PullRequestAgentHandoff {
     const requireTarget = () => {
       const current = latest.current.target;
       if (unavailableReason !== undefined || !current) {
-        throw new Error(unavailableReason ?? "Select a pull request first.");
+        throw new Error(unavailableReason ?? t("handoff.selectPullRequest"));
       }
       const api = readEnvironmentApi(current.projectRef.environmentId);
-      if (!api) throw new Error("This repository’s environment is not connected.");
+      if (!api) throw new Error(t("handoff.notConnected"));
       return { target: current, api };
     };
     // A row's pull request: only the repository has to be resolved.
     const requireTargetFor = (pullRequest: PullRequestWorktreeTarget) => {
-      if (!supported) throw new Error(unavailableReason ?? "Checkout is unavailable here.");
-      if (!repository) throw new Error("Choose a repository first.");
+      if (!supported) throw new Error(unavailableReason ?? t("handoff.checkoutUnavailable"));
+      if (!repository) throw new Error(t("handoff.chooseRepository"));
       const projectRef = scopeProjectRef(repository.environmentId, repository.projectId);
       const api = readEnvironmentApi(projectRef.environmentId);
-      if (!api) throw new Error("This repository’s environment is not connected.");
+      if (!api) throw new Error(t("handoff.notConnected"));
       const rowTarget: HandoffTarget = {
         repository,
         projectRef,
@@ -414,7 +420,7 @@ export function usePullRequestAgentHandoff(): PullRequestAgentHandoff {
     };
     const requireRouter = () => {
       const currentRouter = latest.current.router;
-      if (!currentRouter) throw new Error("Navigation is unavailable here.");
+      if (!currentRouter) throw new Error(t("handoff.navigationUnavailable"));
       return currentRouter;
     };
 
@@ -422,12 +428,12 @@ export function usePullRequestAgentHandoff(): PullRequestAgentHandoff {
       const { worktreeCapability: capability, environmentLabel: label } = latest.current;
       if (!capability.allowed) {
         throw new Error(
-          hostedCapabilityCopy(capability, label) ?? "Worktree creation is unavailable here.",
+          hostedCapabilityCopy(capability, label) ?? t("handoff.worktreeUnavailable"),
         );
       }
       const createWorktree = api.git.createWorktreeForProject;
       if (!createWorktree) {
-        throw new Error("Worktree creation is unavailable in this environment.");
+        throw new Error(t("handoff.worktreeUnavailableInEnvironment"));
       }
       return createWorktree;
     };
@@ -437,7 +443,7 @@ export function usePullRequestAgentHandoff(): PullRequestAgentHandoff {
       available: unavailableReason === undefined,
       ...(unavailableReason ? { unavailableReason } : {}),
       start: (request) =>
-        guard("Couldn’t open an agent thread", async () => {
+        guard(t("handoff.openThreadFailed"), async () => {
           const { target: current, api } = requireTarget();
           await openOnCheckout({
             target: current,
@@ -446,10 +452,11 @@ export function usePullRequestAgentHandoff(): PullRequestAgentHandoff {
             requireWorktreeCreation: () => requireWorktreeCreation(api),
             prompt: composeHandoffPrompt(request.prompt, request.context),
             context: readChangeRequestContext(current),
+            t,
           });
         }),
       openWorktreeThread: (pullRequest) =>
-        guard("Couldn’t check out the pull request", async () => {
+        guard(t("handoff.checkoutFailed"), async () => {
           const { target: current, api } = pullRequest
             ? requireTargetFor(pullRequest)
             : requireTarget();
@@ -460,8 +467,9 @@ export function usePullRequestAgentHandoff(): PullRequestAgentHandoff {
             requireWorktreeCreation: () => requireWorktreeCreation(api),
             prompt: "",
             context: null,
+            t,
           });
         }),
     };
-  }, [dispatchAllowed, dispatchReason, hostName, repository, supported, target]);
+  }, [dispatchAllowed, dispatchReason, hostName, repository, supported, t, target]);
 }
