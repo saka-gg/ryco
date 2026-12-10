@@ -189,9 +189,9 @@ describe("createMcpAppBridge", () => {
     it("advertises server tools and resources", () => {
       const { sent, request } = serverSetup();
       request(1, "ui/initialize", {});
-      expect(
-        (sent[0]?.result as { hostCapabilities: Record<string, unknown> }).hostCapabilities,
-      ).toMatchObject({ serverTools: {}, serverResources: {} });
+      expect(sent[0]).toMatchObject({
+        result: { hostCapabilities: { serverTools: {}, serverResources: {} } },
+      });
     });
 
     it("forwards a tools/call and answers with the server's result", async () => {
@@ -200,7 +200,7 @@ describe("createMcpAppBridge", () => {
       sent.length = 0;
       request(2, "tools/call", { name: "refresh", arguments: { city: "Oslo" } });
       expect(requests.map((entry) => entry.request)).toEqual([
-        { method: "tools/call", name: "refresh", arguments: { city: "Oslo" } },
+        { kind: "tool", name: "refresh", arguments: { city: "Oslo" } },
       ]);
       requests[0]?.resolve({ content: [{ type: "text", text: "20°C" }] });
       await flush();

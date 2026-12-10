@@ -46,7 +46,7 @@ const callInput = (callId: string, overrides: Partial<McpAppCallInput> = {}): Mc
   messageId,
   attachmentId,
   callId,
-  request: { method: "tools/call", name: "refresh", arguments: { city: "Oslo" } },
+  request: { kind: "tool", name: "refresh", arguments: { city: "Oslo" } },
   ...overrides,
 });
 
@@ -136,7 +136,7 @@ describe("McpAppCalls", () => {
         threadId,
         callId: "call-1",
         app: { server: "weather", tool: "show_weather" },
-        request: { method: "tools/call", name: "refresh", arguments: { city: "Oslo" } },
+        request: { kind: "tool", name: "refresh", arguments: { city: "Oslo" } },
       },
     ]);
     const ids = mcpAppCallIds(threadId, "call-1");
@@ -180,18 +180,28 @@ describe("McpAppCalls", () => {
 
   it("runs a call once: a retry joins it, and a call an earlier process started is not run again", async () => {
     const harness = newHarness();
+    const reached = Deferred.makeUnsafe<void>();
+    const release = Deferred.makeUnsafe<void>();
     const exit = await run(
       {
         harness,
-        answer: () => Effect.succeed({ content: [] }).pipe(Effect.delay("20 millis")),
+        answer: () =>
+          Deferred.succeed(reached, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as({ content: [] }),
+          ),
         startedBefore: new Set([mcpAppCallIds(threadId, "lost").started]),
       },
       (service) =>
         Effect.gen(function* () {
-          const [first, retry] = yield* Effect.all(
-            [service.call(callInput("call-4")), service.call(callInput("call-4"))],
-            { concurrency: 2 },
-          );
+          const firstFiber = yield* Effect.forkChild(service.call(callInput("call-4")));
+          yield* Deferred.await(reached);
+          // The retry comes while the call still waits on its server.
+          const retryFiber = yield* Effect.forkChild(service.call(callInput("call-4")));
+          yield* Effect.yieldNow;
+          yield* Deferred.succeed(release, undefined);
+          const first = yield* Fiber.join(firstFiber);
+          const retry = yield* Fiber.join(retryFiber);
           const late = yield* service.call(callInput("call-4"));
           const lost = yield* Effect.exit(service.call(callInput("lost")));
           return { first, retry, late, lost };
@@ -251,21 +261,16 @@ describe("McpAppCalls", () => {
 
   it("cancels a running call on request, which ends it as declined", async () => {
     const harness = newHarness();
+    const reached = Deferred.makeUnsafe<void>();
     const exit = await run(
       {
         harness,
-        answer: () => Effect.never,
+        answer: () => Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never)),
       },
       (service) =>
         Effect.gen(function* () {
-          const started = yield* Deferred.make<void>();
-          const fiber = yield* Effect.forkChild(
-            Deferred.succeed(started, undefined).pipe(
-              Effect.andThen(service.call(callInput("call-6"))),
-            ),
-          );
-          yield* Deferred.await(started);
-          yield* Effect.sleep("10 millis");
+          const fiber = yield* Effect.forkChild(service.call(callInput("call-6")));
+          yield* Deferred.await(reached);
           yield* service.cancel({ threadId, callIds: ["call-6", "unknown"] });
           return yield* Fiber.join(fiber).pipe(Effect.exit);
         }),

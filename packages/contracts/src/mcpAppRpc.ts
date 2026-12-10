@@ -19,11 +19,7 @@ import * as Schema from "effect/Schema";
 
 import { AuthRpcError } from "./auth.ts";
 import { MessageId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import {
-  MCP_APP_MAX_RESOURCE_URI_CHARS,
-  McpAppName,
-  McpAppSnapshotReference,
-} from "./mcpApp.ts";
+import { MCP_APP_MAX_RESOURCE_URI_CHARS, McpAppName, McpAppSnapshotReference } from "./mcpApp.ts";
 import { McpAppCallError } from "./mcpAppCallError.ts";
 import { WS_METHODS } from "./rpc.ts";
 
@@ -40,15 +36,19 @@ const McpAppCallId = TrimmedNonEmptyString.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+$/),
 );
 
-/** What the app asked of its server. */
+/**
+ * What the app asked of its server: a tool call (MCP `tools/call`) or a `ui://` resource read
+ * (`resources/read`). The node speaks of kinds, not MCP method names: it answers no MCP method
+ * itself; the session's provider calls the app's server.
+ */
 export const McpAppServerRequest = Schema.Union([
   Schema.Struct({
-    method: Schema.Literal("tools/call"),
+    kind: Schema.Literal("tool"),
     name: McpAppName,
     arguments: Schema.Record(Schema.String, Schema.Unknown),
   }),
   Schema.Struct({
-    method: Schema.Literal("resources/read"),
+    kind: Schema.Literal("resource"),
     uri: TrimmedNonEmptyString.check(
       Schema.isMaxLength(MCP_APP_MAX_RESOURCE_URI_CHARS),
       Schema.isPattern(/^ui:\/\//),

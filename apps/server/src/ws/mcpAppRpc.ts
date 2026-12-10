@@ -5,7 +5,7 @@ import type { McpAppCallsShape } from "../mcpApps/McpAppCallsTag.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
 
 /** An MCP app's own requests of its server (docs/mcp-apps.md): operator tier, like a turn. */
-export function makeMcpAppHandlers(ctx: WsRpcContext) {
+export function makeMcpAppHandlers(ctx: Pick<WsRpcContext, "ownerEffect" | "mcpAppCalls">) {
   const calls: Effect.Effect<McpAppCallsShape, McpAppCallError> = Option.match(ctx.mcpAppCalls, {
     onNone: () =>
       Effect.fail(

@@ -135,19 +135,19 @@ export const make = (dependencies: McpAppCallsDependencies): McpAppCallsShape =>
     Effect.gen(function* () {
       const { call, app } = input;
       const createdAt = new Date(yield* Clock.currentTimeMillis).toISOString();
-      const target = call.request.method === "tools/call" ? call.request.name : call.request.uri;
+      const target = call.request.kind === "tool" ? call.request.name : call.request.uri;
       const payload: McpAppCallActivityPayload = {
         callId: call.callId,
         app,
         attachmentId: call.attachmentId,
-        method: call.request.method,
+        kind: call.request.kind,
         target,
         status: input.status,
         ...(input.reason === undefined ? {} : { reason: input.reason }),
         ...(input.toolError ? { toolError: true } : {}),
         ...(input.detail === undefined ? {} : { detail: cut(input.detail) }),
       };
-      const verb = call.request.method === "tools/call" ? `called ${target}` : `read ${target}`;
+      const verb = call.request.kind === "tool" ? `called ${target}` : `read ${target}`;
       const outcome =
         input.status === "started"
           ? ""
@@ -222,16 +222,18 @@ export const make = (dependencies: McpAppCallsDependencies): McpAppCallsShape =>
         record({ call, app, turnId, commandId, status, ...extra }).pipe(
           Effect.mapError(() => callError("failed", "The node could not record the call.")),
         );
-      yield* recordAs("started", ids.started, {
-        ...(call.request.method === "tools/call"
-          ? { detail: JSON.stringify(call.request.arguments) }
-          : {}),
-      });
+      yield* recordAs(
+        "started",
+        ids.started,
+        call.request.kind === "tool" ? { detail: JSON.stringify(call.request.arguments) } : {},
+      );
       const settle = (exit: Exit.Exit<McpAppCallResult, McpAppCallError>) =>
         (Exit.isSuccess(exit)
-          ? recordAs("completed", ids.settled, {
-              ...(exit.value.result.isError === true ? { toolError: true } : {}),
-            })
+          ? recordAs(
+              "completed",
+              ids.settled,
+              exit.value.result.isError === true ? { toolError: true } : {},
+            )
           : recordAs("failed", ids.settled, {
               reason: Option.match(Cause.findErrorOption(exit.cause), {
                 onNone: () => "declined" as const,

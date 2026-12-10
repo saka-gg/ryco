@@ -279,29 +279,29 @@ describe("mcpAppToolVisibility", () => {
 });
 
 describe("readMcpAppServerRequest", () => {
-  it("reads a tools/call and drops what the host does not relay", () => {
+  it("reads a tool call and drops what the host does not relay", () => {
     expect(
-      readMcpAppServerRequest("tools/call", {
+      readMcpAppServerRequest("tool", {
         name: "refresh",
         arguments: { city: "Oslo" },
         _meta: { progressToken: 1 },
       }),
-    ).toEqual({ method: "tools/call", name: "refresh", arguments: { city: "Oslo" } });
-    expect(readMcpAppServerRequest("tools/call", { name: "refresh" })).toEqual({
-      method: "tools/call",
+    ).toEqual({ kind: "tool", name: "refresh", arguments: { city: "Oslo" } });
+    expect(readMcpAppServerRequest("tool", { name: "refresh" })).toEqual({
+      kind: "tool",
       name: "refresh",
       arguments: {},
     });
   });
 
   it("refuses malformed and oversized tool calls", () => {
-    expect(readMcpAppServerRequest("tools/call", undefined)).toHaveProperty("invalid");
-    expect(readMcpAppServerRequest("tools/call", { name: "" })).toHaveProperty("invalid");
-    expect(readMcpAppServerRequest("tools/call", { name: "a", arguments: [1] })).toHaveProperty(
+    expect(readMcpAppServerRequest("tool", undefined)).toHaveProperty("invalid");
+    expect(readMcpAppServerRequest("tool", { name: "" })).toHaveProperty("invalid");
+    expect(readMcpAppServerRequest("tool", { name: "a", arguments: [1] })).toHaveProperty(
       "invalid",
     );
     expect(
-      readMcpAppServerRequest("tools/call", {
+      readMcpAppServerRequest("tool", {
         name: "a",
         arguments: { text: "x".repeat(MCP_APP_MAX_CALL_ARGUMENTS_BYTES) },
       }),
@@ -309,17 +309,13 @@ describe("readMcpAppServerRequest", () => {
   });
 
   it("reads only ui:// resources", () => {
-    expect(readMcpAppServerRequest("resources/read", { uri: "ui://app/view" })).toEqual({
-      method: "resources/read",
+    expect(readMcpAppServerRequest("resource", { uri: "ui://app/view" })).toEqual({
+      kind: "resource",
       uri: "ui://app/view",
     });
-    expect(readMcpAppServerRequest("resources/read", { uri: "file:///etc/passwd" })).toHaveProperty(
+    expect(readMcpAppServerRequest("resource", { uri: "file:///etc/passwd" })).toHaveProperty(
       "invalid",
     );
-  });
-
-  it("is undefined for any other method", () => {
-    expect(readMcpAppServerRequest("resources/list", {})).toBeUndefined();
   });
 });
 

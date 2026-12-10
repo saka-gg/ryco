@@ -149,7 +149,7 @@ describe("derivePendingApprovals", () => {
     ]);
   });
 
-  it("carries the asking turn, the provider's reason and a refused session grant", () => {
+  it("carries the asking turn, the provider's reason, a refused session grant and the asking app", () => {
     const activities: OrchestrationThreadActivity[] = [
       makeActivity({
         id: "approval-open-reason",
@@ -166,6 +166,21 @@ describe("derivePendingApprovals", () => {
           acceptForSessionOffered: false,
         },
       }),
+      makeActivity({
+        id: "approval-open-app",
+        createdAt: "2026-02-23T00:00:02.000Z",
+        kind: "approval.requested",
+        summary: "MCP tool approval requested",
+        tone: "approval",
+        payload: {
+          requestId: "req-app",
+          requestKind: "command",
+          detail: "refresh",
+          acceptForSessionOffered: false,
+          originAppServer: "weather",
+          originAppTool: "show_weather",
+        },
+      }),
     ];
 
     expect(derivePendingApprovals(activities)).toEqual([
@@ -177,6 +192,14 @@ describe("derivePendingApprovals", () => {
         detail: "Bash: git push",
         reason: "Pushing needs your confirmation",
         acceptForSessionOffered: false,
+      },
+      {
+        requestId: "req-app",
+        requestKind: "command",
+        createdAt: "2026-02-23T00:00:02.000Z",
+        detail: "refresh",
+        acceptForSessionOffered: false,
+        originApp: { server: "weather", tool: "show_weather" },
       },
     ]);
   });
@@ -664,6 +687,30 @@ describe("findSidebarProposedPlan", () => {
 });
 
 describe("deriveWorkLogEntries", () => {
+  it("shows an MCP app's own call as one row", () => {
+    const entries = deriveWorkLogEntries(
+      [
+        makeActivity({
+          id: "mcp-app-call:thread-1:call-1",
+          createdAt: "2026-02-23T00:00:02.000Z",
+          summary: "App show_weather (weather) called refresh",
+          tone: "tool",
+          kind: "mcp-app.call",
+          payload: {
+            callId: "call-1",
+            kind: "tool",
+            target: "refresh",
+            status: "completed",
+          },
+        }),
+      ],
+      undefined,
+    );
+    expect(entries.map((entry) => [entry.id, entry.label])).toEqual([
+      ["mcp-app-call:thread-1:call-1", "App show_weather (weather) called refresh"],
+    ]);
+  });
+
   it("hides deferred steer rows and keeps failed ones", () => {
     const activities: OrchestrationThreadActivity[] = [
       makeActivity({

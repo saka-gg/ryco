@@ -120,7 +120,12 @@ export function createMcpAppBridge(options: McpAppBridgeOptions): McpAppBridge {
   // The app's server calls in flight, by the app's own request id.
   const calls = new Map<string | number, AbortController>();
 
-  const callServer = (id: string | number, method: string, data: unknown) => {
+  const callServer = (
+    id: string | number,
+    method: string,
+    kind: McpAppServerRequest["kind"],
+    data: unknown,
+  ) => {
     const server = options.server;
     if (server === undefined) {
       send(error(id, METHOD_NOT_FOUND, `${method} is not available in Ryco.`));
@@ -131,11 +136,11 @@ export function createMcpAppBridge(options: McpAppBridgeOptions): McpAppBridge {
       return;
     }
     const request = readMcpAppServerRequest(
-      method,
+      kind,
       Predicate.isObject(data) ? (data as Record<string, unknown>).params : undefined,
     );
-    if (request === undefined || "invalid" in request) {
-      send(error(id, INVALID_PARAMS, request?.invalid ?? "Invalid params."));
+    if ("invalid" in request) {
+      send(error(id, INVALID_PARAMS, request.invalid));
       return;
     }
     if (calls.has(id)) {
@@ -237,9 +242,14 @@ export function createMcpAppBridge(options: McpAppBridgeOptions): McpAppBridge {
         options.onMessage(request);
         return;
       }
+      // An MCP Apps host relays the app's request to the node, which has the thread's session
+      // decide it as the agent's own call (docs/mcp-apps.md); nothing here answers a tool.
+      // oxlint-disable-next-line ryco/no-raw-mcp-dispatch -- the app's own request, relayed
       case "tools/call":
+        callServer(id, method, "tool", data);
+        return;
       case "resources/read":
-        callServer(id, method, data);
+        callServer(id, method, "resource", data);
         return;
       default:
         send(error(id, METHOD_NOT_FOUND, `${method} is not available in Ryco.`));

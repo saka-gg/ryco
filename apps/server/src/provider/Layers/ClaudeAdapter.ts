@@ -5939,14 +5939,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         origin: input.app,
         toolName: undefined,
         inputKey:
-          input.request.method === "tools/call"
-            ? claudeMcpAppCallInputKey(input.request.arguments)
-            : "",
+          input.request.kind === "tool" ? claudeMcpAppCallInputKey(input.request.arguments) : "",
         approvals: new Set(),
         cancelled: false,
       };
       const hostServers = Object.keys(context.mcpServers);
-      if (input.request.method === "tools/call") {
+      if (input.request.kind === "tool") {
         return yield* callClaudeMcpAppTool({
           query: context.query,
           capabilities: context.cliCapabilities,

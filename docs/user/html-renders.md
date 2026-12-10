@@ -133,8 +133,13 @@ session, or its cookies, and stricter rules on top:
 - It can ask Ryco only for what MCP Apps defines and Ryco supports: its tool's input and result,
   the theme, its height, opening a link (which opens in your browser after your click in the app),
   and sending a message, which works like a page's, with your confirmation each time, and only from
-  an app the thread's own agent called. It cannot call the server's tools or read its resources
-  through Ryco, and it always shows inline.
+  an app the thread's own agent called. It always shows inline.
+- It can call its own server's tools and read the server's `ui://` resources, while the thread's
+  session runs, and only its own server. Nothing else: only tools the server marks as callable by
+  apps. Each call follows the thread's access mode as the agent's own call would: where the agent
+  would be asked, you get the approval card with "Requested by the app …"; where the mode
+  forbids it, the app is refused. Reading a resource asks unless the thread runs in Full access
+  or Auto. Each call shows in the work log. See [MCP apps calling their own server](../mcp-apps.md).
 - An app that navigates away from its own page is stopped; **Reload app** starts it again.
 
 On the mobile app, an MCP app shows as a file for now.

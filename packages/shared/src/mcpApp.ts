@@ -405,45 +405,42 @@ export function mcpAppJsonByteLength(value: unknown): number | undefined {
 }
 
 /**
- * An app's `tools/call` or `resources/read` params as a server request, or a
- * reason it is refused. The shapes are MCP's `CallToolRequest` and
+ * An app's `tools/call` (kind `tool`) or `resources/read` (kind `resource`)
+ * params as a server request, or a reason it is refused. The shapes are MCP's `CallToolRequest` and
  * `ReadResourceRequest` params; `_meta` (progress tokens, which the host does
  * not relay) is dropped, and only `ui://` resources are read: they are the
  * app's own documents, and Claude Code reads no other scheme for a host.
  */
 export function readMcpAppServerRequest(
-  method: string,
+  kind: McpAppServerRequest["kind"],
   params: unknown,
-): McpAppServerRequest | { readonly invalid: string } | undefined {
-  if (method === "tools/call") {
-    if (!Predicate.isObject(params)) return { invalid: "tools/call needs params." };
+): McpAppServerRequest | { readonly invalid: string } {
+  if (kind === "tool") {
+    if (!Predicate.isObject(params)) return { invalid: "A tool call needs params." };
     const { name, arguments: args } = params as Record<string, unknown>;
     if (typeof name !== "string" || name.length === 0 || name.length > MAX_TOOL_NAME_CHARS) {
-      return { invalid: "tools/call needs a tool name." };
+      return { invalid: "A tool call needs a tool name." };
     }
     if (args !== undefined && (!Predicate.isObject(args) || Array.isArray(args))) {
-      return { invalid: "tools/call arguments must be an object." };
+      return { invalid: "A tool call's arguments must be an object." };
     }
     const value = (args ?? {}) as Record<string, unknown>;
     const size = mcpAppJsonByteLength(value);
     if (size === undefined || size > MCP_APP_MAX_CALL_ARGUMENTS_BYTES) {
-      return { invalid: "tools/call arguments are too large." };
+      return { invalid: "A tool call's arguments are too large." };
     }
-    return { method, name, arguments: value };
+    return { kind, name, arguments: value };
   }
-  if (method === "resources/read") {
-    if (!Predicate.isObject(params)) return { invalid: "resources/read needs params." };
-    const { uri } = params as Record<string, unknown>;
-    if (
-      typeof uri !== "string" ||
-      uri.length > MAX_RESOURCE_URI_CHARS ||
-      !uri.startsWith(MCP_APP_RESOURCE_SCHEME)
-    ) {
-      return { invalid: "Only ui:// resources of the app's own server can be read." };
-    }
-    return { method, uri };
+  if (!Predicate.isObject(params)) return { invalid: "A resource read needs params." };
+  const { uri } = params as Record<string, unknown>;
+  if (
+    typeof uri !== "string" ||
+    uri.length > MAX_RESOURCE_URI_CHARS ||
+    !uri.startsWith(MCP_APP_RESOURCE_SCHEME)
+  ) {
+    return { invalid: "Only ui:// resources of the app's own server can be read." };
   }
-  return undefined;
+  return { kind, uri };
 }
 
 /**

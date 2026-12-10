@@ -49,7 +49,7 @@ export interface McpAppCallActivityPayload {
   readonly callId: string;
   readonly app: McpAppOrigin;
   readonly attachmentId: string;
-  readonly method: "tools/call" | "resources/read";
+  readonly kind: "tool" | "resource";
   /** The tool name or the resource URI. */
   readonly target: string;
   /** What the row shows: the call's arguments as JSON (cut at 4,000 characters) or its outcome. */

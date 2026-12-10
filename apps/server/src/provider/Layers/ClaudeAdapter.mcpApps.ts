@@ -239,6 +239,7 @@ const unavailable = (message: string) => new McpAppCallError({ reason: "unavaila
 function errorText(cause: unknown): string {
   const raw = cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
   const text = raw
+    // oxlint-disable-next-line no-control-regex -- control characters are what it removes
     .replace(/[\u0000-\u001f\u007f]+/g, " ")
     .trim()
     .slice(0, MAX_ERROR_MESSAGE_CHARS);
@@ -365,7 +366,8 @@ export const callClaudeMcpAppTool = (input: {
           Effect.onInterrupt(() =>
             Effect.sync(() => {
               call.cancelled = true;
-              for (const cancel of [...call.approvals]) cancel();
+              // Cancelling removes the entry, so iterate over a copy.
+              for (const cancel of Array.from(call.approvals)) cancel();
             }),
           ),
         ),
