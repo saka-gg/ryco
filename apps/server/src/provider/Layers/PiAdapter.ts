@@ -1479,6 +1479,8 @@ export function makePiAdapter(options: PiAdapterOptions) {
         resumeSurvivesCwdChange: false,
         // Carried in `--append-system-prompt`.
         attachmentInstructions: "session",
+        // The extension gets its MCP servers on `session_start` only; the session file resumes.
+        agentControlLateAttach: "restart",
       },
       startSession,
       sendTurn,
