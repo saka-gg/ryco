@@ -729,6 +729,10 @@
       "types": "./src/i18n/catalogs/en/settingsKeyboard.ts",
       "import": "./src/i18n/catalogs/en/settingsKeyboard.ts"
     },
+    "./i18n/messages/settingsNode": {
+      "types": "./src/i18n/catalogs/en/settingsNode.ts",
+      "import": "./src/i18n/catalogs/en/settingsNode.ts"
+    },
     "./i18n/messages/settingsNotifications": {
       "types": "./src/i18n/catalogs/en/settingsNotifications.ts",
       "import": "./src/i18n/catalogs/en/settingsNotifications.ts"

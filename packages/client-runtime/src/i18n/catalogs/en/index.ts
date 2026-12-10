@@ -14,6 +14,7 @@ import { settingsDevicesMessages } from "./settingsDevices.ts";
 import { settingsDiagnosticsMessages } from "./settingsDiagnostics.ts";
 import { settingsInboxMessages } from "./settingsInbox.ts";
 import { settingsKeyboardMessages } from "./settingsKeyboard.ts";
+import { settingsNodeMessages } from "./settingsNode.ts";
 import { settingsNotificationsMessages } from "./settingsNotifications.ts";
 import { settingsPluginsMessages } from "./settingsPlugins.ts";
 import { settingsProjectsMessages } from "./settingsProjects.ts";
@@ -37,6 +38,7 @@ export const SOURCE_NAMESPACES = [
   settingsDiagnosticsMessages,
   settingsInboxMessages,
   settingsKeyboardMessages,
+  settingsNodeMessages,
   settingsNotificationsMessages,
   settingsPluginsMessages,
   settingsProjectsMessages,

@@ -62,7 +62,6 @@ import {
   selectThreadShellsAcrossEnvironments,
   useStore,
 } from "../../store";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { DraftInput } from "../ui/draft-input";
@@ -78,13 +77,17 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { LifecycleSuggestionSettings } from "./LifecycleSettings";
-import { LIFECYCLE_RETENTION_COPY } from "@ryco/client-runtime/state/lifecycle";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { RycoLetterMark } from "../RycoLetterMark";
 import { useServerAvailableEditors, useServerObservability } from "../../rpc/serverState";
 import { describeDesktopUpdateTrack } from "./desktopUpdateTrack";
+import { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
+import { settingsInboxMessages } from "@ryco/client-runtime/i18n/messages/settingsInbox";
+import { settingsNodeMessages } from "@ryco/client-runtime/i18n/messages/settingsNode";
+import { settingsProjectsMessages } from "@ryco/client-runtime/i18n/messages/settingsProjects";
 import { settingsUpdatesMessages } from "@ryco/client-runtime/i18n/messages/settingsUpdates";
-import { useTranslation } from "../../i18n";
+import { useTranslation, type Translator } from "../../i18n";
+import { useLocaleFormatters } from "../../i18n/formatters";
 import { NightlyAppSettings } from "./NightlyAppSettings";
 import { openWhatsNewDialog, preloadWhatsNewDialog } from "../whatsNew/whatsNewDialogStore";
 import { getEditorIcon, getEditorLabel } from "./SettingsPanels.editor";
@@ -99,9 +102,10 @@ function EditorOptionIcon({ editor }: { editor: EditorId }) {
 }
 
 function AboutVersionTitle() {
+  const t = useTranslation(settingsUpdatesMessages);
   return (
     <span className="inline-flex items-center gap-2">
-      <span>Version</span>
+      <span>{t("about.version")}</span>
       <code className="text-[11px] font-medium text-muted-foreground">{APP_VERSION}</code>
     </span>
   );
@@ -109,21 +113,22 @@ function AboutVersionTitle() {
 
 const REPOSITORY_URL = "https://github.com/saka-gg/ryco";
 
-function openExternalLink(url: string) {
+function openExternalLink(url: string, t: Translator<typeof settingsUpdatesMessages.source>) {
   void ensureLocalApi()
     .shell.openExternal(url)
     .catch((error: unknown) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not open link",
-          description: errorMessage(error, "Failed to open external link."),
+          title: t("about.linkFailed"),
+          description: errorMessage(error, t("about.linkFailedDescription")),
         }),
       );
     });
 }
 
 function AboutBrandingHeader() {
+  const t = useTranslation(settingsUpdatesMessages);
   return (
     <div className="flex flex-col items-center gap-2 px-4 pt-6 pb-5 text-center sm:px-5">
       <RycoLetterMark className="h-14 text-foreground" />
@@ -134,9 +139,9 @@ function AboutBrandingHeader() {
             variant="link"
             size="xs"
             className="h-auto px-0 text-[11px] text-muted-foreground hover:text-foreground"
-            onClick={() => openExternalLink(REPOSITORY_URL)}
+            onClick={() => openExternalLink(REPOSITORY_URL, t)}
           >
-            github.com/saka-gg/ryco
+            {REPOSITORY_URL.replace("https://", "")}
           </Button>
         </p>
       </div>
@@ -156,7 +161,7 @@ function UpdateTrackRow({ scopeLabel }: { readonly scopeLabel: string }) {
   );
   return (
     <SettingsRow
-      title="Update track"
+      title={tUpdates("about.updateTrack")}
       description={updateTrack.description}
       scope={scopeLabel}
       control={<span className="text-sm text-muted-foreground">{updateTrack.label}</span>}
@@ -171,6 +176,7 @@ function AboutVersionSection({
   readonly scopeLabel: string;
   readonly includeUpdateTrack: boolean;
 }) {
+  const t = useTranslation(settingsUpdatesMessages);
   const updateState = useDesktopUpdateState();
 
   const handleButtonClick = useCallback(async () => {
@@ -189,8 +195,8 @@ function AboutVersionSection({
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: "Could not download update",
-              description: errorMessage(error, "Download failed."),
+              title: t("about.downloadFailed"),
+              description: errorMessage(error, t("about.downloadFailedDescription")),
             }),
           );
         });
@@ -213,8 +219,8 @@ function AboutVersionSection({
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: "Could not install update",
-              description: errorMessage(error, "Install failed."),
+              title: t("about.installFailed"),
+              description: errorMessage(error, t("about.installFailedDescription")),
             }),
           );
         });
@@ -230,9 +236,8 @@ function AboutVersionSection({
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: "Could not check for updates",
-              description:
-                result.state.message ?? "Automatic updates are not available in this build.",
+              title: t("about.checkFailed"),
+              description: result.state.message ?? t("about.checkUnavailable"),
             }),
           );
         }
@@ -241,12 +246,12 @@ function AboutVersionSection({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not check for updates",
-            description: errorMessage(error, "Update check failed."),
+            title: t("about.checkFailed"),
+            description: errorMessage(error, t("about.checkFailedDescription")),
           }),
         );
       });
-  }, [updateState]);
+  }, [updateState, t]);
 
   const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
   const buttonTooltip = updateState ? getDesktopUpdateButtonTooltip(updateState) : null;
@@ -256,20 +261,20 @@ function AboutVersionSection({
       : isDesktopUpdateButtonDisabled(updateState);
 
   const actionLabel: Record<string, string> = {
-    download: "Download",
-    install: "Install",
+    download: t("about.download"),
+    install: t("about.install"),
   };
   const statusLabel: Record<string, string> = {
-    checking: "Checking…",
-    downloading: "Downloading…",
-    "up-to-date": "Up to Date",
+    checking: t("about.checking"),
+    downloading: t("about.downloading"),
+    "up-to-date": t("about.upToDate"),
   };
   const buttonLabel =
-    actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? "Check for Updates";
+    actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? t("about.checkForUpdates");
   const description =
     action === "download" || action === "install"
-      ? "Update available."
-      : "Current version of the application.";
+      ? t("about.updateAvailable")
+      : t("about.currentVersion");
 
   return (
     <>
@@ -301,23 +306,25 @@ function AboutVersionSection({
 }
 
 export function useSettingsRestore(onRestored?: () => void) {
+  const t = useTranslation(settingsMessages);
+  const { list } = useLocaleFormatters();
   const { theme, setTheme } = useTheme();
   const settings = useSettings();
   const { updateSettings } = useUpdateSettings();
 
   const editingScope = useSettingsEditingScope();
   const plan = settingsRestorePlan(settings, theme, editingScope);
-  const changedSettingLabels = plan.labels;
+  const changedSettingLabels = plan.keys.map((key) => t(`restore.setting.${key}`));
   const restoreDefaults = useCallback(async () => {
-    if (plan.labels.length === 0) return;
+    if (changedSettingLabels.length === 0) return;
     const confirmed = await (readLocalApi() ?? ensureLocalApi()).dialogs.confirm(
-      ["Restore default settings?", `This will reset: ${plan.labels.join(", ")}.`].join("\n"),
+      t("restore.confirm", { settings: list(changedSettingLabels) }),
     );
     if (!confirmed) return;
     if (plan.resetTheme) setTheme("system");
     updateSettings(plan.patch);
     onRestored?.();
-  }, [plan, onRestored, setTheme, updateSettings]);
+  }, [plan, changedSettingLabels, list, t, onRestored, setTheme, updateSettings]);
 
   return {
     changedSettingLabels,
@@ -343,24 +350,23 @@ function useGeneralScopeLabels() {
 
 /** The editor that opens folders and files. Projects & worktrees on the settings page. */
 export function DefaultEditorSetting() {
+  const t = useTranslation(settingsProjectsMessages);
   const settings = useSettings();
   const { updateSettings } = useUpdateSettings();
   const availableEditors = useServerAvailableEditors();
   const localScopeLabel = useGeneralScopeLabels().local;
   return (
     <SettingsRow
-      title="Default editor"
+      title={t("editor.title")}
       description={
-        (availableEditors ?? []).length > 0
-          ? "Pin which editor opens directories and files. Auto uses your last selection from the Open menu."
-          : "No installed editors detected. Install a supported IDE to pick a default."
+        (availableEditors ?? []).length > 0 ? t("editor.description") : t("editor.noneInstalled")
       }
       owner="client"
       scope={localScopeLabel}
       resetAction={
         settings.preferredEditor !== DEFAULT_UNIFIED_SETTINGS.preferredEditor ? (
           <SettingResetButton
-            label="default editor"
+            label={t("editor.title")}
             onClick={() =>
               updateSettings({
                 preferredEditor: DEFAULT_UNIFIED_SETTINGS.preferredEditor,
@@ -381,21 +387,21 @@ export function DefaultEditorSetting() {
             if (match) updateSettings({ preferredEditor: match.id as EditorId });
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-56" aria-label="Default editor">
+          <SelectTrigger size="sm" className="w-full sm:w-56" aria-label={t("editor.title")}>
             {settings.preferredEditor ? (
               <EditorOptionIcon editor={settings.preferredEditor} />
             ) : null}
             <SelectValue>
               {settings.preferredEditor
                 ? getEditorLabel(settings.preferredEditor, navigator.platform)
-                : "Auto (last used)"}
+                : t("editor.auto")}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
             <SelectItem hideIndicator value="__auto__">
               <span className="inline-flex items-center gap-2">
                 <span aria-hidden="true" className="size-4" />
-                Auto (last used)
+                {t("editor.auto")}
               </span>
             </SelectItem>
             {EDITORS.filter(
@@ -419,19 +425,20 @@ export function DefaultEditorSetting() {
 
 /** Whether the device checks its provider CLIs for updates. Updates on the settings page. */
 export function ProviderUpdateCheckSettings() {
+  const t = useTranslation(settingsUpdatesMessages);
   return (
-    <SettingsSection title="Provider updates" owner="node">
+    <SettingsSection title={t("providers.title")} owner="node">
       <SharedSettingRow
         settingKey="enableProviderUpdateChecks"
-        description="Check installed provider CLIs for newer versions. Disable if you install providers with Nix or another package manager."
+        description={t("providers.description")}
         defaultValue={DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks}
-        resetLabel="provider update checks"
+        resetLabel={t("providers.name")}
         render={(control) => (
           <Switch
             checked={control.value}
             disabled={control.disabled}
             onCheckedChange={(checked) => control.onChange(Boolean(checked))}
-            aria-label={sharedControlLabel("Check providers for updates", control)}
+            aria-label={sharedControlLabel(t("providers.name"), control)}
           />
         )}
       />
@@ -441,6 +448,7 @@ export function ProviderUpdateCheckSettings() {
 
 /** Agent CPU priority on the device. A device page's Power on the settings page. */
 export function AgentProcessPrioritySettings() {
+  const t = useTranslation(settingsNodeMessages);
   const settings = useSettings();
   const { updateSettings } = useUpdateSettings();
   const serverConfig = useServerConfig();
@@ -454,23 +462,19 @@ export function AgentProcessPrioritySettings() {
     !supportsAgentProcessPriority || isNodeSettingsTargetReadOnly(editingScope, settingsTarget);
   const nodeScopeLabel = useGeneralScopeLabels().node;
   return (
-    <SettingsSection title="Agent processes" owner="node">
+    <SettingsSection title={t("priority.title")} owner="node">
       <SettingsRow
-        title="Lower agent CPU priority"
-        description="Run agents and everything they start (tests, builds, browsers) at a lower CPU priority, so Ryco, its UI and Git stay responsive when agents load this machine. Applies to agents started after the change (OpenCode: when its shared server restarts)."
+        title={t("priority.name")}
+        description={t("priority.description")}
         owner="node"
         scope={nodeScopeLabel}
-        status={
-          supportsAgentProcessPriority
-            ? undefined
-            : "This node does not support agent priority. Update the node to change this setting."
-        }
+        status={supportsAgentProcessPriority ? undefined : t("priority.unsupported")}
         resetAction={
           !agentProcessPriorityDisabled &&
           settings.lowerAgentProcessPriority !==
             DEFAULT_UNIFIED_SETTINGS.lowerAgentProcessPriority ? (
             <SettingResetButton
-              label="lower agent CPU priority"
+              label={t("priority.name")}
               onClick={() =>
                 updateSettings({
                   lowerAgentProcessPriority: DEFAULT_UNIFIED_SETTINGS.lowerAgentProcessPriority,
@@ -486,7 +490,7 @@ export function AgentProcessPrioritySettings() {
             onCheckedChange={(checked) =>
               updateSettings({ lowerAgentProcessPriority: Boolean(checked) })
             }
-            aria-label="Lower agent CPU priority"
+            aria-label={t("priority.name")}
           />
         }
       />
@@ -499,6 +503,7 @@ export function AgentProcessPrioritySettings() {
  * the device tools. A device page's Simulators tab on the settings page.
  */
 export function SimulatorSettings() {
+  const t = useTranslation(settingsNodeMessages);
   const settings = useSettings();
   const { updateSettings } = useUpdateSettings();
   const serverConfig = useServerConfig();
@@ -509,9 +514,7 @@ export function SimulatorSettings() {
   // node cannot change them.
   const disabled = !supported || isNodeSettingsTargetReadOnly(editingScope, settingsTarget);
   const nodeScopeLabel = useGeneralScopeLabels().node;
-  const status = supported
-    ? undefined
-    : "This node does not support these settings. Update the node to change them.";
+  const status = supported ? undefined : t("simulators.unsupported");
   const resetFor = (key: "devicesEnabled" | "agentDevicesEnabled", label: string) =>
     !disabled && settings[key] !== DEFAULT_UNIFIED_SETTINGS[key] ? (
       <SettingResetButton
@@ -521,32 +524,30 @@ export function SimulatorSettings() {
     ) : null;
   return (
     <>
-      <SettingsSection title="Simulators" owner="node">
+      <SettingsSection title={t("simulators.title")} owner="node">
         <SettingsRow
-          title="Use simulators"
-          description="Run iOS Simulators and Android Emulators from Ryco: the device pane in chats, and the device tools agents use. Off stops new boots and attaches; running devices keep running until you shut them down."
+          title={t("simulators.useName")}
+          description={t("simulators.useDescription")}
           owner="node"
           scope={nodeScopeLabel}
           status={status}
-          resetAction={resetFor("devicesEnabled", "use simulators")}
+          resetAction={resetFor("devicesEnabled", t("simulators.useName"))}
           control={
             <Switch
               checked={settings.devicesEnabled}
               disabled={disabled}
               onCheckedChange={(checked) => updateSettings({ devicesEnabled: Boolean(checked) })}
-              aria-label="Use simulators"
+              aria-label={t("simulators.useName")}
             />
           }
         />
         <SettingsRow
-          title="Agents can use simulators"
-          description="Give agents Ryco's device tools to read the screen, tap, type and launch apps on simulators. Applies to agent sessions started after the change; a running session is refused at its next device call once this is off."
+          title={t("simulators.agentsName")}
+          description={t("simulators.agentsDescription")}
           owner="node"
           scope={nodeScopeLabel}
-          status={
-            status ?? (settings.devicesEnabled ? undefined : "Off while Use simulators is off.")
-          }
-          resetAction={resetFor("agentDevicesEnabled", "agents can use simulators")}
+          status={status ?? (settings.devicesEnabled ? undefined : t("simulators.agentsOff"))}
+          resetAction={resetFor("agentDevicesEnabled", t("simulators.agentsName"))}
           control={
             <Switch
               checked={settings.devicesEnabled && settings.agentDevicesEnabled}
@@ -554,7 +555,7 @@ export function SimulatorSettings() {
               onCheckedChange={(checked) =>
                 updateSettings({ agentDevicesEnabled: Boolean(checked) })
               }
-              aria-label="Agents can use simulators"
+              aria-label={t("simulators.agentsName")}
             />
           }
         />
@@ -569,6 +570,7 @@ export function SimulatorSettings() {
  * localhost ports to their own machine (`@ryco/shared/previewTunnel`). A device page's Access tab.
  */
 export function PreviewForwardingSettings() {
+  const t = useTranslation(settingsNodeMessages);
   const settings = useSettings();
   const { updateSettings } = useUpdateSettings();
   const serverConfig = useServerConfig();
@@ -579,22 +581,18 @@ export function PreviewForwardingSettings() {
   const disabled = !supported || isNodeSettingsTargetReadOnly(editingScope, settingsTarget);
   const nodeScopeLabel = useGeneralScopeLabels().node;
   return (
-    <SettingsSection title="Previews" owner="node">
+    <SettingsSection title={t("previews.title")} owner="node">
       <SettingsRow
-        title="Forward preview ports"
-        description="Let the desktop app show this device's localhost dev servers on the computer you sit at. Only ports someone opens are forwarded, only to this device's own loopback, and only for sessions that can use its terminal. Off refuses new forwards and closes open ones."
+        title={t("previews.name")}
+        description={t("previews.description")}
         owner="node"
         scope={nodeScopeLabel}
-        status={
-          supported
-            ? undefined
-            : "This node does not support port forwarding. Update the node to change this."
-        }
+        status={supported ? undefined : t("previews.unsupported")}
         resetAction={
           !disabled &&
           settings.previewPortForwarding !== DEFAULT_UNIFIED_SETTINGS.previewPortForwarding ? (
             <SettingResetButton
-              label="forward preview ports"
+              label={t("previews.name")}
               onClick={() =>
                 updateSettings({
                   previewPortForwarding: DEFAULT_UNIFIED_SETTINGS.previewPortForwarding,
@@ -610,7 +608,7 @@ export function PreviewForwardingSettings() {
             onCheckedChange={(checked) =>
               updateSettings({ previewPortForwarding: Boolean(checked) })
             }
-            aria-label="Forward preview ports"
+            aria-label={t("previews.name")}
           />
         }
       />
@@ -620,19 +618,20 @@ export function PreviewForwardingSettings() {
 
 /** New threads and worktree defaults stored on the device. Projects & worktrees on the settings page. */
 export function ProjectsAndThreadsSettings() {
+  const t = useTranslation(settingsProjectsMessages);
   const isPhoneTier = usePresentationTier() === "phone";
   const serverConfig = useServerConfig();
   const supportsProjectPreferences =
     serverConfig?.environment.capabilities.projectPreferences === true;
   return (
-    <SettingsSection title="Projects & threads">
+    <SettingsSection title={t("threads.title")}>
       {(!supportsProjectPreferences || isPhoneTier) && (
         <>
           <SharedSettingRow
             settingKey="defaultThreadEnvMode"
-            description="Pick the default workspace mode for newly created draft threads."
+            description={t("threads.mode.description")}
             defaultValue={DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode}
-            resetLabel="new threads"
+            resetLabel={t("threads.mode.name")}
             render={(control) => (
               <Select
                 value={control.value}
@@ -644,18 +643,20 @@ export function ProjectsAndThreadsSettings() {
                 <SelectTrigger
                   size="sm"
                   className="w-full sm:w-44"
-                  aria-label={sharedControlLabel("Default thread mode", control)}
+                  aria-label={sharedControlLabel(t("threads.mode.name"), control)}
                 >
                   <SelectValue>
-                    {control.value === "worktree" ? "New worktree" : "Local"}
+                    {control.value === "worktree"
+                      ? t("threads.mode.worktree")
+                      : t("threads.mode.local")}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
                   <SelectItem hideIndicator value="local">
-                    Local
+                    {t("threads.mode.local")}
                   </SelectItem>
                   <SelectItem hideIndicator value="worktree">
-                    New worktree
+                    {t("threads.mode.worktree")}
                   </SelectItem>
                 </SelectPopup>
               </Select>
@@ -665,9 +666,9 @@ export function ProjectsAndThreadsSettings() {
           {!isPhoneTier && (
             <SharedSettingRow
               settingKey="worktreeBranchPrefix"
-              description="Prefix for generated branches on this device. Use a Git namespace such as team/agent, without a trailing slash. Leave empty for no prefix. Existing branches keep their names."
+              description={t("threads.prefix.description")}
               defaultValue={DEFAULT_UNIFIED_SETTINGS.worktreeBranchPrefix}
-              resetLabel="worktree branch prefix"
+              resetLabel={t("threads.prefix.name")}
               render={(control) => (
                 <DraftInput
                   className="w-full sm:w-72"
@@ -678,18 +679,18 @@ export function ProjectsAndThreadsSettings() {
                     if (!Schema.is(WorktreeBranchPrefix)(prefix)) {
                       toastManager.add({
                         type: "error",
-                        title: "Invalid worktree branch prefix",
-                        description:
-                          "Use a valid Git namespace of up to 128 characters without a trailing slash, or leave it empty.",
+                        title: t("threads.prefix.invalidTitle"),
+                        description: t("threads.prefix.invalidDescription"),
                       });
                       return;
                     }
                     control.onChange(prefix);
                   }}
+                  // oxlint-disable-next-line ryco/no-untranslated-text -- a sample branch prefix
                   placeholder="ryco"
                   spellCheck={false}
                   autoCapitalize="none"
-                  aria-label={sharedControlLabel("Worktree branch prefix", control)}
+                  aria-label={sharedControlLabel(t("threads.prefix.name"), control)}
                 />
               )}
             />
@@ -701,15 +702,15 @@ export function ProjectsAndThreadsSettings() {
       {!isPhoneTier && (
         <SharedSettingRow
           settingKey="worktreeBranchChangeTypes"
-          description="Generated worktree branches start with the kind of change, such as fix/ or feat/, instead of the prefix. The prefix still names a new worktree's temporary branch until its first message is named."
+          description={t("threads.changeTypes.description")}
           defaultValue={DEFAULT_UNIFIED_SETTINGS.worktreeBranchChangeTypes}
-          resetLabel="change type branch names"
+          resetLabel={t("threads.changeTypes.name")}
           render={(control) => (
             <Switch
               checked={control.value}
               disabled={control.disabled}
               onCheckedChange={(checked) => control.onChange(Boolean(checked))}
-              aria-label={sharedControlLabel("Name worktree branches by change type", control)}
+              aria-label={sharedControlLabel(t("threads.changeTypes.name"), control)}
             />
           )}
         />
@@ -718,18 +719,15 @@ export function ProjectsAndThreadsSettings() {
       {!isPhoneTier && (
         <SharedSettingRow
           settingKey="continueThreadsAfterRestart"
-          description="When Ryco restarts while an agent is working, send “Continue where you left off.” automatically. Threads you stopped, threads waiting for your approval, and restarts more than 30 minutes later are not continued."
+          description={t("threads.continue.description")}
           defaultValue={DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterRestart}
-          resetLabel="continue after restart"
+          resetLabel={t("threads.continue.name")}
           render={(control) => (
             <Switch
               checked={control.value}
               disabled={control.disabled}
               onCheckedChange={(checked) => control.onChange(Boolean(checked))}
-              aria-label={sharedControlLabel(
-                "Continue threads automatically after a restart",
-                control,
-              )}
+              aria-label={sharedControlLabel(t("threads.continue.name"), control)}
             />
           )}
         />
@@ -737,9 +735,9 @@ export function ProjectsAndThreadsSettings() {
 
       <SharedSettingRow
         settingKey="addProjectBaseDirectory"
-        description='Leave empty to use "~/" when the Add Project browser opens.'
+        description={t("threads.baseDirectory.description")}
         defaultValue={DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory}
-        resetLabel="add project base directory"
+        resetLabel={t("threads.baseDirectory.name")}
         render={(control) => (
           <DraftInput
             className="w-full sm:w-72"
@@ -748,7 +746,7 @@ export function ProjectsAndThreadsSettings() {
             onCommit={(next) => control.onChange(next)}
             placeholder="~/"
             spellCheck={false}
-            aria-label={sharedControlLabel("Add project base directory", control)}
+            aria-label={sharedControlLabel(t("threads.baseDirectory.name"), control)}
           />
         )}
       />
@@ -758,20 +756,21 @@ export function ProjectsAndThreadsSettings() {
 
 /** Ask before archiving, deleting or unpinning a thread. Rows of a confirmations section. */
 export function ThreadConfirmationSettings() {
+  const t = useTranslation(settingsInboxMessages);
   const settings = useSettings();
   const { updateSettings } = useUpdateSettings();
   const localScopeLabel = useGeneralScopeLabels().local;
   return (
     <>
       <SettingsRow
-        title="Archive confirmation"
-        description="Require a second click on the inline archive action before a thread is archived."
+        title={t("confirm.archiveTitle")}
+        description={t("confirm.archiveDescription")}
         owner="client"
         scope={localScopeLabel}
         resetAction={
           settings.confirmThreadArchive !== DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive ? (
             <SettingResetButton
-              label="archive confirmation"
+              label={t("confirm.archiveTitle")}
               onClick={() =>
                 updateSettings({
                   confirmThreadArchive: DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive,
@@ -786,20 +785,20 @@ export function ThreadConfirmationSettings() {
             onCheckedChange={(checked) =>
               updateSettings({ confirmThreadArchive: Boolean(checked) })
             }
-            aria-label="Confirm thread archiving"
+            aria-label={t("confirm.archiveLabel")}
           />
         }
       />
 
       <SettingsRow
-        title="Delete confirmation"
-        description="Ask before deleting a thread. Undo stays available for a few seconds either way."
+        title={t("confirm.deleteTitle")}
+        description={t("confirm.deleteDescription")}
         owner="client"
         scope={localScopeLabel}
         resetAction={
           settings.confirmThreadDelete !== DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete ? (
             <SettingResetButton
-              label="Delete confirmation"
+              label={t("confirm.deleteTitle")}
               onClick={() =>
                 updateSettings({
                   confirmThreadDelete: DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete,
@@ -812,20 +811,20 @@ export function ThreadConfirmationSettings() {
           <Switch
             checked={settings.confirmThreadDelete}
             onCheckedChange={(checked) => updateSettings({ confirmThreadDelete: Boolean(checked) })}
-            aria-label="Confirm thread deletion"
+            aria-label={t("confirm.deleteLabel")}
           />
         }
       />
 
       <SettingsRow
-        title="Unpin confirmation"
-        description="Ask before removing a thread from the pinned section."
+        title={t("confirm.unpinTitle")}
+        description={t("confirm.unpinDescription")}
         owner="client"
         scope={localScopeLabel}
         resetAction={
           settings.confirmThreadUnpin !== DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin ? (
             <SettingResetButton
-              label="unpin confirmation"
+              label={t("confirm.unpinTitle")}
               onClick={() =>
                 updateSettings({
                   confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
@@ -838,7 +837,7 @@ export function ThreadConfirmationSettings() {
           <Switch
             checked={settings.confirmThreadUnpin}
             onCheckedChange={(checked) => updateSettings({ confirmThreadUnpin: Boolean(checked) })}
-            aria-label="Confirm thread unpinning"
+            aria-label={t("confirm.unpinLabel")}
           />
         }
       />
@@ -848,13 +847,14 @@ export function ThreadConfirmationSettings() {
 
 /** The release notes, and whether they open on their own after an update. */
 function WhatsNewSettings({ scopeLabel }: { readonly scopeLabel: string }) {
+  const t = useTranslation(settingsUpdatesMessages);
   const showAfterUpdate = useSettings((settings) => settings.whatsNewAfterUpdate);
   const { updateSettings } = useUpdateSettings();
   return (
     <>
       <SettingsRow
-        title="What's new"
-        description={`The release notes for ${APP_BASE_NAME} ${APP_VERSION} and earlier releases.`}
+        title={t("whatsNew.title")}
+        description={t("whatsNew.description", { app: APP_BASE_NAME, version: APP_VERSION })}
         owner="client"
         scope={scopeLabel}
         control={
@@ -865,19 +865,19 @@ function WhatsNewSettings({ scopeLabel }: { readonly scopeLabel: string }) {
             onPointerEnter={preloadWhatsNewDialog}
             onFocus={preloadWhatsNewDialog}
           >
-            Release notes
+            {t("whatsNew.open")}
           </Button>
         }
       />
       <SettingsRow
-        title="What's new after updates"
-        description="Show the release notes the first time Ryco opens after an update."
+        title={t("whatsNew.afterUpdatesTitle")}
+        description={t("whatsNew.afterUpdatesDescription")}
         owner="client"
         scope={scopeLabel}
         resetAction={
           showAfterUpdate !== DEFAULT_UNIFIED_SETTINGS.whatsNewAfterUpdate ? (
             <SettingResetButton
-              label="what's new after updates"
+              label={t("whatsNew.afterUpdatesTitle")}
               onClick={() =>
                 updateSettings({
                   whatsNewAfterUpdate: DEFAULT_UNIFIED_SETTINGS.whatsNewAfterUpdate,
@@ -890,7 +890,7 @@ function WhatsNewSettings({ scopeLabel }: { readonly scopeLabel: string }) {
           <Switch
             checked={showAfterUpdate}
             onCheckedChange={(checked) => updateSettings({ whatsNewAfterUpdate: Boolean(checked) })}
-            aria-label="Show what's new after updates"
+            aria-label={t("whatsNew.afterUpdatesLabel")}
           />
         }
       />
@@ -907,18 +907,19 @@ export function AboutSettings({
   readonly includeUpdateTrack: boolean;
   readonly children?: ReactNode;
 }) {
+  const t = useTranslation(settingsUpdatesMessages);
   const isPhoneTier = usePresentationTier() === "phone";
   const editingScope = useSettingsEditingScope();
   const labels = useGeneralScopeLabels();
   return (
-    <SettingsSection title="About">
+    <SettingsSection title={t("about.title")}>
       {editingScope !== "node" && <AboutBrandingHeader />}
       {isElectron && editingScope !== "node" ? (
         <AboutVersionSection scopeLabel={labels.device} includeUpdateTrack={includeUpdateTrack} />
       ) : (
         <SettingsRow
           title={<AboutVersionTitle />}
-          description="Current version of the application."
+          description={t("about.currentVersion")}
           owner="client"
           scope={labels.local}
         />
@@ -934,10 +935,11 @@ export function AboutSettings({
 
 /** The update track and Ryco Nightly of this desktop app. Updates on the settings page. */
 export function DesktopUpdateTrackSettings() {
+  const t = useTranslation(settingsUpdatesMessages);
   const labels = useGeneralScopeLabels();
   if (!isElectron) return null;
   return (
-    <SettingsSection title="This app">
+    <SettingsSection title={t("about.thisApp")}>
       <UpdateTrackRow scopeLabel={labels.device} />
       <NightlyAppSettings scope={labels.device} />
     </SettingsSection>
@@ -945,7 +947,8 @@ export function DesktopUpdateTrackSettings() {
 }
 
 /** Where the device writes its logs, and a way to open them. */
-export function LogsFolderSetting({ title = "Diagnostics" }: { readonly title?: string } = {}) {
+export function LogsFolderSetting({ title }: { readonly title?: string } = {}) {
+  const t = useTranslation(settingsNodeMessages);
   const settingsTarget = useSettingsTarget();
   const nodeScopeLabel = useGeneralScopeLabels().node;
   const [openingPathByTarget, setOpeningPathByTarget] = useState({
@@ -955,6 +958,7 @@ export function LogsFolderSetting({ title = "Diagnostics" }: { readonly title?: 
     Partial<Record<"logsDirectory", string | null>>
   >({});
 
+  const { list } = useLocaleFormatters();
   const availableEditors = useServerAvailableEditors();
   const observability = useServerObservability();
   const logsDirectoryPath = observability?.logsDirectoryPath ?? null;
@@ -962,13 +966,18 @@ export function LogsFolderSetting({ title = "Diagnostics" }: { readonly title?: 
   const diagnosticsDescription = (() => {
     const exports: string[] = [];
     if (observability?.otlpTracesEnabled && observability.otlpTracesUrl) {
-      exports.push(`traces to ${observability.otlpTracesUrl}`);
+      exports.push(t("logs.tracesTo", { url: observability.otlpTracesUrl }));
     }
     if (observability?.otlpMetricsEnabled && observability.otlpMetricsUrl) {
-      exports.push(`metrics to ${observability.otlpMetricsUrl}`);
+      exports.push(t("logs.metricsTo", { url: observability.otlpMetricsUrl }));
     }
-    const mode = observability?.localTracingEnabled ? "Local trace file" : "Terminal logs only";
-    return exports.length > 0 ? `${mode}. OTLP exporting ${exports.join(" and ")}.` : `${mode}.`;
+    const localTraceFile = observability?.localTracingEnabled === true;
+    if (exports.length === 0)
+      return localTraceFile ? t("logs.localTraceFile") : t("logs.terminalOnly");
+    const exported = { exports: list(exports) };
+    return localTraceFile
+      ? t("logs.localTraceFileExporting", exported)
+      : t("logs.terminalOnlyExporting", exported);
   })();
 
   const openInPreferredEditor = useCallback(
@@ -981,7 +990,7 @@ export function LogsFolderSetting({ title = "Diagnostics" }: { readonly title?: 
       if (!editor) {
         setOpenPathErrorByTarget((existing) => ({
           ...existing,
-          [target]: "No available editors found.",
+          [target]: t("logs.noEditors"),
         }));
         setOpeningPathByTarget((existing) => ({
           ...existing,
@@ -1005,32 +1014,32 @@ export function LogsFolderSetting({ title = "Diagnostics" }: { readonly title?: 
           }));
         });
     },
-    [availableEditors],
+    [availableEditors, t],
   );
 
   const openLogsDirectory = useCallback(() => {
-    openInPreferredEditor("logsDirectory", logsDirectoryPath, "Unable to open logs folder.");
-  }, [logsDirectoryPath, openInPreferredEditor]);
+    openInPreferredEditor("logsDirectory", logsDirectoryPath, t("logs.openFailed"));
+  }, [logsDirectoryPath, openInPreferredEditor, t]);
 
   const openDiagnosticsError = openPathErrorByTarget.logsDirectory ?? null;
   const isOpeningLogsDirectory = openingPathByTarget.logsDirectory;
 
   return (
     <SettingsRow
-      title={title}
+      title={title ?? t("logs.title")}
       description={diagnosticsDescription}
       owner="node"
       scope={nodeScopeLabel}
       status={
         <>
           <span className="block break-all font-mono text-[11px] text-foreground">
-            {logsDirectoryPath ?? "Resolving logs directory..."}
+            {logsDirectoryPath ?? t("logs.resolving")}
           </span>
           {openDiagnosticsError ? (
             <span className="mt-1 block text-destructive">{openDiagnosticsError}</span>
           ) : !canOpenNodePathLocally ? (
             <span className="mt-1 block">
-              This path is on {settingsTarget?.nodeLabel}; open it from that machine.
+              {t("logs.elsewhere", { device: settingsTarget?.nodeLabel ?? "" })}
             </span>
           ) : null}
         </>
@@ -1042,7 +1051,7 @@ export function LogsFolderSetting({ title = "Diagnostics" }: { readonly title?: 
           disabled={!canOpenNodePathLocally || !logsDirectoryPath || isOpeningLogsDirectory}
           onClick={openLogsDirectory}
         >
-          {isOpeningLogsDirectory ? "Opening..." : "Open logs folder"}
+          {isOpeningLogsDirectory ? t("logs.opening") : t("logs.open")}
         </Button>
       }
     />
@@ -1055,6 +1064,7 @@ export function LogsFolderSetting({ title = "Diagnostics" }: { readonly title?: 
  * page shows these blocks in their new sections instead.
  */
 export function GeneralSettingsPanel() {
+  const t = useTranslation(settingsMessages);
   const isPhoneTier = usePresentationTier() === "phone";
   const editingScope = useSettingsEditingScope();
   const deviceScopeLabel = useGeneralScopeLabels().device;
@@ -1062,7 +1072,7 @@ export function GeneralSettingsPanel() {
     <SettingsPageContainer>
       <DeviceIdentitySettings />
       <SessionImportSettings />
-      <SettingsSection title="Behavior" owner="client">
+      <SettingsSection title={t("heading.behavior")} owner="client">
         <OnboardingReplaySetting />
         <TimeFormatSetting />
         <DefaultEditorSetting />
@@ -1077,7 +1087,7 @@ export function GeneralSettingsPanel() {
       {!isPhoneTier && <ProjectDefaultsSection />}
       {!isPhoneTier && <StorageSettings />}
       <ProjectsAndThreadsSettings />
-      <SettingsSection title="Confirmations" owner="client">
+      <SettingsSection title={t("heading.confirmations")} owner="client">
         {!isPhoneTier && <QuitShortcutSetting />}
         <ThreadConfirmationSettings />
       </SettingsSection>
@@ -1112,6 +1122,7 @@ export function ArchivedThreadsPanel({
   /** The settings page shows lifecycle suggestions under Data & backup. */
   readonly includeLifecycle?: boolean;
 } = {}) {
+  const t = useTranslation(settingsInboxMessages);
   const target = useSettingsTarget();
   const targetAllowsMutation = !target || (target.connected && target.canMutate !== false);
   const projects = useStore(useShallow(selectProjectsAcrossEnvironments));
@@ -1132,8 +1143,8 @@ export function ArchivedThreadsPanel({
         toastManager.add(
           stackedThreadToast({
             type: "warning",
-            title: "Archived thread is read-only",
-            description: mutation.reason ?? "This action is unavailable.",
+            title: t("archived.readOnlyTitle"),
+            description: mutation.reason ?? t("archived.unavailable"),
           }),
         );
         return;
@@ -1142,8 +1153,8 @@ export function ArchivedThreadsPanel({
       if (!api) return;
       const clicked = await api.contextMenu.show(
         [
-          { id: "unarchive", label: "Unarchive" },
-          { id: "delete", label: "Delete…", destructive: true },
+          { id: "unarchive", label: t("archived.unarchive") },
+          { id: "delete", label: t("archived.delete"), destructive: true },
         ],
         position,
       );
@@ -1155,8 +1166,8 @@ export function ArchivedThreadsPanel({
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: "Failed to unarchive thread",
-              description: errorMessage(error, "An error occurred."),
+              title: t("archived.unarchiveFailed"),
+              description: errorMessage(error, t("archived.errorOccurred")),
             }),
           );
         }
@@ -1167,23 +1178,23 @@ export function ArchivedThreadsPanel({
         await confirmAndDeleteThread(threadRef);
       }
     },
-    [confirmAndDeleteThread, unarchiveThread],
+    [confirmAndDeleteThread, unarchiveThread, t],
   );
 
   return (
     <SettingsPageContainer>
-      <SettingsNotice tone="info" title="Retention">
-        {LIFECYCLE_RETENTION_COPY.archive} {LIFECYCLE_RETENTION_COPY.permanentDelete}
+      <SettingsNotice tone="info" title={t("retention.title")}>
+        {t("retention.archive")} {t("retention.permanentDelete")}
       </SettingsNotice>
       {archivedGroups.length === 0 ? (
-        <SettingsSection title="Archived threads">
+        <SettingsSection title={t("archived.title")}>
           <Empty className="min-h-88">
             <EmptyMedia variant="icon">
               <ArchiveIcon />
             </EmptyMedia>
             <EmptyHeader>
-              <EmptyTitle>No archived threads</EmptyTitle>
-              <EmptyDescription>Archived threads will appear here.</EmptyDescription>
+              <EmptyTitle>{t("archived.emptyTitle")}</EmptyTitle>
+              <EmptyDescription>{t("archived.emptyDescription")}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         </SettingsSection>
@@ -1292,6 +1303,9 @@ function ArchivedThreadRow(props: {
   onUnarchive: (threadRef: ScopedThreadRef) => Promise<void>;
 }) {
   const { thread, mutationAllowed, mutationReason, onOpenMenu, onUnarchive } = props;
+  const t = useTranslation(settingsInboxMessages);
+  const { relativeTime } = useLocaleFormatters();
+  const nowMs = Date.now();
   const isPhoneTier = usePresentationTier() === "phone";
   const longPress = useLongPress(
     (point) => {
@@ -1317,9 +1331,10 @@ function ArchivedThreadRow(props: {
       <div className="min-w-0 flex-1">
         <h3 className="truncate text-[13px] font-medium text-foreground">{thread.title}</h3>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          Archived {formatRelativeTimeLabel(thread.archivedAt ?? thread.createdAt)}
-          {" · Created "}
-          {formatRelativeTimeLabel(thread.createdAt)}
+          {t("archived.dates", {
+            archived: relativeTime(thread.archivedAt ?? thread.createdAt, nowMs, "short"),
+            created: relativeTime(thread.createdAt, nowMs, "short"),
+          })}
         </p>
       </div>
       <Button
@@ -1334,15 +1349,15 @@ function ArchivedThreadRow(props: {
             toastManager.add(
               stackedThreadToast({
                 type: "error",
-                title: "Failed to unarchive thread",
-                description: errorMessage(error, "An error occurred."),
+                title: t("archived.unarchiveFailed"),
+                description: errorMessage(error, t("archived.errorOccurred")),
               }),
             );
           })
         }
       >
         <ArchiveX className="size-3.5" />
-        <span>Unarchive</span>
+        <span>{t("archived.unarchive")}</span>
       </Button>
     </div>
   );

@@ -208,10 +208,3 @@ export function listWorkspaceLifecycleActions(
     },
   ];
 }
-
-/** Retention copy shown wherever archived conversations are listed or deleted. */
-export const LIFECYCLE_RETENTION_COPY = {
-  archive: "Archived conversations are kept indefinitely. Unarchive them at any time.",
-  permanentDelete:
-    "Deleting removes a conversation, its attachments and its terminal history. You can undo for a few seconds; after that it's gone for good.",
-} as const;
