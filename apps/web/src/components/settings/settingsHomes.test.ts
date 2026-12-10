@@ -28,6 +28,7 @@ const CLIENT_SETTING_HOMES = {
   followUpBehavior: "chat",
   sendShortcut: "keybindings",
   claudeResumeReview: "chat",
+  usageLimitWarnings: "usage",
   chatWidth: "appearance",
   openChatTabs: "chat",
   deviceAutoShowFloating: "chat",

@@ -61,6 +61,7 @@ const clientSettings: ClientSettings = {
   followUpBehavior: "queue",
   sendShortcut: "enter",
   claudeResumeReview: false,
+  usageLimitWarnings: true,
   chatWidth: "comfortable",
   openChatTabs: true,
   deviceAutoShowFloating: true,
