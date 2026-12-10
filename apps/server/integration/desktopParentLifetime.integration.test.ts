@@ -128,8 +128,11 @@ function spawnBackend(stateDir: string, args: ReadonlyArray<string>) {
 }
 
 async function waitForReady(stateDir: string, stderr: () => string): Promise<number> {
-  const pid = await waitFor(() => readState(stateDir, "ready"), `backend start (${stderr()})`);
-  return Number(pid);
+  // Only a real pid: `isAlive(0)` signals this process's own group and never ends a wait.
+  return await waitFor(() => {
+    const pid = Number(readState(stateDir, "ready"));
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  }, `backend start (${stderr()})`);
 }
 
 describe.skipIf(process.platform === "win32")("desktop backend parent lifetime", () => {

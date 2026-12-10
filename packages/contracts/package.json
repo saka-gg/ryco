@@ -126,6 +126,16 @@
       "import": "./src/agentControl.ts",
       "require": "./src/agentControl.ts"
     },
+    "./agent-control-constants": {
+      "types": "./src/agentControlConstants.ts",
+      "import": "./src/agentControlConstants.ts",
+      "require": "./src/agentControlConstants.ts"
+    },
+    "./agent-control-rpc": {
+      "types": "./src/agentControlRpc.ts",
+      "import": "./src/agentControlRpc.ts",
+      "require": "./src/agentControlRpc.ts"
+    },
     "./agent-control-project-copy": {
       "types": "./src/agentControlProjectCopy.ts",
       "import": "./src/agentControlProjectCopy.ts",
@@ -286,6 +296,11 @@
       "import": "./src/projectCopyRpc.ts",
       "require": "./src/projectCopyRpc.ts"
     },
+    "./node-rpc": {
+      "types": "./src/nodeRpc.ts",
+      "import": "./src/nodeRpc.ts",
+      "require": "./src/nodeRpc.ts"
+    },
     "./provider": {
       "types": "./src/provider.ts",
       "import": "./src/provider.ts",
@@ -435,6 +450,16 @@
       "types": "./src/cliProxy.ts",
       "import": "./src/cliProxy.ts",
       "require": "./src/cliProxy.ts"
+    },
+    "./node-settings-rpc": {
+      "types": "./src/nodeSettingsRpc.ts",
+      "import": "./src/nodeSettingsRpc.ts",
+      "require": "./src/nodeSettingsRpc.ts"
+    },
+    "./work-tracking-rpc": {
+      "types": "./src/workTrackingRpc.ts",
+      "import": "./src/workTrackingRpc.ts",
+      "require": "./src/workTrackingRpc.ts"
     }
   },
   "scripts": {

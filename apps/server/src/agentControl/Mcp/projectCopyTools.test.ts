@@ -683,7 +683,10 @@ describe("project copy tools on the private MCP listener", () => {
           },
           nodeDirectory: { list: () => Effect.succeed({ nodes: defaultNodes }) },
         });
-        const handle = yield* makeAgentControlMcpListener({ registry, tools });
+        const handle = yield* makeAgentControlMcpListener({
+          registry,
+          tools: Effect.succeed(tools),
+        });
         yield* registry.publishEndpoint({ url: handle.url });
         const lease = Option.getOrThrow(
           yield* registry.issueLease({

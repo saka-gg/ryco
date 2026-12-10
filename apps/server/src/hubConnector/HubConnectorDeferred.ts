@@ -14,9 +14,10 @@
  *
  * @module hubConnector/HubConnectorDeferred
  */
-import { Cause, Context, Deferred, Effect, Exit, Layer } from "effect";
+import { Cause, Context, Effect, Exit, Layer } from "effect";
 
 import type { HubConnectorConfig } from "../config.ts";
+import { onFirstUse } from "../onFirstUse.ts";
 import {
   HubConnectorReady,
   HubConnectorService,
@@ -52,34 +53,41 @@ export const makeDeferredHubConnectorLive = <E, R>(
       // The connector runs requests through this context (relay RPC sessions),
       // so it must see the same services the serve layer did.
       const context = yield* Effect.context<R>();
-      const built = yield* Deferred.make<HubConnectorServiceShape>();
-      let started = false;
-
-      const build = Effect.gen(function* () {
-        const layer = yield* Effect.promise(load);
-        const services = yield* Layer.buildWithScope(layer, scope);
-        return Context.get(services, HubConnectorService);
-      }).pipe(
-        Effect.withSpan("server.startup.hub.connector"),
-        Effect.provideContext(context),
-        Effect.onExit((exit) => {
-          if (Exit.isSuccess(exit)) return Deferred.succeed(built, exit.value);
-          if (Cause.hasInterruptsOnly(exit.cause)) return Deferred.interrupt(built);
-          return Effect.logError("Hub connector failed to start", { cause: exit.cause }).pipe(
-            Effect.andThen(Deferred.die(built, new HubConnectorStartupError())),
-          );
-        }),
-        Effect.ignore,
+      // Built once (`onFirstUse`); its outcome is kept, so a connector that could not be built
+      // fails every later Hub route instead of being built again.
+      const outcome = yield* onFirstUse(
+        Effect.gen(function* () {
+          const layer = yield* Effect.promise(load);
+          const services = yield* Layer.buildWithScope(layer, scope);
+          return Context.get(services, HubConnectorService);
+        }).pipe(
+          Effect.withSpan("server.startup.hub.connector"),
+          Effect.provideContext(context),
+          Effect.tapCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.void
+              : Effect.logError("Hub connector failed to start", { cause }),
+          ),
+          Effect.exit,
+        ),
       );
+      const connector = Effect.flatMap(outcome, (exit): Effect.Effect<HubConnectorServiceShape> =>
+        Exit.isSuccess(exit)
+          ? Effect.succeed(exit.value)
+          : Cause.hasInterruptsOnly(exit.cause)
+            ? Effect.interrupt
+            : Effect.die(new HubConnectorStartupError()),
+      );
+      let started = false;
 
       const start = Effect.suspend(() => {
         if (started) return Effect.void;
         started = true;
-        return Effect.asVoid(Effect.forkIn(build, scope));
+        return Effect.asVoid(Effect.forkIn(outcome, scope));
       });
 
       return Context.make(HubConnectorReady, {
-        await: start.pipe(Effect.andThen(Deferred.await(built))),
+        await: start.pipe(Effect.andThen(connector)),
       }).pipe(Context.add(HubConnectorStart, { start }));
     }),
   );

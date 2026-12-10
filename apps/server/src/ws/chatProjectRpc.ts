@@ -3,7 +3,7 @@ import { ProjectChatError, WS_METHODS } from "@ryco/contracts";
 
 import { observeRpcEffect } from "../observability/RpcInstrumentation.ts";
 import { deleteChatFolder } from "../project/chatFolders.ts";
-import { type ChatPromotionShape, makeChatPromotion } from "../project/chatPromotion.ts";
+import type { ChatPromotionDependencies, ChatPromotionShape } from "../project/chatPromotion.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
 
 /**
@@ -18,7 +18,7 @@ export const makeChatProjectHandlers = (ctx: WsRpcContext) => {
       message: "This server cannot manage chat folders yet.",
     });
 
-  const promotion: Option.Option<ChatPromotionShape> = (() => {
+  const promotionDeps: Option.Option<ChatPromotionDependencies> = (() => {
     const { projectionProjects, projectionThreads, chatFolders, providerService } = ctx;
     const { projectRelocations, storageAdmission } = ctx;
     if (
@@ -31,42 +31,55 @@ export const makeChatProjectHandlers = (ctx: WsRpcContext) => {
     ) {
       return Option.none();
     }
-    return Option.some(
-      makeChatPromotion({
-        projects: projectionProjects.value,
-        threads: projectionThreads.value,
-        snapshots: ctx.projectionSnapshotQuery,
-        relocations: projectRelocations.value,
-        chatFolders: chatFolders.value,
-        ...Option.match(ctx.removedChatFolders, {
-          onNone: () => ({}),
-          onSome: ({ restore }) => ({ restoreChatFolder: restore }),
-        }),
-        policy: ctx.workspaceAccessPolicy,
-        config: ctx.config,
-        settings: ctx.serverSettings,
-        // The node's "normal code directory", as the add-project and copy dialogs see it.
-        ...Option.match(ctx.projectCopy.nodePaths, {
-          onNone: () => ({}),
-          onSome: (nodePaths) => ({ resolveCodeRoots: nodePaths.resolveCodeRoots }),
-        }),
-        providers: providerService.value,
-        terminals: ctx.terminalManager,
-        // Server-internal: the client normalizer refuses a chat's kind and root changes.
-        dispatch: ctx.dispatchNormalizedCommand,
-        initializeGit: (projectId, options) => ctx.initializeGitForProject(projectId, options),
-        storageAdmission: storageAdmission.value,
-        git: ctx.gitDriver,
+    return Option.some({
+      projects: projectionProjects.value,
+      threads: projectionThreads.value,
+      snapshots: ctx.projectionSnapshotQuery,
+      relocations: projectRelocations.value,
+      chatFolders: chatFolders.value,
+      ...Option.match(ctx.removedChatFolders, {
+        onNone: () => ({}),
+        onSome: ({ restore }) => ({ restoreChatFolder: restore }),
       }),
-    );
+      policy: ctx.workspaceAccessPolicy,
+      config: ctx.config,
+      settings: ctx.serverSettings,
+      // The node's "normal code directory", as the add-project and copy dialogs see it.
+      ...Option.match(ctx.projectCopy.nodePaths, {
+        onNone: () => ({}),
+        onSome: (nodePaths) => ({ resolveCodeRoots: nodePaths.resolveCodeRoots }),
+      }),
+      providers: providerService.value,
+      terminals: ctx.terminalManager,
+      // Server-internal: the client normalizer refuses a chat's kind and root changes.
+      dispatch: ctx.dispatchNormalizedCommand,
+      initializeGit: (projectId, options) => ctx.initializeGitForProject(projectId, options),
+      storageAdmission: storageAdmission.value,
+      git: ctx.gitDriver,
+    } satisfies ChatPromotionDependencies);
   })();
+
+  // The promotion (its folder copy, manifests and recovery) loads with the first preview or
+  // promotion, built once per connection as before; a failed load is retried by the next call.
+  let promotion: Promise<ChatPromotionShape> | null = null;
+  const loadPromotion = (deps: ChatPromotionDependencies) =>
+    Effect.promise(() => {
+      promotion ??= import("../project/chatPromotion.ts").then(
+        (module) => module.makeChatPromotion(deps),
+        (cause: unknown) => {
+          promotion = null;
+          throw cause;
+        },
+      );
+      return promotion;
+    });
 
   const withPromotion = <A>(
     use: (promotion: ChatPromotionShape) => Effect.Effect<A, ProjectChatError>,
   ): Effect.Effect<A, ProjectChatError> =>
-    Option.match(promotion, {
+    Option.match(promotionDeps, {
       onNone: () => Effect.fail(unavailable()),
-      onSome: use,
+      onSome: (deps) => Effect.flatMap(loadPromotion(deps), use),
     });
 
   return defineWsHandlers({

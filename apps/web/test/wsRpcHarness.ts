@@ -1,5 +1,7 @@
 import { Effect, Exit, Queue, Scope } from "effect";
-import { WsRpcGroup } from "@ryco/contracts";
+// The whole application group: the client sends first-use domain groups (Agent Control,
+// node settings, work tracking, project copy) on the same socket.
+import { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
 import { RpcMessage, RpcSchema, RpcSerialization, RpcServer } from "effect/rpc";
 
 type BrowserWsClient = {
@@ -34,12 +36,12 @@ interface BrowserWsRpcHarnessOptions {
 // off a hand-kept list once failed a first send's settings read whenever that
 // read was still out when the worktree setup feed subscribed.
 const STREAM_METHODS = new Set<string>(
-  Array.from(WsRpcGroup.requests.values(), (rpc) =>
+  Array.from(WsApplicationRpcGroup.requests.values(), (rpc) =>
     RpcSchema.isStreamSchema(rpc.successSchema) ? rpc._tag : null,
   ).filter((tag) => tag !== null),
 );
 
-const ALL_RPC_METHODS = Array.from(WsRpcGroup.requests.keys());
+const ALL_RPC_METHODS = Array.from(WsApplicationRpcGroup.requests.keys());
 
 function normalizeRequest(tag: string, payload: unknown): NormalizedWsRpcRequestBody {
   if (payload && typeof payload === "object" && !Array.isArray(payload)) {
@@ -141,7 +143,7 @@ export class BrowserWsRpcHarness {
       scope,
       serverReady: Effect.runPromise(
         Scope.provide(scope)(
-          RpcServer.make(WsRpcGroup).pipe(
+          RpcServer.make(WsApplicationRpcGroup).pipe(
             Effect.provideService(RpcServer.Protocol, protocol),
             Effect.provide(this.makeLayer()),
             Effect.forkScoped,
@@ -232,7 +234,7 @@ export class BrowserWsRpcHarness {
         ? (payload) => this.handleStream(method, payload)
         : (payload) => this.handleUnary(method, payload);
     }
-    return WsRpcGroup.toLayer(handlers as never);
+    return WsApplicationRpcGroup.toLayer(handlers as never);
   }
 
   private handleUnary(method: string, payload: unknown) {

@@ -39,7 +39,7 @@ import {
   staleRateLimitsReason,
 } from "@ryco/client-runtime/usage/limits";
 
-import type { CliProxyCachedHub } from "../../cliProxy/CliProxyService.ts";
+import type { CliProxyCachedHub } from "../../cliProxy/CliProxyServiceTag.ts";
 
 /** Drivers that read usage limits (`ServerProvider.rateLimits`); the others never report any. */
 const LIMIT_REPORTING_DRIVERS: ReadonlySet<string> = new Set(["codex", "claudeAgent", "opencode"]);

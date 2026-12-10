@@ -1623,14 +1623,6 @@ export const AgentControlProposalStatus = Schema.Literals([
 ]);
 export type AgentControlProposalStatus = typeof AgentControlProposalStatus.Type;
 
-export const AGENT_CONTROL_TERMINAL_PROPOSAL_STATUSES: ReadonlyArray<AgentControlProposalStatus> = [
-  "rejected",
-  "expired",
-  "completed",
-  "failed",
-  "cancelled",
-];
-
 /**
  * Immutable approval proposal. Accepting a proposal authorizes only its
  * `planDigest` — the plan payload and digest are written once and never
@@ -1679,41 +1671,6 @@ export const AgentControlProposal = Schema.Struct({
 export type AgentControlProposal = typeof AgentControlProposal.Type;
 
 // ── Approval queue and RPC surface ────────────────────────────────────
-
-export const AGENT_CONTROL_WS_METHODS = {
-  automationCentre: "agentControl.automationCentre",
-  automationCommand: "agentControl.automationCommand",
-  automationHook: "agentControl.automationHook",
-  listProposals: "agentControl.listProposals",
-  getProposal: "agentControl.getProposal",
-  acceptProposal: "agentControl.acceptProposal",
-  rejectProposal: "agentControl.rejectProposal",
-  subscribeProposals: "agentControl.subscribeProposals",
-  listIntegrations: "agentControl.listIntegrations",
-  createIntegration: "agentControl.createIntegration",
-  updateIntegration: "agentControl.updateIntegration",
-  resumeIntegrationPairing: "agentControl.resumeIntegrationPairing",
-  revokeIntegration: "agentControl.revokeIntegration",
-  deleteIntegration: "agentControl.deleteIntegration",
-  listMcpInstallations: "agentControl.listMcpInstallations",
-  connectMcpInstallation: "agentControl.connectMcpInstallation",
-  repairMcpInstallation: "agentControl.repairMcpInstallation",
-  disconnectMcpInstallation: "agentControl.disconnectMcpInstallation",
-  publishNodeDirectory: "agentControl.publishNodeDirectory",
-  reportClientExecution: "agentControl.reportClientExecution",
-} as const;
-
-/** Proposals shown in the live approval queue (everything non-terminal). */
-export const AGENT_CONTROL_ACTIVE_PROPOSAL_STATUSES: ReadonlyArray<AgentControlProposalStatus> = [
-  "pending-user-approval",
-  "approved",
-  "executing",
-];
-
-export const AGENT_CONTROL_QUEUE_ACTIVE_LIMIT_MAX = 100;
-export const AGENT_CONTROL_QUEUE_RECENT_LIMIT_MAX = 100;
-export const AGENT_CONTROL_QUEUE_ACTIVE_LIMIT_DEFAULT = 50;
-export const AGENT_CONTROL_QUEUE_RECENT_LIMIT_DEFAULT = 20;
 
 /**
  * Stable, bounded lifecycle receipt for one proposal: identifiers, status,

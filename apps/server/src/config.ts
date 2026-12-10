@@ -15,7 +15,7 @@ import {
 
 import { Effect, FileSystem, Layer, LogLevel, Path, Schema, Context } from "effect";
 import { SERVER_LOG_FILE_NAME } from "@ryco/shared/logging";
-import { canonicalizeHubOrigin, normalizeHubNodeName } from "@ryco/shared/nodeIdentity";
+import { canonicalizeHubOrigin, normalizeHubNodeName } from "@ryco/shared/hubNodeSettings";
 
 import type { OtlpSignal, OtlpSignalExport } from "./observability/OtelEnvironment.ts";
 

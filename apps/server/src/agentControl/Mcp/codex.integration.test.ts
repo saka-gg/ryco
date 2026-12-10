@@ -51,7 +51,10 @@ it.runIf(process.env.RYCO_TEST_CODEX_MCP === "1")(
               proposalEvents: { subscribe: PubSub.subscribe(events) },
               projections: {},
             } as unknown as AgentControlMcpToolDeps);
-            const listener = yield* makeAgentControlMcpListener({ registry, tools });
+            const listener = yield* makeAgentControlMcpListener({
+              registry,
+              tools: Effect.succeed(tools),
+            });
             yield* registry.publishEndpoint({ url: listener.url });
             const lease = Option.getOrThrow(
               yield* registry.issueLease({

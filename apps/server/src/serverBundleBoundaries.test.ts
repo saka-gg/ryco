@@ -821,6 +821,109 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     expect(lazy.filter((file) => !reachable.includes(file))).toEqual([]);
   });
 
+  it("loads the Agent Control tool catalogue with the first tools/list or tools/call", () => {
+    // Boot holds the listener and its layer; the catalogue (tools.ts and the modules that wrap it)
+    // loads through import() in agentControlToolset.ts (AgentControlMcpServer.ts).
+    const lazy =
+      /^apps\/server\/src\/agentControl\/Mcp\/(?:agentControlToolset|tools|inspectionTools|artifactTools|delegationTools|localTaskTools|computerTools|attachmentTools|htmlRenderTools|turnAttachmentDelivery|lazyTools|proposalReads)\.ts$/u;
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot.filter((file) => lazy.test(file))).toEqual([]);
+    expect(boot).toContain("apps/server/src/agentControl/Mcp/listener.ts");
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/agentControl/Mcp/agentControlToolset.ts",
+    );
+  });
+
+  it("loads delegated task control and its thread reads with the Agent Control tools", () => {
+    // The delegation slots read a return's state from delegatedTaskState.ts; status, cancel and
+    // the paged thread reads (with the client runtime's session derivations) load with the tools.
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(
+      boot.filter((file) =>
+        /^(?:apps\/server\/src\/agentControl\/(?:delegatedTaskControl|Mcp\/threadReads)|packages\/client-runtime\/src\/state\/session\/)/u.test(
+          file,
+        ),
+      ),
+    ).toEqual([]);
+    expect(boot).toContain("apps/server/src/agentControl/delegatedTaskState.ts");
+  });
+
+  it("loads the local history import on first use", () => {
+    // Boot holds the tag and SessionImportDeferred.ts; the import, its history readers, fork
+    // checks and isolated Codex app server load through import() with the first import call.
+    const lazy =
+      /^apps\/server\/src\/(?:imports\/(?:SessionImport|sourceHistory|forkReconciliation|claudeNativeFork)|provider\/codexIsolatedAppServer)\.ts$/u;
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot.filter((file) => lazy.test(file))).toEqual([]);
+    expect(boot).toContain("apps/server/src/imports/SessionImportDeferred.ts");
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/imports/SessionImport.ts",
+    );
+  });
+
+  it("loads Jira work items on first use", () => {
+    // Boot holds the tag and JiraWorkItemServiceDeferred.ts; the REST client and its mapping load
+    // through import() with the first work item read.
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot).not.toContain("apps/server/src/atlassian/JiraWorkItemService.ts");
+    expect(boot).toContain("apps/server/src/atlassian/JiraWorkItemServiceDeferred.ts");
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/atlassian/JiraWorkItemService.ts",
+    );
+  });
+
+  it("reads the Hub settings without the node identity transcripts and their CBOR encoder", () => {
+    // Settings validation uses hubNodeSettings.ts; nodeIdentity.ts (and cborg) load with Hub
+    // enrollment and key work.
+    const graph = staticGraph("src/cliMain.ts");
+    expect(graph.files).not.toContain("packages/shared/src/nodeIdentity.ts");
+    expect(graph.files).toContain("packages/shared/src/hubNodeSettings.ts");
+    expect(graph.externals.filter((specifier) => /^cborg(?:\/|$)/u.test(specifier))).toEqual([]);
+  });
+
+  it("loads CLIProxyAPI hubs on first use", () => {
+    // Boot holds the tag and CliProxyServiceDeferred.ts; the management client, quota reads and
+    // parsers load through import() with the first hub read.
+    const lazy =
+      /^apps\/server\/src\/(?:cliProxy\/(?:CliProxyService|cliProxyParsing)|provider\/claudeOAuthUsage)\.ts$/u;
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot.filter((file) => lazy.test(file))).toEqual([]);
+    expect(boot).toContain("apps/server/src/cliProxy/CliProxyServiceDeferred.ts");
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/cliProxy/CliProxyService.ts",
+    );
+  });
+
+  it("loads chat promotion with its first preview, or at a start that has a move to settle", () => {
+    // Startup checks the relocation journal and the RPC handlers hold only the dependencies; the
+    // promotion and its recovery load through import() (chatProjectRpc.ts, serverRuntimeStartup.ts).
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot).not.toContain("apps/server/src/project/chatPromotion.ts");
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/project/chatPromotion.ts",
+    );
+  });
+
+  it("loads context handoffs with the first handoff turn, inspection or recovery that needs them", () => {
+    // Boot holds the tags and the *Deferred.ts layers; the coordinator, the document builder,
+    // renderer, integrity checks and the inspection load through import().
+    const lazy =
+      /^apps\/server\/src\/orchestration\/(?:Layers\/ContextHandoff(?:Coordinator|Inspection)|contextHandoff\/ContextHandoff(?:Service|Builder|Renderer|Integrity|Artifacts|Markdown|Inspection))\.ts$/u;
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot.filter((file) => lazy.test(file))).toEqual([]);
+    expect(boot).toContain(
+      "apps/server/src/orchestration/Layers/ContextHandoffCoordinatorDeferred.ts",
+    );
+    const reachable = staticGraph("src/cliMain.ts", { dynamic: true }).files;
+    for (const file of [
+      "apps/server/src/orchestration/Layers/ContextHandoffCoordinator.ts",
+      "apps/server/src/orchestration/Layers/ContextHandoffInspection.ts",
+      "apps/server/src/orchestration/contextHandoff/ContextHandoffService.ts",
+    ]) {
+      expect(reachable).toContain(file);
+    }
+  });
+
   it("loads webhook hooks' queries, pipeline, endpoint handler, view and Hub sync after boot", () => {
     // Boot holds the hook store's facade, the route and the run path; the rest loads with the
     // first hook operation, request, owner read or Hub connect.
@@ -986,7 +1089,14 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // voice's upload buffer and RPCs (7 KB), the issue RPCs and facades (6.4 KB), usage fallback
     // (4.9 KB), port forwarding's route (4.2 KB), prewarm (3.6 KB), MCP App snapshots (3.5 KB),
     // title regeneration's prompt (3.4 KB), PR and CI tools (2.5 KB), and 33 KB of chunk glue.
-    expect(bytes).toBeLessThan(7_548_000);
+    // 7.0035 MB on 2026-12-10 for loading at boot only what a start needs (measured 7.002016 MB,
+    // -544.5 KB): Agent Control's tool catalogue, delegated task control, local history import,
+    // Jira, CLIProxyAPI hubs, chat promotion and context handoffs load through import() with
+    // their first use, and the Hub settings read without the CBOR encoder.
+    // 7.0045 MB later on 2026-12-10 (measured 7.003142 MB, +1.1 KB): the RPC contracts split
+    // into domain groups the web client loads on first use (`@ryco/contracts/node-rpc`); the
+    // server still serves them all, so it carries the same schemas in one more module.
+    expect(bytes).toBeLessThan(7_004_500);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.
@@ -1033,6 +1143,26 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
         /^\/\/#region .*\/effect\/dist\/observability\/internal\/\w+\.js$/mu,
       );
       expect(source).not.toMatch(/^\/\/#region src\/cliTrace\/traceSummary\.ts$/mu);
+      // Loaded with the first Agent Control tools/list or tools/call (agentControlToolset.ts).
+      expect(source).not.toMatch(/^\/\/#region src\/agentControl\/Mcp\/tools\.ts$/mu);
+      expect(source).not.toMatch(/^\/\/#region src\/agentControl\/Mcp\/threadReads\.ts$/mu);
+      expect(source).not.toMatch(
+        /^\/\/#region \.\.\/\.\.\/packages\/client-runtime\/src\/state\/session\//mu,
+      );
+      // Loaded with the first local history import call (SessionImportDeferred.ts).
+      expect(source).not.toMatch(/^\/\/#region src\/imports\/SessionImport\.ts$/mu);
+      // Loaded with the first Jira work item read (JiraWorkItemServiceDeferred.ts).
+      expect(source).not.toMatch(/^\/\/#region src\/atlassian\/JiraWorkItemService\.ts$/mu);
+      // Loaded with Hub enrollment, key work and relay E2EE (nodeIdentity.ts and the relay codecs).
+      expect(source).not.toMatch(/^\/\/#region .*\/node_modules\/cborg\//mu);
+      // Loaded with the first CLIProxyAPI hub read (CliProxyServiceDeferred.ts).
+      expect(source).not.toMatch(/^\/\/#region src\/cliProxy\/CliProxyService\.ts$/mu);
+      // Loaded with the first chat promotion, or a start that has one to settle.
+      expect(source).not.toMatch(/^\/\/#region src\/project\/chatPromotion\.ts$/mu);
+      // Loaded with the first context handoff turn, inspection or recovery (*Deferred.ts).
+      expect(source).not.toMatch(
+        /^\/\/#region src\/orchestration\/(?:Layers\/ContextHandoffCoordinator|contextHandoff\/ContextHandoffBuilder)\.ts$/mu,
+      );
       // Loaded with the first usage summary (UsageServiceDeferred.ts).
       expect(source).not.toMatch(/^\/\/#region src\/usage\/UsageService\.ts$/mu);
       // Loaded with the first ACP Registry search or install.

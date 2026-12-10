@@ -45,6 +45,7 @@ import {
 } from "../lib/shellIdlePreload";
 import { scheduleIdleTask } from "../lib/idleTask";
 import { prewarmThreadDetailSubscription } from "../lib/threadDetailPrewarm";
+import { prewarmDomainRpcGroups } from "@ryco/client-runtime/rpc";
 import { preloadSettingsPage } from "../settingsRoute";
 import { useSettings } from "../hooks/useSettings";
 import { isElectron, isHostedHubMode } from "../env";
@@ -329,7 +330,8 @@ const DRAFT_ROUTE_ID = "/_chat/draft/$draftId";
  * Warms the chunks of the most likely next interactions once the shell (and,
  * on a thread boot, that thread) has painted, one download at a time, most
  * likely first: the thread and draft routes, then the command palette, then
- * the settings page. Route-level splitting makes these preloads count: a
+ * the settings page, then the RPC schemas of the domains boot leaves out
+ * (`domainRpcGroups.ts`). Route-level splitting makes these preloads count: a
  * warmed route commits on the first pass instead of suspending. The frozen
  * phone tier and constrained networks load them on demand instead.
  *
@@ -367,6 +369,8 @@ function ShellIdlePreloads({
         () => Promise.all([preloadRouteChunk(THREAD_ROUTE_ID), preloadRouteChunk(DRAFT_ROUTE_ID)]),
         preloadCommandPaletteDialog,
         preloadSettingsPage,
+        // The RPC schemas of the domains boot leaves out (Agent Control, ...).
+        prewarmDomainRpcGroups,
       ],
       {
         ...(primaryShellExpected ? { startCapMs: SHELL_IDLE_PRELOAD_PRIMARY_START_CAP_MS } : {}),

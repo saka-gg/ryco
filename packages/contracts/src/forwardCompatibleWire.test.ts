@@ -11,11 +11,11 @@ import {
   OrchestrationThreadWindowStreamItem,
   OrchestrationWireEvent,
 } from "./orchestration.ts";
+import { WsAgentControlSubscribeProposalsRpc } from "./agentControlRpc.ts";
+import { WsNodeRpcGroup } from "./nodeRpc.ts";
 import {
-  WsAgentControlSubscribeProposalsRpc,
   WsGitResumeStackedActionRpc,
   WsGitRunStackedActionRpc,
-  WsProviderSignInSubscribeRpc,
   WsNodeBrowserSubscribeRpc,
   WsOrchestrationSubscribeShellRpc,
   WsOrchestrationSubscribeThreadRpc,
@@ -32,7 +32,8 @@ import {
   WsSubscribeVcsStatusRpc,
   WsSubscribeWorktreeSetupRpc,
 } from "./rpc.ts";
-import { WsNodeRpcGroup, WsProjectsSubscribeImportRpc } from "./projectCopyRpc.ts";
+import { WsProviderSignInSubscribeRpc } from "./nodeSettingsRpc.ts";
+import { WsProjectsSubscribeImportRpc } from "./projectCopyRpc.ts";
 import { WsGuestShareSubscribeRpc } from "./guestShare.ts";
 import { NodeBrowserEvent, NodeBrowserWireEvent } from "./nodeBrowser.ts";
 import { ProviderSignInEvent, ProviderSignInWireEvent } from "./providerSignIn.ts";

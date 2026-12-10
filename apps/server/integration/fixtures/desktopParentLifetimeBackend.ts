@@ -35,7 +35,13 @@ import {
 
 const [stateDir = ".", mode = "graceful", shutdownTimeoutMs] = process.argv.slice(2);
 const statePath = (name: string) => NodePath.join(stateDir, name);
-const record = (name: string, content = "") => NodeFS.writeFileSync(statePath(name), content);
+// Written to a scratch file and renamed into place: the test polls these files, and a plain
+// write creates the file empty before filling it, so a poll between the two read "" (an empty
+// `ready` became pid 0, whose liveness check never ends).
+const record = (name: string, content = "") => {
+  NodeFS.writeFileSync(`${statePath(name)}.tmp`, content);
+  NodeFS.renameSync(`${statePath(name)}.tmp`, statePath(name));
+};
 
 process.on("exit", (code) => record("exit-code", String(code)));
 

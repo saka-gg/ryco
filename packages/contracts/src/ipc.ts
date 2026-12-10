@@ -70,7 +70,7 @@ import type {
   AcpRegistryAuthenticateInput,
   AcpRegistryAuthMethod,
   AcpRegistryAuthenticationResult,
-} from "./rpc.ts";
+} from "./acpRegistry.ts";
 import type {
   ChatAttachmentReadChunkInput,
   ChatAttachmentReadChunkResult,

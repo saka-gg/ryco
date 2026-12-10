@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { HUB_NODE_NAME_MAX_LENGTH, normalizeHubNodeName } from "@ryco/shared/nodeIdentity";
+import { HUB_NODE_NAME_MAX_LENGTH, normalizeHubNodeName } from "@ryco/shared/hubNodeSettings";
 
 const AUTOMATIC_LABEL_DOMAIN = "ryco.hub-node-label.v1\0";
 const CROCKFORD_BASE32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";

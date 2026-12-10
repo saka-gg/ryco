@@ -9,6 +9,8 @@ import { isUnknownUnionMember, UnknownUnionMember } from "@ryco/contracts/base-s
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { fakeSocketPlatform, type FakeWebSocket } from "../../test/fakeWebSocket.ts";
+import { WsAgentControlRpcGroup } from "@ryco/contracts/agent-control-rpc";
+import * as RpcClient from "effect/rpc/RpcClient";
 import { makeProjectCopyRpcProtocolClient } from "./projectCopyRpcClient.ts";
 import { type RpcRequestAdmission, type WsProtocolLifecycleHandlers } from "./protocol.ts";
 import { resetRequestLatencyStateForTests } from "./requestLatencyState.ts";
@@ -43,12 +45,15 @@ function connect(
   return transport;
 }
 
+// The Agent Control group rides the connection's socket through its own client.
+const makeAgentControlClient = RpcClient.make(WsAgentControlRpcGroup);
+
 function subscribeProposals(
   transport: WsTransport,
   onError: () => void,
   retryDelay = 5,
 ): () => void {
-  return transport.subscribe(
+  return transport.withClient(makeAgentControlClient).subscribe(
     (client) => client[AGENT_CONTROL_WS_METHODS.subscribeProposals]({}),
     () => undefined,
     { onError, retryDelay, tag: AGENT_CONTROL_WS_METHODS.subscribeProposals },
@@ -491,25 +496,17 @@ describe("WsTransport unary requests", () => {
     await vi.waitFor(() => expect(sockets).toHaveLength(1));
     sockets[0]!.open();
     const controller = new AbortController();
-    const pending = transport.request(
-      (client) =>
-        client[WS_METHODS.serverGetUsageSummary]({
-          contractVersion: 2,
-          endDate: "2026-08-10",
-          timeZone: "UTC",
-        }),
-      { signal: controller.signal },
-    );
+    const pending = transport.request((client) => client[WS_METHODS.serverGetConfig]({}), {
+      signal: controller.signal,
+    });
     await vi.waitFor(() =>
       expect(
-        sockets[0]!
-          .requests()
-          .filter((request) => request.tag === WS_METHODS.serverGetUsageSummary),
+        sockets[0]!.requests().filter((request) => request.tag === WS_METHODS.serverGetConfig),
       ).toHaveLength(1),
     );
     const request = sockets[0]!
       .requests()
-      .find((candidate) => candidate.tag === WS_METHODS.serverGetUsageSummary)!;
+      .find((candidate) => candidate.tag === WS_METHODS.serverGetConfig)!;
     controller.abort();
     await expect(pending).rejects.toBeDefined();
     await vi.waitFor(() =>
@@ -532,17 +529,11 @@ describe("WsTransport clients of another group", () => {
     sockets[0]!.open();
 
     const imports = copy.request((client) => client[PROJECT_COPY_WS_METHODS.listImports]({}));
-    const summary = transport.request((client) =>
-      client[WS_METHODS.serverGetUsageSummary]({
-        contractVersion: 2,
-        endDate: "2026-08-10",
-        timeZone: "UTC",
-      }),
-    );
+    const summary = transport.request((client) => client[WS_METHODS.serverGetConfig]({}));
     const sent = (tag: string) => sockets[0]!.requests().find((candidate) => candidate.tag === tag);
     await vi.waitFor(() => {
       expect(sent(PROJECT_COPY_WS_METHODS.listImports)).toBeDefined();
-      expect(sent(WS_METHODS.serverGetUsageSummary)).toBeDefined();
+      expect(sent(WS_METHODS.serverGetConfig)).toBeDefined();
     });
     // A second call reuses the session's copy client.
     const again = copy.request((client) => client[PROJECT_COPY_WS_METHODS.listImports]({}));
@@ -568,8 +559,8 @@ describe("WsTransport clients of another group", () => {
     await expect(again).resolves.toEqual({ imports: [] });
     sockets[0]!.reply({
       _tag: "Exit",
-      requestId: sent(WS_METHODS.serverGetUsageSummary)!.id,
-      exit: { _tag: "Failure", cause: [{ _tag: "Die", defect: "summary unavailable" }] },
+      requestId: sent(WS_METHODS.serverGetConfig)!.id,
+      exit: { _tag: "Failure", cause: [{ _tag: "Die", defect: "config unavailable" }] },
     });
     await expect(summary).rejects.toBeDefined();
   });
@@ -851,7 +842,7 @@ describe("WsTransport subscriptions while the socket is down", () => {
     });
     transports.push(transport);
     let attempts = 0;
-    transport.subscribe(
+    transport.withClient(makeAgentControlClient).subscribe(
       (client) => {
         attempts += 1;
         return client[AGENT_CONTROL_WS_METHODS.subscribeProposals]({});

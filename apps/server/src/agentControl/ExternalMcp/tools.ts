@@ -70,7 +70,7 @@ import { projectKindOf } from "@ryco/shared/projectKind";
 import { Clock, Effect, Option, Schema } from "effect";
 
 import type { CheckpointDiffQueryShape } from "../../checkpointing/Services/CheckpointDiffQuery.ts";
-import type { CliProxyCachedHub } from "../../cliProxy/CliProxyService.ts";
+import type { CliProxyCachedHub } from "../../cliProxy/CliProxyServiceTag.ts";
 import type { OrchestrationEngineShape } from "../../orchestration/Services/OrchestrationEngine.ts";
 import {
   type ProjectionSnapshotQueryShape,

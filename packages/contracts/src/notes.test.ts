@@ -7,7 +7,8 @@ import {
   NotesError,
   NotesSnapshot,
 } from "./notes.ts";
-import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
+import { WsApplicationRpcGroup } from "./nodeRpc.ts";
+import { WS_METHODS } from "./rpc.ts";
 
 const document = {
   projectId: "project",
@@ -62,8 +63,8 @@ describe("notes contract", () => {
   });
 
   it("is part of the one wire API", () => {
-    expect(WsRpcGroup.requests.has(WS_METHODS.notesList)).toBe(true);
-    expect(WsRpcGroup.requests.has(WS_METHODS.notesCommand)).toBe(true);
+    expect(WsApplicationRpcGroup.requests.has(WS_METHODS.notesList)).toBe(true);
+    expect(WsApplicationRpcGroup.requests.has(WS_METHODS.notesCommand)).toBe(true);
   });
 
   it("tags its error", () => {

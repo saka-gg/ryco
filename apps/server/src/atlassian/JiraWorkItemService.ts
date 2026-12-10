@@ -1,9 +1,7 @@
 import {
   WorkItemProviderError,
-  type WorkItemAddCommentInput,
   type WorkItemActivityEntry,
   type WorkItemDetail,
-  type WorkItemEditCommentInput,
   type WorkItemEditableFieldId,
   type WorkItemEditableFieldMetadata,
   type WorkItemEditableFieldOption,
@@ -14,16 +12,13 @@ import {
   type WorkItemProject,
   type WorkItemSummary,
   type WorkItemTransition,
-  type WorkItemTransitionInput,
-  type WorkItemListTransitionsInput,
   type WorkItemUpdateFields,
-  type WorkItemUpdateInput,
   WORK_ITEM_DETAIL_BODY_MAX_BYTES,
   WORK_ITEM_DETAIL_COMMENT_BODY_MAX_BYTES,
   WORK_ITEM_DETAIL_MAX_ACTIVITY,
   WORK_ITEM_DETAIL_MAX_COMMENTS,
 } from "@ryco/contracts";
-import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { ServerSecretStore } from "../auth/Services/ServerSecretStore.ts";
@@ -33,39 +28,9 @@ import { AtlassianConnectionRepository } from "../persistence/Services/Atlassian
 import { ProjectAtlassianLinkRepository } from "../persistence/Services/ProjectAtlassianLinks.ts";
 import { manualJiraTokenSecretName } from "./AtlassianConnectionService.ts";
 import { isRecord } from "@ryco/shared/unknownValue";
+import { JiraWorkItemService } from "./JiraWorkItemServiceTag.ts";
 
-export interface JiraWorkItemServiceShape {
-  readonly list: (
-    input: WorkItemListInput,
-  ) => Effect.Effect<ReadonlyArray<WorkItemSummary>, WorkItemProviderError>;
-  readonly listProjects: (
-    input: WorkItemListProjectsInput,
-  ) => Effect.Effect<ReadonlyArray<WorkItemProject>, WorkItemProviderError>;
-  readonly search: (
-    input: WorkItemSearchInput,
-  ) => Effect.Effect<ReadonlyArray<WorkItemSummary>, WorkItemProviderError>;
-  readonly get: (input: WorkItemGetInput) => Effect.Effect<WorkItemDetail, WorkItemProviderError>;
-  readonly addComment: (
-    input: WorkItemAddCommentInput,
-  ) => Effect.Effect<WorkItemDetail, WorkItemProviderError>;
-  readonly editComment: (
-    input: WorkItemEditCommentInput,
-  ) => Effect.Effect<WorkItemDetail, WorkItemProviderError>;
-  readonly update: (
-    input: WorkItemUpdateInput,
-  ) => Effect.Effect<WorkItemDetail, WorkItemProviderError>;
-  readonly listTransitions: (
-    input: WorkItemListTransitionsInput,
-  ) => Effect.Effect<ReadonlyArray<WorkItemTransition>, WorkItemProviderError>;
-  readonly transition: (
-    input: WorkItemTransitionInput,
-  ) => Effect.Effect<WorkItemDetail, WorkItemProviderError>;
-}
-
-export class JiraWorkItemService extends Context.Service<
-  JiraWorkItemService,
-  JiraWorkItemServiceShape
->()("ryco/atlassian/JiraWorkItemService") {}
+export { JiraWorkItemService, type JiraWorkItemServiceShape } from "./JiraWorkItemServiceTag.ts";
 
 const textDecoder = new TextDecoder();
 

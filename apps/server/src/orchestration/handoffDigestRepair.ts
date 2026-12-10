@@ -20,7 +20,7 @@ import {
 } from "@ryco/contracts";
 
 import type { ContextHandoffRecord } from "../persistence/Services/ContextHandoffs.ts";
-import { CONTEXT_HANDOFF_DIGEST_MISMATCH_ERROR } from "./contextHandoff/ContextHandoffService.ts";
+import { CONTEXT_HANDOFF_DIGEST_MISMATCH_ERROR } from "./contextHandoff/ContextHandoffServiceTag.ts";
 
 /**
  * An idle session, not live in this process, that still shows the digest error. A repaired

@@ -45,12 +45,16 @@ export * from "./orchestration.ts";
 export * from "./threadMove.ts";
 export * from "./threadTags.ts";
 export * from "./agentControl.ts";
+export * from "./agentControlConstants.ts";
+export * from "./agentControlRpc.ts";
 export * from "./agentControlMcp.ts";
 export * from "./editor.ts";
 export * from "./project.ts";
 export * from "./filesystem.ts";
 export * from "./device.ts";
 export * from "./rpc.ts";
+export * from "./workTrackingRpc.ts";
+export * from "./nodeSettingsRpc.ts";
 export * from "./worktree.ts";
 export * from "./worktreeSetup.ts";
 

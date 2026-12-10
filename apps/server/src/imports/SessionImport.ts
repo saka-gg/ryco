@@ -13,21 +13,16 @@ import {
   ProviderInstanceId,
   OrchestrationCommand,
   SessionImportError,
-  type SessionImportInput,
-  type SessionImportDiscoverInput,
   type SessionImportPage,
-  type SessionImportResult,
   type SessionImportSource,
   type SessionImportStore,
-  type SessionImportReconcileInput,
-  type SessionImportRecovery,
-  type SessionImportAdoptInput,
 } from "@ryco/contracts";
-import { Context, Effect, Layer, Option, Schema, Semaphore, FileSystem, Path } from "effect";
+import { Effect, Option, Schema, Semaphore, FileSystem, Path } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as CodexClient from "effect-codex-app-server/client";
 import { ChildProcessSpawner } from "effect/process";
 import { ServerSettingsService } from "../serverSettings.ts";
+import type { SessionImportShape } from "./SessionImportTag.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/Layers/ProviderInstanceRegistryHydration.ts";
 import { ProviderSessionDirectory } from "../provider/Services/ProviderSessionDirectory.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
@@ -58,26 +53,6 @@ const mismatch = (message: string) => new ForkMismatch({ message });
 const failure = (message: string) => new SessionImportError({ message });
 const io = <A>(run: () => Promise<A>, message: string) =>
   Effect.tryPromise({ try: run, catch: () => failure(message) });
-export interface SessionImportShape {
-  readonly sources: (input: {
-    source: SessionImportSource;
-  }) => Effect.Effect<readonly SessionImportStore[], SessionImportError>;
-  readonly reconcile: (
-    input: SessionImportReconcileInput,
-  ) => Effect.Effect<SessionImportRecovery, SessionImportError>;
-  readonly adopt: (
-    input: SessionImportAdoptInput,
-  ) => Effect.Effect<SessionImportResult, SessionImportError>;
-  readonly discover: (
-    input: SessionImportDiscoverInput,
-  ) => Effect.Effect<SessionImportPage, SessionImportError>;
-  readonly importSession: (
-    input: SessionImportInput,
-  ) => Effect.Effect<SessionImportResult, SessionImportError>;
-}
-export class SessionImport extends Context.Service<SessionImport, SessionImportShape>()(
-  "ryco/SessionImport",
-) {}
 const importLocks = new WeakMap<SqlClient.SqlClient, Semaphore.Semaphore>();
 interface SavedImport {
   source_key: string;
@@ -1134,4 +1109,3 @@ export const makeSessionImport = (options: SessionImportTestOptions = {}) =>
   });
 // Kept separate to ensure persisted identifiers pass the same boundary as RPC input.
 import { ProjectId as SessionImportInputProjectId } from "@ryco/contracts";
-export const SessionImportLive = Layer.effect(SessionImport, makeSessionImport());

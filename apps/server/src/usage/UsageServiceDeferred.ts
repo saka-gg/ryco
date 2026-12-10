@@ -11,11 +11,12 @@
  * @module UsageServiceDeferred
  */
 import { UsageReadError } from "@ryco/contracts";
-import { Cause, Deferred, Effect, Exit, type FileSystem, Layer, type Path, Scope } from "effect";
+import { Cause, Effect, type FileSystem, Layer, type Path, Scope } from "effect";
 import type { HttpClient } from "effect/http";
 
 import type { ServerConfig } from "../config.ts";
 import type { ServerEnvironment } from "../environment/Services/ServerEnvironment.ts";
+import { onFirstUse } from "../onFirstUse.ts";
 import type { ServerSettingsService } from "../serverSettings.ts";
 import { emptyMachineUsage, UsageService, type UsageServiceShape } from "./UsageServiceTag.ts";
 
@@ -40,18 +41,15 @@ export interface UsageServiceModule {
 const loadUsageServiceModule = (): Promise<UsageServiceModule> => import("./UsageService.ts");
 
 /**
- * `UsageService` with the pipeline loaded on first use. The pipeline is built once, in a fiber of
- * this layer's scope: concurrent first callers wait for the same build, and a caller that goes
- * away (a closed socket) leaves it to the next one. A failed load is retried by the next caller.
+ * `UsageService` with the pipeline loaded on first use (`onFirstUse`): built once, in a fiber of
+ * this layer's scope, and a failed load is retried by the next caller.
  */
 export const makeUsageServiceDeferred = Effect.fnUntraced(function* (
   load: () => Promise<UsageServiceModule> = loadUsageServiceModule,
 ) {
   const services = yield* Effect.context<UsageServiceServices>();
   const scope = yield* Effect.scope;
-
-  let built: Deferred.Deferred<UsageServiceShape, UsageReadError> | null = null;
-  const build = (done: Deferred.Deferred<UsageServiceShape, UsageReadError>) =>
+  const service = yield* onFirstUse(
     Effect.promise(() => load()).pipe(
       Effect.flatMap((module) => module.makeUsageService()),
       Effect.provideContext(services),
@@ -67,21 +65,7 @@ export const makeUsageServiceDeferred = Effect.fnUntraced(function* (
               }),
             ),
       ),
-      Effect.onExit((exit) =>
-        Effect.sync(() => {
-          if (Exit.isFailure(exit) && built === done) built = null;
-        }).pipe(Effect.andThen(Deferred.done(done, exit))),
-      ),
-    );
-  // Starting the build is uninterruptible, so a caller interrupted right after claiming it
-  // cannot leave later callers waiting for a build that never started.
-  const service = Effect.uninterruptibleMask((restore) =>
-    Effect.suspend(() => {
-      if (built !== null) return restore(Deferred.await(built));
-      const done = Deferred.makeUnsafe<UsageServiceShape, UsageReadError>();
-      built = done;
-      return Effect.forkIn(build(done), scope).pipe(Effect.andThen(restore(Deferred.await(done))));
-    }),
+    ),
   );
   return UsageService.of({
     readSummary: (input) => Effect.flatMap(service, (usage) => usage.readSummary(input)),

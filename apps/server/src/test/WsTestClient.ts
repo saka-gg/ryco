@@ -15,7 +15,7 @@ import {
   type ServerLifecycleStreamWelcomeEvent,
 } from "@ryco/contracts";
 import { UnknownUnionMember } from "@ryco/contracts/base-schemas";
-import { WsApplicationRpcGroup } from "@ryco/contracts/project-copy-rpc";
+import { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
 
 /**
  * `WsTestClient` is a thin, reusable harness around the websocket RPC client

@@ -5,10 +5,8 @@
  * Their code (`ProjectCopyServices.ts` and everything beneath it, about 200 KB bundled) is loaded
  * with `import()` the first time any of them is called, so it stays off the server's boot path
  * (serverBundleBoundaries.test.ts). This layer provides the services' tags with thin stand-ins
- * that build the real services once, in a fiber of this layer's scope: concurrent first callers
- * wait for the same build, a caller that goes away (a dropped connection) leaves it to the next
- * one, and a failed load is retried by the next caller. The real services live in this layer's
- * scope, so they stop with the server as before.
+ * that build the real services once (`onFirstUse`), in this layer's scope, so they stop with the
+ * server as before.
  *
  * A start loads them only when an earlier process left copy work behind
  * (`projectCopyNeedsStartupWork`): then `recoverOnStartup` builds them, which settles imports left
@@ -22,10 +20,11 @@ import {
   classifyRemoteUrl,
   sanitizeRemoteUrl,
 } from "@ryco/shared/gitRemoteUrl";
-import { Cause, Context, Deferred, Effect, Exit, Layer, Stream } from "effect";
+import { Cause, Context, Effect, Exit, Layer, Stream } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
+import { onFirstUse } from "../../onFirstUse.ts";
 import { NON_INTERACTIVE_GIT_ENV } from "../../vcs/GitVcsDriver.ts";
 import { GitNetworkError } from "../Errors.ts";
 import { projectCopyNeedsStartupWork } from "../projectCopyStartup.ts";
@@ -75,9 +74,13 @@ export const makeProjectCopyServicesDeferred = Effect.fnUntraced(function* (
   const config = yield* ServerConfig;
   const sql = yield* SqlClient.SqlClient;
 
-  let built: Deferred.Deferred<LoadedProjectCopyServices, Cause.Cause<unknown>> | null = null;
-  const build = (done: Deferred.Deferred<LoadedProjectCopyServices, Cause.Cause<unknown>>) =>
-    Effect.promise(() => load()).pipe(
+  // Whether a build has started and not failed: `recoverOnStartup` then needs no startup check.
+  let started = false;
+  const loaded = yield* onFirstUse(
+    Effect.suspend(() => {
+      started = true;
+      return Effect.promise(() => load());
+    }).pipe(
       Effect.flatMap((module) => Layer.buildWithScope(module.ProjectCopyServicesLive, scope)),
       Effect.map((context): LoadedProjectCopyServices => ({
         nodePaths: Context.get(context, NodePaths),
@@ -97,22 +100,10 @@ export const makeProjectCopyServicesDeferred = Effect.fnUntraced(function* (
       ),
       Effect.onExit((exit) =>
         Effect.sync(() => {
-          if (Exit.isFailure(exit) && built === done) built = null;
-        }).pipe(Effect.andThen(Deferred.done(done, exit))),
+          if (Exit.isFailure(exit)) started = false;
+        }),
       ),
-    );
-  // Starting the build is uninterruptible, so a caller interrupted right after claiming it cannot
-  // leave later callers waiting for a build that never started.
-  const loaded: Effect.Effect<
-    LoadedProjectCopyServices,
-    Cause.Cause<unknown>
-  > = Effect.uninterruptibleMask((restore) =>
-    Effect.suspend(() => {
-      if (built !== null) return restore(Deferred.await(built));
-      const done = Deferred.makeUnsafe<LoadedProjectCopyServices, Cause.Cause<unknown>>();
-      built = done;
-      return Effect.forkIn(build(done), scope).pipe(Effect.andThen(restore(Deferred.await(done))));
-    }),
+    ),
   );
   /** The loaded services, a load failure as a `ProjectCopyError`. */
   const copy = loaded.pipe(Effect.mapError(unavailable));
@@ -182,7 +173,7 @@ export const makeProjectCopyServicesDeferred = Effect.fnUntraced(function* (
     // Never fails, as the real one: a start with nothing left behind loads nothing.
     recoverOnStartup: () =>
       Effect.suspend(() =>
-        built !== null
+        started
           ? Effect.succeed(true)
           : projectCopyNeedsStartupWork(config.stateDir).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),

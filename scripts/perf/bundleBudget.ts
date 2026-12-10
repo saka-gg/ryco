@@ -40,6 +40,7 @@ export interface BundleClosureReport {
   readonly chunk: string | null;
   readonly beyondBoot: boolean;
   readonly beyondChunk?: string;
+  readonly withChunks?: readonly string[];
   readonly size: ClosureSize | null;
   readonly maxGzipBytes: number | null;
 }
@@ -92,7 +93,18 @@ export function checkBundleBudgets(
       });
       continue;
     }
-    const closure = staticClosure(graph, chunk);
+    const closure = new Set(staticClosure(graph, chunk));
+    for (const name of budget.withChunks ?? []) {
+      const companion = findChunk(graph, name);
+      if (!companion) {
+        violations.push({
+          closure: budget.name,
+          message: `No '${name}-*.js' chunk was emitted to measure with it; update the bundle budget policy if it was renamed or merged.`,
+        });
+        continue;
+      }
+      for (const file of staticClosure(graph, companion)) closure.add(file);
+    }
     const outer = budget.beyondChunk ? findChunk(graph, budget.beyondChunk) : null;
     if (budget.beyondChunk && !outer) {
       violations.push({
@@ -110,6 +122,7 @@ export function checkBundleBudgets(
       chunk,
       beyondBoot: budget.beyondBoot,
       ...(budget.beyondChunk ? { beyondChunk: budget.beyondChunk } : {}),
+      ...(budget.withChunks ? { withChunks: budget.withChunks } : {}),
       size,
       maxGzipBytes: budget.maxGzipBytes,
     });
@@ -251,11 +264,13 @@ export function formatBundleBudgetReport(report: BundleBudgetReport): string {
     "| --- | --- | ---: | ---: | ---: | ---: |",
   ];
   for (const closure of report.closures) {
-    const scope = closure.beyondChunk
-      ? ` (beyond ${closure.beyondBoot ? "boot and " : ""}${closure.beyondChunk})`
-      : closure.beyondBoot
-        ? " (beyond boot)"
-        : "";
+    const scope = closure.withChunks
+      ? ` (with ${closure.withChunks.join(", ")})`
+      : closure.beyondChunk
+        ? ` (beyond ${closure.beyondBoot ? "boot and " : ""}${closure.beyondChunk})`
+        : closure.beyondBoot
+          ? " (beyond boot)"
+          : "";
     lines.push(
       `| ${closure.name}${scope} | ${closure.chunk ? `\`${closure.chunk}\`` : "missing"} | ${closure.size?.files ?? "-"} | ${closure.size ? formatKib(closure.size.rawBytes) : "-"} | ${closure.size ? formatKib(closure.size.gzipBytes) : "-"} | ${closure.maxGzipBytes === null ? "-" : formatKib(closure.maxGzipBytes)} |`,
     );

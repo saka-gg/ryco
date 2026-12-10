@@ -206,6 +206,12 @@ export interface BundleClosureBudget {
    * surface that is already open, such as the device panel's 3D view.
    */
   readonly beyondChunk?: string;
+  /**
+   * Measure these chunks' static closures together with this one's: what a
+   * first screen loads when it needs several chunks at once, such as boot, the
+   * app shell and the thread route before the first thread is visible.
+   */
+  readonly withChunks?: readonly string[];
   readonly forbiddenSources: readonly ForbiddenBundleSource[];
 }
 
@@ -426,6 +432,33 @@ const PROJECT_COPY_RPC_SOURCES: readonly ForbiddenBundleSource[] = [
 ];
 
 /**
+ * The RPC domains the first screen never calls (`domainRpcGroups.ts`): their RPC
+ * definitions and the schemas only they use. The RPC client builds each group's
+ * client on its socket with the domain's first call; boot and the shell keep only
+ * their method names and constants (`agentControlConstants.ts`).
+ */
+const DOMAIN_RPC_SOURCES: readonly ForbiddenBundleSource[] = [
+  {
+    pattern: /^packages\/contracts\/src\/(?:agentControl|automationCentre|agentControlRpc)\.ts$/u,
+    reason: "Agent Control and automation RPCs and schemas (their first call loads them)",
+  },
+  {
+    pattern:
+      /^packages\/contracts\/src\/(?:nodeSettingsRpc|acpRegistry|dailyRecap|mcp|opinionatedPlugins|providerSignIn|statistics)\.ts$/u,
+    reason:
+      "node settings, diagnostics and provider sign-in RPCs and schemas (their first call loads them)",
+  },
+  {
+    pattern: /^packages\/contracts\/src\/(?:workTrackingRpc|atlassian|issueTracker|notes)\.ts$/u,
+    reason: "notes, issue tracker and work item RPCs and schemas (their first call loads them)",
+  },
+  {
+    pattern: /^packages\/contracts\/src\/nodeRpc\.ts$/u,
+    reason: "the whole node RPC API (servers and tests only)",
+  },
+];
+
+/**
  * The project-nodes dialogs' store loads with the app shell. The command palette's store
  * (boot) opens the add-project dialog through `addProjectDialogEntry.ts`, which the store
  * hands its opener as it loads.
@@ -597,6 +630,11 @@ const TRACING_EXPORTER_SOURCES: readonly ForbiddenBundleSource[] = [
  * now reads tracker names from `state/issues/labels` and the thread store reads
  * `@ryco/shared/agentToolOverrides`, which kept the Issues and Tasks link rules and
  * MCP resolution out of boot (539.2 → 535.1 KiB).
+ * 527 KiB on 2026-12-10 (boot 535.0 → 525.1 KiB): the Agent Control and
+ * automation, node settings (diagnostics, MCP, storage, provider sign-in, usage)
+ * and work tracking (notes, issues, work items) RPCs load with their first call
+ * instead of with the boot RPC client (`domainRpcGroups.ts` in
+ * `@ryco/client-runtime`); the shell's idle preload loads them.
  */
 export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
   bootChunk: "main",
@@ -605,7 +643,7 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       name: "boot",
       chunk: "main",
       beyondBoot: false,
-      maxGzipBytes: 536 * KIB,
+      maxGzipBytes: 527 * KIB,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,
         ...MARKDOWN_SOURCES,
@@ -617,6 +655,7 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
         ...QUOTE_CITATION_SOURCES,
         ...DESKTOP_ACCOUNT_PROMPT_SOURCES,
         ...PROJECT_COPY_RPC_SOURCES,
+        ...DOMAIN_RPC_SOURCES,
         ...PROJECT_NODES_DIALOG_STORE_SOURCES,
         ...THREE_SOURCES,
         ...TOAST_UI_SOURCES,
@@ -652,6 +691,7 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
         ...PULL_REQUESTS_POPOVER_SOURCES,
         ...RELAY_WIRE_SCHEMA_SOURCES,
         ...PAIRING_SOURCES,
+        ...DOMAIN_RPC_SOURCES,
         ...THREE_SOURCES,
       ],
     },
@@ -670,6 +710,19 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       maxGzipBytes: CHAT_ROUTE_GZIP_BUDGET,
       maxFiles: CHAT_ROUTE_MAX_FILES,
       forbiddenSources: CHAT_ROUTE_FORBIDDEN_SOURCES,
+    },
+    {
+      // What loads before the first thread is visible on a launch that opens one:
+      // boot, the app shell and the thread route together (their chunks overlap,
+      // so the sum of the three budgets overstates it). 1508.5 KiB and 174 files
+      // on 2026-12-10 (1518.3 KiB before the domain RPC groups left boot).
+      name: "first thread visible",
+      chunk: "ChatThreadRouteView",
+      withChunks: ["main", "RootAppShell"],
+      beyondBoot: false,
+      maxGzipBytes: 1511 * KIB,
+      maxFiles: 180,
+      forbiddenSources: HOSTED_RUNTIME_SOURCES,
     },
     {
       // Route-level splitting makes the route view the page's chunk entry.

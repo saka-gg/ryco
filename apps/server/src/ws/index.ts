@@ -21,7 +21,7 @@ import { makeSecretReferenceHandlers } from "./secretReferenceRpc.ts";
 import { makeUserActionRequestHandlers } from "./userActionRequestRpc.ts";
 import { Effect, Layer, Option, type Scope, type Stream } from "effect";
 import { WsDeviceRpcGroup } from "@ryco/contracts";
-import { WsApplicationRpcGroup } from "@ryco/contracts/project-copy-rpc";
+import { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
 import { type Rpc, type RpcGroup, RpcSerialization } from "effect/rpc";
 
 import { makeWsRpcContext } from "./context.ts";

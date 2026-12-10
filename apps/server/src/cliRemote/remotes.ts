@@ -13,7 +13,7 @@ import path from "node:path";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { createRemoteEnvironmentApi } from "@ryco/client-runtime/connection";
 import { resolveRemotePairingTarget } from "@ryco/client-runtime/connection";
-import { WsApplicationRpcGroup } from "@ryco/contracts/project-copy-rpc";
+import { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
 import { getPairingTokenFromUrl } from "@ryco/shared/pairingUrl";
 import { Data, Effect, Layer, Schedule, Schema, type Scope } from "effect";
 import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";

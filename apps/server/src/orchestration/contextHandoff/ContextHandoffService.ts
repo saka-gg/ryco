@@ -7,7 +7,7 @@ import {
   type MessageId,
   type OrchestrationThread,
 } from "@ryco/contracts";
-import { Context, Data, Effect, Layer, Option, Schema } from "effect";
+import { Data, Effect, Layer, Option, Schema } from "effect";
 
 import type { ContextHandoffRepositoryError } from "../../persistence/Errors.ts";
 import {
@@ -26,10 +26,19 @@ import {
 } from "./ContextHandoffArtifacts.ts";
 import { verifyStoredContextHandoffDocument } from "./ContextHandoffIntegrity.ts";
 import {
+  CONTEXT_HANDOFF_DIGEST_MISMATCH_ERROR,
+  ContextHandoffService,
+} from "./ContextHandoffServiceTag.ts";
+import {
   ContextHandoffRenderError,
   type ContextHandoffRenderResult,
   renderContextHandoffInput,
 } from "./ContextHandoffRenderer.ts";
+
+export {
+  CONTEXT_HANDOFF_DIGEST_MISMATCH_ERROR,
+  ContextHandoffService,
+} from "./ContextHandoffServiceTag.ts";
 
 export class ContextHandoffArtifactError extends Data.TaggedError("ContextHandoffArtifactError")<{
   readonly reason:
@@ -49,10 +58,6 @@ export type ContextHandoffServiceError =
   | ContextHandoffArtifactError
   | ContextHandoffRenderError
   | ContextHandoffRepositoryError;
-
-/** Why a stored context document was refused: its stored digest does not match it. */
-export const CONTEXT_HANDOFF_DIGEST_MISMATCH_ERROR =
-  "Stored context handoff artifact digest does not match";
 
 export interface BuildAndStoreContextHandoffInput {
   readonly handoffId: ContextHandoffId;
@@ -100,11 +105,6 @@ export interface ContextHandoffServiceShape {
   ) => Effect.Effect<ContextHandoffDeliveryArtifact, ContextHandoffServiceError>;
 }
 
-export class ContextHandoffService extends Context.Service<
-  ContextHandoffService,
-  ContextHandoffServiceShape
->()("ryco/orchestration/contextHandoff/ContextHandoffService") {}
-
 function artifactError(
   handoffId: ContextHandoffId,
   reason: ContextHandoffArtifactError["reason"],
@@ -127,7 +127,7 @@ function recordMatchesBuildInput(
   );
 }
 
-const makeContextHandoffService = Effect.gen(function* () {
+export const makeContextHandoffService = Effect.gen(function* () {
   const repository = yield* ContextHandoffRepository;
 
   const requireRecord = Effect.fn("ContextHandoffService.requireRecord")(function* (

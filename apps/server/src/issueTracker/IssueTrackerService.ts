@@ -21,7 +21,7 @@ import {
 } from "@ryco/contracts";
 import { Effect, Layer, Option } from "effect";
 
-import { JiraWorkItemService } from "../atlassian/JiraWorkItemService.ts";
+import { JiraWorkItemService } from "../atlassian/JiraWorkItemServiceTag.ts";
 import { LinearService } from "../linear/LinearServiceTag.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { ProjectAtlassianLinkRepository } from "../persistence/Services/ProjectAtlassianLinks.ts";

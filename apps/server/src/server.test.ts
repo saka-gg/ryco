@@ -47,7 +47,6 @@ import {
   WS_METHODS,
   WORKTREE_SETUP_CANCELLED_MESSAGE,
   WsHostedRpcGroup,
-  WsRpcGroup,
   EditorId,
   type GitActionProgressEvent,
 } from "@ryco/contracts";
@@ -77,6 +76,7 @@ import { ChildProcessSpawner } from "effect/process";
 import { FetchHttpClient, HttpBody, HttpClient, HttpRouter, HttpServer } from "effect/http";
 import type { NetAddress } from "effect/net";
 import { OtlpSerialization, OtlpTracer } from "effect/observability";
+import { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import * as Socket from "effect/socket/Socket";
 import { vi } from "vite-plus/test";
@@ -1177,7 +1177,8 @@ const wsRpcProtocolLayer = (wsUrl: string) => {
   );
 };
 
-const makeWsRpcClient = RpcClient.make(WsRpcGroup);
+// The whole API the node serves: the core group and every domain group.
+const makeWsRpcClient = RpcClient.make(WsApplicationRpcGroup);
 type WsRpcClient =
   typeof makeWsRpcClient extends Effect.Effect<infer Client, any, any> ? Client : never;
 

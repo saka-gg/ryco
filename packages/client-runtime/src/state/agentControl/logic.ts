@@ -23,13 +23,15 @@
  */
 import type { ThreadId, ThreadLineage } from "@ryco/contracts";
 import {
-  AGENT_CONTROL_QUEUE_RECENT_LIMIT_DEFAULT,
-  AGENT_CONTROL_TERMINAL_PROPOSAL_STATUSES,
   type AgentControlCompletionReturn,
   type AgentControlProposalStatus,
   type AgentControlProposalStreamEventView,
   type AgentControlProposalView,
 } from "@ryco/contracts/agent-control";
+import {
+  AGENT_CONTROL_QUEUE_RECENT_LIMIT_DEFAULT,
+  AGENT_CONTROL_TERMINAL_PROPOSAL_STATUSES,
+} from "@ryco/contracts/agent-control-constants";
 
 import { isDelegatedThreadLineage } from "../threads/threadLineage.ts";
 

@@ -4,7 +4,7 @@ import type {
   VcsStatusStreamEvent,
 } from "@ryco/contracts";
 import { PROJECT_COPY_WS_METHODS, WS_METHODS } from "@ryco/contracts";
-import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control";
+import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constants";
 import { GitManagerError } from "@ryco/contracts/git";
 import { Effect, Stream } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -37,6 +37,11 @@ const baseRemoteStatus: VcsStatusRemoteResult = {
   behindCount: 0,
   pr: null,
 };
+
+/** A fake transport whose first-use domain groups (`domainRpcGroups.ts`) share its wire. */
+function withDomainGroups<T extends object>(transport: T): T & { withClient: () => T } {
+  return Object.assign(transport, { withClient: () => transport });
+}
 
 describe("wsRpcClient", () => {
   it("bounds guarded terminal RPC waits without replaying the write", async () => {
@@ -130,7 +135,7 @@ describe("wsRpcClient", () => {
         ),
       ),
     };
-    const client = createWsRpcClient(transport as unknown as WsTransport);
+    const client = createWsRpcClient(withDomainGroups(transport) as unknown as WsTransport);
     await expect(client.notes.list({ projectId: "project" as never })).resolves.toEqual(snapshot);
     expect(listWireMethod).toHaveBeenCalledWith({ projectId: "project" });
     const command = {
@@ -151,7 +156,7 @@ describe("wsRpcClient", () => {
         Effect.runPromise(invoke({ [WS_METHODS.serverGetDailyRecap]: recapWireMethod })),
       ),
     };
-    const client = createWsRpcClient(transport as unknown as WsTransport);
+    const client = createWsRpcClient(withDomainGroups(transport) as unknown as WsTransport);
     const input = { date: "2026-10-23", timeZone: "Europe/Berlin" };
     const controller = new AbortController();
     await client.server.getDailyRecap(input, { signal: controller.signal });
@@ -247,7 +252,7 @@ it("turns an old node's request decoding defect into an update instruction, with
         invoke({ [WS_METHODS.serverGetConfig]: config, [WS_METHODS.serverGetUsageSummary]: usage }),
       ),
   };
-  const client = createWsRpcClient(transport as unknown as WsTransport);
+  const client = createWsRpcClient(withDomainGroups(transport) as unknown as WsTransport);
   await expect(
     client.server.getUsageSummary({ contractVersion: 2, endDate: "2026-08-10", timeZone: "UTC" }),
   ).rejects.toThrow("Update Ryco");
@@ -266,7 +271,7 @@ it("turns response version decoding failures into an update instruction without 
         }),
       ),
   };
-  const client = createWsRpcClient(transport as unknown as WsTransport);
+  const client = createWsRpcClient(withDomainGroups(transport) as unknown as WsTransport);
   await expect(
     client.server.getUsageSummary({ contractVersion: 2, endDate: "2026-08-10", timeZone: "UTC" }),
   ).rejects.toThrow("Update Ryco");
@@ -411,7 +416,7 @@ it("loads the copy RPC client only when a copy call is made, and stops a subscri
   expect(view.subscribe).not.toHaveBeenCalled();
 });
 
-it("asks for the tolerant plan view on every proposal read", async () => {
+it("sends Agent Control calls through their own group's client, with the tolerant plan view", async () => {
   const listProposals = vi.fn(() => Effect.succeed({ revision: 0, active: [], recent: [] }));
   const getProposal = vi.fn(() => Effect.succeed({ proposal: null }));
   const subscribeProposals = vi.fn(() => Effect.void);
@@ -420,11 +425,13 @@ it("asks for the tolerant plan view on every proposal read", async () => {
     [AGENT_CONTROL_WS_METHODS.getProposal]: getProposal,
     [AGENT_CONTROL_WS_METHODS.subscribeProposals]: subscribeProposals,
   };
-  const transport = {
+  const groupView = {
     request: (invoke: (client: unknown) => Effect.Effect<unknown>) =>
       Effect.runPromise(invoke(methods)),
     subscribe: vi.fn((_invoke: (client: unknown) => unknown) => () => undefined),
   };
+  const withClient = vi.fn(() => groupView);
+  const transport = { request: vi.fn(), subscribe: vi.fn(), withClient };
   const client = createWsRpcClient(transport as unknown as WsTransport);
   const proposalId = "proposal-1" as Parameters<
     typeof client.agentControl.getProposal
@@ -433,11 +440,15 @@ it("asks for the tolerant plan view on every proposal read", async () => {
   await client.agentControl.listProposals({ recentLimit: 5 });
   await client.agentControl.getProposal({ proposalId });
   client.agentControl.subscribeProposals(() => undefined);
-  transport.subscribe.mock.calls[0]?.[0](methods);
+  await vi.waitFor(() => expect(groupView.subscribe).toHaveBeenCalledTimes(1));
+  groupView.subscribe.mock.calls[0]?.[0](methods);
 
   expect(listProposals).toHaveBeenCalledWith({ recentLimit: 5, planView: "tolerant" });
   expect(getProposal).toHaveBeenCalledWith({ proposalId, planView: "tolerant" });
   expect(subscribeProposals).toHaveBeenCalledWith({ planView: "tolerant" });
+  // None of them goes through the connection's own (core group) client.
+  expect(transport.request).not.toHaveBeenCalled();
+  expect(transport.subscribe).not.toHaveBeenCalled();
 });
 
 describe("git stacked actions", () => {
@@ -560,7 +571,7 @@ it("routes provider sign-in through the shared transport, re-subscribing like an
       Effect.runPromise(invoke(wire)),
     subscribe,
   } as unknown as WsTransport;
-  const client = createWsRpcClient(transport);
+  const client = createWsRpcClient(withDomainGroups(transport));
   const instanceId = "codex" as Parameters<typeof client.providerSignIn.start>[0]["instanceId"];
   const listener = vi.fn();
   const onResubscribe = vi.fn();

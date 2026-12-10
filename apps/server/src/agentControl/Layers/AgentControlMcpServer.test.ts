@@ -191,7 +191,7 @@ const withListener = <A, E>(
       const waitPubsub = yield* PubSub.unbounded<AgentControlProposalStreamProposalEvent>();
       const tools = makeAgentControlMcpTools(makeToolDeps(policy, PubSub.subscribe(waitPubsub)));
 
-      const handle = yield* makeAgentControlMcpListener({ registry, tools });
+      const handle = yield* makeAgentControlMcpListener({ registry, tools: Effect.succeed(tools) });
       yield* registry.publishEndpoint({ url: handle.url });
 
       const lease = yield* registry.issueLease({
@@ -515,7 +515,7 @@ it.live("carries a page-sized ryco_html_render call through the private listener
           tempDirectories: [],
         },
       );
-      const handle = yield* makeAgentControlMcpListener({ registry, tools });
+      const handle = yield* makeAgentControlMcpListener({ registry, tools: Effect.succeed(tools) });
       yield* registry.publishEndpoint({ url: handle.url });
       const lease = yield* registry.issueLease({
         threadId: callerThreadId,

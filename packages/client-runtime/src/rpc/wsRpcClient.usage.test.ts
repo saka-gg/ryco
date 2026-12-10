@@ -36,7 +36,9 @@ function harness(summary: () => Effect.Effect<unknown, string | Error>) {
       );
     },
   };
-  const client = createWsRpcClient(transport as unknown as WsTransport);
+  const client = createWsRpcClient(
+    Object.assign(transport, { withClient: () => transport }) as unknown as WsTransport,
+  );
   return { client, getConfig, getUsageSummary, requestOptions };
 }
 

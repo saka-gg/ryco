@@ -13,6 +13,7 @@
 import { Effect, Layer, Option } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { onFirstUse } from "../../onFirstUse.ts";
 import {
   EventLogCompaction,
   EventLogCompactionUsageReader,
@@ -75,9 +76,9 @@ export const hasCompactionBacklog = (pass: {
   pass.retention?.backlog === true;
 
 /**
- * `EventLogCompaction` with the pass loaded on first use. The pass is built once per layer and
- * shared (concurrent first callers wait for the same build), so its lock keeps passes apart
- * exactly as an eagerly built one does. It sees the services this layer was built with: the
+ * `EventLogCompaction` with the pass loaded on first use (`onFirstUse`). The pass is built once per
+ * layer and shared, so its lock keeps passes apart exactly as an eagerly built one does; a failed
+ * load is retried by the next pass. It sees the services this layer was built with: the
  * main connection, and the read worker when there is one.
  */
 export const EventLogCompactionDeferredLive = Layer.effect(
@@ -92,7 +93,7 @@ export const EventLogCompactionDeferredLive = Layer.effect(
       ),
       Effect.provideService(SqlClient.SqlClient, sql),
     );
-    const pass = yield* Effect.cached(
+    const pass = yield* onFirstUse(
       Option.isSome(reader)
         ? build.pipe(Effect.provideService(SqliteReadClient, reader.value))
         : build,

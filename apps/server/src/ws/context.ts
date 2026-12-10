@@ -18,7 +18,7 @@ import { StorageService } from "../storage/StorageService.ts";
 import { storagePathBlocker } from "../storage/lifecycle.ts";
 import { WorkspaceLifecycle } from "../workspace/WorkspaceLifecycle.ts";
 import { WorkspaceChangeSummary } from "../workspace/WorkspaceChangeSummary.ts";
-import { SessionImport } from "../imports/SessionImport.ts";
+import { SessionImport } from "../imports/SessionImportTag.ts";
 import { ThreadFork } from "../threadFork/Services/ThreadFork.ts";
 import { ThreadTitleRegeneration } from "../orchestration/Services/ThreadTitleRegeneration.ts";
 import { AutomationCentre } from "../agentControl/Services/AutomationCentre.ts";
@@ -58,7 +58,7 @@ import {
   WORKTREE_SETUP_CANCELLED_MESSAGE,
   WorktreeId,
 } from "@ryco/contracts";
-import { WsApplicationRpcGroup } from "@ryco/contracts/project-copy-rpc";
+import { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
 import { RpcGroup } from "effect/rpc";
 import { issueLinkedDirectAccess } from "../auth/linkedDirectAccess.ts";
 
@@ -85,7 +85,7 @@ import { ContextHandoffInspection } from "../orchestration/Services/ContextHando
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { StatisticsQuery } from "../statistics/StatisticsQuery.ts";
 import { UsageService, UsageServiceTest } from "../usage/UsageServiceTag.ts";
-import { CliProxyService, CliProxyServiceUnavailable } from "../cliProxy/CliProxyService.ts";
+import { CliProxyService, CliProxyServiceUnavailable } from "../cliProxy/CliProxyServiceTag.ts";
 import { HostResources, makeHostResources } from "../diagnostics/HostResourcesService.ts";
 import { ProviderRegistry } from "../provider/Services/ProviderRegistry.ts";
 import { ModelManifest } from "../provider/ModelManifest.ts";
@@ -162,7 +162,7 @@ import {
   turnOriginOfPrincipal,
 } from "./RpcPrincipal.ts";
 import { AtlassianConnectionService } from "../atlassian/AtlassianConnectionService.ts";
-import { JiraWorkItemService } from "../atlassian/JiraWorkItemService.ts";
+import { JiraWorkItemService } from "../atlassian/JiraWorkItemServiceTag.ts";
 import { AdvertisedEndpointRegistry } from "../remote/Services/AdvertisedEndpointRegistry.ts";
 import { LocalDiagnosticsMetrics } from "../observability/Services/LocalDiagnosticsMetrics.ts";
 import { rpcAccessFor } from "./RpcAccessPolicy.ts";
