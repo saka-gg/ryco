@@ -113,6 +113,32 @@ an HTTPS connection block plain-http scripts and styles. The sandbox also means 
 storage: `localStorage`, `sessionStorage`, cookies and opening an IndexedDB database throw, for
 readers and in previews alike.
 
+## MCP apps
+
+An MCP server you add to a provider can ship its own interface for a tool, following the
+[MCP Apps](https://modelcontextprotocol.io/extensions/apps) extension: the tool names a `ui://`
+page, and when the agent calls it, Ryco shows that page in the thread, under a caption naming the
+server and tool ("App from weather · show_weather"). This works in Claude sessions whose Claude
+Code supports MCP tool UIs; other providers show the tool call as before. Agent Control does not
+need to be on. Ryco stores the page together with the call's input and result when the call
+finishes, so the app shows the same thing every time the thread loads, also once the server is
+gone.
+
+An app runs in the same sandbox as a page, with an opaque origin and no access to Ryco, your
+session, or its cookies, and stricter rules on top:
+
+- It reaches only the network origins its server declared for it, and no other address, Ryco's own
+  included. Without a declaration it has no network at all.
+- It gets no camera, microphone, location or clipboard permission.
+- It can ask Ryco only for what MCP Apps defines and Ryco supports: its tool's input and result,
+  the theme, its height, opening a link (which opens in your browser after your click in the app),
+  and sending a message, which works like a page's, with your confirmation each time, and only from
+  an app the thread's own agent called. It cannot call the server's tools or read its resources
+  through Ryco, and it always shows inline.
+- An app that navigates away from its own page is stopped; **Reload app** starts it again.
+
+On the mobile app, an MCP app shows as a file for now.
+
 ## Local images
 
 Agents can place local images in a page by absolute file path. Ryco embeds them when the page is
@@ -125,7 +151,7 @@ copy such a file into the temp directory first.
 ## Storage
 
 A published page is stored like a file the agent delivered: as an attachment on its own message in
-that turn. It counts toward the turn's attachment budget (8 attachments, 50 MiB). Deleting the
+that turn. It counts toward the turn's attachment budget (20 attachments, 50 MiB). Deleting the
 thread, or reverting past the turn, deletes its pages. A page's HTML is at most 512,000 characters.
 Its thumbnails are small images (under 36 KB each) kept with the attachment. Tool calls in the work
 log show the page title or the preview's width and mode, never the page's markup.

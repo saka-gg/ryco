@@ -20,7 +20,7 @@ called. This matters for clients such as Codex that cache the initial MCP catalo
 - `ryco_capabilities`: provider instance IDs, model slugs, grants, and the complete available catalog.
 - `ryco_create_threads`: a bounded batch of local or isolated-worktree threads, with an optional base
   ref. The caller's project, runtime permission and worktree-isolation restrictions still apply.
-  An entry's `artifacts` hands over up to 8 of the caller's own artifacts (see
+  An entry's `artifacts` hands over up to 20 of the caller's own artifacts (see
   [Handing over artifacts](#handing-over-artifacts)). Every entry starts at once unless the request
   sets `maxConcurrent` (1 to 8): then the first entries start, and each later one waits, its first
   message held in its own thread's follow-up queue ("Waiting for a free slot"), until an earlier
@@ -107,6 +107,11 @@ called. This matters for clients such as Codex that cache the initial MCP catalo
   workspace's pull requests: `#123`, `owner/repo#123` or the URL.
 - `ryco_watch_pull_request`, `ryco_unwatch_pull_request`: have Ryco wake a chat with a pull
   request's news instead of polling (see [Pull request watches](#pull-request-watches)).
+- `ryco_read_pull_request`, `ryco_read_ci_logs`, `ryco_propose_pull_request_respond`,
+  `ryco_propose_pull_request_update`, `ryco_propose_ci_rerun`, `ryco_propose_pull_request_merge`:
+  read the chat's pull requests and failing CI logs through the node's forge sign-in, and ask the
+  user to post a reply, change a pull request, re-run failed checks or merge it (a whole stack in
+  one merge) (see [Pull requests and CI](#pull-requests-and-ci)).
 - `ryco_watch_command`, `ryco_unwatch_command`, `ryco_list_command_watches`: have Ryco run a shell
   command for the caller's own chat on an interval and wake it only when the output changes (see
   [Command watches](#command-watches)).
@@ -263,6 +268,39 @@ required checks pass, someone else comments or reviews, or the branch starts to 
   settling, archiving or a user Stop. A wake is news, not a merge decision.
 - **Scope.** Agents cannot turn Auto-fix CI on or off. While Agent Control is off, an agent-started
   watch holds its news. Standalone integrations cannot watch pull requests.
+
+## Pull requests and CI
+
+Agents read and act on the pull requests of their own chat through the node's source-control
+providers, with the node's sign-in for each host, instead of running `gh` or `glab` with the user's
+own quota. Every tool takes an optional `number` or `url`; without one it means the pull request of
+the chat's workspace, resolved like a watch's (see above). The tools need the
+`pull-requests.manage` grant; Standalone integrations never get them. Each host serves what its
+provider supports, and says so when it does not.
+
+- **Reads run directly.** `ryco_read_pull_request` answers with compact core state: title, state,
+  draft, branches, `headSha`, mergeability, review decision and reviewers, native stack layers, a
+  checks summary (failed, pending, passed) and the unresolved review thread count. `include` adds
+  `body`, `checks` (every check), `threads` (unresolved review threads with the ids the reply tool
+  takes; `includeResolved` adds resolved ones) and `comments` (conversation comments and reviews).
+  `ryco_read_ci_logs` returns the end of each failing CI job's log on the head commit (`maxLines`,
+  default 150), with the steps that failed; `check` names one job or workflow.
+- **Every write waits for the user.** `ryco_propose_pull_request_respond` (a comment, or a reply in
+  a review thread and/or resolving or reopening it), `ryco_propose_pull_request_update` (title,
+  description, draft, close or reopen), `ryco_propose_ci_rerun` (the failed jobs of the head's
+  failing runs) and `ryco_propose_pull_request_merge` create a `pullRequestAction` request. It is
+  never routine, in any runtime mode: the approval card shows the exact text posted, the runs
+  re-run, or the merge method, head and stack layers. Each needs exact active-turn authority; follow
+  the receipt with `ryco_wait_for_control_request`.
+- **Merges are pinned.** A merge names `expectedHeadSha` (from `ryco_read_pull_request`). Right
+  before it runs, the node reads the pull request again and refuses when the head moved, or when
+  the open stack layers below it differ from the ones the user approved.
+- **Stacks.** On GitHub, merging a layer of a native stack lands every open layer below it in the
+  same merge. The merge tool refuses that unless it gets `stack: true`, and the card lists the
+  layers it lands; to land a whole stack in one call, name its top layer with `stack: true`.
+- **Restarts.** Each host call is recorded as it completes and comments carry a marker, so nothing
+  is posted twice. An action a restart interrupts is not replayed: the request fails and says to
+  read the pull request first.
 
 ## Command watches
 
@@ -569,7 +607,7 @@ terminal drawer (web, desktop and the phone app) and can type in at any time. On
 
 The Tasks page is the user's to-do list on the node (problems, ideas, follow-ups), each task with
 notes, a due day, a project, links (pull requests, issues, Jira items, branches, chats, pages) and
-up to 8 files. Agents use it with the `ryco_*_local_task` tools. They are a different thing from
+up to 20 files. Agents use it with the `ryco_*_local_task` tools. They are a different thing from
 the runs a chat delegates (`ryco_task_status`).
 
 - **Reading** needs the `local-tasks.read` grant: `ryco_list_local_tasks` (open, done or all tasks,
@@ -715,7 +753,7 @@ A thread's artifacts are the pages it published with `ryco_html_render`, the fil
 `ryco_attach_file`, and the ones handed over to it. The user's own uploads are not artifacts.
 `ryco_list_artifacts` lists them with ids of the form `messageId:attachmentId`.
 
-A `ryco_create_threads` entry's `artifacts` takes up to 8 of those ids (50 MiB in all). Each must be
+A `ryco_create_threads` entry's `artifacts` takes up to 20 of those ids (50 MiB in all). Each must be
 one of the calling thread's own artifacts, checked when the request is submitted and again before
 it runs, since a revert in between can drop one. Standalone integrations cannot hand over
 artifacts. The new thread gets a copy of each, attached to its first message, so its agent receives

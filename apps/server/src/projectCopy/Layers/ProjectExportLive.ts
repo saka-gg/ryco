@@ -93,6 +93,7 @@ import {
   type ProjectCopyCallerChannel,
 } from "../callerChannel.ts";
 import { buildFolderArchive, type FolderScan, scanFolder } from "../exportFolder.ts";
+import { buildThreadAttachmentsArchive } from "../exportThreadAttachments.ts";
 import { sha256File } from "../fileSha256.ts";
 import { PROJECT_EXPORTS_DIRECTORY } from "../projectCopyStartup.ts";
 import { GitNetwork } from "../Services/GitNetwork.ts";
@@ -114,8 +115,10 @@ const ARTIFACT_FILE_NAMES: Record<ProjectExportArtifactKind, string> = {
   "commits-bundle": "commits.bundle",
   "repository-bundle": "repository.bundle",
   "changes-patch": "changes.patch",
+  "staged-patch": "staged.patch",
   avatar: "avatar.png",
   "folder-archive": "folder.tar.gz",
+  "thread-attachments": "thread-attachments.tar.gz",
 };
 const PATCH_WORK_DIRECTORY = "patch-work";
 
@@ -582,8 +585,16 @@ export const makeProjectExport = Effect.fn("makeProjectExport")(function* (
             limitBytes: input.patchLimitBytes ?? PROJECT_COPY_DEFAULT_PATCH_LIMIT_BYTES,
             workDirectory,
             file: fileOf("changes-patch"),
+            stagedFile:
+              input.include.stagedChanges === true && input.include.workingTreeChanges
+                ? fileOf("staged-patch")
+                : null,
           }).pipe(Effect.ensuring(removeQuietly(workDirectory)));
           yield* collect("changes-patch", patch, ignoredPaths.length > 0);
+          // Only beside the changes it is a part of; nothing staged is no warning.
+          if (patch.built && "stagedBuilt" in patch && patch.stagedBuilt) {
+            yield* collect("staged-patch", { built: true, skipped: [] });
+          }
         } else notGit("changes-patch");
       }
       if (input.include.avatar) {
@@ -596,6 +607,35 @@ export const makeProjectExport = Effect.fn("makeProjectExport")(function* (
           yield* io("Writing the avatar", () => fsp.writeFile(fileOf("avatar"), avatar.bytes));
           yield* collect("avatar", { built: true, skipped: [] });
         }
+      }
+      const threadAttachments = input.include.threadAttachments;
+      if (threadAttachments !== undefined) {
+        const thread = Option.getOrUndefined(
+          yield* projections
+            .getThreadDetailById(threadAttachments.threadId)
+            .pipe(
+              Effect.mapError(() =>
+                projectCopyError("internal", "The thread's attachments could not be read."),
+              ),
+            ),
+        );
+        // Only a live thread of this very project hands over its files.
+        if (
+          thread === undefined ||
+          thread.projectId !== input.projectId ||
+          thread.deletedAt !== null
+        ) {
+          return yield* projectCopyError("invalid", "Not a thread of this project.");
+        }
+        yield* collect(
+          "thread-attachments",
+          yield* buildThreadAttachmentsArchive({
+            attachmentsDir: config.attachmentsDir,
+            thread,
+            attachmentIds: threadAttachments.attachmentIds,
+            file: fileOf("thread-attachments"),
+          }),
+        );
       }
       return { source, artifacts, skipped } satisfies ExportBuild;
     });

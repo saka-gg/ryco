@@ -389,6 +389,21 @@ describe("carriedForkSource", () => {
       carriedForkSource({ ...sourceFields, machineLabel: "   ", threadTitle: "  " }),
     ).toMatchObject({ machineLabel: "Another machine", threadTitle: "Untitled" });
   });
+
+  it("names the destination when the client knows it, and leaves a blank one out", () => {
+    const fields = {
+      threadId: ThreadId.make("thread-on-a"),
+      environmentId: A,
+      machineLabel: "Laptop",
+      threadTitle: "Feature",
+    };
+    const named = carriedForkSource({ ...fields, targetMachineLabel: ` ${"d".repeat(130)} ` });
+    expect(named.targetMachineLabel).toBe("d".repeat(120));
+    expect(Schema.is(CarriedThreadSource)(named)).toBe(true);
+    expect("targetMachineLabel" in carriedForkSource({ ...fields, targetMachineLabel: "  " })).toBe(
+      false,
+    );
+  });
 });
 
 describe("readCarriedForkSource", () => {

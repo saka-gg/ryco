@@ -32,6 +32,7 @@ import { formatElapsedClockLabel } from "../../timestampFormat";
 import { useUiStateStore } from "../../uiStateStore";
 import { DeviceIcon } from "../DeviceIcon";
 import { isCompletionUnseen } from "../Sidebar.logic";
+import { ThreadTagChips } from "../ThreadTagChips";
 import { ThreadTerminalIndicator, useThreadTerminalStatus } from "../ThreadTerminalStatus";
 import { FollowUpQueueMark } from "../sidebar/FollowUpQueueMark";
 import type { useThreadMenuActions } from "../sidebar/hooks/useThreadMenuActions";
@@ -530,6 +531,8 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
               line={line}
               row={row}
             />
+            {/* The frozen phone tier gains nothing new (AGENTS.md). */}
+            {isPhone ? null : <ThreadTagChips tags={row.tags} />}
             <InboxPullRequestBadges
               {...pullRequests}
               onOpenInApp={rowProject && !isPhone ? openPullRequestInApp : undefined}

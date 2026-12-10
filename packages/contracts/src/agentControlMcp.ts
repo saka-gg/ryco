@@ -10,6 +10,7 @@
  * @module agentControlMcp
  */
 import * as Schema from "effect/Schema";
+import { AgentMcpServerConfig, AgentMcpServerName } from "./agentTools.ts";
 import {
   IsoDateTime,
   MessageId,
@@ -375,6 +376,17 @@ export const AgentControlMcpSettingsChangeRequest = Schema.Union([
     kind: Schema.Literal("providerUpdateChecks"),
     value: Schema.Boolean,
   }).pipe(rejectExcessProperties),
+  /**
+   * Add or replace (`server`) or remove (`server: null`) one of Ryco's MCP servers. Environment
+   * and header values may only name environment variables (`${NAME}`, optionally after an auth
+   * scheme such as `Bearer `), never hold a key.
+   */
+  Schema.Struct({
+    kind: Schema.Literal("mcpServer"),
+    name: AgentMcpServerName,
+    server: Schema.NullOr(AgentMcpServerConfig),
+    projectId: Schema.optional(ProjectId),
+  }).pipe(rejectExcessProperties),
 ]);
 export type AgentControlMcpSettingsChangeRequest = typeof AgentControlMcpSettingsChangeRequest.Type;
 
@@ -708,8 +720,25 @@ export const AgentControlMcpSettingsSummaryItem = Schema.Union([
 ]);
 export type AgentControlMcpSettingsSummaryItem = typeof AgentControlMcpSettingsSummaryItem.Type;
 
+/** One of Ryco's MCP servers as an agent may see it: no variable value. */
+export const AgentControlMcpServerSummary = Schema.Struct({
+  name: AgentMcpServerName,
+  transport: Schema.Literals(["stdio", "http"]),
+  /** The command line or URL as written. */
+  summary: Schema.String,
+  /** On for new threads before project and thread switches. */
+  enabled: Schema.Boolean,
+  /** Environment variable or header names, without values. */
+  variables: Schema.Array(Schema.String),
+  /** Environment variables it names that are not set on this node. */
+  missingVariables: Schema.Array(Schema.String),
+});
+export type AgentControlMcpServerSummary = typeof AgentControlMcpServerSummary.Type;
+
 export const AgentControlMcpSettingsSummaryResult = Schema.Struct({
   settings: Schema.Array(AgentControlMcpSettingsSummaryItem),
+  /** Ryco's own MCP servers; absent from older nodes. */
+  mcpServers: Schema.optionalKey(Schema.Array(AgentControlMcpServerSummary)),
   redacted: Schema.Literal(true),
   omittedCategories: Schema.Array(
     Schema.Literals([

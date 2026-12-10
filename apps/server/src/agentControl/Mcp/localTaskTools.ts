@@ -18,6 +18,7 @@ import {
   AGENT_CONTROL_LOCAL_TASK_NOTES_PREVIEW_CHARS,
   AGENT_CONTROL_MCP_TOOLS,
   AGENT_CONTROL_TITLE_MAX_CHARS,
+  LOCAL_TASK_MAX_FILES,
   AgentControlAddLocalTaskFileInput,
   AgentControlCreateLocalTaskInput,
   AgentControlListLocalTasksInput,
@@ -32,7 +33,7 @@ import {
   type LocalTaskError,
   type ThreadId,
 } from "@ryco/contracts";
-import { buildTaskStartPrompt } from "@ryco/shared/localTasks";
+import { buildTaskStartPrompt, localTaskThreadId } from "@ryco/shared/localTasks";
 import { Effect, Option } from "effect";
 
 import type { ProjectionSnapshotQueryShape } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
@@ -100,7 +101,7 @@ const linkSchema = {
       type: "object",
       properties: {
         kind: { const: "workItem" },
-        provider: { const: "jira" },
+        provider: { enum: ["jira", "linear"] },
         key: { type: "string", pattern: "^[A-Z][A-Z0-9_]*-\\d+$" },
         url: urlProperty,
         title: linkTitleProperty,
@@ -217,8 +218,7 @@ const descriptors = {
   },
   addFile: {
     name: TOOLS.addFile,
-    description:
-      "Add a file of this thread's workspace to a Task: every chat started from the task gets it with its first message. The path is relative to the workspace, with no links or parent traversal. At most 8 files and 50 MiB per task.",
+    description: `Add a file of this thread's workspace to a Task: every chat started from the task gets it with its first message. The path is relative to the workspace, with no links or parent traversal. At most ${LOCAL_TASK_MAX_FILES} files and 50 MiB per task.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -614,8 +614,10 @@ export function withLocalTaskTools(
           ),
         );
       const titles = new Map<ThreadId, string | null>();
-      for (const link of current.links)
-        if (link.kind === "thread") titles.set(link.threadId, yield* describeThread(link.threadId));
+      for (const link of current.links) {
+        const threadId = localTaskThreadId(link);
+        if (threadId !== null) titles.set(threadId, yield* describeThread(threadId));
+      }
       const prompt =
         input.prompt ??
         buildTaskStartPrompt({

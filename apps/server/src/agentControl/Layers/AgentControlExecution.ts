@@ -66,6 +66,9 @@ import { legacyTokenStreamingEnabled } from "../settingsControl.ts";
 import { copyArtifactsToThread, resolveThreadArtifacts } from "../artifactHandoff.ts";
 import { LocalTaskService } from "../../tasks/LocalTaskService.ts";
 import { PullRequestWatchService } from "../../sourceControl/PullRequestWatchService.ts";
+import { SourceControlProviderRegistry } from "../../sourceControl/SourceControlProviderRegistry.ts";
+import { makePullRequestActionDeps } from "../pullRequestActionDeps.ts";
+import { ToolFailure } from "../Mcp/toolFailure.ts";
 import { copyTaskFilesToThread, deleteTaskFileCopies } from "../../tasks/taskFiles.ts";
 import { extractThreadReferences } from "@ryco/shared/threadMentions";
 import {
@@ -126,7 +129,8 @@ const isProjectAction = (proposal: AgentControlProposal): boolean =>
 const explainsFailure = (proposal: AgentControlProposal): boolean =>
   isProjectAction(proposal) ||
   proposal.plan.kind === "pullRequestWatch" ||
-  proposal.plan.kind === "worktreeHandoff";
+  proposal.plan.kind === "worktreeHandoff" ||
+  proposal.plan.kind === "pullRequestAction";
 
 class AgentControlDeviceExecutionError extends Error {
   readonly code: AgentControlErrorCode;
@@ -354,6 +358,8 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
     // Required, not optional: provided beneath the runtime services (`server.ts`), so a layer
     // placed where execution cannot see it fails to compile instead of failing every watch.
     const pullRequestWatches = yield* PullRequestWatchService;
+    // Approved pull request actions read and act through the checkout's provider.
+    const sourceControlRegistry = yield* Effect.serviceOption(SourceControlProviderRegistry);
     const config = yield* ServerConfig;
 
     /** Applies an agent's watch change: idempotent, so a replay finds it applied. */
@@ -381,6 +387,8 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
     const heartbeatRuns = Effect.promise(() => import("../heartbeatRuns.ts"));
     /** An agent's move of its own chat into a worktree (`worktreeHandoffRuns.ts`), on first use. */
     const worktreeHandoffRuns = Effect.promise(() => import("../worktreeHandoffRuns.ts"));
+    /** Approved pull request actions (`pullRequestActions.ts`), on first use. */
+    const pullRequestActions = Effect.promise(() => import("../pullRequestActions.ts"));
     const queuedIn = (threadId: ThreadId) =>
       engine.getReadModel === undefined
         ? Effect.succeed([])
@@ -1193,6 +1201,48 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
           return operation;
         }
 
+        if (proposal.plan.kind === "pullRequestAction") {
+          const plan = proposal.plan;
+          if (operation.state.completedSteps.includes("pull-request-action-done")) return operation;
+          if (Option.isNone(sourceControlRegistry)) {
+            return yield* Effect.fail(new Error("Source control is unavailable on this node."));
+          }
+          yield* validator.revalidateExecution(proposal);
+          const { runPullRequestAction } = yield* pullRequestActions;
+          const stepOf = (step: string) => `pull-request:${step}`;
+          const note = yield* runPullRequestAction(
+            makePullRequestActionDeps({
+              registry: sourceControlRegistry.value,
+              pullRequestWatch: pullRequestWatches,
+            }),
+            plan,
+            {
+              // Each host call is its own step, so a replay after a restart skips what landed.
+              done: (step) => operation.state.completedSteps.includes(stepOf(step)),
+              markDone: (step) =>
+                checkpoint(appendStep(operation.state, stepOf(step))).pipe(
+                  Effect.asVoid,
+                  Effect.mapError(() => new ToolFailure("Could not record progress.")),
+                ),
+              clientMutationId: `ryco-agent-control-${operation.operationId}`,
+            },
+          ).pipe(Effect.mapError((error) => new Error(error.reason)));
+          yield* checkpoint(
+            appendStep(
+              {
+                ...operation.state,
+                resources: {
+                  ...operation.state.resources,
+                  threadIds: unique([...operation.state.resources.threadIds, plan.threadId]),
+                },
+                note: note.slice(0, 2_000).trim() || "Done.",
+              },
+              "pull-request-action-done",
+            ),
+          );
+          return operation;
+        }
+
         if (proposal.plan.kind === "pullRequestWatch") {
           const plan = proposal.plan;
           // Idempotent: a step replayed after a restart answers with the watch as it is.
@@ -1220,6 +1270,36 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             return yield* Effect.fail(new Error("Settings service unavailable."));
           const change = proposal.plan.change;
           const settings = yield* settingsService.value.getSettings;
+          if (change.kind === "mcpServer") {
+            if (Object.hasOwn(settings.mcpServers, change.name) !== change.replaces)
+              return yield* Effect.fail(
+                new Error(
+                  `MCP server ${change.name} was ${change.replaces ? "removed" : "added"} after the request was prepared.`,
+                ),
+              );
+            const project =
+              change.projectId !== undefined && change.server !== null
+                ? settings.projectAgentTools[change.projectId]
+                : undefined;
+            yield* settingsService.value.updateSettings({
+              mcpServers: { [change.name]: change.server },
+              ...(change.projectId !== undefined && change.server !== null
+                ? {
+                    projectAgentTools: {
+                      [change.projectId]: {
+                        ...project,
+                        mcpServers: { ...project?.mcpServers, [change.name]: true },
+                      },
+                    },
+                  }
+                : {}),
+            });
+            yield* checkpoint({
+              ...operation.state,
+              completedSteps: unique([...operation.state.completedSteps, "settings-updated"]),
+            });
+            return operation;
+          }
           // The legacy token switch maps onto `responseStreamingMode` through the patch alias.
           const [current, patch] =
             change.kind === "legacyTokenStreaming"
@@ -2267,6 +2347,21 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
                   "The pull request watch change was interrupted by a restart.",
                 ),
                 retryable: true,
+              });
+            }
+            continue;
+          }
+          // A pull request action is never replayed after a restart: a host call it started may
+          // have landed (a comment, a merge). One recorded as done only lost its completion.
+          if (operation.status === "running" && proposal.plan.kind === "pullRequestAction") {
+            if (operation.state.completedSteps.includes("pull-request-action-done")) {
+              yield* completeRecovered(proposal, operation, operation.state);
+            } else {
+              yield* settleProposalFailure(proposal, operation, {
+                revalidation: false,
+                message:
+                  "A restart interrupted this pull request action and it was not replayed. Read the pull request to see whether it went through before asking again.",
+                retryable: false,
               });
             }
             continue;

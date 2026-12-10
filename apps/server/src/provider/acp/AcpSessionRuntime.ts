@@ -146,6 +146,12 @@ export interface AcpSessionRuntimeOptions {
    * killed it (an OOM kill, for one). Not called when the runtime's scope closes first.
    */
   readonly onProcessExit?: (exitCode: number | undefined) => Effect.Effect<void>;
+  /**
+   * The thread's own MCP servers (`ProviderSessionStartInput.agentTools`). Command servers are
+   * always sent; URL servers only to an agent that advertises them. A `session/new` that fails
+   * with them retries without them, like the resolved servers.
+   */
+  readonly threadMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly onMcpSetupFailure?: () => Effect.Effect<void>;
   readonly requestLogger?: (event: AcpSessionRequestLogEvent) => Effect.Effect<void, never>;
   readonly protocolLogging?: {
@@ -656,7 +662,16 @@ const makeAcpSessionRuntime = (
       const resolvedMcpServers = options.resolveMcpServers
         ? yield* options.resolveMcpServers(initializeResult)
         : [];
-      const mcpServers = [...staticMcpServers, ...resolvedMcpServers];
+      const mcpCapabilities = initializeResult.agentCapabilities?.mcpCapabilities;
+      const threadMcpServers = (options.threadMcpServers ?? []).filter((server) =>
+        !("type" in server)
+          ? true
+          : server.type === "http"
+            ? mcpCapabilities?.http === true
+            : mcpCapabilities?.sse === true,
+      );
+      const optionalMcpServers = [...resolvedMcpServers, ...threadMcpServers];
+      const mcpServers = [...staticMcpServers, ...optionalMcpServers];
 
       let sessionId: string;
       let sessionSetupResult:
@@ -677,7 +692,7 @@ const makeAcpSessionRuntime = (
         const created = yield* Effect.exit(createSession(mcpServers));
         if (Exit.isSuccess(created)) return created.value;
         // An agent that stopped answering will not answer the retry either.
-        if (resolvedMcpServers.length === 0 || failedWithStartupPhaseTimeout(created.cause))
+        if (optionalMcpServers.length === 0 || failedWithStartupPhaseTimeout(created.cause))
           return yield* Effect.failCause(created.cause);
         if (options.onMcpSetupFailure) yield* options.onMcpSetupFailure();
         return yield* createSession(staticMcpServers);

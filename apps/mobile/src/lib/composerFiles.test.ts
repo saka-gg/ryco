@@ -1,3 +1,4 @@
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@ryco/contracts/orchestration";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 // expo-image-picker / expo-crypto are native RN modules; the pure gate logic is
@@ -64,9 +65,11 @@ describe("resolveComposerFileAttachment", () => {
   });
 
   it("rejects files beyond the shared attachment count", () => {
-    const result = resolveComposerFileAttachment(baseInput({ existingCount: 8 }));
+    const result = resolveComposerFileAttachment(
+      baseInput({ existingCount: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }),
+    );
     expect(result.attachment).toBeNull();
-    expect(result.error).toContain("up to 8 files");
+    expect(result.error).toContain(`up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files`);
   });
 
   it("rejects files that would exceed the total attachment budget", () => {

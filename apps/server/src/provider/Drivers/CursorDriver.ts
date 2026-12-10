@@ -78,7 +78,6 @@ export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
       const continuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER_KIND,
         instanceId,
-        ...(Option.isSome(agentControl) ? { agentControl: agentControl.value } : {}),
       });
       const stampIdentity = withInstanceIdentity({
         driver: DRIVER_KIND,
@@ -98,6 +97,8 @@ export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
       const adapter = yield* makeCursorAdapter(effectiveConfig, {
         environment: processEnv,
         processPriority,
+        // Ryco's tools (Agent Control) for the sessions this instance starts.
+        ...(Option.isSome(agentControl) ? { agentControl: agentControl.value } : {}),
         ...(eventLoggers.native ? { nativeEventLogger: eventLoggers.native } : {}),
         instanceId,
       });

@@ -87,6 +87,8 @@ import { ProposedPlanCard } from "./ProposedPlanCard";
 import { DiffStatLabel, hasNonZeroStat } from "./DiffStatLabel";
 import { VscodeEntryIcon } from "./VscodeEntryIcon";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { ReadAloudButton } from "./ReadAloudButton";
+import { readAloudKey, stopReadAloudInThread } from "../../speech/readAloud";
 import {
   buildTimelineStableState,
   buildTimelineStreamingState,
@@ -121,10 +123,16 @@ import { LazyMessageActionsSheet } from "../shell/phone/lazyPhoneThreadSurfaces"
 import { usePhoneThreadSurfaceReady } from "../shell/phone/usePhoneThreadSurfaceReady";
 import { ContextHandoffMarkerRow } from "./ContextHandoffMarkerRow";
 import { ForkOriginMarkerRow } from "./ForkOriginMarkerRow";
+import { ModelSwitchMarkerRow } from "./ModelSwitchMarkerRow";
 import { InterThreadMessageRow } from "./InterThreadMessageRow";
 import { UserInputExchangeRow } from "./UserInputExchangeRow";
 import { THREAD_FORK_COPY } from "@ryco/client-runtime/state/threads";
-import { EDIT_FROM_HERE_COPY } from "@ryco/client-runtime/state/session";
+import {
+  describeModelSwitch,
+  EDIT_FROM_HERE_COPY,
+  type ModelSwitchCatalogProvider,
+  type ModelSwitchTimelineEntry,
+} from "@ryco/client-runtime/state/session";
 import { useLongPress } from "~/hooks/useLongPress";
 import { usePresentationTier } from "~/hooks/usePresentationTier";
 import type { ThreadMessageSearchOccurrence } from "./ThreadMessageSearch.logic";
@@ -134,6 +142,7 @@ import { QuoteCitationContext } from "./quoteCitationContext";
 import { useQuoteSourceHighlight } from "./useQuoteSourceHighlight";
 import { usePendingQuoteHighlight } from "./usePendingQuoteHighlight";
 import type { NumberedQuoteCitation } from "@ryco/shared/quoteCitations";
+import { proseDirection } from "@ryco/shared/textDirection";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   agentMessageFoldOf,
@@ -248,18 +257,30 @@ import { useTimelineRowHeightHints } from "./useTimelineRowHeightHints";
 
 const TimelineStreamingCtx = createContext<TimelineStreamingState>(null!);
 const TimelineStableCtx = createContext<TimelineStableState>(null!);
+// The agent fold changes with every activity of a thread with subagents; only
+// spawn CTA rows read it, so it has its own context instead of re-rendering
+// every row through the streaming one.
+const TimelineAgentPanelCtx = createContext<AgentPanelModel>(emptyAgentPanelModel());
 function TimelineStableProvider({
   value,
+  agentPanelModel,
   children,
 }: {
   value: TimelineStableState;
+  agentPanelModel: AgentPanelModel;
   children: ReactNode;
 }) {
   const threadRef = useMemo(
     () => parseScopedThreadKey(value.routeThreadKey),
     [value.routeThreadKey],
   );
-  const content = <TimelineStableCtx.Provider value={value}>{children}</TimelineStableCtx.Provider>;
+  const content = (
+    <TimelineStableCtx.Provider value={value}>
+      <TimelineAgentPanelCtx.Provider value={agentPanelModel}>
+        {children}
+      </TimelineAgentPanelCtx.Provider>
+    </TimelineStableCtx.Provider>
+  );
   return threadRef ? (
     <TerminalSnippetActions key={value.routeThreadKey} threadRef={threadRef}>
       {content}
@@ -456,9 +477,20 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   // Where this thread was left: the view is keyed by thread, and only its
   // first layout restores.
   const [rememberedAnchor] = useState(readingAnchor);
+  // Leaving the thread (or closing its pane) stops a reply of it being read aloud.
+  useEffect(() => () => stopReadAloudInThread(routeThreadKey), [routeThreadKey]);
   const smoothAssistantText = useEnvironmentServerConfigSelector(
     activeThreadEnvironmentId,
     selectSmoothsAssistantText,
+  );
+  // Model switch dividers name models and efforts from the thread's environment catalog.
+  const providerCatalog = useEnvironmentServerConfigSelector(
+    activeThreadEnvironmentId,
+    selectProviderCatalog,
+  );
+  const describeModelSwitchMarker = useCallback(
+    (marker: ModelSwitchTimelineEntry) => describeModelSwitch(marker, providerCatalog),
+    [providerCatalog],
   );
   const turnFoldExpandedById = useUiStateStore(
     (store) => store.threadTurnFoldExpandedById[routeThreadKey] ?? EMPTY_EXPANSION_OVERRIDES,
@@ -512,6 +544,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         revealedMessageIds,
         offerFork,
         showForkOrigin: !isPhoneTier,
+        ...(isPhoneTier ? {} : { describeModelSwitch: describeModelSwitchMarker }),
         showUserInputExchanges: !isPhoneTier,
         foldEarlierChapters: !isPhoneTier,
       }),
@@ -520,6 +553,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       revealedMessageIds,
       offerFork,
       isPhoneTier,
+      describeModelSwitchMarker,
       timelineEntries,
       latestTurn,
       latestTurnEndedBySession,
@@ -999,16 +1033,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         isWorking,
         isRevertingCheckpoint,
         openDiffTurnId,
-        agentPanelModel,
       }),
-    [
-      activeTurnInProgress,
-      activeTurnId,
-      agentPanelModel,
-      isWorking,
-      isRevertingCheckpoint,
-      openDiffTurnId,
-    ],
+    [activeTurnInProgress, activeTurnId, isWorking, isRevertingCheckpoint, openDiffTurnId],
   );
 
   // Stable context — identity preserved across streaming transitions so rows
@@ -1092,7 +1118,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   }
 
   return (
-    <TimelineStableProvider value={stableState}>
+    <TimelineStableProvider value={stableState} agentPanelModel={agentPanelModel}>
       <TimelineStreamingCtx.Provider value={streamingState}>
         <WorktreeSetupTimelineCtx.Provider value={worktreeSetup}>
           <EnteringMessageIdCtx.Provider value={enteringMessageId}>
@@ -1447,6 +1473,14 @@ function TimelineMinimap({
 type TimelineWorkEntry = Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"][number];
 type TimelineRow = MessagesTimelineRow;
 
+const EMPTY_PROVIDER_CATALOG: ReadonlyArray<ModelSwitchCatalogProvider> = [];
+
+function selectProviderCatalog(
+  config: ServerConfig | null,
+): ReadonlyArray<ModelSwitchCatalogProvider> {
+  return config?.providers ?? EMPTY_PROVIDER_CATALOG;
+}
+
 /**
  * Token streaming lands text in network clumps that the reveal smooths. Paragraph and
  * whole-message releases are finished blocks, so they appear at once (and fade in). Nodes
@@ -1613,6 +1647,8 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
           {...(ctx.onInspectContextHandoff ? { onInspect: ctx.onInspectContextHandoff } : {})}
         />
       )}
+
+      {row.kind === "model-switch" && <ModelSwitchMarkerRow description={row.description} />}
 
       {row.kind === "fork-origin" && !isPhoneTier && (
         <ForkOriginMarkerRow marker={row.marker} environmentId={ctx.activeThreadEnvironmentId} />
@@ -1884,7 +1920,14 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                     )}
                   </p>
                   {assistantCopyState.visible || canForkReply ? (
-                    <div className="flex items-center gap-1.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover/assistant:opacity-100 phone:opacity-100">
+                    <div className="flex items-center gap-1.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[data-reading=true]]:opacity-100 phone:opacity-100">
+                      {assistantCopyState.visible && !row.message.streaming && !isPhoneTier ? (
+                        <ReadAloudButton
+                          messageKey={readAloudKey(ctx.routeThreadKey, row.message.id)}
+                          markdown={assistantCopyState.text ?? ""}
+                          className={MESSAGE_ACTION_BUTTON_CLASS_NAME}
+                        />
+                      ) : null}
                       {assistantCopyState.visible ? (
                         textPreview ? (
                           <MessageTextPreviewSlot
@@ -2446,7 +2489,7 @@ const WorkGroupSection = memo(function WorkGroupSection({
  */
 const AgentSpawnCtaRow = memo(function AgentSpawnCtaRow(props: { workEntry: TimelineWorkEntry }) {
   const { workEntry } = props;
-  const { agentPanelModel } = use(TimelineStreamingCtx);
+  const agentPanelModel = use(TimelineAgentPanelCtx);
   const { routeThreadKey, onOpenAgents, onOpenAgent } = use(TimelineStableCtx);
   const expanded = useUiStateStore(
     (store) => store.threadWorkEntryExpandedById[routeThreadKey]?.[workEntry.id] ?? false,
@@ -2945,6 +2988,8 @@ const UserMessageBody = memo(function UserMessageBody(props: {
         keyPrefix: "user-message",
       }
     : undefined;
+  // Plain text is one block: it reads in the direction of its dominant script.
+  const direction = proseDirection(props.text);
 
   if (props.terminalContexts.length > 0) {
     const hasEmbeddedInlineLabels = textContainsInlineTerminalContextLabels(
@@ -3000,7 +3045,10 @@ const UserMessageBody = memo(function UserMessageBody(props: {
         }
 
         return (
-          <div className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground">
+          <div
+            dir={direction}
+            className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground"
+          >
             {inlineNodes}
           </div>
         );
@@ -3037,7 +3085,10 @@ const UserMessageBody = memo(function UserMessageBody(props: {
     }
 
     return (
-      <div className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground">
+      <div
+        dir={direction}
+        className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground"
+      >
         {inlineNodes}
       </div>
     );
@@ -3048,7 +3099,10 @@ const UserMessageBody = memo(function UserMessageBody(props: {
   }
 
   return (
-    <div className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground">
+    <div
+      dir={direction}
+      className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground"
+    >
       <SkillInlineText
         text={props.text}
         skills={props.skills}

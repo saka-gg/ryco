@@ -31,6 +31,19 @@ describe("project commands", () => {
       preferredRemoteName: "upstream",
       scripts: [],
     });
+    expect(
+      buildProjectMetaUpdateCommand({
+        commandId,
+        projectId,
+        patch: { pinned: true, archived: false },
+      }),
+    ).toEqual({
+      type: "project.meta.update",
+      commandId,
+      projectId,
+      pinned: true,
+      archived: false,
+    });
   });
 
   it("resets the image and removes the project", () => {

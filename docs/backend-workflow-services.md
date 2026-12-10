@@ -77,7 +77,7 @@ was linked (up to 300 characters). Because the list is replaced, a client that r
 a revision conflict should apply its own additions and removals to the reloaded list rather
 than resend the list it built before.
 
-A task keeps at most 8 files of at most 50 MiB together: the budget of one chat message,
+A task keeps at most 20 files of at most 50 MiB together: the budget of one chat message,
 because every chat started from the task carries all of them. Files live in the node's
 task-file store, outside every chat and outside the chat attachment routes. To add one,
 either mint a token with `createLocalTaskFileUpload({ taskId, name, mimeType, sizeBytes })`,

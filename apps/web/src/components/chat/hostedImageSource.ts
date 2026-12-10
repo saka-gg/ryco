@@ -24,8 +24,8 @@ import { readEnvironmentApi } from "../../environmentApi";
 import { useStore } from "../../store";
 import { attachmentUrlPolicy } from "./attachmentPreview";
 
-/** Sharp at an image's size in a thread on a 2x screen. */
-const PREVIEW_SIZE: ChatAttachmentPreviewSize = 1024;
+/** The sizes a thread shows, largest first: a kept larger preview serves a smaller tile. */
+const PREVIEW_SIZES_LARGEST_FIRST: ReadonlyArray<ChatAttachmentPreviewSize> = [1024, 512];
 /** A preview larger than this (an older node sends the original) waits for a click. */
 const AUTO_PREVIEW_MAX_BYTES = 1024 * 1024;
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -85,13 +85,14 @@ function watchMachines() {
   });
 }
 
-function keyOf(reference: HostedImageReference, original: boolean) {
+/** `0` is the original. */
+function keyOf(reference: HostedImageReference, size: ChatAttachmentPreviewSize | 0) {
   return JSON.stringify([
     reference.environmentId,
     reference.threadId,
     reference.messageId,
     reference.attachmentId,
-    original ? 0 : PREVIEW_SIZE,
+    size,
   ]);
 }
 
@@ -115,25 +116,33 @@ function keep(key: string, url: string, bytes: number, environmentId: Environmen
   watchMachines();
 }
 
-/** The kept original, else the kept preview, without a read. */
-export function peekHostedImage(reference: HostedImageReference): HostedImageSource | undefined {
-  const original = take(keyOf(reference, true));
+/** The kept original, else a kept preview at least `previewSize`, without a read. */
+export function peekHostedImage(
+  reference: HostedImageReference,
+  previewSize: ChatAttachmentPreviewSize,
+): HostedImageSource | undefined {
+  const original = take(keyOf(reference, 0));
   if (original !== undefined) return { url: original, original: true };
-  const preview = take(keyOf(reference, false));
-  return preview === undefined ? undefined : { url: preview, original: false };
+  for (const size of PREVIEW_SIZES_LARGEST_FIRST) {
+    if (size < previewSize) break;
+    const preview = take(keyOf(reference, size));
+    if (preview !== undefined) return { url: preview, original: false };
+  }
+  return undefined;
 }
 
 /**
- * The image's original, or (`original` false) its preview: kept from earlier
- * this session, else read over its machine's connection. Undefined when the
- * preview would be too large to load without a click.
+ * The image's original, or (`original` false) its preview of `previewSize`:
+ * kept from earlier this session, else read over its machine's connection.
+ * Undefined when the preview would be too large to load without a click.
  */
 export async function loadHostedImage(
   reference: HostedImageReference,
-  original: boolean,
+  request: { readonly original: boolean; readonly previewSize: ChatAttachmentPreviewSize },
   signal: AbortSignal,
 ): Promise<HostedImageSource | undefined> {
-  const known = peekHostedImage(reference);
+  const { original, previewSize } = request;
+  const known = peekHostedImage(reference, previewSize);
   if (known && (known.original || !original)) return known;
   const common = {
     reference: {
@@ -152,7 +161,7 @@ export async function loadHostedImage(
   } else {
     const preview = await readAttachmentPreviewFromTransport({
       ...common,
-      size: PREVIEW_SIZE,
+      size: previewSize,
       maxBytes: AUTO_PREVIEW_MAX_BYTES,
     });
     if (preview === null) return undefined;
@@ -176,6 +185,11 @@ export async function loadHostedImage(
     return undefined;
   }
   // An original sent for a preview is the original, and kept as one.
-  keep(keyOf(reference, isOriginal), url, bytes.byteLength, reference.environmentId);
+  keep(
+    keyOf(reference, isOriginal ? 0 : previewSize),
+    url,
+    bytes.byteLength,
+    reference.environmentId,
+  );
   return { url, original: isOriginal };
 }

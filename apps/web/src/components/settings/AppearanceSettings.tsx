@@ -1,3 +1,4 @@
+import { settingsAppearanceMessages } from "@ryco/client-runtime/i18n/messages/settingsAppearance";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
 import {
   EllipsisIcon,
@@ -21,10 +22,13 @@ import {
 } from "react";
 
 import { usePresentationTier } from "../../hooks/usePresentationTier";
+import { type Translator, useTranslation } from "../../i18n";
+import { useLocaleFormatters } from "../../i18n/formatters";
 import { COLOR_MODE_OPTIONS, useTheme } from "../../hooks/useTheme";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { cn } from "../../lib/utils";
 import {
+  APPEARANCE_CONTRAST_DEFAULT,
   APPEARANCE_CONTRAST_OPTIONS,
   APPEARANCE_PREFERENCES_STORAGE_KEY,
   FONT_FAMILY_MONO_OPTIONS,
@@ -86,6 +90,7 @@ import { WindowTranslucencySettings } from "./WindowTranslucencySettings";
 import { ThemePreview } from "./ThemePreview";
 import { ThemeEditor } from "./ThemeEditor";
 import { TimeFormatSetting } from "./TimeFormatSetting";
+import { LanguageSetting } from "./LanguageSetting";
 import { AppIconSettings } from "./AppIconSettings";
 import {
   APPEARANCE_TILE_CLASS,
@@ -115,6 +120,7 @@ export function AppearanceSettingsPanel({
   // inputs that never change, and the interface font reset button never
   // appears. Babel's React Compiler never compiled it either.
   "use no memo";
+  const t = useTranslation(settingsAppearanceMessages);
   const isHub = surface === "hub";
   const isSettingsPage = surface === "settings";
   // The frozen phone tier keeps the comfortable chat width, so it does not offer the setting.
@@ -139,6 +145,7 @@ export function AppearanceSettingsPanel({
   );
   const [refreshTick, setRefreshTick] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const formatters = useLocaleFormatters();
 
   const themes = getAllThemes();
   const editing = useMemo(() => {
@@ -236,13 +243,13 @@ export function AppearanceSettingsPanel({
   const handleAddNew = useCallback(() => {
     const fresh: ThemeDefinition = {
       id: generateCustomThemeId("new"),
-      name: "New theme",
+      name: t("palette.newThemeName"),
       builtIn: false,
     };
     addCustomTheme(fresh);
     beginEditing(fresh, themePickSlot({ resolvedTheme, activeThemeId, darkThemeId }));
     refresh();
-  }, [beginEditing, refresh, resolvedTheme, activeThemeId, darkThemeId]);
+  }, [beginEditing, refresh, resolvedTheme, activeThemeId, darkThemeId, t]);
 
   const handleSave = useCallback(() => {
     if (!editing) return;
@@ -279,34 +286,40 @@ export function AppearanceSettingsPanel({
     refresh();
   }, [editingId, pendingDeleteId, refresh]);
 
-  const handleExport = useCallback((target: ThemeDefinition) => {
-    try {
-      downloadTheme(target);
-    } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: "Could not export theme",
-        description: errorMessage(error, "Download failed."),
-      });
-    }
-  }, []);
+  const handleExport = useCallback(
+    (target: ThemeDefinition) => {
+      try {
+        downloadTheme(target);
+      } catch (error) {
+        toastManager.add({
+          type: "error",
+          title: t("toast.exportFailed"),
+          description: errorMessage(error, t("toast.downloadFailed")),
+        });
+      }
+    },
+    [t],
+  );
 
-  const handleCopyJson = useCallback(async (target: ThemeDefinition) => {
-    try {
-      await copyThemeToClipboard(target);
-      toastManager.add({
-        type: "success",
-        title: "Copied theme JSON",
-        description: `${target.name} is ready to paste.`,
-      });
-    } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: "Could not copy theme",
-        description: errorMessage(error, "Clipboard write failed."),
-      });
-    }
-  }, []);
+  const handleCopyJson = useCallback(
+    async (target: ThemeDefinition) => {
+      try {
+        await copyThemeToClipboard(target);
+        toastManager.add({
+          type: "success",
+          title: t("toast.copied"),
+          description: t("toast.copiedDescription", { theme: target.name }),
+        });
+      } catch (error) {
+        toastManager.add({
+          type: "error",
+          title: t("toast.copyFailed"),
+          description: errorMessage(error, t("toast.clipboardFailed")),
+        });
+      }
+    },
+    [t],
+  );
 
   const handleImportClick = useCallback(() => {
     fileInputRef.current?.click();
@@ -329,35 +342,60 @@ export function AppearanceSettingsPanel({
           type: "success",
           title:
             imported.length === 1
-              ? `Imported "${last.theme.name}"`
-              : `Imported ${imported.length} themes`,
+              ? t("toast.importedOne", { theme: last.theme.name })
+              : t("toast.importedMany", { count: imported.length }),
           description: [
             imported.length === 1
-              ? "Theme imported and activated."
-              : `"${last.theme.name}" is active.`,
+              ? t("toast.importedOneDescription")
+              : t("toast.importedActive", { theme: last.theme.name }),
             ...(renamed.length > 0
               ? [
-                  `An existing theme used the same id, so ${renamed.map((result) => `"${result.theme.id}"`).join(", ")} got a new one.`,
+                  t("toast.importRenamed", {
+                    themes: formatters.list(renamed.map((result) => `“${result.theme.id}”`)),
+                  }),
                 ]
               : []),
+            // The importer's notices stay in English until the theme transport is converted.
             ...notices,
           ].join(" "),
         });
       } catch (error) {
         toastManager.add({
           type: "error",
-          title: "Could not import theme",
-          description: errorMessage(error, "Invalid theme file."),
+          title: t("toast.importFailed"),
+          description: errorMessage(error, t("toast.invalidFile")),
         });
       }
     },
-    [pickTheme, refresh],
+    [formatters, pickTheme, refresh, t],
   );
+
+  const sansOptions = localizeFontOptions(FONT_FAMILY_SANS_OPTIONS, t);
+  const monoOptions = localizeFontOptions(FONT_FAMILY_MONO_OPTIONS, t);
+  const textSizeOptions = FONT_SIZE_OPTIONS.map((option) => ({
+    value: option.value,
+    label: t(`textSize.${option.value}`),
+    description: option.description,
+  }));
+  const contrastOptions = APPEARANCE_CONTRAST_OPTIONS.map((option) => {
+    const percent = Number(option.value);
+    return {
+      value: option.value,
+      label: formatters.percent(percent / 100),
+      description: t(
+        percent === APPEARANCE_CONTRAST_DEFAULT
+          ? "contrast.default"
+          : percent < APPEARANCE_CONTRAST_DEFAULT
+            ? "contrast.softer"
+            : "contrast.stronger",
+      ),
+    };
+  });
 
   return (
     <SettingsPageContainer>
-      <SettingsSection title="Color mode" bare>
-        <div className="grid grid-cols-3 gap-3" role="group" aria-label="Color mode">
+      <SettingsSection id="settings-color-mode" title={t("colorMode.title")} bare>
+        <div className="grid grid-cols-3 gap-3" role="group" aria-label={t("colorMode.title")}>
           {COLOR_MODE_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -385,7 +423,7 @@ export function AppearanceSettingsPanel({
                 )}
               </div>
               <span className="block px-1.5 pt-2 pb-1 text-[13px] font-medium text-foreground">
-                {option.label}
+                {t(`colorMode.${option.value}`)}
               </span>
             </button>
           ))}
@@ -393,7 +431,8 @@ export function AppearanceSettingsPanel({
       </SettingsSection>
 
       <SettingsSection
-        title="Theme palette"
+        id="settings-theme-palette"
+        title={t("palette.title")}
         bare
         headerAction={
           <div className="flex items-center gap-1">
@@ -411,28 +450,32 @@ export function AppearanceSettingsPanel({
               size="xs"
               variant="ghost"
               onClick={handleAddNew}
-              aria-label="Create a new theme"
-              title="Create a new theme"
+              aria-label={t("palette.newLabel")}
+              title={t("palette.newLabel")}
               className="text-muted-foreground"
             >
               <PlusIcon className="size-3.5" />
-              New
+              {t("palette.new")}
             </Button>
             <Button
               size="xs"
               variant="ghost"
               onClick={handleImportClick}
-              aria-label="Import a theme from file"
-              title="Import a Ryco or VS Code theme from disk"
+              aria-label={t("palette.importLabel")}
+              title={t("palette.importHint")}
               className="text-muted-foreground"
             >
               <UploadIcon className="size-3.5" />
-              Import
+              {t("palette.import")}
             </Button>
           </div>
         }
       >
-        <div role="radiogroup" aria-label="Theme palette" className="grid gap-3 sm:grid-cols-2">
+        <div
+          role="radiogroup"
+          aria-label={t("palette.title")}
+          className="grid gap-3 sm:grid-cols-2"
+        >
           {themes.map((entry) => {
             // The grid picks for the mode on screen, so a choice always shows.
             const isActive = entry.id === shownThemeId;
@@ -495,7 +538,7 @@ export function AppearanceSettingsPanel({
                           {entry.name}
                         </span>
                         <Badge variant="outline" size="sm">
-                          {entry.builtIn ? "Built-in" : "Custom"}
+                          {t(entry.builtIn ? "palette.builtIn" : "palette.custom")}
                         </Badge>
                       </span>
                       {entry.description ? (
@@ -517,7 +560,7 @@ export function AppearanceSettingsPanel({
                             <Button
                               size="icon-xs"
                               variant="ghost"
-                              aria-label={`Theme actions for ${entry.name}`}
+                              aria-label={t("palette.actionsFor", { theme: entry.name })}
                             >
                               <EllipsisIcon className="size-4" />
                             </Button>
@@ -526,21 +569,21 @@ export function AppearanceSettingsPanel({
                         <MenuPopup align="end">
                           {!entry.builtIn && (
                             <MenuItem onClick={() => startEditing(entry)}>
-                              <PencilIcon /> Edit
+                              <PencilIcon /> {t("palette.edit")}
                             </MenuItem>
                           )}
                           <MenuItem onClick={() => handleDuplicate(entry)}>
-                            <CopyIcon /> Duplicate
+                            <CopyIcon /> {t("palette.duplicate")}
                           </MenuItem>
                           <MenuItem onClick={() => handleExport(entry)}>
-                            <DownloadIcon /> Export
+                            <DownloadIcon /> {t("palette.export")}
                           </MenuItem>
                           <MenuItem onClick={() => void handleCopyJson(entry)}>
-                            <ClipboardCopyIcon /> Copy JSON
+                            <ClipboardCopyIcon /> {t("palette.copyJson")}
                           </MenuItem>
                           {!entry.builtIn && (
                             <MenuItem onClick={() => setPendingDeleteId(entry.id)}>
-                              <Trash2Icon /> Delete
+                              <Trash2Icon /> {t("palette.delete")}
                             </MenuItem>
                           )}
                         </MenuPopup>
@@ -568,8 +611,8 @@ export function AppearanceSettingsPanel({
         {/* The frozen phone tier keeps one palette (AGENTS.md: the web phone tier is not extended). */}
         {!isPhoneTier && (
           <SettingsRow
-            title="Dark mode palette"
-            description="Use another theme's dark colors in dark mode, or the palette above for both."
+            title={t("palette.darkTitle")}
+            description={t("palette.darkDescription")}
             control={
               <Select
                 value={darkThemeId ?? SAME_AS_LIGHT}
@@ -577,14 +620,18 @@ export function AppearanceSettingsPanel({
                   setDarkTheme(value === SAME_AS_LIGHT || value === null ? null : value)
                 }
               >
-                <SelectTrigger size="sm" className="w-full sm:w-48" aria-label="Dark mode palette">
+                <SelectTrigger
+                  size="sm"
+                  className="w-full sm:w-48"
+                  aria-label={t("palette.darkTitle")}
+                >
                   <SelectValue>
-                    {darkThemeId === null ? "Same as light" : findTheme(darkThemeId).name}
+                    {darkThemeId === null ? t("palette.sameAsLight") : findTheme(darkThemeId).name}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
                   <SelectItem hideIndicator value={SAME_AS_LIGHT}>
-                    Same as light
+                    {t("palette.sameAsLight")}
                   </SelectItem>
                   {themes.map((entry) => (
                     <SelectItem hideIndicator key={entry.id} value={entry.id}>
@@ -599,75 +646,80 @@ export function AppearanceSettingsPanel({
       </SettingsSection>
 
       {!isHub && !isSettingsPage && <DiffAppearanceSettings />}
-      <SettingsSection title="Typography">
+      <SettingsSection title={t("typography.title")}>
         <SettingsRow
-          title="Interface font"
-          description="Normal app text, navigation, dialogs, and controls."
+          id="settings-interface-font"
+          title={t("font.interface")}
+          description={t("font.interfaceDescription")}
           resetAction={
             hasAppearancePreferenceOverride("fontFamilySans") ? (
               <SettingResetButton
-                label="interface font"
+                label={t("font.interfaceName")}
                 onClick={() => handleAppearancePreferenceReset("fontFamilySans")}
               />
             ) : null
           }
           control={
             <FontPreferenceValue
-              options={FONT_FAMILY_SANS_OPTIONS}
+              options={sansOptions}
               value={appearancePreferences.fontFamilySans}
-              sample="The quick brown fox"
+              sample={t("font.interfaceSample")}
             />
           }
         >
           <FontPreferencePicker
-            ariaLabel="Interface font"
-            options={FONT_FAMILY_SANS_OPTIONS}
+            ariaLabel={t("font.interface")}
+            settingName={t("font.interfaceName")}
+            options={sansOptions}
             value={appearancePreferences.fontFamilySans}
             onChange={(value) => handleAppearancePreferenceChange("fontFamilySans", value)}
           />
         </SettingsRow>
         {isHub ? null : (
           <SettingsRow
-            title="Code font"
-            description="Code blocks, diffs, file paths, and terminal surfaces."
+            id="settings-code-font"
+            title={t("font.code")}
+            description={t("font.codeDescription")}
             resetAction={
               hasAppearancePreferenceOverride("fontFamilyMono") ? (
                 <SettingResetButton
-                  label="code font"
+                  label={t("font.codeName")}
                   onClick={() => handleAppearancePreferenceReset("fontFamilyMono")}
                 />
               ) : null
             }
             control={
               <FontPreferenceValue
-                options={FONT_FAMILY_MONO_OPTIONS}
+                options={monoOptions}
                 value={appearancePreferences.fontFamilyMono}
                 sample="const answer = 42"
               />
             }
           >
             <FontPreferencePicker
-              ariaLabel="Code font"
-              options={FONT_FAMILY_MONO_OPTIONS}
+              ariaLabel={t("font.code")}
+              settingName={t("font.codeName")}
+              options={monoOptions}
               value={appearancePreferences.fontFamilyMono}
               onChange={(value) => handleAppearancePreferenceChange("fontFamilyMono", value)}
             />
           </SettingsRow>
         )}
         <SettingsRow
-          title="Text size"
-          description="Scale the interface independently from the active theme."
+          id="settings-text-size"
+          title={t("textSize.title")}
+          description={t("textSize.description")}
           resetAction={
             hasAppearancePreferenceOverride("fontSizeBase") ? (
               <SettingResetButton
-                label="text size"
+                label={t("textSize.name")}
                 onClick={() => handleAppearancePreferenceReset("fontSizeBase")}
               />
             ) : null
           }
           control={
             <SliderPreferenceValue
-              options={FONT_SIZE_OPTIONS}
+              options={textSizeOptions}
               value={appearancePreferences.fontSizeBase}
               preview={
                 <span className="flex h-8 min-w-12 items-center justify-center rounded-md border border-border/70 bg-background px-2 font-semibold text-foreground shadow-xs/5">
@@ -678,26 +730,28 @@ export function AppearanceSettingsPanel({
           }
         >
           <AppearancePreferenceSlider
-            ariaLabel="Text size"
-            options={FONT_SIZE_OPTIONS}
+            ariaLabel={t("textSize.title")}
+            settingName={t("textSize.name")}
+            options={textSizeOptions}
             value={appearancePreferences.fontSizeBase}
             onChange={(value) => handleAppearancePreferenceChange("fontSizeBase", value)}
           />
         </SettingsRow>
         <SettingsRow
-          title="Contrast"
-          description="Make text and borders stronger, or softer, than the theme draws them."
+          id="settings-contrast"
+          title={t("contrast.title")}
+          description={t("contrast.description")}
           resetAction={
             hasAppearancePreferenceOverride("contrast") ? (
               <SettingResetButton
-                label="contrast"
+                label={t("contrast.name")}
                 onClick={() => handleAppearancePreferenceReset("contrast")}
               />
             ) : null
           }
           control={
             <SliderPreferenceValue
-              options={APPEARANCE_CONTRAST_OPTIONS}
+              options={contrastOptions}
               value={appearancePreferences.contrast}
               preview={
                 <span className="flex h-8 min-w-12 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2 shadow-xs/5">
@@ -709,14 +763,15 @@ export function AppearanceSettingsPanel({
           }
         >
           <AppearancePreferenceSlider
-            ariaLabel="Contrast"
-            options={APPEARANCE_CONTRAST_OPTIONS}
+            ariaLabel={t("contrast.title")}
+            settingName={t("contrast.name")}
+            options={contrastOptions}
             value={appearancePreferences.contrast}
             onChange={(value) => handleAppearancePreferenceChange("contrast", value)}
           />
         </SettingsRow>
       </SettingsSection>
-      <SettingsSection title="Interface">
+      <SettingsSection title={t("interface.title")}>
         {isHub || isPhoneTier ? null : <ChatWidthSetting />}
         {isHub || isPhoneTier ? null : (
           <ChatBackgroundSetting
@@ -726,23 +781,25 @@ export function AppearanceSettingsPanel({
           />
         )}
         {isHub || isPhoneTier || isSettingsPage ? null : <OpenChatTabsSetting />}
+        {isPhoneTier || surface === "phone" ? null : <LanguageSetting />}
         {isSettingsPage ? <TimeFormatSetting /> : null}
         <SettingsRow
-          title="Primary color"
-          description="Theme palettes control buttons by default; enable a custom color to pin one app accent."
+          id="settings-primary-color"
+          title={t("primary.title")}
+          description={t("primary.description")}
           resetAction={
             hasAppearancePreferenceOverride("primaryColorMode") ||
             hasAppearancePreferenceOverride("primaryColor") ? (
-              <SettingResetButton label="primary color" onClick={handlePrimaryColorReset} />
+              <SettingResetButton label={t("primary.name")} onClick={handlePrimaryColorReset} />
             ) : null
           }
           control={
             <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-              Use theme color
+              {t("primary.useTheme")}
               <Switch
                 checked={appearancePreferences.primaryColorMode !== "custom"}
                 onCheckedChange={(checked) => handlePrimaryColorModeChange(!checked)}
-                aria-label="Use theme primary color"
+                aria-label={t("primary.useThemeLabel")}
               />
             </label>
           }
@@ -771,17 +828,19 @@ export function AppearanceSettingsPanel({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete custom theme?</AlertDialogTitle>
+            <AlertDialogTitle>{t("delete.title")}</AlertDialogTitle>
             <AlertDialogDescription>
               {pendingDeleteTheme
-                ? `"${pendingDeleteTheme.name}" will be removed permanently. This action cannot be undone.`
-                : "This action cannot be undone."}
+                ? t("delete.description", { theme: pendingDeleteTheme.name })
+                : t("delete.descriptionFallback")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("delete.cancel")}
+            </AlertDialogClose>
             <Button variant="destructive" onClick={confirmDelete}>
-              Delete theme
+              {t("delete.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -792,6 +851,22 @@ export function AppearanceSettingsPanel({
 
 /** The Dark mode palette choice that keeps the active theme for both modes. */
 const SAME_AS_LIGHT = "__same-as-light";
+
+type FontOption =
+  | (typeof FONT_FAMILY_SANS_OPTIONS)[number]
+  | (typeof FONT_FAMILY_MONO_OPTIONS)[number];
+
+/** Font names stay as they are; their one-word character tags are translated. */
+function localizeFontOptions(
+  options: ReadonlyArray<FontOption>,
+  t: Translator<typeof settingsAppearanceMessages.source>,
+): ReadonlyArray<AppearancePreferenceOption> {
+  return options.map((option) => ({
+    value: option.value,
+    label: option.label,
+    description: t(`fontTag.${option.description}`),
+  }));
+}
 
 const PREFERENCE_TILE_CLASS =
   "min-h-12 min-w-0 rounded-[min(var(--radius-md),0.5rem)] border px-2.5 py-1.5 text-left outline-none transition-[background-color,border-color,color,box-shadow] duration-(--app-motion-duration-chip) focus-visible:ring-2 focus-visible:ring-ring";
@@ -832,10 +907,11 @@ function FontPreferenceValue({
   value: string;
   sample: string;
 }) {
+  const t = useTranslation(settingsAppearanceMessages);
   const current = options.find((option) => option.value === value);
   return (
     <PreferenceValue
-      label={current?.label ?? "Custom"}
+      label={current?.label ?? t("font.custom")}
       preview={
         <span
           className="flex h-8 max-w-40 min-w-24 items-center truncate rounded-[min(var(--radius-md),0.5rem)] border border-border/70 bg-background px-2.5 text-xs text-foreground"
@@ -851,15 +927,19 @@ function FontPreferenceValue({
 
 function FontPreferencePicker({
   ariaLabel,
+  settingName,
   options,
   value,
   onChange,
 }: {
   ariaLabel: string;
+  /** The setting's name as it reads inside a sentence ("interface font"). */
+  settingName: string;
   options: ReadonlyArray<AppearancePreferenceOption>;
   value: string;
   onChange: (value: string) => void;
 }) {
+  const t = useTranslation(settingsAppearanceMessages);
   const selectedIndex = Math.max(
     0,
     options.findIndex((option) => option.value === value),
@@ -880,7 +960,7 @@ function FontPreferencePicker({
               type="button"
               role="radio"
               aria-checked={selected}
-              aria-label={`Use ${option.label} for ${ariaLabel.toLowerCase()}`}
+              aria-label={t("font.use", { font: option.label, setting: settingName })}
               title={`${option.label} (${option.description})`}
               onClick={() => onChange(option.value)}
               className={cn(
@@ -914,6 +994,7 @@ function PrimaryColorPreferencePicker({
   value: string;
   onColorChange: (value: string) => void;
 }) {
+  const t = useTranslation(settingsAppearanceMessages);
   const custom = mode === "custom";
   const normalizedValue = /^#[0-9a-f]{6}$/i.test(value)
     ? value.toLowerCase()
@@ -933,7 +1014,9 @@ function PrimaryColorPreferencePicker({
         style={{ backgroundColor: normalizedValue }}
       />
       <span className="min-w-0">
-        <span className="block truncate text-[12px] font-semibold leading-4">Custom</span>
+        <span className="block truncate text-[12px] font-semibold leading-4">
+          {t("primary.custom")}
+        </span>
         <span className="block truncate font-mono text-[10px] leading-3 opacity-75">
           {normalizedValue}
         </span>
@@ -945,7 +1028,7 @@ function PrimaryColorPreferencePicker({
     <div className="w-full">
       <div
         role="radiogroup"
-        aria-label="Primary color"
+        aria-label={t("primary.title")}
         className={cn(
           "grid grid-cols-2 gap-1.5 transition-opacity duration-(--app-motion-duration-chip) sm:grid-cols-3 lg:grid-cols-4",
           !custom && "opacity-60",
@@ -953,14 +1036,15 @@ function PrimaryColorPreferencePicker({
       >
         {PRIMARY_COLOR_OPTIONS.map((option) => {
           const selected = normalizedValue === option.value;
+          const colorName = t(`color.${option.value}`);
           return (
             <button
               key={option.value}
               type="button"
               role="radio"
               aria-checked={custom && selected}
-              aria-label={`Use ${option.label} as primary color`}
-              title={`${option.label} (${option.value})`}
+              aria-label={t("primary.use", { color: colorName })}
+              title={`${colorName} (${option.value})`}
               onClick={() => onColorChange(option.value)}
               disabled={!custom}
               className={cn(
@@ -978,10 +1062,10 @@ function PrimaryColorPreferencePicker({
               />
               <span className="min-w-0">
                 <span className="block truncate text-[12px] font-semibold leading-4">
-                  {option.label}
+                  {colorName}
                 </span>
                 <span className="block truncate text-[10px] leading-3 opacity-75">
-                  {option.description}
+                  {t(`colorTag.${option.value}`)}
                 </span>
               </span>
             </button>
@@ -991,7 +1075,7 @@ function PrimaryColorPreferencePicker({
           <ColorPicker
             value={normalizedValue}
             onChange={onColorChange}
-            ariaLabel="Pick custom primary color"
+            ariaLabel={t("primary.pickCustom")}
             triggerClassName={customPickerClassName}
           >
             {customPickerContent}
@@ -1000,7 +1084,7 @@ function PrimaryColorPreferencePicker({
           <button
             type="button"
             disabled
-            aria-label="Pick custom primary color"
+            aria-label={t("primary.pickCustom")}
             className={customPickerClassName}
           >
             {customPickerContent}
@@ -1032,11 +1116,14 @@ function SliderPreferenceValue({
 
 function AppearancePreferenceSlider({
   ariaLabel,
+  settingName,
   options,
   value,
   onChange,
 }: {
   ariaLabel: string;
+  /** The setting's name as it reads inside a sentence ("text size"). */
+  settingName: string;
   options: ReadonlyArray<AppearancePreferenceOption>;
   value: string;
   onChange: (value: string) => void;
@@ -1045,6 +1132,7 @@ function AppearancePreferenceSlider({
     0,
     options.findIndex((option) => option.value === value),
   );
+  const t = useTranslation(settingsAppearanceMessages);
   const progress = options.length > 1 ? (selectedIndex / (options.length - 1)) * 100 : 0;
 
   return (
@@ -1083,7 +1171,7 @@ function AppearancePreferenceSlider({
             <button
               key={option.value}
               type="button"
-              aria-label={`Set ${ariaLabel.toLowerCase()} to ${option.label}`}
+              aria-label={t("slider.setTo", { setting: settingName, value: option.label })}
               title={`${option.label} (${option.description})`}
               onClick={() => onChange(option.value)}
               className={cn(

@@ -1,5 +1,6 @@
 import { pendingRequestActivityInOrchestrationOrder } from "@ryco/shared/threadActivity";
 import type {
+  AgentToolOverrides,
   EnvironmentId,
   MessageId,
   OrchestrationCheckpointSummary,
@@ -32,6 +33,10 @@ import type {
 import { isProviderDriverKind, ProviderDriverKind } from "@ryco/contracts/provider-instance";
 import type { ThreadId, TurnId } from "@ryco/contracts";
 import * as Schema from "effect/Schema";
+import {
+  agentToolOverridesEqual,
+  normalizeAgentToolOverrides,
+} from "@ryco/shared/agentToolOverrides";
 import { resolveModelSlugForProvider } from "@ryco/shared/model";
 import { projectKindOf } from "@ryco/shared/projectKind";
 import {
@@ -345,6 +350,7 @@ function mapMessage(environmentId: EnvironmentId, message: OrchestrationMessage)
     text: message.text,
     turnId: message.turnId,
     ...(message.dispatchMode !== undefined ? { dispatchMode: message.dispatchMode } : {}),
+    ...(message.modelSelection !== undefined ? { modelSelection: message.modelSelection } : {}),
     createdAt: message.createdAt,
     streaming: message.streaming,
     ...(message.streaming ? {} : { completedAt: message.updatedAt }),
@@ -406,6 +412,9 @@ function mapProject(
     customSystemPrompt: project.customSystemPrompt ?? null,
     customAvatarContentHash: project.customAvatarContentHash ?? null,
     preferredRemoteName: project.preferredRemoteName ?? null,
+    // Only while set, like the node's shells.
+    ...(project.pinnedAt ? { pinnedAt: project.pinnedAt } : {}),
+    ...(project.archivedAt ? { archivedAt: project.archivedAt } : {}),
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
     scripts: mapProjectScripts(project.scripts),
@@ -451,6 +460,18 @@ export function mapWorktreeShellSummary(
   };
 }
 
+/** A thread's tool switches only when it has some: absent and empty both inherit. */
+function threadToolOverridesField(overrides: AgentToolOverrides | undefined): {
+  toolOverrides?: AgentToolOverrides;
+} {
+  const normalized = normalizeAgentToolOverrides(overrides);
+  if (normalized === undefined || overrides === undefined) return {};
+  // Switches with nothing to drop keep their identity, so selectors reading them do not
+  // re-render on unrelated thread updates.
+  const unchanged = Object.keys(normalized).length === Object.keys(overrides).length;
+  return { toolOverrides: unchanged ? overrides : normalized };
+}
+
 function mapThread(thread: OrchestrationThread, environmentId: EnvironmentId): Thread {
   return {
     id: thread.id,
@@ -462,6 +483,7 @@ function mapThread(thread: OrchestrationThread, environmentId: EnvironmentId): T
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     tokenMode: thread.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+    ...threadToolOverridesField(thread.toolOverrides),
     session: thread.session ? mapSession(thread.session) : null,
     messages: thread.messages.map((message) => mapMessage(environmentId, message)),
     proposedPlans: thread.proposedPlans.map(mapProposedPlan),
@@ -474,6 +496,7 @@ function mapThread(thread: OrchestrationThread, environmentId: EnvironmentId): T
     snoozedAt: thread.snoozedAt ?? null,
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
+    ...threadTagsField(thread.tags),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     latestTurn: thread.latestTurn,
@@ -509,6 +532,7 @@ function mapThreadShell(
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     tokenMode: thread.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+    ...threadToolOverridesField(thread.toolOverrides),
     error: sanitizeThreadErrorMessage(sessionFailureDetail(thread.session)),
     createdAt: thread.createdAt,
     archivedAt: thread.archivedAt,
@@ -518,6 +542,7 @@ function mapThreadShell(
     snoozedAt: thread.snoozedAt ?? null,
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
+    ...threadTagsField(thread.tags),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     branch: thread.branch,
@@ -565,6 +590,7 @@ function mapThreadSummary(
     snoozedAt: thread.snoozedAt ?? null,
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
+    ...threadTagsField(thread.tags),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     latestTurn: thread.latestTurn,
@@ -695,6 +721,7 @@ function toThreadShell(thread: Thread): ThreadShell {
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     tokenMode: thread.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+    ...threadToolOverridesField(thread.toolOverrides),
     error: thread.error,
     createdAt: thread.createdAt,
     archivedAt: thread.archivedAt,
@@ -704,6 +731,7 @@ function toThreadShell(thread: Thread): ThreadShell {
     snoozedAt: thread.snoozedAt ?? null,
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
+    ...threadTagsField(thread.tags),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     branch: thread.branch,
@@ -824,6 +852,7 @@ function sidebarThreadSummariesEqual(
     left.snoozedAt === right.snoozedAt &&
     (left.hiddenAt ?? null) === (right.hiddenAt ?? null) &&
     (left.settleWhenIdleAt ?? null) === (right.settleWhenIdleAt ?? null) &&
+    threadTagsEqual(left.tags, right.tags) &&
     threadUsageLimitsEqual(left.usageLimit, right.usageLimit) &&
     left.updatedAt === right.updatedAt &&
     latestTurnsEqual(left.latestTurn, right.latestTurn) &&
@@ -848,6 +877,23 @@ function sidebarThreadSummariesEqual(
     // Queue events do not move `updatedAt` either.
     plainDataEqual(left.followUpQueueSummary, right.followUpQueueSummary)
   );
+}
+
+/** A record's `tags` key: left out while the thread has none. */
+function threadTagsField(tags: ReadonlyArray<string> | undefined): {
+  readonly tags?: ReadonlyArray<string>;
+} {
+  return tags && tags.length > 0 ? { tags } : {};
+}
+
+function threadTagsEqual(
+  left: ReadonlyArray<string> | undefined,
+  right: ReadonlyArray<string> | undefined,
+): boolean {
+  if (left === right) return true;
+  const a = left ?? [];
+  const b = right ?? [];
+  return a.length === b.length && a.every((tag, index) => tag === b[index]);
 }
 
 function threadUsageLimitsEqual(
@@ -885,6 +931,7 @@ function threadShellsEqual(left: ThreadShellOrStub | undefined, right: ThreadShe
     left.runtimeMode === right.runtimeMode &&
     left.interactionMode === right.interactionMode &&
     left.tokenMode === right.tokenMode &&
+    agentToolOverridesEqual(left.toolOverrides, right.toolOverrides) &&
     left.error === right.error &&
     left.createdAt === right.createdAt &&
     left.archivedAt === right.archivedAt &&
@@ -894,6 +941,7 @@ function threadShellsEqual(left: ThreadShellOrStub | undefined, right: ThreadShe
     left.snoozedAt === right.snoozedAt &&
     (left.hiddenAt ?? null) === (right.hiddenAt ?? null) &&
     (left.settleWhenIdleAt ?? null) === (right.settleWhenIdleAt ?? null) &&
+    threadTagsEqual(left.tags, right.tags) &&
     threadUsageLimitsEqual(left.usageLimit, right.usageLimit) &&
     left.updatedAt === right.updatedAt &&
     left.branch === right.branch &&
@@ -1901,6 +1949,46 @@ type ThreadSidebarStatePatch = Partial<
   readonly updatedAt: string;
 };
 
+/**
+ * Replaces the tags of a shell and its summary. Tags are not activity: `updatedAt` stays, so the
+ * thread keeps its place in recency-ordered lists.
+ */
+function updateThreadTags(
+  state: EnvironmentState,
+  threadId: ThreadId,
+  tags: ReadonlyArray<string>,
+): EnvironmentState {
+  // A stub carries no tags; the full upsert that follows replaces it.
+  const storedShell = state.threadShellById[threadId];
+  const storedSummary = state.sidebarThreadSummaryById[threadId];
+  const shell = isArchivedThreadStub(storedShell) ? undefined : storedShell;
+  const summary = isArchivedThreadStub(storedSummary) ? undefined : storedSummary;
+  const withTags = <T extends { readonly tags?: ReadonlyArray<string> | undefined }>(
+    record: T,
+  ): T => {
+    const { tags: _previous, ...rest } = record;
+    return { ...rest, ...threadTagsField(tags) } as T;
+  };
+  const shellChanged = shell !== undefined && !threadTagsEqual(shell.tags, tags);
+  const summaryChanged = summary !== undefined && !threadTagsEqual(summary.tags, tags);
+  if (!shellChanged && !summaryChanged) return state;
+  if (shellChanged) retireDerivedThread(shell, undefined);
+  return {
+    ...state,
+    ...(shellChanged
+      ? { threadShellById: { ...state.threadShellById, [threadId]: withTags(shell) } }
+      : {}),
+    ...(summaryChanged
+      ? {
+          sidebarThreadSummaryById: {
+            ...state.sidebarThreadSummaryById,
+            [threadId]: withTags(summary),
+          },
+        }
+      : {}),
+  };
+}
+
 /** Patches the Inbox fields of a shell and its summary; an absent field stays as it is. */
 function updateThreadSettlementState(
   state: EnvironmentState,
@@ -1974,6 +2062,7 @@ function mergeMessageUpdate(existing: ChatMessage, message: ChatMessage): ChatMe
         ? { completedAt: message.completedAt }
         : {}),
     ...(message.attachments !== undefined ? { attachments: message.attachments } : {}),
+    ...(message.modelSelection !== undefined ? { modelSelection: message.modelSelection } : {}),
   };
 }
 
@@ -2036,6 +2125,9 @@ function applyThreadMessageSentEvent(
     ...(event.payload.attachments !== undefined ? { attachments: event.payload.attachments } : {}),
     ...(event.payload.dispatchMode !== undefined
       ? { dispatchMode: event.payload.dispatchMode }
+      : {}),
+    ...(event.payload.modelSelection !== undefined
+      ? { modelSelection: event.payload.modelSelection }
       : {}),
     turnId: event.payload.turnId,
     streaming: event.payload.streaming,
@@ -2936,6 +3028,8 @@ function applyEnvironmentOrchestrationEvent(
         ...(event.payload.preferredRemoteName !== undefined
           ? { preferredRemoteName: event.payload.preferredRemoteName ?? null }
           : {}),
+        ...(event.payload.pinnedAt !== undefined ? { pinnedAt: event.payload.pinnedAt } : {}),
+        ...(event.payload.archivedAt !== undefined ? { archivedAt: event.payload.archivedAt } : {}),
         updatedAt: event.payload.updatedAt,
       };
       return {
@@ -2988,6 +3082,9 @@ function applyEnvironmentOrchestrationEvent(
           runtimeMode: event.payload.runtimeMode,
           interactionMode: event.payload.interactionMode,
           tokenMode: event.payload.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+          ...(event.payload.toolOverrides === undefined
+            ? {}
+            : { toolOverrides: event.payload.toolOverrides }),
           branch: event.payload.branch,
           worktreePath: event.payload.worktreePath,
           worktreeId: null,
@@ -3087,6 +3184,9 @@ function applyEnvironmentOrchestrationEvent(
         updatedAt: event.payload.updatedAt,
       });
 
+    case "thread.tags-updated":
+      return updateThreadTags(state, event.payload.threadId, event.payload.tags);
+
     case "thread.meta-updated":
       return updateThreadState(state, event.payload.threadId, (thread) => ({
         ...thread,
@@ -3134,6 +3234,16 @@ function applyEnvironmentOrchestrationEvent(
         tokenMode: event.payload.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
         updatedAt: event.payload.updatedAt,
       }));
+
+    case "thread.tool-overrides-set":
+      return updateThreadState(state, event.payload.threadId, (thread) => {
+        const { toolOverrides: _previous, ...rest } = thread;
+        return {
+          ...rest,
+          ...threadToolOverridesField(event.payload.toolOverrides),
+          updatedAt: event.payload.updatedAt,
+        };
+      });
 
     case "thread.goal-updated":
       return updateThreadState(state, event.payload.threadId, (thread) => ({

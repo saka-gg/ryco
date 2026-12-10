@@ -68,7 +68,8 @@ export function ProjectsPage({ search, onSearchChange }: ProjectsPageProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
 
   // ── Projects and the checkout the URL names ─────────────────────────
-  const { snapshots } = useLogicalProjectSnapshots();
+  // Every project, archived ones included (last): this page is where they are found again.
+  const { rankedSnapshots: snapshots } = useLogicalProjectSnapshots();
   const threads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
   // Activity comes from unarchived threads only (archived ones may be stubs).
   const rows = useMemo(

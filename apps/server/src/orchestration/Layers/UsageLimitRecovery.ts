@@ -12,10 +12,13 @@ import {
   type ThreadUsageLimit,
 } from "@ryco/contracts";
 import {
+  USAGE_LIMIT_HANDOFF_WINDOW_MS,
   USAGE_LIMIT_RESUME_GRACE_MS,
   USAGE_LIMIT_RESUME_MESSAGE,
   applicableUsageLimit,
   usageLimitAutoResumeBlocker,
+  usageLimitHandoffBlocker,
+  usageLimitHandoffIds,
   usageLimitResetFillCommandId,
   usageLimitResumeIds,
   usageLimitSnoozeCommandId,
@@ -28,7 +31,10 @@ import {
   isPendingCompletionReturn,
 } from "../../persistence/Layers/AgentControlCompletionReturns.ts";
 import { ProjectionThreadRepository } from "../../persistence/Services/ProjectionThreads.ts";
-import { usageLimitStateFromServerRateLimits } from "../../provider/usageLimitReset.ts";
+import {
+  findUsageFallbackAccount,
+  usageLimitStateFromServerRateLimits,
+} from "@ryco/shared/providerUsageLimit";
 import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
 import { ServerRuntimeStartup } from "../../serverRuntimeStartup.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -50,6 +56,8 @@ const MIN_SNOOZE_MS = 60_000;
 const MAX_TRANSIENT_ATTEMPTS = 5;
 /** Re-check cadence while a thread could be resumed soon (busy, waiting on a request, retrying). */
 const ACTIVE_SWEEP_MS = 30_000;
+/** An account that stopped a thread counts as out of usage this long when its reset is unknown. */
+const UNKNOWN_RESET_EXCLUSION_MS = 60 * 60_000;
 /**
  * The longest the loop sleeps. New limits and settings changes wake it at once; this is the safety
  * net for anything else a sweep reads (provider availability, a per-thread override).
@@ -58,9 +66,19 @@ const IDLE_SWEEP_MS = 10 * 60_000;
 
 export type UsageLimitRecoveryAction =
   | {
+      /**
+       * Re-read the limited instance's usage once per limit, so new threads and handoffs see the
+       * account as out of usage at once; when the limit's reset is unknown, record the one found.
+       */
       readonly kind: "fill-reset";
       readonly threadId: ThreadId;
       readonly limit: ThreadUsageLimit;
+    }
+  | {
+      /** Continue the thread now on another account of its driver (`handOffLimitedThreads`). */
+      readonly kind: "handoff";
+      readonly threadId: ThreadId;
+      readonly command: Extract<ClientOrchestrationCommand, { type: "thread.turn.start" }>;
     }
   | {
       readonly kind: "snooze";
@@ -79,11 +97,47 @@ export interface UsageLimitRecoveryCandidate {
   readonly delegatedReturnTerminal: boolean;
 }
 
-/** Pure planner: which fills, snoozes and resumes one sweep should attempt. */
+export type UsageLimitRecoverySettings = Pick<
+  ServerSettings,
+  "autoResumeLimitedThreads" | "snoozeLimitedThreads" | "handOffLimitedThreads"
+>;
+
+/**
+ * Instances known to be out of usage from the limits threads recorded, until their reset (an hour
+ * when unknown). A handoff never targets one, even before its usage snapshot shows it, so two
+ * exhausted accounts can't pass a thread back and forth. Merged into the worker's own memory,
+ * which keeps an instance after its thread moved on.
+ */
+export function usageLimitedInstances(
+  candidates: ReadonlyArray<UsageLimitRecoveryCandidate>,
+  nowMs: number,
+): ReadonlyMap<string, number> {
+  const until = new Map<string, number>();
+  for (const { thread } of candidates) {
+    const limit = thread.usageLimit ?? null;
+    if (limit === null) continue;
+    const resetMs = limit.resetAt === null ? Number.NaN : Date.parse(limit.resetAt);
+    const untilMs = Number.isFinite(resetMs)
+      ? resetMs
+      : Date.parse(limit.limitedAt) + UNKNOWN_RESET_EXCLUSION_MS;
+    if (!(untilMs > nowMs)) continue;
+    until.set(
+      limit.providerInstanceId,
+      Math.max(until.get(limit.providerInstanceId) ?? 0, untilMs),
+    );
+  }
+  return until;
+}
+
+/** Pure planner: which fills, handoffs, snoozes and resumes one sweep should attempt. */
 export function planUsageLimitRecovery(input: {
   readonly candidates: ReadonlyArray<UsageLimitRecoveryCandidate>;
-  readonly settings: Pick<ServerSettings, "autoResumeLimitedThreads" | "snoozeLimitedThreads">;
+  readonly settings: UsageLimitRecoverySettings;
   readonly enabledInstanceIds: ReadonlySet<ProviderInstanceId>;
+  /** The registry's instances, in the node's order: handoff targets come from here. */
+  readonly providers: ReadonlyArray<ServerProvider>;
+  /** Instances out of usage that their snapshot may not show yet (`usageLimitedInstances`). */
+  readonly limitedInstanceIds: ReadonlySet<string>;
   /** Command ids already settled in this process. */
   readonly attempted: ReadonlySet<string>;
   readonly nowMs: number;
@@ -101,17 +155,65 @@ export function planUsageLimitRecovery(input: {
 
   for (const { thread, limit, delegatedReturnTerminal } of limited) {
     const instanceId = limit.providerInstanceId;
-    if (limit.resetAt === null) {
-      if (
-        input.nowMs - Date.parse(limit.limitedAt) < RESET_FILL_WINDOW_MS &&
-        !input.attempted.has(usageLimitResetFillCommandId(limit.limitId)) &&
-        !filledInstances.has(instanceId)
-      ) {
-        filledInstances.add(instanceId);
-        actions.push({ kind: "fill-reset", threadId: thread.id, limit });
-      }
-      continue;
+    // One usage read per new limit (and per instance per sweep), whether or not its reset is known.
+    if (
+      input.nowMs - Date.parse(limit.limitedAt) < RESET_FILL_WINDOW_MS &&
+      !input.attempted.has(usageLimitResetFillCommandId(limit.limitId)) &&
+      !filledInstances.has(instanceId)
+    ) {
+      filledInstances.add(instanceId);
+      actions.push({ kind: "fill-reset", threadId: thread.id, limit });
     }
+
+    // Another account of the same driver takes the thread before any wait for the reset. A
+    // handoff the node refuses (a busy-state race) is settled; one blocked by live background
+    // tasks is retried like any transient failure, then given up. Either way the thread then
+    // waits for its reset as before.
+    const handoffIds = usageLimitHandoffIds(limit.limitId);
+    if (
+      !delegatedReturnTerminal &&
+      !input.attempted.has(handoffIds.commandId) &&
+      usageLimitHandoffBlocker({
+        thread,
+        nodeSetting: input.settings.handOffLimitedThreads,
+        nowMs: input.nowMs,
+      }) === null
+    ) {
+      const target = findUsageFallbackAccount({
+        driver: limit.provider,
+        selection: thread.modelSelection,
+        providers: input.providers,
+        nowMs: input.nowMs,
+        excludeInstanceIds: input.limitedInstanceIds,
+      });
+      if (target !== null) {
+        const continuation = buildThreadContinuationTurnStart(thread, {
+          ...handoffIds,
+          text: USAGE_LIMIT_RESUME_MESSAGE,
+          createdAt: new Date(input.nowMs).toISOString(),
+          guards: {
+            usageLimitResumeGuard: {
+              limitId: limit.limitId,
+              origin: "auto",
+              handoffInstanceId: target.selection.instanceId,
+            },
+          },
+        });
+        actions.push({
+          kind: "handoff",
+          threadId: thread.id,
+          command: {
+            ...continuation,
+            modelSelection: target.selection,
+            // Never end live background tasks unattended: the node refuses instead.
+            keepBackgroundWork: true,
+          },
+        });
+        continue;
+      }
+    }
+
+    if (limit.resetAt === null) continue;
 
     const resetMs = Date.parse(limit.resetAt);
     const snoozeCommandId = usageLimitSnoozeCommandId(limit.limitId, limit.resetAt);
@@ -174,7 +276,9 @@ export function planUsageLimitRecovery(input: {
  */
 export function nextUsageLimitSweepDelayMs(input: {
   readonly candidates: ReadonlyArray<UsageLimitRecoveryCandidate>;
-  readonly settings: Pick<ServerSettings, "autoResumeLimitedThreads">;
+  readonly settings: Pick<ServerSettings, "autoResumeLimitedThreads" | "handOffLimitedThreads">;
+  /** The registry's instances: a handoff is only waited for where the driver has another one. */
+  readonly providers: ReadonlyArray<Pick<ServerProvider, "driver" | "instanceId" | "enabled">>;
   readonly enabledInstanceIds: ReadonlySet<ProviderInstanceId>;
   readonly retrying: boolean;
   readonly nowMs: number;
@@ -187,6 +291,29 @@ export function nextUsageLimitSweepDelayMs(input: {
   for (const { thread, delegatedReturnTerminal } of input.candidates) {
     const limit = applicableUsageLimit(thread);
     if (limit === null || delegatedReturnTerminal) continue;
+    // A handoff still possible soon: once the thread is idle, or another account is ready.
+    const handoffBlocker = usageLimitHandoffBlocker({
+      thread,
+      nodeSetting: input.settings.handOffLimitedThreads,
+      nowMs: input.nowMs,
+    });
+    const hasOtherAccount = input.providers.some(
+      (provider) =>
+        provider.enabled &&
+        provider.driver === limit.provider &&
+        provider.instanceId !== limit.providerInstanceId,
+    );
+    if (
+      hasOtherAccount &&
+      (handoffBlocker === null || handoffBlocker === "busy" || handoffBlocker === "pending-request")
+    ) {
+      consider(
+        Math.min(
+          ACTIVE_SWEEP_MS,
+          Date.parse(limit.limitedAt) + USAGE_LIMIT_HANDOFF_WINDOW_MS - input.nowMs,
+        ),
+      );
+    }
     const blocker = usageLimitAutoResumeBlocker({
       thread,
       nodeSetting: input.settings.autoResumeLimitedThreads,
@@ -216,15 +343,12 @@ export interface UsageLimitRecoveryDeps<E> {
   ) => Effect.Effect<Option.Option<OrchestrationThreadShell>, E>;
   /** The delegated-return status for a child thread, if it has a return record. */
   readonly getDelegatedReturnStatus: (threadId: ThreadId) => Effect.Effect<string | undefined, E>;
-  readonly getSettings: Effect.Effect<
-    Pick<ServerSettings, "autoResumeLimitedThreads" | "snoozeLimitedThreads">,
-    E
-  >;
+  readonly getSettings: Effect.Effect<UsageLimitRecoverySettings, E>;
   readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>, E>;
   readonly refreshInstance: (
     instanceId: ProviderInstanceId,
   ) => Effect.Effect<ReadonlyArray<ServerProvider>, E>;
-  /** Client commands (snooze, resume) go through normal command application. */
+  /** Client commands (snooze, resume, handoff) go through normal command application. */
   readonly apply: (
     command: ClientOrchestrationCommand,
   ) => Effect.Effect<{ readonly sequence: number }, OrchestrationDispatchCommandError>;
@@ -239,8 +363,11 @@ export const makeUsageLimitRecovery = <E>(deps: UsageLimitRecoveryDeps<E>) =>
     const attempted = new Set<string>();
     const transientFailures = new Map<string, number>();
 
+    /** Instance id → until when it is out of usage, as this process saw limits. */
+    const limitedUntil = new Map<string, number>();
+
     const settleApply = (
-      action: Extract<UsageLimitRecoveryAction, { kind: "snooze" | "resume" }>,
+      action: Extract<UsageLimitRecoveryAction, { kind: "snooze" | "resume" | "handoff" }>,
     ) =>
       Effect.gen(function* () {
         const commandId = action.command.commandId;
@@ -284,6 +411,8 @@ export const makeUsageLimitRecovery = <E>(deps: UsageLimitRecoveryDeps<E>) =>
         // One probe per limit per process, whatever it finds.
         attempted.add(commandId);
         const providers = yield* deps.refreshInstance(limit.providerInstanceId);
+        // A known reset needs no fill: the read only refreshed the usage snapshot.
+        if (limit.resetAt !== null) return;
         const snapshot = providers.find(
           (provider) => provider.instanceId === limit.providerInstanceId,
         );
@@ -341,10 +470,18 @@ export const makeUsageLimitRecovery = <E>(deps: UsageLimitRecoveryDeps<E>) =>
             returnStatus !== undefined && !isPendingCompletionReturn({ status: returnStatus }),
         });
       }
+      for (const [instanceId, untilMs] of usageLimitedInstances(candidates, nowMs)) {
+        limitedUntil.set(instanceId, Math.max(limitedUntil.get(instanceId) ?? 0, untilMs));
+      }
+      for (const [instanceId, untilMs] of limitedUntil) {
+        if (untilMs <= nowMs) limitedUntil.delete(instanceId);
+      }
       const actions = planUsageLimitRecovery({
         candidates,
         settings,
         enabledInstanceIds,
+        providers,
+        limitedInstanceIds: new Set(limitedUntil.keys()),
         attempted,
         nowMs,
       });
@@ -355,12 +492,13 @@ export const makeUsageLimitRecovery = <E>(deps: UsageLimitRecoveryDeps<E>) =>
           yield* settleApply(action);
         }
       }
-      // A resume or snooze this sweep dispatched changes the thread: look again soon.
+      // A handoff, resume or snooze this sweep dispatched changes the thread: look again soon.
       return actions.some((action) => action.kind !== "fill-reset")
         ? ACTIVE_SWEEP_MS
         : nextUsageLimitSweepDelayMs({
             candidates,
             settings,
+            providers,
             enabledInstanceIds,
             retrying: transientFailures.size > 0,
             nowMs,
@@ -402,9 +540,10 @@ const makeUsageLimitRecoveryLive = Effect.gen(function* () {
     getDelegatedReturnStatus: (threadId) =>
       completionReturns.get(threadId).pipe(Effect.map((record) => record?.status)),
     getSettings: settings.getSettings.pipe(
-      Effect.map(({ autoResumeLimitedThreads, snoozeLimitedThreads }) => ({
+      Effect.map(({ autoResumeLimitedThreads, snoozeLimitedThreads, handOffLimitedThreads }) => ({
         autoResumeLimitedThreads,
         snoozeLimitedThreads,
+        handOffLimitedThreads,
       })),
     ),
     getProviders: registry.getProviders,

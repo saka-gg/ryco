@@ -27,6 +27,8 @@ import {
   type ProviderDriverKind,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
+  type AgentMcpServerConfig,
+  type AgentMcpServerVariable,
   type ProviderInstanceId,
   ServerSettings,
   ServerSettingsError,
@@ -86,6 +88,7 @@ import {
 import { validateWorktreeRoot } from "./project/worktreeRoot.ts";
 import { makeWorkspaceAccessPolicy } from "./workspace/Layers/WorkspaceAccessPolicy.ts";
 import { isRecord } from "@ryco/shared/unknownValue";
+import { isSecretReference } from "@ryco/shared/secretReferences";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -97,18 +100,68 @@ function providerEnvironmentSecretName(input: {
   return `provider-env-${Buffer.from(input.instanceId, "utf8").toString("base64url")}-${Buffer.from(input.name, "utf8").toString("base64url")}`;
 }
 
-function redactProviderEnvironmentVariable(
-  variable: ProviderInstanceEnvironmentVariable,
-): ProviderInstanceEnvironmentVariable {
-  if (!variable.sensitive) {
+/** A sensitive value as clients see it; also used for MCP server variables (same shape). */
+function redactProviderEnvironmentVariable<
+  V extends Pick<ProviderInstanceEnvironmentVariable, "value" | "sensitive" | "valueRedacted">,
+>(variable: V): V {
+  // A secret reference (op://…) is not the secret: it stays in settings.json and clients see it,
+  // sensitive or not. Only the node resolves it, when it is used.
+  if (!variable.sensitive || isSecretReference(variable.value)) {
     const { valueRedacted: _omit, ...rest } = variable;
-    return rest;
+    return rest as V;
   }
   return {
     ...variable,
     value: "",
     ...(variable.value.length > 0 || variable.valueRedacted ? { valueRedacted: true } : {}),
   };
+}
+
+/** Where a sensitive value of one of Ryco's MCP servers (`ServerSettings.mcpServers`) is kept. */
+function agentMcpSecretName(server: string, variable: AgentMcpVariableLocation): string {
+  return `agent-mcp-${Buffer.from(server, "utf8").toString("base64url")}-${variable.kind}-${Buffer.from(variable.name, "utf8").toString("base64url")}`;
+}
+
+interface AgentMcpVariableLocation {
+  /** `env` of a command server, `header` of a URL server. */
+  readonly kind: "env" | "header";
+  readonly name: string;
+}
+
+/** A server with each of its variables (environment or headers) replaced by `map`'s result. */
+function mapAgentMcpServerVariables(
+  config: AgentMcpServerConfig,
+  map: (
+    variable: AgentMcpServerVariable,
+    kind: AgentMcpVariableLocation["kind"],
+  ) => AgentMcpServerVariable,
+): AgentMcpServerConfig {
+  const transport = config.transport;
+  return transport.type === "stdio"
+    ? { ...config, transport: { ...transport, env: transport.env.map((v) => map(v, "env")) } }
+    : {
+        ...config,
+        transport: { ...transport, headers: transport.headers.map((v) => map(v, "header")) },
+      };
+}
+
+function agentMcpServerVariables(
+  config: AgentMcpServerConfig,
+): ReadonlyArray<readonly [AgentMcpServerVariable, AgentMcpVariableLocation["kind"]]> {
+  return config.transport.type === "stdio"
+    ? config.transport.env.map((variable) => [variable, "env"] as const)
+    : config.transport.headers.map((variable) => [variable, "header"] as const);
+}
+
+function redactAgentMcpServers(
+  servers: ServerSettings["mcpServers"],
+): ServerSettings["mcpServers"] {
+  return Object.fromEntries(
+    Object.entries(servers).map(([name, config]) => [
+      name,
+      mapAgentMcpServerVariables(config, redactProviderEnvironmentVariable),
+    ]),
+  ) as ServerSettings["mcpServers"];
 }
 
 const CLI_PROXY_HUB_SECRETS = [
@@ -242,7 +295,14 @@ export function redactServerSettingsForClient(settings: ServerSettings): ServerS
     otlpTracesUrl: redactUrlCredentials(settings.observability.otlpTracesUrl),
     otlpMetricsUrl: redactUrlCredentials(settings.observability.otlpMetricsUrl),
   };
-  return { ...settings, providers, providerInstances, cliProxyHubs, observability };
+  return {
+    ...settings,
+    providers,
+    providerInstances,
+    cliProxyHubs,
+    observability,
+    mcpServers: redactAgentMcpServers(settings.mcpServers),
+  };
 }
 
 /**
@@ -861,9 +921,50 @@ export const makeServerSettings = Effect.gen(function* () {
       return { ...settings, cliProxyHubs: cliProxyHubs as ServerSettings["cliProxyHubs"] };
     });
 
+  const materializeAgentMcpSecrets = (
+    settings: ServerSettings,
+  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
+    Effect.gen(function* () {
+      const mcpServers: Record<string, AgentMcpServerConfig> = {};
+      for (const [server, config] of Object.entries(settings.mcpServers)) {
+        const values = new Map<string, Uint8Array | null>();
+        for (const [variable, kind] of agentMcpServerVariables(config)) {
+          if (!variable.sensitive || !variable.valueRedacted) continue;
+          const name = agentMcpSecretName(server, { kind, name: variable.name });
+          values.set(
+            name,
+            yield* secretStore
+              .get(name)
+              .pipe(
+                Effect.mapError((cause) =>
+                  toSettingsError(
+                    `failed to read sensitive variable ${variable.name} of MCP server ${server}`,
+                    cause,
+                  ),
+                ),
+              ),
+          );
+        }
+        mcpServers[server] =
+          values.size === 0
+            ? config
+            : mapAgentMcpServerVariables(config, (variable, kind) => {
+                const name = agentMcpSecretName(server, { kind, name: variable.name });
+                if (!values.has(name)) return variable;
+                const secret = values.get(name);
+                if (secret) return { ...variable, value: textDecoder.decode(secret) };
+                // Nothing is stored, so clients must ask for a value rather than show one as saved.
+                const { valueRedacted: _omit, ...rest } = variable;
+                return { ...rest, value: "" };
+              });
+      }
+      return { ...settings, mcpServers: mcpServers as ServerSettings["mcpServers"] };
+    });
+
   const materializeSecrets = (settings: ServerSettings) =>
     materializeProviderEnvironmentSecrets(settings).pipe(
       Effect.flatMap(materializeCliProxyHubSecrets),
+      Effect.flatMap(materializeAgentMcpSecrets),
     );
 
   /**
@@ -1044,7 +1145,11 @@ export const makeServerSettings = Effect.gen(function* () {
           }
 
           if (!variable.valueRedacted) {
-            if (variable.value.length > 0) {
+            if (isSecretReference(variable.value)) {
+              // Kept in settings.json as written; a value saved before is removed.
+              unreferenced.add(secretName);
+              environment.push(redactProviderEnvironmentVariable(variable));
+            } else if (variable.value.length > 0) {
               yield* secrets
                 .store(secretName, textEncoder.encode(variable.value))
                 .pipe(
@@ -1085,6 +1190,68 @@ export const makeServerSettings = Effect.gen(function* () {
         ...next,
         providerInstances: providerInstances as ServerSettings["providerInstances"],
       };
+    });
+
+  /**
+   * Same contract as sensitive provider environment variables, for the variables of Ryco's MCP
+   * servers: a submitted value is stored and written redacted, a redacted one keeps its key.
+   */
+  const persistAgentMcpSecrets = (
+    current: ServerSettings,
+    next: ServerSettings,
+    secrets: SecretChanges,
+  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
+    Effect.gen(function* () {
+      const referenced = new Set<string>();
+      const unreferenced = new Set<string>();
+      const mcpServers: Record<string, AgentMcpServerConfig> = {};
+      for (const [server, config] of Object.entries(next.mcpServers)) {
+        const stored = new Set<string>();
+        for (const [variable, kind] of agentMcpServerVariables(config)) {
+          const name = agentMcpSecretName(server, { kind, name: variable.name });
+          if (
+            !variable.sensitive ||
+            (!variable.valueRedacted && isSecretReference(variable.value))
+          ) {
+            // Not stored: a plain value, or a secret reference kept in settings.json as written
+            // (a value saved before is removed).
+            unreferenced.add(name);
+          } else if (variable.valueRedacted) {
+            referenced.add(name);
+          } else if (variable.value.length > 0) {
+            yield* secrets
+              .store(name, textEncoder.encode(variable.value))
+              .pipe(
+                Effect.mapError((cause) =>
+                  toSettingsError(
+                    `failed to persist sensitive variable ${variable.name} of MCP server ${server}`,
+                    cause,
+                  ),
+                ),
+              );
+            referenced.add(name);
+            stored.add(name);
+          } else {
+            unreferenced.add(name);
+          }
+        }
+        mcpServers[server] = mapAgentMcpServerVariables(config, (variable, kind) =>
+          stored.has(agentMcpSecretName(server, { kind, name: variable.name }))
+            ? { ...variable, value: "", valueRedacted: true }
+            : redactProviderEnvironmentVariable(variable),
+        );
+      }
+      for (const [server, config] of Object.entries(current.mcpServers)) {
+        for (const [variable, kind] of agentMcpServerVariables(config)) {
+          if (variable.sensitive) {
+            unreferenced.add(agentMcpSecretName(server, { kind, name: variable.name }));
+          }
+        }
+      }
+      for (const name of unreferenced) {
+        if (!referenced.has(name)) secrets.removeAfterWrite(name);
+      }
+      return { ...next, mcpServers: mcpServers as ServerSettings["mcpServers"] };
     });
 
   const writeSettingsAtomically = (settings: ServerSettings) => {
@@ -1299,7 +1466,11 @@ export const makeServerSettings = Effect.gen(function* () {
               JSON.stringify(current.cliProxyHubs) === JSON.stringify(rawNext.cliProxyHubs)
                 ? withProviderSecrets
                 : yield* persistCliProxyHubSecrets(current, withProviderSecrets, secrets);
-            return yield* Schema.decodeEffect(ServerSettings)(withHubSecrets).pipe(
+            const withMcpSecrets =
+              JSON.stringify(current.mcpServers) === JSON.stringify(rawNext.mcpServers)
+                ? withHubSecrets
+                : yield* persistAgentMcpSecrets(current, withHubSecrets, secrets);
+            return yield* Schema.decodeEffect(ServerSettings)(withMcpSecrets).pipe(
               Effect.mapError(
                 (cause) =>
                   new ServerSettingsError({

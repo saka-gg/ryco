@@ -27,6 +27,8 @@ function makeProject(input: {
   projectKey: string;
   memberKeys?: string[];
   name?: string;
+  pinnedAt?: string;
+  archivedAt?: string;
 }): SidebarProjectSnapshot {
   const memberKeys = input.memberKeys ?? [input.projectKey];
   return {
@@ -55,6 +57,8 @@ function makeProject(input: {
       scripts: [],
       physicalProjectKey: memberKey,
       environmentLabel: null,
+      ...(input.pinnedAt ? { pinnedAt: input.pinnedAt } : {}),
+      ...(input.archivedAt ? { archivedAt: input.archivedAt } : {}),
     })),
     memberProjectRefs: [],
     remoteEnvironmentLabels: [],
@@ -62,6 +66,37 @@ function makeProject(input: {
 }
 
 describe("buildSidebarProjectFolderTree", () => {
+  it("lists pinned projects first and archived ones last, at the root and in folders", () => {
+    const at = "2026-06-10T00:00:00.000Z";
+    const folder = makeFolder("folder", ["in-open", "in-pinned"]);
+    const tree = buildSidebarProjectFolderTree({
+      projects: [
+        makeProject({ projectKey: "archived", archivedAt: at }),
+        makeProject({ projectKey: "open" }),
+        makeProject({ projectKey: "in-open" }),
+        makeProject({ projectKey: "pinned", pinnedAt: at }),
+        makeProject({ projectKey: "in-pinned", pinnedAt: at }),
+      ],
+      projectFoldersById: { [folder.id]: folder },
+      projectFolderOrder: [folder.id],
+      projectTreeOrder: [
+        projectTreeItemId("archived"),
+        projectFolderTreeItemId(folder.id),
+        projectTreeItemId("open"),
+        projectTreeItemId("pinned"),
+      ],
+      projectSortOrder: "manual",
+    });
+
+    expect(
+      tree.map((row) => (row.kind === "project" ? row.project.projectKey : row.folder.id)),
+    ).toEqual(["pinned", "folder", "open", "archived"]);
+    const folderRow = tree.find((row) => row.kind === "folder");
+    expect(
+      folderRow?.kind === "folder" && folderRow.projects.map((project) => project.projectKey),
+    ).toEqual(["in-pinned", "in-open"]);
+  });
+
   it("renders projects at root when there are no folders", () => {
     const projectA = makeProject({ projectKey: "project-a" });
     const projectB = makeProject({ projectKey: "project-b" });

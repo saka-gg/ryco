@@ -9,7 +9,9 @@ export const isRoutineAgentControlAction = (
   switch (plan.kind) {
     case "changeSettings":
       // Turning provider update checks on while the owner's automatic updates are on would let
-      // Ryco install provider CLIs on its own: that waits for the owner.
+      // Ryco install provider CLIs on its own: that waits for the owner. So does an MCP server:
+      // a command this node runs in every session.
+      if (plan.change.kind === "mcpServer") return false;
       return (
         plan.change.kind !== "providerUpdateChecks" || plan.change.startsAutomaticUpdates !== true
       );
@@ -47,6 +49,10 @@ export const isRoutineAgentControlAction = (
       // thread, project and provider (installs to its workspace, URLs to the safe-URL policy),
       // and execution rechecks the device state the agent saw. Other modes ask the user.
       return principal.originRuntimeMode === "full-access";
+    case "pullRequestAction":
+      // Always the user's decision: it posts, changes or merges something on the forge that other
+      // people see, under the node's own sign-in, in every runtime mode.
+      return false;
     case "importProject":
     case "copyProjectToNode":
       // Always the user's decision: a network clone into a new folder, setup commands, and

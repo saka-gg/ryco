@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import type { EnvironmentId } from "@ryco/contracts";
+import { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
 import { ArrowUpRightIcon, InfoIcon, LayersIcon, RotateCcwIcon } from "lucide-react";
 import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
 
@@ -12,6 +13,7 @@ import type * as SourceControlModule from "./SourceControlSettings";
 import { useAppPreferencesLabel } from "../../deviceName";
 import { isElectron, isHostedHubMode } from "../../env";
 import { openHubNodeDetail } from "../../hostedHub/hubNodeDetailRequest";
+import { useTranslation } from "../../i18n";
 import { useHostedHubStore } from "../../hostedHub/state";
 import { preloadableLazy, type PreloadableModule } from "../../lib/preloadableLazy";
 import { useSettingsDialogStore } from "../../settingsDialogStore";
@@ -35,11 +37,13 @@ import { DeviceAutoShowFloatingSetting } from "./DeviceAutoShowFloatingSetting";
 import { ProjectDefaultsSection } from "./ProjectDefaultsSection";
 import { QuitShortcutSetting } from "./QuitShortcutSetting";
 import { PromptSuggestionSettings } from "./PromptSuggestionSettings";
+import { ThreadTitleSettings } from "./ThreadTitleSettings";
 import { ResponseStreamingSettings } from "./ResponseStreamingSettings";
 import { SessionImportSettings } from "./SessionImportSettings";
 import {
   AboutSettings,
   AgentProcessPrioritySettings,
+  PreviewForwardingSettings,
   SimulatorSettings,
   ArchivedThreadsPanel,
   DefaultEditorSetting,
@@ -55,6 +59,7 @@ import { DiffDisplaySettings, PullRequestPreferenceSettings } from "./SourceCont
 import { StatisticsOutsideSessionsSetting } from "./StatisticsOutsideSessionsSetting";
 import { StorageSettings } from "./StorageSettings";
 import { ThreadNotificationSettings } from "./ThreadNotificationSettings";
+import { VoiceSettings } from "./VoiceSettings";
 import { UsageLimitSettings } from "./UsageLimitSettings";
 import { UsagePriceSettings } from "./UsagePriceSettings";
 import { WindowCaptureSettings, preloadWindowCaptureSettings } from "./WindowCaptureSettings";
@@ -151,6 +156,7 @@ function DevicePart({
   readonly chip?: boolean;
   readonly children: ReactNode;
 }) {
+  const t = useTranslation(settingsMessages);
   const { reach, target, sharedRowsOnly = false } = useSettingsParts();
   const { targetLabel } = useSharedSettingsMode();
   // Archived threads and the like belong to one device: they wait for the device bar's device.
@@ -160,7 +166,9 @@ function DevicePart({
   const rowChip = !chip ? null : targetLabel === null || sharedRowsOnly ? (
     PER_DEVICE_CHIP
   ) : (
-    <SettingsChip icon={<LayersIcon aria-hidden />}>On {targetLabel}</SettingsChip>
+    <SettingsChip icon={<LayersIcon aria-hidden />}>
+      {t("deviceBar.onDevice", { device: targetLabel })}
+    </SettingsChip>
   );
   return (
     <SettingsEditingScopeProvider value="node">
@@ -282,6 +290,7 @@ export function preloadSettingsSection(requested: SettingsSectionId): Promise<vo
 }
 
 function RestoreDefaultsRow({ title, description }: { title: string; description: string }) {
+  const t = useTranslation(settingsMessages);
   const { onRestored } = useSettingsParts();
   const { changedSettingLabels, restoreDefaults } = useSettingsRestore(onRestored);
   return (
@@ -297,7 +306,7 @@ function RestoreDefaultsRow({ title, description }: { title: string; description
           onClick={() => void restoreDefaults()}
         >
           <RotateCcwIcon />
-          Restore defaults
+          {t("restore.action")}
         </Button>
       }
     />
@@ -307,12 +316,13 @@ function RestoreDefaultsRow({ title, description }: { title: string; description
 function StatisticsLinkSection() {
   const router = useRouter();
   const closeSettings = useSettingsDialogStore((state) => state.closeSettings);
+  const t = useTranslation(settingsMessages);
   const { target } = useSettingsParts();
   return (
-    <SettingsSection title="Statistics">
+    <SettingsSection title={t("heading.statistics")}>
       <SettingsRow
-        title="Usage and activity"
-        description="Tokens, cost and activity over time."
+        title={t("statistics.title")}
+        description={t("statistics.description")}
         control={
           <Button
             size="xs"
@@ -327,7 +337,7 @@ function StatisticsLinkSection() {
               });
             }}
           >
-            Open statistics
+            {t("statistics.open")}
             <ArrowUpRightIcon />
           </Button>
         }
@@ -346,12 +356,13 @@ export interface SettingsAllDevices {
 }
 
 function AllDevices({ devices }: { readonly devices: SettingsAllDevices }) {
+  const t = useTranslation(settingsMessages);
   const { primaryEnvironmentId } = useSettingsParts();
   const nowMs = useRelativeLabelTick(
     devices.choices.map((device) => device.lastSeenAt ?? undefined),
   );
   return (
-    <SettingsSection title="Devices" bare>
+    <SettingsSection title={t("heading.devices")} bare>
       <SettingsDeviceCards
         devices={devices.choices}
         primaryEnvironmentId={primaryEnvironmentId}
@@ -385,6 +396,7 @@ function SectionBody({
   readonly section: Exclude<SettingsPageSectionId, "device" | "account">;
   readonly devices: SettingsAllDevices;
 }) {
+  const t = useTranslation(settingsMessages);
   const desktopBridge = window.desktopBridge;
   const appLabel = useAppPreferencesLabel();
   const { reach, target } = useSettingsParts();
@@ -398,7 +410,7 @@ function SectionBody({
     case "keybindings":
       return (
         <AppPart>
-          <SettingsSection title="Keys">
+          <SettingsSection title={t("heading.keys")}>
             <SendShortcutSetting />
             <QuitShortcutSetting />
           </SettingsSection>
@@ -409,7 +421,7 @@ function SectionBody({
       return (
         <AppPart>
           <ThreadNotificationSettings scope={appLabel} />
-          <LazyNotificationsTestSection title="Preview" />
+          <LazyNotificationsTestSection title={t("heading.preview")} />
         </AppPart>
       );
     case "chat":
@@ -421,15 +433,17 @@ function SectionBody({
           <DevicePart>
             <ResponseStreamingSettings />
             <PromptSuggestionSettings />
+            <ThreadTitleSettings />
           </DevicePart>
           <AppPart>
-            <SettingsSection title="Tabs">
+            <SettingsSection title={t("heading.tabs")}>
               <OpenChatTabsSetting />
             </SettingsSection>
-            <SettingsSection title="Devices">
+            <SettingsSection title={t("heading.devices")}>
               <DeviceAutoShowFloatingSetting />
             </SettingsSection>
             <WindowCaptureSettings scope={appLabel} />
+            <VoiceSettings scope={appLabel} />
           </AppPart>
         </>
       );
@@ -440,7 +454,7 @@ function SectionBody({
             <LazyInboxSettings />
           </DevicePart>
           <AppPart>
-            <SettingsSection title="Ask before">
+            <SettingsSection title={t("heading.askBefore")}>
               <ThreadConfirmationSettings />
             </SettingsSection>
           </AppPart>
@@ -457,7 +471,7 @@ function SectionBody({
             <ProjectDefaultsSection includeChatsFolder={false} />
           </DevicePart>
           <AppPart>
-            <SettingsSection title="Open in">
+            <SettingsSection title={t("heading.openIn")}>
               <DefaultEditorSetting />
             </SettingsSection>
             <CliCommandSettings scope={appLabel} />
@@ -471,7 +485,7 @@ function SectionBody({
             <LazyGitWritingSettingsSection />
           </DevicePart>
           <AppPart>
-            <PullRequestPreferenceSettings title="Pull requests" />
+            <PullRequestPreferenceSettings title={t("heading.pullRequests")} />
             <LazyDiffAppearanceSettings />
             <DiffDisplaySettings />
           </AppPart>
@@ -551,27 +565,27 @@ function SectionBody({
             <DeviceBound>
               <SessionImportSettings />
             </DeviceBound>
-            <SettingsSection title="Chats">
+            <SettingsSection title={t("heading.chats")}>
               <ChatsFolderSettings />
             </SettingsSection>
             <DeviceBound>
               <StorageSettings />
             </DeviceBound>
             <DeviceLifecycleSuggestionSettings />
-            <SettingsSection title="This device's defaults">
+            <SettingsSection title={t("heading.thisDeviceDefaults")}>
               <RestoreDefaultsRow
-                title="Restore this device's defaults"
-                description="Reset the settings this device keeps on this page's sections to their defaults. This app's settings stay."
+                title={t("restore.deviceTitle")}
+                description={t("restore.deviceDescription")}
               />
             </SettingsSection>
           </DevicePart>
           <AppPart>
-            <SettingsSection title="Settings file">
+            <SettingsSection title={t("heading.settingsFile")}>
               {/* A backup takes the shown device's value where the devices disagree. */}
               <LazySettingsFileRows shownEnvironmentId={target?.environmentId ?? null} />
               <RestoreDefaultsRow
-                title="Restore this app's defaults"
-                description="Reset this app's settings to their defaults. Devices keep theirs. Back up first to keep a copy."
+                title={t("restore.appTitle")}
+                description={t("restore.appDescription")}
               />
               {desktopBridge ? <DesktopConversationCacheRow desktopBridge={desktopBridge} /> : null}
             </SettingsSection>
@@ -582,8 +596,8 @@ function SectionBody({
       return (
         <>
           <DevicePart>
-            <SettingsSection title="Logs">
-              <LogsFolderSetting title="Logs folder" />
+            <SettingsSection title={t("heading.logs")}>
+              <LogsFolderSetting title={t("heading.logsFolder")} />
             </SettingsSection>
             <LazyDiagnosticsSettings />
           </DevicePart>
@@ -626,18 +640,19 @@ function HubDeviceLink({
   readonly environmentId: EnvironmentId;
   readonly label: string;
 }) {
+  const t = useTranslation(settingsMessages);
   const node = useHostedHubStore((state) =>
     state.nodes.find((candidate) => candidate.environmentId === environmentId),
   );
   if (!node) return null;
   return (
-    <SettingsSection title="On the Hub">
+    <SettingsSection title={t("device.onHub")}>
       <SettingsRow
-        title="Device details"
-        description={`See ${label}'s version and when it was last seen, rename it or remove its access.`}
+        title={t("device.hubDetailsTitle")}
+        description={t("device.hubDetailsDescription", { device: label })}
         control={
           <Button size="sm" variant="outline" onClick={() => openHubNodeDetail(node.id)}>
-            Open on Hub
+            {t("device.openOnHub")}
             <ArrowUpRightIcon />
           </Button>
         }
@@ -664,9 +679,9 @@ const DEVICE_TAB_CHUNKS: Readonly<Record<SettingsDevicePartId, ReadonlyArray<Pre
   };
 
 /** Computer use is the desktop app's: its permissions are granted there (spec: desktop only). */
-const DEVICE_TABS = SETTINGS_DEVICE_PARTS.filter(
+const DEVICE_TAB_IDS = SETTINGS_DEVICE_PARTS.filter(
   (part) => part.id !== "computer-use" || isElectron,
-).map((part) => ({ id: part.id, label: part.title }));
+).map((part) => part.id);
 
 /**
  * One device's own settings, a tab at a time: Overview (facts and identity),
@@ -681,12 +696,12 @@ export function SettingsDevicePage({
   readonly tab: SettingsDevicePartId;
   readonly onTabChange: (tab: SettingsDevicePartId) => void;
 }) {
+  const t = useTranslation(settingsMessages);
   const { reach, target } = useSettingsParts();
   if (!target) return null;
   // A tab this app does not offer (Computer use outside the desktop app) opens Overview.
-  const shownTab: SettingsDevicePartId = DEVICE_TABS.some((entry) => entry.id === tab)
-    ? tab
-    : "overview";
+  const shownTab: SettingsDevicePartId = DEVICE_TAB_IDS.includes(tab) ? tab : "overview";
+  const tabs = DEVICE_TAB_IDS.map((id) => ({ id, label: t(`devicePart.${id}`) }));
   const label = target.nodeLabel;
   const ready = settingsDeviceReady(target);
   const owner = settingsStorageReachable("device", reach);
@@ -695,11 +710,11 @@ export function SettingsDevicePage({
   // Stored on the device: shown while it is connected, to its owners.
   const ownerPart = (children: ReactNode) =>
     !ready ? (
-      <DevicePartNote>Shown when {label} is connected.</DevicePartNote>
+      <DevicePartNote>{t("device.shownWhenConnected", { device: label })}</DevicePartNote>
     ) : owner ? (
       <DevicePart chip={false}>{children}</DevicePart>
     ) : (
-      <DevicePartNote>Only an owner of {label} can see and change this.</DevicePartNote>
+      <DevicePartNote>{t("device.ownerOnly", { device: label })}</DevicePartNote>
     );
   let body: ReactNode;
   switch (shownTab) {
@@ -713,19 +728,21 @@ export function SettingsDevicePage({
       );
       break;
     case "access":
-      body = thisComputer ? (
-        <AppPart>
-          <LazyConnectionsSettings part="access" />
-        </AppPart>
-      ) : (
+      body = (
         <>
-          <DevicePartNote>
-            Network access, pairing links and authorized clients are set on {label} itself. Its
-            Security tab shows who can reach it.
-          </DevicePartNote>
-          {isHostedHubMode() ? (
-            <HubDeviceLink environmentId={target.environmentId} label={label} />
-          ) : null}
+          {thisComputer ? (
+            <AppPart>
+              <LazyConnectionsSettings part="access" />
+            </AppPart>
+          ) : (
+            <>
+              <DevicePartNote>{t("device.accessElsewhere", { device: label })}</DevicePartNote>
+              {isHostedHubMode() ? (
+                <HubDeviceLink environmentId={target.environmentId} label={label} />
+              ) : null}
+            </>
+          )}
+          {ownerPart(<PreviewForwardingSettings />)}
         </>
       );
       break;
@@ -749,7 +766,7 @@ export function SettingsDevicePage({
         <>
           {thisComputer && desktopBridge?.setKeepAwakeMode ? (
             <AppPart>
-              <SettingsSection title="Sleep">
+              <SettingsSection title={t("heading.sleep")}>
                 <DesktopKeepAwakeRow desktopBridge={desktopBridge} />
               </SettingsSection>
             </AppPart>
@@ -762,7 +779,7 @@ export function SettingsDevicePage({
   return (
     <div className="flex w-full min-w-0 flex-col gap-7">
       <SlidingTabs
-        tabs={DEVICE_TABS}
+        tabs={tabs}
         activeId={shownTab}
         onSelect={onTabChange}
         onTabIntent={(id) => {
@@ -770,7 +787,7 @@ export function SettingsDevicePage({
         }}
         variant="underline"
         idPrefix={DEVICE_TABS_ID}
-        aria-label={`${label} settings`}
+        aria-label={t("device.tabsLabel", { device: label })}
         className="h-9 gap-2 border-b border-border/70"
         tabClassName="text-[13px]"
       />
@@ -789,16 +806,14 @@ export function SettingsDevicePage({
 
 /** The offline banner a device page shows above its tabs. */
 export function SettingsDeviceOfflineBanner({ label }: { readonly label: string }) {
+  const t = useTranslation(settingsMessages);
   return (
     <div
       role="status"
       className="mb-6 flex items-start gap-2.5 rounded-[min(var(--radius-lg),0.625rem)] bg-muted px-3 py-2.5 text-xs leading-relaxed text-foreground"
     >
       <InfoIcon aria-hidden className="mt-px size-3.5 shrink-0 text-muted-foreground" />
-      <span>
-        {label} is offline. Its own settings show again when it reconnects; shared settings you
-        change meanwhile reach it then.
-      </span>
+      <span>{t("notice.offlineBanner", { device: label })}</span>
     </div>
   );
 }

@@ -61,6 +61,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * `thread.settle` while a turn runs.
    */
   threadTriage: Schema.optionalKey(Schema.Boolean),
+  /** Thread tags (`thread.tag.set`, `tags` on thread shells); absent on older servers. */
+  threadTags: Schema.optionalKey(Schema.Boolean),
   threadSettlement: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * The node keeps the automatic settlement rule (`threadAutoSettleAfterDays`) and
@@ -75,6 +77,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   changeRequestTemplates: Schema.optionalKey(Schema.Boolean),
   /** Usage-limit settings and the resume/snooze worker; absent on older servers. */
   usageLimitRecovery: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The node hands usage-limited threads to another account of the same provider
+   * (`handOffLimitedThreads`), accepts `UsageLimitResumeGuard.handoffInstanceId`, and knows
+   * `newThreadsAvoidLimitedAccounts`.
+   */
+  usageLimitAccountFallback: Schema.optionalKey(Schema.Boolean),
   /** The `promptSuggestions` setting and its `prompt.suggestion` activities; absent on older servers. */
   promptSuggestions: Schema.optionalKey(Schema.Boolean),
   /**
@@ -91,11 +99,25 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   localTasks: Schema.optionalKey(Schema.Boolean),
   /** `threads.fork` (chat forking); absent on older servers. */
   threadFork: Schema.optionalKey(Schema.Boolean),
+  /** `threads.regenerateTitle` (a new title from the conversation); absent on older servers. */
+  threadTitleRegeneration: Schema.optionalKey(Schema.Boolean),
   /**
    * `threads.forkCarried` (continue a thread from another node here); absent on older servers,
    * which clients do not offer as a target.
    */
   threadForkCarried: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `threads.forkCarried` with a `workspace` start ("Continue on another computer": the source
+   * checkout's unpushed commits and uncommitted changes travel with the conversation as project
+   * copy transfers). Absent on older servers, which clients do not offer as a target for it.
+   */
+  threadForkCarriedWorkspace: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `threads.forkCarried` with an `arriving` start and `threads.forkCarriedArrive`: a moved
+   * thread opens here at once and its files follow. Absent on older servers, where clients move
+   * the thread in one step (`workspace` start).
+   */
+  threadForkCarriedArriving: Schema.optionalKey(Schema.Boolean),
   /**
    * `thread.conversation.revert` (rewind the conversation and keep the files); absent on
    * older servers, which offer only the revert that restores files.
@@ -117,6 +139,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * which also warms the workspace index); absent on older servers.
    */
   projectSearchEmptyQuery: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Project pins and archive (`project.meta.update` with `pinned` / `archived`, and the
+   * projects' `pinnedAt` / `archivedAt`); absent on older servers, which ignore both fields.
+   */
+  projectOrganization: Schema.optionalKey(Schema.Boolean),
   /** `projects.searchContent` (find in files); absent on older servers. */
   projectContentSearch: Schema.optionalKey(Schema.Boolean),
   /** `projects.readFileChunk` (PDF and image previews in bounded chunks); absent on older servers. */
@@ -140,6 +167,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    */
   secretRequests: Schema.optionalKey(Schema.Boolean),
   /**
+   * Settings values may be secret references (`op://…`, `keychain://…`) the node resolves when it
+   * needs them, and `secrets.checkReferences` reports whether they do. Absent on older servers,
+   * which store such a value as a literal.
+   */
+  secretReferences: Schema.optionalKey(Schema.Boolean),
+  /**
    * `userActions.answerRequest`: Done or Won't do on an agent's user action request (a browser
    * tab or terminal handed to the user). Absent on older servers, whose agents cannot hand one
    * over.
@@ -154,8 +187,16 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   cliProxyCloudflareAccess: Schema.optionalKey(Schema.Boolean),
   /** `provider.prewarmSession` (start a thread's session ahead of its send); absent on older servers. */
   providerSessionPrewarm: Schema.optionalKey(Schema.Boolean),
+  /** `provider.releasePrewarmedSession` (give a prewarmed session up early); absent on older servers. */
+  providerSessionPrewarmRelease: Schema.optionalKey(Schema.Boolean),
   /** `provider.readProjectCommands` (per-directory skills and slash commands); absent on older servers. */
   providerProjectCommands: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Ryco's own MCP servers and skill switches (`agentTools.ts`): the settings keys
+   * `mcpServers`, `disabledSkills` and `projectAgentTools`, `thread.tool-overrides.set`, and
+   * `tools.list`. Absent on older servers, which drop those keys and refuse the command.
+   */
+  agentTools: Schema.optionalKey(Schema.Boolean),
   /**
    * `git.runStackedAction` honours `recoverable` (the action outlives its request), with
    * `git.resumeStackedAction` and `git.cancelStackedAction`; absent on older servers, which

@@ -4,6 +4,7 @@ import {
   type EventId,
   type MessageId,
   type OrchestrationReadModel,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ProviderInstanceId,
   type ServerConfig,
   ThreadId,
@@ -626,7 +627,8 @@ describe("ChatView Composer (full app)", () => {
           id: "current-duplicate",
           name: "duplicate.png",
         }),
-        ...Array.from({ length: 6 }, (_, index) =>
+        // With the duplicate and the accepted one, the composer is full.
+        ...Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 2 }, (_, index) =>
           createBrowserComposerImage({
             id: `current-${index}`,
             name: `current-${index}.png`,
@@ -679,7 +681,7 @@ describe("ChatView Composer (full app)", () => {
       await vi.waitFor(() => {
         const draft = useComposerDraftStore.getState().getComposerDraft(THREAD_REF);
         expect(draft?.prompt).toBe("Current cap text\n\nSaved cap text");
-        expect(draft?.images).toHaveLength(8);
+        expect(draft?.images).toHaveLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
         expect(draft?.images.map((image) => image.name)).toContain("accepted.png");
         expect(draft?.images.map((image) => image.name)).not.toContain("overflow.png");
         expect(draft?.images.filter((image) => image.name === "duplicate.png")).toHaveLength(1);
@@ -959,6 +961,47 @@ describe("ChatView Composer (full app)", () => {
       });
     } finally {
       localStorage.removeItem("ryco:client-settings:v1");
+      await mounted.cleanup();
+    }
+  });
+
+  it("sends with Mod+Enter in an idle thread, then opens a new thread after the list's last", async () => {
+    const mounted = await mountChatView({
+      viewport: DEFAULT_VIEWPORT,
+      snapshot: createSnapshotForTargetUser({
+        targetMessageId: "msg-user-send-and-next" as MessageId,
+        targetText: "send and next",
+      }),
+      resolveRpc: (body) =>
+        body._tag === ORCHESTRATION_WS_METHODS.dispatchCommand
+          ? { sequence: fixture.snapshot.snapshotSequence + 1 }
+          : undefined,
+    });
+    const turnStarts = () =>
+      wsRequests.filter(
+        (request) =>
+          request._tag === ORCHESTRATION_WS_METHODS.dispatchCommand &&
+          request.type === "thread.turn.start",
+      );
+
+    try {
+      const threadPath = mounted.router.state.location.pathname;
+      useComposerDraftStore.getState().setPrompt(THREAD_REF, "Reply and move on");
+      await waitForComposerText("Reply and move on");
+      const editor = await waitForComposerEditor();
+      editor.focus();
+      pressComposerEnter(editor, { mod: true });
+      await vi.waitFor(() => expect(turnStarts()).toHaveLength(1), {
+        timeout: 8_000,
+        interval: 16,
+      });
+      // The thread is the sidebar's only one, so the move ends on a new thread.
+      await vi.waitFor(() => expect(mounted.router.state.location.pathname).not.toBe(threadPath), {
+        timeout: 8_000,
+        interval: 16,
+      });
+      expect(mounted.router.state.location.pathname).toMatch(/^\/draft\//);
+    } finally {
       await mounted.cleanup();
     }
   });

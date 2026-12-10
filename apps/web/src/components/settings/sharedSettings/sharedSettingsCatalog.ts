@@ -35,6 +35,9 @@ const option = <T extends string>(
   value: T,
 ): string => options.find((entry) => entry.value === value)?.label ?? value;
 
+/** How a generated title length reads, in the setting's own control and in the device list. */
+export const threadTitleWordsLabel = (words: number): string => `Up to ${words} words`;
+
 const STREAMING_LABELS: Record<ServerSettings["responseStreamingMode"], string> = {
   paragraph: "Paragraphs",
   turn: "Whole messages",
@@ -76,7 +79,22 @@ export const SHARED_SETTING_DISPLAY: {
     format: onOff,
   },
   snoozeLimitedThreads: { section: "usage", title: "Snooze limited threads", format: onOff },
+  handOffLimitedThreads: {
+    section: "usage",
+    title: "Switch accounts when a thread hits a limit",
+    format: onOff,
+  },
+  newThreadsAvoidLimitedAccounts: {
+    section: "usage",
+    title: "New threads skip accounts out of usage",
+    format: onOff,
+  },
   promptSuggestions: { section: "chat", title: "Suggest next prompt", format: onOff },
+  threadTitleMaxWords: {
+    section: "chat",
+    title: "Generated title length",
+    format: threadTitleWordsLabel,
+  },
   storageRetention: {
     section: "data",
     title: "Retention policy",
@@ -110,6 +128,11 @@ export const SHARED_SETTING_DISPLAY: {
     section: "projects",
     title: "Name branches by change type",
     format: onOff,
+  },
+  worktreeDependencyReuse: {
+    section: "projects",
+    title: "Worktree dependencies",
+    format: (value) => projectPreferenceValueLabel("worktreeDependencyReuse", value),
   },
   defaultThreadEnvMode: {
     section: "projects",

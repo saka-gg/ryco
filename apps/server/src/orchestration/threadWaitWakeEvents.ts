@@ -55,6 +55,7 @@ const THREAD_WAIT_ROUTES = {
   "thread.settle-deferred": "ignore",
   "thread.hidden": "ignore",
   "thread.unhidden": "ignore",
+  "thread.tags-updated": "ignore",
   // Watch state, which no wait reads; a turn a watch starts arrives as a session-set.
   "thread.pull-request-watch-updated": "ignore",
   "thread.command-watch-updated": "ignore",
@@ -73,6 +74,7 @@ const THREAD_WAIT_ROUTES = {
   "thread.runtime-mode-set": "ignore",
   "thread.interaction-mode-set": "ignore",
   "thread.token-mode-set": "ignore",
+  "thread.tool-overrides-set": "ignore",
   "thread.goal-updated": "ignore",
   "thread.goal-cleared": "ignore",
   "thread.context-handoff-requested": "ignore",

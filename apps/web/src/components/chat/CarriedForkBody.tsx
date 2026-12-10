@@ -12,10 +12,7 @@
 //        on the source, by this user, once the target confirmed the fork.
 
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
-import {
-  captureReviewedSendReadiness,
-  resolveChatsAvailability,
-} from "@ryco/client-runtime/state/composer";
+import { captureReviewedSendReadiness } from "@ryco/client-runtime/state/composer";
 import {
   describeThreadForkFailure,
   isArchivedThreadStub,
@@ -36,7 +33,6 @@ import {
   carriedForkSignature,
   carriedForkSource,
   type CarriedForkTarget,
-  type CarriedForkTargetCandidate,
   listCarriedForkTargets,
   readCarriedForkApi,
   readCarriedForkSource,
@@ -47,7 +43,6 @@ import {
   type EnvironmentId,
   type GitRunStackedActionResult,
   ORCHESTRATION_WS_METHODS,
-  type ServerConfig,
   type ThreadForkKey,
   type ThreadForkResult,
   WS_METHODS,
@@ -56,25 +51,10 @@ import { isChatProject } from "@ryco/shared/projectKind";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { useNavigate } from "@tanstack/react-router";
 import { GitForkIcon } from "lucide-react";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import { useShallow } from "zustand/react/shallow";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { readEnvironmentApi } from "../../environmentApi";
-import { usePrimaryEnvironmentId } from "../../environments/primary";
-import {
-  listEnvironmentConnections,
-  readEnvironmentConnection,
-  subscribeEnvironmentConnections,
-  useSavedEnvironmentRuntimeStore,
-} from "../../environments/runtime";
+import { readEnvironmentConnection } from "../../environments/runtime";
 import { readHostedRpcCapability, useHostedRpcCapability } from "../../hostedHub/capabilities";
 import {
   readEnvironmentServerConfig,
@@ -105,10 +85,7 @@ import {
 import { RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import {
-  readCarriedForkTargetsAccess,
-  subscribeCarriedForkTargetsAccess,
-} from "./carriedForkTargetAccess";
+import { providersOf, useCarriedForkCandidates } from "./carriedForkCandidates";
 import { closeForkThreadDialog, type ForkThreadDialogRequest } from "./forkThreadDialogStore";
 import { errorMessage } from "~/lib/errorMessage";
 
@@ -116,83 +93,6 @@ const CARRIED_FORM_ID = "carried-fork-form";
 
 function mintForkKey(): ThreadForkKey {
   return `fork-${randomUUID().replaceAll("-", "")}`;
-}
-
-let cachedConnections = listEnvironmentConnections();
-function readConnections() {
-  const next = listEnvironmentConnections();
-  if (
-    next.length !== cachedConnections.length ||
-    next.some((connection, index) => connection !== cachedConnections[index])
-  ) {
-    cachedConnections = next;
-  }
-  return cachedConnections;
-}
-
-function providersOf(config: ServerConfig | null): CarriedForkTargetCandidate["providers"] {
-  return (config?.providers ?? []).map((provider) => ({
-    instanceId: provider.instanceId,
-    driver: provider.driver,
-    enabled: provider.enabled,
-    label: provider.displayName ?? provider.instanceId,
-  }));
-}
-
-/** This client's view of the other machines, read from its own stores. */
-function useCarriedForkCandidates(): ReadonlyArray<CarriedForkTargetCandidate> {
-  const connections = useSyncExternalStore(subscribeEnvironmentConnections, readConnections);
-  const environmentIds = useMemo(
-    () => connections.map((connection) => connection.environmentId),
-    [connections],
-  );
-  const subscribeAccess = useCallback(
-    (listener: () => void) => subscribeCarriedForkTargetsAccess(environmentIds, listener),
-    [environmentIds],
-  );
-  const access = useSyncExternalStore(subscribeAccess, () =>
-    readCarriedForkTargetsAccess(environmentIds),
-  );
-  const saved = useSavedEnvironmentRuntimeStore((state) => state.byId);
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const primaryConfig = useEnvironmentServerConfig(primaryEnvironmentId);
-  const projectRecords = useStore(
-    useShallow((state: AppState) =>
-      connections.map(
-        (connection) => selectEnvironmentState(state, connection.environmentId).projectById,
-      ),
-    ),
-  );
-  return useMemo(() => {
-    return connections.map((connection, index): CarriedForkTargetCandidate => {
-      const environmentId = connection.environmentId;
-      const config =
-        environmentId === primaryEnvironmentId
-          ? primaryConfig
-          : (saved[environmentId]?.serverConfig ?? readEnvironmentServerConfig(environmentId));
-      const capabilities = config?.environment.capabilities;
-      return {
-        environmentId,
-        label: connection.knownEnvironment.label,
-        access: access[index] ?? { hosted: true, allowed: false },
-        supported: capabilities?.threadForkCarried === true,
-        chatsAvailable: resolveChatsAvailability(config).available,
-        providers: providersOf(config),
-        projects: Object.values(projectRecords[index] ?? {}).flatMap((project) =>
-          project
-            ? [
-                {
-                  id: project.id,
-                  cwd: project.cwd,
-                  repositoryIdentity: project.repositoryIdentity ?? null,
-                  isChat: isChatProject(project),
-                },
-              ]
-            : [],
-        ),
-      };
-    });
-  }, [access, connections, primaryConfig, primaryEnvironmentId, projectRecords, saved]);
 }
 
 /** The machines a source thread can continue on; empty hides "Another machine". */

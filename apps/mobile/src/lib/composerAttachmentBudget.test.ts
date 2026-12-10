@@ -1,3 +1,4 @@
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@ryco/contracts/orchestration";
 import { describe, expect, it } from "vite-plus/test";
 
 import { attachesInline, composerAttachmentBudgetError } from "./composerAttachmentBudget";
@@ -37,8 +38,13 @@ describe("composerAttachmentBudgetError", () => {
       "non-empty",
     );
     expect(
-      composerAttachmentBudgetError({ ...base, kind: "file", sizeBytes: MB, existingCount: 8 }),
-    ).toContain("up to 8");
+      composerAttachmentBudgetError({
+        ...base,
+        kind: "file",
+        sizeBytes: MB,
+        existingCount: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+      }),
+    ).toContain(`up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS}`);
     expect(
       composerAttachmentBudgetError({
         ...base,

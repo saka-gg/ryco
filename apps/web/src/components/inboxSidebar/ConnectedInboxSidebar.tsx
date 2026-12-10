@@ -102,6 +102,7 @@ export function ConnectedInboxSidebar(
     includeWorkspaceSubmenu: true,
     chat,
     includeMoveToProject: true,
+    includeRegenerateTitle: true,
     ...clipboard,
     appSettingsConfirmThreadDelete,
     appSettingsConfirmThreadArchive,

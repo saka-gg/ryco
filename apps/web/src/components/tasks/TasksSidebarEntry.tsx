@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { memo } from "react";
+import { sidebarMessages } from "@ryco/client-runtime/i18n/messages/sidebar";
 
+import { useTranslation } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { TASKS_ROUTE_PATH } from "~/tasksRoute";
 
@@ -24,11 +26,12 @@ export const TasksSidebarEntry = memo(function TasksSidebarEntry(props: {
   /** The Tasks page is open. */
   readonly current: boolean;
 }) {
+  const t = useTranslation(sidebarMessages);
   const needingYou = useTasksNeedingUserCount();
   return (
     <FoldedTooltip
       folded={props.folded}
-      label="Tasks"
+      destination="tasks"
       badge={needingYou > 0 ? <WaitingBadge>{needingYou}</WaitingBadge> : null}
     >
       <Link
@@ -36,8 +39,8 @@ export const TasksSidebarEntry = memo(function TasksSidebarEntry(props: {
         aria-current={props.current ? "page" : undefined}
         aria-label={
           needingYou > 0
-            ? `Tasks, ${needingYou} ${needingYou === 1 ? "needs" : "need"} you`
-            : "Tasks"
+            ? t("destination.tasksNeedingYou", { count: needingYou })
+            : t("destination.tasks")
         }
         data-testid="sidebar-tasks-link"
         style={destinationStyle(props.index)}

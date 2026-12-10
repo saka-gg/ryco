@@ -31,6 +31,7 @@ import {
   AgentTokenMode,
 } from "./orchestration.ts";
 import { ProviderInstanceId, ProviderDriverKind } from "./providerInstance.ts";
+import { AgentToolOverrides, ProviderSessionAgentTools } from "./agentTools.ts";
 import { ComposerSourceControlContext } from "./sourceControl.ts";
 
 export const PROVIDER_SEND_TURN_MAX_SOURCE_CONTROL_CONTEXTS = 10;
@@ -86,6 +87,11 @@ export const ProviderSessionStartInput = Schema.Struct({
   runtimeMode: RuntimeMode,
   tokenMode: Schema.optionalKey(AgentTokenMode),
   customSystemPrompt: Schema.optional(ProjectCustomSystemPrompt),
+  /**
+   * Ryco's own MCP servers and hidden skills for this session, resolved from settings, the
+   * project and the thread. Secrets stay `Redacted`; never persisted. Absent: none.
+   */
+  agentTools: Schema.optionalKey(ProviderSessionAgentTools),
 });
 type DecodedProviderSessionStartInput = typeof ProviderSessionStartInput.Type;
 /**
@@ -209,9 +215,10 @@ export type ProviderEvent = typeof ProviderEvent.Type;
 
 /**
  * `provider.prewarmSession`: start the provider session a thread's next send would start, ahead
- * of the send (on composer focus or first keystroke). A send adopts it when it asks for the
- * same session; an unused one stops after a short idle period. Starting a session never starts
- * a turn. Clients call it only when the server advertises `providerSessionPrewarm`.
+ * of the send (on composer focus or while the user types). A send adopts it when it asks for the
+ * same session; an unused one stops after a short idle period, which a repeat of the same request
+ * renews. A thread whose session runs (or starts for a turn) is never prewarmed. Starting a
+ * session never starts a turn. Clients call it only when the server advertises `providerSessionPrewarm`.
  */
 export const ProviderSessionPrewarmInput = Schema.Struct({
   threadId: ThreadId,
@@ -221,6 +228,8 @@ export const ProviderSessionPrewarmInput = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
   runtimeMode: Schema.optional(RuntimeMode),
   tokenMode: Schema.optional(AgentTokenMode),
+  /** The draft's tool switches, for a thread not created yet. Ignored for existing threads. */
+  toolOverrides: Schema.optional(AgentToolOverrides),
 });
 export type ProviderSessionPrewarmInput = typeof ProviderSessionPrewarmInput.Type;
 
@@ -233,6 +242,24 @@ export const ProviderSessionPrewarmResult = Schema.Struct({
   reason: Schema.optional(Schema.String),
 });
 export type ProviderSessionPrewarmResult = typeof ProviderSessionPrewarmResult.Type;
+
+/**
+ * `provider.releasePrewarmedSession`: the composer no longer needs the session it prewarmed for
+ * the thread (its draft was cleared, or the user left the thread). The node stops it after a short
+ * grace, in which a send already on its way still adopts it and a new prewarm with the same
+ * settings keeps it. Never touches a session a turn uses. Clients call it only when the server
+ * advertises `providerSessionPrewarmRelease`.
+ */
+export const ProviderSessionPrewarmReleaseInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type ProviderSessionPrewarmReleaseInput = typeof ProviderSessionPrewarmReleaseInput.Type;
+
+export const ProviderSessionPrewarmReleaseResult = Schema.Struct({
+  /** `released`: the thread's prewarmed session stops after the grace. `none`: there was none. */
+  status: Schema.Literals(["released", "none"]),
+});
+export type ProviderSessionPrewarmReleaseResult = typeof ProviderSessionPrewarmReleaseResult.Type;
 
 /**
  * `provider.readProjectCommands`: the skills and slash commands a provider instance offers in

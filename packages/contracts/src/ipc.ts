@@ -103,16 +103,24 @@ import type {
 } from "./rpc.ts";
 import type { ExternalIdentitySummary } from "./hostedIdentity.ts";
 import type { RelayEffectiveRole } from "./relay.ts";
-import type { ThreadForkInput, ThreadForkResult } from "./threadFork.ts";
+import type {
+  ThreadForkCarriedArriveResult,
+  ThreadForkInput,
+  ThreadForkResult,
+} from "./threadFork.ts";
 import type { SecretRequestAnswerInput, SecretRequestAnswerResult } from "./secretRequest.ts";
 import type { UserActionAnswerInput, UserActionAnswerResult } from "./userActionRequest.ts";
-import type { ThreadForkCarriedInput } from "./threadForkCarried.ts";
+import type { ThreadForkCarriedArriveInput, ThreadForkCarriedInput } from "./threadForkCarried.ts";
 import type {
   ThreadLocalServerList,
   ThreadStopLocalServerInput,
   ThreadStopLocalServerResult,
   ThreadSubscribeLocalServersInput,
 } from "./threadLocalServers.ts";
+import type {
+  ThreadTitleRegenerateInput,
+  ThreadTitleRegenerateResult,
+} from "./threadTitleRegeneration.ts";
 import type {
   ComputerUseState,
   ComputerUsePolicy,
@@ -319,6 +327,7 @@ import type {
 } from "./orchestration.ts";
 import type { AuthSessionId, EnvironmentId, ProjectId, ThreadId } from "./baseSchemas.ts";
 import type {
+  DiagnosticsHostResources,
   DiagnosticsSnapshot,
   DiagnosticsSignalProcessInput,
   DiagnosticsSignalProcessResult,
@@ -918,6 +927,30 @@ export type DesktopQuitRunningChatsReport =
       readonly continueThreadsAfterRestart: boolean | null;
     };
 
+/** One forward of another environment's loopback port to this computer's `127.0.0.1`. */
+export interface DesktopPreviewForward {
+  readonly environmentId: string;
+  readonly remotePort: number;
+  readonly localPort: number;
+}
+
+/** A preview tab opened through a forward. */
+export interface DesktopPreviewForwardOpenResult {
+  readonly tab: string;
+  /** The address the tab loads: the same path on `localhost` at the forward's port. */
+  readonly url: string;
+  readonly forward: DesktopPreviewForward;
+}
+
+/**
+ * Mints a fresh preview tunnel URL (`@ryco/shared/previewTunnel`) for one connection, or `null`
+ * when the environment has no route that carries tunnels right now.
+ */
+export type DesktopPreviewTunnelResolver = (request: {
+  readonly environmentId: string;
+  readonly port: number;
+}) => Promise<string | null>;
+
 /** Answers Desktop main's questions before a quit. One per window; the last registration wins. */
 export interface DesktopQuitGuardResponder {
   readonly runningChats: () => DesktopQuitRunningChatsReport;
@@ -974,7 +1007,44 @@ export type DesktopDatabaseCompactionState =
       readonly downtimeMs: number | null;
     };
 
+/**
+ * Apple Speech on this Mac: macOS 26 or later transcribes a finished recording
+ * on the device with SpeechAnalyzer. `locales` are the BCP 47 locales it can
+ * transcribe; the first use of one may download its model.
+ */
+export type DesktopSpeechState =
+  | { readonly available: true; readonly locales: ReadonlyArray<string> }
+  | {
+      readonly available: false;
+      readonly reason: "unsupported-platform" | "unsupported-os" | "helper-missing" | "failed";
+    };
+
+export interface DesktopSpeechTranscribeInput {
+  /** Names the request for `cancel`. */
+  readonly requestId: string;
+  /** 16 kHz mono 16-bit little-endian PCM (`VOICE_PCM_SAMPLE_RATE`). */
+  readonly pcm: Uint8Array;
+  /** One of `DesktopSpeechState.locales`. */
+  readonly locale: string;
+}
+
+export type DesktopSpeechTranscribeResult =
+  | { readonly ok: true; readonly text: string }
+  | {
+      readonly ok: false;
+      readonly code: "unsupported-locale" | "unavailable" | "cancelled" | "too-long" | "failed";
+    };
+
 export interface DesktopBridge {
+  /** Dictation on this Mac with Apple Speech. Absent in desktop builds that predate it. */
+  speech?: {
+    getState(): Promise<DesktopSpeechState>;
+    transcribe(input: DesktopSpeechTranscribeInput): Promise<DesktopSpeechTranscribeResult>;
+    /** Ends a transcription early; it answers `cancelled`. Unknown ids are ignored. */
+    cancel(requestId: string): Promise<void>;
+    /** Opens the system's microphone privacy settings (macOS and Windows). */
+    openMicrophoneSettings(): Promise<void>;
+  };
   saveThreadExport?: (input: DesktopThreadExportInput) => Promise<DesktopThreadExportResult>;
   /**
    * One-click compaction of this app's own database. Absent in desktop builds that predate it.
@@ -1035,6 +1105,29 @@ export interface DesktopBridge {
     discover(cwd?: string): Promise<readonly DiscoveredProjectSite[]>;
     onFocusAddress(listener: (tab: string) => void): () => void;
     onState(listener: (state: ProjectBrowserState) => void): () => void;
+  };
+  /**
+   * Shows another environment's localhost in this computer's own browser tabs, through a port
+   * forward the tab holds (`previewForward/ipc.ts`). Absent on shells without it.
+   */
+  previewForward?: {
+    /**
+     * Forwards the loopback port `url` names from the environment and opens `url` on the
+     * forward's local port: in `tab` when given, else as a new tab of `project`. The forward
+     * stops once no tab holds it. Rejects when the environment refuses the port.
+     */
+    open(input: {
+      environmentId: string;
+      url: string;
+      project: string;
+      tab?: string;
+    }): Promise<DesktopPreviewForwardOpenResult>;
+    list(): Promise<readonly DesktopPreviewForward[]>;
+    /** Stops every forward of the environment and closes what they carry. */
+    stopEnvironment(environmentId: string): Promise<void>;
+    onChange(listener: (forwards: readonly DesktopPreviewForward[]) => void): () => void;
+    /** Answers main's tunnel URL requests from this window. The last registration wins. */
+    registerTunnelResolver(resolver: DesktopPreviewTunnelResolver): () => void;
   };
   computerBeta?: {
     getHistory(input?: ComputerGetAuditHistoryInput): Promise<ComputerGetAuditHistoryResult>;
@@ -1324,6 +1417,13 @@ export interface DesktopBridge {
     position?: { x: number; y: number },
   ) => Promise<T | null>;
   openExternal: (url: string) => Promise<boolean>;
+  /**
+   * Opens `path` in the system file manager (Finder, Explorer, the desktop's file manager) when
+   * it is an absolute path to a folder on this computer. Resolves false and opens nothing for a
+   * file, a missing or a relative path, so the caller can open it as a file instead. Absent in
+   * desktop builds that predate it.
+   */
+  openFolder?: (path: string) => Promise<boolean>;
   onMenuAction: (listener: (action: string) => void) => () => void;
   /**
    * Pastes the clipboard as plain text into the calling window's focused element. The Edit
@@ -1422,6 +1522,10 @@ export interface LocalApi {
     testCliProxyHub?: (
       input: import("./cliProxy.ts").CliProxyTestHubInput,
     ) => Promise<import("./cliProxy.ts").CliProxyTestHubResult>;
+    /** Whether secret references resolve on the node (nodes advertising `secretReferences`). */
+    checkSecretReferences?: (
+      input: import("./secretReference.ts").SecretReferencesCheckInput,
+    ) => Promise<import("./secretReference.ts").SecretReferencesCheckResult>;
     refreshProviders: (input?: {
       readonly instanceId?: ProviderInstanceId;
     }) => Promise<ServerProviderUpdatedPayload>;
@@ -1566,6 +1670,10 @@ export interface EnvironmentApi {
     testCliProxyHub?: (
       input: import("./cliProxy.ts").CliProxyTestHubInput,
     ) => Promise<import("./cliProxy.ts").CliProxyTestHubResult>;
+    /** Whether secret references resolve on the node (nodes advertising `secretReferences`). */
+    checkSecretReferences?: (
+      input: import("./secretReference.ts").SecretReferencesCheckInput,
+    ) => Promise<import("./secretReference.ts").SecretReferencesCheckResult>;
     refreshProviders: (input?: {
       readonly instanceId?: ProviderInstanceId;
     }) => Promise<ServerProviderUpdatedPayload>;
@@ -1622,6 +1730,10 @@ export interface EnvironmentApi {
       input: import("./provider.ts").ProviderSessionPrewarmInput,
     ) => Promise<import("./provider.ts").ProviderSessionPrewarmResult>;
     /** Absent on transports without it; call only when the server advertises the capability. */
+    releasePrewarmedProviderSession?: (
+      input: import("./provider.ts").ProviderSessionPrewarmReleaseInput,
+    ) => Promise<import("./provider.ts").ProviderSessionPrewarmReleaseResult>;
+    /** Absent on transports without it; call only when the server advertises the capability. */
     readProjectProviderCommands?: (
       input: import("./provider.ts").ProviderProjectCommandsInput,
     ) => Promise<import("./server.ts").ProviderProjectCommands>;
@@ -1632,6 +1744,8 @@ export interface EnvironmentApi {
     updateSettings: (patch: ServerSettingsPatch) => Promise<ServerSettings>;
     upsertKeybinding: (input: ServerUpsertKeybindingInput) => Promise<ServerUpsertKeybindingResult>;
     getDiagnosticsSnapshot: () => Promise<DiagnosticsSnapshot>;
+    /** The node's machine load; older nodes reject it as an unknown request. */
+    getHostResources?: () => Promise<DiagnosticsHostResources>;
     getResourceTelemetryHistory?: (
       input: ResourceTelemetryHistoryInput,
     ) => Promise<ResourceTelemetryHistory>;
@@ -1908,11 +2022,21 @@ export interface EnvironmentApi {
     setManualPosition: (input: ThreadsSetManualPositionInput) => Promise<EmptyRpcResult>;
     /** Optional so clients can feature-detect against older environments. */
     fork?: (input: ThreadForkInput) => Promise<ThreadForkResult>;
+    /** A new title from the conversation; only for nodes that advertise `threadTitleRegeneration`. */
+    regenerateTitle?: (input: ThreadTitleRegenerateInput) => Promise<ThreadTitleRegenerateResult>;
     /**
      * Continues a conversation carried from another node here (`threads.forkCarried`). Present
      * when the client can send it; offer it only for nodes that advertise `threadForkCarried`.
      */
     forkCarried?: (input: ThreadForkCarriedInput) => Promise<ThreadForkResult>;
+    /**
+     * Brings the files of a thread moved here with an `arriving` start
+     * (`threads.forkCarriedArrive`). Offer it only for nodes that advertise
+     * `threadForkCarriedArriving`.
+     */
+    forkCarriedArrive?: (
+      input: ThreadForkCarriedArriveInput,
+    ) => Promise<ThreadForkCarriedArriveResult>;
     /**
      * The servers a thread started (`threads.subscribeLocalServers`), current list first. Clients
      * call it only when the node's config advertises `threadLocalServers`; `watchThreadLocalServers`

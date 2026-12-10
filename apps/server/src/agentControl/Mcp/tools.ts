@@ -1,6 +1,7 @@
 import { AgentControlWorkspaces } from "../workspaceLifecycle.ts";
 import { computeAgentControlPlanDigest } from "../planDigest.ts";
 import {
+  AGENT_CONTROL_HANDOFF_ARTIFACTS_MAX,
   AgentControlListWorkspacesInput,
   AgentControlReadWorkspaceInput,
   AgentControlPlanWorkspaceInput,
@@ -129,7 +130,13 @@ import {
   automationDefinitionAfterUpdateInput,
   automationDefinitionFromCreateInput,
 } from "../automationToolInput.ts";
-import { agentControlSettingsPlan, agentControlSettingsSummary } from "../settingsControl.ts";
+import {
+  agentControlSettingsChangeProblem,
+  agentControlSettingsPlan,
+  agentControlSettingsSummary,
+} from "../settingsControl.ts";
+import { readProcessOrLoginShellEnvironment } from "../../agentTools/sessionAgentToolsOnDemand.ts";
+import { environmentReferenceNames } from "@ryco/shared/agentTools";
 import {
   assertSafeAgentControlDeviceUrl,
   resolveAgentControlDeviceArtifact,
@@ -667,7 +674,7 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
               },
               artifacts: {
                 type: "array",
-                maxItems: 8,
+                maxItems: AGENT_CONTROL_HANDOFF_ARTIFACTS_MAX,
                 uniqueItems: true,
                 items: { type: "string", minLength: 3, maxLength: 512 },
                 description:
@@ -825,7 +832,7 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
   {
     name: AGENT_CONTROL_MCP_TOOLS.proposeSettingsChange,
     description:
-      "Change an allowlisted non-secret boolean preference through the durable operation queue. Secrets, provider configuration, network access and Agent Control policy cannot be changed by this tool.",
+      "Change an allowlisted non-secret boolean preference, or add, replace or remove one of Ryco's own MCP servers by naming the environment variables that hold its keys, through the durable operation queue. Secrets, provider configuration, network access and Agent Control policy cannot be changed by this tool.",
     inputSchema: {
       type: "object",
       properties: {
@@ -848,6 +855,98 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
                 value: { type: "boolean" },
               },
               required: ["kind", "value"],
+              additionalProperties: false,
+            },
+            {
+              type: "object",
+              description:
+                "Add, replace or remove (server: null) one of Ryco's own MCP servers, which Ryco adds to every thread's sessions where the provider can take them. Never write a key: environment and header values may only name environment variables, as ${NAME} or \"Bearer ${NAME}\"; the node fills them in from its environment or the user's login shell when a session starts. Always waits for the user's approval. ryco_settings_summary lists the servers and which variables are not set.",
+              properties: {
+                kind: { const: "mcpServer" },
+                name: {
+                  type: "string",
+                  pattern: "^[a-z][a-z0-9_-]*$",
+                  maxLength: 48,
+                  description: "Lowercase; names starting with ryco are reserved.",
+                },
+                server: {
+                  oneOf: [
+                    { type: "null" },
+                    {
+                      type: "object",
+                      properties: {
+                        enabled: {
+                          type: "boolean",
+                          description:
+                            "On for every new thread on this node (default true). With projectId, false keeps it to that project.",
+                        },
+                        transport: {
+                          oneOf: [
+                            {
+                              type: "object",
+                              properties: {
+                                type: { const: "stdio" },
+                                command: { type: "string", minLength: 1 },
+                                args: { type: "array", items: { type: "string" } },
+                                env: {
+                                  type: "array",
+                                  items: {
+                                    type: "object",
+                                    properties: {
+                                      name: { type: "string", minLength: 1 },
+                                      value: {
+                                        type: "string",
+                                        description: "Only ${NAME} references.",
+                                      },
+                                    },
+                                    required: ["name", "value"],
+                                    additionalProperties: false,
+                                  },
+                                },
+                              },
+                              required: ["type", "command"],
+                              additionalProperties: false,
+                            },
+                            {
+                              type: "object",
+                              properties: {
+                                type: { const: "http" },
+                                url: { type: "string", minLength: 1 },
+                                headers: {
+                                  type: "array",
+                                  items: {
+                                    type: "object",
+                                    properties: {
+                                      name: { type: "string", minLength: 1 },
+                                      value: {
+                                        type: "string",
+                                        description:
+                                          "Only ${NAME} references, optionally after a scheme such as Bearer.",
+                                      },
+                                    },
+                                    required: ["name", "value"],
+                                    additionalProperties: false,
+                                  },
+                                },
+                              },
+                              required: ["type", "url"],
+                              additionalProperties: false,
+                            },
+                          ],
+                        },
+                      },
+                      required: ["transport"],
+                      additionalProperties: false,
+                    },
+                  ],
+                },
+                projectId: {
+                  type: "string",
+                  maxLength: 256,
+                  description: "Also switch it on for this project's new threads.",
+                },
+              },
+              required: ["kind", "name", "server"],
               additionalProperties: false,
             },
           ],
@@ -1233,6 +1332,40 @@ export const replayedAgentControlMutation = (
       .pipe(Effect.mapError(() => new ToolFailure("Control request lookup failed.")));
     if (Option.isNone(existing)) return Option.none();
     if (existing.value.planDigest !== computeAgentControlPlanDigest(plan)) {
+      return yield* failTool("Request ID was already used with a different plan.");
+    }
+    return Option.some(
+      Schema.encodeSync(AgentControlMcpMutationResult)({
+        receipt: toAgentControlProposalReceipt(existing.value),
+        replayed: true,
+      }),
+    );
+  });
+
+/**
+ * The caller's earlier request of an id whose plan is built from host reads (which may have moved
+ * since), matched by `belongs` instead of by digest: its receipt, not a new request.
+ */
+export const replayedAgentControlRequest = (
+  proposals: Pick<AgentControlProposalServiceShape, "findByRequest">,
+  session: AgentControlSessionRecord,
+  requestId: Parameters<AgentControlProposalServiceShape["submit"]>[0]["requestId"],
+  belongs: (plan: AgentControlActionPlan) => boolean,
+) =>
+  Effect.gen(function* () {
+    if (proposals.findByRequest === undefined) return Option.none();
+    const existing = yield* proposals
+      .findByRequest(
+        {
+          kind: "provider-session",
+          threadId: session.threadId,
+          providerInstanceId: session.providerInstanceId,
+        },
+        requestId,
+      )
+      .pipe(Effect.mapError(() => new ToolFailure("Control request lookup failed.")));
+    if (Option.isNone(existing)) return Option.none();
+    if (!belongs(existing.value.plan)) {
       return yield* failTool("Request ID was already used with a different plan.");
     }
     return Option.some(
@@ -1645,8 +1778,17 @@ export const makeAgentControlMcpTools = (deps: AgentControlMcpToolDeps): AgentCo
       const settings = yield* deps.getSettings.pipe(
         Effect.mapError(() => new ToolFailure("Settings summary is unavailable.")),
       );
+      const variables = [
+        ...new Set(
+          Object.values(settings.mcpServers).flatMap((server) =>
+            environmentReferenceNames(server.transport),
+          ),
+        ),
+      ];
+      const environment =
+        variables.length === 0 ? {} : yield* readProcessOrLoginShellEnvironment(variables);
       return Schema.encodeSync(AgentControlMcpSettingsSummaryResult)(
-        agentControlSettingsSummary(settings),
+        agentControlSettingsSummary(settings, (name) => environment[name] !== undefined),
       );
     });
 
@@ -1663,6 +1805,8 @@ export const makeAgentControlMcpTools = (deps: AgentControlMcpToolDeps): AgentCo
       const settings = yield* deps.getSettings.pipe(
         Effect.mapError(() => new ToolFailure("Settings proposal creation is unavailable.")),
       );
+      const problem = agentControlSettingsChangeProblem(input.change);
+      if (problem !== undefined) return yield* failTool(problem);
       return yield* submitMutation({
         session,
         authority,

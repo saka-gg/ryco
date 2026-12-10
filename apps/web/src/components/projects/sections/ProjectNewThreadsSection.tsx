@@ -1,4 +1,5 @@
 import { useSettingsDialogStore } from "../../../settingsDialogStore";
+import { ProjectAgentToolsSettings } from "../../settings/AgentToolsSettings";
 import { ProjectPreferenceSettings } from "../../settings/ProjectPreferenceSettings";
 import { SettingsRow } from "../../settings/settingsLayout";
 import { Button } from "../../ui/button";
@@ -8,7 +9,7 @@ import type { ProjectSectionProps } from "./projectSectionTypes";
 
 /**
  * How new threads in this project start: model and effort, local or
- * worktree, branch prefix, setup script. Each field overrides the device
+ * worktree, branch prefix, setup script, Ryco's MCP servers and skills. Each field overrides the device
  * default or follows it.
  */
 export function ProjectNewThreadsSection({ member }: ProjectSectionProps) {
@@ -20,6 +21,7 @@ export function ProjectNewThreadsSection({ member }: ProjectSectionProps) {
     >
       <ProjectNodeSettingsScope environmentId={member.environmentId}>
         <ProjectPreferenceSettings projectId={member.id} projects={projects} />
+        <ProjectAgentToolsSettings projectId={member.id} projects={projects} />
       </ProjectNodeSettingsScope>
       <SettingsRow
         title="Device defaults"

@@ -41,17 +41,25 @@ const CLIENT_SETTING_HOMES = {
   // This app's own rule, for devices too old to keep one (`InboxSettings`).
   sidebarAutoSettleAfterDays: "inbox",
   timestampFormat: "appearance",
+  language: "appearance",
   preferredEditor: "projects",
   gitStatusPollIntervalMs: "source-control",
   sourceControlRefreshMode: "source-control",
   notifyOnTurnCompleteWhenUnfocused: "notifications",
   threadNotificationSound: "notifications",
   threadNotificationToasts: "notifications",
+  dictationSource: "chat",
+  dictationLanguage: "chat",
+  dictationOpenRouterModel: "chat",
+  readAloudVoice: "chat",
+  readAloudRate: "chat",
+  readAloudSkipCode: "chat",
 } as const satisfies Record<keyof ClientSettings, SettingsPageSectionId | null>;
 
 const SERVER_SETTING_HOMES = {
   initialModelSelection: "projects",
   runSetupScript: "projects",
+  worktreeDependencyReuse: "projects",
   projectPreferences: "projects",
   environmentIcon: "device",
   responseStreamingMode: "chat",
@@ -62,10 +70,14 @@ const SERVER_SETTING_HOMES = {
   agentDevicesEnabled: "device",
   deviceOnboardingCompleted: "device",
   deviceHosts: "device",
+  previewPortForwarding: "device",
   continueThreadsAfterRestart: "projects",
   autoResumeLimitedThreads: "usage",
   snoozeLimitedThreads: "usage",
+  handOffLimitedThreads: "usage",
+  newThreadsAvoidLimitedAccounts: "usage",
   promptSuggestions: "chat",
+  threadTitleMaxWords: "chat",
   storageRetention: "data",
   projectStorageRetention: "data",
   lifecycleSuggestions: "data",
@@ -97,6 +109,11 @@ const SERVER_SETTING_HOMES = {
   statisticsOutsideSessions: "usage",
   observability: "diagnostics",
   agentControl: "agent-control",
+  // Ryco's own MCP servers and hidden skills (Settings → MCP servers); project switches also
+  // on each project's page.
+  mcpServers: "plugins",
+  disabledSkills: "plugins",
+  projectAgentTools: "plugins",
   // Bookkeeping for shared device settings, written with the values it describes.
   settingsSharing: null,
 } as const satisfies Record<keyof ServerSettings, SettingsPageSectionId | null>;

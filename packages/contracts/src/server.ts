@@ -439,6 +439,11 @@ export const ServerConfig = Schema.Struct({
   pullRequestWatch: Schema.optionalKey(ServerPullRequestWatchCapability),
   /** Node browser tabs (`@ryco/contracts/node-browser`); absent on older nodes. */
   nodeBrowser: Schema.optionalKey(NodeBrowserCapability),
+  /**
+   * The node serves the preview tunnel (`@ryco/shared/previewTunnel`); absent on older nodes.
+   * Whether it forwards right now is `settings.previewPortForwarding`.
+   */
+  previewTunnel: Schema.optionalKey(Schema.Literal(true)),
   keybindingsConfigPath: TrimmedNonEmptyString,
   keybindings: ResolvedKeybindingsConfig,
   issues: ServerConfigIssues,

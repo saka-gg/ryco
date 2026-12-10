@@ -22,6 +22,10 @@
       "types": "./src/promptLinks.ts",
       "import": "./src/promptLinks.ts"
     },
+    "./hostPressure": {
+      "types": "./src/hostPressure.ts",
+      "import": "./src/hostPressure.ts"
+    },
     "./knownEnvironment": {
       "types": "./src/knownEnvironment.ts",
       "import": "./src/knownEnvironment.ts"
@@ -182,6 +186,14 @@
       "types": "./src/notifications/push/index.ts",
       "import": "./src/notifications/push/index.ts"
     },
+    "./dictation": {
+      "types": "./src/dictation/index.ts",
+      "import": "./src/dictation/index.ts"
+    },
+    "./read-aloud": {
+      "types": "./src/readAloud/index.ts",
+      "import": "./src/readAloud/index.ts"
+    },
     "./usage": {
       "types": "./src/usage/index.ts",
       "import": "./src/usage/index.ts"
@@ -270,6 +282,14 @@
       "types": "./src/state/notes/index.ts",
       "import": "./src/state/notes/index.ts"
     },
+    "./state/issues": {
+      "types": "./src/state/issues/index.ts",
+      "import": "./src/state/issues/index.ts"
+    },
+    "./state/issues/labels": {
+      "types": "./src/state/issues/labels.ts",
+      "import": "./src/state/issues/labels.ts"
+    },
     "./state/tasks": {
       "types": "./src/state/tasks/index.ts",
       "import": "./src/state/tasks/index.ts"
@@ -305,6 +325,10 @@
     "./projectSettings/diskUsage": {
       "types": "./src/projectSettings/diskUsage.ts",
       "import": "./src/projectSettings/diskUsage.ts"
+    },
+    "./projectSettings/organization": {
+      "types": "./src/projectSettings/organization.ts",
+      "import": "./src/projectSettings/organization.ts"
     },
     "./projectSettings/removal": {
       "types": "./src/projectSettings/removal.ts",
@@ -373,6 +397,10 @@
     "./state/threads/carriedFork": {
       "types": "./src/state/threads/carriedFork.ts",
       "import": "./src/state/threads/carriedFork.ts"
+    },
+    "./state/threads/continueElsewhere": {
+      "types": "./src/state/threads/continueElsewhere.ts",
+      "import": "./src/state/threads/continueElsewhere.ts"
     },
     "./state/threads/interThreadMessage": {
       "types": "./src/state/threads/interThreadMessage.ts",
@@ -453,6 +481,10 @@
     "./state/settings/deviceHosts": {
       "types": "./src/state/settings/deviceHosts.ts",
       "import": "./src/state/settings/deviceHosts.ts"
+    },
+    "./state/settings/agentMcpServers": {
+      "types": "./src/state/settings/agentMcpServers.ts",
+      "import": "./src/state/settings/agentMcpServers.ts"
     },
     "./state/settings/mcpServers": {
       "types": "./src/state/settings/mcpServers.ts",
@@ -644,6 +676,26 @@
     "./projectCopy/addProject": {
       "types": "./src/projectCopy/addProject.ts",
       "import": "./src/projectCopy/addProject.ts"
+    },
+    "./i18n": {
+      "types": "./src/i18n/index.ts",
+      "import": "./src/i18n/index.ts"
+    },
+    "./i18n/format": {
+      "types": "./src/i18n/format.ts",
+      "import": "./src/i18n/format.ts"
+    },
+    "./i18n/messages/settings": {
+      "types": "./src/i18n/catalogs/en/settings.ts",
+      "import": "./src/i18n/catalogs/en/settings.ts"
+    },
+    "./i18n/messages/settingsAppearance": {
+      "types": "./src/i18n/catalogs/en/settingsAppearance.ts",
+      "import": "./src/i18n/catalogs/en/settingsAppearance.ts"
+    },
+    "./i18n/messages/sidebar": {
+      "types": "./src/i18n/catalogs/en/sidebar.ts",
+      "import": "./src/i18n/catalogs/en/sidebar.ts"
     }
   },
   "scripts": {

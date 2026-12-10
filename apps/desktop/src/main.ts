@@ -256,6 +256,7 @@ import {
   reduceDesktopUpdateStateOnUpdateAvailable,
 } from "./updateMachine.ts";
 import { resolveDesktopAppBranding } from "./appBranding.ts";
+import { installAppPermissionHandlers } from "./appPermissions.ts";
 import { isAppWindowNavigationAllowed } from "./appWindowNavigation.ts";
 import { createAppMenuActionDispatch, createAppWindowRegistry } from "./appWindows.ts";
 import { bindFirstRevealTrigger, type RevealSubscription } from "./windowReveal.ts";
@@ -778,6 +779,15 @@ function isDesktopBootUrl(rawUrl: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** A desktop document or a page on one of the app's own origins (backend, dev server). */
+function isAppDocumentUrl(url: string): boolean {
+  return isAppWindowNavigationAllowed({
+    url,
+    appUrls: isDevelopment ? [backendHttpUrl, resolveDesktopDevServerUrl()] : [backendHttpUrl],
+    isDesktopDocumentUrl: (candidate) => isDesktopBootUrl(candidate) || isDesktopAppUrl(candidate),
+  });
 }
 
 function isDesktopAppUrl(rawUrl: string): boolean {
@@ -4475,6 +4485,7 @@ function registerIpcHandlers(): void {
     cancelDatabaseCompaction,
     desktopCliCommandEnvironment,
     nightlyHandoffEnvironment,
+    log: logDesktopEvent,
   });
   ipcMain.removeAllListeners(DESKTOP_QUIT_GUARD_IPC.reply);
   ipcMain.on(DESKTOP_QUIT_GUARD_IPC.reply, (event, raw: unknown) => {
@@ -5130,16 +5141,7 @@ function createWindow(): BrowserWindow {
   // Only the app's own documents may hold this window: a foreign page in its top frame would
   // inherit the preload bridge. Links that try anyway open in the user's browser.
   const keepAppWindowOnApp = (event: Electron.Event, url: string) => {
-    if (
-      isAppWindowNavigationAllowed({
-        url,
-        appUrls: isDevelopment ? [backendHttpUrl, resolveDesktopDevServerUrl()] : [backendHttpUrl],
-        isDesktopDocumentUrl: (candidate) =>
-          isDesktopBootUrl(candidate) || isDesktopAppUrl(candidate),
-      })
-    ) {
-      return;
-    }
+    if (isAppDocumentUrl(url)) return;
     event.preventDefault();
     writeDesktopLogHeader("app window navigation to a foreign origin blocked");
     const externalUrl = getSafeExternalUrl(url);
@@ -5446,6 +5448,8 @@ async function startDesktopComputerUse(): Promise<void> {
     registerComputerUseStackIpc = (runtime) => {
       stack.registerComputerUseIpc(runtime, () => mainWindow);
       stack.registerProjectBrowserIpc(runtime.embedded, () => mainWindow);
+      // Other environments' localhost in those tabs, through port forwards the tabs hold.
+      stack.registerPreviewForwardIpc(runtime.embedded, () => mainWindow);
     };
     computerUseRuntime = new stack.DesktopComputerUseRuntime({
       stateDir: STATE_DIR,
@@ -5878,6 +5882,11 @@ app
     configureAppIdentityAfterReady();
     // Before any window: the boot page may load through the ryco:// scheme.
     registerDesktopProtocol();
+    // Before any window: only the app's own top frames may use the microphone (dictation).
+    installAppPermissionHandlers(session.defaultSession, {
+      isAppWindowContents: (contents) => appWindowContents.has(contents),
+      isAppDocumentUrl,
+    });
     void bootstrap().catch((error) => {
       if (isBackendReadinessAborted(error) && isQuitting) {
         return;

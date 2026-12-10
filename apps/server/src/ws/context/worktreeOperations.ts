@@ -9,6 +9,7 @@ import {
   DEFAULT_PROJECT_METADATA_DIR,
   type GitCreateWorktreeForProjectInput,
   type GitManagerServiceError,
+  type WorkItemProviderKind,
   type OrchestrationCommand,
   type OrchestrationDispatchCommandError,
   type OrchestrationProjectShell,
@@ -455,7 +456,7 @@ export const makeWorktreeOperations = (deps: {
       let issueNumber: number | null = null;
       let prTitle: string | null = null;
       let issueTitle: string | null = null;
-      let workItemProvider: "jira" | null = null;
+      let workItemProvider: WorkItemProviderKind | null = null;
       let workItemKey: string | null = null;
       let workItemTitle: string | null = null;
       let workItemState: "open" | "in_progress" | "done" | "closed" | "unknown" | null = null;

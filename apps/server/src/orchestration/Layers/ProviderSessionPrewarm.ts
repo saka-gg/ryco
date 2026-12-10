@@ -16,6 +16,12 @@ import { Cause, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Schema }
 import { AgentControlSessionRegistry } from "../../agentControl/Services/AgentControlSessionRegistry.ts";
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
 import { computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
+import { ProviderSessionHolds } from "../../provider/ProviderSessionHolds.ts";
+import {
+  NO_SESSION_AGENT_TOOLS,
+  sessionAgentToolsForStart,
+} from "../../agentTools/sessionAgentToolsOnDemand.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
 import { ProviderService } from "../../provider/Services/ProviderService.ts";
 import { findThreadSession } from "../../provider/threadSessionLookup.ts";
@@ -33,8 +39,16 @@ import {
 } from "../threadProviderStart.ts";
 
 export interface ProviderSessionPrewarmOptions {
-  /** How long an unclaimed prewarmed session lives (default 2 minutes). */
+  /**
+   * How long an unclaimed prewarmed session lives after its last prewarm request (default
+   * 2 minutes). A repeat of the same request (the composer renews while the user types) restarts it.
+   */
   readonly idleTimeout?: Duration.Input;
+  /**
+   * How long a released session lives (default 3 seconds): a send already on its way when the
+   * user left the thread still adopts it, and coming back with the same settings keeps it.
+   */
+  readonly releaseGrace?: Duration.Input;
   /** Prewarmed sessions per provider instance (default 2). */
   readonly perInstanceLimit?: number;
   /** Prewarmed sessions overall (default 4). */
@@ -56,7 +70,16 @@ interface Entry {
   /** The started session, or undefined when the start failed. */
   readonly session: Deferred.Deferred<ProviderSession | undefined>;
   ready: ProviderSession | undefined;
+  /** The client gave it up (`release`): it lives only for the release grace. */
+  released: boolean;
+  /**
+   * Bumped by every deadline change and by `take`: an expiry sleeper retires the entry only
+   * while its generation is current, so a renewal or release racing an older sleeper is safe.
+   */
+  deadlineGeneration: number;
   expiry: Fiber.Fiber<void> | undefined;
+  /** Ends the reaper hold on the started runtime (set while the pool holds it). */
+  unhold: Effect.Effect<void> | undefined;
 }
 
 const skipped = (reason: string): ProviderSessionPrewarmResult => ({ status: "skipped", reason });
@@ -78,17 +101,32 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
   // Optional: without it a prewarmed session is never set aside for Agent Control.
   const agentControlRegistry = yield* Effect.serviceOption(AgentControlSessionRegistry);
+  // Optional: without it the idle reaper may stop a prewarmed session it finds idle.
+  const sessionHolds = yield* Effect.serviceOption(ProviderSessionHolds);
+  // Optional: without it a prewarmed session gets no MCP servers or skill switches.
+  const serverSettings = yield* Effect.serviceOption(ServerSettingsService);
   const scope = yield* Effect.scope;
   const idleTimeout = Duration.fromInputUnsafe(options?.idleTimeout ?? Duration.minutes(2));
+  const releaseGrace = Duration.fromInputUnsafe(options?.releaseGrace ?? Duration.seconds(3));
   const perInstanceLimit = Math.max(1, options?.perInstanceLimit ?? 2);
   const totalLimit = Math.max(1, options?.totalLimit ?? 4);
   const entries = new Map<ThreadId, Entry>();
 
-  /** Removes `entry` when it is still current; the caller then owns its runtime. */
-  const take = (entry: Entry): boolean => {
-    if (entries.get(entry.threadId) !== entry) return false;
+  /**
+   * Removes `entry` when it is still current; the caller then owns its runtime and must run the
+   * returned cleanup (it ends the expiry sleeper and the reaper hold).
+   */
+  const take = (entry: Entry): Effect.Effect<void> | undefined => {
+    if (entries.get(entry.threadId) !== entry) return undefined;
     entries.delete(entry.threadId);
-    return true;
+    entry.deadlineGeneration += 1;
+    const expiry = entry.expiry;
+    const unhold = entry.unhold;
+    entry.expiry = undefined;
+    entry.unhold = undefined;
+    return (expiry ? Fiber.interrupt(expiry) : Effect.void).pipe(
+      Effect.andThen(unhold ?? Effect.void),
+    );
   };
 
   type StartedSession = ProviderSession & {
@@ -153,21 +191,26 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
 
   const retire = (entry: Entry, reason: string) =>
     Effect.suspend(() => {
-      if (!take(entry)) return Effect.void;
-      const expiry = entry.expiry;
-      entry.expiry = undefined;
-      return (expiry ? Fiber.interrupt(expiry) : Effect.void).pipe(
+      const cleanup = take(entry);
+      if (!cleanup) return Effect.void;
+      return cleanup.pipe(
         Effect.andThen(Deferred.await(entry.session)),
         Effect.flatMap((session) => stopRuntime(session, reason, entry.opensNativeConversation)),
       );
     });
 
-  /** Makes room under the limits by retiring the oldest ready entries; false when none can go. */
+  /**
+   * Makes room under the limits by retiring ready entries, released ones first, then the oldest;
+   * false when none can go.
+   */
   const makeRoom = Effect.fnUntraced(function* (start: ThreadProviderStart) {
     const ready = () =>
       [...entries.values()]
         .filter((entry) => entry.ready !== undefined)
-        .toSorted((left, right) => left.startedAtMs - right.startedAtMs);
+        .toSorted(
+          (left, right) =>
+            Number(right.released) - Number(left.released) || left.startedAtMs - right.startedAtMs,
+        );
     const onInstance = () =>
       [...entries.values()].filter(
         (entry) => entry.start.providerInstanceId === start.providerInstanceId,
@@ -191,6 +234,10 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
   const resolveStart = Effect.fnUntraced(function* (input: ProviderSessionPrewarmInput) {
     const thread = Option.getOrUndefined(yield* snapshots.getThreadShellById(input.threadId));
     if (thread?.archivedAt) return "archived thread";
+    // A turn runs (or its session is starting for it): that turn owns the thread's session.
+    if (thread?.session?.activeTurnId != null || thread?.session?.status === "starting") {
+      return "already-running";
+    }
     if (thread) {
       const live = yield* findThreadSession(providerService, thread.id);
       if (thread.session !== null && thread.session.status !== "stopped" && live) {
@@ -233,6 +280,18 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
     ) {
       return "resume target differs";
     }
+    let agentTools = NO_SESSION_AGENT_TOOLS;
+    if (Option.isSome(serverSettings)) {
+      const settings = yield* serverSettings.value.getSettings.pipe(Effect.option);
+      if (Option.isNone(settings)) return "settings unavailable";
+      agentTools = yield* sessionAgentToolsForStart({
+        settings: settings.value,
+        threadId: input.threadId,
+        projectId,
+        toolOverrides: thread ? thread.toolOverrides : input.toolOverrides,
+        driver: driverKind,
+      });
+    }
     const start: ThreadProviderStart = {
       threadId: input.threadId,
       provider: driverKind,
@@ -243,26 +302,59 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
       tokenMode: input.tokenMode ?? thread?.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
       customSystemPrompt: projectStartSystemPrompt(project),
       computerTurn: computerTurnPlan(input.threadId) !== undefined,
+      agentTools: agentTools.tools,
+      agentToolsKey: agentTools.key,
     };
     return { start, opensNativeConversation: target?.hasResumeCursor !== true };
   });
 
+  /**
+   * (Re)starts the entry's deadline: the idle timeout, or the release grace once released. Only
+   * for a ready entry that is still current; one still starting gets its deadline when it is.
+   */
   const scheduleExpiry = (entry: Entry) =>
-    Effect.sleep(idleTimeout).pipe(
-      Effect.andThen(
-        Effect.suspend(() => {
-          // The expiry retires the entry itself: it must not interrupt its own fiber.
-          entry.expiry = undefined;
-          return retire(entry, "idle");
-        }),
-      ),
-      Effect.forkIn(scope),
-      Effect.tap((fiber) =>
-        Effect.sync(() => {
-          if (entries.get(entry.threadId) === entry) entry.expiry = fiber;
-        }),
-      ),
-    );
+    Effect.suspend(() => {
+      if (entries.get(entry.threadId) !== entry || entry.ready === undefined) return Effect.void;
+      entry.deadlineGeneration += 1;
+      const generation = entry.deadlineGeneration;
+      const previous = entry.expiry;
+      entry.expiry = undefined;
+      const reason = entry.released ? "released" : "idle";
+      return (previous ? Fiber.interrupt(previous) : Effect.void).pipe(
+        Effect.andThen(
+          Effect.sleep(entry.released ? releaseGrace : idleTimeout).pipe(
+            Effect.andThen(
+              Effect.suspend(() => {
+                // Renewed, released or taken since: a newer deadline (or the owner) decides.
+                if (entry.deadlineGeneration !== generation) return Effect.void;
+                // The expiry retires the entry itself: it must not interrupt its own fiber.
+                entry.expiry = undefined;
+                return retire(entry, reason);
+              }),
+            ),
+            Effect.forkIn(scope),
+          ),
+        ),
+        Effect.tap((fiber) =>
+          Effect.sync(() => {
+            if (entry.deadlineGeneration === generation) entry.expiry = fiber;
+          }),
+        ),
+        Effect.asVoid,
+      );
+    });
+
+  /** Keeps the idle reaper off the runtime while the pool owns it. */
+  const holdRuntime = (entry: Entry, session: ProviderSession) =>
+    Effect.gen(function* () {
+      if (Option.isNone(sessionHolds) || session.runtimeSessionId === undefined) return;
+      const unhold = yield* sessionHolds.value.hold({
+        threadId: entry.threadId,
+        runtimeSessionId: session.runtimeSessionId,
+      });
+      if (entries.get(entry.threadId) === entry) entry.unhold = unhold;
+      else yield* unhold;
+    });
 
   const prewarm: ProviderSessionPrewarmShape["prewarm"] = (input) =>
     Effect.gen(function* () {
@@ -272,7 +364,12 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
       const { start } = resolved;
       const key = threadProviderStartKey(start);
       const existing = entries.get(input.threadId);
-      if (existing?.key === key) return { status: "pending" } as const;
+      if (existing?.key === key) {
+        // The composer asks again while the user types: the session is still wanted.
+        existing.released = false;
+        yield* scheduleExpiry(existing);
+        return { status: "pending" } as const;
+      }
       // The cursor `resolveStart` saw may be the one the entry being replaced persisted; retiring
       // that entry drops it, so the replacement opens a new conversation just the same.
       const opensNativeConversation =
@@ -287,31 +384,39 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
         opensNativeConversation,
         session: yield* Deferred.make<ProviderSession | undefined>(),
         ready: undefined,
+        released: false,
+        deadlineGeneration: 0,
         expiry: undefined,
+        unhold: undefined,
       };
       entries.set(input.threadId, entry);
-      yield* providerService.startSession(input.threadId, threadProviderStartInput(start)).pipe(
-        Effect.exit,
-        Effect.flatMap((exit) =>
-          Effect.gen(function* () {
-            if (Exit.isFailure(exit)) {
-              take(entry);
-              yield* Effect.logDebug("provider.session.prewarm.start-failed", {
-                threadId: input.threadId,
-                cause: Cause.pretty(exit.cause),
-              });
-              yield* Deferred.succeed(entry.session, undefined);
-              return;
-            }
-            entry.ready = exit.value;
-            yield* Deferred.succeed(entry.session, exit.value);
-            // Retired or claimed while it started: whoever took it owns the runtime now.
-            if (entries.get(entry.threadId) === entry) yield* scheduleExpiry(entry);
-          }),
-        ),
-        Effect.onInterrupt(() => Deferred.succeed(entry.session, undefined)),
-        Effect.forkIn(scope),
-      );
+      yield* providerService
+        .startSession(input.threadId, threadProviderStartInput(start), { speculative: true })
+        .pipe(
+          Effect.exit,
+          Effect.flatMap((exit) =>
+            Effect.gen(function* () {
+              if (Exit.isFailure(exit)) {
+                yield* take(entry) ?? Effect.void;
+                yield* Effect.logDebug("provider.session.prewarm.start-failed", {
+                  threadId: input.threadId,
+                  cause: Cause.pretty(exit.cause),
+                });
+                yield* Deferred.succeed(entry.session, undefined);
+                return;
+              }
+              entry.ready = exit.value;
+              // Retired or claimed while it started: whoever took it owns the runtime now.
+              if (entries.get(entry.threadId) === entry) {
+                yield* holdRuntime(entry, exit.value);
+                yield* scheduleExpiry(entry);
+              }
+              yield* Deferred.succeed(entry.session, exit.value);
+            }),
+          ),
+          Effect.onInterrupt(() => Deferred.succeed(entry.session, undefined)),
+          Effect.forkIn(scope),
+        );
       yield* Effect.logDebug("provider.session.prewarm.started", {
         threadId: input.threadId,
         providerInstanceId: start.providerInstanceId,
@@ -331,10 +436,9 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
   const claim: ProviderSessionPrewarmShape["claim"] = (start) =>
     Effect.gen(function* () {
       const entry = entries.get(start.threadId);
-      if (!entry || !take(entry)) return undefined;
-      const expiry = entry.expiry;
-      entry.expiry = undefined;
-      if (expiry) yield* Fiber.interrupt(expiry);
+      const cleanup = entry ? take(entry) : undefined;
+      if (!entry || !cleanup) return undefined;
+      yield* cleanup;
       // From here the turn start owns the runtime: a cancelled claim must not leave it running.
       const session = yield* Deferred.await(entry.session).pipe(
         Effect.onInterrupt(() =>
@@ -382,7 +486,40 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
       ),
     );
 
-  return { prewarm, claim } satisfies ProviderSessionPrewarmShape;
+  const release: ProviderSessionPrewarmShape["release"] = (input) =>
+    Effect.gen(function* () {
+      const entry = entries.get(input.threadId);
+      if (!entry) return { status: "none" } as const;
+      if (!entry.released) {
+        entry.released = true;
+        yield* scheduleExpiry(entry);
+        yield* Effect.logDebug("provider.session.prewarm.released", {
+          threadId: input.threadId,
+          ready: entry.ready !== undefined,
+        });
+      }
+      return { status: "released" } as const;
+    });
+
+  // A shutdown stops every runtime (the adapters do), but a cursor a prewarm persisted for a
+  // conversation the provider never kept would make the first send after the restart try to
+  // resume it: drop those, bounded so a slow store never holds the shutdown.
+  yield* Effect.addFinalizer(() =>
+    Effect.forEach(
+      [...entries.values()],
+      (entry) => {
+        const session = entry.ready;
+        const cleanup = take(entry);
+        if (cleanup === undefined) return Effect.void;
+        return entry.opensNativeConversation && isStarted(session)
+          ? cleanup.pipe(Effect.andThen(discardNativeConversation(session, "shutdown")))
+          : cleanup;
+      },
+      { concurrency: "unbounded", discard: true },
+    ).pipe(Effect.timeoutOption(Duration.seconds(2)), Effect.asVoid),
+  );
+
+  return { prewarm, claim, release } satisfies ProviderSessionPrewarmShape;
 });
 
 export const makeProviderSessionPrewarmLayer = (options?: ProviderSessionPrewarmOptions) =>

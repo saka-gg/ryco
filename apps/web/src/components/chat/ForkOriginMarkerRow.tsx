@@ -11,7 +11,10 @@ import {
   FORK_ORIGIN_COPY,
   forkOriginCheckoutLine,
   forkOriginHeadline,
+  forkOriginIsMove,
+  forkOriginLead,
   forkOriginProviderLine,
+  forkOriginSourceLink,
   type ForkOriginTimelineEntry,
 } from "@ryco/client-runtime/state/session";
 import type { EnvironmentId } from "@ryco/contracts";
@@ -27,18 +30,21 @@ export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
   readonly environmentId: EnvironmentId;
 }) {
   const { marker, environmentId } = props;
+  // A thread moved from another machine links to its original there.
+  const link = useMemo(() => forkOriginSourceLink(marker, environmentId), [environmentId, marker]);
   const sourceRef = useMemo(
-    () => scopeThreadRef(environmentId, marker.sourceThreadId),
-    [environmentId, marker.sourceThreadId],
+    () => scopeThreadRef(link.environmentId, link.threadId),
+    [link.environmentId, link.threadId],
   );
   // Unknown until the machine's shell snapshot arrives: never call a source
   // missing just because this client has not heard of it yet (shared rule).
-  const source = useStore(
+  const availability = useStore(
     useMemo(
       () => (state: AppState) => selectThreadAvailabilityByRef(state, sourceRef),
       [sourceRef],
     ),
   );
+  const source = availability === "missing" && !link.reportsMissing ? "unknown" : availability;
   const router = useRouter({ warn: false });
   const openSource = () => {
     if (!router) return;
@@ -46,7 +52,7 @@ export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
     void router.navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(sourceRef),
-      search: { messageId: marker.sourceMessageId },
+      search: link.messageId ? { messageId: link.messageId } : {},
     });
   };
   const title = `“${marker.sourceTitle}”`;
@@ -71,12 +77,19 @@ export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
         <span className="h-px min-w-2 flex-1 bg-border/60" aria-hidden />
         <span className="inline-flex min-w-0 max-w-[calc(100%_-_2.5rem)] items-center gap-1.5 text-[11px] leading-4 text-muted-foreground/75">
           <GitForkIcon className="size-3.5 shrink-0" aria-hidden />
-          <span className="shrink-0 font-medium">{FORK_ORIGIN_COPY.forkedFrom}</span>
+          <span className="min-w-0 shrink truncate font-medium">
+            {forkOriginLead(marker)}
+            {forkOriginIsMove(marker) ? ":" : ""}
+          </span>
           {source === "available" && router ? (
             <button
               type="button"
               onClick={openSource}
-              aria-label={`Open ${title} at the reply this fork starts from`}
+              aria-label={
+                link.messageId
+                  ? `Open ${title} at the reply this fork starts from`
+                  : `Open ${title}`
+              }
               className="min-w-0 truncate rounded-sm font-medium text-foreground/80 underline decoration-border underline-offset-2 outline-none transition-colors hover:text-foreground hover:decoration-foreground/40 focus-visible:ring-1 focus-visible:ring-ring/60"
               data-fork-origin-source-link
             >

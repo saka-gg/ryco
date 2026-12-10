@@ -1,7 +1,9 @@
 import { AGENT_CONTROL_WS_METHODS, type EnvironmentId, WS_METHODS } from "@ryco/contracts";
+import { sidebarMessages } from "@ryco/client-runtime/i18n/messages/sidebar";
 import { Link, useLocation } from "@tanstack/react-router";
 import {
   CalendarClockIcon,
+  CircleDotIcon,
   FoldersIcon,
   GitPullRequestIcon,
   ListTodoIcon,
@@ -11,8 +13,10 @@ import { type CSSProperties, memo, type ReactElement, type ReactNode, useEffect 
 
 import { useCommandPaletteStore } from "../../commandPaletteStore";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
+import { useTranslation } from "../../i18n";
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
 import { cn } from "../../lib/utils";
+import { ISSUES_ROUTE_PATH } from "../../issuesRoute";
 import { PROJECTS_ROUTE_PATH } from "../../projectsRoute";
 import { PULL_REQUESTS_ROUTE_PATH } from "../../pullRequestsRoute";
 import { TASKS_ROUTE_PATH } from "../../tasksRoute";
@@ -58,7 +62,7 @@ export interface SidebarPrimaryActionsProps {
  * opens the palette, the one place for everything else. "+" starts a thread in
  * the project you last worked in. "Automations" opens the schedules dialog,
  * with a badge for runs waiting for approval on any connected device; "Tasks"
- * (with a badge for tasks whose chat needs you), "Pull requests" and "Projects"
+ * (with a badge for tasks whose chat needs you), "Issues", "Pull requests" and "Projects"
  * open their pages.
  *
  * While a list is scrolled, all of it folds into one toolbar row
@@ -67,6 +71,7 @@ export interface SidebarPrimaryActionsProps {
 export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
   props: SidebarPrimaryActionsProps,
 ) {
+  const t = useTranslation(sidebarMessages);
   const pathname = useLocation({ select: (location) => location.pathname });
   const phone = usePresentationTier() === "phone";
   // hosted-capability: routed node
@@ -86,6 +91,8 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
   const projectsCapability = useHostedRpcCapability(WS_METHODS.projectsList, null, {
     requireSnapshot: true,
   });
+  // hosted-capability: routed node
+  const issuesCapability = useHostedRpcCapability(WS_METHODS.issuesList, null);
   const tasks = useTasksEnvironment();
   const folded = useSidebarFoldStore((store) => store.folded);
   const setFoldEnabled = useSidebarFoldStore((store) => store.setEnabled);
@@ -95,9 +102,12 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
   const showAutomations = automationsCapability.allowed && !phone;
   // The frozen phone tier has no Tasks page (AGENTS.md).
   const showTasks = tasksAvailable(tasks) && !phone;
+  // Issues start and link chats through Tasks, so they show together (and not on phone either).
+  const showIssues = showTasks && issuesCapability.allowed;
   // Destinations stack (or, folded, line up) in this order; each takes the next slot.
   const tasksIndex = Number(showAutomations);
-  const pullRequestsIndex = tasksIndex + Number(showTasks);
+  const issuesIndex = tasksIndex + Number(showTasks);
+  const pullRequestsIndex = issuesIndex + Number(showIssues);
   const projectsIndex = pullRequestsIndex + Number(pullRequestsCapability.allowed);
   const destinationCount = projectsIndex + Number(projectsCapability.allowed);
 
@@ -140,7 +150,7 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
           render={
             <button
               type="button"
-              aria-label="New thread"
+              aria-label={t("newThread.label")}
               disabled={props.newThreadDisabled}
               onClick={props.onNewThread}
               onPointerEnter={preloadDraftRoute}
@@ -153,7 +163,7 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
           <PlusIcon className="size-3.5" />
         </TooltipTrigger>
         <TooltipPopup side="bottom" className="flex items-center gap-1.5">
-          {props.newThreadDisabled ? "Add a project first" : "New thread"}
+          {t(props.newThreadDisabled ? "newThread.needsProject" : "newThread.label")}
           {!props.newThreadDisabled && props.newThreadShortcutLabel ? (
             <Kbd className="h-4 min-w-0 rounded-sm px-1 text-[10px]">
               {props.newThreadShortcutLabel}
@@ -169,8 +179,24 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
           current={pathname === TASKS_ROUTE_PATH}
         />
       ) : null}
+      {showIssues ? (
+        <FoldedTooltip folded={folded} destination="issues">
+          <Link
+            to={ISSUES_ROUTE_PATH}
+            aria-current={pathname === ISSUES_ROUTE_PATH ? "page" : undefined}
+            data-testid="sidebar-issues-link"
+            style={destinationStyle(issuesIndex)}
+            className={cn(
+              DESTINATION_CLASS_NAME,
+              pathname === ISSUES_ROUTE_PATH
+                ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                : "text-muted-foreground/70",
+            )}
+          />
+        </FoldedTooltip>
+      ) : null}
       {pullRequestsCapability.allowed ? (
-        <FoldedTooltip folded={folded} label="Pull requests">
+        <FoldedTooltip folded={folded} destination="pull-requests">
           <Link
             to={PULL_REQUESTS_ROUTE_PATH}
             aria-current={pathname === PULL_REQUESTS_ROUTE_PATH ? "page" : undefined}
@@ -186,7 +212,7 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
         </FoldedTooltip>
       ) : null}
       {projectsCapability.allowed ? (
-        <FoldedTooltip folded={folded} label="Projects">
+        <FoldedTooltip folded={folded} destination="projects">
           <Link
             to={PROJECTS_ROUTE_PATH}
             aria-current={pathname === PROJECTS_ROUTE_PATH ? "page" : undefined}
@@ -209,36 +235,41 @@ export function destinationStyle(index: number): CSSProperties {
   return { "--sidebar-fold-index": index } as CSSProperties;
 }
 
-const DESTINATION_ICONS = {
-  Tasks: ListTodoIcon,
-  "Pull requests": GitPullRequestIcon,
-  Projects: FoldersIcon,
+const DESTINATIONS = {
+  tasks: { icon: ListTodoIcon, labelKey: "destination.tasks" },
+  issues: { icon: CircleDotIcon, labelKey: "destination.issues" },
+  "pull-requests": { icon: GitPullRequestIcon, labelKey: "destination.pullRequests" },
+  projects: { icon: FoldersIcon, labelKey: "destination.projects" },
 } as const;
 
 /** A destination row; once folded it is an icon whose name moves to a tooltip. */
 export function FoldedTooltip(props: {
   readonly folded: boolean;
-  readonly label: keyof typeof DESTINATION_ICONS;
+  readonly destination: keyof typeof DESTINATIONS;
   /** Shown after the label (and, folded, on the icon), like the Automations badge. */
   readonly badge?: ReactNode;
   readonly children: ReactElement;
 }) {
-  const Icon = DESTINATION_ICONS[props.label];
+  const t = useTranslation(sidebarMessages);
+  const { icon: Icon, labelKey } = DESTINATIONS[props.destination];
+  const label = t(labelKey);
   return (
     <Tooltip disabled={!props.folded}>
       <TooltipTrigger render={props.children}>
         <Icon className="size-3.5 shrink-0" />
-        <span className="sidebar-fold-label min-w-0 flex-1">{props.label}</span>
+        <span className="sidebar-fold-label min-w-0 flex-1">{label}</span>
         {props.badge}
       </TooltipTrigger>
-      <TooltipPopup side="bottom">{props.label}</TooltipPopup>
+      <TooltipPopup side="bottom">{label}</TooltipPopup>
     </Tooltip>
   );
 }
 
 /** The Automations dialog's entry, with the waiting-run badge. */
 function AutomationsEntry(props: { readonly folded: boolean; readonly index: number }) {
+  const t = useTranslation(sidebarMessages);
   const waiting = useWaitingAutomationRuns();
+  const label = t("destination.automations");
   return (
     <Tooltip disabled={!props.folded}>
       <TooltipTrigger
@@ -246,7 +277,7 @@ function AutomationsEntry(props: { readonly folded: boolean; readonly index: num
           <button
             type="button"
             data-testid="sidebar-automations-button"
-            aria-label={`Automations${waiting ? `, ${waiting} ${waiting === 1 ? "run" : "runs"} waiting for approval` : ""}`}
+            aria-label={waiting ? t("destination.automationsWaiting", { count: waiting }) : label}
             onClick={(event) => openAutomationsDialog({ origin: event.currentTarget })}
             onPointerEnter={preloadAutomationsDialog}
             onFocus={preloadAutomationsDialog}
@@ -256,10 +287,10 @@ function AutomationsEntry(props: { readonly folded: boolean; readonly index: num
         }
       >
         <CalendarClockIcon className="size-3.5 shrink-0" />
-        <span className="sidebar-fold-label min-w-0 flex-1">Automations</span>
+        <span className="sidebar-fold-label min-w-0 flex-1">{label}</span>
         {waiting ? <WaitingBadge>{waiting}</WaitingBadge> : null}
       </TooltipTrigger>
-      <TooltipPopup side="bottom">Automations</TooltipPopup>
+      <TooltipPopup side="bottom">{label}</TooltipPopup>
     </Tooltip>
   );
 }

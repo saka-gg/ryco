@@ -12,7 +12,7 @@ import type {
   WorktreeId,
 } from "@ryco/contracts";
 import { CONTEXT_HANDOFF_SCHEMA_VERSION, ContextHandoffStatus, MessageId } from "@ryco/contracts";
-import { FORKED_THREAD_RELATIONSHIP } from "@ryco/shared/threadFork";
+import { FORKED_THREAD_RELATIONSHIP, threadFilesArriving } from "@ryco/shared/threadFork";
 import { Effect, Option, Schema } from "effect";
 
 import {
@@ -436,6 +436,34 @@ export const isBranchPreconditionFailure = (error: unknown): boolean =>
   Schema.is(OrchestrationCommandInvariantError)(error) &&
   error.failedPrecondition === "expectedBranch";
 
+/**
+ * Fails a `thread.meta.update` whose `expectedTitle` no longer holds: the thread was renamed
+ * since the caller read it. A thread that already has the new title passes.
+ */
+export function requireTitlePrecondition(input: {
+  readonly command: Extract<OrchestrationCommand, { type: "thread.meta.update" }>;
+  readonly subject: string;
+  /** The title the thread has now. */
+  readonly current: string;
+}): Effect.Effect<void, OrchestrationCommandInvariantError> {
+  const { expectedTitle, title } = input.command;
+  if (expectedTitle === undefined || input.current === expectedTitle || input.current === title) {
+    return Effect.void;
+  }
+  return Effect.fail(
+    new OrchestrationCommandInvariantError({
+      commandType: input.command.type,
+      detail: `${input.subject} was renamed since the update read its title.`,
+      failedPrecondition: "expectedTitle",
+    }),
+  );
+}
+
+/** Whether a dispatch failed only because its `expectedTitle` lost a race to a rename. */
+export const isTitlePreconditionFailure = (error: unknown): boolean =>
+  Schema.is(OrchestrationCommandInvariantError)(error) &&
+  error.failedPrecondition === "expectedTitle";
+
 /** Why a conversation of a deleted workspace cannot continue. */
 export const deletedWorkspaceTurnBlocker = (
   worktree: Pick<OrchestrationWorktreeShell, "title" | "branch">,
@@ -593,7 +621,8 @@ export const isThreadPristine = (
 
 /**
  * Why new work cannot start in this thread. A removed checkout is never replaced by
- * the project root: resuming requires recreating the checkout or another workspace.
+ * the project root: resuming requires recreating the checkout or another workspace. A moved
+ * thread whose files are still arriving waits for them (`threadFilesArriving`).
  */
 export function threadLifecycleTurnBlocker(
   readModel: OrchestrationReadModel,
@@ -602,6 +631,11 @@ export function threadLifecycleTurnBlocker(
   if (isThreadTrashed(thread))
     return "This conversation is in Trash. Restore it before continuing.";
   if (!isThreadLive(thread)) return "This conversation was deleted.";
+  // A moved thread published before its files: it works in no checkout until they are here.
+  const arriving = threadFilesArriving(thread.activities);
+  if (arriving !== null) {
+    return `This thread's files are still arriving from ${arriving.machineLabel}. You can send once they are here.`;
+  }
   const worktree = findThreadWorktree(readModel, thread);
   // Only while the thread still targets that checkout: explicitly choosing another
   // workspace (or the project root) is how a user resumes elsewhere.

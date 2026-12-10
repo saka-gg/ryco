@@ -8,6 +8,7 @@ import { AppText as Text } from "../../components/AppText";
 import { useIsOptimisticUserMessage } from "../../state/optimisticUserMessages";
 import { ContextHandoffMarkerRow } from "./ContextHandoffMarkerRow";
 import { ForkOriginRow } from "./ForkOriginRow";
+import { ModelSwitchRow } from "./ModelSwitchRow";
 import { ProposedPlanCard, type ProposedPlanCardActions } from "./ProposedPlanCard";
 import type { TurnHtmlRender } from "./threadActivityFold";
 import { ThreadMessage } from "./ThreadMessage";
@@ -83,6 +84,9 @@ export function TimelineRow(props: {
   }
   if (entry.kind === "context-handoff") {
     return <ContextHandoffMarkerRow marker={entry.marker} />;
+  }
+  if (entry.kind === "model-switch") {
+    return <ModelSwitchRow environmentId={props.environmentId} marker={entry.marker} />;
   }
   if (entry.kind === "user-input-exchange") {
     return <UserInputExchangeRow exchange={entry.exchange} />;

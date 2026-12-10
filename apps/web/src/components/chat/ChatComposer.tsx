@@ -76,6 +76,7 @@ import {
   shouldBlurComposerOnSubmit,
 } from "./ComposerSendPipeline";
 import { ComposerFooter } from "./ComposerFooter";
+import { ComposerToolsMenu } from "./ComposerToolsMenu";
 import type { ContextWindowAccount } from "./ContextWindowMeter";
 import {
   type ComposerImageAttachment,
@@ -119,7 +120,7 @@ import { ComposerPromptShell } from "./ComposerPromptShell";
 import { readPromptSuggestionKey } from "./promptSuggestionKey";
 import { usePromptSuggestion } from "./usePromptSuggestion";
 import { ComposerTaskChip } from "../tasks/ComposerTaskChip";
-import { describeRunningFollowUp, resolveComposerEnter } from "./composerFollowUp";
+import { describeRunningFollowUp, modEnterSends, resolveComposerEnter } from "./composerFollowUp";
 import { useSendShortcut } from "./useSendShortcut";
 import { LazyPhoneThreadDock } from "../shell/phone/lazyPhoneThreadSurfaces";
 import { usePhoneThreadSurfaceReady } from "../shell/phone/usePhoneThreadSurfaceReady";
@@ -182,10 +183,22 @@ import {
   syncTerminalContextsByIds,
   terminalContextIdListsEqual,
 } from "./ChatComposer.helpers";
-import type { ChatComposerHandle, ChatComposerProps } from "./ChatComposer.types";
+import type {
+  ChatComposerHandle,
+  ChatComposerProps,
+  ComposerSendOptions,
+} from "./ChatComposer.types";
+import { usePerfMark } from "../../perf/tabSwitchInstrumentation";
 import { useSetPromptFromTraits } from "./useSetPromptFromTraits";
+import { ComposerDictationControl } from "./ComposerDictationControl";
+import { useComposerDictation } from "../../speech/useComposerDictation";
 
-export type { ChatComposerHandle, ChatComposerProps, ComposerIntent } from "./ChatComposer.types";
+export type {
+  ChatComposerHandle,
+  ChatComposerProps,
+  ComposerIntent,
+  ComposerSendOptions,
+} from "./ChatComposer.types";
 
 // --------------------------------------------------------------------------
 // Component
@@ -193,6 +206,7 @@ export type { ChatComposerHandle, ChatComposerProps, ComposerIntent } from "./Ch
 
 export const ChatComposer = memo(
   forwardRef<ChatComposerHandle, ChatComposerProps>(function ChatComposer(props, ref) {
+    usePerfMark("ChatComposer");
     const {
       onComposerIntent,
       composerDraftTarget,
@@ -540,6 +554,18 @@ export const ChatComposer = memo(
         createModelSelection(selectedInstanceId, selectedModel, selectedModelOptionsForDispatch),
       [selectedInstanceId, selectedModel, selectedModelOptionsForDispatch],
     );
+    // A different model or option for the next send: what was warmed for the old one is stale.
+    // By value, so a re-created but equal selection says nothing.
+    const selectedModelSelectionKey = useMemo(
+      () => JSON.stringify(selectedModelSelection),
+      [selectedModelSelection],
+    );
+    const announcedModelSelectionKeyRef = useRef(selectedModelSelectionKey);
+    useEffect(() => {
+      if (announcedModelSelectionKeyRef.current === selectedModelSelectionKey) return;
+      announcedModelSelectionKeyRef.current = selectedModelSelectionKey;
+      onComposerIntent?.("settings");
+    }, [onComposerIntent, selectedModelSelectionKey]);
     // A started chat's model, effort and speed follow the selection its node stores, live.
     const liveThreadModelSelectionSupported = useEnvironmentServerConfigSelector(
       environmentId,
@@ -747,6 +773,7 @@ export const ChatComposer = memo(
       >(),
     );
     const stashCommandHandlerRef = useRef<() => void>(() => {});
+    const sendAndNextThreadHandlerRef = useRef<() => boolean>(() => false);
 
     const releaseStashSnapshot = useCallback((id: string) => {
       const snapshot = stashSnapshotsRef.current.get(id);
@@ -1418,7 +1445,11 @@ export const ChatComposer = memo(
           );
           return;
         }
-        if (promptRef.current.length === 0 && nextPrompt.length > 0) onComposerIntent?.("type");
+        if (nextPrompt.length > 0) {
+          onComposerIntent?.(promptRef.current.length === 0 ? "type" : "edit");
+        } else if (promptRef.current.length > 0) {
+          onComposerIntent?.("clear");
+        }
         promptRef.current = nextPrompt;
         setPrompt(nextPrompt);
         // Any edit ends prompt recall, even one undone by hand: the text then equals the
@@ -1532,6 +1563,37 @@ export const ChatComposer = memo(
         trigger: detectComposerTrigger(snapshot.value, snapshot.expandedCursor),
       };
     }, [readComposerSnapshot]);
+
+    // ------------------------------------------------------------------
+    // Dictation: speech lands at the caret through the same replacement path as menus
+    // ------------------------------------------------------------------
+    const applyDictationDraft = useCallback(
+      (draft: { readonly text: string; readonly cursor: number }) => {
+        if (
+          !applyPromptReplacement(0, promptRef.current.length, draft.text, {
+            focusEditorAfterReplace: false,
+          })
+        ) {
+          return;
+        }
+        const nextCursor = collapseExpandedComposerCursor(draft.text, draft.cursor);
+        setComposerCursor(nextCursor);
+        setComposerTrigger(detectComposerTrigger(draft.text, draft.cursor));
+        window.requestAnimationFrame(() => {
+          paneFocusedRef.current && composerEditorRef.current?.focusAt(nextCursor);
+        });
+      },
+      [applyPromptReplacement, paneFocusedRef, promptRef],
+    );
+    const readDictationDraft = useCallback(() => {
+      const snapshot = readComposerSnapshot();
+      return { text: snapshot.value, start: snapshot.expandedCursor, end: snapshot.expandedCursor };
+    }, [readComposerSnapshot]);
+    const dictation = useComposerDictation({
+      environmentId,
+      readDraft: readDictationDraft,
+      writeDraft: applyDictationDraft,
+    });
 
     // ------------------------------------------------------------------
     // Callbacks: source-control context picker
@@ -1745,7 +1807,7 @@ export const ChatComposer = memo(
     );
 
     const submitComposer = useCallback(
-      (event?: { preventDefault: () => void }, options?: { readonly invertFollowUp?: boolean }) => {
+      (event?: { preventDefault: () => void }, options?: ComposerSendOptions) => {
         onSend(event, options);
         if (shouldBlurMobileComposerOnSubmit()) {
           blurMobileComposerAfterSend();
@@ -1866,6 +1928,25 @@ export const ChatComposer = memo(
       }
       return false;
     };
+
+    // `composer.sendAndNextThread`: in an idle thread the node already has, send, then open the
+    // next thread of the sidebar's list. Returns false to leave the key to the composer, where it
+    // keeps its own meaning: while a turn runs (Mod+Enter queues or steers), in a draft, with a
+    // menu open, and in the frozen phone tier.
+    const sendAndNextThread = (): boolean => {
+      if (isMobileViewport || phase === "running" || routeKind !== "server" || !isServerThread) {
+        return false;
+      }
+      if (composerMenuOpenRef.current || resolveActiveComposerTrigger().trigger !== null) {
+        return false;
+      }
+      submitComposer(undefined, { advanceToNextThread: true });
+      return true;
+    };
+    // The window shortcut listener below calls the latest committed handler.
+    useLayoutEffect(() => {
+      sendAndNextThreadHandlerRef.current = sendAndNextThread;
+    });
 
     // Slash input never steers, so it never redirects either.
     const promptIsSlashCommand = prompt.trimStart().startsWith("/");
@@ -2533,8 +2614,17 @@ export const ChatComposer = memo(
             terminalOpen,
             modelPickerOpen: isComposerModelPickerOpen,
             composerFocus: isComposerFocused,
+            modEnterSends: modEnterSends(composerSendShortcut),
           },
         });
+        // Captured at the window, so it runs before the editor's own Enter handling, which gets
+        // the key whenever this declines it.
+        if (command === "composer.sendAndNextThread") {
+          if (!isComposerTarget || !sendAndNextThreadHandlerRef.current()) return;
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (command !== "composer.stash") return;
         event.preventDefault();
         event.stopPropagation();
@@ -2542,7 +2632,13 @@ export const ChatComposer = memo(
       };
       window.addEventListener("keydown", handler, true);
       return () => window.removeEventListener("keydown", handler, true);
-    }, [isComposerFocused, isComposerModelPickerOpen, keybindings, terminalOpen]);
+    }, [
+      composerSendShortcut,
+      isComposerFocused,
+      isComposerModelPickerOpen,
+      keybindings,
+      terminalOpen,
+    ]);
 
     useEffect(() => {
       setIsStashPickerOpen(false);
@@ -2754,6 +2850,35 @@ export const ChatComposer = memo(
       !isDragOverComposer &&
       threadMentionDrop.verdict === null &&
       workspaceFileDrop.verdict === null;
+
+    // Memoized: the footer is, and a fresh element would re-render it on every keystroke.
+    const toolsMenuThreadId = isServerThread ? activeThreadId : null;
+    const toolsMenuDraftTarget = isServerThread ? null : composerDraftTarget;
+    const toolsMenuDisabledReason = mutationUnavailableReason ?? traitsMutationCapability.reason;
+    const composerToolsMenu = useMemo(
+      () => (
+        <ComposerToolsMenu
+          environmentId={environmentId}
+          threadId={toolsMenuThreadId}
+          draftTarget={toolsMenuDraftTarget}
+          driver={selectedProvider}
+          running={phase === "running"}
+          disabled={!traitsMutationCapability.allowed}
+          disabledReason={toolsMenuDisabledReason}
+          compact={isComposerFooterCompact}
+        />
+      ),
+      [
+        environmentId,
+        toolsMenuThreadId,
+        toolsMenuDraftTarget,
+        selectedProvider,
+        phase,
+        traitsMutationCapability.allowed,
+        toolsMenuDisabledReason,
+        isComposerFooterCompact,
+      ],
+    );
 
     // Render
     // ------------------------------------------------------------------
@@ -3111,6 +3236,10 @@ export const ChatComposer = memo(
                 carries the only action set. */}
             {isComposerCollapsedMobile ? null : isComposerApprovalLocked ? null : (
               <ComposerFooter
+                dictationControl={
+                  // The web phone tier is frozen; the phone app has its own dictation.
+                  isMobileViewport ? null : <ComposerDictationControl dictation={dictation} />
+                }
                 isFooterCompact={isComposerFooterCompact}
                 isPrimaryActionsCompact={isComposerPrimaryActionsCompact}
                 isMobileViewport={isMobileViewport}
@@ -3153,6 +3282,7 @@ export const ChatComposer = memo(
                 providerTraitsMenuContent={providerTraitsMenuContent}
                 providerExtraTraitsMenuContent={providerExtraTraitsMenuContent}
                 providerTraitsChips={providerTraitsChips}
+                toolsMenu={composerToolsMenu}
                 providerModelTuning={providerModelTuning}
                 providerModelTuningSummary={providerModelTuningSummary}
                 onInteractionModeChange={handleInteractionModeChange}
@@ -3170,6 +3300,7 @@ export const ChatComposer = memo(
                     : undefined
                 }
                 contextWindowAccount={contextWindowAccount}
+                contextWindowEnvironmentId={environmentId}
                 claudeCacheObservation={claudeCacheObservation}
                 compactNow={compactNow}
                 pendingAction={pendingPrimaryAction}

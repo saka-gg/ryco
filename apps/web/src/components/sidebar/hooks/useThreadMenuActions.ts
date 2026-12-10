@@ -44,9 +44,21 @@ import { isChatProject } from "@ryco/shared/projectKind";
 import { threadProjectMoveBlockerMessage } from "@ryco/shared/threadMove";
 import { readEnvironmentServerConfig } from "../../../hooks/useChatsAvailability";
 import { renameThread } from "../../../threadMutations";
+import {
+  canRegenerateThreadTitle,
+  isThreadTitleRegenerating,
+  regenerateThreadTitle,
+} from "../../../threadTitleRegeneration";
+import { environmentSupportsThreadTags, openThreadTagEditor } from "../../../threadTags";
+import { getPresentationTier } from "../../../lib/presentationTier";
 import { buildWorkspaceLocation, runWorkspaceLifecycleAction } from "../../../workspaceLifecycle";
 import {
+  continueElsewhereSourceSupported,
+  openContinueElsewhereDialog,
+} from "../../chat/continueElsewhereDialogStore";
+import {
   buildThreadMenuInventory,
+  CONTINUE_ELSEWHERE_ACTION_ID,
   moveToProjectTargetOf,
   type ThreadMenuActionId,
   type ThreadMenuActionItem,
@@ -94,6 +106,11 @@ export function useThreadMenuActions(params: {
    */
   includeMoveToProject?: boolean;
   /**
+   * Offer "Regenerate title" on nodes that can (the project sidebar, chats and the Inbox). The
+   * frozen phone tier leaves it out.
+   */
+  includeRegenerateTitle?: boolean;
+  /**
    * "No project" chat rows: folder actions and chat menu extensions replace the
    * project/workspace items for threads this resolves to a chat.
    */
@@ -124,6 +141,7 @@ export function useThreadMenuActions(params: {
     openProjectSettings,
     includeWorkspaceSubmenu = false,
     includeMoveToProject = false,
+    includeRegenerateTitle = false,
     chat,
   } = params;
   const [renamingThreadKey, setRenamingThreadKey] = useState<string | null>(null);
@@ -290,6 +308,20 @@ export function useThreadMenuActions(params: {
     [readMoveContext],
   );
 
+  /** "Continue on another computer…": offered where the thread's machine can send a move. */
+  const continueElsewhereMenu = useCallback(
+    (thread: SidebarThreadSummary) => {
+      const { source } = readMoveContext(thread);
+      if (isChatProject(source)) return null;
+      if (!continueElsewhereSourceSupported(readEnvironmentServerConfig(thread.environmentId))) {
+        return null;
+      }
+      const blocker = threadSummaryMoveBlocker(thread);
+      return { blockedReason: blocker === null ? null : threadProjectMoveBlockerMessage(blocker) };
+    },
+    [readMoveContext],
+  );
+
   const moveThreadToProject = useCallback(
     async (threadRef: ScopedThreadRef, actionId: ThreadMenuActionId): Promise<boolean> => {
       const target = moveToProjectTargetOf(actionId);
@@ -370,17 +402,21 @@ export function useThreadMenuActions(params: {
       const panes = useChatPanesStore.getState();
       const chatSubject = chat?.resolveSubject(thread) ?? null;
       const moveToProject = includeMoveToProject && !draftId ? moveToProjectMenu(thread) : null;
+      const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+      const regenerateTitle =
+        includeRegenerateTitle && !draftId && canRegenerateThreadTitle(thread.environmentId)
+          ? { pending: isThreadTitleRegenerating(threadRef) }
+          : null;
+      const continueElsewhere =
+        includeMoveToProject && !draftId ? continueElsewhereMenu(thread) : null;
       return buildThreadMenuInventory({
         thread,
         isDraft: Boolean(draftId),
         isPinned: useUiStateStore.getState().pinnedThreadKeys[threadKey] === true,
-        splitAvailable: Boolean(
-          availablePaneSplit(
-            panes.root,
-            panes.activeRef,
-            scopeThreadRef(thread.environmentId, thread.id),
-          ),
-        ),
+        // The frozen phone tier gains nothing new (AGENTS.md).
+        offerTags:
+          getPresentationTier() !== "phone" && environmentSupportsThreadTags(thread.environmentId),
+        splitAvailable: Boolean(availablePaneSplit(panes.root, panes.activeRef, threadRef)),
         projectActions: openProjectSettings
           ? {
               memberProject: memberProjectByScopedKey.has(
@@ -402,11 +438,15 @@ export function useThreadMenuActions(params: {
               }
             : null,
         moveToProject,
+        regenerateTitle,
+        continueElsewhere,
       });
     },
     [
       chat,
+      continueElsewhereMenu,
       includeMoveToProject,
+      includeRegenerateTitle,
       includeWorkspaceSubmenu,
       memberProjectByScopedKey,
       moveToProjectMenu,
@@ -464,6 +504,10 @@ export function useThreadMenuActions(params: {
 
       if (await performChatMenuAction(thread, actionId)) return;
       if (await moveThreadToProject(threadRef, actionId)) return;
+      if (actionId === CONTINUE_ELSEWHERE_ACTION_ID) {
+        openContinueElsewhereDialog(threadRef);
+        return;
+      }
       if (actionId === "project-settings") {
         if (threadProject)
           openProjectSettings?.(scopeProjectRef(thread.environmentId, thread.projectId));
@@ -482,6 +526,16 @@ export function useThreadMenuActions(params: {
 
       if (actionId === "rename") {
         startThreadRename(threadKey, thread.title);
+        return;
+      }
+
+      if (actionId === "regenerate-title") {
+        await regenerateThreadTitle(threadRef);
+        return;
+      }
+
+      if (actionId === "tags") {
+        openThreadTagEditor(threadRef);
         return;
       }
 

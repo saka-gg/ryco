@@ -49,3 +49,64 @@ export function resolveBrowserMode(input: BrowserModeInput): {
   }
   return { mode: nodeTabs ? "node" : "iframe", choice: false };
 }
+
+/**
+ * Where a page on one of the node's own ports (a thread's dev server) opens: in the Browser
+ * panel's tab kind whose `localhost` is the node, else outside Ryco.
+ *
+ * - `node`: the node's tabs, whose `localhost` is always the node.
+ * - `native`: the desktop app's own tabs, only for its own backend.
+ * - `frame`: the panel's frame, only when this client's `localhost` is the node's.
+ * - `external`: the system browser. For a remote node that only reaches the port when it is
+ *   forwarded, so the caller says so.
+ */
+export type NodePortPageTarget = "node" | "native" | "frame" | "external";
+
+export function resolveNodePortPageTarget(input: {
+  /** The panel's browser for the environment, resolved with `side: "node"`. */
+  readonly mode: BrowserMode;
+  /** The workspace can show its Browser panel (a project, off the phone tier). */
+  readonly panel: boolean;
+  readonly ownBackend: boolean;
+  /** This client's `localhost` is the node's: it reaches the node over loopback. */
+  readonly nodeIsThisComputer: boolean;
+}): NodePortPageTarget {
+  if (!input.panel) return "external";
+  switch (input.mode) {
+    case "node":
+      return "node";
+    case "native":
+      return input.ownBackend ? "native" : "external";
+    case "iframe":
+      return input.nodeIsThisComputer ? "frame" : "external";
+  }
+}
+
+/**
+ * Whether the desktop app's own tabs show a remote environment's localhost (`forward`), through
+ * port forwards it opens on the node's preview tunnel (`@ryco/shared/previewTunnel`):
+ * - `null`: nothing to decide. No desktop forwarding, or the environment is the desktop's own
+ *   backend, whose localhost is this computer's anyway.
+ * - `unsupported`: the node predates the tunnel, or the connection cannot carry it (a Hub
+ *   relay carries RPC only). Localhost in these tabs is this computer's.
+ * - `off`: the node's owner turned forwarding off (`previewPortForwarding`).
+ */
+export type PreviewForwarding = "forward" | "off" | "unsupported";
+
+export interface PreviewForwardingInput {
+  /** The desktop shell can forward ports (`desktopBridge.previewForward`). */
+  readonly desktopForwarding: boolean;
+  readonly ownBackend: boolean;
+  /** The node serves the tunnel (`ServerConfig.previewTunnel`). */
+  readonly nodeTunnel: boolean;
+  /** The node's `previewPortForwarding`. */
+  readonly nodeAllows: boolean;
+  /** The connection mints tunnel URLs (`WsRpcClient.previewTunnel`): a direct one. */
+  readonly directConnection: boolean;
+}
+
+export function resolvePreviewForwarding(input: PreviewForwardingInput): PreviewForwarding | null {
+  if (!input.desktopForwarding || input.ownBackend) return null;
+  if (!input.nodeTunnel || !input.directConnection) return "unsupported";
+  return input.nodeAllows ? "forward" : "off";
+}

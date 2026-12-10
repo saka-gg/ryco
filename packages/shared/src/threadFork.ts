@@ -14,7 +14,10 @@ import {
   ContextHandoffActivityPayload,
 } from "@ryco/contracts/orchestration";
 import {
+  THREAD_FILES_ARRIVED_ACTIVITY_KIND,
+  THREAD_FILES_ARRIVING_ACTIVITY_KIND,
   THREAD_FORKED_ACTIVITY_KIND,
+  ThreadFilesArrivingActivityPayload,
   ThreadForkedActivityPayload,
 } from "@ryco/contracts/thread-fork";
 import * as Schema from "effect/Schema";
@@ -81,6 +84,40 @@ const THREAD_FORKED_ACTIVITY_ID_SUFFIX = ":forked";
 /** Id of the single `thread.forked` provenance activity. Not an inherited item. */
 export function threadForkedActivityId(forkThreadId: ThreadId | string): string {
   return `${forkThreadId}${THREAD_FORKED_ACTIVITY_ID_SUFFIX}`;
+}
+
+/**
+ * Id of a moved thread's `thread.files-arriving` or `thread.files-arrived` activity: recorded
+ * once each, under its inherited history's prefix, so no checkpoint revert ever removes one and
+ * blocks the thread again.
+ */
+export function threadFilesActivityId(
+  threadId: ThreadId | string,
+  which: "arriving" | "arrived",
+): string {
+  return `${inheritedItemIdPrefix(threadId)}files-${which}`;
+}
+
+const decodeFilesArriving = Schema.decodeUnknownOption(ThreadFilesArrivingActivityPayload);
+
+/**
+ * Where a moved thread's files are still coming from, or null once they arrived (or for any
+ * other thread). Such a thread runs no turn: the decider refuses one and clients block sending.
+ */
+export function threadFilesArriving(
+  activities: Iterable<{ readonly kind: string; readonly payload: unknown }>,
+): { readonly machineLabel: string } | null {
+  let arriving: { readonly machineLabel: string } | null = null;
+  for (const activity of activities) {
+    if (activity.kind === THREAD_FILES_ARRIVED_ACTIVITY_KIND) return null;
+    if (activity.kind === THREAD_FILES_ARRIVING_ACTIVITY_KIND) {
+      const payload = decodeFilesArriving(activity.payload);
+      arriving = {
+        machineLabel: payload._tag === "Some" ? payload.value.machineLabel : "another computer",
+      };
+    }
+  }
+  return arriving;
 }
 
 /**

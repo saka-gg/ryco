@@ -1,10 +1,12 @@
 "use client";
 
+import { pickableProjectGroups } from "@ryco/client-runtime/projectSettings/organization";
 import { useAppKeybindings } from "../appKeybindings";
 
 import { usePresentationTier } from "../hooks/usePresentationTier";
 import { useSettingsPageTarget } from "../hooks/useSettingsPageTarget";
 import { useThreadExportAction } from "../hooks/useThreadExportAction";
+import { useGuestShareAction } from "../hooks/useGuestShareAction";
 import { usePromptLinkPaletteItems } from "./promptLinks/usePromptLinkPaletteItems";
 
 import { DeviceIcon } from "./DeviceIcon";
@@ -34,6 +36,7 @@ import {
   ArchiveIcon,
   ArrowDownIcon,
   ArrowLeftIcon,
+  ArrowRightLeftIcon,
   ArrowUpIcon,
   BarChart3Icon,
   CalendarClockIcon,
@@ -224,6 +227,11 @@ import { openSessionImportDialog } from "./sessionImport/sessionImportDialogStor
 import { openWhatsNewDialog } from "./whatsNew/whatsNewDialogStore";
 import { APP_BASE_NAME, APP_VERSION } from "../branding";
 import { openPromoteChatDialog, useCanPromoteChat } from "./chat/promoteChatDialogStore";
+import {
+  continueElsewhereSourceSupported,
+  openContinueElsewhereDialog,
+} from "./chat/continueElsewhereDialogStore";
+import { readEnvironmentServerConfig } from "../hooks/useChatsAvailability";
 import { getPresentationTier } from "../lib/presentationTier";
 import { buildProjectsPageLocation } from "../projectsRoute";
 import { buildPullRequestsPageLocation } from "../pullRequestsRoute";
@@ -394,8 +402,12 @@ function OpenCommandPaletteDialog() {
     handleNewThread,
   } = useHandleNewThread();
   const projects = useStore(useShallow(selectProjectsAcrossEnvironments));
-  // Project lists never offer chats; "No project" entries stand in for them.
-  const pickerProjects = useMemo(() => excludeChatProjects(projects), [projects]);
+  // Project lists never offer chats; "No project" entries stand in for them. Archived
+  // projects leave them too, and pinned ones lead.
+  const pickerProjects = useMemo(
+    () => pickableProjectGroups(excludeChatProjects(projects), (project) => [project]),
+    [projects],
+  );
   // Archived threads may be stubs: they still name message-search results
   // (title, project), while thread actions list only unarchived threads.
   const threads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
@@ -743,7 +755,8 @@ function OpenCommandPaletteDialog() {
 
   // One entry per checkout (a project on one environment), labelled like the
   // pages' checkout switchers (environment only when checkouts share a name).
-  const { snapshots: logicalProjects } = useLogicalProjectSnapshots();
+  // Archived projects stay here, last, so their pages (and Unarchive) remain reachable.
+  const { rankedSnapshots: logicalProjects } = useLogicalProjectSnapshots();
   const checkoutOptions = useMemo(
     () => buildProjectCheckoutOptions(logicalProjects),
     [logicalProjects],
@@ -868,6 +881,14 @@ function OpenCommandPaletteDialog() {
         }
       : null;
   }, [activeThread, projects]);
+  // "Continue on another computer…" for the active thread: offered where its machine can send a
+  // move, as in the thread's menu. The dialog says why a thread can't go yet (a running turn…).
+  const continueElsewhereThreadRef =
+    activeThread &&
+    activeChatPromotion === null &&
+    continueElsewhereSourceSupported(readEnvironmentServerConfig(activeThread.environmentId))
+      ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+      : null;
   const canPromoteActiveChat = useCanPromoteChat(
     activeChatPromotion?.projectRef.environmentId ?? null,
   );
@@ -1322,14 +1343,16 @@ function OpenCommandPaletteDialog() {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [openIntent]);
 
-  const exportAction = useThreadExportAction(
-    activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
-  );
+  const activeThreadRef = activeThread
+    ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+    : null;
+  const exportAction = useThreadExportAction(activeThreadRef);
+  const guestShareAction = useGuestShareAction(activeThreadRef);
   const appearanceItems = useAppearancePaletteItems();
   const promptLinkItems = usePromptLinkPaletteItems();
   const presentationTier = usePresentationTier();
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> =
-    presentationTier === "phone" ? [] : [exportAction, ...promptLinkItems];
+    presentationTier === "phone" ? [] : [exportAction, guestShareAction, ...promptLinkItems];
 
   actionItems.push(
     {
@@ -1425,6 +1448,26 @@ function OpenCommandPaletteDialog() {
   });
   if (currentThreadActions) {
     actionItems.push(...currentThreadActions.items);
+  }
+  if (continueElsewhereThreadRef) {
+    actionItems.push({
+      kind: "action",
+      value: "action:continue-elsewhere",
+      searchTerms: [
+        "continue on another computer",
+        "move",
+        "machine",
+        "computer",
+        "device",
+        "handoff",
+        "transfer",
+      ],
+      title: "Continue on another computer…",
+      icon: <ArrowRightLeftIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openContinueElsewhereDialog(continueElsewhereThreadRef);
+      },
+    });
   }
 
   if (chatTarget) {
@@ -1640,6 +1683,26 @@ function OpenCommandPaletteDialog() {
           // The page's path, not buildTasksPageLocation: that module would become
           // a chunk of its own, shared with the sidebar.
           await navigate({ to: "/tasks", search: {} });
+        },
+      });
+      // Issues start and link chats through Tasks, so the page is offered with them.
+      actionItems.push({
+        kind: "action",
+        value: "action:issues",
+        searchTerms: [
+          "issues",
+          "issue tracker",
+          "linear",
+          "jira",
+          "github issues",
+          "gitlab issues",
+          "bugs",
+        ],
+        title: "Open issues",
+        icon: <CircleDotIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          setOpen(false);
+          await navigate({ to: "/issues", search: {} });
         },
       });
     }

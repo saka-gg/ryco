@@ -2,6 +2,7 @@ import type {
   ApprovalRequestId,
   ChatAttachmentHandoff,
   ChatHtmlRenderMetadata,
+  ChatMcpAppMetadata,
   EnvironmentId,
   ModelSelection,
   OrchestrationCheckpointStatus,
@@ -23,6 +24,7 @@ import type {
   ProviderInteractionMode,
   RuntimeMode,
   AgentTokenMode,
+  AgentToolOverrides,
   StatusBucket,
   ThreadSettlementOverride,
   WorktreeCheckoutRemovalReason,
@@ -34,6 +36,7 @@ import type {
   ThreadUsageLimit,
   ThreadPullRequestWatchShell,
   ThreadFollowUpQueueShell,
+  WorkItemProviderKind,
 } from "@ryco/contracts";
 import { DEFAULT_AGENT_TOKEN_MODE as CONTRACT_DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
 
@@ -79,6 +82,8 @@ export interface ChatFileAttachment {
   height?: number;
   /** Present when this `text/html` file is an agent HTML render shown inline in the thread. */
   htmlRender?: ChatHtmlRenderMetadata;
+  /** Present when this file is an MCP app snapshot shown inline in the thread. */
+  mcpApp?: ChatMcpAppMetadata;
   /** Present when this is an artifact handed over from another thread. */
   handoff?: ChatAttachmentHandoff;
 }
@@ -112,6 +117,8 @@ export interface ChatMessage {
   attachments?: ChatAttachment[];
   turnId?: TurnId | null;
   dispatchMode?: TurnDispatchMode;
+  /** `OrchestrationMessage.modelSelection`: the selection a user message's turn was sent with. */
+  modelSelection?: ModelSelection;
   createdAt: string;
   completedAt?: string | undefined;
   streaming: boolean;
@@ -163,6 +170,10 @@ export interface Project {
   customSystemPrompt?: string | null;
   customAvatarContentHash?: string | null;
   preferredRemoteName?: string | null;
+  /** Pinned since; absent or null when not pinned (and from older servers). */
+  pinnedAt?: string | null | undefined;
+  /** Archived since; absent or null when not archived (and from older servers). */
+  archivedAt?: string | null | undefined;
   createdAt?: string | undefined;
   updatedAt?: string | undefined;
   scripts: ProjectScript[];
@@ -178,6 +189,8 @@ export interface Thread {
   runtimeMode: RuntimeMode;
   interactionMode: ProviderInteractionMode;
   tokenMode?: AgentTokenMode;
+  /** MCP servers and skills this thread switches on or off; absent inherits (and on older servers). */
+  toolOverrides?: AgentToolOverrides;
   session: ThreadSession | null;
   messages: ChatMessage[];
   proposedPlans: ProposedPlan[];
@@ -194,6 +207,8 @@ export interface Thread {
   hiddenAt?: string | null | undefined;
   /** Settled while working: the node settles it when the work ends. Absent from older servers. */
   settleWhenIdleAt?: string | null | undefined;
+  /** The thread's tags; absent while it has none, and from older servers. */
+  tags?: ReadonlyArray<string>;
   /** Provider usage limit that stopped the thread; absent on older servers. */
   usageLimit?: ThreadUsageLimit | null | undefined;
   updatedAt?: string | undefined;
@@ -221,6 +236,8 @@ export interface ThreadShell {
   runtimeMode: RuntimeMode;
   interactionMode: ProviderInteractionMode;
   tokenMode?: AgentTokenMode;
+  /** MCP servers and skills this thread switches on or off; absent inherits (and on older servers). */
+  toolOverrides?: AgentToolOverrides;
   error: string | null;
   createdAt: string;
   archivedAt: string | null;
@@ -234,6 +251,8 @@ export interface ThreadShell {
   hiddenAt?: string | null | undefined;
   /** Settled while working: the node settles it when the work ends. Absent from older servers. */
   settleWhenIdleAt?: string | null | undefined;
+  /** The thread's tags; absent while it has none, and from older servers. */
+  tags?: ReadonlyArray<string>;
   /** Provider usage limit that stopped the thread; absent on older servers. */
   usageLimit?: ThreadUsageLimit | null | undefined;
   updatedAt?: string | undefined;
@@ -342,6 +361,8 @@ export interface SidebarThreadSummary {
   hiddenAt?: string | null | undefined;
   /** Settled while working: the node settles it when the work ends. Absent from older servers. */
   settleWhenIdleAt?: string | null | undefined;
+  /** The thread's tags; absent while it has none, and from older servers. */
+  tags?: ReadonlyArray<string>;
   /** Provider usage limit that stopped the thread; absent on older servers. */
   usageLimit?: ThreadUsageLimit | null | undefined;
   updatedAt?: string | undefined;
@@ -402,7 +423,7 @@ export interface SidebarWorktreeSummary {
    */
   prTerminalAt?: string | null | undefined;
   issueState: "open" | "closed" | null;
-  workItemProvider: "jira" | null;
+  workItemProvider: WorkItemProviderKind | null;
   workItemKey: string | null;
   workItemTitle: string | null;
   workItemState: "open" | "in_progress" | "done" | "closed" | "unknown" | null;

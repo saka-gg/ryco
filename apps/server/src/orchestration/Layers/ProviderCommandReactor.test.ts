@@ -4,6 +4,7 @@ import {
   type ProviderSessionPrewarmOptions,
 } from "./ProviderSessionPrewarm.ts";
 import { ProviderSessionPrewarm } from "../Services/ProviderSessionPrewarm.ts";
+import * as ProviderSessionHolds from "../../provider/ProviderSessionHolds.ts";
 import {
   type HistoryRecoveryTrigger,
   ProviderRuntimeIngestionService,
@@ -34,6 +35,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
+  type ThreadTitleMaxWords,
 } from "@ryco/contracts";
 import { createModelSelection } from "@ryco/shared/model";
 import {
@@ -264,6 +266,7 @@ describe("ProviderCommandReactor", () => {
 
   async function createHarness(input?: {
     readonly getSession?: ProviderServiceShape["getSession"];
+    readonly threadTitleMaxWords?: ThreadTitleMaxWords;
     readonly worktreeBranchPrefix?: string;
     readonly worktreeBranchChangeTypes?: boolean;
     readonly projectWorktreeBranchPrefix?: string;
@@ -299,6 +302,7 @@ describe("ProviderCommandReactor", () => {
       readonly call: number;
     }) => Effect.Effect<void, ProviderServiceError> | undefined;
     readonly listRuntimeActivity?: ProviderServiceShape["listRuntimeActivity"];
+    readonly forgetRuntimeActivity?: ProviderServiceShape["forgetRuntimeActivity"];
     /** Additional threads created in project-1 next to thread-1. */
     readonly extraThreadIds?: ReadonlyArray<string>;
     readonly reactorOptions?: ProviderCommandReactorOptions;
@@ -610,6 +614,9 @@ describe("ProviderCommandReactor", () => {
       },
       rollbackConversation: () => unsupported(),
       ...(input?.listRuntimeActivity ? { listRuntimeActivity: input.listRuntimeActivity } : {}),
+      ...(input?.forgetRuntimeActivity
+        ? { forgetRuntimeActivity: input.forgetRuntimeActivity }
+        : {}),
       get streamEvents() {
         return Stream.fromPubSub(runtimeEventPubSub);
       },
@@ -708,7 +715,9 @@ describe("ProviderCommandReactor", () => {
         })
       : Layer.empty;
     const prewarmLayer = input?.prewarm
-      ? makeProviderSessionPrewarmLayer(input.prewarm)
+      ? makeProviderSessionPrewarmLayer(input.prewarm).pipe(
+          Layer.provideMerge(ProviderSessionHolds.layer),
+        )
       : Layer.empty;
     const runtimeIngestionLayer = input?.reconcileThread
       ? Layer.succeed(ProviderRuntimeIngestionService, {
@@ -770,6 +779,9 @@ describe("ProviderCommandReactor", () => {
       Layer.provideMerge(
         ServerSettingsService.layerTest({
           worktreeBranchPrefix: input?.worktreeBranchPrefix ?? "ryco",
+          ...(input?.threadTitleMaxWords !== undefined
+            ? { threadTitleMaxWords: input.threadTitleMaxWords }
+            : {}),
           ...(input?.worktreeBranchChangeTypes !== undefined
             ? { worktreeBranchChangeTypes: input.worktreeBranchChangeTypes }
             : {}),
@@ -923,6 +935,9 @@ describe("ProviderCommandReactor", () => {
       sessionModelSelections,
       prewarm: Option.getOrUndefined(
         await runtime.runPromise(Effect.serviceOption(ProviderSessionPrewarm)),
+      ),
+      sessionHolds: Option.getOrUndefined(
+        await runtime.runPromise(Effect.serviceOption(ProviderSessionHolds.ProviderSessionHolds)),
       ),
     };
   }
@@ -2037,6 +2052,7 @@ describe("ProviderCommandReactor", () => {
     await waitFor(() => harness.generateThreadTitle.mock.calls.length === 1);
     expect(harness.generateThreadTitle.mock.calls[0]?.[0]).toMatchObject({
       message: "Please investigate reconnect failures after restarting the session.",
+      maxWords: 6,
     });
 
     await waitFor(async () => {
@@ -2050,6 +2066,40 @@ describe("ProviderCommandReactor", () => {
     const thread = readModel.threads.find((entry) => entry.id === ThreadId.make("thread-1"));
     expect(thread?.title).toBe("Generated title");
     expect(attempts).toBe(2);
+  });
+
+  it("asks for a first-turn title of at most the configured number of words", async () => {
+    const harness = await createHarness({ threadTitleMaxWords: 4 });
+    harness.generateThreadTitle.mockReturnValue(Effect.succeed({ title: "Reconnect failures" }));
+    const seededTitle = "Investigate reconnect failures";
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "thread.meta.update",
+        commandId: CommandId.make("cmd-thread-title-seed-words"),
+        threadId: ThreadId.make("thread-1"),
+        title: seededTitle,
+      }),
+    );
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "thread.turn.start",
+        commandId: CommandId.make("cmd-turn-start-title-words"),
+        threadId: ThreadId.make("thread-1"),
+        message: {
+          messageId: asMessageId("user-message-title-words"),
+          role: "user",
+          text: "Investigate reconnect failures",
+          attachments: [],
+        },
+        titleSeed: seededTitle,
+        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        runtimeMode: "approval-required",
+        createdAt: new Date().toISOString(),
+      }),
+    );
+
+    await waitFor(() => harness.generateThreadTitle.mock.calls.length === 1);
+    expect(harness.generateThreadTitle.mock.calls[0]?.[0]).toMatchObject({ maxWords: 4 });
   });
 
   describe("first-turn generation on a provider that cannot run", () => {
@@ -8372,6 +8422,51 @@ describe("ProviderCommandReactor", () => {
       expect(harness.stopSession).not.toHaveBeenCalled();
     });
 
+    it("drops the activity entry of a settled thread, so idle sweeps read no thread", async () => {
+      const activity = {
+        threadId: T1,
+        runtimeSessionId: RuntimeSessionId.make("runtime-1"),
+        lastActivityAtMs: 0,
+      };
+      let entries = [activity];
+      const forgotten: Array<typeof activity> = [];
+      const harness = await createHarness({
+        listRuntimeActivity: () => Effect.sync(() => entries),
+        forgetRuntimeActivity: (entry) =>
+          Effect.sync(() => {
+            forgotten.push(entry);
+            entries = entries.filter((each) => each !== entry);
+          }),
+      });
+      // A running turn keeps its entry: liveness applies to it.
+      await setRunning(harness, "settled-later");
+      await harness.run(harness.reactor.sweepLiveness);
+      await harness.drain();
+      expect(forgotten).toEqual([]);
+      // Once the thread settles, the next sweep drops the entry and later sweeps see nothing.
+      await Effect.runPromise(
+        harness.engine.dispatch({
+          type: "thread.session.set",
+          commandId: CommandId.make("cmd-session-settled"),
+          threadId: T1,
+          session: {
+            threadId: T1,
+            status: "ready",
+            providerName: "codex",
+            runtimeMode: "approval-required",
+            activeTurnId: null,
+            lastError: null,
+            updatedAt: new Date().toISOString(),
+          },
+          createdAt: new Date().toISOString(),
+        }),
+      );
+      await harness.run(harness.reactor.sweepLiveness);
+      await harness.drain();
+      expect(forgotten).toEqual([activity]);
+      expect(entries).toEqual([]);
+    });
+
     const silentLiveTurn = async (live: { readonly status: "ready" | "running" }) => {
       const checks: Array<[ThreadId, HistoryRecoveryTrigger | undefined]> = [];
       const harness = await createHarness({
@@ -9727,6 +9822,119 @@ describe("ProviderCommandReactor", () => {
       await Effect.runPromise(harness.engine.dispatch(turnStart("after-idle")));
       await waitFor(() => harness.sendTurn.mock.calls.length === 1);
       expect(harness.startSession).toHaveBeenCalledTimes(2);
+    });
+
+    it("starts speculatively, and holds the runtime against the idle reaper until a send claims it", async () => {
+      const harness = await prewarmHarness();
+      await harness.run(harness.prewarm!.prewarm({ threadId }));
+      await waitFor(() => harness.runtimeSessions.length === 1);
+      // Under the start lock, a speculative start never replaces a runtime a turn started.
+      expect(harness.startSession).toHaveBeenCalledWith(threadId, expect.anything(), {
+        speculative: true,
+      });
+      const runtime = { threadId, runtimeSessionId: RuntimeSessionId.make("runtime-1") };
+      await waitFor(() => harness.sessionHolds!.isHeld(runtime));
+      await Effect.runPromise(harness.engine.dispatch(turnStart("held")));
+      await waitFor(() => harness.sendTurn.mock.calls.length === 1);
+      // Bound to the thread now: the reaper treats it like any other session.
+      expect(harness.sessionHolds!.isHeld(runtime)).toBe(false);
+    });
+
+    it("renews the idle deadline while the same prewarm is asked again", async () => {
+      const harness = await prewarmHarness({ prewarm: { idleTimeout: "400 millis" } });
+      await harness.run(harness.prewarm!.prewarm({ threadId }));
+      await waitFor(() => harness.runtimeSessions.length === 1);
+      for (let renewal = 0; renewal < 3; renewal += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(await harness.run(harness.prewarm!.prewarm({ threadId }))).toEqual({
+          status: "pending",
+        });
+      }
+      // 600 ms in: past the first deadline, still warm.
+      expect(harness.stopSessionBinding).not.toHaveBeenCalled();
+      await waitFor(() => harness.stopSessionBinding.mock.calls.length === 1);
+      const runtime = { threadId, runtimeSessionId: RuntimeSessionId.make("runtime-1") };
+      expect(harness.sessionHolds!.isHeld(runtime)).toBe(false);
+    });
+
+    it("stops a released session after the grace, and a repeat release finds nothing", async () => {
+      const harness = await prewarmHarness({
+        prewarm: { idleTimeout: "1 minute", releaseGrace: "60 millis" },
+      });
+      expect(await harness.run(harness.prewarm!.release({ threadId }))).toEqual({
+        status: "none",
+      });
+      await harness.run(harness.prewarm!.prewarm({ threadId }));
+      await waitFor(() => harness.runtimeSessions.length === 1);
+      expect(await harness.run(harness.prewarm!.release({ threadId }))).toEqual({
+        status: "released",
+      });
+      await waitFor(() => harness.stopSessionBinding.mock.calls.length === 1);
+      expect(harness.stopSessionBinding).toHaveBeenCalledWith(
+        expect.objectContaining({ runtimeSessionId: "runtime-1" }),
+      );
+      expect(await harness.run(harness.prewarm!.release({ threadId }))).toEqual({
+        status: "none",
+      });
+    });
+
+    it("releases a session still starting once it is ready", async () => {
+      const gate = Effect.runSync(Deferred.make<void>());
+      const harness = await prewarmHarness({
+        prewarm: { idleTimeout: "1 minute", releaseGrace: "60 millis" },
+        startSessionEffect: ({ call }) => (call === 1 ? Deferred.await(gate) : undefined),
+      });
+      await harness.run(harness.prewarm!.prewarm({ threadId }));
+      expect(await harness.run(harness.prewarm!.release({ threadId }))).toEqual({
+        status: "released",
+      });
+      Effect.runSync(Deferred.succeed(gate, undefined));
+      await waitFor(() => harness.stopSessionBinding.mock.calls.length === 1);
+    });
+
+    it("lets a send within the release grace adopt the session", async () => {
+      const harness = await prewarmHarness({
+        prewarm: { idleTimeout: "1 minute", releaseGrace: "1 second" },
+      });
+      await harness.run(harness.prewarm!.prewarm({ threadId }));
+      await waitFor(() => harness.runtimeSessions.length === 1);
+      await harness.run(harness.prewarm!.release({ threadId }));
+      await Effect.runPromise(harness.engine.dispatch(turnStart("in-grace")));
+      await waitFor(() => harness.sendTurn.mock.calls.length === 1);
+      expect(harness.startSession).toHaveBeenCalledTimes(1);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(harness.stopSessionBinding).not.toHaveBeenCalled();
+    });
+
+    it("keeps a released session when the same prewarm is asked again within the grace", async () => {
+      const harness = await prewarmHarness({
+        prewarm: { idleTimeout: "1 minute", releaseGrace: "80 millis" },
+      });
+      await harness.run(harness.prewarm!.prewarm({ threadId }));
+      await waitFor(() => harness.runtimeSessions.length === 1);
+      await harness.run(harness.prewarm!.release({ threadId }));
+      expect(await harness.run(harness.prewarm!.prewarm({ threadId }))).toEqual({
+        status: "pending",
+      });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(harness.stopSessionBinding).not.toHaveBeenCalled();
+      expect(harness.startSession).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops the cursor of an unclaimed new-conversation prewarm when the node shuts down", async () => {
+      const harness = await prewarmHarness();
+      await harness.run(harness.prewarm!.prewarm({ threadId }));
+      await waitFor(() =>
+        harness.sessionHolds!.isHeld({
+          threadId,
+          runtimeSessionId: RuntimeSessionId.make("runtime-1"),
+        }),
+      );
+      expect(harness.retireSessionBinding).not.toHaveBeenCalled();
+      await disposeHarness();
+      expect(harness.retireSessionBinding).toHaveBeenCalledWith(
+        expect.objectContaining({ runtimeSessionId: "runtime-1" }),
+      );
     });
 
     // Codex writes a thread's rollout with its first turn: the cursor an unclaimed prewarm

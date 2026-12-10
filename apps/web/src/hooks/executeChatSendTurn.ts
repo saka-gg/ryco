@@ -10,10 +10,14 @@ import { claudeCacheReviewPresentation } from "../components/chat/ClaudeCacheRev
 import { isClaudeResumeReviewSkipped } from "./useSettings";
 import { confirmStopBackgroundWorkDialog } from "../components/chat/StopBackgroundWorkDialog";
 import type { ComputerTurnIntent } from "@ryco/contracts";
-import type { ClaudeCacheReviewPresentation } from "@ryco/client-runtime/state/composer";
+import {
+  threadToolOverridesSetCommand,
+  type ClaudeCacheReviewPresentation,
+} from "@ryco/client-runtime/state/composer";
 import { rejectRetiredProjectMemory } from "@ryco/shared/retiredFeatures";
 import {
   type AgentTokenMode,
+  type AgentToolOverrides,
   type ComposerSourceControlContext,
   type EnvironmentApi,
   type EnvironmentId,
@@ -109,6 +113,8 @@ export interface SendTurnThreadContext {
   worktreePath: string | null;
   createdAt: string;
   projectId: ProjectId;
+  /** A draft's tool switches, written with the thread its first send creates. */
+  toolOverrides?: AgentToolOverrides;
   /**
    * Set on the first send of a "No project" chat draft: the bootstrap asks the
    * server to create this chat project (titled from the message) first.
@@ -843,7 +849,7 @@ export async function executeChatSendTurn(input: ExecuteChatSendTurnInput): Prom
       runtimeMode: settings.runtimeMode,
       interactionMode: settings.interactionMode,
       tokenMode: settings.tokenMode,
-
+      toolOverrides: thread.toolOverrides,
       activeThreadBranch: thread.activeThreadBranch,
       worktreePath: thread.worktreePath,
       threadCreatedAt: thread.createdAt,
@@ -863,6 +869,17 @@ export async function executeChatSendTurn(input: ExecuteChatSendTurnInput): Prom
     // so that work happens before send assembly and redirects the dispatch at
     // what it produced.
     const prepared = input.prepareForDispatch ? await input.prepareForDispatch() : null;
+    // That thread was created without the draft's tool switches: they apply before its turn.
+    if (prepared && thread.toolOverrides !== undefined) {
+      await api.orchestration.dispatchCommand(
+        threadToolOverridesSetCommand({
+          commandId: newCommandId(),
+          threadId: prepared.threadId,
+          toolOverrides: thread.toolOverrides,
+          createdAt: new Date().toISOString(),
+        }),
+      );
+    }
 
     // Provider-independent dispatch assembly (title update, next-turn settings,
     // and `thread.turn.start`).

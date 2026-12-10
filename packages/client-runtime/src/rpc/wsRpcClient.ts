@@ -44,6 +44,7 @@ import { readClientVisibility, subscribeClientVisibility } from "./clientVisibil
 import { createTerminalOutputScope } from "./terminalOutputScope.ts";
 import { type SubscriptionFailureKind, WsTransport } from "./wsTransport.ts";
 import type { DeviceRpcClient } from "./deviceRpcClient.ts";
+import type { GuestShareRpcMethods } from "./guestShareRpcClient.ts";
 import type { ProjectCopyRpcMethods } from "./projectCopyRpcClient.ts";
 import type {
   NodeBrowserFrameRequest,
@@ -388,6 +389,12 @@ export interface WsRpcClient {
     >;
     readonly generateBranchName: RpcUnaryMethod<typeof WS_METHODS.textGenerationGenerateBranchName>;
   };
+  readonly voice: {
+    readonly getStatus: RpcUnaryMethod<typeof WS_METHODS.voiceGetStatus>;
+    readonly uploadChunk: RpcUnaryMethod<typeof WS_METHODS.voiceUploadChunk>;
+    readonly transcribe: RpcUnaryMethod<typeof WS_METHODS.voiceTranscribe>;
+    readonly cancelUpload: RpcUnaryMethod<typeof WS_METHODS.voiceCancelUpload>;
+  };
   readonly atlassian: {
     readonly listConnections: RpcUnaryNoArgMethod<typeof WS_METHODS.atlassianListConnections>;
     readonly startOAuth: RpcUnaryMethod<typeof WS_METHODS.atlassianStartOAuth>;
@@ -411,6 +418,17 @@ export interface WsRpcClient {
     readonly update: RpcUnaryMethod<typeof WS_METHODS.workItemsUpdate>;
     readonly listTransitions: RpcUnaryMethod<typeof WS_METHODS.workItemsListTransitions>;
     readonly transition: RpcUnaryMethod<typeof WS_METHODS.workItemsTransition>;
+  };
+  /** Every tracker a project has (its repository host, Jira, Linear), as one list. */
+  readonly issues: {
+    readonly list: RpcUnaryMethod<typeof WS_METHODS.issuesList>;
+    readonly get: RpcUnaryMethod<typeof WS_METHODS.issuesGet>;
+    readonly addComment: RpcUnaryMethod<typeof WS_METHODS.issuesAddComment>;
+  };
+  readonly linear: {
+    readonly getConnection: RpcUnaryMethod<typeof WS_METHODS.linearGetConnection>;
+    readonly saveApiKey: RpcUnaryMethod<typeof WS_METHODS.linearSaveApiKey>;
+    readonly removeApiKey: RpcUnaryMethod<typeof WS_METHODS.linearRemoveApiKey>;
   };
   readonly chatAttachments: {
     readonly readChunk: RpcUnaryMethod<typeof WS_METHODS.chatAttachmentsReadChunk>;
@@ -511,8 +529,12 @@ export interface WsRpcClient {
     readonly searchMessages: RpcUnaryMethod<typeof WS_METHODS.searchThreadMessages>;
     /** Idempotent per `forkKey`; never retried here (see `runThreadFork`). */
     readonly fork: RpcUnaryMethod<typeof WS_METHODS.threadsFork>;
+    /** Only for nodes that advertise `threadTitleRegeneration`; never retried (a model call). */
+    readonly regenerateTitle: RpcUnaryMethod<typeof WS_METHODS.threadsRegenerateTitle>;
     /** Idempotent per `forkKey`; never retried here (see `runCarriedFork`). */
     readonly forkCarried: RpcUnaryMethod<typeof WS_METHODS.threadsForkCarried>;
+    /** Idempotent per `forkKey` once the files arrived. */
+    readonly forkCarriedArrive: RpcUnaryMethod<typeof WS_METHODS.threadsForkCarriedArrive>;
     /** Only for nodes that advertise `threadLocalServers`; `watchThreadLocalServers` shares it. */
     readonly subscribeLocalServers: (
       input: RpcInput<typeof WS_METHODS.threadsSubscribeLocalServers>,
@@ -528,6 +550,8 @@ export interface WsRpcClient {
   };
   readonly server: {
     readonly getConfig: RpcUnaryNoArgMethod<typeof WS_METHODS.serverGetConfig>;
+    /** Only for nodes that advertise `secretReferences`: whether references resolve, never values. */
+    readonly checkSecretReferences: RpcUnaryMethod<typeof WS_METHODS.secretsCheckReferences>;
     readonly getAdvertisedEndpoints: RpcUnaryNoArgMethod<
       typeof WS_METHODS.serverGetAdvertisedEndpoints
     >;
@@ -575,9 +599,14 @@ export interface WsRpcClient {
       options?: { readonly signal?: AbortSignal | undefined },
     ) => ReturnType<RpcUnaryMethod<typeof WS_METHODS.serverGetDailyRecap>>;
     readonly prewarmProviderSession: RpcUnaryMethod<typeof WS_METHODS.providerPrewarmSession>;
+    readonly releasePrewarmedProviderSession: RpcUnaryMethod<
+      typeof WS_METHODS.providerReleasePrewarmedSession
+    >;
     readonly readProjectProviderCommands: RpcUnaryMethod<
       typeof WS_METHODS.providerReadProjectCommands
     >;
+    /** Ryco's own MCP servers and skills (`tools.list`); only on nodes with `agentTools`. */
+    readonly listAgentTools: RpcUnaryMethod<typeof WS_METHODS.toolsList>;
     readonly refreshProviders: (
       input?: RpcInput<typeof WS_METHODS.serverRefreshProviders>,
     ) => ReturnType<RpcUnaryMethod<typeof WS_METHODS.serverRefreshProviders>>;
@@ -618,6 +647,7 @@ export interface WsRpcClient {
     readonly getDiagnosticsSnapshot: RpcUnaryNoArgMethod<
       typeof WS_METHODS.serverGetDiagnosticsSnapshot
     >;
+    readonly getHostResources: RpcUnaryNoArgMethod<typeof WS_METHODS.serverGetHostResources>;
     /**
      * Pass `{ cached: true }` for background revalidation to accept the
      * server's recent result; an explicit user refresh passes nothing.
@@ -639,11 +669,24 @@ export interface WsRpcClient {
     readonly subscribeAuthAccess: RpcStreamMethod<typeof WS_METHODS.subscribeAuthAccess>;
   };
   /**
+   * The node's preview tunnel (`@ryco/shared/previewTunnel`): a fresh socket URL, with its own
+   * short-lived token, for one forwarded connection to `port` on the node's loopback. Present
+   * only on direct connections: a Hub relay channel carries RPC, never the node's sockets.
+   */
+  readonly previewTunnel?: {
+    readonly socketUrl: (port: number) => Promise<string>;
+  };
+  /**
    * Browser tabs that run on the node (`ServerConfig.nodeBrowser`); operator sessions only.
    * `openFrameSource` exists on direct connections, whose clients can open the frame socket.
    * `openHandoffFrameSource` streams a handed-off desktop tab (`handoff-<32 hex>`, owner only)
    * on direct and hosted connections alike: the frame socket, or the relay frame tunnel.
    */
+  /**
+   * The owner's guest-sharing RPCs (owner-only on the node). Their RPC client and schemas load
+   * with the first call (`createGuestShareRpcMethods`).
+   */
+  readonly guestShare: GuestShareRpcMethods;
   readonly nodeBrowser: {
     readonly read: RpcUnaryMethod<typeof NODE_BROWSER_WS_METHODS.read>;
     readonly command: RpcUnaryMethod<typeof NODE_BROWSER_WS_METHODS.command>;
@@ -893,6 +936,46 @@ function lazyProjectCopyRpc(transport: WsTransport) {
   };
 }
 
+/**
+ * The guest-sharing calls of one connection. The first one loads their RPC client
+ * (`guestShareRpcClient.ts`, with `@ryco/contracts/guest-share`) and builds it on the
+ * connection's socket; boot never loads either. A failed load fails that call and the next
+ * call loads again.
+ */
+function lazyGuestShareRpc(transport: WsTransport): GuestShareRpcMethods {
+  let loading: Promise<GuestShareRpcMethods> | null = null;
+  const load = () =>
+    (loading ??= import("./guestShareRpcClient.ts").then(
+      (module) => module.createGuestShareRpcMethods(transport),
+      (error: unknown) => {
+        loading = null;
+        throw error;
+      },
+    ));
+  return {
+    create: (input) => load().then((methods) => methods.create(input)),
+    revoke: (input) => load().then((methods) => methods.revoke(input)),
+    removeGuest: (input) => load().then((methods) => methods.removeGuest(input)),
+    decideMessage: (input) => load().then((methods) => methods.decideMessage(input)),
+    subscribe: (input, listener, options) => {
+      let active = true;
+      let unsubscribe: (() => void) | null = null;
+      void load().then(
+        (methods) => {
+          if (active) unsubscribe = methods.subscribe(input, listener, options);
+        },
+        () => {
+          if (active) options?.onError?.("failed");
+        },
+      );
+      return () => {
+        active = false;
+        unsubscribe?.();
+      };
+    },
+  };
+}
+
 export function createWsRpcClient(
   transport: WsTransport,
   device?: DeviceRpcClient,
@@ -900,6 +983,8 @@ export function createWsRpcClient(
     readonly openNodeBrowserFrameSource?: WsRpcClient["nodeBrowser"]["openFrameSource"];
     /** Frames of handed-off desktop tabs only (`nodeBrowser.openHandoffFrameSource`). */
     readonly openHandoffFrameSource?: WsRpcClient["nodeBrowser"]["openHandoffFrameSource"];
+    /** Direct connections only (`WsRpcClient.previewTunnel`). */
+    readonly previewTunnelSocketUrl?: (port: number) => Promise<string>;
   },
 ): WsRpcClient {
   const projectCopy = lazyProjectCopyRpc(transport);
@@ -1138,6 +1223,15 @@ export function createWsRpcClient(
       generateBranchName: (input) =>
         transport.request((client) => client[WS_METHODS.textGenerationGenerateBranchName](input)),
     },
+    voice: {
+      getStatus: (input) => transport.request((client) => client[WS_METHODS.voiceGetStatus](input)),
+      uploadChunk: (input) =>
+        transport.request((client) => client[WS_METHODS.voiceUploadChunk](input)),
+      transcribe: (input) =>
+        transport.request((client) => client[WS_METHODS.voiceTranscribe](input)),
+      cancelUpload: (input) =>
+        transport.request((client) => client[WS_METHODS.voiceCancelUpload](input)),
+    },
     atlassian: {
       listConnections: () =>
         transport.request((client) => client[WS_METHODS.atlassianListConnections]({})),
@@ -1172,6 +1266,20 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.workItemsListTransitions](input)),
       transition: (input) =>
         transport.request((client) => client[WS_METHODS.workItemsTransition](input)),
+    },
+    issues: {
+      list: (input) => transport.request((client) => client[WS_METHODS.issuesList](input)),
+      get: (input) => transport.request((client) => client[WS_METHODS.issuesGet](input)),
+      addComment: (input) =>
+        transport.request((client) => client[WS_METHODS.issuesAddComment](input)),
+    },
+    linear: {
+      getConnection: (input) =>
+        transport.request((client) => client[WS_METHODS.linearGetConnection](input)),
+      saveApiKey: (input) =>
+        transport.request((client) => client[WS_METHODS.linearSaveApiKey](input)),
+      removeApiKey: (input) =>
+        transport.request((client) => client[WS_METHODS.linearRemoveApiKey](input)),
     },
     chatAttachments: {
       readChunk: (input) =>
@@ -1307,8 +1415,12 @@ export function createWsRpcClient(
       searchMessages: (input) =>
         transport.request((client) => client[WS_METHODS.searchThreadMessages](input)),
       fork: (input) => transport.request((client) => client[WS_METHODS.threadsFork](input)),
+      regenerateTitle: (input) =>
+        transport.request((client) => client[WS_METHODS.threadsRegenerateTitle](input)),
       forkCarried: (input) =>
         transport.request((client) => client[WS_METHODS.threadsForkCarried](input)),
+      forkCarriedArrive: (input) =>
+        transport.request((client) => client[WS_METHODS.threadsForkCarriedArrive](input)),
       subscribeLocalServers: (input, listener, options) =>
         transport.subscribe(
           (client) => client[WS_METHODS.threadsSubscribeLocalServers](input),
@@ -1324,6 +1436,8 @@ export function createWsRpcClient(
     },
     server: {
       getConfig: () => transport.request((client) => client[WS_METHODS.serverGetConfig]({})),
+      checkSecretReferences: (input) =>
+        transport.request((client) => client[WS_METHODS.secretsCheckReferences](input)),
       getAdvertisedEndpoints: () =>
         transport.request((client) => client[WS_METHODS.serverGetAdvertisedEndpoints]({})),
       issueLinkedDirectAccess: (input) =>
@@ -1384,8 +1498,11 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.serverGetDailyRecap](input), options),
       prewarmProviderSession: (input) =>
         transport.request((client) => client[WS_METHODS.providerPrewarmSession](input)),
+      releasePrewarmedProviderSession: (input) =>
+        transport.request((client) => client[WS_METHODS.providerReleasePrewarmedSession](input)),
       readProjectProviderCommands: (input) =>
         transport.request((client) => client[WS_METHODS.providerReadProjectCommands](input)),
+      listAgentTools: (input) => transport.request((client) => client[WS_METHODS.toolsList](input)),
       refreshProviders: (input) =>
         transport.request((client) => client[WS_METHODS.serverRefreshProviders](input ?? {})),
       searchAcpRegistry: (input) =>
@@ -1425,6 +1542,8 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.serverSignalDiagnosticProcess](input)),
       getDiagnosticsSnapshot: () =>
         transport.request((client) => client[WS_METHODS.serverGetDiagnosticsSnapshot]({})),
+      getHostResources: () =>
+        transport.request((client) => client[WS_METHODS.serverGetHostResources]({})),
       discoverSourceControl: (input) =>
         transport.request((client) => client[WS_METHODS.serverDiscoverSourceControl](input ?? {})),
       listOpinionatedPlugins: () =>
@@ -1507,6 +1626,7 @@ export function createWsRpcClient(
           tag: WS_METHODS.subscribeAuthAccess,
         }),
     },
+    guestShare: lazyGuestShareRpc(transport),
     nodeBrowser: {
       read: (input) => transport.request((client) => client[NODE_BROWSER_WS_METHODS.read](input)),
       command: (input) =>
@@ -1525,6 +1645,9 @@ export function createWsRpcClient(
         ? { openHandoffFrameSource: options.openHandoffFrameSource }
         : {}),
     },
+    ...(options?.previewTunnelSocketUrl
+      ? { previewTunnel: { socketUrl: options.previewTunnelSocketUrl } }
+      : {}),
     providerSignIn: {
       subscribe: (input, listener, options) =>
         transport.subscribe(

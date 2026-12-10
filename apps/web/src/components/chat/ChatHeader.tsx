@@ -5,6 +5,7 @@ import {
   type ProjectScript,
   type ResolvedKeybindingsConfig,
   type ScopedThreadRef,
+  type WorkItemProviderKind,
 } from "@ryco/contracts";
 import { memo, type ReactNode, useMemo } from "react";
 import { ListChecksIcon, PanelRightIcon } from "lucide-react";
@@ -58,7 +59,7 @@ interface ChatHeaderProps {
   worktreePrUrl?: string | null;
   worktreePullRequestsToggle?: ChatHeaderBarProps["worktreePullRequestsToggle"];
   worktreePullRequestBadgeRef?: ChatHeaderBarProps["worktreePullRequestBadgeRef"];
-  worktreeWorkItemProvider?: "jira" | null;
+  worktreeWorkItemProvider?: WorkItemProviderKind | null;
   worktreeWorkItemKey?: string | null;
   worktreeWorkItemState?: "open" | "in_progress" | "done" | "closed" | "unknown" | null;
   worktreeWorkItemStateName?: string | null;

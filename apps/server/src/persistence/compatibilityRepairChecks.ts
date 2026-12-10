@@ -274,6 +274,16 @@ const checks: Record<CompatibilityRepairKey, (c: SchemaCatalog) => RepairApplied
   "project-imports": (c) => c.has("table", "project_imports"),
   "automation-hooks": (c) => c.has("table", "automation_hooks"),
   "event-log-turn-start-index": (c) => c.has("index", "idx_orch_events_thread_turn_starts"),
+  "projection-project-organization": (c) =>
+    columnsUnlessAbsent(c, "projection_projects", ["pinned_at", "archived_at"]),
+  // The column only; no backfill.
+  "projection-thread-tags": (c) => columnsUnlessAbsent(c, "projection_threads", ["tags_json"]),
+  // The column only; no backfill.
+  "projection-message-model-selection": (c) =>
+    columnsUnlessAbsent(c, "projection_thread_messages", ["model_selection_json"]),
+  // The column only; no backfill.
+  "projection-thread-tool-overrides": (c) =>
+    columnsUnlessAbsent(c, "projection_threads", ["tool_overrides_json"]),
 };
 
 /** Of `keys`, the repairs whose effect this database already has, read without writing. */

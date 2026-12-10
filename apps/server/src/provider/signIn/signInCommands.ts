@@ -14,6 +14,7 @@ import {
   AntigravitySettings,
   ClaudeSettings,
   CursorSettings,
+  DevinSettings,
   GrokSettings,
   OpenCodeSettings,
   type ProviderInstanceConfig,
@@ -22,10 +23,18 @@ import { claudeNonLoginCredentialSource } from "@ryco/shared/claudeCredentialVar
 import { Option, Schema } from "effect";
 
 import { ANTIGRAVITY_SIGN_IN_COMMAND_ARGS } from "../acp/AntigravityAcpSupport.ts";
+import { DEVIN_SIGN_IN_COMMAND_ARGS, devinApiKeyVariable } from "../acp/DevinAcpSupport.ts";
 import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
+import { isSecretReference } from "@ryco/shared/secretReferences";
 import { resolveInstanceEnabled } from "../providerInstanceConfig.ts";
 
-export type TerminalSignInDriver = "antigravity" | "claudeAgent" | "cursor" | "grok" | "opencode";
+export type TerminalSignInDriver =
+  | "antigravity"
+  | "claudeAgent"
+  | "cursor"
+  | "devin"
+  | "grok"
+  | "opencode";
 
 export interface TerminalSignInLaunch {
   readonly driver: TerminalSignInDriver;
@@ -62,6 +71,20 @@ const plan = <T>(
     : { _tag: "ready", ...launched, environment };
 };
 
+/** `environment` with each variable the instance sets to a secret reference marked as set. */
+function withSecretReferencesPresent(
+  instance: ProviderInstanceConfig,
+  environment: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  const references = (instance.environment ?? []).filter((variable) =>
+    isSecretReference(variable.value),
+  );
+  if (references.length === 0) return environment;
+  const next = { ...environment };
+  for (const variable of references) next[variable.name] = variable.value;
+  return next;
+}
+
 /**
  * The terminal sign-in of an instance, or `undefined` when its driver has none. `baseEnv` is the
  * node's own environment; a variable set there counts like one the instance sets.
@@ -71,6 +94,9 @@ export const planTerminalSignIn = (
   baseEnv: NodeJS.ProcessEnv = process.env,
 ): TerminalSignInPlan | undefined => {
   const environment = mergeProviderInstanceEnvironment(instance.environment, baseEnv);
+  // Whether a credential is configured counts a secret reference (op://…) as set, although the
+  // launch environment leaves it out: the instance would run with its value.
+  const configured = withSecretReferencesPresent(instance, environment);
   switch (instance.driver) {
     case "claudeAgent":
       return plan(
@@ -80,7 +106,7 @@ export const planTerminalSignIn = (
           // An API key, another provider, or a CLIProxyAPI hub (`ANTHROPIC_BASE_URL` and
           // `ANTHROPIC_AUTH_TOKEN`): Claude Code would not use a login, so none is made, and its
           // login store is never touched for such an instance. Named, never shown.
-          const source = claudeNonLoginCredentialSource(environment);
+          const source = claudeNonLoginCredentialSource(configured);
           return source !== undefined
             ? `Claude uses ${source}, set for this instance or on the node, instead of a claude.ai login, so it has no login to sign in to.`
             : {
@@ -132,6 +158,26 @@ export const planTerminalSignIn = (
           args: [...ANTIGRAVITY_SIGN_IN_COMMAND_ARGS],
           homePath: "",
         }),
+        environment,
+      );
+    case "devin":
+      return plan(
+        instance,
+        Schema.decodeUnknownOption(DevinSettings)(instance.config ?? {}),
+        // The CLI's own login, stored where `devin acp` sessions read it. An API key set for the
+        // instance or on the node takes precedence over any login, so none is made. Named, never
+        // shown.
+        (devin) => {
+          const apiKey = devinApiKeyVariable(environment);
+          return apiKey !== undefined
+            ? `Devin uses ${apiKey}, set for this instance or on the node, instead of a Devin login, so it has no login to sign in to.`
+            : {
+                driver: "devin",
+                command: devin.binaryPath,
+                args: [...DEVIN_SIGN_IN_COMMAND_ARGS],
+                homePath: "",
+              };
+        },
         environment,
       );
     case "opencode":

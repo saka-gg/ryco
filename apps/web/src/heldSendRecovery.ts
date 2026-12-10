@@ -28,8 +28,9 @@ import { updateHeldSendRecords, type HeldSendRecord } from "./heldSendRecords";
 import { useStore } from "./store";
 
 // ---------------------------------------------------------------------------
-// After a reload or a closed tab: a message that was waiting for its uploads
-// either already went out or comes back into its draft (`heldSends.ts`).
+// After a reload or a closed tab: a message that was waiting in this tab's
+// queue (for its turn, or for its uploads) either already went out or comes
+// back into its draft (`heldSends.ts`).
 // ---------------------------------------------------------------------------
 
 /**
@@ -117,8 +118,7 @@ function restoreRecordIntoDraft(record: HeldSendRecord, ref: ScopedThreadRef): v
     stackedThreadToast({
       type: "info",
       title: "Message back in its draft",
-      description:
-        "A message that was waiting for its uploads did not go out before the page closed.",
+      description: "A queued message did not go out before the page closed.",
     }),
   );
 }

@@ -49,10 +49,16 @@ import {
   outgoingPromptOverflow,
   pendingApprovalSourceFromStore,
   recordApprovalSightings,
+  releaseProviderSessionPrewarm,
   requestProviderSessionPrewarm,
   resolveApprovalRedirect,
   resolveProviderSessionPrewarmRequest,
+  selectProviderSessionPrewarmReleaseSupported,
   selectProviderSessionPrewarmSupported,
+  SESSION_PREWARM_REPEAT_MS,
+  SESSION_PREWARM_SETTINGS_DELAY_MS,
+  SESSION_PREWARM_TYPING_DELAY_MS,
+  updateProviderSessionPrewarm,
   type ApprovalRedirect,
   type ApprovalRedirectedTurns,
   type ApprovalRedirectRefusal,
@@ -66,6 +72,8 @@ import {
   appendReturnedComposerPrompt,
 } from "@ryco/client-runtime/state/composer";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { startNewThreadFromContext } from "../lib/chatThreadActions";
+import { planNextThread } from "../sidebarNextThread";
 import { flushPreviewFiles, hasUnsavedPreviewFiles } from "./previewFileSessionRegistry";
 import type { BackgroundTask } from "@ryco/shared/backgroundWork";
 import {
@@ -314,7 +322,12 @@ import {
 } from "../hooks/chatSendShared";
 import { selectThreadTerminalState, useTerminalStateStore } from "../terminalStateStore";
 import type { ModelPickMeta } from "./chat/modelPickerTuningBridge";
-import { ChatComposer, type ChatComposerHandle, type ComposerIntent } from "./chat/ChatComposer";
+import {
+  ChatComposer,
+  type ChatComposerHandle,
+  type ComposerIntent,
+  type ComposerSendOptions,
+} from "./chat/ChatComposer";
 import { noteComposerModelSelectionPicked } from "./chat/liveThreadModelSelection";
 import { PersistentThreadTerminalDrawer } from "./chat/ChatTerminalShell";
 import type { LinkedWorktreeItem } from "./worktrees/LinkedWorktreeItemDialog";
@@ -364,6 +377,12 @@ import {
   isProviderStatusNoticeDismissed,
   resolveProviderStatusNotice,
 } from "./chat/providerStatusNotice";
+import { useContinuedElsewhereBannerItem } from "./chat/continuedElsewhereBanner";
+import {
+  FILES_ARRIVING_COPY,
+  useFilesArrivingBannerItem,
+  useThreadFilesArriving,
+} from "./chat/filesArrivingBanner";
 import { ThreadErrorBanner } from "./chat/ThreadErrorBanner";
 import {
   useFailedTurnBannerItem,
@@ -372,7 +391,9 @@ import {
 import { usePromptLinkCheckoutBannerItem } from "./chat/promptLinkCheckoutBanner";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { useSnoozeBannerItem } from "./chat/snoozeBanner";
+import { useGuestShareSurface } from "./chat/guestShare/useGuestShareSurface";
 import { useUsageLimitBannerItem } from "./chat/usageLimitBanner";
+import { useNewThreadUsageFallbackBannerItem } from "./chat/newThreadUsageFallback";
 import {
   CONTINUE_AFTER_FAILURE_PROMPT,
   applicableUsageLimit,
@@ -751,7 +772,7 @@ export default function ChatView(props: ChatViewProps) {
     (options) => (paneFocusedRef.current ? routerNavigate(options) : Promise.resolve()),
     [paneFocusedRef, routerNavigate],
   );
-  const { handleNewThread } = useNewThreadHandler();
+  const { handleNewThread, handleNewChat } = useNewThreadHandler();
   const openSettings = useSettingsDialogStore((s) => s.openSettings);
   const routeSearch = useSearch({
     strict: false,
@@ -1015,6 +1036,8 @@ export default function ChatView(props: ChatViewProps) {
   );
   const isServerThread = routeKind === "server" && serverThread !== undefined;
   const activeThread = isServerThread ? serverThread : localDraftThread;
+  // A thread moved here whose files are still arriving sends nothing until they are here.
+  const filesArriving = useThreadFilesArriving(isServerThread ? (serverThread ?? null) : null);
   useEffect(() => {
     setInspectedContextHandoff(null);
   }, [activeThread?.id]);
@@ -1540,6 +1563,23 @@ export default function ChatView(props: ChatViewProps) {
   const isPendingChat = !isServerThread && isPendingChatDraft(draftThread);
   const isChatContext = isPendingChat || isChatProject(activeProject);
   const chatsAvailability = useChatsAvailability(activeThread?.environmentId ?? environmentId);
+  // Where send and go to the next thread ends after the sidebar's last thread: `chat.new` from
+  // this thread, a new thread in its project on its branch and worktree, or a new chat from a chat.
+  const openNewThreadFromThisThread = () => {
+    if (!activeThread) return;
+    void startNewThreadFromContext({
+      activeThread,
+      activeDraftThread: null,
+      defaultProjectRef: null,
+      defaultThreadEnvMode: settings.defaultThreadEnvMode,
+      handleNewThread,
+      activeContextIsChat: isChatContext,
+      chatTarget: chatsAvailability.available
+        ? { environmentId: activeThread.environmentId }
+        : null,
+      handleNewChat,
+    });
+  };
   // A sent chat (its project exists) offers "Turn into project…" in the header.
   const chatThreadId = isServerThread ? (activeThread?.id ?? null) : null;
   const chatThreadTitle = activeThread?.title ?? null;
@@ -1593,15 +1633,11 @@ export default function ChatView(props: ChatViewProps) {
   }, [draftThreadsByThreadKey, activeProjectRef]);
   const activeWorktreeSessionTabs = useStore((state) => {
     if (!activeProjectRef || !activeThread) return EMPTY_SESSION_TABS;
-    const serverThreads = selectSidebarThreadsForProjectRef(state, activeProjectRef);
-    const allThreads =
-      draftThreadSummariesForProject.length > 0
-        ? [...serverThreads, ...draftThreadSummariesForProject]
-        : serverThreads;
-    return sessionTabsSelector(allThreads, {
-      worktreeId: tabsWorktreeId ?? null,
-      worktreePath: tabsWorktreePath ?? null,
-    });
+    return sessionTabsSelector(
+      selectSidebarThreadsForProjectRef(state, activeProjectRef),
+      { worktreeId: tabsWorktreeId ?? null, worktreePath: tabsWorktreePath ?? null },
+      draftThreadSummariesForProject,
+    );
   });
   const activeSessionTabKey = activeThread
     ? scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id))
@@ -2157,8 +2193,22 @@ export default function ChatView(props: ChatViewProps) {
     onContinue: continueAfterFailure,
     onChangeModel: changeModelAfterFailure,
   });
+  const continuedElsewhereBanner = useContinuedElsewhereBannerItem(
+    isServerThread && activeThreadDetailLoaded && presentationTier !== "phone"
+      ? (activeThread ?? null)
+      : null,
+  );
+  const filesArrivingBanner = useFilesArrivingBannerItem(
+    isServerThread && activeThreadDetailLoaded && activeThread ? activeThread : null,
+  );
   const composerBannerItems = useMemo<ComposerBannerStackItem[]>(() => {
     const items: ComposerBannerStackItem[] = [];
+    if (filesArrivingBanner) {
+      items.push(filesArrivingBanner);
+    }
+    if (continuedElsewhereBanner) {
+      items.push(continuedElsewhereBanner);
+    }
     if (hostedDeliveryNotice) {
       // Shown where the user would retry, not in the connection menu. It also
       // explains why sending is paused, so it replaces the read-only banner.
@@ -2313,6 +2363,8 @@ export default function ChatView(props: ChatViewProps) {
     restartInterruptionBannerItem,
     promptLinkCheckoutBannerItem,
     failedTurnBanner.item,
+    continuedElsewhereBanner,
+    filesArrivingBanner,
     showVersionMismatchBanner,
     versionMismatch,
     versionMismatchDismissKey,
@@ -3031,15 +3083,30 @@ export default function ChatView(props: ChatViewProps) {
     dispatchAllowed: dispatchCapability.allowed,
     snoozeEligibility: usageLimitSnoozeEligibility,
   });
+  const newThreadUsageFallbackBannerItem = useNewThreadUsageFallbackBannerItem({
+    // The web phone tier is frozen: no new banners there.
+    draftId: presentationTier !== "phone" ? draftId : null,
+    activeInstanceId: composerActiveProvider,
+    restoreDefault: setComposerDraftModelSelection,
+  });
   const snoozeBannerItem = useSnoozeBannerItem({
     // The web phone tier is frozen: no new banners there.
     thread: isServerThread && presentationTier !== "phone" ? (activeThreadSummary ?? null) : null,
     dispatchAllowed: dispatchCapability.allowed,
     canSnooze: usageLimitSnoozeEligibility.canSnooze,
   });
+  const guestShare = useGuestShareSurface({
+    environmentId,
+    threadId,
+    // The web phone tier is frozen: guest sharing is not offered there.
+    enabled: isServerThread && presentationTier !== "phone",
+  });
+  const guestShareBannerItem = guestShare.bannerItem;
   const composerBannerStackItems = useMemo<ComposerBannerStackItem[]>(() => {
     const baseItems = [
+      ...(guestShareBannerItem ? [guestShareBannerItem] : []),
       ...(usageLimitBannerItem ? [usageLimitBannerItem] : []),
+      ...(newThreadUsageFallbackBannerItem ? [newThreadUsageFallbackBannerItem] : []),
       ...composerBannerItems,
       ...(snoozeBannerItem ? [snoozeBannerItem] : []),
     ];
@@ -3066,7 +3133,14 @@ export default function ChatView(props: ChatViewProps) {
         },
       },
     ];
-  }, [composerBannerItems, snoozeBannerItem, usageLimitBannerItem, visibleProviderStatusNotice]);
+  }, [
+    composerBannerItems,
+    guestShareBannerItem,
+    newThreadUsageFallbackBannerItem,
+    snoozeBannerItem,
+    usageLimitBannerItem,
+    visibleProviderStatusNotice,
+  ]);
 
   useEffect(() => {
     if (routeKind !== "server" || !sourceControlCwd) return;
@@ -4024,6 +4098,21 @@ export default function ChatView(props: ChatViewProps) {
         return false;
       });
   }, [dispatchCapability.allowed, environmentId, serverThread]);
+
+  // Stable so `memo(ChatComposer)` holds when this (uncompiled) view re-renders.
+  const handleGoalBudgetChange = useCallback(
+    (tokenBudget: number | null) => dispatchThreadGoalUpdate({ tokenBudget }),
+    [dispatchThreadGoalUpdate],
+  );
+  const goalSynchronizationAction = serverThread?.goal?.synchronization?.action;
+  const goalStatus = serverThread?.goal?.status;
+  const handleRetryGoal = useCallback(() => {
+    if (goalSynchronizationAction === "clear") void handleClearGoal();
+    else
+      void dispatchThreadGoalUpdate({
+        startTurn: goalStatus === "active" && phase !== "running",
+      });
+  }, [dispatchThreadGoalUpdate, goalStatus, goalSynchronizationAction, handleClearGoal, phase]);
 
   // Scroll helpers — LegendList handles auto-scroll via maintainScrollAtEnd.
   // Explicit pins (the pill, the composer resizing, a send) are verified against the
@@ -5396,6 +5485,9 @@ export default function ChatView(props: ChatViewProps) {
           worktreePath: activeThread.worktreePath,
           createdAt: activeThread.createdAt,
           projectId: activeThread.projectId,
+          ...(isLocalDraftThread && draftThread?.toolOverrides
+            ? { toolOverrides: draftThread.toolOverrides }
+            : {}),
           // Every send of an unsent chat draft: the server allocates its folder
           // and creates the chat project with this id. The project can already
           // be here when an earlier first send failed after creating it; only
@@ -5548,10 +5640,7 @@ export default function ChatView(props: ChatViewProps) {
     );
   };
 
-  const runSend = async (
-    e?: { preventDefault: () => void },
-    options?: { readonly invertFollowUp?: boolean },
-  ) => {
+  const runSend = async (e?: { preventDefault: () => void }, options?: ComposerSendOptions) => {
     e?.preventDefault();
     // The approvals on screen when the user sent: a redirecting send declines only those.
     const approvalsAtSend = pendingApprovals;
@@ -5572,6 +5661,12 @@ export default function ChatView(props: ChatViewProps) {
     const reachNodeUnavailableReason =
       mutationUnavailableReason ??
       (api === undefined ? "Available once this environment is connected." : null);
+    // A thread moved here whose files are still on the way works in no checkout
+    // yet: nothing is sent (the node refuses a turn too); the draft stays.
+    if (filesArriving !== null) {
+      notifyMutationUnavailable(FILES_ARRIVING_COPY.blocked(filesArriving.machineLabel));
+      return;
+    }
     // When a turn is already running the submit is queued, so don't let the
     // transient post-dispatch `isSendBusy` window swallow a mid-turn message.
     const sideQuestion = parseSideQuestionCommand(promptRef.current);
@@ -5638,6 +5733,17 @@ export default function ChatView(props: ChatViewProps) {
       threadSendsInFlight.has(routeThreadKey)
     )
       return;
+    // Send and go to the next thread, for a send that starts a turn in a thread the node has.
+    // Planned before the turn starts, which can move this thread in the sidebar's list; run only
+    // once the node accepted the turn, while this view still shows the thread and has the focus.
+    const planAdvanceToNextThread = (): (() => void) | null => {
+      if (options?.advanceToNextThread !== true || !isServerThread) return null;
+      const openNext = planNextThread(routeThreadKey) ?? openNewThreadFromThisThread;
+      const showsSendThread = bindToShownThread();
+      return () => {
+        if (showsSendThread() && paneFocusedRef.current) openNext();
+      };
+    };
     if (activePendingProgress) {
       // Moving between questions stays local; only the last one's answer
       // reaches the node.
@@ -5791,10 +5897,12 @@ export default function ChatView(props: ChatViewProps) {
       clearComposerDraftContent(composerDraftTarget);
       setComposerDraftTokenMode(composerDraftTarget, tokenMode);
       readComposer()?.resetCursorState();
+      const advanceToNextThread = planAdvanceToNextThread();
       const sent = await onSubmitPlanFollowUp({
         text: followUp.text,
         interactionMode: followUp.interactionMode,
       });
+      if (sent) advanceToNextThread?.();
       // A refinement that did not go out comes back, chips included, as a failed send does.
       if (!sent) {
         restoreUnsentComposerContent({
@@ -6293,13 +6401,17 @@ export default function ChatView(props: ChatViewProps) {
       return;
     }
 
-    await dispatchComposerSnapshotRef.current(composerSnapshot, settingsSnapshot);
+    const advanceToNextThread = planAdvanceToNextThread();
+    // True only once the node accepted the turn: a failed send stays here with its error.
+    if (await dispatchComposerSnapshotRef.current(composerSnapshot, settingsSnapshot)) {
+      advanceToNextThread?.();
+    }
   };
   const [composerSubmitGuard] = useState(createThreadSubmitGuard);
   const runSendRef = useRef({ send: runSend, threadKey: routeThreadKey });
   runSendRef.current = { send: runSend, threadKey: routeThreadKey };
   const onSend = useCallback(
-    (e?: { preventDefault: () => void }, options?: { readonly invertFollowUp?: boolean }) => {
+    (e?: { preventDefault: () => void }, options?: ComposerSendOptions) => {
       const { send, threadKey } = runSendRef.current;
       composerSubmitGuard.run(threadKey, () => send(e, options));
     },
@@ -6316,6 +6428,7 @@ export default function ChatView(props: ChatViewProps) {
   // so a ChatView that moves to another thread defers the old key's entries
   // until its registration is swapped instead of dispatching them here.
   const queueRenderBusy =
+    filesArriving !== null ||
     isSendBusy ||
     isConnecting ||
     isRevertingCheckpoint ||
@@ -6613,6 +6726,8 @@ export default function ChatView(props: ChatViewProps) {
         runtimeMode,
         interactionMode: "default",
         tokenMode,
+        // The plan's implementation keeps the planning thread's tool switches.
+        ...(activeThread.toolOverrides ? { toolOverrides: activeThread.toolOverrides } : {}),
         branch: activeThreadBranch,
         worktreePath: activeThread.worktreePath,
         createdAt,
@@ -6834,22 +6949,40 @@ export default function ChatView(props: ChatViewProps) {
   const onUndoTurn = useCallback((turnCount: number) => {
     void onUndoToTurnCountRef.current(turnCount);
   }, []);
-  // Composer focus or the first keystroke starts the provider session the next send
-  // would start (`provider.prewarmSession`), so the send does not wait for the provider
-  // to boot. The gating is shared with the mobile composer
-  // (`resolveProviderSessionPrewarmRequest`): among others, it skips sends that first
-  // create a worktree or a chat folder, whose directory does not exist yet. Ref
-  // indirection keeps the callback stable for the memoized composer.
+  // Composer focus or typing starts the provider session the next send would start
+  // (`provider.prewarmSession`), so the send does not wait for the provider to boot. The
+  // gating is shared with the mobile composer (`resolveProviderSessionPrewarmRequest`):
+  // among others, it skips sends that first create a worktree or a chat folder, whose
+  // directory does not exist yet, and threads whose session is live. Ref indirection keeps
+  // the callbacks stable for the memoized composer.
+  //
+  // - Typing asks shortly after the first keystroke (a stray key deleted at once boots
+  //   nothing) and again every `SESSION_PREWARM_REPEAT_MS` while the user keeps typing, which
+  //   renews the node's idle deadline for the session.
+  // - A new model, option, runtime or token mode asks at once for the session the send
+  //   would now start, in place of the stale one.
+  // - Emptying the draft by hand, or leaving the thread, releases the session: the node
+  //   stops it after a short grace in which a send on its way still adopts it.
   const providerSessionPrewarmSupported = useEnvironmentServerConfigSelector(
     environmentId,
     selectProviderSessionPrewarmSupported,
   );
-  const prewarmProviderSessionRef = useRef<(threadId: ThreadId | null) => void>(() => undefined);
+  const providerSessionPrewarmReleaseSupported = useEnvironmentServerConfigSelector(
+    environmentId,
+    selectProviderSessionPrewarmReleaseSupported,
+  );
+  const prewarmProviderSessionRef = useRef<
+    (threadId: ThreadId | null, mode: "request" | "update") => void
+  >(() => undefined);
+  // The environment defaults to the current one; leaving a thread names the one it was on.
+  const releaseProviderSessionRef = useRef<
+    (threadId: ThreadId, releaseEnvironmentId?: EnvironmentId) => void
+  >(() => undefined);
   // Refreshed after each commit, never during render.
   useLayoutEffect(() => {
-    prewarmProviderSessionRef.current = (threadId) => {
+    prewarmProviderSessionRef.current = (threadId, mode) => {
       const thread = activeThread;
-      // A dwell that outlived its thread (see onComposerIntent).
+      // A timer that outlived its thread (see onComposerIntent).
       if (!thread || (threadId !== null && thread.id !== threadId)) return;
       const request = resolveProviderSessionPrewarmRequest({
         thread,
@@ -6868,12 +7001,22 @@ export default function ChatView(props: ChatViewProps) {
         modelSelection: readComposer()?.getSendContext().selectedModelSelection,
         runtimeMode,
         tokenMode,
+        toolOverrides: draftThread?.toolOverrides,
       });
       if (request === null) return;
-      requestProviderSessionPrewarm({
+      const prewarm = {
         api: readEnvironmentApi(environmentId),
         supported: providerSessionPrewarmSupported,
         request,
+      };
+      if (mode === "update") updateProviderSessionPrewarm(prewarm);
+      else requestProviderSessionPrewarm(prewarm);
+    };
+    releaseProviderSessionRef.current = (threadId, releaseEnvironmentId = environmentId) => {
+      releaseProviderSessionPrewarm({
+        api: readEnvironmentApi(releaseEnvironmentId),
+        supported: providerSessionPrewarmReleaseSupported,
+        threadId,
       });
     };
   });
@@ -6881,47 +7024,114 @@ export default function ChatView(props: ChatViewProps) {
   // prewarm on focus waits until the composer has stayed on the thread for a
   // moment, and browsing threads never boots (or, past the node's pool limit,
   // retires) a provider process per thread passed through. Typing is intent
-  // enough and asks at once.
+  // enough and asks after a short delay.
   const focusPrewarmTimerRef = useRef<{
     readonly threadId: ThreadId | null;
     readonly timer: number;
   } | null>(null);
+  const typingPrewarmTimerRef = useRef<number | null>(null);
+  const settingsPrewarmTimerRef = useRef<number | null>(null);
+  // When typing last asked; 0 before it did on this thread (an edit to restored text asks).
+  const lastTypingPrewarmAtRef = useRef(0);
   const cancelFocusPrewarm = useCallback(() => {
     const pending = focusPrewarmTimerRef.current;
     if (pending === null) return;
     window.clearTimeout(pending.timer);
     focusPrewarmTimerRef.current = null;
   }, []);
+  const cancelPendingPrewarms = useCallback(() => {
+    cancelFocusPrewarm();
+    if (typingPrewarmTimerRef.current !== null) {
+      window.clearTimeout(typingPrewarmTimerRef.current);
+      typingPrewarmTimerRef.current = null;
+    }
+    if (settingsPrewarmTimerRef.current !== null) {
+      window.clearTimeout(settingsPrewarmTimerRef.current);
+      settingsPrewarmTimerRef.current = null;
+    }
+  }, [cancelFocusPrewarm]);
   const prewarmThreadId = activeThread?.id ?? null;
   const prewarmThreadIdRef = useRef(prewarmThreadId);
   useLayoutEffect(() => {
     prewarmThreadIdRef.current = prewarmThreadId;
-    return cancelFocusPrewarm;
-  }, [cancelFocusPrewarm, prewarmThreadId]);
+    lastTypingPrewarmAtRef.current = 0;
+    // Leaving the thread (or this view) gives up what was warmed for it.
+    return () => {
+      cancelPendingPrewarms();
+      if (prewarmThreadId !== null)
+        releaseProviderSessionRef.current(prewarmThreadId, environmentId);
+    };
+  }, [cancelPendingPrewarms, environmentId, prewarmThreadId]);
+  const schedulePrewarmUpdate = useCallback(() => {
+    if (settingsPrewarmTimerRef.current !== null) {
+      window.clearTimeout(settingsPrewarmTimerRef.current);
+    }
+    const threadId = prewarmThreadIdRef.current;
+    settingsPrewarmTimerRef.current = window.setTimeout(() => {
+      settingsPrewarmTimerRef.current = null;
+      prewarmProviderSessionRef.current(threadId, "update");
+    }, SESSION_PREWARM_SETTINGS_DELAY_MS);
+  }, []);
+  // The composer reports model changes (`settings`); runtime and token mode live here.
+  const prewarmModesKey = `${runtimeMode}\u0000${tokenMode}`;
+  const announcedPrewarmModesKeyRef = useRef(prewarmModesKey);
+  useEffect(() => {
+    if (announcedPrewarmModesKeyRef.current === prewarmModesKey) return;
+    announcedPrewarmModesKeyRef.current = prewarmModesKey;
+    schedulePrewarmUpdate();
+  }, [prewarmModesKey, schedulePrewarmUpdate]);
   const onComposerIntent = useCallback(
     (intent: ComposerIntent) => {
-      if (intent === "type") {
-        cancelFocusPrewarm();
-        prewarmProviderSessionRef.current(null);
-        return;
+      switch (intent) {
+        case "type":
+        case "edit": {
+          cancelFocusPrewarm();
+          if (typingPrewarmTimerRef.current !== null) return;
+          // Later keystrokes only renew a session asked for a while ago.
+          if (
+            intent === "edit" &&
+            Date.now() - lastTypingPrewarmAtRef.current < SESSION_PREWARM_REPEAT_MS
+          ) {
+            return;
+          }
+          const threadId = prewarmThreadIdRef.current;
+          typingPrewarmTimerRef.current = window.setTimeout(() => {
+            typingPrewarmTimerRef.current = null;
+            lastTypingPrewarmAtRef.current = Date.now();
+            prewarmProviderSessionRef.current(threadId, "request");
+          }, SESSION_PREWARM_TYPING_DELAY_MS);
+          return;
+        }
+        case "clear": {
+          cancelPendingPrewarms();
+          lastTypingPrewarmAtRef.current = 0;
+          const threadId = prewarmThreadIdRef.current;
+          if (threadId !== null) releaseProviderSessionRef.current(threadId);
+          return;
+        }
+        case "settings":
+          schedulePrewarmUpdate();
+          return;
+        case "blur":
+          // Focus that left before the dwell ran out was no intent to write.
+          cancelFocusPrewarm();
+          return;
+        case "focus": {
+          const threadId = prewarmThreadIdRef.current;
+          if (focusPrewarmTimerRef.current?.threadId === threadId) return;
+          cancelFocusPrewarm();
+          focusPrewarmTimerRef.current = {
+            threadId,
+            timer: window.setTimeout(() => {
+              focusPrewarmTimerRef.current = null;
+              prewarmProviderSessionRef.current(threadId, "request");
+            }, PROVIDER_SESSION_PREWARM_FOCUS_DWELL_MS),
+          };
+          return;
+        }
       }
-      // Focus that left before the dwell ran out was no intent to write.
-      if (intent === "blur") {
-        cancelFocusPrewarm();
-        return;
-      }
-      const threadId = prewarmThreadIdRef.current;
-      if (focusPrewarmTimerRef.current?.threadId === threadId) return;
-      cancelFocusPrewarm();
-      focusPrewarmTimerRef.current = {
-        threadId,
-        timer: window.setTimeout(() => {
-          focusPrewarmTimerRef.current = null;
-          prewarmProviderSessionRef.current(threadId);
-        }, PROVIDER_SESSION_PREWARM_FOCUS_DWELL_MS),
-      };
     },
-    [cancelFocusPrewarm],
+    [cancelFocusPrewarm, cancelPendingPrewarms, schedulePrewarmUpdate],
   );
   // "Fork from here": desktop and tablet only (the frozen phone tier never
   // offers it), on server threads of machines that advertise `threadFork`.
@@ -8076,15 +8286,8 @@ export default function ChatView(props: ChatViewProps) {
                     scheduleComposerFocus={scheduleComposerFocus}
                     setThreadError={setThreadError}
                     onExpandImage={onExpandTimelineImage}
-                    onGoalBudgetChange={(tokenBudget) => dispatchThreadGoalUpdate({ tokenBudget })}
-                    onRetryGoal={() => {
-                      if (serverThread?.goal?.synchronization?.action === "clear")
-                        void handleClearGoal();
-                      else
-                        void dispatchThreadGoalUpdate({
-                          startTurn: serverThread?.goal?.status === "active" && phase !== "running",
-                        });
-                    }}
+                    onGoalBudgetChange={handleGoalBudgetChange}
+                    onRetryGoal={handleRetryGoal}
                     onEditGoal={handleEditGoal}
                     onGoalStatusChange={handleGoalStatusChange}
                     onClearGoal={handleClearGoal}
@@ -8177,6 +8380,7 @@ export default function ChatView(props: ChatViewProps) {
             request={revertChoice.request}
             onSettle={settleRevertChoice}
           />
+          {guestShare.dialog}
           {htmlRenderMessageConfirmation}
         </div>
         {/* end chat column */}
@@ -8230,12 +8434,9 @@ export default function ChatView(props: ChatViewProps) {
                 open={showCrownRail}
                 notesTarget={worktreeNotesTarget}
                 chatProject={chatProjectHeaderTarget}
-                // The crown's Servers open in the Browser panel on this desktop's own backend.
-                onOpenBrowserPanel={
-                  !isPhoneTier && isLocalComputerEnvironment(activeThread.environmentId)
-                    ? onOpenBrowserPanel
-                    : null
-                }
+                // The crown's Servers open in the workspace's Browser panel, in the tabs whose
+                // localhost is the node (`resolveNodePortPageTarget`).
+                onOpenBrowserPanel={!isPhoneTier && activeProject ? onOpenBrowserPanel : null}
                 threadTitle={activeThread.title}
                 project={activeProject ?? null}
                 // A chat's face wears its "No project" glyph, also before its first send.

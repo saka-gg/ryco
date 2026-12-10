@@ -5,7 +5,9 @@ import {
   MessageId,
   ProjectId,
   ProviderInstanceId,
+  THREAD_CONTINUED_ELSEWHERE_ACTIVITY_KIND,
   THREAD_MOVED_ACTIVITY_KIND,
+  EnvironmentId,
   ThreadId,
   TurnId,
   WorktreeId,
@@ -442,5 +444,76 @@ describe("thread.project.move", () => {
     const { events, model } = await decide(before, move(projectB));
     const replayed = await apply(before, events);
     expect(threadOf(replayed)).toEqual(threadOf(model));
+  });
+});
+
+describe("thread.continuation.record", () => {
+  const continued = (
+    overrides: Partial<Extract<OrchestrationCommand, { type: "thread.continuation.record" }>> = {},
+  ): Extract<OrchestrationCommand, { type: "thread.continuation.record" }> => ({
+    type: "thread.continuation.record",
+    commandId: CommandId.make(`continued-${++commandCount}`),
+    threadId,
+    continuation: {
+      schemaVersion: 1,
+      machineLabel: "Mac mini",
+      targetEnvironmentId: EnvironmentId.make("environment-b"),
+      targetThreadId: ThreadId.make("thread-on-b"),
+      workspace: {
+        commit: "a".repeat(40),
+        branch: "feature/login",
+        unpushedCommitCount: 2,
+        changes: true,
+      },
+    },
+    createdAt: NOW,
+    ...overrides,
+  });
+
+  it("marks where the thread went and archives the original, so it leaves every list", async () => {
+    const { events, model } = await decide(await seed({ inWorktree: true }), continued());
+    expect(events.map((entry) => entry.type)).toEqual([
+      "thread.activity-appended",
+      "thread.archived",
+    ]);
+    const thread = threadOf(model);
+    expect(thread.archivedAt).not.toBeNull();
+    // Archived, not deleted: the original and its checkout stay, restorable.
+    expect(thread.deletedAt).toBeNull();
+    expect(thread.worktreePath).toBe("/tmp/project-a-worktree");
+    // The marker goes to the projections (the command model keeps no such activity).
+    expect(events[0]!.payload).toMatchObject({
+      activity: { kind: THREAD_CONTINUED_ELSEWHERE_ACTIVITY_KIND },
+    });
+    expect((events[0]!.payload as { readonly activity: unknown }).activity).toMatchObject({
+      summary: "Moved to Mac mini",
+      payload: { targetThreadId: "thread-on-b", targetEnvironmentId: "environment-b" },
+    });
+  });
+
+  it("only adds the marker to a thread that is already archived", async () => {
+    const model = withThread(await seed(), { archivedAt: NOW });
+    const { events } = await decide(model, continued());
+    expect(events.map((entry) => entry.type)).toEqual(["thread.activity-appended"]);
+  });
+
+  it("refuses a thread that got busy, leaving it as it was", async () => {
+    await expect(
+      refused(withThread(await seed(), { session: session("running") }), continued()),
+    ).rejects.toThrow(/move the thread again/);
+    const waiting = withThread(await seed(), {
+      activities: [
+        {
+          id: EventId.make("activity-approval"),
+          tone: "approval",
+          kind: "approval.requested",
+          summary: "Waiting",
+          payload: { requestId: "request-approval" },
+          turnId: null,
+          createdAt: NOW,
+        },
+      ],
+    });
+    await expect(refused(waiting, continued())).rejects.toThrow(/pending approval/);
   });
 });

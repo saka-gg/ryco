@@ -1,4 +1,5 @@
 import { ClaudeCacheObservation } from "./claudeCache.ts";
+import { McpAppSnapshotReference } from "./mcpApp.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { ApprovalResponseIdentity } from "./approvalResponses.ts";
@@ -34,6 +35,7 @@ const RuntimeEventRawSource = Schema.Union([
   Schema.Literal("codex.sdk.thread-event"),
   Schema.Literal("opencode.sdk.event"),
   Schema.Literal("acp.jsonrpc"),
+  Schema.Literal("pi.rpc"),
   Schema.TemplateLiteral(["acp.", Schema.String, ".extension"]),
 ]);
 export type RuntimeEventRawSource = typeof RuntimeEventRawSource.Type;
@@ -484,6 +486,11 @@ export const ItemLifecyclePayload = Schema.Struct({
    * when it addressed none.
    */
   receiverThreadIds: Schema.optional(Schema.Array(TrimmedNonEmptyStringSchema)),
+  /**
+   * On a tool's `item.completed`: the MCP app snapshot its adapter stored for
+   * it (see `./mcpApp.ts`). Set only by adapters, never from tool output.
+   */
+  mcpApp: Schema.optional(McpAppSnapshotReference),
 });
 export type ItemLifecyclePayload = typeof ItemLifecyclePayload.Type;
 

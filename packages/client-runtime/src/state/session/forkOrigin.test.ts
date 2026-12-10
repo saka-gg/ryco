@@ -1,6 +1,8 @@
 import {
+  EnvironmentId,
   EventId,
   MessageId,
+  ThreadId,
   TurnId,
   type OrchestrationThreadActivity,
   type ThreadForkedActivityPayload,
@@ -27,6 +29,7 @@ import {
   forkOriginCheckoutLine,
   forkOriginHeadline,
   forkOriginProviderLine,
+  forkOriginSourceLink,
   forkTimelineBand,
   forkTimelineInheritedPrefix,
   toForkOriginTimelineEntry,
@@ -130,6 +133,39 @@ describe("fork-origin copy", () => {
     expect(forkOriginProviderLine(entry({ providerContext: "handoff" }))).toBe(
       FORK_ORIGIN_COPY.handoff,
     );
+  });
+
+  it("names both machines for a moved thread and links to the original on its own machine", () => {
+    const origin = {
+      kind: "other-machine" as const,
+      machineLabel: "Laptop",
+      sourceEnvironmentId: EnvironmentId.make("env-laptop"),
+      sourceThreadId: ThreadId.make("original-thread"),
+      sourceThreadTitle: "Refactor auth",
+    };
+    const moved = entry({
+      providerContext: "handoff",
+      origin: { ...origin, targetMachineLabel: "Mac mini" },
+    });
+    expect(moved.origin?.targetMachineLabel).toBe("Mac mini");
+    expect(forkOriginHeadline(moved)).toBe("Moved from Laptop to Mac mini: “Refactor auth”");
+    // A conversation-only fork from another machine: no destination recorded, still a fork.
+    expect(forkOriginHeadline(entry({ providerContext: "handoff", origin }))).toBe(
+      "Forked from “Refactor auth”",
+    );
+    const here = EnvironmentId.make("env-mini");
+    expect(forkOriginSourceLink(moved, here)).toEqual({
+      environmentId: "env-laptop",
+      threadId: "original-thread",
+      messageId: null,
+      reportsMissing: false,
+    });
+    expect(forkOriginSourceLink(entry(), here)).toEqual({
+      environmentId: "env-mini",
+      threadId: "source-thread",
+      messageId: "source-reply",
+      reportsMissing: true,
+    });
   });
 
   it("describes each checkout without claiming file parity it does not have", () => {

@@ -19,5 +19,17 @@ export function makeProviderSessionPrewarmHandlers(ctx: WsRpcContext) {
         ),
         { "rpc.aggregate": "provider" },
       ),
+    [WS_METHODS.providerReleasePrewarmedSession]: (input) =>
+      observeRpcEffect(
+        WS_METHODS.providerReleasePrewarmedSession,
+        ctx.ownerEffect(
+          WS_METHODS.providerReleasePrewarmedSession,
+          Option.match(ctx.sessionPrewarm, {
+            onNone: () => Effect.succeed({ status: "none" as const }),
+            onSome: (prewarm) => prewarm.release(input),
+          }),
+        ),
+        { "rpc.aggregate": "provider" },
+      ),
   });
 }

@@ -9,7 +9,12 @@ import {
 
 // Driver-declared effort controls. Do not infer from the first select: it may
 // be an OpenCode agent or a Cursor context-window control.
-const EFFORT_OPTION_IDS = new Set(["reasoningEffort", "effort", "reasoning", "variant"]);
+export const EFFORT_OPTION_IDS: ReadonlySet<string> = new Set([
+  "reasoningEffort",
+  "effort",
+  "reasoning",
+  "variant",
+]);
 
 /** Identity uses stored intent, never a runtime fallback or a provider display name. */
 export function modelFavoriteKey(favorite: ModelFavorite): string {

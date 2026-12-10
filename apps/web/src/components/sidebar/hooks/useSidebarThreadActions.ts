@@ -68,6 +68,8 @@ export function useSidebarThreadActions(params: {
   chat?: Parameters<typeof useThreadMenuActions>[0]["chat"];
   /** See `useThreadMenuActions`: the sidebars offer "Move to project", the phone tier does not. */
   includeMoveToProject?: boolean;
+  /** See `useThreadMenuActions`: the sidebars offer "Regenerate title", the phone tier does not. */
+  includeRegenerateTitle?: boolean;
 }) {
   const {
     router,

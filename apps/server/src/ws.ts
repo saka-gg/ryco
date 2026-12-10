@@ -23,6 +23,7 @@ import {
   type SessionCredentialServiceShape,
 } from "./auth/Services/SessionCredentialService.ts";
 import { makeDeviceWsRpcLayer, makeWsRpcLayer } from "./ws/index.ts";
+import { makeGuestShareWsRpcLayer } from "./ws/guestShareRpc.ts";
 import { directConnectionOf, directRpcPrincipal, type RpcPrincipal } from "./ws/RpcPrincipal.ts";
 import { ContextHandoffInspectionLive } from "./orchestration/Layers/ContextHandoffInspection.ts";
 import { ContextHandoffRepositoryLive } from "./persistence/Layers/ContextHandoffs.ts";
@@ -126,7 +127,10 @@ export const websocketRpcRouteLayer = Layer.unwrap(
           },
         }).pipe(
           Effect.provide(
-            Layer.merge(makeServerWsRpcLayer(principal), makeDeviceWsRpcLayer(principal)),
+            Layer.merge(
+              Layer.merge(makeServerWsRpcLayer(principal), makeDeviceWsRpcLayer(principal)),
+              makeGuestShareWsRpcLayer(principal),
+            ),
           ),
         );
         return yield* serveUntilSessionEnds(sessions, session, request, rpcWebSocketHttpEffect);

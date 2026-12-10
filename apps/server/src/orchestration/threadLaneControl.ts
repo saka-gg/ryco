@@ -46,6 +46,7 @@ export type ProviderIntentEvent = Extract<
     type:
       | "thread.runtime-mode-set"
       | "thread.token-mode-set"
+      | "thread.tool-overrides-set"
       | "thread.goal-updated"
       | "thread.goal-cleared"
       | "thread.turn-start-requested"

@@ -14,9 +14,11 @@ import type {
   UsageLimitResumeGuard,
 } from "@ryco/contracts";
 import { rejectRetiredProjectMemory } from "@ryco/shared/retiredFeatures";
+import { normalizeAgentToolOverrides } from "@ryco/shared/agentToolOverrides";
 import type {
   EnvironmentApi,
   AgentTokenMode,
+  AgentToolOverrides,
   ModelSelection,
   ProviderInteractionMode,
   RuntimeMode,
@@ -64,6 +66,8 @@ export interface SendTurnBootstrapInput {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly tokenMode: AgentTokenMode;
+  /** The draft's tool switches, written with the thread it creates. Absent or empty: inherit. */
+  readonly toolOverrides?: AgentToolOverrides | undefined;
   readonly activeThreadBranch: string | null;
   readonly worktreePath: string | null;
   readonly threadCreatedAt: string;
@@ -90,6 +94,7 @@ export type SendTurnBootstrap =
         readonly runtimeMode: RuntimeMode;
         readonly interactionMode: ProviderInteractionMode;
         readonly tokenMode: AgentTokenMode;
+        readonly toolOverrides?: AgentToolOverrides;
         readonly branch: string | null;
         readonly worktreePath: string | null;
         readonly createdAt: string;
@@ -103,6 +108,14 @@ export type SendTurnBootstrap =
       readonly runSetupScript?: boolean;
     }
   | undefined;
+
+/** Older nodes refuse unknown keys, so switches are sent only when there are some. */
+function toolOverridesField(overrides: AgentToolOverrides | undefined): {
+  readonly toolOverrides?: AgentToolOverrides;
+} {
+  const normalized = normalizeAgentToolOverrides(overrides);
+  return normalized === undefined ? {} : { toolOverrides: normalized };
+}
 
 /**
  * Builds the provider-independent command bootstrap. UI concerns (optimistic
@@ -128,6 +141,7 @@ export function buildSendTurnBootstrap(input: SendTurnBootstrapInput): SendTurnB
         runtimeMode: input.runtimeMode,
         interactionMode: input.interactionMode,
         tokenMode: input.tokenMode,
+        ...toolOverridesField(input.toolOverrides),
         branch: null,
         worktreePath: null,
         createdAt: input.threadCreatedAt,
@@ -150,6 +164,7 @@ export function buildSendTurnBootstrap(input: SendTurnBootstrapInput): SendTurnB
             runtimeMode: input.runtimeMode,
             interactionMode: input.interactionMode,
             tokenMode: input.tokenMode,
+            ...toolOverridesField(input.toolOverrides),
             branch: input.activeThreadBranch,
             worktreePath: input.worktreePath,
             createdAt: input.threadCreatedAt,

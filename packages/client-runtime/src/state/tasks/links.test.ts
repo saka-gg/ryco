@@ -35,9 +35,17 @@ describe("parseTaskLinkPaste", () => {
     const board =
       "https://acme.atlassian.net/jira/software/projects/OPS/boards/1?selectedIssue=OPS-7";
     expect(parseTaskLinkPaste(board)).toMatchObject({ kind: "workItem", key: "OPS-7" });
-    expect(parseTaskLinkPaste(" https://linear.app/acme/issue/ENG-1 ")).toEqual({
+    expect(parseTaskLinkPaste(" https://linear.app/acme/issue/eng-1/fix-it ")).toEqual({
+      kind: "workItem",
+      provider: "linear",
+      key: "ENG-1",
+      url: "https://linear.app/acme/issue/eng-1/fix-it",
+    });
+    const gitLab = "https://gitlab.example.com/group/sub/app/-/issues/31#note_5";
+    expect(parseTaskLinkPaste(gitLab)).toEqual({ kind: "issue", number: 31, url: gitLab });
+    expect(parseTaskLinkPaste("https://linear.app/acme/project/roadmap")).toEqual({
       kind: "url",
-      url: "https://linear.app/acme/issue/ENG-1",
+      url: "https://linear.app/acme/project/roadmap",
     });
     expect(parseTaskLinkPaste(`https://example.com/${"a".repeat(2048)}`)).toBeNull();
   });

@@ -1,4 +1,5 @@
 import { canHtmlRenderSendFromMessage } from "@ryco/client-runtime/state/session";
+import type { ChatAttachmentPreviewSize } from "@ryco/contracts";
 import { memo, Suspense, useState, type ReactNode } from "react";
 import { preloadableLazy } from "../../lib/preloadableLazy";
 import { useAttachmentSource, type AttachmentContext } from "./useAttachmentSource";
@@ -21,6 +22,8 @@ import { useTheme } from "../../hooks/useTheme";
 import { HtmlRenderCards } from "./HtmlRenderCards";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { readHtmlRenderAttachment } from "./htmlRender.logic";
+import { readMcpAppAttachment } from "./mcpApp.logic";
+import { MCP_APP_DEFAULT_HEIGHT } from "@ryco/shared/mcpApp";
 
 /** Renders an attachment, given a URL to read it from when it has one. */
 export type AttachmentRender = (
@@ -32,6 +35,22 @@ export type AttachmentRender = (
 
 const USER_IMAGE_MAX_WIDTH_PX = 360;
 const USER_IMAGE_MAX_HEIGHT_PX = 260;
+
+/**
+ * From this many images, a message shows them as small tiles (four to a row)
+ * instead of one large image each: twenty screenshots stay a few rows, not a
+ * long column. Tiles read the node's smaller preview.
+ */
+export const COMPACT_IMAGE_TILES_MIN_IMAGES = 5;
+
+/**
+ * The preview a thread image reads: sharp at its size on a 2x screen. A large
+ * image (360 px wide) needs the 1024 one; a tile (112 px) the 512 one, about a
+ * third of the bytes.
+ */
+export function messageImagePreviewSize(compact: boolean): ChatAttachmentPreviewSize {
+  return compact ? 512 : 1024;
+}
 
 // User images sit in a shrink-to-fit card. Percentage max-widths are ignored
 // when the card measures its content, so an intrinsic 1438px-wide image would
@@ -75,14 +94,14 @@ const AttachmentAudio = memo(function AttachmentAudio({
 
 /**
  * A thread image's preview address on its node (`?preview=`): a smaller copy
- * the node makes once, sharp at a thread's image size on a 2x screen. Its own
- * and in-memory URLs (a message still sending) stay as they are; an older node
+ * the node makes once (or ahead, when the image was sent). Its own and
+ * in-memory URLs (a message still sending) stay as they are; an older node
  * ignores the parameter and sends the original.
  */
-function previewSource(url: string): string {
+export function previewSource(url: string, size: ChatAttachmentPreviewSize): string {
   return /^(?:blob|data):/.test(url) || !url.includes("/attachments/")
     ? url
-    : `${url}${url.includes("?") ? "&" : "?"}preview=1024`;
+    : `${url}${url.includes("?") ? "&" : "?"}preview=${size}`;
 }
 
 /** The click-to-read card of an attachment the thread holds no URL for. */
@@ -93,6 +112,9 @@ export type AttachmentLoadButton = (state: {
 }) => ReactNode;
 
 /** Every image read over a connection: its preview, the original once opened, kept for the session. */
+// An MCP app's host is its own chunk: most threads never show one.
+const McpAppFrame = preloadableLazy(() => import("./McpAppFrame").then((module) => module.default));
+
 const HostedImageAttachment = preloadableLazy(() =>
   import("./HostedImageAttachment").then((module) => module.default),
 );
@@ -100,6 +122,7 @@ const HostedImageAttachment = preloadableLazy(() =>
 const LoadableAttachment = memo(function LoadableAttachment(
   props: AttachmentContext & {
     attachment: ChatAttachment;
+    previewSize: ChatAttachmentPreviewSize;
     children: AttachmentRender;
   },
 ) {
@@ -154,6 +177,7 @@ const LoadableAttachment = memo(function LoadableAttachment(
           mimeType: attachment.mimeType,
         }}
         attachment={attachment}
+        previewSize={props.previewSize}
         button={button}
       >
         {props.children}
@@ -187,11 +211,23 @@ export const MessageAttachments = memo(function MessageAttachments(
         return render === undefined ? [] : [render];
       })
     : [];
+  // An MCP app shows as the app on an assistant message of the thread showing
+  // it; anywhere else (a user message, no message to read it through) its
+  // snapshot stays a plain file row.
+  const apps =
+    canShowRenders && props.variant !== "user"
+      ? props.attachments.flatMap((attachment) => {
+          const app = readMcpAppAttachment(attachment);
+          return app === undefined ? [] : [app];
+        })
+      : [];
   const files =
-    renders.length === 0
+    renders.length === 0 && apps.length === 0
       ? props.attachments
       : props.attachments.filter(
-          (attachment) => readHtmlRenderAttachment(attachment) === undefined,
+          (attachment) =>
+            readHtmlRenderAttachment(attachment) === undefined &&
+            (apps.length === 0 || readMcpAppAttachment(attachment) === undefined),
         );
   const { resolvedTheme } = useTheme();
   const { environmentId, messageId } = props;
@@ -225,6 +261,28 @@ export const MessageAttachments = memo(function MessageAttachments(
           ))}
         </div>
       ) : null}
+      {apps.length > 0 ? (
+        <div className="my-2 flex w-full flex-col gap-2">
+          {apps.map((attachment) => (
+            <Suspense
+              key={`${props.environmentId}:${props.threadId}:${props.messageId}:${attachment.id}`}
+              fallback={<div style={{ height: MCP_APP_DEFAULT_HEIGHT }} />}
+            >
+              <McpAppFrame
+                key={`${props.environmentId}:${props.threadId}:${props.messageId}:${attachment.id}`}
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                messageId={props.messageId}
+                attachment={attachment}
+                canSendMessages={
+                  props.messageRole !== undefined &&
+                  canHtmlRenderSendFromMessage({ role: props.messageRole }, attachment)
+                }
+              />
+            </Suspense>
+          ))}
+        </div>
+      ) : null}
       {files.length > 0 && <AttachmentCards {...props} attachments={files} />}
     </>
   );
@@ -237,10 +295,14 @@ function AttachmentCards(
     variant?: "user" | "assistant";
   },
 ) {
+  const compact =
+    props.attachments.filter(isChatImageAttachment).length >= COMPACT_IMAGE_TILES_MIN_IMAGES;
+  const previewSize = messageImagePreviewSize(compact);
   return (
     <div
+      data-compact-images={compact || undefined}
       className={
-        props.variant === "user"
+        props.variant === "user" || compact
           ? "mb-2 flex max-w-[520px] flex-wrap items-start gap-2"
           : "my-2 flex w-full max-w-[520px] flex-col gap-2"
       }
@@ -248,9 +310,13 @@ function AttachmentCards(
       {props.attachments.map((attachment, index) => (
         <div
           key={`${props.environmentId}:${props.threadId}:${props.messageId}:${attachment.id ?? index}`}
-          className="max-w-full overflow-hidden rounded-lg border border-border/80 bg-background/70"
+          className={
+            compact && isChatImageAttachment(attachment)
+              ? "w-[112px] overflow-hidden rounded-lg border border-border/80 bg-background/70"
+              : "max-w-full overflow-hidden rounded-lg border border-border/80 bg-background/70"
+          }
         >
-          <LoadableAttachment {...props} attachment={attachment}>
+          <LoadableAttachment {...props} attachment={attachment} previewSize={previewSize}>
             {(attachment, loaded, loadOriginal) =>
               isChatImageAttachment(attachment) && attachment.previewUrl ? (
                 <div>
@@ -276,22 +342,24 @@ function AttachmentCards(
                     }}
                   >
                     <img
-                      src={previewSource(attachment.previewUrl)}
+                      src={previewSource(attachment.previewUrl, previewSize)}
                       alt={attachment.name}
                       {...(attachment.width !== undefined && attachment.height !== undefined
                         ? { width: attachment.width, height: attachment.height }
                         : {})}
                       style={
-                        props.variant === "user"
+                        props.variant === "user" && !compact
                           ? userImageStyle(attachment.width, attachment.height)
                           : undefined
                       }
                       loading="lazy"
                       decoding="async"
                       className={
-                        props.variant === "user"
-                          ? "block h-auto max-h-[260px] w-auto max-w-full object-contain"
-                          : "block h-auto max-h-[360px] w-full object-contain"
+                        compact
+                          ? "block h-[84px] w-[112px] object-cover"
+                          : props.variant === "user"
+                            ? "block h-auto max-h-[260px] w-auto max-w-full object-contain"
+                            : "block h-auto max-h-[360px] w-full object-contain"
                       }
                     />
                   </button>

@@ -57,6 +57,7 @@ const COUNTED_LABELS = [
   "MessagesTimeline",
   "ChatHeader",
   "ChatMarkdown",
+  "ChatComposer",
 ] as const;
 /**
  * Renders one structural change (a new row, the end of a stream) may cost. A
@@ -245,6 +246,8 @@ function expectStructuralRendersOnly(
   expect(renders.ChatThreadRouteView, summary).toBeLessThanOrEqual(budget);
   expect(renders.MessagesTimeline, summary).toBeLessThanOrEqual(budget);
   expect(renders.ChatHeader, summary).toBeLessThanOrEqual(budget);
+  // The composer is memoized and reads no streamed text: a delta must not reach it.
+  expect(renders.ChatComposer, summary).toBeLessThanOrEqual(budget);
 }
 
 function snapshotThread(snapshot: OrchestrationReadModel): SnapshotThread {

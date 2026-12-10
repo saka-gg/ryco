@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import * as ThreadViewers from "../../orchestration/ThreadViewers.ts";
+import * as ProviderSessionHolds from "../ProviderSessionHolds.ts";
 import { SqlitePersistenceMemory } from "../../persistence/Layers/Sqlite.ts";
 import { ProviderSessionRuntimeRepositoryLive } from "../../persistence/Layers/ProviderSessionRuntime.ts";
 import { ProviderSessionRuntimeRepository } from "../../persistence/Services/ProviderSessionRuntime.ts";
@@ -138,6 +139,8 @@ describe("ProviderSessionReaper", () => {
     /** Threads a client views (counted through the real viewer registry). */
     readonly viewedThreadIds?: ReadonlyArray<ThreadId>;
     readonly maxViewedIdleSessions?: number;
+    /** Runtimes an owner with its own deadline holds (the session prewarm). */
+    readonly heldRuntimes?: ReadonlyArray<ProviderSessionHolds.ProviderSessionHold>;
   }) {
     const stoppedThreadIds = new Set<ThreadId>();
     const stopSession = vi.fn<ProviderServiceShape["stopSession"]>(
@@ -204,6 +207,9 @@ describe("ProviderSessionReaper", () => {
     const viewerLeases = (input.viewedThreadIds ?? []).map((threadId) =>
       Effect.runSync(viewers.retain(threadId)),
     );
+    const holds = ProviderSessionHolds.make();
+    // Held for the whole test, like the viewer leases.
+    const holdReleases = (input.heldRuntimes ?? []).map((held) => Effect.runSync(holds.hold(held)));
     const layer = makeProviderSessionReaperLive({
       inactivityThresholdMs: 1_000,
       sweepIntervalMs: 60_000,
@@ -213,6 +219,7 @@ describe("ProviderSessionReaper", () => {
         : {}),
     }).pipe(
       Layer.provideMerge(Layer.succeed(ThreadViewers.ThreadViewersService, viewers)),
+      Layer.provideMerge(Layer.succeed(ProviderSessionHolds.ProviderSessionHolds, holds)),
       Layer.provideMerge(providerSessionDirectoryLayer),
       Layer.provideMerge(runtimeRepositoryLayer),
       Layer.provideMerge(Layer.succeed(ProviderService, providerService)),
@@ -237,7 +244,14 @@ describe("ProviderSessionReaper", () => {
     );
 
     runtime = ManagedRuntime.make(layer);
-    return { stopSession, stopSessionBinding, stoppedThreadIds, viewerLeases, getThreadShellById };
+    return {
+      stopSession,
+      stopSessionBinding,
+      stoppedThreadIds,
+      viewerLeases,
+      holdReleases,
+      getThreadShellById,
+    };
   }
 
   it("retries exact stale instance/runtime bindings before inactivity cleanup", async () => {
@@ -396,6 +410,49 @@ describe("ProviderSessionReaper", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(harness.stopSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a runtime the session prewarm holds to its owner, but reaps a successor", async () => {
+    const held = ThreadId.make("thread-reaper-held");
+    const succeeded = ThreadId.make("thread-reaper-held-successor");
+    const harness = await createHarness({
+      readModel: makeReadModel(
+        [held, succeeded].map((threadId) => ({ id: threadId, session: null })),
+      ),
+      heldRuntimes: [
+        { threadId: held, runtimeSessionId: RuntimeSessionId.make("runtime-held") },
+        // The hold names an earlier runtime of this thread, not the one now bound.
+        { threadId: succeeded, runtimeSessionId: RuntimeSessionId.make("runtime-earlier") },
+      ],
+    });
+    const repository = await runtime!.runPromise(Effect.service(ProviderSessionRuntimeRepository));
+    for (const [threadId, runtimeSessionId] of [
+      [held, "runtime-held"],
+      [succeeded, "runtime-successor"],
+    ] as const) {
+      await runtime!.runPromise(
+        repository.upsert({
+          threadId,
+          providerName: "claudeAgent",
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          runtimeSessionId: RuntimeSessionId.make(runtimeSessionId),
+          adapterKey: "claudeAgent",
+          runtimeMode: "full-access",
+          status: "running",
+          lastSeenAt: "2026-04-14T00:00:00.000Z",
+          resumeCursor: null,
+          runtimePayload: null,
+        }),
+      );
+    }
+
+    const reaper = await runtime!.runPromise(Effect.service(ProviderSessionReaper));
+    scope = await Effect.runPromise(Scope.make("sequential"));
+    await Effect.runPromise(reaper.start().pipe(Scope.provide(scope)));
+
+    await waitFor(() => harness.stopSession.mock.calls.length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(harness.stopSession.mock.calls).toEqual([[{ threadId: succeeded }]]);
   });
 
   it("reaps stale persisted sessions without active turns", async () => {

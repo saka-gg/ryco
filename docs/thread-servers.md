@@ -5,14 +5,15 @@ the thread's Crown rail shows a **Servers** icon. It lists the servers that stil
 their page title (or process name), `localhost:<port>` and where they run from (Agent, Terminal,
 or neither once their launching shell is gone). The icon is hidden while the thread has none.
 
-- **Open** shows the page in the desktop Browser panel when the thread runs on this desktop's own
-  backend. Otherwise it opens the system browser. For a remote node, `localhost` is that node's
-  machine: the page opens only if its port is reachable or forwarded, and the card says so.
+- **Open** shows the page in the workspace's Browser panel, in the tabs whose `localhost` is the
+  node's: the node's own tabs when it runs them (also for a remote node and in a web browser), the
+  desktop app's tabs on its own backend, or the panel's frame when this browser runs on the node's
+  computer. Otherwise (no project, no node tabs for a remote node) it opens the system browser,
+  where a remote node's `localhost` opens only if its port is forwarded, and the card says so.
 - **Stop** ends the server's process group: SIGTERM, then SIGKILL after 3 seconds if it is still
   running. It is offered to owners and operators, not viewers, and not on Windows.
 
-The node lists servers on macOS and Linux (with `lsof`). Windows nodes and Linux without `lsof`
-show none.
+The node lists servers on macOS and Linux. Windows nodes show none (see below).
 
 ## How a server is tied to its thread
 
@@ -26,6 +27,17 @@ reads `/proc/<pid>/environ`. macOS compares `ps -E` with plain `ps`, so a marker
 in a process's arguments does not count. Nothing else from the environment is kept, logged or sent.
 A read that fails (a `ps` timeout under load) is tried again on the next scan, and a failed `lsof`
 keeps the last list. With no client following a thread, the node does not scan.
+
+Linux without `lsof` or `ps` (minimal and container images) reads the same from `/proc`: listening
+sockets from `/proc/net/tcp` and `tcp6`, joined to their processes by socket inode through
+`/proc/<pid>/fd` (only while a local listener exists), and the process table from
+`/proc/<pid>/stat`, with start times in whole seconds as `ps -o lstart` reports them. Once a tool is
+found missing, the node keeps reading `/proc` for it. Like `lsof` run as the node's user, other
+users' processes are not seen.
+
+Windows nodes do not list servers. Windows has no process groups to stop a job by, and reading
+another process's environment there takes reading its memory, which Ryco does not do; process
+ancestry alone loses a server whose launching shell has exited (an agent's `npm run dev &`).
 
 Only attributed servers get a page title probe: one `GET /` over loopback without credentials,
 redirects followed only on the same port, at most 128 KiB, given up after 650 ms, cached for 30

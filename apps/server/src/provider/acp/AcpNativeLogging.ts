@@ -5,6 +5,7 @@ import type * as EffectAcpProtocol from "effect-acp/protocol";
 import type { EventNdjsonLogger } from "../Layers/EventNdjsonLogger.ts";
 import type { AcpSessionRequestLogEvent, AcpSessionRuntimeOptions } from "./AcpSessionRuntime.ts";
 import { redactAgentControlSecrets } from "../../agentControl/ProviderInjection.ts";
+import { redactSessionMcpSecrets } from "../../agentTools/providerSessionTools.ts";
 
 function writeNativeAcpLog(input: {
   readonly nativeEventLogger: EventNdjsonLogger | undefined;
@@ -33,21 +34,34 @@ function writeNativeAcpLog(input: {
   });
 }
 
-function formatRequestLogPayload(event: AcpSessionRequestLogEvent) {
-  return redactAgentControlSecrets({
-    method: event.method,
-    status: event.status,
-    request: event.payload,
-    ...(event.result !== undefined ? { result: event.result } : {}),
-    ...(event.cause !== undefined ? { cause: Cause.pretty(event.cause) } : {}),
-  });
+function formatRequestLogPayload(
+  event: AcpSessionRequestLogEvent,
+  mcpSecrets: ReadonlyArray<string>,
+) {
+  return redactLogValue(
+    {
+      method: event.method,
+      status: event.status,
+      request: event.payload,
+      ...(event.result !== undefined ? { result: event.result } : {}),
+      ...(event.cause !== undefined ? { cause: Cause.pretty(event.cause) } : {}),
+    },
+    mcpSecrets,
+  );
 }
+
+/** Agent Control tokens and the session's MCP server variables (`agentTools`) out. */
+const redactLogValue = (value: unknown, mcpSecrets: ReadonlyArray<string>) =>
+  redactSessionMcpSecrets(redactAgentControlSecrets(value), mcpSecrets);
 
 export function makeAcpNativeLoggers(input: {
   readonly nativeEventLogger: EventNdjsonLogger | undefined;
   readonly provider: ProviderDriverKind;
   readonly threadId: ThreadId;
+  /** `sessionMcpSecretValues` of the session's Ryco MCP servers. */
+  readonly mcpSecrets?: ReadonlyArray<string>;
 }): Pick<AcpSessionRuntimeOptions, "requestLogger" | "protocolLogging"> {
+  const mcpSecrets = input.mcpSecrets ?? [];
   return {
     requestLogger: (event) =>
       writeNativeAcpLog({
@@ -55,7 +69,7 @@ export function makeAcpNativeLoggers(input: {
         provider: input.provider,
         threadId: input.threadId,
         kind: "request",
-        payload: formatRequestLogPayload(event),
+        payload: formatRequestLogPayload(event, mcpSecrets),
       }),
     ...(input.nativeEventLogger
       ? {
@@ -68,7 +82,7 @@ export function makeAcpNativeLoggers(input: {
                 provider: input.provider,
                 threadId: input.threadId,
                 kind: "protocol",
-                payload: redactAgentControlSecrets(event),
+                payload: redactLogValue(event, mcpSecrets),
               }),
           } satisfies NonNullable<AcpSessionRuntimeOptions["protocolLogging"]>,
         }

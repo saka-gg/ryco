@@ -13,6 +13,7 @@ import {
   ChatFileAttachment,
   type OrchestrationCommand,
   type OrchestrationMessage,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
 } from "@ryco/contracts";
 import { HTML_RENDER_MAX_HTML_CHARS } from "@ryco/shared/htmlRender";
 import { Deferred, Effect, Option, Schema } from "effect";
@@ -448,9 +449,15 @@ describe("ryco_html_render", () => {
     expect(textOf(overBudget)).toMatch(
       /^The page is \d+ bytes, but only 10 bytes of this turn's 50 MiB attachment budget is left\./,
     );
-    messages.splice(0, 1, ...Array.from({ length: 8 }, (_, index) => prior(index, 1)));
+    messages.splice(
+      0,
+      1,
+      ...Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }, (_, index) => prior(index, 1)),
+    );
     const overCount = await call("ryco_html_render", renderArgs);
-    expect(textOf(overCount)).toContain("already delivered 8 attachments");
+    expect(textOf(overCount)).toContain(
+      `already delivered ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} attachments`,
+    );
     expect(dispatch).not.toHaveBeenCalled();
     expect(await storedFiles()).toEqual([]);
   });
@@ -481,7 +488,7 @@ describe("ryco_html_render", () => {
       ),
     );
     const results = await Promise.all(
-      Array.from({ length: 9 }, (_, index) =>
+      Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS + 1 }, (_, index) =>
         Effect.runPromise(
           index % 2 === 0
             ? tools.callTool(shared, "ryco_attach_file", {
@@ -493,7 +500,7 @@ describe("ryco_html_render", () => {
       ),
     );
     expect(results.filter((result) => result.isError)).toHaveLength(1);
-    expect(deps.engine.dispatch).toHaveBeenCalledTimes(8);
+    expect(deps.engine.dispatch).toHaveBeenCalledTimes(PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
   });
 
   it("removes a newly stored page when the turn ends before it is shown", async () => {

@@ -1,7 +1,9 @@
 import { ComputerTurnIntent } from "./computerBeta.ts";
+import { ChatMcpAppMetadata } from "./mcpApp.ts";
 import { ApprovalResponseIdentity } from "./approvalResponses.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { AgentToolOverrides } from "./agentTools.ts";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
@@ -30,7 +32,8 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { ComposerSourceControlContext } from "./sourceControl.ts";
 import { WorkItemProviderKind, WorkItemState } from "./workItems.ts";
 import { ThreadGoal, ThreadGoalEventOrigin, ThreadGoalUpdate } from "./threadGoal.ts";
-import { ThreadForkedActivityPayload } from "./threadFork.ts";
+import { ThreadContinuedElsewherePayload, ThreadForkedActivityPayload } from "./threadFork.ts";
+import { StoredThreadTags, THREAD_TAGS_MAX_PER_THREAD, ThreadTag } from "./threadTags.ts";
 import { SidebarAutoSettleAfterDays } from "./threadAutoSettlement.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./runtimeMode.ts";
 import {
@@ -179,6 +182,9 @@ export type ContextHandoffMode = typeof ContextHandoffMode.Type;
  *   and the provider cannot resume its conversation there.
  * - `fork`: a forked thread's first turn delivers the inherited conversation, because no
  *   provider-native copy could stop at the fork's boundary.
+ * - `usage-limit`: the thread's provider instance ran out of usage, so the thread continued on
+ *   another instance (account) of the same driver. Started by the usage-limit recovery worker or
+ *   the usage-limit banner, never across drivers. Clients that predate it show no divider.
  * - `native-history-unavailable`: the provider no longer has the thread's native conversation
  *   (for example, Claude removed an old transcript or a Codex rollout is gone), so a fresh
  *   session on the same provider instance received the conversation. Clients that predate this
@@ -190,6 +196,7 @@ export const ContextHandoffReason = Schema.Literals([
   "cwd-relocation",
   "fork",
   "native-history-unavailable",
+  "usage-limit",
 ]);
 export type ContextHandoffReason = typeof ContextHandoffReason.Type;
 
@@ -587,7 +594,7 @@ export const ProviderUserInputAnswers = Schema.Record(Schema.String, Schema.Unkn
 export type ProviderUserInputAnswers = typeof ProviderUserInputAnswers.Type;
 
 export const PROVIDER_SEND_TURN_MAX_INPUT_CHARS = 120_000;
-export const PROVIDER_SEND_TURN_MAX_ATTACHMENTS = 8;
+export const PROVIDER_SEND_TURN_MAX_ATTACHMENTS = 20;
 export const PROVIDER_SEND_TURN_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const PROVIDER_SEND_TURN_MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const PROVIDER_SEND_TURN_MAX_ATTACHMENT_TOTAL_BYTES = 50 * 1024 * 1024;
@@ -683,6 +690,8 @@ export const ChatFileAttachment = Schema.Struct({
   width: Schema.optional(NonNegativeInt),
   height: Schema.optional(NonNegativeInt),
   htmlRender: Schema.optional(ChatHtmlRenderMetadata),
+  /** An MCP app snapshot (`McpAppSnapshotDocument`), shown as the app it holds. */
+  mcpApp: Schema.optional(ChatMcpAppMetadata),
   handoff: Schema.optional(ChatAttachmentHandoff),
 });
 export type ChatFileAttachment = typeof ChatFileAttachment.Type;
@@ -878,6 +887,16 @@ export const OrchestrationProject = Schema.Struct({
   preferredRemoteName: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)).pipe(
     Schema.withDecodingDefault(Effect.succeed(null as string | null)),
   ),
+  /**
+   * When the user pinned the project: pinned projects lead the sidebar and project pickers.
+   * Optional so mixed-version snapshots decode; absent or null means not pinned.
+   */
+  pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /**
+   * When the user archived the project: it leaves the sidebar and project pickers, and keeps
+   * its threads, settings and files. Optional like `pinnedAt`.
+   */
+  archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   deletedAt: Schema.NullOr(IsoDateTime),
@@ -919,6 +938,12 @@ export const OrchestrationMessage = Schema.Struct({
   text: Schema.String,
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   dispatchMode: Schema.optional(TurnDispatchMode),
+  /**
+   * The model selection the turn this user message started was sent with. Clients compare
+   * consecutive ones to show where the model or effort changed. Absent on steers, assistant
+   * messages, and messages from nodes that did not record it.
+   */
+  modelSelection: Schema.optional(ModelSelection),
   turnId: Schema.NullOr(TurnId),
   streaming: Schema.Boolean,
   createdAt: IsoDateTime,
@@ -1092,6 +1117,8 @@ export const ThreadActivityKind = /* @__PURE__ */ Schema.Literals([
   "history.imported",
   "thread.moved",
   "thread.forked",
+  "thread.files-arriving",
+  "thread.files-arrived",
   "setup-script.requested",
   "setup-script.started",
   "setup-script.failed",
@@ -1198,10 +1225,16 @@ export const ThreadUsageLimit = Schema.Struct({
 });
 export type ThreadUsageLimit = typeof ThreadUsageLimit.Type;
 
-/** Accepts the resume turn only while this exact limit is still recorded and idle. */
+/**
+ * Accepts the resume turn only while this exact limit is still recorded and idle. With
+ * `handoffInstanceId` the resume is an account handoff: the turn must run on that instance, which
+ * must differ from the limited one, and its context handoff is recorded with reason `usage-limit`.
+ * Older servers drop the unknown key and refuse the turn as a resume on another instance.
+ */
 export const UsageLimitResumeGuard = Schema.Struct({
   limitId: ThreadUsageLimitId,
   origin: Schema.Literals(["auto", "manual"]),
+  handoffInstanceId: Schema.optional(ProviderInstanceId),
 });
 export type UsageLimitResumeGuard = typeof UsageLimitResumeGuard.Type;
 
@@ -1359,6 +1392,8 @@ export const OrchestrationThread = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROVIDER_INTERACTION_MODE)),
   ),
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  /** MCP servers and skills this thread switches on or off (`agentTools.ts`). Absent: inherit. */
+  toolOverrides: Schema.optionalKey(AgentToolOverrides),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   worktreeId: Schema.optional(Schema.NullOr(WorktreeId)),
@@ -1390,6 +1425,11 @@ export const OrchestrationThread = Schema.Struct({
    * that work ends (`thread.settle-deferred`). Optional, like `hiddenAt`.
    */
   settleWhenIdleAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /**
+   * The thread's tags (`thread.tag.set`), present only while it has one, so shells of other
+   * threads do not grow. Absent from older servers; older clients strip it.
+   */
+  tags: Schema.optionalKey(StoredThreadTags),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   /**
@@ -1454,6 +1494,10 @@ export const OrchestrationProjectShell = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null as string | null)),
   ),
   scripts: Schema.Array(ProjectScript),
+  /** See `OrchestrationProject.pinnedAt`. */
+  pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** See `OrchestrationProject.archivedAt`. */
+  archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -1469,6 +1513,8 @@ export const OrchestrationThreadShell = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROVIDER_INTERACTION_MODE)),
   ),
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  /** MCP servers and skills this thread switches on or off (`agentTools.ts`). Absent: inherit. */
+  toolOverrides: Schema.optionalKey(AgentToolOverrides),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   worktreeId: Schema.optional(Schema.NullOr(WorktreeId)),
@@ -1498,6 +1544,11 @@ export const OrchestrationThreadShell = Schema.Struct({
    * that work ends (`thread.settle-deferred`). Optional, like `hiddenAt`.
    */
   settleWhenIdleAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /**
+   * The thread's tags (`thread.tag.set`), present only while it has one, so shells of other
+   * threads do not grow. Absent from older servers; older clients strip it.
+   */
+  tags: Schema.optionalKey(StoredThreadTags),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   session: Schema.NullOr(OrchestrationSession),
@@ -2139,6 +2190,13 @@ const ProjectMetaUpdateCommand = Schema.Struct({
   customSystemPrompt: Schema.optional(Schema.NullOr(ProjectCustomSystemPrompt)),
   scripts: Schema.optional(Schema.Array(ProjectScript)),
   preferredRemoteName: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /**
+   * Pin or unpin the project; the node stamps `pinnedAt`. Nodes without the
+   * `projectOrganization` capability ignore it, so clients only offer it where advertised.
+   */
+  pinned: Schema.optional(Schema.Boolean),
+  /** Archive or unarchive the project; the node stamps `archivedAt`. Like `pinned`. */
+  archived: Schema.optional(Schema.Boolean),
 });
 
 const ProjectAvatarSetCommand = Schema.Struct({
@@ -2170,6 +2228,8 @@ const ThreadCreateCommand = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROVIDER_INTERACTION_MODE)),
   ),
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  /** MCP servers and skills this thread switches on or off (`agentTools.ts`). Absent: inherit. */
+  toolOverrides: Schema.optionalKey(AgentToolOverrides),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
@@ -2257,6 +2317,18 @@ const ThreadUnhideCommand = Schema.Struct({
   threadId: ThreadId,
 });
 
+/**
+ * Adds (`tagged: true`) or removes a tag. Matches case-insensitively, so adding a tag the thread
+ * has in another case changes nothing. Not thread activity: `updatedAt` stays.
+ */
+const ThreadTagSetCommand = Schema.Struct({
+  type: Schema.Literal("thread.tag.set"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  tag: ThreadTag,
+  tagged: Schema.Boolean,
+});
+
 /** Per-thread auto-resume override for the thread's current usage limit. */
 const ThreadUsageLimitConfigureCommand = Schema.Struct({
   type: Schema.Literal("thread.usage-limit.configure"),
@@ -2292,6 +2364,11 @@ const ThreadMetaUpdateCommand = Schema.Struct({
    * records `branch`: a late automatic branch write never overwrites a newer branch change.
    */
   expectedBranch: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /**
+   * Applies the update only while the thread's title is this one, or already is `title`: a
+   * generated title never overwrites a rename made while it was generated.
+   */
+  expectedTitle: Schema.optional(TrimmedNonEmptyString),
   worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
 });
 
@@ -2319,6 +2396,15 @@ const ThreadTokenModeSetCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
+/** Replaces the thread's tool switches; a live idle session restarts with them. */
+const ThreadToolOverridesSetCommand = Schema.Struct({
+  type: Schema.Literal("thread.tool-overrides.set"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  toolOverrides: AgentToolOverrides,
+  createdAt: IsoDateTime,
+});
+
 const ThreadGoalSetCommand = Schema.Struct({
   type: Schema.Literal("thread.goal.set"),
   startTurn: Schema.optional(Schema.Boolean),
@@ -2342,6 +2428,8 @@ const ThreadTurnStartBootstrapCreateThread = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  /** MCP servers and skills this thread switches on or off (`agentTools.ts`). Absent: inherit. */
+  toolOverrides: Schema.optionalKey(AgentToolOverrides),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
@@ -2395,6 +2483,22 @@ const ThreadTurnStartBootstrap = Schema.Struct({
 );
 
 export type ThreadTurnStartBootstrap = typeof ThreadTurnStartBootstrap.Type;
+
+/**
+ * "Continue on another computer": records on the original thread that its conversation continues
+ * on another machine (`thread.continued-elsewhere` activity). Sent by the client to the original's
+ * node once the other machine created the continuation; the original is otherwise unchanged. The
+ * decider refuses it while the thread works or waits on the user (`threadProjectMoveBlocker`),
+ * so a thread that started a turn after the conversation was read is never marked.
+ */
+const ThreadContinuationRecordCommand = Schema.Struct({
+  type: Schema.Literal("thread.continuation.record"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  continuation: ThreadContinuedElsewherePayload,
+  createdAt: IsoDateTime,
+});
+export type ThreadContinuationRecordCommand = typeof ThreadContinuationRecordCommand.Type;
 
 /**
  * "Move to project": the thread changes project on the same node (see `threadMove.ts`). The
@@ -3104,14 +3208,17 @@ const DispatchableClientOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ThreadUnsnoozeCommand,
   ThreadHideCommand,
   ThreadUnhideCommand,
+  ThreadTagSetCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
   ThreadMetaUpdateCommand,
   ThreadProjectMoveCommand,
+  ThreadContinuationRecordCommand,
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ThreadTokenModeSetCommand,
+  ThreadToolOverridesSetCommand,
   ThreadGoalSetCommand,
   ThreadGoalClearCommand,
   ThreadTurnStartCommand,
@@ -3162,14 +3269,17 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadUnsnoozeCommand,
   ThreadHideCommand,
   ThreadUnhideCommand,
+  ThreadTagSetCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
   ThreadMetaUpdateCommand,
   ThreadProjectMoveCommand,
+  ThreadContinuationRecordCommand,
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ThreadTokenModeSetCommand,
+  ThreadToolOverridesSetCommand,
   ThreadGoalSetCommand,
   ThreadGoalClearCommand,
   ClientThreadTurnStartCommand,
@@ -3447,6 +3557,37 @@ const ThreadQueueHoldRecordCommand = Schema.Struct({
 });
 
 /**
+ * What a moved thread carries besides its history ("Continue on another computer"), published
+ * with it: the goal with what it used so far, its tags, the snooze, the user's settle or
+ * auto-settle opt-out, the Hidden shelf, the sidebar position and status override, and the
+ * follow-up queue (always held). Its times are the source's, clamped to this node's clock.
+ */
+export const ThreadForkCarriedPublicationState = Schema.Struct({
+  goal: Schema.optional(ThreadGoal),
+  tags: Schema.optional(
+    Schema.Array(ThreadTag).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(THREAD_TAGS_MAX_PER_THREAD),
+    ),
+  ),
+  snooze: Schema.optional(Schema.Struct({ snoozedUntil: IsoDateTime, snoozedAt: IsoDateTime })),
+  settlement: Schema.optional(
+    Schema.Struct({ override: ThreadSettlementOverride, settledAt: Schema.NullOr(IsoDateTime) }),
+  ),
+  hiddenAt: Schema.optional(IsoDateTime),
+  manualPosition: Schema.optional(Schema.Finite),
+  manualStatusBucket: Schema.optional(StatusBucket),
+  followUpQueue: Schema.optional(ThreadFollowUpQueue),
+  /**
+   * Published before its files are here (an `arriving` move): the thread records
+   * `thread.files-arriving` and runs no turn until `thread.carried-files.arrive` moves it into its
+   * worktree. Such a thread works in no checkout meanwhile (no `worktreeId`, no path).
+   */
+  filesArriving: Schema.optional(Schema.Struct({ machineLabel: TrimmedNonEmptyString })),
+});
+export type ThreadForkCarriedPublicationState = typeof ThreadForkCarriedPublicationState.Type;
+
+/**
  * Server-originated only (`threads.fork`). Publishes a fork atomically: optional new worktree
  * record, the thread with "forked" lineage, its inherited history (fresh ids, original order and
  * timestamps), the `thread.forked` provenance activity, and the worktree attachment.
@@ -3471,8 +3612,25 @@ const ThreadForkCreateCommand = Schema.Struct({
   proposedPlans: Schema.Array(OrchestrationProposedPlan).check(Schema.isMaxLength(200)),
   activities: Schema.Array(OrchestrationThreadActivity).check(Schema.isMaxLength(2000)),
   forked: ThreadForkedActivityPayload,
+  /** A moved thread's carried state (`forked.origin` set); absent for every other fork. */
+  carried: Schema.optional(ThreadForkCarriedPublicationState),
 });
 export type ThreadForkCreateCommand = typeof ThreadForkCreateCommand.Type;
+
+/**
+ * Server-only (`threads.forkCarriedArrive`): a moved thread's files are here. Records the new
+ * worktree, moves the thread into it and records `thread.files-arrived`, in one commit, so the
+ * thread never runs a turn anywhere else. Only a thread whose files are still arriving takes it.
+ */
+const ThreadCarriedFilesArriveCommand = Schema.Struct({
+  type: Schema.Literal("thread.carried-files.arrive"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  worktreeId: WorktreeId,
+  branch: TrimmedNonEmptyString,
+  worktreePath: TrimmedNonEmptyString,
+  createdAt: IsoDateTime,
+});
 
 /**
  * Server-only (the settle-when-idle runtime): settles a thread the user settled while it was
@@ -3490,6 +3648,7 @@ const InternalOrchestrationCommand = Schema.Union([
   ThreadSettleWhenIdleCommand,
   ThreadDelegatedCreateCommand,
   ThreadForkCreateCommand,
+  ThreadCarriedFilesArriveCommand,
   Schema.Struct({
     ...ThreadCreateCommand.fields,
     type: Schema.Literal("thread.history.import"),
@@ -3555,6 +3714,7 @@ export const OrchestrationEventType = /* @__PURE__ */ Schema.Literals([
   "thread.settle-deferred",
   "thread.hidden",
   "thread.unhidden",
+  "thread.tags-updated",
   "thread.usage-limit-set",
   "thread.usage-limit-cleared",
   "thread.meta-updated",
@@ -3562,6 +3722,7 @@ export const OrchestrationEventType = /* @__PURE__ */ Schema.Literals([
   "thread.runtime-mode-set",
   "thread.interaction-mode-set",
   "thread.token-mode-set",
+  "thread.tool-overrides-set",
   "thread.goal-updated",
   "thread.goal-cleared",
   "thread.pull-request-watch-updated",
@@ -3641,6 +3802,10 @@ export const ProjectMetaUpdatedPayload = Schema.Struct({
   customSystemPrompt: Schema.optional(Schema.NullOr(ProjectCustomSystemPrompt)),
   scripts: Schema.optional(Schema.Array(ProjectScript)),
   preferredRemoteName: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /** Present only when the pin changed; null unpins. Older clients strip it. */
+  pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** Present only when the archive state changed; null unarchives. Older clients strip it. */
+  archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   updatedAt: IsoDateTime,
 });
 
@@ -3665,6 +3830,8 @@ export const ThreadCreatedPayload = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROVIDER_INTERACTION_MODE)),
   ),
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  /** MCP servers and skills this thread switches on or off (`agentTools.ts`). Absent: inherit. */
+  toolOverrides: Schema.optionalKey(AgentToolOverrides),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
@@ -3749,6 +3916,12 @@ export const ThreadUnhiddenPayload = Schema.Struct({
   updatedAt: IsoDateTime,
 });
 
+/** The thread's tags after a `thread.tag.set`, whole. */
+export const ThreadTagsUpdatedPayload = Schema.Struct({
+  threadId: ThreadId,
+  tags: StoredThreadTags,
+});
+
 export const ThreadUsageLimitSetPayload = Schema.Struct({
   threadId: ThreadId,
   usageLimit: ThreadUsageLimit,
@@ -3787,6 +3960,12 @@ export const ThreadInteractionModeSetPayload = Schema.Struct({
 export const ThreadTokenModeSetPayload = Schema.Struct({
   threadId: ThreadId,
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  updatedAt: IsoDateTime,
+});
+
+export const ThreadToolOverridesSetPayload = Schema.Struct({
+  threadId: ThreadId,
+  toolOverrides: AgentToolOverrides,
   updatedAt: IsoDateTime,
 });
 
@@ -3901,6 +4080,8 @@ export const ThreadMessageSentPayload = Schema.Struct({
   text: Schema.String,
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   dispatchMode: Schema.optional(TurnDispatchMode),
+  /** `OrchestrationMessage.modelSelection`. */
+  modelSelection: Schema.optional(ModelSelection),
   turnId: Schema.NullOr(TurnId),
   streaming: Schema.Boolean,
   createdAt: IsoDateTime,
@@ -4300,6 +4481,11 @@ export const OrchestrationEvent = Schema.Union([
   }),
   Schema.Struct({
     ...EventBaseFields,
+    type: Schema.Literal("thread.tags-updated"),
+    payload: ThreadTagsUpdatedPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
     type: Schema.Literal("thread.usage-limit-set"),
     payload: ThreadUsageLimitSetPayload,
   }),
@@ -4332,6 +4518,11 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("thread.token-mode-set"),
     payload: ThreadTokenModeSetPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.tool-overrides-set"),
+    payload: ThreadToolOverridesSetPayload,
   }),
   Schema.Struct({
     ...EventBaseFields,

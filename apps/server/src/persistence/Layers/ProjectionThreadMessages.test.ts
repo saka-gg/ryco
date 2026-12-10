@@ -1,5 +1,5 @@
 import { messageTextForSearch } from "../messageText.ts";
-import { MessageId, ThreadId, TurnId } from "@ryco/contracts";
+import { MessageId, ProviderInstanceId, ThreadId, TurnId } from "@ryco/contracts";
 import { assert, it } from "@effect/vitest";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Effect, Layer, Logger, Option } from "effect";
@@ -145,6 +145,42 @@ layer("ProjectionThreadMessageRepository", (it) => {
       const row = yield* repository.getByMessageId({ messageId });
       assert.equal(row._tag, "Some");
       if (row._tag === "Some") assert.equal(row.value.dispatchMode, "steer");
+    }),
+  );
+
+  it.effect("persists the model selection a user message was sent with across upserts", () =>
+    Effect.gen(function* () {
+      const repository = yield* ProjectionThreadMessageRepository;
+      const threadId = ThreadId.make("thread-model-selection");
+      const messageId = MessageId.make("message-model-selection");
+      const createdAt = "2026-12-01T10:00:00.000Z";
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("claude"),
+        model: "claude-opus-5-5",
+        options: [{ id: "effort", value: "high" }],
+      };
+      const message = {
+        messageId,
+        threadId,
+        turnId: null,
+        role: "user" as const,
+        text: "Use Opus",
+        isStreaming: false,
+        createdAt,
+        updatedAt: createdAt,
+      };
+
+      yield* repository.upsert({ ...message, modelSelection });
+      // A later update of the message (its turn id) names no selection and keeps it.
+      yield* repository.upsert({ ...message, turnId: TurnId.make("turn-model-selection") });
+      const [listed] = yield* repository.listByThreadId({ threadId });
+      assert.deepEqual(listed?.modelSelection, modelSelection);
+
+      yield* repository.upsert({ ...message, messageId: MessageId.make("message-without") });
+      const without = yield* repository.getByMessageId({
+        messageId: MessageId.make("message-without"),
+      });
+      assert.equal(Option.getOrThrow(without).modelSelection, undefined);
     }),
   );
 });

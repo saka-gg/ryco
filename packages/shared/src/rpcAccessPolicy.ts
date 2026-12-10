@@ -1,6 +1,7 @@
 import type { RelayEffectiveRole } from "@ryco/contracts";
 import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control";
 import { DEVICE_WS_METHODS } from "@ryco/contracts/device";
+import { GUEST_SHARE_WS_METHODS } from "@ryco/contracts/guest-share-methods";
 import { NODE_BROWSER_WS_METHODS } from "@ryco/contracts/node-browser";
 import {
   CONTEXT_HANDOFF_WS_METHODS,
@@ -16,7 +17,8 @@ export type RpcMethod =
   | (typeof CONTEXT_HANDOFF_WS_METHODS)[keyof typeof CONTEXT_HANDOFF_WS_METHODS]
   | (typeof DEVICE_WS_METHODS)[keyof typeof DEVICE_WS_METHODS]
   | (typeof NODE_BROWSER_WS_METHODS)[keyof typeof NODE_BROWSER_WS_METHODS]
-  | (typeof AGENT_CONTROL_WS_METHODS)[keyof typeof AGENT_CONTROL_WS_METHODS];
+  | (typeof AGENT_CONTROL_WS_METHODS)[keyof typeof AGENT_CONTROL_WS_METHODS]
+  | (typeof GUEST_SHARE_WS_METHODS)[keyof typeof GUEST_SHARE_WS_METHODS];
 
 /**
  * `relay_native`: a Hub relay channel whose E2EE handshake authenticated a
@@ -49,6 +51,13 @@ export const RPC_ACCESS_POLICY = {
   [DEVICE_WS_METHODS.recording]: "owner",
   // A node browser page is as private as terminal output (its sessions, its logins), and
   // driving it reaches what the node reaches: the terminal tier, reads included.
+  // Guest sharing hands a thread to someone outside the node and decides what reaches its
+  // agent: creating, watching, revoking and approving are owner-only, reads included.
+  [GUEST_SHARE_WS_METHODS.create]: "owner",
+  [GUEST_SHARE_WS_METHODS.subscribe]: "owner",
+  [GUEST_SHARE_WS_METHODS.revoke]: "owner",
+  [GUEST_SHARE_WS_METHODS.removeGuest]: "owner",
+  [GUEST_SHARE_WS_METHODS.decideMessage]: "owner",
   [NODE_BROWSER_WS_METHODS.read]: "operator",
   [NODE_BROWSER_WS_METHODS.subscribe]: "operator",
   [NODE_BROWSER_WS_METHODS.command]: "operator",
@@ -183,6 +192,8 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.serverGetConfig]: "viewer",
   [WS_METHODS.serverGetDiagnosticsMetrics]: "owner",
   [WS_METHODS.serverGetDiagnosticsSnapshot]: "owner",
+  // Machine load and free space only: no paths, processes or names.
+  [WS_METHODS.serverGetHostResources]: "viewer",
   [WS_METHODS.serverSignalDiagnosticProcess]: "owner",
   [WS_METHODS.serverGetResourceTelemetryHistory]: "owner",
   [WS_METHODS.serverRetryResourceTelemetry]: "owner",
@@ -288,6 +299,11 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.terminalWrite]: "operator",
   [WS_METHODS.textGenerationAskSideQuestion]: "operator",
   [WS_METHODS.textGenerationCancelSideQuestion]: "operator",
+  // Cloud transcription spends the environment's provider keys: whoever may operate it.
+  [WS_METHODS.voiceGetStatus]: "operator",
+  [WS_METHODS.voiceUploadChunk]: "operator",
+  [WS_METHODS.voiceTranscribe]: "operator",
+  [WS_METHODS.voiceCancelUpload]: "operator",
   [WS_METHODS.textGenerationGenerateBranchName]: "operator",
   [WS_METHODS.textGenerationGenerateIssueContent]: "operator",
   // Same query as orchestration.searchThreadMessages, so the same tier.
@@ -296,9 +312,13 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.threadsSetManualPosition]: "operator",
   // Creates a thread (and possibly a worktree) without starting a turn, like dispatchCommand.
   [WS_METHODS.threadsFork]: "operator",
+  // Renames the thread, as an operator's thread.meta.update may, with one text generation call.
+  [WS_METHODS.threadsRegenerateTitle]: "operator",
   // The same tier as a fork on the node itself: the caller's own role on this node decides, never
   // anything the carried conversation says about its source.
   [WS_METHODS.threadsForkCarried]: "operator",
+  // Finishes a move that `threads.forkCarried` accepted: the same tier, the same key.
+  [WS_METHODS.threadsForkCarriedArrive]: "operator",
   // The servers a thread's agents and terminals started: ports, pids, process names and page
   // titles, which an operator who can open the thread's terminal sees there anyway.
   [WS_METHODS.threadsSubscribeLocalServers]: "operator",
@@ -308,13 +328,20 @@ export const RPC_ACCESS_POLICY = {
   // Carries a secret the owner types for an agent's request and writes it into the thread's
   // checkout: owners only, like the account and integration tokens they save.
   [WS_METHODS.secretsAnswerRequest]: "owner",
+  // Reads the owner's secret manager (and may raise its unlock prompt on the node); answers only
+  // whether a reference resolves, never the value: owners only, like the settings that hold them.
+  [WS_METHODS.secretsCheckReferences]: "owner",
   // Ends an agent's hand-off of a browser tab or terminal of the node: the owner's, like the
   // sign-ins it is usually for.
   [WS_METHODS.userActionsAnswerRequest]: "owner",
   // Starts the provider process a send by the same operator would start.
   [WS_METHODS.providerPrewarmSession]: "operator",
+  // Stops only a prewarmed session nobody adopted, which the same operator could have started.
+  [WS_METHODS.providerReleasePrewarmedSession]: "operator",
   // Starts the provider's CLI in the directory (project settings and hooks apply), as a send does.
   [WS_METHODS.providerReadProjectCommands]: "operator",
+  // Command lines and URLs only, as settings show them; never a secret.
+  [WS_METHODS.toolsList]: "viewer",
   [WS_METHODS.vcsCreateRef]: "operator",
   [WS_METHODS.vcsCreateWorktree]: "operator",
   [WS_METHODS.vcsInit]: "operator",
@@ -331,6 +358,12 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.vcsRefreshStatus]: "operator",
   [WS_METHODS.vcsRemoveWorktree]: "operator",
   [WS_METHODS.vcsSwitchRef]: "operator",
+  [WS_METHODS.issuesAddComment]: "operator",
+  [WS_METHODS.issuesGet]: "operator",
+  [WS_METHODS.issuesList]: "operator",
+  [WS_METHODS.linearGetConnection]: "owner",
+  [WS_METHODS.linearRemoveApiKey]: "owner",
+  [WS_METHODS.linearSaveApiKey]: "owner",
   [WS_METHODS.workItemsAddComment]: "operator",
   [WS_METHODS.workItemsEditComment]: "operator",
   [WS_METHODS.workItemsGet]: "viewer",
@@ -389,6 +422,11 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [DEVICE_WS_METHODS.input]: "mutation",
   [DEVICE_WS_METHODS.app]: "mutation",
   [DEVICE_WS_METHODS.recording]: "mutation",
+  [GUEST_SHARE_WS_METHODS.create]: "mutation",
+  [GUEST_SHARE_WS_METHODS.subscribe]: "read",
+  [GUEST_SHARE_WS_METHODS.revoke]: "mutation",
+  [GUEST_SHARE_WS_METHODS.removeGuest]: "mutation",
+  [GUEST_SHARE_WS_METHODS.decideMessage]: "mutation",
   [NODE_BROWSER_WS_METHODS.read]: "read",
   [NODE_BROWSER_WS_METHODS.subscribe]: "read",
   [NODE_BROWSER_WS_METHODS.command]: "mutation",
@@ -529,6 +567,7 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.serverGetConfig]: "read",
   [WS_METHODS.serverGetDiagnosticsMetrics]: "read",
   [WS_METHODS.serverGetDiagnosticsSnapshot]: "read",
+  [WS_METHODS.serverGetHostResources]: "read",
   [WS_METHODS.serverSignalDiagnosticProcess]: "mutation",
   [WS_METHODS.serverGetResourceTelemetryHistory]: "read",
   [WS_METHODS.serverRetryResourceTelemetry]: "mutation",
@@ -628,6 +667,12 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.terminalWrite]: "mutation",
   [WS_METHODS.textGenerationAskSideQuestion]: "mutation",
   [WS_METHODS.textGenerationCancelSideQuestion]: "mutation",
+  // Chunks are idempotent by upload id and offset and expire on their own; only the
+  // transcription itself acts (it sends audio to the provider and spends its key).
+  [WS_METHODS.voiceGetStatus]: "read",
+  [WS_METHODS.voiceUploadChunk]: "read",
+  [WS_METHODS.voiceTranscribe]: "mutation",
+  [WS_METHODS.voiceCancelUpload]: "read",
   [WS_METHODS.textGenerationGenerateBranchName]: "read",
   [WS_METHODS.textGenerationGenerateIssueContent]: "read",
   [WS_METHODS.searchThreadMessages]: "read",
@@ -635,18 +680,26 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.threadsSetManualPosition]: "mutation",
   // Idempotent by forkKey: a dropped request is retried with the same key after acknowledgement.
   [WS_METHODS.threadsFork]: "mutation",
+  [WS_METHODS.threadsRegenerateTitle]: "mutation",
   // Idempotent by forkKey and the carried conversation's digest, like `threads.fork`.
   [WS_METHODS.threadsForkCarried]: "mutation",
+  // Idempotent by forkKey: once the files arrived, a repeat answers with the same worktree.
+  [WS_METHODS.threadsForkCarriedArrive]: "mutation",
   [WS_METHODS.threadsSubscribeLocalServers]: "read",
   // Signals a process group: never replayed (a repeat finds the server gone).
   [WS_METHODS.threadsStopLocalServer]: "mutation",
   // Writes a file and closes the request: never replayed (a repeat finds it answered).
   [WS_METHODS.secretsAnswerRequest]: "mutation",
+  // Reads only; a repeat answers from the node's cache or reads again.
+  [WS_METHODS.secretsCheckReferences]: "read",
   // Closes the request: never replayed (a repeat finds it resolved).
   [WS_METHODS.userActionsAnswerRequest]: "mutation",
   // Idempotent per thread: a repeat finds the session it already started.
   [WS_METHODS.providerPrewarmSession]: "read",
+  // Idempotent per thread: a repeat finds nothing left to release.
+  [WS_METHODS.providerReleasePrewarmedSession]: "read",
   [WS_METHODS.providerReadProjectCommands]: "read",
+  [WS_METHODS.toolsList]: "read",
   [WS_METHODS.vcsCreateRef]: "mutation",
   [WS_METHODS.vcsCreateWorktree]: "mutation",
   [WS_METHODS.vcsInit]: "mutation",
@@ -664,6 +717,12 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.vcsRefreshStatus]: "read",
   [WS_METHODS.vcsRemoveWorktree]: "mutation",
   [WS_METHODS.vcsSwitchRef]: "mutation",
+  [WS_METHODS.issuesAddComment]: "mutation",
+  [WS_METHODS.issuesGet]: "read",
+  [WS_METHODS.issuesList]: "read",
+  [WS_METHODS.linearGetConnection]: "read",
+  [WS_METHODS.linearRemoveApiKey]: "mutation",
+  [WS_METHODS.linearSaveApiKey]: "mutation",
   [WS_METHODS.workItemsAddComment]: "mutation",
   [WS_METHODS.workItemsEditComment]: "mutation",
   [WS_METHODS.workItemsGet]: "read",

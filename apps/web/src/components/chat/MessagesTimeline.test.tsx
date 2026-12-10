@@ -319,6 +319,33 @@ describe("MessagesTimeline", () => {
     expect(markup).not.toContain("Work log");
   });
 
+  it("renders a model switch as a quiet divider showing only what changed", async () => {
+    const { MessagesTimeline } = await import("./MessagesTimeline");
+    const instanceId = ProviderInstanceId.make("codex");
+    const effort = (value: string) => [{ id: "reasoningEffort", value }];
+    const marker = {
+      id: "model-switch:user-2",
+      createdAt: "2026-03-17T19:12:30.000Z",
+      targetMessageId: MessageId.make("user-2"),
+      from: { instanceId, model: "gpt-6", options: effort("low") },
+      to: { instanceId, model: "gpt-6", options: effort("high") },
+    };
+    const markup = renderToStaticMarkup(
+      <MessagesTimeline
+        {...buildProps()}
+        timelineEntries={[
+          { id: marker.id, kind: "model-switch", createdAt: marker.createdAt, marker },
+        ]}
+      />,
+    );
+
+    expect(markup).toContain('data-timeline-row-kind="model-switch"');
+    // Without a catalog entry the stated efforts name the change.
+    expect(markup).toContain('aria-label="Switched from Low to High"');
+    expect(markup).toContain("lucide-arrow-right");
+    expect(markup).not.toContain("Context handoff");
+  });
+
   it("renders an accessible persisted context handoff with multiple and unknown providers", async () => {
     const { MessagesTimeline } = await import("./MessagesTimeline");
     const marker = makeContextHandoffMarker({
@@ -1002,6 +1029,48 @@ describe("MessagesTimeline", () => {
     expect(imageTags[1]).not.toContain("width=");
     expect(markup).toContain('aria-label="Preview chart.png"');
     expect(markup).toContain('aria-label="Preview unknown-size.png"');
+  });
+
+  it("shows a message's many images as tiles that read the smaller preview", async () => {
+    const { MessagesTimeline } = await import("./MessagesTimeline");
+    const { COMPACT_IMAGE_TILES_MIN_IMAGES } = await import("./MessageAttachments");
+    const markup = renderToStaticMarkup(
+      <MessagesTimeline
+        {...buildProps()}
+        timelineEntries={[
+          {
+            id: "entry-1",
+            kind: "message",
+            createdAt: "2026-07-24T12:00:00.000Z",
+            message: {
+              id: MessageId.make("user-1"),
+              role: "user",
+              text: "Screenshots",
+              createdAt: "2026-07-24T12:00:00.000Z",
+              streaming: false,
+              attachments: Array.from({ length: COMPACT_IMAGE_TILES_MIN_IMAGES }, (_, index) => ({
+                type: "image" as const,
+                id: `shot-${index}`,
+                name: `shot-${index}.png`,
+                mimeType: "image/png",
+                sizeBytes: 3 * 1024 * 1024,
+                previewUrl: `http://localhost:0/attachments/shot-${index}`,
+                width: 2880,
+                height: 1800,
+              })),
+            },
+          },
+        ]}
+      />,
+    );
+
+    const imageTags = markup.match(/<img\b[^>]*>/g) ?? [];
+    expect(imageTags).toHaveLength(COMPACT_IMAGE_TILES_MIN_IMAGES);
+    for (const [index, tag] of imageTags.entries()) {
+      expect(tag).toContain(`src="http://localhost:0/attachments/shot-${index}?preview=512"`);
+      expect(tag).toContain("object-cover");
+    }
+    expect(markup).toContain('data-compact-images="true"');
   });
 
   it("renders received video file attachments inline with a download affordance and keeps other files as rows", async () => {

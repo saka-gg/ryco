@@ -2,6 +2,7 @@ import { CompletionReturnRepository } from "../../persistence/Layers/AgentContro
 import { callbackRepositories, pendingCallbackInvalidation } from "../approvalResponses.ts";
 import { derivePendingProviderCallbackRequests } from "@ryco/shared/threadActivity";
 import { ServerConfig } from "../../config.ts";
+import { mcpAppMessageId, mcpAppSnapshotAttachment } from "../../mcpApps/McpAppSnapshot.ts";
 import { WorkspaceAccessPolicy } from "../../workspace/Services/WorkspaceAccessPolicy.ts";
 import {
   AssistantAttachmentError,
@@ -235,6 +236,35 @@ const make = Effect.gen(function* () {
     const model = yield* orchestrationEngine.getReadModel();
     const thread = findThreadInArray(model.threads, threadId);
     return thread === undefined || thread.deletedAt !== null ? undefined : thread;
+  });
+
+  const deliverMcpApp = Effect.fn("ProviderRuntimeIngestion.deliverMcpApp")(function* (input: {
+    readonly event: Extract<ProviderRuntimeEvent, { readonly type: "item.completed" }>;
+    readonly threadId: ThreadId;
+    readonly createdAt: string;
+  }) {
+    const reference = input.event.payload.mcpApp;
+    if (reference === undefined) return;
+    const attachment = mcpAppSnapshotAttachment(input.threadId, reference);
+    if (attachment === undefined) {
+      yield* Effect.logWarning("Ignored an MCP app snapshot of another thread.", {
+        threadId: input.threadId,
+      });
+      return;
+    }
+    const messageId = mcpAppMessageId(reference.app.toolCallId);
+    if ((yield* loadThreadMessage(input.threadId, messageId)) !== undefined) return;
+    const turnId = toTurnId(input.event.turnId);
+    yield* orchestrationEngine.dispatch({
+      type: "thread.message.assistant.complete",
+      commandId: providerCommandId(input.event, "mcp-app", String(messageId)),
+      threadId: input.threadId,
+      messageId,
+      text: " ",
+      attachments: [attachment],
+      ...(turnId ? { turnId } : {}),
+      createdAt: input.createdAt,
+    });
   });
 
   // Narrow projection reads for the event path. Message ends, approvals and turn boundaries need
@@ -2186,6 +2216,16 @@ const make = Effect.gen(function* () {
             : {}),
           createdAt: now,
         });
+      }
+
+      // A tool's MCP app, stored by its adapter: shown as its own assistant message in the
+      // turn, where the call ran. Never from a subagent's thread.
+      if (
+        event.type === "item.completed" &&
+        event.payload.mcpApp !== undefined &&
+        !isSubagentProviderThread
+      ) {
+        yield* deliverMcpApp({ event, threadId: thread.id, createdAt: now });
       }
 
       if (event.type === "subagent.completed") {

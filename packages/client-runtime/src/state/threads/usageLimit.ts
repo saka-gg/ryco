@@ -1,5 +1,7 @@
-import type { ThreadUsageLimit } from "@ryco/contracts";
+import type { ModelSelection, ServerProvider, ThreadUsageLimit } from "@ryco/contracts";
 import { PROVIDER_DISPLAY_NAMES } from "@ryco/contracts/model";
+import { findUsageFallbackAccount } from "@ryco/shared/providerUsageLimit";
+import { providerInstanceDisplayName } from "../composer/providerInstances.ts";
 import {
   applicableUsageLimit,
   effectiveUsageLimitAutoResume,
@@ -74,10 +76,54 @@ export interface UsageLimitBannerModel {
   readonly refreshAtMs: number | null;
   readonly actions: {
     readonly resumeNow: boolean;
+    /**
+     * "Continue on <account>": another account of the thread's driver with usage left
+     * (`findUsageFallbackAccount`) takes the thread now. Null when there is none.
+     */
+    readonly continueOnAccount: UsageLimitHandoffTarget | null;
     /** null when the toggle is not offered; `scheduled` = a resume at reset is armed. */
     readonly autoResume: { readonly scheduled: boolean } | null;
     readonly snoozeUntilReset: boolean;
   };
+}
+
+/** Another account a limited thread can continue on, as the banner offers it. */
+export interface UsageLimitHandoffTarget {
+  readonly selection: ModelSelection;
+  /** The account's label as pickers show it ("Claude Work"). */
+  readonly label: string;
+}
+
+/**
+ * The account a limited thread can continue on from its banner: another instance of the limited
+ * driver with usage left (`findUsageFallbackAccount`), on a node that accepts the handoff. Null
+ * when the thread is not limited or there is none.
+ */
+export function deriveUsageLimitHandoffTarget(input: {
+  readonly thread: UsageLimitThreadInput & { readonly modelSelection: ModelSelection };
+  readonly serverConfig:
+    | {
+        readonly environment: {
+          readonly capabilities: { readonly usageLimitAccountFallback?: boolean | undefined };
+        };
+        readonly providers: ReadonlyArray<ServerProvider>;
+      }
+    | null
+    | undefined;
+  readonly nowMs: number;
+}): UsageLimitHandoffTarget | null {
+  const limit = applicableUsageLimit(input.thread);
+  const config = input.serverConfig;
+  if (!limit || config?.environment.capabilities.usageLimitAccountFallback !== true) return null;
+  const account = findUsageFallbackAccount({
+    driver: limit.provider,
+    selection: input.thread.modelSelection,
+    providers: config.providers,
+    nowMs: input.nowMs,
+  });
+  return account
+    ? { selection: account.selection, label: providerInstanceDisplayName(account.provider) }
+    : null;
 }
 
 /** The banner's line under its title: when the limit resets, and whether the thread resumes. */
@@ -112,6 +158,8 @@ export function deriveUsageLimitBanner(input: {
   readonly snoozeEligibility: { readonly canSnooze: boolean };
   readonly snoozeSupported: boolean;
   readonly dispatchAllowed: boolean;
+  /** Another account of the thread's driver with usage left; null or absent when none. */
+  readonly handoffTarget?: UsageLimitHandoffTarget | null | undefined;
   readonly nowMs: number;
 }): UsageLimitBannerModel | null {
   const limit = applicableUsageLimit(input.thread);
@@ -146,6 +194,9 @@ export function deriveUsageLimitBanner(input: {
     refreshAtMs: resetAhead ? resetMs : null,
     actions: {
       resumeNow: input.dispatchAllowed,
+      // Only while the limit holds: after its reset, Resume now continues on the same account.
+      continueOnAccount:
+        input.dispatchAllowed && phase === "limited" ? (input.handoffTarget ?? null) : null,
       autoResume: input.dispatchAllowed ? autoResume : null,
       snoozeUntilReset:
         input.dispatchAllowed &&

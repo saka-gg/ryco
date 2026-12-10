@@ -18,6 +18,7 @@ import {
   type RuntimeSessionId,
   type ThreadId,
   TurnId,
+  type ChatImageAttachment,
 } from "@ryco/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -38,11 +39,7 @@ import type * as EffectAcpSchema from "effect-acp/schema";
 import { appendAttachmentPathLines } from "@ryco/shared/attachmentPrompt";
 import { makeKeyedSerialExecutor } from "@ryco/shared/KeyedSerialExecutor";
 
-import {
-  attachmentPathLines,
-  isPersistableChatAttachment,
-  resolveAttachmentPath,
-} from "../../attachmentStore.ts";
+import { attachmentPathLines, resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { createProcessDeviceToolBinding } from "../../providerTools/deviceToolGateway.ts";
 import {
@@ -68,6 +65,10 @@ import {
   makeAcpToolCallEvent,
 } from "../acp/AcpCoreRuntimeEvents.ts";
 import { parsePermissionRequest } from "../acp/AcpRuntimeModel.ts";
+import {
+  MODEL_AGNOSTIC_INLINE_ATTACHMENT_BUDGET,
+  splitInlineAttachments,
+} from "../inlineAttachmentBudget.ts";
 import { makeAcpNativeLoggers } from "../acp/AcpNativeLogging.ts";
 import { providerThreadSnapshotFromTurnIds } from "../providerThreadSnapshot.ts";
 import {
@@ -95,6 +96,10 @@ import type { ProviderAdapterError } from "../Errors.ts";
 type AcpAdapterShape = ProviderAdapterShape<ProviderAdapterError>;
 import { type EventNdjsonLogger, makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
 import type { AgentProcessPriorityShape } from "../agentProcessPriority.ts";
+import {
+  sessionMcpSecretValues,
+  sessionMcpServers,
+} from "../../agentTools/providerSessionTools.ts";
 import {
   agentControlHostContext,
   installAgentControlAcp,
@@ -238,6 +243,13 @@ export interface AcpAdapterLiveOptions {
   readonly selectPermissionOptionId?: (
     request: EffectAcpSchema.RequestPermissionRequest,
     decision: Exclude<ProviderApprovalDecision, "cancel">,
+  ) => string | undefined;
+  /**
+   * The option full access selects on its own; unset takes an "allow always" option, else "allow
+   * once".
+   */
+  readonly selectAutoApprovedPermissionOptionId?: (
+    request: EffectAcpSchema.RequestPermissionRequest,
   ) => string | undefined;
   /**
    * A resume cursor this adapter cannot read: `"reject"` (default) fails `startSession`,
@@ -761,7 +773,28 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
             nativeEventLogger,
             provider: PROVIDER,
             threadId: input.threadId,
+            mcpSecrets: sessionMcpSecretValues(input.agentTools),
           });
+          // ACP has no skill switch: `agentTools.disabledSkills` is never set for these drivers.
+          const threadMcpServers = sessionMcpServers(input.agentTools).map(
+            (server): EffectAcpSchema.McpServer =>
+              server.type === "stdio"
+                ? {
+                    name: server.name,
+                    command: server.command,
+                    args: [...server.args],
+                    env: Object.entries(server.env).map(([name, value]) => ({ name, value })),
+                  }
+                : {
+                    type: "http",
+                    name: server.name,
+                    url: server.url,
+                    headers: Object.entries(server.headers).map(([name, value]) => ({
+                      name,
+                      value,
+                    })),
+                  },
+          );
 
           const acp = yield* options
             .makeRuntime({
@@ -788,6 +821,7 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
                   }
                 : {}),
               ...agentControlRuntimeHooks,
+              ...(threadMcpServers.length > 0 ? { threadMcpServers } : {}),
               onProcessExit,
               ...acpNativeLoggers,
             })
@@ -858,7 +892,10 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
                 Effect.gen(function* () {
                   yield* logNative(input.threadId, "session/request_permission", params);
                   if (input.runtimeMode === "full-access") {
-                    const autoApprovedOptionId = selectAutoApprovedPermissionOption(params);
+                    const autoApprovedOptionId = (
+                      options.selectAutoApprovedPermissionOptionId ??
+                      selectAutoApprovedPermissionOption
+                    )(params);
                     if (autoApprovedOptionId !== undefined) {
                       return {
                         outcome: {
@@ -1143,15 +1180,17 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
     /** The prompt of a turn: the host context once, then its text, then its images. */
     const buildPromptParts = (ctx: AcpSessionContext, input: ProviderSendTurnInput) =>
       Effect.gen(function* () {
-        const imagePromptParts = yield* Effect.forEach(input.attachments ?? [], (attachment) =>
+        const { inline, notInline } = splitInlineAttachments(
+          (input.attachments ?? []).filter(
+            (attachment): attachment is ChatImageAttachment =>
+              attachment.type === "image" &&
+              !(options.respectPromptCapabilities && !ctx.promptImages),
+          ),
+          (attachment) => attachment.sizeBytes,
+          MODEL_AGNOSTIC_INLINE_ATTACHMENT_BUDGET,
+        );
+        const imagePromptParts = yield* Effect.forEach(inline, (attachment) =>
           Effect.gen(function* () {
-            if (
-              !isPersistableChatAttachment(attachment) ||
-              attachment.type !== "image" ||
-              (options.respectPromptCapabilities && !ctx.promptImages)
-            ) {
-              return null;
-            }
             const attachmentPath = resolveAttachmentPath({
               attachmentsDir: serverConfig.attachmentsDir,
               attachment,
@@ -1186,6 +1225,7 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
           attachmentPathLines({
             attachmentsDir: serverConfig.attachmentsDir,
             attachments: input.attachments,
+            notInlineIds: new Set(notInline.map((attachment) => attachment.id)),
           }),
         );
         const userParts: Array<EffectAcpSchema.ContentBlock> = [

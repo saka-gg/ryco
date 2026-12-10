@@ -62,11 +62,13 @@ import {
   ThreadSettleDeferredPayload,
   ThreadSettledPayload,
   ThreadSnoozedPayload,
+  ThreadTagsUpdatedPayload,
   ThreadUnhiddenPayload,
   ThreadUnsnoozedPayload,
   ThreadUsageLimitClearedPayload,
   ThreadUsageLimitSetPayload,
   ThreadTokenModeSetPayload,
+  ThreadToolOverridesSetPayload,
   ThreadGoalUpdatedPayload,
   ThreadGoalClearedPayload,
   ThreadPullRequestWatchUpdatedPayload,
@@ -262,6 +264,8 @@ export function projectEvent(
                   ...(payload.preferredRemoteName !== undefined
                     ? { preferredRemoteName: payload.preferredRemoteName }
                     : {}),
+                  ...(payload.pinnedAt !== undefined ? { pinnedAt: payload.pinnedAt } : {}),
+                  ...(payload.archivedAt !== undefined ? { archivedAt: payload.archivedAt } : {}),
                   updatedAt: payload.updatedAt,
                 }
               : project,
@@ -321,6 +325,9 @@ export function projectEvent(
               runtimeMode: payload.runtimeMode,
               interactionMode: payload.interactionMode,
               tokenMode: payload.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+              ...(payload.toolOverrides === undefined
+                ? {}
+                : { toolOverrides: payload.toolOverrides }),
               branch: payload.branch,
               worktreePath: payload.worktreePath,
               worktreeId: null,
@@ -672,6 +679,18 @@ export function projectEvent(
         })),
       );
 
+    // Not activity: `updatedAt` stays. Absent while the thread has no tag, like the shell.
+    case "thread.tags-updated":
+      return decodeForEvent(ThreadTagsUpdatedPayload, event.payload, event.type, "payload").pipe(
+        Effect.map((payload) => ({
+          ...nextBase,
+          threads: updateThreadInArray(nextBase.threads, payload.threadId, (thread) => {
+            const { tags: _previous, ...rest } = thread;
+            return payload.tags.length === 0 ? rest : { ...rest, tags: payload.tags };
+          }),
+        })),
+      );
+
     case "thread.unsettled":
       return decodeForEvent(ThreadUnsettledPayload, event.payload, event.type, "payload").pipe(
         Effect.map((payload) => ({
@@ -783,6 +802,22 @@ export function projectEvent(
           ...nextBase,
           threads: updateThread(nextBase.threads, payload.threadId, {
             tokenMode: payload.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+            updatedAt: payload.updatedAt,
+          }),
+        })),
+      );
+
+    case "thread.tool-overrides-set":
+      return decodeForEvent(
+        ThreadToolOverridesSetPayload,
+        event.payload,
+        event.type,
+        "payload",
+      ).pipe(
+        Effect.map((payload) => ({
+          ...nextBase,
+          threads: updateThread(nextBase.threads, payload.threadId, {
+            toolOverrides: payload.toolOverrides,
             updatedAt: payload.updatedAt,
           }),
         })),

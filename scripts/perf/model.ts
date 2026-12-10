@@ -507,8 +507,13 @@ const CHAT_ROUTE_FORBIDDEN_SOURCES: readonly ForbiddenBundleSource[] = [
  * the context meter's usage popup (-8.0 KiB, its arrow drawn inline so no icon
  * regroups) on their first open. Base UI's Switch, which the route no longer
  * imports, gets its own vendor group so it stays off the shell's first load.
+ * 807 KiB on 2026-12-09 (route 769.2 → 806.6 KiB, 134 files): twenty feature branches
+ * landing together, most of it dictation and read aloud (about 5 KiB), the composer's
+ * per-thread MCP tools menu, MCP app frames, table copy, right-to-left blocks, model
+ * switch markers, guest sharing's banner and the arriving-files banner of a moved
+ * thread. The guest sharing dialog loads on its first open (-2.3 KiB).
  */
-const CHAT_ROUTE_GZIP_BUDGET = 788 * KIB;
+const CHAT_ROUTE_GZIP_BUDGET = 807 * KIB;
 /**
  * 156 since removing AI Focus on 2026-10-29: the same 44 KiB of shared lucide
  * icons regrouped by importing entry set into six `icons` chunks instead of
@@ -581,6 +586,17 @@ const TRACING_EXPORTER_SOURCES: readonly ForbiddenBundleSource[] = [
  * Five boot modules imported the toast manager from the UI module and carried
  * all of it; they import `ui/toastManager` now, and the capsule renders with
  * the shell.
+ * 536 KiB on 2026-12-09 (boot 523.0 → 535.1 KiB): twenty feature branches landing
+ * together. Mostly contract fields and RPCs the boot client decodes and the thread
+ * and composer state that reads them: project pin and archive, thread tags, the
+ * model each message records and the marker for a switch, title regeneration, host
+ * resources, per-thread MCP switches, usage-limit fallback, voice settings, secret
+ * references, issue trackers, guest sharing, port forwarding, Devin and Pi, and
+ * moving a thread to another computer. The interface language adds its runtime,
+ * locale rules and formatter (about 1.8 KiB). The `/issues` route's search parser
+ * now reads tracker names from `state/issues/labels` and the thread store reads
+ * `@ryco/shared/agentToolOverrides`, which kept the Issues and Tasks link rules and
+ * MCP resolution out of boot (539.2 → 535.1 KiB).
  */
 export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
   bootChunk: "main",
@@ -589,7 +605,7 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       name: "boot",
       chunk: "main",
       beyondBoot: false,
-      maxGzipBytes: 525 * KIB,
+      maxGzipBytes: 536 * KIB,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,
         ...MARKDOWN_SOURCES,
@@ -620,7 +636,12 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       // 428 KiB on 2026-11-10 (425.7 KiB, 93 files): the toast UI, which boot
       // no longer carries. 429 KiB on 2026-12-05: the shell sat at 428 KiB, and the goal
       // header's unmet-check count and last check for Claude goals passed it by a few bytes.
-      maxGzipBytes: 429 * KIB,
+      // 442 KiB on 2026-12-09 (431.3 → 441.5 KiB, 107 files; main already sat above its
+      // 429 KiB): twenty feature branches landing together. Thread tags' sidebar chips, tag
+      // filter and rules, project pin and archive, the low memory and disk warning, the
+      // translated sidebar chrome and its English catalog, the Issues destination, and the
+      // Issues and Tasks link rules that left boot.
+      maxGzipBytes: 442 * KIB,
       maxFiles: 115,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,

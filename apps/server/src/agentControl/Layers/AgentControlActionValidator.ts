@@ -84,6 +84,8 @@ import {
   isPendingCompletionReturn,
 } from "../../persistence/Layers/AgentControlCompletionReturns.ts";
 
+import { agentControlSettingsChangeProblem } from "../settingsControl.ts";
+
 const fail = (
   reason: ConstructorParameters<typeof AgentControlPlanValidationError>[0]["reason"],
   detail: string,
@@ -149,6 +151,7 @@ const targetThreadIds = (plan: AgentControlActionPlan): ReadonlyArray<string> =>
     case "terminalControlConsent":
     case "pullRequestWatch":
     case "worktreeHandoff":
+    case "pullRequestAction":
       return [plan.threadId];
     case "createAutomation":
     case "updateAutomation":
@@ -490,6 +493,26 @@ const validateWorktreeHandoff = (
   plan.threadId !== callerThreadId
     ? fail("project-scope", "A chat can move only itself into a worktree.")
     : validateBaseRef(plan.baseRef);
+
+/**
+ * A pull request action acts for the caller's own chat only (the pull request it names may belong
+ * to any workspace of the chat's project, which the tool resolved), and never for an archived one.
+ * What it does on the host the executor rechecks right before it does it.
+ */
+const validatePullRequestAction = (
+  plan: Extract<AgentControlActionPlan, { kind: "pullRequestAction" }>,
+  callerThreadId: string,
+  snapshot: Parameters<typeof requireThread>[0],
+) =>
+  Effect.gen(function* () {
+    if (plan.threadId !== callerThreadId) {
+      return yield* fail("project-scope", "A chat acts only on its own pull requests.");
+    }
+    const thread = yield* requireThread(snapshot, plan.threadId);
+    if (thread.archivedAt !== null) {
+      return yield* fail("thread-unavailable", "The chat is archived.");
+    }
+  });
 
 const validatePlanAgainstSnapshot = (input: {
   readonly plan: AgentControlActionPlan;
@@ -1187,8 +1210,13 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
       } else if (input.plan.kind === "worktreeHandoff") {
         yield* validateWorktreeHandoff(input.plan, caller.id);
         yield* refuseAwaitedDelegation(input.plan, caller.id);
+      } else if (input.plan.kind === "pullRequestAction") {
+        yield* validatePullRequestAction(input.plan, caller.id, snapshot);
       } else if (input.plan.kind === "changeSettings") {
-        // Closed schema: only non-secret boolean preferences are supported.
+        // Closed schema: non-secret boolean preferences, and MCP servers that only name
+        // environment variables.
+        const problem = agentControlSettingsChangeProblem(input.plan.change);
+        if (problem !== undefined) return yield* fail("invalid-plan", problem);
       } else if (input.plan.kind === "deleteLocalTask") {
         // Tasks are the node's own list, not one project's: no project scope applies.
         yield* validateLocalTaskDelete(input.plan);
@@ -1288,10 +1316,14 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
             "External integrations cannot manage the node's Tasks.",
           );
         }
-        if (input.plan.kind === "pullRequestWatch" || input.plan.kind === "worktreeHandoff") {
+        if (
+          input.plan.kind === "pullRequestWatch" ||
+          input.plan.kind === "worktreeHandoff" ||
+          input.plan.kind === "pullRequestAction"
+        ) {
           return yield* fail(
             "privilege-escalation",
-            "External integrations cannot watch pull requests or move chats.",
+            "External integrations cannot act on pull requests or move chats.",
           );
         }
         if (isAgentControlDevicePlan(input.plan) || input.plan.kind === "deviceControlConsent") {
@@ -1577,11 +1609,12 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
         yield* refuseOverDelegationLimits(proposal.plan, principal.threadId, 0);
       } else if (
         proposal.plan.kind === "pullRequestWatch" ||
-        proposal.plan.kind === "worktreeHandoff"
+        proposal.plan.kind === "worktreeHandoff" ||
+        proposal.plan.kind === "pullRequestAction"
       ) {
         return yield* fail(
           "privilege-escalation",
-          "Only an originating provider thread can watch pull requests or move itself.",
+          "Only an originating provider thread can act on pull requests or move itself.",
         );
       } else if (startsLocalTaskChats(proposal.plan) || proposal.plan.kind === "deleteLocalTask") {
         return yield* fail(
@@ -1666,6 +1699,8 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
             "privilege-escalation",
             "External integrations cannot change settings.",
           );
+        const problem = agentControlSettingsChangeProblem(proposal.plan.change);
+        if (problem !== undefined) return yield* fail("invalid-plan", problem);
         return;
       }
       if (proposal.plan.kind === "deleteLocalTask") {
@@ -1685,6 +1720,10 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
       }
       if (proposal.plan.kind === "worktreeHandoff" && principal.kind === "provider-session") {
         yield* validateWorktreeHandoff(proposal.plan, principal.threadId);
+        return;
+      }
+      if (proposal.plan.kind === "pullRequestAction" && principal.kind === "provider-session") {
+        yield* validatePullRequestAction(proposal.plan, principal.threadId, snapshot);
         return;
       }
       if (proposal.plan.kind === "terminalControlConsent") {

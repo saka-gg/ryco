@@ -6,3 +6,4 @@
 export { DesktopComputerUseRuntime } from "./runtime.ts";
 export { registerComputerUseIpc } from "./ipc.ts";
 export { registerProjectBrowserIpc } from "../browser/ipc.ts";
+export { registerPreviewForwardIpc } from "../previewForward/ipc.ts";

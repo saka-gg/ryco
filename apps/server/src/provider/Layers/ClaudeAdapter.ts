@@ -99,6 +99,7 @@ import {
   TurnId,
   type UserInputQuestion,
 } from "@ryco/contracts";
+import { sessionDisabledSkills, sessionMcpServers } from "../../agentTools/providerSessionTools.ts";
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
@@ -126,6 +127,7 @@ import {
 } from "effect";
 
 import { ServerConfig } from "../../config.ts";
+import { captureClaudeMcpApp, readClaudeRawToolUseResult } from "./ClaudeAdapter.mcpApps.ts";
 import { logOnceEvery } from "../../logOnceEvery.ts";
 import { makeServerQueueMetrics } from "../../observability/QueueMetrics.ts";
 import {
@@ -1952,6 +1954,25 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         });
       }
 
+      // An MCP tool that declares a `ui://` app: the thread shows the app. Only the main
+      // agent's own successful calls in a turn; a subagent's calls stay in its transcript.
+      const mcpApp =
+        !toolResult.isError && !tool.parentToolUseId && context.turnState
+          ? yield* captureClaudeMcpApp({
+              query: context.query,
+              capabilities: context.cliCapabilities,
+              hostServers: Object.keys(context.mcpServers),
+              attachmentsDir: serverConfig.attachmentsDir,
+              threadId: context.session.threadId,
+              toolCallId: tool.itemId,
+              toolName: tool.toolName,
+              toolInput: tool.input,
+              toolResult:
+                (toolResults.length === 1 ? readClaudeRawToolUseResult(message) : undefined) ??
+                toolResult.block.content,
+            })
+          : undefined;
+
       const completedStamp = yield* makeEventStamp();
       yield* offerRuntimeEventForContext(context, {
         type: "item.completed",
@@ -1969,6 +1990,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           ...(tool.agentId ? { agentId: tool.agentId } : {}),
           ...(tool.parentToolUseId ? { parentToolUseId: tool.parentToolUseId } : {}),
           data: toolData,
+          ...(mcpApp ? { mcpApp } : {}),
         },
         providerRefs: nativeProviderRefs(context, {
           providerItemId: tool.itemId,
@@ -4614,6 +4636,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       ...(nativeAutoCompactWindow !== undefined
         ? { autoCompactWindow: nativeAutoCompactWindow }
         : {}),
+      // Skills the thread's switches hide: off for the model and as a slash command.
+      ...(sessionDisabledSkills(input.agentTools).length > 0
+        ? {
+            skillOverrides: Object.fromEntries(
+              sessionDisabledSkills(input.agentTools).map((name) => [name, "off" as const]),
+            ),
+          }
+        : {}),
     };
     const tokenMode = input.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE;
     const tokenReductionInstructions = yield* readTokenReductionInstructions(tokenMode);
@@ -4636,6 +4666,20 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       }),
     );
     const mcpServers: Record<string, McpServerConfig> = {
+      // Ryco's servers for this thread (settings, project, thread switches); its own below win.
+      ...Object.fromEntries(
+        sessionMcpServers(input.agentTools).map((server): [string, McpServerConfig] => [
+          server.name,
+          server.type === "stdio"
+            ? {
+                type: "stdio",
+                command: server.command,
+                args: [...server.args],
+                env: { ...server.env },
+              }
+            : { type: "http", url: server.url, headers: { ...server.headers } },
+        ]),
+      ),
       ...(deviceToolBinding
         ? {
             // Deferred behind tool search where Claude Code offers it: a session that never

@@ -12,7 +12,12 @@
  *
  * Pure functions, no Effect services.
  */
-import { CONTEXT_HANDOFF_ACTIVITY_KIND, THREAD_FORKED_ACTIVITY_KIND } from "@ryco/contracts";
+import {
+  CONTEXT_HANDOFF_ACTIVITY_KIND,
+  THREAD_FILES_ARRIVED_ACTIVITY_KIND,
+  THREAD_FILES_ARRIVING_ACTIVITY_KIND,
+  THREAD_FORKED_ACTIVITY_KIND,
+} from "@ryco/contracts";
 import type {
   OrchestrationThreadActivity,
   ThreadForkedActivityPayload,
@@ -121,6 +126,8 @@ export function inheritedTurnIds(
 
 const UNINHERITABLE_ACTIVITY_KINDS: ReadonlySet<string> = new Set([
   THREAD_FORKED_ACTIVITY_KIND,
+  THREAD_FILES_ARRIVING_ACTIVITY_KIND,
+  THREAD_FILES_ARRIVED_ACTIVITY_KIND,
   CONTEXT_HANDOFF_ACTIVITY_KIND,
   "history.imported",
 ]);

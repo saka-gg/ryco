@@ -6,6 +6,11 @@
   "sideEffects": false,
   "types": "./src/index.ts",
   "exports": {
+    "./agent-tools": {
+      "types": "./src/agentTools.ts",
+      "import": "./src/agentTools.ts",
+      "require": "./src/agentTools.ts"
+    },
     "./hub-session": {
       "types": "./src/hubSession.ts",
       "import": "./src/hubSession.ts",
@@ -186,10 +191,25 @@
       "import": "./src/device.ts",
       "require": "./src/device.ts"
     },
+    "./voice": {
+      "types": "./src/voice.ts",
+      "import": "./src/voice.ts",
+      "require": "./src/voice.ts"
+    },
     "./notes": {
       "types": "./src/notes.ts",
       "import": "./src/notes.ts",
       "require": "./src/notes.ts"
+    },
+    "./guest-share": {
+      "types": "./src/guestShare.ts",
+      "import": "./src/guestShare.ts",
+      "require": "./src/guestShare.ts"
+    },
+    "./guest-share-methods": {
+      "types": "./src/guestShareMethods.ts",
+      "import": "./src/guestShareMethods.ts",
+      "require": "./src/guestShareMethods.ts"
     },
     "./node-browser": {
       "types": "./src/nodeBrowser.ts",
@@ -316,6 +336,11 @@
       "import": "./src/threadMove.ts",
       "require": "./src/threadMove.ts"
     },
+    "./thread-tags": {
+      "types": "./src/threadTags.ts",
+      "import": "./src/threadTags.ts",
+      "require": "./src/threadTags.ts"
+    },
     "./thread-fork": {
       "types": "./src/threadFork.ts",
       "import": "./src/threadFork.ts",
@@ -325,6 +350,11 @@
       "types": "./src/threadForkCarried.ts",
       "import": "./src/threadForkCarried.ts",
       "require": "./src/threadForkCarried.ts"
+    },
+    "./secret-reference": {
+      "types": "./src/secretReference.ts",
+      "import": "./src/secretReference.ts",
+      "require": "./src/secretReference.ts"
     },
     "./secret-request": {
       "types": "./src/secretRequest.ts",
@@ -360,6 +390,11 @@
       "types": "./src/workspaceLifecycle.ts",
       "import": "./src/workspaceLifecycle.ts",
       "require": "./src/workspaceLifecycle.ts"
+    },
+    "./issue-tracker": {
+      "types": "./src/issueTracker.ts",
+      "import": "./src/issueTracker.ts",
+      "require": "./src/issueTracker.ts"
     },
     "./work-items": {
       "types": "./src/workItems.ts",

@@ -23,6 +23,7 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Option,
   Path,
   PlatformError,
   Scope,
@@ -45,6 +46,7 @@ import {
   configureHostileDiffConfig,
   configureTestGitCommitIdentity,
 } from "./testing/GitTestRepo.ts";
+import { pendingWorktreeDependencyReuse } from "./worktreeDependencyReuseRegistry.ts";
 
 // Observe actual destination-lock acquisition for deterministic pre-mkdir races.
 // Preserve the real semaphore/map behavior; only the get boundary is observable.
@@ -3077,84 +3079,153 @@ setInterval(() => {}, 1000);
       }).pipe(Effect.provide(OverrideTestLayer)),
     );
 
-    it.effect("copies dependency install directories when deprecated hydration is requested", () =>
+    /** An npm workspace installed in the source checkout of a repository that ignores it. */
+    const repoWithInstalledDependencies = Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      const { initialBranch } = yield* initRepoWithCommit(cwd);
+      const pathService = yield* Path.Path;
+      yield* writeTextFile(cwd, ".gitignore", "node_modules/\n");
+      yield* writeTextFile(cwd, "package.json", '{"name":"app","workspaces":["apps/*"]}\n');
+      yield* writeTextFile(cwd, "package-lock.json", '{"lockfileVersion":3}\n');
+      yield* writeTextFile(cwd, "apps/web/package.json", '{"name":"web"}\n');
+      yield* git(cwd, ["add", "."]);
+      yield* git(cwd, ["commit", "-m", "add packages"]);
+      yield* writeTextFile(
+        cwd,
+        "node_modules/.bun/vite@1.0.0/node_modules/vite/index.js",
+        "export const vite = true;\n",
+      );
+      yield* Effect.tryPromise(() =>
+        fsPromises.symlink(
+          ".bun/vite@1.0.0/node_modules/vite",
+          pathService.join(cwd, "node_modules", "vite"),
+        ),
+      );
+      yield* Effect.tryPromise(() =>
+        fsPromises.mkdir(pathService.join(cwd, "apps", "web", "node_modules"), {
+          recursive: true,
+        }),
+      );
+      yield* Effect.tryPromise(() =>
+        fsPromises.symlink(
+          "../../../node_modules/.bun/vite@1.0.0/node_modules/vite",
+          pathService.join(cwd, "apps", "web", "node_modules", "vite"),
+        ),
+      );
+      const worktreePath = pathService.join(
+        yield* makeTmpDir("git-worktrees-"),
+        "dependency-reuse-worktree",
+      );
+      return { cwd, initialBranch, worktreePath };
+    });
+
+    it.effect.skipIf(process.platform !== "darwin")(
+      "clones the source checkout's installed dependencies in after creating the worktree",
+      () =>
+        Effect.gen(function* () {
+          const { cwd, initialBranch, worktreePath } = yield* repoWithInstalledDependencies;
+          const pathService = yield* Path.Path;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+
+          const created = yield* driver.createWorktree({
+            cwd,
+            path: worktreePath,
+            refName: initialBranch,
+            newRefName: "feature/dependency-reuse",
+          });
+
+          // Creation does not wait for it; the setup script would.
+          const pending = yield* pendingWorktreeDependencyReuse(created.worktree.path);
+          assert.isTrue(Option.isSome(pending));
+          if (Option.isSome(pending)) yield* pending.value;
+          assert.equal(
+            yield* fileSystem.readFileString(
+              pathService.join(created.worktree.path, "apps/web/node_modules/vite/index.js"),
+            ),
+            "export const vite = true;\n",
+          );
+          assert.equal(
+            yield* Effect.tryPromise(() =>
+              fsPromises.readlink(pathService.join(created.worktree.path, "node_modules", "vite")),
+            ),
+            ".bun/vite@1.0.0/node_modules/vite",
+          );
+          // Ignored, so the new branch has nothing to commit.
+          assert.equal(yield* git(created.worktree.path, ["status", "--porcelain"]), "");
+        }),
+    );
+
+    it.effect("leaves dependencies to the setup script when the caller opts out", () =>
       Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const { cwd, initialBranch, worktreePath } = yield* repoWithInstalledDependencies;
         const pathService = yield* Path.Path;
-        const worktreePath = pathService.join(
-          yield* makeTmpDir("git-worktrees-"),
-          "dependency-copy-worktree",
-        );
+        const fileSystem = yield* FileSystem.FileSystem;
         const driver = yield* GitVcsDriver.GitVcsDriver;
 
-        yield* writeTextFile(cwd, "apps/web/package.json", '{"name":"web"}\n');
-        yield* git(cwd, ["add", "apps/web/package.json"]);
-        yield* git(cwd, ["commit", "-m", "add workspace package"]);
-        yield* writeTextFile(
-          cwd,
-          "node_modules/.bun/vite@1.0.0/node_modules/vite/index.js",
-          "export const vite = true;\n",
-        );
-        yield* Effect.tryPromise(() =>
-          fsPromises.symlink(
-            ".bun/vite@1.0.0/node_modules/vite",
-            pathService.join(cwd, "node_modules", "vite"),
-          ),
-        );
-        yield* Effect.tryPromise(() =>
-          fsPromises.mkdir(pathService.join(cwd, "apps", "web", "node_modules"), {
-            recursive: true,
-          }),
-        );
-        yield* Effect.tryPromise(() =>
-          fsPromises.symlink(
-            "../../../node_modules/.bun/vite@1.0.0/node_modules/vite",
-            pathService.join(cwd, "apps", "web", "node_modules", "vite"),
-          ),
-        );
-
-        yield* driver.createWorktree({
+        const created = yield* driver.createWorktree({
           cwd,
           path: worktreePath,
           refName: initialBranch,
-          newRefName: "feature/dependency-copy",
-          dependencyHydration: "copyInstallDirs",
+          newRefName: "feature/no-dependency-reuse",
+          dependencyHydration: "none",
         });
 
-        const fileSystem = yield* FileSystem.FileSystem;
-        assert.equal(
-          yield* fileSystem.exists(
-            pathService.join(
-              worktreePath,
-              "node_modules",
-              ".bun",
-              "vite@1.0.0",
-              "node_modules",
-              "vite",
-              "index.js",
-            ),
-          ),
-          true,
-        );
-
-        const rootLink = yield* Effect.tryPromise(() =>
-          fsPromises.lstat(pathService.join(worktreePath, "node_modules", "vite")),
-        );
-        const workspaceLink = yield* Effect.tryPromise(() =>
-          fsPromises.lstat(pathService.join(worktreePath, "apps", "web", "node_modules", "vite")),
-        );
-        assert.equal(rootLink.isSymbolicLink(), true);
-        assert.equal(workspaceLink.isSymbolicLink(), true);
-        assert.equal(
-          yield* Effect.tryPromise(() =>
-            fsPromises.readlink(
-              pathService.join(worktreePath, "apps", "web", "node_modules", "vite"),
-            ),
-          ),
-          "../../../node_modules/.bun/vite@1.0.0/node_modules/vite",
+        assert.isTrue(Option.isNone(yield* pendingWorktreeDependencyReuse(created.worktree.path)));
+        assert.isFalse(
+          yield* fileSystem.exists(pathService.join(created.worktree.path, "node_modules")),
         );
       }),
+    );
+
+    it.effect("leaves dependencies to the setup script when the project turns reuse off", () =>
+      Effect.gen(function* () {
+        const { cwd, initialBranch, worktreePath } = yield* repoWithInstalledDependencies;
+        const pathService = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const projectId = ProjectId.make("project-dependency-reuse-off");
+
+        const created = yield* driver.createWorktree({
+          cwd,
+          path: worktreePath,
+          refName: initialBranch,
+          newRefName: "feature/reuse-off",
+          projectId,
+          settingsSnapshot: {
+            ...DEFAULT_SERVER_SETTINGS,
+            projectPreferences: { [projectId]: { worktreeDependencyReuse: false } },
+          },
+        });
+
+        assert.isTrue(Option.isNone(yield* pendingWorktreeDependencyReuse(created.worktree.path)));
+        assert.isFalse(
+          yield* fileSystem.exists(pathService.join(created.worktree.path, "node_modules")),
+        );
+      }),
+    );
+
+    it.effect.skipIf(process.platform !== "darwin")(
+      "stops a running dependency reuse before removing the worktree",
+      () =>
+        Effect.gen(function* () {
+          const { cwd, initialBranch, worktreePath } = yield* repoWithInstalledDependencies;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+
+          const created = yield* driver.createWorktree({
+            cwd,
+            path: worktreePath,
+            refName: initialBranch,
+            newRefName: "feature/removed-while-reusing",
+          });
+          yield* driver.removeWorktree({ cwd, path: created.worktree.path, force: true });
+
+          assert.isTrue(
+            Option.isNone(yield* pendingWorktreeDependencyReuse(created.worktree.path)),
+          );
+          assert.isFalse(yield* fileSystem.exists(created.worktree.path));
+        }),
     );
   });
 

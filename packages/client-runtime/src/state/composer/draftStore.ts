@@ -1,8 +1,10 @@
 import type {
+  AgentToolOverrides,
   ScopedProjectRef,
   ScopedThreadRef,
   ServerProvider,
   ComposerSourceControlContext,
+  WorkItemProviderKind,
   WorkItemState,
 } from "@ryco/contracts";
 import { type EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts/base-schemas";
@@ -26,6 +28,10 @@ import { scopedThreadKey, scopeThreadRef } from "../../scoped.ts";
 import * as Schema from "effect/Schema";
 import * as Equal from "effect/Equal";
 import { createModelSelection, normalizeModelSlug } from "@ryco/shared/model";
+import {
+  agentToolOverridesEqual,
+  normalizeAgentToolOverrides,
+} from "@ryco/shared/agentToolOverrides";
 import {
   DEFAULT_AGENT_TOKEN_MODE,
   DEFAULT_INTERACTION_MODE,
@@ -160,7 +166,7 @@ export type DraftWorktreeSource =
     }
   | {
       readonly kind: "workItem";
-      readonly provider: "jira";
+      readonly provider: WorkItemProviderKind;
       readonly key: string;
       readonly title: string;
       readonly state?: WorkItemState | undefined;
@@ -178,6 +184,12 @@ export interface DraftSessionState {
   runtimeMode: RuntimeMode;
   interactionMode: ProviderInteractionMode;
   tokenMode?: AgentTokenMode;
+  /**
+   * MCP servers and skills the thread will switch on or off, sent with the thread on first
+   * send. Absent inherits. Dropped when the draft moves to another project, whose defaults the
+   * switches were not chosen against.
+   */
+  toolOverrides?: AgentToolOverrides;
   branch: string | null;
   worktreePath: string | null;
   envMode: DraftThreadEnvMode;
@@ -334,6 +346,8 @@ export interface ComposerDraftStoreState<TImage extends ComposerDraftImage = Com
       runtimeMode?: RuntimeMode;
       interactionMode?: ProviderInteractionMode;
       tokenMode?: AgentTokenMode;
+      /** `null` clears the switches: the thread inherits. */
+      toolOverrides?: AgentToolOverrides | null;
     },
   ) => void;
   /**
@@ -854,6 +868,7 @@ function createDraftThreadState(
       interactionMode:
         options?.interactionMode ?? existingThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
       tokenMode: options?.tokenMode ?? existingThread?.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+      ...draftToolOverridesField(projectChanged ? undefined : existingThread?.toolOverrides),
       fetchOrigin: existingThread?.fetchOrigin ?? true,
       ...CHAT_DRAFT_LOCATION,
       promotedTo: null,
@@ -882,6 +897,7 @@ function createDraftThreadState(
     interactionMode:
       options?.interactionMode ?? existingThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
     tokenMode: options?.tokenMode ?? existingThread?.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+    ...draftToolOverridesField(projectChanged ? undefined : existingThread?.toolOverrides),
     fetchOrigin: options?.fetchOrigin ?? existingThread?.fetchOrigin ?? true,
     worktreeBranchName: projectChanged
       ? null
@@ -914,6 +930,14 @@ function createDraftThreadState(
   };
 }
 
+/** Switches kept only when there are some, so an empty set reads as absent everywhere. */
+function draftToolOverridesField(overrides: AgentToolOverrides | undefined): {
+  toolOverrides?: AgentToolOverrides;
+} {
+  const normalized = normalizeAgentToolOverrides(overrides);
+  return normalized === undefined ? {} : { toolOverrides: normalized };
+}
+
 function scopedThreadRefsEqual(
   left: ScopedThreadRef | null | undefined,
   right: ScopedThreadRef | null | undefined,
@@ -939,6 +963,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.runtimeMode === right.runtimeMode &&
     left.interactionMode === right.interactionMode &&
     left.tokenMode === right.tokenMode &&
+    agentToolOverridesEqual(left.toolOverrides, right.toolOverrides) &&
     left.branch === right.branch &&
     left.worktreePath === right.worktreePath &&
     left.envMode === right.envMode &&
@@ -1337,6 +1362,13 @@ export function createComposerDraftStore<TImage extends ComposerDraftImage>(
                 runtimeMode: options.runtimeMode ?? existing.runtimeMode,
                 interactionMode: options.interactionMode ?? existing.interactionMode,
                 tokenMode: options.tokenMode ?? existing.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+                ...draftToolOverridesField(
+                  options.toolOverrides !== undefined
+                    ? (options.toolOverrides ?? undefined)
+                    : projectChanged
+                      ? undefined
+                      : existing.toolOverrides,
+                ),
                 fetchOrigin: options.fetchOrigin ?? existing.fetchOrigin ?? true,
                 worktreeBranchName: projectChanged
                   ? null
@@ -1369,6 +1401,7 @@ export function createComposerDraftStore<TImage extends ComposerDraftImage>(
                 nextDraftThread.runtimeMode === existing.runtimeMode &&
                 nextDraftThread.interactionMode === existing.interactionMode &&
                 nextDraftThread.tokenMode === existing.tokenMode &&
+                agentToolOverridesEqual(nextDraftThread.toolOverrides, existing.toolOverrides) &&
                 nextDraftThread.fetchOrigin === (existing.fetchOrigin ?? true) &&
                 nextDraftThread.worktreeBranchName === (existing.worktreeBranchName ?? null) &&
                 nextDraftThread.localTaskId === (existing.localTaskId ?? null) &&

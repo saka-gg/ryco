@@ -1757,13 +1757,15 @@ label:has(> select#reasoning-effort) select {
   font-size: 1em;
 }
 
+/* Logical sides throughout: a right-to-left block (markdownBlockDirection)
+   carries its list gutter, quote border and cell alignment on its right. */
 .chat-markdown ul {
-  padding-left: 1.25rem;
+  padding-inline-start: 1.25rem;
   list-style-type: disc;
 }
 
 .chat-markdown ol {
-  padding-left: 1.25rem;
+  padding-inline-start: 1.25rem;
   list-style-type: decimal;
 }
 
@@ -1826,9 +1828,17 @@ label:has(> select#reasoning-effort) select {
 }
 
 .chat-markdown blockquote {
-  border-left: 2px solid var(--border);
-  padding-left: 0.8rem;
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 0.8rem;
   color: var(--muted-foreground);
+}
+
+/* Code and file paths read left to right inside right-to-left prose too, as
+   isolated runs that cannot reorder the text around them. */
+.chat-markdown code,
+.chat-markdown-file-link {
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .chat-markdown :not(pre) > code {
@@ -1884,6 +1894,7 @@ label:has(> select#reasoning-effort) select {
 }
 
 .chat-markdown pre {
+  direction: ltr;
   max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--border);
@@ -1919,6 +1930,7 @@ label:has(> select#reasoning-effort) select {
 
 .chat-markdown .chat-markdown-codeblock {
   --chat-markdown-codeblock-copy-button-space: 1.5rem;
+  direction: ltr;
   position: relative;
   margin: 0.65rem 0;
 }
@@ -1952,7 +1964,10 @@ label:has(> select#reasoning-effort) select {
 }
 
 .chat-markdown .chat-markdown-codeblock:hover .chat-markdown-copy-button,
-.chat-markdown .chat-markdown-codeblock:focus-within .chat-markdown-copy-button {
+.chat-markdown .chat-markdown-codeblock:focus-within .chat-markdown-copy-button,
+.chat-markdown .chat-markdown-table:hover .chat-markdown-copy-button,
+.chat-markdown .chat-markdown-table:focus-within .chat-markdown-copy-button,
+.chat-markdown .chat-markdown-copy-button[data-popup-open] {
   opacity: 1;
   pointer-events: auto;
 }
@@ -1991,9 +2006,27 @@ label:has(> select#reasoning-effort) select {
   background: color-mix(in srgb, var(--muted) 78%, var(--background)) !important;
 }
 
+/* Columns stay in source order; each cell takes its own direction. */
 .chat-markdown table {
+  direction: ltr;
   width: 100%;
   border-collapse: collapse;
+}
+
+/* The table's copy menu sits over its top corner, like a code block's copy
+   button. The table's margin moves to the wrapper so the corner is the table's. */
+.chat-markdown .chat-markdown-table {
+  position: relative;
+  margin: 0.65rem 0;
+}
+
+.chat-markdown .chat-markdown-table table {
+  margin: 0;
+}
+
+.chat-markdown .chat-markdown-table-copy-button {
+  top: 0.3rem;
+  right: 0.3rem;
 }
 
 /* Wide tables scroll inside their own container; timeline rows clip overflow. */
@@ -2006,7 +2039,7 @@ label:has(> select#reasoning-effort) select {
 .chat-markdown td {
   border: 1px solid var(--border);
   padding: 0.35rem 0.45rem;
-  text-align: left;
+  text-align: start;
 }
 
 /* Diffs theme bridge (match diff surfaces to app palette) */

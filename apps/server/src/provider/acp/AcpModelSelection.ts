@@ -18,6 +18,31 @@ export function currentAcpModelIdFromSessionSetup(
   );
 }
 
+/**
+ * The models a session offers: its ACP model list, or else the choices of its `model` session
+ * config option (agents that publish models only as a session option).
+ */
+export function acpSessionModelChoices(
+  sessionSetupResult:
+    | EffectAcpSchema.LoadSessionResponse
+    | EffectAcpSchema.NewSessionResponse
+    | EffectAcpSchema.ResumeSessionResponse,
+): ReadonlyArray<{ readonly slug: string; readonly name: string }> {
+  const fromModels = (sessionSetupResult.models?.availableModels ?? []).flatMap((model) =>
+    model.modelId.trim() ? [{ slug: model.modelId, name: model.name || model.modelId }] : [],
+  );
+  if (fromModels.length > 0) return fromModels;
+  const option = sessionSetupResult.configOptions?.find(
+    (entry) => entry.category === "model" && entry.type === "select",
+  );
+  if (option?.type !== "select") return [];
+  return option.options
+    .flatMap((entry) => ("value" in entry ? [entry] : entry.options))
+    .flatMap((choice) =>
+      choice.value.trim() ? [{ slug: choice.value, name: choice.name || choice.value }] : [],
+    );
+}
+
 export function applyAcpModelSelection<E>(input: {
   readonly runtime: Pick<AcpSessionRuntimeShape, "setSessionModel">;
   readonly currentModelId: string | undefined;

@@ -1,5 +1,6 @@
 import { AccountEmail, CliProxyAccountName } from "../usage/AccountEmail";
 import { useCliProxyHubs } from "../usage/cliProxyHubsQuery";
+import { MACHINE_LOAD_POLL_MS, useHostResources } from "../../hostResources/hostResourcesQuery";
 import { ProviderLimitWindow } from "../usage/ProviderLimitWindow";
 import { useRelativeLabelTick } from "../../hooks/useRelativeTimeTick";
 import {
@@ -11,10 +12,12 @@ import {
   rateLimitWindowList,
   staleRateLimitsReason,
 } from "@ryco/client-runtime/usage";
+import { hostResourceMeters } from "@ryco/client-runtime/hostPressure";
 import type {
   ClaudeCacheObservation,
   CliProxyHubSnapshot,
   EnvironmentId,
+  HostPressureLevel,
   ServerProviderRateLimits,
 } from "@ryco/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -64,21 +67,78 @@ function SectionLabel(props: { readonly children: ReactNode }) {
   );
 }
 
-function MeterBar(props: { readonly percent: number | null }) {
+const LEVEL_BAR_CLASS: Readonly<Record<HostPressureLevel, string>> = {
+  none: "bg-foreground/60",
+  elevated: "bg-warning",
+  severe: "bg-destructive",
+};
+
+/** Colored by how full it is, or by `level` where the node judged the pressure itself. */
+function MeterBar(props: {
+  readonly percent: number | null;
+  readonly level?: HostPressureLevel | undefined;
+  readonly label?: string | undefined;
+}) {
   if (props.percent === null) return null;
   const percent = Math.max(0, Math.min(100, props.percent));
+  const level: HostPressureLevel =
+    props.level ?? (percent >= 95 ? "severe" : percent >= 80 ? "elevated" : "none");
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+    <div
+      className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+      {...(props.label
+        ? {
+            role: "progressbar",
+            "aria-label": props.label,
+            "aria-valuenow": percent,
+            "aria-valuemin": 0,
+            "aria-valuemax": 100,
+          }
+        : {})}
+    >
       <div
-        className={
-          percent >= 95
-            ? "h-full rounded-full bg-destructive"
-            : percent >= 80
-              ? "h-full rounded-full bg-warning"
-              : "h-full rounded-full bg-foreground/60"
-        }
+        className={`h-full rounded-full ${LEVEL_BAR_CLASS[level]}`}
         style={{ width: `${percent}%` }}
       />
+    </div>
+  );
+}
+
+const LEVEL_TEXT_CLASS: Readonly<Record<HostPressureLevel, string>> = {
+  none: "text-muted-foreground",
+  elevated: "text-warning",
+  severe: "text-destructive-foreground",
+};
+
+/**
+ * CPU, memory and free disk of the thread's machine. Mounted only while the popup is open, so the
+ * node is read every few seconds only while someone looks.
+ */
+function MachineLoadSection(props: { readonly environmentId: EnvironmentId }) {
+  const state = useHostResources(props.environmentId, MACHINE_LOAD_POLL_MS);
+  // A node that predates machine load shows nothing rather than an error.
+  if (state.unsupported) return null;
+  const meters = state.data ? hostResourceMeters(state.data) : [];
+  return (
+    <div className="mt-2.5 space-y-1.5 border-t border-border/60 pt-2 leading-tight">
+      <SectionLabel>Machine load</SectionLabel>
+      {meters.length > 0 ? (
+        <div className="grid gap-1.5">
+          {meters.map((meter) => (
+            <div key={meter.key} className="grid gap-1" title={meter.detail}>
+              <div className="flex items-baseline justify-between gap-3 text-xs">
+                <span className="font-medium text-foreground">{meter.label}</span>
+                <span className={LEVEL_TEXT_CLASS[meter.level]}>{meter.headline}</span>
+              </div>
+              <MeterBar percent={meter.percent} level={meter.level} label={meter.label} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="text-xs text-muted-foreground">
+          {state.error ? "Couldn't read this machine's load." : "Reading…"}
+        </div>
+      )}
     </div>
   );
 }
@@ -404,6 +464,9 @@ export function ContextWindowDetails(
             </div>
           ) : null}
         </div>
+      ) : null}
+      {props.environmentId && !phone ? (
+        <MachineLoadSection environmentId={props.environmentId} />
       ) : null}
       {rateLimits?.resetCredits ? (
         <div className="phone:hidden mt-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">

@@ -166,12 +166,7 @@ export const makeCopilotTextGeneration = Effect.fn("makeCopilotTextGeneration")(
 
   const generateThreadTitle: TextGenerationShape["generateThreadTitle"] = (input) =>
     Effect.gen(function* () {
-      const { prompt, outputSchema } = buildThreadTitlePrompt({
-        message: input.message,
-        attachments: input.attachments,
-        includeBranch: input.includeBranch,
-        branchChangeTypes: input.branchChangeTypes,
-      });
+      const { prompt, outputSchema } = buildThreadTitlePrompt(input);
       const attempt = (lightweight: boolean) =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -245,7 +240,7 @@ export const makeCopilotTextGeneration = Effect.fn("makeCopilotTextGeneration")(
         full: attempt(false),
         isTimeout: (error) => error.detail === COPILOT_NAMING_TIMEOUT_DETAIL,
       });
-      return sanitizeThreadTitleResult(generated);
+      return sanitizeThreadTitleResult(generated, input);
     });
 
   const answerSideQuestion: TextGenerationShape["answerSideQuestion"] = (input) =>

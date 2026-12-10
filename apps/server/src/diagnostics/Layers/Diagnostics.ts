@@ -927,16 +927,19 @@ export const makeDiagnosticsService = Effect.fn("makeDiagnosticsService")(
             const generatedAtMs = Date.now();
             const generatedAt = new Date(generatedAtMs).toISOString();
             const eventLoopWarnings: DiagnosticsWarning[] = [];
-            const [currentResource, processTree, telemetry, eventLoop] = await Promise.all([
-              resourceSampler.sample(),
-              readProcessDiagnostics(),
-              readResourceTelemetry({
-                terminalPids: input.terminals.flatMap((terminal) =>
-                  terminal.pid !== null && terminal.status === "running" ? [terminal.pid] : [],
-                ),
-              }),
-              eventLoopHistory.read(generatedAtMs, eventLoopWarnings),
-            ]);
+            const [currentResource, processTree, telemetry, eventLoop, hostMemory] =
+              await Promise.all([
+                resourceSampler.sample(),
+                readProcessDiagnostics(),
+                readResourceTelemetry({
+                  terminalPids: input.terminals.flatMap((terminal) =>
+                    terminal.pid !== null && terminal.status === "running" ? [terminal.pid] : [],
+                  ),
+                }),
+                eventLoopHistory.read(generatedAtMs, eventLoopWarnings),
+                // The machine-load sampler's module loads on demand (`HostResourcesService.ts`).
+                import("../HostResources.ts").then((module) => module.readHostMemory()),
+              ]);
             const persistedDiagnostics = await readPersistedShared(generatedAt);
             const warnings = [...persistedDiagnostics.warnings, ...eventLoopWarnings];
             const allTraceRecords = dedupeTraceRecords([
@@ -996,8 +999,8 @@ export const makeDiagnosticsService = Effect.fn("makeDiagnosticsService")(
                 history: resourceHistory,
                 host: {
                   cpuCount: os.cpus().length,
-                  totalMemoryBytes: os.totalmem(),
-                  availableMemoryBytes: os.freemem(),
+                  totalMemoryBytes: hostMemory.totalMemoryBytes,
+                  availableMemoryBytes: hostMemory.availableMemoryBytes,
                 },
               },
               processTree,

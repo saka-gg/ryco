@@ -1,8 +1,10 @@
 import { WS_METHODS } from "@ryco/contracts";
 import { Effect, Stream } from "effect";
 
+import type { ThreadActivityWatch } from "../localServers/threadLocalServerMonitor.ts";
 import { observeRpcEffect, observeRpcStream } from "../observability/RpcInstrumentation.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
+import { registerThreadEventSubscriber } from "./context/threadEventRouter.ts";
 
 // The monitor loads with the first subscription or stop: nothing in it is needed at boot.
 const loadMonitor = Effect.promise(() => import("../localServers/threadLocalServerMonitor.ts"));
@@ -15,6 +17,23 @@ const loadMonitor = Effect.promise(() => import("../localServers/threadLocalServ
 export const makeThreadLocalServerHandlers = (ctx: WsRpcContext) => {
   /** Threads this connection follows now; the monitor enforces its cap. */
   const subscriptions = { active: 0 };
+  /**
+   * The thread's domain events (its agent's activity, through the shared router) and its
+   * terminals' starts, exits and subprocess changes: what precedes a server of the thread.
+   */
+  const watchActivity: ThreadActivityWatch = (threadId, onActivity) =>
+    Effect.gen(function* () {
+      yield* registerThreadEventSubscriber(ctx.orchestrationEngine, threadId, {
+        onEvent: () => Effect.sync(onActivity),
+        onEnd: Effect.void,
+      });
+      const unsubscribe = yield* ctx.terminalManager.subscribe((event) =>
+        event.threadId === threadId && event.type !== "output"
+          ? Effect.sync(onActivity)
+          : Effect.void,
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+    });
   return defineWsHandlers({
     [WS_METHODS.threadsSubscribeLocalServers]: (input) =>
       observeRpcStream(
@@ -23,7 +42,15 @@ export const makeThreadLocalServerHandlers = (ctx: WsRpcContext) => {
           WS_METHODS.threadsSubscribeLocalServers,
           Stream.unwrap(
             loadMonitor.pipe(
-              Effect.map((monitor) => monitor.streamThreadLocalServers(input, subscriptions)),
+              Effect.map((monitor) =>
+                monitor.streamThreadLocalServers(
+                  input,
+                  subscriptions,
+                  undefined,
+                  undefined,
+                  watchActivity,
+                ),
+              ),
             ),
           ),
         ),

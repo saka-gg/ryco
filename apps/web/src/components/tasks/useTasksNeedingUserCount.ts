@@ -6,6 +6,7 @@ import {
 } from "@ryco/client-runtime/state/tasks";
 import { fullThreadEntry, type AppState } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId } from "@ryco/contracts";
+import { localTaskThreadId } from "@ryco/shared/localTasks";
 import { useMemo } from "react";
 
 import { selectEnvironmentState, useStore } from "~/store";
@@ -19,7 +20,7 @@ function hasChats(task: LocalTaskView): boolean {
   return (
     task.delegations.length > 0 ||
     task.optimisticStarts.length > 0 ||
-    task.links.some((link) => link.kind === "thread")
+    task.links.some((link) => localTaskThreadId(link) !== null)
   );
 }
 

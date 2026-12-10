@@ -1,0 +1,205 @@
+import type { ProviderInstanceEnvironment } from "@ryco/contracts";
+import { assert, describe, it } from "@effect/vitest";
+import { Deferred, Effect, Fiber, Logger, Option, Redacted, Stream } from "effect";
+
+import { mergeProviderInstanceEnvironment } from "../provider/ProviderInstanceEnvironment.ts";
+import { SecretResolutionError, type SecretProvider } from "./SecretProvider.ts";
+import { makeSecretResolver } from "./SecretResolver.ts";
+import {
+  resolveProviderInstanceEnvironment,
+  resolveSecretSettingValue,
+} from "./secretSettingValue.ts";
+
+const SECRET = "sk-test-0123456789-never-shown";
+const REFERENCE = "op://Work/Anthropic/credential";
+
+/** A provider over a map; `locked` makes every read fail as a locked vault would. */
+const fakeProvider = (values: Record<string, string>) => {
+  const state = { reads: 0, locked: false };
+  const provider: SecretProvider = {
+    kind: "onePassword",
+    read: (parsed) =>
+      Effect.suspend(() => {
+        state.reads += 1;
+        if (state.locked) {
+          return Effect.fail(
+            new SecretResolutionError({
+              provider: "onePassword",
+              reference: parsed.reference,
+              state: "locked",
+              message: "1Password is locked or not signed in on this node.",
+            }),
+          );
+        }
+        const value = values[parsed.reference];
+        return value === undefined
+          ? Effect.fail(
+              new SecretResolutionError({
+                provider: "onePassword",
+                reference: parsed.reference,
+                state: "notFound",
+                message: `1Password has nothing at ${parsed.reference}.`,
+              }),
+            )
+          : Effect.succeed(Redacted.make(value));
+      }),
+  };
+  return { provider, state };
+};
+
+/** Every log line the effect writes, as text. */
+const captureLogs = <A, E>(effect: Effect.Effect<A, E>) =>
+  Effect.gen(function* () {
+    const lines: string[] = [];
+    const logger = Logger.make(({ message }) => {
+      lines.push(JSON.stringify(message));
+    });
+    const result = yield* effect.pipe(
+      Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+      Effect.result,
+    );
+    return { result, lines };
+  });
+
+describe("SecretResolver", () => {
+  it.effect("caches a resolved value in memory for its TTL only", () =>
+    Effect.gen(function* () {
+      const { provider, state } = fakeProvider({ [REFERENCE]: SECRET });
+      let now = 1_000;
+      const resolver = yield* makeSecretResolver({
+        providers: [provider],
+        ttlMs: 60_000,
+        now: () => now,
+      });
+      assert.equal(Redacted.value(yield* resolver.resolve(REFERENCE)), SECRET);
+      yield* resolver.resolve(REFERENCE);
+      assert.equal(state.reads, 1);
+      now += 60_001;
+      yield* resolver.resolve(REFERENCE);
+      assert.equal(state.reads, 2);
+      yield* resolver.invalidate();
+      yield* resolver.resolve(REFERENCE);
+      assert.equal(state.reads, 3);
+    }),
+  );
+
+  it.effect("shares one provider read between concurrent uses", () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      let reads = 0;
+      const provider: SecretProvider = {
+        kind: "onePassword",
+        read: () =>
+          Effect.sync(() => {
+            reads += 1;
+          }).pipe(Effect.andThen(Deferred.await(gate)), Effect.as(Redacted.make(SECRET))),
+      };
+      const resolver = yield* makeSecretResolver({ providers: [provider] });
+      const fibers = yield* Effect.forEach([1, 2, 3], () =>
+        Effect.forkChild(resolver.resolve(REFERENCE)),
+      );
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(gate, undefined);
+      for (const fiber of fibers) assert.equal(Redacted.value(yield* Fiber.join(fiber)), SECRET);
+      assert.equal(reads, 1);
+    }),
+  );
+
+  it.effect("does not cache a failure, and announces the recovery once it resolves", () =>
+    Effect.gen(function* () {
+      const { provider, state } = fakeProvider({ [REFERENCE]: SECRET });
+      const resolver = yield* makeSecretResolver({ providers: [provider] });
+      const recovered = yield* Deferred.make<void>();
+      yield* resolver.recoveries.pipe(
+        Stream.take(1),
+        Stream.runForEach(() => Deferred.succeed(recovered, undefined)),
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
+
+      state.locked = true;
+      const locked = yield* resolver.resolve(REFERENCE).pipe(Effect.flip);
+      assert.equal(locked.state, "locked");
+      assert.isFalse(yield* Deferred.isDone(recovered));
+
+      state.locked = false;
+      yield* resolver.resolve(REFERENCE);
+      yield* Deferred.await(recovered);
+      assert.equal(state.reads, 2);
+    }),
+  );
+
+  it.effect("checks references without returning, logging or tracing a value", () =>
+    Effect.gen(function* () {
+      const { provider, state } = fakeProvider({ [REFERENCE]: SECRET });
+      const resolver = yield* makeSecretResolver({ providers: [provider] });
+      const { result, lines } = yield* captureLogs(
+        Effect.gen(function* () {
+          const first = yield* resolver.check([REFERENCE, "op://Work/Missing/credential", "plain"]);
+          state.locked = true;
+          const refreshed = yield* resolver.check([REFERENCE], { refresh: true });
+          return { first, refreshed };
+        }),
+      );
+      assert.equal(result._tag, "Success");
+      if (result._tag !== "Success") return;
+      const { first, refreshed } = result.success;
+      assert.deepEqual(
+        first.map((status) => [status.reference, status.provider, status.state]),
+        [
+          [REFERENCE, "onePassword", "resolved"],
+          ["op://Work/Missing/credential", "onePassword", "notFound"],
+          ["plain", null, "invalid"],
+        ],
+      );
+      assert.equal(refreshed[0]?.state, "locked");
+      // The value appears in no answer and no log line; failures were logged by reference.
+      assert.notInclude(JSON.stringify(result.success), SECRET);
+      assert.notInclude(lines.join("\n"), SECRET);
+      assert.isTrue(lines.some((line) => line.includes("op://Work/Missing/credential")));
+    }),
+  );
+
+  it.effect("resolves provider environments, naming the variable that fails", () =>
+    Effect.gen(function* () {
+      const { provider, state } = fakeProvider({ [REFERENCE]: SECRET });
+      const shape = yield* makeSecretResolver({ providers: [provider] });
+      const resolver = Option.some(shape);
+      const environment: ProviderInstanceEnvironment = [
+        { name: "ANTHROPIC_API_KEY", value: REFERENCE, sensitive: true },
+        { name: "ANTHROPIC_BASE_URL", value: "https://example.test", sensitive: false },
+      ];
+
+      // Without resolution a reference never reaches a process, neither as itself nor as "".
+      const unresolved = mergeProviderInstanceEnvironment(environment, { PATH: "/bin" });
+      assert.isFalse("ANTHROPIC_API_KEY" in unresolved);
+      assert.equal(unresolved.ANTHROPIC_BASE_URL, "https://example.test");
+
+      const resolved = yield* resolveProviderInstanceEnvironment(resolver, environment);
+      assert.equal(resolved[0]?.value, SECRET);
+      assert.equal(mergeProviderInstanceEnvironment(resolved, {}).ANTHROPIC_API_KEY, SECRET);
+
+      state.locked = true;
+      yield* shape.invalidate();
+      const error = yield* resolveProviderInstanceEnvironment(resolver, environment).pipe(
+        Effect.flip,
+      );
+      assert.equal(error.variable, "ANTHROPIC_API_KEY");
+      assert.match(error.message, /^Could not read ANTHROPIC_API_KEY from 1Password: /u);
+      assert.notInclude(error.message, SECRET);
+    }),
+  );
+
+  it.effect("passes literals through and refuses references without a resolver", () =>
+    Effect.gen(function* () {
+      assert.equal(
+        yield* resolveSecretSettingValue(Option.none(), "literal-token"),
+        "literal-token",
+      );
+      const error = yield* resolveSecretSettingValue(Option.none(), ` ${REFERENCE} `).pipe(
+        Effect.flip,
+      );
+      assert.equal(error.state, "unavailable");
+    }),
+  );
+});

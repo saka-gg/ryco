@@ -1,3 +1,6 @@
+import { settingsAppearanceMessages } from "@ryco/client-runtime/i18n/messages/settingsAppearance";
+
+import { useTranslation } from "../../i18n";
 import {
   CHAT_BACKGROUND_OPTIONS,
   hasAppearancePreferenceOverride,
@@ -5,10 +8,7 @@ import {
   type ChatBackgroundPreference,
 } from "../../themes/appearancePreferences";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
-import { SettingsSelect, type SettingsSelectOption } from "./SettingsSelect";
-
-const OPTIONS: ReadonlyArray<SettingsSelectOption<ChatBackgroundPreference>> =
-  CHAT_BACKGROUND_OPTIONS.map((option) => ({ value: option.value, label: option.label }));
+import { SettingsSelect } from "./SettingsSelect";
 
 /** Appearance → Chat background: the animated field behind an empty chat. */
 export function ChatBackgroundSetting({
@@ -20,21 +20,30 @@ export function ChatBackgroundSetting({
   readonly onChange: (key: AppearancePreferenceKey, value: string) => void;
   readonly onReset: (key: AppearancePreferenceKey) => void;
 }) {
+  const t = useTranslation(settingsAppearanceMessages);
+  const title = t("chatBackground.title");
   return (
     <SettingsRow
-      title="Chat background"
-      description="An animated field behind new, empty chats. Click empty space to stir it. Reduced motion keeps it still."
+      id="settings-chat-background"
+      title={title}
+      description={t("chatBackground.description")}
       resetAction={
         hasAppearancePreferenceOverride("chatBackground") ? (
-          <SettingResetButton label="chat background" onClick={() => onReset("chatBackground")} />
+          <SettingResetButton
+            label={t("chatBackground.name")}
+            onClick={() => onReset("chatBackground")}
+          />
         ) : null
       }
       control={
         <SettingsSelect
           value={value as ChatBackgroundPreference}
           onValueChange={(next) => onChange("chatBackground", next)}
-          options={OPTIONS}
-          ariaLabel="Chat background"
+          options={CHAT_BACKGROUND_OPTIONS.map((option) => ({
+            value: option.value,
+            label: t(`chatBackground.${option.value}`),
+          }))}
+          ariaLabel={title}
           width="sm"
         />
       }

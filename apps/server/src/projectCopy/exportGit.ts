@@ -787,6 +787,12 @@ export const buildChangesPatch = (input: {
   /** An empty directory the build may fill (temporary index and objects). */
   readonly workDirectory: string;
   readonly file: string;
+  /**
+   * Also write what the checkout's index holds against HEAD here (`staged-patch`), taken from
+   * the copy of that index before the rest of the changes are added to it. Written only when
+   * something is staged; `stagedBuilt` says whether it was.
+   */
+  readonly stagedFile?: string | null;
 }) =>
   Effect.gen(function* () {
     const { git, facts, scan } = input;
@@ -860,6 +866,25 @@ export const buildChangesPatch = (input: {
         "git read-tree",
         yield* step("ProjectExport.readTree", ["read-tree", "HEAD"]),
       );
+    }
+    // What is staged: the checkout's index (its copy) against HEAD, before anything is added.
+    let stagedBuilt = false;
+    if (seeded && input.stagedFile) {
+      yield* requireSuccess(
+        "git diff",
+        yield* step("ProjectExport.stagedDiff", [
+          ...BINARY_PATCH_DIFF_ARGS,
+          "--cached",
+          "--ignore-submodules=all",
+          `--output=${input.stagedFile}`,
+          "HEAD",
+          "--",
+        ]),
+      );
+      const stagedFile = input.stagedFile;
+      const stagedSize = (yield* projectCopyIo("Reading the patch", () => fsp.stat(stagedFile)))
+        .size;
+      stagedBuilt = stagedSize > 0 && stagedSize <= input.limitBytes;
     }
     if (input.workingTreeChanges) {
       // Fixed pathspecs, so pathspec magic stays on here: LFS files and nested repositories
@@ -944,7 +969,7 @@ export const buildChangesPatch = (input: {
         ],
       } satisfies BuiltArtifact;
     }
-    return { built: true, skipped } satisfies BuiltArtifact;
+    return { built: true, skipped, stagedBuilt };
   });
 
 // ── Estimates ─────────────────────────────────────────────────────────

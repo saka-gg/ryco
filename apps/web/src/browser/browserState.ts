@@ -2,12 +2,18 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import type { ProjectBrowserState, ProjectBrowserTab } from "@ryco/contracts";
 
+import type { BrowserSide } from "./browserMode";
+
 interface BrowserUiState {
   native: ProjectBrowserState;
   fallback: ProjectBrowserTab[];
+  /** Each project's selected tab, of whichever browser its panel shows. */
   selected: Record<string, string>;
+  /** Where the desktop app's panel opens a remote project's pages; the node until chosen. */
+  side: Record<string, BrowserSide>;
   setNative(state: ProjectBrowserState): void;
   select(project: string, id: string): void;
+  setSide(project: string, side: BrowserSide): void;
   openFallback(url: string, project: string): string;
   navigateFallback(id: string, url: string): void;
   closeFallback(id: string): void;
@@ -16,8 +22,10 @@ export const useBrowserUi = create<BrowserUiState>((set) => ({
   native: { tabs: [] },
   fallback: [],
   selected: {},
+  side: {},
   setNative: (native) => set({ native }),
   select: (project, id) => set((state) => ({ selected: { ...state.selected, [project]: id } })),
+  setSide: (project, side) => set((state) => ({ side: { ...state.side, [project]: side } })),
   openFallback: (url, project) => {
     const id = crypto.randomUUID();
     set((state) => ({

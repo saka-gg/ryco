@@ -5,7 +5,6 @@ import {
   type TimelineEntry,
   type WorkLogEntry,
 } from "../../session-logic";
-import type { AgentPanelModel } from "../../threadWorkspaceViewModel";
 import type { PresentationTier } from "../../lib/presentationTier";
 import { deriveDisplayedUserMessageForTier } from "../../lib/userMessageDisplay";
 import {
@@ -36,6 +35,8 @@ import {
   isBlankSettledReply,
   placeRepliesAfterHtmlRenders,
   type ForkOriginTimelineEntry,
+  type ModelSwitchDescription,
+  type ModelSwitchTimelineEntry,
   type TimelineRowMessages,
   type UserInputExchangeTimelineEntry,
 } from "@ryco/client-runtime/state/session";
@@ -255,9 +256,6 @@ export interface TimelineStreamingState {
   isWorking: boolean;
   isRevertingCheckpoint: boolean;
   openDiffTurnId: TurnId | null;
-  /** Shared agent fold, read at render time by spawn CTA rows (the CTA
-   * itself never carries a roster; the Agents panel is the only roster). */
-  agentPanelModel: AgentPanelModel;
 }
 
 /**
@@ -331,7 +329,6 @@ export function buildTimelineStreamingState(input: TimelineStreamingState): Time
     isWorking: input.isWorking,
     isRevertingCheckpoint: input.isRevertingCheckpoint,
     openDiffTurnId: input.openDiffTurnId,
-    agentPanelModel: input.agentPanelModel,
   };
 }
 
@@ -472,6 +469,13 @@ export type MessagesTimelineRow =
       id: string;
       createdAt: string;
       marker: ForkOriginTimelineEntry;
+    }
+  | {
+      /** A model or effort change within one provider instance, above its user message. */
+      kind: "model-switch";
+      id: string;
+      createdAt: string;
+      description: ModelSwitchDescription;
     }
   | {
       /**
@@ -1173,6 +1177,14 @@ export function deriveMessagesTimelineRows(input: {
   /** Renders a fork's origin divider; the frozen phone tier shows nothing new. */
   showForkOrigin?: boolean | undefined;
   /**
+   * Words for a model or effort change (`describeModelSwitch` with the environment's provider
+   * catalog); null hides an invisible change. Absent, no change shows: the frozen phone tier
+   * shows nothing new.
+   */
+  describeModelSwitch?:
+    | ((marker: ModelSwitchTimelineEntry) => ModelSwitchDescription | null)
+    | undefined;
+  /**
    * Renders answered agent questions; the frozen phone tier shows nothing new and keeps their
    * bare "User input" rows.
    */
@@ -1388,6 +1400,19 @@ export function deriveMessagesTimelineRows(input: {
         createdAt: timelineEntry.createdAt,
         marker: timelineEntry.marker,
       });
+      continue;
+    }
+
+    if (timelineEntry.kind === "model-switch") {
+      const description = input.describeModelSwitch?.(timelineEntry.marker) ?? null;
+      if (description !== null) {
+        nextRows.push({
+          kind: "model-switch",
+          id: timelineEntry.id,
+          createdAt: timelineEntry.createdAt,
+          description,
+        });
+      }
       continue;
     }
 
@@ -1683,6 +1708,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "fork-origin":
       // The shared decoder caches one marker per activity record.
       return a.marker === (b as typeof a).marker;
+
+    case "model-switch":
+      return a.description.label === (b as typeof a).description.label;
 
     case "user-input-exchange":
       // The shared derivation caches one exchange per answered request.

@@ -21,6 +21,11 @@ import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../../threadRoutes";
 import { useSettings } from "~/hooks/useSettings";
 import { toggleThreadPin } from "../../threadPinning";
+import {
+  canRegenerateThreadTitle,
+  isThreadTitleRegenerating,
+  regenerateThreadTitle,
+} from "../../threadTitleRegeneration";
 
 const selectConfirmThreadUnpin = (settings: UnifiedSettings) => settings.confirmThreadUnpin;
 
@@ -102,6 +107,19 @@ function ChatRouteGlobalShortcuts() {
         threadTitle: activeThread.title,
         confirmUnpin: confirmThreadUnpin,
       });
+      return;
+    }
+
+    if (command === "thread.regenerateTitle") {
+      // Like the menu item: a node that cannot leaves the key to the focused control, and a
+      // regeneration this client waits for takes the key and does nothing.
+      const activeThread = selectThreadByRef(useStore.getState(), routeThreadRef);
+      if (!activeThread || !canRegenerateThreadTitle(activeThread.environmentId)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const target = scopeThreadRef(activeThread.environmentId, activeThread.id);
+      if (isThreadTitleRegenerating(target)) return;
+      void regenerateThreadTitle(target);
     }
   });
 

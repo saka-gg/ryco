@@ -21,12 +21,16 @@ vi.mock("../lib/gitStatusState", () => import("../../test/gitStatusStateMock"));
 
 const prewarmRequests = () =>
   wsRequests.filter((request) => request._tag === WS_METHODS.providerPrewarmSession);
+const releaseRequests = () =>
+  wsRequests.filter((request) => request._tag === WS_METHODS.providerReleasePrewarmedSession);
 
 const PASSED_THREAD_ID = ThreadId.make("thread-prewarm-passed");
 const DWELLED_THREAD_ID = ThreadId.make("thread-prewarm-dwelled");
 
 async function mountWithStoppedSession(input: {
   readonly advertised: boolean;
+  /** The node also advertises `providerSessionPrewarmRelease`. */
+  readonly releaseAdvertised?: boolean;
   /** More threads whose sessions are stopped too. */
   readonly otherThreadIds?: ReadonlyArray<ThreadId>;
 }) {
@@ -58,12 +62,17 @@ async function mountWithStoppedSession(input: {
           capabilities: {
             ...fixture.serverConfig.environment.capabilities,
             providerSessionPrewarm: true,
+            ...(input.releaseAdvertised ? { providerSessionPrewarmRelease: true } : {}),
           },
         },
       };
     },
     resolveRpc: (body) =>
-      body._tag === WS_METHODS.providerPrewarmSession ? { status: "started" } : undefined,
+      body._tag === WS_METHODS.providerPrewarmSession
+        ? { status: "started" }
+        : body._tag === WS_METHODS.providerReleasePrewarmedSession
+          ? { status: "released" }
+          : undefined,
   });
   await waitForServerConfigToApply();
   return mounted;
@@ -199,6 +208,48 @@ describe("ChatView provider session prewarm (full app)", () => {
       nextEditor.focus();
       await vi.waitFor(() => expect(prewarmRequests()).toHaveLength(2), { timeout: 3_000 });
       expect(prewarmRequests()[1]).toMatchObject({ threadId: PASSED_THREAD_ID });
+    } finally {
+      await mounted.cleanup();
+    }
+  });
+
+  it("releases the session when the draft is emptied by hand or the thread is left", async () => {
+    const mounted = await mountWithStoppedSession({
+      advertised: true,
+      releaseAdvertised: true,
+      otherThreadIds: [PASSED_THREAD_ID],
+    });
+    try {
+      const editor = await waitForComposerEditor();
+      await vi.waitFor(
+        () => {
+          editor.blur();
+          editor.focus();
+          expect(prewarmRequests()).toHaveLength(1);
+        },
+        { timeout: 5_000 },
+      );
+      const composer = page.getByTestId("composer-editor");
+      await composer.fill("hello");
+      await composer.fill("");
+      await vi.waitFor(() => expect(releaseRequests()).toHaveLength(1), { timeout: 3_000 });
+      expect(releaseRequests()[0]).toMatchObject({ threadId: THREAD_ID });
+
+      // Typing again asks at once (shortly after the keystroke), released or not.
+      await composer.fill("hello again");
+      await vi.waitFor(() => expect(prewarmRequests()).toHaveLength(2), { timeout: 3_000 });
+
+      await mounted.router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: LOCAL_ENVIRONMENT_ID, threadId: PASSED_THREAD_ID },
+      });
+      await waitForURL(
+        mounted.router,
+        (path) => path === serverThreadPath(PASSED_THREAD_ID),
+        `Thread ${PASSED_THREAD_ID} should open.`,
+      );
+      await vi.waitFor(() => expect(releaseRequests()).toHaveLength(2), { timeout: 3_000 });
+      expect(releaseRequests()[1]).toMatchObject({ threadId: THREAD_ID });
     } finally {
       await mounted.cleanup();
     }

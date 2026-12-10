@@ -17,7 +17,7 @@ import {
   DICTATION_LEVEL_SAMPLES,
   dictationElapsedTickDelayMs,
   formatDictationElapsed,
-} from "./dictationModel";
+} from "@ryco/client-runtime/dictation";
 import type { ComposerDictation } from "./useComposerDictation";
 
 // The composer's dictation UI (attribution in NOTICE.md): the

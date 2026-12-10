@@ -61,6 +61,40 @@ describe("buildUsageLimitResumeDispatch", () => {
     });
   });
 
+  it("hands off to another account with the shared handoff identity and no cache review", () => {
+    const work = createModelSelection(ProviderInstanceId.make("claude-work"), "claude-sonnet-4-5");
+    const dispatch = buildUsageLimitResumeDispatch({
+      api,
+      thread,
+      handoffTo: work,
+      claudeCacheReview: { review: () => Promise.reject(new Error("no review on a handoff")) },
+      createdAt: "2026-10-04T11:00:00.000Z",
+      newCommandId: () => CommandId.make("unused"),
+    });
+    expect(dispatch).toMatchObject({
+      commandId: "usage-limit-handoff:usage-limit:thread-1:turn-1",
+      messageId: "usage-limit-handoff:usage-limit:thread-1:turn-1",
+      usageLimitResumeGuard: {
+        limitId: limit.limitId,
+        origin: "manual",
+        handoffInstanceId: "claude-work",
+      },
+      modelSelection: work,
+      outgoingMessageText: "Continue where you left off.",
+    });
+    expect(dispatch).not.toHaveProperty("claudeCacheReview");
+    // The limited instance itself is no handoff: a plain resume.
+    expect(
+      buildUsageLimitResumeDispatch({
+        api,
+        thread,
+        handoffTo: thread.modelSelection,
+        createdAt: "2026-10-04T11:00:00.000Z",
+        newCommandId: () => CommandId.make("unused"),
+      })?.commandId,
+    ).toBe("usage-limit-resume:usage-limit:thread-1:turn-1");
+  });
+
   it("returns null without an applicable limit", () => {
     expect(
       buildUsageLimitResumeDispatch({

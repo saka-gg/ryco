@@ -5,6 +5,7 @@ import {
   CircleAlertIcon,
   CircleHelpIcon,
   FolderInputIcon,
+  GaugeIcon,
   GitForkIcon,
   HistoryIcon,
 } from "lucide-react";
@@ -17,10 +18,13 @@ import {
   forkHandoffRetryHint,
   isCwdRelocationHandoff,
   isForkHandoff,
+  isUsageLimitHandoff,
   resumeFallbackHandoffAccessibleLabel,
   resumeFallbackHandoffCopy,
   resumeFallbackHandoffHeadline,
   resumeFallbackHandoffRetryHint,
+  USAGE_LIMIT_HANDOFF_COPY,
+  usageLimitHandoffSentence,
   type ContextHandoffTimelineEntry,
 } from "../../session-logic";
 
@@ -93,6 +97,25 @@ export function describeContextHandoffMarker(
       retryHint: resumeFallbackHandoffRetryHint(resumeFallback, marker),
     };
   }
+  if (isUsageLimitHandoff(marker)) {
+    // The account it left is the last source; earlier ones are older endpoints of the thread.
+    const source = marker.sources.at(-1);
+    const sentence = usageLimitHandoffSentence(
+      source ? contextHandoffEndpointAccessibleLabel(source) : "The previous account",
+      contextHandoffEndpointAccessibleLabel(marker.target),
+    );
+    return {
+      accessibleLabel: `${sentence} ${contextHandoffStatusSuffix(marker) ?? "Completed"}`,
+      tooltipTitle:
+        marker.status === "consumed"
+          ? USAGE_LIMIT_HANDOFF_COPY.continued
+          : marker.status === "failed"
+            ? USAGE_LIMIT_HANDOFF_COPY.failed
+            : "Delivery uncertain",
+      tooltipDetail: `${sentence} ${USAGE_LIMIT_HANDOFF_COPY.explanation}`,
+      retryHint: null,
+    };
+  }
   const transition = `Context handoff from ${marker.sources
     .map(contextHandoffEndpointAccessibleLabel)
     .join(", ")} to ${contextHandoffEndpointAccessibleLabel(marker.target)}`;
@@ -116,10 +139,17 @@ function ModelTransition({
   readonly marker: ContextHandoffTimelineEntry;
   readonly emphasized: boolean;
 }) {
+  const usageLimit = isUsageLimitHandoff(marker);
   return (
     <>
-      <ArrowLeftRightIcon className="size-3.5 shrink-0" />
-      <span className="shrink-0 font-medium">Context handoff</span>
+      {usageLimit ? (
+        <GaugeIcon className="size-3.5 shrink-0" />
+      ) : (
+        <ArrowLeftRightIcon className="size-3.5 shrink-0" />
+      )}
+      <span className="shrink-0 font-medium">
+        {usageLimit ? USAGE_LIMIT_HANDOFF_COPY.label : "Context handoff"}
+      </span>
       <span className="inline-flex min-w-0 max-w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-1">
         {marker.sources.map((source, index) => (
           <span

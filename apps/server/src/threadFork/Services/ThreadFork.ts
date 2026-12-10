@@ -14,6 +14,8 @@
  */
 import type {
   ThreadForkAttemptState,
+  ThreadForkCarriedArriveRequest,
+  ThreadForkCarriedArriveResult,
   ThreadForkCarriedRequest,
   ThreadForkError,
   ThreadForkInput,
@@ -40,6 +42,14 @@ export interface ThreadForkShape {
   readonly forkCarried: (
     input: ThreadForkCarriedRequest,
   ) => Effect.Effect<ThreadForkResult, ThreadForkError>;
+  /**
+   * Brings the files of a thread `forkCarried` published with an `arriving` start, under the
+   * same key, and moves the thread into its new worktree (`threads.forkCarriedArrive`). Once the
+   * files arrived, a repeat answers with the same worktree.
+   */
+  readonly forkCarriedArrive: (
+    input: ThreadForkCarriedArriveRequest,
+  ) => Effect.Effect<ThreadForkCarriedArriveResult, ThreadForkError>;
   /**
    * What the node holds for a key, for an error reported before `fork` ran (e.g. the startup
    * gate refused it): `running` while an attempt runs here or its row is unfinished, also when

@@ -17,6 +17,7 @@ import * as NodeV8 from "node:v8";
 import { Data, Effect } from "effect";
 
 import { trackStartupPhase } from "../startupStallMonitor.ts";
+import { freeBytesOnVolume } from "../volumeSpace.ts";
 
 /** Snapshots kept on disk, the new one included. */
 export const HEAP_SNAPSHOT_RETAINED = 3;
@@ -273,10 +274,7 @@ export const makeDefaultHeapSnapshotDeps = (logsDir: string): HeapSnapshotDeps =
   pid: process.pid,
   nowMs: Date.now,
   heapTotalBytes: () => NodeV8.getHeapStatistics().total_heap_size,
-  freeDiskBytes: async (directory) => {
-    const stats = await NodeFS.promises.statfs(directory);
-    return Number(stats.bavail) * Number(stats.bsize);
-  },
+  freeDiskBytes: freeBytesOnVolume,
   writeSnapshot: (filePath) => {
     NodeV8.writeHeapSnapshot(filePath);
   },

@@ -13,6 +13,7 @@ import {
   ThreadId,
   TurnId,
   IsoDateTime,
+  ModelSelection,
   TurnDispatchMode,
 } from "@ryco/contracts";
 import { Schema, Context } from "effect";
@@ -29,6 +30,8 @@ export const ProjectionThreadMessage = Schema.Struct({
   text: Schema.String,
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   dispatchMode: Schema.optional(TurnDispatchMode),
+  /** `OrchestrationMessage.modelSelection`. */
+  modelSelection: Schema.optional(ModelSelection),
   isStreaming: Schema.Boolean,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,

@@ -1,3 +1,4 @@
+import { PinIcon } from "lucide-react";
 import { memo, type KeyboardEvent } from "react";
 
 import { cn } from "../../../lib/utils";
@@ -50,13 +51,23 @@ export const ProjectListRow = memo(function ProjectListRow(props: {
             className="size-5"
           />
         </span>
-        <span
-          className={cn(
-            "min-w-0 truncate text-[13px] leading-5",
-            props.selected ? "font-medium text-foreground" : "text-foreground/90",
-          )}
-        >
-          {row.name}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span
+            className={cn(
+              "min-w-0 truncate text-[13px] leading-5",
+              props.selected ? "font-medium text-foreground" : "text-foreground/90",
+              row.archived && !props.selected && "text-muted-foreground",
+            )}
+          >
+            {row.name}
+          </span>
+          {row.pinned ? (
+            <PinIcon aria-label="Pinned" className="size-3 shrink-0 text-muted-foreground/70" />
+          ) : row.archived ? (
+            <span className="shrink-0 rounded-full bg-muted px-1.5 text-[10px] leading-4 text-muted-foreground">
+              Archived
+            </span>
+          ) : null}
         </span>
         <span className="flex h-5 items-center justify-end text-[11px] text-muted-foreground">
           {row.running ? (

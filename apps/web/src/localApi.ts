@@ -167,6 +167,8 @@ function createBrowserLocalApi(
         withRpcClient(readRpcClient, (rpcClient) => rpcClient.server.readCliProxyHubs(input)),
       testCliProxyHub: (input) =>
         withRpcClient(readRpcClient, (rpcClient) => rpcClient.server.testCliProxyHub(input)),
+      checkSecretReferences: (input) =>
+        withRpcClient(readRpcClient, (rpcClient) => rpcClient.server.checkSecretReferences(input)),
       refreshProviders: (input) =>
         withRpcClient(readRpcClient, (rpcClient) =>
           input === undefined

@@ -494,6 +494,23 @@ export interface ClaudeSessionContext {
   lastFinishedTurn?: { readonly turnId: TurnId; readonly status: ProviderRuntimeTurnStatus };
 }
 
+/** What the adapter reads of the SDK's `McpServerStatus`. */
+export interface ClaudeMcpServerStatus {
+  readonly name: string;
+  readonly status: string;
+  readonly tools?: ReadonlyArray<{
+    readonly name: string;
+    readonly description?: string;
+    readonly annotations?: {
+      readonly readOnly?: boolean;
+      readonly destructive?: boolean;
+      readonly openWorld?: boolean;
+    };
+    /** The tool's MCP Apps `_meta` (`ui`, legacy `ui/resourceUri`), from CLIs with `mcp_tool_ui_meta_v1`. */
+    readonly _meta?: Record<string, unknown>;
+  }>;
+}
+
 export interface ClaudeQueryRuntime extends AsyncIterable<SDKMessage> {
   /**
    * Resolves to the interrupt receipt on CLIs with `interrupt_receipt_v1`, else undefined. The
@@ -509,9 +526,12 @@ export interface ClaudeQueryRuntime extends AsyncIterable<SDKMessage> {
   /** SDK Query.applyFlagSettings; `null` clears the key from the flag layer. */
   readonly applyFlagSettings: (settings: { readonly fastMode: true | null }) => Promise<void>;
   readonly close: () => void;
-  readonly mcpServerStatus?: () => Promise<
-    ReadonlyArray<{ readonly name: string; readonly status: string }>
-  >;
+  readonly mcpServerStatus?: () => Promise<ReadonlyArray<ClaudeMcpServerStatus>>;
+  /** SDK Query.readMcpResource: a `ui://` resource of a server the CLI dialed (MCP Apps). */
+  readonly readMcpResource?: (
+    serverName: string,
+    uri: string,
+  ) => Promise<{ readonly contents: ReadonlyArray<unknown> }>;
   /** Resolves once the CLI accepted the initialize control request. */
   readonly initializationResult?: () => Promise<unknown>;
   /** SDK Query.setMcpServers: replaces the session's SDK-set MCP servers in the running CLI. */

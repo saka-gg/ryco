@@ -88,6 +88,14 @@ const THREAD_TAB_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   { key: "ctrl+pageup", command: "threadTab.previous", when: "!terminalFocus && !isMac" },
 ];
 
+// Send, then open the next thread of the sidebar's list, from the focused composer. While the Send
+// shortcut is one of the Mod+Enter options, Mod+Enter sends: a `mod+enter` binding of this command
+// then takes Mod+Shift+Enter instead (the web app's `shortcutForContext`), the key that does the
+// opposite of the follow-up setting while a turn runs.
+const SEND_AND_NEXT_THREAD_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
+  { key: "mod+enter", command: "composer.sendAndNextThread", when: "composerFocus" },
+];
+
 export const CLIENT_ONLY_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   ...CORE_CLIENT_DEFAULT_KEYBINDINGS,
   ...FILE_SEARCH_DEFAULT_KEYBINDINGS,
@@ -98,6 +106,7 @@ export const CLIENT_ONLY_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   ...SIDE_CHAT_DEFAULT_KEYBINDINGS,
   ...DIFF_HUNK_DEFAULT_KEYBINDINGS,
   ...THREAD_TAB_DEFAULT_KEYBINDINGS,
+  ...SEND_AND_NEXT_THREAD_DEFAULT_KEYBINDINGS,
 ];
 
 /** The node's rules minus the superseded ones, in node order, then the client-only rules. */

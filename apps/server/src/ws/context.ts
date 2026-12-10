@@ -5,6 +5,8 @@ import { readNoticeableStall } from "../observability/NoticeableStall.ts";
 import { LocalTaskService } from "../tasks/LocalTaskService.ts";
 import { PullRequestWatchService } from "../sourceControl/PullRequestWatchService.ts";
 import { WorktreeNotesService } from "../notes/WorktreeNotesService.ts";
+import { IssueTrackerService } from "../issueTracker/IssueTrackerServiceTag.ts";
+import { LinearService } from "../linear/LinearServiceTag.ts";
 import { NodeUpdateService } from "../nodeUpdate/NodeUpdateService.ts";
 import { ClientInteraction } from "../updates/ClientInteraction.ts";
 import { ProviderSignIn } from "../provider/signIn/ProviderSignIn.ts";
@@ -18,6 +20,7 @@ import { WorkspaceLifecycle } from "../workspace/WorkspaceLifecycle.ts";
 import { WorkspaceChangeSummary } from "../workspace/WorkspaceChangeSummary.ts";
 import { SessionImport } from "../imports/SessionImport.ts";
 import { ThreadFork } from "../threadFork/Services/ThreadFork.ts";
+import { ThreadTitleRegeneration } from "../orchestration/Services/ThreadTitleRegeneration.ts";
 import { AutomationCentre } from "../agentControl/Services/AutomationCentre.ts";
 import { AgentControlNodeDirectory } from "../agentControl/Services/AgentControlNodeDirectory.ts";
 import { AgentControlExecution } from "../agentControl/Services/AgentControlExecution.ts";
@@ -83,6 +86,7 @@ import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSna
 import { StatisticsQuery } from "../statistics/StatisticsQuery.ts";
 import { UsageService, UsageServiceTest } from "../usage/UsageServiceTag.ts";
 import { CliProxyService, CliProxyServiceUnavailable } from "../cliProxy/CliProxyService.ts";
+import { HostResources, makeHostResources } from "../diagnostics/HostResourcesService.ts";
 import { ProviderRegistry } from "../provider/Services/ProviderRegistry.ts";
 import { ModelManifest } from "../provider/ModelManifest.ts";
 import { ProviderService } from "../provider/Services/ProviderService.ts";
@@ -92,6 +96,7 @@ import * as ProviderMaintenanceRunner from "../provider/providerMaintenanceRunne
 import { ServerLifecycleEvents } from "../serverLifecycleEvents.ts";
 import { ServerRuntimeStartup } from "../serverRuntimeStartup.ts";
 import { redactServerSettingsForClient, ServerSettingsService } from "../serverSettings.ts";
+import { SecretResolver } from "../secrets/SecretResolver.ts";
 import { redactUrlCredentials } from "@ryco/shared/settingsSecrets";
 import { TerminalManager } from "../terminal/Services/Manager.ts";
 import { TextGeneration } from "../textGeneration/TextGeneration.ts";
@@ -220,6 +225,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       yield* Effect.serviceOption(CliProxyService),
       () => CliProxyServiceUnavailable,
     );
+    // Optional for route tests; production provides one sampler for the server.
+    const hostResourcesOption = yield* Effect.serviceOption(HostResources);
     const orchestrationEngine = yield* OrchestrationEngineService;
     const threadDeletionReactor = yield* ThreadDeletionReactor;
     // Most server route tests intentionally provide only the services used by
@@ -241,6 +248,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
     const sessionImport = yield* Effect.serviceOption(SessionImport);
     // Optional for the same route-test reason; production provides it in the runtime services.
     const threadFork = yield* Effect.serviceOption(ThreadFork);
+    // Optional for the same route-test reason; production provides it in the runtime services.
+    const threadTitleRegeneration = yield* Effect.serviceOption(ThreadTitleRegeneration);
     const automationCentre = yield* Effect.serviceOption(AutomationCentre);
     const agentControlProposals = yield* Effect.serviceOption(AgentControlProposalService);
     const agentControlExternalIntegrations = yield* Effect.serviceOption(
@@ -289,8 +298,12 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
     const threadViewers = yield* Effect.serviceOption(ThreadViewersService);
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
     const config = yield* ServerConfig;
+    const hostResources = Option.getOrElse(hostResourcesOption, () =>
+      makeHostResources([config.stateDir, config.worktreesDir]),
+    );
     const lifecycleEvents = yield* ServerLifecycleEvents;
     const serverSettings = yield* ServerSettingsService;
+    const secretResolver = yield* Effect.serviceOption(SecretResolver);
     const storageService = yield* Effect.serviceOption(StorageService);
     // Optional for the route-test reason above; production provides it with the runtime.
     const workspaceLifecycle = yield* Effect.serviceOption(WorkspaceLifecycle);
@@ -299,6 +312,9 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
     // Optional for the route-test reason above; without it the node offers no pull request watch.
     const pullRequestWatch = yield* Effect.serviceOption(PullRequestWatchService);
     const worktreeNotesService = yield* Effect.serviceOption(WorktreeNotesService);
+    // Optional for the route-test reason above; production provides both with the runtime.
+    const issueTracker = yield* Effect.serviceOption(IssueTrackerService);
+    const linear = yield* Effect.serviceOption(LinearService);
     // Optional for the route-test reason above; production provides it with the runtime.
     const nodeUpdate = yield* Effect.serviceOption(NodeUpdateService);
     const clientInteraction = yield* Effect.serviceOption(ClientInteraction);
@@ -912,6 +928,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
                                     terminalManager,
                                     threadId: command.threadId,
                                     terminalId: setupResult.terminalId,
+                                    commandWritten: setupResult.commandWritten,
                                   });
                                 })
                               : Effect.void,
@@ -972,6 +989,9 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
                 ...(bootstrap.createThread.tokenMode === undefined
                   ? {}
                   : { tokenMode: bootstrap.createThread.tokenMode }),
+                ...(bootstrap.createThread.toolOverrides === undefined
+                  ? {}
+                  : { toolOverrides: bootstrap.createThread.toolOverrides }),
                 branch: checkout?.branch ?? bootstrap.createThread.branch,
                 worktreePath: checkout?.worktreePath ?? bootstrap.createThread.worktreePath,
                 createdAt: bootstrap.createThread.createdAt,
@@ -1325,6 +1345,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
         ...(chats !== undefined ? { chats, chatAutomations: true as const } : {}),
         ...(Option.isSome(pullRequestWatch) ? { pullRequestWatch: { available: true } } : {}),
         ...(Option.isSome(nodeBrowser) ? { nodeBrowser: yield* nodeBrowser.value.capability } : {}),
+        previewTunnel: true as const,
         usageContractVersion: USAGE_CONTRACT_VERSION,
         keybindingsConfigPath: config.keybindingsConfigPath,
         keybindings: keybindingsConfig.keybindings,
@@ -1497,11 +1518,13 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       statisticsQuery,
       usageService,
       cliProxyService,
+      hostResources,
       orchestrationEngine,
       contextHandoffInspection,
       chatAttachmentUploads,
       sessionImport,
       threadFork,
+      threadTitleRegeneration,
       automationCentre,
       agentControlProposals,
       agentControlExternalIntegrations,
@@ -1531,6 +1554,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       localTaskService,
       pullRequestWatch,
       worktreeNotesService,
+      issueTracker,
+      linear,
       nodeUpdate,
       clientInteraction,
       providerSignIn,
@@ -1544,6 +1569,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       config,
       lifecycleEvents,
       serverSettings,
+      /** Resolves secret references in settings; absent in stripped-down test stacks. */
+      secretResolver,
       mcpRegistry,
       projectionProjects,
       projectionThreads,

@@ -8,6 +8,7 @@ import {
   WorktreePullRequestLink,
   type EnvironmentId,
   type ProjectId,
+  type WorkItemProviderKind,
   type WorktreeCheckoutRemovalReason,
 } from "@ryco/contracts";
 import { Option, Schema } from "effect";
@@ -446,8 +447,8 @@ function readIssueState(value: unknown): "open" | "closed" | null {
   return value === "open" || value === "closed" ? value : null;
 }
 
-function readWorkItemProvider(value: unknown): "jira" | null {
-  return value === "jira" ? value : null;
+function readWorkItemProvider(value: unknown): WorkItemProviderKind | null {
+  return value === "jira" || value === "linear" ? value : null;
 }
 
 function readWorkItemState(

@@ -26,12 +26,19 @@ export function sendRequiresModifier(sendShortcut: SendShortcut, prompt: string)
 }
 
 /**
- * Whether the opposite of the follow-up setting is Mod+Shift+Enter rather than Mod+Enter. It
- * depends on the setting alone, never on the prompt, so the shortcut a hint names stays right as
- * the prompt grows: under either Mod+Enter option Mod+Enter is the plain send.
+ * Whether Mod+Enter is the plain send: under either Mod+Enter option, however many lines the prompt
+ * has. Then the composer's other Mod+Enter keys take Mod+Shift+Enter: the opposite of the follow-up
+ * setting, and `composer.sendAndNextThread` (the `modEnterSends` shortcut context). It depends on
+ * the setting alone, never on the prompt, so the shortcut a hint names stays right as the prompt
+ * grows.
  */
-function invertsFollowUpWithShift(sendShortcut: SendShortcut): boolean {
+export function modEnterSends(sendShortcut: SendShortcut): boolean {
   return sendShortcut !== "enter";
+}
+
+/** Whether the opposite of the follow-up setting is Mod+Shift+Enter rather than Mod+Enter. */
+function invertsFollowUpWithShift(sendShortcut: SendShortcut): boolean {
+  return modEnterSends(sendShortcut);
 }
 
 /**

@@ -6,6 +6,7 @@ import {
 } from "@ryco/client-runtime/state/composer";
 import {
   deriveUsageLimitBanner,
+  deriveUsageLimitHandoffTarget,
   usageLimitBannerDescription,
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ThreadUsageLimit } from "@ryco/contracts";
@@ -25,7 +26,7 @@ import { mobileClaudeCacheReview } from "./claudeCacheReview";
 /** setTimeout's largest delay; a later reset re-arms after the next render. */
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
-type PendingAction = "resume" | "configure" | "snooze";
+type PendingAction = "resume" | "handoff" | "configure" | "snooze";
 
 export type UsageLimitBannerThread = Omit<UsageLimitResumeThread, "usageLimit"> & {
   readonly usageLimit?: ThreadUsageLimit | null | undefined;
@@ -33,8 +34,9 @@ export type UsageLimitBannerThread = Omit<UsageLimitResumeThread, "usageLimit"> 
 };
 
 /**
- * A usage-limited chat, over the composer: when the limit resets, Resume now (the same turn the
- * node's auto-resume would send), Resume at reset / Cancel auto-resume, and Snooze until reset.
+ * A usage-limited chat, over the composer: when the limit resets, Continue on another account of
+ * the same provider (the turn the node's automatic handoff would send), Resume now (the same turn
+ * the node's auto-resume would send), Resume at reset / Cancel auto-resume, and Snooze until reset.
  * The rules are web's (`deriveUsageLimitBanner`); key it by thread so a switch starts clean.
  */
 export function ThreadUsageLimitBanner(props: {
@@ -59,6 +61,7 @@ export function ThreadUsageLimitBanner(props: {
     snoozeEligibility: { canSnooze: props.canSnooze },
     snoozeSupported: serverConfig?.environment.capabilities.threadSnooze === true,
     dispatchAllowed: props.dispatchAllowed,
+    handoffTarget: deriveUsageLimitHandoffTarget({ thread, serverConfig, nowMs }),
     nowMs,
   });
 
@@ -79,6 +82,7 @@ export function ThreadUsageLimitBanner(props: {
   // An error speaks for the limit it was raised under, not a newer one on the same chat.
   const visibleError = error?.limitId === limitId ? error.message : null;
   const autoResume = model.actions.autoResume;
+  const continueOnAccount = model.actions.continueOnAccount;
 
   const run = (action: PendingAction, task: () => Promise<unknown>) => {
     setPending(action);
@@ -96,6 +100,21 @@ export function ThreadUsageLimitBanner(props: {
         thread,
         claudeCacheReview: mobileClaudeCacheReview,
         skipClaudeResumeReview: () => !isClaudeResumeReviewEnabled(),
+        assertMutationReady: captureReviewedSendReadiness(environmentId, () =>
+          createMobileConnectionRegistry().driver.supervisor.read(environmentId),
+        ),
+        createdAt: new Date().toISOString(),
+        newCommandId,
+      });
+      if (dispatch) await commitSendTurnDispatch(dispatch);
+    });
+  const handOff = () =>
+    run("handoff", async () => {
+      if (!continueOnAccount) return;
+      const dispatch = buildUsageLimitResumeDispatch({
+        api: requireApi(environmentId),
+        thread,
+        handoffTo: continueOnAccount.selection,
         assertMutationReady: captureReviewedSendReadiness(environmentId, () =>
           createMobileConnectionRegistry().driver.supervisor.read(environmentId),
         ),
@@ -141,11 +160,24 @@ export function ThreadUsageLimitBanner(props: {
           ) : null}
         </View>
       </View>
-      {model.actions.resumeNow || autoResume || model.actions.snoozeUntilReset ? (
+      {model.actions.resumeNow ||
+      continueOnAccount ||
+      autoResume ||
+      model.actions.snoozeUntilReset ? (
         <View className="flex-row flex-wrap gap-2 pl-6">
-          {model.actions.resumeNow ? (
+          {continueOnAccount ? (
             <BannerButton
               primary
+              label={
+                pending === "handoff" ? "Switching…" : `Continue on ${continueOnAccount.label}`
+              }
+              disabled={pending !== null}
+              onPress={handOff}
+            />
+          ) : null}
+          {model.actions.resumeNow ? (
+            <BannerButton
+              primary={!continueOnAccount}
               label={pending === "resume" ? "Resuming…" : "Resume now"}
               disabled={pending !== null}
               onPress={resumeNow}

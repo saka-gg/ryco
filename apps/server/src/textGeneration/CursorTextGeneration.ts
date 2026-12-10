@@ -271,12 +271,7 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
   const generateThreadTitle: TextGenerationShape["generateThreadTitle"] = Effect.fn(
     "CursorTextGeneration.generateThreadTitle",
   )(function* (input) {
-    const { prompt, outputSchema } = buildThreadTitlePrompt({
-      message: input.message,
-      attachments: input.attachments,
-      includeBranch: input.includeBranch,
-      branchChangeTypes: input.branchChangeTypes,
-    });
+    const { prompt, outputSchema } = buildThreadTitlePrompt(input);
 
     const generated = yield* runCursorJson({
       operation: "generateThreadTitle",
@@ -288,7 +283,7 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
     });
 
     return {
-      ...sanitizeThreadTitleResult(generated),
+      ...sanitizeThreadTitleResult(generated, input),
     } satisfies ThreadTitleGenerationResult;
   });
 

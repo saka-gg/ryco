@@ -1,5 +1,7 @@
 import { LocalTaskServiceLive } from "./tasks/LocalTaskService.ts";
 import { WorktreeNotesServiceLive } from "./notes/WorktreeNotesService.ts";
+import { IssueTrackerServiceDeferredLive } from "./issueTracker/IssueTrackerServiceDeferred.ts";
+import { LinearServiceDeferredLive } from "./linear/LinearServiceDeferred.ts";
 import {
   confirmNodeUpdateAfterServe,
   NodeUpdateServiceLive,
@@ -14,6 +16,7 @@ import { ChatFoldersLive } from "./project/chatFolders.ts";
 import { ProviderProtectedPathsLive } from "./storage/providerProtection.ts";
 import { SessionImportLive } from "./imports/SessionImport.ts";
 import { ThreadForkLive } from "./threadFork/Layers/ThreadFork.ts";
+import { ThreadTitleRegenerationDeferredLive } from "./orchestration/Layers/ThreadTitleRegenerationDeferred.ts";
 import { ThreadForkRepositoryLive } from "./persistence/Layers/ThreadForks.ts";
 import { CompletionReturnRepositoryLive } from "./persistence/Layers/AgentControlCompletionReturns.ts";
 import { ProviderEffectIntentRepositoryLive } from "./persistence/Layers/ProviderEffectIntents.ts";
@@ -68,6 +71,7 @@ import { DeviceThreadLifecycleLive } from "./device/Layers/DeviceThreadLifecycle
 import { DeviceHostSettingsLive } from "./device/Layers/DeviceHostSettings.ts";
 import { deviceFrameRouteLayer } from "./device/deviceFrameRoute.ts";
 import { nodeBrowserFrameRouteLayer } from "./nodeBrowser/nodeBrowserRoute.ts";
+import { previewTunnelRouteLayer } from "./previewTunnel/previewTunnelRoute.ts";
 import { NodeBrowserLive } from "./nodeBrowser/NodeBrowser.ts";
 import {
   HubConnectorDeferredLive,
@@ -79,6 +83,8 @@ import { desktopLocalIntroductionRoutesLayer } from "./hubConnector/localIntrodu
 import { desktopHubReachabilityRouteLayer } from "./hubConnector/desktopHubReachabilityHttp.ts";
 import { directRouteIdentityRouteLayer } from "./hubConnector/directRouteIdentityHttp.ts";
 import { automationHookRouteLayer } from "./automationHooks/automationHookHttp.ts";
+import { guestRoutesLayer } from "./guestShare/guestRoutes.ts";
+import { GuestShareServiceLive } from "./guestShare/GuestShareService.ts";
 import { AutomationHookStoreLive } from "./automationHooks/Layers/AutomationHookStore.ts";
 import { desktopNativeNodeClaimRoutesLayer } from "./hubConnector/desktopNativeNodeClaimHttp.ts";
 import { OpenLive } from "./open.ts";
@@ -100,6 +106,7 @@ import * as ModelManifest from "./provider/ModelManifest.ts";
 import { AgentProcessPriorityLive } from "./provider/agentProcessPriority.ts";
 import { ProviderServiceLive } from "./provider/Layers/ProviderService.ts";
 import { ProviderSessionReaperLive } from "./provider/Layers/ProviderSessionReaper.ts";
+import * as ProviderSessionHolds from "./provider/ProviderSessionHolds.ts";
 import { OpenCodeRuntimeLive } from "./provider/opencodeRuntime.ts";
 import { CheckpointDiffQueryLive } from "./checkpointing/Layers/CheckpointDiffQuery.ts";
 import { CheckpointStoreLive } from "./checkpointing/Layers/CheckpointStore.ts";
@@ -147,6 +154,7 @@ import { ObservabilityLive } from "./observability/Layers/Observability.ts";
 import { ServerEnvironmentLive } from "./environment/Layers/ServerEnvironment.ts";
 import { UsageServiceDeferredLive } from "./usage/UsageServiceDeferred.ts";
 import { CliProxyServiceLive } from "./cliProxy/CliProxyService.ts";
+import { HostResourcesLive } from "./diagnostics/HostResourcesService.ts";
 import { AdvertisedEndpointRegistryLive } from "./remote/AdvertisedEndpointRegistry.ts";
 import { SleepInhibitorLive } from "./service/sleepInhibitor.ts";
 import { EventLoopMonitorLive } from "./observability/EventLoopMonitor.ts";
@@ -171,6 +179,7 @@ import {
   authWebSocketTokenRouteLayer,
 } from "./auth/http.ts";
 import { ServerSecretStoreLive } from "./auth/Layers/ServerSecretStore.ts";
+import { SecretResolverLive } from "./secrets/SecretResolver.ts";
 import { ServerAuthLive } from "./auth/Layers/ServerAuth.ts";
 import * as AtlassianConnectionService from "./atlassian/AtlassianConnectionService.ts";
 import * as JiraWorkItemService from "./atlassian/JiraWorkItemService.ts";
@@ -402,6 +411,8 @@ const ProviderLayerLive = ProviderServiceLive.pipe(
   // The host-wide provider install lock: ProviderService waits for it before it launches a
   // provider process, and the maintenance runner takes it around an install.
   Layer.provideMerge(ProviderInstallLockLive),
+  // One set of held runtimes, shared by the session prewarm (which holds) and the idle reaper.
+  Layer.provideMerge(ProviderSessionHolds.layer),
 );
 
 const PersistenceLayerLive = Layer.empty.pipe(Layer.provideMerge(SqlitePersistenceLayerLive));
@@ -471,6 +482,8 @@ const SourceControlProviderRegistryLayerLive = SourceControlProviderRegistry.lay
   Layer.provideMerge(AtlassianConnectionRepositoryLive),
   Layer.provideMerge(PersistenceLayerLive),
   Layer.provide(ServerSecretStoreLive),
+  // One resolver per node (memoized): saved Bitbucket tokens may be secret references.
+  Layer.provide(SecretResolverLive),
   Layer.provideMerge(GitVcsDriver.layer),
   Layer.provideMerge(VcsDriverRegistryLayerLive),
 );
@@ -548,15 +561,18 @@ const AuthLayerLive = trackStartupLayer("auth.layer.build", ServerAuthLive).pipe
   Layer.provide(ServerSecretStoreLive),
 );
 
+// Jira and Linear: the issue trackers reached through their own connections.
 const AtlassianLayerLive = Layer.mergeAll(
   AtlassianConnectionService.layer,
   JiraWorkItemService.layer,
+  LinearServiceDeferredLive,
 ).pipe(
   Layer.provideMerge(AtlassianConnectionRepositoryLive),
   Layer.provideMerge(AtlassianResourceRepositoryLive),
   Layer.provideMerge(ProjectAtlassianLinkRepositoryLive),
   Layer.provideMerge(PersistenceLayerLive),
   Layer.provide(ServerSecretStoreLive),
+  Layer.provide(SecretResolverLive),
 );
 
 const ProviderRuntimeLayerLive = ProviderSessionReaperLive.pipe(
@@ -624,7 +640,13 @@ const RuntimeCoreBaseWithSettingsLive = Layer.mergeAll(
   RuntimeCoreBaseDependenciesLive,
   UsageServiceDeferredLive,
   CliProxyServiceLive,
-).pipe(Layer.provideMerge(ServerSettingsLive));
+  HostResourcesLive,
+).pipe(
+  Layer.provideMerge(ServerSettingsLive),
+  // Secret references in settings (`secrets/SecretResolver.ts`): the instance registry reads them
+  // when it builds a provider instance, the `secrets.checkReferences` RPC when the user checks.
+  Layer.provideMerge(SecretResolverLive),
+);
 
 const RuntimeCoreDependenciesLive = RuntimeCoreBaseWithSettingsLive.pipe(
   Layer.provideMerge(RepositoryIdentityResolverLive),
@@ -678,6 +700,8 @@ const RuntimeServicesLive = Layer.mergeAll(
   // layers never build it.
   DatabaseMaintenanceLive.pipe(Layer.provide(EventLogCompactionUsageReaderLive)),
   WorktreeNotesServiceLive,
+  // The Issues page's one tracker over a project's repository host, Jira link and Linear.
+  IssueTrackerServiceDeferredLive,
   // Compaction state for the database report (the same memoized layer the upkeep uses), and the
   // once-per-boot log line suggesting `ryco doctor` when the database could shrink a lot.
   Layer.mergeAll(
@@ -696,6 +720,8 @@ const RuntimeServicesLive = Layer.mergeAll(
   // Chat forks: recovery of unfinished forks once commands are admitted. The ledger is provided
   // beneath the services (below), so startup's orphan-chat sweep sees the chats forks still need.
   ThreadForkLive.pipe(Layer.provideMerge(ServerRuntimeStartupLive)),
+  // "Regenerate title": one per process, so a running regeneration is seen by every connection.
+  ThreadTitleRegenerationDeferredLive,
   AutomationCentreLive.pipe(
     Layer.provideMerge(AgentControlActionValidatorLive),
     Layer.provideMerge(AgentControlProjectPlansLive),
@@ -722,6 +748,8 @@ const RuntimeServicesLive = Layer.mergeAll(
     // HTML render tools exist only on the private listener; the external
     // endpoint below never sees this service.
     Layer.provide(HtmlRenderLive),
+    // The issue read tools; the same memoized layer the Issues page's RPC uses.
+    Layer.provide(IssueTrackerServiceDeferredLive),
     Layer.provideMerge(AgentControlDiagnosticsServiceLive),
     Layer.provideMerge(AgentControlActionValidatorLive),
     Layer.provideMerge(AgentControlProjectPlansLive),
@@ -817,6 +845,8 @@ const RuntimeServicesLive = Layer.mergeAll(
   // One process-scoped manager is shared by control RPC, frame streaming,
   // provider tools, idle cleanup, and crash-recovery ownership.
   Layer.provideMerge(DeviceServiceLive),
+  // Guest links: in memory, one authority for the guest routes and the owner's RPCs.
+  Layer.provideMerge(GuestShareServiceLive),
 );
 
 const authRoutesLayer = Layer.mergeAll(
@@ -854,12 +884,14 @@ export const makeRoutesLayer = Layer.mergeAll(
   deviceWebsocketRpcRouteLayer,
   deviceFrameRouteLayer,
   nodeBrowserFrameRouteLayer,
+  previewTunnelRouteLayer,
   hubConnectorRoutesLayer,
   desktopLocalIntroductionRoutesLayer,
   desktopNativeNodeClaimRoutesLayer,
   desktopHubReachabilityRouteLayer,
   directRouteIdentityRouteLayer,
   automationHookRouteLayer,
+  guestRoutesLayer,
 ).pipe(Layer.provide(browserApiCorsLayer));
 
 export const makeServerLayer = Layer.unwrap(

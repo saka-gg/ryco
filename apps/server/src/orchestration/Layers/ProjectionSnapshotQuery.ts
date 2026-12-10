@@ -54,7 +54,9 @@ import {
   ThreadCommandWatches,
   PositiveInt,
   TrimmedNonEmptyString,
+  StoredThreadTags,
   ThreadUsageLimit,
+  AgentToolOverrides,
   TurnDispatchMode,
   WorktreeId,
 } from "@ryco/contracts";
@@ -148,6 +150,7 @@ const ProjectionThreadMessageDbRowSchema = ProjectionThreadMessage.mapFields(
     isStreaming: Schema.Number,
     attachments: Schema.NullOr(Schema.fromJsonString(Schema.Array(ChatAttachment))),
     dispatchMode: Schema.NullOr(TurnDispatchMode),
+    modelSelection: Schema.NullOr(Schema.fromJsonString(ModelSelection)),
   }),
 );
 const ProjectionThreadProposedPlanDbRowSchema = ProjectionThreadProposedPlan;
@@ -156,6 +159,7 @@ const ProjectionThreadDbRowSchema = ProjectionThread.mapFields(
     modelSelection: Schema.fromJsonString(ModelSelection),
     goal: Schema.NullOr(Schema.fromJsonString(ThreadGoal)),
     usageLimit: Schema.NullOr(Schema.fromJsonString(ThreadUsageLimit)),
+    toolOverrides: Schema.NullOr(Schema.fromJsonString(AgentToolOverrides)),
     latestCompletedTurnAt: Schema.NullOr(IsoDateTime),
     // The projector's shell summary (`summary_json`), never the full watch state.
     pullRequestWatches: Schema.NullOr(Schema.fromJsonString(ThreadPullRequestWatchShell)),
@@ -165,6 +169,8 @@ const ProjectionThreadDbRowSchema = ProjectionThread.mapFields(
     commandWatchCount: Schema.NullOr(PositiveInt),
     // The newest waiting approval; null while none waits.
     pendingApprovalRequestId: Schema.NullOr(ApprovalRequestId),
+    // `tags_json`; never null (the column defaults to `[]`).
+    tags: Schema.fromJsonString(StoredThreadTags),
   }),
 );
 const ProjectionThreadShellDbRowSchema = ProjectionThreadDbRowSchema.mapFields(
@@ -196,6 +202,9 @@ const pullRequestWatchShellField = (
   const shell = pullRequestWatchShellAt(summary, nowMs);
   return shell === null ? {} : { pullRequestWatches: shell };
 };
+/** A thread's `tags` key: left out while it has none, so the shells of other threads do not grow. */
+const threadTagsField = (tags: ReadonlyArray<string>): { readonly tags?: ReadonlyArray<string> } =>
+  tags.length === 0 ? {} : { tags };
 /** A thread shell's `pendingApprovalRequestId` key: left out while no approval waits. */
 const pendingApprovalRequestIdField = (requestId: ApprovalRequestId | null) =>
   requestId === null ? {} : { pendingApprovalRequestId: requestId };
@@ -653,6 +662,17 @@ function mapSessionRow(
   };
 }
 
+/** A project's pin and archive times, only while set, so other projects' rows do not grow. */
+function projectOrganizationFields(row: {
+  readonly pinnedAt?: string | null | undefined;
+  readonly archivedAt?: string | null | undefined;
+}): { readonly pinnedAt?: string; readonly archivedAt?: string } {
+  return {
+    ...(row.pinnedAt ? { pinnedAt: row.pinnedAt } : {}),
+    ...(row.archivedAt ? { archivedAt: row.archivedAt } : {}),
+  };
+}
+
 function mapProjectShellRow(
   row: Schema.Schema.Type<typeof ProjectionProjectDbRowSchema>,
   repositoryIdentity: OrchestrationProject["repositoryIdentity"],
@@ -669,6 +689,7 @@ function mapProjectShellRow(
     customAvatarContentHash: row.customAvatarContentHash ?? null,
     preferredRemoteName: row.preferredRemoteName ?? null,
     scripts: row.scripts,
+    ...projectOrganizationFields(row),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -706,6 +727,7 @@ function mapMessageRow(
     message,
     row.attachments === null ? {} : { attachments: row.attachments },
     row.dispatchMode === null ? {} : { dispatchMode: row.dispatchMode },
+    row.modelSelection === null ? {} : { modelSelection: row.modelSelection },
     row.textPreview === undefined ? {} : { textPreview: row.textPreview },
   );
 }
@@ -1016,6 +1038,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     custom_system_prompt AS "customSystemPrompt",
     custom_avatar_content_hash AS "customAvatarContentHash",
     preferred_remote_name AS "preferredRemoteName",
+    pinned_at AS "pinnedAt",
+    archived_at AS "archivedAt",
     scripts_json AS "scripts",
     created_at AS "createdAt",
     updated_at AS "updatedAt",
@@ -1103,6 +1127,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     pending_user_input_count AS "pendingUserInputCount",
     has_actionable_proposed_plan AS "hasActionableProposedPlan",
     usage_limit_json AS "usageLimit",
+    tool_overrides_json AS "toolOverrides",
     deleted_at AS "deletedAt",
     trashed_at AS "trashedAt",
     lineage_parent_thread_id AS "lineageParentThreadId",
@@ -1113,7 +1138,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     ${pullRequestWatchSummaryColumn} AS "pullRequestWatches",
     ${followUpQueueSummaryColumn} AS "followUpQueueSummary",
     ${commandWatchCountColumn} AS "commandWatchCount",
-    ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId"
+    ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId",
+    tags_json AS "tags"
   `;
 
   // Every row, deleted ones included: the command read model and the full snapshot need them.
@@ -1440,6 +1466,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ${messageTextColumns(sql)},
           attachments_json AS "attachments",
           dispatch_mode AS "dispatchMode",
+          model_selection_json AS "modelSelection",
           is_streaming AS "isStreaming",
           created_at AS "createdAt",
           updated_at AS "updatedAt"
@@ -1474,6 +1501,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           NULL AS "assembledText",
           NULL AS "attachments",
           messages.dispatch_mode AS "dispatchMode",
+          NULL AS "modelSelection",
           messages.is_streaming AS "isStreaming",
           messages.created_at AS "createdAt",
           messages.updated_at AS "updatedAt"
@@ -1841,6 +1869,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           custom_system_prompt AS "customSystemPrompt",
           custom_avatar_content_hash AS "customAvatarContentHash",
           preferred_remote_name AS "preferredRemoteName",
+          pinned_at AS "pinnedAt",
+          archived_at AS "archivedAt",
           scripts_json AS "scripts",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -1869,6 +1899,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           custom_system_prompt AS "customSystemPrompt",
           custom_avatar_content_hash AS "customAvatarContentHash",
           preferred_remote_name AS "preferredRemoteName",
+          pinned_at AS "pinnedAt",
+          archived_at AS "archivedAt",
           scripts_json AS "scripts",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -1950,6 +1982,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           pending_user_input_count AS "pendingUserInputCount",
           has_actionable_proposed_plan AS "hasActionableProposedPlan",
           usage_limit_json AS "usageLimit",
+          tool_overrides_json AS "toolOverrides",
           deleted_at AS "deletedAt",
           trashed_at AS "trashedAt",
           lineage_parent_thread_id AS "lineageParentThreadId",
@@ -1960,7 +1993,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ${pullRequestWatchSummaryColumn} AS "pullRequestWatches",
           ${followUpQueueSummaryColumn} AS "followUpQueueSummary",
           ${commandWatchCountColumn} AS "commandWatchCount",
-          ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId"
+          ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId",
+          tags_json AS "tags"
         FROM projection_threads
         WHERE thread_id = ${threadId}
           AND deleted_at IS NULL
@@ -1981,6 +2015,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ${messageTextColumns(sql)},
           attachments_json AS "attachments",
           dispatch_mode AS "dispatchMode",
+          model_selection_json AS "modelSelection",
           is_streaming AS "isStreaming",
           created_at AS "createdAt",
           updated_at AS "updatedAt"
@@ -2293,6 +2328,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2321,6 +2357,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2347,6 +2384,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2376,6 +2414,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2528,6 +2567,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2567,6 +2607,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2594,6 +2635,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2617,6 +2659,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2639,6 +2682,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ${messageTextColumns(sql)},
         attachments_json AS "attachments",
         dispatch_mode AS "dispatchMode",
+        model_selection_json AS "modelSelection",
         is_streaming AS "isStreaming",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -2989,7 +3033,12 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ...(input.threadRow.settleWhenIdleAt
             ? { settleWhenIdleAt: input.threadRow.settleWhenIdleAt }
             : {}),
+          ...threadTagsField(input.threadRow.tags),
           usageLimit: input.threadRow.usageLimit ?? null,
+          // Only while set, so the shells of other threads do not grow.
+          ...(input.threadRow.toolOverrides
+            ? { toolOverrides: input.threadRow.toolOverrides }
+            : {}),
           ...(input.followUpQueue === undefined ? {} : { followUpQueue: input.followUpQueue }),
           deletedAt: null,
           trashedAt: null,
@@ -3257,6 +3306,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                 repositoryIdentity: decodePersistedRepositoryIdentity(row.repositoryIdentityJson),
                 defaultModelSelection: row.defaultModelSelection,
                 scripts: row.scripts,
+                ...projectOrganizationFields(row),
                 createdAt: row.createdAt,
                 updatedAt: row.updatedAt,
                 deletedAt: row.deletedAt,
@@ -3289,7 +3339,10 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     // Only while set, so the shells of other threads do not grow.
                     ...(row.hiddenAt ? { hiddenAt: row.hiddenAt } : {}),
                     ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
+                    ...threadTagsField(row.tags),
                     usageLimit: row.usageLimit ?? null,
+                    // Only while set, so the shells of other threads do not grow.
+                    ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
                     deletedAt: row.deletedAt,
                     trashedAt: row.trashedAt,
                     messages: messagesByThread.get(row.threadId) ?? [],
@@ -3459,6 +3512,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                   projectMetadataDir: row.projectMetadataDir,
                   defaultModelSelection: row.defaultModelSelection,
                   scripts: row.scripts,
+                  ...projectOrganizationFields(row),
                   createdAt: row.createdAt,
                   updatedAt: row.updatedAt,
                   deletedAt: row.deletedAt,
@@ -3608,7 +3662,10 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                       // Only while set, so the shells of other threads do not grow.
                       ...(row.hiddenAt ? { hiddenAt: row.hiddenAt } : {}),
                       ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
+                      ...threadTagsField(row.tags),
                       usageLimit: row.usageLimit ?? null,
+                      // Only while set, so the shells of other threads do not grow.
+                      ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
                       ...(pullRequestWatchState === undefined ? {} : { pullRequestWatchState }),
                       ...(followUpQueue === undefined ? {} : { followUpQueue }),
                       ...(commandWatchState === undefined ? {} : { commandWatchState }),
@@ -3855,7 +3912,10 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     // Only while set, so the shells of other threads do not grow.
                     ...(row.hiddenAt ? { hiddenAt: row.hiddenAt } : {}),
                     ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
+                    ...threadTagsField(row.tags),
                     usageLimit: row.usageLimit ?? null,
+                    // Only while set, so the shells of other threads do not grow.
+                    ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
                     session: sessionByThread.get(row.threadId) ?? null,
                     latestUserMessageAt: row.latestUserMessageAt,
                     latestCompletedTurnAt: row.latestCompletedTurnAt,
@@ -4116,6 +4176,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
             repositoryIdentity: decodePersistedRepositoryIdentity(row.repositoryIdentityJson),
             defaultModelSelection: row.defaultModelSelection,
             scripts: row.scripts,
+            ...projectOrganizationFields(row),
             createdAt: row.createdAt,
             updatedAt: row.updatedAt,
             deletedAt: row.deletedAt,
@@ -4278,7 +4339,12 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
             ...(threadRow.value.settleWhenIdleAt
               ? { settleWhenIdleAt: threadRow.value.settleWhenIdleAt }
               : {}),
+            ...threadTagsField(threadRow.value.tags),
             usageLimit: threadRow.value.usageLimit ?? null,
+            // Only while set, so the shells of other threads do not grow.
+            ...(threadRow.value.toolOverrides
+              ? { toolOverrides: threadRow.value.toolOverrides }
+              : {}),
             session: Option.isSome(sessionRow) ? mapSessionRow(sessionRow.value) : null,
             latestUserMessageAt: threadRow.value.latestUserMessageAt,
             latestCompletedTurnAt: threadRow.value.latestCompletedTurnAt,
@@ -4501,6 +4567,40 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           toPersistenceSqlError("ProjectionSnapshotQuery.getCompletedSideQuestionContext"),
         ),
       );
+
+  // The first user message and the latest ones: two seeks on (thread_id, created_at,
+  // message_id), however long the thread. The UNION drops the first when it is also a latest.
+  const getThreadTitleMessages: NonNullable<
+    ProjectionSnapshotQueryShape["getThreadTitleMessages"]
+  > = (input) =>
+    sql<{ text: string; assembledText: string | null }>`
+      SELECT ${messageTextColumns(sql, "m", input.maxChars)}
+      FROM projection_thread_messages m
+      WHERE m.thread_id = ${input.threadId} AND m.message_id IN (
+        SELECT message_id FROM (
+          SELECT message_id FROM projection_thread_messages
+          WHERE thread_id = ${input.threadId} AND role = 'user'
+          ORDER BY created_at ASC, message_id ASC LIMIT 1
+        )
+        UNION
+        SELECT message_id FROM (
+          SELECT message_id FROM projection_thread_messages
+          WHERE thread_id = ${input.threadId} AND role = 'user'
+          ORDER BY created_at DESC, message_id DESC LIMIT ${Math.max(0, input.latest)}
+        )
+      )
+      ORDER BY m.created_at ASC, m.message_id ASC
+    `.pipe(
+      Effect.map((rows) =>
+        rows.map((row) =>
+          (row.assembledText === null ? row.text : decodeMessageText(row.assembledText)).slice(
+            0,
+            input.maxChars,
+          ),
+        ),
+      ),
+      Effect.mapError(toPersistenceSqlError("ProjectionSnapshotQuery.getThreadTitleMessages")),
+    );
 
   const getThreadWindow: ProjectionSnapshotQueryShape["getThreadWindow"] = (input) =>
     Effect.gen(function* () {
@@ -5391,6 +5491,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     getMessageText,
     getActivityPayload,
     getCompletedSideQuestionContext,
+    getThreadTitleMessages,
     getThreadHistoryPage,
     getThreadMessageById,
     listThreadArtifactMessages,

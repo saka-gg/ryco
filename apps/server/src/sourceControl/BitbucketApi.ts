@@ -19,6 +19,8 @@ import { makeBitbucketPullRequestPageApi } from "./bitbucketPullRequestPageApi.t
 import * as SourceControlProvider from "./SourceControlProvider.ts";
 import { manualBitbucketTokenSecretName } from "../atlassian/AtlassianConnectionService.ts";
 import { ServerSecretStore } from "../auth/Services/ServerSecretStore.ts";
+import { SecretResolver } from "../secrets/SecretResolver.ts";
+import { resolveSecretSettingValue } from "../secrets/secretSettingValue.ts";
 import { AtlassianConnectionRepository } from "../persistence/Services/AtlassianConnections.ts";
 import type { AtlassianConnectionRecord } from "../persistence/Services/AtlassianConnections.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -679,6 +681,7 @@ export const make = Effect.fn("makeBitbucketApi")(function* () {
   const config = yield* BitbucketApiEnvConfig;
   const atlassianConnections = yield* AtlassianConnectionRepository;
   const secretStore = yield* ServerSecretStore;
+  const secretResolver = yield* Effect.serviceOption(SecretResolver);
   const httpClient = yield* HttpClient.HttpClient;
   const fileSystem = yield* FileSystem.FileSystem;
   const git = yield* GitVcsDriver.GitVcsDriver;
@@ -719,8 +722,18 @@ export const make = Effect.fn("makeBitbucketApi")(function* () {
           ),
         );
       if (!tokenBytes || tokenBytes.length === 0) continue;
-      const token = textDecoder.decode(tokenBytes).trim();
-      if (!token) continue;
+      const stored = textDecoder.decode(tokenBytes).trim();
+      if (!stored) continue;
+      // The saved token may be a secret reference (op://…), read now and never kept.
+      const token = yield* resolveSecretSettingValue(secretResolver, stored).pipe(
+        Effect.mapError(
+          (cause) =>
+            new BitbucketApiError({
+              operation,
+              detail: `Could not read the Bitbucket token of ${connection.label}: ${cause.message}`,
+            }),
+        ),
+      );
 
       return {
         source: "stored" as const,

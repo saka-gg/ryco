@@ -186,6 +186,8 @@ export function resolveAttachmentPath(input: {
 export function attachmentPathLines(input: {
   readonly attachmentsDir: string;
   readonly attachments: ReadonlyArray<ChatAttachment> | undefined;
+  /** Ids of the images the request leaves out (`splitInlineAttachments`); their lines say so. */
+  readonly notInlineIds?: ReadonlySet<string> | undefined;
 }): string[] {
   return formatAttachmentPathLines(
     (input.attachments ?? []).map((attachment) => {
@@ -193,7 +195,11 @@ export function attachmentPathLines(input: {
         attachmentsDir: input.attachmentsDir,
         attachment,
       });
-      return resolvedPath === null ? { attachment } : { attachment, resolvedPath };
+      const notInline =
+        attachment.id !== undefined && input.notInlineIds?.has(attachment.id) === true;
+      return resolvedPath === null
+        ? { attachment }
+        : { attachment, resolvedPath, ...(notInline ? { notInline } : {}) };
     }),
   );
 }
@@ -676,4 +682,27 @@ export async function deleteThreadAttachmentFiles(input: {
       )
       .catch(() => undefined);
   }
+}
+
+/**
+ * Starts making the thread previews of the image attachments in the background
+ * (`warmAttachmentPreviews`), so the first device that shows them reads small
+ * previews at once. Returns at once and never fails: a send or delivery never
+ * waits for it, and what is not made here is made on first read.
+ */
+export function warmChatAttachmentPreviews(input: {
+  readonly attachmentsDir: string;
+  readonly attachments: ReadonlyArray<ChatAttachment>;
+}): void {
+  const warmable = input.attachments.flatMap((attachment) => {
+    if (attachment.type !== "image" || attachment.id === undefined) return [];
+    const sourcePath = resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment });
+    return sourcePath === null ? [] : [{ attachmentId: attachment.id, sourcePath }];
+  });
+  if (warmable.length === 0) return;
+  void import("./attachmentPreview.ts")
+    .then(({ warmAttachmentPreviews }) =>
+      warmAttachmentPreviews({ attachmentsDir: input.attachmentsDir, attachments: warmable }),
+    )
+    .catch(() => undefined);
 }

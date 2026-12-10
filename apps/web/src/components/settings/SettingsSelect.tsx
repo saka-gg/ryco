@@ -1,4 +1,7 @@
+import { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
 import type { ReactNode } from "react";
+
+import { useTranslation } from "../../i18n";
 
 import { cn } from "../../lib/utils";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -23,7 +26,7 @@ export function SettingsSelect<T extends string>({
   onValueChange,
   options,
   ariaLabel,
-  placeholder = "Choose…",
+  placeholder,
   disabled,
   width = "md",
   size = "sm",
@@ -39,6 +42,7 @@ export function SettingsSelect<T extends string>({
   size?: "sm" | "default";
   className?: string;
 }) {
+  const t = useTranslation(settingsMessages);
   const selected = options.find((option) => option.value === value);
   return (
     <Select<T>
@@ -60,7 +64,9 @@ export function SettingsSelect<T extends string>({
               <span className="truncate">{selected.triggerLabel ?? selected.label}</span>
             </span>
           ) : (
-            <span className="truncate text-muted-foreground/80">{placeholder}</span>
+            <span className="truncate text-muted-foreground/80">
+              {placeholder ?? t("select.placeholder")}
+            </span>
           )}
         </SelectValue>
       </SelectTrigger>

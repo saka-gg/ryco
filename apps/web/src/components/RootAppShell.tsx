@@ -19,6 +19,7 @@ import { WorkspaceReviewDialog } from "./worktrees/WorkspaceReviewDialog";
 import { useAutomationsDialogStore } from "./automations/automationsDialogStore";
 import { useSessionImportDialogStore } from "./sessionImport/sessionImportDialogStore";
 import { usePromoteChatDialogStore } from "./chat/promoteChatDialogStore";
+import { useContinueElsewhereDialogStore } from "./chat/continueElsewhereDialogStore";
 import { useForkThreadDialogStore } from "./chat/forkThreadDialogStore";
 import { hasStoredProjectCopyRecords } from "./projectNodes/projectCopyStorage";
 import { useProjectNodesDialogStore } from "./projectNodes/projectNodesDialogStore";
@@ -170,6 +171,7 @@ export function RootAppShell({ authGateState }: RootAppShellProps) {
         {chatAvailable ? <AutomationsDialogMount /> : null}
         {chatAvailable ? <PromoteChatDialogMount /> : null}
         {chatAvailable ? <ForkThreadDialogMount /> : null}
+        {chatAvailable ? <ContinueElsewhereDialogMount /> : null}
         {chatAvailable ? <ProjectNodesDialogsMount /> : null}
         {chatAvailable ? <SessionImportDialogMount /> : null}
         {chatAvailable ? <MissedAutomationRunsNotice /> : null}
@@ -247,6 +249,17 @@ function ForkThreadDialogMount() {
   const open = useForkThreadDialogStore((state) => state.open);
   if (!useMountedOnceWanted(ForkThreadDialog, open)) return null;
   return <ForkThreadDialog />;
+}
+
+const ContinueElsewhereDialog = preloadableLazy(() =>
+  import("./chat/ContinueElsewhereDialog").then((module) => module.ContinueElsewhereDialog),
+);
+
+/** "Continue on another computer" loads the first time a thread's menu asks for it. */
+function ContinueElsewhereDialogMount() {
+  const open = useContinueElsewhereDialogStore((state) => state.open);
+  if (!useMountedOnceWanted(ContinueElsewhereDialog, open)) return null;
+  return <ContinueElsewhereDialog />;
 }
 
 const ProjectNodesDialogs = preloadableLazy(() =>

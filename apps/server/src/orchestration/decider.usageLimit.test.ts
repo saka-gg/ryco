@@ -15,7 +15,11 @@ import {
   type OrchestrationSession,
   type UsageLimitResumeGuard,
 } from "@ryco/contracts";
-import { usageLimitIdForTurn, usageLimitResumeIds } from "@ryco/shared/usageLimit";
+import {
+  usageLimitHandoffIds,
+  usageLimitIdForTurn,
+  usageLimitResumeIds,
+} from "@ryco/shared/usageLimit";
 import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -32,6 +36,7 @@ const threadId = ThreadId.make("thread-limit");
 const turnX = TurnId.make("turn-x");
 const turnY = TurnId.make("turn-y");
 const claude = ProviderInstanceId.make("claudeAgent");
+const claudeWork = ProviderInstanceId.make("claude-work");
 const codex = ProviderInstanceId.make("codex");
 const limitId = usageLimitIdForTurn(threadId, turnX);
 
@@ -422,6 +427,72 @@ describe("thread.turn.start and usage limits", () => {
       turnStart("resume-manual", { guard: { limitId, origin: "manual" } }),
     );
     expect(manual.events.some((event) => event.type === "thread.activity-appended")).toBe(false);
+  });
+});
+
+describe("usage-limit account handoffs", () => {
+  const handoffGuard = (handoffInstanceId: ProviderInstanceId): UsageLimitResumeGuard => ({
+    limitId,
+    origin: "auto",
+    handoffInstanceId,
+  });
+
+  it("moves the thread to the named account with a usage-limit context handoff", async () => {
+    const readModel = await seedLimited();
+    const ids = usageLimitHandoffIds(limitId);
+    const handedOff = await dispatch(
+      readModel,
+      turnStart(ids.commandId, {
+        guard: handoffGuard(claudeWork),
+        instanceId: claudeWork,
+        messageId: ids.messageId,
+      }),
+    );
+    const types = handedOff.events.map((event) => event.type);
+    expect(types).toContain("thread.context-handoff-requested");
+    expect(types).toContain("thread.turn-start-requested");
+    const activity = handedOff.events.find(
+      (event) =>
+        event.type === "thread.activity-appended" &&
+        event.payload.activity.kind === "context-handoff",
+    );
+    expect(activity?.payload).toMatchObject({
+      activity: {
+        payload: {
+          reason: "usage-limit",
+          sourceSelection: { instanceId: claude },
+          targetSelection: { instanceId: claudeWork },
+        },
+      },
+    });
+    // The divider explains it: no "resumed after the reset" activity.
+    expect(
+      handedOff.events.some(
+        (event) =>
+          event.type === "thread.activity-appended" &&
+          event.payload.activity.kind === "usage-limit.resumed",
+      ),
+    ).toBe(false);
+    expect(threadOf(handedOff.readModel)?.usageLimit).toBeNull();
+  });
+
+  it("only runs on the instance the guard names, never the limited one", async () => {
+    const readModel = await seedLimited();
+    const elsewhere = await decide(
+      readModel,
+      turnStart("handoff-elsewhere", { guard: handoffGuard(claudeWork), instanceId: codex }),
+    );
+    expect(elsewhere._tag).toBe("Failure");
+    const sameInstance = await decide(
+      readModel,
+      turnStart("handoff-same", { guard: handoffGuard(claude), instanceId: claude }),
+    );
+    expect(sameInstance._tag).toBe("Failure");
+    const unnamed = await decide(
+      readModel,
+      turnStart("handoff-unnamed", { guard: handoffGuard(claudeWork) }),
+    );
+    expect(unnamed._tag).toBe("Failure");
   });
 });
 

@@ -8,9 +8,30 @@
 import {
   AGENT_CONTROL_RISK_TAGS,
   type AgentControlActionPlan,
+  type AgentControlMcpServerChange,
   type AgentControlRiskTag,
   type RuntimeMode,
 } from "@ryco/contracts";
+import { agentMcpServerSummary } from "@ryco/shared/agentTools";
+
+/** The whole server, so the owner approves exactly the command or address and the names. */
+const mcpServerChangeSummary = (change: AgentControlMcpServerChange): string => {
+  if (change.server === null) return `Remove MCP server ${change.name}`;
+  const transport = change.server.transport;
+  const variables = (transport.type === "stdio" ? transport.env : transport.headers)
+    .map((variable) => `${variable.name}=${variable.value}`)
+    .join(", ");
+  return [
+    `${change.replaces ? "Replace" : "Add"} MCP server ${change.name}: ${transport.type === "stdio" ? "runs" : "calls"} ${agentMcpServerSummary(transport)}`,
+    variables.length > 0
+      ? `${transport.type === "stdio" ? "environment" : "headers"} ${variables}`
+      : undefined,
+    change.server.enabled ? "on for every thread on this node" : undefined,
+    change.projectId !== undefined ? `on for project ${change.projectId}` : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join("; ");
+};
 
 /** The setup command and follow-up thread an `importProject` or `copyProjectToNode` plan runs. */
 const projectSetupRiskTags = (plan: {
@@ -43,6 +64,10 @@ export const agentControlRiskTagsForPlan = (
     case "worktreeHandoff":
       // Its continuation is the chat's own next turn, queued like any of its follow-ups.
       return [AGENT_CONTROL_RISK_TAGS.modifiesThreadMetadata];
+    case "pullRequestAction":
+      return plan.action.kind === "merge"
+        ? [AGENT_CONTROL_RISK_TAGS.forgeWrite, AGENT_CONTROL_RISK_TAGS.mergesPullRequest]
+        : [AGENT_CONTROL_RISK_TAGS.forgeWrite];
     case "createThreads": {
       const tags = [
         AGENT_CONTROL_RISK_TAGS.createsThreads,
@@ -74,7 +99,9 @@ export const agentControlRiskTagsForPlan = (
         ...(plan.expectedThreadIds.length > 0 ? [AGENT_CONTROL_RISK_TAGS.removesThreads] : []),
       ];
     case "changeSettings":
-      return [AGENT_CONTROL_RISK_TAGS.changesSettings];
+      return plan.change.kind === "mcpServer" && plan.change.server !== null
+        ? [AGENT_CONTROL_RISK_TAGS.changesSettings, AGENT_CONTROL_RISK_TAGS.runsCommands]
+        : [AGENT_CONTROL_RISK_TAGS.changesSettings];
     case "createAutomation":
       return [AGENT_CONTROL_RISK_TAGS.createsAutomation];
     case "updateAutomation":
@@ -144,6 +171,8 @@ export const agentControlPromptSummaryForPlan = (plan: AgentControlActionPlan): 
     }
     case "worktreeHandoff":
       return `Move thread ${plan.threadId} into a new worktree on branch ${plan.branch.slice(0, 200)}`;
+    case "pullRequestAction":
+      return agentControlPullRequestActionSummary(plan);
     case "createThreads": {
       const tasks = plan.entries.filter((entry) => entry.localTaskId !== undefined).length;
       const threads = `Create ${plan.entries.length} thread${plan.entries.length === 1 ? "" : "s"}`;
@@ -167,6 +196,7 @@ export const agentControlPromptSummaryForPlan = (plan: AgentControlActionPlan): 
     case "removeProject":
       return `Unlink project ${plan.expected.title}; workspace files will be retained`;
     case "changeSettings":
+      if (plan.change.kind === "mcpServer") return mcpServerChangeSummary(plan.change);
       return plan.change.kind === "providerUpdateChecks" && plan.change.startsAutomaticUpdates
         ? "Turn on provider update checks; this node's automatic updates would start installing CLI updates (and, on a CLI service node, Ryco's own releases)"
         : `Change ${plan.change.kind}`;
@@ -200,5 +230,41 @@ export const agentControlPromptSummaryForPlan = (plan: AgentControlActionPlan): 
       return `Set up project ${plan.title.slice(0, 200)} from a repository on this node`;
     case "copyProjectToNode":
       return `Copy project ${plan.source.title.slice(0, 200)} to another node`;
+  }
+};
+
+/** One line for a pull request action: what happens to which pull request (no bodies). */
+export const agentControlPullRequestActionSummary = (
+  plan: Extract<AgentControlActionPlan, { kind: "pullRequestAction" }>,
+): string => {
+  const pr = `pull request #${plan.pullRequest.number}`;
+  const action = plan.action;
+  switch (action.kind) {
+    case "comment":
+      return `Comment on ${pr}`;
+    case "reply":
+      return [
+        action.body === undefined ? null : `Reply in a review thread of ${pr}`,
+        action.resolved === undefined
+          ? null
+          : `${action.resolved ? "Resolve" : "Reopen"} the review thread${action.body === undefined ? ` on ${pr}` : ""}`,
+      ]
+        .filter((part) => part !== null)
+        .join(" and ");
+    case "update": {
+      const changes = [
+        action.title === undefined ? null : "title",
+        action.body === undefined ? null : "description",
+        action.draft === undefined ? null : action.draft ? "back to draft" : "ready for review",
+        action.state === undefined ? null : action.state === "closed" ? "close" : "reopen",
+      ].filter((part) => part !== null);
+      return `Update ${pr}: ${changes.join(", ")}`;
+    }
+    case "rerunChecks":
+      return `Re-run the failed CI jobs of ${action.runs.length} run${action.runs.length === 1 ? "" : "s"} on ${pr}`;
+    case "merge":
+      return action.stackLayersBelow.length === 0
+        ? `Merge ${pr} (${action.method})`
+        : `Merge ${pr} with ${action.stackLayersBelow.length} stack layer${action.stackLayersBelow.length === 1 ? "" : "s"} below it (${action.method})`;
   }
 };

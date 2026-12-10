@@ -112,6 +112,11 @@ export const ThreadForkCheckoutPlan = Schema.Union([
     /** `checkpoint` only: the snapshot overlaid on the new worktree, pinned under its own ref. */
     checkpointCommit: Schema.NullOr(GitCommitOid),
     checkpointCommitRef: Schema.NullOr(CheckpointRef),
+    /**
+     * A moved thread only: the source's index, read into the new worktree's index after the
+     * checkpoint so staged changes stay staged. Absent: the index is left at the base commit.
+     */
+    stagedCommitRef: Schema.optional(Schema.NullOr(CheckpointRef)),
   }),
   Schema.Struct({
     kind: Schema.Literal("new-chat"),

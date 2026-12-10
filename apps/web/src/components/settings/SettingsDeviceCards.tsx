@@ -1,18 +1,18 @@
 import type { EnvironmentId, ServerConfig } from "@ryco/contracts";
+import { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
 import { isProviderDefinitelyUnusable } from "@ryco/shared/providerCapabilities";
 import { MonitorIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useEnvironmentServerConfigSelector } from "../../hooks/useChatsAvailability";
+import { useTranslation } from "../../i18n";
+import { useLocaleFormatters } from "../../i18n/formatters";
 import { cn } from "../../lib/utils";
 import { useUpdateEverythingPlan } from "../../updates/useUpdateEverything";
 import { DeviceIcon } from "../DeviceIcon";
-import { relativeTime } from "../hostedHub/HostedNodeDisplay.logic";
 import { AddDeviceCard } from "./AddDeviceEntry";
 import {
   readSettingsDeviceVersion,
-  SETTINGS_DEVICE_KIND_LABELS,
-  settingsDeviceStatusLine,
   type SettingsDeviceVersion,
   type SettingsNodeStatus,
 } from "./settingsDevices.logic";
@@ -63,39 +63,48 @@ export function useSettingsDeviceFacts(environmentId: EnvironmentId | null): Set
   };
 }
 
-/** "This computer · Desktop app": how this app reaches the device, and how Ryco runs there. */
-export function settingsDeviceRoleLine(
-  device: Pick<SettingsDeviceChoice, "kind">,
-  installationLabel: string | null,
-): string {
-  const kind = SETTINGS_DEVICE_KIND_LABELS[device.kind];
-  // "This app" repeats "This computer"; the plan says it for the desktop app's own backend.
-  return installationLabel && installationLabel !== "This app"
-    ? `${kind} · ${installationLabel}`
-    : kind;
-}
-
-/** "Online", or "Offline · Last seen 2 h ago". */
-export function settingsDeviceStatusText(
-  device: Pick<SettingsDeviceChoice, "status" | "lastSeenAt"> | null,
-  nowMs: number,
-): string {
-  if (!device) return settingsDeviceStatusLine(null, null);
-  const lastSeen =
-    device.status === "offline" && device.lastSeenAt !== null
-      ? `Last seen ${relativeTime(device.lastSeenAt, nowMs)}`
-      : null;
-  return settingsDeviceStatusLine(device.status, lastSeen);
+/**
+ * The words for a device: how this app reaches it ("This computer · Desktop app") and its
+ * status ("Online", or "Offline · Last seen 2h ago"), in the interface language.
+ */
+export function useSettingsDeviceText() {
+  const t = useTranslation(settingsMessages);
+  const formatters = useLocaleFormatters();
+  const statusLabel = (status: SettingsNodeStatus | null) =>
+    t(status === null ? "device.status.online" : `device.status.${status}`);
+  return {
+    statusLabel,
+    roleLine: (device: Pick<SettingsDeviceChoice, "kind">, installationLabel: string | null) => {
+      const kind = t(`device.kind.${device.kind}`);
+      // "This app" repeats "This computer"; the plan says it for the desktop app's own backend.
+      return installationLabel && installationLabel !== "This app"
+        ? t("device.roleLine", { kind, installation: installationLabel })
+        : kind;
+    },
+    status: (
+      device: Pick<SettingsDeviceChoice, "status" | "lastSeenAt"> | null,
+      nowMs: number,
+    ): string =>
+      device?.status === "offline" && device.lastSeenAt !== null
+        ? t("device.status.offlineLastSeen", {
+            // Clock skew can put a sighting ahead of this clock; it reads as "now", not "in 3m".
+            time: formatters.relativeTime(Math.min(device.lastSeenAt, nowMs), nowMs),
+          })
+        : statusLabel(device?.status ?? null),
+  };
 }
 
 function VersionText({ version }: { readonly version: SettingsDeviceVersion }) {
+  const t = useTranslation(settingsMessages);
   return (
     <>
-      {version.version ? `v${version.version}` : "Version unknown"}
+      {version.version
+        ? t("device.version", { version: version.version })
+        : t("device.versionUnknown")}
       {version.updateTo ? (
         <>
           {" · "}
-          <span className="text-info">update ready</span>
+          <span className="text-info">{t("device.updateReady")}</span>
         </>
       ) : null}
     </>
@@ -118,8 +127,10 @@ function DeviceCard({
   readonly nowMs: number;
   readonly onOpen: (environmentId: EnvironmentId) => void;
 }) {
+  const t = useTranslation(settingsMessages);
   const facts = useSettingsDeviceFacts(device.environmentId);
-  const statusLine = settingsDeviceStatusText(device, nowMs);
+  const deviceText = useSettingsDeviceText();
+  const statusLine = deviceText.status(device, nowMs);
   return (
     <button
       type="button"
@@ -142,10 +153,10 @@ function DeviceCard({
         <span className="min-w-0">
           <span className="block truncate text-[13px] font-semibold text-foreground">
             {device.label}
-            {primary ? <span className="sr-only"> (this computer)</span> : null}
+            {primary ? <span className="sr-only"> {t("device.thisComputer")}</span> : null}
           </span>
           <span className="block truncate text-xs text-muted-foreground">
-            {settingsDeviceRoleLine(device, facts.installationLabel)}
+            {deviceText.roleLine(device, facts.installationLabel)}
           </span>
         </span>
       </span>
@@ -160,7 +171,7 @@ function DeviceCard({
           </span>
         ) : null}
         {facts.providers !== null ? (
-          <span>{facts.providers === 1 ? "1 provider" : `${facts.providers} providers`}</span>
+          <span>{t("device.providerCount", { count: facts.providers })}</span>
         ) : null}
       </span>
     </button>
@@ -179,6 +190,7 @@ export function SettingsDeviceCards({
   readonly nowMs: number;
   readonly onOpen: (environmentId: EnvironmentId) => void;
 }) {
+  const t = useTranslation(settingsMessages);
   const addCard = (
     <AddDeviceCard
       className={cn(
@@ -193,8 +205,8 @@ export function SettingsDeviceCards({
         <SettingsCard>
           <SettingsEmpty
             icon={<MonitorIcon />}
-            title="No devices yet"
-            description="Devices this app connects to show up here."
+            title={t("device.emptyTitle")}
+            description={t("device.emptyDescription")}
           />
         </SettingsCard>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2.5">
@@ -206,7 +218,7 @@ export function SettingsDeviceCards({
   return (
     <div
       role="list"
-      aria-label="Devices"
+      aria-label={t("device.listLabel")}
       className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2.5"
     >
       {devices.map((device) => (
@@ -239,25 +251,26 @@ export function SettingsDeviceFactTiles({
 }: {
   readonly environmentId: EnvironmentId;
 }) {
+  const t = useTranslation(settingsMessages);
   const facts = useSettingsDeviceFacts(environmentId);
   const tiles: ReactNode[] = [];
   if (facts.version) {
     tiles.push(
-      <FactTile key="version" label="Version">
+      <FactTile key="version" label={t("device.fact.version")}>
         <VersionText version={facts.version} />
       </FactTile>,
     );
   }
   if (facts.providers !== null) {
     tiles.push(
-      <FactTile key="providers" label="Providers">
-        {facts.providers} set up
+      <FactTile key="providers" label={t("device.fact.providers")}>
+        {t("device.fact.providersSetUp", { count: facts.providers })}
       </FactTile>,
     );
   }
   if (facts.installationLabel) {
     tiles.push(
-      <FactTile key="install" label="Ryco runs as">
+      <FactTile key="install" label={t("device.fact.runsAs")}>
         {facts.installationLabel}
       </FactTile>,
     );

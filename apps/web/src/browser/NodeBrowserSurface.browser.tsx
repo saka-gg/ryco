@@ -10,6 +10,7 @@ import { page } from "vite-plus/test/browser";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 
+import { projectBrowserKey, useBrowserUi } from "./browserState";
 import { NodeBrowserPanel } from "./NodeBrowserPanel";
 import { createNodeBrowserPainter } from "./nodeBrowserPainter";
 import { NodeBrowserSurface } from "./NodeBrowserSurface";
@@ -248,7 +249,7 @@ describe("node browser panel", () => {
     unmount = (
       await render(
         <div style={{ width: 600, height: 400, display: "flex", flexDirection: "column" }}>
-          <NodeBrowserPanel client={fake.client} cwd="/work/app" />
+          <NodeBrowserPanel client={fake.client} environmentId={null} cwd="/work/app" />
         </div>,
       )
     ).unmount;
@@ -269,9 +270,42 @@ describe("node browser panel", () => {
       .toContainEqual({ type: "open", scope: "/work/app", url: "http://localhost:5173/" });
   });
 
+  it("brings forward a tab selected from outside the panel (a thread's server)", async () => {
+    const fake = fakeClient();
+    unmount = (
+      await render(
+        <div style={{ width: 600, height: 400, display: "flex", flexDirection: "column" }}>
+          <NodeBrowserPanel client={fake.client} environmentId={null} cwd="/work/app" />
+        </div>,
+      )
+    ).unmount;
+    await expect.poll(() => fake.mock.subscribe.mock.calls.length).toBe(1);
+    fake.publish({ type: "availability", capability: { available: true } });
+    fake.publish({
+      type: "tabs",
+      tabs: [tab, { ...tab, id: "tab-server", url: "http://localhost:5173/", title: "Dev server" }],
+    });
+    await expect
+      .element(page.getByRole("tab", { name: "App" }))
+      .toHaveAttribute("aria-selected", "true");
+    // The page that opened it is gone from the panel: the new-tab page yields too.
+    await page.getByRole("button", { name: "New browser tab" }).click();
+    useBrowserUi.getState().select(projectBrowserKey(null, "/work/app"), "tab-server");
+    await expect
+      .element(page.getByRole("tab", { name: "Dev server" }))
+      .toHaveAttribute("aria-selected", "true");
+    expect(page.getByRole("textbox", { name: "Browser address" }).element()).toHaveProperty(
+      "value",
+      "http://localhost:5173/",
+    );
+    useBrowserUi.setState({ selected: {}, side: {} });
+  });
+
   it("warns while the node runs tabs without Chrome's sandbox", async () => {
     const fake = fakeClient();
-    unmount = (await render(<NodeBrowserPanel client={fake.client} cwd="/work/app" />)).unmount;
+    unmount = (
+      await render(<NodeBrowserPanel client={fake.client} environmentId={null} cwd="/work/app" />)
+    ).unmount;
     await expect.poll(() => fake.mock.subscribe.mock.calls.length).toBe(1);
     fake.publish({ type: "availability", capability: { available: true, sandbox: false } });
     await expect.element(page.getByText(/sandbox is off on this node/u)).toBeVisible();
@@ -281,7 +315,9 @@ describe("node browser panel", () => {
 
   it("says why the node cannot run tabs", async () => {
     const fake = fakeClient();
-    unmount = (await render(<NodeBrowserPanel client={fake.client} cwd="/work/app" />)).unmount;
+    unmount = (
+      await render(<NodeBrowserPanel client={fake.client} environmentId={null} cwd="/work/app" />)
+    ).unmount;
     await expect.poll(() => fake.mock.subscribe.mock.calls.length).toBe(1);
     fake.publish({ type: "availability", capability: { available: false, reason: "installing" } });
     await expect.element(page.getByText(/installing the browser on this node/u)).toBeVisible();

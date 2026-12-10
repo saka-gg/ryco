@@ -1,4 +1,9 @@
-import { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  ThreadId,
+} from "@ryco/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { composerContentWithReturnedMessage, loadSentMessageFiles } from "./editFromHere";
@@ -65,7 +70,9 @@ describe("loadSentMessageFiles", () => {
         environmentId: ENVIRONMENT_ID,
         threadId: THREAD_ID,
         message: sentMessage as never,
-        composerAttachments: Array.from({ length: 8 }, () => ({ sizeBytes: 1 })),
+        composerAttachments: Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }, () => ({
+          sizeBytes: 1,
+        })),
         readBytes,
       }),
     ).rejects.toThrow("Remove some attachments from the composer first");

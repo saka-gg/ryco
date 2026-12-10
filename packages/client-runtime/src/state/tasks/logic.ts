@@ -7,7 +7,11 @@ import type {
   ThreadId,
 } from "@ryco/contracts";
 import { resolveUniqueRefName, sanitizeBranchFragment } from "@ryco/shared/git";
-import { aggregateLocalTaskStatus, type LocalTaskChatAggregate } from "@ryco/shared/localTasks";
+import {
+  aggregateLocalTaskStatus,
+  type LocalTaskChatAggregate,
+  localTaskThreadId,
+} from "@ryco/shared/localTasks";
 
 import { deriveThreadActivityStatus } from "../threads/threadActivityStatus.ts";
 import { isThreadFailed } from "../threads/threadFailure.ts";
@@ -167,12 +171,14 @@ export function listTaskChats(
     });
   }
   for (const link of task.links) {
-    if (link.kind !== "thread" || started.has(link.threadId)) continue;
-    started.add(link.threadId);
-    const summary = getSummary(link.threadId);
+    // A chat on another machine shows as its link only: this node can't tell its status.
+    const threadId = localTaskThreadId(link);
+    if (threadId === null || started.has(threadId)) continue;
+    started.add(threadId);
+    const summary = getSummary(threadId);
     chats.push({
-      key: `thread:${link.threadId}`,
-      threadId: link.threadId,
+      key: `thread:${threadId}`,
+      threadId,
       status: resolveLinkedChatStatus(summary),
       branch: summary?.branch ?? null,
       linked: true,
@@ -244,7 +250,9 @@ export function taskLinkKey(link: LocalTaskLink): string {
     case "branch":
       return `branch:${link.name}`;
     case "thread":
-      return `thread:${link.threadId}`;
+      return link.environmentId === undefined
+        ? `thread:${link.threadId}`
+        : `thread:${link.environmentId}:${link.threadId}`;
     case "url":
       return `url:${link.url}`;
   }
@@ -301,7 +309,10 @@ export function delegatedThreadStates(
     if (task.state === "done") continue;
     for (const delegation of task.delegations) add(delegation.threadId, task.taskId);
     for (const start of task.optimisticStarts ?? []) add(start.threadId, task.taskId);
-    for (const link of task.links) if (link.kind === "thread") add(link.threadId, task.taskId);
+    for (const link of task.links) {
+      const threadId = localTaskThreadId(link);
+      if (threadId !== null) add(threadId, task.taskId);
+    }
   }
   return states;
 }

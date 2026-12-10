@@ -68,6 +68,15 @@ export const AGENT_CONTROL_PROVIDER_SUPPORT = {
     credentialIsolation: "scoped-header-or-bootstrap",
     reason: null,
   }),
+  // `devin acp` takes MCP servers in `session/new` and `session/load` (HTTP and SSE included,
+  // per Devin's changelog), scoped to that ACP session; the lease is revoked with the runtime.
+  devin: supported({
+    http: "advertised",
+    stdio: "proxy",
+    configurationScope: "runtime-session",
+    credentialIsolation: "scoped-header-or-bootstrap",
+    reason: null,
+  }),
   copilot: supported({
     http: "native",
     stdio: "native",
@@ -89,6 +98,14 @@ export const AGENT_CONTROL_PROVIDER_SUPPORT = {
     configurationScope: "unknown",
     credentialIsolation: "unavailable",
     reason: "The Grok runtime does not expose a per-session MCP configuration surface.",
+  }),
+  pi: unsupported({
+    http: "unsupported",
+    stdio: "unsupported",
+    configurationScope: "unknown",
+    credentialIsolation: "unavailable",
+    reason:
+      "Pi's MCP servers come from user and project mcp.json files, which take precedence over a server an extension registers, and an extension's credential reaches every command Pi runs; no audited per-session boundary yet.",
   }),
 } as const satisfies Record<string, AgentControlProviderSupport>;
 
@@ -176,6 +193,8 @@ const grantedCapabilities = [
   AGENT_CONTROL_CAPABILITIES.readLocalTasks,
   AGENT_CONTROL_CAPABILITIES.manageLocalTasks,
   AGENT_CONTROL_CAPABILITIES.watchPullRequests,
+  // Reads directly; every write it proposes waits for the user (`pullRequestAction`).
+  AGENT_CONTROL_CAPABILITIES.managePullRequests,
   AGENT_CONTROL_CAPABILITIES.watchCommands,
   AGENT_CONTROL_CAPABILITIES.requestSecrets,
   // The thread's own terminals (`ryco_terminal`); the user's ones need a per-task consent.

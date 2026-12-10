@@ -1,5 +1,6 @@
 import { makeLocalTaskHandlers } from "./localTaskRpc.ts";
 import { makeNotesHandlers } from "./notesRpc.ts";
+import { makeIssueTrackerHandlers } from "./issueTrackerRpc.ts";
 import { makeNodeUpdateHandlers } from "./nodeUpdateRpc.ts";
 import { makeClientInteractionHandlers } from "./clientInteractionRpc.ts";
 import { makeProviderSignInHandlers } from "./providerSignInRpc.ts";
@@ -10,10 +11,13 @@ import { makeStorageHandlers } from "./storageRpc.ts";
 import { makeLifecycleHandlers } from "./lifecycleRpc.ts";
 import { makeSessionImportHandlers } from "./sessionImportRpc.ts";
 import { makeThreadForkHandlers } from "./threadForkRpc.ts";
+import { makeThreadTitleHandlers } from "./threadTitleRpc.ts";
 import { makeThreadLocalServerHandlers } from "./threadLocalServersRpc.ts";
 import { makeAutomationCentreHandlers } from "./automationCentreRpc.ts";
 import { makeSideQuestionHandlers } from "./sideQuestionRpc.ts";
+import { makeVoiceHandlers } from "./voiceRpc.ts";
 import { makeSecretRequestHandlers } from "./secretRequestRpc.ts";
+import { makeSecretReferenceHandlers } from "./secretReferenceRpc.ts";
 import { makeUserActionRequestHandlers } from "./userActionRequestRpc.ts";
 import { Effect, Layer, Option, type Scope, type Stream } from "effect";
 import { WsDeviceRpcGroup } from "@ryco/contracts";
@@ -33,6 +37,7 @@ import { makeProjectCopyHandlers } from "./projectCopyRpc.ts";
 import { makeSourceControlHandlers } from "./sourceControlRpc.ts";
 import { makeSourceControlInvolvedHandlers } from "./sourceControlInvolvedRpc.ts";
 import { makeProviderHandlers } from "./providerRpc.ts";
+import { makeAgentToolsHandlers } from "./agentToolsRpc.ts";
 import { makeProviderSessionPrewarmHandlers } from "./providerSessionPrewarmRpc.ts";
 import { makeProviderProjectCommandsHandlers } from "./providerProjectCommandsRpc.ts";
 import { makeStatisticsHandlers } from "./statisticsRpc.ts";
@@ -55,6 +60,7 @@ type WsRpcHandlerMap = ReturnType<typeof makeAgentControlHandlers> &
   ReturnType<typeof makeProviderSessionPrewarmHandlers> &
   ReturnType<typeof makeProviderProjectCommandsHandlers> &
   ReturnType<typeof makeSideQuestionHandlers> &
+  ReturnType<typeof makeVoiceHandlers> &
   ReturnType<typeof makeStatisticsHandlers> &
   ReturnType<typeof makeCliProxyHandlers> &
   ReturnType<typeof makeSourceControlHandlers> &
@@ -62,20 +68,24 @@ type WsRpcHandlerMap = ReturnType<typeof makeAgentControlHandlers> &
   ReturnType<typeof makeChatProjectHandlers> &
   ReturnType<typeof makeSessionImportHandlers> &
   ReturnType<typeof makeThreadForkHandlers> &
+  ReturnType<typeof makeThreadTitleHandlers> &
   ReturnType<typeof makeThreadLocalServerHandlers> &
   ReturnType<typeof makeSecretRequestHandlers> &
+  ReturnType<typeof makeSecretReferenceHandlers> &
   ReturnType<typeof makeUserActionRequestHandlers> &
   ReturnType<typeof makeStorageHandlers> &
   ReturnType<typeof makeLifecycleHandlers> &
   ReturnType<typeof makeDailyRecapHandlers> &
   ReturnType<typeof makeLocalTaskHandlers> &
   ReturnType<typeof makeNotesHandlers> &
+  ReturnType<typeof makeIssueTrackerHandlers> &
   ReturnType<typeof makeNodeUpdateHandlers> &
   ReturnType<typeof makeClientInteractionHandlers> &
   ReturnType<typeof makeGitHandlers> &
   ReturnType<typeof makeTerminalHandlers> &
   ReturnType<typeof makeConnectionVisibilityHandlers> &
-  ReturnType<typeof makeNodeBrowserHandlers>;
+  ReturnType<typeof makeNodeBrowserHandlers> &
+  ReturnType<typeof makeAgentToolsHandlers>;
 
 type WsRpcContextBuild = ReturnType<typeof makeWsRpcContext>;
 
@@ -99,6 +109,7 @@ const makeWsRpcHandlers = (
       ...makeProviderSessionPrewarmHandlers(ctx),
       ...makeProviderProjectCommandsHandlers(ctx),
       ...makeSideQuestionHandlers(ctx),
+      ...makeVoiceHandlers(ctx),
       ...makeStatisticsHandlers(ctx),
       ...makeCliProxyHandlers(ctx),
       ...makeSourceControlHandlers(ctx),
@@ -108,14 +119,17 @@ const makeWsRpcHandlers = (
       ...makeProjectCopyHandlers(ctx),
       ...makeSessionImportHandlers(ctx),
       ...makeThreadForkHandlers(ctx),
+      ...makeThreadTitleHandlers(ctx),
       ...makeThreadLocalServerHandlers(ctx),
       ...makeSecretRequestHandlers(ctx),
+      ...makeSecretReferenceHandlers(ctx),
       ...makeUserActionRequestHandlers(ctx),
       ...makeStorageHandlers(ctx),
       ...makeLifecycleHandlers(ctx),
       ...makeDailyRecapHandlers(ctx),
       ...makeLocalTaskHandlers(ctx),
       ...makeNotesHandlers(ctx),
+      ...makeIssueTrackerHandlers(ctx),
       ...makeNodeUpdateHandlers(ctx),
       ...makeClientInteractionHandlers(ctx),
       ...makePushHandlers(ctx),
@@ -123,6 +137,7 @@ const makeWsRpcHandlers = (
       ...makeTerminalHandlers(ctx),
       ...makeConnectionVisibilityHandlers(ctx),
       ...makeNodeBrowserHandlers(ctx),
+      ...makeAgentToolsHandlers(ctx),
     });
   });
 

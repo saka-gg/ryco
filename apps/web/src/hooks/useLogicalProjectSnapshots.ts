@@ -7,6 +7,11 @@ import {
   useSavedEnvironmentRegistryStore,
   useSavedEnvironmentRuntimeStore,
 } from "../environments/runtime";
+import {
+  orderByRank,
+  pickableProjectGroups,
+  projectGroupRank,
+} from "@ryco/client-runtime/projectSettings/organization";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 import { getProjectOrderKey } from "../logicalProject";
 import {
@@ -27,7 +32,13 @@ export interface LogicalProjectSnapshots {
   readonly orderedProjects: readonly Project[];
   /** Projects grouped into logical repositories (one per repository identity). */
   readonly snapshots: readonly SidebarProjectSnapshot[];
+  /** `snapshots` with pinned projects first and archived ones last, for lists of every project. */
+  readonly rankedSnapshots: readonly SidebarProjectSnapshot[];
+  /** `snapshots` without archived projects, pinned ones first: what project pickers offer. */
+  readonly pickableSnapshots: readonly SidebarProjectSnapshot[];
 }
+
+const membersOf = (snapshot: SidebarProjectSnapshot) => snapshot.memberProjects;
 
 /**
  * The sidebar's project model — user ordering plus cross-environment grouping —
@@ -75,5 +86,11 @@ export function useLogicalProjectSnapshots(): LogicalProjectSnapshots {
     ],
   );
 
-  return { orderedProjects, snapshots };
+  const rankedSnapshots = useMemo(
+    () => orderByRank(snapshots, (snapshot) => projectGroupRank(membersOf(snapshot))),
+    [snapshots],
+  );
+  const pickableSnapshots = useMemo(() => pickableProjectGroups(snapshots, membersOf), [snapshots]);
+
+  return { orderedProjects, snapshots, rankedSnapshots, pickableSnapshots };
 }

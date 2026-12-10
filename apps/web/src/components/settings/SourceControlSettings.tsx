@@ -1,4 +1,6 @@
 import { SourceControlPreferences } from "./SourceControlPreferences";
+import { isSecretReference, malformedSecretReferenceProvider } from "@ryco/shared/secretReferences";
+import { SECRET_REFERENCE_HINT, SecretReferenceStatus } from "./SecretReferenceStatus";
 import { GitWritingSettingsSection } from "./GitWritingStyleSettings";
 import { KeyRoundIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { Option } from "effect";
@@ -36,6 +38,7 @@ import {
   JujutsuIcon,
   type Icon,
 } from "../Icons";
+import { LinearConfiguration } from "./LinearSettings";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import {
   SettingsBlock,
@@ -450,6 +453,7 @@ function AtlassianConfiguration({
     bitbucketLabel.trim().length > 0 &&
     bitbucketEmail.trim().length > 0 &&
     bitbucketToken.trim().length > 0 &&
+    malformedSecretReferenceProvider(bitbucketToken) === null &&
     !saveTokenMutation.isPending;
 
   const canSubmitJira =
@@ -458,6 +462,7 @@ function AtlassianConfiguration({
     jiraEmail.trim().length > 0 &&
     jiraSiteUrl.trim().length > 0 &&
     jiraToken.trim().length > 0 &&
+    malformedSecretReferenceProvider(jiraToken) === null &&
     !saveJiraTokenMutation.isPending;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -530,17 +535,18 @@ function AtlassianConfiguration({
               label="App password"
               htmlFor="bitbucket-token-secret"
               className="sm:col-span-2"
-              description="Stored in this device's server secret store, never in the browser."
+              description={`Stored in this device's server secret store, never in the browser. ${SECRET_REFERENCE_HINT}`}
             >
               <Input
                 id="bitbucket-token-secret"
                 size="sm"
-                type="password"
+                type={isSecretReference(bitbucketToken.trim()) ? "text" : "password"}
                 value={bitbucketToken}
                 autoComplete="current-password"
                 onChange={(event) => setBitbucketToken(event.currentTarget.value)}
-                placeholder="Bitbucket app password"
+                placeholder="Bitbucket app password or op://vault/item/field"
               />
+              <SecretReferenceStatus value={bitbucketToken} />
             </SettingsField>
             <div className="flex justify-end gap-2 sm:col-span-2">
               <Button type="button" size="sm" variant="ghost" onClick={() => setAdding(null)}>
@@ -594,17 +600,18 @@ function AtlassianConfiguration({
               label="API token"
               htmlFor="jira-token-secret"
               className="sm:col-span-2"
-              description="Stored in this device's server secret store, never in the browser."
+              description={`Stored in this device's server secret store, never in the browser. ${SECRET_REFERENCE_HINT}`}
             >
               <Input
                 id="jira-token-secret"
                 size="sm"
-                type="password"
+                type={isSecretReference(jiraToken.trim()) ? "text" : "password"}
                 value={jiraToken}
                 autoComplete="current-password"
                 onChange={(event) => setJiraToken(event.currentTarget.value)}
-                placeholder="Jira API token"
+                placeholder="Jira API token or op://vault/item/field"
               />
+              <SecretReferenceStatus value={jiraToken} />
             </SettingsField>
             <div className="flex justify-end gap-2 sm:col-span-2">
               <Button type="button" size="sm" variant="ghost" onClick={() => setAdding(null)}>
@@ -798,6 +805,7 @@ export function NodeSourceControlSettingsPanel({
       {includeWriting ? <GitWritingSettingsSection /> : null}
 
       <AtlassianConfiguration environmentId={environmentId} />
+      <LinearConfiguration environmentId={environmentId} />
     </SettingsPageContainer>
   );
 }

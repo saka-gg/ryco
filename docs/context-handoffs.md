@@ -116,8 +116,9 @@ It ends as a failed divider, and sending the message again retries it.
 
 Handoff activity payloads carry a `reason`. It is `model-change` for a selection staged by the user,
 `cwd-relocation` for a working-directory move, `native-history-unavailable` when the provider no
-longer has the conversation, and `fork` for the first message of a fork that continues by handoff
-(see [Forks](#forks)). Records written before reasons existed have no `reason`; they are model
+longer has the conversation, `usage-limit` when a usage-limited thread continued on another account
+of the same provider (see [Usage limits](providers/usage-limits.md#out-of-usage-other-accounts)),
+and `fork` for the first message of a fork that continues by handoff (see [Forks](#forks)). Records written before reasons existed have no `reason`; they are model
 changes. The operation record does not persist the reason, so the terminal activity copies it from
 the `requested` activity it replaces. Clients present a relocation divider as a fresh session in
 the new folder, not as a model switch.

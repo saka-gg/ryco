@@ -144,6 +144,7 @@ export const ORCHESTRATION_EVENT_PROJECTORS = {
   "thread.runtime-mode-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.interaction-mode-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.token-mode-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
+  "thread.tool-overrides-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.snoozed": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.unsnoozed": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.settled": [ORCHESTRATION_PROJECTOR_NAMES.threads],
@@ -151,6 +152,8 @@ export const ORCHESTRATION_EVENT_PROJECTORS = {
   "thread.settle-deferred": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.hidden": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.unhidden": [ORCHESTRATION_PROJECTOR_NAMES.threads],
+  // Only `tags_json`: tags are not thread activity, so `updated_at` stays.
+  "thread.tags-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.usage-limit-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.usage-limit-cleared": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.goal-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
@@ -757,6 +760,10 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
             ...(event.payload.preferredRemoteName !== undefined
               ? { preferredRemoteName: event.payload.preferredRemoteName }
               : {}),
+            ...(event.payload.pinnedAt !== undefined ? { pinnedAt: event.payload.pinnedAt } : {}),
+            ...(event.payload.archivedAt !== undefined
+              ? { archivedAt: event.payload.archivedAt }
+              : {}),
             updatedAt: event.payload.updatedAt,
           });
           return;
@@ -900,6 +907,7 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
             pendingUserInputCount: 0,
             hasActionableProposedPlan: 0,
             usageLimit: null,
+            toolOverrides: event.payload.toolOverrides ?? null,
             deletedAt: null,
             trashedAt: null,
             // Always written so re-creating a soft-deleted id resets lineage.
@@ -1062,6 +1070,14 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
           return;
         }
 
+        case "thread.tags-updated": {
+          yield* projectionThreadRepository.setTags({
+            threadId: event.payload.threadId,
+            tags: event.payload.tags,
+          });
+          return;
+        }
+
         case "thread.unsettled": {
           const existingRow = yield* projectionThreadRepository.getById({
             threadId: event.payload.threadId,
@@ -1160,6 +1176,27 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
           yield* projectionThreadRepository.upsert({
             ...existingRow.value,
             tokenMode: event.payload.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+            updatedAt: event.payload.updatedAt,
+          });
+          return;
+        }
+
+        case "thread.tool-overrides-set": {
+          const existingRow = yield* projectionThreadRepository.getById({
+            threadId: event.payload.threadId,
+          });
+          if (Option.isNone(existingRow)) {
+            return;
+          }
+          const switches = event.payload.toolOverrides;
+          yield* projectionThreadRepository.upsert({
+            ...existingRow.value,
+            toolOverrides:
+              Object.keys(switches.mcpServers ?? {}).length +
+                Object.keys(switches.skills ?? {}).length ===
+              0
+                ? null
+                : switches,
             updatedAt: event.payload.updatedAt,
           });
           return;
@@ -1698,6 +1735,9 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
               ...(attachments !== undefined ? { attachments: [...attachments] } : {}),
               ...(event.payload.dispatchMode !== undefined
                 ? { dispatchMode: event.payload.dispatchMode }
+                : {}),
+              ...(event.payload.modelSelection !== undefined
+                ? { modelSelection: event.payload.modelSelection }
                 : {}),
               isStreaming: event.payload.streaming,
               createdAt: event.payload.createdAt,

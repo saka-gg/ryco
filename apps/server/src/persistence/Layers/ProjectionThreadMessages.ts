@@ -7,7 +7,7 @@ import {
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import { Effect, Layer, Option, Schema, Struct } from "effect";
-import { ChatAttachment, TurnDispatchMode } from "@ryco/contracts";
+import { ChatAttachment, ModelSelection, TurnDispatchMode } from "@ryco/contracts";
 
 import { toPersistenceSqlError } from "../Errors.ts";
 import {
@@ -25,6 +25,7 @@ const ProjectionThreadMessageDbRowSchema = ProjectionThreadMessage.mapFields(
     isStreaming: Schema.Number,
     attachments: Schema.NullOr(Schema.fromJsonString(Schema.Array(ChatAttachment))),
     dispatchMode: Schema.NullOr(TurnDispatchMode),
+    modelSelection: Schema.NullOr(Schema.fromJsonString(ModelSelection)),
   }),
 );
 
@@ -42,6 +43,7 @@ function toProjectionThreadMessage(
     updatedAt: row.updatedAt,
     ...(row.attachments !== null ? { attachments: row.attachments } : {}),
     ...(row.dispatchMode !== null ? { dispatchMode: row.dispatchMode } : {}),
+    ...(row.modelSelection !== null ? { modelSelection: row.modelSelection } : {}),
   };
 }
 
@@ -65,6 +67,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
           text_json,
           attachments_json,
           dispatch_mode,
+          model_selection_json,
           is_streaming,
           created_at,
           updated_at
@@ -85,6 +88,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
             )
           ),
           ${row.dispatchMode ?? null},
+          ${row.modelSelection !== undefined ? JSON.stringify(row.modelSelection) : null},
           ${row.isStreaming ? 1 : 0},
           ${row.createdAt},
           ${row.updatedAt}
@@ -103,6 +107,10 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
           dispatch_mode = COALESCE(
             excluded.dispatch_mode,
             projection_thread_messages.dispatch_mode
+          ),
+          model_selection_json = COALESCE(
+            excluded.model_selection_json,
+            projection_thread_messages.model_selection_json
           ),
           is_streaming = excluded.is_streaming,
           created_at = excluded.created_at,
@@ -124,6 +132,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
           ${messageTextColumns(sql)},
           attachments_json AS "attachments",
           dispatch_mode AS "dispatchMode",
+          model_selection_json AS "modelSelection",
           is_streaming AS "isStreaming",
           created_at AS "createdAt",
           updated_at AS "updatedAt"
@@ -146,6 +155,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
           ${messageTextColumns(sql)},
           attachments_json AS "attachments",
           dispatch_mode AS "dispatchMode",
+          model_selection_json AS "modelSelection",
           is_streaming AS "isStreaming",
           created_at AS "createdAt",
           updated_at AS "updatedAt"
@@ -283,6 +293,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
           updated_at = ${row.updatedAt}, text_event_sequence = ${sequence}
           ${row.attachments !== undefined ? sql`, attachments_json = ${JSON.stringify(row.attachments)}` : sql``}
           ${row.dispatchMode !== undefined ? sql`, dispatch_mode = ${row.dispatchMode}` : sql``}
+          ${row.modelSelection !== undefined ? sql`, model_selection_json = ${JSON.stringify(row.modelSelection)}` : sql``}
         WHERE message_id = ${row.messageId}
       `;
           yield* sql`

@@ -82,6 +82,13 @@ export interface PullRequestWatchSetInput {
   readonly origin: "user" | "agent";
 }
 
+/** A chat's pull request and the checkout its repository is read through (`resolvePullRequest`). */
+export interface PullRequestResolution {
+  readonly cwd: string;
+  readonly number: number;
+  readonly url: string | null;
+}
+
 /** An agent links a pull request it names to its chat's workspace (`ryco_link_pull_request`). */
 export interface PullRequestLinkInput {
   readonly threadId: ThreadId;
@@ -116,6 +123,13 @@ export interface PullRequestWatchServiceShape {
   readonly linkPullRequest: (
     input: PullRequestLinkInput,
   ) => Effect.Effect<PullRequestLinkResult, PullRequestWatchError>;
+  /**
+   * The chat's pull request (named, or its workspace's) and the checkout to read it through,
+   * resolved as a watch resolves it. Links nothing (the agent-facing pull request tools).
+   */
+  readonly resolvePullRequest: (
+    input: PullRequestLinkInput,
+  ) => Effect.Effect<PullRequestResolution, PullRequestWatchError>;
   /** One full pass now (tests, the measurement script). */
   readonly sweep: Effect.Effect<void>;
 }
@@ -259,6 +273,11 @@ export const makePullRequestWatchService = (options: {
         commandReady.pipe(
           Effect.andThen(runtime),
           Effect.flatMap((loaded) => loaded.linkPullRequest(input)),
+        ),
+      resolvePullRequest: (input) =>
+        commandReady.pipe(
+          Effect.andThen(runtime),
+          Effect.flatMap((loaded) => loaded.resolvePullRequest(input)),
         ),
       sweep: runtime.pipe(Effect.flatMap((loaded) => loaded.sweep)),
     } satisfies PullRequestWatchServiceShape;

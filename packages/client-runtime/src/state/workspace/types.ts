@@ -133,6 +133,8 @@ export interface WorkspaceThreadMetadata {
   readonly snoozedAt?: string | null;
   readonly hiddenAt?: string | null;
   readonly settleWhenIdleAt?: string | null;
+  /** Optional: older caches omit it, and it is absent while the thread has no tag. */
+  readonly tags?: ReadonlyArray<string>;
   readonly modelSelection: ModelSelection | null;
   readonly providerDriver: ProviderDriverKind | null;
   readonly branch: string | null;

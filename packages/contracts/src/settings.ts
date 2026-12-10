@@ -22,6 +22,13 @@ import {
 } from "./baseSchemas.ts";
 import { DEVICE_SSH_HOST_LIMIT, DeviceSshHost } from "./device.ts";
 import { EditorId } from "./editor.ts";
+import {
+  DEFAULT_DICTATION_SOURCE,
+  DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL,
+  DictationSource,
+  ReadAloudRate,
+  VoiceCloudModelId,
+} from "./voice.ts";
 import { EnvironmentMachineKind, EnvironmentMachineHint } from "./environment.ts";
 import {
   DEFAULT_GIT_TEXT_GENERATION_MODEL,
@@ -30,6 +37,13 @@ import {
 } from "./model.ts";
 import { AgentTokenMode, DEFAULT_AGENT_TOKEN_MODE, ModelSelection } from "./orchestration.ts";
 import { ProviderInstanceConfig, ProviderInstanceId } from "./providerInstance.ts";
+import {
+  AgentMcpServerConfig,
+  AgentMcpServerName,
+  AgentMcpServers,
+  AgentToolOverrides,
+  DisabledSkills,
+} from "./agentTools.ts";
 import {
   DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   SIDEBAR_AUTO_SETTLE_DAY_OPTIONS,
@@ -41,6 +55,16 @@ import {
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
 export const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
+
+/**
+ * The interface language: `"system"` follows the system's languages, anything else is a BCP 47
+ * tag the client matches against the languages it ships (`@ryco/client-runtime/i18n`). An open
+ * string, so a newer build's language or a downgrade decodes unchanged and falls back to the
+ * system's.
+ */
+export const UiLanguage = Schema.String.check(Schema.isMaxLength(64));
+export type UiLanguage = typeof UiLanguage.Type;
+export const DEFAULT_UI_LANGUAGE: UiLanguage = "system";
 
 export const SidebarProjectSortOrder = Schema.Literals(["updated_at", "created_at", "manual"]);
 export type SidebarProjectSortOrder = typeof SidebarProjectSortOrder.Type;
@@ -126,6 +150,11 @@ export type ModelFavorite = typeof ModelFavorite.Type;
 export const ColorMode = Schema.Literals(["system", "light", "dark"]);
 export type ColorMode = typeof ColorMode.Type;
 
+// A BCP 47 tag for dictation; "" follows the system's preferred languages.
+const DictationLanguageSetting = TrimmedString.check(Schema.isMaxLength(35));
+// A system voice's identifier (`SpeechSynthesisVoice.voiceURI`); "" is the system default.
+const ReadAloudVoiceSetting = TrimmedString.check(Schema.isMaxLength(512));
+
 export const ClientSettingsSchema = Schema.Struct({
   // Local lifecycle metadata. Optional so restoring default preferences preserves it.
   localOnboardingCompletedEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
@@ -194,6 +223,7 @@ export const ClientSettingsSchema = Schema.Struct({
   timestampFormat: TimestampFormat.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_TIMESTAMP_FORMAT)),
   ),
+  language: UiLanguage.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_UI_LANGUAGE))),
   // When set, pins the editor used by the "Open in" picker and any other
   // "open in your preferred editor" affordance. `null` falls back to
   // last-used (localStorage) → first-available behavior.
@@ -215,6 +245,19 @@ export const ClientSettingsSchema = Schema.Struct({
   threadNotificationSound: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   // In-app "Open thread" toasts for other threads while Ryco is in front.
   threadNotificationToasts: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Where dictation on this device sends speech (`voice.ts`). Each device opts in on its own:
+  // a cloud service is never chosen because another device or a saved key uses it.
+  dictationSource: DictationSource.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_DICTATION_SOURCE)),
+  ),
+  dictationLanguage: DictationLanguageSetting.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  dictationOpenRouterModel: VoiceCloudModelId.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL)),
+  ),
+  readAloudVoice: ReadAloudVoiceSetting.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  readAloudRate: ReadAloudRate.pipe(Schema.withDecodingDefault(Effect.succeed(1))),
+  // Read aloud passes over code blocks instead of spelling them out.
+  readAloudSkipCode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
@@ -234,6 +277,16 @@ export type ThreadEnvMode = typeof ThreadEnvMode.Type;
 export const ResponseStreamingMode = Schema.Literals(["turn", "paragraph", "token"]);
 export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
 export const DEFAULT_RESPONSE_STREAMING_MODE: ResponseStreamingMode = "paragraph";
+
+/**
+ * The most words a generated thread title may have: the title prompt asks for it and the
+ * generated title is cut to it. Titles a person sets are never touched. The default, 6, is
+ * tighter than the 3-8 words the prompt asked for before the setting existed.
+ */
+export const THREAD_TITLE_MAX_WORD_OPTIONS = [3, 4, 5, 6, 7, 8] as const;
+export const ThreadTitleMaxWords = Schema.Literals(THREAD_TITLE_MAX_WORD_OPTIONS);
+export type ThreadTitleMaxWords = typeof ThreadTitleMaxWords.Type;
+export const DEFAULT_THREAD_TITLE_MAX_WORDS: ThreadTitleMaxWords = 6;
 
 const makeBinaryPathSetting = (fallback: string) =>
   TrimmedString.pipe(
@@ -540,6 +593,34 @@ export const GrokSettings = makeProviderSettingsSchema(
 export type GrokSettings = typeof GrokSettings.Type;
 
 /**
+ * Pi (the Pi coding agent) through its own RPC mode (`pi --mode rpc`). Off until someone enables
+ * it, like Antigravity: most nodes do not have `pi`, and the probe starts it.
+ */
+export const PiSettings = makeProviderSettingsSchema(
+  {
+    enabled: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    binaryPath: makeBinaryPathSetting("pi").pipe(
+      Schema.annotateKey({
+        title: "Binary path",
+        description: "Path to the Pi coding agent CLI (`pi`).",
+        providerSettingsForm: { placeholder: "pi", clearWhenEmpty: "omit" },
+      }),
+    ),
+    customModels: Schema.Array(Schema.String).pipe(
+      Schema.withDecodingDefault(Effect.succeed([])),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+  },
+  {
+    order: ["binaryPath"],
+  },
+);
+export type PiSettings = typeof PiSettings.Type;
+
+/**
  * Google Antigravity through its official ACP server (`agy acp`), signed in with the CLI's own
  * Google login. Off until someone enables it: starting a signed-out `agy acp` opens Google's
  * sign-in page in the browser.
@@ -567,6 +648,35 @@ export const AntigravitySettings = makeProviderSettingsSchema(
   },
 );
 export type AntigravitySettings = typeof AntigravitySettings.Type;
+
+/**
+ * Cognition's Devin CLI through its ACP server (`devin acp`), signed in with the CLI's own login
+ * (`devin auth login`) or a `WINDSURF_API_KEY` set on the instance. Early Access: off until
+ * someone enables it.
+ */
+export const DevinSettings = makeProviderSettingsSchema(
+  {
+    enabled: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    binaryPath: makeBinaryPathSetting("devin").pipe(
+      Schema.annotateKey({
+        title: "Binary path",
+        description: "Path to the Devin CLI binary (`devin`).",
+        providerSettingsForm: { placeholder: "devin", clearWhenEmpty: "omit" },
+      }),
+    ),
+    customModels: Schema.Array(Schema.String).pipe(
+      Schema.withDecodingDefault(Effect.succeed([])),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+  },
+  {
+    order: ["binaryPath"],
+  },
+);
+export type DevinSettings = typeof DevinSettings.Type;
 
 export const OpenCodeSettings = makeProviderSettingsSchema(
   {
@@ -757,6 +867,7 @@ const REPORTED_PROJECT_PREFERENCE_VALUES = {
 const ADDED_PROJECT_PREFERENCE_VALUES = {
   worktreeBranchChangeTypes: Schema.Boolean,
   pullRequestTemplates: Schema.Boolean,
+  worktreeDependencyReuse: Schema.Boolean,
 };
 /**
  * The whole opt-in for project overrides. Each key is the node setting of the same name, with
@@ -1008,6 +1119,12 @@ export const ServerSettings = Schema.Struct({
   // Agent Control's settings allowlist (an agent must not grant itself device access).
   devicesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   agentDevicesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Preview port forwarding: a client with terminal access may tunnel one of this node's loopback
+  // ports to its own machine (`@ryco/shared/previewTunnel`), only a port it names and only to
+  // 127.0.0.1 or ::1. On by default: the terminal tier can already reach every loopback port.
+  // Turning it off refuses new tunnels and closes open ones. Node-scoped and owner-only; never
+  // part of Agent Control's settings allowlist (an agent must not open the node's ports).
+  previewPortForwarding: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // The device pane's first-run setup (consent, platform checks, agent access) is done or
   // skipped. Node-scoped, like the two switches it sets.
   deviceOnboardingCompleted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -1022,10 +1139,22 @@ export const ServerSettings = Schema.Struct({
   // reset and/or snooze it until then. Both off by default; limits are account-wide.
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Usage-limit fallback (opt-out, on by default). A thread stopped by a usage limit continues at
+  // once on another account (provider instance) of the same driver that has usage left, through a
+  // context handoff; never on another driver. New threads open on another account, or another
+  // ready provider, when their default model's account is out of usage, and say so.
+  handOffLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  newThreadsAvoidLimitedAccounts: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
   // Opt-in: after a Claude or Codex turn completes, the provider predicts the user's next message
   // and the empty composer offers it (Tab accepts). Each prediction is one extra cached model
   // request on the account. Codex reads it before each sample; Claude when its session opens.
   promptSuggestions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Generated thread titles have at most this many words; titles a person sets are kept as set.
+  threadTitleMaxWords: ThreadTitleMaxWords.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_THREAD_TITLE_MAX_WORDS)),
+  ),
   storageRetention: StorageRetentionPolicy.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_STORAGE_RETENTION_POLICY)),
   ),
@@ -1063,6 +1192,11 @@ export const ServerSettings = Schema.Struct({
   // Generated worktree branch names start with the kind of change (fix/, feat/, ...)
   // instead of the prefix. The prefix still names the temporary branch of the first turn.
   worktreeBranchChangeTypes: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // A new worktree starts with a copy-on-write clone of the project's installed node_modules
+  // (macOS) when the lockfiles match, so the setup script's install has nothing to do. Projects
+  // that install with Bun or pnpm are left to those installs, which link from a global store
+  // about as fast as the clone.
+  worktreeDependencyReuse: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   defaultThreadEnvMode: ThreadEnvMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("local" as const satisfies ThreadEnvMode)),
   ),
@@ -1138,6 +1272,17 @@ export const ServerSettings = Schema.Struct({
   statisticsOutsideSessions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   agentControl: AgentControlSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  // Ryco's own MCP servers, added to every provider session that can take them per session
+  // (`agentTools.ts`). Node-scoped: each is a command this node runs or an address it calls, so
+  // never shared between devices. Sensitive values live in the secret store.
+  mcpServers: AgentMcpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  // Skill names hidden from every agent on this node, matched ignoring case.
+  disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  // Per project id: switches by name over `mcpServers` and `disabledSkills`. A thread's own
+  // switches go on top. Switches only; a project never defines a server here.
+  projectAgentTools: Schema.Record(Schema.String, AgentToolOverrides).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   // Shared or per-device state of each shareable key. Nodes that advertise the `settingsSharing`
   // capability keep it; an older node decodes it to the empty default, so read that capability,
   // never this record, to tell them apart.
@@ -1257,13 +1402,17 @@ export const ServerSettingsPatch = Schema.Struct({
   continueThreadsAfterRestart: Schema.optionalKey(Schema.Boolean),
   devicesEnabled: Schema.optionalKey(Schema.Boolean),
   agentDevicesEnabled: Schema.optionalKey(Schema.Boolean),
+  previewPortForwarding: Schema.optionalKey(Schema.Boolean),
   deviceOnboardingCompleted: Schema.optionalKey(Schema.Boolean),
   deviceHosts: Schema.optionalKey(
     Schema.Array(DeviceSshHost).check(Schema.isMaxLength(DEVICE_SSH_HOST_LIMIT)),
   ),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
+  handOffLimitedThreads: Schema.optionalKey(Schema.Boolean),
+  newThreadsAvoidLimitedAccounts: Schema.optionalKey(Schema.Boolean),
   promptSuggestions: Schema.optionalKey(Schema.Boolean),
+  threadTitleMaxWords: Schema.optionalKey(ThreadTitleMaxWords),
   storageRetention: Schema.optionalKey(StorageRetentionPolicyInput),
   projectStorageRetention: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.NullOr(StorageRetentionPolicyInput)),
@@ -1284,6 +1433,7 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   worktreeBranchPrefix: Schema.optionalKey(WorktreeBranchPrefix),
   worktreeBranchChangeTypes: Schema.optionalKey(Schema.Boolean),
+  worktreeDependencyReuse: Schema.optionalKey(Schema.Boolean),
   defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
   defaultAgentTokenMode: Schema.optionalKey(AgentTokenMode),
   addProjectBaseDirectory: Schema.optionalKey(Schema.String),
@@ -1341,6 +1491,18 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Record(CliProxyHubId, Schema.NullOr(CliProxyHubConfigInput)),
   ),
   statisticsOutsideSessions: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Per-server replacement; `null` removes the server (and its stored secrets). A sensitive
+   * variable sent back with `valueRedacted` and no value keeps its stored secret.
+   */
+  mcpServers: Schema.optionalKey(
+    Schema.Record(AgentMcpServerName, Schema.NullOr(AgentMcpServerConfig)),
+  ),
+  disabledSkills: Schema.optionalKey(DisabledSkills),
+  // Per-project replacement; `null` (or empty switches) makes the project inherit again.
+  projectAgentTools: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.NullOr(AgentToolOverrides)),
+  ),
   // Per-model replacement; `null` removes the model's entry.
   usagePriceOverrides: Schema.optionalKey(
     Schema.Record(UsageModelId, Schema.NullOr(UsagePriceOverride)),
@@ -1392,11 +1554,18 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
   sidebarAutoSettleAfterDays: Schema.optionalKey(SidebarAutoSettleAfterDays),
   timestampFormat: Schema.optionalKey(TimestampFormat),
+  language: Schema.optionalKey(UiLanguage),
   preferredEditor: Schema.optionalKey(Schema.NullOr(EditorId)),
   gitStatusPollIntervalMs: Schema.optionalKey(GitStatusPollIntervalMs),
   sourceControlRefreshMode: Schema.optionalKey(SourceControlRefreshMode),
   notifyOnTurnCompleteWhenUnfocused: Schema.optionalKey(Schema.Boolean),
   threadNotificationSound: Schema.optionalKey(Schema.Boolean),
   threadNotificationToasts: Schema.optionalKey(Schema.Boolean),
+  dictationSource: Schema.optionalKey(DictationSource),
+  dictationLanguage: Schema.optionalKey(DictationLanguageSetting),
+  dictationOpenRouterModel: Schema.optionalKey(VoiceCloudModelId),
+  readAloudVoice: Schema.optionalKey(ReadAloudVoiceSetting),
+  readAloudRate: Schema.optionalKey(ReadAloudRate),
+  readAloudSkipCode: Schema.optionalKey(Schema.Boolean),
 });
 export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;

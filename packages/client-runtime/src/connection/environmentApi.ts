@@ -16,6 +16,7 @@ export function createEnvironmentApi(rpcClient: WsRpcClient): EnvironmentApi {
       consumeCodexResetCredit: rpcClient.server.consumeCodexResetCredit,
       readCliProxyHubs: rpcClient.server.readCliProxyHubs,
       testCliProxyHub: rpcClient.server.testCliProxyHub,
+      checkSecretReferences: rpcClient.server.checkSecretReferences,
       refreshProviders: rpcClient.server.refreshProviders,
       searchAcpRegistry: rpcClient.server.searchAcpRegistry,
       installAcpRegistry: rpcClient.server.installAcpRegistry,
@@ -38,6 +39,7 @@ export function createEnvironmentApi(rpcClient: WsRpcClient): EnvironmentApi {
         }),
       getDailyRecap: rpcClient.server.getDailyRecap,
       prewarmProviderSession: rpcClient.server.prewarmProviderSession,
+      releasePrewarmedProviderSession: rpcClient.server.releasePrewarmedProviderSession,
       readProjectProviderCommands: rpcClient.server.readProjectProviderCommands,
       getSettings: rpcClient.server.getSettings,
       getProjectPreferences: rpcClient.server.getProjectPreferences,
@@ -47,6 +49,7 @@ export function createEnvironmentApi(rpcClient: WsRpcClient): EnvironmentApi {
       retryResourceTelemetry: rpcClient.server.retryResourceTelemetry,
       signalDiagnosticProcess: rpcClient.server.signalDiagnosticProcess,
       getDiagnosticsSnapshot: rpcClient.server.getDiagnosticsSnapshot,
+      getHostResources: rpcClient.server.getHostResources,
       discoverSourceControl: rpcClient.server.discoverSourceControl,
       listOpinionatedPlugins: rpcClient.server.listOpinionatedPlugins,
       checkOpinionatedPlugins: rpcClient.server.checkOpinionatedPlugins,
@@ -162,8 +165,14 @@ export function createEnvironmentApi(rpcClient: WsRpcClient): EnvironmentApi {
             setManualBucket: rpcClient.threads.setManualBucket,
             setManualPosition: rpcClient.threads.setManualPosition,
             ...(rpcClient.threads.fork ? { fork: rpcClient.threads.fork } : {}),
+            ...(rpcClient.threads.regenerateTitle
+              ? { regenerateTitle: rpcClient.threads.regenerateTitle }
+              : {}),
             ...(rpcClient.threads.forkCarried
               ? { forkCarried: rpcClient.threads.forkCarried }
+              : {}),
+            ...(rpcClient.threads.forkCarriedArrive
+              ? { forkCarriedArrive: rpcClient.threads.forkCarriedArrive }
               : {}),
             ...(rpcClient.threads.subscribeLocalServers
               ? { subscribeLocalServers: rpcClient.threads.subscribeLocalServers }

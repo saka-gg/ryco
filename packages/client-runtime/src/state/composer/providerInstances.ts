@@ -117,6 +117,16 @@ function resolveInstanceDisplayName(
   return trimmedSnapshotName || kindLabel;
 }
 
+/** The label every picker shows for one instance (`ProviderInstanceEntry.displayName`). */
+export function providerInstanceDisplayName(snapshot: ServerProvider): string {
+  return resolveInstanceDisplayName(
+    snapshot,
+    snapshot.instanceId,
+    snapshot.driver,
+    snapshot.instanceId === defaultInstanceIdForDriver(snapshot.driver),
+  );
+}
+
 /**
  * Project the wire `ServerProvider[]` into instance entries, one per
  * configured instance. Preserves the server's ordering (which sources

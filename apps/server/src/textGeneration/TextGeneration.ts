@@ -1,5 +1,10 @@
 import { Context, Effect, Layer } from "effect";
-import type { ChatAttachment, ModelSelection, ProviderInstanceId } from "@ryco/contracts";
+import type {
+  ChatAttachment,
+  ModelSelection,
+  ProviderInstanceId,
+  ThreadTitleMaxWords,
+} from "@ryco/contracts";
 import { TextGenerationError } from "@ryco/contracts";
 
 import {
@@ -15,6 +20,8 @@ export type TextGenerationProvider =
   | "cursor"
   | "grok"
   | "antigravity"
+  | "devin"
+  | "pi"
   | "opencode";
 
 export interface SideQuestionInput {
@@ -89,6 +96,16 @@ export interface ThreadTitleGenerationInput {
   includeBranch?: boolean;
   /** Start that branch with the kind of change, as in `fix/login-redirect`. */
   branchChangeTypes?: boolean;
+  /**
+   * The most words the title may have (the `threadTitleMaxWords` setting): asked for in the
+   * prompt and enforced on the result. Absent: the setting's default.
+   */
+  maxWords?: ThreadTitleMaxWords;
+  /**
+   * `conversation`: `message` holds the user's first and latest messages of a running thread (a
+   * regenerated title), not one first message.
+   */
+  context?: "conversation";
   /** What model and provider to use for generation. */
   modelSelection: ModelSelection;
 }

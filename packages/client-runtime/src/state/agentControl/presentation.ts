@@ -11,6 +11,7 @@
  * (`requiresClientExecutor`) are presented, but `agentControlCardDecisions`
  * decides whether this client may offer Approve for them.
  */
+import { agentMcpServerSummary } from "@ryco/shared/agentTools";
 import type { ThreadId } from "@ryco/contracts";
 import {
   AGENT_CONTROL_AUTOMATION_MAX_ACTIVE_PER_PROJECT,
@@ -29,6 +30,7 @@ import {
   type AgentControlProposalId,
   type AgentControlProposalStatus,
   type AgentControlProposalView,
+  type AgentControlPullRequestActionPlan,
 } from "@ryco/contracts/agent-control";
 import { calendarDaysWords } from "@ryco/shared/automationCalendar";
 import { isChatsAutomationScope } from "@ryco/shared/projectKind";
@@ -421,6 +423,8 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
           },
         ],
       };
+    case "pullRequestAction":
+      return pullRequestActionPresentation(plan);
     case "interruptThread":
       return {
         actionLabel: "Interrupt thread",
@@ -574,6 +578,55 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
         ],
       };
     case "changeSettings":
+      if (plan.change.kind === "mcpServer") {
+        const change = plan.change;
+        const server = change.server;
+        const transport = server?.transport;
+        const variables =
+          transport === undefined
+            ? []
+            : transport.type === "stdio"
+              ? transport.env
+              : transport.headers;
+        return {
+          actionLabel:
+            server === null
+              ? "Remove MCP server"
+              : change.replaces
+                ? "Replace MCP server"
+                : "Add MCP server",
+          targetLabel: change.name,
+          runtimeLabel: null,
+          detailSections: [
+            {
+              heading: server === null ? "Server removed" : "Exact server",
+              lines:
+                server === null || transport === undefined
+                  ? [
+                      `Ryco stops adding ${change.name} to new sessions; its stored secrets are deleted.`,
+                      "Fresh owner reauthentication is required at approval and execution.",
+                    ]
+                  : [
+                      transport.type === "stdio"
+                        ? `Runs: ${agentMcpServerSummary(transport)}`
+                        : `Calls: ${agentMcpServerSummary(transport)}`,
+                      ...variables.map(
+                        (variable) =>
+                          `${transport.type === "stdio" ? "Environment" : "Header"} ${variable.name}: ${variable.value}`,
+                      ),
+                      server.enabled
+                        ? "On for every new thread on this device."
+                        : "Off for new threads unless a project or thread switches it on.",
+                      ...(change.projectId !== undefined
+                        ? [`On for project ${change.projectId}.`]
+                        : []),
+                      "Values only name environment variables; the node reads them when a session starts.",
+                      "Fresh owner reauthentication is required at approval and execution.",
+                    ],
+            },
+          ],
+        };
+      }
       return {
         actionLabel: "Change setting",
         targetLabel: plan.change.kind,
@@ -1007,6 +1060,153 @@ function importProjectPresentation(plan: AgentControlImportProjectPlan): PlanPre
   };
 }
 
+/** The pull request an action acts on: its number, title and link. */
+const pullRequestLines = (plan: AgentControlPullRequestActionPlan): Array<string> => [
+  `Pull request: #${plan.pullRequest.number}${plan.pullRequest.title === null ? "" : ` · ${plan.pullRequest.title}`}`,
+  ...(plan.pullRequest.url === null ? [] : [`Link: ${plan.pullRequest.url}`]),
+];
+
+/**
+ * A reply, update, CI re-run or merge an agent asks to make on a pull request. The card shows
+ * exactly what is posted (bodies verbatim) and, for a merge, the head and stack layers it lands.
+ */
+function pullRequestActionPresentation(plan: AgentControlPullRequestActionPlan): PlanPresentation {
+  const pr = `#${plan.pullRequest.number}`;
+  const target = plan.pullRequest.title === null ? pr : `${pr} ${plan.pullRequest.title}`;
+  const postedAs = "Posted with this node's sign-in for the repository's host.";
+  const action = plan.action;
+  switch (action.kind) {
+    case "comment":
+      return {
+        actionLabel: "Comment on pull request",
+        targetLabel: target,
+        runtimeLabel: null,
+        summary: `Comment on ${pr}.`,
+        preferSummary: true,
+        detailSections: [
+          { heading: "Pull request", lines: [...pullRequestLines(plan), postedAs] },
+          { heading: "Comment", lines: [action.body] },
+        ],
+      };
+    case "reply": {
+      const verb =
+        action.body === undefined
+          ? action.resolved
+            ? "Resolve review thread"
+            : "Reopen review thread"
+          : action.resolved === undefined
+            ? "Reply to review thread"
+            : action.resolved
+              ? "Reply and resolve review thread"
+              : "Reply and reopen review thread";
+      return {
+        actionLabel: verb,
+        targetLabel: target,
+        runtimeLabel: null,
+        summary: `${verb} on ${pr}${action.path === null ? "" : ` (${action.path})`}.`,
+        preferSummary: true,
+        detailSections: [
+          {
+            heading: "Review thread",
+            lines: [
+              ...pullRequestLines(plan),
+              ...(action.path === null ? [] : [`File: ${action.path}`]),
+              `Thread: ${action.reviewThreadId}`,
+              postedAs,
+            ],
+          },
+          ...(action.body === undefined ? [] : [{ heading: "Reply", lines: [action.body] }]),
+        ],
+      };
+    }
+    case "update": {
+      const changes = [
+        ...(action.title === undefined ? [] : [`Title: ${action.title}`]),
+        ...(action.draft === undefined
+          ? []
+          : [action.draft ? "Draft: convert back to draft" : "Draft: mark ready for review"]),
+        ...(action.state === undefined
+          ? []
+          : [action.state === "closed" ? "State: close it" : "State: reopen it"]),
+        ...(action.body === undefined
+          ? []
+          : [action.body.length === 0 ? "Description: clear it" : "Description: replace it"]),
+      ];
+      return {
+        actionLabel: action.state === "closed" ? "Close pull request" : "Update pull request",
+        targetLabel: target,
+        runtimeLabel: null,
+        summary: `Update ${pr}: ${changes.map((change) => change.split(":")[0]!.toLowerCase()).join(", ")}.`,
+        preferSummary: true,
+        detailSections: [
+          { heading: "Changes", lines: [...pullRequestLines(plan), ...changes, postedAs] },
+          ...(action.body === undefined || action.body.length === 0
+            ? []
+            : [{ heading: "New description", lines: [action.body] }]),
+        ],
+      };
+    }
+    case "rerunChecks": {
+      const jobs = action.runs.reduce((total, run) => total + run.failedJobs.length, 0);
+      return {
+        actionLabel: "Re-run failed CI jobs",
+        targetLabel: target,
+        runtimeLabel: null,
+        summary: `Re-run ${jobs} failed job${jobs === 1 ? "" : "s"} in ${action.runs.length} CI run${action.runs.length === 1 ? "" : "s"} of ${pr}.`,
+        preferSummary: true,
+        detailSections: [
+          { heading: "Pull request", lines: [...pullRequestLines(plan), postedAs] },
+          ...action.runs.map((run) => ({
+            heading: `${run.workflowName} (run ${run.runId})`,
+            lines:
+              run.failedJobs.length === 0
+                ? ["Its failed jobs"]
+                : run.failedJobs.map((job) => `Failed job: ${job}`),
+          })),
+        ],
+      };
+    }
+    case "merge": {
+      const layers = action.stackLayersBelow.map((number) => `#${number}`);
+      return {
+        actionLabel: layers.length === 0 ? "Merge pull request" : "Merge stack",
+        targetLabel: target,
+        runtimeLabel: null,
+        summary:
+          layers.length === 0
+            ? `Merge ${pr} by ${action.method}.`
+            : `Merge ${pr} by ${action.method}, landing the stack layers below it too: ${layers.join(", ")}.`,
+        preferSummary: true,
+        keyFacts: [
+          { label: "Method", value: action.method, format: "text" },
+          { label: "Head", value: action.expectedHeadSha, format: "code" },
+          ...(layers.length === 0
+            ? []
+            : [{ label: "Also lands", value: layers.join(", "), format: "text" as const }]),
+        ],
+        detailSections: [
+          {
+            heading: layers.length === 0 ? "Merge" : "Merge the stack",
+            lines: [
+              ...pullRequestLines(plan),
+              `Method: ${action.method}`,
+              `Exact head: ${action.expectedHeadSha}`,
+              ...(layers.length === 0
+                ? []
+                : [`Open layers below it, landed by the same merge: ${layers.join(", ")}`]),
+              action.deleteBranch
+                ? "The head branch is deleted after the merge."
+                : "The head branch is kept.",
+              "Execution stops if the head or the open layers below change before it runs.",
+              postedAs,
+            ],
+          },
+        ],
+      };
+    }
+  }
+}
+
 /** Where the copy lands on the target, as the approving client resolves it. */
 function copyDestinationLabel(plan: AgentControlCopyProjectToNodePlan): string {
   const codeDirectory = `${plan.target.label}'s code directory`;
@@ -1153,7 +1353,11 @@ export function buildAgentControlProposalCardModel(
     isDestructive:
       proposal.plan.kind === "removeProject" ||
       proposal.plan.kind === "deleteLocalTask" ||
-      (proposal.plan.kind === "workspaceLifecycle" && proposal.plan.action !== "restore"),
+      (proposal.plan.kind === "workspaceLifecycle" && proposal.plan.action !== "restore") ||
+      // Merging or closing a pull request cannot be taken back from Ryco.
+      (proposal.plan.kind === "pullRequestAction" &&
+        (proposal.plan.action.kind === "merge" ||
+          (proposal.plan.action.kind === "update" && proposal.plan.action.state === "closed"))),
     warningLabel:
       proposal.plan.kind === "deviceOpenUrl"
         ? "High risk · opens an external URL or deep link"

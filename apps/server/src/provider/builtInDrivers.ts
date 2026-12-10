@@ -27,8 +27,10 @@ import {
   CodexSettings,
   CopilotSettings,
   CursorSettings,
+  DevinSettings,
   GrokSettings,
   OpenCodeSettings,
+  PiSettings,
   ProviderDriverKind,
 } from "@ryco/contracts";
 import { Effect, Schema } from "effect";
@@ -40,7 +42,9 @@ import type { CopilotDriverEnv } from "./Drivers/CopilotDriver.ts";
 import type { CursorDriverEnv } from "./Drivers/CursorDriver.ts";
 import type { GrokDriverEnv } from "./Drivers/GrokDriver.ts";
 import type { AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
+import type { DevinDriverEnv } from "./Drivers/DevinDriver.ts";
 import type { OpenCodeDriverEnv } from "./Drivers/OpenCodeDriver.ts";
+import type { PiDriverEnv } from "./Drivers/PiDriver.ts";
 import { ProviderDriverError } from "./Errors.ts";
 import type {
   AnyProviderDriver,
@@ -62,7 +66,9 @@ export type BuiltInDriversEnv =
   | CursorDriverEnv
   | GrokDriverEnv
   | AntigravityDriverEnv
-  | OpenCodeDriverEnv;
+  | DevinDriverEnv
+  | OpenCodeDriverEnv
+  | PiDriverEnv;
 
 const codexDriverKind = ProviderDriverKind.make("codex");
 const claudeDriverKind = ProviderDriverKind.make("claudeAgent");
@@ -71,6 +77,8 @@ const cursorDriverKind = ProviderDriverKind.make("cursor");
 const grokDriverKind = ProviderDriverKind.make("grok");
 const openCodeDriverKind = ProviderDriverKind.make("opencode");
 const antigravityDriverKind = ProviderDriverKind.make("antigravity");
+const devinDriverKind = ProviderDriverKind.make("devin");
+const piDriverKind = ProviderDriverKind.make("pi");
 
 const driverImportError = (
   driver: ProviderDriverKind,
@@ -180,6 +188,22 @@ const AntigravityLazyDriver: ProviderDriver<AntigravitySettings, AntigravityDriv
     }).pipe(Effect.flatMap(({ AntigravityDriver }) => AntigravityDriver.create(input))),
 };
 
+const DevinLazyDriver: ProviderDriver<DevinSettings, DevinDriverEnv> = {
+  driverKind: devinDriverKind,
+  metadata: {
+    displayName: "Devin",
+    supportsMultipleInstances: true,
+    agentControl: agentControlSupportForDriver(devinDriverKind),
+  },
+  configSchema: DevinSettings,
+  defaultConfig: (): DevinSettings => Schema.decodeSync(DevinSettings)({}),
+  create: (input) =>
+    Effect.tryPromise({
+      try: () => import("./Drivers/DevinDriver.ts"),
+      catch: (cause) => driverImportError(devinDriverKind, input, cause),
+    }).pipe(Effect.flatMap(({ DevinDriver }) => DevinDriver.create(input))),
+};
+
 const OpenCodeLazyDriver: ProviderDriver<OpenCodeSettings, OpenCodeDriverEnv> = {
   driverKind: openCodeDriverKind,
   metadata: {
@@ -194,6 +218,22 @@ const OpenCodeLazyDriver: ProviderDriver<OpenCodeSettings, OpenCodeDriverEnv> = 
       try: () => import("./Drivers/OpenCodeDriver.ts"),
       catch: (cause) => driverImportError(openCodeDriverKind, input, cause),
     }).pipe(Effect.flatMap(({ OpenCodeDriver }) => OpenCodeDriver.create(input))),
+};
+
+const PiLazyDriver: ProviderDriver<PiSettings, PiDriverEnv> = {
+  driverKind: piDriverKind,
+  metadata: {
+    displayName: "Pi",
+    supportsMultipleInstances: true,
+    agentControl: agentControlSupportForDriver(piDriverKind),
+  },
+  configSchema: PiSettings,
+  defaultConfig: (): PiSettings => Schema.decodeSync(PiSettings)({}),
+  create: (input) =>
+    Effect.tryPromise({
+      try: () => import("./Drivers/PiDriver.ts"),
+      catch: (cause) => driverImportError(piDriverKind, input, cause),
+    }).pipe(Effect.flatMap(({ PiDriver }) => PiDriver.create(input))),
 };
 
 const AcpRegistryLazyDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryDriverEnv> = {
@@ -220,6 +260,8 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   CursorLazyDriver,
   GrokLazyDriver,
   AntigravityLazyDriver,
+  DevinLazyDriver,
   OpenCodeLazyDriver,
+  PiLazyDriver,
   AcpRegistryLazyDriver,
 ];

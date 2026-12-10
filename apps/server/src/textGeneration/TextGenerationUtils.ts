@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { TextGenerationError } from "@ryco/contracts";
+import { DEFAULT_THREAD_TITLE_MAX_WORDS, TextGenerationError } from "@ryco/contracts";
 import { sanitizeBranchFragment } from "@ryco/shared/git";
 
 /** Convert an Effect Schema to a flat JSON Schema object, inlining `$defs` when present. */
@@ -101,21 +101,30 @@ export function sanitizePrTitle(raw: string): string {
  * A generated thread title, plus the sanitized branch name when the response
  * was a combined title-and-branch one (`includeBranch`).
  */
-export function sanitizeThreadTitleResult(generated: { readonly title: string }): {
+export function sanitizeThreadTitleResult(
+  generated: { readonly title: string },
+  input: { readonly maxWords?: number | undefined },
+): {
   readonly title: string;
   readonly branch?: string;
 } {
   return {
-    title: sanitizeThreadTitle(generated.title),
+    title: sanitizeThreadTitle(generated.title, input.maxWords),
     ...("branch" in generated && typeof generated.branch === "string"
       ? { branch: sanitizeBranchFragment(generated.branch) }
       : {}),
   };
 }
 
-/** Normalise a raw thread title to a compact single-line sidebar-safe label. */
-export function sanitizeThreadTitle(raw: string): string {
-  const normalized = raw
+/**
+ * Normalise a raw thread title to a compact single-line sidebar-safe label of at most
+ * `maxWords` words (the `threadTitleMaxWords` setting).
+ */
+export function sanitizeThreadTitle(
+  raw: string,
+  maxWords: number = DEFAULT_THREAD_TITLE_MAX_WORDS,
+): string {
+  const singleLine = raw
     .trim()
     .split(/\r?\n/g)[0]
     ?.trim()
@@ -123,15 +132,28 @@ export function sanitizeThreadTitle(raw: string): string {
     .trim()
     .replace(/\s+/g, " ");
 
-  if (!normalized || normalized.trim().length === 0) {
+  if (!singleLine || singleLine.trim().length === 0) {
     return "New thread";
   }
+
+  const normalized = limitWords(singleLine, maxWords);
 
   if (normalized.length <= 50) {
     return normalized;
   }
 
   return `${normalized.slice(0, 47).trimEnd()}...`;
+}
+
+/**
+ * The first `maxWords` space-separated words of a single-line title. A cut title does not end
+ * on a separator ("Fix login -", "Fix login,").
+ */
+function limitWords(title: string, maxWords: number): string {
+  const words = title.split(" ");
+  if (words.length <= maxWords) return title;
+  const kept = words.slice(0, Math.max(1, maxWords)).join(" ");
+  return kept.replace(/[\s,;:.\-–—/&+]+$/u, "") || kept;
 }
 
 /** CLI name to human-readable label, e.g. "codex" → "Codex CLI (`codex`)" */

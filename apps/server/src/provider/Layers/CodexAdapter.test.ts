@@ -1002,7 +1002,10 @@ sessionErrorLayer("CodexAdapterLive session errors", (it) => {
 
       assert.equal(result._tag, "Failure");
       assert.equal(result.failure._tag, "ProviderAdapterRequestError");
-      assert.match(result.failure.detail, /Turn has 9 attachments; limit is 8\./);
+      assert.equal(
+        result.failure.detail,
+        `Turn has ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS + 1} attachments; limit is ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS}.`,
+      );
       assert.equal(runtime.sendTurnImpl.mock.calls.length, 0);
     }).pipe(Effect.provide(attachmentLayer));
   });

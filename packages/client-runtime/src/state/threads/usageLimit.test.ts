@@ -2,12 +2,14 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   TurnId,
+  type ServerProvider,
   type ThreadUsageLimit,
 } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   deriveUsageLimitBanner,
+  deriveUsageLimitHandoffTarget,
   deriveUsageLimitStatus,
   usageLimitBannerDescription,
 } from "./usageLimit.ts";
@@ -100,6 +102,7 @@ describe("deriveUsageLimitBanner", () => {
 
   it("hides scheduling and snoozing without the server capability", () => {
     expect(banner({ recoverySupported: false })?.actions).toEqual({
+      continueOnAccount: null,
       resumeNow: true,
       autoResume: null,
       snoozeUntilReset: false,
@@ -127,6 +130,7 @@ describe("deriveUsageLimitBanner", () => {
 
   it("disables every action when dispatch is not allowed", () => {
     expect(banner({ dispatchAllowed: false })?.actions).toEqual({
+      continueOnAccount: null,
       resumeNow: false,
       autoResume: null,
       snoozeUntilReset: false,
@@ -146,5 +150,77 @@ describe("usageLimitBannerDescription", () => {
     expect(usageLimitBannerDescription(banner({ nowMs: RESET_MS + 1 })!)).toBe(
       "Resume to continue this thread.",
     );
+  });
+});
+
+describe("account handoff in the banner", () => {
+  const target = {
+    selection: { instanceId: ProviderInstanceId.make("claude-work"), model: "sonnet" },
+    label: "Claude Work",
+  };
+  const withTarget = (nowMs: number, dispatchAllowed = true) =>
+    deriveUsageLimitBanner({
+      thread: thread(),
+      nodeAutoResume: false,
+      recoverySupported: true,
+      snoozeEligibility: { canSnooze: true },
+      snoozeSupported: true,
+      dispatchAllowed,
+      handoffTarget: target,
+      nowMs,
+    })?.actions.continueOnAccount ?? null;
+
+  it("offers the other account while the limit holds and dispatch is allowed", () => {
+    expect(withTarget(BEFORE)).toEqual(target);
+    expect(withTarget(RESET_MS)).toBeNull();
+    expect(withTarget(BEFORE, false)).toBeNull();
+    expect(banner()?.actions.continueOnAccount).toBeNull();
+  });
+
+  it("derives the target from the node's instances, only where the node accepts it", () => {
+    const providers: ReadonlyArray<ServerProvider> = [
+      {
+        instanceId: ProviderInstanceId.make("claude-work"),
+        driver: ProviderDriverKind.make("claudeAgent"),
+        displayName: "Claude Work",
+        enabled: true,
+        installed: true,
+        version: null,
+        status: "ready",
+        availability: "available",
+        auth: { status: "authenticated" },
+        checkedAt: LIMITED_AT,
+        models: [
+          { slug: "claude-sonnet-4-5", name: "Sonnet", isCustom: false, capabilities: null },
+        ],
+        slashCommands: [],
+        skills: [],
+      },
+    ];
+    const limited = {
+      usageLimit: limit(),
+      modelSelection: { instanceId: claude, model: "claude-sonnet-4-5" },
+    };
+    const config = (supported: boolean) => ({
+      environment: { capabilities: { usageLimitAccountFallback: supported } },
+      providers,
+    });
+    expect(
+      deriveUsageLimitHandoffTarget({ thread: limited, serverConfig: config(true), nowMs: BEFORE }),
+    ).toEqual({
+      selection: {
+        instanceId: "claude-work",
+        model: "claude-sonnet-4-5",
+        options: [],
+      },
+      label: "Claude Work",
+    });
+    expect(
+      deriveUsageLimitHandoffTarget({
+        thread: limited,
+        serverConfig: config(false),
+        nowMs: BEFORE,
+      }),
+    ).toBeNull();
   });
 });

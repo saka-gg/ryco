@@ -6,6 +6,7 @@ import {
 } from "@ryco/client-runtime/state/tasks";
 import type { LocalTaskLink, ThreadId } from "@ryco/contracts";
 import { LOCAL_TASK_MAX_LINKS } from "@ryco/contracts/local-tasks";
+import { localTaskThreadId } from "@ryco/shared/localTasks";
 import { LinkIcon, MessageSquareIcon, SearchIcon } from "lucide-react";
 import { type KeyboardEvent, useId, useMemo, useState } from "react";
 
@@ -130,7 +131,10 @@ function LinkChatList(props: {
   // Chats the task already has (started or linked) aren't offered again.
   const options = useMemo(() => {
     const taken = new Set<string>(task.chats.map((chat) => chat.threadId));
-    for (const link of task.links) if (link.kind === "thread") taken.add(link.threadId);
+    for (const link of task.links) {
+      const threadId = localTaskThreadId(link);
+      if (threadId !== null) taken.add(threadId);
+    }
     return getChatOptions(task.id).filter((option) => !taken.has(option.threadId));
   }, [getChatOptions, task.chats, task.id, task.links]);
   const filtered = useMemo(() => {

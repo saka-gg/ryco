@@ -78,31 +78,64 @@ function threadBelongsToFilter(thread: SidebarThreadSummary, filter: SessionTabs
   return false;
 }
 
+const NO_DRAFT_THREADS: ReadonlyArray<SidebarThreadSummary> = [];
+
+function threadRecencyMs(thread: SidebarThreadSummary): number {
+  return Date.parse(thread.updatedAt ?? thread.createdAt ?? "") || 0;
+}
+
+/**
+ * The session tabs of a worktree, newest first. Runs as a store selector, so on
+ * every store commit (each streamed frame): it answers from its last result
+ * while the thread rows, drafts and filter are the same objects, which the
+ * store keeps them across commits that do not touch the sidebar summaries.
+ */
 export function createSessionTabsSelector(): (
   threads: ReadonlyArray<SidebarThreadOrStub>,
   filter: SessionTabsFilter,
+  drafts?: ReadonlyArray<SidebarThreadSummary>,
 ) => ReadonlyArray<SessionTabItem> {
   const cache = new Map<string, CachedItem>();
   let lastResult: ReadonlyArray<SessionTabItem> | null = null;
+  let lastInputs: {
+    readonly threads: ReadonlyArray<SidebarThreadOrStub>;
+    readonly drafts: ReadonlyArray<SidebarThreadSummary>;
+    readonly worktreeId: string | null | undefined;
+    readonly worktreePath: string | null | undefined;
+  } | null = null;
 
-  return (threads, filter) => {
-    const matching: SidebarThreadSummary[] = [];
-    for (const thread of threads) {
-      if (!isUnarchivedThreadEntry(thread)) continue;
-      if (!threadBelongsToFilter(thread, filter)) continue;
-      matching.push(thread);
+  return (threads, filter, drafts = NO_DRAFT_THREADS) => {
+    if (
+      lastResult !== null &&
+      lastInputs !== null &&
+      lastInputs.threads === threads &&
+      lastInputs.drafts === drafts &&
+      lastInputs.worktreeId === filter.worktreeId &&
+      lastInputs.worktreePath === filter.worktreePath
+    ) {
+      return lastResult;
     }
-    matching.sort(
-      (a, b) =>
-        (Date.parse(b.updatedAt ?? b.createdAt ?? "") || 0) -
-        (Date.parse(a.updatedAt ?? a.createdAt ?? "") || 0),
-    );
+    lastInputs = {
+      threads,
+      drafts,
+      worktreeId: filter.worktreeId,
+      worktreePath: filter.worktreePath,
+    };
+    const matching: { readonly thread: SidebarThreadSummary; readonly recencyMs: number }[] = [];
+    for (const list of [threads, drafts]) {
+      for (const thread of list) {
+        if (!isUnarchivedThreadEntry(thread)) continue;
+        if (!threadBelongsToFilter(thread, filter)) continue;
+        matching.push({ thread, recencyMs: threadRecencyMs(thread) });
+      }
+    }
+    matching.sort((a, b) => b.recencyMs - a.recencyMs);
 
     const seenKeys = new Set<string>();
     const items: SessionTabItem[] = [];
     let identical = lastResult !== null && lastResult.length === matching.length;
     for (let i = 0; i < matching.length; i += 1) {
-      const thread = matching[i]!;
+      const thread = matching[i]!.thread;
       const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
       seenKeys.add(key);
       const bucket = deriveStatusBucket({

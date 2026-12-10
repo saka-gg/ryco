@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import type { EnvironmentId } from "@ryco/contracts";
+import { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
 import {
   ActivityIcon,
   AppWindowIcon,
@@ -55,6 +56,7 @@ import { useAppSidebarCollapsed } from "../../hooks/useAppSidebarCollapsed";
 import { useEnvironmentSettingsTarget } from "../../hooks/useEnvironmentSettingsTarget";
 import { useSettingsPageTarget } from "../../hooks/useSettingsPageTarget";
 import { navigateHub } from "../../hostedHub/hubRoutes";
+import { useTranslation } from "../../i18n";
 import { useHostedNodePageDemand } from "../../hostedHub/useHostedNodePageDemand";
 import { cn } from "../../lib/utils";
 import { retainDesktopWorkspaceInteractiveScope } from "../../platform/desktopWorkspace";
@@ -80,9 +82,8 @@ import {
 } from "./SettingsSectionPanels";
 import {
   DeviceStatusDot,
-  settingsDeviceRoleLine,
-  settingsDeviceStatusText,
   useSettingsDeviceFacts,
+  useSettingsDeviceText,
 } from "./SettingsDeviceCards";
 import {
   SETTINGS_GROUPS,
@@ -119,7 +120,6 @@ import { SettingsCard, SettingsChip, SettingsEmpty } from "./settingsLayout";
 import { useRelativeLabelTick } from "../../hooks/useRelativeTimeTick";
 import { splitDeviceBarChoices, type SettingsNodeStatus } from "./settingsDevices.logic";
 import {
-  SETTINGS_NODE_STATUS_LABELS,
   useSettingsDevices,
   type SettingsDeviceChoice,
   type SettingsDevicesModel,
@@ -174,8 +174,9 @@ function sectionUsesDevice(section: SettingsPageSectionId): boolean {
 }
 
 function PanelFallback() {
+  const t = useTranslation(settingsMessages);
   return (
-    <div className="flex flex-col gap-9" aria-busy="true" aria-label="Loading settings">
+    <div className="flex flex-col gap-9" aria-busy="true" aria-label={t("page.loading")}>
       {[3, 2].map((rows) => (
         <div key={rows}>
           <Skeleton className="mb-3 h-3.5 w-28" />
@@ -329,6 +330,7 @@ function SettingsNav({
   readonly onSelectSection: (section: SettingsPageSectionId) => void;
   readonly onSelectDevice: (environmentId: EnvironmentId) => void;
 }) {
+  const t = useTranslation(settingsMessages);
   const { listRef, rect, animate } = useActiveIndicator(activeKey);
   const iconClass = (active: boolean) =>
     cn(
@@ -337,7 +339,7 @@ function SettingsNav({
     );
   return (
     <nav
-      aria-label="Settings sections"
+      aria-label={t("nav.label")}
       className="hidden w-56 shrink-0 flex-col overflow-y-auto border-r border-border/70 px-3 pt-4 pb-6 md:flex lg:w-60"
     >
       <div ref={listRef} className="relative isolate flex flex-col">
@@ -365,11 +367,11 @@ function SettingsNav({
             <div
               key={group.id}
               role="group"
-              aria-label={group.title}
+              aria-label={t(`group.${group.id}`)}
               className={cn("flex flex-col gap-px", groupIndex > 0 && "mt-4")}
             >
               <div className="flex h-7 items-center px-2.5 text-[11px] font-medium text-muted-foreground">
-                {group.title}
+                {t(`group.${group.id}`)}
               </div>
               {groupSections.map((id) => {
                 const Icon = SETTINGS_SECTION_ICONS[id];
@@ -381,7 +383,7 @@ function SettingsNav({
                     navKey={id}
                     active={active}
                     icon={<Icon className={iconClass(active)} />}
-                    label={settingsSection(id).title}
+                    label={t(`section.${id}.title`)}
                     trailing={
                       link ? (
                         <ArrowUpRightIcon className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover/nav:opacity-60" />
@@ -407,7 +409,7 @@ function SettingsNav({
                     trailing={
                       device.environmentId === primaryEnvironmentId && !isHostedHubMode() ? (
                         <span className="shrink-0 rounded-full bg-muted px-1.5 text-[10.5px] text-muted-foreground">
-                          this
+                          {t("nav.thisDevice")}
                         </span>
                       ) : undefined
                     }
@@ -441,6 +443,7 @@ function CompactSectionPicker({
   readonly onSelectSection: (section: SettingsPageSectionId) => void;
   readonly onSelectDevice: (environmentId: EnvironmentId) => void;
 }) {
+  const t = useTranslation(settingsMessages);
   return (
     <Menu>
       <MenuTrigger
@@ -461,7 +464,7 @@ function CompactSectionPicker({
           return (
             <MenuRadioGroup key={group.id} value={activeKey}>
               <div className="px-2 pt-2 pb-1 text-[11px] font-medium text-muted-foreground">
-                {group.title}
+                {t(`group.${group.id}`)}
               </div>
               {groupSections.map((id) => (
                 <MenuRadioItem
@@ -471,7 +474,7 @@ function CompactSectionPicker({
                   onPointerEnter={() => void preloadSettingsSection(id)}
                   onFocus={() => void preloadSettingsSection(id)}
                 >
-                  {settingsSection(id).title}
+                  {t(`section.${id}.title`)}
                 </MenuRadioItem>
               ))}
               {groupDevices.map((device) => (
@@ -505,6 +508,8 @@ function DeviceBarMore({
   readonly choices: ReadonlyArray<SettingsDeviceChoice>;
   readonly onSelect: (environmentId: EnvironmentId) => void;
 }) {
+  const t = useTranslation(settingsMessages);
+  const deviceText = useSettingsDeviceText();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const normalized = query.trim().toLowerCase();
@@ -525,7 +530,7 @@ function DeviceBarMore({
             type="button"
             className={cn(DEVICE_PILL_CLASS, "border-border text-foreground hover:bg-accent/60")}
           >
-            More
+            {t("deviceBar.more")}
             <span className="text-muted-foreground tabular-nums">{choices.length}</span>
           </button>
         }
@@ -538,17 +543,17 @@ function DeviceBarMore({
             autoFocus
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search devices"
-            aria-label="Search devices"
+            placeholder={t("deviceBar.search")}
+            aria-label={t("deviceBar.search")}
           />
           <div
             role="list"
-            aria-label="Other devices"
+            aria-label={t("deviceBar.otherDevices")}
             className="flex max-h-64 flex-col overflow-y-auto"
           >
             {matches.length === 0 ? (
               <p className="px-2 py-3 text-center text-xs text-muted-foreground">
-                No devices match.
+                {t("deviceBar.noMatch")}
               </p>
             ) : (
               matches.map((choice) => (
@@ -557,7 +562,7 @@ function DeviceBarMore({
                   type="button"
                   role="listitem"
                   disabled={choice.disabled}
-                  title={choice.status ? SETTINGS_NODE_STATUS_LABELS[choice.status] : undefined}
+                  title={choice.status ? deviceText.statusLabel(choice.status) : undefined}
                   onClick={() => {
                     setOpen(false);
                     setQuery("");
@@ -595,6 +600,8 @@ function DeviceBar({
   readonly allDevices: { readonly selected: boolean; readonly select: () => void } | null;
   readonly onShowDevice: (environmentId: EnvironmentId) => void;
 }) {
+  const t = useTranslation(settingsMessages);
+  const deviceText = useSettingsDeviceText();
   if (model.choices.length === 0) return null;
   const { pills, more } = splitDeviceBarChoices(model.choices, model.value);
   const pillClass = (selected: boolean) =>
@@ -607,13 +614,13 @@ function DeviceBar({
   return (
     <div
       role="group"
-      aria-label="Device values shown"
+      aria-label={t("deviceBar.label")}
       data-testid="settings-device-bar"
       className="mb-8 flex flex-wrap items-center gap-1.5 rounded-lg border border-border/70 px-2.5 py-2"
     >
       <span className="mr-1 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
         <LayersIcon aria-hidden className="size-3.5" />
-        Values for
+        {t("deviceBar.valuesFor")}
       </span>
       {allDevices ? (
         <button
@@ -622,7 +629,7 @@ function DeviceBar({
           onClick={allDevices.select}
           className={pillClass(allDevices.selected)}
         >
-          All devices
+          {t("deviceBar.allDevices")}
         </button>
       ) : null}
       {pills.map((choice) => {
@@ -633,7 +640,7 @@ function DeviceBar({
             type="button"
             aria-pressed={selected}
             disabled={choice.disabled}
-            title={choice.status ? SETTINGS_NODE_STATUS_LABELS[choice.status] : undefined}
+            title={choice.status ? deviceText.statusLabel(choice.status) : undefined}
             onClick={() => onShowDevice(choice.environmentId)}
             className={pillClass(selected)}
           >
@@ -658,6 +665,7 @@ function DevicePageHeader({
   readonly label: string;
 }) {
   const facts = useSettingsDeviceFacts(environmentId);
+  const deviceText = useSettingsDeviceText();
   const nowMs = useRelativeLabelTick([device?.lastSeenAt ?? undefined]);
   return (
     <div className="flex items-center gap-3">
@@ -672,11 +680,11 @@ function DevicePageHeader({
           className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted-foreground"
           data-testid="settings-destination-description"
         >
-          {device ? <span>{settingsDeviceRoleLine(device, facts.installationLabel)}</span> : null}
+          {device ? <span>{deviceText.roleLine(device, facts.installationLabel)}</span> : null}
           {device ? <span aria-hidden>·</span> : null}
           <span className="inline-flex items-center gap-1.5">
             <DeviceStatusDot status={device?.status ?? null} />
-            {settingsDeviceStatusText(device, nowMs)}
+            {deviceText.status(device, nowMs)}
           </span>
         </p>
       </div>
@@ -698,12 +706,13 @@ function SearchResults({
   deviceLabel: string | null;
   onPick: (entry: SettingsSearchEntry) => void;
 }) {
+  const t = useTranslation(settingsMessages);
   if (results.length === 0) {
     return (
       <SettingsEmpty
         icon={<SearchIcon />}
-        title={`No settings match “${query}”`}
-        description="Try a shorter word, or look through the sections on the left."
+        title={t("search.noMatchTitle", { query })}
+        description={t("search.noMatchDescription")}
         className="settings-panel-enter py-20"
       />
     );
@@ -711,7 +720,7 @@ function SearchResults({
   return (
     <div className="flex flex-col gap-1">
       <p className="mb-2 px-0.5 text-xs text-muted-foreground">
-        {results.length === 1 ? "1 setting" : `${results.length} settings`}
+        {t("search.resultCount", { count: results.length })}
       </p>
       {results.map((entry, index) => (
         <button
@@ -749,14 +758,13 @@ function SharedRowsOnlyNotice({
   readonly label: string;
   readonly connected: boolean;
 }) {
+  const t = useTranslation(settingsMessages);
   return (
     <p
       className="-mt-3 mb-6 px-0.5 text-xs leading-relaxed text-muted-foreground"
       data-testid="settings-shared-rows-only"
     >
-      {connected
-        ? `Your access to ${label} does not allow changing its settings. Shared settings below change every device you can.`
-        : `${label} is offline. Shared settings below change every device you can reach, and ${label} when it reconnects. Its own settings show then.`}
+      {t(connected ? "notice.sharedRowsNoAccess" : "notice.sharedRowsOffline", { device: label })}
     </p>
   );
 }
@@ -782,14 +790,15 @@ function DeviceNotice({
   readonly status: SettingsNodeStatus | null;
   readonly machine: { readonly online: boolean; readonly canConnect: boolean } | null;
 }) {
+  const t = useTranslation(settingsMessages);
   const className =
     "mb-9 rounded-[min(var(--radius-xl),0.875rem)] border border-dashed border-border/80 py-12";
   if (label === null) {
     return (
       <SettingsEmpty
         icon={<MonitorIcon />}
-        title="Choose a device"
-        description="Pick a device above to see the settings it keeps."
+        title={t("notice.chooseDeviceTitle")}
+        description={t("notice.chooseDeviceDescription")}
         className={className}
       />
     );
@@ -798,17 +807,18 @@ function DeviceNotice({
     return (
       <SettingsEmpty
         icon={<DeviceIcon environmentId={environmentId} label={label} />}
-        title={
+        title={t(
           (machine && !machine.online) || status === "offline"
-            ? `${label} is offline`
+            ? "notice.deviceOffline"
             : machine?.canConnect || status === "connecting"
-              ? `Connecting to ${label}…`
-              : `${label} isn't connected`
-        }
+              ? "notice.deviceConnecting"
+              : "notice.deviceNotConnected",
+          { device: label },
+        )}
         description={
           machine && !machine.online
-            ? "Its settings will be available when it reconnects."
-            : `Connect to ${label} to manage its settings.`
+            ? t("notice.availableOnReconnect")
+            : t("notice.connectToManage", { device: label })
         }
         className={className}
       />
@@ -821,8 +831,8 @@ function DeviceNotice({
     return (
       <SettingsEmpty
         icon={<ShieldIcon />}
-        title="No settings you can change"
-        description={`Your access to ${label} does not allow changing its settings.`}
+        title={t("notice.noAccessTitle")}
+        description={t("notice.noAccessDescription", { device: label })}
         className={className}
       />
     );
@@ -843,6 +853,7 @@ export interface SettingsPageLocation {
 export function SettingsPage({
   location,
 }: { readonly location?: SettingsPageLocation | undefined } = {}) {
+  const t = useTranslation(settingsMessages);
   const leaveSettings = useLeaveSettings();
   const appSidebarCollapsed = useAppSidebarCollapsed();
   const storeSection = useSettingsDialogStore((s) => s.section);
@@ -1162,13 +1173,13 @@ export function SettingsPage({
   }, []);
 
   const searching = normalizedQuery.length > 0;
-  const definition = settingsSection(effectiveSection);
   const targetLabel = target?.nodeLabel ?? null;
   const targetChoice =
     devices.choices.find((choice) => choice.environmentId === targetEnvironmentId) ?? null;
   const targetStatus = targetChoice?.status ?? null;
   const devicePage = effectiveSection === "device" && target !== null;
-  const activeLabel = devicePage ? (targetLabel ?? definition.title) : definition.title;
+  const sectionTitle = t(`section.${effectiveSection}.title`);
+  const activeLabel = devicePage ? (targetLabel ?? sectionTitle) : sectionTitle;
 
   return (
     <SidebarInset
@@ -1200,7 +1211,7 @@ export function SettingsPage({
                   : "h-14",
               )}
             >
-              <h1 className="shrink-0 text-sm font-semibold tracking-tight">Settings</h1>
+              <h1 className="shrink-0 text-sm font-semibold tracking-tight">{t("page.title")}</h1>
               <div className="relative ml-auto w-full max-w-72 min-w-0 md:ml-6 md:max-w-80">
                 <SearchIcon
                   aria-hidden
@@ -1214,14 +1225,14 @@ export function SettingsPage({
                     setSearchTarget(null);
                     setSearchQuery(event.target.value);
                   }}
-                  placeholder="Search settings"
-                  aria-label="Search settings"
+                  placeholder={t("search.placeholder")}
+                  aria-label={t("search.placeholder")}
                   className="h-8 w-full rounded-lg border border-transparent bg-muted/60 pr-9 pl-8 text-[13px] outline-hidden transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground/70 hover:bg-muted focus-visible:border-ring focus-visible:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/20 [&::-webkit-search-cancel-button]:appearance-none"
                 />
                 {searchQuery ? (
                   <button
                     type="button"
-                    aria-label="Clear search"
+                    aria-label={t("search.clear")}
                     onClick={() => {
                       setSearchQuery("");
                       searchInputRef.current?.focus();
@@ -1243,7 +1254,7 @@ export function SettingsPage({
                       <Button
                         size="icon-sm"
                         variant="ghost"
-                        aria-label="Close settings"
+                        aria-label={t("page.close")}
                         className="text-muted-foreground hover:text-foreground"
                         onClick={leaveSettings}
                       >
@@ -1252,7 +1263,13 @@ export function SettingsPage({
                     }
                   />
                   <TooltipPopup side="bottom">
-                    Close <Kbd className="ml-1">Esc</Kbd>
+                    {t.rich("page.closeTooltip", {
+                      kbd: (chunks) => (
+                        <Kbd key="kbd" className="ml-1">
+                          {chunks}
+                        </Kbd>
+                      ),
+                    })}
                   </TooltipPopup>
                 </Tooltip>
               </div>
@@ -1313,16 +1330,16 @@ export function SettingsPage({
                         ) : (
                           <>
                             <h2 className="text-xl font-semibold tracking-[-0.015em] text-foreground">
-                              {definition.title}
+                              {t(`section.${effectiveSection}.title`)}
                             </h2>
                             <p
                               className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground"
                               data-testid="settings-destination-description"
                             >
-                              {definition.description}
+                              {t(`section.${effectiveSection}.description`)}
                               {settingsSectionAppOnly(effectiveSection) ? (
                                 <SettingsChip icon={<AppWindowIcon aria-hidden />}>
-                                  This app
+                                  {t("page.thisApp")}
                                 </SettingsChip>
                               ) : null}
                             </p>

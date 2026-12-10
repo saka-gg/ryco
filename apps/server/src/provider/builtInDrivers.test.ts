@@ -31,7 +31,16 @@ describe("BUILT_IN_DRIVERS", () => {
       cursor: AGENT_CONTROL_PROVIDER_SUPPORT.cursor,
       copilot: AGENT_CONTROL_PROVIDER_SUPPORT.copilot,
       opencode: AGENT_CONTROL_PROVIDER_SUPPORT.opencode,
+      pi: AGENT_CONTROL_PROVIDER_SUPPORT.pi,
     });
+  });
+
+  it("registers Pi, off by default and without Agent Control", () => {
+    const pi = BUILT_IN_DRIVERS.find((driver) => driver.driverKind === "pi");
+
+    expect(pi?.metadata.displayName).toBe("Pi");
+    expect(pi?.metadata.agentControl?.supported).toBe(false);
+    expect(pi?.defaultConfig()).toEqual({ enabled: false, binaryPath: "pi", customModels: [] });
   });
 
   it("hydrates the default Grok instance from legacy provider settings", () => {

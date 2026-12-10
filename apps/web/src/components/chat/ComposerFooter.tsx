@@ -386,6 +386,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   contextWindowRateLimits: ServerProvider["rateLimits"] | undefined;
   contextWindowRateLimitsCheckedAt?: string | undefined;
   contextWindowAccount?: ContextWindowAccount | undefined;
+  contextWindowEnvironmentId?: EnvironmentId | undefined;
   claudeCacheObservation?: ClaudeCacheObservation | null | undefined;
   compactNow?: ContextWindowCompactNow | undefined;
   isPreparingWorktree: boolean;
@@ -421,6 +422,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
         available={!props.isEnvironmentUnavailable}
         claudeCache={props.claudeCacheObservation}
         account={props.contextWindowAccount}
+        environmentId={props.contextWindowEnvironmentId}
         compactNow={props.compactNow}
       />
       <ComposerPrimaryActions
@@ -508,10 +510,14 @@ export interface ComposerFooterProps {
   providerExtraTraitsMenuContent: ReactNode;
   /** Chips for the options the tuning dial does not own (agent, variants). */
   providerTraitsChips: ReactNode;
+  /** The thread's Tools menu (Ryco's MCP servers and skills); not on the phone tier. */
+  toolsMenu?: ReactNode;
   /** Effort / fast mode / context dial docked in the model picker (desktop). */
   providerModelTuning: ReactNode;
   /** The model pill's readout of the same options. */
   providerModelTuningSummary: ModelTuningSummary | null;
+  /** The dictation control, beside the send button. */
+  dictationControl?: ReactNode;
   onInteractionModeChange: (mode: ProviderInteractionMode) => void;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
   onTokenModeChange: (mode: AgentTokenMode) => void;
@@ -522,6 +528,8 @@ export interface ComposerFooterProps {
   contextWindowRateLimitsCheckedAt?: string | undefined;
   /** The selected instance and its login, for the context popup's account details. */
   contextWindowAccount?: ContextWindowAccount | undefined;
+  /** The thread's node, whose machine load the context popup shows. */
+  contextWindowEnvironmentId?: EnvironmentId | undefined;
   claudeCacheObservation?: ClaudeCacheObservation | null | undefined;
   /** Compact now in the context meter, for a thread whose provider can compact on request. */
   compactNow?: ContextWindowCompactNow | undefined;
@@ -706,6 +714,8 @@ export const ComposerFooter = memo(function ComposerFooter(props: ComposerFooter
             />
           </>
         )}
+        {/* The frozen phone tier gets no new controls (see AGENTS.md). */}
+        {isPhoneTier ? null : props.toolsMenu}
       </div>
 
       {/* Right side: send / stop button */}
@@ -716,12 +726,16 @@ export const ComposerFooter = memo(function ComposerFooter(props: ComposerFooter
         }
         className="flex shrink-0 flex-nowrap items-start justify-end gap-2"
       >
+        {props.dictationControl ? (
+          <div className="flex min-h-7 items-center sm:min-h-6">{props.dictationControl}</div>
+        ) : null}
         <ComposerFooterPrimaryActions
           compact={props.isPrimaryActionsCompact}
           contextWindowUsage={props.contextWindowUsage}
           contextWindowRateLimits={props.contextWindowRateLimits}
           contextWindowRateLimitsCheckedAt={props.contextWindowRateLimitsCheckedAt}
           contextWindowAccount={props.contextWindowAccount}
+          contextWindowEnvironmentId={props.contextWindowEnvironmentId}
           claudeCacheObservation={props.claudeCacheObservation}
           compactNow={props.compactNow}
           pendingAction={props.pendingAction}

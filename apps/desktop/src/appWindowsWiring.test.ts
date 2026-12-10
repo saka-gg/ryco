@@ -65,7 +65,9 @@ describe("main.ts app window wiring", () => {
     const create = topLevelFunction("createWindow");
     expect(create).toContain('"will-navigate"');
     expect(create).toContain('"will-redirect"');
-    expect(create).toContain("isAppWindowNavigationAllowed(");
+    expect(create).toContain("isAppDocumentUrl(url)");
+    // The same rule decides which pages may use the microphone.
+    expect(topLevelFunction("isAppDocumentUrl")).toContain("isAppWindowNavigationAllowed(");
   });
 
   it("delivers a held menu action once an app window's shell reports usable", () => {

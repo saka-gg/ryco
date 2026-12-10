@@ -47,9 +47,14 @@ export const SERVER_SETTING_SHARING = {
   agentDevicesEnabled: "device-only",
   deviceOnboardingCompleted: "device-only",
   deviceHosts: "device-only",
+  // Opens this machine's loopback ports to clients: each node decides for itself.
+  previewPortForwarding: "device-only",
   autoResumeLimitedThreads: "shareable",
   snoozeLimitedThreads: "shareable",
+  handOffLimitedThreads: "shareable",
+  newThreadsAvoidLimitedAccounts: "shareable",
   promptSuggestions: "shareable",
+  threadTitleMaxWords: "shareable",
   storageRetention: "shareable",
   projectStorageRetention: "device-only",
   lifecycleSuggestions: "shareable",
@@ -63,6 +68,8 @@ export const SERVER_SETTING_SHARING = {
   projectWorktreeRoots: "device-only",
   worktreeBranchPrefix: "shareable",
   worktreeBranchChangeTypes: "shareable",
+  // On a node that cannot clone (not macOS) it changes nothing.
+  worktreeDependencyReuse: "shareable",
   defaultThreadEnvMode: "shareable",
   defaultAgentTokenMode: "shareable",
   addProjectBaseDirectory: "shareable",
@@ -85,6 +92,11 @@ export const SERVER_SETTING_SHARING = {
   observability: "device-only",
   // On/off and delegation limits.
   agentControl: "shareable",
+  // Commands this machine runs, addresses it calls and their secrets; the project map is keyed
+  // by node-local ids.
+  mcpServers: "device-only",
+  disabledSkills: "device-only",
+  projectAgentTools: "device-only",
   settingsSharing: "device-only",
 } as const satisfies Record<keyof ServerSettings, SettingSharingClass>;
 
@@ -140,6 +152,10 @@ export const SHAREABLE_SETTING_SINCE_VERSION = {
   usagePriceOverrides: 1,
   agentControl: 1,
   promptSuggestions: 2,
+  threadTitleMaxWords: 3,
+  worktreeDependencyReuse: 3,
+  handOffLimitedThreads: 3,
+  newThreadsAvoidLimitedAccounts: 3,
 } as const satisfies Record<ShareableServerSettingKey, number>;
 
 /** This build's sharing version: the highest version of any key it shares. */

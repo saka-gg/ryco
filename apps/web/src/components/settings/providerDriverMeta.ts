@@ -7,12 +7,14 @@ import {
   ACPRegistryIcon,
   ClaudeAI,
   CursorIcon,
+  DevinIcon,
   Gemini,
   GithubCopilotIcon,
   GrokIcon,
   type Icon,
   OpenAI,
   OpenCodeIcon,
+  PiAgentIcon,
 } from "../Icons";
 
 /**
@@ -30,6 +32,8 @@ const ICON_BY_DRIVER: Readonly<Record<string, Icon>> = {
   cursor: CursorIcon,
   grok: GrokIcon,
   antigravity: Gemini,
+  devin: DevinIcon,
+  pi: PiAgentIcon,
   opencode: OpenCodeIcon,
   acpRegistry: ACPRegistryIcon,
 };

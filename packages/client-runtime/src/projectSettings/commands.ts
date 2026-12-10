@@ -23,6 +23,10 @@ export interface ProjectMetaPatch {
   /** Null returns to auto-detecting the primary remote. */
   readonly preferredRemoteName?: string | null;
   readonly scripts?: ReadonlyArray<ProjectScript>;
+  /** Pin or unpin; only nodes with `capabilities.projectOrganization` apply it. */
+  readonly pinned?: boolean;
+  /** Archive or unarchive; only nodes with `capabilities.projectOrganization` apply it. */
+  readonly archived?: boolean;
 }
 
 /** One `project.meta.update` carrying only the fields given. */
@@ -45,6 +49,8 @@ export function buildProjectMetaUpdateCommand(input: {
       ? { preferredRemoteName: patch.preferredRemoteName }
       : {}),
     ...(patch.scripts !== undefined ? { scripts: [...patch.scripts] } : {}),
+    ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+    ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
   };
 }
 

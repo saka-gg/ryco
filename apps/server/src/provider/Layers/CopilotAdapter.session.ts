@@ -15,11 +15,13 @@ import {
 import {
   CopilotClient,
   type CopilotClientOptions,
+  type MCPServerConfig,
   type MessageOptions,
   type SessionConfig,
   type SessionEvent,
 } from "@github/copilot-sdk";
 import { Effect, Option, type Scope } from "effect";
+import { sessionDisabledSkills, sessionMcpServers } from "../../agentTools/providerSessionTools.ts";
 import { appendAttachmentPathLines } from "@ryco/shared/attachmentPrompt";
 import { getModelSelectionStringOptionValue } from "@ryco/shared/model";
 
@@ -66,6 +68,10 @@ import {
   redactAgentControlSecrets,
 } from "../../agentControl/ProviderInjection.ts";
 import { withThreadAttribution } from "../../localServers/threadAttributionEnv.ts";
+import {
+  MODEL_AGNOSTIC_INLINE_ATTACHMENT_BUDGET,
+  splitInlineAttachments,
+} from "../inlineAttachmentBudget.ts";
 
 type CopilotReasoningEffort = "low" | "medium" | "high" | "xhigh";
 
@@ -262,18 +268,42 @@ export const makeStartSession =
           stoppedRef,
           callbacks,
         );
-        return {
-          ...baseSessionConfig,
+        // Ryco's servers for this thread; its own (Agent Control, devices) win a name clash.
+        const threadServers: Record<string, MCPServerConfig> = Object.fromEntries(
+          sessionMcpServers(input.agentTools).map((server): [string, MCPServerConfig] => [
+            server.name,
+            server.type === "stdio"
+              ? {
+                  type: "stdio",
+                  command: server.command,
+                  args: [...server.args],
+                  env: { ...server.env },
+                }
+              : { type: "http", url: server.url, headers: { ...server.headers } },
+          ]),
+        );
+        const mcpServers: Record<string, MCPServerConfig> = {
+          ...threadServers,
+          ...baseSessionConfig.mcpServers,
           ...(deviceToolBinding
             ? {
-                mcpServers: {
-                  ...baseSessionConfig.mcpServers,
-                  ryco_device: {
-                    type: "http",
-                    url: deviceToolBinding.url,
-                    headers: { ...deviceToolBinding.headers },
-                  },
+                ryco_device: {
+                  type: "http",
+                  url: deviceToolBinding.url,
+                  headers: { ...deviceToolBinding.headers },
                 },
+              }
+            : {}),
+        };
+        const disabledSkills = sessionDisabledSkills(input.agentTools);
+        return {
+          ...baseSessionConfig,
+          ...(Object.keys(mcpServers).length > 0 ? { mcpServers } : {}),
+          ...(disabledSkills.length > 0
+            ? {
+                disabledSkills: [
+                  ...new Set([...(baseSessionConfig.disabledSkills ?? []), ...disabledSkills]),
+                ],
               }
             : {}),
         };
@@ -446,13 +476,15 @@ export const makeSendTurn =
         });
       }
       let attachmentTotalBytes = 0;
+      const { inline, notInline } = splitInlineAttachments(
+        (input.attachments ?? []).filter(isPersistableChatAttachment),
+        (attachment) => attachment.sizeBytes,
+        MODEL_AGNOSTIC_INLINE_ATTACHMENT_BUDGET,
+      );
       const attachments: MessageOptions["attachments"] = (yield* Effect.forEach(
-        input.attachments ?? [],
+        inline,
         (attachment) =>
           Effect.gen(function* () {
-            if (!isPersistableChatAttachment(attachment)) {
-              return null;
-            }
             const persisted = yield* Effect.promise(() =>
               readPersistedAttachment({
                 attachmentsDir: deps.serverConfig.attachmentsDir,
@@ -529,6 +561,7 @@ export const makeSendTurn =
             attachmentPathLines({
               attachmentsDir: deps.serverConfig.attachmentsDir,
               attachments: input.attachments,
+              notInlineIds: new Set(notInline.map((attachment) => attachment.id)),
             }),
           ) ?? "",
         ...(attachments.length > 0 ? { attachments } : {}),

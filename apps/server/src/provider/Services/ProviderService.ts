@@ -96,6 +96,12 @@ export interface ProviderSessionStartOptions {
    * start retains it instead of acquiring its own (no second realpath and admission query).
    */
   readonly heldPathLease?: HeldStoragePathUseLease;
+  /**
+   * A start nobody asked a turn of yet (the session prewarm). Checked under the thread's start
+   * lock: when the thread has a live runtime by then (a turn's start that took the lock first),
+   * the start fails instead of replacing it.
+   */
+  readonly speculative?: boolean;
 }
 
 export interface ProviderServiceShape {
@@ -315,6 +321,13 @@ export interface ProviderServiceShape {
    * send, steer), from the process clock. In memory only; cleared on stop.
    */
   readonly listRuntimeActivity?: () => Effect.Effect<ReadonlyArray<ProviderRuntimeActivity>>;
+
+  /**
+   * Drops `activity` from the map when it is still the thread's latest entry (same runtime and
+   * time), so an entry no turn liveness applies to stops costing the sweep a thread read. Any
+   * later send or runtime event records the thread again.
+   */
+  readonly forgetRuntimeActivity?: (activity: ProviderRuntimeActivity) => Effect.Effect<void>;
 
   /** Newest-first bounded metadata only; never includes payload/raw/session data. */
   readonly readRecentEventSummaries?: (input: {

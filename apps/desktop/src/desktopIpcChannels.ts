@@ -32,6 +32,7 @@ export const SET_THEME_CHANNEL = "desktop:set-theme";
 export const SET_WINDOW_MATERIAL_CHANNEL = "desktop:set-window-material";
 export const CONTEXT_MENU_CHANNEL = "desktop:context-menu";
 export const OPEN_EXTERNAL_CHANNEL = "desktop:open-external";
+export const OPEN_FOLDER_CHANNEL = "desktop:open-folder";
 
 // Updates.
 export const UPDATE_GET_STATE_CHANNEL = "desktop:update-get-state";
@@ -51,6 +52,12 @@ export const CLI_COMMAND_UNINSTALL_CHANNEL = "desktop:cli-command-uninstall";
 export const NIGHTLY_STATE_CHANNEL = "desktop:nightly-state";
 export const NIGHTLY_OPEN_CHANNEL = "desktop:nightly-open";
 export const NIGHTLY_SWITCH_BACK_CHANNEL = "desktop:nightly-switch-back";
+
+// Dictation with Apple Speech (`desktopSpeech.ts`).
+export const SPEECH_STATE_CHANNEL = "desktop:speech-state";
+export const SPEECH_TRANSCRIBE_CHANNEL = "desktop:speech-transcribe";
+export const SPEECH_CANCEL_CHANNEL = "desktop:speech-cancel";
+export const SPEECH_OPEN_MICROPHONE_SETTINGS_CHANNEL = "desktop:speech-open-microphone-settings";
 
 // App preferences kept by main.
 export const APP_ICON_GET_CHANNEL = "desktop:app-icon-get";
@@ -100,6 +107,18 @@ export const DESKTOP_BROWSER_IPC = {
   discover: "desktop:browser:discover",
   focusAddress: "desktop:browser:focus-address",
   changed: "desktop:browser:changed",
+} as const;
+
+/** Preview port forwards of other environments (`previewForward/ipc.ts`). */
+export const DESKTOP_PREVIEW_FORWARD_IPC = {
+  open: "desktop:preview-forward:open",
+  list: "desktop:preview-forward:list",
+  stopEnvironment: "desktop:preview-forward:stop-environment",
+  changed: "desktop:preview-forward:changed",
+  /** main → renderer: `{ requestId, environmentId, port }`, a fresh tunnel URL wanted. */
+  resolveRequest: "desktop:preview-forward:resolve-request",
+  /** renderer → main: `{ requestId, url }`, `url` null when there is none. */
+  resolveReply: "desktop:preview-forward:resolve-reply",
 } as const;
 
 /** Computer use and its beta (`computerUse/ipc.ts`, `computerUse/beta.ts`). */

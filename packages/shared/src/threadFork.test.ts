@@ -9,6 +9,8 @@ import {
   isInheritedItemId,
   originalItemId,
   readThreadForkedActivity,
+  threadFilesActivityId,
+  threadFilesArriving,
   threadForkedActivityId,
   threadHasConversation,
   threadIdOfForkedActivityId,
@@ -143,5 +145,24 @@ describe("threadHasConversation", () => {
     expect(
       threadHasConversation({ latestUserMessageAt: null, lineage: { relationship: "delegated" } }),
     ).toBe(false);
+  });
+});
+
+describe("threadFilesArriving", () => {
+  const arriving = { kind: "thread.files-arriving", payload: { machineLabel: "Laptop" } };
+  const arrived = { kind: "thread.files-arrived", payload: {} };
+
+  it("names the machine while a moved thread's files are on the way, and nothing once they came", () => {
+    expect(threadFilesArriving([])).toBeNull();
+    expect(threadFilesArriving([forked(), arriving])).toEqual({ machineLabel: "Laptop" });
+    expect(threadFilesArriving([forked(), arriving, arrived])).toBeNull();
+    expect(
+      threadFilesArriving([{ kind: "thread.files-arriving", payload: { machineLabel: "" } }]),
+    ).toEqual({ machineLabel: "another computer" });
+  });
+
+  it("records both under the thread's inherited history, which no revert removes", () => {
+    expect(isForkBaseItemId("moved", threadFilesActivityId("moved", "arriving"))).toBe(true);
+    expect(isForkBaseItemId("moved", threadFilesActivityId("moved", "arrived"))).toBe(true);
   });
 });

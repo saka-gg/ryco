@@ -14,6 +14,16 @@ import {
   LocalTaskChange,
 } from "./localTasks.ts";
 import { NotesCommand, NotesError, NotesListInput, NotesSnapshot } from "./notes.ts";
+import {
+  VoiceCancelUploadInput,
+  VoiceError,
+  VoiceStatus,
+  VoiceStatusInput,
+  VoiceTranscribeInput,
+  VoiceTranscribeResult,
+  VoiceUploadChunkInput,
+  VoiceUploadChunkResult,
+} from "./voice.ts";
 import { DailyRecapRequest, DailyRecapSnapshot, DailyRecapReadError } from "./dailyRecap.ts";
 import { EffectiveProjectPreferences } from "./settings.ts";
 import {
@@ -49,11 +59,18 @@ import {
   SessionImportError,
 } from "./sessionImport.ts";
 import {
+  ThreadForkCarriedArriveRequest,
+  ThreadForkCarriedArriveResult,
   ThreadForkCarriedRequest,
   ThreadForkError,
   ThreadForkInput,
   ThreadForkResult,
 } from "./threadFork.ts";
+import {
+  ThreadTitleRegenerateInput,
+  ThreadTitleRegenerateResult,
+  ThreadTitleRegenerationError,
+} from "./threadTitleRegeneration.ts";
 import {
   ThreadLocalServerList,
   ThreadLocalServersError,
@@ -67,6 +84,11 @@ import {
   SecretRequestAnswerResult,
   SecretRequestError,
 } from "./secretRequest.ts";
+import {
+  SecretReferencesCheckInput,
+  SecretReferencesCheckResult,
+  SecretReferencesError,
+} from "./secretReference.ts";
 import {
   UserActionAnswerInput,
   UserActionAnswerResult,
@@ -108,6 +130,8 @@ import {
   ProviderProjectCommandsInput,
   ProviderSessionPrewarmInput,
   ProviderSessionPrewarmResult,
+  ProviderSessionPrewarmReleaseInput,
+  ProviderSessionPrewarmReleaseResult,
 } from "./provider.ts";
 import {
   AcpRegistrySearchInput,
@@ -167,6 +191,7 @@ import {
 } from "./push.ts";
 import {
   DiagnosticsError,
+  DiagnosticsHostResources,
   DiagnosticsSnapshot,
   DiagnosticsSignalProcessInput,
   DiagnosticsSignalProcessResult,
@@ -392,6 +417,7 @@ import {
   NodeUpdateState,
 } from "./nodeUpdate.ts";
 import { ServerSettings, ServerSettingsError, ServerSettingsPatch } from "./settings.ts";
+import { AgentToolsList, AgentToolsListError, AgentToolsListInput } from "./agentTools.ts";
 import {
   SourceControlGetChangeRequestFilesViewedInput,
   SourceControlChangeRequestFilesViewed,
@@ -478,6 +504,17 @@ import {
   WorkItemTransitionInput,
   WorkItemUpdateInput,
 } from "./workItems.ts";
+import {
+  IssueDetail,
+  IssuesAddCommentInput,
+  IssuesGetInput,
+  IssuesListInput,
+  IssuesListResult,
+  IssueTrackerError,
+  LinearConnectionError,
+  LinearConnectionSummary,
+  LinearSaveApiKeyInput,
+} from "./issueTracker.ts";
 import {
   CreateWorktreeIntent,
   DismissWorktreePullRequestInput,
@@ -582,9 +619,12 @@ export const WS_METHODS = {
   threadsSetManualPosition: "threads.setManualPosition",
   threadsFork: "threads.fork",
   threadsForkCarried: "threads.forkCarried",
+  threadsRegenerateTitle: "threads.regenerateTitle",
+  threadsForkCarriedArrive: "threads.forkCarriedArrive",
   threadsSubscribeLocalServers: "threads.subscribeLocalServers",
   threadsStopLocalServer: "threads.stopLocalServer",
   secretsAnswerRequest: "secrets.answerRequest",
+  secretsCheckReferences: "secrets.checkReferences",
   userActionsAnswerRequest: "userActions.answerRequest",
   worktreesSetManualPosition: "worktrees.setManualPosition",
   projectsInitializeGit: "projects.initializeGit",
@@ -637,7 +677,9 @@ export const WS_METHODS = {
   providerSignInStart: "provider.signIn.start",
   providerSignInRespond: "provider.signIn.respond",
   providerPrewarmSession: "provider.prewarmSession",
+  providerReleasePrewarmedSession: "provider.releasePrewarmedSession",
   providerReadProjectCommands: "provider.readProjectCommands",
+  toolsList: "tools.list",
   serverUpdateProvider: "server.updateProvider",
   serverNoteClientInteraction: "server.noteClientInteraction",
   serverSetConnectionVisibility: "server.setConnectionVisibility",
@@ -654,6 +696,7 @@ export const WS_METHODS = {
   serverCheckOpinionatedPlugins: "server.checkOpinionatedPlugins",
   serverInstallOpinionatedPlugin: "server.installOpinionatedPlugin",
   serverGetDiagnosticsSnapshot: "server.getDiagnosticsSnapshot",
+  serverGetHostResources: "server.getHostResources",
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverSignalDiagnosticProcess: "server.signalDiagnosticProcess",
@@ -715,6 +758,12 @@ export const WS_METHODS = {
   textGenerationCancelSideQuestion: "textGeneration.cancelSideQuestion",
   textGenerationGenerateBranchName: "textGeneration.generateBranchName",
 
+  // Voice methods (dictation through a cloud transcription service)
+  voiceGetStatus: "voice.getStatus",
+  voiceUploadChunk: "voice.uploadChunk",
+  voiceTranscribe: "voice.transcribe",
+  voiceCancelUpload: "voice.cancelUpload",
+
   // Atlassian connection methods
   atlassianListConnections: "atlassian.listConnections",
   atlassianStartOAuth: "atlassian.startOAuth",
@@ -736,6 +785,14 @@ export const WS_METHODS = {
   workItemsUpdate: "workItems.update",
   workItemsListTransitions: "workItems.listTransitions",
   workItemsTransition: "workItems.transition",
+
+  // Issue tracker methods (every tracker a project has, as one list)
+  issuesList: "issues.list",
+  issuesGet: "issues.get",
+  issuesAddComment: "issues.addComment",
+  linearGetConnection: "linear.getConnection",
+  linearSaveApiKey: "linear.saveApiKey",
+  linearRemoveApiKey: "linear.removeApiKey",
 
   // Streaming subscriptions
   subscribeVcsStatus: "subscribeVcsStatus",
@@ -1121,10 +1178,26 @@ export const WsProviderPrewarmSessionRpc = Rpc.make(WS_METHODS.providerPrewarmSe
   error: AuthRpcError,
 });
 
+export const WsProviderReleasePrewarmedSessionRpc = Rpc.make(
+  WS_METHODS.providerReleasePrewarmedSession,
+  {
+    payload: ProviderSessionPrewarmReleaseInput,
+    success: ProviderSessionPrewarmReleaseResult,
+    error: AuthRpcError,
+  },
+);
+
 export const WsProviderReadProjectCommandsRpc = Rpc.make(WS_METHODS.providerReadProjectCommands, {
   payload: ProviderProjectCommandsInput,
   success: ProviderProjectCommands,
   error: AuthRpcError,
+});
+
+/** Ryco's own MCP servers and skills, and what a thread (or a new one in a project) gets. */
+export const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
+  payload: AgentToolsListInput,
+  success: AgentToolsList,
+  error: Schema.Union([AgentToolsListError, ServerSettingsError, AuthRpcError]),
 });
 
 export const WsServerRefreshProvidersRpc = Rpc.make(WS_METHODS.serverRefreshProviders, {
@@ -1236,6 +1309,13 @@ export const WsServerGetDiagnosticsSnapshotRpc = Rpc.make(WS_METHODS.serverGetDi
   payload: Schema.Struct({}),
   success: DiagnosticsSnapshot,
   error: Schema.Union([DiagnosticsError, AuthRpcError]),
+});
+
+/** A cheap sample of the node's machine (CPU, memory, disk) with pressure levels. */
+export const WsServerGetHostResourcesRpc = Rpc.make(WS_METHODS.serverGetHostResources, {
+  payload: Schema.Struct({}),
+  success: DiagnosticsHostResources,
+  error: AuthRpcError,
 });
 
 export const WsServerGetResourceTelemetryHistoryRpc = Rpc.make(
@@ -1735,6 +1815,27 @@ export const WsTextGenerationAskSideQuestionRpc = Rpc.make(
     error: Schema.Union([AuthRpcError, TextGenerationError]),
   },
 );
+export const WsVoiceGetStatusRpc = Rpc.make(WS_METHODS.voiceGetStatus, {
+  payload: VoiceStatusInput,
+  success: VoiceStatus,
+  error: Schema.Union([AuthRpcError, VoiceError]),
+});
+export const WsVoiceUploadChunkRpc = Rpc.make(WS_METHODS.voiceUploadChunk, {
+  payload: VoiceUploadChunkInput,
+  success: VoiceUploadChunkResult,
+  error: Schema.Union([AuthRpcError, VoiceError]),
+});
+export const WsVoiceTranscribeRpc = Rpc.make(WS_METHODS.voiceTranscribe, {
+  payload: VoiceTranscribeInput,
+  success: VoiceTranscribeResult,
+  error: Schema.Union([AuthRpcError, VoiceError]),
+});
+export const WsVoiceCancelUploadRpc = Rpc.make(WS_METHODS.voiceCancelUpload, {
+  payload: VoiceCancelUploadInput,
+  success: Schema.Struct({}),
+  error: Schema.Union([AuthRpcError, VoiceError]),
+});
+
 export const WsTextGenerationCancelSideQuestionRpc = Rpc.make(
   WS_METHODS.textGenerationCancelSideQuestion,
   {
@@ -1817,6 +1918,42 @@ export const WsAtlassianSaveManualJiraTokenRpc = Rpc.make(WS_METHODS.atlassianSa
   payload: AtlassianSaveManualJiraTokenInput,
   success: AtlassianConnectionSummary,
   error: Schema.Union([AtlassianConnectionError, AuthRpcError]),
+});
+
+export const WsIssuesListRpc = Rpc.make(WS_METHODS.issuesList, {
+  payload: IssuesListInput,
+  success: IssuesListResult,
+  error: Schema.Union([IssueTrackerError, AuthRpcError]),
+});
+
+export const WsIssuesGetRpc = Rpc.make(WS_METHODS.issuesGet, {
+  payload: IssuesGetInput,
+  success: IssueDetail,
+  error: Schema.Union([IssueTrackerError, AuthRpcError]),
+});
+
+export const WsIssuesAddCommentRpc = Rpc.make(WS_METHODS.issuesAddComment, {
+  payload: IssuesAddCommentInput,
+  success: IssueDetail,
+  error: Schema.Union([IssueTrackerError, AuthRpcError]),
+});
+
+export const WsLinearGetConnectionRpc = Rpc.make(WS_METHODS.linearGetConnection, {
+  payload: Schema.Struct({}),
+  success: LinearConnectionSummary,
+  error: Schema.Union([LinearConnectionError, AuthRpcError]),
+});
+
+export const WsLinearSaveApiKeyRpc = Rpc.make(WS_METHODS.linearSaveApiKey, {
+  payload: LinearSaveApiKeyInput,
+  success: LinearConnectionSummary,
+  error: Schema.Union([LinearConnectionError, AuthRpcError]),
+});
+
+export const WsLinearRemoveApiKeyRpc = Rpc.make(WS_METHODS.linearRemoveApiKey, {
+  payload: Schema.Struct({}),
+  success: LinearConnectionSummary,
+  error: Schema.Union([LinearConnectionError, AuthRpcError]),
 });
 
 export const WsWorkItemsListRpc = Rpc.make(WS_METHODS.workItemsList, {
@@ -2230,6 +2367,13 @@ export const WsThreadsForkRpc = Rpc.make(WS_METHODS.threadsFork, {
   error: Schema.Union([ThreadForkError, AuthRpcError]),
 });
 
+/** A new title from the thread's conversation. Only on nodes that advertise `threadTitleRegeneration`. */
+export const WsThreadsRegenerateTitleRpc = Rpc.make(WS_METHODS.threadsRegenerateTitle, {
+  payload: ThreadTitleRegenerateInput,
+  success: ThreadTitleRegenerateResult,
+  error: Schema.Union([ThreadTitleRegenerationError, AuthRpcError]),
+});
+
 /**
  * Creates a fork on this node from a conversation the client carried from another node. Only on
  * nodes that advertise `threadForkCarried`; see `ThreadForkCarriedRequest`.
@@ -2237,6 +2381,17 @@ export const WsThreadsForkRpc = Rpc.make(WS_METHODS.threadsFork, {
 export const WsThreadsForkCarriedRpc = Rpc.make(WS_METHODS.threadsForkCarried, {
   payload: ThreadForkCarriedRequest,
   success: ThreadForkResult,
+  error: Schema.Union([ThreadForkError, AuthRpcError]),
+});
+
+/**
+ * Brings the files of a thread moved here with an `arriving` start and moves it into its new
+ * worktree. Only on nodes that advertise `threadForkCarriedArriving`; see
+ * `ThreadForkCarriedArriveRequest`.
+ */
+export const WsThreadsForkCarriedArriveRpc = Rpc.make(WS_METHODS.threadsForkCarriedArrive, {
+  payload: ThreadForkCarriedArriveRequest,
+  success: ThreadForkCarriedArriveResult,
   error: Schema.Union([ThreadForkError, AuthRpcError]),
 });
 
@@ -2263,6 +2418,16 @@ export const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerReques
   payload: SecretRequestAnswerInput,
   success: SecretRequestAnswerResult,
   error: Schema.Union([SecretRequestError, AuthRpcError]),
+});
+
+/**
+ * Whether secret references in settings resolve on the node now (owner only, on nodes that
+ * advertise `secretReferences`). Answers each reference's provider and state, never a value.
+ */
+export const WsSecretsCheckReferencesRpc = Rpc.make(WS_METHODS.secretsCheckReferences, {
+  payload: SecretReferencesCheckInput,
+  success: SecretReferencesCheckResult,
+  error: Schema.Union([SecretReferencesError, AuthRpcError]),
 });
 
 /**
@@ -2859,7 +3024,9 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsProviderSignInStartRpc
   | typeof WsProviderSignInRespondRpc
   | typeof WsProviderPrewarmSessionRpc
+  | typeof WsProviderReleasePrewarmedSessionRpc
   | typeof WsProviderReadProjectCommandsRpc
+  | typeof WsToolsListRpc
   | typeof WsServerUpdateProviderRpc
   | typeof WsServerNoteClientInteractionRpc
   | typeof WsServerSetConnectionVisibilityRpc
@@ -2872,6 +3039,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsServerGetSettingsRpc
   | typeof WsServerUpdateSettingsRpc
   | typeof WsServerGetDiagnosticsSnapshotRpc
+  | typeof WsServerGetHostResourcesRpc
   | typeof WsServerSignalDiagnosticProcessRpc
   | typeof WsServerGetResourceTelemetryHistoryRpc
   | typeof WsServerRetryResourceTelemetryRpc
@@ -2926,6 +3094,10 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsSourceControlSetPullRequestWatchRpc
   | typeof WsTextGenerationAskSideQuestionRpc
   | typeof WsTextGenerationCancelSideQuestionRpc
+  | typeof WsVoiceGetStatusRpc
+  | typeof WsVoiceUploadChunkRpc
+  | typeof WsVoiceTranscribeRpc
+  | typeof WsVoiceCancelUploadRpc
   | typeof WsTextGenerationGenerateIssueContentRpc
   | typeof WsTextGenerationGenerateBranchNameRpc
   | typeof WsAtlassianListConnectionsRpc
@@ -2946,6 +3118,12 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsWorkItemsUpdateRpc
   | typeof WsWorkItemsListTransitionsRpc
   | typeof WsWorkItemsTransitionRpc
+  | typeof WsIssuesListRpc
+  | typeof WsIssuesGetRpc
+  | typeof WsIssuesAddCommentRpc
+  | typeof WsLinearGetConnectionRpc
+  | typeof WsLinearSaveApiKeyRpc
+  | typeof WsLinearRemoveApiKeyRpc
   | typeof WsProjectsListEntriesRpc
   | typeof WsProjectsSearchEntriesRpc
   | typeof WsProjectsSearchContentRpc
@@ -2988,10 +3166,13 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsLifecycleSummarizeChangesRpc
   | typeof WsThreadsSetManualBucketRpc
   | typeof WsThreadsForkRpc
+  | typeof WsThreadsRegenerateTitleRpc
   | typeof WsThreadsForkCarriedRpc
+  | typeof WsThreadsForkCarriedArriveRpc
   | typeof WsThreadsSubscribeLocalServersRpc
   | typeof WsThreadsStopLocalServerRpc
   | typeof WsSecretsAnswerRequestRpc
+  | typeof WsSecretsCheckReferencesRpc
   | typeof WsUserActionsAnswerRequestRpc
   | typeof WsThreadsSetManualPositionRpc
   | typeof WsSearchThreadMessagesRpc
@@ -3109,7 +3290,9 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsProviderSignInStartRpc,
   WsProviderSignInRespondRpc,
   WsProviderPrewarmSessionRpc,
+  WsProviderReleasePrewarmedSessionRpc,
   WsProviderReadProjectCommandsRpc,
+  WsToolsListRpc,
   WsServerUpdateProviderRpc,
   WsServerNoteClientInteractionRpc,
   WsServerSetConnectionVisibilityRpc,
@@ -3122,6 +3305,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsServerGetSettingsRpc,
   WsServerUpdateSettingsRpc,
   WsServerGetDiagnosticsSnapshotRpc,
+  WsServerGetHostResourcesRpc,
   WsServerSignalDiagnosticProcessRpc,
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,
@@ -3176,6 +3360,10 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsSourceControlSetPullRequestWatchRpc,
   WsTextGenerationAskSideQuestionRpc,
   WsTextGenerationCancelSideQuestionRpc,
+  WsVoiceGetStatusRpc,
+  WsVoiceUploadChunkRpc,
+  WsVoiceTranscribeRpc,
+  WsVoiceCancelUploadRpc,
   WsTextGenerationGenerateIssueContentRpc,
   WsTextGenerationGenerateBranchNameRpc,
   WsAtlassianListConnectionsRpc,
@@ -3196,6 +3384,12 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsWorkItemsUpdateRpc,
   WsWorkItemsListTransitionsRpc,
   WsWorkItemsTransitionRpc,
+  WsIssuesListRpc,
+  WsIssuesGetRpc,
+  WsIssuesAddCommentRpc,
+  WsLinearGetConnectionRpc,
+  WsLinearSaveApiKeyRpc,
+  WsLinearRemoveApiKeyRpc,
   WsProjectsListEntriesRpc,
   WsProjectsSearchEntriesRpc,
   WsProjectsSearchContentRpc,
@@ -3238,10 +3432,13 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsLifecycleSummarizeChangesRpc,
   WsThreadsSetManualBucketRpc,
   WsThreadsForkRpc,
+  WsThreadsRegenerateTitleRpc,
   WsThreadsForkCarriedRpc,
+  WsThreadsForkCarriedArriveRpc,
   WsThreadsSubscribeLocalServersRpc,
   WsThreadsStopLocalServerRpc,
   WsSecretsAnswerRequestRpc,
+  WsSecretsCheckReferencesRpc,
   WsUserActionsAnswerRequestRpc,
   WsThreadsSetManualPositionRpc,
   WsSearchThreadMessagesRpc,

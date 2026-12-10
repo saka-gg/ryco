@@ -15,7 +15,9 @@ import {
   NODE_BROWSER_FRAME_WS_PATH,
 } from "@ryco/shared/nodeBrowserFrame";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { PREVIEW_TUNNEL_REFUSAL_HEADER, PREVIEW_TUNNEL_WS_PATH } from "@ryco/shared/previewTunnel";
 import * as NodeHttp from "node:http";
+import type { AddressInfo } from "node:net";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 
 import {
@@ -919,6 +921,8 @@ const buildAppUnderTest = (options?: {
       Layer.provide(
         Layer.mock(TerminalManager)({
           listDiagnostics: Effect.succeed([]),
+          // Local server subscriptions follow the thread's terminals for activity.
+          subscribe: () => Effect.succeed(() => undefined),
           ...options?.layers?.terminalManager,
         }),
       ),
@@ -2428,6 +2432,221 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
       );
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
+
+  {
+    // Preview tunnel. A dev server on the node's loopback: plain HTTP, and an upgrade that echoes.
+    const startDevServer = Effect.acquireRelease(
+      Effect.promise(
+        () =>
+          new Promise<NodeHttp.Server>((resolve) => {
+            const server = NodeHttp.createServer((request, response) => {
+              response.writeHead(200, { "content-type": "text/plain" });
+              response.end(`dev page for ${request.headers.host ?? "?"}`);
+            });
+            server.on("upgrade", (_request, socket) => {
+              // Upgraded sockets are half-open by default: end ours when the tunnel ends its side.
+              socket.on("end", () => socket.end());
+              socket.write(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+              );
+              socket.on("data", (chunk) => socket.write(chunk));
+            });
+            server.listen(0, "127.0.0.1", () => resolve(server));
+          }),
+      ),
+      (server) =>
+        Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              server.close(() => resolve());
+              server.closeAllConnections();
+            }),
+        ),
+    );
+    const devServerPort = (server: NodeHttp.Server) => (server.address() as AddressInfo).port;
+
+    type TunnelOpen =
+      | { readonly kind: "open"; readonly socket: InstanceType<typeof NodeSocket.NodeWS.WebSocket> }
+      | { readonly kind: "refused"; readonly status: number; readonly refusal: string | null };
+
+    const openTunnel = (url: string) =>
+      Effect.promise(
+        () =>
+          new Promise<TunnelOpen>((resolve) => {
+            const socket = new NodeSocket.NodeWS.WebSocket(url);
+            socket.binaryType = "nodebuffer";
+            socket.once("open", () => resolve({ kind: "open", socket }));
+            socket.once("unexpected-response", (_request, response) => {
+              const refusal = response.headers[PREVIEW_TUNNEL_REFUSAL_HEADER];
+              resolve({
+                kind: "refused",
+                status: response.statusCode ?? 0,
+                refusal: typeof refusal === "string" ? refusal : null,
+              });
+              response.resume();
+            });
+            socket.once("error", () => undefined);
+          }),
+      );
+
+    /** Sends `request` through the tunnel and reads until `until` shows up in what comes back. */
+    const exchange = (
+      socket: InstanceType<typeof NodeSocket.NodeWS.WebSocket>,
+      request: string,
+      until: string,
+    ) =>
+      Effect.promise(
+        () =>
+          new Promise<string>((resolve, reject) => {
+            let received = "";
+            const onMessage = (data: Buffer) => {
+              received += data.toString("utf8");
+              if (received.includes(until)) {
+                socket.off("message", onMessage);
+                resolve(received);
+              }
+            };
+            socket.on("message", onMessage);
+            socket.once("close", () => reject(new Error(`closed after: ${received}`)));
+            socket.send(Buffer.from(request, "utf8"));
+          }),
+      );
+
+    const tunnelUrl = (cookie: string, params: Record<string, string>) =>
+      Effect.gen(function* () {
+        const url = new URL(yield* getWsServerUrlForCookie(cookie));
+        url.pathname = PREVIEW_TUNNEL_WS_PATH;
+        for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+        return url.toString();
+      });
+
+    it.effect("carries HTTP and upgraded connections to a loopback port", () =>
+      Effect.gen(function* () {
+        const devServer = yield* startDevServer;
+        yield* buildAppUnderTest({ config: { host: "0.0.0.0" } });
+        const ownerCookie = yield* getAuthenticatedSessionCookieHeader();
+        const port = String(devServerPort(devServer));
+
+        const page = yield* openTunnel(yield* tunnelUrl(ownerCookie, { port }));
+        assert.equal(page.kind, "open");
+        if (page.kind !== "open") return;
+        const response = yield* exchange(
+          page.socket,
+          `GET / HTTP/1.1\r\nHost: localhost:${port}\r\nConnection: close\r\n\r\n`,
+          "dev page for",
+        );
+        assert.include(response, "HTTP/1.1 200 OK");
+        // The Host header is the one the page sent, untouched.
+        assert.include(response, `dev page for localhost:${port}`);
+        page.socket.close();
+
+        const hmr = yield* openTunnel(yield* tunnelUrl(ownerCookie, { port }));
+        assert.equal(hmr.kind, "open");
+        if (hmr.kind !== "open") return;
+        const upgraded = yield* exchange(
+          hmr.socket,
+          `GET /hmr HTTP/1.1\r\nHost: localhost:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n`,
+          "\r\n\r\n",
+        );
+        assert.include(upgraded, "101 Switching Protocols");
+        assert.equal(
+          yield* exchange(hmr.socket, "ping-from-page", "ping-from-page"),
+          "ping-from-page",
+        );
+        hmr.socket.close();
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("refuses viewers, hosts, the node's own port and closed ports", () =>
+      Effect.gen(function* () {
+        const devServer = yield* startDevServer;
+        yield* buildAppUnderTest({ config: { host: "0.0.0.0" } });
+        const ownerCookie = yield* getAuthenticatedSessionCookieHeader();
+        const pairingResponse = yield* HttpClient.post("/api/auth/pairing-token", {
+          headers: { cookie: ownerCookie },
+        });
+        const pairingBody = (yield* pairingResponse.json) as { readonly credential: string };
+        const viewerCookie = yield* getAuthenticatedSessionCookieHeader(pairingBody.credential);
+        const port = String(devServerPort(devServer));
+        const ownPort = new URL(yield* getWsServerUrl("", { authenticated: false })).port;
+
+        assert.deepEqual(yield* openTunnel(yield* tunnelUrl(viewerCookie, { port })), {
+          kind: "refused",
+          status: 403,
+          refusal: "forbidden",
+        });
+        // The node picks the address; a client that names one is refused, never obeyed.
+        assert.deepEqual(
+          yield* openTunnel(yield* tunnelUrl(ownerCookie, { port, host: "example.com" })),
+          { kind: "refused", status: 400, refusal: "invalid-request" },
+        );
+        assert.deepEqual(yield* openTunnel(yield* tunnelUrl(ownerCookie, { port: "0" })), {
+          kind: "refused",
+          status: 400,
+          refusal: "invalid-request",
+        });
+        assert.deepEqual(yield* openTunnel(yield* tunnelUrl(ownerCookie, { port: ownPort })), {
+          kind: "refused",
+          status: 403,
+          refusal: "forbidden-port",
+        });
+        // Without a token the upgrade is not authenticated at all.
+        const anonymous = new URL(yield* tunnelUrl(ownerCookie, { port }));
+        anonymous.searchParams.delete("wsToken");
+        const anonymousOpen = yield* openTunnel(anonymous.toString());
+        assert.equal(anonymousOpen.kind, "refused");
+        if (anonymousOpen.kind === "refused") assert.equal(anonymousOpen.status, 401);
+
+        // A port nothing listens on: the dev server stopped.
+        yield* Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              devServer.closeAllConnections();
+              devServer.close(() => resolve());
+            }),
+        );
+        assert.deepEqual(yield* openTunnel(yield* tunnelUrl(ownerCookie, { port })), {
+          kind: "refused",
+          status: 502,
+          refusal: "not-listening",
+        });
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("refuses while off, and closes open tunnels when turned off", () =>
+      Effect.gen(function* () {
+        const devServer = yield* startDevServer;
+        const current = yield* Ref.make(DEFAULT_SERVER_SETTINGS);
+        const changes = yield* PubSub.unbounded<typeof DEFAULT_SERVER_SETTINGS>();
+        yield* buildAppUnderTest({
+          config: { host: "0.0.0.0" },
+          layers: {
+            serverSettings: {
+              getSettings: Ref.get(current),
+              streamChanges: Stream.fromPubSub(changes),
+            },
+          },
+        });
+        const ownerCookie = yield* getAuthenticatedSessionCookieHeader();
+        const port = String(devServerPort(devServer));
+
+        const open = yield* openTunnel(yield* tunnelUrl(ownerCookie, { port }));
+        assert.equal(open.kind, "open");
+        if (open.kind !== "open") return;
+        const closed = new Promise<void>((resolve) => open.socket.once("close", () => resolve()));
+        const off = { ...DEFAULT_SERVER_SETTINGS, previewPortForwarding: false };
+        yield* Ref.set(current, off);
+        yield* PubSub.publish(changes, off);
+        yield* Effect.promise(() => closed);
+
+        assert.deepEqual(yield* openTunnel(yield* tunnelUrl(ownerCookie, { port })), {
+          kind: "refused",
+          status: 403,
+          refusal: "disabled",
+        });
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+  }
 
   it.effect("revokes an individual paired client session", () =>
     Effect.gen(function* () {
