@@ -239,8 +239,10 @@ describe("ProviderInstanceRegistryLive — secret references", () => {
       onePassword.state.hold = true;
       const resolver = yield* makeSecretResolver({ providers: [onePassword.provider] });
       const { registry, mutator, secrets, scope } = yield* startRegistry(runtime, resolver);
-      const { with_reference: _removed, ...rest } = configMap();
-      yield* mutator.reconcile(rest as ProviderInstanceConfigMap);
+      const rest = Object.fromEntries(
+        Object.entries(configMap()).filter(([id]) => id !== WITH_REFERENCE),
+      ) as ProviderInstanceConfigMap;
+      yield* mutator.reconcile(rest);
       // Nothing is waited for any more, and nothing is published for the removed instance.
       yield* secrets.awaitResolution(WITH_REFERENCE);
       expect(yield* registry.listUnavailable).toEqual([]);

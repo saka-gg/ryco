@@ -1,4 +1,5 @@
 import type {
+  SecretVariableResolution,
   SourceControlProviderAuth,
   SourceControlProviderDiscoveryItem,
   SourceControlProviderInfo,
@@ -6,6 +7,7 @@ import type {
 } from "@ryco/contracts";
 import { Effect, Option } from "effect";
 
+import { secretVariableResolutionMessage } from "../secrets/secretSettingValue.ts";
 import type * as SourceControlProvider from "./SourceControlProvider.ts";
 import type * as VcsProcess from "../vcs/VcsProcess.ts";
 
@@ -41,7 +43,27 @@ export type SourceControlCliDiscoverySpec = SourceControlDiscoverySpecBase & {
 export type SourceControlApiDiscoverySpec = SourceControlDiscoverySpecBase & {
   readonly type: "api";
   readonly probeAuth: Effect.Effect<SourceControlProviderAuth, never>;
+  /** The node environment's secret references this provider waits for or could not read. */
+  readonly secretReferences?: Effect.Effect<ReadonlyArray<SecretVariableResolution>>;
 };
+
+/**
+ * The auth a forge reports while a node-environment secret reference it needs is being read
+ * (`unknown`) or did not resolve (`unauthenticated`); `null` when none is.
+ */
+export function secretReferenceAuth(
+  resolutions: ReadonlyArray<SecretVariableResolution | null>,
+  host: string,
+): SourceControlProviderAuth | null {
+  const waiting = resolutions.filter((resolution) => resolution !== null);
+  const shown = waiting.find((resolution) => resolution.state === "failed") ?? waiting[0];
+  if (shown === undefined) return null;
+  return providerAuth({
+    status: shown.state === "failed" ? "unauthenticated" : "unknown",
+    host,
+    detail: secretVariableResolutionMessage(shown),
+  });
+}
 
 export type SourceControlProviderDiscoverySpec =
   | SourceControlCliDiscoverySpec
@@ -196,20 +218,22 @@ export function probeSourceControlProvider(input: {
   readonly cwd: string;
 }): Effect.Effect<SourceControlProviderDiscoveryItem> {
   if (input.spec.type === "api") {
-    return input.spec.probeAuth.pipe(
-      Effect.map(
-        (auth) =>
-          ({
-            kind: input.spec.kind,
-            label: input.spec.label,
-            status: "available" as const,
-            version: Option.none<string>(),
-            installHint: input.spec.installHint,
-            detail: Option.none<string>(),
-            auth,
-          }) satisfies SourceControlProviderDiscoveryItem,
-      ),
-    );
+    const spec = input.spec;
+    return Effect.gen(function* () {
+      const auth = yield* spec.probeAuth;
+      // After the probe, which may have read them.
+      const secretReferences = spec.secretReferences ? yield* spec.secretReferences : [];
+      return {
+        kind: spec.kind,
+        label: spec.label,
+        status: "available" as const,
+        version: Option.none<string>(),
+        installHint: spec.installHint,
+        detail: Option.none<string>(),
+        auth,
+        ...(secretReferences.length > 0 ? { secretReferences } : {}),
+      } satisfies SourceControlProviderDiscoveryItem;
+    });
   }
 
   const spec = input.spec;

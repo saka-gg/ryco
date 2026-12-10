@@ -200,7 +200,7 @@ export const azureDevOpsDiscovery = {
 } satisfies SourceControlProviderDiscovery.SourceControlCliDiscoverySpec;
 
 export function makeBitbucketDiscovery(
-  bitbucket: Pick<BitbucketApi.BitbucketApiShape, "probeAuth">,
+  bitbucket: Pick<BitbucketApi.BitbucketApiShape, "probeAuth" | "secretReferenceStatus">,
 ): SourceControlProviderDiscovery.SourceControlApiDiscoverySpec {
   return {
     type: "api",
@@ -209,11 +209,14 @@ export function makeBitbucketDiscovery(
     installHint:
       "Save a Bitbucket app password in Settings -> Source Control -> Atlassian, or set RYCO_BITBUCKET_EMAIL and RYCO_BITBUCKET_API_TOKEN on the server.",
     probeAuth: bitbucket.probeAuth,
+    ...(bitbucket.secretReferenceStatus
+      ? { secretReferences: bitbucket.secretReferenceStatus }
+      : {}),
   };
 }
 
 export function makeForgejoDiscovery(
-  forgejo: Pick<ForgejoApi.ForgejoApiShape, "probeAuth">,
+  forgejo: Pick<ForgejoApi.ForgejoApiShape, "probeAuth" | "secretReferenceStatus">,
 ): SourceControlProviderDiscovery.SourceControlApiDiscoverySpec {
   return {
     type: "api",
@@ -222,5 +225,6 @@ export function makeForgejoDiscovery(
     installHint:
       "Authenticate with `fj auth login` on the server and verify with `fj -H codeberg.org whoami`, or set RYCO_FORGEJO_BASE_URL and RYCO_FORGEJO_TOKEN. For unusual fj installs, point Ryco at the token file with RYCO_FORGEJO_CLI_KEYS_FILE.",
     probeAuth: forgejo.probeAuth,
+    ...(forgejo.secretReferenceStatus ? { secretReferences: forgejo.secretReferenceStatus } : {}),
   };
 }

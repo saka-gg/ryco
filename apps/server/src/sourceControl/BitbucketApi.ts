@@ -1,5 +1,6 @@
 import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import {
+  type SecretVariableResolution,
   TrimmedNonEmptyString,
   type ChangeRequestInvolvement,
   type SourceControlAssigneeCandidate,
@@ -20,7 +21,12 @@ import * as SourceControlProvider from "./SourceControlProvider.ts";
 import { manualBitbucketTokenSecretName } from "../atlassian/AtlassianConnectionService.ts";
 import { ServerSecretStore } from "../auth/Services/ServerSecretStore.ts";
 import { SecretResolver } from "../secrets/SecretResolver.ts";
-import { resolveSecretSettingValue } from "../secrets/secretSettingValue.ts";
+import {
+  environmentSecretResolution,
+  resolveEnvironmentSecret,
+  resolveSecretSettingValue,
+} from "../secrets/secretSettingValue.ts";
+import { secretReferenceAuth } from "./SourceControlProviderDiscovery.ts";
 import { AtlassianConnectionRepository } from "../persistence/Services/AtlassianConnections.ts";
 import type { AtlassianConnectionRecord } from "../persistence/Services/AtlassianConnections.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -125,6 +131,11 @@ const BITBUCKET_REPOSITORY_PAGE_LIMIT = 2;
 
 export interface BitbucketApiShape {
   readonly probeAuth: Effect.Effect<SourceControlProviderAuth, never>;
+  /**
+   * The RYCO_BITBUCKET_* variables in use that are secret references being read or that did not
+   * resolve (none while a saved app password is used). Never waits for a prompt.
+   */
+  readonly secretReferenceStatus?: Effect.Effect<ReadonlyArray<SecretVariableResolution>>;
   readonly listPullRequests: (input: {
     readonly cwd: string;
     readonly context?: SourceControlProvider.SourceControlProviderContext;
@@ -747,8 +758,47 @@ export const make = Effect.fn("makeBitbucketApi")(function* () {
     return null;
   });
 
+  // The RYCO_BITBUCKET_* values in use may be secret references (op://…), read when a request
+  // needs them and never kept.
+  const envSecretVariables: ReadonlyArray<readonly [string, string]> =
+    envCredential === null
+      ? []
+      : envCredential.kind === "bearer"
+        ? [["RYCO_BITBUCKET_ACCESS_TOKEN", envCredential.token]]
+        : [
+            ...(Option.isSome(envCredential.email)
+              ? [["RYCO_BITBUCKET_EMAIL", envCredential.email.value] as const]
+              : []),
+            ["RYCO_BITBUCKET_API_TOKEN", envCredential.token],
+          ];
+  const envSecretReferences = Effect.forEach(envSecretVariables, ([variable, value]) =>
+    environmentSecretResolution(secretResolver, variable, value),
+  );
+  const resolveEnvCredential = (operation: string) =>
+    Effect.gen(function* () {
+      if (envCredential === null) return null;
+      const resolve = (variable: string, value: string) =>
+        resolveEnvironmentSecret(secretResolver, variable, value).pipe(
+          Effect.mapError((cause) => new BitbucketApiError({ operation, detail: cause.message })),
+        );
+      const token = yield* resolve(
+        envCredential.kind === "bearer"
+          ? "RYCO_BITBUCKET_ACCESS_TOKEN"
+          : "RYCO_BITBUCKET_API_TOKEN",
+        envCredential.token,
+      );
+      const email = Option.isSome(envCredential.email)
+        ? Option.some(yield* resolve("RYCO_BITBUCKET_EMAIL", envCredential.email.value))
+        : Option.none<string>();
+      return { ...envCredential, token, email };
+    });
+
   const resolveCredential = (operation: string) =>
-    resolveStoredCredential(operation).pipe(Effect.map((stored) => stored ?? envCredential));
+    resolveStoredCredential(operation).pipe(
+      Effect.flatMap((stored) =>
+        stored === null ? resolveEnvCredential(operation) : Effect.succeed(stored),
+      ),
+    );
 
   const applyAuth = (
     request: HttpClientRequest.HttpClientRequest,
@@ -1098,31 +1148,50 @@ export const make = Effect.fn("makeBitbucketApi")(function* () {
     resolveRepository,
   });
 
+  const verifyCredential = (credential: BitbucketCredential) =>
+    executeJsonWithCredential(
+      "probeAuth",
+      HttpClientRequest.get(apiUrl("/user")),
+      BitbucketUserSchema,
+      credential,
+    ).pipe(
+      Effect.map((user): SourceControlProviderAuth => ({
+        status: "authenticated",
+        account: nonEmpty(user.username ?? user.display_name ?? user.account_id).pipe(
+          Option.orElse(() => credential.email),
+        ),
+        host: Option.some("bitbucket.org"),
+        detail: Option.none<string>(),
+      })),
+      Effect.catch((error) => Effect.succeed(failedCredentialAuthStatus(credential, error))),
+    );
+
   return BitbucketApi.of({
-    probeAuth: resolveCredential("probeAuth").pipe(
-      Effect.flatMap((credential) => {
-        if (!credential) return Effect.succeed(unauthenticatedAuth());
-        return executeJsonWithCredential(
-          "probeAuth",
-          HttpClientRequest.get(apiUrl("/user")),
-          BitbucketUserSchema,
-          credential,
-        ).pipe(
-          Effect.map((user) => ({
-            status: "authenticated" as const,
-            account: nonEmpty(user.username ?? user.display_name ?? user.account_id).pipe(
-              Option.orElse(() => credential.email),
-            ),
-            host: Option.some("bitbucket.org"),
-            detail: Option.none<string>(),
-          })),
-          Effect.catch((error) => Effect.succeed(failedCredentialAuthStatus(credential, error))),
-        );
-      }),
+    probeAuth: resolveStoredCredential("probeAuth").pipe(
+      Effect.flatMap((stored) =>
+        Effect.gen(function* () {
+          if (stored !== null) return yield* verifyCredential(stored);
+          // An environment reference still being read, or failed: say so instead of waiting.
+          const waiting = secretReferenceAuth(yield* envSecretReferences, "bitbucket.org");
+          if (waiting !== null) return waiting;
+          const credential = yield* resolveEnvCredential("probeAuth");
+          return credential ? yield* verifyCredential(credential) : unauthenticatedAuth();
+        }),
+      ),
       Effect.catch(() =>
         Effect.succeed(
           envCredential ? credentialAuthStatus(envCredential) : authFromConfig(config),
         ),
+      ),
+    ),
+    secretReferenceStatus: resolveStoredCredential("secretReferenceStatus").pipe(
+      Effect.orElseSucceed(() => null),
+      Effect.flatMap((stored) =>
+        stored === null
+          ? envSecretReferences.pipe(
+              Effect.map((all) => all.filter((resolution) => resolution !== null)),
+            )
+          : Effect.succeed([]),
       ),
     ),
     listPullRequests: (input) =>

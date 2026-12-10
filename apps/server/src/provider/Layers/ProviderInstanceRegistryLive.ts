@@ -61,7 +61,6 @@ import {
   type ServerProvider,
 } from "@ryco/contracts";
 import { providerInstanceEnvelopeEnabled } from "@ryco/shared/providerInstanceEnablement";
-import { parseSecretReference, secretProviderLabel } from "@ryco/shared/secretReferences";
 import { Effect, Equal, Exit, Fiber, Option, PubSub, Ref, Schema, Scope, Stream } from "effect";
 import * as Semaphore from "effect/Semaphore";
 
@@ -70,6 +69,7 @@ import {
   environmentHasSecretReferences,
   resolveProviderInstanceEnvironment,
   secretReferenceVariables,
+  secretVariableResolutionMessage,
 } from "../../secrets/secretSettingValue.ts";
 import { trackStartupPhase } from "../../startupStallMonitor.ts";
 import { buildUnavailableProviderSnapshot } from "../unavailableProviderSnapshot.ts";
@@ -373,22 +373,18 @@ const pendingSecretsSnapshot = (
   entry: ProviderInstanceConfig,
 ): ServerProvider => {
   const [first] = secretReferenceVariables(entry.environment);
-  const provider = first ? parseSecretReference(first.reference)?.provider : undefined;
+  const secretResolution = first
+    ? { variable: first.name, reference: first.reference, state: "pending" as const }
+    : undefined;
   return buildUnavailableProviderSnapshot({
     driverKind: entry.driver,
     instanceId,
     displayName: entry.displayName,
     accentColor: entry.accentColor,
-    reason: `Reading ${first?.name ?? "its secret references"} from ${provider ? secretProviderLabel(provider) : "its secret provider"}. Answer the unlock prompt on the node if one is open.`,
-    ...(first
-      ? {
-          secretResolution: {
-            variable: first.name,
-            reference: first.reference,
-            state: "pending" as const,
-          },
-        }
-      : {}),
+    reason: secretResolution
+      ? secretVariableResolutionMessage(secretResolution)
+      : "Reading its secret references.",
+    secretResolution,
   });
 };
 
