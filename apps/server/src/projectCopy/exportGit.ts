@@ -11,6 +11,8 @@
  *
  * @module exportGit
  */
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import * as fsp from "node:fs/promises";
 import nodePath from "node:path";
 
@@ -486,10 +488,96 @@ const isIgnoredCandidateName = (filePath: string) => {
   return name.startsWith(".env") || name.endsWith(".local");
 };
 
+/** Most LFS files checked in one scan; the rest stay listed as changed. */
+const LFS_UNTOUCHED_CHECK_MAX_FILES = 256;
+/** Most bytes of LFS files hashed in one scan; files past it stay listed as changed. */
+const LFS_UNTOUCHED_CHECK_MAX_BYTES = 1024 * 1024 * 1024;
+/** Git LFS pointers are smaller than this (the pointer spec's limit). */
+const LFS_POINTER_MAX_BYTES = 1024;
+
+/** What `git lfs clean` stores for a file: the pointer an untouched LFS file has in the index. */
+const lfsPointerText = (sha256: string, byteLength: number) =>
+  `version https://git-lfs.github.com/spec/v1\noid sha256:${sha256}\nsize ${byteLength}\n`;
+
+/** The object id git gives `contents` as a blob, in the repository's hash (by `oid`'s length). */
+const blobOidLike = (oid: string, contents: string) =>
+  createHash(oid.length === 64 ? "sha256" : "sha1")
+    .update(`blob ${Buffer.byteLength(contents)}\0`)
+    .update(contents)
+    .digest("hex");
+
+const lfsPointerOfFile = async (filePath: string) => {
+  const hash = createHash("sha256");
+  let byteLength = 0;
+  for await (const chunk of createReadStream(filePath) as AsyncIterable<Buffer>) {
+    hash.update(chunk);
+    byteLength += chunk.length;
+  }
+  return lfsPointerText(hash.digest("hex"), byteLength);
+};
+
+/**
+ * The LFS files among `unstagedModified` that did not change. The export's git runs without the
+ * LFS filter, so whenever git has to compare contents (an entry written in the same second as
+ * the index, a touched file) it compares the working file with the pointer in the index and
+ * calls every checked-out LFS file modified. A file is untouched when the pointer git-lfs would
+ * write for it is the index's blob; git-lfs itself never runs. Bounded: past the limits, and for
+ * a pointer with extensions, a file stays listed as changed.
+ */
+const untouchedLfsFiles = (
+  git: ExportGit,
+  cwd: string,
+  unstagedModified: ReadonlyArray<string>,
+): Effect.Effect<ReadonlySet<string>, ProjectCopyError> =>
+  Effect.gen(function* () {
+    const none: ReadonlySet<string> = new Set();
+    // `cat-file --batch-check` reads one name per line.
+    const owned = (yield* lfsPaths(
+      git,
+      cwd,
+      unstagedModified.filter((entry) => !entry.includes("\n")),
+    )).slice(0, LFS_UNTOUCHED_CHECK_MAX_FILES);
+    if (owned.length === 0) return none;
+    const entries = yield* git({
+      operation: "ProjectExport.lfsIndexEntries",
+      cwd,
+      args: ["cat-file", "--batch-check"],
+      stdin: owned.map((entry) => `:${entry}\n`).join(""),
+      readOnly: true,
+      allowNonZeroExit: true,
+      timeoutMs: EXPORT_READ_TIMEOUT_MS,
+      maxOutputBytes: EXPORT_LISTING_MAX_BYTES,
+      truncateOutputAtMaxBytes: true,
+    });
+    const lines = entries.stdout.split("\n");
+    // One answer per name, in order; anything else and no file is vouched for.
+    if (entries.exitCode !== 0 || entries.stdoutTruncated || lines.length !== owned.length + 1) {
+      return none;
+    }
+    return yield* Effect.promise(async () => {
+      const untouched = new Set<string>();
+      let budget = LFS_UNTOUCHED_CHECK_MAX_BYTES;
+      for (const [index, name] of owned.entries()) {
+        const [oid, type, size] = lines[index]!.split(" ");
+        if (oid === undefined || type !== "blob" || !(Number(size) < LFS_POINTER_MAX_BYTES)) {
+          continue;
+        }
+        const filePath = nodePath.join(cwd, ...name.split("/"));
+        const info = await lstatOrNull(filePath);
+        if (!info?.isFile() || info.size > budget) continue;
+        budget -= info.size;
+        const pointer = await lfsPointerOfFile(filePath).catch(() => null);
+        if (pointer !== null && blobOidLike(oid, pointer) === oid) untouched.add(name);
+      }
+      return untouched;
+    });
+  });
+
 /**
  * One `git status` for tracked changes, untracked files and the ignored files a copy may carry
  * on request. `--ignored=matching` lists an ignored directory (`node_modules/`) without
- * entering it.
+ * entering it. LFS files that only look modified to a git without the LFS filter are left out
+ * (`untouchedLfsFiles`).
  */
 export const scanWorkingTree = (git: ExportGit, facts: ExportRepositoryFacts) =>
   git({
@@ -511,8 +599,11 @@ export const scanWorkingTree = (git: ExportGit, facts: ExportRepositoryFacts) =>
     maxOutputBytes: EXPORT_LISTING_MAX_BYTES,
     truncateOutputAtMaxBytes: true,
   }).pipe(
-    Effect.map((result): ExportWorkingTreeScan => {
+    Effect.map((result) => {
       const trackedChanged: string[] = [];
+      // Unstaged content changes only (" M"): the entries a git without the LFS filter can
+      // get wrong.
+      const unstagedModified: string[] = [];
       const untrackedFiles: string[] = [];
       const nestedRepositories: string[] = [];
       const ignoredCandidateNames: string[] = [];
@@ -534,10 +625,11 @@ export const scanWorkingTree = (git: ExportGit, facts: ExportRepositoryFacts) =>
           }
         } else {
           if (CONFLICT_CODES.has(code)) hasConflicts = true;
+          if (code === " M") unstagedModified.push(filePath);
           trackedChanged.push(filePath);
         }
       }
-      return {
+      const scan: ExportWorkingTreeScan = {
         trackedChanged,
         untrackedFiles,
         nestedRepositories,
@@ -545,7 +637,22 @@ export const scanWorkingTree = (git: ExportGit, facts: ExportRepositoryFacts) =>
         hasConflicts,
         truncated: result.stdoutTruncated,
       };
+      return { scan, unstagedModified };
     }),
+    Effect.flatMap(({ scan, unstagedModified }) =>
+      !facts.usesLfs || unstagedModified.length === 0
+        ? Effect.succeed(scan)
+        : untouchedLfsFiles(git, facts.repositoryRoot, unstagedModified).pipe(
+            Effect.map((untouched): ExportWorkingTreeScan =>
+              untouched.size === 0
+                ? scan
+                : {
+                    ...scan,
+                    trackedChanged: scan.trackedChanged.filter((entry) => !untouched.has(entry)),
+                  },
+            ),
+          ),
+    ),
   );
 
 /**
