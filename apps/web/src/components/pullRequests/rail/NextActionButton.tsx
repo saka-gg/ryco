@@ -1,9 +1,8 @@
 import { ChevronDownIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import {
-  MERGE_METHOD_CONFIRM,
-  MERGE_METHOD_HINT,
-} from "@ryco/client-runtime/state/pull-request-review";
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
+
+import { useTranslation } from "~/i18n";
 
 import { cn } from "../../../lib/utils";
 import { RollingText } from "../../chat/RollingText";
@@ -36,7 +35,11 @@ import type { PullRequestsTab } from "../pullRequestsSearch";
 import { usePullRequestsShortcut } from "../pullRequestsShortcuts";
 import { MergeThroughPopover } from "./MergeThroughPopover";
 import { type NextActionCommand, type NextActionMenuItem } from "./mergeFacts.logic";
-import { PENDING_LABEL, useMergeCommands, type MergeCommands } from "./useMergeCommands";
+import {
+  pendingLabel as pendingLabelFor,
+  useMergeCommands,
+  type MergeCommands,
+} from "./useMergeCommands";
 import { useMergeModel, type MergeModel } from "./useMergeModel";
 
 /** How long the first merge click waits for its confirmation. */
@@ -87,6 +90,7 @@ export function NextActionControl(props: {
 }) {
   const { model, commands, size } = props;
   const selection = usePullRequestSelection();
+  const t = useTranslation(pullRequestsRailMessages);
   const button = model.button;
   const groupRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -121,8 +125,8 @@ export function NextActionControl(props: {
 
   if (!button) return null;
 
-  const pendingLabel = commands.pending ? PENDING_LABEL[commands.pending] : undefined;
-  const label = pendingLabel ?? (armed ? MERGE_METHOD_CONFIRM[model.method] : button.label);
+  const pendingLabel = commands.pending ? pendingLabelFor(commands.pending, t) : undefined;
+  const label = pendingLabel ?? (armed ? t(`mergeMethod.confirm.${model.method}`) : button.label);
   // While armed the button is the merge confirmation, whatever step it showed.
   const filled = armed || button.variant === "filled";
   const disabledReason = armed ? null : button.disabledReason;
@@ -209,7 +213,7 @@ export function NextActionControl(props: {
                     render={
                       <Button
                         variant={filled ? "default" : "outline"}
-                        aria-label="More merge options"
+                        aria-label={t("menu.moreMergeOptions")}
                         className={cn(
                           TRIGGER_SIZE_CLASS[size],
                           MORPH_CLASS,
@@ -225,7 +229,8 @@ export function NextActionControl(props: {
               </TooltipTrigger>
               <TooltipPopup side="bottom" sideOffset={6}>
                 <span className="inline-flex items-center gap-1.5">
-                  More options
+                  {t("menu.moreOptions")}
+                  {/* oxlint-disable-next-line ryco/no-untranslated-text -- a keyboard key */}
                   <KeyHint>M</KeyHint>
                 </span>
               </TooltipPopup>
@@ -275,6 +280,7 @@ function NextActionMenuPopup(props: {
   readonly onRun: (command: NextActionCommand) => void;
 }) {
   const { model } = props;
+  const t = useTranslation(pullRequestsRailMessages);
   const { methods, deleteBranchDefault, items } = model.menu;
   const lifecycle = items.filter(
     (item) => item.command.type === "set-draft" || item.command.type === "close",
@@ -294,7 +300,9 @@ function NextActionMenuPopup(props: {
     <MenuPopup align="end" sideOffset={6} className="w-64">
       {methods ? (
         <MenuGroup>
-          <MenuGroupLabel className="text-[11px] font-normal">Merge method</MenuGroupLabel>
+          <MenuGroupLabel className="text-[11px] font-normal">
+            {t("menu.mergeMethod")}
+          </MenuGroupLabel>
           <MenuRadioGroup
             value={model.method}
             onValueChange={(value) => model.setMethod(value as typeof model.method)}
@@ -307,8 +315,8 @@ function NextActionMenuPopup(props: {
                 closeOnClick={false}
               >
                 <MenuItemBody
-                  label={option.label}
-                  hint={option.disabledReason ?? MERGE_METHOD_HINT[option.method]}
+                  label={t(`mergeMethod.label.${option.method}`)}
+                  hint={option.disabledReason ?? t(`mergeMethod.hint.${option.method}`)}
                 />
               </MenuRadioItem>
             ))}
@@ -321,7 +329,7 @@ function NextActionMenuPopup(props: {
           onCheckedChange={(checked) => model.setDeleteBranch(checked)}
           closeOnClick={false}
         >
-          Delete branch after merge
+          {t("menu.deleteBranchAfterMerge")}
         </MenuCheckboxItem>
       ) : null}
       {steps.length > 0 ? (
@@ -347,6 +355,7 @@ function CloseConfirmDialog(props: {
   readonly pending: boolean;
   readonly onConfirm: () => Promise<void>;
 }) {
+  const t = useTranslation(pullRequestsRailMessages);
   return (
     <AlertDialog
       open={props.open}
@@ -354,21 +363,19 @@ function CloseConfirmDialog(props: {
     >
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>Close #{props.number} without merging?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The pull request stays on the host and can be reopened later. Its branch is kept.
-          </AlertDialogDescription>
+          <AlertDialogTitle>{t("close.title", { number: String(props.number) })}</AlertDialogTitle>
+          <AlertDialogDescription>{t("close.description")}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />} disabled={props.pending}>
-            Cancel
+            {t("close.cancel")}
           </AlertDialogClose>
           <Button
             variant="destructive"
             disabled={props.pending}
             onClick={() => void props.onConfirm()}
           >
-            Close pull request
+            {t("close.confirm")}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>

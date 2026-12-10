@@ -1,5 +1,8 @@
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
 import { ChevronRightIcon } from "lucide-react";
 import { useRef, useState } from "react";
+
+import { useTranslation } from "~/i18n";
 
 import { cn } from "../../../lib/utils";
 import { usePullRequestsPage } from "../PullRequestsPageContext";
@@ -22,6 +25,7 @@ const SHELL =
  */
 export function StackSection(props: { readonly layout: "rail" | "band" }) {
   const facts = useStackFacts();
+  const t = useTranslation(pullRequestsRailMessages);
   const { readerKey } = usePullRequestsPage();
   const expanded = usePullRequestRailStore((state) =>
     readerKey ? (state.stackExpanded[readerKey] ?? false) : false,
@@ -66,7 +70,10 @@ export function StackSection(props: { readonly layout: "rail" | "band" }) {
   }
 
   return (
-    <section aria-label={`Stack #${facts.stack.number}`} className="flex flex-col">
+    <section
+      aria-label={t("stack.title", { number: String(facts.stack.number) })}
+      className="flex flex-col"
+    >
       <button
         type="button"
         aria-expanded={expanded}

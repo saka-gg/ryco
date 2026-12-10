@@ -1,9 +1,12 @@
 import type { SourceControlChangeRequestStack } from "@ryco/contracts";
 import { canMergeChangeRequests } from "@ryco/shared/changeRequestHostCapabilities";
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
 import { useCallback, useMemo } from "react";
 
+import { useTranslation } from "~/i18n";
+
 import { usePullRequestSelection, usePullRequestsPage } from "../PullRequestsPageContext";
-import { assessStack, stackPositionLabel, type StackAssessment } from "./stackFacts.logic";
+import { assessStack, type StackAssessment } from "./stackFacts.logic";
 
 export interface StackFacts {
   readonly stack: SourceControlChangeRequestStack;
@@ -22,6 +25,7 @@ export interface StackFacts {
 export function useStackFacts(): StackFacts | null {
   const { nav, model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
+  const t = useTranslation(pullRequestsRailMessages);
   const detail = selection.detail.data;
   const stack = detail?.stack ?? null;
   const viewer = selection.activity.data?.viewer ?? null;
@@ -41,12 +45,15 @@ export function useStackFacts(): StackFacts | null {
     return {
       stack,
       assessment: assessStack(stack),
-      position: stackPositionLabel(stack),
+      position: t("stack.position", {
+        position: String(stack.position),
+        size: String(stack.size),
+      }),
       incomplete,
       canMergeThrough:
         canMergeChangeRequests(capabilities) && !incomplete && (viewer?.canMerge ?? true),
       currentNumber,
       selectLayer,
     };
-  }, [capabilities, currentNumber, incomplete, selectLayer, stack, viewer?.canMerge]);
+  }, [capabilities, currentNumber, incomplete, selectLayer, stack, t, viewer?.canMerge]);
 }

@@ -2,6 +2,7 @@ import type {
   SourceControlChangeRequestStack,
   SourceControlChangeRequestStackEntry,
 } from "@ryco/contracts";
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
 import {
   useLayoutEffect,
   useMemo,
@@ -10,6 +11,8 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+
+import { useTranslation } from "~/i18n";
 
 import { cn } from "../../../lib/utils";
 import { FACT_TONE_TEXT } from "./FactGlyph";
@@ -190,12 +193,13 @@ export function StackLayerList(props: {
   readonly className?: string | undefined;
 }) {
   const { stack } = props;
+  const t = useTranslation(pullRequestsRailMessages);
   const spine = useStackSpine(stack);
   const landed = useLandedLayers(stack);
   return (
     <div
       role="list"
-      aria-label={`Stack #${stack.number}`}
+      aria-label={t("stack.title", { number: String(stack.number) })}
       className={cn("flex flex-col", props.className)}
     >
       {spine.rows.map(({ entry, above, below }) => {
@@ -262,7 +266,7 @@ export function StackLayerList(props: {
                   onClick={(event) => props.onMergeThrough(entry.number, event.currentTarget)}
                   className="pr-swap-in h-5 rounded px-1.5 text-[11px] text-muted-foreground outline-hidden hover:bg-background/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Merge through
+                  {t("stack.mergeThrough")}
                 </button>
               ) : null}
             </span>
