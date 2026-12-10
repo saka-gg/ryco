@@ -246,6 +246,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   previewForward: {
     open: (input) => ipcRenderer.invoke(DESKTOP_PREVIEW_FORWARD_IPC.open, input),
+    hold: (input) => ipcRenderer.invoke(DESKTOP_PREVIEW_FORWARD_IPC.hold, input),
+    release: (holder) => ipcRenderer.invoke(DESKTOP_PREVIEW_FORWARD_IPC.release, holder),
+    releaseHolds: () => ipcRenderer.invoke(DESKTOP_PREVIEW_FORWARD_IPC.releaseHolds),
     list: () => ipcRenderer.invoke(DESKTOP_PREVIEW_FORWARD_IPC.list),
     stopEnvironment: (environmentId) =>
       ipcRenderer.invoke(DESKTOP_PREVIEW_FORWARD_IPC.stopEnvironment, environmentId),

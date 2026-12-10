@@ -44,6 +44,7 @@ import {
   AGENT_CONTROL_RPC_GROUP,
   NODE_SETTINGS_RPC_GROUP,
   WORK_TRACKING_RPC_GROUP,
+  MCP_APP_RPC_GROUP,
 } from "./domainRpcGroups.ts";
 import { lazyRpcGroupView, type RpcGroupClient } from "./lazyRpcGroup.ts";
 import { readClientVisibility, subscribeClientVisibility } from "./clientVisibility.ts";
@@ -436,6 +437,15 @@ export interface WsRpcClient {
     readonly list: RpcUnaryMethod<typeof WS_METHODS.issuesList>;
     readonly get: RpcUnaryMethod<typeof WS_METHODS.issuesGet>;
     readonly addComment: RpcUnaryMethod<typeof WS_METHODS.issuesAddComment>;
+  };
+  /** An MCP app's own requests of its server (docs/mcp-apps.md). */
+  readonly mcpApp: {
+    /** Aborting `signal` withdraws the request; the node cancels the call after a short grace. */
+    readonly call: (
+      input: RpcInput<typeof WS_METHODS.mcpAppCall>,
+      options?: { readonly signal?: AbortSignal | undefined },
+    ) => ReturnType<RpcUnaryMethod<typeof WS_METHODS.mcpAppCall>>;
+    readonly cancel: RpcUnaryMethod<typeof WS_METHODS.mcpAppCancel>;
   };
   readonly linear: {
     readonly getConnection: RpcUnaryMethod<typeof WS_METHODS.linearGetConnection>;
@@ -967,6 +977,7 @@ function lazyGuestShareRpc(transport: WsTransport): GuestShareRpcMethods {
   return {
     create: (input) => load().then((methods) => methods.create(input)),
     revoke: (input) => load().then((methods) => methods.revoke(input)),
+    revokeAll: (input) => load().then((methods) => methods.revokeAll(input)),
     removeGuest: (input) => load().then((methods) => methods.removeGuest(input)),
     decideMessage: (input) => load().then((methods) => methods.decideMessage(input)),
     subscribe: (input, listener, options) => {
@@ -1002,6 +1013,7 @@ export function createWsRpcClient(
   const projectCopy = lazyProjectCopyRpc(transport);
   const agentControlRpc = lazyRpcGroupView(transport, AGENT_CONTROL_RPC_GROUP);
   const workTrackingRpc = lazyRpcGroupView(transport, WORK_TRACKING_RPC_GROUP);
+  const mcpAppRpc = lazyRpcGroupView(transport, MCP_APP_RPC_GROUP);
   const nodeSettingsRpc = lazyRpcGroupView(transport, NODE_SETTINGS_RPC_GROUP);
   const terminalOutput = createTerminalOutputScope({
     environmentId: () => transport.environmentId(),
@@ -1292,6 +1304,14 @@ export function createWsRpcClient(
       get: (input) => workTrackingRpc.request((client) => client[WS_METHODS.issuesGet](input)),
       addComment: (input) =>
         workTrackingRpc.request((client) => client[WS_METHODS.issuesAddComment](input)),
+    },
+    mcpApp: {
+      call: (input, options) =>
+        mcpAppRpc.request(
+          (client) => client[WS_METHODS.mcpAppCall](input),
+          options?.signal === undefined ? undefined : { signal: options.signal },
+        ),
+      cancel: (input) => mcpAppRpc.request((client) => client[WS_METHODS.mcpAppCancel](input)),
     },
     linear: {
       getConnection: (input) =>

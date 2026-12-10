@@ -37,7 +37,10 @@ import {
   type KeyboardEvent,
 } from "react";
 
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { useEvent } from "../../../../hooks/useEvent";
+import { useTranslation } from "../../../../i18n";
+import { useLocaleFormatters } from "../../../../i18n/formatters";
 import { cn, isMacPlatform, randomUUID } from "../../../../lib/utils";
 import { selectSidebarWorktreesForProjectRef, useStore, type AppState } from "../../../../store";
 import { displayProjectPath } from "../../../projects/projectsModel.logic";
@@ -45,6 +48,7 @@ import { Switch } from "../../../ui/switch";
 import { Textarea } from "../../../ui/textarea";
 import { toastManager } from "../../../ui/toast";
 import type { ProjectAutomationsCheckout } from "../../data/useProjectAutomations";
+import { type AutomationsTranslator, useScheduleWords } from "../../scheduleWords";
 import { useScheduleChats } from "../../data/useProjectChats";
 import { PickerRadioRow } from "../../pickers/PickerRadioRow";
 import { RunPreview } from "../../pickers/RunPreview";
@@ -58,8 +62,6 @@ import {
   emptyModelSelection,
   firstInvalidField,
   modelMissing,
-  promptCount,
-  SAVE_REFUSED,
   saveFailureField,
   sentenceWords,
   calendarChoiceWeekdays,
@@ -90,26 +92,30 @@ const readClock = () => Date.now();
 /** A picker that accepted a value folds away this long after (the lab's 170 ms). */
 const CLOSE_SOON_MS = 170;
 
-const KIND_OPTIONS = [
-  {
-    value: "fixed-interval",
-    label: (
-      <>
-        <Repeat2Icon className="pk-ic" aria-hidden="true" />
-        Repeats
-      </>
-    ),
-  },
-  { value: "once", label: "Once" },
-] as const;
+const kindOptions = (t: AutomationsTranslator) =>
+  [
+    {
+      value: "fixed-interval",
+      label: (
+        <>
+          <Repeat2Icon className="pk-ic" aria-hidden="true" />
+          {t("editor.kind.repeats")}
+        </>
+      ),
+    },
+    { value: "once", label: t("editor.kind.once") },
+  ] as const;
 
 /** Offered where the device takes a webhook trigger (or the draft already has one). */
-const WEBHOOK_KIND_OPTION = {
-  value: "webhook",
-  label: "Webhook",
-  ariaLabel: "When its webhook is called",
-} as const;
-const KIND_OPTIONS_WITH_WEBHOOK = [...KIND_OPTIONS, WEBHOOK_KIND_OPTION] as const;
+const kindOptionsWithWebhook = (t: AutomationsTranslator) =>
+  [
+    ...kindOptions(t),
+    {
+      value: "webhook",
+      label: t("editor.kind.webhook"),
+      ariaLabel: t("editor.kind.webhookAria"),
+    },
+  ] as const;
 
 /** The branch a new worktree run starts off: the checkout's own branch, else "main". */
 function mainBranchIn(
@@ -149,6 +155,9 @@ function blankFor(
 }
 
 export function ScheduleEditor(props: ScheduleEditorSlotProps) {
+  const t = useTranslation(automationsMessages);
+  const f = useLocaleFormatters();
+  const time = useScheduleWords();
   const { checkouts, nowMs, source } = props;
   const editorId = useId();
   const startKey =
@@ -192,7 +201,7 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
     offersHeartbeat ? checkout?.environmentId : null,
     checkout?.projectId,
   );
-  const chats = useMemo(() => heartbeatChatChoices(projectChats), [projectChats]);
+  const chats = useMemo(() => heartbeatChatChoices(projectChats, t), [projectChats, t]);
   const heartbeat = offersHeartbeat
     ? { chats, choosing: choosingChat && draft.target === null }
     : null;
@@ -234,10 +243,16 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
   useEffect(() => reportOpened(), []);
 
   // ── what it says ───────────────────────────────────────────────────
-  const words = sentenceWords(draft, nowMs, {
-    words: draft.target ? heartbeatChatWords(projectChats, draft.target.threadId) : null,
-    choosingChat: heartbeat?.choosing ?? false,
-  });
+  const words = sentenceWords(
+    draft,
+    nowMs,
+    t,
+    {
+      words: draft.target ? heartbeatChatWords(projectChats, draft.target.threadId, t) : null,
+      choosingChat: heartbeat?.choosing ?? false,
+    },
+    time,
+  );
   const validation = validateScheduleDraft(draft, {
     nowMs,
     snapshot: checkout?.snapshot ?? null,
@@ -245,16 +260,24 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
     projectName: props.project.displayName,
   });
   const errors = validation.errors;
-  const messages = scheduleDraftMessages(draft, errors, {
-    nowMs,
-    attempted,
-    titleTouched: touched.title,
-  });
+  const messages = scheduleDraftMessages(
+    draft,
+    errors,
+    {
+      nowMs,
+      attempted,
+      titleTouched: touched.title,
+    },
+    t,
+    time,
+  );
   const messageId = (key: string) => `${editorId}-msg-${key}`;
   const hintId = `${editorId}-hint`;
   const modelErrorId = `${editorId}-model-err`;
   // Why the last save was refused: what the device said, else why it can't take one.
-  const failure = refused ? (checkout?.disabledReason ?? checkout?.error ?? SAVE_REFUSED) : null;
+  const failure = refused
+    ? (checkout?.disabledReason ?? checkout?.error ?? t("editor.saveRefused"))
+    : null;
   const failureField = saveFailureField(failure);
   const messageIds: SentenceMessageIds = {};
   for (const message of messages)
@@ -262,8 +285,12 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
   if (failureField === "ref") messageIds.ref = hintId;
   const titleInvalid = !!errors.title && (attempted || touched.title);
   const promptError = attempted || touched.prompt ? (errors.prompt ?? "") : "";
-  const hint = editorHint({ confirm: props.confirm, failure, limit: errors.limit, isNew });
-  const count = promptCount(draft.prompt.length, AUTOMATION_LIMITS.promptMax);
+  const hint = editorHint({ confirm: props.confirm, failure, limit: errors.limit, isNew }, t);
+  // The prompt's character count, said once there is one ("257 / 12,000").
+  const count =
+    draft.prompt.length > 0
+      ? `${f.number(draft.prompt.length)} / ${f.number(AUTOMATION_LIMITS.promptMax)}`
+      : "";
   const mac = typeof navigator !== "undefined" && isMacPlatform(navigator.platform);
 
   // A new schedule can only go to a device whose schedules could be read.
@@ -423,12 +450,12 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
     }
     if (!dirty && !isNew) {
       props.onClose("unchanged");
-      toastManager.add({ type: "info", title: "Nothing changed, so nothing was proposed." });
+      toastManager.add({ type: "info", title: t("editor.toast.unchanged") });
       return;
     }
     if (!checkout || checkout.busy || checkout.disabledReason) {
       setRefused(true);
-      toastManager.add({ type: "error", title: SAVE_REFUSED });
+      toastManager.add({ type: "error", title: t("editor.saveRefused") });
       return;
     }
     const automationId = draft.id ?? AgentControlAutomationId.make(randomUUID());
@@ -451,7 +478,7 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
     if (!ok) {
       // The footer says why (the device's reason lands in `checkout.error`).
       setRefused(true);
-      toastManager.add({ type: "error", title: SAVE_REFUSED });
+      toastManager.add({ type: "error", title: t("editor.saveRefused") });
       return;
     }
     props.onSaved({
@@ -486,8 +513,8 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
                 ref={titleRef}
                 className="ae-title-in"
                 type="text"
-                aria-label="Title"
-                placeholder="Name this schedule"
+                aria-label={t("editor.titleLabel")}
+                placeholder={t("editor.titlePlaceholder")}
                 maxLength={AUTOMATION_LIMITS.titleMax}
                 spellCheck={false}
                 autoComplete="off"
@@ -512,9 +539,9 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
             <div className="ad-dh-x">
               <span className="pk">
                 <PickerRadioRow
-                  options={offersWebhook ? KIND_OPTIONS_WITH_WEBHOOK : KIND_OPTIONS}
+                  options={offersWebhook ? kindOptionsWithWebhook(t) : kindOptions(t)}
                   value={draft.kind === "calendar" ? "fixed-interval" : draft.kind}
-                  label="How often"
+                  label={t("editor.howOften")}
                   className="ae-kind"
                   onSelect={setKind}
                 />
@@ -602,14 +629,13 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
           <div className="ae-pv">
             {draft.kind === "webhook" ? (
               <p className="ae-hook-note" data-note="webhook">
-                Each call starts one run, with the request body as untrusted input.
-                {hookExists ? null : " Its URL and secret show once it's approved."}
+                {hookExists ? t("editor.webhookNote") : t("editor.webhookNoteNew")}
               </p>
             ) : (
               <RunPreview
                 schedule={draftSchedule(draft)}
                 nowMs={nowMs}
-                title="Next runs"
+                title={t("preview.title")}
                 visibleRows={2}
               />
             )}
@@ -640,7 +666,7 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
           <div className="ae-fld">
             <div className="ae-fld-h">
               <label className="ae-label" htmlFor={`${editorId}-prompt`}>
-                Prompt
+                {t("editor.prompt")}
               </label>
               <span
                 className="ae-count tnum"
@@ -654,7 +680,7 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
               id={`${editorId}-prompt`}
               className="ae-prompt"
               rows={5}
-              placeholder="What should the agent do on each run?"
+              placeholder={t("editor.promptPlaceholder")}
               value={draft.prompt}
               aria-invalid={!!promptError}
               aria-describedby={promptError ? `${editorId}-prompt-err` : undefined}
@@ -679,12 +705,14 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
               />
               <div className="ae-unattended-t">
                 <label className="ae-unattended-l" htmlFor={`${editorId}-unattended`}>
-                  Run without asking
+                  {t("editor.runWithoutAsking")}
                 </label>
                 <p className="ae-unattended-d" id={`${editorId}-unattended-d`}>
                   {draft.runWithoutAsking
-                    ? `Each run starts on its own with this model, permission and checkout. It pauses after ${AGENT_CONTROL_AUTOMATION_UNATTENDED_FAILURES_MAX} failed runs in a row.`
-                    : "Off: you approve each run before it starts."}
+                    ? t("editor.runWithoutAskingOn", {
+                        count: AGENT_CONTROL_AUTOMATION_UNATTENDED_FAILURES_MAX,
+                      })
+                    : t("editor.runWithoutAskingOff")}
                 </p>
               </div>
             </div>
@@ -714,7 +742,7 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
                 titleRef.current?.focus({ preventScroll: true });
               }}
             >
-              keep editing
+              {t("editor.keepEditing")}
             </button>
           ) : null}
         </p>
@@ -724,7 +752,7 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
           className={cn("ae-discard", props.confirm && "ae-discard-confirm")}
           onAction={() => props.onClose("discard")}
         >
-          Discard
+          {t("editor.discard")}
         </DialogButton>
         <DialogButton
           tone="primary"
@@ -732,8 +760,9 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
           disabled={!!errors.limit || saving}
           onAction={() => void save()}
         >
-          Save for approval
+          {t("editor.saveForApproval")}
           <span className="ae-kbd-in" aria-hidden="true">
+            {/* oxlint-disable-next-line ryco/no-untranslated-text -- keyboard glyphs */}
             {mac ? "⌘↵" : "Ctrl ↵"}
           </span>
         </DialogButton>

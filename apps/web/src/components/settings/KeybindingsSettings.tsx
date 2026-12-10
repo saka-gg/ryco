@@ -16,6 +16,7 @@ import {
   type KeybindingRule,
   type KeybindingShortcut,
   type ResolvedKeybindingsConfig,
+  type StaticKeybindingCommand,
 } from "@ryco/contracts";
 import { parseKeybindingShortcut } from "@ryco/shared/keybindings";
 import { useShallow } from "zustand/react/shallow";
@@ -69,6 +70,33 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { errorMessage } from "~/lib/errorMessage";
+import { settingsKeyboardMessages } from "@ryco/client-runtime/i18n/messages/settingsKeyboard";
+import { useTranslation, type Translator } from "../../i18n";
+
+type KeyboardTranslator = Translator<typeof settingsKeyboardMessages.source>;
+
+function isStaticCommand(command: KeybindingCommand): command is StaticKeybindingCommand {
+  return (STATIC_KEYBINDING_COMMANDS as ReadonlyArray<string>).includes(command);
+}
+
+/** A command's title in the reader's language; script titles arrive already translated. */
+function commandTitle(
+  t: KeyboardTranslator,
+  command: KeybindingCommand,
+  scriptTitle: string | undefined,
+): string {
+  if (isStaticCommand(command)) return t(`command.${command}`);
+  if (scriptTitle !== undefined) return scriptTitle;
+  const match = command.match(/^script\.([a-z0-9][a-z0-9-]*)\.run$/);
+  return t("command.runScript", { script: match?.[1] ?? command });
+}
+
+/** A `when` condition in the reader's language: a preset's label, or the raw expression. */
+function whenLabel(t: KeyboardTranslator, when: string | undefined): string {
+  const preset = presetForWhen(when);
+  if (preset) return t(`when.${preset.id}`);
+  return when ?? t("when.always");
+}
 
 type DraftRule = KeybindingRule & { __id: string };
 
@@ -149,13 +177,20 @@ function commandStatus(
   return "default";
 }
 
-function matchesSearch(rule: KeybindingRule, title: string, needle: string): boolean {
+function matchesSearch(
+  rule: KeybindingRule,
+  titles: ReadonlyArray<string>,
+  needle: string,
+  t: KeyboardTranslator,
+): boolean {
   if (!needle) return true;
+  // English and the reader's language both match.
   const haystack = [
-    title.toLowerCase(),
+    ...titles.map((title) => title.toLowerCase()),
     rule.command.toLowerCase(),
     rule.key.toLowerCase(),
     describeWhen(rule.when).toLowerCase(),
+    whenLabel(t, rule.when).toLowerCase(),
   ];
   return haystack.some((value) => value.includes(needle));
 }
@@ -179,6 +214,7 @@ interface PanelContextValue {
 }
 
 export function KeybindingsSettingsPanel() {
+  const t = useTranslation(settingsKeyboardMessages);
   const { hydrated, error: persistenceError } = useAppKeybindingsState();
   const resolvedKeybindings = useAllAppKeybindings();
   const platform = typeof navigator !== "undefined" ? navigator.platform : "";
@@ -202,12 +238,19 @@ export function KeybindingsSettingsPanel() {
         );
         commands.add(command);
         if (!titles.has(command)) {
-          titles.set(command, `Run: ${script.name} · ${project.name} · ${project.environmentId}`);
+          titles.set(
+            command,
+            t("command.runProjectScript", {
+              script: script.name,
+              project: project.name,
+              environment: project.environmentId,
+            }),
+          );
         }
       }
     }
     return { commandList: Array.from(commands), titles };
-  }, [projects]);
+  }, [projects, t]);
 
   const [draft, setDraft] = useState<DraftRule[]>(() => snapshotToDraft(resolvedKeybindings));
   const [localSnapshotKey, setLocalSnapshotKey] = useState(() =>
@@ -237,8 +280,8 @@ export function KeybindingsSettingsPanel() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not save keybindings",
-            description: errorMessage(error, "An unknown error occurred."),
+            title: t("error.saveFailed"),
+            description: errorMessage(error, t("error.unknown")),
           }),
         );
         // Revert the editor when local persistence fails.
@@ -248,7 +291,7 @@ export function KeybindingsSettingsPanel() {
         setSaving(false);
       }
     },
-    [resolvedKeybindings],
+    [resolvedKeybindings, t],
   );
 
   const handleRebind = useCallback(
@@ -384,8 +427,8 @@ export function KeybindingsSettingsPanel() {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not restore default keybindings",
-          description: errorMessage(error, "An unknown error occurred."),
+          title: t("error.restoreFailed"),
+          description: errorMessage(error, t("error.unknown")),
         }),
       );
       setDraft(snapshotToDraft(resolvedKeybindings));
@@ -393,7 +436,7 @@ export function KeybindingsSettingsPanel() {
       draftDirtyRef.current = false;
       setSaving(false);
     }
-  }, [resolvedKeybindings]);
+  }, [resolvedKeybindings, t]);
 
   const rowRefs = useRef(new Map<KeybindingCommand, HTMLDivElement | null>());
   const scrollToCommand = useCallback((command: KeybindingCommand) => {
@@ -429,6 +472,8 @@ export function KeybindingsSettingsPanel() {
       const indices = draftIndicesByCommand.get(command) ?? [];
       const rules = indices.map((i) => draft[i]!).filter(Boolean);
       const meta = getCommandMeta(command, projectScriptCommands.titles.get(command));
+      const title = commandTitle(t, command, projectScriptCommands.titles.get(command));
+      const titles = [title, meta.title];
       const status = commandStatus(command, rules);
 
       // Search filter — match against any associated rule, or the title/command id.
@@ -439,13 +484,13 @@ export function KeybindingsSettingsPanel() {
       };
       const matches =
         deferredSearch.length === 0 ||
-        matchesSearch(placeholderRule, meta.title, deferredSearch) ||
-        rules.some((rule) => matchesSearch(rule, meta.title, deferredSearch));
+        matchesSearch(placeholderRule, titles, deferredSearch, t) ||
+        rules.some((rule) => matchesSearch(rule, titles, deferredSearch, t));
       if (!matches) continue;
 
       const row: CommandRowData = {
         command,
-        title: meta.title,
+        title,
         indicesInDraft: indices,
         status,
       };
@@ -468,7 +513,7 @@ export function KeybindingsSettingsPanel() {
       sortedGroups.push({ category, rows });
     }
     return sortedGroups;
-  }, [draft, deferredSearch, projectScriptCommands]);
+  }, [draft, deferredSearch, projectScriptCommands, t]);
 
   const totalVisibleRows = groups.reduce((acc, group) => acc + group.rows.length, 0);
 
@@ -509,11 +554,11 @@ export function KeybindingsSettingsPanel() {
     setImportError(null);
     setImportRules(null);
     try {
-      if (file.size > 1024 * 1024) throw new Error("Keybindings files must be smaller than 1 MiB.");
+      if (file.size > 1024 * 1024) throw new Error(t("error.fileTooLarge"));
       const rules = Schema.decodeUnknownSync(KeybindingsConfig)(JSON.parse(await file.text()));
       setImportRules(rules);
     } catch (error) {
-      setImportError(errorMessage(error, "Invalid keybindings file."));
+      setImportError(errorMessage(error, t("error.invalidFile")));
     }
   };
   const importReviewed = async () => {
@@ -525,9 +570,7 @@ export function KeybindingsSettingsPanel() {
         if (!rule.command.startsWith("script.")) return rule;
         const id = rule.command.slice("script.".length, -".run".length);
         if (!importTarget?.scripts.some((script) => script.id === id)) {
-          throw new Error(
-            `Script ${id} does not exist in the selected project. Choose the correct project or assign its shortcut from Actions.`,
-          );
+          throw new Error(t("error.missingScript", { script: id }));
         }
         return {
           ...rule,
@@ -543,7 +586,7 @@ export function KeybindingsSettingsPanel() {
       await importLegacyKeybindings(mapped);
       setImportRules(null);
     } catch (error) {
-      setImportError(errorMessage(error, "Could not import keybindings."));
+      setImportError(errorMessage(error, t("error.importFailed")));
     } finally {
       setImportBusy(false);
     }
@@ -552,15 +595,15 @@ export function KeybindingsSettingsPanel() {
   return (
     <SettingsPageContainer>
       {persistenceError ? (
-        <SettingsNotice tone="warning" title="Local keybindings need attention">
+        <SettingsNotice tone="warning" title={t("persistence.title")}>
           <p>{persistenceError}</p>
-          <p>Retry loading, or deliberately replace the local document with defaults.</p>
+          <p>{t("persistence.hint")}</p>
           <Button
             size="xs"
             variant="ghost"
             onClick={() => void retryAppKeybindings().catch(() => undefined)}
           >
-            Retry loading
+            {t("persistence.retry")}
           </Button>
           <Button
             size="xs"
@@ -568,13 +611,13 @@ export function KeybindingsSettingsPanel() {
             disabled={saving}
             onClick={() => void handleRestoreAllDefaults()}
           >
-            Replace local bindings with defaults
+            {t("persistence.replace")}
           </Button>
         </SettingsNotice>
       ) : null}
       <fieldset disabled={!hydrated || saving || importBusy} className="contents">
         <SettingsSection
-          title="App shortcuts"
+          title={t("app.title")}
           headerAction={
             <Button
               variant="ghost"
@@ -582,24 +625,21 @@ export function KeybindingsSettingsPanel() {
               onClick={() => void handleRestoreAllDefaults()}
               disabled={!hydrated}
             >
-              <Undo2Icon /> Restore defaults
+              <Undo2Icon /> {t("app.restoreDefaults")}
             </Button>
           }
         >
-          <SettingsRow
-            title="Saved in this app"
-            description="Shortcuts belong to this desktop installation or browser profile and apply across connected nodes."
-          />
+          <SettingsRow title={t("app.savedTitle")} description={t("app.savedDescription")} />
         </SettingsSection>
-        <SettingsSection title="Import legacy bindings">
+        <SettingsSection title={t("import.title")}>
           <SettingsRow
-            title="Import keybindings.json"
-            description="Select an existing node's keybindings.json. Review before importing; locally configured and disabled commands are preserved."
+            title={t("import.rowTitle")}
+            description={t("import.rowDescription")}
             status={
               <input
                 type="file"
                 accept=".json,application/json"
-                aria-label="Import legacy keybindings file"
+                aria-label={t("import.fileLabel")}
                 disabled={!hydrated || importBusy}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
@@ -612,7 +652,7 @@ export function KeybindingsSettingsPanel() {
           {importRules ? (
             <div className="flex flex-col gap-3 p-4">
               <p className="text-xs text-muted-foreground">
-                {importRules.length} rules selected. Existing local commands take precedence.
+                {t("import.selected", { count: importRules.length })}
               </p>
               <ul className="max-h-48 overflow-y-auto text-xs font-mono">
                 {importRules.map((rule, index) => (
@@ -624,13 +664,13 @@ export function KeybindingsSettingsPanel() {
               </ul>
               {hasLegacyScripts ? (
                 <label className="text-xs">
-                  Assign legacy script shortcuts to a project
+                  {t("import.assignScripts")}
                   <select
-                    aria-label="Import script project"
+                    aria-label={t("import.projectLabel")}
                     value={importProject}
                     onChange={(event) => setImportProject(event.target.value)}
                   >
-                    <option value="">Choose project and node</option>
+                    <option value="">{t("import.chooseProject")}</option>
                     {projects.map((project) => (
                       <option
                         key={JSON.stringify([project.environmentId, project.id])}
@@ -648,7 +688,7 @@ export function KeybindingsSettingsPanel() {
                   disabled={!importReady || importBusy}
                   onClick={() => void importReviewed()}
                 >
-                  Import reviewed bindings
+                  {t("import.confirm")}
                 </Button>
                 <Button
                   size="xs"
@@ -656,13 +696,13 @@ export function KeybindingsSettingsPanel() {
                   disabled={importBusy}
                   onClick={() => setImportRules(null)}
                 >
-                  Cancel
+                  {t("import.cancel")}
                 </Button>
               </div>
             </div>
           ) : null}
           {importError ? (
-            <SettingsNotice tone="warning" title="Could not import bindings">
+            <SettingsNotice tone="warning" title={t("import.failedTitle")}>
               {importError}
             </SettingsNotice>
           ) : null}
@@ -675,26 +715,27 @@ export function KeybindingsSettingsPanel() {
             </InputGroupAddon>
             <InputGroupInput
               type="search"
-              aria-label="Search keybindings"
-              placeholder="Search by command, shortcut, or when…"
+              aria-label={t("search.label")}
+              placeholder={t("search.placeholder")}
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
             />
           </InputGroup>
-          <p className="px-0.5 text-xs text-muted-foreground">
-            Click a shortcut and press a new combination to rebind. Esc cancels, Backspace clears.
-          </p>
+          <p className="px-0.5 text-xs text-muted-foreground">{t("search.hint")}</p>
         </div>
 
         {totalVisibleRows === 0 ? (
           <SettingsEmpty
             icon={<SearchIcon />}
-            title="No commands match your search"
-            description="Try a command name, a key like ⌘K, or a context such as terminal."
+            title={t("search.noMatchTitle")}
+            description={t("search.noMatchDescription")}
           />
         ) : (
           groups.map((group) => (
-            <SettingsSection key={group.category.id} title={group.category.label}>
+            <SettingsSection
+              key={group.category.id}
+              title={t(`category.${group.category.id as keyof typeof KEYBINDING_CATEGORIES}`)}
+            >
               {group.rows.map((row) => (
                 <CommandRow
                   key={row.command}
@@ -729,6 +770,7 @@ const CommandRow = memo(function CommandRow({
     index,
     rule: context.draft[index]!,
   }));
+  const t = useTranslation(settingsKeyboardMessages);
   const conflicts = context.conflictsByCommand.get(row.command) ?? [];
   const visibleConflicts = conflicts.slice(0, 3);
 
@@ -786,13 +828,13 @@ const CommandRow = memo(function CommandRow({
                     type="button"
                     onClick={() => context.onAddBinding(row.command)}
                     className="inline-flex size-6 items-center justify-center rounded-md border border-dashed border-border/60 text-muted-foreground/60 transition-colors hover:border-border hover:text-foreground"
-                    aria-label={`Add another shortcut for ${row.title}`}
+                    aria-label={t("row.addAnotherFor", { command: row.title })}
                   >
                     <PlusIcon className="size-3.5" />
                   </button>
                 }
               />
-              <TooltipPopup side="top">Add another shortcut</TooltipPopup>
+              <TooltipPopup side="top">{t("row.addAnother")}</TooltipPopup>
             </Tooltip>
           ) : null}
           {row.status !== "default" && DEFAULT_COMMANDS.has(row.command) ? (
@@ -803,13 +845,13 @@ const CommandRow = memo(function CommandRow({
                     type="button"
                     onClick={() => context.onResetCommand(row.command)}
                     className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground/50 transition-colors hover:text-foreground"
-                    aria-label={`Reset ${row.title} to default`}
+                    aria-label={t("row.resetFor", { command: row.title })}
                   >
                     <Undo2Icon className="size-3.5" />
                   </button>
                 }
               />
-              <TooltipPopup side="top">Reset to default</TooltipPopup>
+              <TooltipPopup side="top">{t("row.reset")}</TooltipPopup>
             </Tooltip>
           ) : null}
         </div>
@@ -827,7 +869,9 @@ const CommandRow = memo(function CommandRow({
             />
           ))}
           {conflicts.length > visibleConflicts.length ? (
-            <span className="opacity-70">+ {conflicts.length - visibleConflicts.length} more</span>
+            <span className="opacity-70">
+              {t("row.moreConflicts", { count: conflicts.length - visibleConflicts.length })}
+            </span>
           ) : null}
         </div>
       ) : null}
@@ -836,10 +880,11 @@ const CommandRow = memo(function CommandRow({
 });
 
 function StatusPill({ status }: { status: CommandRowData["status"] }) {
+  const t = useTranslation(settingsKeyboardMessages);
   if (status === "default") return null;
   return (
     <Badge size="sm" variant={status === "modified" ? "warning" : "info"}>
-      {status === "modified" ? "Modified" : "Custom"}
+      {status === "modified" ? t("row.modified") : t("row.custom")}
     </Badge>
   );
 }
@@ -852,7 +897,7 @@ interface ConflictLineProps {
 }
 
 function ConflictLine({ conflict, platform, isMac, onSelect }: ConflictLineProps) {
-  const meta = getCommandMeta(conflict.otherCommand);
+  const t = useTranslation(settingsKeyboardMessages);
   const parsedKey = parseKeybindingShortcut(conflict.key);
   const tokens = parsedKey ? formatShortcutTokens(parsedKey, { platform }) : [conflict.key];
 
@@ -864,17 +909,24 @@ function ConflictLine({ conflict, platform, isMac, onSelect }: ConflictLineProps
           <KeyToken key={token} token={token} isMac={isMac} />
         ))}
       </span>
-      <span>also bound to</span>
+      <span>{t("row.alsoBoundTo")}</span>
       <button
         type="button"
         onClick={onSelect}
         className="rounded bg-destructive/20 px-1.5 py-0.5 font-medium text-destructive-foreground hover:bg-destructive/30"
       >
-        {meta.title}
+        {commandTitle(t, conflict.otherCommand, undefined)}
       </button>
       {conflict.otherWhen !== undefined ? (
         <span className="opacity-70">
-          when <code className="font-mono">{describeWhen(conflict.otherWhen)}</code>
+          {t.rich("row.whenCondition", {
+            condition: whenLabel(t, conflict.otherWhen),
+            code: (chunks) => (
+              <code key="code" className="font-mono">
+                {chunks}
+              </code>
+            ),
+          })}
         </span>
       ) : null}
     </div>
@@ -899,6 +951,7 @@ function ShortcutChip({
   isPlaceholder,
   onAddPlaceholder,
 }: ShortcutChipProps) {
+  const t = useTranslation(settingsKeyboardMessages);
   const [isRecording, setIsRecording] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const chipRef = useRef<HTMLButtonElement | null>(null);
@@ -991,7 +1044,7 @@ function ShortcutChip({
         onKeyDown={onChipKeyDown}
         className="inline-flex h-6 items-center gap-1 rounded-md border border-dashed border-border/60 bg-transparent px-2 text-[11px] text-muted-foreground/70 transition-colors hover:border-border hover:text-foreground"
       >
-        <PlusIcon className="size-3" /> No shortcut — click to set
+        <PlusIcon className="size-3" /> {t("row.noShortcut")}
       </button>
     );
   }
@@ -1002,7 +1055,7 @@ function ShortcutChip({
         ref={chipRef}
         type="button"
         aria-pressed={isRecording}
-        aria-label={`Edit shortcut for ${rule.command}`}
+        aria-label={t("row.editFor", { command: rule.command })}
         data-chip-pending-record={tokens.length === 0 && draftIndex >= 0 ? "true" : undefined}
         onClick={startRecording}
         onKeyDown={onChipKeyDown}
@@ -1016,9 +1069,9 @@ function ShortcutChip({
         )}
       >
         {isRecording ? (
-          <span className="text-[11px] tracking-[0.04em]">Press shortcut…</span>
+          <span className="text-[11px] tracking-[0.04em]">{t("row.pressShortcut")}</span>
         ) : tokens.length === 0 ? (
-          <span className="text-muted-foreground/60">Click to set</span>
+          <span className="text-muted-foreground/60">{t("row.clickToSet")}</span>
         ) : (
           tokens.map((token) => <KeyToken key={token} token={token} isMac={isMac} />)
         )}
@@ -1035,7 +1088,7 @@ function ShortcutChip({
         <button
           type="button"
           onClick={handleRemove}
-          aria-label="Remove this shortcut"
+          aria-label={t("row.remove")}
           className="opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
         >
           <XIcon className="size-3 text-muted-foreground/60 hover:text-destructive" />
@@ -1063,8 +1116,9 @@ interface WhenChipProps {
 }
 
 function WhenChip({ currentWhen, onChange, disabled }: WhenChipProps) {
+  const t = useTranslation(settingsKeyboardMessages);
   const preset = presetForWhen(currentWhen);
-  const description = describeWhen(currentWhen);
+  const description = whenLabel(t, currentWhen);
 
   return (
     <Menu>
@@ -1077,16 +1131,25 @@ function WhenChip({ currentWhen, onChange, disabled }: WhenChipProps) {
               "inline-flex h-5 items-center gap-1 rounded-[min(var(--radius-sm),0.3rem)] bg-muted/50 px-1.5 text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50",
               currentWhen === undefined && "italic opacity-70",
             )}
-            aria-label={`When: ${description}`}
+            aria-label={t("when.label", { condition: description })}
           >
-            {currentWhen === undefined ? "always" : description.toLowerCase()}
+            {currentWhen === undefined
+              ? t("when.alwaysChip")
+              : description.toLocaleLowerCase(t.locale)}
           </button>
         }
       />
       <MenuPopup side="bottom" align="end" className="min-w-[220px]">
         {!preset && currentWhen !== undefined ? (
           <div className="px-2 py-1.5 text-[10px] text-muted-foreground">
-            Current: <code className="font-mono">{currentWhen}</code>
+            {t.rich("when.current", {
+              expression: currentWhen,
+              code: (chunks) => (
+                <code key="code" className="font-mono">
+                  {chunks}
+                </code>
+              ),
+            })}
           </div>
         ) : null}
         {WHEN_PRESETS.map((entry) => (
@@ -1098,9 +1161,9 @@ function WhenChip({ currentWhen, onChange, disabled }: WhenChipProps) {
               entry.value === currentWhen && "font-semibold text-foreground",
             )}
           >
-            <span>{entry.label}</span>
+            <span>{t(`when.${entry.id}`)}</span>
             {entry.value === undefined ? (
-              <span className="text-[10px] text-muted-foreground/60">no condition</span>
+              <span className="text-[10px] text-muted-foreground/60">{t("when.noCondition")}</span>
             ) : (
               <code className="text-[10px] font-mono text-muted-foreground/60">{entry.value}</code>
             )}

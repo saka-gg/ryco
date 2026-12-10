@@ -10,7 +10,12 @@
  *
  * @module unavailableProviderSnapshot
  */
-import { ProviderDriverKind, type ProviderInstanceId, type ServerProvider } from "@ryco/contracts";
+import {
+  ProviderDriverKind,
+  type ProviderInstanceId,
+  type SecretVariableResolution,
+  type ServerProvider,
+} from "@ryco/contracts";
 
 import { buildServerProvider } from "./providerSnapshot.ts";
 
@@ -20,6 +25,8 @@ export interface UnavailableProviderSnapshotInput {
   readonly displayName?: string | undefined;
   readonly accentColor?: string | undefined;
   readonly reason: string;
+  /** Set when the instance waits for, or could not read, a secret reference. */
+  readonly secretResolution?: SecretVariableResolution | undefined;
   /**
    * Optional override for `checkedAt`. Defaulted to `new Date()` so callers
    * (notably tests) don't have to pass it.
@@ -64,5 +71,6 @@ export function buildUnavailableProviderSnapshot(
         : input.driverKind,
     availability: "unavailable",
     unavailableReason: input.reason,
+    ...(input.secretResolution ? { secretResolution: input.secretResolution } : {}),
   };
 }

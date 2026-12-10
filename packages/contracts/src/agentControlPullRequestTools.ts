@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import { PositiveInt, TrimmedNonEmptyString, rejectExcessProperties } from "./baseSchemas.ts";
 import {
   AGENT_CONTROL_PULL_REQUEST_BODY_MAX_CHARS,
+  AGENT_CONTROL_PULL_REQUEST_CHAIN_MAX,
   AgentControlForgeId,
   AgentControlPullRequestBody,
   AgentControlPullRequestMergeMethod,
@@ -94,13 +95,30 @@ export const AgentControlProposeCiRerunInput = Schema.Struct({
 }).pipe(rejectExcessProperties);
 export type AgentControlProposeCiRerunInput = typeof AgentControlProposeCiRerunInput.Type;
 
+/** One pull request of a chain merge, at the head the agent read. */
+export const AgentControlPullRequestChainEntry = Schema.Struct({
+  ...target,
+  expectedHeadSha: AgentControlForgeId,
+}).pipe(rejectExcessProperties);
+export type AgentControlPullRequestChainEntry = typeof AgentControlPullRequestChainEntry.Type;
+
+/**
+ * One pull request (`expectedHeadSha`, optionally `stack` for a native stack), or with `chain` a
+ * chain of ordinary pull requests, bottom first, each based on the one before's head branch.
+ */
 export const AgentControlProposePullRequestMergeInput = Schema.Struct({
   requestId: AgentControlRequestId,
   ...target,
-  expectedHeadSha: AgentControlForgeId,
+  expectedHeadSha: Schema.optional(AgentControlForgeId),
   method: Schema.optional(AgentControlPullRequestMergeMethod),
   deleteBranch: Schema.optional(Schema.Boolean),
   stack: Schema.optional(Schema.Boolean),
+  chain: Schema.optional(
+    Schema.Array(AgentControlPullRequestChainEntry).check(
+      Schema.isMinLength(2),
+      Schema.isMaxLength(AGENT_CONTROL_PULL_REQUEST_CHAIN_MAX),
+    ),
+  ),
 }).pipe(rejectExcessProperties);
 export type AgentControlProposePullRequestMergeInput =
   typeof AgentControlProposePullRequestMergeInput.Type;

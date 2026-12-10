@@ -12,6 +12,7 @@ import {
 } from "@ryco/client-runtime/state/agentControl";
 import type { ProjectId, ServerProvider } from "@ryco/contracts";
 
+import type { AutomationsTranslator } from "../../scheduleWords";
 import type { ScheduleEditorSource } from "../editorContract";
 
 /** A token in the sentence or a pick on the agent line: each opens one popover or menu. */
@@ -114,23 +115,26 @@ export type EditorHint =
   | { readonly kind: "limit"; readonly text: string }
   | { readonly kind: "plain"; readonly text: string };
 
-export function editorHint(input: {
-  readonly confirm: "escape" | "close" | null;
-  /** The reason the last save was refused, until the draft changes. */
-  readonly failure?: string | null | undefined;
-  readonly limit: string | undefined;
-  readonly isNew: boolean;
-}): EditorHint {
+export function editorHint(
+  input: {
+    readonly confirm: "escape" | "close" | null;
+    /** The reason the last save was refused, until the draft changes. */
+    readonly failure?: string | null | undefined;
+    readonly limit: string | undefined;
+    readonly isNew: boolean;
+  },
+  t: AutomationsTranslator,
+): EditorHint {
   if (input.confirm)
     return {
       kind: "confirm",
-      text: `Unsaved changes. ${input.confirm === "close" ? "Close again" : "Press Esc again"} to discard them, or`,
+      text: input.confirm === "close" ? t("editor.confirmClose") : t("editor.confirmEscape"),
     };
   if (input.failure) return { kind: "failed", text: input.failure };
   if (input.limit) return { kind: "limit", text: input.limit };
   return {
     kind: "plain",
-    text: `${input.isNew ? "Nothing runs" : "Nothing changes"} until you approve it.`,
+    text: input.isNew ? t("editor.nothingRuns") : t("editor.nothingChanges"),
   };
 }
 

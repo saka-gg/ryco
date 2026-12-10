@@ -8,6 +8,8 @@ import {
   deriveUsageLimitBanner,
   deriveUsageLimitHandoffTarget,
   usageLimitBannerDescription,
+  usageLimitBannerNotice,
+  usageLimitNoticePresentation,
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ThreadUsageLimit } from "@ryco/contracts";
 import { useEffect, useState } from "react";
@@ -20,7 +22,11 @@ import { readEnvironmentApi } from "../../connection/environmentApi";
 import { newCommandId } from "../../lib/ids";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
-import { isClaudeResumeReviewEnabled } from "../../state/preferencesStore";
+import {
+  isClaudeResumeReviewEnabled,
+  isUsageLimitWarningsEnabled,
+  usePreferences,
+} from "../../state/preferencesStore";
 import { mobileClaudeCacheReview } from "./claudeCacheReview";
 
 /** setTimeout's largest delay; a later reset re-arms after the next render. */
@@ -48,6 +54,7 @@ export function ThreadUsageLimitBanner(props: {
   const { environmentId, thread } = props;
   const serverConfig = useEnvironmentServerConfigs().get(environmentId) ?? null;
   const warningColor = useThemeColor("--color-warning") as string;
+  const warningsEnabled = isUsageLimitWarningsEnabled(usePreferences());
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [error, setError] = useState<{ readonly limitId: string; readonly message: string } | null>(
@@ -77,6 +84,12 @@ export function ThreadUsageLimitBanner(props: {
   }, [refreshAtMs]);
 
   if (!model) return null;
+  const presentation = usageLimitNoticePresentation(
+    usageLimitBannerNotice(model.phase),
+    warningsEnabled,
+  );
+  if (presentation === "hidden") return null;
+  const compact = presentation === "compact";
   const limitId = model.limit.limitId;
   const resetAt = model.resetAt;
   // An error speaks for the limit it was raised under, not a newer one on the same chat.
@@ -160,10 +173,12 @@ export function ThreadUsageLimitBanner(props: {
           ) : null}
         </View>
       </View>
-      {model.actions.resumeNow ||
-      continueOnAccount ||
-      autoResume ||
-      model.actions.snoozeUntilReset ? (
+      {/* Compact (warnings off): why the chat stopped and when it can go on, no actions. */}
+      {!compact &&
+      (model.actions.resumeNow ||
+        continueOnAccount ||
+        autoResume ||
+        model.actions.snoozeUntilReset) ? (
         <View className="flex-row flex-wrap gap-2 pl-6">
           {continueOnAccount ? (
             <BannerButton

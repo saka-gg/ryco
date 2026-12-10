@@ -83,6 +83,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * `newThreadsAvoidLimitedAccounts`.
    */
   usageLimitAccountFallback: Schema.optionalKey(Schema.Boolean),
+  /**
+   * New threads may fall back to another provider when the default's account is out of usage
+   * and no other account of its provider can take them: the node knows
+   * `newThreadsProviderFallback` and `usageFallbackProviders`. Absent on older servers.
+   */
+  usageLimitProviderFallback: Schema.optionalKey(Schema.Boolean),
   /** The `promptSuggestions` setting and its `prompt.suggestion` activities; absent on older servers. */
   promptSuggestions: Schema.optionalKey(Schema.Boolean),
   /**
@@ -118,6 +124,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * the thread in one step (`workspace` start).
    */
   threadForkCarriedArriving: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `threads.forkCarried` takes `history.source.tasks` (the source machine's Tasks a moved
+   * thread belongs to) and shows them on the moved thread's divider. Absent on older servers,
+   * which refuse the key, so clients leave it out for them.
+   */
+  threadForkCarriedTasks: Schema.optionalKey(Schema.Boolean),
   /**
    * `thread.conversation.revert` (rewind the conversation and keep the files); absent on
    * older servers, which offer only the revert that restores files.

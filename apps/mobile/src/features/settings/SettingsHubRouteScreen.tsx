@@ -1,10 +1,12 @@
 import { useNavigation } from "@react-navigation/native";
 import { useEffect, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 
 import { AppText as Text } from "../../components/AppText";
 import { showConfirmDialog } from "../../components/ConfirmDialogHost";
 import { ErrorBanner } from "../../components/ErrorBanner";
+import { useTranslation, type Translator } from "../../i18n";
 import {
   buildHubDomainResetPlan,
   clearMobileHubProfile,
@@ -35,18 +37,29 @@ import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { HubDomainEditor } from "./HubDomainEditor";
 
-function compatibilityLabel(profile: HubProfile | null, usesBuildDefault: boolean): string {
-  if (profile?.compatibility.status === "compatible") return "Compatible";
-  if (profile?.compatibility.status === "incompatible") return "Needs attention";
-  return usesBuildDefault ? "Build configured" : "Not checked";
+type SettingsTranslator = Translator<typeof mobileSettingsMessages.source>;
+
+function compatibilityLabel(
+  profile: HubProfile | null,
+  usesBuildDefault: boolean,
+  t: SettingsTranslator,
+): string {
+  if (profile?.compatibility.status === "compatible") return t("hub.compatible");
+  if (profile?.compatibility.status === "incompatible") return t("hub.needsAttention");
+  return usesBuildDefault ? t("hub.buildConfigured") : t("hub.notChecked");
 }
 
-function accountLabel(profile: HubProfile | null, hostedAvailable: boolean): string | undefined {
-  if (profile === null) return "Not configured";
-  return hostedAvailable ? undefined : "Unavailable";
+function accountLabel(
+  profile: HubProfile | null,
+  hostedAvailable: boolean,
+  t: SettingsTranslator,
+): string | undefined {
+  if (profile === null) return t("hub.notConfigured");
+  return hostedAvailable ? undefined : t("hub.unavailable");
 }
 
 export function SettingsHubRouteScreen() {
+  const t = useTranslation(mobileSettingsMessages);
   const navigation = useNavigation();
   const hostedAvailable = useHostedModeAvailable();
   const buildConfig = useMemo(readMobileHostedConfig, []);
@@ -64,6 +77,7 @@ export function SettingsHubRouteScreen() {
       buildConfig
         ? createHubProfile({
             origin: buildConfig.hubOrigin,
+            // oxlint-disable-next-line ryco/no-untranslated-text -- the product name, stored with the profile
             label: "Ryco Hub",
             allowInsecure: development,
           })
@@ -101,7 +115,7 @@ export function SettingsHubRouteScreen() {
     try {
       await openHostedSignInPreview(previewUrl);
     } catch {
-      setError("Ryco could not open the Hub sign-in preview.");
+      setError(t("hub.previewFailed"));
     } finally {
       setPreviewBusy(false);
     }
@@ -154,7 +168,7 @@ export function SettingsHubRouteScreen() {
         }
         setEditorVisible(false);
       } catch {
-        setError("Ryco could not change the Hub safely. The current profile remains active.");
+        setError(t("hub.changeFailed"));
       } finally {
         setBusy(false);
       }
@@ -186,32 +200,32 @@ export function SettingsHubRouteScreen() {
           </View>
         ) : null}
 
-        <SettingsSection title="Hub">
+        <SettingsSection title={t("hub.title")}>
           <SettingsRow
             first
-            label="Domain"
-            value={profile?.origin ?? "Not configured"}
+            label={t("hub.domain")}
+            value={profile?.origin ?? t("hub.notConfigured")}
             disabled={busy}
             onPress={() => setEditorVisible(true)}
           />
           <SettingsRow
-            label="Compatibility"
-            value={compatibilityLabel(profile, storedProfile === null && buildConfig !== null)}
+            label={t("hub.compatibility")}
+            value={compatibilityLabel(profile, storedProfile === null && buildConfig !== null, t)}
           />
         </SettingsSection>
 
-        <SettingsSection title="Account and security">
+        <SettingsSection title={t("hub.accountAndSecurity")}>
           <SettingsRow
             first
-            label="Account"
-            value={accountLabel(profile, hostedAvailable)}
+            label={t("hub.account")}
+            value={accountLabel(profile, hostedAvailable, t)}
             disabled={!hostedAvailable || busy || previewBusy}
             onPress={() => navigation.navigate("SettingsAccount" as never)}
           />
           {previewUrl ? (
             <SettingsRow
-              label="Preview Hub sign-in"
-              value={previewBusy ? "Opening…" : "Simulator"}
+              label={t("hub.preview")}
+              value={previewBusy ? t("hub.opening") : t("hub.simulator")}
               disabled={busy || previewBusy}
               onPress={() => void openSignInPreview()}
             />
@@ -220,11 +234,7 @@ export function SettingsHubRouteScreen() {
 
         {profile?.compatibility.status === "compatible" && !hostedAvailable ? (
           <Text className="mt-2 px-5 font-sans text-xs leading-relaxed text-foreground-muted">
-            This Hub is compatible, but this device could not create the hardware-backed key its
-            session requires. Direct nodes keep working.
-            {previewUrl
-              ? " The preview opens an isolated browser so you can test the passkey QR code; it cannot connect Hub nodes in the Simulator."
-              : ""}
+            {previewUrl ? t("hub.noHardwareKeyWithPreview") : t("hub.noHardwareKey")}
           </Text>
         ) : null}
       </ScrollView>

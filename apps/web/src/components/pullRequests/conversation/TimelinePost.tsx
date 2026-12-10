@@ -5,6 +5,7 @@ import type {
   SourceControlCommentReactionContent,
   SourceControlReviewState,
 } from "@ryco/contracts";
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import {
   toggleCommentReaction,
   type ChangeRequestTimelineReviewItem,
@@ -60,6 +61,7 @@ import {
   VerdictNode,
   type TimelineNodeTone,
 } from "./TimelineRail";
+import { useTranslation } from "~/i18n";
 import { errorMessage } from "~/lib/errorMessage";
 
 type CommentItem = Extract<ChangeRequestTimelineItem, { kind: "comment" }>;
@@ -94,16 +96,15 @@ export interface PostActions {
 const REACTIONS: ReadonlyArray<{
   readonly content: SourceControlCommentReactionContent;
   readonly emoji: string;
-  readonly label: string;
 }> = [
-  { content: "thumbs-up", emoji: "👍", label: "Thumbs up" },
-  { content: "thumbs-down", emoji: "👎", label: "Thumbs down" },
-  { content: "laugh", emoji: "😄", label: "Laugh" },
-  { content: "hooray", emoji: "🎉", label: "Hooray" },
-  { content: "confused", emoji: "😕", label: "Confused" },
-  { content: "heart", emoji: "❤️", label: "Heart" },
-  { content: "rocket", emoji: "🚀", label: "Rocket" },
-  { content: "eyes", emoji: "👀", label: "Eyes" },
+  { content: "thumbs-up", emoji: "👍" },
+  { content: "thumbs-down", emoji: "👎" },
+  { content: "laugh", emoji: "😄" },
+  { content: "hooray", emoji: "🎉" },
+  { content: "confused", emoji: "😕" },
+  { content: "heart", emoji: "❤️" },
+  { content: "rocket", emoji: "🚀" },
+  { content: "eyes", emoji: "👀" },
 ];
 
 const TOOL_BUTTON_CLASS =
@@ -157,6 +158,7 @@ function hasVisibleBody(body: string): boolean {
 // ── Post state: edit, delete, reactions ──────────────────────────────
 
 function usePost(post: Post) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const selection = usePullRequestSelection();
   const updateComment = useUpdateChangeRequestCommentMutation(selection.mutationTarget);
   const react = useAddChangeRequestCommentReactionMutation({
@@ -181,7 +183,7 @@ function usePost(post: Post) {
     setOptimistic({ base: post.reactions, value: toggleCommentReaction(reactions, content) });
     react.mutateAsync({ commentId: post.id, content }).catch((reactionError: unknown) => {
       setOptimistic(null);
-      setError(errorMessage(reactionError, "Could not update the reaction."));
+      setError(errorMessage(reactionError, t("post.reactionFailed")));
     });
   };
 
@@ -205,7 +207,7 @@ function usePost(post: Post) {
       setConfirmDelete(false);
     } catch (deleteError) {
       setConfirmDelete(false);
-      setError(errorMessage(deleteError, "Could not delete the comment."));
+      setError(errorMessage(deleteError, t("post.deleteFailed")));
     }
   };
 
@@ -234,6 +236,7 @@ function PostHeader(props: {
   readonly createdAt: DateTime.Utc;
   readonly edited?: boolean | undefined;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   return (
     <div className="flex min-h-[22px] min-w-0 items-center gap-2 text-[13px]">
       <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">{props.children}</div>
@@ -243,7 +246,7 @@ function PostHeader(props: {
         </div>
       ) : null}
       <TimeSlot>
-        {props.edited ? <span className="mr-1.5">edited</span> : null}
+        {props.edited ? <span className="mr-1.5">{t("post.edited")}</span> : null}
         <RelativeTime value={props.createdAt} />
       </TimeSlot>
     </div>
@@ -270,11 +273,12 @@ function PostTools(props: {
   readonly state: PostState;
   readonly actions: PostActions;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { post, state, actions } = props;
   const { copyToClipboard } = useCopyToClipboard<void>({
     onCopy: () =>
       toastManager.add(
-        stackedThreadToast({ type: "success", title: "Copied link", timeout: 1600 }),
+        stackedThreadToast({ type: "success", title: t("copied.link"), timeout: 1600 }),
       ),
   });
   return (
@@ -286,7 +290,7 @@ function PostTools(props: {
         <Menu>
           <MenuTrigger
             render={
-              <button type="button" aria-label="Comment actions" className={TOOL_BUTTON_CLASS}>
+              <button type="button" aria-label={t("post.actions")} className={TOOL_BUTTON_CLASS}>
                 <EllipsisIcon className="size-3.5" />
               </button>
             }
@@ -305,13 +309,13 @@ function PostTools(props: {
                 }
               >
                 <QuoteIcon aria-hidden />
-                Quote reply
+                {t("post.quoteReply")}
               </MenuItem>
             ) : null}
             {post.url ? (
               <MenuItem onClick={() => copyToClipboard(post.url ?? "")}>
                 <CopyIcon aria-hidden />
-                Copy link
+                {t("post.copyLink")}
               </MenuItem>
             ) : null}
             {(actions.onQuote || post.url) && (post.viewerCanUpdate || post.viewerCanDelete) ? (
@@ -320,13 +324,13 @@ function PostTools(props: {
             {post.viewerCanUpdate ? (
               <MenuItem onClick={() => state.setEditing(true)}>
                 <PencilIcon aria-hidden />
-                Edit
+                {t("post.edit")}
               </MenuItem>
             ) : null}
             {post.viewerCanDelete ? (
               <MenuItem variant="destructive" onClick={() => state.setConfirmDelete(true)}>
                 <Trash2Icon aria-hidden />
-                Delete
+                {t("post.delete")}
               </MenuItem>
             ) : null}
           </MenuPopup>
@@ -340,11 +344,12 @@ function ReactionPicker(props: {
   readonly reactions: ReadonlyArray<SourceControlCommentReaction>;
   readonly onToggle: (content: SourceControlCommentReactionContent) => void;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   return (
     <Menu>
       <MenuTrigger
         render={
-          <button type="button" aria-label="Add reaction" className={TOOL_BUTTON_CLASS}>
+          <button type="button" aria-label={t("reaction.add")} className={TOOL_BUTTON_CLASS}>
             <SmilePlusIcon className="size-3.5" />
           </button>
         }
@@ -358,7 +363,7 @@ function ReactionPicker(props: {
             return (
               <MenuItem
                 key={reaction.content}
-                aria-label={reaction.label}
+                aria-label={t(`reaction.${reaction.content}`)}
                 aria-pressed={reacted}
                 onClick={() => props.onToggle(reaction.content)}
                 className={cn(
@@ -380,6 +385,7 @@ function ReactionRow(props: {
   readonly reactions: ReadonlyArray<SourceControlCommentReaction>;
   readonly onToggle?: ((content: SourceControlCommentReactionContent) => void) | undefined;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const visible = props.reactions.filter((reaction) => reaction.count > 0);
   if (visible.length === 0) return null;
   return (
@@ -388,6 +394,7 @@ function ReactionRow(props: {
         const meta = REACTIONS.find((entry) => entry.content === reaction.content);
         if (!meta) return null;
         const reacted = reaction.viewerHasReacted === true;
+        const name = t(`reaction.${meta.content}`);
         const content = (
           <>
             <span aria-hidden className="text-[13px] leading-none">
@@ -407,7 +414,10 @@ function ReactionRow(props: {
             key={reaction.content}
             type="button"
             aria-pressed={reacted}
-            aria-label={`${meta.label}: ${reaction.count}${reacted ? ", including you" : ""}`}
+            aria-label={t(reacted ? "reaction.countWithYou" : "reaction.count", {
+              reaction: name,
+              count: reaction.count,
+            })}
             onClick={() => props.onToggle?.(reaction.content)}
             className={cn(
               className,
@@ -420,7 +430,7 @@ function ReactionRow(props: {
           <span
             key={reaction.content}
             className={className}
-            aria-label={`${meta.label}: ${reaction.count}`}
+            aria-label={t("reaction.count", { reaction: name, count: reaction.count })}
           >
             {content}
           </span>
@@ -431,13 +441,14 @@ function ReactionRow(props: {
 }
 
 function PostBody(props: { readonly post: Post; readonly state: PostState }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { post, state } = props;
   if (state.editing) {
     return (
       <MarkdownEditor
         className="mt-1.5 max-w-[68ch]"
         initialValue={post.body}
-        label={post.commentKind === "review" ? "Review summary" : "Comment"}
+        label={post.commentKind === "review" ? t("post.reviewSummary") : t("post.comment")}
         onCancel={() => state.setEditing(false)}
         onSubmit={state.saveBody}
       />
@@ -445,13 +456,14 @@ function PostBody(props: { readonly post: Post; readonly state: PostState }) {
   }
   if (!hasVisibleBody(post.body)) {
     return (
-      <p className="mt-1 text-[13px] text-muted-foreground italic">No description provided.</p>
+      <p className="mt-1 text-[13px] text-muted-foreground italic">{t("post.noDescription")}</p>
     );
   }
   return <MarkdownView text={post.body} className={cn(PROSE_CLASS, "mt-1")} />;
 }
 
 function DeleteDialog(props: { readonly state: PostState }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { state } = props;
   return (
     <AlertDialog
@@ -460,21 +472,19 @@ function DeleteDialog(props: { readonly state: PostState }) {
     >
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete this comment?</AlertDialogTitle>
-          <AlertDialogDescription>
-            It is removed from the pull request on the host. This cannot be undone.
-          </AlertDialogDescription>
+          <AlertDialogTitle>{t("delete.title")}</AlertDialogTitle>
+          <AlertDialogDescription>{t("delete.description")}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />} disabled={state.deletePending}>
-            Cancel
+            {t("action.cancel")}
           </AlertDialogClose>
           <Button
             variant="destructive"
             disabled={state.deletePending}
             onClick={() => void state.deletePost()}
           >
-            Delete comment
+            {t("delete.confirm")}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -491,9 +501,10 @@ function PostError(props: { readonly state: PostState }) {
 }
 
 function BotTag() {
+  const t = useTranslation(pullRequestsReviewMessages);
   return (
     <span className="rounded-[4px] border border-border/80 px-1 text-[10px] leading-[14px] text-muted-foreground">
-      bot
+      {t("post.bot")}
     </span>
   );
 }
@@ -505,6 +516,7 @@ export const CommentEntry = memo(function CommentEntry(props: {
   readonly item: CommentItem;
   readonly actions: PostActions;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const post = commentPost(props.item, props.actions);
   const state = usePost(post);
   const [showHidden, setShowHidden] = useState(false);
@@ -525,13 +537,13 @@ export const CommentEntry = memo(function CommentEntry(props: {
       </PostHeader>
       {hidden ? (
         <p className="mt-1 text-[13px] text-muted-foreground">
-          This comment was hidden.{" "}
+          {t("post.hidden")}{" "}
           <button
             type="button"
             onClick={() => setShowHidden(true)}
             className="rounded-[4px] text-foreground/80 underline decoration-border underline-offset-2 outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Show
+            {t("post.show")}
           </button>
         </p>
       ) : (
@@ -553,13 +565,13 @@ export const CommentEntry = memo(function CommentEntry(props: {
 
 const VERDICTS: Record<
   SourceControlReviewState,
-  { readonly verb: string; readonly icon: LucideIcon; readonly tone: TimelineNodeTone }
+  { readonly icon: LucideIcon; readonly tone: TimelineNodeTone }
 > = {
-  approved: { verb: "approved", icon: CircleCheckIcon, tone: "success" },
-  changes_requested: { verb: "requested changes", icon: FileDiffIcon, tone: "danger" },
-  commented: { verb: "reviewed", icon: MessageSquareIcon, tone: "muted" },
-  dismissed: { verb: "reviewed", icon: CircleSlashIcon, tone: "muted" },
-  pending: { verb: "started a review", icon: CircleDashedIcon, tone: "warning" },
+  approved: { icon: CircleCheckIcon, tone: "success" },
+  changes_requested: { icon: FileDiffIcon, tone: "danger" },
+  commented: { icon: MessageSquareIcon, tone: "muted" },
+  dismissed: { icon: CircleSlashIcon, tone: "muted" },
+  pending: { icon: CircleDashedIcon, tone: "warning" },
 };
 
 const VERB_TONE_CLASS: Partial<Record<TimelineNodeTone, string>> = {
@@ -576,19 +588,21 @@ export const ReviewEntry = memo(function ReviewEntry(props: {
   readonly threads: ReadonlyArray<ChangeRequestReviewThread>;
   readonly actions: PostActions;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const post = reviewPost(props.review, props.actions);
   const state = usePost(post);
   const verdict = VERDICTS[props.review.state];
+  const verdictVerb = t(`review.verdict.${props.review.state}`);
   const hasBody = hasVisibleBody(post.body) || state.editing;
-  const node = <VerdictNode icon={verdict.icon} tone={verdict.tone} label={verdict.verb} />;
+  const node = <VerdictNode icon={verdict.icon} tone={verdict.tone} label={verdictVerb} />;
   const verb = (
     <span className={cn("text-muted-foreground", VERB_TONE_CLASS[verdict.tone])}>
-      {verdict.verb}
+      {verdictVerb}
     </span>
   );
   const dismissed =
     props.review.state === "dismissed" ? (
-      <span className="text-muted-foreground/70">· dismissed</span>
+      <span className="text-muted-foreground/70">{t("review.dismissed")}</span>
     ) : null;
 
   if (!hasBody && props.threads.length === 0) {
@@ -657,12 +671,17 @@ export function ThreadSlot(props: { readonly thread: ChangeRequestReviewThread }
 }
 
 function ThreadExcerpt(props: { readonly thread: ChangeRequestReviewThread }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { thread } = props;
   const { nav } = usePullRequestsPage();
   const first = thread.comments[0];
   const name = thread.path.split("/").at(-1) ?? thread.path;
   const line = thread.line ?? thread.originalLine ?? null;
-  const status = thread.isOutdated ? "Outdated" : thread.isResolved ? "Resolved" : null;
+  const status = thread.isOutdated
+    ? t("thread.outdated")
+    : thread.isResolved
+      ? t("thread.resolved")
+      : null;
   return (
     <button
       type="button"
@@ -675,10 +694,15 @@ function ThreadExcerpt(props: { readonly thread: ChangeRequestReviewThread }) {
         {line !== null ? <span className="text-muted-foreground">:{line}</span> : null}
       </span>
       <span className="min-w-0 flex-1 truncate">
-        {first ? `${first.author.login}: ${first.body.replace(/\s+/gu, " ")}` : null}
+        {first
+          ? t("thread.excerpt", {
+              author: first.author.login,
+              body: first.body.replace(/\s+/gu, " "),
+            })
+          : null}
       </span>
       <span className="shrink-0 tabular-nums">
-        {status ?? `${thread.totalComments} ${thread.totalComments === 1 ? "comment" : "comments"}`}
+        {status ?? t("thread.comments", { count: thread.totalComments })}
       </span>
     </button>
   );

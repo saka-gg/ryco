@@ -1,3 +1,4 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import type {
   ChangeRequest,
   SourceControlProviderInfo,
@@ -44,6 +45,7 @@ import {
 import { BranchPicker } from "./BranchPicker";
 import {
   buildCreatePullRequestInput,
+  changeRequestNoun,
   defaultBaseBranch,
   defaultHeadBranch,
   describeCreatePullRequestNotice,
@@ -59,6 +61,7 @@ import { useRemoteBranchPresence } from "./useRemoteBranchPresence";
 import { TemplatePicker } from "./TemplatePicker";
 import { useTemplatedDescription } from "./useChangeRequestTemplates";
 import { errorMessage } from "~/lib/errorMessage";
+import { useTranslation, type Translator } from "~/i18n";
 
 export interface CreatePullRequestDialogProps {
   readonly open: boolean;
@@ -120,6 +123,7 @@ function CreatePullRequestForm(
     readonly onClose: () => void;
   },
 ) {
+  const t = useTranslation(pullRequestsMessages);
   const { environmentId, cwd, repositoryName } = props.target;
   const status = useGitStatus({ environmentId, cwd });
   const statusData = status.data;
@@ -130,7 +134,8 @@ function CreatePullRequestForm(
   const presentation = resolveChangeRequestPresentation(provider);
   // Outside the page the host is known once git status reports it.
   const hostPending = props.capabilities === undefined && provider === null && status.isPending;
-  const heading = `New ${presentation.longName}`;
+  const noun = changeRequestNoun(presentation, t);
+  const heading = t("list.newChangeRequest", { kind: noun.singular });
 
   if (!hostPending && !capabilities.create.supported) {
     return (
@@ -143,12 +148,12 @@ function CreatePullRequestForm(
           <p className="text-sm text-muted-foreground">
             {describeUnsupportedChangeRequestRequest(provider?.kind ?? "unknown", {
               operation: "createChangeRequest",
-            }) ?? `Ryco can't open ${presentation.pluralLongName} here.`}
+            }) ?? t("create.unsupported", { kinds: noun.plural })}
           </p>
         </DialogPanel>
         <DialogFooter variant="bare">
           <Button variant="outline" onClick={props.onClose}>
-            Close
+            {t("create.close")}
           </Button>
         </DialogFooter>
       </>
@@ -179,7 +184,9 @@ function CreatePullRequestFields(props: {
   readonly onCreated: (changeRequest: ChangeRequest) => void;
   readonly onOpenExisting: (number: number) => void;
 }) {
+  const t = useTranslation(pullRequestsMessages);
   const { target, presentation, capabilities, status, titleRef, onClose, onCreated } = props;
+  const noun = changeRequestNoun(presentation, t).singular;
   const { environmentId, cwd } = target;
 
   // ── Branches: the checkout's branch into the default one, until picked ──
@@ -233,12 +240,15 @@ function CreatePullRequestFields(props: {
       );
       toastManager.add({
         type: "success",
-        title: `${sentenceCase(presentation.longName)} #${created.number} opened`,
+        title: t("create.opened", {
+          kind: sentenceCase(noun),
+          number: String(created.number),
+        }),
         description: created.title,
       });
       onCreated(created);
     } catch (submitError) {
-      setError(errorMessage(submitError, `Could not open the ${presentation.longName}.`));
+      setError(errorMessage(submitError, t("create.failed", { kind: noun })));
       setPending(false);
     }
   };
@@ -280,26 +290,36 @@ function CreatePullRequestFields(props: {
       </DialogHeader>
       <DialogPanel className="flex flex-col gap-3" scrollFade={false}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px] text-muted-foreground">
-          <span>From</span>
-          <BranchPicker
-            label="Head branch"
-            environmentId={environmentId}
-            cwd={cwd}
-            value={head}
-            onChange={changeHead}
-            tagFor={headTag}
-            placeholder={branches.isPending ? "Loading…" : "Pick a branch"}
-          />
-          <span>into</span>
-          <BranchPicker
-            label="Base branch"
-            environmentId={environmentId}
-            cwd={cwd}
-            value={base}
-            onChange={changeBase}
-            tagFor={baseTag}
-            placeholder={branches.isPending ? "Loading…" : "Pick a base"}
-          />
+          {t.rich("create.branches", {
+            from: (chunks) => <span key="from">{chunks}</span>,
+            into: (chunks) => <span key="into">{chunks}</span>,
+            head: (
+              <BranchPicker
+                key="head"
+                label={t("create.headBranch")}
+                searchLabel={t("create.findHeadBranch")}
+                environmentId={environmentId}
+                cwd={cwd}
+                value={head}
+                onChange={changeHead}
+                tagFor={(ref) => headTag(ref, t)}
+                placeholder={branches.isPending ? t("create.loading") : t("create.pickBranch")}
+              />
+            ),
+            base: (
+              <BranchPicker
+                key="base"
+                label={t("create.baseBranch")}
+                searchLabel={t("create.findBaseBranch")}
+                environmentId={environmentId}
+                cwd={cwd}
+                value={base}
+                onChange={changeBase}
+                tagFor={(ref) => baseTag(ref, t)}
+                placeholder={branches.isPending ? t("create.loading") : t("create.pickBase")}
+              />
+            ),
+          })}
         </div>
         {validation.notice ? (
           <NoticeLine
@@ -313,8 +333,8 @@ function CreatePullRequestFields(props: {
           <input
             ref={titleRef}
             type="text"
-            aria-label="Title"
-            placeholder="Title"
+            aria-label={t("create.title")}
+            placeholder={t("create.title")}
             autoComplete="off"
             value={title}
             disabled={pending}
@@ -336,8 +356,8 @@ function CreatePullRequestFields(props: {
         ) : null}
         <div className={COMPOSER_BOX_CLASS}>
           <textarea
-            aria-label="Description"
-            placeholder="Describe the change. Markdown works."
+            aria-label={t("create.description")}
+            placeholder={t("create.descriptionPlaceholder")}
             value={body}
             disabled={pending}
             onChange={(event) => description.setBody(event.target.value)}
@@ -358,15 +378,15 @@ function CreatePullRequestFields(props: {
               disabled={pending}
               onCheckedChange={(checked) => setDraft(checked === true)}
             />
-            Create as draft
+            {t("create.asDraft")}
           </label>
         ) : null}
         <Button variant="ghost" disabled={pending} onClick={onClose}>
-          Cancel
+          {t("create.cancel")}
         </Button>
         <Button disabled={!canSubmit} aria-keyshortcuts="Meta+Enter" onClick={() => void submit()}>
           {pending ? <Spinner className="size-3.5" /> : null}
-          {asDraft ? "Create draft" : "Create"}
+          {asDraft ? t("create.createDraft") : t("create.create")}
           <SubmitKeyHint />
         </Button>
       </DialogFooter>
@@ -374,12 +394,14 @@ function CreatePullRequestFields(props: {
   );
 }
 
-function headTag(ref: VcsRef): string | null {
-  return ref.current ? "current" : null;
+type PullRequestsTranslator = Translator<typeof pullRequestsMessages.source>;
+
+function headTag(ref: VcsRef, t: PullRequestsTranslator): string | null {
+  return ref.current ? t("create.tag.current") : null;
 }
 
-function baseTag(ref: VcsRef): string | null {
-  return ref.isDefault ? "default" : null;
+function baseTag(ref: VcsRef, t: PullRequestsTranslator): string | null {
+  return ref.isDefault ? t("create.tag.default") : null;
 }
 
 function NoticeLine(props: {
@@ -388,6 +410,7 @@ function NoticeLine(props: {
   readonly onOpenExisting: (number: number) => void;
   readonly onRecheck: () => void;
 }) {
+  const t = useTranslation(pullRequestsMessages);
   const { notice } = props;
   const blocker = notice.tone === "blocker";
   return (
@@ -403,7 +426,9 @@ function NoticeLine(props: {
       ) : blocker ? (
         <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
       ) : null}
-      <span className="min-w-0">{describeCreatePullRequestNotice(notice, props.presentation)}</span>
+      <span className="min-w-0">
+        {describeCreatePullRequestNotice(notice, props.presentation, t)}
+      </span>
       {notice.kind === "already-open" ? (
         <Button
           size="xs"
@@ -411,11 +436,11 @@ function NoticeLine(props: {
           className="ml-auto shrink-0"
           onClick={() => props.onOpenExisting(notice.number)}
         >
-          Open
+          {t("create.open")}
         </Button>
       ) : notice.kind === "unpushed" ? (
         <Button size="xs" variant="ghost" className="ml-auto shrink-0" onClick={props.onRecheck}>
-          Check again
+          {t("create.checkAgain")}
         </Button>
       ) : null}
     </div>

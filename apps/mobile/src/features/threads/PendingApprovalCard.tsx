@@ -4,6 +4,7 @@ import { Pressable, View } from "react-native";
 import type { EnvironmentId, ProviderApprovalDecision, ThreadId } from "@ryco/contracts";
 import {
   APPROVAL_REASON_LABEL,
+  pendingApprovalOriginLabel,
   pendingApprovalReason,
   type PendingApproval,
 } from "@ryco/client-runtime/state/session";
@@ -89,6 +90,11 @@ export function PendingApprovalCard(props: {
       <Text className="mt-1 font-sans text-base text-foreground">
         {REQUEST_KIND_LABEL[props.approval.requestKind]}
       </Text>
+      {pendingApprovalOriginLabel(props.approval) ? (
+        <Text className="mt-1 font-sans text-sm text-foreground-muted">
+          {pendingApprovalOriginLabel(props.approval)}
+        </Text>
+      ) : null}
       {props.approval.detail ? (
         <Text className="mt-1 font-mono text-sm text-foreground-muted" numberOfLines={4}>
           {props.approval.detail}

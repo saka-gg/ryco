@@ -1,3 +1,5 @@
+import { statisticsMessages } from "@ryco/client-runtime/i18n/messages/statistics";
+
 import {
   Select,
   SelectItem,
@@ -5,6 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
+import { useTranslation } from "~/i18n";
 
 import type { StatisticsSearch } from "./statisticsSearch";
 
@@ -18,6 +21,7 @@ export function EnvironmentSelect(props: {
   readonly environments: ReadonlyArray<{ readonly environmentId: string; readonly label: string }>;
   readonly ariaLabel: string;
 }) {
+  const t = useTranslation(statisticsMessages);
   const { search } = props;
   const ids = search.environmentIds ?? [];
   const value = ids.length === 0 ? "all" : ids.length === 1 ? ids[0]! : SEVERAL_ENVIRONMENTS;
@@ -36,15 +40,15 @@ export function EnvironmentSelect(props: {
       <SelectTrigger size="sm" className="w-48" aria-label={props.ariaLabel}>
         <SelectValue>
           {value === "all"
-            ? `All environments (${props.environments.length})`
+            ? t("environment.allCount", { count: props.environments.length })
             : value === SEVERAL_ENVIRONMENTS
-              ? `${ids.length} environments`
+              ? t("environment.several", { count: ids.length })
               : (props.environments.find((item) => item.environmentId === value)?.label ??
-                "Environment")}
+                t("environment.fallback"))}
         </SelectValue>
       </SelectTrigger>
       <SelectPopup alignItemWithTrigger={false}>
-        <SelectItem value="all">All environments</SelectItem>
+        <SelectItem value="all">{t("environment.all")}</SelectItem>
         {props.environments.map((environment) => (
           <SelectItem key={environment.environmentId} value={environment.environmentId}>
             {environment.label}

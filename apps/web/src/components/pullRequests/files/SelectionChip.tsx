@@ -1,6 +1,8 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import { MessageSquarePlusIcon, SparklesIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 
+import { useTranslation } from "~/i18n";
 import { cn } from "../../../lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { KeyHint } from "../primitives";
@@ -27,10 +29,11 @@ export function SelectionChip(props: {
   readonly onComment: () => void;
   readonly onAsk: () => void;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   return (
     <div
       role="toolbar"
-      aria-label={`Selected ${props.label}`}
+      aria-label={t("chip.selected", { target: props.label })}
       data-selection-chip
       style={props.style}
       className="pr-chip-in absolute z-30 flex items-center gap-0.5 rounded-lg border border-border/70 bg-popover p-0.5 shadow-lg/5"
@@ -40,7 +43,7 @@ export function SelectionChip(props: {
           enabled={props.canComment}
           reason={props.commentUnavailableReason}
           onClick={props.onComment}
-          label="Comment"
+          label={t("chip.comment")}
           icon={<MessageSquarePlusIcon className="size-3.5" />}
         />
       )}
@@ -49,7 +52,7 @@ export function SelectionChip(props: {
           enabled={props.canAsk}
           reason={props.askUnavailableReason}
           onClick={props.onAsk}
-          label="Ask agent"
+          label={t("chip.askAgent")}
           icon={<SparklesIcon className="size-3.5" />}
           hint="A"
         />

@@ -31,6 +31,9 @@ import type {
   OpinionatedPluginStatus,
 } from "@ryco/contracts";
 
+import type { Translator } from "@ryco/client-runtime/i18n";
+import type { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+
 import { providerDisplayLabel } from "../../../../lib/providerDisplay";
 import type {
   AgentControlSectionState,
@@ -54,8 +57,10 @@ export const STATUS_TONE_CLASS: Readonly<Record<SettingsStatusTone, string>> = {
   outline: "text-foreground-muted",
 };
 
-export function mcpWorkspaceLabel(workspace: McpWorkspace): string {
-  return providerDisplayLabel(workspace.driver, workspace.providerDisplayName) ?? "Agent";
+type AgentsTranslator = Translator<typeof mobileMachineMessages.source>;
+
+export function mcpWorkspaceLabel(workspace: McpWorkspace, t: AgentsTranslator): string {
+  return providerDisplayLabel(workspace.driver, workspace.providerDisplayName) ?? t("agents.agent");
 }
 
 function mcpProviderLabel(provider: McpProviderSupport): string {
@@ -97,30 +102,38 @@ export interface McpSectionView {
   readonly providerName: string;
 }
 
-export function mcpServerActions(input: {
-  readonly server: McpServer;
-  readonly workspace: McpWorkspace;
-  readonly editable: boolean;
-}): ReadonlyArray<AgentsMenuAction> {
+export function mcpServerActions(
+  input: {
+    readonly server: McpServer;
+    readonly workspace: McpWorkspace;
+    readonly editable: boolean;
+  },
+  t: AgentsTranslator,
+): ReadonlyArray<AgentsMenuAction> {
   const { capabilities } = input.workspace;
   const writable = input.editable && isMcpServerWritable(input.server, input.workspace);
   if (!writable) return [];
   return [
-    ...(capabilities.upsert === "available" ? [{ id: "edit", title: "Edit" }] : []),
+    ...(capabilities.upsert === "available" ? [{ id: "edit", title: t("machine.edit") }] : []),
     ...(capabilities.remove === "available"
-      ? [{ id: "remove", title: "Remove", destructive: true }]
+      ? [{ id: "remove", title: t("machine.remove"), destructive: true }]
       : []),
   ];
 }
 
-export function buildMcpSectionView(input: {
-  readonly state: McpSectionState;
-  readonly editable: boolean;
-}): McpSectionView {
+export function buildMcpSectionView(
+  input: {
+    readonly state: McpSectionState;
+    readonly editable: boolean;
+  },
+  t: AgentsTranslator,
+): McpSectionView {
   const { state, editable } = input;
   const selectedWorkspace =
     state.workspaces.find((workspace) => workspace.id === state.selectedWorkspaceId) ?? null;
-  const providerName = selectedWorkspace ? mcpWorkspaceLabel(selectedWorkspace) : "the agent";
+  const providerName = selectedWorkspace
+    ? mcpWorkspaceLabel(selectedWorkspace, t)
+    : t("agents.theAgent");
   const capabilities = selectedWorkspace?.capabilities;
   const unmanagedProviders = state.providers.filter((provider) => !provider.workspaceId);
   const base = {
@@ -134,26 +147,28 @@ export function buildMcpSectionView(input: {
     unmanaged:
       unmanagedProviders.length === 0
         ? null
-        : `Not managed here: ${unmanagedProviders
-            .map(
-              (provider) =>
-                `${mcpProviderLabel(provider)} (${mcpProviderSupportStatus(provider).label})`,
-            )
-            .join(", ")}.`,
+        : t("agents.mcp.unmanaged", {
+            providers: unmanagedProviders
+              .map(
+                (provider) =>
+                  `${mcpProviderLabel(provider)} (${mcpProviderSupportStatus(provider).label})`,
+              )
+              .join(", "),
+          }),
     selectedWorkspace,
     providerName,
   } satisfies Omit<McpSectionView, "notice">;
   if (state.phase === "unavailable") {
-    return { ...base, notice: "This machine does not offer MCP settings right now." };
+    return { ...base, notice: t("agents.mcp.unavailable") };
   }
   if (state.phase === "loading" && state.workspaces.length === 0) {
-    return { ...base, notice: "Loading MCP servers…" };
+    return { ...base, notice: t("agents.mcp.loading") };
   }
   if (state.phase === "error") return { ...base, notice: state.error };
   if (!selectedWorkspace || !capabilities) {
     return {
       ...base,
-      notice: "No agent here keeps an MCP configuration Ryco can read.",
+      notice: t("agents.mcp.noWorkspace"),
     };
   }
   const servers = (state.servers?.servers ?? []).map((server): McpServerRowView => {
@@ -177,7 +192,7 @@ export function buildMcpSectionView(input: {
         writable && capabilities.enableDisable === "available"
           ? { value: server.config.enabled, disabled: busy }
           : null,
-      actions: mcpServerActions({ server, workspace: selectedWorkspace, editable }),
+      actions: mcpServerActions({ server, workspace: selectedWorkspace, editable }, t),
       busy,
     };
   });
@@ -191,7 +206,7 @@ export function buildMcpSectionView(input: {
             value: providerName,
             options: state.workspaces.map((workspace) => ({
               id: workspace.id,
-              title: `${mcpWorkspaceLabel(workspace)} · ${workspace.nativeScope} scope`,
+              title: `${mcpWorkspaceLabel(workspace, t)} · ${t("agents.mcp.scope", { scope: workspace.nativeScope })}`,
               selected: workspace.id === selectedWorkspace.id,
             })),
           }
@@ -199,7 +214,7 @@ export function buildMcpSectionView(input: {
     footer: [
       state.servers?.configPath ?? selectedWorkspace.displayPath,
       [
-        `${selectedWorkspace.nativeScope} scope`,
+        t("agents.mcp.scope", { scope: selectedWorkspace.nativeScope }),
         ...mcpWorkspaceLimits(selectedWorkspace, providerName),
       ].join(" · "),
     ].join("\n"),
@@ -207,9 +222,9 @@ export function buildMcpSectionView(input: {
     empty:
       state.serversError ??
       (state.servers === null
-        ? "Loading servers…"
+        ? t("agents.mcp.loadingServers")
         : servers.length === 0
-          ? `No MCP servers yet. Add one to give ${providerName} its tools.`
+          ? t("agents.mcp.empty", { provider: providerName })
           : null),
     canAdd,
     canReload: editable && capabilities.reload === "available",
@@ -255,19 +270,22 @@ export function pluginStatusForAction(
   return row.installable.find((status) => opinionatedPluginStatusKey(status) === key) ?? null;
 }
 
-export function buildPluginsSectionView(input: {
-  readonly state: PluginsSectionState;
-  readonly editable: boolean;
-}): PluginsSectionView {
+export function buildPluginsSectionView(
+  input: {
+    readonly state: PluginsSectionState;
+    readonly editable: boolean;
+  },
+  t: AgentsTranslator,
+): PluginsSectionView {
   const { state, editable } = input;
   if (state.phase === "unavailable") {
-    return { notice: "This machine does not offer plugins right now.", rows: [] };
+    return { notice: t("agents.plugins.unavailable"), rows: [] };
   }
   if (state.phase === "error") return { notice: state.error, rows: [] };
   if (state.phase === "loading" && state.plugins.length === 0) {
-    return { notice: "Loading plugins…", rows: [] };
+    return { notice: t("agents.plugins.loading"), rows: [] };
   }
-  if (state.plugins.length === 0) return { notice: "No plugins offered.", rows: [] };
+  if (state.plugins.length === 0) return { notice: t("agents.plugins.none"), rows: [] };
   const grouped = groupOpinionatedPluginStatuses(state.statuses);
   const rows = state.plugins.map((plugin): PluginRowView => {
     const statuses = grouped.get(plugin.id) ?? [];
@@ -281,14 +299,14 @@ export function buildPluginsSectionView(input: {
       title: plugin.name,
       summary: plugin.summary,
       value: installing
-        ? "Installing…"
+        ? t("agents.plugins.installing")
         : installedCount > 0
-          ? `${installedCount} installed`
-          : "Off",
+          ? t("agents.plugins.installed", { count: installedCount })
+          : t("provider.field.off"),
       valueTone: installedCount > 0 ? "success" : "outline",
       targets:
         statuses.length === 0
-          ? [{ key: "none", text: "No compatible agent found.", tone: "outline" }]
+          ? [{ key: "none", text: t("agents.plugins.noTarget"), tone: "outline" }]
           : statuses.map((status) => {
               const presentation = opinionatedPluginStatus(status);
               return {
@@ -305,9 +323,9 @@ export function buildPluginsSectionView(input: {
       actions: [
         ...installable.map((status) => ({
           id: `${INSTALL_ACTION_PREFIX}${opinionatedPluginStatusKey(status)}`,
-          title: `Install for ${opinionatedPluginTargetLabel(status)}`,
+          title: t("agents.plugins.installFor", { target: opinionatedPluginTargetLabel(status) }),
         })),
-        { id: PLUGIN_DOCS_ACTION, title: "Open docs" },
+        { id: PLUGIN_DOCS_ACTION, title: t("agents.plugins.openDocs") },
       ],
       installable,
       docsUrl: plugin.docsUrl ?? plugin.homepageUrl,
@@ -337,11 +355,14 @@ export interface AgentControlSectionView {
   readonly automatic: string | null;
 }
 
-export function buildAgentControlSectionView(input: {
-  readonly state: AgentControlSectionState;
-  readonly mcp: McpSectionState;
-  readonly editable: boolean;
-}): AgentControlSectionView {
+export function buildAgentControlSectionView(
+  input: {
+    readonly state: AgentControlSectionState;
+    readonly mcp: McpSectionState;
+    readonly editable: boolean;
+  },
+  t: AgentsTranslator,
+): AgentControlSectionView {
   const { state, mcp, editable } = input;
   const automaticProviders = mcp.providers.filter(
     (provider) => automaticAgentControlStatus(provider).automatic,
@@ -349,10 +370,12 @@ export function buildAgentControlSectionView(input: {
   const automatic =
     automaticProviders.length === 0
       ? null
-      : `Sessions Ryco starts with ${automaticProviders.map(mcpProviderLabel).join(", ")} get Agent Control automatically.`;
+      : t("agents.control.automatic", {
+          providers: automaticProviders.map(mcpProviderLabel).join(", "),
+        });
   if (state.phase === "unavailable") {
     return {
-      notice: "This machine does not offer Agent Control installs right now.",
+      notice: t("agents.control.unavailable"),
       rows: [],
       automatic,
     };
@@ -360,13 +383,13 @@ export function buildAgentControlSectionView(input: {
   if (state.phase === "error") return { notice: state.error, rows: [], automatic };
   if (mcp.phase === "error") return { notice: mcp.error, rows: [], automatic };
   if (state.phase === "loading" || mcp.phase === "loading") {
-    return { notice: "Loading Agent Control…", rows: [], automatic };
+    return { notice: t("agents.control.loading"), rows: [], automatic };
   }
   const topologyBlocked = state.topology !== null && !state.topology.available;
   const workspaces = installableAgentControlWorkspaces(mcp.workspaces);
   if (workspaces.length === 0) {
     return {
-      notice: "No installed agent here can take the Agent Control MCP server.",
+      notice: t("agents.control.none"),
       rows: [],
       automatic,
     };
@@ -380,34 +403,33 @@ export function buildAgentControlSectionView(input: {
       : repairNeeded
         ? topologyBlocked
           ? []
-          : [{ id: "repair", title: "Repair" }]
+          : [{ id: "repair", title: t("agents.control.repair") }]
         : connected
-          ? [{ id: "disconnect", title: "Remove", destructive: true }]
+          ? [{ id: "disconnect", title: t("machine.remove"), destructive: true }]
           : topologyBlocked
             ? []
-            : [{ id: "connect", title: "Install" }];
+            : [{ id: "connect", title: t("agents.control.install") }];
     return {
       workspaceId: workspace.id,
-      title: mcpWorkspaceLabel(workspace),
-      detail: [workspace.displayPath, installation ? `MCP name ${installation.serverName}` : null]
+      title: mcpWorkspaceLabel(workspace, t),
+      detail: [
+        workspace.displayPath,
+        installation ? t("agents.control.mcpName", { name: installation.serverName }) : null,
+      ]
         .filter((part): part is string => part !== null)
         .join(" · "),
       status: mcpInstallationStatus(installation),
       installation,
       notes: [
         installation?.lastError ?? null,
-        installation?.preservedUserChanges
-          ? "Ryco left this agent's MCP entry untouched because it was edited after installation."
-          : null,
+        installation?.preservedUserChanges ? t("agents.control.preserved") : null,
       ].filter((note): note is string => Boolean(note)),
       actions,
       busy: state.busyWorkspaceId === workspace.id,
     };
   });
   return {
-    notice: topologyBlocked
-      ? (state.topology?.reason ?? "Ryco could not prove a direct loopback-only topology.")
-      : null,
+    notice: topologyBlocked ? (state.topology?.reason ?? t("agents.control.topology")) : null,
     rows,
     automatic,
   };

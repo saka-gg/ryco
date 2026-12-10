@@ -11,6 +11,7 @@ import { Effect, Option, Redacted } from "effect";
 
 import type { AgentControlProviderBridge } from "./ProviderInjection.ts";
 import { RYCO_AGENT_CONTROL_MCP_SERVER_NAMES } from "@ryco/shared/htmlRenderToolPresentation";
+import { providerSessionsReceiveAgentControl } from "@ryco/shared/providerCapabilities";
 
 import { CODEX_AGENT_CONTROL_SERVER_NAME } from "../provider/Layers/CodexSessionRuntime.ts";
 import { agentControlDeviceLockFor } from "../providerTools/deviceToolGateway.ts";
@@ -75,6 +76,14 @@ const makeBridge = () => {
   };
   return { bridge, issuedModes, issuedCapabilities, revoked, bound, retired };
 };
+
+it("keeps the clients' Agent Control driver rule in step with the support matrix", () => {
+  // New threads that fall back to another provider skip ones without Agent Control.
+  for (const [driver, support] of Object.entries(AGENT_CONTROL_PROVIDER_SUPPORT)) {
+    assert.strictEqual(providerSessionsReceiveAgentControl(driver), support.supported, driver);
+  }
+  assert.isFalse(providerSessionsReceiveAgentControl("antigravity"));
+});
 
 it("records truthful runtime-scope decisions for every rollout provider", () => {
   assert.deepInclude(AGENT_CONTROL_PROVIDER_SUPPORT.claudeAgent, {

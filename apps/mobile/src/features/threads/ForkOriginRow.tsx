@@ -1,20 +1,27 @@
+import { useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
-import type { ForkOriginTimelineEntry } from "@ryco/client-runtime/state/session";
+import { FORK_ORIGIN_COPY, type ForkOriginTimelineEntry } from "@ryco/client-runtime/state/session";
 import { selectThreadAvailabilityByRef } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
+import { useEnvironmentApi } from "../../connection/useEnvironmentApi";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { useStore } from "../../state/threadsRuntime";
-import { buildForkOriginRowModel, type ForkOriginRowModel } from "./forkOriginRowModel";
+import {
+  buildForkOriginRowModel,
+  type ForkOriginRowModel,
+  type ForkOriginTaskLine,
+} from "./forkOriginRowModel";
 
 /**
  * The divider between a fork's inherited history and its own: where it came from, how its
  * provider continues and which files it works on. While the source is on this node the whole
  * divider is a link that opens it at the reply the fork ends at; once the source is known to be
- * gone it says so.
+ * gone it says so. A thread moved from another machine names that machine's Tasks it belongs to,
+ * each with "Open task" while the phone is connected there.
  */
 export function ForkOriginRow(props: {
   readonly environmentId: EnvironmentId;
@@ -29,12 +36,18 @@ export function ForkOriginRow(props: {
       scopeThreadRef(props.environmentId, props.marker.sourceThreadId),
     ),
   );
-  const model = buildForkOriginRowModel({ marker: props.marker, source });
+  // A moved thread's Tasks open on the machine it came from, while the phone is connected there.
+  const originApi = useEnvironmentApi(props.marker.origin?.sourceEnvironmentId ?? null);
+  const model = buildForkOriginRowModel({
+    marker: props.marker,
+    source,
+    originConnected: originApi !== undefined,
+  });
   const iconColor = String(useThemeColor("--color-icon-subtle"));
   const content = <ForkOriginContent model={model} iconColor={iconColor} />;
   const { sourceThreadId, sourceMessageId } = model;
 
-  return sourceThreadId ? (
+  const divider = sourceThreadId ? (
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={model.accessibilityLabel}
@@ -51,6 +64,49 @@ export function ForkOriginRow(props: {
       className="my-3 px-4"
     >
       {content}
+    </View>
+  );
+  if (model.tasks.length === 0) return divider;
+  // Outside the divider's own accessible element, so each "Open task" stays reachable.
+  return (
+    <View>
+      {divider}
+      <View className="-mt-2 mb-3 gap-1 px-4">
+        {model.tasks.map((task) => (
+          <ForkOriginTask key={task.taskId} task={task} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function ForkOriginTask(props: { readonly task: ForkOriginTaskLine }) {
+  const navigation = useNavigation();
+  const { task } = props;
+  const open = task.open;
+  return (
+    <View className="flex-row flex-wrap items-center justify-center gap-x-2">
+      <Text className="text-center text-[10px] text-foreground-muted">{task.text}</Text>
+      {open ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${FORK_ORIGIN_COPY.openTask}: ${task.text}`}
+          hitSlop={8}
+          onPress={() =>
+            navigation.navigate("TaskDetail", {
+              environmentId: open.environmentId,
+              taskId: open.taskId,
+            })
+          }
+          className="active:opacity-70"
+        >
+          <Text className="text-[10px] font-ryco-medium text-primary">
+            {FORK_ORIGIN_COPY.openTask}
+          </Text>
+        </Pressable>
+      ) : task.offline ? (
+        <Text className="text-center text-[10px] text-foreground-tertiary">{task.offline}</Text>
+      ) : null}
     </View>
   );
 }

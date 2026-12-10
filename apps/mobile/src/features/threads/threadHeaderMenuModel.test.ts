@@ -199,6 +199,29 @@ describe("thread header menu", () => {
     ).toBe(true);
   });
 
+  it("offers Continue on another computer behind More, disabled with why it can't move", () => {
+    const action = (blockedReason: string | null, busy = false) =>
+      all(
+        menu({
+          busy,
+          continueElsewhere: { title: "Continue on another computer…", blockedReason },
+        }),
+      ).find((entry) => entry.id === "continue-elsewhere");
+    expect(
+      menu({ continueElsewhere: { title: "Continue…", blockedReason: null } })
+        .find((section) => section.id === "state")
+        ?.more?.map((entry) => entry.id),
+    ).toEqual(["continue-elsewhere", "add-task", "copy-reference", "delete"]);
+    expect(action(null)).toMatchObject({ title: "Continue on another computer…", disabled: false });
+    expect(action(null)?.subtitle).toBeUndefined();
+    expect(action("Answer the pending approval first")).toMatchObject({
+      subtitle: "Answer the pending approval first",
+      disabled: true,
+    });
+    expect(action(null, true)?.disabled).toBe(true);
+    expect(all(menu({})).some((entry) => entry.id === "continue-elsewhere")).toBe(false);
+  });
+
   it("offers Stop session only while no turn runs, behind More, and Delete last", () => {
     const more = (overrides: Partial<ThreadHeaderMenuInput>) =>
       menu(overrides)

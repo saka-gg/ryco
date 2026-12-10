@@ -1,3 +1,5 @@
+import type { Translator } from "@ryco/client-runtime/i18n";
+import { settingsDataMessages } from "@ryco/client-runtime/i18n/messages/settingsData";
 import { resolveChatsAvailability } from "@ryco/client-runtime/state/composer";
 import type { NodeSettingsConfig } from "@ryco/client-runtime/state/settings/nodeSettingsTargets";
 import type { ServerConfig } from "@ryco/contracts";
@@ -7,17 +9,12 @@ import {
   DEFAULT_CHAT_FOLDER_CLEANUP_AFTER_DAYS,
 } from "@ryco/contracts/settings";
 
+import { useTranslation } from "../../i18n";
 import { useServerConfig } from "../../rpc/serverState";
 import { DraftInput } from "../ui/draft-input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SETTINGS_CONTROL_WIDTH } from "./settingsLayout";
 import { SharedSettingRow, sharedControlLabel } from "./sharedSettings/SharedSettingRow";
-
-const CHATS_FOLDER_DESCRIPTION =
-  "Where chats without a project keep their files, one folder per chat. Use an absolute path or ~/ outside any Git repository; leave empty to use the default. Changing it only affects new chats: existing chats stay where they are.";
-
-const CHAT_FOLDER_CLEANUP_DESCRIPTION =
-  "Remove a chat's folder when the chat has been idle this long and the folder is still empty. The chat stays, and its folder comes back as soon as it is needed again. Artifacts are kept elsewhere and never removed.";
 
 /** A node without chat support ignores both settings. */
 function nodeKeepsChats(config: NodeSettingsConfig): boolean {
@@ -32,46 +29,52 @@ function nodeCleansChatFolders(config: NodeSettingsConfig): boolean {
 
 /** Where the shown device keeps chats now. */
 function ChatsFolderAvailability() {
+  const t = useTranslation(settingsDataMessages);
   const config = useServerConfig();
   if (config === null) return null;
   const availability = resolveChatsAvailability(config);
   return availability.available ? (
     <span className="block break-all">
-      Effective: {availability.root ?? (config.settings.chatsRoot || "Ryco-managed directory")}
+      {t("chats.effective", {
+        path: availability.root ?? (config.settings.chatsRoot || t("chats.managed")),
+      })}
     </span>
   ) : (
     <span data-testid="chats-folder-unavailable" className="block">
-      Chats unavailable: {availability.message}
+      {t("chats.unavailable", { reason: availability.message })}
     </span>
   );
 }
 
-const cleanupLabel = (days: ChatFolderCleanupAfterDays) =>
-  days === null ? "Never" : `After ${days} idle ${days === 1 ? "day" : "days"}`;
+const cleanupLabel = (
+  t: Translator<typeof settingsDataMessages.source>,
+  days: ChatFolderCleanupAfterDays,
+) => (days === null ? t("chats.never") : t("chats.after", { count: days }));
 
 /**
  * The chats folder and empty chat folder cleanup, next to "Worktree root": shared across
  * devices, each path validated by the device that keeps it.
  */
 export function ChatsFolderSettings() {
+  const t = useTranslation(settingsDataMessages);
   return (
     <>
       <SharedSettingRow
         settingKey="chatsRoot"
-        description={CHATS_FOLDER_DESCRIPTION}
+        description={t("chats.folderDescription")}
         status={<ChatsFolderAvailability />}
         knowsSetting={nodeKeepsChats}
-        unknownSettingStatus="This device does not support chats."
+        unknownSettingStatus={t("chats.unsupported")}
         defaultValue=""
-        resetLabel="chats folder"
+        resetLabel={t("chats.folderResetName")}
         render={(control) => (
           <DraftInput
             className={SETTINGS_CONTROL_WIDTH.lg}
             value={control.value}
             disabled={control.disabled}
             onCommit={(root) => control.onChange(root.trim())}
-            placeholder="Ryco-managed directory"
-            aria-label={sharedControlLabel("Chats folder directory", control)}
+            placeholder={t("chats.managed")}
+            aria-label={sharedControlLabel(t("chats.folderLabel"), control)}
             spellCheck={false}
             autoCapitalize="none"
           />
@@ -79,11 +82,11 @@ export function ChatsFolderSettings() {
       />
       <SharedSettingRow
         settingKey="chatFolderCleanupAfterDays"
-        description={CHAT_FOLDER_CLEANUP_DESCRIPTION}
+        description={t("chats.cleanupDescription")}
         knowsSetting={nodeCleansChatFolders}
-        unknownSettingStatus="Update this device to remove empty chat folders."
+        unknownSettingStatus={t("chats.cleanupUnknown")}
         defaultValue={DEFAULT_CHAT_FOLDER_CLEANUP_AFTER_DAYS}
-        resetLabel="empty chat folder cleanup"
+        resetLabel={t("chats.cleanupResetName")}
         render={(control) => (
           <Select
             value={control.value?.toString() ?? "never"}
@@ -104,18 +107,18 @@ export function ChatsFolderSettings() {
             <SelectTrigger
               size="sm"
               className={SETTINGS_CONTROL_WIDTH.md}
-              aria-label={sharedControlLabel("Remove empty chat folders", control)}
+              aria-label={sharedControlLabel(t("chats.cleanupLabel"), control)}
             >
-              <SelectValue>{cleanupLabel(control.value)}</SelectValue>
+              <SelectValue>{cleanupLabel(t, control.value)}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {CHAT_FOLDER_CLEANUP_DAY_OPTIONS.map((days) => (
                 <SelectItem key={days} hideIndicator value={String(days)}>
-                  {cleanupLabel(days)}
+                  {cleanupLabel(t, days)}
                 </SelectItem>
               ))}
               <SelectItem hideIndicator value="never">
-                {cleanupLabel(null)}
+                {cleanupLabel(t, null)}
               </SelectItem>
             </SelectPopup>
           </Select>

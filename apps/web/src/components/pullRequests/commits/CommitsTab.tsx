@@ -1,6 +1,9 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import { changeRequestCommitUrl } from "@ryco/shared/sourceControl";
 import { memo, useMemo, useState } from "react";
 
+import { useTranslation } from "~/i18n";
+import { useLocaleFormatters } from "~/i18n/formatters";
 import { cn } from "../../../lib/utils";
 import { Skeleton } from "../../ui/skeleton";
 import { useTabScrollMemory } from "../checks/checksUi";
@@ -19,6 +22,24 @@ import { buildCommitDays, formatCommitDay, type CommitDay } from "./commitsModel
  * head's from the live rollup), so rows never poll on their own.
  */
 export function CommitsTab() {
+  const t = useTranslation(pullRequestsChangesMessages);
+  const { regionalLocale } = useLocaleFormatters();
+  // Day headings follow the interface language's regional format, not the system's.
+  const dayFormats = useMemo(
+    () => ({
+      weekday: new Intl.DateTimeFormat(regionalLocale, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      }),
+      withYear: new Intl.DateTimeFormat(regionalLocale, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+    }),
+    [regionalLocale],
+  );
   const { model, nav } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const hostName = usePullRequestHostName();
@@ -64,14 +85,14 @@ export function CommitsTab() {
           <CommitsSkeleton />
         ) : !hasRows ? (
           <p className="flex min-h-12 items-center pl-1 text-[13px] text-muted-foreground">
-            {failed ? "Couldn't load the commits of this pull request." : "No commits."}
+            {failed ? t("commits.loadFailed") : t("commits.none")}
           </p>
         ) : (
           days.map((day) => (
             <CommitDayGroup
               key={day.key}
               day={day}
-              label={formatCommitDay(day.dayMs, nowMs)}
+              label={formatCommitDay(day.dayMs, nowMs, t, dayFormats)}
               scopedCommit={scopedCommit}
               commitUrlFor={commitUrlFor}
               hostName={hostName}
@@ -126,8 +147,9 @@ const SKELETON_ROWS = [
 ];
 
 function CommitsSkeleton() {
+  const t = useTranslation(pullRequestsChangesMessages);
   return (
-    <div aria-busy aria-label="Loading commits" className="pt-3">
+    <div aria-busy aria-label={t("commits.loading")} className="pt-3">
       <div className="flex h-6 items-center pl-1">
         <Skeleton className="h-2.5 w-14" />
       </div>

@@ -1,8 +1,8 @@
 import type { EnvironmentId } from "@ryco/contracts";
 import { create } from "zustand";
 
-/** The settings section the model price editor renders, and its search target. */
-export const USAGE_PRICE_SECTION_TITLE = "Model prices";
+/** The id of the settings section the model price editor renders, and its search target. */
+export const USAGE_PRICE_SECTION_ID = "model-prices";
 
 /** A model the Usage page asked the price editor of one node to add a row for. */
 export interface UsagePriceRowRequest {

@@ -2,6 +2,7 @@ import type { ModelSelection, ServerProvider, ThreadUsageLimit } from "@ryco/con
 import { PROVIDER_DISPLAY_NAMES } from "@ryco/contracts/model";
 import { findUsageFallbackAccount } from "@ryco/shared/providerUsageLimit";
 import { providerInstanceDisplayName } from "../composer/providerInstances.ts";
+import { formatUsageLimitReset } from "./usageLimitReset.ts";
 import {
   applicableUsageLimit,
   effectiveUsageLimitAutoResume,
@@ -48,17 +49,8 @@ export function deriveUsageLimitStatus(
   };
 }
 
-const RESET_TIME_FORMAT: Intl.DateTimeFormatOptions = {
-  weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-};
-
-/** "Thu 15:40" in the viewer's timezone; the day keeps multi-day weekly resets unambiguous. */
-export function formatUsageLimitReset(resetAt: string, locale?: string): string {
-  return new Intl.DateTimeFormat(locale, RESET_TIME_FORMAT).format(new Date(resetAt));
-}
+// Its own module so lazily loaded code can format a reset without this one.
+export { formatUsageLimitReset } from "./usageLimitReset.ts";
 
 export type UsageLimitBannerDescription =
   | "resets-at"

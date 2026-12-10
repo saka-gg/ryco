@@ -1,3 +1,4 @@
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import { CodexResetCredits } from "../usage/CodexResetCredits";
 import { updateInstanceModelFavorites } from "@ryco/client-runtime/state/composer";
 import { LoaderIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
@@ -35,7 +36,8 @@ import { applyProvidersUpdated } from "../../rpc/serverState";
 import { readEnvironmentApi } from "../../environmentApi";
 import { useSavedEnvironmentRuntimeStore } from "../../environments/runtime";
 import { useSettingsTarget } from "../../settingsTarget";
-import { formatRelativeTime } from "../../timestampFormat";
+import { useTranslation } from "../../i18n";
+import { useLocaleFormatters } from "../../i18n/formatters";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -115,28 +117,24 @@ function withoutProviderInstanceFavorites(
 }
 
 function ProviderLastChecked({ lastCheckedAt }: { lastCheckedAt: string | null }) {
-  useRelativeTimeTick();
-  const lastCheckedRelative = lastCheckedAt ? formatRelativeTime(lastCheckedAt) : null;
+  const t = useTranslation(settingsProvidersMessages);
+  const formatters = useLocaleFormatters();
+  const nowMs = useRelativeTimeTick();
+  const checkedMs = lastCheckedAt ? Date.parse(lastCheckedAt) : Number.NaN;
 
-  if (!lastCheckedRelative) {
+  if (!Number.isFinite(checkedMs)) {
     return null;
   }
 
   return (
     <span className="text-[11px] text-muted-foreground/60">
-      {lastCheckedRelative.suffix ? (
-        <>
-          Checked <span className="font-mono tabular-nums">{lastCheckedRelative.value}</span>{" "}
-          {lastCheckedRelative.suffix}
-        </>
-      ) : (
-        <>Checked {lastCheckedRelative.value}</>
-      )}
+      {t("panel.checked", { time: formatters.relativeTime(Math.min(checkedMs, nowMs), nowMs) })}
     </span>
   );
 }
 
 export function ProvidersSettingsPanel() {
+  const t = useTranslation(settingsProvidersMessages);
   const settings = useSettings();
   const { updateSettings } = useUpdateSettings();
   const settingsTarget = useSettingsTarget();
@@ -211,10 +209,9 @@ export function ProvidersSettingsPanel() {
   const readTargetServer = useCallback(() => {
     if (!settingsTarget) return ensureLocalApi().server;
     const server = readEnvironmentApi(settingsTarget.environmentId)?.server;
-    if (!server)
-      throw new Error(`Provider settings are unavailable on ${settingsTarget.nodeLabel}.`);
+    if (!server) throw new Error(t("panel.unavailable", { node: settingsTarget.nodeLabel }));
     return server;
-  }, [settingsTarget]);
+  }, [settingsTarget, t]);
   const refreshProviders = useCallback(() => {
     if (refreshingRef.current) return;
     refreshingRef.current = true;
@@ -226,8 +223,8 @@ export function ProvidersSettingsPanel() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Failed to refresh providers",
-            description: errorMessage(error, "An error occurred."),
+            title: t("panel.refreshFailed"),
+            description: errorMessage(error, t("panel.unknownError")),
           }),
         );
       })
@@ -235,7 +232,7 @@ export function ProvidersSettingsPanel() {
         refreshingRef.current = false;
         setIsRefreshingProviders(false);
       });
-  }, [applyProviderSnapshot, readTargetServer]);
+  }, [applyProviderSnapshot, readTargetServer, t]);
 
   const textGenerationModelSelection = resolveAppModelSelectionState(settings, serverProviders);
   const textGenInstanceId = textGenerationModelSelection.instanceId;
@@ -356,8 +353,8 @@ export function ProvidersSettingsPanel() {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: "Provider update failed",
-              description: errorMessage(error, "An error occurred."),
+              title: t("panel.updateFailed"),
+              description: errorMessage(error, t("panel.unknownError")),
             }),
           );
         })
@@ -369,7 +366,7 @@ export function ProvidersSettingsPanel() {
           });
         });
     },
-    [applyProviderSnapshot, readTargetServer],
+    [applyProviderSnapshot, readTargetServer, t],
   );
 
   /**
@@ -475,14 +472,14 @@ export function ProvidersSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection title="Text generation">
+      <SettingsSection title={t("textGeneration.section")}>
         <SettingsRow
-          title="Text generation model"
-          description="The model for generated commit messages, pull requests and similar Git text. Style and instructions are under Source Control."
+          title={t("textGeneration.title")}
+          description={t("textGeneration.description")}
           resetAction={
             isGitWritingModelDirty ? (
               <SettingResetButton
-                label="text generation model"
+                label={t("textGeneration.resetLabel")}
                 onClick={() =>
                   updateSettings({
                     textGenerationModelSelection:
@@ -561,8 +558,8 @@ export function ProvidersSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection
-        title="Instances"
-        description={`${rows.length} configured. Select one to edit its account, models, and environment.`}
+        title={t("instances.title")}
+        description={t("instances.description", { count: rows.length })}
         headerAction={
           <div className="flex items-center gap-1.5">
             <ProviderLastChecked lastCheckedAt={lastCheckedAt} />
@@ -575,7 +572,7 @@ export function ProvidersSettingsPanel() {
                     className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground"
                     disabled={isRefreshingProviders}
                     onClick={() => void refreshProviders()}
-                    aria-label="Refresh provider status"
+                    aria-label={t("instances.refresh")}
                   >
                     {isRefreshingProviders ? (
                       <LoaderIcon className="size-3 animate-spin" />
@@ -585,7 +582,7 @@ export function ProvidersSettingsPanel() {
                   </Button>
                 }
               />
-              <TooltipPopup side="top">Refresh provider status</TooltipPopup>
+              <TooltipPopup side="top">{t("instances.refresh")}</TooltipPopup>
             </Tooltip>
             <Button
               size="xs"
@@ -595,10 +592,10 @@ export function ProvidersSettingsPanel() {
                 setAddPreset(null);
                 setIsAddInstanceDialogOpen(true);
               }}
-              aria-label="Add provider instance"
+              aria-label={t("instances.addLabel")}
             >
               <PlusIcon />
-              Add
+              {t("instances.add")}
             </Button>
           </div>
         }
@@ -606,7 +603,7 @@ export function ProvidersSettingsPanel() {
         <div className="grid min-h-[34rem] md:grid-cols-[minmax(13.5rem,0.75fr)_minmax(0,1.55fr)]">
           <aside className="min-w-0 border-b border-border/70 bg-muted/30 md:border-r md:border-b-0">
             <nav
-              aria-label="Provider instances"
+              aria-label={t("instances.listLabel")}
               data-provider-instance-list
               className="grid max-h-64 gap-0.5 overflow-y-auto p-2 md:max-h-none"
             >
@@ -629,7 +626,11 @@ export function ProvidersSettingsPanel() {
 
           <section
             id={providerEditorId}
-            aria-label={selectedDisplayName ? `Edit ${selectedDisplayName}` : "Provider editor"}
+            aria-label={
+              selectedDisplayName
+                ? t("instances.editLabel", { name: selectedDisplayName })
+                : t("instances.editorLabel")
+            }
             className="min-w-0 bg-card"
           >
             {selectedRow ? (
@@ -639,7 +640,7 @@ export function ProvidersSettingsPanel() {
                   instanceOffersSignIn(selectedRow.instance.driver, selectedRow.instance) ? (
                     <ProviderSignInSection
                       environmentId={settingsTarget?.environmentId ?? null}
-                      nodeLabel={settingsTarget?.nodeLabel ?? "this computer"}
+                      nodeLabel={settingsTarget?.nodeLabel ?? t("panel.thisComputer")}
                       connected={settingsTarget ? settingsTarget.connected : true}
                       canManage={
                         settingsTarget?.canManage !== false && settingsTarget?.canMutate !== false
@@ -659,12 +660,10 @@ export function ProvidersSettingsPanel() {
                       api={{
                         readCodexResetCredits: (input) =>
                           readTargetServer().readCodexResetCredits?.(input) ??
-                          Promise.reject(
-                            new Error("Update this Ryco server to use reset credits."),
-                          ),
+                          Promise.reject(new Error(t("resetCredits.updateServer"))),
                         consumeCodexResetCredit: (input) =>
                           readTargetServer().consumeCodexResetCredit?.(input) ??
-                          Promise.reject(new Error("Reset credits unavailable.")),
+                          Promise.reject(new Error(t("resetCredits.unavailable"))),
                         refreshProviders: async (input) => {
                           const result = await readTargetServer().refreshProviders(input);
                           applyProviderSnapshot(result.providers);
@@ -711,7 +710,9 @@ export function ProvidersSettingsPanel() {
                 headerAction={
                   selectedRow.isDefault && selectedRow.isDirty ? (
                     <SettingResetButton
-                      label={`${selectedDisplayName ?? String(selectedRow.driver)} provider settings`}
+                      label={t("instances.resetLabel", {
+                        name: selectedDisplayName ?? String(selectedRow.driver),
+                      })}
                       onClick={() =>
                         setPendingDestructiveAction({
                           kind: "reset",
@@ -749,8 +750,8 @@ export function ProvidersSettingsPanel() {
               />
             ) : (
               <SettingsEmpty
-                title="No provider instances"
-                description="Add an instance to configure a provider on this device."
+                title={t("instances.emptyTitle")}
+                description={t("instances.emptyDescription")}
                 className="min-h-64 justify-center"
               />
             )}
@@ -775,13 +776,15 @@ export function ProvidersSettingsPanel() {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {pendingDestructiveAction?.kind === "delete"
-                ? `Delete ${pendingDestructiveAction.displayName}?`
-                : `Reset ${pendingDestructiveAction?.displayName ?? "provider"}?`}
+                ? t("confirm.deleteTitle", { name: pendingDestructiveAction.displayName })
+                : pendingDestructiveAction
+                  ? t("confirm.resetTitle", { name: pendingDestructiveAction.displayName })
+                  : t("confirm.resetTitleFallback")}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {pendingDestructiveAction?.kind === "delete"
-                ? "This removes the instance, its model preferences, and its favorites. Existing threads that reference it may no longer start; text generation returns to its default if needed."
-                : "This restores the built-in instance configuration, deletes its environment variables and stored secret values, removes its model preferences and favorites, and resets text generation if it uses this instance."}
+                ? t("confirm.deleteDescription")
+                : t("confirm.resetDescription")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {pendingDestructiveAction?.kind === "delete" ? (
@@ -792,12 +795,16 @@ export function ProvidersSettingsPanel() {
             </div>
           ) : null}
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("confirm.cancel")}
+            </AlertDialogClose>
             <Button
               variant={pendingDestructiveAction?.kind === "delete" ? "destructive" : "default"}
               onClick={confirmPendingDestructiveAction}
             >
-              {pendingDestructiveAction?.kind === "delete" ? "Delete instance" : "Reset settings"}
+              {pendingDestructiveAction?.kind === "delete"
+                ? t("confirm.delete")
+                : t("confirm.reset")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>

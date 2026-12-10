@@ -3,6 +3,8 @@ import type { PushAlertKind } from "@ryco/contracts/push";
 import { wantedThreadAlertKinds } from "@ryco/client-runtime/state/settings";
 import {
   startThreadNotificationFeed,
+  threadTitleWhileSharing,
+  type SharingPrivacy,
   type SidebarThreadOrStub,
   type ThreadNotificationCandidate,
   type ThreadNotificationFeed,
@@ -48,6 +50,8 @@ export interface MobileThreadAlertsDeps {
    * app is in the background, so the app does not post its own.
    */
   readonly isBackgroundPushActive?: (environmentId: EnvironmentId, kind: PushAlertKind) => boolean;
+  /** Sharing mode now: a private thread's alerts say "Private thread" instead of its title. */
+  readonly readSharingPrivacy?: () => SharingPrivacy;
 }
 
 /** The native notification APIs alerts use; tests replace them. */
@@ -279,6 +283,10 @@ export function startMobileThreadAlerts(
       source: deps.source,
       readEnvironmentThreads: deps.readEnvironmentThreads,
       isSnoozed: isThreadSnoozed,
+      presentTitle: (thread) => {
+        const privacy = deps.readSharingPrivacy?.();
+        return privacy ? threadTitleWhileSharing(thread, privacy) : thread.title;
+      },
       now: Date.now,
       onCandidate: deliver,
     });

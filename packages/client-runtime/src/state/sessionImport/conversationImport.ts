@@ -1,4 +1,4 @@
-// Conversation-level import of Codex and Claude Code history from one node:
+// Conversation-level import of Codex, Claude Code and Pi history from one node:
 // choose the source and its store, search a page at a time, select
 // conversations, choose the project and who continues them, run the import
 // one conversation at a time, and recover quarantined items by inspecting the
@@ -98,6 +98,7 @@ export const SESSION_IMPORT_SOURCES: ReadonlyArray<{
 }> = [
   { value: "codex", label: "Codex" },
   { value: "claudeAgent", label: "Claude Code" },
+  { value: "pi", label: "Pi" },
 ];
 
 /** "1 conversation", "3 conversations". */

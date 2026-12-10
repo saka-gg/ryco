@@ -73,7 +73,7 @@ import {
   materializeInheritedAttachment,
 } from "../../attachmentStore.ts";
 import { canonicalJson, sha256Hex } from "../../canonicalJson.ts";
-import type { CarriedForkDeps } from "../carriedFork.ts";
+import type { CarriedArrivalDeps, CarriedForkDeps } from "../carriedFork.ts";
 import { CheckpointStore } from "../../checkpointing/Services/CheckpointStore.ts";
 import { CHECKPOINT_REFS_PREFIX, forkPinRefs } from "../../checkpointing/Utils.ts";
 import { ServerConfig } from "../../config.ts";
@@ -1267,7 +1267,7 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
      * not pass. Git that could not run, or a folder that could not be checked, fails instead, so
      * the run stops retryably.
      */
-    const forkRepository = (plan: WorktreeCheckoutPlan, branch: string) =>
+    const forkRepository = (plan: Pick<WorktreeCheckoutPlan, "repositoryRoot">, branch: string) =>
       Effect.gen(function* () {
         if (!(yield* pathExists(plan.repositoryRoot))) {
           return { gone: "The project's folder no longer exists." } as const;
@@ -1311,8 +1311,8 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
      * recorded it, and a folder there that is not a linked worktree stays.
      */
     const removeRecordedWorktree = (
-      plan: WorktreeCheckoutPlan,
-      record: WorktreeCheckoutRecord,
+      plan: Pick<WorktreeCheckoutPlan, "repositoryRoot" | "baseCommit">,
+      record: Pick<WorktreeCheckoutRecord, "branch" | "worktreePath">,
       operation: string,
     ) =>
       Effect.gen(function* () {
@@ -2507,6 +2507,7 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
     const createArrivedWorktree = (input: {
       readonly row: ThreadForkLedgerRow;
       readonly plan: WorktreeCheckoutPlan;
+      readonly onReserved: (worktreePath: string) => Effect.Effect<void, ThreadForkRunError>;
     }) =>
       Effect.gen(function* () {
         const { row, plan } = input;
@@ -2530,6 +2531,7 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
                 ),
           ),
         );
+        yield* input.onReserved(worktreePath);
         const created = yield* Effect.exit(createWorktree(row, plan, worktreePath));
         if (Exit.isSuccess(created)) return { worktreePath: created.value.worktreePath };
         if (Cause.hasInterrupts(created.cause)) {
@@ -2565,14 +2567,61 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
     }) =>
       removeRecordedWorktree(
         input.plan,
-        {
-          kind: "new-worktree",
-          worktreeId: input.plan.worktreeId,
-          branch: input.plan.branch,
-          worktreePath: input.worktreePath,
-        },
+        { branch: input.plan.branch, worktreePath: input.worktreePath },
         "threads.forkCarriedArrive.cleanup",
       ).pipe(Effect.ignoreCause({ log: true }));
+
+    const arrivalDeps: CarriedArrivalDeps = {
+      ...carriedDeps,
+      readThread: (threadId) =>
+        snapshots.getThreadDetailById(threadId).pipe(Effect.map(Option.getOrUndefined)),
+      createWorktree: createArrivedWorktree,
+      removeWorktree: removeArrivedWorktree,
+      removeStrayWorktree: (arrival) =>
+        Effect.gen(function* () {
+          // Commits there are someone's work: the worktree and its branch stay.
+          if (yield* isLinkedWorktreeFolder(arrival.worktreePath)) {
+            const head = yield* checkpoints
+              .resolveCommit({ cwd: arrival.worktreePath, ref: "HEAD" })
+              .pipe(Effect.orElseSucceed(() => null));
+            if (head !== null && head !== arrival.baseCommit) return "kept" as const;
+          }
+          yield* removeRecordedWorktree(arrival, arrival, "threads.forkCarriedArrive.recover");
+          return "removed" as const;
+        }).pipe(
+          Effect.mapError(() =>
+            interruptedRunError("An earlier arrival's worktree could not be removed yet."),
+          ),
+        ),
+      dispatchArrival: (command) =>
+        engine
+          .dispatch({
+            ...command,
+            // One per attempt: a refused attempt's receipt never blocks a retry. A
+            // repeat after one that committed finds the files arrived instead.
+            commandId: CommandId.make(`${command.commandId}:${crypto.randomUUID()}`),
+            branch: TrimmedNonEmptyString.make(command.branch),
+            worktreePath: TrimmedNonEmptyString.make(command.worktreePath),
+            createdAt: IsoDateTime.make(command.createdAt),
+          })
+          .pipe(
+            Effect.asVoid,
+            Effect.catch((failure) =>
+              Effect.fail(
+                Schema.is(OrchestrationCommandInvariantError)(failure) ||
+                  Schema.is(OrchestrationCommandPreviouslyRejectedError)(failure)
+                  ? forkError(
+                      "preparation-failed",
+                      `The thread could not move into its worktree: ${failure.detail}`,
+                    )
+                  : interruptedRunError(
+                      "The thread could not move into its worktree yet. Try again.",
+                    ),
+              ),
+            ),
+          ),
+      reportError,
+    };
 
     const forkCarriedArrive: ThreadForkShape["forkCarriedArrive"] = (input) =>
       Effect.flatMap(
@@ -2581,47 +2630,16 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
             reportError(input.forkKey, error).pipe(Effect.flatMap(Effect.fail)),
           ),
         ),
-        (carried) =>
-          carried.arriveCarriedFork(
-            input,
-            {
-              ...carriedDeps,
-              readThread: (threadId) =>
-                snapshots.getThreadDetailById(threadId).pipe(Effect.map(Option.getOrUndefined)),
-              createWorktree: createArrivedWorktree,
-              removeWorktree: removeArrivedWorktree,
-              dispatchArrival: (command) =>
-                engine
-                  .dispatch({
-                    ...command,
-                    // One per attempt: a refused attempt's receipt never blocks a retry. A
-                    // repeat after one that committed finds the files arrived instead.
-                    commandId: CommandId.make(`${command.commandId}:${crypto.randomUUID()}`),
-                    branch: TrimmedNonEmptyString.make(command.branch),
-                    worktreePath: TrimmedNonEmptyString.make(command.worktreePath),
-                    createdAt: IsoDateTime.make(command.createdAt),
-                  })
-                  .pipe(
-                    Effect.asVoid,
-                    Effect.catch((failure) =>
-                      Effect.fail(
-                        Schema.is(OrchestrationCommandInvariantError)(failure) ||
-                          Schema.is(OrchestrationCommandPreviouslyRejectedError)(failure)
-                          ? forkError(
-                              "preparation-failed",
-                              `The thread could not move into its worktree: ${failure.detail}`,
-                            )
-                          : interruptedRunError(
-                              "The thread could not move into its worktree yet. Try again.",
-                            ),
-                      ),
-                    ),
-                  ),
-              reportError,
-            },
-            arrivalsInFlight,
-          ),
+        (carried) => carried.arriveCarriedFork(input, arrivalDeps, arrivalsInFlight),
       );
+
+    /** Arrivals a crash or restart interrupted: their worktree goes, the thread stays arriving. */
+    const recoverInterruptedArrivals = Effect.gen(function* () {
+      const pending = yield* ledger.listArrivals();
+      if (pending.length === 0) return;
+      const carried = yield* loadCarriedFork;
+      yield* carried.recoverInterruptedArrivals(pending, arrivalDeps, arrivalsInFlight);
+    });
 
     /**
      * Retryable failures nobody retried within the retry window: release their pinned commits and
@@ -2649,6 +2667,15 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.interrupt
               : Effect.logWarning("thread fork retry expiry failed", {
+                  cause: Cause.pretty(cause),
+                }),
+          ),
+        );
+        yield* recoverInterruptedArrivals.pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logWarning("moved thread arrival recovery failed", {
                   cause: Cause.pretty(cause),
                 }),
           ),

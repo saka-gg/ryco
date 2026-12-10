@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
 import { describe, expect, it } from "vitest";
 import {
   HUB_CONNECTOR_FAILURE_CODES,
@@ -12,6 +14,7 @@ import {
   presentHubStatus,
 } from "./hubStatus.ts";
 
+const t = i18n.translator(i18n.getSnapshot(), settingsAccountMessages);
 const NOW = Date.parse("2026-07-26T12:00:00.000Z");
 
 const status = (overrides: Partial<HubConnectorStatus>): HubConnectorStatus =>
@@ -47,7 +50,7 @@ describe("presentHubStatus", () => {
           : state === "online"
             ? status({ state, protocolMajor: 1, protocolMinor: 2 })
             : status({ state });
-      const result = presentHubStatus(snapshot, identity("active"), NOW);
+      const result = presentHubStatus(t, snapshot, identity("active"), NOW);
       expect(result.headline, state).toBeTruthy();
     }
   });
@@ -55,6 +58,7 @@ describe("presentHubStatus", () => {
   it("produces copy for every operator-action failure code", () => {
     for (const failure of HUB_CONNECTOR_FAILURE_CODES) {
       const result = presentHubStatus(
+        t,
         status({ state: "degraded", degradedMode: "operator_action_required", failure }),
         identity("active"),
         NOW,
@@ -68,6 +72,7 @@ describe("presentHubStatus", () => {
   // the same advice, the split has been undone somewhere.
   it("gives opposite advice for expiry versus denial", () => {
     const expired = presentHubStatus(
+      t,
       status({
         state: "degraded",
         degradedMode: "operator_action_required",
@@ -77,6 +82,7 @@ describe("presentHubStatus", () => {
       NOW,
     );
     const denied = presentHubStatus(
+      t,
       status({
         state: "degraded",
         degradedMode: "operator_action_required",
@@ -92,6 +98,7 @@ describe("presentHubStatus", () => {
   it("offers retry for a locked keychain and restart for a dead one", () => {
     expect(
       presentHubStatus(
+        t,
         status({
           state: "degraded",
           degradedMode: "operator_action_required",
@@ -105,6 +112,7 @@ describe("presentHubStatus", () => {
     // be a button that does nothing.
     expect(
       presentHubStatus(
+        t,
         status({
           state: "degraded",
           degradedMode: "operator_action_required",
@@ -120,6 +128,7 @@ describe("presentHubStatus", () => {
     // On a headless Linux node with no Secret Service a restart repeats the
     // failure; the copy must point at the store and the explicit fallback.
     const detail = presentHubStatus(
+      t,
       status({
         state: "degraded",
         degradedMode: "operator_action_required",
@@ -134,12 +143,12 @@ describe("presentHubStatus", () => {
 
   it("distinguishes a never-enrolled node from an enrolled one that is switched off", () => {
     const off = status({ state: "disabled" });
-    expect(presentHubStatus(off, identity("none"), NOW)).toMatchObject({
+    expect(presentHubStatus(t, off, identity("none"), NOW)).toMatchObject({
       headline: "Not connected",
       secondaryAction: "none",
     });
     // Status is identical; only the identity summary separates them.
-    expect(presentHubStatus(off, identity("active"), NOW)).toMatchObject({
+    expect(presentHubStatus(t, off, identity("active"), NOW)).toMatchObject({
       headline: "Turned off",
       secondaryAction: "leave",
     });
@@ -147,6 +156,7 @@ describe("presentHubStatus", () => {
 
   it("marks backing_off as retrying and never asks the operator to act", () => {
     const result = presentHubStatus(
+      t,
       status({
         state: "degraded",
         degradedMode: "backing_off",
@@ -170,6 +180,7 @@ describe("presentHubStatus", () => {
       "authentication_failed",
     ] as const) {
       const result = presentHubStatus(
+        t,
         status({
           state: "degraded",
           degradedMode: "backing_off",
@@ -193,6 +204,7 @@ describe("presentHubStatus", () => {
   it("never makes Leave the only way out of a rejected key", () => {
     for (const degradedMode of ["backing_off", "operator_action_required"] as const) {
       const result = presentHubStatus(
+        t,
         status({ state: "degraded", degradedMode, failure: "authentication_failed" }),
         identity("active"),
         NOW,
@@ -205,6 +217,7 @@ describe("presentHubStatus", () => {
 
   it("clamps a retry time that has already passed", () => {
     const result = presentHubStatus(
+      t,
       status({
         state: "degraded",
         degradedMode: "backing_off",
@@ -221,11 +234,13 @@ describe("presentHubStatus", () => {
   // the code alone can never drive the button.
   it("presents protocol_invalid differently depending on degraded mode", () => {
     const retrying = presentHubStatus(
+      t,
       status({ state: "degraded", degradedMode: "backing_off", failure: "protocol_invalid" }),
       identity("active"),
       NOW,
     );
     const stopped = presentHubStatus(
+      t,
       status({
         state: "degraded",
         degradedMode: "operator_action_required",
@@ -241,7 +256,7 @@ describe("presentHubStatus", () => {
 
   it("says plainly that terminal states will not retry", () => {
     for (const state of ["revoked", "version_incompatible"] as const) {
-      const result = presentHubStatus(status({ state }), identity("active"), NOW);
+      const result = presentHubStatus(t, status({ state }), identity("active"), NOW);
       expect(result.detail, state).toContain("will not retry");
       expect(result.retrying, state).toBe(false);
     }
@@ -249,6 +264,7 @@ describe("presentHubStatus", () => {
 
   it("counts sessions in the singular when there is one", () => {
     const one = presentHubStatus(
+      t,
       status({ state: "online", protocolMajor: 1, protocolMinor: 2, activeChannels: 1 }),
       identity("active"),
       NOW,
@@ -270,9 +286,9 @@ describe("canEditHubOrigin", () => {
 
 describe("desktopWorkspaceMachineTrustPresentation", () => {
   const present = (
-    input: Partial<Parameters<typeof desktopWorkspaceMachineTrustPresentation>[0]>,
+    input: Partial<Parameters<typeof desktopWorkspaceMachineTrustPresentation>[1]>,
   ) =>
-    desktopWorkspaceMachineTrustPresentation({
+    desktopWorkspaceMachineTrustPresentation(t, {
       nativeTrust: "unverified",
       online: true,
       connected: false,

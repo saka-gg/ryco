@@ -51,26 +51,36 @@ export function resolveBrowserMode(input: BrowserModeInput): {
 }
 
 /**
- * Where a page on one of the node's own ports (a thread's dev server) opens: in the Browser
- * panel's tab kind whose `localhost` is the node, else outside Ryco.
+ * Where a page on one of the node's own ports (a thread's dev server) opens: through a port
+ * forward to this computer, in the Browser panel's tab kind whose `localhost` is the node, else
+ * outside Ryco.
  *
+ * - `forward`: the desktop app forwards the node's port to this computer
+ *   (`resolvePreviewForwarding` is `forward`) and opens the page on the forward: in its own tabs
+ *   when the workspace has a Browser panel, else in the system browser. The page loads as if it
+ *   ran here.
  * - `node`: the node's tabs, whose `localhost` is always the node.
  * - `native`: the desktop app's own tabs, only for its own backend.
  * - `frame`: the panel's frame, only when this client's `localhost` is the node's.
  * - `external`: the system browser. For a remote node that only reaches the port when it is
  *   forwarded, so the caller says so.
  */
-export type NodePortPageTarget = "node" | "native" | "frame" | "external";
+export type NodePortPageTarget = "forward" | "node" | "native" | "frame" | "external";
 
 export function resolveNodePortPageTarget(input: {
   /** The panel's browser for the environment, resolved with `side: "node"`. */
   readonly mode: BrowserMode;
+  /** The desktop app's port forwarding for the environment (`resolvePreviewForwarding`). */
+  readonly forwarding: PreviewForwarding | null;
   /** The workspace can show its Browser panel (a project, off the phone tier). */
   readonly panel: boolean;
   readonly ownBackend: boolean;
   /** This client's `localhost` is the node's: it reaches the node over loopback. */
   readonly nodeIsThisComputer: boolean;
 }): NodePortPageTarget {
+  // Before the node's tabs and the frame: a saved route over loopback (an SSH environment) is
+  // not this computer's `localhost`, and the forward finds out which machine it is.
+  if (input.forwarding === "forward" && !input.ownBackend) return "forward";
   if (!input.panel) return "external";
   switch (input.mode) {
     case "node":

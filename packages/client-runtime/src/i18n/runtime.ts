@@ -143,23 +143,44 @@ export function createI18nRuntime(loaders: LocaleBundleLoaders): I18nRuntime {
       }
       const existing = byNamespace.get(namespace.id);
       if (existing) return existing as unknown as Translator<Source>;
-      const context = messageFormatContextFor(current.selection);
-      const translations = current.bundle?.[namespace.id];
-      const lookup = (key: string) =>
-        (translations?.[key] as Source[string] | undefined) ?? namespace.source[key] ?? key;
-      // One function per (snapshot, namespace): its identity changes exactly when the language
-      // does, so memoized consumers recompute then and only then.
-      const translate = Object.assign(
-        (key: string, params?: Readonly<Record<string, unknown>>) =>
-          formatMessage(lookup(key), params, context),
-        {
-          rich: (key: string, params?: Readonly<Record<string, unknown>>) =>
-            formatRichMessage(lookup(key), params, context),
-          locale: current.selection.locale,
-        },
-      ) as unknown as Translator<Source>;
+      const translate = createTranslator(current, namespace);
       byNamespace.set(namespace.id, translate as unknown as Translator<SourceCatalog>);
       return translate;
     },
   };
+}
+
+/** A namespace's translator for one snapshot: its translations, else English, else the key. */
+function createTranslator<Source extends SourceCatalog>(
+  current: I18nSnapshot,
+  namespace: MessageNamespace<string, Source>,
+): Translator<Source> {
+  const context = messageFormatContextFor(current.selection);
+  const translations = current.bundle?.[namespace.id];
+  const lookup = (key: string) =>
+    (translations?.[key] as Source[string] | undefined) ?? namespace.source[key] ?? key;
+  return Object.assign(
+    (key: string, params?: Readonly<Record<string, unknown>>) =>
+      formatMessage(lookup(key), params, context),
+    {
+      rich: (key: string, params?: Readonly<Record<string, unknown>>) =>
+        formatRichMessage(lookup(key), params, context),
+      locale: current.selection.locale,
+    },
+  ) as unknown as Translator<Source>;
+}
+
+const SOURCE_SNAPSHOT: I18nSnapshot = {
+  selection: resolveLocaleSelection(SOURCE_LOCALE, []),
+  bundle: null,
+};
+
+/**
+ * A namespace's English, as a translator: for shared logic's tests, and for callers that show
+ * English on purpose. Interface code reads the runtime's translator for the language showing.
+ */
+export function sourceTranslator<Source extends SourceCatalog>(
+  namespace: MessageNamespace<string, Source>,
+): Translator<Source> {
+  return createTranslator(SOURCE_SNAPSHOT, namespace);
 }

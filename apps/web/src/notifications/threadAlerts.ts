@@ -14,7 +14,9 @@ import {
 import {
   createPullRequestWatchPassTracker,
   startThreadNotificationFeed,
+  threadTitleWhileSharing,
   type PullRequestWatchPass,
+  type SharingPrivacy,
   type SidebarThreadOrStub,
   type SidebarThreadSummary,
   type ThreadNotificationCandidate,
@@ -52,6 +54,16 @@ export interface ThreadAlertsDeps {
   /** The threads on screen: the route's, or every pane of the split it is in. */
   readonly readVisibleThreadRefs: () => ReadonlyArray<ScopedThreadRef>;
   readonly isPhoneTier: () => boolean;
+  /** Sharing mode now: a private thread's alerts say "Private thread" instead of its title. */
+  readonly readSharingPrivacy?: (() => SharingPrivacy) | undefined;
+}
+
+function presentThreadTitle(
+  deps: Pick<ThreadAlertsDeps, "readSharingPrivacy">,
+  thread: { readonly title: string; readonly tags?: ReadonlyArray<string> | undefined },
+): string {
+  const privacy = deps.readSharingPrivacy?.();
+  return privacy ? threadTitleWhileSharing(thread, privacy) : thread.title;
 }
 
 /** A browser notification on screen. */
@@ -203,7 +215,7 @@ function startPullRequestWatchPassToasts(
       if (event.kind !== "thread-upserted") continue;
       const { thread } = event;
       for (const pass of tracker.observe(environmentId, thread.id, thread.pullRequestWatches)) {
-        pending.push({ pass, threadTitle: thread.title });
+        pending.push({ pass, threadTitle: presentThreadTitle(deps, thread) });
       }
     }
     // Accepted shells commit inside store mutation barriers; nothing reaches the user from there.
@@ -415,6 +427,7 @@ export function startThreadAlerts(
         source: deps.source,
         readEnvironmentThreads: deps.readEnvironmentThreads,
         isSnoozed: deps.isThreadSnoozed,
+        presentTitle: (thread) => presentThreadTitle(deps, thread),
         now: Date.now,
         onCandidate: deliver,
       });

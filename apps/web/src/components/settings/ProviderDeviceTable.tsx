@@ -1,3 +1,4 @@
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import type {
   NodeSettingsConfig,
   NodeSettingsTarget,
@@ -5,6 +6,7 @@ import type {
 import type { EnvironmentId, ServerProvider } from "@ryco/contracts";
 import { useMemo, useRef, useSyncExternalStore } from "react";
 
+import { useTranslation, type Translator } from "../../i18n";
 import { cn } from "../../lib/utils";
 import type { SettingsTarget } from "../../settingsTarget";
 import { Button } from "../ui/button";
@@ -12,7 +14,6 @@ import { DeviceStatusDot, useSettingsDeviceText } from "./SettingsDeviceCards";
 import { getDriverOption } from "./providerDriverMeta";
 import {
   groupProviderInstancesAcrossDevices,
-  PROVIDER_CELL_LABELS,
   type ProviderCellStatus,
   type ProviderTableCell,
   type ProviderTableDevice,
@@ -28,6 +29,8 @@ import {
   type SharedSettingsSource,
 } from "./sharedSettings/sharedSettingsSource";
 import type { SettingsDeviceChoice } from "./useSettingsDevices";
+
+type ProvidersTranslator = Translator<typeof settingsProvidersMessages.source>;
 
 /** The node's provider status: this app's device targets carry each node's whole config. */
 function readConfigProviders(config: NodeSettingsConfig): ReadonlyArray<ServerProvider> {
@@ -82,17 +85,18 @@ function Cell({
   readonly onEdit: () => void;
   readonly onAdd: () => void;
 }) {
-  const label = PROVIDER_CELL_LABELS[cell.status];
+  const t = useTranslation(settingsProvidersMessages);
+  const label = t(`cell.${cell.status}`);
   if (cell.status === "missing" || cell.status === "unknown") {
     return cell.actionable ? (
       <Button
         size="xs"
         variant="link"
         className="h-auto px-0 text-info"
-        aria-label={`Add ${row.displayName} to ${device.label}`}
+        aria-label={t("deviceTable.addLabel", { provider: row.displayName, device: device.label })}
         onClick={onAdd}
       >
-        Add
+        {t("deviceTable.add")}
       </Button>
     ) : (
       <span className="text-muted-foreground" title={label}>
@@ -107,31 +111,34 @@ function Cell({
           "inline-flex items-center gap-1.5 whitespace-nowrap",
           cell.status === "ready" && !cell.stale ? "text-success" : "text-muted-foreground",
         )}
-        title={cell.stale ? `${label} when last seen` : undefined}
+        title={cell.stale ? t("deviceTable.staleTitle", { status: label }) : undefined}
       >
         <span aria-hidden className={cn("size-1.5 rounded-full", STATUS_DOT[cell.status])} />
         {label}
-        {cell.stale ? <span className="sr-only"> when last seen</span> : null}
+        {cell.stale ? <span className="sr-only"> {t("deviceTable.stale")}</span> : null}
       </span>
       {cell.actionable ? (
         <Button
           size="xs"
           variant="link"
           className="h-auto px-0 text-muted-foreground hover:text-foreground"
-          aria-label={`Edit ${row.displayName} on ${device.label}`}
+          aria-label={t("deviceTable.editLabel", {
+            provider: row.displayName,
+            device: device.label,
+          })}
           onClick={onEdit}
         >
-          Edit
+          {t("deviceTable.edit")}
         </Button>
       ) : null}
     </span>
   );
 }
 
-function rowDetail(row: ProviderTableRow): string {
+function rowDetail(row: ProviderTableRow, t: ProvidersTranslator): string {
   const driver = getDriverOption(row.driver)?.label ?? String(row.driver);
-  if (row.isDefault) return "Built in";
-  if (row.match === "name") return `${driver} · matched by name`;
+  if (row.isDefault) return t("deviceTable.builtIn");
+  if (row.match === "name") return t("deviceTable.matchedByName", { driver });
   return row.displayName === driver ? row.instanceId : `${driver} · ${row.instanceId}`;
 }
 
@@ -158,6 +165,7 @@ export function ProviderDeviceTable({
   const { mode } = useSharedSettingsMode();
   const nowMs = useRelativeLabelTick(choices.map((choice) => choice.lastSeenAt ?? undefined));
   const deviceText = useSettingsDeviceText();
+  const t = useTranslation(settingsProvidersMessages);
 
   const columns = useMemo(
     () =>
@@ -193,11 +201,7 @@ export function ProviderDeviceTable({
     if (environmentId !== target?.environmentId) select(environmentId);
   };
   return (
-    <SettingsSection
-      title="Where each provider runs"
-      description="Add a provider to a device from its column. Edit opens it below for that device."
-      bare
-    >
+    <SettingsSection title={t("deviceTable.title")} description={t("deviceTable.description")} bare>
       <SettingsCard className="overflow-x-auto">
         <table className="w-full border-collapse text-xs" data-testid="provider-device-table">
           <thead>
@@ -206,7 +210,7 @@ export function ProviderDeviceTable({
                 scope="col"
                 className="px-4 py-2 text-left font-medium whitespace-nowrap text-muted-foreground"
               >
-                Provider
+                {t("deviceTable.provider")}
               </th>
               {columns.map((choice) => (
                 <th
@@ -239,7 +243,7 @@ export function ProviderDeviceTable({
                   <span className="block text-[13px] font-medium text-foreground">
                     {row.displayName}
                   </span>
-                  <span className="block text-muted-foreground">{rowDetail(row)}</span>
+                  <span className="block text-muted-foreground">{rowDetail(row, t)}</span>
                 </th>
                 {row.cells.map((cell, index) => {
                   const choice = columns[index]!;

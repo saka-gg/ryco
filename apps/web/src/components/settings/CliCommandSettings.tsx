@@ -4,22 +4,25 @@ import { useEffect, useState } from "react";
 import { desktopInvokeErrorMessage } from "~/lib/desktopInvokeError";
 import { Button } from "../ui/button";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
+import type { Translator } from "@ryco/client-runtime/i18n";
+import { settingsProjectsMessages } from "@ryco/client-runtime/i18n/messages/settingsProjects";
+import { useTranslation } from "../../i18n";
 
-function describe(state: DesktopCliCommandState): string {
+function describe(
+  state: DesktopCliCommandState,
+  t: Translator<typeof settingsProjectsMessages.source>,
+): string {
   const name = state.commandName;
-  if (state.shadowedBy) {
-    return `Another ${name} at ${state.shadowedBy} runs first in a new terminal. Remove it to use this app's.`;
-  }
-  if (state.installedPath === null) {
-    return `Run \`${name}\` in any terminal (pairing, Hub, threads and more) against this app's node.`;
-  }
+  if (state.shadowedBy) return t("cli.shadowed", { name, path: state.shadowedBy });
+  if (state.installedPath === null) return t("cli.notInstalled", { name });
   return state.onPath
-    ? `Installed at ${state.installedPath}. Open a new terminal to use it.`
-    : `Installed at ${state.installedPath}, which is not on your PATH yet. Add its folder to your PATH to run \`${name}\`.`;
+    ? t("cli.installed", { path: state.installedPath })
+    : t("cli.notOnPath", { name, path: state.installedPath });
 }
 
 /** Installs the desktop app's `ryco` command (macOS and Linux, installed app only). */
 export function CliCommandSettings({ scope }: { scope: string }) {
+  const t = useTranslation(settingsProjectsMessages);
   const api = window.desktopBridge?.cliCommand;
   const [state, setState] = useState<DesktopCliCommandState | null>(null);
   const [pending, setPending] = useState(false);
@@ -32,12 +35,12 @@ export function CliCommandSettings({ scope }: { scope: string }) {
         if (live) setState(value);
       })
       .catch(() => {
-        if (live) setError("Could not read the terminal command's state.");
+        if (live) setError(t("cli.readFailed"));
       });
     return () => {
       live = false;
     };
-  }, [api]);
+  }, [api, t]);
   if (!api || (state !== null && !state.supported)) return null;
   if (state === null && error === null) return null;
   const installed = state?.installedPath != null;
@@ -47,17 +50,17 @@ export function CliCommandSettings({ scope }: { scope: string }) {
     void api[action]()
       .then(setState)
       .catch((cause: unknown) => {
-        setError(desktopInvokeErrorMessage(cause, "Something went wrong."));
+        setError(desktopInvokeErrorMessage(cause, t("cli.failed")));
       })
       .finally(() => setPending(false));
   };
   return (
-    <SettingsSection title="Command line">
+    <SettingsSection title={t("cli.title")}>
       <SettingsRow
-        title="Terminal command"
+        title={t("cli.command")}
         owner="client"
         scope={scope}
-        description={state ? describe(state) : undefined}
+        description={state ? describe(state, t) : undefined}
         status={error ? <span role="alert">{error}</span> : undefined}
         control={
           state ? (
@@ -65,10 +68,12 @@ export function CliCommandSettings({ scope }: { scope: string }) {
               size="sm"
               variant="outline"
               disabled={pending}
-              aria-label={`${installed ? "Remove" : "Install"} the ${state.commandName} command`}
+              aria-label={t(installed ? "cli.removeAria" : "cli.installAria", {
+                name: state.commandName,
+              })}
               onClick={() => change(installed ? "uninstall" : "install")}
             >
-              {installed ? "Remove" : "Install"}
+              {installed ? t("cli.remove") : t("cli.install")}
             </Button>
           ) : undefined
         }

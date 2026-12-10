@@ -1,3 +1,4 @@
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import {
   type EnvironmentId,
   type ProviderInstanceId,
@@ -23,6 +24,7 @@ import { CheckIcon, CopyIcon, ExternalLinkIcon, LoaderIcon, LogInIcon } from "lu
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { usePrimaryEnvironmentId } from "../../environments/primary";
+import { useTranslation } from "../../i18n";
 import {
   readEnvironmentConnection,
   subscribeEnvironmentConnections,
@@ -82,12 +84,19 @@ function useConnectionSignInApi(environmentId: EnvironmentId | null): ProviderSi
 }
 
 function Countdown({ expiresAt }: { readonly expiresAt: string | null }) {
+  const t = useTranslation(settingsProvidersMessages);
   const nowMs = useRelativeTimeTick(1_000);
   const remaining = formatProviderSignInCountdown(expiresAt, nowMs);
   if (remaining === null) return null;
   return (
     <span className="text-muted-foreground">
-      Expires in <span className="font-mono tabular-nums">{remaining}</span>
+      {t.rich("signIn.expires", {
+        time: (
+          <span key="time" className="font-mono tabular-nums">
+            {remaining}
+          </span>
+        ),
+      })}
     </span>
   );
 }
@@ -99,12 +108,13 @@ function DeviceCode({
   readonly verificationUrl: string;
   readonly userCode: string;
 }) {
+  const t = useTranslation(settingsProvidersMessages);
   const { copyToClipboard, isCopied } = useCopyToClipboard<void>({
     onError: (error) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not copy the code",
+          title: t("signIn.copyFailed"),
           description: error.message,
         }),
       );
@@ -114,13 +124,17 @@ function DeviceCode({
   return (
     <div className="space-y-2">
       <p>
-        Open{" "}
-        <span className="select-all break-all font-mono text-foreground">{verificationUrl}</span>{" "}
-        and enter this code:
+        {t.rich("signIn.deviceCode", {
+          url: (
+            <span key="url" className="select-all break-all font-mono text-foreground">
+              {verificationUrl}
+            </span>
+          ),
+        })}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <code
-          aria-label="Sign-in code"
+          aria-label={t("signIn.codeLabel")}
           className="select-all rounded-md border border-border/70 bg-muted/40 px-2 py-1 font-mono text-base tracking-widest text-foreground"
         >
           {userCode}
@@ -132,7 +146,7 @@ function DeviceCode({
           onClick={() => copyToClipboard(userCode, undefined)}
         >
           {isCopied ? <CheckIcon /> : <CopyIcon />}
-          {isCopied ? "Copied" : "Copy"}
+          {isCopied ? t("signIn.copied") : t("signIn.copy")}
         </Button>
         {opensHere ? (
           <Button
@@ -146,15 +160,15 @@ function DeviceCode({
                   toastManager.add(
                     stackedThreadToast({
                       type: "error",
-                      title: "Could not open the sign-in page",
-                      description: "Open the address above in a browser and enter the code.",
+                      title: t("signIn.openFailed"),
+                      description: t("signIn.openFailedDescription"),
                     }),
                   );
                 });
             }}
           >
             <ExternalLinkIcon />
-            Open sign-in page
+            {t("signIn.openPage")}
           </Button>
         ) : null}
       </div>
@@ -180,6 +194,7 @@ export function ProviderSignInSection({
   variant = "card",
   onStateChange,
 }: ProviderSignInSectionProps) {
+  const t = useTranslation(settingsProvidersMessages);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const nodeEnvironmentId = environmentId ?? primaryEnvironmentId;
   const capability = useHostedRpcCapability(WS_METHODS.providerSignInStart, environmentId);
@@ -263,14 +278,18 @@ export function ProviderSignInSection({
 
   return (
     <section
-      aria-label={`Sign in to ${displayName}`}
+      aria-label={t("signIn.sectionLabel", { name: displayName })}
       className={cn(
         "phone:hidden space-y-2 text-xs",
         variant === "card" && "border-t border-border/60 px-4 py-3 sm:px-5",
       )}
     >
       <div className="flex items-center justify-between gap-3">
-        <strong>{variant === "inline" ? `Sign in to ${displayName}` : "Account sign-in"}</strong>
+        <strong>
+          {variant === "inline"
+            ? t("signIn.sectionLabel", { name: displayName })
+            : t("signIn.heading")}
+        </strong>
         {running ? (
           <Button
             type="button"
@@ -279,7 +298,7 @@ export function ProviderSignInSection({
             disabled={!canCancel}
             onClick={() => void controller?.cancel()}
           >
-            Cancel
+            {t("signIn.cancel")}
           </Button>
         ) : state?.phase !== "succeeded" ? (
           <Button
@@ -302,32 +321,25 @@ export function ProviderSignInSection({
         <p className="text-muted-foreground">{unavailable}</p>
       ) : followFailed ? null : state === null ? (
         <p className="text-muted-foreground" role="status">
-          Checking sign-in on {nodeLabel}…
+          {t("signIn.checking", { node: nodeLabel })}
         </p>
       ) : state.phase === "idle" ? (
         state.method === null ? (
           <p className="text-muted-foreground">
-            {state.unavailableReason ?? "Sign-in from Ryco is not available for this instance."}
+            {state.unavailableReason ?? t("signIn.notAvailable")}
           </p>
         ) : (
           <p className="text-muted-foreground">
-            {snapshot?.interrupted ? "Sign-in was interrupted. Start again. " : null}
-            {state.method === "terminal" ? (
-              <>
-                Runs {displayName}&rsquo;s login in a terminal on {nodeLabel}. Its links open on
-                this device.
-              </>
-            ) : (
-              <>
-                Runs {displayName}&rsquo;s sign-in on {nodeLabel}. The page opens on this device.
-              </>
-            )}
+            {snapshot?.interrupted ? `${t("signIn.interrupted")} ` : null}
+            {state.method === "terminal"
+              ? t("signIn.runsTerminal", { name: displayName, node: nodeLabel })
+              : t("signIn.runsBrowser", { name: displayName, node: nodeLabel })}
           </p>
         )
       ) : state.phase === "starting" ? (
         <p className="flex items-center gap-1.5 text-muted-foreground" role="status">
           <LoaderIcon className="size-3 animate-spin" />
-          Starting the sign-in on {nodeLabel}…
+          {t("signIn.starting", { node: nodeLabel })}
         </p>
       ) : state.phase === "waiting" ? (
         // No live region: the countdown would be announced every second.
@@ -341,34 +353,28 @@ export function ProviderSignInSection({
             />
           ) : isProviderSignInTerminalWaiting(state) ? (
             <p className="text-muted-foreground">
-              Answer {displayName}&rsquo;s login in the terminal below. Its links open on this
-              device.
+              {t("signIn.answerTerminal", { name: displayName })}
             </p>
           ) : (
-            <p className="text-muted-foreground">
-              This sign-in needs a newer Ryco on this device. Update it to continue, or cancel the
-              sign-in.
-            </p>
+            <p className="text-muted-foreground">{t("signIn.needsNewerApp")}</p>
           )}
           <Countdown expiresAt={state.expiresAt} />
         </div>
       ) : state.phase === "verifying" ? (
         <p className="flex items-center gap-1.5 text-muted-foreground" role="status">
           <LoaderIcon className="size-3 animate-spin" />
-          Checking the account…
+          {t("signIn.verifying")}
         </p>
       ) : state.phase === "succeeded" ? (
         // Not the node's message: it names the account, which stays blurred until clicked.
         <p role="status">
-          {provider?.auth.email ? (
-            <>
-              Signed in as <RedactedEmail email={provider.auth.email} />
-            </>
-          ) : provider?.auth.label ? (
-            `Signed in as ${provider.auth.label}.`
-          ) : (
-            "Signed in."
-          )}
+          {provider?.auth.email
+            ? t.rich("signIn.signedInAs", {
+                account: <RedactedEmail key="account" email={provider.auth.email} />,
+              })
+            : provider?.auth.label
+              ? t("signIn.signedInAsLabel", { account: provider.auth.label })
+              : t("signIn.signedIn")}
         </p>
       ) : (
         <p role="status">{providerSignInOutcome(state)}</p>
@@ -378,7 +384,7 @@ export function ProviderSignInSection({
         <div
           key={terminalFlowId}
           role="group"
-          aria-label={`${displayName} login terminal`}
+          aria-label={t("signIn.terminalLabel", { name: displayName })}
           className="h-64 overflow-hidden rounded-md border border-border/70 bg-background p-2"
         >
           {terminalReady ? (

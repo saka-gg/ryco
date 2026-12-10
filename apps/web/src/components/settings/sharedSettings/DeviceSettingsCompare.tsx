@@ -6,8 +6,10 @@ import {
   shareableSettingValuesEqual,
   type ShareableServerSettingKey,
 } from "@ryco/shared/settingsSharing";
+import { settingsSharingMessages } from "@ryco/client-runtime/i18n/messages/settingsSharing";
 import { useMemo, useState } from "react";
 
+import { useTranslation } from "../../../i18n";
 import { cn } from "../../../lib/utils";
 import { Badge } from "../../ui/badge";
 import { Switch } from "../../ui/switch";
@@ -15,41 +17,46 @@ import { settingsSection, type SettingsPageSectionId } from "../settingsRegistry
 import { SettingsCard, SettingsSection } from "../settingsLayout";
 import { openSharedSetting } from "./openSharedSetting";
 import { readSharedRowModel } from "./sharedSettingRow.logic";
-import { formatSharedSettingValue, SHARED_SETTING_DISPLAY } from "./sharedSettingsCatalog";
+import {
+  formatSharedSettingValue,
+  SHARED_SETTING_DISPLAY,
+  sharedSettingTitle,
+} from "./sharedSettingsCatalog";
 import { useSharedSettingsSnapshot } from "./sharedSettingsSource";
 
 function CellMark({ state }: { readonly state: SharedSettingDeviceState }) {
+  const t = useTranslation(settingsSharingMessages);
   switch (state.kind) {
     case "override":
       return (
         <Badge variant="secondary" size="sm">
-          own
+          {t("cell.own")}
         </Badge>
       );
     case "queued":
       return (
         <Badge variant="secondary" size="sm">
-          queued
+          {t("mark.queued")}
         </Badge>
       );
     case "syncing":
       return (
         <Badge variant="info" size="sm">
-          syncing
+          {t("mark.syncing")}
         </Badge>
       );
     case "unsupported":
-      return <span className="text-muted-foreground">needs update</span>;
+      return <span className="text-muted-foreground">{t("cell.needsUpdate")}</span>;
     case "couldNotApply":
       return (
         <Badge variant="error" size="sm" title={state.reason}>
-          couldn't apply
+          {t("cell.couldNotApply")}
         </Badge>
       );
     case "differs":
       return (
-        <Badge variant="warning" size="sm" title="Kept from before sharing">
-          not shared yet
+        <Badge variant="warning" size="sm" title={t("cell.differsTitle")}>
+          {t("cell.differs")}
         </Badge>
       );
     case "unknown":
@@ -69,6 +76,7 @@ export function DeviceSettingsCompare({
   /** Whether this reader can open a section; a row of one they can't reads only. */
   readonly canOpen?: (section: SettingsPageSectionId) => boolean;
 } = {}) {
+  const t = useTranslation(settingsSharingMessages);
   const snapshot = useSharedSettingsSnapshot();
   const [onlyDifferences, setOnlyDifferences] = useState(true);
   const views = useMemo(
@@ -101,11 +109,11 @@ export function DeviceSettingsCompare({
   const toggleId = "settings-compare-only-differences";
   return (
     <SettingsSection
-      title="Compare settings"
+      title={t("compare.title")}
       description={
         shown.some((row) => canOpen(SHARED_SETTING_DISPLAY[row.view.key].section))
-          ? "Settings every device shares, side by side. Open one to change it."
-          : "Settings every device shares, side by side."
+          ? t("compare.descriptionOpenable")
+          : t("compare.description")
       }
       headerAction={
         <label htmlFor={toggleId} className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -114,7 +122,7 @@ export function DeviceSettingsCompare({
             checked={onlyDifferences}
             onCheckedChange={(checked) => setOnlyDifferences(Boolean(checked))}
           />
-          Only differences
+          {t("compare.onlyDifferences")}
         </label>
       }
       bare
@@ -127,7 +135,7 @@ export function DeviceSettingsCompare({
                 scope="col"
                 className="px-4 py-2 text-left font-medium whitespace-nowrap text-muted-foreground"
               >
-                Setting
+                {t("compare.setting")}
               </th>
               {snapshot.devices.map((device) => (
                 <th
@@ -156,7 +164,7 @@ export function DeviceSettingsCompare({
                   colSpan={snapshot.devices.length + 1}
                   className="border-t border-border/60 px-4 py-3 text-muted-foreground"
                 >
-                  Every shared setting matches on all devices.
+                  {t("compare.allMatch")}
                 </td>
               </tr>
             ) : (
@@ -187,7 +195,9 @@ function CompareRow(props: {
   readonly reference: unknown;
 }) {
   const { settingKey: key } = props;
+  const t = useTranslation(settingsSharingMessages);
   const display = SHARED_SETTING_DISPLAY[key];
+  const title = sharedSettingTitle(key, t);
   return (
     <tr
       className={cn(
@@ -208,10 +218,10 @@ function CompareRow(props: {
               openSharedSetting(key);
             }}
           >
-            {display.title}
+            {title}
           </button>
         ) : (
-          <span className="text-[13px] font-medium text-foreground">{display.title}</span>
+          <span className="text-[13px] font-medium text-foreground">{title}</span>
         )}
         <span className="block text-muted-foreground">
           {settingsSection(display.section).title}
@@ -236,13 +246,15 @@ function CompareRow(props: {
           >
             <span className="flex flex-wrap items-center gap-1.5">
               <span className="truncate">
-                {device.written === undefined ? "—" : formatSharedSettingValue(key, device.written)}
+                {device.written === undefined
+                  ? "—"
+                  : formatSharedSettingValue(key, device.written, t)}
               </span>
               {cellDiffers ? (
                 // Not by colour alone.
-                <span className="text-warning-foreground" title="Differs">
+                <span className="text-warning-foreground" title={t("status.differs")}>
                   <span aria-hidden>≠</span>
-                  <span className="sr-only">differs</span>
+                  <span className="sr-only">{t("cell.differsShort")}</span>
                 </span>
               ) : null}
               <CellMark state={device.state} />

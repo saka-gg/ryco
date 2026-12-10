@@ -1,3 +1,5 @@
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
+import { useTranslation } from "~/i18n";
 import { LOCAL_TASK_MAX_FILES } from "@ryco/contracts/local-tasks";
 import { PaperclipIcon, XIcon } from "lucide-react";
 import { type CSSProperties, useRef } from "react";
@@ -17,6 +19,7 @@ export function TaskFileChips(props: {
   readonly files: ReadonlyArray<TaskFileView>;
   readonly onRemoveFile: (taskId: string, fileKey: string) => void;
 }) {
+  const t = useTranslation(tasksMessages);
   const { taskId, files, onRemoveFile } = props;
   return files.map((file) => {
     const uploading = file.progress !== null && file.error === null;
@@ -40,7 +43,7 @@ export function TaskFileChips(props: {
         <button
           type="button"
           className={TASK_CHIP_REMOVE_CLASS}
-          aria-label={`Remove ${file.name}`}
+          aria-label={t("files.remove", { file: file.name })}
           onClick={() => onRemoveFile(taskId, file.key)}
         >
           <XIcon className="size-3" aria-hidden />
@@ -59,6 +62,7 @@ export function TaskFileAddChip(props: {
   readonly fileCount: number;
   readonly onAddFiles: (taskId: string, files: ReadonlyArray<File>) => void;
 }) {
+  const t = useTranslation(tasksMessages);
   const inputRef = useRef<HTMLInputElement>(null);
   const full = props.fileCount >= LOCAL_TASK_MAX_FILES;
   return (
@@ -69,11 +73,11 @@ export function TaskFileAddChip(props: {
         data-ghost=""
         disabled={full}
         aria-disabled={full || undefined}
-        title={full ? `A task holds up to ${LOCAL_TASK_MAX_FILES} files` : undefined}
+        title={full ? t("files.max", { count: LOCAL_TASK_MAX_FILES }) : undefined}
         onClick={() => inputRef.current?.click()}
       >
         <PaperclipIcon className="size-3 shrink-0" aria-hidden />
-        File
+        {t("files.add")}
       </button>
       <input
         ref={inputRef}

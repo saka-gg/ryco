@@ -47,6 +47,8 @@ import { SettingResetButton, SettingsBlock, SettingsNotice, SettingsRow } from "
 import { SETTINGS_CONTROL_WIDTH } from "./settingsLayout";
 import { SettingsSelect } from "./SettingsSelect";
 import { errorMessage } from "~/lib/errorMessage";
+import { settingsProjectsMessages } from "@ryco/client-runtime/i18n/messages/settingsProjects";
+import { useTranslation } from "../../i18n";
 
 export function ProjectPreferenceSettings({
   projectId,
@@ -55,6 +57,7 @@ export function ProjectPreferenceSettings({
   readonly projectId: string;
   readonly projects: ReadonlyArray<{ readonly id: string; readonly title: string }>;
 }) {
+  const t = useTranslation(settingsProjectsMessages);
   const config = useServerConfig();
   const target = useSettingsTarget();
   const scope = useSettingsEditingScope();
@@ -64,9 +67,9 @@ export function ProjectPreferenceSettings({
   if (config?.environment.capabilities.projectPreferences !== true)
     return (
       <SettingsRow
-        title="Project defaults"
+        title={t("defaults.title")}
         owner="node"
-        description="Update this device's Ryco server to configure inherited project defaults."
+        description={t("defaults.unsupported")}
       />
     );
   return (
@@ -84,6 +87,7 @@ function ProjectPreferenceEditor(props: {
   readonly disabled: boolean;
   readonly projects: ReadonlyArray<{ readonly id: string; readonly title: string }>;
 }) {
+  const t = useTranslation(settingsProjectsMessages);
   const config = useServerConfig();
   const target = useSettingsTarget();
   const projectId = props.projectId;
@@ -136,8 +140,7 @@ function ProjectPreferenceEditor(props: {
       else applySettingsUpdated(await ensureLocalApi().server.updateSettings(nodePatch));
       if (generation.current === request) setReload((value) => value + 1);
     } catch (cause) {
-      if (generation.current === request)
-        setError(errorMessage(cause, "Could not save project defaults."));
+      if (generation.current === request) setError(errorMessage(cause, t("defaults.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -153,8 +156,8 @@ function ProjectPreferenceEditor(props: {
     return (
       <SettingResetButton
         label={label}
-        tooltip={projectId ? "Use device default" : "Reset to default"}
-        ariaLabel={projectId ? `Use device default for ${label}` : undefined}
+        tooltip={projectId ? t("common.useDeviceDefault") : t("common.resetToDefault")}
+        ariaLabel={projectId ? t("common.useDeviceDefaultFor", { setting: label }) : undefined}
         disabled={blocked}
         onClick={() => void save({ [field]: projectPreferenceResetValue(field, projectId) })}
       />
@@ -228,11 +231,11 @@ function ProjectPreferenceEditor(props: {
   return (
     <>
       <SettingsRow
-        title="Initial model and effort"
+        title={t("model.title")}
         owner="node"
-        description="The model and reasoning effort new threads start with."
+        description={t("model.description")}
         status={source("initialModelSelection")}
-        resetAction={reset("initialModelSelection", "initial model")}
+        resetAction={reset("initialModelSelection", t("model.name"))}
         control={
           model && config ? (
             <div className="flex flex-wrap justify-end gap-2">
@@ -296,7 +299,7 @@ function ProjectPreferenceEditor(props: {
             tone="error"
             action={
               <Button variant="outline" size="xs" onClick={() => setReload((value) => value + 1)}>
-                Reload
+                {t("defaults.reload")}
               </Button>
             }
           >
@@ -305,7 +308,7 @@ function ProjectPreferenceEditor(props: {
         </SettingsBlock>
       ) : saving ? (
         <SettingsBlock role="status" className="py-2.5 text-xs text-muted-foreground">
-          Saving…
+          {t("common.saving")}
         </SettingsBlock>
       ) : null}
     </>

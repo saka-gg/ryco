@@ -17,6 +17,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderApprovalDecision,
+  type ProviderSessionAgentTools,
   type ProviderRuntimeEvent,
   type RuntimeMode,
   RuntimeSessionId,
@@ -91,6 +92,7 @@ const startDevin = (input: {
   readonly runtimeMode: RuntimeMode;
   readonly model?: string;
   readonly agentControl?: AgentControlProviderBridge;
+  readonly agentTools?: ProviderSessionAgentTools;
 }) =>
   Effect.gen(function* () {
     const adapter = yield* makeDevinAdapter(
@@ -104,6 +106,7 @@ const startDevin = (input: {
       cwd: process.cwd(),
       runtimeMode: input.runtimeMode,
       ...(input.model ? { modelSelection: { instanceId: INSTANCE, model: input.model } } : {}),
+      ...(input.agentTools ? { agentTools: input.agentTools } : {}),
     });
     return { adapter, session };
   });
@@ -155,6 +158,32 @@ const runTurn = (
     yield* Fiber.interrupt(collector);
     return events;
   });
+
+const THREAD_TOKEN = "thread-mcp-token-value-123";
+
+/** One command server and one URL server, as a thread with both switched on hands them over. */
+const threadAgentTools: ProviderSessionAgentTools = {
+  mcpServers: [
+    {
+      name: "files",
+      transport: {
+        type: "stdio",
+        command: "files-mcp",
+        args: ["--root", "."],
+        env: { FILES_TOKEN: Redacted.make(THREAD_TOKEN) },
+      },
+    },
+    {
+      name: "docs",
+      transport: {
+        type: "http",
+        url: "https://docs.example.test/mcp",
+        headers: { Authorization: Redacted.make(`Bearer ${THREAD_TOKEN}`) },
+      },
+    },
+  ],
+  disabledSkills: [],
+};
 
 const testLayer = ServerConfig.layerTest(process.cwd(), {
   prefix: "ryco-devin-adapter-test-",
@@ -303,6 +332,69 @@ it.layer(testLayer)("DevinAdapter against the Devin ACP fixture", (it) => {
       const log = yield* Effect.promise(() => readLog(logPath));
       assert.deepStrictEqual(entries(log, "session/request_permission:response"), [
         { outcome: { outcome: "selected", optionId: "allow-session" } },
+      ]);
+    }),
+  );
+
+  it.effect("hands the thread's own MCP servers to that session's session/new", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("devin-thread-mcp");
+      const { wrapperPath, logPath } = yield* Effect.promise(() => makeFixture());
+      const { adapter } = yield* startDevin({
+        threadId,
+        wrapperPath,
+        runtimeMode: "full-access",
+        agentControl: makeBridge(threadId),
+        agentTools: threadAgentTools,
+      });
+      yield* adapter.stopSession(threadId);
+      const log = yield* Effect.promise(() => readLog(logPath));
+      const [sessionNew] = entries(log, "session/new");
+      assert.deepStrictEqual(sessionNew?.mcpServers, [
+        {
+          type: "http",
+          name: "ryco",
+          url: "http://127.0.0.1:45000/mcp",
+          headers: [{ name: "Authorization", value: `Bearer ${RAW_CREDENTIAL}` }],
+        },
+        {
+          name: "files",
+          command: "files-mcp",
+          args: ["--root", "."],
+          env: [{ name: "FILES_TOKEN", value: THREAD_TOKEN }],
+        },
+        {
+          type: "http",
+          name: "docs",
+          url: "https://docs.example.test/mcp",
+          headers: [{ name: "Authorization", value: `Bearer ${THREAD_TOKEN}` }],
+        },
+      ]);
+    }),
+  );
+
+  it.effect("sends only command servers to a Devin that advertises no URL MCP support", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("devin-thread-mcp-stdio-only");
+      const { wrapperPath, logPath } = yield* Effect.promise(() =>
+        makeFixture({ DEVIN_FIXTURE_NO_URL_MCP: "1" }),
+      );
+      const { adapter } = yield* startDevin({
+        threadId,
+        wrapperPath,
+        runtimeMode: "full-access",
+        agentTools: threadAgentTools,
+      });
+      yield* adapter.stopSession(threadId);
+      const log = yield* Effect.promise(() => readLog(logPath));
+      const [sessionNew] = entries(log, "session/new");
+      assert.deepStrictEqual(sessionNew?.mcpServers, [
+        {
+          name: "files",
+          command: "files-mcp",
+          args: ["--root", "."],
+          env: [{ name: "FILES_TOKEN", value: THREAD_TOKEN }],
+        },
       ]);
     }),
   );

@@ -79,7 +79,8 @@ describe("no source file is a binary file to grep", () => {
       path.join(REPOSITORY_ROOT, "apps/web/src/components/settings/NodeSecuritySettings.tsx"),
       "utf8",
     );
-    expect(panel).toContain("Reduce to viewer");
+    // Its copy reads from the settingsSecurity catalog, so the panel names the key.
+    expect(panel).toContain('t("clients.reduceToViewer")');
     expect(Buffer.from(panel, "utf8").includes(0)).toBe(false);
   });
 });

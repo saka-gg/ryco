@@ -4,7 +4,14 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import { type OrchestrationEvent, type OrchestrationThread, ThreadId } from "@ryco/contracts";
-import { Effect, Layer, Option, PubSub, Stream } from "effect";
+import {
+  GUEST_RELAY_CHANNEL_CAPABILITY,
+  GUEST_RELAY_MAX_REQUEST_BYTES,
+  GUEST_RELAY_NODE_FEATURE,
+  type GuestRelayNodeMessage,
+} from "@ryco/contracts/guest-share-relay";
+import { Effect, Layer, Option, PubSub, Queue, type Scope, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 
@@ -14,12 +21,14 @@ import {
   ProjectionSnapshotQuery,
   type ProjectionSnapshotQueryShape,
 } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
-import { guestRoutesLayer } from "./guestRoutes.ts";
 import {
-  GuestShareService,
-  type GuestShareServiceShape,
-  makeGuestShareService,
-} from "./GuestShareService.ts";
+  admitGuestRelayChannel,
+  type GuestRelayChannelFacts,
+  openGuestRelayChannel,
+} from "./guestRelay.ts";
+import { guestRoutesLayer } from "./guestRoutes.ts";
+import { GuestShareService, type GuestShareServiceShape } from "./GuestShareService.ts";
+import { makeGuestShareService } from "./GuestShareServiceImpl.ts";
 
 const THREAD = ThreadId.make("thread-shared");
 const CANARY = "CANARY-http-91c2";
@@ -83,13 +92,24 @@ interface Harness {
   readonly origin: string;
   readonly guests: GuestShareServiceShape;
   readonly publish: (event: OrchestrationEvent) => Effect.Effect<void>;
+  /** Provides what a guest request reads besides the guest service (the relay path). */
+  readonly provideNode: <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<
+    A,
+    E,
+    Exclude<Exclude<R, OrchestrationEngineService>, ProjectionSnapshotQuery>
+  >;
 }
 
-const withGuestServer = <A, E>(run: (harness: Harness) => Effect.Effect<A, E>) =>
+const withGuestServer = <A, E>(
+  run: (harness: Harness) => Effect.Effect<A, E, Scope.Scope>,
+  options: { readonly now?: () => number } = {},
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       const events = yield* PubSub.unbounded<OrchestrationEvent>();
-      const guests = yield* makeGuestShareService();
+      const guests = yield* makeGuestShareService(options);
       const engine = Layer.mock(OrchestrationEngineService)({
         bootSequence: 0,
         subscribeDomainEvents: PubSub.subscribe(events).pipe(Effect.map(Stream.fromSubscription)),
@@ -123,6 +143,11 @@ const withGuestServer = <A, E>(run: (harness: Harness) => Effect.Effect<A, E>) =
           origin: `http://127.0.0.1:${address.port}`,
           guests,
           publish: (value) => PubSub.publish(events, value).pipe(Effect.asVoid),
+          provideNode: (effect) =>
+            effect.pipe(
+              Effect.provide(engine),
+              Effect.provideService(ProjectionSnapshotQuery, query),
+            ),
         });
       }).pipe(Effect.provide(appLayer));
     }),
@@ -153,8 +178,8 @@ const request = (
     return { status: response.status, headers: response.headers, text, json };
   });
 
-const createLink = (guests: GuestShareServiceShape) =>
-  guests.create(THREAD, 60 * 60_000).pipe(
+const createLink = (guests: GuestShareServiceShape, ttlMs = 60 * 60_000, relayAccess = false) =>
+  guests.create(THREAD, ttlMs, "direct:owner-pairing", relayAccess).pipe(
     Effect.map((created) => {
       if (!created.ok) throw new Error("create refused");
       return created;
@@ -369,6 +394,57 @@ it.layer(NodeServices.layer)("guest routes", (it) => {
     ),
   );
 
+  it.effect("end an open stream the moment its link expires", () => {
+    // The store's clock, moved by hand together with the test clock of the stream's timer.
+    let nowMs = Date.now();
+    return withGuestServer(
+      ({ origin, guests }) =>
+        Effect.gen(function* () {
+          const link = yield* createLink(guests, 500);
+          const guest = yield* join(origin, link.token);
+          const stream = yield* openStream(origin, guest.guestToken);
+          yield* Effect.promise(() => stream.nextOf(["snapshot"]));
+          // The link's time passes, then the stream's timer fires: no change and no keepalive tick
+          // (15 s) is due, so the expiry alone ends it.
+          nowMs += 600;
+          yield* TestClock.adjust(600);
+          expect(yield* Effect.promise(() => stream.nextOf(["ended"]))).toEqual({
+            kind: "ended",
+            reason: "expired",
+          });
+          expect(yield* Effect.promise(() => stream.next())).toBeNull();
+          const after = yield* request(origin, "/api/guest/stream", { token: guest.guestToken });
+          expect(after.status).toBe(410);
+          expect(after.json).toEqual({ error: "expired" });
+        }),
+      { now: () => nowMs },
+    );
+  });
+
+  it.effect("close every open stream of a thread when all its links are revoked", () =>
+    withGuestServer(({ origin, guests }) =>
+      Effect.gen(function* () {
+        const first = yield* createLink(guests);
+        const second = yield* createLink(guests);
+        const ada = yield* join(origin, first.token, "Ada");
+        const grace = yield* join(origin, second.token, "Grace");
+        const streams = [
+          yield* openStream(origin, ada.guestToken),
+          yield* openStream(origin, grace.guestToken),
+        ];
+        for (const stream of streams) yield* Effect.promise(() => stream.nextOf(["snapshot"]));
+        expect(yield* guests.revokeThread(THREAD)).toBe(2);
+        for (const stream of streams) {
+          expect(yield* Effect.promise(() => stream.nextOf(["ended"]))).toEqual({
+            kind: "ended",
+            reason: "revoked",
+          });
+        }
+        expect((yield* guests.threadState(THREAD)).shares).toEqual([]);
+      }),
+    ),
+  );
+
   it.effect("close a removed guest's stream and end their session", () =>
     withGuestServer(({ origin, guests }) =>
       Effect.gen(function* () {
@@ -421,6 +497,175 @@ it.layer(NodeServices.layer)("guest routes", (it) => {
         expect(
           (yield* request(origin, "/api/guest/stream", { token: guest.guestToken })).status,
         ).toBe(410);
+      }),
+    ),
+  );
+});
+
+/** A guest channel's node side, with what it sent and how it closed. */
+const openRelayChannel = (
+  harness: Harness,
+  facts: GuestRelayChannelFacts = {
+    relayFeatures: [GUEST_RELAY_NODE_FEATURE],
+    capability: GUEST_RELAY_CHANNEL_CAPABILITY,
+    endToEndEncrypted: true,
+  },
+) =>
+  Effect.gen(function* () {
+    const sent = yield* Queue.unbounded<GuestRelayNodeMessage>();
+    const closes: Array<string> = [];
+    const channel = yield* harness.provideNode(
+      openGuestRelayChannel(facts, harness.guests, {
+        send: (message) => Queue.offer(sent, message).pipe(Effect.asVoid),
+        close: (reason) => Effect.sync(() => closes.push(reason)),
+      }),
+    );
+    const encoder = new TextEncoder();
+    const receive = (message: unknown) =>
+      channel === null
+        ? Effect.void
+        : channel.receive(
+            message instanceof Uint8Array ? message : encoder.encode(JSON.stringify(message)),
+          );
+    /** The next message the node sent for `id`. */
+    const next = (id: number) =>
+      Effect.gen(function* () {
+        for (;;) {
+          const message = yield* Queue.take(sent);
+          if (message.id === id) return message;
+        }
+      });
+    /** The next stream item for `id` of one of `kinds`, or its end. */
+    const nextItem = (id: number, kinds: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        for (;;) {
+          const message = yield* next(id);
+          if (message.kind !== "item" || kinds.includes(message.item.kind)) return message;
+        }
+      });
+    return { channel, closes, receive, next, nextItem };
+  });
+
+const relayJoin = (
+  relay: Effect.Success<ReturnType<typeof openRelayChannel>>,
+  id: number,
+  token: string,
+  name = "Ada",
+) =>
+  relay
+    .receive({ v: 1, id, kind: "request", route: "join", body: { token, name } })
+    .pipe(Effect.andThen(relay.next(id)));
+
+it.layer(NodeServices.layer)("guest requests over a relay", (it) => {
+  it.effect("are admitted only on a guest channel the relay advertised, end-to-end encrypted", () =>
+    withGuestServer((harness) =>
+      Effect.gen(function* () {
+        const facts = {
+          relayFeatures: [GUEST_RELAY_NODE_FEATURE],
+          capability: GUEST_RELAY_CHANNEL_CAPABILITY,
+          endToEndEncrypted: true,
+        };
+        expect(admitGuestRelayChannel(facts)).toBe(true);
+        expect(admitGuestRelayChannel({ ...facts, relayFeatures: [] })).toBe(false);
+        expect(admitGuestRelayChannel({ ...facts, capability: "ryco.rpc" })).toBe(false);
+        expect(admitGuestRelayChannel({ ...facts, endToEndEncrypted: false })).toBe(false);
+        const refused = yield* openRelayChannel(harness, { ...facts, relayFeatures: [] });
+        expect(refused.channel).toBeNull();
+        expect(refused.closes).toEqual(["not-admitted"]);
+      }),
+    ),
+  );
+
+  it.effect("serve the same narrow stream, and close the channel when the link is revoked", () =>
+    withGuestServer((harness) =>
+      Effect.gen(function* () {
+        const link = yield* createLink(harness.guests, 60 * 60_000, true);
+        const relay = yield* openRelayChannel(harness);
+        const joined = yield* relayJoin(relay, 1, link.token);
+        expect(joined).toMatchObject({ kind: "response", status: 200 });
+        const guestToken = (joined as { body: { guestToken: string } }).body.guestToken;
+
+        yield* relay.receive({ v: 1, id: 2, kind: "request", route: "stream", guestToken });
+        const snapshot = yield* relay.nextItem(2, ["snapshot"]);
+        expect(JSON.stringify(snapshot)).not.toContain(CANARY);
+        expect(JSON.stringify(snapshot)).not.toContain(WORKSPACE);
+        expect(snapshot).toMatchObject({
+          kind: "item",
+          item: {
+            kind: "snapshot",
+            view: { messages: [{ text: "Edited <workspace>/src/app.ts" }] },
+          },
+        });
+
+        // A second stream on the same channel is refused; a message goes through.
+        yield* relay.receive({ v: 1, id: 3, kind: "request", route: "stream", guestToken });
+        expect(yield* relay.next(3)).toMatchObject({ status: 429, body: { error: "too_many" } });
+        yield* relay.receive({
+          v: 1,
+          id: 4,
+          kind: "request",
+          route: "send",
+          guestToken,
+          body: { text: "Please add a test" },
+        });
+        expect(yield* relay.next(4)).toMatchObject({
+          status: 200,
+          body: { proposal: { status: "pending" } },
+        });
+
+        yield* harness.guests.revoke(link.share.shareId);
+        expect(yield* relay.nextItem(2, ["ended"])).toMatchObject({
+          item: { kind: "ended", reason: "revoked" },
+        });
+        expect(yield* relay.next(2)).toEqual({ v: 1, id: 2, kind: "end" });
+        expect(relay.closes).toEqual(["guest-access-ended"]);
+      }),
+    ),
+  );
+
+  it.effect("refuse a link made for direct use only, and a second link on one channel", () =>
+    withGuestServer((harness) =>
+      Effect.gen(function* () {
+        const directOnly = yield* createLink(harness.guests);
+        const relayed = yield* createLink(harness.guests, 60 * 60_000, true);
+        const other = yield* createLink(harness.guests, 60 * 60_000, true);
+        const relay = yield* openRelayChannel(harness);
+        expect(yield* relayJoin(relay, 1, directOnly.token)).toMatchObject({
+          status: 401,
+          body: { error: "unauthorized" },
+        });
+        expect(yield* relayJoin(relay, 2, relayed.token)).toMatchObject({ status: 200 });
+        expect(yield* relayJoin(relay, 3, other.token)).toMatchObject({ status: 401 });
+
+        // A guest of a direct-only link cannot carry its token over a relay either.
+        const direct = yield* join(harness.origin, directOnly.token);
+        yield* relay.receive({
+          v: 1,
+          id: 4,
+          kind: "request",
+          route: "stream",
+          guestToken: direct.guestToken,
+        });
+        expect(yield* relay.next(4)).toMatchObject({ status: 401 });
+        expect(relay.closes).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("close the channel on a malformed, unknown or oversized message", () =>
+    withGuestServer((harness) =>
+      Effect.gen(function* () {
+        for (const message of [
+          new TextEncoder().encode("not json"),
+          { v: 1, id: 1, kind: "request", route: "approve" },
+          { v: 2, id: 1, kind: "request", route: "join" },
+          new Uint8Array(GUEST_RELAY_MAX_REQUEST_BYTES + 1),
+        ]) {
+          const relay = yield* openRelayChannel(harness);
+          yield* relay.receive(message);
+          expect(relay.closes).toHaveLength(1);
+          expect(["malformed", "too-large"]).toContain(relay.closes[0]);
+        }
       }),
     ),
   );

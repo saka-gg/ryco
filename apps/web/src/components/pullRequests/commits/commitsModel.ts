@@ -4,7 +4,10 @@ import type {
   SourceControlChangeRequestCommit,
 } from "@ryco/contracts";
 import type { ChangeRequestChecksOverall } from "@ryco/client-runtime/state/pull-request-review";
+import type { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import { DateTime } from "effect";
+
+import type { Translator } from "~/i18n";
 
 /**
  * The Commits tab: the change request's commits newest first, grouped by
@@ -204,17 +207,18 @@ const DATE_WITH_YEAR_FORMAT = new Intl.DateTimeFormat(undefined, {
 export function formatCommitDay(
   dayMs: number | null,
   nowMs: number,
+  t: Translator<typeof pullRequestsChangesMessages.source>,
   formats: { readonly weekday: Intl.DateTimeFormat; readonly withYear: Intl.DateTimeFormat } = {
     weekday: WEEKDAY_FORMAT,
     withYear: DATE_WITH_YEAR_FORMAT,
   },
 ): string {
-  if (dayMs === null) return "Undated";
+  if (dayMs === null) return t("commits.undated");
   const today = localDayKey(nowMs).dayMs;
   const yesterday = new Date(today);
   yesterday.setDate(yesterday.getDate() - 1);
-  if (dayMs === today) return "Today";
-  if (dayMs === yesterday.getTime()) return "Yesterday";
+  if (dayMs === today) return t("commits.today");
+  if (dayMs === yesterday.getTime()) return t("commits.yesterday");
   const sameYear = new Date(dayMs).getFullYear() === new Date(nowMs).getFullYear();
   return (sameYear ? formats.weekday : formats.withYear).format(new Date(dayMs));
 }

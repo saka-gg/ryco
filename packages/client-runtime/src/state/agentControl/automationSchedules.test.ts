@@ -31,6 +31,9 @@ import {
 } from "@ryco/shared/automationSchedule";
 import { describe, expect, it } from "vite-plus/test";
 
+import { i18n } from "../../i18n/index.ts";
+import { automationsMessages } from "../../i18n/catalogs/en/automations.ts";
+
 import { automationRunStatusLabel } from "./automationCentre.ts";
 import {
   AUTOMATION_RUN_STATUS,
@@ -62,6 +65,7 @@ import {
 
 // ── Fixtures ─────────────────────────────────────────────────────────
 
+const t = i18n.translator(i18n.getSnapshot(), automationsMessages);
 const T = (y: number, m: number, d: number, hh: number, mm: number) =>
   new Date(y, m - 1, d, hh, mm).getTime();
 /** The lab's fixed now: Wed Oct 7 2026, 10:42 in Berlin. */
@@ -189,7 +193,7 @@ function run(
       completedAt: null,
     },
     execution: null,
-    threadIds: (patch.threadIds ?? []).map((t) => ThreadId.make(t)),
+    threadIds: (patch.threadIds ?? []).map((id) => ThreadId.make(id)),
     unread: true,
     retryOfRunId: patch.retryOf ? rid(patch.retryOf) : null,
   };
@@ -931,7 +935,7 @@ describe("diffScheduleDefinitions", () => {
     },
   ];
   const diff = (after: AgentControlAutomationDefinition, before = twoHourly) =>
-    diffScheduleDefinitions(before, after, { nowMs: NOW, runtimeModeLabel, providers });
+    diffScheduleDefinitions(before, after, { nowMs: NOW, runtimeModeLabel, providers }, t);
 
   it("says nothing for a start rolled to the same phase", () => {
     expect(
@@ -1027,7 +1031,6 @@ describe("diffScheduleDefinitions", () => {
         { effort: true },
       ),
     ).toBe("gone-model · Medium");
-    expect(scheduleModelLabel(null)).toBe("No model");
     // Exact slugs only, like the server: an alias is not this model.
     expect(scheduleModelLabel({ instanceId: CLAUDE, model: "sonnet" }, providers)).toBe("sonnet");
   });
@@ -1088,13 +1091,18 @@ describe("drafts", () => {
     expect(definitionFromDraft(draftFromDefinition(twoHourly)).execution).not.toHaveProperty(
       "target",
     );
-    expect(runsInWords(heartbeat.execution)).toBe("an existing chat");
-    expect(runsInWords(twoHourly.execution)).toBe("a new worktree");
+    expect(runsInWords(heartbeat.execution, t)).toBe("an existing chat");
+    expect(runsInWords(twoHourly.execution, t)).toBe("a new worktree");
     expect(
-      diffScheduleDefinitions(twoHourly, heartbeat, {
-        nowMs: T(2026, 10, 7, 12, 0),
-        runtimeModeLabel: (mode) => mode,
-      }).map((row) => [row.key, row.before, row.after]),
+      diffScheduleDefinitions(
+        twoHourly,
+        heartbeat,
+        {
+          nowMs: T(2026, 10, 7, 12, 0),
+          runtimeModeLabel: (mode) => mode,
+        },
+        t,
+      ).map((row) => [row.key, row.before, row.after]),
     ).toEqual([["runsIn", "a new worktree", "an existing chat"]]);
   });
 
@@ -1104,9 +1112,12 @@ describe("drafts", () => {
       projectId: AGENT_CONTROL_CHATS_AUTOMATION_PROJECT_ID,
       envMode: "local" as const,
     };
-    expect(runsInWords(chats)).toBe("a new chat");
+    expect(runsInWords(chats, t)).toBe("a new chat");
     expect(
-      runsInWords({ ...chats, target: { kind: "thread", threadId: ThreadId.make("thread-chat") } }),
+      runsInWords(
+        { ...chats, target: { kind: "thread", threadId: ThreadId.make("thread-chat") } },
+        t,
+      ),
     ).toBe("an existing chat");
     // A blank draft without a project never starts in a worktree.
     expect(
@@ -1243,7 +1254,7 @@ describe("editor messages", () => {
     const past = { ...base, start: T(2026, 10, 7, 8, 0) };
     const { errors } = validateScheduleDraft(past, { nowMs: NOW });
     expect(startFix(past, NOW)).toBe(T(2026, 10, 7, 12, 0));
-    expect(scheduleDraftMessages(past, errors, { nowMs: NOW })).toEqual([
+    expect(scheduleDraftMessages(past, errors, { nowMs: NOW }, t)).toEqual([
       {
         key: "start",
         text: "Starts in the past.",
@@ -1255,7 +1266,7 @@ describe("editor messages", () => {
   it("offers the next quarter hour for a once that passed", () => {
     const past = { ...base, kind: "once" as const, start: NOW - HOUR_MS };
     const { errors } = validateScheduleDraft(past, { nowMs: NOW });
-    expect(scheduleDraftMessages(past, errors, { nowMs: NOW })).toEqual([
+    expect(scheduleDraftMessages(past, errors, { nowMs: NOW }, t)).toEqual([
       {
         key: "start",
         text: "That time has passed.",
@@ -1267,7 +1278,7 @@ describe("editor messages", () => {
   it("fixes the interval, the end, and shows the title only once it matters", () => {
     const bad = { ...base, title: "", intervalMs: 5 * MINUTE_MS, endsAt: base.start - HOUR_MS };
     const { errors } = validateScheduleDraft(bad, { nowMs: NOW });
-    expect(scheduleDraftMessages(bad, errors, { nowMs: NOW })).toEqual([
+    expect(scheduleDraftMessages(bad, errors, { nowMs: NOW }, t)).toEqual([
       {
         key: "interval",
         text: "Under the 15-minute minimum.",
@@ -1279,14 +1290,19 @@ describe("editor messages", () => {
         fix: { label: "End Oct 14", value: T(2026, 10, 14, 12, 0) },
       },
     ]);
-    expect(scheduleDraftMessages(bad, errors, { nowMs: NOW, attempted: true }).at(-1)).toEqual({
+    expect(scheduleDraftMessages(bad, errors, { nowMs: NOW, attempted: true }, t).at(-1)).toEqual({
       key: "title",
       text: "Give it a short title.",
       fix: null,
     });
     const far = { ...base, endsAt: NOW + 100 * DAY_MS };
     expect(
-      scheduleDraftMessages(far, validateScheduleDraft(far, { nowMs: NOW }).errors, { nowMs: NOW }),
+      scheduleDraftMessages(
+        far,
+        validateScheduleDraft(far, { nowMs: NOW }).errors,
+        { nowMs: NOW },
+        t,
+      ),
     ).toEqual([
       {
         key: "end",

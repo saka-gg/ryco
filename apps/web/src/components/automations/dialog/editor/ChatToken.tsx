@@ -5,10 +5,12 @@
  * the right.
  */
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import type { ThreadId } from "@ryco/contracts";
 import { CheckIcon, MessageSquareIcon } from "lucide-react";
 import { useMemo, useState, type KeyboardEvent } from "react";
 
+import { useTranslation } from "../../../../i18n";
 import {
   Combobox,
   ComboboxEmpty,
@@ -41,6 +43,7 @@ export function ChatToken(props: {
   readonly onPick: (threadId: ThreadId) => void;
   readonly onTokenKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
+  const t = useTranslation(automationsMessages);
   const { editorId, chats, open } = props;
   const [query, setQuery] = useState("");
   const titles = useMemo(
@@ -96,15 +99,15 @@ export function ChatToken(props: {
         align="start"
         sideOffset={CHAT_GAP}
         className="ae-ref-pop w-80"
-        aria-label="Chat"
+        aria-label={t("chatToken.label")}
         data-ae-pop={tokenPopupId(editorId, "chat")}
       >
         <div className="border-b p-1">
           <ComboboxInput
-            aria-label="Find a chat"
+            aria-label={t("chatToken.find")}
             className="rounded-md"
             inputClassName="ring-0"
-            placeholder="Find a chat"
+            placeholder={t("chatToken.find")}
             showTrigger={false}
             size="sm"
             value={query}
@@ -112,9 +115,9 @@ export function ChatToken(props: {
           />
         </div>
         <ComboboxEmpty>
-          {chats.length === 0 ? "No open chats in this project on this device." : "No chats match."}
+          {chats.length === 0 ? t("chatToken.noChats") : t("chatToken.noMatch")}
         </ComboboxEmpty>
-        <ComboboxList aria-label="Chats" className="max-h-64">
+        <ComboboxList aria-label={t("chatToken.list")} className="max-h-64">
           {filtered.map((threadId, index) => (
             <ComboboxItem
               key={threadId}

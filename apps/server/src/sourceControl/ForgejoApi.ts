@@ -15,6 +15,7 @@ import {
 } from "effect";
 import {
   TrimmedNonEmptyString,
+  type SecretVariableResolution,
   type ChangeRequestActivity,
   type ChangeRequestFileContents,
   type ChangeRequestFileContentsInput,
@@ -38,6 +39,7 @@ import {
 } from "@ryco/contracts";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { sanitizeBranchFragment, WORKTREE_BRANCH_PREFIX } from "@ryco/shared/git";
+import { isSecretReference } from "@ryco/shared/secretReferences";
 import { detectSourceControlProviderFromRemoteUrl } from "@ryco/shared/sourceControl";
 import { decodeJsonResult } from "@ryco/shared/schemaJson";
 
@@ -47,6 +49,7 @@ import * as ForgejoIssues from "./forgejoIssues.ts";
 import * as ForgejoPullRequests from "./forgejoPullRequests.ts";
 import type { ForgejoPageHttp, ForgejoRequestSpec } from "./ForgejoPullRequestPageApi.ts";
 import * as SourceControlProvider from "./SourceControlProvider.ts";
+import { SecretResolver } from "../secrets/SecretResolver.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 
@@ -89,13 +92,18 @@ export interface ForgejoRepositoryLocator {
 interface ForgejoConfiguredInstanceInput {
   readonly baseUrl: string;
   readonly token?: string;
+  /** The variable the token came from (RYCO_FORGEJO_TOKEN by default). */
+  readonly tokenVariable?: string;
 }
 
 export interface ForgejoInstanceConfig {
   readonly baseUrl: string;
   readonly apiBaseUrl: string;
   readonly host: string;
+  /** As configured: a secret reference (op://…) is read when a request needs it. */
   readonly token: Option.Option<string>;
+  /** The variable `token` came from. */
+  readonly tokenVariable: string;
 }
 
 interface ForgejoCliCredential {
@@ -106,6 +114,11 @@ interface ForgejoCliCredential {
 
 export interface ForgejoApiShape {
   readonly probeAuth: Effect.Effect<SourceControlProviderAuth, never>;
+  /**
+   * The configured tokens (RYCO_FORGEJO_TOKEN, RYCO_FORGEJO_INSTANCES) that are secret
+   * references being read or that did not resolve. Never waits for a prompt.
+   */
+  readonly secretReferenceStatus?: Effect.Effect<ReadonlyArray<SecretVariableResolution>>;
   readonly detectProviderFromRemoteUrl: (remoteUrl: string) => SourceControlProviderInfo | null;
   readonly listPullRequests: (input: {
     readonly cwd: string;
@@ -318,6 +331,7 @@ function toInstance(input: ForgejoConfiguredInstanceInput): ForgejoInstanceConfi
     apiBaseUrl: apiBaseUrl(baseUrl),
     host: hostFromBaseUrl(baseUrl),
     token: nonEmpty(input.token),
+    tokenVariable: input.tokenVariable ?? "RYCO_FORGEJO_TOKEN",
   };
 }
 
@@ -335,7 +349,9 @@ function configuredInstanceInputs(
           if (typeof record.baseUrl !== "string") continue;
           inputs.push({
             baseUrl: record.baseUrl,
-            ...(typeof record.token === "string" ? { token: record.token } : {}),
+            ...(typeof record.token === "string"
+              ? { token: record.token, tokenVariable: "RYCO_FORGEJO_INSTANCES" }
+              : {}),
           });
         }
       }
@@ -675,15 +691,54 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
       ? instance.token
       : nonEmpty(cliCredentialForHost(instance.host)?.token);
 
-  const withAuth = (
+  const secretResolver = yield* Effect.serviceOption(SecretResolver);
+  /** A configured token that is a secret reference (op://…), with its variable; or null. */
+  const tokenReference = (instance: ForgejoInstanceConfig) =>
+    Option.isSome(instance.token) && isSecretReference(instance.token.value.trim())
+      ? ([instance.tokenVariable, instance.token.value] as const)
+      : null;
+  const tokenReferences = instances.map(tokenReference).filter((reference) => reference !== null);
+  // Loaded only when a configured token is a secret reference.
+  const environmentSecrets = Effect.promise(() => import("../secrets/environmentSecrets.ts"));
+
+  /** Sends `request` with the instance's token, when it has one. */
+  const send = (
+    operation: string,
     instance: ForgejoInstanceConfig,
     request: HttpClientRequest.HttpClientRequest,
-  ) => {
+  ): Effect.Effect<HttpClientResponse.HttpClientResponse, ForgejoApiError> => {
     const token = tokenForInstance(instance);
-    return Option.isSome(token)
-      ? request.pipe(HttpClientRequest.setHeader("Authorization", `token ${token.value}`))
-      : request;
+    if (Option.isNone(token)) return execute(operation, request);
+    // `fj`'s tokens are literals; a configured one may be a secret reference (op://…).
+    const reference = tokenReference(instance);
+    const value =
+      reference === null
+        ? Effect.succeed(token.value)
+        : environmentSecrets.pipe(
+            Effect.flatMap((module) =>
+              module.resolveEnvironmentSecret(secretResolver, ...reference),
+            ),
+            Effect.mapError((cause) => new ForgejoApiError({ operation, detail: cause.message })),
+          );
+    return value.pipe(
+      Effect.flatMap((resolved) =>
+        execute(
+          operation,
+          request.pipe(HttpClientRequest.setHeader("Authorization", `token ${resolved}`)),
+        ),
+      ),
+    );
   };
+  const execute = (operation: string, request: HttpClientRequest.HttpClientRequest) =>
+    httpClient.execute(request).pipe(Effect.mapError((cause) => requestError(operation, cause)));
+
+  /** The configured tokens that are secret references being read or that did not resolve. */
+  const secretReferenceStatus =
+    tokenReferences.length === 0
+      ? Effect.succeed([])
+      : Effect.flatMap(environmentSecrets, (module) =>
+          module.environmentSecretResolutions(secretResolver, tokenReferences),
+        );
 
   const decodeResponse = <S extends Schema.Top>(
     operation: string,
@@ -711,8 +766,7 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
     request: HttpClientRequest.HttpClientRequest,
     schema: S,
   ): Effect.Effect<S["Type"], ForgejoApiError, S["DecodingServices"]> =>
-    httpClient.execute(withAuth(instance, request.pipe(HttpClientRequest.acceptJson))).pipe(
-      Effect.mapError((cause) => requestError(operation, cause)),
+    send(operation, instance, request.pipe(HttpClientRequest.acceptJson)).pipe(
       Effect.flatMap((response) => decodeResponse(operation, schema, response)),
     );
 
@@ -721,8 +775,7 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
     instance: ForgejoInstanceConfig,
     request: HttpClientRequest.HttpClientRequest,
   ): Effect.Effect<string, ForgejoApiError> =>
-    httpClient.execute(withAuth(instance, request)).pipe(
-      Effect.mapError((cause) => requestError(operation, cause)),
+    send(operation, instance, request).pipe(
       Effect.flatMap((response) =>
         HttpClientResponse.matchStatus({
           "2xx": (success) =>
@@ -759,22 +812,18 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
       response: HttpClientResponse.HttpClientResponse,
     ) => Effect.Effect<A, ForgejoApiError>,
   ): Effect.Effect<A, ForgejoApiError> =>
-    httpClient
-      .execute(
-        withAuth(
-          repository.instance,
-          pageRequest(repository, spec).pipe(HttpClientRequest.acceptJson),
-        ),
-      )
-      .pipe(
-        Effect.mapError((cause) => requestError(operation, cause)),
-        Effect.flatMap((response) =>
-          HttpClientResponse.matchStatus({
-            "2xx": onSuccess,
-            orElse: (failed) => responseError(operation, failed),
-          })(response),
-        ),
-      );
+    send(
+      operation,
+      repository.instance,
+      pageRequest(repository, spec).pipe(HttpClientRequest.acceptJson),
+    ).pipe(
+      Effect.flatMap((response) =>
+        HttpClientResponse.matchStatus({
+          "2xx": onSuccess,
+          orElse: (failed) => responseError(operation, failed),
+        })(response),
+      ),
+    );
 
   /** The response body up to `maxBytes`; stops reading (and drops the connection) past it. */
   const readBoundedBody = (
@@ -1065,6 +1114,16 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
         };
       }
 
+      // A configured token that is a secret reference still being read, or failed: say so
+      // instead of waiting for an unlock prompt.
+      const reference = tokenReference(authedInstance);
+      if (reference !== null) {
+        const waiting = yield* Effect.flatMap(environmentSecrets, (module) =>
+          module.environmentSecretAuth(secretResolver, [reference], authedInstance.host),
+        );
+        if (waiting !== null) return waiting;
+      }
+
       const cliCredential = cliCredentialForHost(authedInstance.host);
       return yield* currentUser(authedInstance).pipe(
         Effect.map((user) => ({
@@ -1087,6 +1146,7 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
         ),
       );
     }),
+    secretReferenceStatus,
     detectProviderFromRemoteUrl,
     listPullRequests: (input) => {
       // An empty head selector is the pull requests page's list: every head,

@@ -4,6 +4,7 @@
  * runtime modes). Picking a model with the pointer keeps the popover open so
  * the dial can be turned next; Enter, or picking the current one, closes it.
  */
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { scheduleModelLabel } from "@ryco/client-runtime/state/agentControl";
 import type { ModelSelection, RuntimeMode, ServerProvider } from "@ryco/contracts";
 import { fitScheduleModelOptions } from "@ryco/shared/automationSchedule";
@@ -12,6 +13,7 @@ import { ChevronsUpDownIcon } from "lucide-react";
 import { useMemo, type KeyboardEvent } from "react";
 
 import { useSettings } from "../../../../hooks/useSettings";
+import { useTranslation } from "../../../../i18n";
 import { getCustomModelOptionsByInstance } from "../../../../modelSelection";
 import {
   deriveProviderInstanceEntries,
@@ -45,6 +47,7 @@ export interface AgentPicksProps {
 }
 
 export function AgentPicks(props: AgentPicksProps) {
+  const t = useTranslation(automationsMessages);
   const { editorId, selection, providers } = props;
   const settings = useSettings();
   const entries = useMemo(
@@ -64,7 +67,7 @@ export function AgentPicks(props: AgentPicksProps) {
   const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
   const missing = modelMissing(selection);
   const modelLabel = missing
-    ? "Pick a model"
+    ? t("agent.pickModel")
     : scheduleModelLabel(selection, providers, { effort: true });
   const modelOpen = props.openKind === "model";
 
@@ -98,10 +101,10 @@ export function AgentPicks(props: AgentPicksProps) {
             data-invalid={props.modelInvalid ? "" : undefined}
             aria-invalid={props.modelInvalid ? true : undefined}
             aria-describedby={props.modelMessageId}
-            aria-label={`Model: ${modelLabel}`}
+            aria-label={t("agent.modelAria", { model: modelLabel })}
             onKeyDown={(event) => props.onTokenKeyDown("model", event)}
           >
-            <span className="ae-pick-l">Model</span>
+            <span className="ae-pick-l">{t("agent.model")}</span>
             {provider ? (
               <ProviderInstanceIcon
                 driverKind={provider.driver}
@@ -140,7 +143,7 @@ export function AgentPicks(props: AgentPicksProps) {
       <TokenMenu
         editorId={editorId}
         kind="mode"
-        label="Permissions"
+        label={t("agent.permissions")}
         wide
         open={props.openKind === "mode"}
         onOpenChange={(next) => props.onOpenChange("mode", next)}
@@ -156,10 +159,12 @@ export function AgentPicks(props: AgentPicksProps) {
             type="button"
             className="ae-pick"
             data-tok="mode"
-            aria-label={`Permissions: ${runtimeModeConfig[props.runtimeMode].label}`}
+            aria-label={t("agent.permissionsAria", {
+              mode: runtimeModeConfig[props.runtimeMode].label,
+            })}
             onKeyDown={(event) => props.onTokenKeyDown("mode", event)}
           >
-            <span className="ae-pick-l">Permissions</span>
+            <span className="ae-pick-l">{t("agent.permissions")}</span>
             <span>{runtimeModeConfig[props.runtimeMode].label}</span>
             <ChevronsUpDownIcon className="ae-pick-ic" aria-hidden="true" />
           </button>

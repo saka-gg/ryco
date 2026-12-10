@@ -27,6 +27,9 @@ import type {
   MessageId,
 } from "@ryco/contracts";
 import type { Effect } from "effect";
+import type { McpAppOrigin } from "@ryco/contracts";
+import type { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
+import type { McpAppServerRequest } from "@ryco/contracts/mcp-app-rpc";
 import type { ProviderTaskEndedError, ProviderUnsupportedError } from "../Errors.ts";
 import type { Stream } from "effect";
 
@@ -213,6 +216,16 @@ export interface ProviderAdapterShape<TError> {
   ) => Effect.Effect<void, TError | ProviderTaskEndedError | ProviderUnsupportedError>;
 
   /**
+   * An MCP app's request of its own MCP server (MCP Apps `tools/call`, `resources/read`),
+   * made through the live session that dialed the server and decided as the session would
+   * decide the agent's own call (docs/mcp-apps.md). Optional: only drivers whose runtime can
+   * reach an app's server implement it. Interrupting it withdraws an approval it waits for.
+   */
+  readonly mcpAppRequest?: (
+    input: ProviderMcpAppRequestInput,
+  ) => Effect.Effect<Record<string, unknown>, McpAppCallError>;
+
+  /**
    * Respond to an interactive approval request.
    */
   readonly respondToRequest: (
@@ -309,4 +322,12 @@ export interface ProviderAdapterShape<TError> {
    * Canonical runtime event stream emitted by this adapter.
    */
   readonly streamEvents: Stream.Stream<ProviderRuntimeEvent>;
+}
+
+export interface ProviderMcpAppRequestInput {
+  readonly threadId: ThreadId;
+  readonly callId: string;
+  /** The app making the request: its server (the only one it may reach) and tool. */
+  readonly app: McpAppOrigin;
+  readonly request: McpAppServerRequest;
 }

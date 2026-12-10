@@ -1,15 +1,13 @@
-import {
-  taskLinkKey,
-  dueLabel,
-  isDueSoon,
-  taskLinkLabelIn,
-} from "@ryco/client-runtime/state/tasks";
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
+import { useTranslation } from "~/i18n";
+import { taskLinkKey, dueLabel, isDueSoon } from "@ryco/client-runtime/state/tasks";
 import { PaperclipIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
 
 import { ProjectFavicon } from "../ProjectFavicon";
 import { TaskLinkIcon } from "./TaskLinkIcon";
+import { taskLinkText } from "./taskLinkText";
 import { TaskStatus } from "./TaskStatus";
 import type { TaskProjectOption, TaskView } from "./tasksViewModel";
 
@@ -44,6 +42,7 @@ export function TaskRowMeta(props: {
   readonly project: TaskProjectOption | null;
   readonly now: number;
 }) {
+  const t = useTranslation(tasksMessages);
   const { task, project, now } = props;
   const due = task.dueAt !== null && !task.done ? dueLabel(task.dueAt, now) : null;
   return (
@@ -52,14 +51,14 @@ export function TaskRowMeta(props: {
       {task.links.map((link) => (
         <span key={taskLinkKey(link)} className={META_ITEM_CLASS}>
           <TaskLinkIcon kind={link.kind} className="size-3.5 shrink-0" />
-          {taskLinkLabelIn(link, task.chats)}
+          {taskLinkText(t, link, task.chats)}
         </span>
       ))}
       {task.files.length > 0 ? (
         <span className={META_ITEM_CLASS}>
           <PaperclipIcon className="size-3.5 shrink-0" aria-hidden />
           {task.files.length}
-          <span className="sr-only">{task.files.length === 1 ? " file" : " files"}</span>
+          <span className="sr-only"> {t("meta.files", { count: task.files.length })}</span>
         </span>
       ) : null}
       {due !== null && task.dueAt !== null ? (

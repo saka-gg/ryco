@@ -1,3 +1,4 @@
+import type { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import type {
   ChangeRequest,
   EnvironmentId,
@@ -33,7 +34,7 @@ import type {
 } from "../../../projectCheckouts.logic";
 import type { SourceControlQueryState } from "../../../rpc/sourceControlAtoms";
 import type { PullRequestsSearch } from "../pullRequestsSearch";
-import { formatCount } from "@ryco/shared/String";
+import type { Translator } from "~/i18n";
 
 /**
  * The pull requests page's All repositories list: the rows every node reported
@@ -394,12 +395,20 @@ export function findCrossRepositoryRowForReference(
 
 // ── Notes ──────────────────────────────────────────────────────────────
 
+/** Why a host or repository could not be read. */
+export type CrossRepositorySourceFailure =
+  | { readonly kind: "message"; readonly message: string }
+  /** The host answered without a message. */
+  | { readonly kind: "no-answer" }
+  /** The node could open none of its checkouts of it (how many there are). */
+  | { readonly kind: "unopenable"; readonly checkouts: number };
+
 export type CrossRepositoryNote =
   | {
       readonly kind: "source-failed";
       readonly environmentLabel: string | null;
       readonly name: string;
-      readonly message: string;
+      readonly failure: CrossRepositorySourceFailure;
     }
   | {
       readonly kind: "environment-failed";
@@ -419,7 +428,12 @@ export type CrossRepositoryNote =
       readonly login: string;
     }
   | { readonly kind: "paused"; readonly environmentLabel: string | null; readonly name: string }
-  | { readonly kind: "loading"; readonly environmentLabel: string | null; readonly name: string }
+  /** `name` null: a node still connecting, whose pull requests are not read yet. */
+  | {
+      readonly kind: "loading";
+      readonly environmentLabel: string | null;
+      readonly name: string | null;
+    }
   | { readonly kind: "truncated"; readonly name: string; readonly limit: number }
   /** A node's whole answer passed its row cap; its least recently updated rows were dropped. */
   | { readonly kind: "answer-truncated"; readonly environmentLabel: string | null }
@@ -446,7 +460,8 @@ const NOTE_ORDER: Record<CrossRepositoryNote["kind"], number> = {
   hidden: 11,
 };
 
-const UNNAMED_ENVIRONMENT = "another machine";
+/** A node without a label; the note names it "another machine" in the language showing. */
+const UNNAMED_ENVIRONMENT = "\u0000unnamed";
 
 function firstLine(message: string): string {
   return (
@@ -499,7 +514,7 @@ export function deriveCrossRepositoryNotes(input: {
         break;
       case "pending":
         // Still connecting: its repositories join the list once it answers.
-        add({ kind: "loading", environmentLabel: environment.label, name: "pull requests" });
+        add({ kind: "loading", environmentLabel: environment.label, name: null });
         break;
       case "ready":
         break;
@@ -531,10 +546,7 @@ export function deriveCrossRepositoryNotes(input: {
         kind: "source-failed",
         environmentLabel: node,
         name: group.name,
-        message:
-          group.cwds.length === 1
-            ? "Its checkout couldn’t be opened."
-            : "None of its checkouts could be opened.",
+        failure: { kind: "unopenable", checkouts: group.cwds.length },
       });
     }
     for (const source of state.data?.sources ?? []) {
@@ -544,7 +556,10 @@ export function deriveCrossRepositoryNotes(input: {
             kind: "source-failed",
             environmentLabel: node,
             name: source.name,
-            message: source.message ?? "The host did not answer.",
+            failure:
+              source.message != null
+                ? { kind: "message", message: source.message }
+                : { kind: "no-answer" },
           });
           break;
         case "paused":
@@ -605,35 +620,75 @@ export function crossRepositoryNotesMissRepositories(
   return notes.some((note) => UNREAD_NOTE_KINDS.has(note.kind));
 }
 
-/** The one line a note shows. */
-export function describeCrossRepositoryNote(note: CrossRepositoryNote): string {
-  const on = (label: string | null) => (label === null ? "" : ` on ${label}`);
+/** The one line a note shows, in the language showing. */
+export function describeCrossRepositoryNote(
+  note: CrossRepositoryNote,
+  t: Translator<typeof pullRequestsMessages.source>,
+): string {
+  const node = (label: string): string =>
+    label === UNNAMED_ENVIRONMENT ? t("notes.anotherMachine") : label;
   switch (note.kind) {
-    case "source-failed":
-      return `Couldn’t read ${note.name}${on(note.environmentLabel)}: ${note.message}`;
+    case "source-failed": {
+      const failure = note.failure;
+      const message =
+        failure.kind === "message"
+          ? failure.message
+          : failure.kind === "no-answer"
+            ? t("notes.noAnswer")
+            : t("notes.checkoutUnopenable", { count: failure.checkouts });
+      return note.environmentLabel === null
+        ? t("notes.sourceFailed", { name: note.name, message })
+        : t("notes.sourceFailedOn", {
+            name: note.name,
+            environment: node(note.environmentLabel),
+            message,
+          });
+    }
     case "environment-failed":
-      return `Couldn’t read pull requests${on(note.environmentLabel)}: ${note.message}`;
+      return note.environmentLabel === null
+        ? t("notes.environmentFailed", { message: note.message })
+        : t("notes.environmentFailedOn", {
+            environment: node(note.environmentLabel),
+            message: note.message,
+          });
     case "environment-unavailable":
       return note.reason === "offline"
-        ? `${note.environmentLabel} isn’t connected`
-        : `Open ${note.environmentLabel} to include its repositories`;
+        ? t("notes.environmentOffline", { environment: node(note.environmentLabel) })
+        : t("notes.environmentClosed", { environment: node(note.environmentLabel) });
     case "environment-outdated":
-      return `Update Ryco on ${note.environmentLabel} to include its repositories`;
+      return t("notes.environmentOutdated", { environment: node(note.environmentLabel) });
     case "account":
-      return `${note.environmentLabel} reads ${note.host} as ${note.login}`;
+      return t("notes.account", {
+        environment: node(note.environmentLabel),
+        host: note.host,
+        login: note.login,
+      });
     case "paused":
-      return `${note.name} is rate limited${on(note.environmentLabel)}; it’s read again when the limit resets`;
+      return note.environmentLabel === null
+        ? t("notes.paused", { name: note.name })
+        : t("notes.pausedOn", { name: note.name, environment: node(note.environmentLabel) });
     case "loading":
-      return `Still reading ${note.name}${on(note.environmentLabel)}…`;
+      if (note.name === null) {
+        return note.environmentLabel === null
+          ? t("notes.loadingPullRequests")
+          : t("notes.loadingPullRequestsOn", { environment: node(note.environmentLabel) });
+      }
+      return note.environmentLabel === null
+        ? t("notes.loading", { name: note.name })
+        : t("notes.loadingOn", { name: note.name, environment: node(note.environmentLabel) });
     case "truncated":
-      return `Showing the ${note.limit} most recently updated from ${note.name}`;
+      return t("notes.truncated", { limit: note.limit, name: note.name });
     case "answer-truncated":
-      return `Some older pull requests${on(note.environmentLabel)} were left out`;
+      return note.environmentLabel === null
+        ? t("notes.answerTruncated")
+        : t("notes.answerTruncatedOn", { environment: node(note.environmentLabel) });
     case "skipped-rows":
-      return `${formatCount(note.count, "pull request", "pull requests")} on ${note.name} ${note.count === 1 ? "is" : "are"} in organizations this login can’t read`;
+      return t("notes.skippedRows", { count: note.count, name: note.name });
     case "omitted":
-      return `${formatCount(note.count, "more repository", "more repositories")}${on(note.environmentLabel)} ${note.count === 1 ? "wasn’t" : "weren’t"} read`;
+      return note.environmentLabel === null
+        ? t("notes.omitted", { count: note.count })
+        : t("notes.omittedOn", { count: note.count, environment: node(note.environmentLabel) });
     case "hidden":
-      return `${note.count} more in repositories not added to Ryco`;
+      return t("notes.hidden", { count: note.count });
   }
 }

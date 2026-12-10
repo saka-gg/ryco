@@ -1,8 +1,15 @@
 import { EnvironmentId } from "@ryco/contracts";
+import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
+import { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
+import { settingsKeyboardMessages } from "@ryco/client-runtime/i18n/messages/settingsKeyboard";
+import { settingsSearchMessages } from "@ryco/client-runtime/i18n/messages/settingsSearch";
 import { describe, expect, it } from "vite-plus/test";
+
+import { buildKeybindingSearchEntries } from "./keybindingSearchEntries";
 
 import type { HostedSettingsRole, SettingsReach } from "./settingsSections.logic";
 import {
+  buildSettingsSearchIndex,
   describeSettingsSearchEntry,
   filterSettingsSearchEntries,
   settingsSearchEntryDestination,
@@ -129,5 +136,39 @@ describe("where a result opens", () => {
     expect(describeSettingsSearchEntry({ section: "device", part: "security" }, "Studio Mac")).toBe(
       "Devices › Studio Mac › Security",
     );
+  });
+});
+
+describe("settings search in another language", () => {
+  async function german() {
+    await i18n.select(resolveLocaleSelection("de", ["de-DE"]));
+    const snapshot = i18n.getSnapshot();
+    return {
+      search: i18n.translator(snapshot, settingsSearchMessages),
+      keyboard: i18n.translator(snapshot, settingsKeyboardMessages),
+      settings: i18n.translator(snapshot, settingsMessages),
+    };
+  }
+
+  it("shows the rows in that language and finds them by its words or by English", async () => {
+    const t = await german();
+    const index = buildSettingsSearchIndex(t.search);
+    const found = (query: string) =>
+      filterSettingsSearchEntries(query, scope(), index).map((entry) => entry.title);
+    expect(found("Projekt-Standards")).toContain("Projekt-Standards");
+    expect(found("project defaults")).toContain("Projekt-Standards");
+    expect(index).toHaveLength(SETTINGS_SEARCH_INDEX.length);
+  });
+
+  it("names a result's place and a shortcut in that language", async () => {
+    const t = await german();
+    const entry = buildSettingsSearchIndex(t.search).find((item) => item.section === "projects")!;
+    expect(describeSettingsSearchEntry(entry, null, t.settings)).toBe(
+      `${t.settings("group.work")} › ${t.settings("section.projects.title")}`,
+    );
+    const shortcuts = buildKeybindingSearchEntries(t.keyboard);
+    const jump = shortcuts.find((item) => item.targetId === "keybinding-thread.jump.1")!;
+    expect(jump.title).toBe(t.keyboard("command.jumpToThreads"));
+    expect(jump.matchText).toContain("Jump to thread 1–9");
   });
 });

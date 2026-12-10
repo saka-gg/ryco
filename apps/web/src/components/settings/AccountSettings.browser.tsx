@@ -49,6 +49,8 @@ import {
   type HostedPasskeyConfirmation,
   type HostedRecoveryCodesCommitted,
 } from "@ryco/client-runtime/authorization";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
 
 import {
   hostedAccountStore,
@@ -60,10 +62,11 @@ import { resetHubRoutesForTests } from "../../hostedHub/hubRoutes";
 import { hostedHubApi } from "../../hostedHub/api";
 import { useAccountProfileStore } from "../../hostedHub/accountProfile";
 import { AccountSettingsPanel, type AccountSettingsGroup } from "./AccountSettings";
-import {
-  STEP_UP_INFERRED_ATTEMPT_LIMIT,
-  STEP_UP_UNRESOLVED_MESSAGE,
-} from "./AccountSettings.logic";
+import { STEP_UP_INFERRED_ATTEMPT_LIMIT, stepUpUnresolvedMessage } from "./AccountSettings.logic";
+
+const STEP_UP_UNRESOLVED_MESSAGE = stepUpUnresolvedMessage(
+  i18n.translator(i18n.getSnapshot(), settingsAccountMessages),
+);
 
 const STEP_UP_MESSAGE = new HostedHubApiError(STEP_UP_REQUIRED_CODE, 403).message;
 const PASSKEY_SESSION_MESSAGE = new HostedHubApiError(PASSKEY_SESSION_REQUIRED_CODE, 403).message;
@@ -344,10 +347,13 @@ function pressBackdrop(): void {
   }
 }
 
-/** One rendered settings section, to scope a query to it. */
-function settingsSection(title: string) {
-  const element = document.querySelector(`[data-settings-section="${title}"]`);
-  if (!(element instanceof HTMLElement)) throw new Error(`Expected a "${title}" section.`);
+/**
+ * One rendered settings section, by its element id, to scope a query to it. By id rather than
+ * by title, so a query does not depend on the language the titles show in.
+ */
+function settingsSection(id: string) {
+  const element = document.getElementById(id);
+  if (!(element instanceof HTMLElement)) throw new Error(`Expected a "${id}" section.`);
   return page.elementLocator(element);
 }
 
@@ -664,7 +670,7 @@ describe("AccountSettingsPanel", () => {
       .element(page.getByRole("button", { name: "Set password" }))
       .not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Set up" })).not.toBeInTheDocument();
-    const email = settingsSection("Email");
+    const email = settingsSection("account-email");
     await expect.element(email.getByText("ada@example.com")).toBeVisible();
     await expect.element(email.getByText("Verified", { exact: true })).toBeVisible();
   });
@@ -1580,7 +1586,7 @@ describe("AccountSettingsPanel", () => {
     expect(hostedHubApi.getAccountProfile).toHaveBeenCalled();
     expect(hostedHubApi.listAccountSessions).toHaveBeenCalled();
     await settle();
-    await expect.element(settingsSection("Profile").getByText("Ada")).toBeVisible();
+    await expect.element(settingsSection("account-profile").getByText("Ada")).toBeVisible();
     await expect.element(page.getByText("Username", { exact: true })).not.toBeInTheDocument();
     await expect.element(page.getByText("Where you're signed in")).not.toBeInTheDocument();
     await expect.element(page.getByText(/Could not load/)).not.toBeInTheDocument();
@@ -1590,10 +1596,10 @@ describe("AccountSettingsPanel", () => {
   it("shows only the sections of the group it is given", async () => {
     await mount("security");
     await expect.element(page.getByText("Passkeys on this account")).toBeVisible();
-    expect(document.querySelector('[data-settings-section="Profile"]')).toBeNull();
-    expect(document.querySelector('[data-settings-section="Email"]')).toBeNull();
-    expect(document.querySelector('[data-settings-section="Encrypted devices"]')).toBeNull();
-    expect(document.querySelector('[data-settings-section="Delete account"]')).toBeNull();
+    expect(document.getElementById("account-profile")).toBeNull();
+    expect(document.getElementById("account-email")).toBeNull();
+    expect(document.getElementById("account-e2ee-devices")).toBeNull();
+    expect(document.getElementById("account-delete")).toBeNull();
   });
 
   it("lists where the account is signed in and ends other sessions on request", async () => {
@@ -1617,7 +1623,7 @@ describe("AccountSettingsPanel", () => {
     const revokeOthers = vi.spyOn(hostedHubApi, "revokeOtherAccountSessions").mockResolvedValue(2);
 
     await mount("devices");
-    const sessions = settingsSection("Where you're signed in");
+    const sessions = settingsSection("account-sessions");
     await expect.element(sessions.getByText("Chrome on macOS")).toBeVisible();
     await expect.element(sessions.getByText("This device")).toBeVisible();
     await expect.element(sessions.getByText("Firefox on Linux")).toBeVisible();
@@ -1708,7 +1714,7 @@ describe("AccountSettingsPanel", () => {
       .mockImplementation(async () => committed());
 
     await mount("profile");
-    const email = settingsSection("Email");
+    const email = settingsSection("account-email");
     await expect.element(email.getByText("Unverified", { exact: true })).toBeVisible();
     await expect.element(page.getByRole("textbox", { name: "Verification code" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Change email" })).toBeVisible();
@@ -1750,7 +1756,7 @@ describe("AccountSettingsPanel", () => {
         });
 
       await mount("profile");
-      const email = settingsSection("Email");
+      const email = settingsSection("account-email");
       await expect.element(email.getByText("ada@example.com", { exact: true })).toBeVisible();
       await expect.element(email.getByText("Verified", { exact: true })).toBeVisible();
       await expect
@@ -1856,13 +1862,13 @@ describe("AccountSettingsPanel", () => {
     // the copy of both describes them as what you use when a passkey is not
     // there.
     await mount();
-    const order = Array.from(document.querySelectorAll("[data-settings-section]")).map((section) =>
-      section.getAttribute("data-settings-section"),
+    const order = Array.from(document.querySelectorAll("[data-settings-section]")).map(
+      (section) => section.id,
     );
-    const passkeys = order.indexOf("Passkeys");
+    const passkeys = order.indexOf("account-passkeys");
     expect(passkeys, "the passkeys section is missing").toBeGreaterThanOrEqual(0);
-    expect(order.indexOf("Password")).toBeGreaterThan(passkeys);
-    expect(order.indexOf("Recovery codes")).toBeGreaterThan(passkeys);
+    expect(order.indexOf("account-password-section")).toBeGreaterThan(passkeys);
+    expect(order.indexOf("account-recovery-codes")).toBeGreaterThan(passkeys);
     await expect
       .element(page.getByText(/password where a passkey is not available/i))
       .toBeVisible();

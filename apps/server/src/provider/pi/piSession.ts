@@ -11,7 +11,7 @@
  */
 import type { RuntimeMode } from "@ryco/contracts";
 
-import { piRuntimeModeEnv } from "./piExtension.ts";
+import { PI_SESSION_TOOLS_ENV, piRuntimeModeEnv } from "./piExtension.ts";
 
 export const PI_RESUME_SCHEMA_VERSION = 1 as const;
 /**
@@ -151,7 +151,21 @@ export const PI_TOOL_FREE_ARGS: ReadonlyArray<string> = [
   "--offline",
 ];
 
-/** The session's environment: the instance's own plus the access mode for Ryco's extension. */
-export function piSessionEnv(base: NodeJS.ProcessEnv, runtimeMode: RuntimeMode): NodeJS.ProcessEnv {
-  return { ...base, ...piRuntimeModeEnv(runtimeMode) };
+/**
+ * The session's environment: the instance's own, the access mode for Ryco's extension, and
+ * whether the extension asks Ryco for MCP servers. It never carries a server's values: those
+ * reach the extension over stdin (`PI_SESSION_TOOLS_MARKER`), as every command Pi runs inherits
+ * this environment.
+ */
+export function piSessionEnv(
+  base: NodeJS.ProcessEnv,
+  runtimeMode: RuntimeMode,
+  options: { readonly sessionTools?: boolean } = {},
+): NodeJS.ProcessEnv {
+  const { [PI_SESSION_TOOLS_ENV]: _inherited, ...rest } = base;
+  return {
+    ...rest,
+    ...piRuntimeModeEnv(runtimeMode),
+    ...(options.sessionTools === true ? { [PI_SESSION_TOOLS_ENV]: "1" } : {}),
+  };
 }

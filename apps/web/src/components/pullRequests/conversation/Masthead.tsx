@@ -1,5 +1,6 @@
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import { ArrowRightIcon, PencilIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
 import { cn } from "../../../lib/utils";
@@ -17,35 +18,36 @@ import {
 } from "../primitives";
 import { usePullRequestSelection, usePullRequestsPage } from "../PullRequestsPageContext";
 import { usePullRequestReaderStore } from "../pullRequestsLayoutStore";
+import { useTranslation } from "~/i18n";
+import { type LocaleFormatters, useLocaleFormatters } from "~/i18n/formatters";
 import { errorMessage } from "~/lib/errorMessage";
 
 /** Edit requests already answered, per reader, so a remount does not reopen the editor. */
 const handledTitleEditRequests = new Map<string, number>();
 
-const OPENED_DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const OPENED_DATE_WITH_YEAR = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
-
-function openedDate(value: TimeLike): { readonly iso: string; readonly label: string } | null {
+function openedDate(
+  value: TimeLike,
+  formatters: LocaleFormatters,
+): { readonly iso: string; readonly label: string; readonly full: string } | null {
   const iso = toIsoString(value);
   if (iso === null) return null;
   const date = new Date(iso);
   const sameYear = date.getFullYear() === new Date().getFullYear();
-  return { iso, label: (sameYear ? OPENED_DATE : OPENED_DATE_WITH_YEAR).format(date) };
+  return {
+    iso,
+    label: formatters.date(date, sameYear ? "monthDay" : "date"),
+    full: formatters.date(date, "dateTime"),
+  };
 }
 
 export const META_BUTTON_CLASS =
   "rounded-[4px] outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
+/** Copies, then toasts the given title ("Copied link"). */
 function useCopyWithToast() {
   const { copyToClipboard } = useCopyToClipboard<string>({
-    onCopy: (what) =>
-      toastManager.add(
-        stackedThreadToast({ type: "success", title: `Copied ${what}`, timeout: 1600 }),
-      ),
+    onCopy: (title) =>
+      toastManager.add(stackedThreadToast({ type: "success", title, timeout: 1600 })),
   });
   return copyToClipboard;
 }
@@ -65,6 +67,7 @@ export function Masthead({ ref }: { readonly ref?: Ref<HTMLElement> | undefined 
 }
 
 function EditableTitle() {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { readerKey, model, nav } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const detail = selection.detail.data;
@@ -123,7 +126,7 @@ function EditableTitle() {
             render={
               <button
                 type="button"
-                aria-label="Edit title"
+                aria-label={t("masthead.editTitle")}
                 onClick={() => setEditing(true)}
                 className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-hidden transition-[opacity,background-color,color] duration-(--app-motion-duration-chip) group-hover/title:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:opacity-100"
               >
@@ -133,7 +136,8 @@ function EditableTitle() {
           />
           <TooltipPopup side="bottom" sideOffset={4}>
             <span className="inline-flex items-center gap-1.5">
-              Edit title
+              {t("masthead.editTitle")}
+              {/* oxlint-disable-next-line ryco/no-untranslated-text -- the shortcut's key */}
               <KeyHint>E</KeyHint>
             </span>
           </TooltipPopup>
@@ -148,6 +152,7 @@ function TitleEditor(props: {
   readonly onSubmit: (title: string) => Promise<void>;
   readonly onCancel: () => void;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const [value, setValue] = useState(props.initialValue);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -178,7 +183,7 @@ function TitleEditor(props: {
       await props.onSubmit(next);
       settledRef.current = true;
     } catch (submitError) {
-      setError(errorMessage(submitError, "Could not rename the pull request."));
+      setError(errorMessage(submitError, t("masthead.renameFailed")));
       setPending(false);
     }
   };
@@ -188,7 +193,7 @@ function TitleEditor(props: {
     <div className="min-w-0" data-unsent-draft={changed ? "" : undefined}>
       <textarea
         ref={inputRef}
-        aria-label="Pull request title"
+        aria-label={t("masthead.titleLabel")}
         rows={1}
         value={value}
         disabled={pending}
@@ -217,7 +222,10 @@ function TitleEditor(props: {
           <span className="text-destructive">{error}</span>
         ) : (
           <>
-            <KeyHint>↵</KeyHint> to save · <KeyHint>Esc</KeyHint> to cancel
+            {t.rich<ReactNode, "masthead.editHint">("masthead.editHint", {
+              save: (chunks) => <KeyHint key="save">{chunks}</KeyHint>,
+              cancel: (chunks) => <KeyHint key="cancel">{chunks}</KeyHint>,
+            })}
           </>
         )}
       </p>
@@ -226,6 +234,8 @@ function TitleEditor(props: {
 }
 
 function MetaLine() {
+  const t = useTranslation(pullRequestsReviewMessages);
+  const formatters = useLocaleFormatters();
   const selection = usePullRequestSelection();
   const copy = useCopyWithToast();
   const detail = selection.detail.data;
@@ -239,7 +249,7 @@ function MetaLine() {
   const authorActor = author
     ? selection.activity.data?.timeline.find((item) => item.actor?.login === author)?.actor
     : undefined;
-  const opened = openedDate(detail?.createdAt ?? summary?.createdAt);
+  const opened = openedDate(detail?.createdAt ?? summary?.createdAt, formatters);
   const head =
     source.isCrossRepository && source.headRepositoryOwnerLogin
       ? `${source.headRepositoryOwnerLogin}:${source.headRefName}`
@@ -257,9 +267,9 @@ function MetaLine() {
         <button
           type="button"
           className={cn(META_BUTTON_CLASS, "tabular-nums")}
-          aria-label={`Copy link to #${selection.number}`}
-          title="Copy link"
-          onClick={() => copy(source.url, "link")}
+          aria-label={t("masthead.copyLinkTo", { number: String(selection.number) })}
+          title={t("masthead.copyLink")}
+          onClick={() => copy(source.url, t("copied.link"))}
         >
           #{selection.number}
         </button>
@@ -270,10 +280,13 @@ function MetaLine() {
           <span className="truncate text-foreground/90">{author}</span>
           {opened ? (
             <span className="shrink-0">
-              opened{" "}
-              <time dateTime={opened.iso} title={new Date(opened.iso).toLocaleString()}>
-                {opened.label}
-              </time>
+              {t.rich<ReactNode, "masthead.opened">("masthead.opened", {
+                date: (
+                  <time key="date" dateTime={opened.iso} title={opened.full}>
+                    {opened.label}
+                  </time>
+                ),
+              })}
             </span>
           ) : null}
         </span>
@@ -282,17 +295,17 @@ function MetaLine() {
         <button
           type="button"
           className={cn(META_BUTTON_CLASS, "min-w-0 truncate")}
-          title={`Copy ${head}`}
-          onClick={() => copy(head, "branch name")}
+          title={t("masthead.copy", { value: head })}
+          onClick={() => copy(head, t("masthead.copiedBranch"))}
         >
           {head}
         </button>
-        <ArrowRightIcon className="size-3 shrink-0 opacity-60" aria-label="into" />
+        <ArrowRightIcon className="size-3 shrink-0 opacity-60" aria-label={t("masthead.into")} />
         <button
           type="button"
           className={cn(META_BUTTON_CLASS, "min-w-0 truncate")}
-          title={`Copy ${source.baseRefName}`}
-          onClick={() => copy(source.baseRefName, "branch name")}
+          title={t("masthead.copy", { value: source.baseRefName })}
+          onClick={() => copy(source.baseRefName, t("masthead.copiedBranch"))}
         >
           {source.baseRefName}
         </button>

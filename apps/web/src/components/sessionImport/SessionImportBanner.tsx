@@ -24,7 +24,7 @@ export function SessionImportBanner(props: { readonly className?: string }) {
   return (
     <div
       role="region"
-      aria-label="Import from Codex or Claude Code"
+      aria-label="Import from Codex, Claude Code or Pi"
       className={cn(
         "relative rounded-lg border border-border/60 bg-card/40 p-3 pr-8 text-left",
         props.className,
@@ -39,7 +39,7 @@ export function SessionImportBanner(props: { readonly className?: string }) {
       >
         <XIcon />
       </Button>
-      <p className="text-xs font-medium text-foreground">Coming from Codex or Claude Code?</p>
+      <p className="text-xs font-medium text-foreground">Coming from Codex, Claude Code or Pi?</p>
       <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
         Bring your projects and their conversations over, grouped by folder.
       </p>

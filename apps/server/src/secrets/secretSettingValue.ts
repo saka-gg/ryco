@@ -18,7 +18,8 @@ import { Data, Effect, Option, Redacted } from "effect";
 import { SecretResolutionError } from "./SecretProvider.ts";
 import type { SecretResolverShape } from "./SecretResolver.ts";
 
-const noResolver = (reference: string) =>
+/** The error for a reference read where no resolver is available. */
+export const noResolver = (reference: string) =>
   new SecretResolutionError({
     provider: parseSecretReference(reference)?.provider ?? null,
     reference,
@@ -54,6 +55,7 @@ export class ProviderEnvironmentSecretError extends Data.TaggedError(
   readonly cause: SecretResolutionError;
 }> {
   override get message(): string {
+    // Reads as `secretVariableResolutionMessage` (environmentSecrets.ts) of a failed read.
     const provider =
       this.cause.provider === null
         ? "its secret provider"

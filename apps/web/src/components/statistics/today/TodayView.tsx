@@ -1,3 +1,4 @@
+import { statisticsMessages } from "@ryco/client-runtime/i18n/messages/statistics";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { projectPlaceLabel } from "@ryco/client-runtime/state/composer";
 import {
@@ -21,7 +22,8 @@ import { useShallow } from "zustand/react/shallow";
 import { isHostedHubMode } from "~/env";
 import { useLocalDayNow } from "~/hooks/useLocalDayNow";
 import { useHostedRpcCapability } from "~/hostedHub/capabilities";
-import { formatDayLabel } from "~/lib/statisticsFormat";
+import { useTranslation } from "~/i18n";
+import { useLocaleFormatters } from "~/i18n/formatters";
 import { selectEnvironmentState, useStore } from "~/store";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
@@ -34,14 +36,19 @@ import { TODAY_USAGE_RANGE, useDailyRecap } from "./useDailyRecap";
 
 const NO_TASKS: ReadonlyArray<LocalTaskView> = [];
 
-const weekdayName = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
-
 /** "Today, Fri Oct 24": the local day the Today view recaps, for the page header. */
 export function TodayWindowLabel() {
+  const t = useTranslation(statisticsMessages);
+  const { regionalLocale } = useLocaleFormatters();
   const nowMs = useLocalDayNow();
   const date = calendarDateInZone(nowMs, currentTimeZone());
-  const weekday = weekdayName.format(Date.parse(`${date}T12:00:00.000Z`));
-  return `Today, ${weekday} ${formatDayLabel(date)}`;
+  const day = new Intl.DateTimeFormat(regionalLocale, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(Date.parse(`${date}T12:00:00.000Z`));
+  return t("today.windowLabel", { day });
 }
 
 /**

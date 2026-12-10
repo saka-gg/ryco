@@ -12,7 +12,7 @@ describe("settings reset ownership", () => {
   it("resets local preferences without changing any node settings", () => {
     const plan = settingsRestorePlan(changed, "dark", "client");
     expect(plan).toEqual({
-      labels: ["Theme", "Time format"],
+      keys: ["theme", "timestampFormat"],
       resetTheme: true,
       patch: { timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat },
     });
@@ -20,7 +20,7 @@ describe("settings reset ownership", () => {
   it("resets the node without changing the current client's theme or preferences", () => {
     const plan = settingsRestorePlan(changed, "dark", "node");
     expect(plan).toEqual({
-      labels: ["Provider update checks", "Add project base directory"],
+      keys: ["enableProviderUpdateChecks", "addProjectBaseDirectory"],
       resetTheme: false,
       patch: { enableProviderUpdateChecks: true, addProjectBaseDirectory: "" },
     });
@@ -32,7 +32,7 @@ describe("settings reset ownership", () => {
       "client",
     );
     expect(plan).toEqual({
-      labels: ["Follow-up while working"],
+      keys: ["followUpBehavior"],
       resetTheme: false,
       patch: { followUpBehavior: "queue" },
     });
@@ -51,7 +51,7 @@ describe("settings reset ownership", () => {
       chatWidth: "wide" as const,
     };
     expect(settingsRestorePlan(settings, "system", "client")).toEqual({
-      labels: ["Send shortcut", "Chat width"],
+      keys: ["sendShortcut", "chatWidth"],
       resetTheme: false,
       patch: { sendShortcut: "enter", chatWidth: "comfortable" },
     });
@@ -60,7 +60,7 @@ describe("settings reset ownership", () => {
   it("turns the Claude resume review back on as a local preference", () => {
     const settings = { ...DEFAULT_UNIFIED_SETTINGS, claudeResumeReview: false };
     expect(settingsRestorePlan(settings, "system", "client")).toEqual({
-      labels: ["Claude resume review"],
+      keys: ["claudeResumeReview"],
       resetTheme: false,
       patch: { claudeResumeReview: true },
     });
@@ -74,7 +74,11 @@ describe("settings reset ownership", () => {
       threadNotificationToasts: false,
     };
     expect(settingsRestorePlan(settings, "system", "client")).toEqual({
-      labels: ["Thread alerts", "Alert sound", "In-app alerts"],
+      keys: [
+        "notifyOnTurnCompleteWhenUnfocused",
+        "threadNotificationSound",
+        "threadNotificationToasts",
+      ],
       resetTheme: false,
       patch: {
         notifyOnTurnCompleteWhenUnfocused: true,
@@ -91,7 +95,7 @@ describe("settings reset ownership", () => {
       projectGitWritingStyle: { p1: "default" as const },
     };
     expect(settingsRestorePlan(settings, "system", "node")).toEqual({
-      labels: ["Writing style"],
+      keys: ["gitWritingStyle"],
       resetTheme: false,
       patch: { gitWritingStyle: "repository" },
     });
@@ -100,7 +104,7 @@ describe("settings reset ownership", () => {
   it("turns pull request templates back on as a node setting", () => {
     const settings = { ...DEFAULT_UNIFIED_SETTINGS, pullRequestTemplates: false };
     expect(settingsRestorePlan(settings, "system", "node")).toEqual({
-      labels: ["Pull request templates"],
+      keys: ["pullRequestTemplates"],
       resetTheme: false,
       patch: { pullRequestTemplates: true },
     });
@@ -116,7 +120,7 @@ describe("settings reset ownership", () => {
       "node",
     );
     expect(plan).toEqual({
-      labels: ["Auto-resume limited threads", "Snooze limited threads"],
+      keys: ["autoResumeLimitedThreads", "snoozeLimitedThreads"],
       resetTheme: false,
       patch: { autoResumeLimitedThreads: false, snoozeLimitedThreads: false },
     });
@@ -124,7 +128,7 @@ describe("settings reset ownership", () => {
   it("restores the lowered agent CPU priority to on, on the node only", () => {
     const settings = { ...DEFAULT_UNIFIED_SETTINGS, lowerAgentProcessPriority: false };
     expect(settingsRestorePlan(settings, "system", "node")).toEqual({
-      labels: ["Lower agent CPU priority"],
+      keys: ["lowerAgentProcessPriority"],
       resetTheme: false,
       patch: { lowerAgentProcessPriority: true },
     });
@@ -133,7 +137,7 @@ describe("settings reset ownership", () => {
   it("restores continue-after-restart to off on the node only", () => {
     const settings = { ...DEFAULT_UNIFIED_SETTINGS, continueThreadsAfterRestart: true };
     expect(settingsRestorePlan(settings, "system", "node")).toEqual({
-      labels: ["Continue after restart"],
+      keys: ["continueThreadsAfterRestart"],
       resetTheme: false,
       patch: { continueThreadsAfterRestart: false },
     });
@@ -142,7 +146,7 @@ describe("settings reset ownership", () => {
   it("restores where pull request links open as a local preference", () => {
     const settings = { ...DEFAULT_UNIFIED_SETTINGS, changeRequestLinkTarget: "browser" as const };
     expect(settingsRestorePlan(settings, "system", "client")).toEqual({
-      labels: ["Pull request links"],
+      keys: ["changeRequestLinkTarget"],
       resetTheme: false,
       patch: { changeRequestLinkTarget: "ryco" },
     });

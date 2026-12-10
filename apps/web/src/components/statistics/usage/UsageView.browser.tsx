@@ -381,7 +381,7 @@ describe("usage provider history", () => {
       environmentId: "fixture",
       model: "claude-preview-y",
     });
-    expect(useSettingsSearchRevealStore.getState().request).toEqual({ targetId: "Model prices" });
+    expect(useSettingsSearchRevealStore.getState().request).toEqual({ targetId: "model-prices" });
     useSettingsDialogStore.getState().closeSettings();
   });
   it("paginates billed metadata separately and applies Cursor filters without inventing token buckets", async () => {

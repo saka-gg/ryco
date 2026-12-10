@@ -228,6 +228,12 @@ export function runtimeEventToActivities(
             ...(event.payload.acceptForSessionOffered === false
               ? { acceptForSessionOffered: false }
               : {}),
+            ...(event.payload.origin
+              ? {
+                  originAppServer: event.payload.origin.server,
+                  originAppTool: event.payload.origin.tool,
+                }
+              : {}),
           } satisfies ApprovalActivityPayload,
           turnId: toTurnId(event.turnId) ?? null,
         },

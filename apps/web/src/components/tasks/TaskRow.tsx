@@ -1,3 +1,5 @@
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
+import { useTranslation } from "~/i18n";
 import { CheckIcon, MessageSquareDashedIcon, PlayIcon } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
@@ -30,6 +32,7 @@ export interface TaskRowProps {
  * another.
  */
 export const TaskRow = memo(function TaskRow(props: TaskRowProps) {
+  const t = useTranslation(tasksMessages);
   const { task, checked, expanded, handlers } = props;
   const detailsId = useId();
   const hitRef = useRef<HTMLButtonElement>(null);
@@ -75,7 +78,7 @@ export const TaskRow = memo(function TaskRow(props: TaskRowProps) {
         <button
           type="button"
           className="tsk-box relative z-[1] grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-full bg-transparent p-0"
-          aria-label={`Done: ${task.title}`}
+          aria-label={t("row.doneLabel", { title: task.title })}
           aria-pressed={checked}
           onClick={() => props.onToggleDone(task.id, !checked)}
         >
@@ -112,10 +115,10 @@ export const TaskRow = memo(function TaskRow(props: TaskRowProps) {
             className="tsk-go relative z-[1] inline-flex shrink-0 cursor-pointer items-center gap-[5px] rounded-[6px] border-0 bg-transparent px-[7px] py-[3px] text-[12px] text-muted-foreground"
             title={
               task.hasDraft
-                ? "Open the chat’s unsent draft"
+                ? t("row.openDraft")
                 : task.startHint
-                  ? `Start a chat in ${task.startHint.prefix}`
-                  : "Start a chat"
+                  ? t("row.startIn", { place: task.startHint.prefix })
+                  : t("row.start")
             }
             onPointerEnter={() => handlers.onPrepareStart(task.id)}
             onFocus={() => handlers.onPrepareStart(task.id)}
@@ -126,7 +129,7 @@ export const TaskRow = memo(function TaskRow(props: TaskRowProps) {
             ) : (
               <PlayIcon className="size-3.5 shrink-0" aria-hidden />
             )}
-            {task.hasDraft ? "Draft" : "Start"}
+            {task.hasDraft ? t("row.draft") : t("row.startShort")}
           </button>
         ) : null}
         <TaskRowMeta task={task} project={props.project} now={props.now} />
@@ -156,6 +159,7 @@ export function TaskTitleField(props: {
   readonly title: string;
   readonly onTitleChange: (taskId: string, title: string) => void;
 }) {
+  const t = useTranslation(tasksMessages);
   const { taskId, title, onTitleChange } = props;
   const [value, setValue] = useState(title);
   const focusedRef = useRef(false);
@@ -184,7 +188,7 @@ export function TaskTitleField(props: {
       className="tsk-title relative z-[1] max-w-full min-w-[4ch] border-0 bg-transparent p-0 text-[14px] leading-[1.35] text-inherit outline-none field-sizing-content"
       value={value}
       maxLength={TASK_TITLE_MAX_LENGTH}
-      aria-label="Title"
+      aria-label={t("row.titleLabel")}
       spellCheck={false}
       onFocus={() => {
         focusedRef.current = true;

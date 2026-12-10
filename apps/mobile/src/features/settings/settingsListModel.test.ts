@@ -6,9 +6,13 @@ import {
   buildSettingsSummary,
   settingsSummaryHub,
 } from "./settingsListModel";
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
+
+const t = sourceTranslator(mobileSettingsMessages);
 
 describe("Settings list", () => {
-  const sections = buildSettingsSections({ version: "0.4.0" });
+  const sections = buildSettingsSections({ version: "0.4.0" }, t);
   const ids = new Set(sections.flatMap((section) => section.rows.map((row) => row.id)));
 
   it("keeps every settings page reachable from the list or from the page that owns it", () => {
@@ -67,23 +71,26 @@ describe("Settings list", () => {
 describe("Settings summary", () => {
   it("names the Hub by host and counts the machines online", () => {
     expect(
-      buildSettingsSummary({
-        hub: { label: "Ryco Hub", origin: "https://hub.example.com" },
-        machines: { total: 3, connected: 2 },
-      }),
+      buildSettingsSummary(
+        {
+          hub: { label: "Ryco Hub", origin: "https://hub.example.com" },
+          machines: { total: 3, connected: 2 },
+        },
+        t,
+      ),
     ).toEqual({
       hubLabel: "Ryco Hub",
       hubDetail: "hub.example.com",
       machinesValue: "2 of 3 online",
     });
-    expect(buildSettingsSummary({ hub: null, machines: { total: 0, connected: 0 } })).toMatchObject(
-      {
-        hubLabel: "No Hub",
-        machinesValue: "None",
-      },
-    );
     expect(
-      buildSettingsSummary({ hub: null, machines: { total: 2, connected: 2 } }).machinesValue,
+      buildSettingsSummary({ hub: null, machines: { total: 0, connected: 0 } }, t),
+    ).toMatchObject({
+      hubLabel: "No Hub",
+      machinesValue: "None",
+    });
+    expect(
+      buildSettingsSummary({ hub: null, machines: { total: 2, connected: 2 } }, t).machinesValue,
     ).toBe("2 online");
   });
 });

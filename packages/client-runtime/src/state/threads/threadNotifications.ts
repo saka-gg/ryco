@@ -53,6 +53,11 @@ export interface ThreadNotificationProjectorInput {
    * shares the copy its shell already loaded.
    */
   readonly isSnoozed: (thread: SidebarThreadSummary, nowMs: number) => boolean;
+  /**
+   * The title an alert shows for the thread, read when the alert is made; the thread's own title
+   * when absent. Sharing mode names a private thread "Private thread" (`threadTitleWhileSharing`).
+   */
+  readonly presentTitle?: ((thread: SidebarThreadSummary) => string) | undefined;
 }
 
 function describe(
@@ -208,7 +213,7 @@ export function createThreadNotificationProjector(input: ThreadNotificationProje
         groupKey: scopedThreadKey(ref),
         ref,
         kind: next.kind,
-        title: thread.title,
+        title: input.presentTitle?.(thread) ?? thread.title,
         turnId: thread.latestTurn?.turnId ?? null,
         approvalRequestId: next.approvalRequestId,
         sequence,

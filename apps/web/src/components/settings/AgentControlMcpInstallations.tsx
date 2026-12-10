@@ -4,6 +4,7 @@ import {
   type McpProviderSupport,
   type McpWorkspace,
 } from "@ryco/contracts";
+import { settingsAgentControlMessages } from "@ryco/client-runtime/i18n/messages/settingsAgentControl";
 import { confirmAction } from "../../confirmAction";
 import {
   applyMcpInstallationList,
@@ -27,6 +28,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { readEnvironmentApi } from "../../environmentApi";
 import { usePrimaryEnvironmentId } from "../../environments/primary";
+import { type Translator, useTranslation } from "../../i18n";
 import { formatProviderDriverKindLabel } from "../../providerModels";
 import { useSettingsTarget } from "../../settingsTarget";
 import { cn } from "../../lib/utils";
@@ -51,6 +53,7 @@ import { retryAgentControlStartup } from "./agentControlStartupRetry";
 import { getDriverOption } from "./providerDriverMeta";
 import { errorMessage } from "~/lib/errorMessage";
 
+type AgentControlTranslator = Translator<typeof settingsAgentControlMessages.source>;
 const EMPTY_PROVIDERS: readonly McpProviderSupport[] = [];
 const EMPTY_WORKSPACES: readonly McpWorkspace[] = [];
 
@@ -88,17 +91,45 @@ function successToast(title: string, description?: string) {
   toastManager.add(stackedThreadToast({ type: "success", title, description }));
 }
 
-function failureToast(title: string, error: unknown) {
+function failureToast(t: AgentControlTranslator, title: string, error: unknown) {
   toastManager.add(
     stackedThreadToast({
       type: "error",
       title,
-      description: errorMessage(error, "The request failed."),
+      description: errorMessage(error, t("error.requestFailed")),
     }),
   );
 }
 
+/** The catalog key of an installation's state; mirrors `mcpInstallationStatus`, which picks the tone. */
+function installationStatusKey(installation: AgentControlMcpInstallation | undefined) {
+  if (!installation) return "install.status.notConnected";
+  switch (installation.state) {
+    case "connected":
+      return "install.status.connected";
+    case "repair-needed":
+      return "install.status.repairNeeded";
+    case "disconnected":
+    case "revoked":
+      return "install.status.disconnected";
+    case "disconnecting":
+      return "install.status.disconnecting";
+    case "planned":
+    case "credential-written":
+    case "provider-written":
+    case "verifying":
+      return "install.status.connecting";
+  }
+}
+
+/** Keys of `automaticAgentControlStatus`'s label and description. */
+function automaticStatusKey(provider: McpProviderSupport) {
+  if (!provider.enabled) return "disabled";
+  return provider.capabilities.automaticAgentControl === "available" ? "automatic" : "unavailable";
+}
+
 export function AgentControlMcpInstallations() {
+  const t = useTranslation(settingsAgentControlMessages);
   const settingsTarget = useSettingsTarget();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentId = settingsTarget?.environmentId ?? primaryEnvironmentId;
@@ -140,11 +171,11 @@ export function AgentControlMcpInstallations() {
       setInstallations((current) => applyMcpInstallationList(current, installationResult));
       setTopology(integrationResult.topology);
     } catch (error) {
-      failureToast("Failed to load Agent Control providers", error);
+      failureToast(t, t("install.toast.loadFailed"), error);
     } finally {
       setLoading(false);
     }
-  }, [agentControlApi, mcpApi]);
+  }, [agentControlApi, mcpApi, t]);
 
   useEffect(() => {
     void refresh();
@@ -156,8 +187,10 @@ export function AgentControlMcpInstallations() {
       setBusyId(workspace.id);
       const input = customized
         ? (() => {
-            const { clientKind: _clientKind, ...settings } =
-              parseAgentControlIntegrationForm(customForm);
+            const { clientKind: _clientKind, ...settings } = parseAgentControlIntegrationForm(
+              customForm,
+              t,
+            );
             return { workspaceId: workspace.id, ...settings };
           })()
         : { workspaceId: workspace.id };
@@ -165,11 +198,15 @@ export function AgentControlMcpInstallations() {
       setInstallations((current) => applyMcpInstallationMutation(current, result));
       setCustomizingId(null);
       successToast(
-        `${workspaceLabel(workspace)} connected`,
-        "The credential was stored locally and was not shown to the browser.",
+        t("install.toast.connected", { provider: workspaceLabel(workspace) }),
+        t("install.toast.connectedDescription"),
       );
     } catch (error) {
-      failureToast(`Failed to connect ${workspaceLabel(workspace)}`, error);
+      failureToast(
+        t,
+        t("install.toast.connectFailed", { provider: workspaceLabel(workspace) }),
+        error,
+      );
       await refresh();
     } finally {
       setBusyId(null);
@@ -184,9 +221,13 @@ export function AgentControlMcpInstallations() {
         installationId: installation.installationId,
       });
       setInstallations((current) => applyMcpInstallationMutation(current, result));
-      successToast(`${workspaceLabel(workspace)} repaired`);
+      successToast(t("install.toast.repaired", { provider: workspaceLabel(workspace) }));
     } catch (error) {
-      failureToast(`Failed to repair ${workspaceLabel(workspace)}`, error);
+      failureToast(
+        t,
+        t("install.toast.repairFailed", { provider: workspaceLabel(workspace) }),
+        error,
+      );
       await refresh();
     } finally {
       setBusyId(null);
@@ -196,9 +237,9 @@ export function AgentControlMcpInstallations() {
   const disconnect = async (workspace: McpWorkspace, installation: AgentControlMcpInstallation) => {
     if (!agentControlApi) return;
     if (
-      !(await confirmAction(`Disconnect Agent Control from ${workspaceLabel(workspace)}?`).catch(
-        () => false,
-      ))
+      !(await confirmAction(
+        t("install.disconnectConfirm", { provider: workspaceLabel(workspace) }),
+      ).catch(() => false))
     )
       return;
     try {
@@ -207,9 +248,13 @@ export function AgentControlMcpInstallations() {
         installationId: installation.installationId,
       });
       setInstallations((current) => applyMcpInstallationMutation(current, result));
-      successToast(`${workspaceLabel(workspace)} disconnected`);
+      successToast(t("install.toast.disconnected", { provider: workspaceLabel(workspace) }));
     } catch (error) {
-      failureToast(`Failed to disconnect ${workspaceLabel(workspace)}`, error);
+      failureToast(
+        t,
+        t("install.toast.disconnectFailed", { provider: workspaceLabel(workspace) }),
+        error,
+      );
       await refresh();
     } finally {
       setBusyId(null);
@@ -220,19 +265,16 @@ export function AgentControlMcpInstallations() {
 
   return (
     <div data-testid="agent-control-mcp-installations" className="contents">
-      <SettingsSection
-        title="Automatic inside Ryco"
-        description="Supported sessions started by Ryco receive Agent Control automatically. There is nothing to install in those provider profiles."
-      >
+      <SettingsSection title={t("automatic.title")} description={t("automatic.description")}>
         {loading ? (
           <SettingsBlock className="flex items-center gap-2 text-xs text-muted-foreground">
-            <LoaderIcon className="size-3.5 animate-spin" /> Loading providers…
+            <LoaderIcon className="size-3.5 animate-spin" /> {t("automatic.loading")}
           </SettingsBlock>
         ) : providers.length === 0 ? (
           <SettingsEmpty
             icon={<BotIcon />}
-            title="No provider instances"
-            description="No configured provider instances were found."
+            title={t("automatic.emptyTitle")}
+            description={t("automatic.emptyDescription")}
             className="py-8"
           />
         ) : (
@@ -240,6 +282,7 @@ export function AgentControlMcpInstallations() {
             const driver = getDriverOption(provider.driver);
             const Icon = driver?.icon ?? BotIcon;
             const automatic = automaticAgentControlStatus(provider);
+            const automaticKey = automaticStatusKey(provider);
             return (
               <SettingsRow
                 key={provider.instanceId}
@@ -252,10 +295,10 @@ export function AgentControlMcpInstallations() {
                     </span>
                   </span>
                 }
-                description={automatic.description}
+                description={t(`automatic.status.${automaticKey}Description`)}
                 control={
                   <Badge size="sm" variant={automatic.tone}>
-                    {automatic.label}
+                    {t(`automatic.status.${automaticKey}`)}
                   </Badge>
                 }
               />
@@ -265,8 +308,8 @@ export function AgentControlMcpInstallations() {
       </SettingsSection>
 
       <SettingsSection
-        title="Connect an installed provider"
-        description="Ryco detects local provider profiles and writes their native MCP configuration. The default grants project listing and task request/read access, limited to 60 requests per minute and one active task. Every task still requires approval."
+        title={t("install.title")}
+        description={t("install.description")}
         headerAction={
           <Tooltip>
             <TooltipTrigger
@@ -275,7 +318,7 @@ export function AgentControlMcpInstallations() {
                   size="icon-xs"
                   variant="ghost"
                   className="text-muted-foreground hover:text-foreground"
-                  aria-label="Refresh Agent Control providers"
+                  aria-label={t("install.refreshLabel")}
                   disabled={loading}
                   onClick={() => void refresh()}
                 >
@@ -283,14 +326,14 @@ export function AgentControlMcpInstallations() {
                 </Button>
               }
             />
-            <TooltipPopup>Refresh</TooltipPopup>
+            <TooltipPopup>{t("common.refresh")}</TooltipPopup>
           </Tooltip>
         }
       >
         {topology && !topology.available ? (
           <SettingsBlock>
-            <SettingsNotice tone="warning" title="Local installation is unavailable">
-              {topology.reason ?? "Ryco could not prove a direct loopback-only topology."}
+            <SettingsNotice tone="warning" title={t("install.unavailableTitle")}>
+              {topology.reason ?? t("topology.unproven")}
             </SettingsNotice>
           </SettingsBlock>
         ) : null}
@@ -298,15 +341,15 @@ export function AgentControlMcpInstallations() {
         {!loading && (!agentControlApi || !mcpApi) ? (
           <SettingsEmpty
             icon={<CableIcon />}
-            title="Not available here"
-            description="This Ryco environment does not expose provider MCP installation yet."
+            title={t("install.notAvailableTitle")}
+            description={t("install.notAvailableDescription")}
             className="py-8"
           />
         ) : !loading && installableWorkspaces.length === 0 ? (
           <SettingsEmpty
             icon={<CableIcon />}
-            title="No installable profiles"
-            description="Configure a supported provider instance first, then refresh."
+            title={t("install.noProfilesTitle")}
+            description={t("install.noProfilesDescription")}
             className="py-8"
           />
         ) : (
@@ -332,7 +375,7 @@ export function AgentControlMcpInstallations() {
                     <Icon className="size-4 shrink-0 text-muted-foreground" />
                     <span className="truncate">{workspaceLabel(workspace)}</span>
                     <Badge size="sm" variant={status.tone}>
-                      {status.label}
+                      {t(installationStatusKey(installation))}
                     </Badge>
                   </span>
                 }
@@ -345,9 +388,12 @@ export function AgentControlMcpInstallations() {
                       {workspace.displayPath}
                     </span>
                     <span className="block">
-                      {workspace.providerInstances.length} configured provider
-                      {workspace.providerInstances.length === 1 ? " instance" : " instances"}
-                      {installation ? ` · MCP name ${installation.serverName}` : ""}
+                      {[
+                        t("install.instances", { count: workspace.providerInstances.length }),
+                        ...(installation
+                          ? [t("install.serverName", { name: installation.serverName })]
+                          : []),
+                      ].join(" · ")}
                     </span>
                   </>
                 }
@@ -359,7 +405,7 @@ export function AgentControlMcpInstallations() {
                       onClick={() => void repair(workspace, installation)}
                     >
                       {working ? <LoaderIcon className="animate-spin" /> : <WrenchIcon />}
-                      Repair
+                      {t("install.repair")}
                     </Button>
                   ) : connected && installation ? (
                     <Button
@@ -369,7 +415,7 @@ export function AgentControlMcpInstallations() {
                       onClick={() => void disconnect(workspace, installation)}
                     >
                       {working ? <LoaderIcon className="animate-spin" /> : <UnplugIcon />}
-                      Disconnect
+                      {t("install.disconnect")}
                     </Button>
                   ) : (
                     <>
@@ -386,7 +432,7 @@ export function AgentControlMcpInstallations() {
                           }
                         }}
                       >
-                        {customizable ? "Close" : "Customize"}
+                        {customizable ? t("install.close") : t("install.customize")}
                       </Button>
                       <Button
                         size="xs"
@@ -394,7 +440,7 @@ export function AgentControlMcpInstallations() {
                         onClick={() => void connect(workspace, false)}
                       >
                         {working ? <LoaderIcon className="animate-spin" /> : <CheckCircle2Icon />}
-                        Connect
+                        {t("install.connect")}
                       </Button>
                     </>
                   )
@@ -406,16 +452,12 @@ export function AgentControlMcpInstallations() {
                       <SettingsNotice tone="error">{installation.lastError}</SettingsNotice>
                     ) : null}
                     {installation?.preservedUserChanges ? (
-                      <SettingsNotice tone="warning">
-                        Ryco left this provider&apos;s MCP entry untouched because it had been
-                        edited after installation.
-                      </SettingsNotice>
+                      <SettingsNotice tone="warning">{t("install.preserved")}</SettingsNotice>
                     ) : null}
                     {customizable ? (
                       <div className="settings-subsections-enter grid gap-4 rounded-[min(var(--radius-lg),0.625rem)] bg-muted/40 p-4">
                         <p className="text-xs text-muted-foreground">
-                          Customize the credential scope and limits before Ryco installs it. The
-                          provider profile is fixed to this detected workspace.
+                          {t("install.customizeHelp")}
                         </p>
                         <AgentControlIntegrationFormFields
                           form={customForm}
@@ -429,7 +471,7 @@ export function AgentControlMcpInstallations() {
                             onClick={() => void connect(workspace, true)}
                           >
                             {working ? <LoaderIcon className="animate-spin" /> : <CableIcon />}
-                            Connect with these permissions
+                            {t("install.connectCustom")}
                           </Button>
                         </div>
                       </div>

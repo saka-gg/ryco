@@ -7,6 +7,8 @@ import {
 import { ExpoSpeechRecognitionModule } from "expo-speech-recognition";
 import { Platform } from "react-native";
 
+import { setReadAloudDictationActive } from "../readAloud/readAloud";
+
 /** A recognizer still tearing down refuses deactivation; this waits that long first. */
 const AUDIO_SESSION_RELEASE_DELAY_MS = 400;
 
@@ -60,12 +62,15 @@ export const expoDictationEngine: DictationEngine = {
   start: (events) => {
     let cancelled = false;
     let listening = false;
+    // Stops a reply being read aloud, and keeps one from starting, until this run is over.
+    setReadAloudDictationActive(true);
     const subscriptions: Array<{ remove: () => void }> = [];
     const unsubscribe = () => {
       for (const subscription of subscriptions.splice(0)) subscription.remove();
     };
     const end = () => {
       unsubscribe();
+      setReadAloudDictationActive(false);
       events.onEnd();
     };
     const fail = (code: string) => {
@@ -136,6 +141,7 @@ export const expoDictationEngine: DictationEngine = {
       cancel: () => {
         cancelled = true;
         unsubscribe();
+        setReadAloudDictationActive(false);
         if (!listening) return;
         listening = false;
         ExpoSpeechRecognitionModule.abort();

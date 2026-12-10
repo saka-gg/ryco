@@ -23,13 +23,14 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { SharedSettingRow, sharedControlLabel } from "./sharedSettings/SharedSettingRow";
 import { errorMessage } from "~/lib/errorMessage";
+import { settingsInboxMessages } from "@ryco/client-runtime/i18n/messages/settingsInbox";
+import { useTranslation, type Translator } from "../../i18n";
 
-function autoSettleLabel(value: SidebarAutoSettleAfterDays): string {
-  return value === null ? "Off" : `After ${value} ${value === 1 ? "day" : "days"}`;
+type InboxTranslator = Translator<typeof settingsInboxMessages.source>;
+
+function autoSettleLabel(t: InboxTranslator, value: SidebarAutoSettleAfterDays): string {
+  return value === null ? t("autoSettle.off") : t("autoSettle.afterDays", { count: value });
 }
-
-const AUTO_SETTLE_DESCRIPTION =
-  "Move inactive tasks to Settled after their last message or turn. Running work, queued messages, pending input, open pull requests, and tasks kept active are protected.";
 
 function AutoSettleSelect(props: {
   readonly value: SidebarAutoSettleAfterDays;
@@ -37,6 +38,7 @@ function AutoSettleSelect(props: {
   readonly onChange: (value: SidebarAutoSettleAfterDays) => void;
   readonly ariaLabel: string;
 }) {
+  const t = useTranslation(settingsInboxMessages);
   return (
     <Select
       value={props.value?.toString() ?? "off"}
@@ -55,15 +57,15 @@ function AutoSettleSelect(props: {
       }}
     >
       <SelectTrigger size="sm" className="w-48" aria-label={props.ariaLabel}>
-        <SelectValue>{autoSettleLabel(props.value)}</SelectValue>
+        <SelectValue>{autoSettleLabel(t, props.value)}</SelectValue>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false}>
         <SelectItem hideIndicator value="off">
-          Off
+          {t("autoSettle.off")}
         </SelectItem>
         {SIDEBAR_AUTO_SETTLE_DAY_OPTIONS.map((days) => (
           <SelectItem key={days} hideIndicator value={String(days)}>
-            After {days} {days === 1 ? "day" : "days"}
+            {t("autoSettle.afterDays", { count: days })}
           </SelectItem>
         ))}
       </SelectPopup>
@@ -84,6 +86,7 @@ export function AutoSettleSettingsSection(props: {
   readonly busy?: boolean | undefined;
   readonly status?: ReactNode;
 }) {
+  const t = useTranslation(settingsInboxMessages);
   // The node's own rule when it keeps one; otherwise this device's applies.
   const ruleNode = props.node?.ownsRule ? props.node : null;
   const value = ruleNode ? ruleNode.value : props.deviceValue;
@@ -93,20 +96,25 @@ export function AutoSettleSettingsSection(props: {
       ? null
       : autoSettleRuleScopeNote(
           ruleNode ? { node: ruleNode } : { deviceRuleNodeLabels: [props.node.label] },
+          t,
         );
+  const description = t("autoSettle.description");
   return (
-    <SettingsSection title="Housekeeping" icon={<ArchiveIcon className="size-3.5" />}>
+    <SettingsSection
+      title={t("autoSettle.housekeeping")}
+      icon={<ArchiveIcon className="size-3.5" />}
+    >
       <SettingsRow
-        title="Auto-settle inactive tasks"
-        {...(props.node ? { scope: ruleNode ? ruleNode.label : "This device" } : {})}
-        description={note ? `${AUTO_SETTLE_DESCRIPTION} ${note}` : AUTO_SETTLE_DESCRIPTION}
+        title={t("autoSettle.title")}
+        {...(props.node ? { scope: ruleNode ? ruleNode.label : t("autoSettle.thisDevice") } : {})}
+        description={note ? t("autoSettle.withNote", { description, note }) : description}
         status={props.status}
         control={
           <AutoSettleSelect
             value={value}
             disabled={disabled}
             onChange={props.onChange}
-            ariaLabel="Auto-settle inactive tasks"
+            ariaLabel={t("autoSettle.title")}
           />
         }
       />
@@ -120,6 +128,7 @@ export function AutoSettleSettingsSection(props: {
  * to each app, so this app's own applies there.
  */
 function NodeAutoSettleSettings() {
+  const t = useTranslation(settingsInboxMessages);
   const target = useSettingsTarget();
   const primary = usePrimaryEnvironmentDescriptor();
   const { target: primaryTarget } = useEnvironmentSettingsTarget(
@@ -159,8 +168,8 @@ function NodeAutoSettleSettings() {
               toastManager.add(
                 stackedThreadToast({
                   type: "error",
-                  title: "Could not update the rule",
-                  description: errorMessage(error, "An unexpected error occurred."),
+                  title: t("autoSettle.updateFailed"),
+                  description: errorMessage(error, t("autoSettle.unexpectedError")),
                 }),
               ),
           );
@@ -169,20 +178,23 @@ function NodeAutoSettleSettings() {
     );
   }
   return (
-    <SettingsSection title="Housekeeping" icon={<ArchiveIcon className="size-3.5" />}>
+    <SettingsSection
+      title={t("autoSettle.housekeeping")}
+      icon={<ArchiveIcon className="size-3.5" />}
+    >
       <SharedSettingRow
         settingKey="threadAutoSettleAfterDays"
-        description={AUTO_SETTLE_DESCRIPTION}
+        description={t("autoSettle.description")}
         knowsSetting={nodeOwnsAutoSettleRule}
-        unknownSettingStatus="This device is too old to keep the rule; each app's own rule applies there."
+        unknownSettingStatus={t("autoSettle.tooOld")}
         defaultValue={DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS}
-        resetLabel="auto-settle inactive tasks"
+        resetLabel={t("autoSettle.resetName")}
         render={(control) => (
           <AutoSettleSelect
             value={control.value}
             disabled={control.disabled}
             onChange={control.onChange}
-            ariaLabel={sharedControlLabel("Auto-settle inactive tasks", control)}
+            ariaLabel={sharedControlLabel(t("autoSettle.title"), control)}
           />
         )}
       />

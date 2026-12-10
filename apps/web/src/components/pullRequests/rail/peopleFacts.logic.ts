@@ -82,14 +82,6 @@ export function reviewerRows(input: {
     }));
 }
 
-export const REVIEWER_STATE_LABEL: Record<SourceControlChangeRequestReviewerState, string> = {
-  approved: "Approved",
-  changes_requested: "Requested changes",
-  commented: "Commented",
-  dismissed: "Review dismissed",
-  requested: "Review requested",
-};
-
 /**
  * Picker candidates: everyone the host offers plus whoever is already
  * selected (teams and people outside the candidate list stay removable),

@@ -415,6 +415,11 @@ Always allow this session and Cancel turn are in the card's menu. When Claude sa
 Claude withholds that choice and Ryco leaves it out; an older client that still offers it gets a
 single approval.
 
+An MCP app in the thread can call its own server's tools through the session's Claude Code (with
+`mcp_call` and Claude's own permission check). When Claude asks before such a call, the card says
+"Requested by the app _tool_ (_server_)" and offers no session-wide grant. See
+[MCP apps calling their own server](../mcp-apps.md).
+
 ## Automatic Compaction
 
 When a turn you started finishes its work with the context window at least 80% full, Ryco compacts

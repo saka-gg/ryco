@@ -11,6 +11,8 @@ import {
   withProviderInstanceDisplayName,
   withProviderInstanceEnvironment,
 } from "@ryco/client-runtime/state/settings/providerInstanceSettings";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import type { ProviderInstanceConfig, ProviderInstanceEnvironmentVariable } from "@ryco/contracts";
 import { ACP_LOCAL_COMMAND_MAX_ARGS } from "@ryco/contracts/acp-registry";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
@@ -19,6 +21,7 @@ import { useLayoutEffect, useState, type ReactNode } from "react";
 import { Alert, ScrollView } from "react-native";
 
 import { AppText as Text } from "../../../components/AppText";
+import { useTranslation } from "../../../i18n";
 import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
 import { SettingsSwitchRow } from "../components/SettingsSwitchRow";
@@ -50,9 +53,6 @@ import { useMachineSettings } from "./useMachineSettings";
 
 type Props = StaticScreenProps<{ readonly environmentId: string; readonly instanceId: string }>;
 
-const ENVIRONMENT_FOOTER =
-  "Passed to this provider's CLI. Sensitive values are stored on the machine and never shown again, here or anywhere else.";
-
 function promptText(value: string | undefined): string {
   return value === undefined ? "" : value;
 }
@@ -83,6 +83,7 @@ function MenuRow(props: {
  * write-only: the phone shows whether one is saved and can replace or clear it, never read it.
  */
 export function SettingsMachineProviderRouteScreen(props: Props) {
+  const t = useTranslation(mobileMachineMessages);
   const navigation = useNavigation();
   const environmentId = EnvironmentId.make(props.route.params.environmentId);
   const instanceId = ProviderInstanceId.make(props.route.params.instanceId);
@@ -92,13 +93,16 @@ export function SettingsMachineProviderRouteScreen(props: Props) {
   const detail =
     machine.config === null
       ? null
-      : buildProviderInstanceDetail({
-          node: machine.node,
-          config: machine.config,
-          instanceId,
-          connected: machine.connected,
-        });
-  const title = detail === null ? "Provider" : detail.displayName;
+      : buildProviderInstanceDetail(
+          {
+            node: machine.node,
+            config: machine.config,
+            instanceId,
+            connected: machine.connected,
+          },
+          t,
+        );
+  const title = detail === null ? t("provider.title") : detail.displayName;
   useLayoutEffect(() => {
     navigation.setOptions({ title });
   }, [navigation, title]);
@@ -111,17 +115,17 @@ export function SettingsMachineProviderRouteScreen(props: Props) {
             first
             label={
               machine.config !== null
-                ? "Not on this machine"
+                ? t("provider.missing")
                 : machine.connected
-                  ? "Loading settings…"
-                  : "Not connected"
+                  ? t("machine.loading")
+                  : t("machine.notConnected")
             }
             detail={
               machine.config !== null
-                ? `${machine.label} has no provider instance ${instanceId} any more.`
+                ? t("provider.missingDetail", { machine: machine.label, instance: instanceId })
                 : machine.connected
                   ? undefined
-                  : "Connect this machine to see its providers."
+                  : t("providers.notConnectedDetail")
             }
           />
         </SettingsSection>
@@ -139,7 +143,7 @@ export function SettingsMachineProviderRouteScreen(props: Props) {
       : save(withProviderInstanceConfig(detail.row.instance, config));
   const saveEnvironment = (edit: EnvironmentEdit) => {
     if (!edit.ok) {
-      Alert.alert("Can't save this variable", edit.error);
+      Alert.alert(t("provider.envSaveFailed"), edit.error);
       return;
     }
     void save(withProviderInstanceEnvironment(detail.row.instance, edit.environment));
@@ -149,12 +153,12 @@ export function SettingsMachineProviderRouteScreen(props: Props) {
 
   const confirmRemove = () =>
     Alert.alert(
-      `Remove ${detail.displayName}?`,
-      "This removes the instance and its environment variables from the machine. Chats that use it may no longer start; text generation returns to its default if it used it.",
+      t("provider.removeTitle", { name: detail.displayName }),
+      t("provider.removeMessage"),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("machine.cancel"), style: "cancel" },
         {
-          text: "Remove",
+          text: t("machine.remove"),
           style: "destructive",
           onPress: () => {
             void machine
@@ -170,11 +174,15 @@ export function SettingsMachineProviderRouteScreen(props: Props) {
     const patch = providerInstanceResetPatch(settings, detail.row);
     if (patch === null) return;
     Alert.alert(
-      `Reset ${detail.displayName}?`,
-      "This restores the built-in settings, deletes its environment variables and stored secrets, and resets text generation if it uses this instance.",
+      t("provider.resetTitle", { name: detail.displayName }),
+      t("provider.resetMessage"),
       [
-        { text: "Cancel", style: "cancel" },
-        { text: "Reset", style: "destructive", onPress: () => void machine.write(patch) },
+        { text: t("machine.cancel"), style: "cancel" },
+        {
+          text: t("provider.reset"),
+          style: "destructive",
+          onPress: () => void machine.write(patch),
+        },
       ],
     );
   };
@@ -198,23 +206,23 @@ export function SettingsMachineProviderRouteScreen(props: Props) {
         <SettingsSection>
           <SettingsSwitchRow
             first
-            label="Enabled"
-            detail={detail.enabled ? undefined : "New chats can't use it while it is off."}
+            label={t("provider.enabled")}
+            detail={detail.enabled ? undefined : t("provider.enabledOffDetail")}
             value={detail.enabled}
             disabled={off}
             onValueChange={(enabled) => void save({ ...detail.row.instance, enabled })}
           />
           <SettingsRow
-            label="Status"
+            label={t("provider.status")}
             value={detail.status}
             detail={detail.statusDetail}
             {...(canSignIn ? { onPress: () => setSigningIn(true) } : {})}
           />
           {detail.version !== undefined ? (
-            <SettingsRow label="Version" value={detail.version} />
+            <SettingsRow label={t("provider.version")} value={detail.version} />
           ) : null}
           <TextSettingRow
-            label="Display name"
+            label={t("provider.displayName")}
             value={detail.row.instance.displayName ?? ""}
             emptyLabel={
               detail.definition === undefined ? String(detail.row.driver) : detail.definition.label
@@ -230,8 +238,8 @@ export function SettingsMachineProviderRouteScreen(props: Props) {
           <SettingsSection>
             <SettingsRow
               first
-              label="Driver not supported here"
-              detail={`This instance uses a driver (${String(detail.row.driver)}) this version of Ryco does not ship. Its driver settings are kept, but can't be changed here.`}
+              label={t("provider.unsupportedDriver")}
+              detail={t("provider.unsupportedDriverDetail", { driver: String(detail.row.driver) })}
             />
           </SettingsSection>
         ) : null}
@@ -268,7 +276,7 @@ export function SettingsMachineProviderRouteScreen(props: Props) {
           onEdit={saveEnvironment}
         />
 
-        <SettingsSection title="Advanced">
+        <SettingsSection title={t("provider.advanced")}>
           {detail.fields.map((row, index) => (
             <FieldRow
               key={row.field.key}
@@ -281,11 +289,11 @@ export function SettingsMachineProviderRouteScreen(props: Props) {
           ))}
           <SettingsRow
             first={detail.fields.length === 0}
-            label="Instance ID"
+            label={t("provider.instanceId")}
             value={detail.row.instanceId}
           />
           <SettingsRow
-            label="Driver"
+            label={t("provider.driver")}
             value={
               detail.definition === undefined ? String(detail.row.driver) : detail.definition.label
             }
@@ -299,7 +307,7 @@ export function SettingsMachineProviderRouteScreen(props: Props) {
               <SettingsRow
                 first
                 destructive
-                label="Remove provider"
+                label={t("provider.remove")}
                 disabled={off}
                 onPress={confirmRemove}
               />
@@ -307,7 +315,7 @@ export function SettingsMachineProviderRouteScreen(props: Props) {
               <SettingsRow
                 first
                 destructive
-                label="Reset to defaults"
+                label={t("provider.resetDefaults")}
                 disabled={off}
                 onPress={confirmReset}
               />
@@ -360,6 +368,7 @@ function FieldRow(props: {
   readonly off: boolean;
   readonly onSave: (config: Record<string, unknown> | undefined | null) => Promise<boolean>;
 }) {
+  const t = useTranslation(mobileMachineMessages);
   const { row, config } = props;
   const field = row.field;
   if (row.kind === "switch") {
@@ -391,11 +400,11 @@ function FieldRow(props: {
     const replace = () =>
       Alert.prompt(
         field.label,
-        row.saved ? "Enter a new value to replace the saved one." : "Enter the value to save.",
+        row.saved ? t("provider.secret.replaceMessage") : t("provider.secret.setMessage"),
         [
-          { text: "Cancel", style: "cancel" },
+          { text: t("machine.cancel"), style: "cancel" },
           {
-            text: "Save",
+            text: t("machine.save"),
             onPress: (value?: string) =>
               void props.onSave(configWithFieldText(config, row, promptText(value))),
           },
@@ -406,9 +415,18 @@ function FieldRow(props: {
       <MenuRow
         disabled={props.off}
         actions={[
-          { id: "replace", title: row.saved ? "Replace…" : "Set…" },
+          {
+            id: "replace",
+            title: row.saved ? t("provider.secret.replace") : t("provider.secret.set"),
+          },
           ...(row.saved
-            ? [{ id: "clear", title: "Clear", attributes: { destructive: true } }]
+            ? [
+                {
+                  id: "clear",
+                  title: t("provider.secret.clear"),
+                  attributes: { destructive: true },
+                },
+              ]
             : []),
         ]}
         onAction={(id) => {
@@ -445,19 +463,20 @@ function ModelsSection(props: {
   readonly off: boolean;
   readonly onSave: (instance: ProviderInstanceConfig) => Promise<boolean>;
 }) {
+  const t = useTranslation(mobileMachineMessages);
   const { detail } = props;
   const addModel = () =>
     Alert.prompt(
-      "Add a model",
-      "Its slug, as the provider names it.",
+      t("provider.models.addTitle"),
+      t("provider.models.addMessage"),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("machine.cancel"), style: "cancel" },
         {
-          text: "Add",
+          text: t("machine.add"),
           onPress: (value?: string) => {
             const edit = instanceWithAddedModel(detail, promptText(value));
             if (!edit.ok) {
-              Alert.alert("Can't add this model", edit.error);
+              Alert.alert(t("provider.models.addFailed"), edit.error);
               return;
             }
             void props.onSave(edit.instance);
@@ -469,18 +488,18 @@ function ModelsSection(props: {
   const count = detail.builtInModelCount;
   return (
     <SettingsSection
-      title="Custom models"
+      title={t("provider.models.title")}
       footer={
-        count === 0
-          ? "Models this provider doesn't list itself. They show in the model picker."
-          : `${count === 1 ? "1 built-in model" : `${count} built-in models`}, and these after them in the model picker.`
+        count === 0 ? t("provider.models.footer") : t("provider.models.footerBuiltIn", { count })
       }
     >
       {detail.customModels.map((slug, index) => (
         <MenuRow
           key={slug}
           disabled={props.off}
-          actions={[{ id: "remove", title: "Remove", attributes: { destructive: true } }]}
+          actions={[
+            { id: "remove", title: t("machine.remove"), attributes: { destructive: true } },
+          ]}
           onAction={() => void props.onSave(instanceWithoutModel(detail, slug))}
         >
           <SettingsRow first={index === 0} label={slug} disabled={props.off} />
@@ -489,7 +508,7 @@ function ModelsSection(props: {
       <SettingsRow
         first={detail.customModels.length === 0}
         icon={{ ios: "plus", android: "add" }}
-        label="Add model"
+        label={t("provider.models.add")}
         disabled={props.off}
         onPress={addModel}
       />
@@ -503,6 +522,7 @@ function EnvironmentSection(props: {
   readonly off: boolean;
   readonly onEdit: (edit: EnvironmentEdit) => void;
 }) {
+  const t = useTranslation(mobileMachineMessages);
   const { environment } = props;
   const promptValue = (
     title: string,
@@ -515,29 +535,29 @@ function EnvironmentSection(props: {
       title,
       message,
       [
-        { text: "Cancel", style: "cancel" },
-        { text: "Save", onPress: (value?: string) => onValue(promptText(value)) },
+        { text: t("machine.cancel"), style: "cancel" },
+        { text: t("machine.save"), onPress: (value?: string) => onValue(promptText(value)) },
       ],
       secure ? "secure-text" : "plain-text",
       initial,
     );
   const addVariable = () =>
     Alert.prompt(
-      "Add a variable",
-      "Its name, such as ANTHROPIC_BASE_URL.",
+      t("provider.env.addTitle"),
+      t("provider.env.addMessage"),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("machine.cancel"), style: "cancel" },
         {
-          text: "Next",
+          text: t("machine.next"),
           onPress: (value?: string) => {
             const name = promptText(value).trim();
             Alert.prompt(
               name,
-              "Its value. A sensitive one is never shown again.",
+              t("provider.env.valueMessage"),
               [
-                { text: "Cancel", style: "cancel" },
+                { text: t("machine.cancel"), style: "cancel" },
                 {
-                  text: "Save as plain text",
+                  text: t("provider.env.savePlain"),
                   onPress: (text?: string) =>
                     props.onEdit(
                       environmentWithAdded(environment, {
@@ -548,7 +568,7 @@ function EnvironmentSection(props: {
                     ),
                 },
                 {
-                  text: "Save sensitive",
+                  text: t("provider.env.saveSensitive"),
                   onPress: (text?: string) =>
                     props.onEdit(
                       environmentWithAdded(environment, {
@@ -570,43 +590,41 @@ function EnvironmentSection(props: {
     if (id === "value") {
       promptValue(
         row.name,
-        row.sensitive
-          ? "Enter a new value. The saved one stays if you leave it empty."
-          : "Its value.",
+        row.sensitive ? t("provider.env.replaceMessage") : t("provider.env.plainValueMessage"),
         row.sensitive,
         row.promptDefault,
-        (value) => props.onEdit(environmentWithValue(environment, row.name, value)),
+        (value) => props.onEdit(environmentWithValue(environment, row.name, value, t)),
       );
     }
     if (id === "plain") {
       if (environmentNeedsValueForPlain(row)) {
-        promptValue(
-          row.name,
-          "Enter the value again to store it as plain text. It will be visible in settings.",
-          false,
-          "",
-          (value) => props.onEdit(environmentWithSensitivity(environment, row.name, false, value)),
+        promptValue(row.name, t("provider.env.plainAgainMessage"), false, "", (value) =>
+          props.onEdit(environmentWithSensitivity(environment, row.name, false, t, value)),
         );
       } else {
-        props.onEdit(environmentWithSensitivity(environment, row.name, false));
+        props.onEdit(environmentWithSensitivity(environment, row.name, false, t));
       }
     }
-    if (id === "sensitive") props.onEdit(environmentWithSensitivity(environment, row.name, true));
+    if (id === "sensitive")
+      props.onEdit(environmentWithSensitivity(environment, row.name, true, t));
     if (id === "remove")
       props.onEdit({ ok: true, environment: environmentWithout(environment, row.name) });
   };
   return (
-    <SettingsSection title="Environment variables" footer={ENVIRONMENT_FOOTER}>
+    <SettingsSection title={t("provider.env.title")} footer={t("provider.env.footer")}>
       {props.rows.map((row, index) => (
         <MenuRow
           key={row.name}
           disabled={props.off}
           actions={[
-            { id: "value", title: row.sensitive ? "Replace value…" : "Edit value…" },
+            {
+              id: "value",
+              title: row.sensitive ? t("provider.env.replaceValue") : t("provider.env.editValue"),
+            },
             row.sensitive
-              ? { id: "plain", title: "Store as plain text" }
-              : { id: "sensitive", title: "Mark sensitive" },
-            { id: "remove", title: "Remove", attributes: { destructive: true } },
+              ? { id: "plain", title: t("provider.env.storePlain") }
+              : { id: "sensitive", title: t("provider.env.markSensitive") },
+            { id: "remove", title: t("machine.remove"), attributes: { destructive: true } },
           ]}
           onAction={(id) => act(row, id)}
         >
@@ -614,7 +632,7 @@ function EnvironmentSection(props: {
             first={index === 0}
             label={row.name}
             value={row.value}
-            detail={row.sensitive ? "Sensitive" : undefined}
+            detail={row.sensitive ? t("provider.env.sensitive") : undefined}
             disabled={props.off}
           />
         </MenuRow>
@@ -622,12 +640,8 @@ function EnvironmentSection(props: {
       <SettingsRow
         first={props.rows.length === 0}
         icon={{ ios: "plus", android: "add" }}
-        label="Add variable"
-        detail={
-          props.rows.length === 0
-            ? "API keys, base URLs and other settings of this instance's CLI."
-            : undefined
-        }
+        label={t("provider.env.add")}
+        detail={props.rows.length === 0 ? t("provider.env.addDetail") : undefined}
         disabled={props.off}
         onPress={addVariable}
       />
@@ -656,14 +670,16 @@ function AcpAgentSection(props: {
   readonly onChooseAgent: () => void;
   readonly onSave: (config: Record<string, unknown>) => Promise<boolean>;
 }) {
+  const t = useTranslation(mobileMachineMessages);
+  const tProviders = useTranslation(settingsProvidersMessages);
   const { acp, config } = props;
   if (acp.source === "registry") {
     return (
-      <SettingsSection title="Agent" footer="Installed from the ACP registry at a pinned version.">
+      <SettingsSection title={t("acp.title")} footer={t("acp.registryFooter")}>
         <SettingsRow
           first
-          label="Registry agent"
-          value={acp.agentId.length > 0 ? `${acp.agentId}@${acp.version}` : "None"}
+          label={tProviders("acp.registryAgent")}
+          value={acp.agentId.length > 0 ? `${acp.agentId}@${acp.version}` : t("machine.none")}
           disabled={props.off}
           onPress={props.onChooseAgent}
         />
@@ -675,12 +691,14 @@ function AcpAgentSection(props: {
     props.onSave(localCommandConfig(config, { command: acp.command, args }));
   const promptArgument = (index: number | null) =>
     Alert.prompt(
-      index === null ? "Add an argument" : `Argument ${index + 1}`,
-      "One literal argument. Quotes, variables and globs are passed as typed.",
+      index === null
+        ? t("acp.addArgumentTitle")
+        : tProviders("acpLocal.argumentLabel", { number: index + 1 }),
+      t("acp.argumentMessage"),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("machine.cancel"), style: "cancel" },
         {
-          text: "Save",
+          text: t("machine.save"),
           onPress: (value?: string) => {
             const text = promptText(value);
             void saveArgs(
@@ -695,20 +713,17 @@ function AcpAgentSection(props: {
       index === null ? "" : acp.args[index],
     );
   return (
-    <SettingsSection
-      title="Agent"
-      footer="Ryco starts this command on the machine without a shell. Arguments are visible to anyone who can view settings; keep credentials in sensitive environment variables."
-    >
+    <SettingsSection title={t("acp.title")} footer={t("acp.localFooter")}>
       <TextSettingRow
         first
-        label="Executable"
+        label={tProviders("acpLocal.executable")}
         value={acp.command}
-        emptyLabel="Not set"
-        placeholder="gemini or /usr/local/bin/agent"
+        emptyLabel={t("provider.field.notSet")}
+        placeholder={tProviders("acpLocal.executablePlaceholder")}
         maxLength={4096}
         disabled={props.off}
         validate={(draft) =>
-          draft.length === 0 ? "Enter the executable." : acpLocalCommandError(draft)
+          draft.length === 0 ? t("acp.executableMissing") : acpLocalCommandError(draft)
         }
         onSave={(command) => props.onSave(localCommandConfig(config, { command, args: acp.args }))}
       />
@@ -717,20 +732,24 @@ function AcpAgentSection(props: {
           key={argumentKeys[index]}
           disabled={props.off}
           actions={[
-            { id: "edit", title: "Edit…" },
-            { id: "remove", title: "Remove", attributes: { destructive: true } },
+            { id: "edit", title: t("acp.edit") },
+            { id: "remove", title: t("machine.remove"), attributes: { destructive: true } },
           ]}
           onAction={(id) => {
             if (id === "edit") promptArgument(index);
             if (id === "remove") void saveArgs(acp.args.filter((_, at) => at !== index));
           }}
         >
-          <SettingsRow label={`Argument ${index + 1}`} value={argument} disabled={props.off} />
+          <SettingsRow
+            label={tProviders("acpLocal.argumentLabel", { number: index + 1 })}
+            value={argument}
+            disabled={props.off}
+          />
         </MenuRow>
       ))}
       <SettingsRow
         icon={{ ios: "plus", android: "add" }}
-        label="Add argument"
+        label={tProviders("acpLocal.addArgument")}
         disabled={props.off || acp.args.length >= ACP_LOCAL_COMMAND_MAX_ARGS}
         onPress={() => promptArgument(null)}
       />

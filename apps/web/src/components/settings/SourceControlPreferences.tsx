@@ -9,34 +9,17 @@ import { useAppPreferencesLabel } from "../../deviceName";
 import { Switch } from "../ui/switch";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingsSection, SettingsRow, SettingResetButton } from "./settingsLayout";
-const GIT_STATUS_POLL_INTERVAL_LABELS = {
-  0: "Off",
-  10000: "10 seconds",
-  30000: "30 seconds",
-  60000: "1 minute",
-  300000: "5 minutes",
-} satisfies Record<GitStatusPollIntervalMs, string>;
-
+import { settingsSourceControlMessages } from "@ryco/client-runtime/i18n/messages/settingsSourceControl";
+import { useTranslation } from "../../i18n";
 const GIT_STATUS_POLL_INTERVAL_OPTIONS = [
   0, 10_000, 30_000, 60_000, 300_000,
 ] as const satisfies readonly GitStatusPollIntervalMs[];
-
-const SOURCE_CONTROL_REFRESH_MODE_LABELS = {
-  automatic: "Automatic",
-  reduced: "Reduced",
-  manual: "Manual",
-} satisfies Record<SourceControlRefreshMode, string>;
 
 const SOURCE_CONTROL_REFRESH_MODE_OPTIONS = [
   "automatic",
   "reduced",
   "manual",
 ] as const satisfies readonly SourceControlRefreshMode[];
-
-const CHANGE_REQUEST_LINK_TARGET_LABELS = {
-  ryco: "Ryco",
-  browser: "Browser",
-} satisfies Record<ChangeRequestLinkTarget, string>;
 
 const CHANGE_REQUEST_LINK_TARGET_OPTIONS = [
   "ryco",
@@ -61,19 +44,20 @@ function parseChangeRequestLinkTarget(value: string | null): ChangeRequestLinkTa
 
 /** How the diff panel opens. Git & pull requests › Diffs on the settings page. */
 export function DiffDisplaySettings() {
+  const t = useTranslation(settingsSourceControlMessages);
   const settings = useSettings();
   const { updateSettings } = useUpdateSettings();
   const localScopeLabel = useAppPreferencesLabel();
   return (
-    <SettingsSection title="Diff display">
+    <SettingsSection title={t("diff.title")}>
       <SettingsRow
-        title="Diff line wrapping"
-        description="Set the default wrap state when the diff panel opens."
+        title={t("diff.wrap.title")}
+        description={t("diff.wrap.description")}
         scope={localScopeLabel}
         resetAction={
           settings.diffWordWrap !== DEFAULT_UNIFIED_SETTINGS.diffWordWrap ? (
             <SettingResetButton
-              label="diff line wrapping"
+              label={t("diff.wrap.resetLabel")}
               onClick={() =>
                 updateSettings({
                   diffWordWrap: DEFAULT_UNIFIED_SETTINGS.diffWordWrap,
@@ -86,19 +70,19 @@ export function DiffDisplaySettings() {
           <Switch
             checked={settings.diffWordWrap}
             onCheckedChange={(checked) => updateSettings({ diffWordWrap: Boolean(checked) })}
-            aria-label="Wrap diff lines by default"
+            aria-label={t("diff.wrap.ariaLabel")}
           />
         }
       />
 
       <SettingsRow
-        title="Hide whitespace changes"
-        description="Set whether the diff panel ignores whitespace-only edits by default."
+        title={t("diff.whitespace.title")}
+        description={t("diff.whitespace.description")}
         scope={localScopeLabel}
         resetAction={
           settings.diffIgnoreWhitespace !== DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace ? (
             <SettingResetButton
-              label="diff whitespace changes"
+              label={t("diff.whitespace.resetLabel")}
               onClick={() =>
                 updateSettings({
                   diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
@@ -113,7 +97,7 @@ export function DiffDisplaySettings() {
             onCheckedChange={(checked) =>
               updateSettings({ diffIgnoreWhitespace: Boolean(checked) })
             }
-            aria-label="Hide whitespace changes by default"
+            aria-label={t("diff.whitespace.ariaLabel")}
           />
         }
       />
@@ -123,23 +107,24 @@ export function DiffDisplaySettings() {
 
 /** Remote status, refreshes and pull request links in this app. */
 export function PullRequestPreferenceSettings({
-  title = "Git & pull requests",
+  title,
 }: {
   readonly title?: string;
 } = {}) {
+  const t = useTranslation(settingsSourceControlMessages);
   const settings = useSettings();
   const { updateSettings } = useUpdateSettings();
   const localScopeLabel = useAppPreferencesLabel();
   return (
-    <SettingsSection title={title}>
+    <SettingsSection title={title ?? t("pr.section")}>
       <SettingsRow
-        title="Remote Git status"
-        description="Refresh remote branch and pull request metadata while a repository is open."
+        title={t("pr.poll.title")}
+        description={t("pr.poll.description")}
         scope={localScopeLabel}
         resetAction={
           settings.gitStatusPollIntervalMs !== DEFAULT_UNIFIED_SETTINGS.gitStatusPollIntervalMs ? (
             <SettingResetButton
-              label="git status polling"
+              label={t("pr.poll.resetLabel")}
               onClick={() =>
                 updateSettings({
                   gitStatusPollIntervalMs: DEFAULT_UNIFIED_SETTINGS.gitStatusPollIntervalMs,
@@ -158,19 +143,13 @@ export function PullRequestPreferenceSettings({
               }
             }}
           >
-            <SelectTrigger
-              size="sm"
-              className="w-full sm:w-40"
-              aria-label="Git status polling interval"
-            >
-              <SelectValue>
-                {GIT_STATUS_POLL_INTERVAL_LABELS[settings.gitStatusPollIntervalMs]}
-              </SelectValue>
+            <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={t("pr.poll.ariaLabel")}>
+              <SelectValue>{t(`pr.poll.option.${settings.gitStatusPollIntervalMs}`)}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {GIT_STATUS_POLL_INTERVAL_OPTIONS.map((interval) => (
                 <SelectItem key={interval} hideIndicator value={String(interval)}>
-                  {GIT_STATUS_POLL_INTERVAL_LABELS[interval]}
+                  {t(`pr.poll.option.${interval}`)}
                 </SelectItem>
               ))}
             </SelectPopup>
@@ -179,14 +158,14 @@ export function PullRequestPreferenceSettings({
       />
 
       <SettingsRow
-        title="PR & workflow updates"
-        description="Control automatic pull request and workflow refreshes. Automatic is fast after pushes and stops when checks settle."
+        title={t("pr.refresh.title")}
+        description={t("pr.refresh.description")}
         scope={localScopeLabel}
         resetAction={
           settings.sourceControlRefreshMode !==
           DEFAULT_UNIFIED_SETTINGS.sourceControlRefreshMode ? (
             <SettingResetButton
-              label="PR and workflow updates"
+              label={t("pr.refresh.resetLabel")}
               onClick={() =>
                 updateSettings({
                   sourceControlRefreshMode: DEFAULT_UNIFIED_SETTINGS.sourceControlRefreshMode,
@@ -206,16 +185,16 @@ export function PullRequestPreferenceSettings({
             <SelectTrigger
               size="sm"
               className="w-full sm:w-40"
-              aria-label="PR and workflow update mode"
+              aria-label={t("pr.refresh.ariaLabel")}
             >
               <SelectValue>
-                {SOURCE_CONTROL_REFRESH_MODE_LABELS[settings.sourceControlRefreshMode]}
+                {t(`pr.refresh.option.${settings.sourceControlRefreshMode}`)}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {SOURCE_CONTROL_REFRESH_MODE_OPTIONS.map((mode) => (
                 <SelectItem key={mode} hideIndicator value={mode}>
-                  {SOURCE_CONTROL_REFRESH_MODE_LABELS[mode]}
+                  {t(`pr.refresh.option.${mode}`)}
                 </SelectItem>
               ))}
             </SelectPopup>
@@ -224,13 +203,13 @@ export function PullRequestPreferenceSettings({
       />
 
       <SettingsRow
-        title="Pull request links in chat"
-        description="Open pull requests from repositories in Ryco on the Pull requests page. Cmd- or Ctrl-click always opens the browser."
+        title={t("pr.links.title")}
+        description={t("pr.links.description")}
         scope={localScopeLabel}
         resetAction={
           settings.changeRequestLinkTarget !== DEFAULT_UNIFIED_SETTINGS.changeRequestLinkTarget ? (
             <SettingResetButton
-              label="pull request links"
+              label={t("pr.links.resetLabel")}
               onClick={() =>
                 updateSettings({
                   changeRequestLinkTarget: DEFAULT_UNIFIED_SETTINGS.changeRequestLinkTarget,
@@ -250,16 +229,14 @@ export function PullRequestPreferenceSettings({
             <SelectTrigger
               size="sm"
               className="w-full sm:w-40"
-              aria-label="Where pull request links open"
+              aria-label={t("pr.links.ariaLabel")}
             >
-              <SelectValue>
-                {CHANGE_REQUEST_LINK_TARGET_LABELS[settings.changeRequestLinkTarget]}
-              </SelectValue>
+              <SelectValue>{t(`pr.links.option.${settings.changeRequestLinkTarget}`)}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {CHANGE_REQUEST_LINK_TARGET_OPTIONS.map((target) => (
                 <SelectItem key={target} hideIndicator value={target}>
-                  {CHANGE_REQUEST_LINK_TARGET_LABELS[target]}
+                  {t(`pr.links.option.${target}`)}
                 </SelectItem>
               ))}
             </SelectPopup>

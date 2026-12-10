@@ -1,3 +1,4 @@
+import { statisticsMessages } from "@ryco/client-runtime/i18n/messages/statistics";
 import { WS_METHODS } from "@ryco/contracts";
 import {
   ActivityIcon,
@@ -11,6 +12,7 @@ import {
 import { useHostedRpcCapability } from "~/hostedHub/capabilities";
 import { useHostedHubStore } from "~/hostedHub/state";
 import { hostedCapabilityCopy, hostedSwitchTargetLabel } from "~/hostedHub/switchTarget";
+import { useTranslation } from "~/i18n";
 import { cn } from "~/lib/utils";
 import {
   APP_SIDEBAR_CHROME_INSET_TRANSITION_CLASS,
@@ -43,6 +45,7 @@ export function StatisticsPage({
   readonly search: StatisticsSearch;
   readonly onSearchChange: (next: StatisticsSearch) => void;
 }) {
+  const t = useTranslation(statisticsMessages);
   const appSidebarCollapsed = useAppSidebarCollapsed();
   const method =
     search.view === "today"
@@ -67,8 +70,8 @@ export function StatisticsPage({
         >
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-2">
             <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold tracking-tight">Statistics</h1>
-              <p className="text-[11px] text-muted-foreground">Usage and work signals</p>
+              <h1 className="truncate text-sm font-semibold tracking-tight">{t("page.title")}</h1>
+              <p className="text-[11px] text-muted-foreground">{t("page.subtitle")}</p>
             </div>
             <div className="inline-flex shrink-0 rounded-lg bg-muted/75 p-0.5">
               {VIEWS.map((view) => {
@@ -85,7 +88,7 @@ export function StatisticsPage({
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    <Icon className="size-3.5" /> {view}
+                    <Icon className="size-3.5" /> {t(`page.view.${view}`)}
                   </button>
                 );
               })}
@@ -97,24 +100,22 @@ export function StatisticsPage({
                 <p className="text-xs font-medium">
                   <TodayWindowLabel />
                 </p>
-                <p className="text-[11px] text-muted-foreground">Local calendar day</p>
+                <p className="text-[11px] text-muted-foreground">{t("page.window.today")}</p>
               </>
             ) : search.view === "limits" ? (
               <>
-                <p className="text-xs font-medium">Live subscription quota</p>
-                <p className="text-[11px] text-muted-foreground">
-                  From providers and CLIProxyAPI hubs
-                </p>
+                <p className="text-xs font-medium">{t("page.window.limits")}</p>
+                <p className="text-[11px] text-muted-foreground">{t("page.window.limitsSource")}</p>
               </>
             ) : (
               <>
                 <p className="text-xs font-medium">
                   {search.range === "all"
-                    ? "All available history"
-                    : `Last ${search.range.slice(0, -1)} days`}
+                    ? t("page.window.allHistory")
+                    : t("page.window.lastDays", { count: Number(search.range.slice(0, -1)) })}
                 </p>
                 <p className="text-[11px] text-muted-foreground">
-                  {search.view === "usage" ? "Local calendar window" : "UTC activity window"}
+                  {search.view === "usage" ? t("page.window.usage") : t("page.window.activity")}
                 </p>
               </>
             )}
@@ -126,10 +127,8 @@ export function StatisticsPage({
             {!capability.allowed ? (
               <StatePanel
                 icon={ShieldAlertIcon}
-                title="Statistics aren’t available for this session"
-                description={
-                  hostedCapabilityCopy(capability, nodeLabel) ?? "Owner access is required."
-                }
+                title={t("page.unavailable")}
+                description={hostedCapabilityCopy(capability, nodeLabel) ?? t("page.ownerRequired")}
               />
             ) : search.view === "today" ? (
               <TodayView search={search} onSearchChange={onSearchChange} />

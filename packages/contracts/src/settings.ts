@@ -178,6 +178,13 @@ export const ClientSettingsSchema = Schema.Struct({
   // again") sends from this device continue with full context, unreviewed; the node's
   // restart continuation still leaves such threads for a person to resume.
   claudeResumeReview: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Usage-limit warnings in a chat on this device. Off hides them; a limit that stops a thread
+  // still shows, compactly (`usageLimitNoticePresentation` in the client runtime).
+  usageLimitWarnings: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Thread tags this device hides while the screen is shared (docs/sharing-mode.md).
+  privateThreadTags: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_CHAT_WIDTH))),
   // Desktop and web: open chats as closable, reorderable tabs in the chat header.
   openChatTabs: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -285,6 +292,30 @@ export const DEFAULT_RESPONSE_STREAMING_MODE: ResponseStreamingMode = "paragraph
  */
 export const THREAD_TITLE_MAX_WORD_OPTIONS = [3, 4, 5, 6, 7, 8] as const;
 export const ThreadTitleMaxWords = Schema.Literals(THREAD_TITLE_MAX_WORD_OPTIONS);
+
+/**
+ * What a new thread does when its default model's account is out of usage and no other account
+ * of that provider can take it: nothing, offer another provider in the composer, or open on it.
+ */
+export const NewThreadProviderFallbackMode = Schema.Literals(["off", "offer", "switch"]);
+export type NewThreadProviderFallbackMode = typeof NewThreadProviderFallbackMode.Type;
+export const DEFAULT_NEW_THREAD_PROVIDER_FALLBACK: NewThreadProviderFallbackMode = "offer";
+
+export const USAGE_FALLBACK_PROVIDER_LIMIT = 64;
+const UsageFallbackProviderList = Schema.Array(ProviderInstanceId).check(
+  Schema.isMaxLength(USAGE_FALLBACK_PROVIDER_LIMIT),
+);
+
+/**
+ * Which provider instances a new thread may fall back to, in which order. Listed instances come
+ * first, in this order; the rest follow in the node's order. Excluded ones are never offered.
+ */
+export const UsageFallbackProviders = Schema.Struct({
+  order: UsageFallbackProviderList.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  excluded: UsageFallbackProviderList.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+});
+export type UsageFallbackProviders = typeof UsageFallbackProviders.Type;
+
 export type ThreadTitleMaxWords = typeof ThreadTitleMaxWords.Type;
 export const DEFAULT_THREAD_TITLE_MAX_WORDS: ThreadTitleMaxWords = 6;
 
@@ -1147,6 +1178,15 @@ export const ServerSettings = Schema.Struct({
   newThreadsAvoidLimitedAccounts: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
+  // When no other account of the provider can take a new thread, offer (default) or switch to
+  // another ready provider with usage left (`usageFallbackProviders` sets the order and the
+  // exclusions). Never for running threads, automations or Agent Control threads.
+  newThreadsProviderFallback: NewThreadProviderFallbackMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_NEW_THREAD_PROVIDER_FALLBACK)),
+  ),
+  usageFallbackProviders: UsageFallbackProviders.pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   // Opt-in: after a Claude or Codex turn completes, the provider predicts the user's next message
   // and the empty composer offers it (Tab accepts). Each prediction is one extra cached model
   // request on the account. Codex reads it before each sample; Claude when its session opens.
@@ -1411,6 +1451,10 @@ export const ServerSettingsPatch = Schema.Struct({
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   handOffLimitedThreads: Schema.optionalKey(Schema.Boolean),
   newThreadsAvoidLimitedAccounts: Schema.optionalKey(Schema.Boolean),
+  newThreadsProviderFallback: Schema.optionalKey(NewThreadProviderFallbackMode),
+  usageFallbackProviders: Schema.optionalKey(
+    Schema.Struct({ order: UsageFallbackProviderList, excluded: UsageFallbackProviderList }),
+  ),
   promptSuggestions: Schema.optionalKey(Schema.Boolean),
   threadTitleMaxWords: Schema.optionalKey(ThreadTitleMaxWords),
   storageRetention: Schema.optionalKey(StorageRetentionPolicyInput),
@@ -1529,6 +1573,8 @@ export const ClientSettingsPatch = Schema.Struct({
   followUpBehavior: Schema.optionalKey(FollowUpBehavior),
   sendShortcut: Schema.optionalKey(SendShortcut),
   claudeResumeReview: Schema.optionalKey(Schema.Boolean),
+  usageLimitWarnings: Schema.optionalKey(Schema.Boolean),
+  privateThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   chatWidth: Schema.optionalKey(ChatWidth),
   openChatTabs: Schema.optionalKey(Schema.Boolean),
   deviceAutoShowFloating: Schema.optionalKey(Schema.Boolean),

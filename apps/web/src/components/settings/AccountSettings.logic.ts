@@ -12,6 +12,11 @@ import {
   type HostedAccountRefused,
   type HostedHubPasskey,
 } from "@ryco/client-runtime/authorization";
+import type { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
+
+import type { Translator } from "../../i18n";
+
+export type AccountTranslator = Translator<typeof settingsAccountMessages.source>;
 
 /**
  * Whether an account action was refused on the fallback-session step-up gate.
@@ -79,8 +84,9 @@ export function shouldRetryStepUp(refusal: HostedAccountRefused, refusals: numbe
  * Hub does not say. Claiming otherwise sends the user back to an authenticator
  * app that cannot help them.
  */
-export const STEP_UP_UNRESOLVED_MESSAGE =
-  "The Hub refused this change every time. It answers a missing authenticator code and other refusals identically, so if the codes you entered were current then something else is blocking this — sign in again with a passkey, or try again later.";
+export function stepUpUnresolvedMessage(t: AccountTranslator): string {
+  return t("stepUp.unresolved");
+}
 
 /**
  * The error worth rendering in the section body.
@@ -115,8 +121,11 @@ const EMAIL_CODE_REFUSAL_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /** What the email section's code field says when the mailed code was not accepted. */
-export function emailCodeRefusalMessage(outcome: HostedAccountRefused): string {
-  if (outcome.reason === "session-expired") return "Your session ended. Sign in again.";
+export function emailCodeRefusalMessage(
+  outcome: HostedAccountRefused,
+  t: AccountTranslator,
+): string {
+  if (outcome.reason === "session-expired") return t("email.code.sessionEnded");
   if (
     outcome.errorMessage !== null &&
     outcome.errorCode !== null &&
@@ -124,7 +133,7 @@ export function emailCodeRefusalMessage(outcome: HostedAccountRefused): string {
   ) {
     return outcome.errorMessage;
   }
-  return "The Hub could not complete that. Try again in a moment.";
+  return t("email.code.failed");
 }
 
 /** A passkey is revoked once the Hub reports a revocation timestamp for it. */
@@ -202,27 +211,26 @@ export interface AccountPosture {
 export function accountPosture(
   passkeys: ReadonlyArray<HostedHubPasskey>,
   passkeysStatus: string,
+  t: AccountTranslator,
 ): AccountPosture | null {
   if (passkeysStatus !== "ready") return null;
   const usable = activePasskeys(passkeys).length;
   if (usable === 0) {
     return {
       variant: "warning",
-      title: "Add a passkey",
-      description:
-        "Passkeys are the fastest and most phishing-resistant way to sign in. Without one you rely on your password or a recovery code.",
-      actionLabel: "Add a passkey",
+      title: t("posture.none.title"),
+      description: t("posture.none.description"),
+      actionLabel: t("posture.none.action"),
     };
   }
   if (usable === 1) {
     return {
       variant: "info",
-      title: "Add a second passkey",
+      title: t("posture.one.title"),
       // No emailed link: a Hub without a mail transport cannot deliver one, so
       // this must not name a way back in that may not exist.
-      description:
-        "With only one, losing that device leaves you with your password or a recovery code.",
-      actionLabel: "Add another passkey",
+      description: t("posture.one.description"),
+      actionLabel: t("posture.one.action"),
     };
   }
   return null;
@@ -233,10 +241,10 @@ export function accountPosture(
  * public handle, so showing a truncated form of it is safe and is the only
  * thing that distinguishes two unlabelled keys.
  */
-export function passkeyDisplayLabel(passkey: HostedHubPasskey): string {
+export function passkeyDisplayLabel(passkey: HostedHubPasskey, t: AccountTranslator): string {
   const label = passkey.label?.trim();
   if (label) return label;
-  return `Unnamed passkey (${passkey.id.slice(0, 12)}…)`;
+  return t("passkeys.unnamed", { id: passkey.id.slice(0, 12) });
 }
 
 /**
@@ -245,10 +253,13 @@ export function passkeyDisplayLabel(passkey: HostedHubPasskey): string {
  * `backupEligible` / `backupState` are independently nullable, and `null` means
  * the Hub did not say — which must not be rendered as "not backed up".
  */
-export function passkeyBackupSummary(passkey: HostedHubPasskey): string | null {
-  if (passkey.backupState === true) return "Synced to your password manager";
-  if (passkey.backupEligible === true) return "Can be synced, not yet backed up";
-  if (passkey.backupEligible === false) return "Tied to this device only";
+export function passkeyBackupSummary(
+  passkey: HostedHubPasskey,
+  t: AccountTranslator,
+): string | null {
+  if (passkey.backupState === true) return t("passkeys.backup.synced");
+  if (passkey.backupEligible === true) return t("passkeys.backup.eligible");
+  if (passkey.backupEligible === false) return t("passkeys.backup.deviceOnly");
   return null;
 }
 
@@ -293,26 +304,30 @@ export const EMAIL_MAX_LENGTH = 254;
  * strength rule here would be a second, weaker source of truth. What this does
  * own is the confirmation match, which never reaches the Hub at all.
  */
-export function passwordIssue(password: string, confirmation: string): string | null {
-  if (password.length === 0) return "Enter a password.";
+export function passwordIssue(
+  password: string,
+  confirmation: string,
+  t: AccountTranslator,
+): string | null {
+  if (password.length === 0) return t("password.issue.empty");
   if (password.length > PASSWORD_MAX_LENGTH) {
-    return `Use ${String(PASSWORD_MAX_LENGTH)} characters or fewer.`;
+    return t("validation.tooLong", { max: PASSWORD_MAX_LENGTH });
   }
-  if (confirmation.length === 0) return "Re-enter the password to confirm it.";
-  if (password !== confirmation) return "The two passwords do not match.";
+  if (confirmation.length === 0) return t("password.issue.confirmEmpty");
+  if (password !== confirmation) return t("password.issue.mismatch");
   return null;
 }
 
 /** Why an email address cannot be submitted, or `null` when it can. */
-export function emailIssue(email: string): string | null {
+export function emailIssue(email: string, t: AccountTranslator): string | null {
   const trimmed = email.trim();
-  if (trimmed.length === 0) return "Enter an email address.";
+  if (trimmed.length === 0) return t("email.issue.empty");
   if (trimmed.length > EMAIL_MAX_LENGTH) {
-    return `Use ${String(EMAIL_MAX_LENGTH)} characters or fewer.`;
+    return t("validation.tooLong", { max: EMAIL_MAX_LENGTH });
   }
   // Structural only. The Hub is the authority on deliverability, and a stricter
   // client pattern rejects addresses that are in fact valid.
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(trimmed)) return "Enter a valid email address.";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(trimmed)) return t("email.issue.invalid");
   return null;
 }
 
@@ -336,20 +351,8 @@ export type AccountStepUpAction =
   | "disconnect-github"
   | "delete-account";
 
-const STEP_UP_ACTION_TITLES: Record<AccountStepUpAction, string> = {
-  "set-password": "Confirm the password change",
-  "remove-password": "Confirm removing the password",
-  "revoke-totp": "Confirm removing two-factor authentication",
-  "request-email-verification": "Confirm the email change",
-  "add-passkey": "Confirm adding a passkey",
-  "regenerate-recovery-codes": "Confirm new recovery codes",
-  "connect-github": "Confirm connecting GitHub",
-  "disconnect-github": "Confirm disconnecting GitHub",
-  "delete-account": "Confirm deleting the account",
-};
-
-export function stepUpTitle(action: AccountStepUpAction): string {
-  return STEP_UP_ACTION_TITLES[action];
+export function stepUpTitle(action: AccountStepUpAction, t: AccountTranslator): string {
+  return t(`stepUp.action.${action}`);
 }
 
 /**
@@ -373,13 +376,13 @@ export function stepUpTitle(action: AccountStepUpAction): string {
  * answers both identically on purpose — so the retry copy says only what is
  * actually known.
  */
-export function stepUpDescription(attempts: number, inferred: boolean): string {
+export function stepUpDescription(
+  attempts: number,
+  inferred: boolean,
+  t: AccountTranslator,
+): string {
   if (attempts === 0) {
-    return inferred
-      ? "The Hub refused this change without saying why. The usual reason is that it wants a code from your authenticator app."
-      : "The Hub asked for a code from your authenticator app before making this change.";
+    return inferred ? t("stepUp.prompt.firstInferred") : t("stepUp.prompt.first");
   }
-  return inferred
-    ? "That did not work. The Hub answers a wrong code and other refusals identically, so this may not be about the code at all. You can try the code showing now."
-    : "That code was not accepted. Codes change every 30 seconds — enter the one showing now.";
+  return inferred ? t("stepUp.prompt.retryInferred") : t("stepUp.prompt.retry");
 }

@@ -5,6 +5,7 @@ import "../pullRequests.css";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { cleanup, render } from "vitest-browser-react";
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 
 vi.mock("~/rpc/useSourceControl", async (importOriginal) => {
   const { createSourceControlRpcMock } =
@@ -29,7 +30,8 @@ import {
 } from "../testing/PullRequestsTestProvider";
 import { READ_ONLY_HOST_CAPABILITIES } from "../testing/readOnlyHost";
 import { ConversationTab } from "./ConversationTab";
-import { DESCRIPTION_CHANGED_MESSAGE } from "./descriptionTaskQueue";
+
+const DESCRIPTION_CHANGED_MESSAGE = pullRequestsReviewMessages.source["description.changed"];
 
 afterEach(async () => {
   // Unmount first: the pane writes its scroll offset to the reader store on unmount.

@@ -154,6 +154,9 @@ export const SEED_TABLE_POLICY: Readonly<Record<string, SeedTablePolicy>> = {
   // Credentials: a seeded home pairs on its own.
   auth_sessions: "clear",
   auth_pairing_links: "clear",
+  // Guest links open this node's threads to whoever holds one; a seeded home shares nothing.
+  guest_share_links: "clear",
+  guest_share_guests: "clear",
   atlassian_connections: "clear",
   atlassian_resources: "clear",
   project_atlassian_links: "clear",

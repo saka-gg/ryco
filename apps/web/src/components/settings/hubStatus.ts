@@ -6,6 +6,15 @@ import type {
   HubIdentitySummary,
 } from "@ryco/contracts";
 import { describeHubLinkOutcome } from "@ryco/client-runtime/connection";
+import type { Translator } from "@ryco/client-runtime/i18n";
+import type { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
+
+export type HubTranslator = Translator<typeof settingsAccountMessages.source>;
+/** The failure and hint keys: plain text, no placeholders. */
+type HubMessageKey = Extract<
+  keyof typeof settingsAccountMessages.source,
+  `failure.${string}` | `selfHealing.${string}`
+>;
 
 /**
  * What the Hub row offers the operator.
@@ -55,69 +64,84 @@ export interface HubPresentation {
  */
 const OPERATOR_FAILURES = {
   configuration_invalid: {
-    headline: "Hub configuration is invalid",
-    detail: "The address this backend started with was rejected. Check it and restart.",
+    headline: "failure.configuration_invalid.headline",
+    detail: "failure.configuration_invalid.detail",
     action: "none",
   },
   identity_unavailable: {
-    headline: "Can't read this machine's Hub key",
-    detail: "The system keychain is locked or unavailable. Unlock it, then try again.",
+    headline: "failure.identity_unavailable.headline",
+    detail: "failure.identity_unavailable.detail",
     action: "retry",
   },
   // A restart alone repeats the failure when the host has no credential store
   // at all, which is the common headless-Linux cause, so name the fixes first.
   identity_store_unavailable: {
-    headline: "Can't open a key store for this machine's Hub key",
-    detail:
-      "No system credential store answered when Ryco started. Unlock or start it (on Linux, a Secret Service such as GNOME Keyring), or allow the permissioned-file fallback in advanced options, then restart Ryco.",
+    headline: "failure.identity_store_unavailable.headline",
+    detail: "failure.identity_store_unavailable.detail",
     action: "restart",
   },
   identity_origin_mismatch: {
-    headline: "Enrolled with a different Hub",
-    detail: "This machine's key belongs to another Hub. Leave that Hub to enrol here.",
+    headline: "failure.identity_origin_mismatch.headline",
+    detail: "failure.identity_origin_mismatch.detail",
     action: "leave",
   },
   enrollment_unavailable: {
-    headline: "Enrollment was denied",
-    detail: "Someone declined this request on the Hub. Check with them before trying again.",
+    headline: "failure.enrollment_unavailable.headline",
+    detail: "failure.enrollment_unavailable.detail",
     action: "enroll",
   },
   enrollment_expired: {
-    headline: "Enrollment expired",
-    detail: "The request timed out before it was approved.",
+    headline: "failure.enrollment_expired.headline",
+    detail: "failure.enrollment_expired.detail",
     action: "enroll",
   },
   // Retry first: the same refusal follows a Hub-side incident that clears, and
   // a proxy error once landed here too. Leave stays available as the
   // secondary action for a node that really was removed.
   authentication_failed: {
-    headline: "The Hub rejected this machine's key",
-    detail: "Check this node's status on the Hub. If it was removed there, leave and enrol again.",
+    headline: "failure.authentication_failed.headline",
+    detail: "failure.authentication_failed.detail",
     action: "retry",
   },
   connection_replaced: {
-    headline: "Another process connected as this machine",
-    detail: "Two copies of Ryco can't share one Hub identity. Stop the other one, then retry.",
+    headline: "failure.connection_replaced.headline",
+    detail: "failure.connection_replaced.detail",
     action: "retry",
   },
   protocol_invalid: {
-    headline: "The Hub connection kept failing",
-    detail: "Ryco stopped retrying after repeated protocol errors. Update Ryco and the Hub.",
+    headline: "failure.protocol_invalid.headline",
+    detail: "failure.protocol_invalid.detail",
     action: "retry",
   },
   // Reached only via `backing_off`, never as an operator action — present so the
   // table stays exhaustive over the failure enum.
-  network_unavailable: { headline: "Can't reach the Hub", detail: null, action: "none" },
-  tls_unavailable: { headline: "Can't reach the Hub securely", detail: null, action: "none" },
-  authentication_timeout: { headline: "The Hub didn't respond", detail: null, action: "none" },
-  server_draining: { headline: "The Hub is restarting", detail: null, action: "none" },
-  rate_limited: { headline: "The Hub is rate limiting", detail: null, action: "none" },
-  heartbeat_timeout: { headline: "The Hub stopped responding", detail: null, action: "none" },
-  slow_consumer: { headline: "The connection fell behind", detail: null, action: "none" },
-  internal_error: { headline: "The Hub connection failed", detail: null, action: "none" },
+  network_unavailable: {
+    headline: "failure.network_unavailable.headline",
+    detail: null,
+    action: "none",
+  },
+  tls_unavailable: { headline: "failure.tls_unavailable.headline", detail: null, action: "none" },
+  authentication_timeout: {
+    headline: "failure.authentication_timeout.headline",
+    detail: null,
+    action: "none",
+  },
+  server_draining: { headline: "failure.server_draining.headline", detail: null, action: "none" },
+  rate_limited: { headline: "failure.rate_limited.headline", detail: null, action: "none" },
+  heartbeat_timeout: {
+    headline: "failure.heartbeat_timeout.headline",
+    detail: null,
+    action: "none",
+  },
+  slow_consumer: { headline: "failure.slow_consumer.headline", detail: null, action: "none" },
+  internal_error: { headline: "failure.internal_error.headline", detail: null, action: "none" },
 } satisfies Record<
   HubConnectorFailureCode,
-  { readonly headline: string; readonly detail: string | null; readonly action: HubAction }
+  {
+    readonly headline: HubMessageKey;
+    readonly detail: HubMessageKey | null;
+    readonly action: HubAction;
+  }
 >;
 
 /**
@@ -133,32 +157,32 @@ const OPERATOR_FAILURES = {
 const SELF_HEALING_FAILURES: Partial<
   Record<
     HubConnectorFailureCode,
-    { readonly hint: string; readonly secondaryAction: Exclude<HubAction, "retry"> }
+    { readonly hint: HubMessageKey; readonly secondaryAction: Exclude<HubAction, "retry"> }
   >
 > = {
   identity_unavailable: {
-    hint: "Unlock the system keychain to reconnect sooner.",
+    hint: "selfHealing.identity_unavailable",
     secondaryAction: "none",
   },
   connection_replaced: {
-    hint: "Another copy of Ryco is using this machine's Hub identity. Stop it to connect here.",
+    hint: "selfHealing.connection_replaced",
     secondaryAction: "none",
   },
   authentication_failed: {
-    hint: "If this machine was removed on the Hub, leave and enrol again.",
+    hint: "selfHealing.authentication_failed",
     secondaryAction: "leave",
   },
 };
 
-const formatCountdown = (target: string, now: number): string | null => {
+const formatCountdown = (t: HubTranslator, target: string, now: number): string | null => {
   const remainingMs = new Date(target).getTime() - now;
   if (Number.isNaN(remainingMs)) return null;
   // A past retry time means the attempt is due; saying "in -3s" is worse than
   // saying nothing precise.
   if (remainingMs <= 0) return "now";
   const seconds = Math.ceil(remainingMs / 1_000);
-  if (seconds < 60) return `${seconds}s`;
-  return `${Math.ceil(seconds / 60)}m`;
+  if (seconds < 60) return t("status.countdownSeconds", { seconds });
+  return t("status.countdownMinutes", { minutes: Math.ceil(seconds / 60) });
 };
 
 /**
@@ -170,6 +194,7 @@ const formatCountdown = (target: string, now: number): string | null => {
  * *as* `authentication_failed` with a terminal state.
  */
 export function presentHubStatus(
+  t: HubTranslator,
   status: HubConnectorStatus,
   identity: HubIdentitySummary,
   now: number,
@@ -181,7 +206,7 @@ export function presentHubStatus(
         ? {
             dot: "idle",
             ping: false,
-            headline: "Not connected",
+            headline: t("status.notConnected"),
             detail: null,
             action: "enable",
             secondaryAction: "none",
@@ -190,8 +215,8 @@ export function presentHubStatus(
         : {
             dot: "idle",
             ping: false,
-            headline: "Turned off",
-            detail: "This machine stays enrolled.",
+            headline: t("status.off"),
+            detail: t("status.offDetail"),
             action: "enable",
             secondaryAction: "leave",
             retrying: false,
@@ -202,8 +227,8 @@ export function presentHubStatus(
       return {
         dot: "warning",
         ping: false,
-        headline: "Ready to enrol",
-        detail: "Start enrollment, then approve this machine on your Hub.",
+        headline: t("status.readyToEnrol"),
+        detail: t("status.readyToEnrolDetail"),
         action: "enroll",
         secondaryAction: "disable",
         retrying: false,
@@ -213,8 +238,8 @@ export function presentHubStatus(
       return {
         dot: "warning",
         ping: true,
-        headline: "Waiting for approval on the Hub",
-        detail: "Compare every field below before approving.",
+        headline: t("status.awaitingApproval"),
+        detail: t("status.awaitingApprovalDetail"),
         action: "open-hub",
         secondaryAction: "cancel-enrollment",
         retrying: false,
@@ -224,7 +249,7 @@ export function presentHubStatus(
       return {
         dot: "warning",
         ping: true,
-        headline: "Connecting",
+        headline: t("status.connecting"),
         detail: null,
         action: "none",
         secondaryAction: "none",
@@ -235,7 +260,7 @@ export function presentHubStatus(
       return {
         dot: "warning",
         ping: true,
-        headline: "Authenticating",
+        headline: t("status.authenticating"),
         detail: null,
         action: "none",
         secondaryAction: "none",
@@ -246,11 +271,8 @@ export function presentHubStatus(
       return {
         dot: "success",
         ping: true,
-        headline: "Connected",
-        detail:
-          status.activeChannels === 1
-            ? "1 active session"
-            : `${status.activeChannels} active sessions`,
+        headline: t("status.connected"),
+        detail: t("status.activeSessions", { count: status.activeChannels }),
         action: "disable",
         secondaryAction: "none",
         retrying: false,
@@ -259,21 +281,21 @@ export function presentHubStatus(
     case "degraded": {
       if (status.degradedMode === "backing_off") {
         const countdown =
-          status.nextRetryAt === undefined ? null : formatCountdown(status.nextRetryAt, now);
+          status.nextRetryAt === undefined ? null : formatCountdown(t, status.nextRetryAt, now);
         const selfHealing =
           status.failure === undefined ? undefined : SELF_HEALING_FAILURES[status.failure];
         if (status.failure !== undefined && selfHealing !== undefined) {
           return {
             dot: "warning",
             ping: true,
-            headline: OPERATOR_FAILURES[status.failure].headline,
+            headline: t(OPERATOR_FAILURES[status.failure].headline),
             detail: `${
               countdown === null
-                ? "Retrying automatically."
+                ? t("status.retrying")
                 : countdown === "now"
-                  ? "Retrying now."
-                  : `Retrying automatically in ${countdown}.`
-            } ${selfHealing.hint}`,
+                  ? t("status.retryingNow")
+                  : t("status.retryingIn", { time: countdown })
+            } ${t(selfHealing.hint)}`,
             action: "retry",
             secondaryAction: selfHealing.secondaryAction,
             retrying: true,
@@ -283,14 +305,14 @@ export function presentHubStatus(
         return {
           dot: "warning",
           ping: true,
-          headline: "Reconnecting",
+          headline: t("status.reconnecting"),
           detail: [
             countdown === null
               ? null
               : countdown === "now"
-                ? "Retrying now"
-                : `Next attempt in ${countdown}`,
-            attempt === undefined || attempt === 0 ? null : `attempt ${attempt}`,
+                ? t("status.nextAttemptNow")
+                : t("status.nextAttemptIn", { time: countdown }),
+            attempt === undefined || attempt === 0 ? null : t("status.attempt", { attempt }),
           ]
             .filter((part): part is string => part !== null)
             .join(" · "),
@@ -303,8 +325,8 @@ export function presentHubStatus(
       return {
         dot: "destructive",
         ping: false,
-        headline: failure.headline,
-        detail: failure.detail,
+        headline: t(failure.headline),
+        detail: failure.detail === null ? null : t(failure.detail),
         action: failure.action,
         secondaryAction: failure.action === "leave" ? "none" : "leave",
         retrying: false,
@@ -315,11 +337,11 @@ export function presentHubStatus(
       return {
         dot: "destructive",
         ping: false,
-        headline: "Revoked at the Hub",
+        headline: t("status.revoked"),
         // Saying so matters: this state looks identical to a stall otherwise,
         // and an operator waiting for a retry that will never come is worse off
         // than one told to act.
-        detail: "This will not retry. Leaving erases this machine's key so you can enrol again.",
+        detail: t("status.revokedDetail"),
         action: "leave",
         secondaryAction: "open-hub",
         retrying: false,
@@ -329,8 +351,8 @@ export function presentHubStatus(
       return {
         dot: "destructive",
         ping: false,
-        headline: "Incompatible Hub version",
-        detail: "This will not retry. Update Ryco, or the Hub, so both speak the same protocol.",
+        headline: t("status.incompatible"),
+        detail: t("status.incompatibleDetail"),
         action: "none",
         secondaryAction: "none",
         retrying: false,
@@ -340,7 +362,7 @@ export function presentHubStatus(
       return {
         dot: "idle",
         ping: false,
-        headline: "Shutting down",
+        headline: t("status.stopping"),
         detail: null,
         action: "none",
         secondaryAction: "none",
@@ -372,20 +394,23 @@ export function canEditHubOrigin(identity: HubIdentitySummary): boolean {
  * path once enrollment has actually failed, and as the independent upgrade
  * for an account-trusted machine.
  */
-export function desktopWorkspaceMachineTrustPresentation(input: {
-  readonly nativeTrust: DesktopWorkspaceMachineProjection["nativeTrust"];
-  readonly online: boolean;
-  readonly connected: boolean;
-  readonly accountE2ee: DesktopWorkspaceStateProjection["accountE2ee"];
-  /**
-   * The machine this Desktop runs on. Desktop already holds its node's direct
-   * local connection, so the row offers neither a relay connection to itself
-   * nor a verification of itself.
-   */
-  readonly isThisDevice?: boolean;
-  /** A direct connection to this machine was linked through the Hub. */
-  readonly directLinked?: boolean;
-}): {
+export function desktopWorkspaceMachineTrustPresentation(
+  t: HubTranslator,
+  input: {
+    readonly nativeTrust: DesktopWorkspaceMachineProjection["nativeTrust"];
+    readonly online: boolean;
+    readonly connected: boolean;
+    readonly accountE2ee: DesktopWorkspaceStateProjection["accountE2ee"];
+    /**
+     * The machine this Desktop runs on. Desktop already holds its node's direct
+     * local connection, so the row offers neither a relay connection to itself
+     * nor a verification of itself.
+     */
+    readonly isThisDevice?: boolean;
+    /** A direct connection to this machine was linked through the Hub. */
+    readonly directLinked?: boolean;
+  },
+): {
   readonly label: string;
   readonly verifyAction: "verify" | "verify-independently" | null;
   readonly connectionActions: boolean;
@@ -398,21 +423,26 @@ export function desktopWorkspaceMachineTrustPresentation(input: {
     return {
       label:
         input.nativeTrust === "verified"
-          ? "Encrypted · Verified locally · This device"
-          : "This device",
+          ? `${t("trust.verified")} · ${t("trust.thisDevice")}`
+          : t("trust.thisDevice"),
       verifyAction: null,
       connectionActions: false,
       directAccessAction: false,
       removeDirectAccessAction: false,
     };
   }
-  const presence = input.online ? (input.connected ? "Connected" : "Online") : "Offline";
+  const offline = t("trust.offline");
+  const presence = input.online
+    ? input.connected
+      ? t("trust.connected")
+      : t("trust.online")
+    : offline;
   const trusted = input.nativeTrust === "verified" || input.nativeTrust === "account-trusted";
   const row = (
     label: string,
     verifyAction: "verify" | "verify-independently" | null,
   ): ReturnType<typeof desktopWorkspaceMachineTrustPresentation> => ({
-    label: trusted && input.directLinked === true ? `${label} · Direct access ready` : label,
+    label: trusted && input.directLinked === true ? `${label} · ${t("trust.directReady")}` : label,
     verifyAction,
     connectionActions: input.online && trusted,
     directAccessAction: input.online && trusted && input.directLinked !== true,
@@ -420,27 +450,28 @@ export function desktopWorkspaceMachineTrustPresentation(input: {
   });
   switch (input.nativeTrust) {
     case "verified":
-      return row(`Encrypted · Verified locally · ${presence}`, null);
+      return row(`${t("trust.verified")} · ${presence}`, null);
     case "account-trusted":
       return row(
-        `Encrypted · Account trusted · ${presence}`,
+        `${t("trust.accountTrusted")} · ${presence}`,
         input.online ? "verify-independently" : null,
       );
     case "identity-conflict":
-      return row("Identity changed · Locked", null);
+      return row(t("trust.identityConflict"), null);
     case "unverified":
     case "unknown":
     case "not-required":
       break;
   }
   if (input.accountE2ee === "securing") {
-    return row(input.online ? "Securing this device…" : "Securing this device… · Offline", null);
+    const securing = t("trust.securing");
+    return row(input.online ? securing : `${securing} · ${offline}`, null);
   }
   if (input.accountE2ee === "revoked") {
-    return row("This device was revoked on the Hub · Sign in again", null);
+    return row(t("trust.revoked"), null);
   }
   return row(
-    input.online ? "Needs verification" : "Needs verification · Offline",
+    input.online ? t("trust.needsVerification") : `${t("trust.needsVerification")} · ${offline}`,
     input.online ? "verify" : null,
   );
 }

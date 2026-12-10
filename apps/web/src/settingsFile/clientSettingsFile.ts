@@ -62,6 +62,8 @@ export const CLIENT_SETTINGS_FILE_SCOPE = {
   followUpBehavior: true,
   sendShortcut: true,
   claudeResumeReview: true,
+  usageLimitWarnings: true,
+  privateThreadTags: true,
   chatWidth: true,
   openChatTabs: true,
   deviceAutoShowFloating: true,

@@ -1,4 +1,5 @@
 import type { ChangeRequestUpdateAction, SourceControlLabel } from "@ryco/contracts";
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
 import {
   CheckIcon,
   CircleDashedIcon,
@@ -12,6 +13,8 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { useTranslation } from "~/i18n";
+
 import { cn } from "../../../lib/utils";
 import {
   useSourceControlIssueAssignees,
@@ -24,7 +27,6 @@ import { ActorAvatar } from "../primitives";
 import { usePullRequestSelection, usePullRequestsPage } from "../PullRequestsPageContext";
 import {
   pickerCandidates,
-  REVIEWER_STATE_LABEL,
   reviewerRows,
   type ListEdit,
   type ReviewerRow,
@@ -34,12 +36,6 @@ import { usePullRequestRailStore, type PeopleField } from "./railStore";
 
 const EMPTY_LOGINS: ReadonlyArray<string> = [];
 const EMPTY_LABELS: ReadonlyArray<SourceControlLabel> = [];
-
-const FIELD_NOUN: Record<PeopleField, string> = {
-  reviewers: "reviewers",
-  assignees: "assignees",
-  labels: "labels",
-};
 
 /**
  * Reviewers, assignees and labels. Each field's label opens its picker
@@ -55,6 +51,7 @@ export function PeopleSection(props: { readonly layout: "rail" | "band" }) {
   const viewerCanUpdate = viewer?.canUpdate === true;
   const lifecycle = model.capabilities.lifecycle;
   const update = useUpdateChangeRequestMutation(selection.mutationTarget);
+  const t = useTranslation(pullRequestsRailMessages);
 
   const apply = (field: PeopleField, edit: ListEdit) => {
     const action: ChangeRequestUpdateAction = { kind: field, add: edit.add, remove: edit.remove };
@@ -62,7 +59,7 @@ export function PeopleSection(props: { readonly layout: "rail" | "band" }) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: `Couldn’t update ${FIELD_NOUN[field]}`,
+          title: t(`people.updateFailed.${field}`),
           description: error instanceof Error ? error.message : String(error),
         }),
       );
@@ -93,7 +90,7 @@ export function PeopleSection(props: { readonly layout: "rail" | "band" }) {
   );
   if (props.layout === "band") return fields;
   return (
-    <section aria-label="People and labels" className="flex flex-col gap-4">
+    <section aria-label={t("people.section")} className="flex flex-col gap-4">
       {fields}
     </section>
   );
@@ -175,8 +172,6 @@ function Field(props: {
   /** A one-click action beside an empty field's band trigger ("Assign yourself"). */
   readonly emptyAction?: ReactNode;
   readonly field: PeopleField;
-  readonly label: string;
-  readonly placeholder: string;
   readonly canUpdate: boolean;
   readonly selected: ReadonlyArray<string>;
   readonly options: ReadonlyArray<PickerOption>;
@@ -186,8 +181,10 @@ function Field(props: {
   readonly children: ReactNode;
 }) {
   const { readerKey } = usePullRequestsPage();
+  const t = useTranslation(pullRequestsRailMessages);
   const [open, setOpen] = useState(false);
   const { onFirstOpen, field, canUpdate } = props;
+  const label = t(`field.${field}.label`);
   useEffect(() => {
     // Every editable field mounts its picker (rail and band alike), so a
     // request is only taken where it can open one.
@@ -206,8 +203,8 @@ function Field(props: {
 
   const picker = (triggerClassName: string, trigger: ReactNode) => (
     <PickerPopover
-      label={props.label}
-      placeholder={props.placeholder}
+      label={t(`field.${field}.edit`)}
+      placeholder={t(`field.${field}.placeholder`)}
       selected={props.selected}
       options={props.options}
       loading={props.loading}
@@ -228,7 +225,7 @@ function Field(props: {
     if (empty && !props.canUpdate) return null;
     const inline = (
       <>
-        <span className="text-muted-foreground">{props.label}</span>
+        <span className="text-muted-foreground">{label}</span>
         {empty ? (
           <PlusIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
         ) : (
@@ -252,10 +249,10 @@ function Field(props: {
   return (
     <div className="flex flex-col gap-1">
       {props.canUpdate ? (
-        picker(FIELD_TRIGGER_CLASS, <FieldLabel label={props.label} editable />)
+        picker(FIELD_TRIGGER_CLASS, <FieldLabel label={label} editable />)
       ) : (
         <div className="flex h-6 items-center text-[11px] text-muted-foreground">
-          <FieldLabel label={props.label} editable={false} />
+          <FieldLabel label={label} editable={false} />
         </div>
       )}
       {props.children}
@@ -277,7 +274,8 @@ function useLazyEnabled() {
 // ── Reviewers ────────────────────────────────────────────────────────
 
 function ReviewerStateGlyph(props: { readonly row: ReviewerRow }) {
-  const label = REVIEWER_STATE_LABEL[props.row.state];
+  const t = useTranslation(pullRequestsRailMessages);
+  const label = t(`reviewer.state.${props.row.state}`);
   const icon = (() => {
     switch (props.row.state) {
       case "approved":
@@ -307,6 +305,7 @@ function ReviewersField(props: {
 }) {
   const { model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
+  const t = useTranslation(pullRequestsRailMessages);
   const detail = selection.detail.data;
   const [enabled, enable] = useLazyEnabled();
   const candidates = useSourceControlIssueAssignees({
@@ -340,17 +339,17 @@ function ReviewersField(props: {
       return {
         value: login,
         kind: login.includes("/") ? "team" : "person",
-        detail: past ? REVIEWER_STATE_LABEL[past.state] : person?.displayName,
+        detail: past ? t(`reviewer.state.${past.state}`) : person?.displayName,
         avatarUrl: person?.avatarUrl ?? past?.avatarUrl,
         trailing: past ? (
           <RotateCcwIcon
             className="size-3 shrink-0 text-muted-foreground"
-            aria-label="Re-request"
+            aria-label={t("people.reRequest")}
           />
         ) : undefined,
       } satisfies PickerOption;
     });
-  }, [author, candidates.data, requested, rows]);
+  }, [author, candidates.data, requested, rows, t]);
 
   return (
     <Field
@@ -367,8 +366,6 @@ function ReviewersField(props: {
         )
       }
       field="reviewers"
-      label="Reviewers"
-      placeholder="Request a reviewer or team"
       canUpdate={props.canUpdate}
       selected={requested}
       options={options}
@@ -377,7 +374,7 @@ function ReviewersField(props: {
       onApply={props.onApply}
     >
       {rows.length === 0 ? (
-        <EmptyValue>No reviewers</EmptyValue>
+        <EmptyValue>{t("people.noReviewers")}</EmptyValue>
       ) : (
         <ul className="flex flex-col">
           {rows.map((row) => (
@@ -391,7 +388,9 @@ function ReviewersField(props: {
               )}
               <span className="min-w-0 truncate text-[13px] text-foreground/90">{row.login}</span>
               {row.isCodeOwner ? (
-                <span className="shrink-0 text-[11px] text-muted-foreground">Code owner</span>
+                <span className="shrink-0 text-[11px] text-muted-foreground">
+                  {t("people.codeOwner")}
+                </span>
               ) : null}
               <span className="flex-1" />
               {props.canUpdate && row.canRerequest ? (
@@ -400,7 +399,7 @@ function ReviewersField(props: {
                     render={
                       <button
                         type="button"
-                        aria-label={`Re-request review from ${row.login}`}
+                        aria-label={t("people.reRequestFrom", { login: row.login })}
                         onClick={() => props.onApply({ add: [row.login], remove: [] })}
                         className="inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 outline-hidden transition-opacity duration-(--app-motion-duration-chip) group-hover/person:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:opacity-100"
                       />
@@ -409,7 +408,7 @@ function ReviewersField(props: {
                     <RotateCcwIcon className="size-3" aria-hidden />
                   </TooltipTrigger>
                   <TooltipPopup side="left" sideOffset={6}>
-                    Re-request review
+                    {t("people.reRequestReview")}
                   </TooltipPopup>
                 </Tooltip>
               ) : null}
@@ -432,6 +431,7 @@ function AssigneesField(props: {
 }) {
   const { model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
+  const t = useTranslation(pullRequestsRailMessages);
   const assignees =
     selection.detail.data?.assignees ?? selection.summary?.assignees ?? EMPTY_LOGINS;
   const [enabled, enable] = useLazyEnabled();
@@ -463,7 +463,7 @@ function AssigneesField(props: {
         onClick={() => props.onApply({ add: [viewerLogin], remove: [] })}
         className="-mx-1 self-start rounded px-1 text-xs text-muted-foreground outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
-        Assign yourself
+        {t("people.assignYourself")}
       </button>
     ) : null;
 
@@ -482,8 +482,6 @@ function AssigneesField(props: {
         )
       }
       field="assignees"
-      label="Assignees"
-      placeholder="Assign someone"
       canUpdate={props.canUpdate}
       selected={assignees}
       options={options}
@@ -492,14 +490,14 @@ function AssigneesField(props: {
       onApply={props.onApply}
     >
       {assignees.length === 0 ? (
-        (assignYourself ?? <EmptyValue>No one</EmptyValue>)
+        (assignYourself ?? <EmptyValue>{t("people.noOne")}</EmptyValue>)
       ) : (
         <ul className="flex flex-col">
           {assignees.map((login) => (
             <li key={login} className="flex h-7 min-w-0 items-center gap-2">
               <ActorAvatar login={login} avatarUrl={people.get(login)?.avatarUrl} size={18} />
               <span className="min-w-0 truncate text-[13px] text-foreground/90">
-                {login === props.viewerLogin ? "You" : login}
+                {login === props.viewerLogin ? t("people.you") : login}
               </span>
             </li>
           ))}
@@ -537,6 +535,7 @@ function LabelsField(props: {
 }) {
   const { model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
+  const t = useTranslation(pullRequestsRailMessages);
   const labels = selection.detail.data?.labels ?? selection.summary?.labels ?? EMPTY_LABELS;
   const [enabled, enable] = useLazyEnabled();
   const repositoryLabels = useSourceControlIssueLabels({
@@ -574,8 +573,6 @@ function LabelsField(props: {
         )
       }
       field="labels"
-      label="Labels"
-      placeholder="Filter labels"
       canUpdate={props.canUpdate}
       selected={selected}
       options={options}
@@ -584,7 +581,7 @@ function LabelsField(props: {
       onApply={props.onApply}
     >
       {labels.length === 0 ? (
-        <EmptyValue>None</EmptyValue>
+        <EmptyValue>{t("people.none")}</EmptyValue>
       ) : (
         <div className="flex flex-wrap gap-1">
           {labels.map((label) => (

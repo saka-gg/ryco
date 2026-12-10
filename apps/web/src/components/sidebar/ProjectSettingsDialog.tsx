@@ -1,3 +1,4 @@
+import { projectSettingsDialogMessages } from "@ryco/client-runtime/i18n/messages/projectSettingsDialog";
 import { AutomationsSummary } from "../automations/AutomationsSummary";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import {
@@ -25,6 +26,7 @@ import {
   ATLASSIAN_NONE_VALUE,
   useProjectAtlassianLinkForm,
 } from "../atlassian/useProjectAtlassianLinkForm";
+import { useTranslation } from "~/i18n";
 
 // ---------------------------------------------------------------------------
 // Navigation items
@@ -33,11 +35,11 @@ import {
 type ProjectSettingsSection = "general" | "location" | "atlassian" | "ai" | "automations";
 
 const PROJECT_SETTINGS_NAV_ITEMS = [
-  { id: "general", label: "General", Icon: Settings2Icon },
-  { id: "location", label: "Location", Icon: FolderOpenIcon },
-  { id: "atlassian", label: "Atlassian", Icon: SlidersHorizontalIcon },
-  { id: "ai", label: "AI", Icon: SparklesIcon },
-  { id: "automations", label: "Automations", Icon: SparklesIcon },
+  { id: "general", Icon: Settings2Icon },
+  { id: "location", Icon: FolderOpenIcon },
+  { id: "atlassian", Icon: SlidersHorizontalIcon },
+  { id: "ai", Icon: SparklesIcon },
+  { id: "automations", Icon: SparklesIcon },
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -86,6 +88,7 @@ function ProjectSettingsGeneralSection(props: {
   onRemoveAvatar: () => Promise<void>;
   onOpenRemote: (member: SidebarProjectGroupMember, remoteName: string) => void;
 }) {
+  const t = useTranslation(projectSettingsDialogMessages);
   const remotes = props.target.repositoryIdentity?.remotes ?? [];
   const autoRemoteName = props.target.repositoryIdentity?.locator.remoteName ?? null;
   const selectedRemoteName =
@@ -125,13 +128,13 @@ function ProjectSettingsGeneralSection(props: {
           ) : null}
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="text-xs font-medium text-foreground">Project image</div>
+          <div className="text-xs font-medium text-foreground">{t("general.image.title")}</div>
           <p className="text-[11px] text-muted-foreground">
             {props.projectAvatarUploadUnavailableReason
               ? props.projectAvatarUploadUnavailableReason
               : props.customAvatarContentHash
-                ? "PNG, JPG, or WebP · up to 2 MB"
-                : "Using auto-detected favicon · upload to override"}
+                ? t("general.image.formats")
+                : t("general.image.autoDetected")}
           </p>
           <div className="flex gap-2 pt-1">
             <Button
@@ -141,7 +144,7 @@ function ProjectSettingsGeneralSection(props: {
               disabled={uploading || props.projectAvatarUploadUnavailableReason !== null}
               title={props.projectAvatarUploadUnavailableReason ?? undefined}
             >
-              Upload
+              {t("general.image.upload")}
             </Button>
             <Button
               size="xs"
@@ -149,7 +152,7 @@ function ProjectSettingsGeneralSection(props: {
               onClick={() => void props.onRemoveAvatar()}
               disabled={!props.customAvatarContentHash || uploading}
             >
-              Remove
+              {t("general.image.remove")}
             </Button>
           </div>
           <input
@@ -169,11 +172,11 @@ function ProjectSettingsGeneralSection(props: {
 
       <section className="space-y-1.5">
         <label htmlFor="project-display-name" className="text-xs font-medium text-foreground">
-          Display name
+          {t("general.displayName.label")}
         </label>
         <Input
           id="project-display-name"
-          aria-label="Project display name"
+          aria-label={t("general.displayName.ariaLabel")}
           value={props.title}
           onChange={(event) => props.onTitleChange(event.target.value)}
         />
@@ -182,15 +185,15 @@ function ProjectSettingsGeneralSection(props: {
       {remotes.length > 0 ? (
         <section className="space-y-2">
           <div className="flex items-center justify-between">
-            <div className="text-xs font-medium text-foreground">Linked repositories</div>
+            <div className="text-xs font-medium text-foreground">{t("general.remotes.title")}</div>
             {remotes.length > 1 ? (
-              <span className="text-[11px] text-muted-foreground">{remotes.length} remotes</span>
+              <span className="text-[11px] text-muted-foreground">
+                {t("general.remotes.count", { count: remotes.length })}
+              </span>
             ) : null}
           </div>
           {remotes.length > 1 ? (
-            <p className="text-[11px] text-muted-foreground">
-              Pick which remote the sidebar "Open remote" uses.
-            </p>
+            <p className="text-[11px] text-muted-foreground">{t("general.remotes.pickHint")}</p>
           ) : null}
           <div className="overflow-hidden rounded-lg border border-border/70">
             {remotes.length > 1 ? (
@@ -216,7 +219,9 @@ function ProjectSettingsGeneralSection(props: {
                   ) : null}
                 </span>
                 <span className="text-xs">
-                  Auto-detect{autoRemoteName ? ` (currently: ${autoRemoteName})` : ""}
+                  {autoRemoteName
+                    ? t("general.remotes.autoCurrent", { remote: autoRemoteName })
+                    : t("general.remotes.auto")}
                 </span>
               </button>
             ) : null}
@@ -241,7 +246,7 @@ function ProjectSettingsGeneralSection(props: {
                       type="button"
                       onClick={() => props.onPreferredRemoteChange(remote.name)}
                       className="shrink-0"
-                      aria-label={`Use ${remote.name} as primary`}
+                      aria-label={t("general.remotes.usePrimary", { remote: remote.name })}
                     >
                       <span
                         className={cn(
@@ -259,7 +264,7 @@ function ProjectSettingsGeneralSection(props: {
                       <span className="text-xs font-medium">{remote.name}</span>
                       {isSelected && remotes.length > 1 ? (
                         <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                          primary
+                          {t("general.remotes.primary")}
                         </span>
                       ) : null}
                     </div>
@@ -273,7 +278,7 @@ function ProjectSettingsGeneralSection(props: {
                     onClick={() => props.onOpenRemote(props.target, remote.name)}
                   >
                     <ExternalLinkIcon className="size-3.5" />
-                    Open
+                    {t("general.remotes.open")}
                   </Button>
                 </div>
               );
@@ -296,20 +301,19 @@ function ProjectSettingsLocationSection(props: {
   onPickWorkspaceRoot: () => void;
   onSave: () => void;
 }) {
+  const t = useTranslation(projectSettingsDialogMessages);
   const worktreesPath = `~/.ryco/worktrees/${props.projectId}/`;
   return (
     <div className="space-y-6">
       <section className="space-y-1.5">
         <label htmlFor="project-root" className="text-xs font-medium text-foreground">
-          Project root
+          {t("location.root.label")}
         </label>
-        <p className="text-[11px] text-muted-foreground">
-          The absolute path the project is anchored to.
-        </p>
+        <p className="text-[11px] text-muted-foreground">{t("location.root.description")}</p>
         <div className="flex gap-2">
           <Input
             id="project-root"
-            aria-label="Project root"
+            aria-label={t("location.root.label")}
             value={props.workspaceRoot}
             onChange={(event) => props.onWorkspaceRootChange(event.target.value)}
             onKeyDown={(event) => {
@@ -321,18 +325,28 @@ function ProjectSettingsLocationSection(props: {
           />
           <Button variant="outline" onClick={props.onPickWorkspaceRoot}>
             <FolderOpenIcon className="size-4" />
-            Browse
+            {t("location.root.browse")}
           </Button>
         </div>
       </section>
 
       <section className="space-y-1.5">
-        <div className="text-xs font-medium text-foreground">Worktrees location</div>
+        <div className="text-xs font-medium text-foreground">{t("location.worktrees.title")}</div>
         <p className="text-[11px] text-muted-foreground">
-          New worktrees for this project are created here. Each one is named{" "}
-          <span className="font-mono">{"<branch>__<word>"}</span>, where{" "}
-          <span className="font-mono">{"<word>"}</span> is a random 5-letter suffix that
-          disambiguates multiple checkouts of the same branch.
+          {t.rich("location.worktrees.description", {
+            pattern: (
+              <span key="pattern" className="font-mono">
+                {/* oxlint-disable-next-line ryco/no-untranslated-text -- worktree name pattern */}
+                {"<branch>__<word>"}
+              </span>
+            ),
+            word: (
+              <span key="word" className="font-mono">
+                {/* oxlint-disable-next-line ryco/no-untranslated-text -- worktree name pattern */}
+                {"<word>"}
+              </span>
+            ),
+          })}
         </p>
         <div className="rounded-md border border-dashed border-border/70 bg-muted/20 px-3 py-2">
           <div className="truncate font-mono text-xs">{worktreesPath}</div>
@@ -351,6 +365,7 @@ function ProjectSettingsAiSection(props: {
   customSystemPrompt: string;
   onCustomSystemPromptChange: (value: string) => void;
 }) {
+  const t = useTranslation(projectSettingsDialogMessages);
   const length = props.customSystemPrompt.length;
   const limit = PROJECT_CUSTOM_SYSTEM_PROMPT_MAX_CHARS;
   const warnThreshold = Math.floor(limit * 0.9);
@@ -367,18 +382,16 @@ function ProjectSettingsAiSection(props: {
           htmlFor="project-custom-system-prompt"
           className="text-xs font-medium text-foreground"
         >
-          Custom system prompt
+          {t("ai.prompt.label")}
         </label>
-        <p className="text-[11px] text-muted-foreground">
-          Appended to every assistant prompt for this project.
-        </p>
+        <p className="text-[11px] text-muted-foreground">{t("ai.prompt.description")}</p>
         <div className="relative">
           <Textarea
             id="project-custom-system-prompt"
-            aria-label="Custom system prompt"
+            aria-label={t("ai.prompt.label")}
             value={props.customSystemPrompt}
             maxLength={limit}
-            placeholder="Always use TypeScript."
+            placeholder={t("ai.prompt.placeholder")}
             className="min-h-32 resize-y pr-20"
             onChange={(event) => props.onCustomSystemPromptChange(event.target.value)}
           />
@@ -388,7 +401,7 @@ function ProjectSettingsAiSection(props: {
               counterClass,
             )}
           >
-            {length} / {limit}
+            {t("ai.prompt.counter", { length, limit })}
           </span>
         </div>
       </div>
@@ -401,6 +414,7 @@ function ProjectSettingsAiSection(props: {
 // ---------------------------------------------------------------------------
 
 function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMember | null }) {
+  const t = useTranslation(projectSettingsDialogMessages);
   const target = props.target;
   const form = useProjectAtlassianLinkForm({
     environmentId: target?.environmentId ?? null,
@@ -415,26 +429,28 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
         <div className="flex min-w-0 items-center gap-2">
           <SlidersHorizontalIcon className="size-4 shrink-0 text-muted-foreground" />
           <div className="min-w-0">
-            <div className="truncate text-xs font-medium text-foreground">Atlassian workflow</div>
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              Project-scoped Jira, Bitbucket, and smart-link defaults.
-            </p>
+            <div className="truncate text-xs font-medium text-foreground">
+              {t("atlassian.title")}
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">{t("atlassian.description")}</p>
           </div>
         </div>
         {isLoading ? (
-          <span className="text-[11px] text-muted-foreground">Loading</span>
+          <span className="text-[11px] text-muted-foreground">{t("atlassian.loading")}</span>
         ) : (
           <span className="rounded bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
-            Project defaults
+            {t("atlassian.projectDefaults")}
           </span>
         )}
       </div>
 
       <section className="space-y-3">
-        <div className="text-xs font-medium text-foreground">Connections</div>
+        <div className="text-xs font-medium text-foreground">{t("atlassian.connections")}</div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Jira connection</label>
+            <label className="text-xs font-medium text-foreground">
+              {t("atlassian.jiraConnection")}
+            </label>
             <Select
               value={fields.jiraConnectionValue}
               onValueChange={(value) => {
@@ -442,10 +458,10 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
               }}
             >
               <SelectTrigger size="sm" disabled={disabled}>
-                <SelectValue placeholder="Select Jira connection" />
+                <SelectValue placeholder={t("atlassian.jiraConnectionPlaceholder")} />
               </SelectTrigger>
               <SelectPopup>
-                <SelectItem value={ATLASSIAN_NONE_VALUE}>Not configured</SelectItem>
+                <SelectItem value={ATLASSIAN_NONE_VALUE}>{t("atlassian.notConfigured")}</SelectItem>
                 {jiraConnections.map((item) => (
                   <SelectItem key={item.connectionId} value={item.connectionId}>
                     {item.label}
@@ -455,7 +471,9 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
             </Select>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Bitbucket connection</label>
+            <label className="text-xs font-medium text-foreground">
+              {t("atlassian.bitbucketConnection")}
+            </label>
             <Select
               value={fields.bitbucketConnectionValue}
               onValueChange={(value) => {
@@ -463,10 +481,10 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
               }}
             >
               <SelectTrigger size="sm" disabled={disabled}>
-                <SelectValue placeholder="Select Bitbucket connection" />
+                <SelectValue placeholder={t("atlassian.bitbucketConnectionPlaceholder")} />
               </SelectTrigger>
               <SelectPopup>
-                <SelectItem value={ATLASSIAN_NONE_VALUE}>Not configured</SelectItem>
+                <SelectItem value={ATLASSIAN_NONE_VALUE}>{t("atlassian.notConfigured")}</SelectItem>
                 {bitbucketConnections.map((item) => (
                   <SelectItem key={item.connectionId} value={item.connectionId}>
                     {item.label}
@@ -479,9 +497,9 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
       </section>
 
       <section className="space-y-3">
-        <div className="text-xs font-medium text-foreground">Repository mapping</div>
+        <div className="text-xs font-medium text-foreground">{t("atlassian.mapping")}</div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <ProjectSettingsField label="Jira project keys">
+          <ProjectSettingsField label={t("atlassian.jiraProjectKeys")}>
             <JiraProjectPicker
               environmentId={target?.environmentId ?? null}
               connectionId={form.selectedJiraConnectionId}
@@ -494,24 +512,27 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
               size="sm"
               value={fields.jiraProjectKeys}
               disabled={disabled}
+              // oxlint-disable-next-line ryco/no-untranslated-text -- sample Jira project keys
               placeholder="WEB, API"
               onChange={(event) => setters.setJiraProjectKeys(event.currentTarget.value)}
             />
           </ProjectSettingsField>
-          <ProjectSettingsField label="Bitbucket workspace">
+          <ProjectSettingsField label={t("atlassian.bitbucketWorkspace")}>
             <Input
               size="sm"
               value={fields.bitbucketWorkspace}
               disabled={disabled}
+              // oxlint-disable-next-line ryco/no-untranslated-text -- sample Bitbucket workspace slug
               placeholder="workspace"
               onChange={(event) => setters.setBitbucketWorkspace(event.currentTarget.value)}
             />
           </ProjectSettingsField>
-          <ProjectSettingsField label="Bitbucket repo slug">
+          <ProjectSettingsField label={t("atlassian.bitbucketRepoSlug")}>
             <Input
               size="sm"
               value={fields.bitbucketRepoSlug}
               disabled={disabled}
+              // oxlint-disable-next-line ryco/no-untranslated-text -- sample Bitbucket repository slug
               placeholder="repo-slug"
               onChange={(event) => setters.setBitbucketRepoSlug(event.currentTarget.value)}
             />
@@ -520,18 +541,18 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
       </section>
 
       <section className="space-y-3">
-        <div className="text-xs font-medium text-foreground">Templates</div>
+        <div className="text-xs font-medium text-foreground">{t("atlassian.templates")}</div>
         <div className="grid gap-3">
-          <ProjectSettingsField label="Default issue type">
+          <ProjectSettingsField label={t("atlassian.defaultIssueType")}>
             <Input
               size="sm"
               value={fields.defaultIssueTypeName}
               disabled={disabled}
-              placeholder="Task"
+              placeholder={t("atlassian.defaultIssueTypePlaceholder")}
               onChange={(event) => setters.setDefaultIssueTypeName(event.currentTarget.value)}
             />
           </ProjectSettingsField>
-          <ProjectSettingsField label="Branch template">
+          <ProjectSettingsField label={t("atlassian.branchTemplate")}>
             <Input
               size="sm"
               value={fields.branchNameTemplate}
@@ -539,7 +560,7 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
               onChange={(event) => setters.setBranchNameTemplate(event.currentTarget.value)}
             />
           </ProjectSettingsField>
-          <ProjectSettingsField label="Commit template">
+          <ProjectSettingsField label={t("atlassian.commitTemplate")}>
             <Input
               size="sm"
               value={fields.commitMessageTemplate}
@@ -547,7 +568,7 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
               onChange={(event) => setters.setCommitMessageTemplate(event.currentTarget.value)}
             />
           </ProjectSettingsField>
-          <ProjectSettingsField label="PR title template">
+          <ProjectSettingsField label={t("atlassian.pullRequestTitleTemplate")}>
             <Input
               size="sm"
               value={fields.pullRequestTitleTemplate}
@@ -559,10 +580,10 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
       </section>
 
       <section className="space-y-3">
-        <div className="text-xs font-medium text-foreground">Automation</div>
+        <div className="text-xs font-medium text-foreground">{t("atlassian.automation")}</div>
         <div className="grid gap-2">
           <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 bg-background/60 px-3 py-2 text-xs">
-            <span>Smart-link Jira keys in branches, commits, and PRs</span>
+            <span>{t("atlassian.smartLinking")}</span>
             <Switch
               checked={fields.smartLinkingEnabled}
               disabled={disabled}
@@ -570,7 +591,7 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
             />
           </label>
           <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 bg-background/60 px-3 py-2 text-xs">
-            <span>Attach linked work items to project explorer workflows</span>
+            <span>{t("atlassian.autoAttach")}</span>
             <Switch
               checked={fields.autoAttachWorkItems}
               disabled={disabled}
@@ -581,9 +602,7 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
       </section>
 
       <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-4">
-        <p className="text-[11px] text-muted-foreground">
-          Tokens live in Source Control settings. These defaults belong only to this project.
-        </p>
+        <p className="text-[11px] text-muted-foreground">{t("atlassian.tokensHint")}</p>
         <div className="flex shrink-0 items-center gap-2">
           <Button
             type="button"
@@ -593,10 +612,10 @@ function ProjectAtlassianSettingsSection(props: { target: SidebarProjectGroupMem
             disabled={disabled || !form.jiraLinked}
             onClick={form.unlinkJira}
           >
-            {form.unlinking ? "Unlinking..." : "Unlink Jira"}
+            {form.unlinking ? t("atlassian.unlinking") : t("atlassian.unlinkJira")}
           </Button>
           <Button type="button" size="sm" className="h-8" disabled={disabled} onClick={form.save}>
-            {form.saving ? "Saving..." : "Save Atlassian"}
+            {form.saving ? t("atlassian.saving") : t("atlassian.save")}
           </Button>
         </div>
       </div>
@@ -622,6 +641,7 @@ function ProjectSettingsField(props: { label: string; children: React.ReactNode 
 // ---------------------------------------------------------------------------
 
 export function ProjectSettingsDialog(props: ProjectSettingsDialogProps) {
+  const t = useTranslation(projectSettingsDialogMessages);
   const presentationTier = usePresentationTier();
   const [section, setSection] = useState<ProjectSettingsSection>("general");
   useEffect(() => {
@@ -652,7 +672,7 @@ export function ProjectSettingsDialog(props: ProjectSettingsDialogProps) {
       >
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-border px-5">
           <div className="min-w-0">
-            <DialogTitle className="text-base font-semibold">Project settings</DialogTitle>
+            <DialogTitle className="text-base font-semibold">{t("dialog.title")}</DialogTitle>
             <p className="truncate text-xs text-muted-foreground">{headerSubtitle}</p>
           </div>
         </header>
@@ -666,7 +686,7 @@ export function ProjectSettingsDialog(props: ProjectSettingsDialogProps) {
             />
             {PROJECT_SETTINGS_NAV_ITEMS.filter(
               (item) => item.id !== "automations" || presentationTier !== "phone",
-            ).map(({ id, label, Icon }) => {
+            ).map(({ id, Icon }) => {
               const isActive = section === id;
               return (
                 <button
@@ -687,7 +707,7 @@ export function ProjectSettingsDialog(props: ProjectSettingsDialogProps) {
                       isActive ? "text-foreground" : "text-muted-foreground/60",
                     )}
                   />
-                  <span className="hidden truncate sm:inline">{label}</span>
+                  <span className="hidden truncate sm:inline">{t(`nav.${id}`)}</span>
                 </button>
               );
             })}
@@ -737,11 +757,11 @@ export function ProjectSettingsDialog(props: ProjectSettingsDialogProps) {
 
         <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-5 py-3">
           <Button variant="outline" onClick={props.onClose}>
-            Cancel
+            {t("dialog.cancel")}
           </Button>
           {section === "atlassian" || section === "automations" ? null : (
             <Button onClick={props.onSave} disabled={props.saving}>
-              {props.saving ? "Saving…" : "Save changes"}
+              {props.saving ? t("dialog.saving") : t("dialog.save")}
             </Button>
           )}
         </footer>

@@ -786,10 +786,10 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     ]);
   });
 
-  it("loads guest sharing, issue trackers, Linear, secret readers, cloud dictation, port forwarding's pump, title regeneration, the machine-load sampler and per-thread MCP resolution on first use", () => {
+  it("loads guest sharing, issue trackers, Linear, MCP app calls, secret readers, cloud dictation, port forwarding's pump, title regeneration, the machine-load sampler and per-thread MCP resolution on first use", () => {
     // Boot holds each feature's tag or facade, its RPC handlers and routes; the implementation
-    // loads through import() with the first request (guestRoutes.ts, *Deferred.ts,
-    // HostResourcesService.ts, SecretResolver.ts, voiceRpc.ts, previewTunnelRoute.ts,
+    // loads through import() with the first request (guestRoutes.ts, GuestShareService.ts,
+    // *Deferred.ts, HostResourcesService.ts, SecretResolver.ts, voiceRpc.ts, previewTunnelRoute.ts,
     // sessionAgentToolsOnDemand.ts).
     const lazy = [
       "apps/server/src/guestShare/guestHttp.ts",
@@ -798,12 +798,23 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       "apps/server/src/guestShare/guestProjection.ts",
       "apps/server/src/guestShare/guestRedaction.ts",
       "apps/server/src/guestShare/GuestShareStore.ts",
+      "apps/server/src/guestShare/GuestShareServiceImpl.ts",
+      "apps/server/src/guestShare/GuestShareRepository.ts",
+      "apps/server/src/guestShare/guestShareRuntime.ts",
+      "apps/server/src/guestShare/guestShareTokens.ts",
+      "apps/server/src/guestShare/guestRequests.ts",
       "apps/server/src/issueTracker/IssueTrackerService.ts",
       "apps/server/src/issueTracker/issueTrackerMapping.ts",
       "apps/server/src/linear/LinearService.ts",
       "apps/server/src/linear/linearIssues.ts",
+      "apps/server/src/mcpApps/McpAppCalls.ts",
       "apps/server/src/secrets/onePasswordSecretProvider.ts",
       "apps/server/src/secrets/keychainSecretProvider.ts",
+      "apps/server/src/secrets/windowsCredentialSecretProvider.ts",
+      // The resolver itself, and what reads, reports and rebuilds with references.
+      "apps/server/src/secrets/secretResolverCore.ts",
+      "apps/server/src/secrets/environmentSecrets.ts",
+      "apps/server/src/provider/Layers/providerInstanceSecretBuilds.ts",
       "apps/server/src/voice/cloudTranscription.ts",
       "packages/shared/src/voicePcm.ts",
       "apps/server/src/previewTunnel/previewTunnelPump.ts",
@@ -815,8 +826,10 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     const boot = staticGraph("src/cliMain.ts").files;
     expect(lazy.filter((file) => boot.includes(file))).toEqual([]);
     expect(boot).toContain("apps/server/src/guestShare/guestRoutes.ts");
+    expect(boot).toContain("apps/server/src/guestShare/GuestShareService.ts");
     expect(boot).toContain("apps/server/src/issueTracker/IssueTrackerServiceDeferred.ts");
     expect(boot).toContain("apps/server/src/linear/LinearServiceDeferred.ts");
+    expect(boot).toContain("apps/server/src/mcpApps/McpAppCallsDeferred.ts");
     const reachable = staticGraph("src/cliMain.ts", { dynamic: true }).files;
     expect(lazy.filter((file) => !reachable.includes(file))).toEqual([]);
   });
@@ -1096,7 +1109,21 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // 7.0045 MB later on 2026-12-10 (measured 7.003142 MB, +1.1 KB): the RPC contracts split
     // into domain groups the web client loads on first use (`@ryco/contracts/node-rpc`); the
     // server still serves them all, so it carries the same schemas in one more module.
-    expect(bytes).toBeLessThan(7_004_500);
+    // 7.018 MB on 2026-12-10 for nine feature branches merged together (measured on main
+    // 7.003142 MB, merged 7.016780 MB, +13.6 KB; each branch's share measured on its own over
+    // main, and the shares add up exactly): MCP app calls to their own server +5.3 KB (the
+    // `mcpApp.call`/`mcpApp.cancel` schemas and error class, handlers, deferred service and tag,
+    // provider session routing and the approval origin), hardening a chat's move +3.0 KB
+    // (migration 109 and its repair check, the linked-Task, LFS and capability schemas, the
+    // ledger's arrival queries and the fork layer's crash-recovery wiring), diagnostics
+    // redaction (loose ends) +1.2 KB, guest sharing's persistence +1.2 KB (migration 108, its
+    // repair check and the RPC handlers' new module), usage fallback to another provider
+    // +1.0 KB (its settings, capability and sharing entry), secret references +0.9 KB (the
+    // resolver shell, the resolution status fields and the forges' reference reads), small
+    // leftovers +0.9 KB (chained pull request merges and the settings they add), Pi and Devin
+    // +0.04 KB; the translations add nothing. Each branch's implementation loads through
+    // import() on first use.
+    expect(bytes).toBeLessThan(7_018_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.

@@ -10,8 +10,30 @@ import type {
   VcsRef,
   VcsStatusResult,
 } from "@ryco/contracts";
+import type { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import type { ChangeRequestPresentation } from "@ryco/shared/sourceControl";
 import type { ChangeRequestHostCapabilities } from "@ryco/shared/changeRequestHostCapabilities";
+import type { Translator } from "~/i18n";
+
+type PullRequestsTranslator = Translator<typeof pullRequestsMessages.source>;
+
+/**
+ * The host's word for a change request ("merge request" on GitLab), singular and plural, in
+ * the language showing. Keyed by the presentation's English `longName`.
+ */
+export function changeRequestNoun(
+  presentation: Pick<ChangeRequestPresentation, "longName">,
+  t: PullRequestsTranslator,
+): { readonly singular: string; readonly plural: string } {
+  switch (presentation.longName) {
+    case "merge request":
+      return { singular: t("noun.mergeRequest"), plural: t("noun.mergeRequests") };
+    case "change request":
+      return { singular: t("noun.changeRequest"), plural: t("noun.changeRequests") };
+    default:
+      return { singular: t("noun.pullRequest"), plural: t("noun.pullRequests") };
+  }
+}
 
 /** The remote change requests are opened against (the host's repository). */
 export const CREATE_PULL_REQUEST_REMOTE = "origin";
@@ -230,18 +252,21 @@ export function validateCreatePullRequest(input: {
 export function describeCreatePullRequestNotice(
   notice: CreatePullRequestNotice,
   presentation: Pick<ChangeRequestPresentation, "longName">,
+  t: PullRequestsTranslator,
 ): string {
+  const kind = changeRequestNoun(presentation, t).singular;
+  const remote = CREATE_PULL_REQUEST_REMOTE;
   switch (notice.kind) {
     case "same-branch":
-      return `The ${presentation.longName} needs a base other than ${notice.branch}.`;
+      return t("notice.sameBranch", { kind, branch: notice.branch });
     case "unpushed":
-      return `${notice.branch} isn't on ${CREATE_PULL_REQUEST_REMOTE} yet. Push it, then open the ${presentation.longName}.`;
+      return t("notice.unpushed", { kind, branch: notice.branch, remote });
     case "already-open":
-      return `#${notice.number} is already open from ${notice.branch}.`;
+      return t("notice.alreadyOpen", { number: String(notice.number), branch: notice.branch });
     case "checking":
-      return `Checking ${CREATE_PULL_REQUEST_REMOTE} for ${notice.branch}…`;
+      return t("notice.checking", { branch: notice.branch, remote });
     case "unpushed-commits":
-      return `${notice.count === 1 ? "1 local commit isn't" : `${notice.count} local commits aren't`} on ${CREATE_PULL_REQUEST_REMOTE} yet; the ${presentation.longName} opens without ${notice.count === 1 ? "it" : "them"}.`;
+      return t("notice.unpushedCommits", { count: notice.count, kind, remote });
   }
 }
 
@@ -283,8 +308,11 @@ export function isDescriptionPristine(body: string, inserted: string | null): bo
 }
 
 /** A template's name in the picker; a template cut at its size limit says so. */
-export function templateOptionLabel(template: ChangeRequestTemplate): string {
-  return template.truncated ? `${template.name} (shortened)` : template.name;
+export function templateOptionLabel(
+  template: ChangeRequestTemplate,
+  t: PullRequestsTranslator,
+): string {
+  return template.truncated ? t("template.shortened", { name: template.name }) : template.name;
 }
 
 /**
@@ -293,6 +321,7 @@ export function templateOptionLabel(template: ChangeRequestTemplate): string {
  */
 export function templateOptionLabels(
   templates: ReadonlyArray<ChangeRequestTemplate>,
+  t: PullRequestsTranslator,
 ): ReadonlyMap<string, string> {
   const counts = new Map<string, number>();
   for (const template of templates) {
@@ -303,6 +332,7 @@ export function templateOptionLabels(
       template.path,
       templateOptionLabel(
         (counts.get(template.name) ?? 0) > 1 ? { ...template, name: template.path } : template,
+        t,
       ),
     ]),
   );

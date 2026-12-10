@@ -8,12 +8,15 @@ import {
 import { SettingsSection } from "./settingsLayout";
 import { SettingsSelect, type SettingsSelectOption } from "./SettingsSelect";
 import { SharedSettingRow, sharedControlLabel } from "./sharedSettings/SharedSettingRow";
-import { threadTitleWordsLabel } from "./sharedSettings/sharedSettingsCatalog";
+import { settingsChatMessages } from "@ryco/client-runtime/i18n/messages/settingsChat";
+import { useTranslation, type Translator } from "../../i18n";
 
-const WORD_OPTIONS: ReadonlyArray<SettingsSelectOption<`${ThreadTitleMaxWords}`>> =
+const wordOptions = (
+  t: Translator<typeof settingsChatMessages.source>,
+): ReadonlyArray<SettingsSelectOption<`${ThreadTitleMaxWords}`>> =>
   THREAD_TITLE_MAX_WORD_OPTIONS.map((words) => ({
     value: `${words}`,
-    label: threadTitleWordsLabel(words),
+    label: t("titles.words", { count: words }),
   }));
 
 const parseWords = (value: string): ThreadTitleMaxWords | null =>
@@ -25,15 +28,16 @@ const nodeCapsTitleWords = (config: NodeSettingsConfig): boolean =>
 
 /** Node setting: the most words a generated thread title may have. */
 export function ThreadTitleSettings() {
+  const t = useTranslation(settingsChatMessages);
   return (
-    <SettingsSection title="Titles" owner="node">
+    <SettingsSection title={t("titles.title")} owner="node">
       <SharedSettingRow
         settingKey="threadTitleMaxWords"
-        description="The most words a generated thread title may have. A title you set yourself is never changed."
+        description={t("titles.description")}
         knowsSetting={nodeCapsTitleWords}
-        unknownSettingStatus="Update this device to choose the length of generated titles."
+        unknownSettingStatus={t("titles.unsupportedStatus")}
         defaultValue={DEFAULT_THREAD_TITLE_MAX_WORDS}
-        resetLabel="generated title length"
+        resetLabel={t("titles.resetName")}
         render={(control) => (
           <SettingsSelect
             value={control.known ? `${control.value}` : ""}
@@ -41,9 +45,9 @@ export function ThreadTitleSettings() {
               const words = parseWords(next);
               if (words !== null) control.onChange(words);
             }}
-            options={WORD_OPTIONS}
-            ariaLabel={sharedControlLabel("Generated title length", control)}
-            placeholder="Set by the node"
+            options={wordOptions(t)}
+            ariaLabel={sharedControlLabel(t("titles.name"), control)}
+            placeholder={t("node.setByNode")}
             disabled={control.disabled || !control.known}
           />
         )}

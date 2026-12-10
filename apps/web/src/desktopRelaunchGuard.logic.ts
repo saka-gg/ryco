@@ -28,8 +28,3 @@ export function countActiveDesktopTurns(
     collectInterruptibleTurnsByEnvironment(threads).get(localEnvironmentId)?.runningChatCount ?? 0
   );
 }
-
-export function describeActiveDesktopTurns(count: number | null): string {
-  if (count === null) return "Agent turns may still be running";
-  return count === 1 ? "1 agent turn is still running" : `${count} agent turns are still running`;
-}

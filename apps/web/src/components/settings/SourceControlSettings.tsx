@@ -1,9 +1,12 @@
 import { SourceControlPreferences } from "./SourceControlPreferences";
 import { isSecretReference, malformedSecretReferenceProvider } from "@ryco/shared/secretReferences";
-import { SECRET_REFERENCE_HINT, SecretReferenceStatus } from "./SecretReferenceStatus";
+import { SecretReferenceStatus, SecretResolutionNotice } from "./SecretReferenceStatus";
 import { GitWritingSettingsSection } from "./GitWritingStyleSettings";
 import { KeyRoundIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { Option } from "effect";
+import type { Translator } from "@ryco/client-runtime/i18n";
+import { settingsSecurityMessages } from "@ryco/client-runtime/i18n/messages/settingsSecurity";
+import { settingsSourceControlMessages } from "@ryco/client-runtime/i18n/messages/settingsSourceControl";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { useMutation } from "~/rpc/useMutation";
 import { invalidateAtlassian, useAtlassianConnections } from "~/rpc/useAtlassian";
@@ -18,6 +21,7 @@ import type {
   VcsDiscoveryItem,
 } from "@ryco/contracts";
 
+import { useTranslation } from "../../i18n";
 import { cn } from "../../lib/utils";
 import {
   refreshSourceControlDiscovery,
@@ -76,6 +80,8 @@ const VCS_ICONS: Partial<Record<VcsDriverKind, Icon>> = {
 
 const SOURCE_CONTROL_SKELETON_ROWS = ["primary", "secondary"] as const;
 
+type SourceControlTranslator = Translator<typeof settingsSourceControlMessages.source>;
+
 function optionLabel(value: Option.Option<string>): string | null {
   return Option.getOrNull(value);
 }
@@ -91,12 +97,13 @@ function isVcsNotReady(item: VcsDiscoveryItem | SourceControlProviderDiscoveryIt
 }
 
 function RedactedAccount(props: { readonly account: string | null }) {
+  const t = useTranslation(settingsSourceControlMessages);
   return (
     <RedactedSensitiveText
       value={props.account}
-      ariaLabel="Toggle source control account visibility"
-      revealTooltip="Click to reveal account"
-      hideTooltip="Click to hide account"
+      ariaLabel={t("account.toggle")}
+      revealTooltip={t("account.reveal")}
+      hideTooltip={t("account.hide")}
     />
   );
 }
@@ -141,41 +148,34 @@ function itemSummary({
   auth,
   authAccount,
   authHost,
+  t,
 }: {
   readonly item: VcsDiscoveryItem | SourceControlProviderDiscoveryItem;
   readonly auth: SourceControlProviderAuth | null;
   readonly authAccount: string | null;
   readonly authHost: string | null;
+  readonly t: SourceControlTranslator;
 }) {
   if (isVcsNotReady(item)) {
-    return <span>Support for {item.label} is coming soon.</span>;
+    return <span>{t("discovery.comingSoon", { label: item.label })}</span>;
   }
 
   if (item.status !== "available") {
-    return <span>Not available on this server — {item.installHint}</span>;
+    return <span>{t("discovery.notAvailable", { hint: item.installHint })}</span>;
   }
 
   if (auth) {
     if (auth.status === "authenticated") {
-      return (
-        <>
-          <span>Authenticated</span>
-          {authAccount ? (
-            <>
-              <span aria-hidden>as</span>
-              <RedactedAccount account={authAccount} />
-            </>
-          ) : null}
-          {authHost ? (
-            <>
-              <span aria-hidden>on</span>
-              <code className="rounded bg-muted px-1 py-px text-[11px] text-muted-foreground">
-                {authHost}
-              </code>
-            </>
-          ) : null}
-        </>
-      );
+      const account = authAccount ? <RedactedAccount key="account" account={authAccount} /> : null;
+      const host = authHost ? (
+        <code key="host" className="rounded bg-muted px-1 py-px text-[11px] text-muted-foreground">
+          {authHost}
+        </code>
+      ) : null;
+      if (account && host) return <>{t.rich("discovery.authenticatedAsOn", { account, host })}</>;
+      if (account) return <>{t.rich("discovery.authenticatedAs", { account })}</>;
+      if (host) return <>{t.rich("discovery.authenticatedOn", { host })}</>;
+      return <span>{t("discovery.authenticated")}</span>;
     }
 
     if (!item.executable) {
@@ -185,33 +185,44 @@ function itemSummary({
     if (auth.status === "unauthenticated") {
       return (
         <span>
-          {item.label} is not authenticated on this server. Sign in or configure credentials using
-          the <code className="rounded bg-muted px-1 py-px text-[11px]">{item.executable}</code>{" "}
-          tool on the server host to enable pull request features.
+          {t.rich("discovery.unauthenticated", {
+            label: item.label,
+            executable: (
+              <code key="executable" className="rounded bg-muted px-1 py-px text-[11px]">
+                {item.executable}
+              </code>
+            ),
+          })}
         </span>
       );
     }
     return (
       <span>
-        Could not verify {item.label}. {optionLabel(auth.detail) ?? item.installHint}
+        {t("discovery.unverified", {
+          label: item.label,
+          detail: optionLabel(auth.detail) ?? item.installHint,
+        })}
       </span>
     );
   }
 
-  return <span>Available</span>;
+  return <span>{t("discovery.available")}</span>;
 }
 
 function DiscoveryItemRow({
   item,
+  onRescan,
 }: {
   readonly item: VcsDiscoveryItem | SourceControlProviderDiscoveryItem;
+  readonly onRescan: () => void;
 }) {
+  const t = useTranslation(settingsSourceControlMessages);
   const version = optionLabel(item.version);
   const auth = isProviderDiscoveryItem(item) ? item.auth : null;
   const authAccount = auth ? optionLabel(auth.account) : null;
   const authHost = auth ? optionLabel(auth.host) : null;
 
-  const readiness = discoveryReadiness(item);
+  const readiness = discoveryReadiness(item, t);
 
   return (
     <SettingsRow
@@ -224,7 +235,16 @@ function DiscoveryItemRow({
       }
       description={
         <span className="flex min-w-0 flex-wrap items-center gap-x-1">
-          {itemSummary({ item, auth, authAccount, authHost })}
+          {itemSummary({ item, auth, authAccount, authHost, t })}
+          {isProviderDiscoveryItem(item)
+            ? item.secretReferences?.map((resolution) => (
+                <SecretResolutionNotice
+                  key={resolution.variable}
+                  resolution={resolution}
+                  onResolved={onRescan}
+                />
+              ))
+            : null}
         </span>
       }
       control={
@@ -235,7 +255,7 @@ function DiscoveryItemRow({
           <Badge
             size="sm"
             variant={readiness.variant}
-            aria-label={`${item.label} ${readiness.label}`}
+            aria-label={t("discovery.badgeLabel", { label: item.label, status: readiness.label })}
           >
             {readiness.label}
           </Badge>
@@ -245,18 +265,25 @@ function DiscoveryItemRow({
   );
 }
 
-function discoveryReadiness(item: VcsDiscoveryItem | SourceControlProviderDiscoveryItem): {
+function discoveryReadiness(
+  item: VcsDiscoveryItem | SourceControlProviderDiscoveryItem,
+  t: SourceControlTranslator,
+): {
   readonly label: string;
   readonly variant: "success" | "warning" | "outline";
 } {
-  if (isVcsNotReady(item)) return { label: "Coming soon", variant: "outline" };
-  if (item.status !== "available") return { label: "Not installed", variant: "outline" };
+  if (isVcsNotReady(item)) return { label: t("readiness.comingSoon"), variant: "outline" };
+  if (item.status !== "available") {
+    return { label: t("readiness.notInstalled"), variant: "outline" };
+  }
   if (isProviderDiscoveryItem(item)) {
     if (item.auth.status === "unauthenticated")
-      return { label: "Not signed in", variant: "warning" };
-    if (item.auth.status !== "authenticated") return { label: "Unverified", variant: "outline" };
+      return { label: t("readiness.notSignedIn"), variant: "warning" };
+    if (item.auth.status !== "authenticated") {
+      return { label: t("readiness.unverified"), variant: "outline" };
+    }
   }
-  return { label: "Ready", variant: "success" };
+  return { label: t("readiness.ready"), variant: "success" };
 }
 
 function SourceControlSectionSkeleton({
@@ -311,19 +338,6 @@ function statusBadgeVariant(
   }
 }
 
-function formatConnectionKind(kind: AtlassianConnectionSummary["kind"]): string {
-  switch (kind) {
-    case "oauth_3lo":
-      return "OAuth";
-    case "bitbucket_token":
-      return "Bitbucket token";
-    case "jira_token":
-      return "Jira token";
-    case "env_fallback":
-      return "Environment";
-  }
-}
-
 function AtlassianProductIcon(props: {
   readonly products: AtlassianConnectionSummary["products"];
   readonly className?: string;
@@ -339,9 +353,16 @@ function AtlassianConfiguration({
 }: {
   readonly environmentId: EnvironmentId | null;
 }) {
+  const t = useTranslation(settingsSourceControlMessages);
+  const securityT = useTranslation(settingsSecurityMessages);
+  const secretDescription = t("atlassian.secretDescription", {
+    hint: securityT("secretReference.hint"),
+  });
+  // oxlint-disable-next-line ryco/no-untranslated-text -- product name as the default label
   const [bitbucketLabel, setBitbucketLabel] = useState("Bitbucket");
   const [bitbucketEmail, setBitbucketEmail] = useState("");
   const [bitbucketToken, setBitbucketToken] = useState("");
+  // oxlint-disable-next-line ryco/no-untranslated-text -- product name as the default label
   const [jiraLabel, setJiraLabel] = useState("Jira");
   const [jiraEmail, setJiraEmail] = useState("");
   const [jiraSiteUrl, setJiraSiteUrl] = useState("");
@@ -357,7 +378,7 @@ function AtlassianConfiguration({
 
   const saveTokenMutation = useMutation({
     mutationFn: async () => {
-      if (!client) throw new Error("No server connection is available.");
+      if (!client) throw new Error(t("atlassian.noConnection"));
       return client.atlassian.saveManualBitbucketToken({
         label: bitbucketLabel.trim(),
         email: bitbucketEmail.trim(),
@@ -366,6 +387,7 @@ function AtlassianConfiguration({
       });
     },
     onSuccess: () => {
+      // oxlint-disable-next-line ryco/no-untranslated-text -- product name as the default label
       setBitbucketLabel("Bitbucket");
       setBitbucketEmail("");
       setBitbucketToken("");
@@ -375,8 +397,8 @@ function AtlassianConfiguration({
       toastManager.add(
         stackedThreadToast({
           type: "success",
-          title: "Bitbucket token saved",
-          description: "Ryco can now use this Atlassian connection for Bitbucket workflows.",
+          title: t("atlassian.bitbucketSaved"),
+          description: t("atlassian.bitbucketSavedDescription"),
         }),
       );
     },
@@ -384,8 +406,8 @@ function AtlassianConfiguration({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not save Bitbucket token",
-          description: errorMessage(error, "The token could not be saved."),
+          title: t("atlassian.bitbucketSaveFailed"),
+          description: errorMessage(error, t("atlassian.tokenNotSaved")),
         }),
       );
     },
@@ -393,7 +415,7 @@ function AtlassianConfiguration({
 
   const saveJiraTokenMutation = useMutation({
     mutationFn: async () => {
-      if (!client) throw new Error("No server connection is available.");
+      if (!client) throw new Error(t("atlassian.noConnection"));
       return client.atlassian.saveManualJiraToken({
         label: jiraLabel.trim(),
         email: jiraEmail.trim(),
@@ -403,6 +425,7 @@ function AtlassianConfiguration({
       });
     },
     onSuccess: () => {
+      // oxlint-disable-next-line ryco/no-untranslated-text -- product name as the default label
       setJiraLabel("Jira");
       setJiraEmail("");
       setJiraSiteUrl("");
@@ -412,8 +435,8 @@ function AtlassianConfiguration({
       toastManager.add(
         stackedThreadToast({
           type: "success",
-          title: "Jira token saved",
-          description: "Ryco can now load Jira work items for linked projects.",
+          title: t("atlassian.jiraSaved"),
+          description: t("atlassian.jiraSavedDescription"),
         }),
       );
     },
@@ -421,8 +444,8 @@ function AtlassianConfiguration({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not save Jira token",
-          description: errorMessage(error, "The token could not be saved."),
+          title: t("atlassian.jiraSaveFailed"),
+          description: errorMessage(error, t("atlassian.tokenNotSaved")),
         }),
       );
     },
@@ -430,7 +453,7 @@ function AtlassianConfiguration({
 
   const disconnectMutation = useMutation({
     mutationFn: async (item: AtlassianConnectionSummary) => {
-      if (!client) throw new Error("No server connection is available.");
+      if (!client) throw new Error(t("atlassian.noConnection"));
       return client.atlassian.disconnect({ connectionId: item.connectionId });
     },
     onSuccess: () => {
@@ -441,8 +464,8 @@ function AtlassianConfiguration({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not delete Atlassian connection",
-          description: errorMessage(error, "The connection was not changed."),
+          title: t("atlassian.deleteFailed"),
+          description: errorMessage(error, t("atlassian.notChanged")),
         }),
       );
     },
@@ -482,8 +505,9 @@ function AtlassianConfiguration({
 
   return (
     <SettingsSection
+      // oxlint-disable-next-line ryco/no-untranslated-text -- product name
       title="Atlassian"
-      description="Bitbucket and Jira connections for pull requests, diffs, and work-item links. Tokens stay in this device's secret store."
+      description={t("atlassian.description")}
       headerAction={
         <>
           <Button
@@ -493,7 +517,7 @@ function AtlassianConfiguration({
             onClick={() => setAdding((current) => (current === "bitbucket" ? null : "bitbucket"))}
           >
             <BitbucketIcon className="size-3.5" aria-hidden />
-            Add Bitbucket
+            {t("atlassian.addBitbucket")}
           </Button>
           <Button
             size="xs"
@@ -502,7 +526,7 @@ function AtlassianConfiguration({
             onClick={() => setAdding((current) => (current === "jira" ? null : "jira"))}
           >
             <AtlassianJiraIcon className="size-3.5" aria-hidden />
-            Add Jira
+            {t("atlassian.addJira")}
           </Button>
         </>
       }
@@ -510,17 +534,18 @@ function AtlassianConfiguration({
       {adding === "bitbucket" ? (
         <SettingsBlock className="settings-subsections-enter bg-muted/30">
           <form className="grid gap-3 sm:grid-cols-2" onSubmit={handleSubmit}>
-            <SettingsField label="Label" htmlFor="bitbucket-token-label">
+            <SettingsField label={t("atlassian.label")} htmlFor="bitbucket-token-label">
               <Input
                 id="bitbucket-token-label"
                 size="sm"
                 value={bitbucketLabel}
                 autoComplete="organization"
                 onChange={(event) => setBitbucketLabel(event.currentTarget.value)}
+                // oxlint-disable-next-line ryco/no-untranslated-text -- product name
                 placeholder="Bitbucket"
               />
             </SettingsField>
-            <SettingsField label="Email" htmlFor="bitbucket-token-email">
+            <SettingsField label={t("atlassian.email")} htmlFor="bitbucket-token-email">
               <Input
                 id="bitbucket-token-email"
                 size="sm"
@@ -528,14 +553,14 @@ function AtlassianConfiguration({
                 value={bitbucketEmail}
                 autoComplete="username"
                 onChange={(event) => setBitbucketEmail(event.currentTarget.value)}
-                placeholder="you@example.com"
+                placeholder={t("atlassian.emailPlaceholder")}
               />
             </SettingsField>
             <SettingsField
-              label="App password"
+              label={t("atlassian.appPassword")}
               htmlFor="bitbucket-token-secret"
               className="sm:col-span-2"
-              description={`Stored in this device's server secret store, never in the browser. ${SECRET_REFERENCE_HINT}`}
+              description={secretDescription}
             >
               <Input
                 id="bitbucket-token-secret"
@@ -544,17 +569,17 @@ function AtlassianConfiguration({
                 value={bitbucketToken}
                 autoComplete="current-password"
                 onChange={(event) => setBitbucketToken(event.currentTarget.value)}
-                placeholder="Bitbucket app password or op://vault/item/field"
+                placeholder={t("atlassian.appPasswordPlaceholder")}
               />
               <SecretReferenceStatus value={bitbucketToken} />
             </SettingsField>
             <div className="flex justify-end gap-2 sm:col-span-2">
               <Button type="button" size="sm" variant="ghost" onClick={() => setAdding(null)}>
-                Cancel
+                {t("atlassian.cancel")}
               </Button>
               <Button type="submit" size="sm" disabled={!canSubmit}>
                 {saveTokenMutation.isPending ? <Spinner className="size-3" /> : null}
-                Save token
+                {t("atlassian.saveToken")}
               </Button>
             </div>
           </form>
@@ -564,17 +589,18 @@ function AtlassianConfiguration({
       {adding === "jira" ? (
         <SettingsBlock className="settings-subsections-enter bg-muted/30">
           <form className="grid gap-3 sm:grid-cols-2" onSubmit={handleJiraSubmit}>
-            <SettingsField label="Label" htmlFor="jira-token-label">
+            <SettingsField label={t("atlassian.label")} htmlFor="jira-token-label">
               <Input
                 id="jira-token-label"
                 size="sm"
                 value={jiraLabel}
                 autoComplete="organization"
                 onChange={(event) => setJiraLabel(event.currentTarget.value)}
+                // oxlint-disable-next-line ryco/no-untranslated-text -- product name
                 placeholder="Jira"
               />
             </SettingsField>
-            <SettingsField label="Email" htmlFor="jira-token-email">
+            <SettingsField label={t("atlassian.email")} htmlFor="jira-token-email">
               <Input
                 id="jira-token-email"
                 size="sm"
@@ -582,10 +608,14 @@ function AtlassianConfiguration({
                 value={jiraEmail}
                 autoComplete="username"
                 onChange={(event) => setJiraEmail(event.currentTarget.value)}
-                placeholder="you@example.com"
+                placeholder={t("atlassian.emailPlaceholder")}
               />
             </SettingsField>
-            <SettingsField label="Site URL" htmlFor="jira-site-url" className="sm:col-span-2">
+            <SettingsField
+              label={t("atlassian.siteUrl")}
+              htmlFor="jira-site-url"
+              className="sm:col-span-2"
+            >
               <Input
                 id="jira-site-url"
                 size="sm"
@@ -593,14 +623,14 @@ function AtlassianConfiguration({
                 inputMode="url"
                 autoComplete="url"
                 onChange={(event) => setJiraSiteUrl(event.currentTarget.value)}
-                placeholder="https://your-team.atlassian.net"
+                placeholder={t("atlassian.siteUrlPlaceholder")}
               />
             </SettingsField>
             <SettingsField
-              label="API token"
+              label={t("atlassian.apiToken")}
               htmlFor="jira-token-secret"
               className="sm:col-span-2"
-              description={`Stored in this device's server secret store, never in the browser. ${SECRET_REFERENCE_HINT}`}
+              description={secretDescription}
             >
               <Input
                 id="jira-token-secret"
@@ -609,17 +639,17 @@ function AtlassianConfiguration({
                 value={jiraToken}
                 autoComplete="current-password"
                 onChange={(event) => setJiraToken(event.currentTarget.value)}
-                placeholder="Jira API token or op://vault/item/field"
+                placeholder={t("atlassian.apiTokenPlaceholder")}
               />
               <SecretReferenceStatus value={jiraToken} />
             </SettingsField>
             <div className="flex justify-end gap-2 sm:col-span-2">
               <Button type="button" size="sm" variant="ghost" onClick={() => setAdding(null)}>
-                Cancel
+                {t("atlassian.cancel")}
               </Button>
               <Button type="submit" size="sm" disabled={!canSubmitJira}>
                 {saveJiraTokenMutation.isPending ? <Spinner className="size-3" /> : null}
-                Save token
+                {t("atlassian.saveToken")}
               </Button>
             </div>
           </form>
@@ -629,13 +659,13 @@ function AtlassianConfiguration({
       {connectionsPending ? (
         <SettingsBlock className="flex items-center gap-2 text-xs text-muted-foreground">
           <Spinner className="size-3.5" />
-          Loading Atlassian connections
+          {t("atlassian.loading")}
         </SettingsBlock>
       ) : items.length === 0 ? (
         <SettingsEmpty
           icon={<KeyRoundIcon />}
-          title="No Atlassian connections"
-          description="Add a Bitbucket or Jira token to enable repository pull requests, diffs, and work-item links."
+          title={t("atlassian.emptyTitle")}
+          description={t("atlassian.emptyDescription")}
           className="py-8"
         />
       ) : (
@@ -649,11 +679,11 @@ function AtlassianConfiguration({
                   className="size-4 shrink-0 text-foreground/80"
                 />
                 <span className="truncate">{item.label}</span>
-                <Badge variant={statusBadgeVariant(item.status)} size="sm" className="capitalize">
-                  {item.status.replaceAll("_", " ")}
+                <Badge variant={statusBadgeVariant(item.status)} size="sm">
+                  {t(`atlassian.status.${item.status}`)}
                 </Badge>
                 <Badge variant="outline" size="sm">
-                  {formatConnectionKind(item.kind)}
+                  {t(`atlassian.kind.${item.kind}`)}
                 </Badge>
               </span>
             }
@@ -662,7 +692,7 @@ function AtlassianConfiguration({
                 {item.accountEmail ? (
                   <RedactedAccount account={item.accountEmail} />
                 ) : (
-                  <span>No account email saved</span>
+                  <span>{t("atlassian.noEmail")}</span>
                 )}
                 <span aria-hidden>·</span>
                 <span>{item.capabilities.join(" · ")}</span>
@@ -674,7 +704,7 @@ function AtlassianConfiguration({
                 size="icon-xs"
                 variant="ghost"
                 className="text-muted-foreground hover:text-destructive-foreground"
-                aria-label={`Delete ${item.label}`}
+                aria-label={t("atlassian.delete", { label: item.label })}
                 disabled={disconnectMutation.isPending || item.readonly}
                 onClick={() => disconnectMutation.mutate(item)}
               >
@@ -710,6 +740,7 @@ export function NodeSourceControlSettingsPanel({
   /** The settings page shows writing first, under Git & pull requests › Writing. */
   readonly includeWriting?: boolean;
 } = {}) {
+  const t = useTranslation(settingsSourceControlMessages);
   const scope = useSettingsEditingScope();
   const settingsTarget = useSettingsTarget();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -731,21 +762,24 @@ export function NodeSourceControlSettingsPanel({
             className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground"
             onClick={handleScan}
             disabled={discovery.isPending}
-            aria-label="Rescan server environment"
+            aria-label={t("discovery.rescanLabel")}
           >
             <RefreshCwIcon className={cn("size-3", discovery.isPending && "animate-spin")} />
           </Button>
         }
       />
-      <TooltipPopup side="top">Rescan Git and hosting integrations</TooltipPopup>
+      <TooltipPopup side="top">{t("discovery.rescanTooltip")}</TooltipPopup>
     </Tooltip>
   );
 
   if (isInitialScanPending) {
     return (
       <SettingsPageContainer>
-        <SourceControlSectionSkeleton title="Version control" headerAction={scanButton} />
-        <SourceControlSectionSkeleton title="Hosting accounts" />
+        <SourceControlSectionSkeleton
+          title={t("discovery.versionControl")}
+          headerAction={scanButton}
+        />
+        <SourceControlSectionSkeleton title={t("discovery.hostingAccounts")} />
         {/* Node settings, not discovery results: never wait for the scan. */}
         {includeWriting ? <GitWritingSettingsSection /> : null}
       </SettingsPageContainer>
@@ -760,15 +794,15 @@ export function NodeSourceControlSettingsPanel({
     <SettingsPageContainer>
       {scope === "all" && <SourceControlPreferences />}
       {hasDiscoveryItems ? null : (
-        <SettingsSection title="Hosting accounts">
+        <SettingsSection title={t("discovery.hostingAccounts")}>
           <SettingsEmpty
             icon={<GitIcon className="size-4" />}
-            title="Nothing detected yet"
-            description="Install Git on the server, add optional hosting integrations or credentials your workspace needs, then rescan."
+            title={t("discovery.nothingTitle")}
+            description={t("discovery.nothingDescription")}
             action={
               <Button type="button" size="xs" onClick={handleScan} disabled={discovery.isPending}>
                 <RefreshCwIcon className={cn("size-3", discovery.isPending && "animate-spin")} />
-                Scan
+                {t("discovery.scan")}
               </Button>
             }
           />
@@ -776,27 +810,26 @@ export function NodeSourceControlSettingsPanel({
       )}
 
       {hasVcsItems ? (
-        <SettingsSection title="Version control" headerAction={scanButton}>
+        <SettingsSection title={t("discovery.versionControl")} headerAction={scanButton}>
           {result.versionControlSystems.map((item) => (
-            <DiscoveryItemRow key={`vcs:${item.kind}`} item={item} />
+            <DiscoveryItemRow key={`vcs:${item.kind}`} item={item} onRescan={handleScan} />
           ))}
         </SettingsSection>
       ) : null}
 
       {hasDiscoveryItems ? (
         <SettingsSection
-          title="Hosting accounts"
-          description="Command-line tools on this device that power pull requests and reviews."
+          title={t("discovery.hostingAccounts")}
+          description={t("discovery.hostingAccountsDescription")}
           headerAction={hasVcsItems ? null : scanButton}
         >
           {hasProviderItems ? (
             result.sourceControlProviders.map((item) => (
-              <DiscoveryItemRow key={`provider:${item.kind}`} item={item} />
+              <DiscoveryItemRow key={`provider:${item.kind}`} item={item} onRescan={handleScan} />
             ))
           ) : (
             <SettingsBlock className="text-xs leading-relaxed text-muted-foreground">
-              {discovery.error ??
-                "No source control providers were detected on the server. Install a CLI like git, gh, glab, or az on the server host, then rescan."}
+              {discovery.error ?? t("discovery.noProviders")}
             </SettingsBlock>
           )}
         </SettingsSection>

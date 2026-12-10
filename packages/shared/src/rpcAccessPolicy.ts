@@ -56,6 +56,7 @@ export const RPC_ACCESS_POLICY = {
   [GUEST_SHARE_WS_METHODS.create]: "owner",
   [GUEST_SHARE_WS_METHODS.subscribe]: "owner",
   [GUEST_SHARE_WS_METHODS.revoke]: "owner",
+  [GUEST_SHARE_WS_METHODS.revokeAll]: "owner",
   [GUEST_SHARE_WS_METHODS.removeGuest]: "owner",
   [GUEST_SHARE_WS_METHODS.decideMessage]: "owner",
   [NODE_BROWSER_WS_METHODS.read]: "operator",
@@ -362,6 +363,10 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.issuesGet]: "operator",
   [WS_METHODS.issuesList]: "operator",
   [WS_METHODS.linearGetConnection]: "owner",
+  // An app's call runs a tool of the thread's MCP server as the thread's agent could, under the
+  // thread's access mode; approvals it raises are answered like the agent's (operator).
+  [WS_METHODS.mcpAppCall]: "operator",
+  [WS_METHODS.mcpAppCancel]: "operator",
   [WS_METHODS.linearRemoveApiKey]: "owner",
   [WS_METHODS.linearSaveApiKey]: "owner",
   [WS_METHODS.workItemsAddComment]: "operator",
@@ -425,6 +430,7 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [GUEST_SHARE_WS_METHODS.create]: "mutation",
   [GUEST_SHARE_WS_METHODS.subscribe]: "read",
   [GUEST_SHARE_WS_METHODS.revoke]: "mutation",
+  [GUEST_SHARE_WS_METHODS.revokeAll]: "mutation",
   [GUEST_SHARE_WS_METHODS.removeGuest]: "mutation",
   [GUEST_SHARE_WS_METHODS.decideMessage]: "mutation",
   [NODE_BROWSER_WS_METHODS.read]: "read",
@@ -721,6 +727,9 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.issuesGet]: "read",
   [WS_METHODS.issuesList]: "read",
   [WS_METHODS.linearGetConnection]: "read",
+  // At most one run per client-chosen call id; a retry joins or answers the first.
+  [WS_METHODS.mcpAppCall]: "receipted",
+  [WS_METHODS.mcpAppCancel]: "receipted",
   [WS_METHODS.linearRemoveApiKey]: "mutation",
   [WS_METHODS.linearSaveApiKey]: "mutation",
   [WS_METHODS.workItemsAddComment]: "mutation",

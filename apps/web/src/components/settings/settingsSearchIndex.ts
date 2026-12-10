@@ -1,4 +1,7 @@
 import type { EnvironmentId } from "@ryco/contracts";
+import { sourceTranslator, type Translator } from "@ryco/client-runtime/i18n";
+import type { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
+import { settingsSearchMessages } from "@ryco/client-runtime/i18n/messages/settingsSearch";
 
 import { isElectron, isHostedHubMode } from "../../env";
 import type { EnvironmentSettingsTargetState } from "../../hooks/useEnvironmentSettingsTarget";
@@ -39,12 +42,40 @@ export interface SettingsSearchEntry {
   readonly part?: SettingsDevicePartId;
   readonly localOnboardingOnly?: boolean;
   readonly desktopCapability?: SettingsDesktopCapability;
+  /** In the language showing; a row's own title, so revealing it by text finds it. */
   readonly title: string;
   readonly description: string;
   /** Extra match terms not present in title/description. */
   readonly keywords?: string;
+  /**
+   * Everything a query matches: the English text and, in another language, its own as well,
+   * so a search in either language finds the row. Defaults to title, description and keywords.
+   */
+  readonly matchText?: string;
+  /** The English title, when `title` is another language's. */
+  readonly sourceTitle?: string;
   /** Optional in-panel target revealed after selecting this result. */
   readonly targetId?: string;
+}
+
+export type SettingsSearchTranslator = Translator<typeof settingsSearchMessages.source>;
+
+/** An index row's copy is `settingsSearch` `<id>.title`, `<id>.description` and `<id>.keywords`. */
+type TitledId<Key> = Key extends `${infer Id}.title` ? Id : never;
+type SettingsSearchEntryId = TitledId<keyof typeof settingsSearchMessages.source>;
+
+type SettingsSearchSpec = Omit<
+  SettingsSearchEntry,
+  "title" | "description" | "keywords" | "matchText"
+> & { readonly id: SettingsSearchEntryId };
+
+/** Both languages' text, once each, as `matchText`. */
+export function bilingualMatchText(
+  shown: ReadonlyArray<string | undefined>,
+  english: ReadonlyArray<string | undefined>,
+): string {
+  const same = shown.every((text, index) => text === english[index]);
+  return (same ? shown : [...shown, ...english]).filter(Boolean).join(" ");
 }
 
 /**
@@ -54,755 +85,592 @@ export interface SettingsSearchEntry {
  * row is added, moved or renamed, change it here; `settingsHomes.test.ts`
  * fails an entry whose section does not keep rows stored where it says.
  */
-export const SETTINGS_SEARCH_INDEX: ReadonlyArray<SettingsSearchEntry> = [
+const SETTINGS_SEARCH_SPECS: ReadonlyArray<SettingsSearchSpec> = [
   {
+    id: "project-defaults",
     section: "projects",
     storage: "device",
-    title: "Project defaults",
-    description:
-      "Inherited initial model, effort, thread location, branch prefix, and worktree setup.",
-    keywords: "inherit override reset scope project model effort setup",
   },
   {
+    id: "welcome-tour",
     section: "about",
     storage: "app",
-    title: "Welcome tour",
-    description: "Replay provider setup, add a project, and learn the essentials.",
-    keywords: "onboarding first run getting started setup",
     localOnboardingOnly: true,
   },
   {
+    id: "diff-style",
     section: "source-control",
     storage: "app",
-    title: "Diff style",
-    description: "Preview unified and split layouts for code changes.",
-    keywords: "diff design side by side stacked layout",
   },
   {
+    id: "computer-use",
     section: "device",
     storage: "desktop",
     part: "computer-use",
-    title: "Computer Use",
-    description: "Turn on, Mac permissions and apps agents may always use.",
-    keywords:
-      "turn on accessibility screen recording input monitoring escape always allow apps approval",
     desktopCapability: "computerUse",
   },
   {
+    id: "browser-use",
     section: "device",
     storage: "desktop",
     part: "computer-use",
-    title: "Browser Use",
-    description: "Pair browsers and manage agent access to local tabs.",
-    keywords: "chrome brave edge browser extension",
     desktopCapability: "computerUse",
   },
   {
+    id: "quit-shortcut",
     section: "keybindings",
     storage: "app",
-    title: "Quit shortcut",
-    description: "Prevent accidental quits: press twice, hold, or quit immediately.",
-    keywords: "ctrl cmd q exit desktop",
     desktopCapability: "quitShortcut",
   },
   {
+    id: "terminal-command",
     section: "projects",
     storage: "app",
-    title: "Terminal command",
-    description: "Install the ryco command to use this app's node from any terminal.",
-    keywords: "cli command line shell path install ryco nightly",
     desktopCapability: "cliCommand",
   },
   {
+    id: "window-capture",
     section: "chat",
     storage: "app",
-    title: "Window capture",
-    description: "Capture shortcut and Mac permissions for attaching app windows to the composer.",
-    keywords: "screenshot snapshot appsnap screen recording input monitoring option keys hotkey",
     desktopCapability: "windowCapture",
   },
   {
+    id: "device-name",
     section: "device",
     storage: "device",
     part: "overview",
-    title: "Device name",
-    description: "Rename the selected device for everyone who can access it.",
-    keywords: "machine hostname node name rename icon",
     targetId: "Device",
   },
   {
+    id: "device-permissions",
     section: "device",
     storage: "device",
     part: "computer-use",
-    title: "Device permissions",
-    description:
-      "Manage permissions on the selected device or learn where local approval is required.",
-    keywords: "computer use accessibility screen recording capture device local remote",
   },
   {
+    id: "computer-use-device",
     section: "device",
     storage: "desktop",
     part: "computer-use",
     desktopCapability: "computerUse",
-    title: "Computer use",
     targetId: "Computer Use",
-    description: "Control local apps and browsers, manage permissions, and pair a browser.",
-    keywords:
-      "accessibility screen recording capture cursor chrome brave edge app access foreground automation",
   },
   {
+    id: "auto-settle-inactive-tasks",
     section: "inbox",
     storage: "device",
-    title: "Auto-settle inactive tasks",
-    description: "Move inactive tasks to Settled after their last message or turn.",
-    keywords: "housekeeping settled archive inactive threads days",
   },
   {
+    id: "time-format",
     section: "appearance",
     storage: "app",
-    title: "Time format",
     targetId: "settings-time-format",
-    description: "System default, 12-hour or 24-hour clock.",
-    keywords: "clock hours",
   },
   {
+    id: "language",
     section: "appearance",
     storage: "app",
-    title: "Language",
     targetId: "settings-language",
-    description: "The language of Ryco's interface: the system's, or one Ryco ships.",
-    keywords: "locale translation sprache idioma langue english deutsch german system",
   },
   {
+    id: "default-editor",
     section: "projects",
     storage: "app",
-    title: "Default editor",
-    description: "Pin which editor opens directories and files.",
-    keywords: "vscode cursor open in",
   },
   {
+    id: "diff-line-wrapping",
     section: "source-control",
     storage: "app",
-    title: "Diff line wrapping",
-    description: "Default wrap state when the diff panel opens.",
-    keywords: "word wrap",
   },
   {
+    id: "hide-whitespace-changes",
     section: "source-control",
     storage: "app",
-    title: "Hide whitespace changes",
-    description: "Whether the diff panel ignores whitespace-only edits.",
-    keywords: "diff",
   },
   {
+    id: "remote-git-status",
     section: "source-control",
     storage: "app",
-    title: "Remote Git status",
-    description: "Refresh remote branch and pull request metadata.",
-    keywords: "git polling refresh remote",
   },
   {
+    id: "pr-workflow-updates",
     section: "source-control",
     storage: "app",
-    title: "PR & workflow updates",
-    description: "Choose automatic, reduced, or manual pull request and workflow refreshes.",
-    keywords: "github actions checks ci polling refresh",
   },
   {
+    id: "pull-request-links-in-chat",
     section: "source-control",
     storage: "app",
-    title: "Pull request links in chat",
-    description: "Open pull request links on the Pull requests page or in the browser.",
-    keywords: "pr link url open browser github gitlab merge request",
   },
   {
+    id: "response-streaming",
     section: "chat",
     storage: "device",
-    title: "Response streaming",
-    description:
-      "Show replies a paragraph at a time, a whole message at a time, or token by token.",
-    keywords:
-      "stream streaming paragraph token turn whole message buffered output assistant legacy",
     targetId: "shared-setting-responseStreamingMode",
   },
   {
+    id: "suggest-next-prompt",
     section: "chat",
     storage: "device",
-    title: "Suggest next prompt",
-    description:
-      "Show the predicted next message in the empty composer after a turn; Tab fills it in.",
-    keywords:
-      "tab autocomplete completion suggestion predict next message prompt ghost text claude codex",
     targetId: "shared-setting-promptSuggestions",
   },
   {
+    id: "generated-title-length",
     section: "chat",
     storage: "device",
-    title: "Generated title length",
-    description: "The most words a generated thread title may have, from 3 to 8.",
-    keywords: "thread chat title name naming auto generated rename short long words limit",
     targetId: "shared-setting-threadTitleMaxWords",
   },
   {
+    id: "provider-update-checks",
     section: "updates",
     storage: "device",
-    title: "Provider update checks",
-    description: "Check installed provider CLIs for newer versions.",
-    keywords: "upgrade cli",
   },
   {
+    id: "use-simulators",
     section: "device",
     storage: "device",
     part: "simulators",
-    title: "Use simulators",
-    description: "Run iOS Simulators and Android Emulators from Ryco.",
-    keywords: "devices ios simulator android emulator xcode phone app preview",
   },
   {
+    id: "agents-can-use-simulators",
     section: "device",
     storage: "device",
     part: "simulators",
-    title: "Agents can use simulators",
-    description: "Give agents the device tools to read and drive simulators.",
-    keywords: "devices ios simulator android emulator agent tools mcp tap screenshot",
   },
   {
+    id: "device-hosts-over-ssh",
     section: "device",
     storage: "device",
     part: "simulators",
-    title: "Device hosts over SSH",
-    description: "Drive the simulators of other Macs over SSH, with Test connection.",
-    keywords: "devices ssh remote mac simulator host test connection ryco version",
   },
   {
+    id: "lower-agent-cpu-priority",
     section: "device",
     storage: "device",
     part: "power",
-    title: "Lower agent CPU priority",
-    description: "Run agents and their tests and builds at a lower CPU priority.",
-    keywords: "nice cpu priority responsive load performance below normal agent processes",
   },
   {
+    id: "new-threads",
     section: "projects",
     storage: "device",
-    title: "New threads",
-    description: "Default workspace mode for newly created drafts.",
-    keywords: "local worktree draft",
   },
   {
+    id: "worktree-branch-prefix",
     section: "projects",
     storage: "device",
-    title: "Worktree branch prefix",
-    description: "Default prefix for generated worktree branches on this device.",
-    keywords: "git namespace branch naming ryco",
   },
   {
+    id: "worktree-root",
     section: "projects",
     storage: "device",
-    title: "Worktree root",
-    description:
-      "Environment worktree directory and project overrides. Existing checkouts keep their paths.",
-    keywords: "folder path location inherit reset",
   },
   {
+    id: "worktree-submodules",
     section: "projects",
     storage: "device",
-    title: "Worktree submodules",
-    description:
-      "Initialization for new worktrees, with project overrides and repository configuration.",
-    keywords: "git recursive top-level none initialize inherit",
   },
   {
+    id: "add-project-starts-in",
     section: "projects",
     storage: "device",
-    title: "Add project starts in",
-    description: "Starting directory for the Add Project browser.",
-    keywords: "folder path",
   },
   {
+    id: "archive-confirmation",
     section: "inbox",
     storage: "app",
-    title: "Archive confirmation",
-    description: "Ask before archiving a thread.",
-    keywords: "confirm",
   },
   {
+    id: "delete-confirmation",
     section: "inbox",
     storage: "app",
-    title: "Delete confirmation",
-    description: "Ask before deleting a thread.",
-    keywords: "confirm remove",
   },
   {
+    id: "unpin-confirmation",
     section: "inbox",
     storage: "app",
-    title: "Unpin confirmation",
-    description: "Ask before removing a thread from pinned threads.",
-    keywords: "confirm pin unpin favorite",
   },
   {
+    id: "thread-alerts",
     section: "notifications",
     storage: "app",
-    title: "Thread alerts",
     targetId: "settings-thread-alerts",
-    description: "Notifications or a sound when a thread finishes, fails, or needs you.",
-    keywords: "notifications sound badge alerts toast chime approval",
   },
   {
+    id: "in-app-alerts",
     section: "notifications",
     storage: "app",
-    title: "In-app alerts",
     targetId: "settings-in-app-alerts",
-    description: "A toast with Open thread when another thread finishes or needs you.",
-    keywords: "notifications sound badge alerts toast",
   },
   {
+    id: "update-track",
     section: "updates",
     storage: "app",
-    title: "Update track",
-    description: "Which release channel the app follows.",
-    keywords: "beta stable release channel",
   },
   {
+    id: "interface-font",
     section: "appearance",
     storage: "app",
-    title: "Interface font",
     targetId: "settings-interface-font",
-    description: "Normal app text, navigation, dialogs, and controls.",
-    keywords: "typeface dm sans inter geist",
   },
   {
+    id: "code-font",
     section: "appearance",
     storage: "app",
-    title: "Code font",
     targetId: "settings-code-font",
-    description: "Code blocks, diffs, file paths, and terminal surfaces.",
-    keywords: "monospace jetbrains fira",
   },
   {
+    id: "text-size",
     section: "appearance",
     storage: "app",
-    title: "Text size",
     targetId: "settings-text-size",
-    description: "Scale the interface independently from the theme.",
-    keywords: "zoom font size compact",
   },
   {
+    id: "contrast",
     section: "appearance",
     storage: "app",
-    title: "Contrast",
     targetId: "settings-contrast",
-    description: "Make text and borders stronger, or softer, than the theme draws them.",
-    keywords: "accessibility readability legibility high contrast",
   },
   {
+    id: "chat-background",
     section: "appearance",
     storage: "app",
-    title: "Chat background",
     targetId: "settings-chat-background",
-    description: "An animated field behind new, empty chats.",
-    keywords: "animation animated flow field halftone dots vortex empty new chat wallpaper motion",
   },
   {
+    id: "primary-color",
     section: "appearance",
     storage: "app",
-    title: "Primary color",
     targetId: "settings-primary-color",
-    description: "Accent color for links, focus rings, and actions.",
-    keywords: "accent custom violet amber",
   },
   {
+    id: "translucent-window",
     section: "appearance",
     storage: "app",
-    title: "Translucent window",
     desktopCapability: "windowTranslucencySupported",
-    description: "Let the desktop show through the app window, blurred.",
-    keywords: "vibrancy glass transparency translucent see-through wallpaper blur opacity macos",
   },
   {
+    id: "app-icon",
     section: "appearance",
     storage: "app",
-    title: "App icon",
     desktopCapability: "appIcon",
-    description: "Light, Dark, Ember or Ignition icon in the Dock or taskbar.",
-    keywords: "dock taskbar logo icon black white orange alternate",
   },
   {
+    id: "theme-palette",
     section: "appearance",
     storage: "app",
-    title: "Theme palette",
     targetId: "settings-theme-palette",
-    description: "Built-in and custom color themes; import and export.",
-    keywords: "dark midnight graphite nord dracula catppuccin",
   },
   {
+    id: "send-shortcut",
     section: "keybindings",
     storage: "app",
-    title: "Send shortcut",
-    description: "Send with Enter, or with Mod+Enter for multiline prompts or always.",
-    keywords: "enter return cmd command ctrl multiline new line submit composer",
   },
   {
+    id: "messages-sent-while-a-turn-runs",
     section: "chat",
     storage: "app",
-    title: "Messages sent while a turn runs",
-    description:
-      "Queue follow-ups or steer them into the running turn, or do the opposite for one message.",
-    keywords: "steer queue follow-up enter mod",
   },
   {
+    id: "review-large-claude-resumes",
     section: "chat",
     storage: "app",
-    title: "Review large Claude resumes",
-    description: "Ask before a send resumes a large Claude conversation that sat idle.",
-    keywords: "claude cache prompt compact compaction resume idle tokens cost don't ask again",
   },
   {
+    id: "auto-collapse-wide-composer-labels",
     section: "chat",
     storage: "app",
-    title: "Auto-collapse wide composer labels",
-    description: "Show long composer mode labels only on hover or focus.",
-    keywords: "chips",
   },
   {
+    id: "always-use-build-mode",
     section: "chat",
     storage: "app",
-    title: "Always use Build mode",
-    description: "Hide the mode selector and send every turn in Build mode.",
-    keywords: "composer",
   },
   {
+    id: "chat-width",
     section: "appearance",
     storage: "app",
-    title: "Chat width",
     targetId: "settings-chat-width",
-    description: "How wide messages and the composer grow on large screens.",
-    keywords: "comfortable wide full width column layout timeline monitor",
   },
   {
+    id: "open-chat-tabs",
     section: "chat",
     storage: "app",
-    title: "Open chat tabs",
-    description: "Keep the chats you open as tabs in the chat header, like a browser.",
-    keywords: "tabs tab strip header browser open chats threads",
   },
   {
+    id: "float-devices-agents-open",
     section: "chat",
     storage: "app",
-    title: "Float devices agents open",
-    description:
-      "Show a simulator an agent starts or opens in a small window over the chat. Off opens it as a tab in the workspace panel.",
-    keywords: "simulator emulator device floating mini player picture in picture agent auto show",
   },
   {
+    id: "color-mode",
     section: "appearance",
     storage: "app",
-    title: "Color mode",
     targetId: "settings-color-mode",
-    description: "Light, dark, or follow the system preference.",
-    keywords: "color mode dark light",
   },
   {
+    id: "writing-style",
     section: "source-control",
     storage: "device",
-    title: "Writing style",
-    description:
-      "Write commit messages and pull requests like the repository or as Conventional Commits.",
-    keywords: "git commit message pr title conventional commits repository style writing",
   },
   {
+    id: "commit-message-instructions",
     section: "source-control",
     storage: "device",
-    title: "Commit message instructions",
-    description: "Guide the style of generated commit messages.",
-    keywords: "git writing prompt text generation conventional commits custom",
   },
   {
+    id: "pull-request-instructions",
     section: "source-control",
     storage: "device",
-    title: "Pull request instructions",
-    description: "Guide generated pull request titles and descriptions.",
-    keywords: "git writing prompt text generation pr body description before after custom",
   },
   {
+    id: "pull-request-templates",
     section: "source-control",
     storage: "device",
-    title: "Pull request templates",
-    description: "Fill pull request descriptions from the repository's template.",
-    keywords: "pr template description github gitlab merge request",
   },
   {
+    id: "provider-instances",
     section: "providers",
     storage: "device",
-    title: "Provider instances",
-    description: "Configure Codex, Claude, Copilot, OpenCode, and Cursor.",
-    keywords: "api model driver accent",
   },
   {
+    id: "where-each-provider-runs",
     section: "providers",
     storage: "device",
-    title: "Where each provider runs",
-    description: "Every provider on every device. Add one to a device from its column.",
-    keywords: "providers devices table add edit ready sign in",
   },
   {
+    id: "private-agent-control",
     section: "agent-control",
     storage: "device",
-    title: "Private Agent Control",
     targetId: "Agent Control",
-    description: "Pair local Codex or Claude MCP clients with scoped, revocable access.",
-    keywords: "model context protocol tools pairing codex claude approval agent control",
   },
   {
+    id: "mcp-servers",
     section: "plugins",
     storage: "device",
-    title: "MCP Servers",
-    description: "Manage Codex, Claude, and other provider-native MCP servers.",
-    keywords: "model context protocol tools add server oauth profiles providers",
   },
   {
+    id: "ryco-servers-and-skills",
     section: "plugins",
     storage: "device",
-    title: "Ryco servers and skills",
-    description: "MCP servers Ryco adds to every thread, and skills hidden from agents.",
-    keywords: "mcp model context protocol tools server skills hide disable thread project",
   },
   {
+    id: "keyboard-shortcuts",
     section: "keybindings",
     storage: "app",
-    title: "Keyboard shortcuts",
-    description: "Customize app shortcuts locally or import legacy node bindings.",
-    keywords: "shortcuts hotkeys keyboard",
   },
   {
+    id: "version-control",
     section: "source-control",
     storage: "device",
-    title: "Version Control",
-    description: "Git behavior and defaults.",
-    keywords: "git commit",
   },
   {
+    id: "hosting-accounts",
     section: "source-control",
     storage: "device",
-    title: "Hosting accounts",
-    description: "GitHub and other source control provider connections.",
-    keywords: "github pr pull request",
   },
   {
+    id: "network-access",
     section: "device",
     storage: "this-computer",
     part: "access",
-    title: "Network access",
-    description: "Expose the local backend on your network.",
-    keywords: "lan host remote",
   },
   {
+    id: "pairing-link",
     section: "device",
     storage: "this-computer",
     part: "access",
-    title: "Pairing link",
-    description: "Scan to open this backend on another device.",
-    keywords: "qr code phone mobile",
     // PAIRING_LINK_TARGET_ID: no heading reads "Pairing link", so it jumps to the Network access row.
     targetId: "pairing-link",
   },
   {
+    id: "tailscale-https",
     section: "device",
     storage: "this-computer",
     part: "access",
-    title: "Tailscale HTTPS",
-    description: "Serve over your tailnet with HTTPS.",
-    keywords: "vpn remote",
   },
   {
+    id: "keep-this-computer-awake",
     section: "device",
     storage: "this-computer",
     part: "power",
-    title: "Keep this computer awake",
     desktopCapability: "setKeepAwakeMode",
-    description:
-      "Stop idle sleep while other devices reach this computer or agents work, on AC power.",
-    keywords: "sleep caffeinate power battery plugged in awake agents",
     // DESKTOP_KEEP_AWAKE_ROW_ID: the row's title names the device, so it cannot be the target.
     targetId: "desktop-keep-awake",
   },
   {
+    id: "authorized-clients",
     section: "device",
     storage: "this-computer",
     part: "access",
-    title: "Authorized clients",
-    description: "Devices and sessions allowed to connect.",
-    keywords: "revoke tokens",
   },
   {
+    id: "update-everything",
     section: "updates",
     storage: "app",
-    title: "Update everything",
-    description: "Update Ryco and its providers on every connected device in one click.",
-    keywords: "upgrade release version check for updates node cli provider channel",
   },
   // The section §13.5's copy points an owner at — "Settings → Security explains
   // what else this tab cannot check" — so the terms it sends them looking for
   // have to resolve here. `SettingsPage.test.ts` asserts they do.
   {
+    id: "session-code",
     section: "device",
     storage: "device",
     part: "security",
-    title: "Session code",
-    description: "Compare this browser's channel against the one your node's CLI shows.",
-    keywords: "security verification websas e2ee compare short authentication string",
+    targetId: "node-security-session-code",
   },
   {
+    id: "enrollment-fingerprint",
     section: "device",
     storage: "device",
     part: "security",
-    title: "Enrollment fingerprint",
-    description: "This node's identity, and the prekey and continuity behind it.",
-    keywords: "security e2ee key fingerprint rotate lineage",
+    targetId: "node-security-enrollment-fingerprint",
   },
   {
+    id: "authorized-client-keys",
     section: "device",
     storage: "device",
     part: "security",
-    title: "Authorized client keys",
-    description: "Approve, reduce, revoke, or delete a client key, and open a pairing window.",
-    keywords: "security e2ee pairing fingerprint refused attempts",
+    targetId: "node-security-authorized-clients",
   },
   {
+    id: "admission-policy",
     section: "device",
     storage: "device",
     part: "security",
-    title: "Admission policy",
-    description: "Require E2EE, require approved clients, and advance the policy generation.",
-    keywords: "security e2ee strict fallback plaintext",
+    targetId: "node-security-admission-policy",
   },
   {
+    id: "diagnostics",
     section: "diagnostics",
     storage: "device",
-    title: "Diagnostics",
-    description: "Logs, tracing, resource history, and live activity.",
-    keywords: "debug performance slow",
   },
   {
+    id: "test-notification",
     section: "notifications",
     storage: "app",
-    title: "Test notification",
-    description: "Fire sample notifications to preview the toast design and stacking.",
-    keywords: "toast notifications preview trigger sample",
   },
   {
+    id: "statistics",
     section: "usage",
     storage: "device",
-    title: "Statistics",
-    description: "Usage activity and history.",
-    keywords: "heatmap usage tokens",
   },
   {
+    id: "count-sessions-outside-ryco",
     section: "usage",
     storage: "device",
-    title: "Count sessions outside Ryco",
-    description: "Count Claude Code and Codex sessions run on this machine outside Ryco.",
-    keywords: "statistics activity machine terminal ide claude code codex session files outside",
   },
   {
+    id: "model-prices",
     section: "usage",
     storage: "device",
-    title: "Model prices",
-    description: "Custom prices and model mappings for usage cost.",
-    keywords: "usage cost price pricing rates override map alias preview gateway unpriced",
   },
   {
+    id: "archive",
     section: "inbox",
     storage: "device-read",
-    title: "Archive",
-    description: "Archived threads; unarchive or delete them.",
-    keywords: "unarchive delete restore retention cleanup suggestions",
   },
   {
+    id: "import-conversations",
     section: "data",
     storage: "device",
-    title: "Import conversations",
-    description: "Bring Codex or Claude history into Ryco, whole projects at a time.",
-    keywords: "import sessions history codex claude migrate",
   },
   {
+    id: "chats-folder",
     section: "data",
     storage: "device",
-    title: "Chats folder",
-    description: "Where chats without a project keep their files.",
-    keywords: "chats root folder path no project cleanup empty",
   },
   {
+    id: "storage",
     section: "data",
     storage: "device",
-    title: "Storage",
-    description: "What Ryco keeps on this device, retention, and cleanup.",
-    keywords: "disk space retention cleanup database shrink compaction worktrees",
   },
   {
+    id: "restore-this-device-s-defaults",
     section: "data",
     storage: "device",
-    title: "Restore this device's defaults",
-    description: "Reset the settings this device keeps to their defaults.",
-    keywords: "reset factory clear device",
   },
   {
+    id: "settings-file",
     section: "data",
     storage: "app",
-    title: "Settings file",
-    description: "Back up this app's and your devices' shared settings, or restore them.",
-    keywords: "backup restore export import json preferences devices",
   },
   {
+    id: "restore-this-app-s-defaults",
     section: "data",
     storage: "app",
-    title: "Restore this app's defaults",
-    description: "Reset this app's settings to their defaults.",
-    keywords: "reset factory clear app preferences",
   },
   {
+    id: "usage-limits",
     section: "usage",
     storage: "device",
-    title: "Usage limits",
-    description: "Resume or snooze threads that hit a usage limit.",
-    keywords: "limit rate auto-resume snooze quota",
   },
   {
+    id: "sharing-mode",
+    section: "inbox",
+    storage: "app",
+  },
+  {
+    id: "usage-limit-warnings",
+    section: "usage",
+    storage: "app",
+  },
+  {
+    id: "ryco-plugins",
     section: "plugins",
     storage: "device",
-    title: "Ryco plugins",
-    description: "Plugins Ryco installs into each agent on this device.",
-    keywords: "plugin skills claude codex opinionated install",
   },
   {
+    id: "remote-environments",
     section: "devices",
     storage: "app",
-    title: "Remote environments",
-    description: "Devices this app connects to, and adding another.",
-    keywords: "add device environment remote ssh pair connect hub",
   },
   {
+    id: "version",
     section: "about",
     storage: "app",
-    title: "Version",
-    description: "The version of Ryco this app runs.",
-    keywords: "about release build check for updates",
   },
   {
+    id: "what-s-new",
     section: "about",
     storage: "app",
-    title: "What's new",
-    description: "The release notes for this version of Ryco and earlier ones.",
-    keywords: "changelog release notes changes new features version history",
   },
   {
+    id: "what-s-new-after-updates",
     section: "about",
     storage: "app",
-    title: "What's new after updates",
-    description: "Show the release notes the first time Ryco opens after an update.",
-    keywords: "changelog release notes update popup dialog launch",
   },
 ];
+
+const ENGLISH = sourceTranslator(settingsSearchMessages);
+
+/** The index in the language of `t`, matching English as well. */
+export function buildSettingsSearchIndex(
+  t: SettingsSearchTranslator,
+): ReadonlyArray<SettingsSearchEntry> {
+  return SETTINGS_SEARCH_SPECS.map(({ id, ...spec }) => {
+    const shown = [t(`${id}.title`), t(`${id}.description`), t(`${id}.keywords`)] as const;
+    const english =
+      t === ENGLISH
+        ? shown
+        : ([
+            ENGLISH(`${id}.title`),
+            ENGLISH(`${id}.description`),
+            ENGLISH(`${id}.keywords`),
+          ] as const);
+    return {
+      ...spec,
+      title: shown[0],
+      description: shown[1],
+      keywords: shown[2],
+      matchText: bilingualMatchText(shown, english),
+      sourceTitle: english[0],
+    };
+  });
+}
+
+/** The index in English, the source language. */
+export const SETTINGS_SEARCH_INDEX: ReadonlyArray<SettingsSearchEntry> =
+  buildSettingsSearchIndex(ENGLISH);
 
 /**
  * What the settings page can show: this app, and the device it shows values
@@ -847,11 +715,18 @@ export function readSettingsSearchScope(
 export function describeSettingsSearchEntry(
   entry: Pick<SettingsSearchEntry, "section" | "part">,
   deviceLabel?: string | null,
+  t?: Translator<typeof settingsMessages.source>,
 ): string {
   const section = settingsSection(entry.section);
-  const group = SETTINGS_GROUP_TITLES[section.group];
-  if (entry.section !== "device") return `${group} › ${section.title}`;
-  const part = entry.part ? ` › ${SETTINGS_DEVICE_PART_TITLES[entry.part]}` : "";
+  const group = t ? t(`group.${section.group}`) : SETTINGS_GROUP_TITLES[section.group];
+  const sectionTitle = t ? t(`section.${entry.section}.title`) : section.title;
+  if (entry.section !== "device") return `${group} › ${sectionTitle}`;
+  const partTitle = entry.part
+    ? t
+      ? t(`devicePart.${entry.part}`)
+      : SETTINGS_DEVICE_PART_TITLES[entry.part]
+    : null;
+  const part = partTitle ? ` › ${partTitle}` : "";
   return `${group}${deviceLabel ? ` › ${deviceLabel}` : ""}${part}`;
 }
 
@@ -893,7 +768,7 @@ export function filterSettingsSearchEntries(
       settingsStorageReachable(entry.storage, scope.reach) &&
       (!entry.localOnboardingOnly || scope.localOnboarding) &&
       (!entry.desktopCapability || scope.hasDesktopCapability(entry.desktopCapability)) &&
-      `${entry.title} ${entry.description} ${entry.keywords ?? ""}`
+      (entry.matchText ?? `${entry.title} ${entry.description} ${entry.keywords ?? ""}`)
         .toLowerCase()
         .includes(normalizedQuery),
   );

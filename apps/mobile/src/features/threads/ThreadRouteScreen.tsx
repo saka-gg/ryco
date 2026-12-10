@@ -1,9 +1,18 @@
 import { useFocusEffect, type StaticScreenProps } from "@react-navigation/native";
+import { scopedThreadKey } from "@ryco/client-runtime/scoped";
+import { isThreadHiddenWhileSharing } from "@ryco/client-runtime/state/threads";
 import { useCallback } from "react";
+import { View } from "react-native";
 
 import { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts/base-schemas";
 
+import { EmptyState } from "../../components/EmptyState";
 import { markThreadVisible } from "../../notifications/visibleThread";
+import {
+  revealThreadWhileSharing,
+  useSharingModeStore,
+  useSharingPrivacy,
+} from "../../state/sharingMode";
 import { selectSidebarThreadSummaryByRef, useStore } from "../../state/threadsRuntime";
 import { recordRecentThreadShortcut } from "../shortcuts/appShortcutsRuntime";
 import { ThreadDetailScreen } from "./ThreadDetailScreen";
@@ -55,7 +64,43 @@ export function ThreadRouteScreen(props: ThreadRouteScreenProps) {
     }, [environmentIdRaw, threadIdRaw, title]),
   );
 
+  // Sharing mode covers a private thread on screen until the person shows it anyway
+  // (docs/sharing-mode.md); its conversation and title are not rendered meanwhile.
+  const privacy = useSharingPrivacy();
+  const threadKey =
+    environmentIdRaw && threadIdRaw
+      ? scopedThreadKey({
+          environmentId: EnvironmentId.make(environmentIdRaw),
+          threadId: ThreadId.make(threadIdRaw),
+        })
+      : null;
+  const revealed = useSharingModeStore((state) =>
+    threadKey === null ? false : state.revealedThreadKeys.has(threadKey),
+  );
+  const hidden = useStore((state) => {
+    if (!environmentIdRaw || !threadIdRaw) return false;
+    const summary = selectSidebarThreadSummaryByRef(state, {
+      environmentId: EnvironmentId.make(environmentIdRaw),
+      threadId: ThreadId.make(threadIdRaw),
+    });
+    return summary !== undefined && isThreadHiddenWhileSharing(summary, privacy);
+  });
+
   if (!environmentIdRaw || !threadIdRaw) return null;
+
+  if (hidden && !revealed && threadKey !== null) {
+    return (
+      <View className="flex-1 justify-center bg-screen">
+        <EmptyState
+          variant="plain"
+          title="Hidden while sharing"
+          detail="This chat has a tag you hide while your screen is shared or recorded."
+          actionLabel="Show anyway"
+          onAction={() => revealThreadWhileSharing(threadKey)}
+        />
+      </View>
+    );
+  }
 
   return (
     <ThreadDetailScreen

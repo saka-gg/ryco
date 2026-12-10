@@ -1,3 +1,4 @@
+import { settingsUpdatesMessages } from "@ryco/client-runtime/i18n/messages/settingsUpdates";
 import { subscribeEnvironmentServerConfigs } from "@ryco/client-runtime/rpc";
 import type { UpdateEverythingDeviceEntry } from "@ryco/client-runtime/updates/view";
 import { WS_METHODS, type EnvironmentId } from "@ryco/contracts";
@@ -5,6 +6,7 @@ import type { NodeSettingsConfig } from "@ryco/client-runtime/state/settings/nod
 import { useCallback, useSyncExternalStore } from "react";
 
 import { readNodeServerConfig } from "../../environments/nodeServerConfig";
+import { useTranslation } from "../../i18n";
 import { SettingsEditingScopeProvider } from "../../settingsTarget";
 import {
   mayCallNodeOwnerMethod,
@@ -14,6 +16,7 @@ import { Switch } from "../ui/switch";
 import {
   automaticUpdatesDesktopNote,
   automaticUpdatesView,
+  type AutomaticUpdatesDesktopNote,
   type AutomaticUpdatesView,
 } from "./AutomaticUpdatesSettings.logic";
 import { SettingsSection } from "./settingsLayout";
@@ -54,14 +57,20 @@ function useAutomaticUpdatesViews(
   return views === "" ? [] : (views.split("\n") as AutomaticUpdatesView[]);
 }
 
+const DESKTOP_NOTE_KEY = {
+  "install-on-quit": "automatic.desktopNote.installOnQuit",
+  restart: "automatic.desktopNote.restart",
+} as const satisfies Record<AutomaticUpdatesDesktopNote, string>;
+
 const nodeUpdatesAutomatically = (config: NodeSettingsConfig): boolean =>
   config.environment.capabilities.automaticUpdates === true;
 
 /** What a desktop app device also does while the setting is on, per device that says. */
 function useDesktopNotes(entries: ReadonlyArray<UpdateEverythingDeviceEntry>): string | null {
+  const t = useTranslation(settingsUpdatesMessages);
   // Keyed by the ids and labels, not the array, whose identity changes with every plan.
   const key = entries
-    .map((entry) => `${entry.environmentId}\t${entry.device?.label ?? "This node"}`)
+    .map((entry) => `${entry.environmentId}\t${entry.device?.label ?? t("automatic.thisNode")}`)
     .join("\n");
   const read = useCallback(
     () =>
@@ -71,10 +80,12 @@ function useDesktopNotes(entries: ReadonlyArray<UpdateEverythingDeviceEntry>): s
         .flatMap((line) => {
           const [environmentId, label] = line.split("\t") as [EnvironmentId, string];
           const note = automaticUpdatesDesktopNote(readNodeServerConfig(environmentId));
-          return note === null ? [] : [`${label}: ${note}`];
+          return note === null
+            ? []
+            : [t("automatic.deviceNote", { device: label, note: t(DESKTOP_NOTE_KEY[note]) })];
         })
         .join("\n"),
-    [key],
+    [key, t],
   );
   const notes = useSyncExternalStore(subscribeEnvironmentServerConfigs, read, read);
   return notes === "" ? null : notes;
@@ -109,33 +120,31 @@ function AutomaticUpdatesSection({
   readonly desktopNotes: string | null;
   readonly checksOff: boolean;
 }) {
+  const t = useTranslation(settingsUpdatesMessages);
+  const title = t("automatic.title");
   return (
-    <SettingsSection title="Update automatically">
+    <SettingsSection title={title}>
       <SharedSettingRow
         settingKey="automaticUpdates"
-        description="Install provider CLI updates on their own once nobody has used Ryco for 2 minutes and no agent on this computer is working. Only versions this Ryco release has checked and rates supported, at least 2 days after their release, one at a time. A CLI service node installed with npm or pnpm also updates Ryco itself, 2 days after a release, and restarts only once nobody has used it for 5 minutes and no agent, terminal command, clone or cleanup is running. Other updates still wait for you."
+        description={t("automatic.description")}
         status={
           desktopNotes || checksOff ? (
             <>
               {desktopNotes ? (
                 <span className="block whitespace-pre-line">{desktopNotes}</span>
               ) : null}
-              {checksOff ? (
-                <span className="block">
-                  Acts only on devices whose provider update checks are on.
-                </span>
-              ) : null}
+              {checksOff ? <span className="block">{t("automatic.checksOff")}</span> : null}
             </>
           ) : undefined
         }
         knowsSetting={nodeUpdatesAutomatically}
-        unknownSettingStatus="Update this device to install updates automatically."
+        unknownSettingStatus={t("automatic.unknownSetting")}
         render={(control) => (
           <Switch
             checked={control.value}
             disabled={control.disabled}
             onCheckedChange={(next) => control.onChange(Boolean(next))}
-            aria-label={sharedControlLabel("Update automatically", control)}
+            aria-label={sharedControlLabel(title, control)}
           />
         )}
       />

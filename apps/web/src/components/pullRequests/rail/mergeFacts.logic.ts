@@ -7,7 +7,6 @@ import type {
 import {
   changeRequestHostAllowsMerge,
   deriveChangeRequestMergeAction,
-  MERGE_METHOD_ACTION,
   mergeDeleteBranchDefault,
   offeredMergeMethods,
   workflowJobIdFromUrl,
@@ -21,7 +20,12 @@ import {
   type ChangeRequestHostCapabilities,
   type ChangeRequestUpdateBranchMethod,
 } from "@ryco/shared/changeRequestHostCapabilities";
-import { formatCount } from "@ryco/shared/String";
+import type { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
+
+import type { Translator } from "~/i18n";
+
+/** The rail's translator, passed to every derivation that returns text. */
+export type RailTranslator = Translator<typeof pullRequestsRailMessages.source>;
 
 /**
  * Pure derivations behind the merge section: the verdict line, the status
@@ -74,16 +78,26 @@ export interface MergeVerdict {
   readonly reason: string | null;
 }
 
-function ownerOf(login: string | null | undefined, viewer: string | null): string | null {
+function ownerOf(
+  login: string | null | undefined,
+  viewer: string | null,
+  t: RailTranslator,
+): string | null {
   if (!login) return null;
-  return login === viewer ? "on you" : `on @${login}`;
+  return login === viewer ? t("owner.you") : t("owner.login", { login });
 }
 
-function listOwners(logins: ReadonlyArray<string>, viewer: string | null): string | null {
+function listOwners(
+  logins: ReadonlyArray<string>,
+  viewer: string | null,
+  t: RailTranslator,
+): string | null {
   if (logins.length === 0) return null;
-  if (viewer !== null && logins.includes(viewer)) return "on you";
-  const [first, ...rest] = logins;
-  return rest.length > 0 ? `on @${first} +${rest.length}` : `on @${first}`;
+  if (viewer !== null && logins.includes(viewer)) return t("owner.you");
+  const [first = "", ...rest] = logins;
+  return rest.length > 0
+    ? t("owner.loginAndOthers", { login: first, count: rest.length })
+    : t("owner.login", { login: first });
 }
 
 function requestedReviewers(detail: MergeFactsDetail): ReadonlyArray<string> {
@@ -108,57 +122,57 @@ export function stackMergeCount(detail: Pick<MergeFactsDetail, "stack">): number
  * the status lines' job, so the verdict says "Blocked" rather than repeating
  * the line beneath it.
  */
-export function deriveMergeVerdict(input: MergeFactsInput): MergeVerdict {
+export function deriveMergeVerdict(input: MergeFactsInput, t: RailTranslator): MergeVerdict {
   const { detail, viewer, nextAction } = input;
   const viewerLogin = viewer?.login ?? null;
-  const authorOwner = ownerOf(detail.author, viewerLogin);
+  const authorOwner = ownerOf(detail.author, viewerLogin, t);
   const base = { owner: null, reason: null } as const;
   switch (nextAction.kind) {
     case "merged":
       return {
         ...base,
-        text: "Merged",
+        text: t("verdict.merged"),
         owner: detail.mergedBy
           ? detail.mergedBy === viewerLogin
-            ? "by you"
-            : `by @${detail.mergedBy}`
+            ? t("owner.byYou")
+            : t("owner.byLogin", { login: detail.mergedBy })
           : null,
         tone: "merged",
       };
     case "closed":
-      return { ...base, text: "Closed", tone: "neutral" };
+      return { ...base, text: t("verdict.closed"), tone: "neutral" };
     case "resolve-conflicts":
     case "update-branch":
-      return { ...base, text: "Blocked", owner: authorOwner, tone: "danger" };
+      return { ...base, text: t("verdict.blocked"), owner: authorOwner, tone: "danger" };
     case "mark-ready":
-      return { ...base, text: "Draft", owner: authorOwner, tone: "neutral" };
+      return { ...base, text: t("verdict.draft"), owner: authorOwner, tone: "neutral" };
     case "fix-checks":
     case "changes-requested":
       return nextAction.blocking
-        ? { ...base, text: "Blocked", owner: authorOwner, tone: "danger" }
+        ? { ...base, text: t("verdict.blocked"), owner: authorOwner, tone: "danger" }
         : {
             ...base,
-            text: "Ready to merge",
-            owner: viewer?.canMerge ? "on you" : null,
+            text: t("verdict.readyToMerge"),
+            owner: viewer?.canMerge ? t("owner.you") : null,
             tone: "warning",
           };
     case "checks-running":
-      return { ...base, text: "Waiting", owner: "on checks", tone: "progress" };
+      return { ...base, text: t("verdict.waiting"), owner: t("owner.checks"), tone: "progress" };
     case "awaiting-review":
       return {
         ...base,
-        text: "Waiting",
-        owner: listOwners(requestedReviewers(detail), viewerLogin) ?? "on a review",
+        text: t("verdict.waiting"),
+        owner: listOwners(requestedReviewers(detail), viewerLogin, t) ?? t("owner.review"),
         tone: "neutral",
       };
     case "auto-merge-pending":
-      return { ...base, text: "Merges when green", tone: "progress" };
+      return { ...base, text: t("verdict.mergesWhenGreen"), tone: "progress" };
     case "merge":
     case "merge-stack": {
       if (nextAction.blocking) {
         return {
           ...base,
-          text: "Blocked",
+          text: t("verdict.blocked"),
           tone: nextAction.tone === "danger" ? "danger" : "warning",
           reason: nextAction.reason ?? null,
         };
@@ -166,8 +180,11 @@ export function deriveMergeVerdict(input: MergeFactsInput): MergeVerdict {
       const count = stackMergeCount(detail);
       return {
         ...base,
-        text: nextAction.kind === "merge-stack" ? `Lands ${count} layers` : "Ready to merge",
-        owner: nextAction.viewerCanAct ? "on you" : null,
+        text:
+          nextAction.kind === "merge-stack"
+            ? t("verdict.landsLayers", { count })
+            : t("verdict.readyToMerge"),
+        owner: nextAction.viewerCanAct ? t("owner.you") : null,
         tone: nextAction.tone === "progress" ? "progress" : "success",
         reason: nextAction.tone === "progress" ? (nextAction.reason ?? null) : null,
       };
@@ -185,10 +202,11 @@ export type MergeStatusLineTarget =
   | { readonly kind: "thread"; readonly threadId: string };
 
 /** The hover ghost on a line: an agent fix, or the branch update itself. */
-export type MergeStatusLineFix =
-  | { readonly kind: "fix-check"; readonly label: "Fix" }
-  | { readonly kind: "resolve-conflicts"; readonly label: "Fix" }
-  | { readonly kind: "update-branch"; readonly label: "Update" };
+export interface MergeStatusLineFix {
+  readonly kind: "fix-check" | "resolve-conflicts" | "update-branch";
+  /** "Fix" for an agent fix, "Update" for the branch update. */
+  readonly label: string;
+}
 
 export interface MergeStatusLine {
   readonly key: MergeStatusLineKey;
@@ -204,7 +222,7 @@ export interface MergeStatusLine {
    * or running check is "Optional" (the merge need not wait). Absent when the
    * host does not say which checks are required.
    */
-  readonly note?: "Required" | "Optional";
+  readonly note?: string;
 }
 
 /** The workflow job a check run links to (Actions `…/job/2`, GitLab `…/-/jobs/2`). */
@@ -231,7 +249,11 @@ function allOptional(
  *   a required check the host still expects is absent from it, and a merge
  *   the host blocks may be waiting on exactly that.
  */
-function checksLine(checks: ChangeRequestChecksSummary, hostAllowsMerge: boolean): MergeStatusLine {
+function checksLine(
+  checks: ChangeRequestChecksSummary,
+  hostAllowsMerge: boolean,
+  t: RailTranslator,
+): MergeStatusLine {
   const total = checks.counts.total;
   const settled = checks.checks.filter((check) => check.group !== "running").length;
   const passed = checks.groups.completed.length + checks.groups.skipped.length;
@@ -249,15 +271,11 @@ function checksLine(checks: ChangeRequestChecksSummary, hostAllowsMerge: boolean
           ? others.length > 0
             ? `${worst.label} +${others.length}`
             : worst.label
-          : "Checks failing",
+          : t("line.checksFailing"),
         meta: `${passed}/${total}`,
         target: checksTarget(worst),
-        fix: { kind: "fix-check", label: "Fix" },
-        ...(required
-          ? { note: "Required" as const }
-          : optional
-            ? { note: "Optional" as const }
-            : {}),
+        fix: { kind: "fix-check", label: t("line.fix") },
+        ...(required ? { note: t("line.required") } : optional ? { note: t("line.optional") } : {}),
       };
     }
     case "pending": {
@@ -265,19 +283,19 @@ function checksLine(checks: ChangeRequestChecksSummary, hostAllowsMerge: boolean
       return {
         key: "checks",
         tone: "progress",
-        text: `${formatCount(running.length, "check")} running`,
+        text: t("line.checksRunning", { count: running.length }),
         meta: `${settled}/${total}`,
         target: checksTarget(running.find((check) => check.required === true) ?? running[0]),
         fix: null,
         // Only optional checks still run: the merge does not wait on them.
-        ...(hostAllowsMerge && allOptional(checks, running) ? { note: "Optional" as const } : {}),
+        ...(hostAllowsMerge && allOptional(checks, running) ? { note: t("line.optional") } : {}),
       };
     }
     case "passing":
       return {
         key: "checks",
         tone: "success",
-        text: "Checks passed",
+        text: t("line.checksPassed"),
         meta: `${total}/${total}`,
         target: { kind: "checks" },
         fix: null,
@@ -286,7 +304,7 @@ function checksLine(checks: ChangeRequestChecksSummary, hostAllowsMerge: boolean
       return {
         key: "checks",
         tone: "neutral",
-        text: "No checks",
+        text: t("line.noChecks"),
         meta: null,
         target: null,
         fix: null,
@@ -312,7 +330,7 @@ export function nextUnresolvedThread(
   return preferred ?? unresolved[0] ?? null;
 }
 
-function reviewsLine(input: MergeFactsInput): MergeStatusLine | null {
+function reviewsLine(input: MergeFactsInput, t: RailTranslator): MergeStatusLine | null {
   const { detail, nextAction, threads } = input;
   const states = detail.reviewerStates ?? [];
   const requesters = states
@@ -323,7 +341,7 @@ function reviewsLine(input: MergeFactsInput): MergeStatusLine | null {
     return {
       key: "reviews",
       tone: "danger",
-      text: "Changes requested",
+      text: t("line.changesRequested"),
       meta: whoMeta(requesters),
       target: thread ? { kind: "thread", threadId: thread.id } : null,
       fix: null,
@@ -336,7 +354,7 @@ function reviewsLine(input: MergeFactsInput): MergeStatusLine | null {
     return {
       key: "reviews",
       tone: "success",
-      text: "Approved",
+      text: t("line.approved"),
       meta: whoMeta(approvers),
       target: null,
       fix: null,
@@ -347,7 +365,7 @@ function reviewsLine(input: MergeFactsInput): MergeStatusLine | null {
     return {
       key: "reviews",
       tone: "neutral",
-      text: "Review required",
+      text: t("line.reviewRequired"),
       // The verdict already names who it waits on while awaiting review.
       meta: nextAction.kind === "awaiting-review" ? null : whoMeta(requested),
       target: null,
@@ -357,7 +375,7 @@ function reviewsLine(input: MergeFactsInput): MergeStatusLine | null {
   return null;
 }
 
-function conversationsLine(threads: ReadonlyArray<ChangeRequestReviewThread>) {
+function conversationsLine(threads: ReadonlyArray<ChangeRequestReviewThread>, t: RailTranslator) {
   if (threads.length === 0) return null;
   const unresolved = threads.filter((thread) => !thread.isResolved);
   const next = unresolved[0];
@@ -365,7 +383,7 @@ function conversationsLine(threads: ReadonlyArray<ChangeRequestReviewThread>) {
     return {
       key: "conversations",
       tone: "success",
-      text: "Conversations resolved",
+      text: t("line.conversationsResolved"),
       meta: null,
       target: null,
       fix: null,
@@ -374,41 +392,44 @@ function conversationsLine(threads: ReadonlyArray<ChangeRequestReviewThread>) {
   return {
     key: "conversations",
     tone: "warning",
-    text: `${unresolved.length} unresolved`,
+    text: t("line.unresolved", { count: unresolved.length }),
     meta: null,
     target: { kind: "thread", threadId: next.id },
     fix: null,
   } satisfies MergeStatusLine;
 }
 
-function branchLine(input: MergeFactsInput): MergeStatusLine {
+function branchLine(input: MergeFactsInput, t: RailTranslator): MergeStatusLine {
   // The base branch is already on the masthead's meta line; the line says only how it relates.
   const { detail, viewer } = input;
   if (detail.mergeability === "conflicting" || detail.mergeStateStatus === "dirty") {
     return {
       key: "branch",
       tone: "danger",
-      text: "Merge conflicts",
+      text: t("line.mergeConflicts"),
       meta: null,
       target: null,
-      fix: { kind: "resolve-conflicts", label: "Fix" },
+      fix: { kind: "resolve-conflicts", label: t("line.fix") },
     };
   }
   if (detail.mergeStateStatus === "behind") {
     return {
       key: "branch",
       tone: "warning",
-      text: "Branch out of date",
+      text: t("line.branchBehind"),
       meta: null,
       target: null,
-      fix: viewer?.canUpdateBranch === false ? null : { kind: "update-branch", label: "Update" },
+      fix:
+        viewer?.canUpdateBranch === false
+          ? null
+          : { kind: "update-branch", label: t("line.update") },
     };
   }
   // A draft keeps reporting its base here: the verdict already reads "Draft".
   return {
     key: "branch",
     tone: "success",
-    text: "Branch up to date",
+    text: t("line.branchUpToDate"),
     meta: null,
     target: null,
     fix: null,
@@ -431,6 +452,7 @@ const TONE_RANK: Record<FactTone, number> = {
  */
 export function deriveMergeStatusLines(
   input: MergeFactsInput,
+  t: RailTranslator,
   options?: {
     /** The host reports check rollups (default true); without them there is no checks line. */
     readonly checkRollup?: boolean | undefined;
@@ -440,14 +462,14 @@ export function deriveMergeStatusLines(
   const lines: MergeStatusLine[] =
     options?.checkRollup === false
       ? []
-      : [checksLine(input.checks, changeRequestHostAllowsMerge(input.detail))];
+      : [checksLine(input.checks, changeRequestHostAllowsMerge(input.detail), t)];
   if (input.detail.isDraft !== true) {
-    const reviews = reviewsLine(input);
+    const reviews = reviewsLine(input, t);
     if (reviews) lines.push(reviews);
   }
-  const conversations = conversationsLine(input.threads);
+  const conversations = conversationsLine(input.threads, t);
   if (conversations) lines.push(conversations);
-  lines.push(branchLine(input));
+  lines.push(branchLine(input, t));
   return lines
     .map((line, index) => ({ line, index }))
     .toSorted(
@@ -505,17 +527,18 @@ function mergeButton(
   detail: MergeFactsDetail,
   action: ChangeRequestNextAction,
   method: SourceControlChangeRequestMergeMethod,
+  t: RailTranslator,
 ): NextActionButtonSpec {
-  const disabledReason = action.blocking ? (action.reason ?? "Cannot merge yet.") : null;
+  const disabledReason = action.blocking ? (action.reason ?? t("action.cannotMergeYet")) : null;
   return action.kind === "merge-stack"
     ? {
-        label: `Merge stack (${stackMergeCount(detail)})`,
+        label: t("action.mergeStack", { count: stackMergeCount(detail) }),
         variant: "filled",
         command: { type: "merge-stack" },
         disabledReason,
       }
     : {
-        label: MERGE_METHOD_ACTION[method],
+        label: t(`mergeMethod.action.${method}`),
         variant: "filled",
         command: { type: "merge" },
         disabledReason,
@@ -533,14 +556,14 @@ export function deriveNextActionButton(
     /** How "Update branch" updates (`preferredUpdateBranchMethod`; default merge). */
     readonly updateBranchMethod?: ChangeRequestUpdateBranchMethod | null | undefined;
   },
+  t: RailTranslator,
 ): NextActionButtonSpec | null {
   const { detail, viewer, nextAction, checks, threads, method } = input;
   const canAct = nextAction.viewerCanAct;
-  const lacking = (what: string) => (canAct ? null : `You do not have permission to ${what}.`);
   switch (nextAction.kind) {
     case "resolve-conflicts":
       return {
-        label: "Check out to resolve",
+        label: t("action.checkOutToResolve"),
         variant: filledWhen(canAct),
         command: { type: "checkout-worktree" },
         disabledReason: null,
@@ -548,24 +571,24 @@ export function deriveNextActionButton(
     case "update-branch": {
       const updateMethod = input.updateBranchMethod ?? "merge";
       return {
-        label: updateMethod === "rebase" ? "Update with rebase" : "Update branch",
+        label: updateMethod === "rebase" ? t("action.updateWithRebase") : t("action.updateBranch"),
         variant: filledWhen(canAct),
         command: { type: "update-branch", method: updateMethod },
-        disabledReason: lacking("update this branch"),
+        disabledReason: canAct ? null : t("action.noPermissionUpdateBranch"),
       };
     }
     case "mark-ready":
       return {
-        label: "Mark ready for review",
+        label: t("action.markReady"),
         variant: filledWhen(canAct),
         command: { type: "set-draft", draft: false },
-        disabledReason: canAct ? null : "Only the author can mark it ready for review.",
+        disabledReason: canAct ? null : t("action.onlyAuthorMarkReady"),
       };
     case "fix-checks": {
       const worst = checks.failing[0];
       const jobId = worst ? checkJobId(worst) : null;
       return {
-        label: "View failing check",
+        label: t("action.viewFailingCheck"),
         variant: "filled",
         command: jobId ? { type: "reveal-job", jobId } : { type: "open-checks" },
         disabledReason: null,
@@ -573,12 +596,12 @@ export function deriveNextActionButton(
     }
     case "checks-running":
       // Checks the host does not wait for: the step is the merge itself.
-      if (!nextAction.blocking) return mergeButton(detail, mergeActionFor(input), method);
+      if (!nextAction.blocking) return mergeButton(detail, mergeActionFor(input), method, t);
       return {
-        label: "Merge when ready",
+        label: t("action.mergeWhenReady"),
         variant: "outline",
         command: { type: "enable-auto-merge" },
-        disabledReason: canAct ? null : "Auto-merge is not available to you here.",
+        disabledReason: canAct ? null : t("action.autoMergeUnavailable"),
       };
     case "changes-requested": {
       if (viewer?.isAuthor) {
@@ -587,14 +610,14 @@ export function deriveNextActionButton(
           .map((reviewer) => reviewer.login);
         const thread = nextUnresolvedThread(threads, requesters);
         return {
-          label: "View requested changes",
+          label: t("action.viewRequestedChanges"),
           variant: "filled",
           command: thread ? { type: "reveal-thread", threadId: thread.id } : { type: "open-files" },
           disabledReason: null,
         };
       }
       return {
-        label: "Review again",
+        label: t("action.reviewAgain"),
         variant: "outline",
         command: { type: "open-files" },
         disabledReason: null,
@@ -603,30 +626,30 @@ export function deriveNextActionButton(
     case "awaiting-review":
       if (canAct) {
         return {
-          label: "Start review",
+          label: t("action.startReview"),
           variant: "filled",
           command: { type: "open-files" },
           disabledReason: null,
         };
       }
       return {
-        label: "Request review",
+        label: t("action.requestReview"),
         variant: "outline",
         command: { type: "request-review" },
-        disabledReason: viewer?.canUpdate === false ? "You cannot request reviewers here." : null,
+        disabledReason: viewer?.canUpdate === false ? t("action.cannotRequestReviewers") : null,
       };
     case "auto-merge-pending":
       return {
-        label: "Cancel auto-merge",
+        label: t("action.cancelAutoMerge"),
         variant: "outline",
         command: { type: "disable-auto-merge" },
-        disabledReason: canAct ? null : "You cannot change auto-merge here.",
+        disabledReason: canAct ? null : t("action.cannotChangeAutoMerge"),
       };
     case "merged":
       if (detail.deleteBranchOnMerge === true || detail.isCrossRepository === true) return null;
       if (viewer !== null && !viewer.canUpdate) return null;
       return {
-        label: "Delete branch",
+        label: t("action.deleteBranch"),
         variant: "outline",
         command: { type: "delete-branch" },
         disabledReason: null,
@@ -634,14 +657,14 @@ export function deriveNextActionButton(
     case "closed":
       if (!canAct) return null;
       return {
-        label: "Reopen",
+        label: t("action.reopen"),
         variant: "outline",
         command: { type: "reopen" },
         disabledReason: null,
       };
     case "merge":
     case "merge-stack":
-      return mergeButton(detail, nextAction, method);
+      return mergeButton(detail, nextAction, method, t);
   }
 }
 
@@ -717,11 +740,18 @@ export function sameCommand(left: NextActionCommand, right: NextActionCommand): 
  * Why a merge the host allows is offered past a step that is still open
  * (the menu item's hint).
  */
-const MERGE_PAST_HINT: Partial<Record<ChangeRequestNextAction["kind"], string>> = {
-  "fix-checks": "The failing checks are not required",
-  "changes-requested": "Requested changes do not block merging here",
-  "awaiting-review": "No approving review is required",
-};
+function mergePastHint(kind: ChangeRequestNextAction["kind"], t: RailTranslator): string | null {
+  switch (kind) {
+    case "fix-checks":
+      return t("menu.mergePast.fixChecks");
+    case "changes-requested":
+      return t("menu.mergePast.changesRequested");
+    case "awaiting-review":
+      return t("menu.mergePast.awaitingReview");
+    default:
+      return null;
+  }
+}
 
 /**
  * The menu beside the button: merge method, delete-branch, then the other
@@ -740,6 +770,7 @@ export function deriveNextActionMenu(
     /** Agent hand-offs can open a thread. */
     readonly agentsAvailable: boolean;
   },
+  t: RailTranslator,
 ): NextActionMenuModel {
   const { detail, viewer, nextAction, button, capabilities } = input;
   if (detail.state !== "open") {
@@ -754,36 +785,40 @@ export function deriveNextActionMenu(
   };
 
   if (nextAction.kind === "resolve-conflicts" && input.agentsAvailable) {
-    add({ type: "resolve-with-agent" }, "Resolve with an agent");
+    add({ type: "resolve-with-agent" }, t("menu.resolveWithAgent"));
   }
   if (!nextAction.blocking) {
     const merge = mergeActionFor(input);
     // A stack merge goes through "Merge stack through…" below, which names every layer.
     if (merge.kind === "merge" && !merge.blocking) {
-      add({ type: "merge" }, MERGE_METHOD_ACTION[input.method], MERGE_PAST_HINT[nextAction.kind]);
+      add(
+        { type: "merge" },
+        t(`mergeMethod.action.${input.method}`),
+        mergePastHint(nextAction.kind, t),
+      );
     }
   }
   if (detail.autoMerge) {
     if (viewer?.canDisableAutoMerge ?? true)
-      add({ type: "disable-auto-merge" }, "Cancel auto-merge");
+      add({ type: "disable-auto-merge" }, t("action.cancelAutoMerge"));
   } else if (
     (viewer?.canEnableAutoMerge ?? false) &&
     nextAction.blocking &&
     nextAction.kind !== "merged" &&
     nextAction.kind !== "closed"
   ) {
-    add({ type: "enable-auto-merge" }, "Merge when ready", "Merges once every requirement passes");
+    add({ type: "enable-auto-merge" }, t("action.mergeWhenReady"), t("menu.mergeWhenReadyHint"));
   }
   if (detail.mergeStateStatus === "behind" && (viewer?.canUpdateBranch ?? true)) {
     add(
       { type: "update-branch", method: "merge" },
-      "Update branch",
-      `Merge ${detail.baseRefName} in`,
+      t("action.updateBranch"),
+      t("menu.updateBranchHint", { base: detail.baseRefName }),
     );
     add(
       { type: "update-branch", method: "rebase" },
-      "Update with rebase",
-      `Replay onto ${detail.baseRefName}`,
+      t("action.updateWithRebase"),
+      t("menu.rebaseHint", { base: detail.baseRefName }),
     );
   }
   if (
@@ -792,14 +827,14 @@ export function deriveNextActionMenu(
     detail.stackMetadataIncomplete !== true &&
     (viewer?.canMerge ?? true)
   ) {
-    add({ type: "merge-stack" }, "Merge stack through…");
+    add({ type: "merge-stack" }, t("menu.mergeStackThrough"));
   }
   if (canUpdate) {
     add(
       { type: "set-draft", draft: !(detail.isDraft === true) },
-      detail.isDraft === true ? "Mark ready for review" : "Convert to draft",
+      detail.isDraft === true ? t("action.markReady") : t("menu.convertToDraft"),
     );
-    add({ type: "close" }, "Close pull request");
+    add({ type: "close" }, t("menu.closePullRequest"));
   }
 
   const mergeRelevant = (viewer?.canMerge ?? true) && canMergeChangeRequests(capabilities);

@@ -111,3 +111,15 @@ export const McpAppSnapshotDocument = Schema.Struct({
   toolResult: McpAppCallToolResult,
 });
 export type McpAppSnapshotDocument = typeof McpAppSnapshotDocument.Type;
+
+/**
+ * The app an approval came from: shown with an approval an app's own call
+ * (`mcpApp.call`, `@ryco/contracts/mcp-app-rpc`) raised, so it never reads as
+ * the agent's request.
+ */
+export const McpAppOrigin = Schema.Struct({
+  server: McpAppName,
+  /** The tool whose result rendered the app. */
+  tool: McpAppName,
+});
+export type McpAppOrigin = typeof McpAppOrigin.Type;

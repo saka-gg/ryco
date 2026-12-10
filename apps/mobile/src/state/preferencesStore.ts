@@ -1,6 +1,8 @@
 import * as Schema from "effect/Schema";
 import { ModelFavorite } from "@ryco/contracts/settings";
 import { PushAlertKind } from "@ryco/contracts/push";
+import { READ_ALOUD_MAX_RATE, READ_ALOUD_MIN_RATE } from "@ryco/contracts/voice";
+import type { ReadAloudSettings } from "@ryco/client-runtime/read-aloud";
 import { uniqueModelFavorites } from "@ryco/client-runtime/state/composer";
 import { useSyncExternalStore } from "react";
 import {
@@ -62,9 +64,32 @@ export interface Preferences {
    * again" turns it off. Unset means on.
    */
   readonly claudeResumeReview?: boolean;
+  /**
+   * Usage-limit warnings in chats (`usageLimitNoticePresentation`). Off hides them; a limit that
+   * stops a thread still shows, compactly. Unset means on.
+   */
+  readonly usageLimitWarnings?: boolean;
+  /** Sharing mode turned on by hand (docs/sharing-mode.md). Unset means off. */
+  readonly sharingMode?: boolean;
+  /** Thread tags hidden while sharing mode is on. Unset means none. */
+  readonly privateThreadTags?: ReadonlyArray<string>;
   /** A light haptic tick as an open thread's reply streams in. Unset means on. */
   readonly streamHaptics?: boolean;
+  /** Read aloud speed, 1 for normal (as on web). Unset means 1. */
+  readonly readAloudRate?: number;
+  /** The iOS voice (`AVSpeechSynthesisVoice.identifier`) replies are read in; unset or empty for the system default. */
+  readonly readAloudVoice?: string;
+  /** Read aloud passes over code blocks. Unset means on. */
+  readonly readAloudSkipCode?: boolean;
+  /**
+   * The interface language: a locale code, or "system" (unset) to follow the device's
+   * languages (`src/i18n`, docs/i18n.md). An open string, so a newer build's code never fails.
+   */
+  readonly language?: string;
 }
+
+/** Longest stored voice identifier, as the web setting allows. */
+const READ_ALOUD_VOICE_MAX_LENGTH = 512;
 
 export function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
@@ -87,7 +112,14 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     backgroundAlerts?: boolean;
     mutedAlertKinds?: ReadonlyArray<PushAlertKind>;
     claudeResumeReview?: boolean;
+    usageLimitWarnings?: boolean;
+    sharingMode?: boolean;
+    privateThreadTags?: ReadonlyArray<string>;
     streamHaptics?: boolean;
+    readAloudRate?: number;
+    readAloudVoice?: string;
+    readAloudSkipCode?: boolean;
+    language?: string;
   } = {};
 
   if (typeof parsed.liveActivitiesEnabled === "boolean") {
@@ -145,12 +177,37 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.streamHaptics === "boolean") {
     preferences.streamHaptics = parsed.streamHaptics;
   }
+  if (typeof parsed.language === "string" && parsed.language.length > 0) {
+    preferences.language = parsed.language;
+  }
   if (Array.isArray(parsed.mutedAlertKinds)) {
     const isKind = Schema.is(PushAlertKind);
     preferences.mutedAlertKinds = [...new Set(parsed.mutedAlertKinds.filter(isKind))];
   }
   if (typeof parsed.claudeResumeReview === "boolean") {
     preferences.claudeResumeReview = parsed.claudeResumeReview;
+  }
+  if (typeof parsed.readAloudRate === "number" && Number.isFinite(parsed.readAloudRate)) {
+    preferences.readAloudRate = Math.min(
+      READ_ALOUD_MAX_RATE,
+      Math.max(READ_ALOUD_MIN_RATE, parsed.readAloudRate),
+    );
+  }
+  if (typeof parsed.readAloudVoice === "string") {
+    const voice = parsed.readAloudVoice.trim();
+    if (voice.length <= READ_ALOUD_VOICE_MAX_LENGTH) preferences.readAloudVoice = voice;
+  }
+  if (typeof parsed.readAloudSkipCode === "boolean") {
+    preferences.readAloudSkipCode = parsed.readAloudSkipCode;
+  }
+  if (typeof parsed.usageLimitWarnings === "boolean") {
+    preferences.usageLimitWarnings = parsed.usageLimitWarnings;
+  }
+  if (typeof parsed.sharingMode === "boolean") preferences.sharingMode = parsed.sharingMode;
+  if (Array.isArray(parsed.privateThreadTags)) {
+    preferences.privateThreadTags = parsed.privateThreadTags.filter(
+      (tag): tag is string => typeof tag === "string",
+    );
   }
   if (Array.isArray(parsed.favorites)) {
     const decode = Schema.decodeUnknownOption(ModelFavorite);
@@ -279,9 +336,25 @@ export function isClaudeResumeReviewEnabled(preferences: Preferences = state.pre
   return preferences.claudeResumeReview !== false;
 }
 
+/** Whether chats show usage-limit warnings in full. On unless turned off. */
+export function isUsageLimitWarningsEnabled(preferences: Preferences = state.preferences): boolean {
+  return preferences.usageLimitWarnings !== false;
+}
+
 /** Whether an open thread ticks a haptic as its reply streams. On unless turned off. */
 export function isStreamHapticsEnabled(preferences: Preferences = state.preferences): boolean {
   return preferences.streamHaptics !== false;
+}
+
+/** Read aloud settings with web's defaults: normal speed, the system voice, code skipped. */
+export function readAloudSettingsOf(
+  preferences: Preferences = state.preferences,
+): ReadAloudSettings {
+  return {
+    rate: preferences.readAloudRate ?? 1,
+    voice: preferences.readAloudVoice ?? "",
+    skipCode: preferences.readAloudSkipCode !== false,
+  };
 }
 
 export function subscribePreferences(listener: Listener): () => void {

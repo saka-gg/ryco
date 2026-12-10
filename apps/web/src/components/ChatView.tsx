@@ -3087,7 +3087,7 @@ export default function ChatView(props: ChatViewProps) {
     // The web phone tier is frozen: no new banners there.
     draftId: presentationTier !== "phone" ? draftId : null,
     activeInstanceId: composerActiveProvider,
-    restoreDefault: setComposerDraftModelSelection,
+    selectModel: setComposerDraftModelSelection,
   });
   const snoozeBannerItem = useSnoozeBannerItem({
     // The web phone tier is frozen: no new banners there.

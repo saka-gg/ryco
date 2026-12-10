@@ -1,12 +1,14 @@
 import {
   describeTaskLink,
   listTaskChats,
+  TASK_ELSEWHERE_COPY,
   taskLinkKey,
   taskLinkLabelIn,
+  taskThreadLinkTarget,
   type LocalTaskThreadSummaryReader,
   type LocalTaskView,
 } from "@ryco/client-runtime/state/tasks";
-import type { LocalTaskLink, ProjectId, ThreadId } from "@ryco/contracts";
+import type { EnvironmentId, LocalTaskLink, ProjectId, ThreadId } from "@ryco/contracts";
 
 import { TASK_CHAT_WORDS, type TaskChatWord, type TaskChipKind } from "./tasksListModel";
 
@@ -62,7 +64,14 @@ export function taskChatRows(
 
 export type TaskLinkTarget =
   | { readonly kind: "url"; readonly url: string }
+  /** A chat of the task's own machine. */
   | { readonly kind: "thread"; readonly threadId: ThreadId }
+  /** A chat that moved to another machine this phone is connected to: opens there. */
+  | {
+      readonly kind: "elsewhere";
+      readonly environmentId: EnvironmentId;
+      readonly threadId: ThreadId;
+    }
   | null;
 
 export interface TaskLinkRow {
@@ -79,6 +88,8 @@ export interface TaskLinkRow {
 export function taskLinkRows(
   links: ReadonlyArray<LocalTaskLink>,
   readThread: (threadId: ThreadId) => TaskThreadInfo | undefined,
+  /** The phone is connected to that machine now (a chat moved there opens only then). */
+  isConnected: (environmentId: EnvironmentId) => boolean,
 ): ReadonlyArray<TaskLinkRow> {
   const chats = links.flatMap((link) => {
     if (link.kind !== "thread") return [];
@@ -88,19 +99,38 @@ export function taskLinkRows(
   return links.map((link, index) => {
     const titled = "title" in link && link.title ? link.title : null;
     const url = "url" in link && link.url ? link.url : null;
-    return {
+    const row = {
       key: `${taskLinkKey(link)}#${index}`,
       index,
-      kind: link.kind === "thread" ? "thread" : link.kind,
+      kind: link.kind === "thread" ? ("thread" as const) : link.kind,
       label: taskLinkLabelIn(link, chats),
       detail: titled ?? describeTaskLink(link),
+    };
+    // A chat moved to another machine ("Continue on another computer") opens there when the
+    // phone reaches it, and otherwise says where it lives: never a dead row.
+    const chat = taskThreadLinkTarget(link, isConnected);
+    if (chat?.kind === "elsewhere") {
+      return chat.connected
+        ? {
+            ...row,
+            detail: TASK_ELSEWHERE_COPY.open(chat.machineLabel),
+            target: {
+              kind: "elsewhere" as const,
+              environmentId: chat.environmentId,
+              threadId: chat.threadId,
+            },
+          }
+        : { ...row, detail: TASK_ELSEWHERE_COPY.offline(chat.machineLabel), target: null };
+    }
+    return {
+      ...row,
       target:
-        link.kind === "thread"
-          ? link.environmentId === undefined && readThread(link.threadId)
-            ? { kind: "thread", threadId: link.threadId }
+        chat?.kind === "here"
+          ? readThread(chat.threadId)
+            ? { kind: "thread" as const, threadId: chat.threadId }
             : null
           : url
-            ? { kind: "url", url }
+            ? { kind: "url" as const, url }
             : null,
     };
   });

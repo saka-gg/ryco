@@ -18,13 +18,17 @@
  * runs or to a heartbeat stay in place, hidden, and fade in when they apply
  * again.
  */
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import type { ScheduleDraft } from "@ryco/client-runtime/state/agentControl";
 import type { EnvironmentId, ThreadEnvMode, ThreadId } from "@ryco/contracts";
 import { AUTOMATION_LIMITS } from "@ryco/shared/automationSchedule";
 import { FolderIcon, GitForkIcon, MessageSquareIcon, PlusIcon } from "lucide-react";
 import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 
+import { useTranslation } from "~/i18n";
+
 import { DeviceIcon } from "../../../DeviceIcon";
+import type { AutomationsTranslator } from "../../scheduleWords";
 import { IntervalPicker } from "../../pickers/IntervalPicker";
 import { PickerRadioRow, type PickerRadioOption } from "../../pickers/PickerRadioRow";
 import { UntilPicker, type UntilVia } from "../../pickers/UntilPicker";
@@ -116,22 +120,22 @@ export interface SentenceEditorProps {
 const ENV_ITEMS = [
   {
     value: "worktree",
-    label: "a new worktree",
-    hint: "Each run starts in a fresh worktree off a branch.",
+    labelKey: "sentence.env.worktree",
+    hintKey: "sentence.env.worktreeHint",
     icon: <GitForkIcon aria-hidden="true" />,
   },
   {
     value: "local",
-    label: "the main checkout",
-    hint: "Runs edit your checkout directly.",
+    labelKey: "sentence.env.local",
+    hintKey: "sentence.env.localHint",
     icon: <FolderIcon aria-hidden="true" />,
   },
 ] as const;
 
 const EXISTING_CHAT_ITEM = {
   value: "chat",
-  label: "an existing chat",
-  hint: "Each run queues its prompt in one chat, after that chat's own follow-ups.",
+  labelKey: "sentence.env.chat",
+  hintKey: "sentence.env.chatHint",
   icon: <MessageSquareIcon aria-hidden="true" />,
 } as const;
 
@@ -140,18 +144,28 @@ const HEARTBEAT_ENV_ITEMS = [...ENV_ITEMS, EXISTING_CHAT_ITEM] as const;
 /** Without a project: a new chat each run (`local`: its own new folder), or one existing chat. */
 const NEW_CHAT_ITEM = {
   value: "local",
-  label: "a new chat",
-  hint: "Each run starts a new chat without a project, in its own folder.",
+  labelKey: "sentence.env.newChat",
+  hintKey: "sentence.env.newChatHint",
   // An icon the dialog already loads: a new one regroups the shared lucide chunks.
   icon: <PlusIcon aria-hidden="true" />,
 } as const;
 const WITHOUT_PROJECT_ENV_ITEMS = [NEW_CHAT_ITEM] as const;
 const WITHOUT_PROJECT_HEARTBEAT_ENV_ITEMS = [NEW_CHAT_ITEM, EXISTING_CHAT_ITEM] as const;
 
-function envItems(withoutProject: boolean, heartbeat: boolean) {
-  if (withoutProject)
-    return heartbeat ? WITHOUT_PROJECT_HEARTBEAT_ENV_ITEMS : WITHOUT_PROJECT_ENV_ITEMS;
-  return heartbeat ? HEARTBEAT_ENV_ITEMS : ENV_ITEMS;
+function envItems(withoutProject: boolean, heartbeat: boolean, t: AutomationsTranslator) {
+  const items = withoutProject
+    ? heartbeat
+      ? WITHOUT_PROJECT_HEARTBEAT_ENV_ITEMS
+      : WITHOUT_PROJECT_ENV_ITEMS
+    : heartbeat
+      ? HEARTBEAT_ENV_ITEMS
+      : ENV_ITEMS;
+  return items.map((item) => ({
+    value: item.value,
+    icon: item.icon,
+    label: t(item.labelKey),
+    hint: t(item.hintKey),
+  }));
 }
 
 function Pair(props: {
@@ -167,13 +181,28 @@ function Pair(props: {
 }
 
 /** Repeat at the first run's time of day, on these days; it holds the wall-clock time. */
-const CALENDAR_OPTIONS: ReadonlyArray<PickerRadioOption<CalendarChoice>> = [
-  { value: "daily", label: "Every day", ariaLabel: "Every day at this time" },
-  { value: "weekdays", label: "Weekdays", ariaLabel: "Weekdays at this time" },
-  { value: "weekly", label: "Weekly", ariaLabel: "Weekly on this day at this time" },
+const calendarOptions = (
+  t: AutomationsTranslator,
+): ReadonlyArray<PickerRadioOption<CalendarChoice>> => [
+  {
+    value: "daily",
+    label: t("sentence.calendar.daily"),
+    ariaLabel: t("sentence.calendar.dailyAria"),
+  },
+  {
+    value: "weekdays",
+    label: t("sentence.calendar.weekdays"),
+    ariaLabel: t("sentence.calendar.weekdaysAria"),
+  },
+  {
+    value: "weekly",
+    label: t("sentence.calendar.weekly"),
+    ariaLabel: t("sentence.calendar.weeklyAria"),
+  },
 ];
 
 export function SentenceEditor(props: SentenceEditorProps) {
+  const t = useTranslation(automationsMessages);
   const { editorId, draft, words, open } = props;
   const webhook = draft.kind === "webhook";
   const timed = !webhook;
@@ -235,16 +264,16 @@ export function SentenceEditor(props: SentenceEditorProps) {
   const device = props.device;
   return (
     <fieldset ref={sentenceRef} className="ae-sentence">
-      <legend className="sr-only">When and where it runs</legend>
+      <legend className="sr-only">{t("sentence.legend")}</legend>
       <Pair m="webhook" hidden={!webhook}>
-        <span className="ae-w">When its webhook is called, it runs</span>
+        <span className="ae-w">{t("sentence.webhook")}</span>
       </Pair>{" "}
       <Pair m="repeat" hidden={!repeat}>
-        <span className="ae-w">Every</span>{" "}
+        <span className="ae-w">{words.every}</span>{" "}
         <TokenPopover
           editorId={editorId}
           kind="interval"
-          title="Repeat every"
+          title={t("interval.repeatEvery")}
           open={isOpen("interval")}
           onOpenChange={(next) => props.onOpenChange("interval", next)}
           initialFocus='[role="radio"][aria-checked="true"]'
@@ -260,8 +289,8 @@ export function SentenceEditor(props: SentenceEditorProps) {
         >
           <div className="pk flex min-w-0 flex-col items-start gap-2">
             <PickerRadioRow
-              label="At this time"
-              options={CALENDAR_OPTIONS}
+              label={t("sentence.atThisTime")}
+              options={calendarOptions(t)}
               value={calendarChoiceOf(draft)}
               onSelect={(choice, how) => {
                 props.onCalendar(choice);
@@ -270,7 +299,7 @@ export function SentenceEditor(props: SentenceEditorProps) {
             />
             <IntervalPicker
               valueMs={draft.intervalMs}
-              label="Repeat every"
+              label={t("interval.repeatEvery")}
               unselected={draft.kind === "calendar"}
               onChange={props.onInterval}
               onCommit={(ms) => {
@@ -282,11 +311,13 @@ export function SentenceEditor(props: SentenceEditorProps) {
         </TokenPopover>
       </Pair>{" "}
       <Pair m="timed" hidden={!timed}>
-        <span className="ae-w">{words.startWord}</span>{" "}
+        <span className="ae-w">
+          {draft.kind === "once" ? t("sentence.once") : t("sentence.from")}
+        </span>{" "}
         <TokenPopover
           editorId={editorId}
           kind="start"
-          title={draft.kind === "once" ? "Runs at" : "First run"}
+          title={draft.kind === "once" ? t("sentence.runsAt") : t("sentence.firstRun")}
           open={isOpen("start")}
           onOpenChange={(next) => props.onOpenChange("start", next)}
           initialFocus=".pk-input"
@@ -301,7 +332,7 @@ export function SentenceEditor(props: SentenceEditorProps) {
             nowMs={props.nowMs}
             min={props.nowMs}
             max={props.nowMs + AUTOMATION_LIMITS.horizonMs}
-            label={draft.kind === "once" ? "Runs at" : "First run"}
+            label={draft.kind === "once" ? t("sentence.runsAt") : t("sentence.firstRun")}
             initialText={open?.kind === "start" ? (open.text ?? undefined) : undefined}
             onChange={onStartChange}
             onCommit={onStartCommit}
@@ -310,11 +341,13 @@ export function SentenceEditor(props: SentenceEditorProps) {
         </TokenPopover>
       </Pair>{" "}
       <Pair m="repeat" hidden={!repeat}>
-        <span className="ae-w">{words.endWord}</span>{" "}
+        <span className="ae-w">
+          {words.endWord === "for" ? t("sentence.for") : t("sentence.until")}
+        </span>{" "}
         <TokenPopover
           editorId={editorId}
           kind="end"
-          title="Ends"
+          title={t("until.label")}
           open={isOpen("end")}
           onOpenChange={(next) => props.onOpenChange("end", next)}
           initialFocus='[role="radio"][aria-checked="true"]'
@@ -329,19 +362,19 @@ export function SentenceEditor(props: SentenceEditorProps) {
             valueMs={draft.endsAt}
             nowMs={props.nowMs}
             intervalMs={draft.intervalMs}
-            label="Ends"
+            label={t("until.label")}
             onChange={props.onEnd}
             onCommit={onEndCommit}
           />
         </TokenPopover>
       </Pair>{" "}
       <Pair>
-        <span className="ae-w">on</span>{" "}
+        <span className="ae-w">{t("sentence.on")}</span>{" "}
         {props.devices && device ? (
           <TokenMenu
             editorId={editorId}
             kind="device"
-            label="Device"
+            label={t("sentence.device")}
             open={isOpen("device")}
             onOpenChange={(next) => props.onOpenChange("device", next)}
             value={device.key}
@@ -359,7 +392,10 @@ export function SentenceEditor(props: SentenceEditorProps) {
             }))}
             onPick={props.onDevice}
             trigger={
-              <button {...tokenProps("device")} aria-label={`Device: ${device.label}`}>
+              <button
+                {...tokenProps("device")}
+                aria-label={t("sentence.deviceAria", { device: device.label })}
+              >
                 {device.label}
               </button>
             }
@@ -367,22 +403,22 @@ export function SentenceEditor(props: SentenceEditorProps) {
         ) : (
           <Tip label={props.deviceTip}>
             <span className="ae-tok is-static" data-tok-static="device">
-              {device?.label ?? "this device"}
+              {device?.label ?? t("sentence.thisDevice")}
             </span>
           </Tip>
         )}
       </Pair>{" "}
       <Pair>
-        <span className="ae-w">in</span>{" "}
+        <span className="ae-w">{t("sentence.in")}</span>{" "}
         <TokenMenu<SentenceRunsIn>
           editorId={editorId}
           kind="env"
-          label="Runs in"
+          label={t("sentence.runsIn")}
           wide
           open={isOpen("env")}
           onOpenChange={(next) => props.onOpenChange("env", next)}
           value={draft.target !== null ? "chat" : draft.envMode}
-          items={envItems(props.withoutProject, heartbeat !== null)}
+          items={envItems(props.withoutProject, heartbeat !== null, t)}
           onPick={props.onEnv}
           onClosed={props.onEnvClosed}
           trigger={
@@ -395,7 +431,7 @@ export function SentenceEditor(props: SentenceEditorProps) {
       {heartbeat ? (
         <>
           <Pair m="chat" hidden={!inChat}>
-            <span className="ae-w">called</span>{" "}
+            <span className="ae-w">{t("sentence.called")}</span>{" "}
             <ChatToken
               editorId={editorId}
               chats={heartbeat.chats}
@@ -412,7 +448,7 @@ export function SentenceEditor(props: SentenceEditorProps) {
         </>
       ) : null}
       <Pair m="worktree" hidden={!worktree}>
-        <span className="ae-w">off</span>{" "}
+        <span className="ae-w">{t("sentence.off")}</span>{" "}
         {props.refSource ? (
           <RefToken
             editorId={editorId}

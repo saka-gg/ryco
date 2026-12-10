@@ -1,10 +1,12 @@
 import type { SelectedLineRange } from "@pierre/diffs";
 import { Virtualizer } from "@pierre/diffs/react";
 import type { ChangeRequestReviewThread } from "@ryco/contracts";
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import type { ReviewDraftComment } from "@ryco/client-runtime/state/pull-request-review";
 import { ExternalLinkIcon, RotateCcwIcon } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 
+import { useTranslation } from "~/i18n";
 import { openExternalLink } from "../../../lib/openExternalLink";
 import { cn } from "../../../lib/utils";
 import { Button } from "../../ui/button";
@@ -56,6 +58,7 @@ export function PullRequestDiffStream(props: {
   readonly findBar?: ReactNode;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { files, state, settings, actionsRef, viewportRef } = props;
 
   if (files.status === "loading") {
@@ -68,25 +71,25 @@ export function PullRequestDiffStream(props: {
         className={props.className}
         title={
           files.status === "oversized"
-            ? "Diff too large to show"
+            ? t("stream.oversized.title")
             : files.status === "empty"
               ? props.commitScoped
-                ? "This commit changes no files"
-                : "No file changes"
-              : "Couldn’t load the diff"
+                ? t("stream.emptyCommit.title")
+                : t("stream.empty.title")
+              : t("stream.error.title")
         }
         detail={
           files.status === "oversized"
-            ? "The host won’t produce a diff this size. Review it there instead."
+            ? t("stream.oversized.detail")
             : files.status === "empty"
-              ? "There is nothing to review in this diff."
-              : (files.error ?? "Something went wrong while loading the diff.")
+              ? t("stream.empty.detail")
+              : (files.error ?? t("stream.error.detail"))
         }
       >
         {files.status === "error" ? (
           <Button size="sm" variant="outline" onClick={props.onRetry}>
             <RotateCcwIcon className="size-3.5" />
-            Try again
+            {t("stream.retry")}
           </Button>
         ) : null}
         {files.status === "oversized" && props.filesUrl ? (
@@ -150,11 +153,12 @@ export function DiffUnavailable(props: {
   readonly url: string | null;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   return (
     <DiffNotice
       className={props.className}
-      title="Diff not available here"
-      detail={`Ryco can’t read diffs from ${props.hostName} yet. Review the changes there.`}
+      title={t("stream.unavailable.title")}
+      detail={t("stream.unavailable.detail", { host: props.hostName })}
     >
       {props.url ? <OpenOnHostButton url={props.url} hostName={props.hostName} /> : null}
     </DiffNotice>
@@ -183,14 +187,15 @@ function DiffNotice(props: {
 }
 
 function OpenOnHostButton(props: { readonly url: string; readonly hostName: string }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   return (
     <Button
       size="sm"
       variant="outline"
-      onClick={() => openExternalLink(props.url, "Unable to open the diff")}
+      onClick={() => openExternalLink(props.url, t("stream.openFailed"))}
     >
       <ExternalLinkIcon className="size-3.5" />
-      Open on {props.hostName}
+      {t("stream.openOnHost", { host: props.hostName })}
     </Button>
   );
 }

@@ -7,6 +7,8 @@ import {
   type CSSProperties,
 } from "react";
 
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
+import { useTranslation } from "~/i18n";
 import { readMotionDurationMs } from "../../lib/perf/motion";
 import { cn } from "../../lib/utils";
 import { Sheet, SheetPopup } from "../ui/sheet";
@@ -79,6 +81,7 @@ function drawerFinalFocus(): HTMLElement | boolean {
  * render the exact shell inside `PullRequestsTestProvider`.
  */
 export function PullRequestsPageBody() {
+  const t = useTranslation(pullRequestsMessages);
   const { layout, model, readerKey } = usePullRequestsPage();
   const setDrawerOpen = usePullRequestsLayoutStore((state) => state.setDrawerOpen);
   const [listMotion, clearListMotion] = useListVisibilityMotion(layout);
@@ -112,7 +115,7 @@ export function PullRequestsPageBody() {
             <>
               <aside
                 key="pr-list-column"
-                aria-label={ghost ? undefined : "Pull requests"}
+                aria-label={ghost ? undefined : t("page.pullRequests")}
                 aria-hidden={ghost || undefined}
                 inert={ghost}
                 data-list-motion={listMotion?.kind}
@@ -159,7 +162,7 @@ export function PullRequestsPageBody() {
         <Sheet open={layout.drawerOpen} onOpenChange={setDrawerOpen}>
           <SheetPopup
             side="left"
-            aria-label="Pull requests"
+            aria-label={t("page.pullRequests")}
             showCloseButton={false}
             finalFocus={drawerFinalFocus}
             className="w-[min(22rem,calc(100%-3rem))] max-w-none p-0"

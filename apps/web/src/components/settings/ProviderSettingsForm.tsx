@@ -1,5 +1,6 @@
 "use client";
 
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import { useMemo, type ReactNode } from "react";
 import {
   deriveProviderSettingsFields,
@@ -10,6 +11,7 @@ import {
   type ProviderSettingsFieldModel,
 } from "@ryco/client-runtime/state/settings/providerSettingsFields";
 
+import { useTranslation } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
@@ -52,6 +54,7 @@ function ProviderSettingsFieldRow({
   variant,
   onChange,
 }: ProviderSettingsFieldRowProps) {
+  const t = useTranslation(settingsProvidersMessages);
   const inputId = `${idPrefix}-${field.key}`;
   const descriptionClassName =
     variant === "card"
@@ -134,27 +137,23 @@ function ProviderSettingsFieldRow({
     if (display.savedSecret && next.length === 0) return;
     onChange(nextProviderConfigWithFieldValue(value, field, next));
   };
-  const placeholder = display.savedSecret
-    ? "Saved - enter a new value to replace"
-    : field.placeholder;
+  const placeholder = display.savedSecret ? t("form.savedPlaceholder") : field.placeholder;
   const savedSecretNote = display.savedSecret ? (
     <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-      <span>A value is saved.</span>
+      <span>{t("form.saved")}</span>
       <Button
         type="button"
         size="xs"
         variant="ghost"
         onClick={() => onChange(nextProviderConfigWithFieldValue(value, field, ""))}
-        aria-label={`Clear ${field.label}`}
+        aria-label={t("form.clearLabel", { field: field.label })}
       >
-        Clear
+        {t("form.clear")}
       </Button>
     </span>
   ) : null;
   const hiddenCredentialsNote = display.hiddenCredentials ? (
-    <span className={descriptionClassName}>
-      Credentials in this URL are hidden. To change the URL, enter it again in full.
-    </span>
+    <span className={descriptionClassName}>{t("form.hiddenCredentials")}</span>
   ) : null;
   return (
     <FieldFrame variant={variant}>

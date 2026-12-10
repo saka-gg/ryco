@@ -1,3 +1,4 @@
+import { settingsComputerUseMessages } from "@ryco/client-runtime/i18n/messages/settingsComputerUse";
 import { useEffect, useState } from "react";
 
 import {
@@ -15,6 +16,7 @@ import {
   WINDOW_MATERIAL_CHANGE_EVENT,
   isDesktopBlurUnavailable,
 } from "../../themes/windowTranslucency";
+import { useTranslation } from "../../i18n";
 import { Switch } from "../ui/switch";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 
@@ -32,6 +34,7 @@ export function WindowTranslucencySettings({
   readonly onChange: (key: AppearancePreferenceKey, value: string) => void;
   readonly onReset: (key: AppearancePreferenceKey) => void;
 }) {
+  const t = useTranslation(settingsComputerUseMessages);
   const [reducedBySystem, setReducedBySystem] = useState(isSurfaceTransparencyReducedBySystem);
   const [blurUnavailable, setBlurUnavailable] = useState(isDesktopBlurUnavailable);
   useEffect(() => {
@@ -55,63 +58,66 @@ export function WindowTranslucencySettings({
   return (
     <>
       <SettingsRow
-        title="Translucent window"
+        title={t("translucency.window.title")}
         description={
           reducedBySystem
-            ? "Paused while Reduce transparency is on in macOS Accessibility settings."
-            : "Let the desktop show through the app window, blurred."
+            ? t("translucency.window.reducedBySystem")
+            : t("translucency.window.description")
         }
-        resetAction={resetFor("windowTranslucency", "translucent window")}
+        resetAction={resetFor("windowTranslucency", t("translucency.window.resetName"))}
         control={
           <Switch
             checked={enabled}
             onCheckedChange={(checked) =>
               onChange("windowTranslucency", checked ? "window" : "off")
             }
-            aria-label="Translucent window"
+            aria-label={t("translucency.window.title")}
           />
         }
       />
       {enabled ? (
         <>
           <SettingsRow
-            title="Sidebar only"
-            description="Keep the content opaque and let the desktop through the sidebar alone."
+            title={t("translucency.sidebar.title")}
+            description={t("translucency.sidebar.description")}
             control={
               <Switch
                 checked={scope === "sidebar"}
                 onCheckedChange={(checked) =>
                   onChange("windowTranslucency", checked ? "sidebar" : "window")
                 }
-                aria-label="Translucent sidebar only"
+                aria-label={t("translucency.sidebar.label")}
               />
             }
           />
           <WindowGlassRangeRow
-            title="Glass opacity"
-            description="How much of the window's own color covers the desktop."
-            ariaLabel="Translucent window opacity"
+            title={t("translucency.opacity.title")}
+            description={t("translucency.opacity.description")}
+            ariaLabel={t("translucency.opacity.label")}
             min={WINDOW_TRANSLUCENCY_OPACITY_MIN}
             max={WINDOW_TRANSLUCENCY_OPACITY_MAX}
             suffix="%"
             value={Number(preferences.windowTranslucencyOpacity)}
             onChange={(value) => onChange("windowTranslucencyOpacity", String(value))}
-            resetAction={resetFor("windowTranslucencyOpacity", "glass opacity")}
+            resetAction={resetFor("windowTranslucencyOpacity", t("translucency.opacity.resetName"))}
           />
           <WindowGlassRangeRow
-            title="Desktop blur"
+            title={t("translucency.blur.title")}
             description={
               blurUnavailable
-                ? "macOS refused a custom blur here, so the window uses the system material."
-                : "How strongly the desktop behind the window is blurred."
+                ? t("translucency.blur.unavailable")
+                : t("translucency.blur.description")
             }
-            ariaLabel="Translucent window blur"
+            ariaLabel={t("translucency.blur.label")}
             min={WINDOW_TRANSLUCENCY_BLUR_STRENGTH_MIN}
             max={WINDOW_TRANSLUCENCY_BLUR_STRENGTH_MAX}
             suffix="%"
             value={Number(preferences.windowTranslucencyBlurStrength)}
             onChange={(value) => onChange("windowTranslucencyBlurStrength", String(value))}
-            resetAction={resetFor("windowTranslucencyBlurStrength", "desktop blur")}
+            resetAction={resetFor(
+              "windowTranslucencyBlurStrength",
+              t("translucency.blur.resetName"),
+            )}
           />
         </>
       ) : null}

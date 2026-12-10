@@ -22,6 +22,33 @@ A port nothing listens on says so before any tab opens. A forward whose node lat
 dev server stopped, the session ended, forwarding was turned off) answers each new connection
 with a short error page; it never falls back to this computer's port.
 
+### Opening from the Servers list
+
+A thread's **Servers** list ([thread servers](thread-servers.md)) uses the same forwards: in the
+desktop app, **Open** on a remote node's server forwards its port and opens the page on the
+forward, in this computer's Browser panel tabs or, for a thread without a Browser panel, in the
+system browser.
+
+- The forward is made on the first Open and reused: Open again (or the same `localhost` address
+  in a tab) rides the same forward and the same local port.
+- The window holds the forward for the server process (pid, start time and port), apart from any
+  tab. The hold ends when the server leaves the thread's list (it stopped, or another process
+  took the port), and when the environment disconnects. While it holds forwards for a thread, the
+  window follows that thread's server list itself, so this works with the Servers list closed.
+- When the environment's connection goes away (disconnected, removed, signed out), all its
+  forwards stop and close what they carry, tab-held ones included. A reconnect of the same
+  connection keeps them.
+- A Browser panel tab that shows the page holds the forward too, until the tab closes, so its
+  `localhost` never falls back to this computer's port; after the server stopped, each new
+  connection gets the node's "nothing listens" page.
+- A busy local port picks another free one, as above.
+- A forward that cannot be made says why (a toast naming the reason) and opens nothing; a forward
+  that later fails answers each connection with a short error page instead of a blank one.
+- An environment that turns out to run on this computer (a saved route back to this machine)
+  opens the page without a forward, as before.
+- The plain web client is unchanged: it cannot listen on ports, so Open keeps its node tabs,
+  frame or system browser.
+
 **The node's owner can turn it off:** Settings → the device → **Access** → **Forward preview
 ports** (`previewPortForwarding`, on by default). Off refuses new tunnels and closes the open
 ones at once. It is node-scoped, owner-only, not shared between devices, and not in Agent

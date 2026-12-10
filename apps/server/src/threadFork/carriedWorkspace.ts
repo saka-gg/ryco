@@ -26,9 +26,11 @@
  *
  * @module carriedWorkspace
  */
+import { createReadStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
+import { createInterface } from "node:readline";
 
 import { Data, Effect } from "effect";
 
@@ -60,7 +62,12 @@ export type CarriedWorkspaceGit = (
 
 /** Why the workspace cannot start a worktree here. Nothing was changed but pin refs. */
 export class CarriedWorkspaceRefusal extends Data.TaggedError("CarriedWorkspaceRefusal")<{
-  readonly reason: "base-unavailable" | "bundle-invalid" | "changes-unappliable";
+  readonly reason:
+    | "base-unavailable"
+    | "bundle-invalid"
+    | "changes-unappliable"
+    /** The commit tracks files with Git LFS and this node can't fetch them (docs/thread-forks.md#git-lfs). */
+    | "lfs-unavailable";
   readonly message: string;
 }> {}
 
@@ -212,6 +219,23 @@ export const prepareCarriedWorkspace = (input: PrepareCarriedWorkspaceInput) =>
         });
       }
     }
+    // A repository with LFS files needs git-lfs here: without it the worktree's LFS files would
+    // be pointer files. With it, `git worktree add` fetches them with this node's credentials.
+    if ((yield* commitUsesLfs(git, cwd, commit)) && !(yield* gitLfsAvailable(git, cwd))) {
+      return yield* new CarriedWorkspaceRefusal({
+        reason: "lfs-unavailable",
+        message: CARRIED_LFS_MISSING_MESSAGE,
+      });
+    }
+    for (const patch of [input.patchPath, input.stagedPatchPath ?? null]) {
+      if (patch !== null && (yield* patchCarriesLfsPointers(patch))) {
+        return yield* new CarriedWorkspaceRefusal({
+          reason: "changes-unappliable",
+          message:
+            "The changes hold Git LFS pointer files, which would replace those files' contents here. Commit and push the LFS files on the original machine (a push uploads their contents), then move the thread again.",
+        });
+      }
+    }
     if (input.patchPath === null) {
       return {
         baseCommit: commit,
@@ -309,6 +333,76 @@ export const prepareCarriedWorkspace = (input: PrepareCarriedWorkspaceInput) =>
       stagedCommit,
     } satisfies PreparedCarriedWorkspace;
   });
+
+/** The message when this node lacks Git LFS for a repository that uses it. */
+export const CARRIED_LFS_MISSING_MESSAGE =
+  "This repository stores files with Git LFS, and Git LFS isn't installed on this machine, so they would arrive as pointer files. Install Git LFS here (git lfs install), then move the thread again.";
+
+/**
+ * Whether `commit` tracks files with Git LFS: a `.gitattributes` anywhere in its tree names
+ * `filter=lfs`. Reads names and those files only; a read that fails counts as no.
+ */
+export const commitUsesLfs = (git: CarriedWorkspaceGit, cwd: string, commit: string) =>
+  Effect.gen(function* () {
+    const listed = yield* git({
+      operation: "carriedWorkspace.lfsAttributes",
+      cwd,
+      args: ["ls-tree", "-r", "-z", "--name-only", commit, "--"],
+      timeoutMs: LOCAL_TIMEOUT_MS,
+    });
+    if (listed.exitCode !== 0) return false;
+    const files = listed.stdout
+      .split("\0")
+      .filter((name) => name === ".gitattributes" || name.endsWith("/.gitattributes"))
+      .slice(0, 200);
+    for (const file of files) {
+      const text = yield* git({
+        operation: "carriedWorkspace.lfsAttributes",
+        cwd,
+        args: ["cat-file", "blob", `${commit}:${file}`],
+        timeoutMs: LOCAL_TIMEOUT_MS,
+      });
+      if (text.exitCode === 0 && /\bfilter=lfs\b/.test(text.stdout)) return true;
+    }
+    return false;
+  });
+
+/** Whether `git lfs` runs on this node. */
+export const gitLfsAvailable = (git: CarriedWorkspaceGit, cwd: string) =>
+  git({
+    operation: "carriedWorkspace.lfsVersion",
+    cwd,
+    args: ["lfs", "version"],
+    timeoutMs: 30_000,
+  }).pipe(
+    Effect.map((result) => result.exitCode === 0),
+    Effect.orElseSucceed(() => false),
+  );
+
+const LFS_POINTER_VERSION = /^[ +]version https:\/\/git-lfs\.github\.com\/spec\/v1$/;
+const LFS_POINTER_OID = /^[ +-]oid sha256:[0-9a-f]{64}$/;
+
+/**
+ * Whether a patch lays Git LFS pointer files (a `version` line of the LFS spec followed by its
+ * `oid` line). The export leaves LFS files out of every patch, so only an older source sends one;
+ * applied, it would replace those files' contents with pointers.
+ */
+export const patchCarriesLfsPointers = (patchPath: string) =>
+  Effect.tryPromise(async () => {
+    const lines = createInterface({ input: createReadStream(patchPath), crlfDelay: Infinity });
+    let sinceVersion = Number.POSITIVE_INFINITY;
+    try {
+      for await (const line of lines) {
+        if (LFS_POINTER_VERSION.test(line)) sinceVersion = 0;
+        else if (sinceVersion < 3 && LFS_POINTER_OID.test(line)) return true;
+        else sinceVersion += 1;
+      }
+      return false;
+    } finally {
+      lines.close();
+    }
+    // An unreadable patch fails where it is applied, with that step's message.
+  }).pipe(Effect.orElseSucceed(() => false));
 
 /**
  * The claim id of a carried fork's transfers: a UUID (v4 shaped, as claims require) derived from

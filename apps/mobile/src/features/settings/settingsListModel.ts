@@ -3,7 +3,12 @@
 // account and machines summary at the top, and the rarely used pages grouped at the bottom.
 // Pure, so the test can hold that every settings page stays reachable.
 
+import type { Translator } from "@ryco/client-runtime/i18n";
+import type { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
+
 import type { AppSymbolName } from "../../components/AppSymbol";
+
+type MobileSettingsTranslator = Translator<typeof mobileSettingsMessages.source>;
 
 /**
  * Where a row goes: a settings page pushed above the tabs, or Machines. Every machine's own
@@ -53,23 +58,27 @@ export function settingsSummaryHub(
   buildHubOrigin: string | null,
 ): { readonly label: string; readonly origin: string } | null {
   if (cached) return cached;
+  // oxlint-disable-next-line ryco/no-untranslated-text -- the product name
   return buildHubOrigin ? { label: "Ryco Hub", origin: buildHubOrigin } : null;
 }
 
-export function buildSettingsSummary(input: {
-  readonly hub: { readonly label: string; readonly origin: string } | null;
-  readonly machines: { readonly total: number; readonly connected: number };
-}): SettingsSummary {
+export function buildSettingsSummary(
+  input: {
+    readonly hub: { readonly label: string; readonly origin: string } | null;
+    readonly machines: { readonly total: number; readonly connected: number };
+  },
+  t: MobileSettingsTranslator,
+): SettingsSummary {
   const { total, connected } = input.machines;
   return {
-    hubLabel: input.hub?.label ?? "No Hub",
-    hubDetail: input.hub ? hostOf(input.hub.origin) : "Pair machines directly or set up a Hub",
+    hubLabel: input.hub?.label ?? t("summary.noHub"),
+    hubDetail: input.hub ? hostOf(input.hub.origin) : t("summary.noHubDetail"),
     machinesValue:
       total === 0
-        ? "None"
+        ? t("summary.machinesNone")
         : connected === total
-          ? `${total} online`
-          : `${connected} of ${total} online`,
+          ? t("summary.machinesOnline", { count: total })
+          : t("summary.machinesSomeOnline", { connected, total }),
   };
 }
 
@@ -81,41 +90,46 @@ function hostOf(origin: string): string {
   }
 }
 
-export function buildSettingsSections(input: {
-  readonly version: string | null;
-}): ReadonlyArray<SettingsListSection> {
+export function buildSettingsSections(
+  input: { readonly version: string | null },
+  t: MobileSettingsTranslator,
+): ReadonlyArray<SettingsListSection> {
   return [
     {
       key: "general",
       rows: [
-        { id: "SettingsAppearance", icon: "paintbrush", label: "Appearance" },
-        { id: "SettingsNotifications", icon: "bell.badge", label: "Notifications" },
-        { id: "SettingsInbox", icon: "text.bubble", label: "Chats" },
+        { id: "SettingsAppearance", icon: "paintbrush", label: t("list.appearance") },
+        { id: "SettingsNotifications", icon: "bell.badge", label: t("list.notifications") },
+        { id: "SettingsInbox", icon: "text.bubble", label: t("list.chats") },
       ],
     },
     {
       key: "agents",
-      title: "Agents",
+      title: t("list.agents"),
       rows: [
-        { id: "SettingsProviderAccounts", icon: "person.crop.circle", label: "Provider accounts" },
+        {
+          id: "SettingsProviderAccounts",
+          icon: "person.crop.circle",
+          label: t("list.providerAccounts"),
+        },
         {
           id: "SettingsWorkspace",
           icon: "slider.horizontal.3",
-          label: "New task defaults",
-          value: "Per machine",
+          label: t("list.newTaskDefaults"),
+          value: t("list.perMachine"),
         },
       ],
     },
     {
       key: "more",
       rows: [
-        { id: "SettingsArchived", icon: "archivebox", label: "Archived" },
-        { id: "SettingsClientStorage", icon: "internaldrive", label: "Storage & cache" },
-        { id: "SettingsDiagnostics", icon: "stethoscope", label: "Diagnostics" },
+        { id: "SettingsArchived", icon: "archivebox", label: t("list.archived") },
+        { id: "SettingsClientStorage", icon: "internaldrive", label: t("list.storage") },
+        { id: "SettingsDiagnostics", icon: "stethoscope", label: t("list.diagnostics") },
         {
           id: "SettingsAbout",
           icon: "info.circle",
-          label: "About",
+          label: t("list.about"),
           ...(input.version ? { value: input.version } : {}),
         },
       ],

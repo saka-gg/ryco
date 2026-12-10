@@ -629,6 +629,10 @@ export const WS_METHODS = {
   linearSaveApiKey: "linear.saveApiKey",
   linearRemoveApiKey: "linear.removeApiKey",
 
+  // MCP app methods: an app's requests of its own MCP server (docs/mcp-apps.md)
+  mcpAppCall: "mcpApp.call",
+  mcpAppCancel: "mcpApp.cancel",
+
   // Streaming subscriptions
   subscribeVcsStatus: "subscribeVcsStatus",
   subscribeWorktreeSetup: "subscribeWorktreeSetup",

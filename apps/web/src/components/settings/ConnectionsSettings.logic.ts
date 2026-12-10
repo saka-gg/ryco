@@ -1,11 +1,13 @@
 import { SAVED_SESSION_LIFETIME_MS } from "@ryco/client-runtime/connection";
 import { BROWSER_SAVED_ENVIRONMENT_BEARER_TOKEN_MAX_AGE_MS } from "@ryco/client-runtime/state/settings";
 import type { AdvertisedEndpoint } from "@ryco/contracts";
+import type { settingsDevicesMessages } from "@ryco/client-runtime/i18n/messages/settingsDevices";
 
 import type {
   SavedEnvironmentRecord,
   SavedEnvironmentRuntimeState,
 } from "~/environments/runtime/catalog";
+import type { Translator } from "../../i18n";
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -31,19 +33,19 @@ export function savedBackendRepairHost(record: SavedEnvironmentRecord): string {
 }
 
 /**
- * The row's connection button. Next to Re-pair it reads "Retry": the node's
+ * The row's connection button. Next to Re-pair it is "retry": the node's
  * rejection may have been a passing fault on its side, and a retry checks the
  * saved pairing again without replacing it.
  */
-export function savedBackendConnectionActionLabel(input: {
+export function savedBackendConnectionAction(input: {
   readonly isConnected: boolean;
   readonly isConnecting: boolean;
   readonly isDisconnecting: boolean;
   readonly needsRepair: boolean;
-}): string {
-  if (input.isConnected) return input.isDisconnecting ? "Disconnecting…" : "Disconnect";
-  if (input.isConnecting) return "Connecting…";
-  return input.needsRepair ? "Retry" : "Connect";
+}): "disconnecting" | "disconnect" | "connecting" | "retry" | "connect" {
+  if (input.isConnected) return input.isDisconnecting ? "disconnecting" : "disconnect";
+  if (input.isConnecting) return "connecting";
+  return input.needsRepair ? "retry" : "connect";
 }
 
 /**
@@ -53,17 +55,16 @@ export function savedBackendConnectionActionLabel(input: {
  * week after it was last written — at pairing or a renewal — so there the
  * browser's limit is the one that applies.
  */
-export function savedPairingLifetimeNote(credentialStore: "desktop" | "browser"): string {
+export function savedPairingLifetimeNote(
+  credentialStore: "desktop" | "browser",
+  t: Translator<typeof settingsDevicesMessages.source>,
+): string {
   const idleDays = Math.round(
     (credentialStore === "browser"
       ? Math.min(BROWSER_SAVED_ENVIRONMENT_BEARER_TOKEN_MAX_AGE_MS, SAVED_SESSION_LIFETIME_MS)
       : SAVED_SESSION_LIFETIME_MS) / DAY_MS,
   );
-  const holder = credentialStore === "browser" ? "this browser" : "this app";
-  return (
-    `The pairing code is not kept; ${holder} stores a session token that renews itself ` +
-    `while in use. Pair again after ${idleDays} days without use, or one year after pairing.`
-  );
+  return t(`pairing.lifetime.${credentialStore}`, { count: idleDays });
 }
 
 /** The pairing link for an endpoint: the hosted-app link for an HTTPS endpoint it can open. */

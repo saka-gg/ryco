@@ -6,7 +6,10 @@ import {
   readHtmlRenderMessageRequest,
   type HtmlRenderMessageRequest,
 } from "@ryco/shared/htmlRender";
+import type { McpAppServerRequest } from "@ryco/contracts/mcp-app-rpc";
 import { MCP_APP_PROTOCOL_VERSION, readMcpAppCsp, readMcpAppJsonRpc } from "@ryco/shared/mcpApp";
+import { createMcpAppCallLimiter, readMcpAppServerRequest } from "@ryco/shared/mcpAppCalls";
+import * as Predicate from "effect/Predicate";
 
 /**
  * The host side of one MCP app's bridge (MCP Apps 2026-01-26), separate from
@@ -19,9 +22,17 @@ import { MCP_APP_PROTOCOL_VERSION, readMcpAppCsp, readMcpAppJsonRpc } from "@ryc
  * handed to the frame, which gates them on the reader using the app and asks
  * before a message goes out), `ui/request-display-mode` (always inline) and
  * `ping`. Everything else is refused: a request gets "method not found" and a
- * notification is dropped. In particular `tools/call` and `resources/read`
- * are refused, and `serverTools`/`serverResources` are not advertised: an app
- * cannot reach its MCP server, or any other, through Ryco.
+ * notification is dropped.
+ *
+ * Where the frame can reach the app's own server (`server`), it also takes
+ * `tools/call` and `resources/read` (`ui://` only) and advertises
+ * `serverTools` and `serverResources`. Each request is checked here (shape,
+ * size, the app initialized, at most `MCP_APP_MAX_CONCURRENT_CALLS` at once
+ * and `MCP_APP_MAX_CALLS_PER_MINUTE`) and then sent to the node, which names
+ * the server from the app's snapshot, so an app reaches its own server and no
+ * other, under the thread's access mode. An app's `notifications/cancelled`
+ * and the frame going away cancel its calls. Without `server`, both are
+ * refused and neither is advertised.
  *
  * Everything it sends goes through `send`, which the frame binds to the app
  * document's private port, and nothing reaches the app before it initialized.
@@ -58,6 +69,16 @@ export interface McpAppBridgeOptions {
   readonly onOpenLink: (request: { readonly id: string | number; readonly url: string }) => void;
   /** The app asked to post a message; the frame's gate answers it. */
   readonly onMessage: (request: HtmlRenderMessageRequest) => void;
+  /**
+   * Sends a request to the app's own MCP server through the node; resolves to the result the
+   * app receives, rejects with a message for it. Absent where the app cannot reach its server.
+   */
+  readonly server?: {
+    readonly request: (
+      request: McpAppServerRequest,
+      signal: AbortSignal,
+    ) => Promise<Readonly<Record<string, unknown>>>;
+  };
 }
 
 export interface McpAppBridge {
@@ -71,6 +92,8 @@ export interface McpAppBridge {
 
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
+/** The spec's implementation-defined error, for a call Ryco or the server refused or failed. */
+const SERVER_ERROR = -32000;
 
 const result = (id: string | number, value: unknown) => ({ jsonrpc: "2.0", id, result: value });
 const error = (id: string | number, code: number, message: string) => ({
@@ -88,6 +111,72 @@ export function createMcpAppBridge(options: McpAppBridgeOptions): McpAppBridge {
   const send = (message: unknown) => {
     if (!tornDown) options.send(message);
   };
+  const limiter = createMcpAppCallLimiter();
+  // The app's server calls in flight, by the app's own request id.
+  const calls = new Map<string | number, AbortController>();
+
+  const callServer = (
+    id: string | number,
+    method: string,
+    kind: McpAppServerRequest["kind"],
+    data: unknown,
+  ) => {
+    const server = options.server;
+    if (server === undefined) {
+      send(error(id, METHOD_NOT_FOUND, `${method} is not available in Ryco.`));
+      return;
+    }
+    if (!initialized) {
+      send(error(id, SERVER_ERROR, "The app must finish initializing first."));
+      return;
+    }
+    const request = readMcpAppServerRequest(
+      kind,
+      Predicate.isObject(data) ? (data as Record<string, unknown>).params : undefined,
+    );
+    if ("invalid" in request) {
+      send(error(id, INVALID_PARAMS, request.invalid));
+      return;
+    }
+    if (calls.has(id)) {
+      send(error(id, INVALID_PARAMS, "A request with this id is already running."));
+      return;
+    }
+    const finish = limiter.start();
+    if (finish === undefined) {
+      send(error(id, SERVER_ERROR, "Too many calls. Wait a moment."));
+      return;
+    }
+    const controller = new AbortController();
+    calls.set(id, controller);
+    void server
+      .request(request, controller.signal)
+      .then(
+        (value) => {
+          if (calls.get(id) === controller && !controller.signal.aborted) send(result(id, value));
+        },
+        (cause: unknown) => {
+          if (calls.get(id) === controller && !controller.signal.aborted) {
+            send(error(id, SERVER_ERROR, cause instanceof Error ? cause.message : String(cause)));
+          }
+        },
+      )
+      .finally(() => {
+        finish();
+        if (calls.get(id) === controller) calls.delete(id);
+      });
+  };
+
+  const cancelCall = (params: unknown) => {
+    const requestId = Predicate.isObject(params)
+      ? (params as Record<string, unknown>).requestId
+      : undefined;
+    if (typeof requestId !== "string" && typeof requestId !== "number") return;
+    const controller = calls.get(requestId);
+    if (controller === undefined) return;
+    calls.delete(requestId);
+    controller.abort();
+  };
 
   const initializeResult = () => {
     const csp = readMcpAppCsp(options.csp);
@@ -97,6 +186,7 @@ export function createMcpAppBridge(options: McpAppBridgeOptions): McpAppBridge {
       hostInfo: { name: "Ryco", version: options.hostVersion },
       hostCapabilities: {
         openLinks: {},
+        ...(options.server === undefined ? {} : { serverTools: {}, serverResources: {} }),
         // What the frame applies: the declared origins it kept, and no permissions.
         sandbox: { permissions: {}, ...(csp === undefined ? {} : { csp }) },
       },
@@ -147,6 +237,15 @@ export function createMcpAppBridge(options: McpAppBridgeOptions): McpAppBridge {
         options.onMessage(request);
         return;
       }
+      // An MCP Apps host relays the app's request to the node, which has the thread's session
+      // decide it as the agent's own call (docs/mcp-apps.md); nothing here answers a tool.
+      // oxlint-disable-next-line ryco/no-raw-mcp-dispatch -- the app's own request, relayed
+      case "tools/call":
+        callServer(id, method, "tool", data);
+        return;
+      case "resources/read":
+        callServer(id, method, "resource", data);
+        return;
       default:
         send(error(id, METHOD_NOT_FOUND, `${method} is not available in Ryco.`));
     }
@@ -157,6 +256,10 @@ export function createMcpAppBridge(options: McpAppBridgeOptions): McpAppBridge {
       if (!initializeAnswered || initialized) return;
       initialized = true;
       deliverToolCall();
+      return;
+    }
+    if (method === "notifications/cancelled") {
+      cancelCall(Predicate.isObject(data) ? (data as Record<string, unknown>).params : undefined);
       return;
     }
     if (method === "ui/notifications/size-changed") {
@@ -190,6 +293,8 @@ export function createMcpAppBridge(options: McpAppBridgeOptions): McpAppBridge {
         });
       }
       tornDown = true;
+      for (const controller of calls.values()) controller.abort();
+      calls.clear();
     },
   };
 }

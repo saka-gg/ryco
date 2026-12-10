@@ -2,6 +2,9 @@ import type { ChangeRequestUpdateAction } from "@ryco/contracts";
 import { preferredUpdateBranchMethod } from "@ryco/shared/changeRequestHostCapabilities";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { isHeadMovedError } from "@ryco/client-runtime/state/pull-request-review";
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
+
+import { useTranslation } from "~/i18n";
 
 import {
   invalidateSourceControl,
@@ -11,33 +14,65 @@ import {
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { usePullRequestAgentHandoff } from "../agentHandoff";
 import { usePullRequestSelection, usePullRequestsPage } from "../PullRequestsPageContext";
-import { type MergeStatusLine, type NextActionCommand } from "./mergeFacts.logic";
+import {
+  type MergeStatusLine,
+  type NextActionCommand,
+  type RailTranslator,
+} from "./mergeFacts.logic";
 import { usePullRequestRailStore } from "./railStore";
 import type { MergeModel } from "./useMergeModel";
 
 /** Label the next-action button rolls to while its request is in flight. */
-export const PENDING_LABEL: Partial<Record<NextActionCommand["type"], string>> = {
-  merge: "Merging…",
-  "update-branch": "Updating…",
-  "set-draft": "Saving…",
-  "enable-auto-merge": "Enabling…",
-  "disable-auto-merge": "Cancelling…",
-  "delete-branch": "Deleting…",
-  reopen: "Reopening…",
-  close: "Closing…",
-  "checkout-worktree": "Checking out…",
-};
+export function pendingLabel(
+  type: NextActionCommand["type"],
+  t: RailTranslator,
+): string | undefined {
+  switch (type) {
+    case "merge":
+      return t("pending.merge");
+    case "update-branch":
+      return t("pending.updateBranch");
+    case "set-draft":
+      return t("pending.setDraft");
+    case "enable-auto-merge":
+      return t("pending.enableAutoMerge");
+    case "disable-auto-merge":
+      return t("pending.disableAutoMerge");
+    case "delete-branch":
+      return t("pending.deleteBranch");
+    case "reopen":
+      return t("pending.reopen");
+    case "close":
+      return t("pending.close");
+    case "checkout-worktree":
+      return t("pending.checkoutWorktree");
+    default:
+      return undefined;
+  }
+}
 
-const FAILURE_TITLE: Partial<Record<NextActionCommand["type"], string>> = {
-  merge: "Couldn’t merge",
-  "update-branch": "Couldn’t update the branch",
-  "set-draft": "Couldn’t change the draft state",
-  "enable-auto-merge": "Couldn’t enable auto-merge",
-  "disable-auto-merge": "Couldn’t cancel auto-merge",
-  "delete-branch": "Couldn’t delete the branch",
-  reopen: "Couldn’t reopen the pull request",
-  close: "Couldn’t close the pull request",
-};
+function failureTitle(type: NextActionCommand["type"], t: RailTranslator): string {
+  switch (type) {
+    case "merge":
+      return t("toast.failed.merge");
+    case "update-branch":
+      return t("toast.failed.updateBranch");
+    case "set-draft":
+      return t("toast.failed.setDraft");
+    case "enable-auto-merge":
+      return t("toast.failed.enableAutoMerge");
+    case "disable-auto-merge":
+      return t("toast.failed.disableAutoMerge");
+    case "delete-branch":
+      return t("toast.failed.deleteBranch");
+    case "reopen":
+      return t("toast.failed.reopen");
+    case "close":
+      return t("toast.failed.close");
+    default:
+      return t("toast.failed.generic");
+  }
+}
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -62,6 +97,7 @@ export function useMergeCommands(model: MergeModel | null): MergeCommands {
   const { nav, readerKey, model: pageModel } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const handoff = usePullRequestAgentHandoff();
+  const t = useTranslation(pullRequestsRailMessages);
   const update = useUpdateChangeRequestMutation(selection.mutationTarget);
   const merge = useMergeChangeRequestMutation({
     environmentId: selection.mutationTarget.environmentId,
@@ -98,8 +134,8 @@ export function useMergeCommands(model: MergeModel | null): MergeCommands {
           toastManager.add(
             stackedThreadToast({
               type: "warning",
-              title: "New commits were pushed",
-              description: "Review the latest changes, then try again.",
+              title: t("toast.headMoved.title"),
+              description: t("toast.headMoved.description"),
             }),
           );
           refresh();
@@ -107,7 +143,7 @@ export function useMergeCommands(model: MergeModel | null): MergeCommands {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: FAILURE_TITLE[type] ?? "Something went wrong",
+              title: failureTitle(type, t),
               description: errorText(error),
             }),
           );
@@ -117,7 +153,7 @@ export function useMergeCommands(model: MergeModel | null): MergeCommands {
         setPending(null);
       }
     },
-    [refresh],
+    [refresh, t],
   );
 
   const updateWith = useCallback(
@@ -207,8 +243,8 @@ export function useMergeCommands(model: MergeModel | null): MergeCommands {
               toastManager.add(
                 stackedThreadToast({
                   type: "info",
-                  title: "Queued to merge",
-                  description: `#${number} merges when the queue reaches it.`,
+                  title: t("toast.queued.title"),
+                  description: t("toast.queued.one", { number: String(number) }),
                 }),
               );
             }
@@ -219,7 +255,7 @@ export function useMergeCommands(model: MergeModel | null): MergeCommands {
           return;
       }
     },
-    [handoff, headGuard, merge, mutate, nav, requestPicker, updateWith],
+    [handoff, headGuard, merge, mutate, nav, requestPicker, t, updateWith],
   );
 
   const runFix = useCallback(

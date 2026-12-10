@@ -1,4 +1,5 @@
 import { voiceCloudProviderName } from "@ryco/client-runtime/dictation";
+import { READ_ALOUD_RATE_CHOICES } from "@ryco/client-runtime/read-aloud";
 import type { DesktopSpeechState } from "@ryco/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@ryco/contracts/settings";
 import {
@@ -9,6 +10,8 @@ import {
   type VoiceStatus,
 } from "@ryco/contracts/voice";
 import { Schema } from "effect";
+import type { Translator } from "@ryco/client-runtime/i18n";
+import { settingsChatMessages } from "@ryco/client-runtime/i18n/messages/settingsChat";
 import { useEffect, useMemo, useState } from "react";
 
 import { usePrimaryEnvironmentId } from "../../environments/primary/context";
@@ -20,6 +23,7 @@ import {
   loadDesktopSpeechState,
 } from "../../speech/dictationEngines";
 import { readAloudSupported, useSystemVoices } from "../../speech/readAloud";
+import { useTranslation } from "../../i18n";
 import { DraftInput } from "../ui/draft-input";
 import { Switch } from "../ui/switch";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -48,11 +52,14 @@ const DICTATION_LANGUAGES = [
   "hi-IN",
 ] as const;
 
-const READ_ALOUD_RATES = ["0.75", "1", "1.25", "1.5", "1.75", "2"] as const;
+const READ_ALOUD_RATES = READ_ALOUD_RATE_CHOICES.map(String);
 
-function languageLabel(tag: string): string {
+type ChatTranslator = Translator<typeof settingsChatMessages.source>;
+
+/** A language's name in the interface language. */
+function languageLabel(tag: string, locale: string): string {
   try {
-    return new Intl.DisplayNames([navigator.language || "en"], { type: "language" }).of(tag) ?? tag;
+    return new Intl.DisplayNames([locale], { type: "language" }).of(tag) ?? tag;
   } catch {
     return tag;
   }
@@ -93,22 +100,27 @@ function useVoiceStatus(enabled: boolean): VoiceStatus | null | "unavailable" {
   return status;
 }
 
-function deviceDescription(desktop: DesktopSpeechState | null, isDesktop: boolean): string {
+function deviceDescription(
+  desktop: DesktopSpeechState | null,
+  isDesktop: boolean,
+  t: ChatTranslator,
+): string {
   if (isDesktop) {
     if (desktop && !desktop.available) {
       return desktop.reason === "unsupported-os"
-        ? "Apple Speech needs macOS 26 or later. Choose a service below to dictate on this Mac."
-        : "Apple Speech isn't available in this app. Choose a service below to dictate here.";
+        ? t("voice.device.unsupportedOs")
+        : t("voice.device.unavailable");
     }
-    return "Apple Speech transcribes on this Mac; your voice never leaves it. The first use of a language may download its model.";
+    return t("voice.device.mac");
   }
   return browserHasOnDeviceRecognition()
-    ? "Your browser recognizes speech on this device; your voice never leaves it. The first use of a language may download its model."
-    : "This browser can't recognize speech on the device. Choose a service below to dictate here.";
+    ? t("voice.device.browser")
+    : t("voice.device.browserUnsupported");
 }
 
 /** Dictation and read aloud on this device. */
 export function VoiceSettings({ scope }: { scope?: string }) {
+  const t = useTranslation(settingsChatMessages);
   const source = useSettings((settings) => settings.dictationSource);
   const language = useSettings((settings) => settings.dictationLanguage);
   const openRouterModel = useSettings((settings) => settings.dictationOpenRouterModel);
@@ -125,62 +137,72 @@ export function VoiceSettings({ scope }: { scope?: string }) {
 
   const sourceOptions = useMemo(() => {
     const options: SettingsSelectOption<DictationSource>[] = [
-      { value: "device", label: isDesktop ? "Apple Speech on this Mac" : "On this device" },
+      {
+        value: "device",
+        label: isDesktop ? t("voice.source.deviceMac") : t("voice.source.device"),
+      },
     ];
     if (browserHasRecognitionService()) {
-      options.push({ value: "browser-service", label: "Browser speech service" });
+      options.push({ value: "browser-service", label: t("voice.source.browserService") });
     }
     for (const cloud of ["openai", "xai", "openrouter"] as const) {
-      options.push({ value: cloud, label: `${voiceCloudProviderName(cloud)} (cloud)` });
+      options.push({
+        value: cloud,
+        label: t("voice.source.cloud", { provider: voiceCloudProviderName(cloud) }),
+      });
     }
-    options.push({ value: "off", label: "Off" });
+    options.push({ value: "off", label: t("voice.source.off") });
     return options;
-  }, [isDesktop]);
+  }, [isDesktop, t]);
 
   const sourceDescription = (() => {
-    if (source === "off") return "The composer shows no microphone button on this device.";
-    if (source === "device") return deviceDescription(desktopSpeech, isDesktop);
-    if (source === "browser-service") {
-      return "Your browser sends your voice to its maker's speech service (Google for Chrome and Edge, Apple for Safari).";
-    }
-    return `Each finished recording goes from this device to the chat's environment, which sends it to ${voiceCloudProviderName(source)} with the environment's ${VOICE_CLOUD_PROVIDER_KEY_VARIABLES[source]}. Only this device is opted in; the key never leaves the environment.`;
+    if (source === "off") return t("voice.off");
+    if (source === "device") return deviceDescription(desktopSpeech, isDesktop, t);
+    if (source === "browser-service") return t("voice.browserService");
+    return t("voice.cloud", {
+      provider: voiceCloudProviderName(source),
+      variable: VOICE_CLOUD_PROVIDER_KEY_VARIABLES[source],
+    });
   })();
 
   const keyStatus = (() => {
     if (!provider || status === null) return null;
-    if (status === "unavailable") return "Connect to this device's environment to check its key.";
+    if (status === "unavailable") return t("voice.key.unavailable");
     const entry = status.cloud.find((candidate) => candidate.provider === provider);
     if (!entry) return null;
     if (entry.keySource === "provider-instance") {
-      return `Uses ${entry.keyVariable} from a provider's environment variables.`;
+      return t("voice.key.providerInstance", { variable: entry.keyVariable });
     }
     if (entry.keySource === "server-environment") {
-      return `Uses ${entry.keyVariable} from the server's environment.`;
+      return t("voice.key.serverEnvironment", { variable: entry.keyVariable });
     }
-    return `No ${entry.keyVariable} on this environment. Add it to a provider's environment variables in Providers.`;
+    return t("voice.key.missing", { variable: entry.keyVariable });
   })();
 
   const languageOptions: SettingsSelectOption<string>[] = [
-    { value: "auto", label: "Automatic" },
-    ...DICTATION_LANGUAGES.map((tag) => ({ value: tag, label: languageLabel(tag) })),
+    { value: "auto", label: t("voice.languageAuto") },
+    ...DICTATION_LANGUAGES.map((tag) => ({ value: tag, label: languageLabel(tag, t.locale) })),
   ];
   if (language && !DICTATION_LANGUAGES.includes(language as (typeof DICTATION_LANGUAGES)[number])) {
-    languageOptions.push({ value: language, label: languageLabel(language) });
+    languageOptions.push({ value: language, label: languageLabel(language, t.locale) });
   }
 
   const voiceOptions: SettingsSelectOption<string>[] = [
-    { value: "default", label: "System default" },
+    { value: "default", label: t("voice.voiceDefault") },
     ...voices.map((candidate) => ({
       value: candidate.voiceURI,
-      label: `${candidate.name} (${candidate.lang})${candidate.localService ? "" : " · online"}`,
+      label: t(candidate.localService ? "voice.voiceOption" : "voice.voiceOptionOnline", {
+        name: candidate.name,
+        lang: candidate.lang,
+      }),
     })),
   ];
 
   return (
     <>
-      <SettingsSection title="Dictation" owner="client">
+      <SettingsSection title={t("voice.dictation")} owner="client">
         <SettingsRow
-          title="Dictate with"
+          title={t("voice.dictateWith")}
           description={sourceDescription}
           owner="client"
           {...scopeProps}
@@ -188,7 +210,7 @@ export function VoiceSettings({ scope }: { scope?: string }) {
           resetAction={
             source !== DEFAULT_UNIFIED_SETTINGS.dictationSource ? (
               <SettingResetButton
-                label="dictation"
+                label={t("voice.dictationName")}
                 onClick={() =>
                   updateSettings({ dictationSource: DEFAULT_UNIFIED_SETTINGS.dictationSource })
                 }
@@ -200,15 +222,15 @@ export function VoiceSettings({ scope }: { scope?: string }) {
               value={source}
               onValueChange={(next) => updateSettings({ dictationSource: next })}
               options={sourceOptions}
-              ariaLabel="Dictate with"
+              ariaLabel={t("voice.dictateWith")}
               width="lg"
             />
           }
         />
         {source !== "off" ? (
           <SettingsRow
-            title="Language"
-            description="Automatic follows your system's preferred languages on the device, and lets a cloud service detect the language."
+            title={t("voice.language")}
+            description={t("voice.languageDescription")}
             owner="client"
             {...scopeProps}
             control={
@@ -218,21 +240,21 @@ export function VoiceSettings({ scope }: { scope?: string }) {
                   updateSettings({ dictationLanguage: next === "auto" ? "" : next })
                 }
                 options={languageOptions}
-                ariaLabel="Dictation language"
+                ariaLabel={t("voice.languageLabel")}
               />
             }
           />
         ) : null}
         {source === "openrouter" ? (
           <SettingsRow
-            title="OpenRouter model"
-            description="A speech-to-text model on OpenRouter, such as openai/whisper-large-v3-turbo. Ryco asks OpenRouter for a zero-data-retention route."
+            title={t("voice.openRouter.title")}
+            description={t("voice.openRouter.description")}
             owner="client"
             {...scopeProps}
             control={
               <DraftInput
                 value={openRouterModel}
-                aria-label="OpenRouter transcription model"
+                aria-label={t("voice.openRouter.label")}
                 className="w-64"
                 onCommit={(next) => {
                   const trimmed = next.trim();
@@ -245,10 +267,10 @@ export function VoiceSettings({ scope }: { scope?: string }) {
         ) : null}
       </SettingsSection>
       {readAloudSupported() ? (
-        <SettingsSection title="Read aloud" owner="client">
+        <SettingsSection title={t("voice.readAloud")} owner="client">
           <SettingsRow
-            title="Voice"
-            description="Replies are read with your system's voices. Online voices send the text to the browser's maker."
+            title={t("voice.voice")}
+            description={t("voice.voiceDescription")}
             owner="client"
             {...scopeProps}
             control={
@@ -258,28 +280,31 @@ export function VoiceSettings({ scope }: { scope?: string }) {
                   updateSettings({ readAloudVoice: next === "default" ? "" : next })
                 }
                 options={voiceOptions}
-                ariaLabel="Read aloud voice"
+                ariaLabel={t("voice.voiceLabel")}
                 width="lg"
               />
             }
           />
           <SettingsRow
-            title="Speed"
+            title={t("voice.speed")}
             owner="client"
             {...scopeProps}
             control={
               <SettingsSelect
                 value={String(rate)}
                 onValueChange={(next) => updateSettings({ readAloudRate: Number(next) })}
-                options={READ_ALOUD_RATES.map((value) => ({ value, label: `${value}×` }))}
-                ariaLabel="Read aloud speed"
+                options={READ_ALOUD_RATES.map((value) => ({
+                  value,
+                  label: t("voice.speedOption", { rate: Number(value) }),
+                }))}
+                ariaLabel={t("voice.speedLabel")}
                 width="sm"
               />
             }
           />
           <SettingsRow
-            title="Skip code"
-            description="Pass over code blocks instead of reading them out."
+            title={t("voice.skipCode")}
+            description={t("voice.skipCodeDescription")}
             owner="client"
             {...scopeProps}
             control={
@@ -288,7 +313,7 @@ export function VoiceSettings({ scope }: { scope?: string }) {
                 onCheckedChange={(checked) =>
                   updateSettings({ readAloudSkipCode: Boolean(checked) })
                 }
-                aria-label="Skip code blocks when reading aloud"
+                aria-label={t("voice.skipCodeLabel")}
               />
             }
           />

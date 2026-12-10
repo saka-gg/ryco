@@ -23,6 +23,7 @@ import {
   isClaudeResumeReviewEnabled,
   isPreferencesHydrated,
   isThreadContentCacheEnabled,
+  readAloudSettingsOf,
   resetPreferencesStoreForTests,
   sanitizePreferences,
   subscribePreferences,
@@ -239,6 +240,46 @@ describe("the Claude resume review on this device", () => {
       expect(preferences).toEqual({});
       expect(isClaudeResumeReviewEnabled(preferences)).toBe(true);
     }
+  });
+});
+
+describe("read aloud on this device", () => {
+  it("defaults to web's settings and keeps the person's choices across a restart", async () => {
+    expect(readAloudSettingsOf()).toEqual({ rate: 1, voice: "", skipCode: true });
+    updatePreferences({
+      readAloudRate: 1.5,
+      readAloudVoice: "com.apple.voice.premium.en-US.Zoe",
+      readAloudSkipCode: false,
+    });
+    await flush();
+
+    resetPreferencesStoreForTests();
+    hydratePreferences();
+    await flush();
+    expect(readAloudSettingsOf()).toEqual({
+      rate: 1.5,
+      voice: "com.apple.voice.premium.en-US.Zoe",
+      skipCode: false,
+    });
+  });
+
+  it("clamps the speed to web's range and drops values of the wrong kind", () => {
+    expect(sanitizePreferences({ readAloudRate: 9 }).readAloudRate).toBe(2);
+    expect(sanitizePreferences({ readAloudRate: 0.1 }).readAloudRate).toBe(0.5);
+    expect(sanitizePreferences({ readAloudVoice: "  v  " }).readAloudVoice).toBe("v");
+    expect(sanitizePreferences({ readAloudRate: Number.NaN })).toEqual({});
+    for (const stored of ["fast", 1, null, {}]) {
+      // Stored JSON can hold anything.
+      const parsed = JSON.parse(
+        JSON.stringify({
+          readAloudRate: typeof stored === "number" ? "1" : stored,
+          readAloudVoice: typeof stored === "string" ? 1 : stored,
+          readAloudSkipCode: stored,
+        }),
+      );
+      expect(sanitizePreferences(parsed)).toEqual({});
+    }
+    expect(sanitizePreferences({ readAloudVoice: "v".repeat(513) })).toEqual({});
   });
 });
 

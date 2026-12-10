@@ -1,5 +1,7 @@
 import type { AcpRegistryAgent, EnvironmentId } from "@ryco/contracts";
 import { useEffect, useRef, useState } from "react";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -13,6 +15,7 @@ import {
 import { AppText as Text, AppTextInput } from "../../../components/AppText";
 import { ErrorBanner } from "../../../components/ErrorBanner";
 import { useEnvironmentApi } from "../../../connection/useEnvironmentApi";
+import { useTranslation, type Translator } from "../../../i18n";
 
 export interface AcpAgentInstallation {
   readonly agentId: string;
@@ -36,10 +39,15 @@ function registryApi(api: ReturnType<typeof useEnvironmentApi>): {
   return { search: searchAcpRegistry, install: installAcpRegistry };
 }
 
-function agentAction(agent: AcpRegistryAgent, selected: boolean, installing: boolean): string {
-  if (installing) return "Installing…";
-  if (selected) return "Selected";
-  return agent.installed ? "Use installed version" : `Install ${agent.version}`;
+function agentAction(
+  agent: AcpRegistryAgent,
+  selected: boolean,
+  installing: boolean,
+  t: Translator<typeof settingsProvidersMessages.source>,
+): string {
+  if (installing) return t("acp.installing");
+  if (selected) return t("acp.selectedButton");
+  return agent.installed ? t("acp.useInstalled") : t("acp.install", { version: agent.version });
 }
 
 /**
@@ -57,6 +65,8 @@ export function AcpRegistryPickerSheet(props: {
   readonly onSelect: (installation: AcpAgentInstallation) => void;
   readonly onClose: () => void;
 }) {
+  const t = useTranslation(mobileMachineMessages);
+  const tProviders = useTranslation(settingsProvidersMessages);
   const api = useEnvironmentApi(props.environmentId);
   const [query, setQuery] = useState({ text: "" });
   const [agents, setAgents] = useState<ReadonlyArray<AcpRegistryAgent>>([]);
@@ -74,7 +84,7 @@ export function AcpRegistryPickerSheet(props: {
       setInstalling(null);
       if (registry === null) {
         setLoading(false);
-        setError(`Connect to ${props.nodeLabel} to browse the ACP registry.`);
+        setError(t("acp.picker.connect", { machine: props.nodeLabel }));
         return;
       }
       setLoading(true);
@@ -85,7 +95,7 @@ export function AcpRegistryPickerSheet(props: {
         })
         .catch((cause: unknown) => {
           if (generation.current === current) {
-            setError(errorMessage(cause, "Could not load the registry."));
+            setError(errorMessage(cause, tProviders("acp.loadFailed")));
           }
         })
         .finally(() => {
@@ -96,7 +106,7 @@ export function AcpRegistryPickerSheet(props: {
       clearTimeout(timer);
       generation.current = current + 1;
     };
-  }, [api, query, props.nodeLabel]);
+  }, [api, query, props.nodeLabel, t, tProviders]);
 
   const install = (agent: AcpRegistryAgent) => {
     const registry = registryApi(api);
@@ -111,7 +121,8 @@ export function AcpRegistryPickerSheet(props: {
         props.onSelect({ agentId: installation.agentId, version: installation.version });
       })
       .catch((cause: unknown) => {
-        if (generation.current === current) setError(errorMessage(cause, "Installation failed."));
+        if (generation.current === current)
+          setError(errorMessage(cause, tProviders("acp.installFailed")));
       })
       .finally(() => {
         if (generation.current === current) setInstalling(null);
@@ -133,16 +144,22 @@ export function AcpRegistryPickerSheet(props: {
         <View className="flex-1 bg-screen">
           <View className="flex-row items-center gap-3 px-5 pt-5 pb-2">
             <View className="min-w-0 flex-1">
-              <Text className="text-lg font-ryco-bold text-foreground">ACP Registry</Text>
-              <Text className="font-sans text-sm text-foreground-muted">On {props.nodeLabel}</Text>
+              <Text className="text-lg font-ryco-bold text-foreground">
+                {tProviders("acp.title")}
+              </Text>
+              <Text className="font-sans text-sm text-foreground-muted">
+                {t("acp.picker.on", { machine: props.nodeLabel })}
+              </Text>
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Close the registry"
+              accessibilityLabel={t("acp.picker.close")}
               onPress={props.onClose}
               className="h-11 min-w-16 items-center justify-center rounded-full active:bg-subtle"
             >
-              <Text className="text-base font-ryco-medium text-foreground">Done</Text>
+              <Text className="text-base font-ryco-medium text-foreground">
+                {t("acp.picker.done")}
+              </Text>
             </Pressable>
           </View>
           <ScrollView
@@ -155,17 +172,16 @@ export function AcpRegistryPickerSheet(props: {
             }}
           >
             <Text className="font-sans text-sm leading-5 text-foreground-muted">
-              Installs an agent on this machine at the version shown. Ryco verifies its checksum
-              first. Agents run with the machine’s permissions.
+              {t("acp.picker.description")}
             </Text>
             {selected !== null ? (
               <Text className="font-sans text-sm text-foreground">
-                {`Selected: ${selected.agentId}@${selected.version}`}
+                {tProviders("acp.selected", { agent: `${selected.agentId}@${selected.version}` })}
               </Text>
             ) : null}
             <AppTextInput
-              accessibilityLabel="Search the ACP registry"
-              placeholder="Search agents"
+              accessibilityLabel={t("acp.picker.searchLabel")}
+              placeholder={tProviders("acp.searchPlaceholder")}
               autoCapitalize="none"
               autoCorrect={false}
               maxLength={200}
@@ -178,10 +194,14 @@ export function AcpRegistryPickerSheet(props: {
             {loading ? (
               <View className="flex-row items-center gap-2">
                 <ActivityIndicator size="small" />
-                <Text className="font-sans text-sm text-foreground-muted">Loading registry…</Text>
+                <Text className="font-sans text-sm text-foreground-muted">
+                  {tProviders("acp.loading")}
+                </Text>
               </View>
             ) : agents.length === 0 && error === null ? (
-              <Text className="font-sans text-sm text-foreground-muted">No matching agents.</Text>
+              <Text className="font-sans text-sm text-foreground-muted">
+                {tProviders("acp.empty")}
+              </Text>
             ) : null}
             {agents.map((agent) => {
               const isSelected =
@@ -223,7 +243,7 @@ export function AcpRegistryPickerSheet(props: {
                     className="h-10 items-center justify-center rounded-full border border-border active:opacity-80 disabled:opacity-40"
                   >
                     <Text className="text-sm font-ryco-medium text-foreground">
-                      {agentAction(agent, isSelected, installing === agent.id)}
+                      {agentAction(agent, isSelected, installing === agent.id, tProviders)}
                     </Text>
                   </Pressable>
                 </View>
@@ -231,7 +251,7 @@ export function AcpRegistryPickerSheet(props: {
             })}
             {!props.canInstall ? (
               <Text className="font-sans text-xs leading-4 text-foreground-muted">
-                {props.readOnlyReason ?? "The machine's owner, connected, can install agents."}
+                {props.readOnlyReason ?? t("acp.picker.ownerOnly")}
               </Text>
             ) : null}
           </ScrollView>

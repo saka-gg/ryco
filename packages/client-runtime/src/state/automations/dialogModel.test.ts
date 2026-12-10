@@ -13,6 +13,9 @@ import {
 import { deriveScheduleRows } from "../agentControl/index.ts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { i18n } from "../../i18n/index.ts";
+import { automationsMessages } from "../../i18n/catalogs/en/automations.ts";
+
 import {
   approvalOutcome,
   deriveDialogRows,
@@ -40,6 +43,7 @@ import {
   scheduleWhenLine,
 } from "./words.ts";
 
+const t = i18n.translator(i18n.getSnapshot(), automationsMessages);
 const NOW_MS = Date.parse("2026-10-07T08:42:00.000Z"); // Wed 10:42 in Berlin
 const at = (minutes: number) => new Date(NOW_MS + minutes * 60_000).toISOString();
 const LOCAL = EnvironmentId.make("env-local");
@@ -499,11 +503,11 @@ describe("the dialog's words", () => {
     expect(plural(1, "run")).toBe("1 run");
     expect(plural(1200, "run")).toBe("1,200 runs");
     expect(plural(4, "missed", "missed")).toBe("4 missed");
-    expect(detailVerb("scheduled")).toBe("Runs");
-    expect(detailVerb("awaiting-approval")).toBe("Runs");
-    expect(detailVerb("paused")).toBe("Would run");
-    expect(detailVerb("pending-create")).toBe("Would run");
-    expect(detailVerb("finished")).toBe("Ran");
+    expect(detailVerb("scheduled", t)).toBe("Runs");
+    expect(detailVerb("awaiting-approval", t)).toBe("Runs");
+    expect(detailVerb("paused", t)).toBe("Would run");
+    expect(detailVerb("pending-create", t)).toBe("Would run");
+    expect(detailVerb("finished", t)).toBe("Ran");
   });
 
   it("says what a proposal leaves running", () => {
@@ -514,27 +518,27 @@ describe("the dialog's words", () => {
       nowMs: NOW_MS,
     });
     const edit = rows[0]!.proposal!;
-    expect(proposalNote(edit, a, NOW_MS)).toBe(
+    expect(proposalNote(edit, a, NOW_MS, t)).toBe(
       "The current schedule keeps running until you approve.",
     );
-    expect(proposalNote({ ...edit, kind: "pause" }, a, NOW_MS)).toBe(
+    expect(proposalNote({ ...edit, kind: "pause" }, a, NOW_MS, t)).toBe(
       "Still runs today 12:40 unless you approve.",
     );
-    expect(proposalNote({ ...edit, kind: "resume" }, a, NOW_MS)).toBe(
+    expect(proposalNote({ ...edit, kind: "resume" }, a, NOW_MS, t)).toBe(
       "Approving resumes it; the first run is today 12:40.",
     );
-    expect(proposalNote({ ...edit, kind: "cancel" }, a, NOW_MS)).toBe(
+    expect(proposalNote({ ...edit, kind: "cancel" }, a, NOW_MS, t)).toBe(
       "Cancelling is final. The run history stays.",
     );
   });
 
   it("says a lapsed proposal plainly", () => {
-    expect(lapsedWords("create")).toEqual({
+    expect(lapsedWords("create", t)).toEqual({
       title: "This new schedule expired undecided",
       body: "Nothing was created. Propose it again to ask for approval.",
       dismiss: "Remove",
     });
-    expect(lapsedWords("pause")).toEqual({
+    expect(lapsedWords("pause", t)).toEqual({
       title: "Your pause expired undecided",
       body: "Nothing changed. Propose it again to ask for approval.",
       dismiss: "Dismiss",
@@ -542,14 +546,14 @@ describe("the dialog's words", () => {
   });
 
   it("names the header's queue for screen readers", () => {
-    expect(queueRunsLabel(1, "Triage", "10:55")).toBe(
+    expect(queueRunsLabel(1, "Triage", "10:55", t)).toBe(
       "Triage: run waiting for approval, expires 10:55. Show it",
     );
-    expect(queueRunsLabel(3, "Triage", "10:55")).toBe(
+    expect(queueRunsLabel(3, "Triage", "10:55", t)).toBe(
       "3 runs waiting for approval, the first expires 10:55. Show it",
     );
-    expect(queueChangesLabel(1)).toBe("1 change waiting for your approval. Show it");
-    expect(queueChangesLabel(2)).toBe("2 changes waiting for your approval. Show the first");
+    expect(queueChangesLabel(1, t)).toBe("1 change waiting for your approval. Show it");
+    expect(queueChangesLabel(2, t)).toBe("2 changes waiting for your approval. Show the first");
   });
 
   it("says when: next run, the last one, paused, ended, and a proposed first run", () => {
@@ -559,7 +563,7 @@ describe("the dialog's words", () => {
       snapshot: snapshot({ automations: [a] }),
       nowMs: NOW_MS,
     });
-    expect(scheduleWhenLine(row!, NOW_MS)).toEqual({
+    expect(scheduleWhenLine(row!, NOW_MS, t)).toEqual({
       kind: "next",
       at: "today 12:40",
       nextRunAt: NOW_MS + 118 * 60_000,
@@ -571,7 +575,7 @@ describe("the dialog's words", () => {
       snapshot: snapshot({ automations: [paused] }),
       nowMs: NOW_MS,
     });
-    expect(scheduleWhenLine(pausedRow!, NOW_MS)).toEqual({
+    expect(scheduleWhenLine(pausedRow!, NOW_MS, t)).toEqual({
       kind: "quiet",
       text: "No runs while paused. It ends Oct 20.",
     });
@@ -581,7 +585,7 @@ describe("the dialog's words", () => {
       snapshot: snapshot({ automations: [ended] }),
       nowMs: NOW_MS,
     });
-    expect(scheduleWhenLine(endedRow!, NOW_MS)).toMatchObject({
+    expect(scheduleWhenLine(endedRow!, NOW_MS, t)).toMatchObject({
       kind: "quiet",
       text: "No runs left. It ended Oct 20.",
     });
@@ -590,7 +594,7 @@ describe("the dialog's words", () => {
   it("says what a finished run did", () => {
     const base = { automationId: "a", minutesAgo: 60 } as const;
     expect(
-      runHistoryText(run({ ...base, id: "1", status: "completed", threadIds: ["t"] }), "Fix it"),
+      runHistoryText(run({ ...base, id: "1", status: "completed", threadIds: ["t"] }), "Fix it", t),
     ).toEqual({
       missed: null,
       retry: false,
@@ -598,28 +602,28 @@ describe("the dialog's words", () => {
       tone: "",
     });
     expect(
-      runHistoryText(run({ ...base, id: "2", status: "completed", retryOf: "1" }), null),
+      runHistoryText(run({ ...base, id: "2", status: "completed", retryOf: "1" }), null, t),
     ).toMatchObject({ retry: true, text: "Thread started" });
     expect(
-      runHistoryText(run({ ...base, id: "3", status: "expired", coalesced: 4 }), null),
+      runHistoryText(run({ ...base, id: "3", status: "expired", coalesced: 4 }), null, t),
     ).toEqual({
       missed: "4 missed → 1 · ",
       retry: false,
       text: "Not approved within 15 min",
       tone: "",
     });
-    expect(runHistoryText(run({ ...base, id: "4", status: "rejected" }), null).text).toBe(
+    expect(runHistoryText(run({ ...base, id: "4", status: "rejected" }), null, t).text).toBe(
       "Rejected before it started",
     );
-    expect(runHistoryText(run({ ...base, id: "5", status: "failed" }), null)).toMatchObject({
+    expect(runHistoryText(run({ ...base, id: "5", status: "failed" }), null, t)).toMatchObject({
       text: "Couldn't start.",
       tone: "err",
     });
-    expect(runHistoryText(run({ ...base, id: "6", status: "cancelled" }), null).text).toBe(
+    expect(runHistoryText(run({ ...base, id: "6", status: "cancelled" }), null, t).text).toBe(
       "Cancelled",
     );
-    expect(runAriaLabel(run({ ...base, id: "7", status: "completed", unread: true }), NOW_MS)).toBe(
-      "Dispatched, unread, today 09:42",
-    );
+    expect(
+      runAriaLabel(run({ ...base, id: "7", status: "completed", unread: true }), NOW_MS, t),
+    ).toBe("Dispatched, unread, today 09:42");
   });
 });

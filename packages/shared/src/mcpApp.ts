@@ -30,7 +30,8 @@ export const MCP_APP_MIN_HEIGHT = 80;
 export const MCP_APP_DEFAULT_HEIGHT = 320;
 export const MCP_APP_MAX_HEIGHT = 2000;
 
-const MAX_RESOURCE_URI_CHARS = 4096;
+/** The longest `ui://` URI a host reads. */
+export const MCP_APP_MAX_RESOURCE_URI_CHARS = 4096;
 const MAX_DOMAINS = 32;
 const MAX_DOMAIN_CHARS = 256;
 const MAX_REQUEST_ID_CHARS = 128;
@@ -76,7 +77,7 @@ export function mcpAppToolResourceUri(meta: unknown): string | undefined {
     (Predicate.isObject(ui) ? (ui as Record<string, unknown>).resourceUri : undefined) ??
     record["ui/resourceUri"];
   return typeof uri === "string" &&
-    uri.length <= MAX_RESOURCE_URI_CHARS &&
+    uri.length <= MCP_APP_MAX_RESOURCE_URI_CHARS &&
     uri.startsWith(MCP_APP_RESOURCE_SCHEME)
     ? uri
     : undefined;

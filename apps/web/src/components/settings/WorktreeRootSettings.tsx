@@ -10,6 +10,8 @@ import { DraftInput } from "../ui/draft-input";
 import { SETTINGS_CONTROL_WIDTH, SettingResetButton, SettingsRow } from "./settingsLayout";
 import { SharedSettingRow, sharedControlLabel } from "./sharedSettings/SharedSettingRow";
 import { errorMessage } from "~/lib/errorMessage";
+import { settingsProjectsMessages } from "@ryco/client-runtime/i18n/messages/settingsProjects";
+import { useTranslation } from "../../i18n";
 
 /** A node-scoped preference. Paths are interpreted and validated by the selected server. */
 export function WorktreeRootSettings({
@@ -45,6 +47,7 @@ export function WorktreeRootEditor({
   readonly projects: ReadonlyArray<{ readonly id: string; readonly title: string }>;
   readonly disabled: boolean;
 }) {
+  const t = useTranslation(settingsProjectsMessages);
   const config = useServerConfig();
   const target = useSettingsTarget();
   const [saving, setSaving] = useState(false);
@@ -61,7 +64,7 @@ export function WorktreeRootEditor({
       : null;
   const inherited = projectId !== "" && !override;
   const value = projectId ? (override ?? "") : (settings?.worktreeRoot ?? "");
-  const effective = override || settings?.worktreeRoot || "Ryco-managed directory";
+  const effective = override || settings?.worktreeRoot || t("worktreeRoot.managed");
 
   async function save(root: string) {
     if (blocked) return;
@@ -74,7 +77,7 @@ export function WorktreeRootEditor({
       if (target) await updateEnvironmentServerSettings(target.environmentId, patch);
       else applySettingsUpdated(await ensureLocalApi().server.updateSettings(patch));
     } catch (cause) {
-      setError(errorMessage(cause, "Could not save worktree root. Try again."));
+      setError(errorMessage(cause, t("worktreeRoot.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -82,16 +85,20 @@ export function WorktreeRootEditor({
 
   return (
     <SettingsRow
-      title="Worktree root"
+      title={t("worktreeRoot.title")}
       owner="node"
-      scope={target?.nodeLabel ?? "This node"}
-      description={`Where new worktrees are created. Use an absolute path or ~/; leave empty to ${projectId ? "inherit" : "use the default"}. Existing checkouts keep their paths.`}
+      scope={target?.nodeLabel ?? t("common.thisNode")}
+      description={projectId ? t("worktreeRoot.descriptionProject") : t("worktreeRoot.description")}
       resetAction={
         value ? (
           <SettingResetButton
-            label="worktree root"
-            tooltip={projectId ? "Use device default" : "Reset to default"}
-            ariaLabel={projectId ? "Use device default for worktree root" : undefined}
+            label={t("worktreeRoot.name")}
+            tooltip={projectId ? t("common.useDeviceDefault") : t("common.resetToDefault")}
+            ariaLabel={
+              projectId
+                ? t("common.useDeviceDefaultFor", { setting: t("worktreeRoot.name") })
+                : undefined
+            }
             disabled={blocked}
             onClick={() => void save("")}
           />
@@ -100,8 +107,9 @@ export function WorktreeRootEditor({
       status={
         <>
           <span className="block break-all">
-            {inherited ? "Inherited: " : "Effective: "}
-            {effective}
+            {t(inherited ? "worktreeRoot.inherited" : "worktreeRoot.effective", {
+              path: effective,
+            })}
           </span>
           {error ? (
             <span role="alert" className="mt-1 block text-destructive-foreground">
@@ -109,7 +117,7 @@ export function WorktreeRootEditor({
             </span>
           ) : saving ? (
             <span role="status" className="mt-1 block">
-              Saving…
+              {t("common.saving")}
             </span>
           ) : null}
         </>
@@ -123,8 +131,8 @@ export function WorktreeRootEditor({
           onCommit={(root) => {
             void save(root);
           }}
-          placeholder={projectId ? "Inherit device default" : "Ryco-managed directory"}
-          aria-label="Worktree root directory"
+          placeholder={projectId ? t("worktreeRoot.inheritPlaceholder") : t("worktreeRoot.managed")}
+          aria-label={t("worktreeRoot.inputLabel")}
           spellCheck={false}
           autoCapitalize="none"
         />
@@ -135,26 +143,32 @@ export function WorktreeRootEditor({
 
 /** Where the shown device creates worktrees now. */
 function EffectiveWorktreeRoot() {
+  const t = useTranslation(settingsProjectsMessages);
   const root = useServerConfig()?.settings.worktreeRoot;
-  return <span className="block break-all">Effective: {root || "Ryco-managed directory"}</span>;
+  return (
+    <span className="block break-all">
+      {t("worktreeRoot.effective", { path: root || t("worktreeRoot.managed") })}
+    </span>
+  );
 }
 
 function SharedWorktreeRootRow() {
+  const t = useTranslation(settingsProjectsMessages);
   return (
     <SharedSettingRow
       settingKey="worktreeRoot"
-      description="Where new worktrees are created. Use an absolute path or ~/; leave empty to use the default. Existing checkouts keep their paths."
+      description={t("worktreeRoot.description")}
       status={<EffectiveWorktreeRoot />}
       defaultValue=""
-      resetLabel="worktree root"
+      resetLabel={t("worktreeRoot.name")}
       render={(control) => (
         <DraftInput
           className={SETTINGS_CONTROL_WIDTH.lg}
           value={control.value}
           disabled={control.disabled}
           onCommit={(root) => control.onChange(root.trim())}
-          placeholder="Ryco-managed directory"
-          aria-label={sharedControlLabel("Worktree root directory", control)}
+          placeholder={t("worktreeRoot.managed")}
+          aria-label={sharedControlLabel(t("worktreeRoot.inputLabel"), control)}
           spellCheck={false}
           autoCapitalize="none"
         />

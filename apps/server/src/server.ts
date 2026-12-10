@@ -2,6 +2,7 @@ import { LocalTaskServiceLive } from "./tasks/LocalTaskService.ts";
 import { WorktreeNotesServiceLive } from "./notes/WorktreeNotesService.ts";
 import { IssueTrackerServiceDeferredLive } from "./issueTracker/IssueTrackerServiceDeferred.ts";
 import { LinearServiceDeferredLive } from "./linear/LinearServiceDeferred.ts";
+import { McpAppCallsDeferredLive } from "./mcpApps/McpAppCallsDeferred.ts";
 import {
   confirmNodeUpdateAfterServe,
   NodeUpdateServiceLive,
@@ -702,6 +703,9 @@ const RuntimeServicesLive = Layer.mergeAll(
   WorktreeNotesServiceLive,
   // The Issues page's one tracker over a project's repository host, Jira link and Linear.
   IssueTrackerServiceDeferredLive,
+  // MCP app calls (an app's own tool calls and resource reads): one per process, so a retry
+  // from another connection joins the same call.
+  McpAppCallsDeferredLive,
   // Compaction state for the database report (the same memoized layer the upkeep uses), and the
   // once-per-boot log line suggesting `ryco doctor` when the database could shrink a lot.
   Layer.mergeAll(
@@ -841,12 +845,13 @@ const RuntimeServicesLive = Layer.mergeAll(
   Layer.provideMerge(ServerWakeFenceLive),
   // Squash- and rebase-merge proofs for checkout removal: lifecycle, storage, Agent Control.
   Layer.provideMerge(CheckoutMergeProverLive),
+  // Guest links: one authority for the guest routes and the owner's RPCs, on the database and
+  // the thread events (a removed thread's links are revoked) of the dependencies below.
+  Layer.provideMerge(GuestShareServiceLive),
   Layer.provideMerge(RuntimeDependenciesLive),
   // One process-scoped manager is shared by control RPC, frame streaming,
   // provider tools, idle cleanup, and crash-recovery ownership.
   Layer.provideMerge(DeviceServiceLive),
-  // Guest links: in memory, one authority for the guest routes and the owner's RPCs.
-  Layer.provideMerge(GuestShareServiceLive),
 );
 
 const authRoutesLayer = Layer.mergeAll(

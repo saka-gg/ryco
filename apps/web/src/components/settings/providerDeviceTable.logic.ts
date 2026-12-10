@@ -251,14 +251,3 @@ export function groupProviderInstancesAcrossDevices(
     };
   });
 }
-
-export const PROVIDER_CELL_LABELS: Readonly<Record<ProviderCellStatus, string>> = {
-  ready: "Ready",
-  "sign-in": "Needs sign-in",
-  attention: "Needs attention",
-  "not-installed": "Not installed",
-  off: "Off",
-  checking: "Checking",
-  missing: "Not set up",
-  unknown: "Not known yet",
-};

@@ -8,9 +8,12 @@ import {
   resolveMergeMethod,
   type ChangeRequestNextAction,
 } from "@ryco/client-runtime/state/pull-request-review";
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
 import { useMemo } from "react";
 
 import { preferredUpdateBranchMethod } from "@ryco/shared/changeRequestHostCapabilities";
+
+import { useTranslation } from "~/i18n";
 
 import { usePullRequestAgentHandoff } from "../agentHandoff";
 import { usePullRequestSelection, usePullRequestsPage } from "../PullRequestsPageContext";
@@ -53,6 +56,7 @@ export function useMergeModel(): MergeModel | null {
   const { model, readerKey, repository } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const handoff = usePullRequestAgentHandoff();
+  const t = useTranslation(pullRequestsRailMessages);
   const detail = selection.detail.data;
   const nextAction = selection.nextAction;
   const viewer = selection.activity.data?.viewer ?? null;
@@ -73,26 +77,32 @@ export function useMergeModel(): MergeModel | null {
     if (!detail || !nextAction || !capabilities.mergeReadiness) return null;
     const input = { detail, viewer, checks: selection.checks, nextAction, threads };
     const method = resolveMergeMethod(detail, preferredMethod, capabilities.merge.methods);
-    const derived = deriveNextActionButton({
-      ...input,
-      method,
-      updateBranchMethod: preferredUpdateBranchMethod(capabilities),
-    });
+    const derived = deriveNextActionButton(
+      {
+        ...input,
+        method,
+        updateBranchMethod: preferredUpdateBranchMethod(capabilities),
+      },
+      t,
+    );
     // A step the host cannot take is not offered; navigation always is.
     const button = derived && hostSupportsCommand(derived.command, capabilities) ? derived : null;
-    const menu = deriveNextActionMenu({
-      ...input,
-      button,
-      method,
-      capabilities,
-      agentsAvailable: handoff.available,
-    });
+    const menu = deriveNextActionMenu(
+      {
+        ...input,
+        button,
+        method,
+        capabilities,
+        agentsAvailable: handoff.available,
+      },
+      t,
+    );
     return {
       detail,
       viewer,
       nextAction,
-      verdict: deriveMergeVerdict(input),
-      lines: deriveMergeStatusLines(input, { checkRollup: capabilities.checkRollup }),
+      verdict: deriveMergeVerdict(input, t),
+      lines: deriveMergeStatusLines(input, t, { checkRollup: capabilities.checkRollup }),
       button,
       menu,
       method,
@@ -116,6 +126,7 @@ export function useMergeModel(): MergeModel | null {
     selection.checks,
     setDeleteBranchChoice,
     setMergeMethod,
+    t,
     threads,
     viewer,
   ]);

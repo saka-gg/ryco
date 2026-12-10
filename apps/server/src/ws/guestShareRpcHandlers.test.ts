@@ -4,16 +4,13 @@ import type { AuthRpcError } from "@ryco/contracts";
 import { GUEST_SHARE_WS_METHODS, type GuestShareRpcError } from "@ryco/contracts/guest-share";
 import { Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 
-import {
-  GuestShareService,
-  type GuestShareServiceShape,
-  makeGuestShareService,
-} from "../guestShare/GuestShareService.ts";
+import { GuestShareService, type GuestShareServiceShape } from "../guestShare/GuestShareService.ts";
+import { makeGuestShareService } from "../guestShare/GuestShareServiceImpl.ts";
 import type { GuestPrincipal } from "../guestShare/GuestShareStore.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { ServerRuntimeStartup } from "../serverRuntimeStartup.ts";
-import { approvedGuestMessageText, makeGuestShareHandlers } from "./guestShareRpc.ts";
+import { approvedGuestMessageText, makeGuestShareHandlers } from "./guestShareRpcHandlers.ts";
 import type { RpcPrincipal } from "./RpcPrincipal.ts";
 
 const THREAD = ThreadId.make("thread-shared");
@@ -96,6 +93,7 @@ it.effect("refuses every guest-sharing RPC to a viewer or an operator", () =>
       const calls = [
         handlers[GUEST_SHARE_WS_METHODS.create]({ threadId: THREAD, expiresInMinutes: 60 }),
         handlers[GUEST_SHARE_WS_METHODS.revoke]({ shareId: "s" }),
+        handlers[GUEST_SHARE_WS_METHODS.revokeAll]({ threadId: THREAD }),
         handlers[GUEST_SHARE_WS_METHODS.removeGuest]({ shareId: "s", guestId: "g" }),
         handlers[GUEST_SHARE_WS_METHODS.decideMessage]({
           shareId: "s",
@@ -111,6 +109,27 @@ it.effect("refuses every guest-sharing RPC to a viewer or an operator", () =>
       }
     }
     expect(dispatched).toEqual([]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("revokes every link of a thread for its owner", () =>
+  Effect.gen(function* () {
+    const { build, guests } = yield* setup();
+    const handlers = yield* build(owner);
+    const first = yield* handlers[GUEST_SHARE_WS_METHODS.create]({
+      threadId: THREAD,
+      expiresInMinutes: 60,
+    });
+    yield* handlers[GUEST_SHARE_WS_METHODS.create]({ threadId: THREAD, expiresInMinutes: 60 });
+    expect((yield* guests.threadState(THREAD)).shares).toHaveLength(2);
+    expect(yield* handlers[GUEST_SHARE_WS_METHODS.revokeAll]({ threadId: THREAD })).toEqual({
+      revoked: 2,
+    });
+    expect((yield* guests.threadState(THREAD)).shares).toEqual([]);
+    expect(yield* guests.join(first.token, "Ada")).toMatchObject({ ok: false, reason: "revoked" });
+    expect(yield* handlers[GUEST_SHARE_WS_METHODS.revokeAll]({ threadId: THREAD })).toEqual({
+      revoked: 0,
+    });
   }).pipe(Effect.scoped),
 );
 

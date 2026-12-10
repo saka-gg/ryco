@@ -1,3 +1,4 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import type { SourceControlChangeRequestCommit } from "@ryco/contracts";
 import {
   ChevronDownIcon,
@@ -10,6 +11,7 @@ import {
 import type { ReactNode } from "react";
 
 import { useDiffLayout, type DiffRenderMode } from "../../../hooks/useDiffLayout";
+import { useTranslation } from "~/i18n";
 import { cn } from "../../../lib/utils";
 import { rovingRadioGroup, type RovingRadioOption } from "../../ui/roving-radio-group";
 import {
@@ -75,6 +77,7 @@ function ToolTooltip(props: {
  * "View" menu so the bar keeps a single line.
  */
 export function FilesBarTools() {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { layout, nav, model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   // Without single-commit diffs there is no commit scope to pick.
@@ -129,24 +132,24 @@ export function FilesBarTools() {
       ) : null}
       <div
         role="radiogroup"
-        aria-label="Diff layout"
+        aria-label={t("tools.diffLayout")}
         className="flex items-center"
         onKeyDown={layoutGroup.onKeyDown}
       >
-        <ToolTooltip label="Unified" shortcut="U">
+        <ToolTooltip label={t("tools.unified")} shortcut="U">
           <button
             {...layoutGroup.radio("stacked")}
-            aria-label="Unified diff"
+            aria-label={t("tools.unifiedDiff")}
             data-pressed={diffLayout !== "split"}
             className={TOOL_BUTTON_CLASS}
           >
             <Rows2Icon className="size-3.5" />
           </button>
         </ToolTooltip>
-        <ToolTooltip label="Split" shortcut="U">
+        <ToolTooltip label={t("tools.split")} shortcut="U">
           <button
             {...layoutGroup.radio("split")}
-            aria-label="Split diff"
+            aria-label={t("tools.splitDiff")}
             data-pressed={diffLayout === "split"}
             className={TOOL_BUTTON_CLASS}
           >
@@ -154,10 +157,10 @@ export function FilesBarTools() {
           </button>
         </ToolTooltip>
       </div>
-      <ToolTooltip label={treeShown ? "Hide file tree" : "Show file tree"} shortcut="F">
+      <ToolTooltip label={treeShown ? t("tools.hideTree") : t("tools.showTree")} shortcut="F">
         <button
           type="button"
-          aria-label="File tree"
+          aria-label={t("tools.fileTree")}
           aria-pressed={treeShown}
           data-pressed={treeShown}
           onClick={() => toggleFileTree(layout.treeDocked)}
@@ -183,6 +186,7 @@ function CommitScopeMenu(props: {
   readonly commitSha: string | null;
   readonly onScope: (sha: string | null) => void;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const scoped = props.commits.find((commit) => commit.oid === props.commitSha) ?? null;
   const scopedIndex = scoped ? props.commits.indexOf(scoped) : -1;
   return (
@@ -194,7 +198,11 @@ function CommitScopeMenu(props: {
               render={
                 <button
                   type="button"
-                  aria-label={scoped ? `Showing commit ${scoped.shortOid}` : "Showing all commits"}
+                  aria-label={
+                    scoped
+                      ? t("tools.showingCommit", { sha: scoped.shortOid })
+                      : t("tools.showingAll")
+                  }
                   className={cn(
                     "inline-flex h-7 max-w-[15rem] min-w-0 items-center gap-1.5 rounded-md px-2 text-xs outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent",
                     scoped ? "text-foreground" : "text-muted-foreground hover:text-foreground",
@@ -203,13 +211,16 @@ function CommitScopeMenu(props: {
                   {scoped ? (
                     <>
                       <span className="shrink-0 tabular-nums text-muted-foreground">
-                        {scopedIndex + 1}/{props.commits.length}
+                        {t("tools.commitPosition", {
+                          index: scopedIndex + 1,
+                          total: props.commits.length,
+                        })}
                       </span>
                       <span className="shrink-0 font-mono text-[11px]">{scoped.shortOid}</span>
                       <span className="min-w-0 truncate">{commitLabel(scoped)}</span>
                     </>
                   ) : (
-                    <span>All commits</span>
+                    <span>{t("tools.allCommits")}</span>
                   )}
                   <ChevronDownIcon aria-hidden className="size-3 shrink-0 opacity-70" />
                 </button>
@@ -219,7 +230,8 @@ function CommitScopeMenu(props: {
         />
         <TooltipPopup side="bottom" sideOffset={4}>
           <span className="inline-flex items-center gap-1.5">
-            Commits
+            {t("tools.commits")}
+            {/* oxlint-disable-next-line ryco/no-untranslated-text -- a keyboard key */}
             <KeyHint>C</KeyHint>
           </span>
         </TooltipPopup>
@@ -240,6 +252,7 @@ function CommitRadioItems(props: {
   readonly commitSha: string | null;
   readonly onScope: (sha: string | null) => void;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   return (
     <MenuRadioGroup
       value={props.commitSha ?? ALL_COMMITS}
@@ -247,7 +260,7 @@ function CommitRadioItems(props: {
     >
       <MenuRadioItem value={ALL_COMMITS} className="grid-cols-[1rem_minmax(0,1fr)]">
         <span className="flex min-w-0 items-baseline gap-2">
-          <span>All commits</span>
+          <span>{t("tools.allCommits")}</span>
           <span className="text-xs text-muted-foreground tabular-nums">{props.commits.length}</span>
         </span>
       </MenuRadioItem>
@@ -284,6 +297,7 @@ function ViewMenu(props: {
   readonly treeShown: boolean;
   readonly onToggleTree: () => void;
 }): ReactNode {
+  const t = useTranslation(pullRequestsChangesMessages);
   const scoped = props.commits.find((commit) => commit.oid === props.commitSha) ?? null;
   return (
     <Menu open={props.open} onOpenChange={props.onOpenChange}>
@@ -294,7 +308,11 @@ function ViewMenu(props: {
               render={
                 <button
                   type="button"
-                  aria-label={scoped ? `View options, commit ${scoped.shortOid}` : "View options"}
+                  aria-label={
+                    scoped
+                      ? t("tools.viewOptionsCommit", { sha: scoped.shortOid })
+                      : t("tools.viewOptions")
+                  }
                   className={cn(
                     "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md text-muted-foreground outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent",
                     scoped ? "px-2" : "w-7 justify-center",
@@ -310,7 +328,7 @@ function ViewMenu(props: {
           }
         />
         <TooltipPopup side="bottom" sideOffset={4}>
-          View
+          {t("tools.view")}
         </TooltipPopup>
       </Tooltip>
       <MenuPopup align="end" className="min-w-56">
@@ -319,7 +337,8 @@ function ViewMenu(props: {
             <MenuSub>
               <MenuSubTrigger>
                 <GitCommitHorizontalIcon aria-hidden />
-                <span className="flex-1">{scoped ? scoped.shortOid : "All commits"}</span>
+                <span className="flex-1">{scoped ? scoped.shortOid : t("tools.allCommits")}</span>
+                {/* oxlint-disable-next-line ryco/no-untranslated-text -- a keyboard key */}
                 <MenuShortcut>C</MenuShortcut>
               </MenuSubTrigger>
               <MenuSubPopup className="w-[20rem] max-w-[calc(100vw-2rem)]">
@@ -334,19 +353,20 @@ function ViewMenu(props: {
           </>
         ) : null}
         <MenuGroup>
-          <MenuGroupLabel>Layout</MenuGroupLabel>
+          <MenuGroupLabel>{t("tools.layout")}</MenuGroupLabel>
           <MenuRadioGroup
             value={props.diffLayout}
             onValueChange={(value) => props.onDiffLayout(value as DiffRenderMode)}
           >
-            <MenuRadioItem value="stacked">Unified</MenuRadioItem>
-            <MenuRadioItem value="split">Split</MenuRadioItem>
+            <MenuRadioItem value="stacked">{t("tools.unified")}</MenuRadioItem>
+            <MenuRadioItem value="split">{t("tools.split")}</MenuRadioItem>
           </MenuRadioGroup>
         </MenuGroup>
         <MenuSeparator />
         <MenuCheckboxItem checked={props.treeShown} onCheckedChange={props.onToggleTree}>
           <span className="flex items-center justify-between gap-4">
-            File tree
+            {t("tools.fileTree")}
+            {/* oxlint-disable-next-line ryco/no-untranslated-text -- a keyboard key */}
             <MenuShortcut>F</MenuShortcut>
           </span>
         </MenuCheckboxItem>

@@ -1,4 +1,6 @@
 import type { SourceControlChangeRequestDetail } from "@ryco/contracts";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
 import {
   deriveChangeRequestNextAction,
   summarizeChangeRequestChecks,
@@ -20,10 +22,10 @@ import {
 import { fixtureRequiredRollup as markedRollup } from "../testing/requiredCheckFixtures";
 import {
   checkJobId,
-  deriveMergeStatusLines,
-  deriveMergeVerdict,
-  deriveNextActionButton,
-  deriveNextActionMenu,
+  deriveMergeStatusLines as deriveMergeStatusLinesWith,
+  deriveMergeVerdict as deriveMergeVerdictWith,
+  deriveNextActionButton as deriveNextActionButtonWith,
+  deriveNextActionMenu as deriveNextActionMenuWith,
   hostSupportsCommand,
   nextUnresolvedThread,
   sameCommand,
@@ -32,6 +34,17 @@ import {
 } from "./mergeFacts.logic";
 
 const GITHUB = getChangeRequestHostCapabilities("github");
+
+const t = i18n.translator(i18n.getSnapshot(), pullRequestsRailMessages);
+const deriveMergeVerdict = (input: MergeFactsInput) => deriveMergeVerdictWith(input, t);
+const deriveMergeStatusLines = (
+  input: MergeFactsInput,
+  options?: Parameters<typeof deriveMergeStatusLinesWith>[2],
+) => deriveMergeStatusLinesWith(input, t, options);
+const deriveNextActionButton = (input: Parameters<typeof deriveNextActionButtonWith>[0]) =>
+  deriveNextActionButtonWith(input, t);
+const deriveNextActionMenu = (input: Parameters<typeof deriveNextActionMenuWith>[0]) =>
+  deriveNextActionMenuWith(input, t);
 
 function factsFor(
   number: number,

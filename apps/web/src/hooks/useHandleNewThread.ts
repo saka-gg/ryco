@@ -1,10 +1,9 @@
 import { pickableProjectGroups } from "@ryco/client-runtime/projectSettings/organization";
 import { nodeMutationLeaseIsCurrent } from "@ryco/client-runtime/authorization/nodeMutationLease";
 import { toastManager } from "../components/ui/toastManager";
-import {
-  resolveNewDraftModelSelection,
-  resolveNewDraftUsageFallback,
-} from "@ryco/client-runtime/state/settings";
+import { resolveNewDraftModelSelection } from "@ryco/client-runtime/state/settings";
+import { providerUsageExhaustion } from "@ryco/shared/providerUsageLimit";
+import { getClientSettingsSnapshot } from "./clientSettingsStore";
 import { readEnvironmentApi } from "../environmentApi";
 import { unreachableNodeMessage, useOfflineEnvironmentIds } from "../environments/nodeReachability";
 import { isHostedHubMode } from "../env";
@@ -45,10 +44,7 @@ import {
   useComposerDraftStore,
 } from "../composerDraftStore";
 import { newDraftId, newProjectId, newThreadId } from "../lib/utils";
-import {
-  newThreadUsageFallbackNotice,
-  useNewThreadUsageFallbackStore,
-} from "../newThreadUsageFallbackStore";
+import { useNewThreadUsageFallbackStore } from "../newThreadUsageFallbackStore";
 import { useChatsAvailability } from "./useChatsAvailability";
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import { deriveLogicalProjectKeyFromSettings, getProjectOrderKey } from "../logicalProject";
@@ -72,6 +68,21 @@ import { hostedWebConnectionScopes } from "../hostedHub/hostedConnectionScopes";
 import { useHostedHubStore } from "../hostedHub/state";
 import { usePrimaryEnvironmentId } from "../environments/primary";
 import { errorMessage } from "~/lib/errorMessage";
+
+/**
+ * The usage fallback's decision and copy, loaded only when some account of the node is out of
+ * usage; null otherwise or when the chunk fails to load (the draft then opens on its default).
+ * Outside the hooks: the React Compiler cannot compile a dynamic import.
+ */
+function loadUsageFallbackFor(
+  providers: ServerConfig["providers"],
+): Promise<typeof import("@ryco/client-runtime/state/settings/usageFallback") | null> {
+  const nowMs = Date.now();
+  if (!providers.some((provider) => providerUsageExhaustion(provider, nowMs).exhausted)) {
+    return Promise.resolve(null);
+  }
+  return import("@ryco/client-runtime/state/settings/usageFallback").catch(() => null);
+}
 
 function samePreferences(
   left: EffectiveProjectPreferences,
@@ -216,6 +227,10 @@ function useNewThreadState() {
           );
         };
         if (input.superseded()) return input.resume();
+        const usageFallbackModule = await loadUsageFallbackFor(config.providers);
+        if (!stillCurrent())
+          throw new Error("The workspace connection changed. Try creating the draft again.");
+        if (input.superseded()) return input.resume();
         const seed = (preferences: EffectiveProjectPreferences | null) => {
           input.register(config, preferences);
           const store = useComposerDraftStore.getState();
@@ -226,24 +241,36 @@ function useNewThreadState() {
             sticky: store,
             providers: config.providers,
           });
-          // A default whose account is out of usage gives way, and the composer says so.
-          const usageFallback = resolveNewDraftUsageFallback({
-            selection: initialModel,
-            explicit: input.explicitModelSelection,
-            sticky: store,
-            providers: config.providers,
-            enabled:
-              config.environment.capabilities.usageLimitAccountFallback === true &&
-              config.settings.newThreadsAvoidLimitedAccounts,
-            nowMs: Date.now(),
-          });
-          useNewThreadUsageFallbackStore
-            .getState()
-            .set(
-              input.draftId,
-              usageFallback ? newThreadUsageFallbackNotice(usageFallback, config.providers) : null,
-            );
-          const openingModel = usageFallback?.to ?? initialModel;
+          // A default whose account is out of usage gives way to another account, or another
+          // provider is offered (or switched to, per the node's setting); the composer says so.
+          const stickyApplied = useComposerDraftStore.getState();
+          const composerDraft = stickyApplied.getComposerDraft(input.draftId);
+          const draftSession = stickyApplied.draftThreadsByThreadKey[input.draftId];
+          const usageFallback =
+            usageFallbackModule?.resolveNodeNewDraftUsageFallback({
+              config,
+              selection: initialModel,
+              explicit: input.explicitModelSelection,
+              sticky: store,
+              favorites: getClientSettingsSnapshot().favorites,
+              runtimeMode: composerDraft?.runtimeMode ?? draftSession?.runtimeMode,
+              interactionMode: composerDraft?.interactionMode ?? draftSession?.interactionMode,
+              nowMs: Date.now(),
+            }) ?? null;
+          useNewThreadUsageFallbackStore.getState().set(
+            input.draftId,
+            usageFallback && usageFallbackModule
+              ? {
+                  fallback: usageFallback,
+                  copy: usageFallbackModule.describeNewDraftUsageFallback(
+                    usageFallback,
+                    config.providers,
+                  ),
+                }
+              : null,
+          );
+          const openingModel =
+            usageFallback?.action === "switched" ? usageFallback.to : initialModel;
           if (openingModel) store.setModelSelection(input.draftId, openingModel);
           const seeded = useComposerDraftStore.getState();
           return seededDraftDefaultsOf(

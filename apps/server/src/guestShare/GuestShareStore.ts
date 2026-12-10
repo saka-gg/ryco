@@ -1,18 +1,21 @@
 /**
  * The node's guest links, their guests and the messages guests proposed: a
  * synchronous in-memory store, so every check and change is one step with no
- * interleaving. `GuestShareService` wraps it for the rest of the server.
+ * interleaving. `GuestShareService` wraps it for the rest of the server and
+ * writes what changed to the database (`GuestShareRepository.ts`).
  *
- * - Secrets are 256-bit random tokens. The store keeps only their SHA-256, so
- *   a heap dump or a log of the store holds nothing that opens a link.
- * - Links live in memory only: a restart ends every link and every guest
- *   session, failing closed.
- * - A revoked or expired link stays as a tombstone until its expiry so a guest
- *   learns why it ended; a tombstone authenticates nothing.
+ * - Secrets are 256-bit random tokens. The store keeps only their SHA-256
+ *   (`guestShareTokens.ts`), so a heap dump, a database copy or a log of the
+ *   store holds nothing that opens a link.
+ * - Links and guests are persisted: the store starts from the database's rows
+ *   (`hydrate`) and marks every link whose row changed (`takeDirty`). Waiting
+ *   proposals and rate-limit buckets live in memory only.
+ * - A revoked or expired link stays as a tombstone for a day after it ended so
+ *   a guest learns why it ended; a tombstone authenticates nothing.
  *
  * @module guestShare/GuestShareStore
  */
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import {
   GUEST_MESSAGE_MAX_LENGTH,
@@ -25,7 +28,11 @@ import {
 } from "@ryco/contracts/guest-share";
 import type { ThreadId } from "@ryco/contracts";
 
+import { GUEST_SHARE_ENDED_RETENTION_MS } from "./GuestShareRepository.ts";
 import { cleanGuestMessage, cleanGuestName } from "./guestRedaction.ts";
+import { hashGuestToken, makeGuestTokenIndex, newGuestSecret } from "./guestShareTokens.ts";
+
+export { hashGuestToken } from "./guestShareTokens.ts";
 
 export const GUEST_SHARE_LIMITS = {
   /** Live links per thread and per node. */
@@ -44,6 +51,10 @@ export const GUEST_SHARE_LIMITS = {
   /** Refused joins (unknown or ended links) the node answers per window before it refuses all. */
   failedJoinsPerWindow: 30,
   failedJoinWindowMs: 60_000,
+  /** How long a revoked or expired link is kept, so its guests are told why it ended. */
+  endedRetentionMs: GUEST_SHARE_ENDED_RETENTION_MS,
+  /** A link's last use is written to the database at most this often. */
+  lastUseWriteIntervalMs: 60_000,
 } as const;
 
 export type GuestRefusal = {
@@ -56,6 +67,38 @@ const refuse = (reason: GuestRefusalReason, retryAfterSeconds?: number): GuestRe
   retryAfterSeconds === undefined
     ? { ok: false, reason }
     : { ok: false, reason, retryAfterSeconds };
+
+/** A link as the database keeps it; times in epoch milliseconds. */
+export interface GuestShareLinkRow {
+  readonly shareId: string;
+  readonly threadId: ThreadId;
+  readonly tokenHash: string;
+  /** Who created it (`rpcPrincipalOwnerKey`): never a secret. */
+  readonly createdBy: string;
+  readonly createdAt: number;
+  readonly expiresAt: number;
+  readonly revokedAt: number | null;
+  readonly lastUsedAt: number | null;
+  /** Whether the link may be used through a relay (`guestRelay.ts`); off unless asked for. */
+  readonly relayAccess: boolean;
+}
+
+/** A guest as the database keeps them; times in epoch milliseconds. */
+export interface GuestShareGuestRow {
+  readonly guestId: string;
+  readonly shareId: string;
+  readonly tokenHash: string;
+  readonly name: string;
+  readonly joinedAt: number;
+  readonly lastSeenAt: number;
+  readonly removedAt: number | null;
+}
+
+/** One link's rows, written together. */
+export interface GuestShareRows {
+  readonly link: GuestShareLinkRow;
+  readonly guests: ReadonlyArray<GuestShareGuestRow>;
+}
 
 interface GuestRecord {
   readonly guestId: string;
@@ -83,9 +126,16 @@ interface ShareRecord {
   readonly shareId: string;
   readonly threadId: ThreadId;
   readonly tokenHash: string;
+  readonly createdBy: string;
   readonly createdAt: number;
   readonly expiresAt: number;
+  readonly relayAccess: boolean;
   revokedAt: number | null;
+  lastUsedAt: number | null;
+  /** The last use the database holds. */
+  lastUsedWrittenAt: number | null;
+  /** Its expiry was announced to the owner's views. */
+  expiryAnnounced: boolean;
   readonly guests: Map<string, GuestRecord>;
   proposals: Array<ProposalRecord>;
 }
@@ -97,6 +147,20 @@ export interface GuestPrincipal {
   readonly threadId: ThreadId;
   readonly name: string;
   readonly expiresAt: number;
+  /** The link may be used through a relay. */
+  readonly relayAccess: boolean;
+}
+
+export interface GuestJoinOptions {
+  /** The request came through a relay: only a link with relay access admits it. */
+  readonly relay?: boolean;
+  /** Admit only this link (a relay channel already bound to it). */
+  readonly shareId?: string;
+}
+
+export interface GuestShareCreateOptions {
+  readonly createdBy: string;
+  readonly relayAccess?: boolean;
 }
 
 export interface GuestShareStoreOptions {
@@ -106,45 +170,104 @@ export interface GuestShareStoreOptions {
   readonly newId?: () => string;
 }
 
-export const hashGuestToken = (token: string): string =>
-  createHash("sha256").update(token, "utf8").digest("hex");
-
 const iso = (ms: number) => new Date(ms).toISOString();
 
 export type GuestShareStore = ReturnType<typeof makeGuestShareStore>;
 
 export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
   const now = options.now ?? Date.now;
-  const newToken = options.newToken ?? (() => randomBytes(32).toString("base64url"));
+  const newToken = options.newToken ?? newGuestSecret;
   const newId = options.newId ?? randomUUID;
 
   const shares = new Map<string, ShareRecord>();
-  const shareByTokenHash = new Map<string, string>();
-  /** guest token hash → [shareId, guestId] */
-  const guestByTokenHash = new Map<string, readonly [string, string]>();
+  const shareByToken = makeGuestTokenIndex<string>();
+  /** guest token → [shareId, guestId] */
+  const guestByToken = makeGuestTokenIndex<readonly [string, string]>();
+  /** Links whose rows changed since the last `takeDirty`. */
+  const dirty = new Set<string>();
   let failedJoins: Array<number> = [];
 
   const isLive = (share: ShareRecord, at: number) =>
     share.revokedAt === null && share.expiresAt > at;
 
-  const dropShare = (share: ShareRecord) => {
-    shares.delete(share.shareId);
-    shareByTokenHash.delete(share.tokenHash);
-    for (const guest of share.guests.values()) guestByTokenHash.delete(guest.tokenHash);
+  const endedAt = (share: ShareRecord) => Math.min(share.revokedAt ?? Infinity, share.expiresAt);
+
+  const addShare = (share: ShareRecord) => {
+    shares.set(share.shareId, share);
+    shareByToken.add(share.tokenHash, share.shareId);
   };
 
-  /** Drops tombstones past their expiry; returns the threads whose links changed. */
+  const addGuest = (share: ShareRecord, guest: GuestRecord) => {
+    share.guests.set(guest.guestId, guest);
+    guestByToken.add(guest.tokenHash, [share.shareId, guest.guestId]);
+  };
+
+  const dropShare = (share: ShareRecord) => {
+    shares.delete(share.shareId);
+    dirty.delete(share.shareId);
+    shareByToken.remove(share.tokenHash);
+    for (const guest of share.guests.values()) guestByToken.remove(guest.tokenHash);
+  };
+
+  /** Records a use of a link; its row is rewritten at most once per interval for it. */
+  const touch = (share: ShareRecord, at: number) => {
+    share.lastUsedAt = at;
+    if (
+      share.lastUsedWrittenAt === null ||
+      at - share.lastUsedWrittenAt >= GUEST_SHARE_LIMITS.lastUseWriteIntervalMs
+    ) {
+      dirty.add(share.shareId);
+    }
+  };
+
+  /**
+   * Announces links that expired since the last sweep and drops tombstones past their retention
+   * (the database drops the same rows on its own schedule); returns the threads whose live links
+   * changed.
+   */
   const sweep = (): ReadonlySet<ThreadId> => {
     const at = now();
     const changed = new Set<ThreadId>();
     for (const share of shares.values()) {
-      if (share.expiresAt <= at) {
-        dropShare(share);
+      if (!share.expiryAnnounced && share.revokedAt === null && share.expiresAt <= at) {
+        share.expiryAnnounced = true;
         changed.add(share.threadId);
       }
+      if (endedAt(share) + GUEST_SHARE_LIMITS.endedRetentionMs <= at) dropShare(share);
     }
     return changed;
   };
+
+  const linkRow = (share: ShareRecord): GuestShareLinkRow => ({
+    shareId: share.shareId,
+    threadId: share.threadId,
+    tokenHash: share.tokenHash,
+    createdBy: share.createdBy,
+    createdAt: share.createdAt,
+    expiresAt: share.expiresAt,
+    revokedAt: share.revokedAt,
+    lastUsedAt: share.lastUsedAt,
+    relayAccess: share.relayAccess,
+  });
+
+  const guestRow = (shareId: string, guest: GuestRecord): GuestShareGuestRow => ({
+    guestId: guest.guestId,
+    shareId,
+    tokenHash: guest.tokenHash,
+    name: guest.name,
+    joinedAt: guest.joinedAt,
+    lastSeenAt: guest.lastSeenAt,
+    removedAt: guest.removedAt,
+  });
+
+  const principalOf = (share: ShareRecord, guest: GuestRecord): GuestPrincipal => ({
+    shareId: share.shareId,
+    guestId: guest.guestId,
+    threadId: share.threadId,
+    name: guest.name,
+    expiresAt: share.expiresAt,
+    relayAccess: share.relayAccess,
+  });
 
   const liveSharesOf = (threadId: ThreadId, at: number) =>
     [...shares.values()].filter((share) => share.threadId === threadId && isLive(share, at));
@@ -164,6 +287,7 @@ export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
     threadId: share.threadId,
     createdAt: iso(share.createdAt),
     expiresAt: iso(share.expiresAt),
+    lastUsedAt: share.lastUsedAt === null ? null : iso(share.lastUsedAt),
     guests: [...share.guests.values()]
       .filter((guest) => guest.removedAt === null)
       .map((guest) => ({
@@ -196,9 +320,75 @@ export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
     share.revokedAt !== null ? "revoked" : share.expiresAt <= at ? "expired" : null;
 
   return {
+    /**
+     * Loads the database's rows into a store that has none yet. Rows past their retention are
+     * skipped; guests of an unknown link are ignored.
+     */
+    hydrate: (
+      links: ReadonlyArray<GuestShareLinkRow>,
+      guests: ReadonlyArray<GuestShareGuestRow>,
+    ) => {
+      const at = now();
+      for (const link of links) {
+        if (shares.has(link.shareId)) continue;
+        const share: ShareRecord = {
+          ...link,
+          lastUsedWrittenAt: link.lastUsedAt,
+          expiryAnnounced: link.expiresAt <= at,
+          guests: new Map(),
+          proposals: [],
+        };
+        if (endedAt(share) + GUEST_SHARE_LIMITS.endedRetentionMs <= at) continue;
+        addShare(share);
+      }
+      for (const row of guests) {
+        const share = shares.get(row.shareId);
+        if (share === undefined || share.guests.has(row.guestId)) continue;
+        addGuest(share, {
+          guestId: row.guestId,
+          name: row.name,
+          tokenHash: row.tokenHash,
+          joinedAt: row.joinedAt,
+          lastSeenAt: row.lastSeenAt,
+          removedAt: row.removedAt,
+          connections: 0,
+          bucketTokens: GUEST_SHARE_LIMITS.messageBurst,
+          bucketUpdatedAt: at,
+        });
+      }
+    },
+
+    /** The rows of every link changed since the last call, and forgets that they changed. */
+    takeDirty: (): ReadonlyArray<GuestShareRows> => {
+      const taken: Array<GuestShareRows> = [];
+      for (const shareId of dirty) {
+        const share = shares.get(shareId);
+        if (share === undefined) continue;
+        share.lastUsedWrittenAt = share.lastUsedAt;
+        taken.push({
+          link: linkRow(share),
+          guests: [...share.guests.values()].map((guest) => guestRow(share.shareId, guest)),
+        });
+      }
+      dirty.clear();
+      return taken;
+    },
+
+    /** Marks links changed again, after writing their rows failed. */
+    markDirty: (shareIds: ReadonlyArray<string>) => {
+      for (const shareId of shareIds) if (shares.has(shareId)) dirty.add(shareId);
+    },
+
+    /** Drops a link created moments ago whose row could not be written. */
+    forget: (shareId: string) => {
+      const share = shares.get(shareId);
+      if (share !== undefined) dropShare(share);
+    },
+
     create: (
       threadId: ThreadId,
       ttlMs: number,
+      createOptions: GuestShareCreateOptions,
     ):
       | { readonly ok: true; readonly share: GuestShareView; readonly token: string }
       | GuestRefusal => {
@@ -218,14 +408,19 @@ export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
         shareId: newId(),
         threadId,
         tokenHash: hashGuestToken(token),
+        createdBy: createOptions.createdBy,
         createdAt: at,
         expiresAt: at + ttlMs,
+        relayAccess: createOptions.relayAccess ?? false,
         revokedAt: null,
+        lastUsedAt: null,
+        lastUsedWrittenAt: null,
+        expiryAnnounced: false,
         guests: new Map(),
         proposals: [],
       };
-      shares.set(share.shareId, share);
-      shareByTokenHash.set(share.tokenHash, share.shareId);
+      addShare(share);
+      dirty.add(share.shareId);
       return { ok: true, share: shareView(share), token };
     },
 
@@ -234,6 +429,7 @@ export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
       const share = shares.get(shareId);
       if (share === undefined || !isLive(share, now())) return null;
       share.revokedAt = now();
+      dirty.add(share.shareId);
       return share.threadId;
     },
 
@@ -241,13 +437,17 @@ export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
     revokeThread: (threadId: ThreadId): number => {
       const at = now();
       const live = liveSharesOf(threadId, at);
-      for (const share of live) share.revokedAt = at;
+      for (const share of live) {
+        share.revokedAt = at;
+        dirty.add(share.shareId);
+      }
       return live.length;
     },
 
     join: (
       token: string,
       rawName: string,
+      joinOptions: GuestJoinOptions = {},
     ):
       | {
           readonly ok: true;
@@ -256,11 +456,18 @@ export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
         }
       | GuestRefusal => {
       const at = now();
-      const shareId = shareByTokenHash.get(hashGuestToken(token));
+      const shareId = shareByToken.find(token);
       const share = shareId === undefined ? undefined : shares.get(shareId);
       if (share === undefined) return recordFailedJoin(at) ?? refuse("unauthorized");
       const ended = endedReason(share, at);
       if (ended !== null) return recordFailedJoin(at) ?? refuse(ended);
+      // Over a relay only a link made for it, and on a channel already bound, only its link.
+      if (
+        (joinOptions.relay === true && !share.relayAccess) ||
+        (joinOptions.shareId !== undefined && joinOptions.shareId !== share.shareId)
+      ) {
+        return recordFailedJoin(at) ?? refuse("unauthorized");
+      }
       const name = cleanGuestName(rawName, GUEST_NAME_MAX_LENGTH);
       if (name === null) return refuse("invalid_request");
       if (share.guests.size >= GUEST_SHARE_LIMITS.guestsPerShare) return refuse("too_many");
@@ -276,26 +483,17 @@ export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
         bucketTokens: GUEST_SHARE_LIMITS.messageBurst,
         bucketUpdatedAt: at,
       };
-      share.guests.set(guest.guestId, guest);
-      guestByTokenHash.set(guest.tokenHash, [share.shareId, guest.guestId]);
-      return {
-        ok: true,
-        guestToken,
-        principal: {
-          shareId: share.shareId,
-          guestId: guest.guestId,
-          threadId: share.threadId,
-          name,
-          expiresAt: share.expiresAt,
-        },
-      };
+      addGuest(share, guest);
+      dirty.add(share.shareId);
+      touch(share, at);
+      return { ok: true, guestToken, principal: principalOf(share, guest) };
     },
 
     /** The guest a guest token names, while its link is live and the guest not removed. */
     authenticate: (
       guestToken: string,
     ): { readonly ok: true; readonly principal: GuestPrincipal } | GuestRefusal => {
-      const entry = guestByTokenHash.get(hashGuestToken(guestToken));
+      const entry = guestByToken.find(guestToken);
       if (entry === undefined) return refuse("unauthorized");
       const share = shares.get(entry[0]);
       const guest = share?.guests.get(entry[1]);
@@ -305,16 +503,8 @@ export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
       if (ended !== null) return refuse(ended);
       if (guest.removedAt !== null) return refuse("removed");
       guest.lastSeenAt = at;
-      return {
-        ok: true,
-        principal: {
-          shareId: share.shareId,
-          guestId: guest.guestId,
-          threadId: share.threadId,
-          name: guest.name,
-          expiresAt: share.expiresAt,
-        },
-      };
+      touch(share, at);
+      return { ok: true, principal: principalOf(share, guest) };
     },
 
     /** Re-checks a principal already authenticated, as a live stream does. */
@@ -432,6 +622,7 @@ export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
       if (share === undefined || guest === undefined || guest.removedAt !== null) return null;
       const at = now();
       guest.removedAt = at;
+      dirty.add(share.shareId);
       for (const proposal of share.proposals) {
         if (proposal.guestId === guestId && proposal.status === "pending") {
           proposal.status = "rejected";
@@ -442,17 +633,21 @@ export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
     },
 
     connect: (principal: GuestPrincipal) => {
-      const guest = shares.get(principal.shareId)?.guests.get(principal.guestId);
-      if (guest === undefined) return;
+      const share = shares.get(principal.shareId);
+      const guest = share?.guests.get(principal.guestId);
+      if (share === undefined || guest === undefined) return;
       guest.connections += 1;
       guest.lastSeenAt = now();
+      touch(share, guest.lastSeenAt);
     },
 
     disconnect: (principal: GuestPrincipal) => {
-      const guest = shares.get(principal.shareId)?.guests.get(principal.guestId);
-      if (guest === undefined) return;
+      const share = shares.get(principal.shareId);
+      const guest = share?.guests.get(principal.guestId);
+      if (share === undefined || guest === undefined) return;
       guest.connections = Math.max(0, guest.connections - 1);
       guest.lastSeenAt = now();
+      touch(share, guest.lastSeenAt);
     },
 
     /** A guest's own proposals, newest last. Never another guest's. */

@@ -12,7 +12,6 @@
 //        the target's reviewed send readiness, the marking through the
 //        source's dispatch capability and readiness.
 
-import { formatCopyMegabytes } from "@ryco/client-runtime/projectCopy";
 import { scopeProjectRef, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { captureReviewedSendReadiness } from "@ryco/client-runtime/state/composer";
 import {
@@ -30,14 +29,24 @@ import {
 import {
   carryOverContinueElsewhere,
   CONTINUE_ELSEWHERE_COPY,
-  continueElsewhereSizeCheck,
+  continueElsewhereExportCheck,
   type ContinueElsewherePhase,
   type ContinueElsewhereProgress,
   type ContinueElsewhereRetry,
   type ContinueElsewhereTarget,
+  listContinueElsewhereLinkedTasks,
   listContinueElsewhereTargets,
   startContinueElsewhere,
 } from "@ryco/client-runtime/state/threads/continueElsewhere";
+import {
+  carriedForkProvidersOf,
+  continueElsewhereBlockedReason,
+  continueElsewhereFailureNotice,
+  continueElsewhereLoadedAttachmentBytes,
+  continueElsewherePhaseLabel,
+  continueElsewhereProgressFraction,
+  continueElsewhereSourceLinks,
+} from "@ryco/client-runtime/state/threads/continueElsewhereView";
 import {
   CommandId,
   type EnvironmentId,
@@ -86,14 +95,12 @@ import {
 import { RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { providersOf, useCarriedForkCandidates } from "./carriedForkCandidates";
+import { useCarriedForkCandidates } from "./carriedForkCandidates";
 import {
   carryOverContinueElsewhereLocal,
   continueElsewhereCarryOverPorts,
-  continueElsewhereEstimates,
-  continueElsewhereLoadedAttachmentBytes,
+  continueElsewhereInspection,
   continueElsewhereRelayed,
-  continueElsewhereSourceLinks,
 } from "./continueElsewhereCarryOver";
 import { setContinueElsewhereArrival } from "./filesArrivingBanner";
 import {
@@ -177,18 +184,10 @@ function ContinueElsewhereBody(props: {
   const candidates = useCarriedForkCandidates();
   const live = shell && !isArchivedThreadStub(shell) ? shell : null;
 
-  const blockedReason = useMemo(() => {
-    if (!project || isChatProject(project)) return CONTINUE_ELSEWHERE_COPY.blocked.chat;
-    if (!continueElsewhereSourceSupported(sourceConfig)) {
-      return CONTINUE_ELSEWHERE_COPY.blocked.sourceOutdated;
-    }
-    // An archived stub carries none of the idle fields: it is archived, which blocks a move.
-    if (!summary || isArchivedThreadStub(summary)) {
-      return threadProjectMoveBlockerMessage("thread-archived");
-    }
-    const blocker = threadSummaryMoveBlocker(summary);
-    return blocker === null ? null : threadProjectMoveBlockerMessage(blocker);
-  }, [project, sourceConfig, summary]);
+  const blockedReason = useMemo(
+    () => continueElsewhereBlockedReason({ project, sourceConfig, summary }),
+    [project, sourceConfig, summary],
+  );
 
   const targets = useMemo((): ReadonlyArray<ContinueElsewhereTarget> => {
     if (!live || !project || isChatProject(project)) return [];
@@ -199,7 +198,8 @@ function ContinueElsewhereBody(props: {
         cwd: project.cwd,
         repositoryIdentity: project.repositoryIdentity ?? null,
       },
-      driver: carriedForkModel(live.modelSelection, providersOf(sourceConfig))?.driver ?? null,
+      driver:
+        carriedForkModel(live.modelSelection, carriedForkProvidersOf(sourceConfig))?.driver ?? null,
       candidates,
     });
   }, [candidates, live, project, sourceConfig, sourceEnvironmentId]);
@@ -218,8 +218,9 @@ function ContinueElsewhereBody(props: {
   const cancelRef = useRef<(() => void) | null>(null);
   const busy = phase !== "idle" && phase !== "failed" && phase !== "cancelled";
 
-  // Before confirming: would the move pass the Hub's cap? The checkout's export estimates and the
-  // loaded attachments, checked again with every attachment once the move reads the thread.
+  // Before confirming: can the checkout move (changed Git LFS files can't), and would the move
+  // pass the Hub's cap? The checkout's export inspection and the loaded attachments, checked
+  // again with every attachment once the move reads the thread.
   const pickedTarget = retryTarget ?? target;
   const attachmentBytes = useStore(
     useMemo(
@@ -232,15 +233,15 @@ function ContinueElsewhereBody(props: {
   useEffect(() => {
     setTooLarge(null);
     if (!project || !pickedTarget?.enabled) return;
-    if (!continueElsewhereRelayed(sourceEnvironmentId, pickedTarget.environmentId)) return;
+    const relayed = continueElsewhereRelayed(sourceEnvironmentId, pickedTarget.environmentId);
     let current = true;
-    void continueElsewhereEstimates({
+    void continueElsewhereInspection({
       environmentId: sourceEnvironmentId,
       projectId: project.id,
       checkoutPath,
-    }).then((estimates) => {
+    }).then((inspection) => {
       if (!current) return;
-      setTooLarge(continueElsewhereSizeCheck({ relayed: true, estimates, attachmentBytes }));
+      setTooLarge(continueElsewhereExportCheck({ relayed, inspection, attachmentBytes }));
     });
     return () => {
       current = false;
@@ -309,6 +310,7 @@ function ContinueElsewhereBody(props: {
       readHostedRpcCapability(WS_METHODS.threadsForkCarriedArrive, picked.environmentId).allowed;
     /** The thread opened on the target before its files went; progress shows on it from then. */
     let openedRef: ScopedThreadRef | null = null;
+    const listSourceTasks = sourceApi.server?.listLocalTasks;
     // Read before the move: the original's archive ends its watches.
     const sourceLinks = continueElsewhereSourceLinks(useStore.getState(), threadRef);
     setPhase("reading");
@@ -333,16 +335,32 @@ function ContinueElsewhereBody(props: {
           signal,
           isCurrent: () => readEnvironmentApi(sourceEnvironmentId) === sourceApi,
         }),
-      sourceProviders: () => providersOf(readEnvironmentServerConfig(sourceEnvironmentId)),
+      sourceProviders: () =>
+        carriedForkProvidersOf(readEnvironmentServerConfig(sourceEnvironmentId)),
       checkSize: async ({ attachmentBytes: bytes }) => {
-        if (!continueElsewhereRelayed(sourceEnvironmentId, picked.environmentId)) return null;
-        const estimates = await continueElsewhereEstimates({
+        const inspection = await continueElsewhereInspection({
           environmentId: sourceEnvironmentId,
           projectId: project.id,
           checkoutPath: shell?.worktreePath ?? null,
         });
-        return continueElsewhereSizeCheck({ relayed: true, estimates, attachmentBytes: bytes });
+        return continueElsewhereExportCheck({
+          relayed: continueElsewhereRelayed(sourceEnvironmentId, picked.environmentId),
+          inspection,
+          attachmentBytes: bytes,
+        });
       },
+      // The Tasks the thread belongs to stay here; the target names them on its divider.
+      ...(listSourceTasks !== undefined &&
+      readEnvironmentServerConfig(picked.environmentId)?.environment.capabilities
+        ?.threadForkCarriedTasks === true
+        ? {
+            linkedTasks: () =>
+              listContinueElsewhereLinkedTasks({
+                listTasks: listSourceTasks,
+                threadId: threadRef.threadId,
+              }),
+          }
+        : {}),
       carryOver: async (result, context) => {
         const targetRef = scopeThreadRef(picked.environmentId, result.threadId);
         carryOverContinueElsewhereLocal({ source: threadRef, target: targetRef });
@@ -490,41 +508,17 @@ function ContinueElsewhereBody(props: {
     }
     setRetry(outcome.retry);
     setRetryTarget(outcome.retry === null ? null : picked);
-    setNotice({
-      message: `${outcome.message} ${CONTINUE_ELSEWHERE_COPY.failedNothingChanged}`,
-      detail: outcome.detail,
-    });
+    setNotice(continueElsewhereFailureNotice(outcome));
   });
 
-  const statusLabel = (() => {
-    const machine = (retryTarget ?? target)?.label ?? "the other machine";
-    switch (phase) {
-      case "reading":
-        return CONTINUE_ELSEWHERE_COPY.phases.reading;
-      case "packing":
-        return CONTINUE_ELSEWHERE_COPY.phases.packing(
-          readEnvironmentConnection(sourceEnvironmentId)?.knownEnvironment.label ?? "this machine",
-        );
-      case "uploading":
-        return CONTINUE_ELSEWHERE_COPY.phases.uploading(
-          formatCopyMegabytes(progress?.uploadedBytes ?? 0),
-          formatCopyMegabytes(progress?.totalBytes ?? 0),
-        );
-      case "creating":
-        return CONTINUE_ELSEWHERE_COPY.phases.creating(machine);
-      case "arriving":
-        return CONTINUE_ELSEWHERE_COPY.phases.arriving(machine);
-      case "marking":
-      case "done":
-        return CONTINUE_ELSEWHERE_COPY.phases.marking(machine);
-      default:
-        return "";
-    }
-  })();
-  const fraction =
-    phase === "uploading" && progress && progress.totalBytes > 0
-      ? progress.uploadedBytes / progress.totalBytes
-      : null;
+  const statusLabel = continueElsewherePhaseLabel({
+    phase,
+    progress,
+    sourceLabel:
+      readEnvironmentConnection(sourceEnvironmentId)?.knownEnvironment.label ?? "this machine",
+    targetLabel: (retryTarget ?? target)?.label ?? "the other machine",
+  });
+  const fraction = continueElsewhereProgressFraction(phase, progress);
   const projectRef = project ? scopeProjectRef(sourceEnvironmentId, project.id) : null;
 
   return (

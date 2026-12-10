@@ -65,6 +65,8 @@ export function startThreadNotificationFeed(input: {
   ) => ReadonlyArray<SidebarThreadOrStub>;
   /** `isThreadSnoozed` from `@ryco/shared/threadSnooze`; see the projector. */
   readonly isSnoozed: ThreadNotificationProjectorInput["isSnoozed"];
+  /** See the projector's `presentTitle`. */
+  readonly presentTitle?: ThreadNotificationProjectorInput["presentTitle"];
   readonly now: () => number;
   readonly onCandidate: (candidate: ThreadNotificationCandidate) => void;
 }): ThreadNotificationFeed {
@@ -74,6 +76,7 @@ export function startThreadNotificationFeed(input: {
   const projector = createThreadNotificationProjector({
     readGeneration: readToken,
     isSnoozed: input.isSnoozed,
+    presentTitle: input.presentTitle,
   });
   const tracked = new Map<EnvironmentId, TrackedConnection>();
   let pending: PendingCandidate[] = [];

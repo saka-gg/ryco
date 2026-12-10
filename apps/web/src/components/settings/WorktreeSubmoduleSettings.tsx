@@ -11,13 +11,21 @@ import {
   ProjectOverrideSelectSetting,
   type ProjectOverrideSelectSpec,
 } from "./ProjectOverrideSelectSetting";
+import type { Translator } from "@ryco/client-runtime/i18n";
+import { settingsProjectsMessages } from "@ryco/client-runtime/i18n/messages/settingsProjects";
+import { useTranslation } from "../../i18n";
 
-const WORKTREE_SUBMODULE_SETTING: ProjectOverrideSelectSpec<WorktreeSubmodules> = {
-  title: "Worktree submodules",
-  description:
-    "How new worktrees initialize submodules. Project overrides take precedence over repository configuration and the device default.",
-  ariaLabel: "Worktree submodule initialization",
-  options: WORKTREE_SUBMODULE_OPTIONS,
+const worktreeSubmoduleSetting = (
+  t: Translator<typeof settingsProjectsMessages.source>,
+): ProjectOverrideSelectSpec<WorktreeSubmodules> => ({
+  title: t("submodules.title"),
+  description: t("submodules.description"),
+  ariaLabel: t("submodules.ariaLabel"),
+  options: WORKTREE_SUBMODULE_OPTIONS.map(({ value }) => ({
+    value,
+    label: t(`submodules.option.${value}.label`),
+    description: t(`submodules.option.${value}.description`),
+  })),
   isValue: Schema.is(WorktreeSubmodules),
   supported: (capabilities) => capabilities.worktreeSubmoduleSettings === true,
   select: (settings, projectId) => {
@@ -30,17 +38,17 @@ const WORKTREE_SUBMODULE_SETTING: ProjectOverrideSelectSpec<WorktreeSubmodules> 
   },
   patch: worktreeSubmodulesPatch,
   sharedKey: "worktreeSubmodules",
-  unsupportedStatus:
-    "This node does not support configurable submodules. Update the node to change this setting.",
-  inheritStatus: () => "Use repository configuration when present, otherwise the device default.",
-  saveFailed: "Could not save submodule initialization. Try again.",
-};
+  unsupportedStatus: t("submodules.unsupported"),
+  inheritStatus: () => t("submodules.inherit"),
+  saveFailed: t("submodules.saveFailed"),
+});
 
 export function WorktreeSubmoduleSettings(props: {
   readonly projectId: string;
   readonly projects: ReadonlyArray<{ readonly id: string; readonly title: string }>;
 }) {
-  return <ProjectOverrideSelectSetting spec={WORKTREE_SUBMODULE_SETTING} {...props} />;
+  const t = useTranslation(settingsProjectsMessages);
+  return <ProjectOverrideSelectSetting spec={worktreeSubmoduleSetting(t)} {...props} />;
 }
 
 export function WorktreeSubmoduleEditor(props: {
@@ -48,5 +56,6 @@ export function WorktreeSubmoduleEditor(props: {
   readonly projects: ReadonlyArray<{ readonly id: string; readonly title: string }>;
   readonly disabled: boolean;
 }) {
-  return <ProjectOverrideSelectEditor spec={WORKTREE_SUBMODULE_SETTING} {...props} />;
+  const t = useTranslation(settingsProjectsMessages);
+  return <ProjectOverrideSelectEditor spec={worktreeSubmoduleSetting(t)} {...props} />;
 }

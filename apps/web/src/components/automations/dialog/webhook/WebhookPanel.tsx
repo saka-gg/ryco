@@ -14,6 +14,7 @@ import type {
   EnvironmentId,
   ProjectId,
 } from "@ryco/contracts";
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { CircleAlertIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
@@ -34,10 +35,8 @@ import {
   hookViaWords,
   maskedSecret,
 } from "./webhookPanel.logic";
+import { useTranslation } from "~/i18n";
 import { errorMessage } from "~/lib/errorMessage";
-
-const READ_FAILED = "The webhook couldn't be read.";
-const NO_HOOKS = "This device can't show webhooks. Update Ryco on it.";
 
 /** "Copy", then "Copied" for a moment; a refused clipboard says so. */
 function CopyButton(props: {
@@ -46,6 +45,7 @@ function CopyButton(props: {
   readonly ariaLabel: string;
   readonly dataAct?: string;
 }) {
+  const t = useTranslation(automationsMessages);
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<number | null>(null);
   useEffect(
@@ -75,10 +75,10 @@ function CopyButton(props: {
     >
       <span aria-live="polite">
         {state === "copied"
-          ? "Copied"
+          ? t("webhook.copied")
           : state === "failed"
-            ? "Couldn't copy"
-            : (props.label ?? "Copy")}
+            ? t("webhook.copyFailed")
+            : (props.label ?? t("webhook.copy"))}
       </span>
     </DialogButton>
   );
@@ -150,6 +150,7 @@ export interface WebhookPanelProps {
 }
 
 export function WebhookPanel(props: WebhookPanelProps) {
+  const t = useTranslation(automationsMessages);
   const { environmentId, projectId, automationId } = props;
   const [state, setState] = useState<HookState>({ kind: "loading" });
   const [shown, setShown] = useState(false);
@@ -171,7 +172,7 @@ export function WebhookPanel(props: WebhookPanelProps) {
 
   const call = useEvent(async (action: "read" | "regenerate"): Promise<AutomationHookView> => {
     const hook = readEnvironmentApi(environmentId)?.automationCentre?.hook;
-    if (!hook) throw new Error(NO_HOOKS);
+    if (!hook) throw new Error(t("webhook.noHooks"));
     return hook({ projectId, automationId, action });
   });
 
@@ -182,7 +183,7 @@ export function WebhookPanel(props: WebhookPanelProps) {
       if (epoch === generation.current) setState({ kind: "ready", view });
     } catch (cause) {
       if (epoch === generation.current)
-        setState({ kind: "failed", error: errorMessage(cause, READ_FAILED) });
+        setState({ kind: "failed", error: errorMessage(cause, t("webhook.readFailed")) });
     }
   });
 
@@ -204,7 +205,7 @@ export function WebhookPanel(props: WebhookPanelProps) {
       if (epoch === generation.current) setState({ kind: "ready", view });
     } catch (cause) {
       if (epoch === generation.current) {
-        setRegenerateError(errorMessage(cause, "The secret couldn't be regenerated."));
+        setRegenerateError(errorMessage(cause, t("webhook.regenerateFailed")));
         void read();
       }
     }
@@ -212,9 +213,9 @@ export function WebhookPanel(props: WebhookPanelProps) {
   });
 
   const view = state.kind === "ready" ? state.view : null;
-  const cloud = view ? hookCloudRow(view) : null;
+  const cloud = view ? hookCloudRow(view, t) : null;
   const direct = view
-    ? hookDirectUrl(getEnvironmentHttpBaseUrl(environmentId), view.directPath)
+    ? hookDirectUrl(getEnvironmentHttpBaseUrl(environmentId), view.directPath, t)
     : null;
   const snippetUrl = direct ? hookSnippetUrl(cloud, direct) : "";
   const error = state.kind === "failed" ? state.error : regenerateError;
@@ -222,9 +223,11 @@ export function WebhookPanel(props: WebhookPanelProps) {
   return (
     <section className="ad-sec ad-hook" aria-labelledby={headingId}>
       <h4 className="ad-sec-h" id={headingId}>
-        Webhook
+        {t("webhook.heading")}
       </h4>
-      {state.kind === "loading" ? <p className="ad-muted ad-hook-p">Reading its webhook…</p> : null}
+      {state.kind === "loading" ? (
+        <p className="ad-muted ad-hook-p">{t("webhook.reading")}</p>
+      ) : null}
       {error ? (
         <p className="ad-warnline ad-hook-err" role="alert">
           <CircleAlertIcon aria-hidden="true" />
@@ -236,24 +239,24 @@ export function WebhookPanel(props: WebhookPanelProps) {
               data-act="hook-retry"
               onClick={() => void read()}
             >
-              Try again
+              {t("webhook.tryAgain")}
             </button>
           ) : null}
         </p>
       ) : null}
       {view && direct ? (
         <>
-          <p className="ad-muted ad-hook-p">
-            Each call starts one run, with the request body as untrusted input.
-          </p>
+          <p className="ad-muted ad-hook-p">{t("editor.webhookNote")}</p>
           <dl className="ad-hook-rows">
             {cloud ? (
               <Row
                 field="cloud"
-                label="Cloud URL"
+                label={t("webhook.cloudUrl")}
                 note={cloud.note}
                 actions={
-                  cloud.url ? <CopyButton value={cloud.url} ariaLabel="Copy the Cloud URL" /> : null
+                  cloud.url ? (
+                    <CopyButton value={cloud.url} ariaLabel={t("webhook.copyCloudUrl")} />
+                  ) : null
                 }
               >
                 {cloud.url ? <code className="ad-hook-url">{cloud.url}</code> : null}
@@ -261,11 +264,11 @@ export function WebhookPanel(props: WebhookPanelProps) {
             ) : null}
             <Row
               field="direct"
-              label="Direct URL"
+              label={t("webhook.directUrl")}
               note={direct.hint}
               actions={
                 direct.url ? (
-                  <CopyButton value={direct.url} ariaLabel="Copy the direct URL" />
+                  <CopyButton value={direct.url} ariaLabel={t("webhook.copyDirectUrl")} />
                 ) : null
               }
             >
@@ -273,7 +276,7 @@ export function WebhookPanel(props: WebhookPanelProps) {
             </Row>
             <Row
               field="secret"
-              label="Secret"
+              label={t("webhook.secret")}
               after={
                 confirming ? (
                   <div
@@ -287,9 +290,7 @@ export function WebhookPanel(props: WebhookPanelProps) {
                       keep();
                     }}
                   >
-                    <p id={confirmId}>
-                      Regenerate the secret? The old secret stops working at once.
-                    </p>
+                    <p id={confirmId}>{t("webhook.regenerateConfirm")}</p>
                     <span className="ad-hook-x">
                       <DialogButton
                         size="xs"
@@ -297,7 +298,7 @@ export function WebhookPanel(props: WebhookPanelProps) {
                         dataAct="hook-regenerate-confirm"
                         onAction={() => void regenerate()}
                       >
-                        Regenerate secret
+                        {t("webhook.regenerateSecret")}
                       </DialogButton>
                       <DialogButton
                         ref={keepRef}
@@ -306,7 +307,7 @@ export function WebhookPanel(props: WebhookPanelProps) {
                         dataAct="hook-keep"
                         onAction={keep}
                       >
-                        Keep it
+                        {t("webhook.keepIt")}
                       </DialogButton>
                     </span>
                   </div>
@@ -318,14 +319,14 @@ export function WebhookPanel(props: WebhookPanelProps) {
                     size="xs"
                     tone="quiet"
                     dataAct="hook-show"
-                    ariaLabel={shown ? "Hide the secret" : "Show the secret"}
+                    ariaLabel={shown ? t("webhook.hideSecret") : t("webhook.showSecret")}
                     onAction={() => setShown((current) => !current)}
                   >
-                    {shown ? "Hide" : "Show"}
+                    {shown ? t("webhook.hide") : t("webhook.show")}
                   </DialogButton>
                   <CopyButton
                     value={view.secret}
-                    ariaLabel="Copy the secret"
+                    ariaLabel={t("webhook.copySecret")}
                     dataAct="hook-copy-secret"
                   />
                   <DialogButton
@@ -337,52 +338,55 @@ export function WebhookPanel(props: WebhookPanelProps) {
                     off={regenerating || confirming}
                     onAction={() => setConfirming(true)}
                   >
-                    {regenerating ? "Regenerating…" : "Regenerate"}
+                    {regenerating ? t("webhook.regenerating") : t("webhook.regenerate")}
                   </DialogButton>
                 </>
               }
             >
               <code
                 className="ad-hook-url ad-hook-secret"
-                aria-label={shown ? undefined : "Hidden"}
+                aria-label={shown ? undefined : t("webhook.hidden")}
               >
                 {shown ? view.secret : maskedSecret(view.secret)}
               </code>
             </Row>
-            <Row field="last" label="Last request">
+            <Row field="last" label={t("webhook.lastRequest")}>
               {view.lastRequest ? (
                 <span>
                   <span className="tnum">
                     <RelativeTime atMs={Date.parse(view.lastRequest.at)} />
                   </span>
-                  <span className="ad-muted"> · {hookViaWords(view.lastRequest.via)} · </span>
+                  <span className="ad-muted"> · {hookViaWords(view.lastRequest.via, t)} · </span>
                   <span
                     className={
                       hookOutcomeRefused(view.lastRequest.outcome) ? "ad-tone-err" : undefined
                     }
                   >
-                    {hookOutcomeWords(view.lastRequest.outcome)}
+                    {hookOutcomeWords(view.lastRequest.outcome, t)}
                   </span>
                 </span>
               ) : (
-                <span className="ad-muted">None yet</span>
+                <span className="ad-muted">{t("webhook.noneYet")}</span>
               )}
             </Row>
           </dl>
           <div className="ad-hook-snips">
-            <Snippet field="github" title="Add it to a GitHub repository">
-              <p className="ad-hook-p">In the repository's Settings, Webhooks, Add webhook:</p>
+            <Snippet field="github" title={t("webhook.github.title")}>
+              <p className="ad-hook-p">{t("webhook.github.where")}</p>
               <dl className="ad-hook-rows">
-                {hookGithubFields(snippetUrl).map((field) => (
+                {hookGithubFields(snippetUrl, t).map((field) => (
                   <Row
                     key={field.label}
                     field={`github-${field.label}`}
                     label={field.label}
                     actions={
                       field.copy === "value" ? (
-                        <CopyButton value={field.value} ariaLabel={`Copy the ${field.label}`} />
+                        <CopyButton
+                          value={field.value}
+                          ariaLabel={t("webhook.copyField", { field: field.label })}
+                        />
                       ) : field.copy === "secret" ? (
-                        <CopyButton value={view.secret} ariaLabel="Copy the secret" />
+                        <CopyButton value={view.secret} ariaLabel={t("webhook.copySecret")} />
                       ) : null
                     }
                   >
@@ -393,20 +397,23 @@ export function WebhookPanel(props: WebhookPanelProps) {
                 ))}
               </dl>
             </Snippet>
-            <Snippet field="curl" title="Test it with curl">
+            <Snippet field="curl" title={t("webhook.curl.title")}>
               <p className="ad-hook-p">
-                Set <code>RYCO_HOOK_SECRET</code> to the secret first.
+                {t.rich("webhook.curl.setSecret", {
+                  code: (chunks) => <code key="code">{chunks}</code>,
+                })}
               </p>
-              <CodeSnippet code={hookCurlSnippet(snippetUrl)} copyLabel="Copy the curl command" />
+              <CodeSnippet code={hookCurlSnippet(snippetUrl)} copyLabel={t("webhook.curl.copy")} />
             </Snippet>
-            <Snippet field="actions" title="Call it from GitHub Actions">
+            <Snippet field="actions" title={t("webhook.actions.title")}>
               <p className="ad-hook-p">
-                Save the secret as the repository secret <code>RYCO_HOOK_SECRET</code>, then add
-                this step:
+                {t.rich("webhook.actions.saveSecret", {
+                  code: (chunks) => <code key="code">{chunks}</code>,
+                })}
               </p>
               <CodeSnippet
                 code={hookActionsSnippet(snippetUrl)}
-                copyLabel="Copy the GitHub Actions step"
+                copyLabel={t("webhook.actions.copy")}
               />
             </Snippet>
           </div>

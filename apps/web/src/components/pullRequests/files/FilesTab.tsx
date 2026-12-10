@@ -1,4 +1,5 @@
 import type { SelectedLineRange } from "@pierre/diffs";
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import {
   adjacentFilePath,
   buildSubmitReviewInput,
@@ -27,6 +28,7 @@ import { useDiffFileNavigation } from "../../../hooks/useDiffFileNavigation";
 import { useDiffLayout } from "../../../hooks/useDiffLayout";
 import { useTheme } from "../../../hooks/useTheme";
 import type { DiffSearchIndexOptions, DiffSearchMatch } from "../../../lib/diffSearch";
+import { useTranslation } from "~/i18n";
 import { cn } from "../../../lib/utils";
 import { usePullRequestReviewDraftStore } from "../../../pullRequestReviewDraftStore";
 import {
@@ -235,6 +237,7 @@ function FilesUnavailable() {
 }
 
 function FilesTabContent() {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { nav, layout, model, repository, surface } = usePullRequestsPage();
   const capabilities = model.capabilities;
   const selection = usePullRequestSelection();
@@ -377,13 +380,13 @@ function FilesTabContent() {
   const viewer = activity?.viewer ?? null;
   const commentingSupported = capabilities.lineComments;
   const commentingReason = !commentingSupported
-    ? "Line comments aren’t available for this host"
+    ? t("files.commentsUnsupported")
     : commitSha
-      ? "Comments are off while viewing a single commit"
+      ? t("files.commentsOffForCommit")
       : !diffHeadSha || !draftKey
-        ? "The pull request is still loading"
+        ? t("files.stillLoading")
         : viewer && !viewer.canReview
-          ? "You can’t review this pull request"
+          ? t("files.cannotReview")
           : undefined;
   const reviewStarted = draft.comments.length > 0;
 
@@ -440,7 +443,7 @@ function FilesTabContent() {
       mode: commitSha ? "original" : "current",
       headSha: diffHeadSha,
       reviewStarted,
-      viewerLogin: viewer?.login ?? "You",
+      viewerLogin: viewer?.login ?? t("files.you"),
       viewerAvatarUrl: undefined,
       headUrlFor: (path) => fileAtHeadUrl(pullRequestUrl, commitSha ?? diffHeadSha, path),
     }),
@@ -457,6 +460,7 @@ function FilesTabContent() {
       pullRequestUrl,
       resolvedTheme,
       reviewStarted,
+      t,
       viewer?.login,
     ],
   );
@@ -475,9 +479,9 @@ function FilesTabContent() {
   const updateComment = usePullRequestReviewDraftStore((state) => state.updateComment);
   const removeComment = usePullRequestReviewDraftStore((state) => state.removeComment);
   const { copyToClipboard } = useCopyToClipboard<string>({
-    onCopy: (what) =>
+    onCopy: () =>
       toastManager.add(
-        stackedThreadToast({ type: "success", title: `Copied ${what}`, timeout: 1600 }),
+        stackedThreadToast({ type: "success", title: t("files.copiedPath"), timeout: 1600 }),
       ),
   });
 
@@ -529,8 +533,8 @@ function FilesTabContent() {
     toastManager.add(
       stackedThreadToast({
         type: "info",
-        title: `${splitFilePath(current.path).name} changed in a new push`,
-        description: "Your comment was kept as an outdated pending comment.",
+        title: t("files.orphaned.title", { file: splitFilePath(current.path).name }),
+        description: t("files.orphaned.description"),
       }),
     );
   };
@@ -572,7 +576,7 @@ function FilesTabContent() {
       closeComposer();
     },
     commentNow: async (target, body) => {
-      if (!diffHeadSha || !model.cwd) throw new Error("The pull request is still loading.");
+      if (!diffHeadSha || !model.cwd) throw new Error(t("files.stillLoadingSentence"));
       const built = buildSubmitReviewInput(
         {
           ...EMPTY_REVIEW_DRAFT,
@@ -594,12 +598,12 @@ function FilesTabContent() {
           event: "comment",
         },
       );
-      if (!built.ok) throw new Error(built.message);
+      if (!built.ok) throw new Error(t(`submit.error.${built.reason}`));
       const { cwd: _cwd, reference: _reference, ...payload } = built.input;
       await submitReview.mutateAsync(payload);
       closeComposer();
       toastManager.add(
-        stackedThreadToast({ type: "success", title: "Comment sent", timeout: 1800 }),
+        stackedThreadToast({ type: "success", title: t("files.commentSent"), timeout: 1800 }),
       );
     },
     updateDraft: (draftId, body) => {
@@ -1002,7 +1006,7 @@ function FilesTabContent() {
       {layout.treeDocked ? (
         treeShown ? (
           <aside
-            aria-label="Files"
+            aria-label={t("files.treeLabel")}
             className="flex min-h-0 shrink-0 flex-col border-r border-border/70"
             style={{ width: TREE_WIDTH }}
           >
@@ -1023,7 +1027,7 @@ function FilesTabContent() {
           />
           <aside
             ref={overlayRef}
-            aria-label="Files"
+            aria-label={t("files.treeLabel")}
             data-open={treeShown}
             inert={!treeShown}
             className={cn(
@@ -1051,8 +1055,8 @@ function FilesTabContent() {
           findOpen ? (
             <DiffSearchBar
               search={find}
-              label="Find in diff"
-              placeholder="Find in diff"
+              label={t("files.find")}
+              placeholder={t("files.find")}
               presentation="desktop"
               onEscape={closeFind}
               onClose={closeFind}

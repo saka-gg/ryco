@@ -1,3 +1,5 @@
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
+import { useTranslation } from "~/i18n";
 import { CalendarIcon, CheckIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -22,6 +24,7 @@ export function TaskDuePopover(props: {
   readonly now: number;
   readonly onDueChange: (taskId: string, dueAt: string | null) => void;
 }) {
+  const t = useTranslation(tasksMessages);
   const { taskId, dueAt, now, onDueChange } = props;
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -35,7 +38,7 @@ export function TaskDuePopover(props: {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger className={TASK_CHIP_CLASS} data-ghost={label === null ? "" : undefined}>
         <CalendarIcon className="size-3 shrink-0" aria-hidden />
-        {label ?? "Due date"}
+        {label ?? t("due.label")}
       </PopoverTrigger>
       <PopoverPopup
         side="bottom"
@@ -43,7 +46,7 @@ export function TaskDuePopover(props: {
         sideOffset={6}
         className="tsk-pop rounded-[12px] before:rounded-[11px]"
         viewportClassName="p-0"
-        aria-label="Due date"
+        aria-label={t("due.label")}
         initialFocus={() =>
           panelRef.current?.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]') ?? true
         }
@@ -60,7 +63,7 @@ export function TaskDuePopover(props: {
           />
           <div
             role="group"
-            aria-label="Quick picks"
+            aria-label={t("due.quickPicks")}
             className="flex items-center gap-0.5 border-t border-(--pk-hair) px-2 py-1.5"
           >
             {dueQuickPicks(now).map((pick) => (
@@ -77,7 +80,7 @@ export function TaskDuePopover(props: {
             ))}
             {dueAt !== null ? (
               <button type="button" className="pk-qp ml-auto" onClick={() => choose(null)}>
-                Clear
+                {t("due.clear")}
               </button>
             ) : null}
           </div>

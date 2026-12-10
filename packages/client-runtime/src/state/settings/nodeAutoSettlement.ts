@@ -6,6 +6,9 @@ import {
 } from "@ryco/contracts/settings";
 import { resolveAutoSettleAfterDays } from "@ryco/shared/threadSettlement";
 
+import type { settingsInboxMessages } from "../../i18n/catalogs/en/settingsInbox.ts";
+import type { Translator } from "../../i18n/runtime.ts";
+
 type NodeConfig = Pick<ServerConfig, "environment" | "settings">;
 
 /**
@@ -220,13 +223,14 @@ export function autoSettleRuleScopeNote(
   scope:
     | { readonly node: Pick<AutoSettleRuleNodeView, "label" | "editable"> }
     | { readonly deviceRuleNodeLabels: ReadonlyArray<string> },
+  t: Translator<typeof settingsInboxMessages.source>,
 ): string | null {
   if ("node" in scope) {
-    const shared = `Set on ${scope.node.label}, so every device lists its tasks the same way.`;
-    return scope.node.editable ? shared : `${shared} Only its owner can change it while connected.`;
+    return t(scope.node.editable ? "autoSettle.noteShared" : "autoSettle.noteSharedReadOnly", {
+      device: scope.node.label,
+    });
   }
   const labels = scope.deviceRuleNodeLabels;
   if (labels.length === 0) return null;
-  const verb = labels.length === 1 ? "does" : "do";
-  return `${labels.join(", ")} ${verb} not keep this rule yet, so it applies on this device only.`;
+  return t("autoSettle.noteDeviceOnly", { count: labels.length, devices: labels.join(", ") });
 }

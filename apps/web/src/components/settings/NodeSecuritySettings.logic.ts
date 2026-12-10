@@ -12,8 +12,8 @@
 // does not reach a literal written inside the `.tsx`, and claiming otherwise is
 // how a contradiction ships: the panel's own live-session row once told an owner
 // to compare a code against the machine they were sitting at, in a sentence no
-// unit scan could see. Claim-bearing `.tsx` copy is therefore exported from here
-// as a constant, and the browser suite runs the same prohibited list over the
+// unit scan could see. Claim-bearing `.tsx` copy therefore lives in the
+// `settingsSecurity` catalog and is pushed by the scan below, and the browser suite runs the same prohibited list over the
 // RENDERED DOM so a literal added to the `.tsx` is covered without waiting for
 // someone to move it.
 //
@@ -55,7 +55,31 @@ import type {
 } from "@ryco/client-runtime/connection";
 import type { HostedConnectionStatusIndicator } from "../../hostedHub/connectionStatus";
 import { hostedE2eeVerificationView } from "../hostedHub/HostedE2eeVerification.logic";
+import type { settingsSecurityMessages } from "@ryco/client-runtime/i18n/messages/settingsSecurity";
+import type { Translator } from "~/i18n";
 import { errorMessage } from "~/lib/errorMessage";
+
+/** The Security page's translator, which every function here that returns shown text takes. */
+export type NodeSecurityTranslator = Translator<typeof settingsSecurityMessages.source>;
+
+/**
+ * The page's section ids. A section's `data-settings-section` carries its title in the language
+ * showing, so tests and links find a section by these.
+ */
+export const NODE_SECURITY_SECTION_IDS = {
+  thisConnection: "node-security-this-connection",
+  thisNode: "node-security-this-node",
+  thisSession: "node-security-this-session",
+  identity: "node-security-identity",
+  clients: "node-security-authorized-clients",
+  sessions: "node-security-live-sessions",
+  policy: "node-security-admission-policy",
+  fallback: "node-security-fallback",
+} as const;
+
+/** The rows Settings search reveals by id (`settingsSearchIndex.ts` names them too). */
+export const NODE_SECURITY_SESSION_CODE_ROW_ID = "node-security-session-code";
+export const NODE_SECURITY_ENROLLMENT_FINGERPRINT_ROW_ID = "node-security-enrollment-fingerprint";
 
 /**
  * Which of the two connection modes this build is running in.
@@ -115,18 +139,19 @@ export interface NodeConnectionStatement {
  * they do not.
  */
 export function nodeConnectionStatement(
+  t: NodeSecurityTranslator,
   mode: NodeSecurityMode,
   indicator: HostedConnectionStatusIndicator | null,
 ): NodeConnectionStatement {
   if (mode === "local") {
     return {
-      headline: "Direct to a node on this machine",
-      body: "This window talks to a Ryco node running here, on this machine. No Ryco Hub sits between them and nothing you send leaves this machine on its way to the node.",
+      headline: t("connection.local.headline"),
+      body: t("connection.local.body"),
     };
   }
   return {
-    headline: indicator === null ? "Through the Ryco Hub" : indicator.shortLabel,
-    body: "This browser reaches a node through the Ryco Hub relay. What that channel is worth is stated with the channel itself, below.",
+    headline: indicator === null ? t("connection.hosted.headline") : indicator.shortLabel,
+    body: t("connection.hosted.body"),
   };
 }
 
@@ -156,6 +181,7 @@ export interface NodeOperatorDataAvailability {
 export type NodeLocalOperatorAccess = "checking" | "owner" | "client" | "unavailable";
 
 export function nodeOperatorDataAvailability(
+  t: NodeSecurityTranslator,
   mode: NodeSecurityMode,
   localAccess: NodeLocalOperatorAccess = "owner",
 ): NodeOperatorDataAvailability {
@@ -164,26 +190,23 @@ export function nodeOperatorDataAvailability(
     if (localAccess === "checking") {
       return {
         available: false,
-        unavailableBody: "Checking whether this session can administer the node's security state.",
+        unavailableBody: t("availability.checking"),
       };
     }
     if (localAccess === "client") {
       return {
         available: false,
-        unavailableBody:
-          "This browser is paired as a client. Node security administration is owner-only; open Ryco Desktop on this machine or run `ryco e2ee` on the node. This direct client connection remains available.",
+        unavailableBody: t("availability.client"),
       };
     }
     return {
       available: false,
-      unavailableBody:
-        "Ryco could not verify that this session may administer the node's security state. Reconnect from Ryco Desktop on this machine or run `ryco e2ee` on the node.",
+      unavailableBody: t("availability.unverified"),
     };
   }
   return {
     available: false,
-    unavailableBody:
-      "Your node's client list, live sessions, admission policy, prekey and fallback counters are held on the node and read over its own local interface, which the relay does not carry. Open Ryco on that machine to see them, or run `ryco e2ee` there.",
+    unavailableBody: t("availability.hosted"),
   };
 }
 
@@ -214,8 +237,6 @@ const NODE_SECURITY_READ_FIELDS = [
   "fallback",
 ] as const satisfies ReadonlyArray<keyof NodeSecurityReads>;
 
-export const NODE_SECURITY_READ_FAILED = "Unable to read the node's security state.";
-
 /**
  * Fold one poll into what the panel shows, ONE READ AT A TIME.
  *
@@ -243,11 +264,14 @@ export function mergeNodeSecurityReads(
 }
 
 /** Why the first failed read failed, or null when every read answered. */
-export function nodeSecurityReadFailure(results: NodeSecurityReadResults): string | null {
+export function nodeSecurityReadFailure(
+  t: NodeSecurityTranslator,
+  results: NodeSecurityReadResults,
+): string | null {
   for (const field of NODE_SECURITY_READ_FIELDS) {
     const result = results[field];
     if (result.status === "rejected") {
-      return errorMessage(result.reason, NODE_SECURITY_READ_FAILED);
+      return errorMessage(result.reason, t("panel.readFailed"));
     }
   }
   return null;
@@ -288,14 +312,11 @@ export type NodeE2eeStrictPolicyDisposition =
  * this page — so it is what the block reads.
  */
 export function nodeE2eeStrictPolicyDisposition(
+  t: NodeSecurityTranslator,
   mode: NodeSecurityMode,
 ): NodeE2eeStrictPolicyDisposition {
   if (mode === "local") return { kind: "available" };
-  return {
-    kind: "blocked",
-    reason:
-      "This one can only be changed from the node itself. It admits approved native client keys and closes browser and legacy access — including this browser, which is how you are reading this — so turning it on from here would end this session and leave no way back in through it. Run `ryco e2ee policy set --require-approved-client-e2ee` on the machine running the node, where you can still reach it if the result is not what you wanted.",
-  };
+  return { kind: "blocked", reason: t("policy.strictBlocked") };
 }
 
 /**
@@ -317,7 +338,8 @@ export type NodeE2eePolicyGate =
   | { readonly allowed: false; readonly refusal: string };
 
 /**
- * The gate's own refusal, for the case where the disposition does not supply one.
+ * The gate's own refusal (`policy.gateRefusal`), for the case where the disposition does not
+ * supply one.
  *
  * The guard and the sentence are separate concerns and the sentence is NOT
  * allowed to fall back to `""`. The panel renders its error banner from this
@@ -327,19 +349,16 @@ export type NodeE2eePolicyGate =
  * (hosted always blocks), which is exactly why it has to be written correctly
  * rather than left to a future tier to notice.
  */
-export const NODE_E2EE_POLICY_GATE_REFUSAL =
-  "This build cannot change whether the node admits only approved native client keys. Run " +
-  "`ryco e2ee policy set --require-approved-client-e2ee` on the machine running the node.";
-
 export function nodeE2eePolicyGate(
+  t: NodeSecurityTranslator,
   mode: NodeSecurityMode,
   proposal: NodeE2eePolicyProposal,
 ): NodeE2eePolicyGate {
   if (mode === "hosted" && proposal.requireApprovedClientE2EE !== undefined) {
-    const disposition = nodeE2eeStrictPolicyDisposition(mode);
+    const disposition = nodeE2eeStrictPolicyDisposition(t, mode);
     return {
       allowed: false,
-      refusal: disposition.kind === "blocked" ? disposition.reason : NODE_E2EE_POLICY_GATE_REFUSAL,
+      refusal: disposition.kind === "blocked" ? disposition.reason : t("policy.gateRefusal"),
     };
   }
   return { allowed: true, proposal };
@@ -396,13 +415,16 @@ export function nodeSafetyNumberGroups(display: string): ReadonlyArray<string> {
   return groups;
 }
 
-export const NODE_SAFETY_NUMBER_CAPTION =
-  `${E2EE_SAFETY_NUMBER_DIGITS.digits} digits, in ${E2EE_SAFETY_NUMBER_DIGITS.groups} groups of ` +
-  `${E2EE_SAFETY_NUMBER_DIGITS.digitsPerGroup}. The length and the grouping are the only check ` +
-  `there is, so read all ${E2EE_SAFETY_NUMBER_DIGITS.digits} in order.`;
+export function nodeSafetyNumberCaption(t: NodeSecurityTranslator): string {
+  return t("safetyNumber.caption", {
+    digits: E2EE_SAFETY_NUMBER_DIGITS.digits,
+    groups: E2EE_SAFETY_NUMBER_DIGITS.groups,
+    perGroup: E2EE_SAFETY_NUMBER_DIGITS.digitsPerGroup,
+  });
+}
 
 /**
- * What a §13.4 comparison catches, and what it is for.
+ * What a §13.4 comparison catches, and what it is for (`safetyNumber.advisory`).
  *
  * §13.4's own duties: the value is long-term, it covers both identity keys and
  * the Hub/account namespace, and the same key pair paired under a different
@@ -413,14 +435,9 @@ export const NODE_SAFETY_NUMBER_CAPTION =
  * the negative: the scan is a bare substring match and cannot tell a claim from
  * its denial, so the words simply do not appear.
  */
-export const NODE_SAFETY_NUMBER_ADVISORY =
-  "Compare this with the number the device itself shows, on the device, before approving it. " +
-  "They match only for this key pair under this Hub account — the same device under a different " +
-  "account reads differently. Approve nothing whose number you have not read off the other " +
-  "screen yourself.";
-
 /**
- * The owner's statement, per row, that gates every approval from this panel.
+ * The owner's statement, per row, that gates every approval from this panel
+ * (`safetyNumber.matchLabel`, with `safetyNumber.matchHint` under it).
  *
  * §13.2 step 5 has the owner compare the number on both screens before
  * approving, and strict mode's whole guarantee rests on that one human check: a
@@ -432,35 +449,32 @@ export const NODE_SAFETY_NUMBER_ADVISORY =
  * a tail of it, which a Hub that knows the phone's enrolled key can grind a key
  * to match ahead of time.
  */
-export const NODE_SAFETY_NUMBER_MATCH_LABEL = "This number matches the phone";
+export function nodeSafetyNumberMatchHint(t: NodeSecurityTranslator): string {
+  return t("safetyNumber.matchHint", { digits: E2EE_SAFETY_NUMBER_DIGITS.digits });
+}
 
-export const NODE_SAFETY_NUMBER_MATCH_HINT =
-  `Read all ${E2EE_SAFETY_NUMBER_DIGITS.digits} digits off the phone's own screen and tick this ` +
-  "only if every group is the same; the approve action appears once you have. The characters " +
-  "in this row's title only tell rows apart and are no comparison.";
-
-export function nodeSafetyNumberView(value: string): NodeSafetyNumberView | null {
+export function nodeSafetyNumberView(
+  t: NodeSecurityTranslator,
+  value: string,
+): NodeSafetyNumberView | null {
   const groups = nodeSafetyNumberGroups(value);
   if (groups.length === 0) return null;
   return {
     groups,
     display: groups.join(E2EE_SAFETY_NUMBER_DIGITS.separator),
-    caption: NODE_SAFETY_NUMBER_CAPTION,
-    advisory: NODE_SAFETY_NUMBER_ADVISORY,
+    caption: nodeSafetyNumberCaption(t),
+    advisory: t("safetyNumber.advisory"),
   };
 }
 
 /**
- * What the surface says when a record carries no readable §13.4 value.
+ * What the surface says when a record carries no readable §13.4 value
+ * (`safetyNumber.unavailable`).
  *
  * The absence gets a sentence for the reason §13.5's does: rendering nothing
  * would leave an owner unable to tell "this build shows none" from "this record
  * has none", while the row still invited them to approve the key.
  */
-export const NODE_SAFETY_NUMBER_UNAVAILABLE =
-  "No comparison number is readable for this record, so there is nothing here to check against " +
-  "the device.";
-
 // ─────────────────────────────────────────────────────────────────────────────
 // THIS NODE'S IDENTITY
 // ─────────────────────────────────────────────────────────────────────────────
@@ -491,21 +505,20 @@ export interface NodeEnrollmentFingerprintView {
 }
 
 export function nodeEnrollmentFingerprintView(
+  t: NodeSecurityTranslator,
   pendingCeremonyFingerprint: string | null,
 ): NodeEnrollmentFingerprintView {
   if (pendingCeremonyFingerprint !== null) {
     return {
       available: true,
       fingerprint: pendingCeremonyFingerprint,
-      caption:
-        "This node's identity fingerprint, from the enrollment now waiting for approval. Compare it character for character wherever you are asked to confirm this machine.",
+      caption: t("fingerprint.pending"),
     };
   }
   return {
     available: false,
     fingerprint: null,
-    caption:
-      "This node's identity fingerprint is shown here only while an enrollment is waiting for approval. At other times, read it from the node with `ryco hub status` on the machine running it.",
+    caption: t("fingerprint.absent"),
   };
 }
 
@@ -520,13 +533,18 @@ export interface NodeFactRow {
   readonly mono?: boolean;
 }
 
-const UNKNOWN = "unknown";
-
 /** Epoch millis as a readable local time, or a stated absence. */
-export function formatNodeEpoch(value: number | undefined): string {
-  if (value === undefined) return "never";
+export function formatNodeEpoch(t: NodeSecurityTranslator, value: number | undefined): string {
+  if (value === undefined) return t("value.never");
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? UNKNOWN : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? t("value.unknown") : date.toLocaleString();
+}
+
+/** One of §8.3's role words in the language showing; anything else as the node wrote it. */
+export function nodeRoleLabel(t: NodeSecurityTranslator, role: string): string {
+  return (NODE_E2EE_APPROVABLE_ROLES as ReadonlyArray<string>).includes(role)
+    ? t(`role.${role as NodeE2eeApprovableRole}`)
+    : role;
 }
 
 /**
@@ -536,24 +554,29 @@ export function formatNodeEpoch(value: number | undefined): string {
  * §6.4 distinguishes from an expired one — a surface that drew them the same way
  * would send an operator to rotate a key that was never there.
  */
-export function nodePrekeyRows(prekey: NodeE2eePrekey | null): ReadonlyArray<NodeFactRow> {
-  if (prekey === null) return [{ label: "Agreement prekey", value: UNKNOWN }];
-  if (!prekey.present) return [{ label: "Agreement prekey", value: "none held" }];
+export function nodePrekeyRows(
+  t: NodeSecurityTranslator,
+  prekey: NodeE2eePrekey | null,
+): ReadonlyArray<NodeFactRow> {
+  const unknown = t("value.unknown");
+  if (prekey === null) return [{ label: t("prekey.title"), value: unknown }];
+  if (!prekey.present) return [{ label: t("prekey.title"), value: t("prekey.noneHeld") }];
   return [
-    { label: "Prekey", value: prekey.prekeyId ?? UNKNOWN, mono: true },
-    { label: "Fingerprint", value: prekey.fingerprint ?? UNKNOWN, mono: true },
-    { label: "Validity", value: prekey.validity ?? UNKNOWN },
-    { label: "Created", value: formatNodeEpoch(prekey.createdAt) },
-    { label: "Expires", value: formatNodeEpoch(prekey.expiresAt) },
+    { label: t("prekey.prekey"), value: prekey.prekeyId ?? unknown, mono: true },
+    { label: t("fact.fingerprint"), value: prekey.fingerprint ?? unknown, mono: true },
+    { label: t("prekey.validity"), value: prekey.validity ?? unknown },
+    { label: t("fact.created"), value: formatNodeEpoch(t, prekey.createdAt) },
+    { label: t("fact.expires"), value: formatNodeEpoch(t, prekey.expiresAt) },
   ];
 }
 
 /** §6.4's own repair sentence, from the module that defines the diagnostic. */
-export function nodePrekeyRemedy(prekey: NodeE2eePrekey | null): string | null {
+export function nodePrekeyRemedy(
+  t: NodeSecurityTranslator,
+  prekey: NodeE2eePrekey | null,
+): string | null {
   if (prekey === null) return null;
-  if (!prekey.present) {
-    return "This node holds no agreement prekey for its Hub origin. It re-signs one at startup; rotate to issue one now.";
-  }
+  if (!prekey.present) return t("prekey.remedyNone");
   return prekey.remedy ?? null;
 }
 
@@ -563,34 +586,40 @@ export function nodePrekeyRemedy(prekey: NodeE2eePrekey | null): string | null {
  * left unread because another copy of Ryco owns the identity.
  */
 export function nodeContinuityRows(
+  t: NodeSecurityTranslator,
   continuity: NodeE2eeContinuity | null,
 ): ReadonlyArray<NodeFactRow> {
-  if (continuity === null) return [{ label: "Continuity", value: UNKNOWN }];
+  const label = t("continuity.title");
+  const unknown = t("value.unknown");
+  if (continuity === null) return [{ label, value: unknown }];
   if (continuity.status === "identity_in_use") {
     // Not a lineage state: this backend did not read the chain, and the node's
     // remedy says which copy of Ryco did.
-    return [{ label: "Continuity", value: "not read here" }];
+    return [{ label, value: t("continuity.notReadHere") }];
   }
   if (continuity.status === "unavailable") {
     return [
-      { label: "Continuity", value: "unresolvable" },
-      { label: "Reason", value: continuity.reason ?? UNKNOWN },
+      { label, value: t("continuity.unresolvable") },
+      { label: t("continuity.reason"), value: continuity.reason ?? unknown },
     ];
   }
   return [
-    { label: "Continuity", value: "advertisable" },
-    { label: "Lineage", value: continuity.continuityId ?? UNKNOWN, mono: true },
-    { label: "Rotation generation", value: String(continuity.generation ?? 0) },
-    { label: "Retained chain length", value: String(continuity.chainLength ?? 0) },
+    { label, value: t("continuity.advertisable") },
+    { label: t("continuity.lineage"), value: continuity.continuityId ?? unknown, mono: true },
+    { label: t("continuity.rotationGeneration"), value: String(continuity.generation ?? 0) },
+    { label: t("continuity.chainLength"), value: String(continuity.chainLength ?? 0) },
     ...(continuity.repair === undefined
       ? []
-      : [{ label: "Startup repair", value: continuity.repair }]),
+      : [{ label: t("continuity.startupRepair"), value: continuity.repair }]),
     ...(continuity.lastBreakReason === undefined
       ? []
       : [
           {
-            label: "Last break",
-            value: `${continuity.lastBreakReason} at ${formatNodeEpoch(continuity.lastBreakAt)}`,
+            label: t("continuity.lastBreak"),
+            value: t("continuity.lastBreakValue", {
+              reason: continuity.lastBreakReason,
+              time: formatNodeEpoch(t, continuity.lastBreakAt),
+            }),
           },
         ]),
   ];
@@ -633,7 +662,7 @@ export function nodeClientStatusTone(
  * carry all of it, because §13.2 step 5's comparison is character for character.
  * It is not a comparison either — a Hub that knows the phone's enrolled key can
  * grind one whose tail matches — so the statement that gates an approval says
- * so next to the number (`NODE_SAFETY_NUMBER_MATCH_HINT`).
+ * so next to the number (`safetyNumber.matchHint`).
  */
 const CLIENT_TITLE_FINGERPRINT_TAIL = 8;
 
@@ -648,39 +677,55 @@ const CLIENT_TITLE_FINGERPRINT_TAIL = 8;
  * a withdrawal was indistinguishable from the intended one. The fallback is the
  * fingerprint's tail for that reason.
  */
-export function nodeClientRowTitle(record: NodeE2eeClientRecord): string {
+export function nodeClientRowTitle(
+  t: NodeSecurityTranslator,
+  record: NodeE2eeClientRecord,
+): string {
   const label = record.displayLabel?.trim() ?? "";
   if (label !== "") return label;
-  return `Client key …${record.fingerprint.slice(-CLIENT_TITLE_FINGERPRINT_TAIL)}`;
+  return t("clients.rowTitle", {
+    tail: record.fingerprint.slice(-CLIENT_TITLE_FINGERPRINT_TAIL),
+  });
 }
 
-export function nodeClientRows(record: NodeE2eeClientRecord): ReadonlyArray<NodeFactRow> {
+export function nodeClientRows(
+  t: NodeSecurityTranslator,
+  record: NodeE2eeClientRecord,
+): ReadonlyArray<NodeFactRow> {
   return [
-    { label: "Fingerprint", value: record.fingerprint, mono: true },
-    { label: "Hub origin", value: record.hubOrigin },
-    { label: "Account", value: record.accountId },
-    { label: "Maximum role", value: record.maxRole === "" ? "none granted" : record.maxRole },
+    { label: t("fact.fingerprint"), value: record.fingerprint, mono: true },
+    { label: t("clients.hubOrigin"), value: record.hubOrigin },
+    { label: t("clients.account"), value: record.accountId },
+    {
+      label: t("clients.maxRole"),
+      value: record.maxRole === "" ? t("clients.noneGranted") : nodeRoleLabel(t, record.maxRole),
+    },
     // The role the device introduced itself under — what an approval has to
     // name for it to connect at all (see `nodeApprovalRole`). The node follows
     // it only while the record is pending; once it is approved or revoked, a
     // peer's hello never rewrites it, so the label says when it was read.
     {
-      label: record.status === "pending" ? "Connects as" : "Connected as (when introduced)",
-      value: record.observedRole ?? "not recorded",
+      label: record.status === "pending" ? t("clients.connectsAs") : t("clients.connectedAs"),
+      value:
+        record.observedRole === undefined
+          ? t("clients.notRecorded")
+          : nodeRoleLabel(t, record.observedRole),
     },
     {
-      label: "Capabilities",
-      value: record.capabilitySet.length === 0 ? "none" : record.capabilitySet.join(", "),
+      label: t("clients.capabilities"),
+      value: record.capabilitySet.length === 0 ? t("value.none") : record.capabilitySet.join(", "),
     },
-    { label: "Created", value: formatNodeEpoch(record.createdAt) },
+    { label: t("fact.created"), value: formatNodeEpoch(t, record.createdAt) },
     ...(record.approvedAt === undefined
       ? []
-      : [{ label: "Approved", value: formatNodeEpoch(record.approvedAt) }]),
+      : [{ label: t("clients.approved"), value: formatNodeEpoch(t, record.approvedAt) }]),
     ...(record.revokedAt === undefined
       ? []
-      : [{ label: "Revoked", value: formatNodeEpoch(record.revokedAt) }]),
-    { label: "Last seen", value: formatNodeEpoch(record.lastSeenAt) },
-    ...(record.pairingReserved ? [{ label: "Pairing reservation", value: "held" }] : []),
+      : [{ label: t("clients.revoked"), value: formatNodeEpoch(t, record.revokedAt) }]),
+    { label: t("clients.lastSeen"), value: formatNodeEpoch(t, record.lastSeenAt) },
+    ...(record.pairingReserved
+      ? [{ label: t("clients.pairingReservation"), value: t("clients.held") }]
+      : []),
   ];
 }
 
@@ -693,19 +738,16 @@ export function nodeClientRows(record: NodeE2eeClientRecord): ReadonlyArray<Node
  * being instrumentation after the first flood.
  */
 export function nodeClientListingNotices(
+  t: NodeSecurityTranslator,
   listing: NodeE2eeClientListing | null,
 ): ReadonlyArray<string> {
   if (listing === null) return [];
   const notices: string[] = [];
   if (listing.pendingGlobalSaturated || listing.saturatedAccounts.length > 0) {
-    notices.push(
-      "Pending pairing is saturated, so a new device may not be able to introduce itself. Purge a pending record, or read the fingerprint off the device and open a pairing window naming it.",
-    );
+    notices.push(t("clients.saturated"));
   }
   if (listing.refusedPairingAttempts > 0) {
-    notices.push(
-      `${listing.refusedPairingAttempts} pairing attempt(s) were refused because the pending list was full. Clear the count once you have dealt with them, or later readings will be dominated by history.`,
-    );
+    notices.push(t("clients.refusedNotice", { count: listing.refusedPairingAttempts }));
   }
   return notices;
 }
@@ -726,16 +768,21 @@ export function nodeClientListingNotices(
  * `nodePrekeyRows(null)` both already say `unknown`.
  */
 export function nodePairingWindowRows(
+  t: NodeSecurityTranslator,
   listing: NodeE2eeClientListing | null,
 ): ReadonlyArray<NodeFactRow> {
-  if (listing === null) return [{ label: "Pairing window", value: UNKNOWN }];
+  const label = t("window.title");
+  if (listing === null) return [{ label, value: t("value.unknown") }];
   const window = listing.pairingWindow;
-  if (window === undefined) return [{ label: "Pairing window", value: "closed" }];
+  if (window === undefined) return [{ label, value: t("window.stateClosed") }];
   return [
-    { label: "Pairing window", value: "open" },
-    { label: "Only this fingerprint", value: window.fingerprint, mono: true },
-    { label: "Expires", value: formatNodeEpoch(window.expiresAt) },
-    { label: "Reservation", value: window.spent ? "spent" : "unspent" },
+    { label, value: t("window.stateOpen") },
+    { label: t("window.onlyThisFingerprint"), value: window.fingerprint, mono: true },
+    { label: t("fact.expires"), value: formatNodeEpoch(t, window.expiresAt) },
+    {
+      label: t("window.reservation"),
+      value: window.spent ? t("window.spent") : t("window.unspent"),
+    },
   ];
 }
 
@@ -745,16 +792,13 @@ export function nodePairingWindowRows(
  * `?? 0` on an unread listing renders "0 attempt(s) refused" — a count the panel
  * does not have, drawn as the reassuring value.
  */
-export function nodeRefusedAttemptsDescription(listing: NodeE2eeClientListing | null): string {
-  if (listing === null) {
-    return "How many pairing attempts this node refused because the pending list was full has not been read here.";
-  }
-  return `${listing.refusedPairingAttempts} attempt(s) refused because the pending list was full.`;
+export function nodeRefusedAttemptsDescription(
+  t: NodeSecurityTranslator,
+  listing: NodeE2eeClientListing | null,
+): string {
+  if (listing === null) return t("refused.unread");
+  return t("refused.count", { count: listing.refusedPairingAttempts });
 }
-
-/** The row copy for a pairing window, which is a §13.6 admission-widening tool. */
-export const NODE_PAIRING_WINDOW_DESCRIPTION =
-  "A window lets exactly one device introduce itself, and only the one whose fingerprint you name.";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // §13.5 LIVE SESSIONS
@@ -768,26 +812,27 @@ export const NODE_PAIRING_WINDOW_DESCRIPTION =
  * being open says a handshake completed, and this panel does not restate what
  * §2.2 says that is worth.
  */
-export function nodeSessionRows(session: NodeE2eeSession): ReadonlyArray<NodeFactRow> {
+export function nodeSessionRows(
+  t: NodeSecurityTranslator,
+  session: NodeE2eeSession,
+): ReadonlyArray<NodeFactRow> {
   return [
     {
-      label: "Tier",
-      value: session.tier === "native" ? "native (IK)" : "browser (NX)",
+      label: t("sessions.tier"),
+      value: session.tier === "native" ? t("sessions.tierNative") : t("sessions.tierBrowser"),
     },
-    { label: "Suite", value: String(session.suite) },
-    { label: "Established", value: formatNodeEpoch(session.establishedAt) },
+    { label: t("sessions.suite"), value: String(session.suite) },
+    { label: t("sessions.established"), value: formatNodeEpoch(t, session.establishedAt) },
   ];
 }
 
 /**
- * What a native session offers instead of a §13.5 code.
+ * What a native session offers instead of a §13.5 code (`sessions.nativeCodeAbsent`).
  *
  * §13.5 has no native meaning — the long-term §13.4 value on the record is the
  * one to compare for a signed client — so the row points at it rather than
  * rendering a blank that reads as a missing value.
  */
-export const NODE_SESSION_NATIVE_CODE_ABSENT =
-  "Native sessions have no per-session code. Compare this device's long-term number on its record above instead.";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // §13.5 FROM THE NODE'S END OF THE COMPARISON
@@ -795,7 +840,7 @@ export const NODE_SESSION_NATIVE_CODE_ABSENT =
 
 /**
  * §13.5's advisory WRITTEN FROM THE NODE END, because a comparison has two ends
- * and the shipped one names only the other.
+ * and the shipped one names only the other (`sessions.sasAdvisory`).
  *
  * `E2EE_WEB_SAS_ADVISORY` says "Compare this code with the one your node's CLI
  * shows", and it is correct where it ships: a browser holding its own channel's
@@ -810,17 +855,8 @@ export const NODE_SESSION_NATIVE_CODE_ABSENT =
  * terms and no weaker: the match is against the remote browser's screen, and it
  * still cannot rule out whoever served that browser its JavaScript.
  */
-export const NODE_SESSION_WEB_SAS_ADVISORY =
-  "Compare this code with the one that browser is showing for this session, on that screen. A " +
-  "match catches accidental wrong-node routing and some network interposition — anyone standing " +
-  "in for this node who is not also serving that browser its page — while the code that browser " +
-  "loaded is honest; it cannot protect against whoever served that page, and a match does not " +
-  "rule out someone sitting in the middle.";
-
-/** The node end's absence sentence, for the same reason §13.5's own has one. */
-export const NODE_SESSION_WEB_SAS_UNAVAILABLE =
-  "No session code reached this listing for that channel, so there is nothing here to compare " +
-  "against the browser holding it.";
+// The node end's absence sentence (`sessions.sasUnavailable`) exists for the same
+// reason §13.5's own does.
 
 /**
  * §13.5's value for a session on the node's own list, as one inseparable object.
@@ -855,6 +891,7 @@ export interface NodeSessionVerificationView {
 }
 
 export function nodeSessionVerificationView(
+  t: NodeSecurityTranslator,
   code: string | null,
 ): NodeSessionVerificationView | null {
   const view = hostedE2eeVerificationView(code, "inline");
@@ -862,42 +899,49 @@ export function nodeSessionVerificationView(
   return {
     groups: view.groups,
     display: view.display,
-    advisory: NODE_SESSION_WEB_SAS_ADVISORY,
+    advisory: t("sessions.sasAdvisory"),
     more: null,
   };
 }
 
 /**
- * The live-session row's description.
+ * The live-session row's description (`sessions.webRowDescription`).
  *
  * It does NOT repeat the comparison instruction. Two comparison sentences one
  * line apart is how the panel came to tell an owner to check the browser's screen
  * and the node's own CLI about the same characters; the instruction lives in the
  * advisory that travels with the value, and nowhere else.
  */
-export const NODE_SESSION_WEB_ROW_DESCRIPTION =
-  "A browser channel this node has open. Its per-session code is below.";
-
 // ─────────────────────────────────────────────────────────────────────────────
 // §12.3–§12.6 ADMISSION POLICY
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function nodePolicyRows(policy: NodeE2eePolicy | null): ReadonlyArray<NodeFactRow> {
-  if (policy === null) return [{ label: "Admission policy", value: UNKNOWN }];
+export function nodePolicyRows(
+  t: NodeSecurityTranslator,
+  policy: NodeE2eePolicy | null,
+): ReadonlyArray<NodeFactRow> {
+  if (policy === null) return [{ label: t("section.policy"), value: t("value.unknown") }];
+  const none = t("value.none");
   return [
     // §12.4's implication makes the raw and the effective value differ, and a
     // display showing only one would either understate the guarantee or
     // misreport the configuration. Both, always.
+    // oxlint-disable-next-line ryco/no-untranslated-text -- the policy field's name on the node
     { label: "requireE2EE", value: String(policy.requireE2EE), mono: true },
     {
+      // oxlint-disable-next-line ryco/no-untranslated-text -- the policy field's name on the node
       label: "requireApprovedClientE2EE",
       value: String(policy.requireApprovedClientE2EE),
       mono: true,
     },
-    { label: "Effective requireE2EE", value: String(policy.effectiveRequireE2EE), mono: true },
-    { label: "Admitted patterns", value: policy.admittedPatterns.join(", ") || "none" },
-    { label: "Suite registry", value: policy.suiteRegistry.join(", ") || "none" },
-    { label: "Policy generation", value: String(policy.generation) },
+    {
+      label: t("policy.effectiveRequireE2ee"),
+      value: String(policy.effectiveRequireE2EE),
+      mono: true,
+    },
+    { label: t("policy.admittedPatterns"), value: policy.admittedPatterns.join(", ") || none },
+    { label: t("policy.suiteRegistry"), value: policy.suiteRegistry.join(", ") || none },
+    { label: t("policy.generationTitle"), value: String(policy.generation) },
   ];
 }
 
@@ -916,6 +960,7 @@ export function nodePolicyRows(policy: NodeE2eePolicy | null): ReadonlyArray<Nod
  * too.
  */
 export function nodePolicyPreviewWarnings(
+  t: NodeSecurityTranslator,
   preview: NodeE2eePolicyChange,
   proposal: NodeE2eePolicyProposal,
   current: NodeE2eePolicy | null,
@@ -926,18 +971,21 @@ export function nodePolicyPreviewWarnings(
     // things: that the policy closes web and legacy access entirely, that it can
     // strand remote access if every approved native client key is lost, and that
     // enabling it closes the live channels it no longer admits.
-    warnings.push(
-      "requireApprovedClientE2EE closes browser and legacy access entirely. Only approved native client keys reach application payload after this, and losing every approved key strands remote access to this node until someone recovers it at the machine — which never relaxes admission policy.",
-    );
+    warnings.push(t("policy.warnStrict"));
   }
-  for (const widening of nodePolicyWidenings(proposal, current)) warnings.push(widening);
+  for (const widening of nodePolicyWidenings(proposal, current)) warnings.push(t(widening));
   if (preview.withdrawal) {
     warnings.push(
-      `This narrows what the node admits, so it closes live channels. Roughly matching now: ${preview.counts.legacy} legacy, ${preview.counts.nxE2ee} browser, ${preview.counts.suiteWithdrawn} on a withdrawn suite, and ${preview.counts.abortedHandshakes} handshake(s) in flight. These move while you read them.`,
+      t("policy.warnWithdrawal", {
+        legacy: preview.counts.legacy,
+        browser: preview.counts.nxE2ee,
+        suite: preview.counts.suiteWithdrawn,
+        handshakes: preview.counts.abortedHandshakes,
+      }),
     );
   }
   if (!preview.changed) {
-    warnings.push("This changes nothing: the node already admits exactly this.");
+    warnings.push(t("policy.warnNoop"));
   }
   // NO BRANCH OF THIS DIALOG IS PURELY REASSURING. The panel used to render an
   // empty list as "The node reports that this closes no live channels." — the
@@ -945,7 +993,7 @@ export function nodePolicyPreviewWarnings(
   // change that re-admits plaintext. A widening closes nothing by definition, so
   // the count sentence is true and useless there, and the fallback below says
   // what it is a statement about.
-  if (warnings.length === 0) warnings.push(NODE_POLICY_NO_WITHDRAWAL_NOTICE);
+  if (warnings.length === 0) warnings.push(t("policy.noWithdrawal"));
   return warnings;
 }
 
@@ -959,35 +1007,28 @@ export function nodePolicyPreviewWarnings(
  * the preview alone cannot tell a change from a restatement. An unread current
  * policy (`null`) warns rather than stays quiet — not knowing what the node
  * enforces now is not a reason to tell an owner nothing is being given up.
+ *
+ * It returns the warnings' keys, so whether a change widens is decided without a translator.
  */
 function nodePolicyWidenings(
   proposal: NodeE2eePolicyProposal,
   current: NodeE2eePolicy | null,
-): ReadonlyArray<string> {
-  const widenings: string[] = [];
+): ReadonlyArray<"policy.warnWidenE2ee" | "policy.warnWidenStrict"> {
+  const widenings: Array<"policy.warnWidenE2ee" | "policy.warnWidenStrict"> = [];
   if (proposal.requireE2EE === false && current?.requireE2EE !== false) {
-    widenings.push(
-      "Turning this off re-admits plaintext. The node goes back to accepting relay payload it has not encrypted, for browsers and for legacy clients, and the Hub carries that in a form it can read. It closes nothing now — what changes is what the node accepts next.",
-    );
+    widenings.push("policy.warnWidenE2ee");
   }
   if (
     proposal.requireApprovedClientE2EE === false &&
     current?.requireApprovedClientE2EE !== false
   ) {
-    widenings.push(
-      "Clearing this re-admits the browser and legacy tiers. Client keys this node has not approved reach it again on their next connection, under whatever the remaining policy allows.",
-    );
+    widenings.push("policy.warnWidenStrict");
   }
   return widenings;
 }
 
-/**
- * §12.6's count sentence when there is nothing else to say, written so it is not
- * a reassurance.
- */
-export const NODE_POLICY_NO_WITHDRAWAL_NOTICE =
-  "The node reports that this closes no channel it has open now. That is a statement about the " +
-  "live channels and not about what the node will admit afterwards.";
+// §12.6's count sentence when there is nothing else to say (`policy.noWithdrawal`)
+// is written so it is not a reassurance.
 
 /**
  * Whether the confirmation for a policy change should read as destructive.
@@ -1007,34 +1048,31 @@ export function nodePolicyChangeDestructive(
 }
 
 /** What the node reported after a change actually ran (§12.6(c)). */
-export function nodePolicyChangeSummary(change: NodeE2eePolicyChange): string {
-  return [
-    change.changed ? "Policy committed." : "Policy unchanged.",
-    `Closed ${change.counts.legacy} legacy channel(s), ${change.counts.nxE2ee} browser channel(s), ${change.counts.suiteWithdrawn} suite-withdrawn channel(s); aborted ${change.counts.abortedHandshakes} handshake(s) in flight.`,
-  ].join(" ");
+export function nodePolicyChangeSummary(
+  t: NodeSecurityTranslator,
+  change: NodeE2eePolicyChange,
+): string {
+  return t(change.changed ? "policy.summaryCommitted" : "policy.summaryUnchanged", {
+    legacy: change.counts.legacy,
+    browser: change.counts.nxE2ee,
+    suite: change.counts.suiteWithdrawn,
+    handshakes: change.counts.abortedHandshakes,
+  });
 }
 
 /**
  * §5.7's recovery warning, which the node's CLI prints before the jump and this
  * panel shows before the confirmation for the same reason: §5.7 requires the
  * jump to be deliberate, and requires the operator to be told that clients
- * accept only a strictly higher generation than the one they remember.
+ * accept only a strictly higher generation than the one they remember
+ * (`policy.recoverWarning`).
+ *
+ * Its second half is §12.4's consequence, spelled out rather than named. The node
+ * decides which of the two outcomes this command has — it commits the fail-closed
+ * policy when the record sits below the anchor's high-water mark, and nothing this
+ * panel can read tells an operator which they are about to get. "Commits the
+ * fail-closed policy" is not a sentence an owner can price; what it does is.
  */
-export const NODE_POLICY_RECOVER_WARNING =
-  "This advances the policy generation past every value this node may already have advertised, " +
-  "and the jump is deliberate. Clients accept only a higher generation than the one they " +
-  "remember, so nothing below the new value can be advertised again. " +
-  // §12.4's consequence, spelled out rather than named. The node decides which
-  // of the two outcomes this command has — it commits the fail-closed policy
-  // when the record sits below the anchor's high-water mark, and nothing this
-  // panel can read tells an operator which they are about to get. "Commits the
-  // fail-closed policy" is not a sentence an owner can price; what it does is.
-  "If a restore rolled the record back, recovery does not restore the old values: it commits the " +
-  "fail-closed policy, which admits only approved native client keys and so closes browser and " +
-  "legacy access entirely, including every remote browser session open now. There is no way to " +
-  "tell from here which of the two this will be. Widening it back is a separate, explicit policy " +
-  "change, and if this node's only remaining access was a browser it has to be made at the " +
-  "machine.";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // §12.5 FALLBACK DIAGNOSTICS
@@ -1078,27 +1116,28 @@ export interface NodeFallbackReport {
   readonly quiet: boolean;
 }
 
-export function nodeFallbackReport(fallback: NodeE2eeFallback | null): NodeFallbackReport | null {
+export function nodeFallbackReport(
+  t: NodeSecurityTranslator,
+  fallback: NodeE2eeFallback | null,
+): NodeFallbackReport | null {
   if (fallback === null) return null;
   const overflowed =
     fallback.peerLegacy.ringOverflows > 0 || fallback.advertisementUnavailable.ringOverflows > 0;
   return {
-    windowStarted: formatNodeEpoch(fallback.windowStartedAt),
+    windowStarted: formatNodeEpoch(t, fallback.windowStartedAt),
     classes: [
       {
-        label: "Peer spoke legacy",
-        meaning:
-          "The other end did not take the encrypted channel, so this one carried readable payload.",
+        label: t("fallback.peerLegacy"),
+        meaning: t("fallback.peerLegacyMeaning"),
         occurrences: fallback.peerLegacy.occurrences,
-        lastOccurrence: formatNodeEpoch(fallback.peerLegacy.lastOccurrenceAt),
+        lastOccurrence: formatNodeEpoch(t, fallback.peerLegacy.lastOccurrenceAt),
         ringOverflows: fallback.peerLegacy.ringOverflows,
       },
       {
-        label: "No advertisement",
-        meaning:
-          "This node could not offer an encrypted channel, or the offer did not survive the path. It cannot tell which.",
+        label: t("fallback.noAdvertisement"),
+        meaning: t("fallback.noAdvertisementMeaning"),
         occurrences: fallback.advertisementUnavailable.occurrences,
-        lastOccurrence: formatNodeEpoch(fallback.advertisementUnavailable.lastOccurrenceAt),
+        lastOccurrence: formatNodeEpoch(t, fallback.advertisementUnavailable.lastOccurrenceAt),
         ringOverflows: fallback.advertisementUnavailable.ringOverflows,
       },
     ],
@@ -1106,25 +1145,23 @@ export function nodeFallbackReport(fallback: NodeE2eeFallback | null): NodeFallb
       .toSorted((left, right) => left.occurredAt - right.occurredAt)
       .map((entry, ordinal) => ({
         ordinal,
-        at: formatNodeEpoch(entry.occurredAt),
+        at: formatNodeEpoch(t, entry.occurredAt),
         reason: entry.reason,
       })),
-    overflowNotice: overflowed
-      ? "The retained list overflowed, so it is an incomplete account of this window. The shape of what is left is not evidence in either direction."
-      : null,
+    overflowNotice: overflowed ? t("fallback.overflow") : null,
     undersizedNotice:
       fallback.undersizedConnection === undefined
         ? null
-        : `This connection asserts a maximum chunk of ${fallback.undersizedConnection.assertedMaxDataChunkBytes} bytes, below the ${fallback.undersizedConnection.advertisementMinChunkBytes} bytes an offer needs. Nothing that fits can carry one, so this node offers nothing on this connection.`,
+        : t("fallback.undersized", {
+            asserted: fallback.undersizedConnection.assertedMaxDataChunkBytes,
+            minimum: fallback.undersizedConnection.advertisementMinChunkBytes,
+          }),
     quiet:
       fallback.peerLegacy.occurrences === 0 &&
       fallback.advertisementUnavailable.occurrences === 0 &&
       fallback.ring.length === 0,
   };
 }
-
-export const NODE_FALLBACK_QUIET =
-  "Nothing has fallen back in this window. This counts what happened, not what could — a quiet window is not a statement about the next one.";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // OWNER ACTIONS AND THEIR CONFIRMATIONS
@@ -1177,103 +1214,58 @@ export interface NodeE2eeActionConfirmation {
   readonly facts?: ReadonlyArray<NodeFactRow>;
 }
 
-const ACTION_CONFIRMATIONS = {
-  approve: {
-    title: "Approve this client key?",
-    // §13.6: a first approval is authority-widening, so it takes effect only on
-    // a fresh ticket, channel, and handshake — never on one already open.
-    body: "The device holding this key may then reach this node, at most with the role and capability this approval names. Compare its number against the device first. It takes effect on its next connection, not on anything open now.",
-    confirmLabel: "Approve key",
-    destructive: false,
-  },
-  narrow: {
-    title: "Reduce what this client may do?",
-    // The capability clause is not a hedge. The panel sends `narrow` with no
-    // capability set and the node reads that as "leave capabilities alone"
-    // (`capabilitySet ?? found.entry.capabilitySet`), so the role ceiling is the
-    // only dimension that moves — while §13.6 treats the capability grant as a
-    // separate authority the owner names, and this panel's own approve flow makes
-    // them name it.
-    //
-    // The reconnect clause is CONDITIONAL because the outcome is. §8.3 makes the
-    // device's intended role equal its `channel.open` role, so a ceiling below
-    // that refuses it rather than limiting it. The old sentence — "The device
-    // reconnects with the smaller role ceiling" — promised a reconnect the node
-    // then refused on every handshake. The panel offers this action only when
-    // the role the device connects with already fits (`nodeNarrowOffered`) —
-    // as the node recorded it when the device introduced itself, which nothing
-    // refreshes once the record is approved, so the sentence says that too.
-    body: "Anything this device has open under the wider authority closes immediately — the node will not confirm the change until those channels are shut. It can reconnect only while the role it connects with fits under the new ceiling. The role it introduced itself with does; if the Hub has raised its account's role since, it is refused, not limited. Its capability grant is left exactly as it is; only the ceiling drops, and changing the capabilities is a separate command on the node.",
-    confirmLabel: "Reduce authority",
-    destructive: true,
-  },
-  revoke: {
-    title: "Revoke this client key?",
-    // No "until you approve it again": this panel does not re-approve a revoked
-    // key (`NODE_APPROVAL_REVOKED_NOTICE`), so the promise of a one-click way
-    // back was one the same panel then refused. The two ways back are named.
-    body: "The device loses access now: every channel it has open closes before this is confirmed. It cannot reconnect unless the key is approved again on the node itself (`ryco e2ee client approve`), or its record is deleted and the device introduces itself again — this panel does not re-approve a revoked key. The record stays, so you can see it was revoked.",
-    confirmLabel: "Revoke key",
-    destructive: true,
-  },
-  purge: {
-    title: "Delete this client record?",
-    body: "The same immediate disconnection as revoking, and the record goes with it — there will be nothing left showing this device was ever here. If it connects again it arrives as a stranger and pairs from scratch.",
-    confirmLabel: "Delete record",
-    destructive: true,
-  },
-  "open-window": {
-    title: "Open a pairing window for this fingerprint?",
-    body: "For a short time this node will accept one introduction, and only from the key whose fingerprint you name. Read that fingerprint off the device itself — a window naming the wrong one lets the wrong device in.",
-    confirmLabel: "Open window",
-    destructive: false,
-  },
-  "close-window": {
-    title: "Close the pairing window?",
-    body: "No new device can introduce itself until you open another. Anything already introduced keeps its record.",
-    confirmLabel: "Close window",
-    destructive: false,
-  },
-  "clear-refusals": {
-    title: "Clear the refused-attempt count?",
-    body: "The count goes back to zero. Do this once you have dealt with what caused it, so the next reading is about the next thing rather than about history.",
-    confirmLabel: "Clear count",
-    destructive: false,
-  },
-  "rotate-prekey": {
-    title: "Issue a new agreement prekey?",
-    body: "The node makes a fresh key pair and certificate immediately. Clients pick the new one up on their next connection; nothing already open is disturbed.",
-    confirmLabel: "Rotate prekey",
-    destructive: false,
-  },
-  "recover-policy": {
-    title: "Advance the policy generation?",
-    body: NODE_POLICY_RECOVER_WARNING,
-    confirmLabel: "Advance generation",
-    destructive: true,
-  },
-  "reset-fallback": {
-    title: "Reset the fallback counters?",
-    body: "Both counts and the retained list go back to empty and a new observation window starts. What was recorded is gone; nothing else changes.",
-    confirmLabel: "Reset counters",
-    destructive: false,
-  },
-  "remint-continuity": {
-    title: "Break continuity and mint a fresh lineage?",
-    body: "Every device that has paired with this node has to go through the whole pairing ceremony again, in person, before it can reconnect. Do this when you believe the lineage is wrong, not to tidy it up.",
-    confirmLabel: "Mint fresh lineage",
-    destructive: true,
-  },
-  "break-continuity": {
-    title: "Break the continuity chain?",
-    body: "The lineage keeps its name, but every device that pinned this node has to go through the pairing ceremony again before it can reconnect.",
-    confirmLabel: "Break chain",
-    destructive: true,
-  },
-} as const satisfies Record<NodeE2eeActionId, NodeE2eeActionConfirmation>;
+/**
+ * Which actions read as destructive. Each one's title, body and confirm label are the
+ * catalog's `action.<id>.title`, `.body` and `.confirm`; `recover-policy`'s body is
+ * `policy.recoverWarning`, the same sentence the row shows before the confirmation.
+ *
+ * `approve`'s body: §13.6 makes a first approval authority-widening, so it takes
+ * effect only on a fresh ticket, channel, and handshake — never on one already open.
+ *
+ * `narrow`'s capability clause is not a hedge. The panel sends `narrow` with no
+ * capability set and the node reads that as "leave capabilities alone"
+ * (`capabilitySet ?? found.entry.capabilitySet`), so the role ceiling is the only
+ * dimension that moves — while §13.6 treats the capability grant as a separate
+ * authority the owner names, and this panel's own approve flow makes them name it.
+ * Its reconnect clause is CONDITIONAL because the outcome is. §8.3 makes the
+ * device's intended role equal its `channel.open` role, so a ceiling below that
+ * refuses it rather than limiting it. The old sentence — "The device reconnects
+ * with the smaller role ceiling" — promised a reconnect the node then refused on
+ * every handshake. The panel offers this action only when the role the device
+ * connects with already fits (`nodeNarrowOffered`) — as the node recorded it when
+ * the device introduced itself, which nothing refreshes once the record is
+ * approved, so the sentence says that too.
+ *
+ * `revoke`'s body has no "until you approve it again": this panel does not
+ * re-approve a revoked key (`approval.revokedNotice`), so the promise of a
+ * one-click way back was one the same panel then refused. The two ways back are
+ * named.
+ */
+const ACTION_DESTRUCTIVE = {
+  approve: false,
+  narrow: true,
+  revoke: true,
+  purge: true,
+  "open-window": false,
+  "close-window": false,
+  "clear-refusals": false,
+  "rotate-prekey": false,
+  "recover-policy": true,
+  "reset-fallback": false,
+  "remint-continuity": true,
+  "break-continuity": true,
+} as const satisfies Record<NodeE2eeActionId, boolean>;
 
-export function nodeE2eeActionConfirmation(action: NodeE2eeActionId): NodeE2eeActionConfirmation {
-  return ACTION_CONFIRMATIONS[action];
+export function nodeE2eeActionConfirmation(
+  t: NodeSecurityTranslator,
+  action: NodeE2eeActionId,
+): NodeE2eeActionConfirmation {
+  return {
+    title: t(`action.${action}.title`),
+    body: action === "recover-policy" ? t("policy.recoverWarning") : t(`action.${action}.body`),
+    confirmLabel: t(`action.${action}.confirm`),
+    destructive: ACTION_DESTRUCTIVE[action],
+  };
 }
 
 /** The three §13.6 commands that name one record and act on it alone. */
@@ -1296,12 +1288,8 @@ export interface NodeE2eeRecordSubject {
  * the approve dialog sends them here for an account that should not hold the
  * role. But an owner who only means to set a request aside would be left with a
  * row this panel can never approve, so the dialog names the action that does
- * that instead.
+ * that instead (`record.revokePendingNote`).
  */
-export const NODE_REVOKE_PENDING_NOTE =
-  "This is a request nothing has approved yet. Revoking it blocks this key here; to turn the " +
-  "request away without blocking the device, delete it instead — it can then introduce itself " +
-  "again.";
 
 /**
  * Why a per-record confirmation carries the record and not only the verb.
@@ -1309,33 +1297,32 @@ export const NODE_REVOKE_PENDING_NOTE =
  * `purge` is the sharpest case: the node removes the record and echoes nothing
  * back, deliberately — "echoing a stale copy of a record the owner just deleted
  * would be the one answer an operator could misread as 'it is still there'". So
- * the last chance to see which record is going is this dialog.
+ * the last chance to see which record is going is this dialog
+ * (`record.subjectPrompt`).
  */
-export const NODE_E2EE_RECORD_SUBJECT_PROMPT =
-  "It applies to the key below and to no other. Check the fingerprint against the device you " +
-  "meant: two devices paired under one account are told apart by nothing else here.";
-
 export function nodeE2eeRecordSubjectFacts(
+  t: NodeSecurityTranslator,
   subject: NodeE2eeRecordSubject,
 ): ReadonlyArray<NodeFactRow> {
   return [
-    { label: "Fingerprint", value: subject.fingerprint, mono: true },
-    { label: "Account", value: subject.accountId },
-    { label: "Hub origin", value: subject.hubOrigin },
+    { label: t("fact.fingerprint"), value: subject.fingerprint, mono: true },
+    { label: t("clients.account"), value: subject.accountId },
+    { label: t("clients.hubOrigin"), value: subject.hubOrigin },
   ];
 }
 
 export function nodeE2eeRecordConfirmation(
+  t: NodeSecurityTranslator,
   action: NodeE2eeRecordActionId,
   subject: NodeE2eeRecordSubject,
 ): NodeE2eeActionConfirmation {
-  const base = ACTION_CONFIRMATIONS[action];
+  const base = nodeE2eeActionConfirmation(t, action);
   const pendingNote =
-    action === "revoke" && subject.status === "pending" ? [NODE_REVOKE_PENDING_NOTE] : [];
+    action === "revoke" && subject.status === "pending" ? [t("record.revokePendingNote")] : [];
   return {
     ...base,
-    body: [base.body, ...pendingNote, NODE_E2EE_RECORD_SUBJECT_PROMPT].join(" "),
-    facts: nodeE2eeRecordSubjectFacts(subject),
+    body: [base.body, ...pendingNote, t("record.subjectPrompt")].join(" "),
+    facts: nodeE2eeRecordSubjectFacts(t, subject),
   };
 }
 
@@ -1348,12 +1335,15 @@ export function nodeE2eeRecordConfirmation(
  * value and refuses only an unparseable one, never a wrong one, so this dialog is
  * the last place a transposed character or a stale paste can be caught.
  */
-export function nodeE2eePairingWindowConfirmation(fingerprint: string): NodeE2eeActionConfirmation {
-  const base = ACTION_CONFIRMATIONS["open-window"];
+export function nodeE2eePairingWindowConfirmation(
+  t: NodeSecurityTranslator,
+  fingerprint: string,
+): NodeE2eeActionConfirmation {
+  const base = nodeE2eeActionConfirmation(t, "open-window");
   return {
     ...base,
-    body: `${base.body} Read the value below off the device now, before confirming.`,
-    facts: [{ label: "Only this fingerprint", value: fingerprint, mono: true }],
+    body: [base.body, t("window.readNow")].join(" "),
+    facts: [{ label: t("window.onlyThisFingerprint"), value: fingerprint, mono: true }],
   };
 }
 
@@ -1408,34 +1398,25 @@ export function nodeApprovalRole(record: NodeE2eeClientRecord): NodeE2eeApprovab
   return rank < 0 ? null : NODE_E2EE_APPROVABLE_ROLES[rank]!;
 }
 
-export const NODE_APPROVAL_ROLE_UNKNOWN_PENDING =
-  "This request does not say which role the device connects with, so no approval here could " +
-  "let it in. Have the device try again: its next attempt records the role, and the approve " +
-  "action appears on this row.";
-
-export const NODE_APPROVAL_REVOKED_NOTICE =
-  "A revoked key is not re-approved from here. The role on this record is the one the device " +
-  "introduced itself with, and the Hub may open its channels under another now — a smaller " +
-  "ceiling would refuse the device, a larger one would grant what the Hub no longer assigns. " +
-  "Delete the record and let the device introduce itself again, then approve the new request " +
-  "here, or name the role on the node with `ryco e2ee client approve --max-role`.";
-
 /**
  * Why a record that is not approved offers no approval, or `null` when it does.
  *
  * A pending record recovers on its own — the node refreshes its observed role on
  * the device's next attempt. A revoked one does not, because a peer's hello never
  * rewrites a record the owner revoked, so the way back is a fresh introduction
- * (see `nodeApprovalRole`).
+ * (see `nodeApprovalRole`): `approval.revokedNotice` and `approval.roleUnknownPending`.
  */
-export function nodeApprovalWithheldNotice(record: NodeE2eeClientRecord): string | null {
+export function nodeApprovalWithheldNotice(
+  t: NodeSecurityTranslator,
+  record: NodeE2eeClientRecord,
+): string | null {
   switch (record.status) {
     case "approved":
       return null;
     case "revoked":
-      return NODE_APPROVAL_REVOKED_NOTICE;
+      return t("approval.revokedNotice");
     case "pending":
-      return nodeApprovalRole(record) === null ? NODE_APPROVAL_ROLE_UNKNOWN_PENDING : null;
+      return nodeApprovalRole(record) === null ? t("approval.roleUnknownPending") : null;
   }
 }
 
@@ -1470,14 +1451,12 @@ export function nodePendingInPartition(
  * That is the moment an owner most needs to compare rather than pick, so it is
  * said on the row and again in the dialog.
  */
-export function nodePendingPartitionWarning(pendingInPartition: number): string | null {
+export function nodePendingPartitionWarning(
+  t: NodeSecurityTranslator,
+  pendingInPartition: number,
+): string | null {
   if (pendingInPartition <= 1) return null;
-  return (
-    `${pendingInPartition} requests are waiting under this account at this Hub. A Hub can open ` +
-    "one under this account from a key of its own, and it reads exactly like the phone's except " +
-    "for the fingerprint and the number. Approve only the row whose number matches the phone in " +
-    "your hand, and delete any you cannot account for."
-  );
+  return t("approval.partitionWarning", { count: pendingInPartition });
 }
 
 /**
@@ -1506,12 +1485,6 @@ export function nodeNarrowOffered(
   const observed = nodeRoleRank(record.observedRole);
   return nodeRoleRank(record.maxRole) > target && observed >= 0 && observed <= target;
 }
-
-const APPROVAL_ROLE_MEANINGS: Record<NodeE2eeApprovableRole, string> = {
-  viewer: "read what is there",
-  operator: "edit files and run terminals",
-  owner: "also change credentials and server policy",
-};
 
 /**
  * The capability set an approval from this panel grants.
@@ -1557,48 +1530,44 @@ export interface NodeE2eeApprovalSubject extends NodeE2eeRecordSubject {
   readonly pendingInPartition: number;
 }
 
-export const NODE_APPROVE_NUMBER_PROMPT =
-  "The number below is the one you matched against the phone; read it once more before " +
-  "confirming.";
-
 export function nodeApproveConfirmation(
+  t: NodeSecurityTranslator,
   role: NodeE2eeApprovableRole,
   subject?: NodeE2eeApprovalSubject,
 ): NodeE2eeActionConfirmation {
-  const base = ACTION_CONFIRMATIONS.approve;
+  const base = nodeE2eeActionConfirmation(t, "approve");
   const capabilities = NODE_E2EE_APPROVAL_CAPABILITY_SET.join(", ");
-  const number = subject === undefined ? null : nodeSafetyNumberView(subject.safetyNumber);
+  const number = subject === undefined ? null : nodeSafetyNumberView(t, subject.safetyNumber);
   const partition =
-    subject === undefined ? null : nodePendingPartitionWarning(subject.pendingInPartition);
+    subject === undefined ? null : nodePendingPartitionWarning(t, subject.pendingInPartition);
+  // `approval.numberPrompt` only when there is a number below to read once more.
   const subjectSentences =
     subject === undefined
       ? []
       : [
-          ...(number === null ? [] : [NODE_APPROVE_NUMBER_PROMPT]),
+          ...(number === null ? [] : [t("approval.numberPrompt")]),
           ...(partition === null ? [] : [partition]),
-          NODE_E2EE_RECORD_SUBJECT_PROMPT,
+          t("record.subjectPrompt"),
         ];
+  const roleLabel = t(`role.${role}`);
   return {
-    title: `Approve this client key as ${role}?`,
+    title: t("approval.title", { role: roleLabel }),
     body: [
-      `${base.body} This device connects as ${role}, so that is the ceiling it is approved at: ` +
-        `at most it will be able to ${APPROVAL_ROLE_MEANINGS[role]}. A smaller ceiling would ` +
-        `refuse the device rather than limit it — if this account should not hold that much on ` +
-        `this node, revoke the key instead.`,
-      `It is granted the one capability a relay channel carries, ${capabilities} — a key ` +
-        `approved with none is admitted by nothing and could not connect at all.`,
+      base.body,
+      t(`approval.ceiling.${role}`),
+      t("approval.capability", { capabilities }),
       ...subjectSentences,
     ].join(" "),
-    confirmLabel: `Approve as ${role}`,
+    confirmLabel: t("approval.confirm", { role: roleLabel }),
     destructive: false,
     ...(subject === undefined
       ? {}
       : {
           facts: [
-            ...nodeE2eeRecordSubjectFacts(subject),
+            ...nodeE2eeRecordSubjectFacts(t, subject),
             ...(number === null
               ? []
-              : [{ label: "Comparison number", value: number.display, mono: true }]),
+              : [{ label: t("safetyNumber.title"), value: number.display, mono: true }]),
           ],
         }),
   };
@@ -1606,49 +1575,28 @@ export function nodeApproveConfirmation(
 
 /** Every action, for the scan that reads them all. */
 export const NODE_E2EE_ACTION_IDS = Object.keys(
-  ACTION_CONFIRMATIONS,
+  ACTION_DESTRUCTIVE,
 ) as ReadonlyArray<NodeE2eeActionId>;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // THE PANEL'S CLAIM-BEARING ROW COPY
 // ─────────────────────────────────────────────────────────────────────────────
-// Every sentence below is rendered by the `.tsx` and says something about what
-// the node admits, encrypts, or refuses. They live here so the node suite's
-// prohibited-claims scan reaches them; the browser suite runs the same list over
-// the rendered DOM, which is what covers the layout copy that stays in the
-// component.
-
-export const NODE_PANEL_SUBTITLE =
-  "What this node will admit, and which client keys it has on file.";
-
-export const NODE_POLICY_REQUIRE_E2EE_TITLE = "Require an encrypted channel";
-export const NODE_POLICY_REQUIRE_E2EE_DESCRIPTION = "Refuse plaintext, including for browsers.";
-
-export const NODE_POLICY_STRICT_TITLE = "Only approved native client keys";
-export const NODE_POLICY_STRICT_DESCRIPTION =
-  "Closes browser and legacy access entirely. Only approved native client keys reach application payload.";
-
-export const NODE_POLICY_GENERATION_DESCRIPTION =
-  "Recover a generation that a restore rolled back.";
-
-/**
- * What a policy switch says when the node's value for it has not been read.
- *
- * A disabled switch still draws in a position, and a position is a claim. In
- * hosted mode the policy is structurally unreadable — the operator routes are not
- * on the relay — so an off switch there asserted `requireApprovedClientE2EE:
- * false` about a node whose policy the same section had just said it cannot see.
- * The panel's convention everywhere else is a stated absence:
- * `nodePolicyRows(null)` says `Admission policy: unknown`,
- * `formatNodeEpoch(undefined)` says `never`.
- */
-export const NODE_POLICY_VALUE_UNREADABLE =
-  "Its current value on the node has not been read here, so nothing on this row states what it is.";
-
-export const NODE_PREKEY_DESCRIPTION = "The key this node offers for new channels.";
-export const NODE_CONTINUITY_DESCRIPTION = "The lineage paired clients remember this node by.";
-export const NODE_NO_CLIENTS_DESCRIPTION = "No device has introduced itself to this node yet.";
-export const NODE_NO_SESSIONS_DESCRIPTION = "Nothing is connected right now.";
+// The `.tsx` renders sentences that say something about what the node admits,
+// encrypts, or refuses straight from the `settingsSecurity` catalog (the panel
+// subtitle, the policy switches' titles and descriptions, `policy.valueUnreadable`,
+// the prekey, continuity and empty-list descriptions). `everyNodeSecurityString`
+// pushes each of them so the node suite's prohibited-claims scan reaches them; the
+// browser suite runs the same list over the rendered DOM, which is what covers the
+// layout copy that stays in the component.
+//
+// `policy.valueUnreadable` is what a policy switch says when the node's value for
+// it has not been read. A disabled switch still draws in a position, and a
+// position is a claim. In hosted mode the policy is structurally unreadable — the
+// operator routes are not on the relay — so an off switch there asserted
+// `requireApprovedClientE2EE: false` about a node whose policy the same section had
+// just said it cannot see. The panel's convention everywhere else is a stated
+// absence: `nodePolicyRows(null)` says `Admission policy: unknown`,
+// `formatNodeEpoch(undefined)` says `never`.
 
 /**
  * Every owner-facing sentence this module produces, flattened.
@@ -1661,7 +1609,7 @@ export const NODE_NO_SESSIONS_DESCRIPTION = "Nothing is connected right now.";
  * here with a representative input, and the DOM scan in the browser suite covers
  * what the `.tsx` still writes for itself.
  */
-export function everyNodeSecurityString(): ReadonlyArray<{
+export function everyNodeSecurityString(t: NodeSecurityTranslator): ReadonlyArray<{
   readonly where: string;
   readonly text: string;
 }> {
@@ -1686,19 +1634,19 @@ export function everyNodeSecurityString(): ReadonlyArray<{
   };
 
   for (const mode of ["local", "hosted"] as const) {
-    const statement = nodeConnectionStatement(mode, null);
+    const statement = nodeConnectionStatement(t, mode, null);
     push(`connection(${mode}).headline`, statement.headline);
     push(`connection(${mode}).body`, statement.body);
-    const availability = nodeOperatorDataAvailability(mode);
+    const availability = nodeOperatorDataAvailability(t, mode);
     if (availability.unavailableBody !== "")
       push(`availability(${mode})`, availability.unavailableBody);
-    const disposition = nodeE2eeStrictPolicyDisposition(mode);
+    const disposition = nodeE2eeStrictPolicyDisposition(t, mode);
     if (disposition.kind === "blocked") push(`strictPolicy(${mode})`, disposition.reason);
   }
-  push("policyGateRefusal", NODE_E2EE_POLICY_GATE_REFUSAL);
+  push("policyGateRefusal", t("policy.gateRefusal"));
 
   for (const action of NODE_E2EE_ACTION_IDS) {
-    pushConfirmation(`action(${action})`, nodeE2eeActionConfirmation(action));
+    pushConfirmation(`action(${action})`, nodeE2eeActionConfirmation(t, action));
   }
   const subject: NodeE2eeRecordSubject = {
     fingerprint: "SHA256:example",
@@ -1706,36 +1654,36 @@ export function everyNodeSecurityString(): ReadonlyArray<{
     hubOrigin: "https://hub.example",
   };
   for (const action of NODE_E2EE_RECORD_ACTION_IDS) {
-    pushConfirmation(`record(${action})`, nodeE2eeRecordConfirmation(action, subject));
+    pushConfirmation(`record(${action})`, nodeE2eeRecordConfirmation(t, action, subject));
   }
   pushConfirmation(
     "record(revoke, pending)",
-    nodeE2eeRecordConfirmation("revoke", { ...subject, status: "pending" }),
+    nodeE2eeRecordConfirmation(t, "revoke", { ...subject, status: "pending" }),
   );
-  pushConfirmation("pairingWindow", nodeE2eePairingWindowConfirmation("SHA256:example"));
+  pushConfirmation("pairingWindow", nodeE2eePairingWindowConfirmation(t, "SHA256:example"));
   const exampleSafetyNumber = Array.from({ length: E2EE_SAFETY_NUMBER_DIGITS.groups }, () =>
     "1".repeat(E2EE_SAFETY_NUMBER_DIGITS.digitsPerGroup),
   ).join(E2EE_SAFETY_NUMBER_DIGITS.separator);
   for (const role of NODE_E2EE_APPROVABLE_ROLES) {
-    pushConfirmation(`approve(${role})`, nodeApproveConfirmation(role));
+    pushConfirmation(`approve(${role})`, nodeApproveConfirmation(t, role));
     pushConfirmation(
       `approve(${role}, record)`,
-      nodeApproveConfirmation(role, {
+      nodeApproveConfirmation(t, role, {
         ...subject,
         safetyNumber: exampleSafetyNumber,
         pendingInPartition: 2,
       }),
     );
   }
-  push("approveNumberPrompt", NODE_APPROVE_NUMBER_PROMPT);
-  push("pendingPartitionWarning", nodePendingPartitionWarning(2) ?? "");
-  push("safetyNumberMatchLabel", NODE_SAFETY_NUMBER_MATCH_LABEL);
-  push("safetyNumberMatchHint", NODE_SAFETY_NUMBER_MATCH_HINT);
-  push("recordSubjectPrompt", NODE_E2EE_RECORD_SUBJECT_PROMPT);
+  push("approveNumberPrompt", t("approval.numberPrompt"));
+  push("pendingPartitionWarning", nodePendingPartitionWarning(t, 2) ?? "");
+  push("safetyNumberMatchLabel", t("safetyNumber.matchLabel"));
+  push("safetyNumberMatchHint", nodeSafetyNumberMatchHint(t));
+  push("recordSubjectPrompt", t("record.subjectPrompt"));
   for (const status of ["pending", "revoked"] as const) {
     push(
       `approvalWithheld(${status})`,
-      nodeApprovalWithheldNotice({
+      nodeApprovalWithheldNotice(t, {
         status,
         hubOrigin: "https://hub.example",
         accountId: "acct_example",
@@ -1752,39 +1700,39 @@ export function everyNodeSecurityString(): ReadonlyArray<{
   for (const fingerprint of [null, "SHA256:example"]) {
     push(
       `enrollmentFingerprint(${fingerprint === null ? "absent" : "pending"})`,
-      nodeEnrollmentFingerprintView(fingerprint).caption,
+      nodeEnrollmentFingerprintView(t, fingerprint).caption,
     );
   }
 
   // §6.4 / §7.5 remedies and rows, in every state that produces prose.
-  push("prekeyRemedy(none)", nodePrekeyRemedy({ present: false }) ?? "");
-  pushRows("prekeyRows(null)", nodePrekeyRows(null));
-  pushRows("prekeyRows(none)", nodePrekeyRows({ present: false }));
-  pushRows("continuityRows(null)", nodeContinuityRows(null));
+  push("prekeyRemedy(none)", nodePrekeyRemedy(t, { present: false }) ?? "");
+  pushRows("prekeyRows(null)", nodePrekeyRows(t, null));
+  pushRows("prekeyRows(none)", nodePrekeyRows(t, { present: false }));
+  pushRows("continuityRows(null)", nodeContinuityRows(t, null));
   pushRows(
     "continuityRows(unavailable)",
-    nodeContinuityRows({ status: "unavailable", reason: "anchor_disagrees" }),
+    nodeContinuityRows(t, { status: "unavailable", reason: "anchor_disagrees" }),
   );
-  pushRows("continuityRows(identity_in_use)", nodeContinuityRows({ status: "identity_in_use" }));
-  push("readFailed", NODE_SECURITY_READ_FAILED);
-  pushRows("policyRows(null)", nodePolicyRows(null));
-  pushRows("pairingWindowRows(null)", nodePairingWindowRows(null));
-  push("refusedAttempts(null)", nodeRefusedAttemptsDescription(null));
+  pushRows("continuityRows(identity_in_use)", nodeContinuityRows(t, { status: "identity_in_use" }));
+  push("readFailed", t("panel.readFailed"));
+  pushRows("policyRows(null)", nodePolicyRows(t, null));
+  pushRows("pairingWindowRows(null)", nodePairingWindowRows(t, null));
+  push("refusedAttempts(null)", nodeRefusedAttemptsDescription(t, null));
   push(
     "refusedAttempts(read)",
-    nodeRefusedAttemptsDescription({
+    nodeRefusedAttemptsDescription(t, {
       records: [],
       pendingGlobalSaturated: false,
       saturatedAccounts: [],
       refusedPairingAttempts: 3,
     }),
   );
-  push("pairingWindowDescription", NODE_PAIRING_WINDOW_DESCRIPTION);
+  push("pairingWindowDescription", t("window.description"));
 
   // §13.6's listing instrumentation, in the state that produces both sentences.
   pushAll(
     "listingNotices",
-    nodeClientListingNotices({
+    nodeClientListingNotices(t, {
       records: [],
       pendingGlobalSaturated: true,
       saturatedAccounts: [],
@@ -1809,11 +1757,12 @@ export function everyNodeSecurityString(): ReadonlyArray<{
   };
   pushAll(
     "previewWarnings(strict)",
-    nodePolicyPreviewWarnings(change, { requireApprovedClientE2EE: true }, previewPolicy),
+    nodePolicyPreviewWarnings(t, change, { requireApprovedClientE2EE: true }, previewPolicy),
   );
   pushAll(
     "previewWarnings(widenE2ee)",
     nodePolicyPreviewWarnings(
+      t,
       { ...change, withdrawal: false },
       { requireE2EE: false },
       previewPolicy,
@@ -1822,6 +1771,7 @@ export function everyNodeSecurityString(): ReadonlyArray<{
   pushAll(
     "previewWarnings(widenStrict)",
     nodePolicyPreviewWarnings(
+      t,
       { ...change, withdrawal: false },
       { requireApprovedClientE2EE: false },
       {
@@ -1833,6 +1783,7 @@ export function everyNodeSecurityString(): ReadonlyArray<{
   pushAll(
     "previewWarnings(noop)",
     nodePolicyPreviewWarnings(
+      t,
       { ...change, withdrawal: false, changed: false },
       { requireE2EE: true },
       previewPolicy,
@@ -1841,16 +1792,17 @@ export function everyNodeSecurityString(): ReadonlyArray<{
   pushAll(
     "previewWarnings(quiet)",
     nodePolicyPreviewWarnings(
+      t,
       { ...change, withdrawal: false },
       { suiteRegistry: [1, 2] },
       previewPolicy,
     ),
   );
-  push("policyChangeSummary", nodePolicyChangeSummary(change));
-  push("policyChangeSummary(unchanged)", nodePolicyChangeSummary({ ...change, changed: false }));
+  push("policyChangeSummary", nodePolicyChangeSummary(t, change));
+  push("policyChangeSummary(unchanged)", nodePolicyChangeSummary(t, { ...change, changed: false }));
 
   // §12.5's report, in the states that produce prose.
-  const report = nodeFallbackReport({
+  const report = nodeFallbackReport(t, {
     windowStartedAt: 1_000,
     peerLegacy: { occurrences: 1, ringOverflows: 1, lastOccurrenceAt: 2_000 },
     advertisementUnavailable: { occurrences: 2, ringOverflows: 0 },
@@ -1864,27 +1816,27 @@ export function everyNodeSecurityString(): ReadonlyArray<{
   push("fallbackOverflow", report.overflowNotice!);
   push("fallbackUndersized", report.undersizedNotice!);
 
-  push("safetyNumberCaption", NODE_SAFETY_NUMBER_CAPTION);
-  push("safetyNumberAdvisory", NODE_SAFETY_NUMBER_ADVISORY);
-  push("safetyNumberUnavailable", NODE_SAFETY_NUMBER_UNAVAILABLE);
-  push("nativeSessionCode", NODE_SESSION_NATIVE_CODE_ABSENT);
-  push("nodeSessionSasAdvisory", NODE_SESSION_WEB_SAS_ADVISORY);
-  push("nodeSessionSasUnavailable", NODE_SESSION_WEB_SAS_UNAVAILABLE);
-  push("nodeSessionRowDescription", NODE_SESSION_WEB_ROW_DESCRIPTION);
-  push("policyRecoverWarning", NODE_POLICY_RECOVER_WARNING);
-  push("policyNoWithdrawal", NODE_POLICY_NO_WITHDRAWAL_NOTICE);
-  push("policyValueUnreadable", NODE_POLICY_VALUE_UNREADABLE);
-  push("fallbackQuiet", NODE_FALLBACK_QUIET);
+  push("safetyNumberCaption", nodeSafetyNumberCaption(t));
+  push("safetyNumberAdvisory", t("safetyNumber.advisory"));
+  push("safetyNumberUnavailable", t("safetyNumber.unavailable"));
+  push("nativeSessionCode", t("sessions.nativeCodeAbsent"));
+  push("nodeSessionSasAdvisory", t("sessions.sasAdvisory"));
+  push("nodeSessionSasUnavailable", t("sessions.sasUnavailable"));
+  push("nodeSessionRowDescription", t("sessions.webRowDescription"));
+  push("policyRecoverWarning", t("policy.recoverWarning"));
+  push("policyNoWithdrawal", t("policy.noWithdrawal"));
+  push("policyValueUnreadable", t("policy.valueUnreadable"));
+  push("fallbackQuiet", t("fallback.quiet"));
 
-  push("panelSubtitle", NODE_PANEL_SUBTITLE);
-  push("requireE2eeTitle", NODE_POLICY_REQUIRE_E2EE_TITLE);
-  push("requireE2eeDescription", NODE_POLICY_REQUIRE_E2EE_DESCRIPTION);
-  push("strictTitle", NODE_POLICY_STRICT_TITLE);
-  push("strictDescription", NODE_POLICY_STRICT_DESCRIPTION);
-  push("policyGenerationDescription", NODE_POLICY_GENERATION_DESCRIPTION);
-  push("prekeyDescription", NODE_PREKEY_DESCRIPTION);
-  push("continuityDescription", NODE_CONTINUITY_DESCRIPTION);
-  push("noClients", NODE_NO_CLIENTS_DESCRIPTION);
-  push("noSessions", NODE_NO_SESSIONS_DESCRIPTION);
+  push("panelSubtitle", t("panel.subtitle"));
+  push("requireE2eeTitle", t("policy.requireE2eeTitle"));
+  push("requireE2eeDescription", t("policy.requireE2eeDescription"));
+  push("strictTitle", t("policy.strictTitle"));
+  push("strictDescription", t("policy.strictDescription"));
+  push("policyGenerationDescription", t("policy.generationDescription"));
+  push("prekeyDescription", t("prekey.description"));
+  push("continuityDescription", t("continuity.description"));
+  push("noClients", t("clients.emptyDescription"));
+  push("noSessions", t("sessions.emptyDescription"));
   return strings;
 }

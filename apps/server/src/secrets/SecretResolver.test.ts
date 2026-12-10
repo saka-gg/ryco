@@ -1,10 +1,11 @@
 import type { ProviderInstanceEnvironment } from "@ryco/contracts";
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Logger, Option, Redacted, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Logger, Option, Redacted, Scope, Stream } from "effect";
+import { TestClock } from "effect/testing";
 
 import { mergeProviderInstanceEnvironment } from "../provider/ProviderInstanceEnvironment.ts";
 import { SecretResolutionError, type SecretProvider } from "./SecretProvider.ts";
-import { makeSecretResolver } from "./SecretResolver.ts";
+import { makeSecretResolver } from "./secretResolverCore.ts";
 import {
   resolveProviderInstanceEnvironment,
   resolveSecretSettingValue,
@@ -201,5 +202,104 @@ describe("SecretResolver", () => {
       );
       assert.equal(error.state, "unavailable");
     }),
+  );
+
+  it.effect("notices a rotated value by its keyed hash, without logging either value", () =>
+    Effect.gen(function* () {
+      const values: Record<string, string> = { [REFERENCE]: SECRET };
+      const { provider } = fakeProvider(values);
+      const resolver = yield* makeSecretResolver({ providers: [provider] });
+      const rotated: string[] = [];
+      yield* resolver.rotations.pipe(
+        Stream.runForEach((reference) => Effect.sync(() => rotated.push(reference))),
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
+
+      const { lines } = yield* captureLogs(
+        Effect.gen(function* () {
+          assert.isUndefined(yield* resolver.fingerprint(REFERENCE));
+          yield* resolver.resolve(REFERENCE);
+          const first = yield* resolver.fingerprint(REFERENCE);
+          // The same value read again is no rotation.
+          yield* resolver.check([REFERENCE], { refresh: true });
+          assert.equal(yield* resolver.fingerprint(REFERENCE), first);
+          values[REFERENCE] = "sk-rotated-value-never-shown";
+          yield* resolver.check([REFERENCE], { refresh: true });
+          const second = yield* resolver.fingerprint(REFERENCE);
+          assert.notEqual(second, first);
+          // A fingerprint is a keyed hash: it holds neither value.
+          assert.notInclude(`${first}${second}`, SECRET);
+          assert.notInclude(`${first}${second}`, "sk-rotated");
+          yield* Effect.yieldNow;
+        }),
+      );
+      assert.deepEqual(rotated, [REFERENCE]);
+      assert.notInclude(lines.join("\n"), SECRET);
+      assert.notInclude(lines.join("\n"), "sk-rotated");
+      assert.isTrue(lines.some((line) => line.includes("secret reference value changed")));
+    }),
+  );
+
+  it.effect("peeks without reading, and warms a reference in the background", () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      const provider: SecretProvider = {
+        kind: "onePassword",
+        read: () => Deferred.await(gate).pipe(Effect.as(Redacted.make(SECRET))),
+      };
+      const scope = yield* Scope.make();
+      const resolver = yield* makeSecretResolver({ providers: [provider], scope });
+      assert.deepEqual(yield* resolver.peek(REFERENCE), { state: "unread" });
+      yield* resolver.warm(REFERENCE);
+      yield* Effect.yieldNow;
+      assert.deepEqual(yield* resolver.peek(REFERENCE), { state: "pending" });
+      yield* Deferred.succeed(gate, undefined);
+      yield* Effect.yieldNow;
+      yield* Effect.yieldNow;
+      assert.deepEqual(yield* resolver.peek(REFERENCE), { state: "cached" });
+      yield* Scope.close(scope, Exit.void);
+    }),
+  );
+
+  it.effect("re-reads on a timer only the references whose provider never prompts", () =>
+    Effect.gen(function* () {
+      const silent = fakeProvider({ [REFERENCE]: SECRET });
+      const prompting = { reads: 0 };
+      const keychain: SecretProvider = {
+        kind: "keychain",
+        read: () =>
+          Effect.sync(() => {
+            prompting.reads += 1;
+            return Redacted.make(SECRET);
+          }),
+      };
+      const scope = yield* Scope.make();
+      const resolver = yield* makeSecretResolver({
+        providers: [{ ...silent.provider, readsSilently: () => true }, keychain],
+        scope,
+        refreshEveryMs: 60_000,
+      });
+      yield* resolver.resolve(REFERENCE);
+      yield* resolver.resolve("keychain://ryco/token");
+      assert.equal(silent.state.reads, 1);
+      assert.equal(prompting.reads, 1);
+      yield* TestClock.adjust("61 seconds");
+      assert.equal(silent.state.reads, 2);
+      assert.equal(prompting.reads, 1);
+      yield* Scope.close(scope, Exit.void);
+    }),
+  );
+
+  it.effect.runIf(process.platform !== "win32")(
+    "fails Windows Credential Manager references off Windows without loading a reader",
+    () =>
+      Effect.gen(function* () {
+        const resolver = yield* makeSecretResolver();
+        const error = yield* resolver.resolve("wincred://ryco-anthropic").pipe(Effect.flip);
+        assert.equal(error.state, "unavailable");
+        assert.equal(error.provider, "windowsCredential");
+        assert.match(error.message, /only be read on a Windows node/u);
+      }),
   );
 });

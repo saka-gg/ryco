@@ -9,6 +9,15 @@ vi.mock("../../components/DeviceIcon", () => ({
   EnvironmentMachineIcon: () => null,
 }));
 vi.mock("../../components/AppSymbol", () => ({ SymbolView: () => null }));
+// The machine page reads the shared catalogs; the app's i18n module would start the app
+// lifecycle (expo-network), which this test does not load.
+vi.mock("../../i18n", async () => {
+  const { i18n } = await import("@ryco/client-runtime/i18n");
+  return {
+    useTranslation: (namespace: Parameters<typeof i18n.translator>[1]) =>
+      i18n.translator(i18n.getSnapshot(), namespace),
+  };
+});
 vi.mock("../settings/machine/useMachineSettings", () => ({
   useMachineSettings: () => ({ config: null, readOnlyReason: null }),
 }));

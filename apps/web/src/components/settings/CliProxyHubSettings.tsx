@@ -18,11 +18,13 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 
 import { updateEnvironmentServerSettings } from "../../environments/runtime";
 import { readEnvironmentApi } from "../../environmentApi";
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
+import { useTranslation } from "../../i18n";
 import { ensureLocalApi } from "../../localApi";
 import { applySettingsUpdated, useServerConfig } from "../../rpc/serverState";
 import { useSettingsDialogStore } from "../../settingsDialogStore";
@@ -83,6 +85,7 @@ function hubDisplayName(hub: CliProxyHubConfig): string {
  * the frozen web phone tier, which has no Limits view either.
  */
 export function CliProxyHubSettings() {
+  const t = useTranslation(settingsProvidersMessages);
   const config = useServerConfig();
   const target = useSettingsTarget();
   const tier = usePresentationTier();
@@ -121,7 +124,7 @@ export function CliProxyHubSettings() {
   const runWrite = (patch: ServerSettingsPatch) => {
     setError(null);
     void writePatch(patch).catch((cause: unknown) =>
-      setError(errorMessage(cause, "Could not save the hub. Try again.")),
+      setError(errorMessage(cause, t("hub.saveFailedRetry"))),
     );
   };
 
@@ -133,9 +136,9 @@ export function CliProxyHubSettings() {
       // Older nodes are blocked above by their capabilities; no API means no connection.
       return server?.testCliProxyHub
         ? server.testCliProxyHub(input)
-        : Promise.reject(new Error("This node is not connected."));
+        : Promise.reject(new Error(t("hub.notConnected")));
     },
-    [target],
+    [target, t],
   );
 
   const openLimits = () => {
@@ -155,14 +158,14 @@ export function CliProxyHubSettings() {
 
   return (
     <SettingsSection
-      title="CLIProxyAPI hubs"
+      title={t("hub.title")}
       owner="node"
-      description="Read subscription usage from CLIProxyAPI servers: Claude, Codex and Antigravity quota per account, plus request counts for API keys. Read-only; routing agents through a hub is set up per provider instance."
+      description={t("hub.description")}
       headerAction={
         <div className="flex items-center gap-1.5">
           {entries.length > 0 && !unsupported ? (
             <Button size="xs" variant="ghost" onClick={openLimits}>
-              View limits <ArrowUpRightIcon />
+              {t("hub.viewLimits")} <ArrowUpRightIcon />
             </Button>
           ) : null}
           <Button
@@ -170,26 +173,24 @@ export function CliProxyHubSettings() {
             variant="outline"
             disabled={blocked}
             onClick={() => setEditing({ hubId: null })}
-            aria-label="Add CLIProxyAPI hub"
+            aria-label={t("hub.addLabel")}
           >
             <PlusIcon />
-            Add hub
+            {t("hub.add")}
           </Button>
         </div>
       }
     >
       {unsupported ? (
         <div className="border-b border-border/60 px-4 py-3 sm:px-5">
-          <SettingsNotice tone="warning">
-            Update Ryco on this node to connect CLIProxyAPI hubs.
-          </SettingsNotice>
+          <SettingsNotice tone="warning">{t("hub.unsupported")}</SettingsNotice>
         </div>
       ) : null}
       {entries.length === 0 ? (
         <SettingsEmpty
           icon={<ServerIcon />}
-          title="No hubs connected"
-          description="Add a CLIProxyAPI server with its management key to see how much of each subscription is left."
+          title={t("hub.emptyTitle")}
+          description={t("hub.emptyDescription")}
         />
       ) : (
         entries.map(([hubId, hub]) => {
@@ -201,7 +202,7 @@ export function CliProxyHubSettings() {
               description={<span className="break-all font-mono text-[11px]">{hub.url}</span>}
               status={
                 hub.managementKeyRedacted || hub.managementKey ? undefined : (
-                  <span className="text-warning-foreground">No management key saved.</span>
+                  <span className="text-warning-foreground">{t("hub.noKey")}</span>
                 )
               }
               control={
@@ -212,17 +213,17 @@ export function CliProxyHubSettings() {
                     onCheckedChange={(checked) =>
                       runWrite({ cliProxyHubs: { [hubId]: { ...hub, enabled: Boolean(checked) } } })
                     }
-                    aria-label={`Read usage from ${name}`}
+                    aria-label={t("hub.enableLabel", { name })}
                   />
                   <HubIconButton
-                    label={`Edit ${name}`}
+                    label={t("hub.editLabel", { name })}
                     disabled={blocked}
                     onClick={() => setEditing({ hubId })}
                   >
                     <PencilIcon className="size-3.5" />
                   </HubIconButton>
                   <HubIconButton
-                    label={`Remove ${name}`}
+                    label={t("hub.removeLabel", { name })}
                     disabled={blocked}
                     onClick={() => setPendingRemoval({ hubId, name })}
                   >
@@ -260,14 +261,17 @@ export function CliProxyHubSettings() {
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {pendingRemoval?.name ?? "hub"}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Ryco stops reading this hub and deletes its stored credentials. The hub itself is not
-              changed.
-            </AlertDialogDescription>
+            <AlertDialogTitle>
+              {pendingRemoval
+                ? t("hub.removeTitle", { name: pendingRemoval.name })
+                : t("hub.removeTitleFallback")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t("hub.removeDescription")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("hub.cancel")}
+            </AlertDialogClose>
             <Button
               variant="destructive"
               onClick={() => {
@@ -276,7 +280,7 @@ export function CliProxyHubSettings() {
                 if (removal) runWrite({ cliProxyHubs: { [removal.hubId]: null } });
               }}
             >
-              Remove hub
+              {t("hub.remove")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -333,6 +337,7 @@ function CliProxyHubDialog(props: {
   // (it bails on value blocks inside try/catch). Oxc can, but its render reads
   // have not been audited for purity yet. Remove after that audit.
   "use no memo";
+  const t = useTranslation(settingsProvidersMessages);
   const { open, existing } = props;
   const [draft, setDraft] = useState<CliProxyHubDraft>({ url: "", label: "", managementKey: "" });
   const hasSavedKey = savedKeyApplies(draft.url, existing);
@@ -410,7 +415,7 @@ function CliProxyHubDialog(props: {
           if (!current()) return;
           setTest({
             status: "failed",
-            message: errorMessage(cause, "The hub could not be reached."),
+            message: errorMessage(cause, t("hub.unreachable")),
           });
         },
       );
@@ -431,7 +436,7 @@ function CliProxyHubDialog(props: {
       setSaving(false);
       openChange(false);
     } catch (cause) {
-      const message = errorMessage(cause, "Could not save the hub.");
+      const message = errorMessage(cause, t("hub.saveFailed"));
       // A save that fails after its dialog closed is reported by the section instead.
       if (formSession.current !== session) return props.onLateSaveError(message);
       setSaving(false);
@@ -443,22 +448,20 @@ function CliProxyHubDialog(props: {
     <Dialog open={open} onOpenChange={openChange}>
       <DialogPopup className="max-w-lg" bottomStickOnMobile={false}>
         <DialogHeader>
-          <DialogTitle>{props.hubId ? "Edit CLIProxyAPI hub" : "Add CLIProxyAPI hub"}</DialogTitle>
-          <DialogDescription>
-            Ryco reads accounts and quota through the hub&apos;s management API. The key is stored
-            in this node&apos;s secret store and never sent back to clients.
-          </DialogDescription>
+          <DialogTitle>{props.hubId ? t("dialog.editTitle") : t("hub.addLabel")}</DialogTitle>
+          <DialogDescription>{t("dialog.description")}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="space-y-4">
           <SettingsField
-            label="Hub URL"
+            label={t("dialog.url")}
             htmlFor="cliproxy-hub-url"
-            description="The address CLIProxyAPI listens on (default port 8317). Remote hubs need allow-remote enabled in their management settings."
+            description={t("dialog.urlDescription")}
           >
             <Input
               id="cliproxy-hub-url"
               value={draft.url}
               onChange={(event) => update("url", event.target.value)}
+              // oxlint-disable-next-line ryco/no-untranslated-text -- a sample address
               placeholder="http://127.0.0.1:8317"
               spellCheck={false}
               autoCapitalize="none"
@@ -466,14 +469,14 @@ function CliProxyHubDialog(props: {
             />
           </SettingsField>
           <SettingsField
-            label="Management key"
+            label={t("dialog.key")}
             htmlFor="cliproxy-hub-key"
             description={
               hasSavedKey
-                ? "A key is saved. Leave empty to keep it."
+                ? t("dialog.keySaved")
                 : savedKeyLeftBehind
-                  ? "The address changed. Enter the key again; the saved key is only used for its own address."
-                  : "The hub's management secret key (remote-management.secret-key)."
+                  ? t("dialog.keyAddressChanged")
+                  : t("dialog.keyDescription")
             }
           >
             <Input
@@ -481,18 +484,18 @@ function CliProxyHubDialog(props: {
               type="password"
               value={draft.managementKey}
               onChange={(event) => update("managementKey", event.target.value)}
-              placeholder={hasSavedKey ? "••••••••" : "Management key"}
+              placeholder={hasSavedKey ? "••••••••" : t("dialog.key")}
               autoComplete="off"
               spellCheck={false}
             />
           </SettingsField>
           <SettingsField
-            label="Cloudflare Access Client ID"
+            label={t("dialog.cloudflareId")}
             htmlFor="cliproxy-hub-cloudflare-id"
             description={
               props.cloudflareAccessSupported
-                ? "Optional. For a hub protected by Cloudflare Access, use a service token allowed by a Service Auth policy."
-                : "Update Ryco on this node to use Cloudflare Access service tokens."
+                ? t("dialog.cloudflareIdDescription")
+                : t("dialog.cloudflareUnsupported")
             }
           >
             <Input
@@ -500,19 +503,19 @@ function CliProxyHubDialog(props: {
               disabled={!props.cloudflareAccessSupported}
               value={draft.cloudflareAccessClientId ?? ""}
               onChange={(event) => update("cloudflareAccessClientId", event.target.value)}
-              placeholder="Service token Client ID"
+              placeholder={t("dialog.cloudflareIdPlaceholder")}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
             />
           </SettingsField>
           <SettingsField
-            label="Cloudflare Access Client Secret"
+            label={t("dialog.cloudflareSecret")}
             htmlFor="cliproxy-hub-cloudflare-secret"
             description={
               hasSavedCloudflareSecret
-                ? "A secret is saved. Leave empty to keep it. Clear the Client ID and this field to remove the service token."
-                : "The service token's secret. Enter it again if the hub address or Client ID changes. Leave both Cloudflare fields empty for a hub without Access."
+                ? t("dialog.cloudflareSecretSaved")
+                : t("dialog.cloudflareSecretDescription")
             }
           >
             <Input
@@ -521,17 +524,23 @@ function CliProxyHubDialog(props: {
               type="password"
               value={draft.cloudflareAccessClientSecret ?? ""}
               onChange={(event) => update("cloudflareAccessClientSecret", event.target.value)}
-              placeholder={hasSavedCloudflareSecret ? "••••••••" : "Service token Client Secret"}
+              placeholder={
+                hasSavedCloudflareSecret ? "••••••••" : t("dialog.cloudflareSecretPlaceholder")
+              }
               autoComplete="off"
               spellCheck={false}
             />
           </SettingsField>
-          <SettingsField label="Label" htmlFor="cliproxy-hub-label" description="Optional.">
+          <SettingsField
+            label={t("dialog.label")}
+            htmlFor="cliproxy-hub-label"
+            description={t("dialog.labelDescription")}
+          >
             <Input
               id="cliproxy-hub-label"
               value={draft.label}
               onChange={(event) => update("label", event.target.value)}
-              placeholder="e.g. Home server"
+              placeholder={t("dialog.labelPlaceholder")}
             />
           </SettingsField>
 
@@ -539,11 +548,12 @@ function CliProxyHubDialog(props: {
           {test.status === "ok" ? (
             <p role="status" className="flex items-center gap-1.5 text-xs text-success-foreground">
               <CheckCircle2Icon className="size-3.5 shrink-0" aria-hidden />
-              Connected
-              {test.result.version ? ` to CLIProxyAPI ${test.result.version}` : ""} ·{" "}
-              {test.result.accountCount === 1
-                ? "1 subscription account"
-                : `${test.result.accountCount} subscription accounts`}
+              {test.result.version
+                ? t("dialog.connectedVersion", {
+                    version: test.result.version,
+                    count: test.result.accountCount,
+                  })
+                : t("dialog.connected", { count: test.result.accountCount })}
             </p>
           ) : test.status === "failed" ? (
             <SettingsNotice tone="error">{test.message}</SettingsNotice>
@@ -557,14 +567,14 @@ function CliProxyHubDialog(props: {
             disabled={saving || test.status === "testing"}
           >
             {test.status === "testing" ? <LoaderIcon className="animate-spin" /> : <PlugZapIcon />}
-            Test connection
+            {t("dialog.test")}
           </Button>
           <Button variant="outline" onClick={() => openChange(false)} disabled={saving}>
-            Cancel
+            {t("hub.cancel")}
           </Button>
           <Button onClick={() => void save()} disabled={saving}>
             {saving ? <LoaderIcon className="animate-spin" /> : null}
-            {props.hubId ? "Save" : "Add hub"}
+            {props.hubId ? t("dialog.save") : t("hub.add")}
           </Button>
         </DialogFooter>
       </DialogPopup>

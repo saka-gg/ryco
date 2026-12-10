@@ -1,4 +1,5 @@
 import type {
+  SecretVariableResolution,
   SourceControlProviderAuth,
   SourceControlProviderDiscoveryItem,
   SourceControlProviderInfo,
@@ -41,6 +42,8 @@ export type SourceControlCliDiscoverySpec = SourceControlDiscoverySpecBase & {
 export type SourceControlApiDiscoverySpec = SourceControlDiscoverySpecBase & {
   readonly type: "api";
   readonly probeAuth: Effect.Effect<SourceControlProviderAuth, never>;
+  /** The node environment's secret references this provider waits for or could not read. */
+  readonly secretReferences?: Effect.Effect<ReadonlyArray<SecretVariableResolution>>;
 };
 
 export type SourceControlProviderDiscoverySpec =
@@ -196,20 +199,22 @@ export function probeSourceControlProvider(input: {
   readonly cwd: string;
 }): Effect.Effect<SourceControlProviderDiscoveryItem> {
   if (input.spec.type === "api") {
-    return input.spec.probeAuth.pipe(
-      Effect.map(
-        (auth) =>
-          ({
-            kind: input.spec.kind,
-            label: input.spec.label,
-            status: "available" as const,
-            version: Option.none<string>(),
-            installHint: input.spec.installHint,
-            detail: Option.none<string>(),
-            auth,
-          }) satisfies SourceControlProviderDiscoveryItem,
-      ),
-    );
+    const spec = input.spec;
+    return Effect.gen(function* () {
+      const auth = yield* spec.probeAuth;
+      // After the probe, which may have read them.
+      const secretReferences = spec.secretReferences ? yield* spec.secretReferences : [];
+      return {
+        kind: spec.kind,
+        label: spec.label,
+        status: "available" as const,
+        version: Option.none<string>(),
+        installHint: spec.installHint,
+        detail: Option.none<string>(),
+        auth,
+        ...(secretReferences.length > 0 ? { secretReferences } : {}),
+      } satisfies SourceControlProviderDiscoveryItem;
+    });
   }
 
   const spec = input.spec;

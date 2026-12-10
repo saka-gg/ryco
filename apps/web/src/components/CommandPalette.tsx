@@ -161,6 +161,17 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           terminalOpen,
         },
       });
+      if (command === "sharingMode.toggle") {
+        // Here, in the capture phase, so it works from text fields and the terminal too.
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) {
+          void import("../sharingModeNotice").then((module) =>
+            module.toggleSharingModeWithNotice(),
+          );
+        }
+        return;
+      }
       if (command === "commandPalette.toggle") {
         // From a workspace search back to the command list; every other
         // toggle is left to the listener above.

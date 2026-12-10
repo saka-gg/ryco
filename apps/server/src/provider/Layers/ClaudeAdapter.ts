@@ -61,6 +61,7 @@ import {
   query,
   type Options as ClaudeQueryOptions,
   type PermissionMode,
+  type PermissionUpdate,
   type PermissionResult,
   type SDKMessage,
   type SDKResultMessage,
@@ -98,6 +99,7 @@ import {
   type ThreadGoalStatus,
   TurnId,
   type UserInputQuestion,
+  type CanonicalRequestType,
 } from "@ryco/contracts";
 import { sessionDisabledSkills, sessionMcpServers } from "../../agentTools/providerSessionTools.ts";
 import {
@@ -127,7 +129,16 @@ import {
 } from "effect";
 
 import { ServerConfig } from "../../config.ts";
-import { captureClaudeMcpApp, readClaudeRawToolUseResult } from "./ClaudeAdapter.mcpApps.ts";
+import {
+  callClaudeMcpAppTool,
+  captureClaudeMcpApp,
+  claudeMcpAppCallInputKey,
+  claudeMcpAppReadPolicy,
+  findClaudeMcpAppCallForApproval,
+  readClaudeMcpAppResource,
+  readClaudeRawToolUseResult,
+} from "./ClaudeAdapter.mcpApps.ts";
+import { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
 import { logOnceEvery } from "../../logOnceEvery.ts";
 import { makeServerQueueMetrics } from "../../observability/QueueMetrics.ts";
 import {
@@ -300,6 +311,7 @@ import {
   PROVIDER,
   PROVIDER_TURN_STOP_REASON,
   type PendingApproval,
+  type ClaudeMcpAppCall,
   type PendingUserInput,
   type PromptQueueItem,
   STEER_TURN_COMPACTING_DETAIL,
@@ -4113,6 +4125,137 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   });
 
   /**
+   * Opens an approval in the thread and waits for the person's decision: the agent's own tool
+   * calls (`canUseTool`) and an MCP app's calls (`mcpAppRequest`) share it, so both show on the
+   * same approval surface and are answered through `respondToRequest`. An app's approval names
+   * the app (`origin`) and never offers a session-wide grant.
+   */
+  const awaitClaudeToolApproval = Effect.fn("awaitClaudeToolApproval")(function* (
+    context: ClaudeSessionContext,
+    input: {
+      readonly requestId: ApprovalRequestId;
+      readonly requestType: CanonicalRequestType;
+      readonly detail: string;
+      readonly presentation: ReturnType<typeof claudeApprovalPresentation>;
+      readonly toolName: string;
+      readonly toolInput: Record<string, unknown>;
+      readonly toolUseId?: string | undefined;
+      readonly signal?: AbortSignal | undefined;
+      readonly suggestions?: ReadonlyArray<PermissionUpdate> | undefined;
+      readonly appCall?: ClaudeMcpAppCall | undefined;
+    },
+  ) {
+    const { requestId, requestType, detail, appCall } = input;
+    const pendingApprovals = context.pendingApprovals;
+    const decisionDeferred = yield* Deferred.make<ProviderApprovalDecision>();
+    const pendingApproval: PendingApproval = {
+      requestType,
+      detail,
+      decision: decisionDeferred,
+      ...(input.suggestions && appCall === undefined ? { suggestions: input.suggestions } : {}),
+      ...(input.presentation.acceptForSessionOffered === false || appCall !== undefined
+        ? { acceptForSessionOffered: false }
+        : {}),
+    };
+
+    const requestedStamp = yield* makeEventStamp();
+    if (pendingApprovals.has(requestId)) return "duplicate" as const;
+    // Own the callback before publication can yield to a response or shutdown.
+    pendingApprovals.set(requestId, pendingApproval);
+    const cancel = () => {
+      if (pendingApprovals.get(requestId) !== pendingApproval) {
+        return;
+      }
+      pendingApprovals.delete(requestId);
+      Deferred.doneUnsafe(decisionDeferred, Effect.succeed("cancel"));
+    };
+    appCall?.approvals.add(cancel);
+    yield* offerRuntimeEventForContext(context, {
+      type: "request.opened",
+      eventId: requestedStamp.eventId,
+      provider: PROVIDER,
+      createdAt: requestedStamp.createdAt,
+      threadId: context.session.threadId,
+      ...(context.turnState ? { turnId: asCanonicalTurnId(context.turnState.turnId) } : {}),
+      requestId: asRuntimeRequestId(requestId),
+      payload: {
+        requestType,
+        detail,
+        ...input.presentation,
+        ...(appCall === undefined
+          ? {}
+          : { acceptForSessionOffered: false as const, origin: appCall.origin }),
+        args: {
+          toolName: input.toolName,
+          input: input.toolInput,
+          ...(input.toolUseId ? { toolUseId: input.toolUseId } : {}),
+        },
+      },
+      providerRefs: nativeProviderRefs(context, {
+        providerItemId: input.toolUseId,
+      }),
+      raw: {
+        source: "claude.sdk.permission",
+        method: "canUseTool/request",
+        payload: {
+          toolName: input.toolName,
+          input: input.toolInput,
+        },
+      },
+    });
+
+    input.signal?.addEventListener("abort", cancel, {
+      once: true,
+    });
+    // Abort or a stop can land while the request is being published, before the listener exists.
+    if (input.signal?.aborted || context.stopped || appCall?.cancelled) cancel();
+
+    const requestedDecision = yield* Deferred.await(decisionDeferred).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          input.signal?.removeEventListener("abort", cancel);
+          appCall?.approvals.delete(cancel);
+          if (pendingApprovals.get(requestId) === pendingApproval) {
+            pendingApprovals.delete(requestId);
+          }
+        }),
+      ),
+    );
+    // A request that refused a session-wide grant (a client that predates the flag can still
+    // offer it) is answered, and reported, as one approval.
+    const decision: ProviderApprovalDecision =
+      requestedDecision === "acceptForSession" && pendingApproval.acceptForSessionOffered === false
+        ? "accept"
+        : requestedDecision;
+
+    const resolvedStamp = yield* makeEventStamp();
+    yield* offerRuntimeEventForContext(context, {
+      type: "request.resolved",
+      eventId: resolvedStamp.eventId,
+      provider: PROVIDER,
+      createdAt: resolvedStamp.createdAt,
+      threadId: context.session.threadId,
+      ...(context.turnState ? { turnId: asCanonicalTurnId(context.turnState.turnId) } : {}),
+      requestId: asRuntimeRequestId(requestId),
+      payload: {
+        requestType,
+        decision,
+      },
+      providerRefs: nativeProviderRefs(context, {
+        providerItemId: input.toolUseId,
+      }),
+      raw: {
+        source: "claude.sdk.permission",
+        method: "canUseTool/decision",
+        payload: {
+          decision,
+        },
+      },
+    });
+    return { decision, pendingApproval } as const;
+  });
+
+  /**
    * Opens a query for `input` and registers its context. With `probe`, the
    * reopened CLI must accept a control request before this succeeds; a failed
    * probe stops the context silently (no runtime.error or session.exited).
@@ -4398,113 +4541,31 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       const requestType = classifyRequestType(toolName);
       const detail = summarizeToolRequest(toolName, toolInput);
       const presentation = claudeApprovalPresentation({ detail, options: callbackOptions });
-      const decisionDeferred = yield* Deferred.make<ProviderApprovalDecision>();
-      const pendingApproval: PendingApproval = {
+      // An MCP app's own call (`mcp_call`) that the CLI asks about: shown as the app's request.
+      const appCall = findClaudeMcpAppCallForApproval(context, {
+        toolName,
+        toolInput,
+        toolUseId: callbackOptions.toolUseID,
+      });
+      const approval = yield* awaitClaudeToolApproval(context, {
+        requestId,
         requestType,
         detail,
-        decision: decisionDeferred,
-        ...(callbackOptions.suggestions ? { suggestions: callbackOptions.suggestions } : {}),
-        ...(presentation.acceptForSessionOffered === false
-          ? { acceptForSessionOffered: false }
-          : {}),
-      };
-
-      const requestedStamp = yield* makeEventStamp();
-      if (pendingApprovals.has(requestId)) {
+        presentation,
+        toolName,
+        toolInput,
+        toolUseId: callbackOptions.toolUseID,
+        signal: callbackOptions.signal,
+        suggestions: callbackOptions.suggestions,
+        appCall,
+      });
+      if (approval === "duplicate") {
         return {
           behavior: "deny",
           message: "An approval with this request ID is already pending.",
         } satisfies PermissionResult;
       }
-      // Own the callback before publication can yield to a response or shutdown.
-      pendingApprovals.set(requestId, pendingApproval);
-      yield* offerRuntimeEventForContext(context, {
-        type: "request.opened",
-        eventId: requestedStamp.eventId,
-        provider: PROVIDER,
-        createdAt: requestedStamp.createdAt,
-        threadId: context.session.threadId,
-        ...(context.turnState ? { turnId: asCanonicalTurnId(context.turnState.turnId) } : {}),
-        requestId: asRuntimeRequestId(requestId),
-        payload: {
-          requestType,
-          detail,
-          ...presentation,
-          args: {
-            toolName,
-            input: toolInput,
-            ...(callbackOptions.toolUseID ? { toolUseId: callbackOptions.toolUseID } : {}),
-          },
-        },
-        providerRefs: nativeProviderRefs(context, {
-          providerItemId: callbackOptions.toolUseID,
-        }),
-        raw: {
-          source: "claude.sdk.permission",
-          method: "canUseTool/request",
-          payload: {
-            toolName,
-            input: toolInput,
-          },
-        },
-      });
-
-      const onAbort = () => {
-        if (pendingApprovals.get(requestId) !== pendingApproval) {
-          return;
-        }
-        pendingApprovals.delete(requestId);
-        runFork(Deferred.succeed(decisionDeferred, "cancel"));
-      };
-
-      callbackOptions.signal.addEventListener("abort", onAbort, {
-        once: true,
-      });
-      // Abort or a stop can land while the request is being published, before the listener exists.
-      if (callbackOptions.signal.aborted || context.stopped) onAbort();
-
-      const requestedDecision = yield* Deferred.await(decisionDeferred).pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            callbackOptions.signal.removeEventListener("abort", onAbort);
-            if (pendingApprovals.get(requestId) === pendingApproval) {
-              pendingApprovals.delete(requestId);
-            }
-          }),
-        ),
-      );
-      // A request that refused a session-wide grant (a client that predates the flag can still
-      // offer it) is answered, and reported, as one approval.
-      const decision: ProviderApprovalDecision =
-        requestedDecision === "acceptForSession" &&
-        pendingApproval.acceptForSessionOffered === false
-          ? "accept"
-          : requestedDecision;
-
-      const resolvedStamp = yield* makeEventStamp();
-      yield* offerRuntimeEventForContext(context, {
-        type: "request.resolved",
-        eventId: resolvedStamp.eventId,
-        provider: PROVIDER,
-        createdAt: resolvedStamp.createdAt,
-        threadId: context.session.threadId,
-        ...(context.turnState ? { turnId: asCanonicalTurnId(context.turnState.turnId) } : {}),
-        requestId: asRuntimeRequestId(requestId),
-        payload: {
-          requestType,
-          decision,
-        },
-        providerRefs: nativeProviderRefs(context, {
-          providerItemId: callbackOptions.toolUseID,
-        }),
-        raw: {
-          source: "claude.sdk.permission",
-          method: "canUseTool/decision",
-          payload: {
-            decision,
-          },
-        },
-      });
+      const { decision, pendingApproval } = approval;
 
       if (decision === "accept" || decision === "acceptForSession") {
         if (
@@ -4883,6 +4944,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       transcriptSeenFor: resumeState?.transcriptSeen ? existingResumeSessionId : undefined,
       transcriptCheckedFor: resumeState?.transcriptSeen ? existingResumeSessionId : undefined,
       pendingApprovals,
+      mcpAppCalls: new Set(),
       pendingUserInputs,
       completedTurnIds: [],
       inFlightTools,
@@ -5863,6 +5925,84 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     },
   );
 
+  const mcpAppRequest: NonNullable<ClaudeAdapterShape["mcpAppRequest"]> = (input) =>
+    Effect.gen(function* () {
+      const context = sessions.get(input.threadId);
+      if (context === undefined || context.stopped) {
+        return yield* new McpAppCallError({
+          reason: "unavailable",
+          message: "The thread's Claude session is not running.",
+        });
+      }
+      const call: ClaudeMcpAppCall = {
+        callId: input.callId,
+        origin: input.app,
+        toolName: undefined,
+        inputKey:
+          input.request.kind === "tool" ? claudeMcpAppCallInputKey(input.request.arguments) : "",
+        approvals: new Set(),
+        cancelled: false,
+      };
+      const hostServers = Object.keys(context.mcpServers);
+      if (input.request.kind === "tool") {
+        return yield* callClaudeMcpAppTool({
+          query: context.query,
+          capabilities: context.cliCapabilities,
+          hostServers,
+          server: input.app.server,
+          name: input.request.name,
+          arguments: input.request.arguments,
+          call,
+          calls: context.mcpAppCalls,
+        });
+      }
+      const { uri } = input.request;
+      // A read: no CLI permission check covers it, so the session's policy for a read-only MCP
+      // call decides here (`claudeMcpAppReadPolicy`), with the same approval surface.
+      if (
+        claudeMcpAppReadPolicy({
+          runtimeMode: context.session.runtimeMode,
+          basePermissionMode: context.basePermissionMode,
+        }) === "ask"
+      ) {
+        const toolInput = { server: input.app.server, uri };
+        const approval = yield* awaitClaudeToolApproval(context, {
+          requestId: ApprovalRequestId.make(
+            `mcp-app-read:${yield* Effect.sync(() => crypto.randomUUID())}`,
+          ),
+          requestType: "file_read_approval",
+          detail: `Read ${uri} from ${input.app.server}`,
+          presentation: {},
+          toolName: "ReadMcpResourceTool",
+          toolInput,
+          appCall: call,
+        }).pipe(
+          Effect.onInterrupt(() =>
+            Effect.sync(() => {
+              call.cancelled = true;
+              for (const cancel of [...call.approvals]) cancel();
+            }),
+          ),
+        );
+        if (
+          approval === "duplicate" ||
+          (approval.decision !== "accept" && approval.decision !== "acceptForSession")
+        ) {
+          return yield* new McpAppCallError({
+            reason: "declined",
+            message: "The read was declined.",
+          });
+        }
+      }
+      return yield* readClaudeMcpAppResource({
+        query: context.query,
+        capabilities: context.cliCapabilities,
+        hostServers,
+        server: input.app.server,
+        uri,
+      });
+    }).pipe(Effect.withSpan("ClaudeAdapter.mcpAppRequest"));
+
   const stopBackgroundTask: NonNullable<ClaudeAdapterShape["stopBackgroundTask"]> = Effect.fn(
     "stopBackgroundTask",
   )(function* (threadId, taskId, expected) {
@@ -6231,6 +6371,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     getThreadGoal,
     clearThreadGoal,
     respondToRequest,
+    mcpAppRequest,
     respondToUserInput,
     stopSession,
     listSessions,

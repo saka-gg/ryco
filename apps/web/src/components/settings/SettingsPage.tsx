@@ -1,6 +1,8 @@
 import { useRouter } from "@tanstack/react-router";
 import type { EnvironmentId } from "@ryco/contracts";
 import { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
+import { settingsKeyboardMessages } from "@ryco/client-runtime/i18n/messages/settingsKeyboard";
+import { settingsSearchMessages } from "@ryco/client-runtime/i18n/messages/settingsSearch";
 import {
   ActivityIcon,
   AppWindowIcon,
@@ -71,7 +73,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useActiveIndicator } from "../ui/useActiveIndicator";
-import { KEYBINDING_SEARCH_ENTRIES } from "./keybindingSearchEntries";
+import { buildKeybindingSearchEntries } from "./keybindingSearchEntries";
 import {
   preloadSettingsSection,
   SettingsDevicePage,
@@ -101,11 +103,12 @@ import {
   filterSettingsSearchEntries,
   readSettingsReach,
   readSettingsSearchScope,
-  SETTINGS_SEARCH_INDEX,
+  buildSettingsSearchIndex,
   settingsSearchEntryDestination,
   type SettingsSearchEntry,
 } from "./settingsSearchIndex";
 import {
+  settingsSearchRevealTarget,
   takeSettingsReveal,
   useSettingsSearchRevealStore,
   type SettingsSearchTarget,
@@ -692,8 +695,18 @@ function DevicePageHeader({
   );
 }
 
-// Shortcuts list after the settings themselves, so a word like "new" shows settings first.
-const SEARCH_ENTRIES = [...SETTINGS_SEARCH_INDEX, ...KEYBINDING_SEARCH_ENTRIES];
+/**
+ * The rows search finds, in the language showing (matching English too). Shortcuts list after
+ * the settings themselves, so a word like "new" shows settings first.
+ */
+function useSettingsSearchEntries(): ReadonlyArray<SettingsSearchEntry> {
+  const searchT = useTranslation(settingsSearchMessages);
+  const keyboardT = useTranslation(settingsKeyboardMessages);
+  return useMemo(
+    () => [...buildSettingsSearchIndex(searchT), ...buildKeybindingSearchEntries(keyboardT)],
+    [searchT, keyboardT],
+  );
+}
 
 function SearchResults({
   query,
@@ -739,7 +752,7 @@ function SearchResults({
             </span>
           </span>
           <span className="mt-0.5 shrink-0 text-[11px] text-muted-foreground/80">
-            {describeSettingsSearchEntry(entry, entry.storage === "device" ? deviceLabel : null)}
+            {describeSettingsSearchEntry(entry, entry.storage === "device" ? deviceLabel : null, t)}
           </span>
         </button>
       ))}
@@ -1089,10 +1102,11 @@ export function SettingsPage({
   }, [revealRequest]);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const searchEntries = useSettingsSearchEntries();
   const searchResults = filterSettingsSearchEntries(
     searchQuery,
     readSettingsSearchScope(pageTarget),
-    SEARCH_ENTRIES,
+    searchEntries,
   );
 
   const [restoreSignal, setRestoreSignal] = useState(0);
@@ -1308,7 +1322,7 @@ export function SettingsPage({
                           target: targetEnvironmentId,
                           primary: primaryEnvironmentId,
                         });
-                        setSearchTarget({ targetId: entry.targetId ?? entry.title });
+                        setSearchTarget(settingsSearchRevealTarget(entry));
                         setSearchQuery("");
                         setSection(destination.section, destination.deviceTab);
                         if (

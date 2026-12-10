@@ -15,7 +15,7 @@ import { TaskNotes } from "./TaskNotes";
 import { TaskTitleField } from "./TaskRow";
 import { TaskStartButton } from "./TaskStartButton";
 import { TasksView } from "./TasksView";
-import { dueAtForDay } from "@ryco/client-runtime/state/tasks";
+import { dueAtForDay, TASK_ELSEWHERE_COPY } from "@ryco/client-runtime/state/tasks";
 import { TASK_COMPLETE_SETTLE_MS } from "./taskListSettle.logic";
 import type {
   TaskChatOption,
@@ -69,7 +69,16 @@ function fixtures(): TaskView[] {
       notes: "After the session cookie expires, /pair redirects to / and back.",
       projectId: RYCO.projectId,
       dueAt: dueIn(2),
-      links: [{ kind: "issue", number: 231 }],
+      links: [
+        { kind: "issue", number: 231 },
+        // A chat that moved to another machine (docs/thread-forks.md).
+        {
+          kind: "thread",
+          threadId: ThreadId.make("thread-moved"),
+          environmentId: EnvironmentId.make("environment-mac-mini"),
+          machineLabel: "Mac mini",
+        },
+      ],
       files: [{ key: "f1", name: "loop.png", type: "image", progress: null, error: null }],
     }),
     task({
@@ -620,6 +629,16 @@ describe("TasksView", () => {
       kind: "thread",
       threadId: ThreadId.make("thread-pwa"),
     });
+  });
+
+  it("says where a chat on another machine lives instead of a dead link", async () => {
+    await mount();
+    await openRow("t1", "Fix login redirect loop on hosted Hub");
+    const chip = rowButton("t1", "Unlink Chat").parentElement!;
+    // Not connected to that machine here: no button to open it, its place named.
+    expect(chip.getAttribute("title")).toBe(TASK_ELSEWHERE_COPY.offline("Mac mini"));
+    expect(chip.querySelector('[data-task-link-elsewhere="offline"]')).not.toBeNull();
+    expect(chip.querySelector('[data-task-link-elsewhere="open"]')).toBeNull();
   });
 
   it("sets a due day from the calendar's quick picks", async () => {

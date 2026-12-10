@@ -158,7 +158,7 @@ export const SETTINGS_SECTIONS = [
     group: "agents",
     title: "Usage & cost",
     description: "Limits, prices and statistics.",
-    parts: ["device"],
+    parts: ["device", "app"],
   },
   {
     id: "plugins",

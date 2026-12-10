@@ -1,11 +1,12 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import { MessageSquareIcon } from "lucide-react";
 import { memo } from "react";
 import {
-  FILE_STATUS_LABEL,
   FILE_STATUS_LETTER,
   type PullRequestFileStatus,
 } from "@ryco/client-runtime/state/pull-request-review";
 
+import { useTranslation } from "~/i18n";
 import { cn } from "../../../lib/utils";
 import type { FileViewedState } from "./pullRequestFiles.logic";
 
@@ -26,11 +27,12 @@ export const FileStatusLetter = memo(function FileStatusLetter(props: {
   readonly status: PullRequestFileStatus;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   return (
     <span
       role="img"
-      aria-label={FILE_STATUS_LABEL[props.status]}
-      title={FILE_STATUS_LABEL[props.status]}
+      aria-label={t(`fileStatus.${props.status}`)}
+      title={t(`fileStatus.${props.status}`)}
       className={cn(
         "inline-flex w-3 shrink-0 justify-center font-mono text-[10px] font-semibold",
         STATUS_TONE[props.status],
@@ -48,11 +50,12 @@ export const FileThreadCount = memo(function FileThreadCount(props: {
   readonly unresolved: number;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   if (props.total === 0) return null;
   const label =
     props.unresolved > 0
-      ? `${props.total} ${props.total === 1 ? "conversation" : "conversations"}, ${props.unresolved} unresolved`
-      : `${props.total} resolved ${props.total === 1 ? "conversation" : "conversations"}`;
+      ? t("marks.conversationsUnresolved", { count: props.total, unresolved: props.unresolved })
+      : t("marks.conversationsResolved", { count: props.total });
   return (
     <span
       role="img"
@@ -72,11 +75,12 @@ export const FileThreadCount = memo(function FileThreadCount(props: {
 
 /** Amber dot: the file changed after you marked it viewed. */
 export function StaleViewedDot(props: { readonly className?: string | undefined }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   return (
     <span
       role="img"
-      aria-label="Changed since you viewed it"
-      title="Changed since you viewed it"
+      aria-label={t("marks.changedSinceViewed")}
+      title={t("marks.changedSinceViewed")}
       className={cn("size-1.5 shrink-0 rounded-full bg-warning", props.className)}
     />
   );
@@ -95,6 +99,7 @@ export const ViewedCheckbox = memo(function ViewedCheckbox(props: {
   readonly onToggle: (viewed: boolean) => void;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const checked = props.state === "viewed";
   const box = (
     <span
@@ -124,8 +129,8 @@ export const ViewedCheckbox = memo(function ViewedCheckbox(props: {
       type="button"
       role="checkbox"
       aria-checked={checked}
-      aria-label={props.withLabel ? undefined : `Viewed ${props.path}`}
-      title={props.withLabel ? undefined : checked ? "Viewed" : "Mark as viewed"}
+      aria-label={props.withLabel ? undefined : t("marks.viewedPath", { path: props.path })}
+      title={props.withLabel ? undefined : checked ? t("marks.viewed") : t("marks.markViewed")}
       disabled={props.disabled}
       onClick={(event) => {
         event.stopPropagation();
@@ -143,7 +148,14 @@ export const ViewedCheckbox = memo(function ViewedCheckbox(props: {
       {box}
       {props.withLabel ? (
         <span>
-          Viewed<span className="sr-only"> {props.path}</span>
+          {t.rich("marks.viewedLabel", {
+            path: props.path,
+            sr: (chunks) => (
+              <span key="sr" className="sr-only">
+                {chunks}
+              </span>
+            ),
+          })}
         </span>
       ) : null}
     </button>

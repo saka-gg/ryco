@@ -5,30 +5,39 @@ import {
   readSharedSettingViews,
   type SharedSettingDeviceState,
 } from "@ryco/client-runtime/state/settings/sharedDeviceSettings";
+import { settingsSharingMessages } from "@ryco/client-runtime/i18n/messages/settingsSharing";
 import { useMemo } from "react";
 
+import { type Translator, useTranslation } from "../../../i18n";
 import { Button } from "../../ui/button";
 import { settingsSection } from "../settingsRegistry";
 import { SettingsCard, SettingsRow, SettingsSection } from "../settingsLayout";
 import { DeviceSharingPrompt } from "./DeviceSharingPrompt";
 import { openSharedSetting } from "./openSharedSetting";
-import { formatSharedSettingValue, SHARED_SETTING_DISPLAY } from "./sharedSettingsCatalog";
+import {
+  formatSharedSettingValue,
+  SHARED_SETTING_DISPLAY,
+  sharedSettingTitle,
+} from "./sharedSettingsCatalog";
 import { useSharedSettingsSnapshot } from "./sharedSettingsSource";
 
-function stateLabel(state: SharedSettingDeviceState): string {
+function stateLabel(
+  state: SharedSettingDeviceState,
+  t: Translator<typeof settingsSharingMessages.source>,
+): string {
   switch (state.kind) {
     case "override":
-      return "Own value";
+      return t("mark.ownValue");
     case "queued":
-      return state.reason === "offline" ? "Queued until online" : "Queued for an owner";
+      return state.reason === "offline" ? t("state.queuedOffline") : t("state.queuedOwner");
     case "syncing":
-      return "Syncing";
+      return t("state.syncing");
     case "couldNotApply":
-      return `Couldn't apply: ${state.reason}`;
+      return t("mark.couldNotApply", { reason: state.reason });
     case "unsupported":
-      return "Needs an update to share settings";
+      return t("state.unsupported");
     case "differs":
-      return "Differs from the other devices";
+      return t("state.differs");
     case "unknown":
     case "shared":
       return "";
@@ -47,6 +56,7 @@ export function DeviceSharingDifferences({
 }: {
   readonly environmentId: EnvironmentId;
 }) {
+  const t = useTranslation(settingsSharingMessages);
   const snapshot = useSharedSettingsSnapshot();
   const differences = useMemo(
     () =>
@@ -68,31 +78,34 @@ export function DeviceSharingDifferences({
   return (
     <div data-testid="device-sharing-differences">
       <DeviceSharingPrompt environmentId={environmentId} />
-      <SettingsSection title="Where this device differs" bare>
+      <SettingsSection title={t("differences.title")} bare>
         <SettingsCard>
           {olderNode ? (
             <SettingsRow
-              title="Update to share settings"
-              description={`${device.label} runs an older Ryco: its settings are changed one at a time here, never shared.`}
+              title={t("differences.olderTitle")}
+              description={t("differences.olderDescription", { device: device.label })}
             />
           ) : differences.length === 0 ? (
             <SettingsRow
-              title="Matches the other devices"
-              description="This device matches the others on every shared setting."
+              title={t("differences.matchesTitle")}
+              description={t("differences.matchesDescription")}
             />
           ) : (
             differences.map(({ key, state, value: written }) => {
               const display = SHARED_SETTING_DISPLAY[key];
-              const value = written === undefined ? "—" : formatSharedSettingValue(key, written);
+              const value = written === undefined ? "—" : formatSharedSettingValue(key, written, t);
               return (
                 <SettingsRow
                   key={key}
-                  title={display.title}
-                  description={`${settingsSection(display.section).title} · here: ${value}`}
-                  status={stateLabel(state)}
+                  title={sharedSettingTitle(key, t)}
+                  description={t("differences.here", {
+                    section: settingsSection(display.section).title,
+                    value,
+                  })}
+                  status={stateLabel(state, t)}
                   control={
                     <Button size="xs" variant="outline" onClick={() => openSharedSetting(key)}>
-                      Open
+                      {t("differences.open")}
                     </Button>
                   }
                 />

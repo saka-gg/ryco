@@ -2,9 +2,12 @@ import { MonitorSmartphoneIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { HostedAccountE2eeDevice } from "@ryco/client-runtime/authorization";
+import { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
 import { NATIVE_E2EE_DEVICE_LABEL_MAX_CHARS } from "@ryco/contracts/native-e2ee";
 
 import { hostedHubController, useHostedAccountStore } from "../../hostedHub/state";
+import { useTranslation } from "../../i18n";
+import { useLocaleFormatters } from "../../i18n/formatters";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -37,16 +40,10 @@ import {
 } from "@ryco/client-runtime/machineAccess/accountE2eeDevices";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
-const timestampFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-function formatEpoch(value: number): string {
-  return timestampFormatter.format(new Date(value));
-}
-
 export function AccountE2eeDevices() {
+  const t = useTranslation(settingsAccountMessages);
+  const formatters = useLocaleFormatters();
+  const formatEpoch = (value: number): string => formatters.date(value, "dateTime");
   const devices = useHostedAccountStore((state) => state.e2eeDevices ?? []);
   const directoryStatus = useHostedAccountStore((state) => state.e2eeDevicesStatus ?? "idle");
   const actionStatus = useHostedAccountStore((state) => state.actionStatus);
@@ -86,7 +83,8 @@ export function AccountE2eeDevices() {
 
   return (
     <SettingsSection
-      title="Encrypted devices"
+      id="account-e2ee-devices"
+      title={t("e2ee.title")}
       icon={<MonitorSmartphoneIcon aria-hidden className="size-3.5" />}
       headerAction={
         <Button
@@ -95,23 +93,21 @@ export function AccountE2eeDevices() {
           disabled={busy || directoryStatus === "loading"}
           onClick={() => void hostedHubController.refreshE2eeDevices({ force: true })}
         >
-          Refresh
+          {t("machines.refresh")}
         </Button>
       }
     >
       <SettingsRow
-        title="Automatic native encryption"
+        title={t("e2ee.automatic.title")}
         description={ACCOUNT_E2EE_TRUST_EXPLANATION}
-        status="A new signed-in Desktop or mobile app enrolls its own keys; private keys stay on that device."
+        status={t("e2ee.automatic.status")}
       />
 
       {devices.length === 0 ? (
         <SettingsRow
-          title={directoryStatus === "loading" ? "Loading devices…" : "No native devices yet"}
-          description="Sign in from Ryco Desktop or mobile to enroll that app automatically. Web sessions stay separate and do not join this native device trust set."
-          status={
-            directoryStatus === "stale" ? "The device directory is temporarily unavailable." : null
-          }
+          title={directoryStatus === "loading" ? t("e2ee.loading") : t("e2ee.empty.title")}
+          description={t("e2ee.empty.description")}
+          status={directoryStatus === "stale" ? t("e2ee.empty.stale") : null}
           control={directoryStatus === "loading" ? <Spinner className="size-3.5" /> : null}
         />
       ) : (
@@ -129,9 +125,7 @@ export function AccountE2eeDevices() {
                 </span>
               }
               description={`${accountE2eeDevicePlatformLabel(device)} · Ryco ${device.appVersion}`}
-              status={
-                directoryStatus === "stale" ? "Showing the last device directory Ryco read." : null
-              }
+              status={directoryStatus === "stale" ? t("e2ee.stale") : null}
               control={
                 active ? (
                   <>
@@ -144,7 +138,7 @@ export function AccountE2eeDevices() {
                         setRenameDraft(device.deviceLabel);
                       }}
                     >
-                      Rename
+                      {t("e2ee.rename")}
                     </Button>
                     <Button
                       size="xs"
@@ -152,7 +146,7 @@ export function AccountE2eeDevices() {
                       disabled={busy}
                       onClick={() => setRevokeDevice(device)}
                     >
-                      Revoke
+                      {t("e2ee.revoke")}
                     </Button>
                   </>
                 ) : null
@@ -195,13 +189,11 @@ export function AccountE2eeDevices() {
             }}
           >
             <DialogHeader>
-              <DialogTitle>Rename encrypted device</DialogTitle>
-              <DialogDescription>
-                This label is account metadata. Renaming does not rotate or replace the device keys.
-              </DialogDescription>
+              <DialogTitle>{t("e2ee.renameDialog.title")}</DialogTitle>
+              <DialogDescription>{t("e2ee.renameDialog.description")}</DialogDescription>
             </DialogHeader>
             <DialogPanel className="space-y-2">
-              <Label htmlFor="account-e2ee-device-label">Device name</Label>
+              <Label htmlFor="account-e2ee-device-label">{t("name.title")}</Label>
               <Input
                 id="account-e2ee-device-label"
                 value={renameDraft}
@@ -221,11 +213,11 @@ export function AccountE2eeDevices() {
                   setRenameDraft("");
                 }}
               >
-                Cancel
+                {t("dialog.cancel")}
               </Button>
               <Button type="submit" disabled={renaming || normalizedRename === null}>
                 {renaming ? <Spinner className="size-3.5" /> : null}
-                Save name
+                {t("e2ee.renameDialog.save")}
               </Button>
             </DialogFooter>
           </form>
@@ -240,21 +232,20 @@ export function AccountE2eeDevices() {
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Revoke this encrypted device?</AlertDialogTitle>
+            <AlertDialogTitle>{t("e2ee.revokeDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {revokeDevice?.deviceLabel ?? "The selected device"} will lose account-authorized
-              native connections, and this enrollment cannot be restored. Enrolling it again takes a
-              fresh sign-in on that device, and on a Hub that cannot re-enroll a removed
-              installation, a reinstall of Ryco there.
+              {revokeDevice
+                ? t("e2ee.revokeDialog.description", { device: revokeDevice.deviceLabel })
+                : t("e2ee.revokeDialog.descriptionUnnamed")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="outline" disabled={revoking} />}>
-              Cancel
+              {t("dialog.cancel")}
             </AlertDialogClose>
             <Button variant="destructive" disabled={revoking} onClick={() => void submitRevoke()}>
               {revoking ? <Spinner className="size-3.5" /> : null}
-              Revoke device
+              {t("e2ee.revokeDialog.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>

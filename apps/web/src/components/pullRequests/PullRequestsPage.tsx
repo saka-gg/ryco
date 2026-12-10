@@ -1,6 +1,8 @@
 // The page styles load with the page chunk, not the boot stylesheet.
 import "./pullRequests.css";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
+import { useTranslation } from "~/i18n";
 
 import {
   CHECKOUT_WAIT_GRACE_MS,
@@ -65,6 +67,7 @@ function withoutUndefined(search: PullRequestsSearch): PullRequestsSearch {
 }
 
 export function PullRequestsPage({ search, onSearchChange }: PullRequestsPageProps) {
+  const t = useTranslation(pullRequestsMessages);
   // ── Repository ────────────────────────────────────────────────────
   const { snapshots } = useLogicalProjectSnapshots();
   const repositories = useMemo(() => buildProjectCheckoutOptions(snapshots), [snapshots]);
@@ -220,9 +223,9 @@ export function PullRequestsPage({ search, onSearchChange }: PullRequestsPagePro
         onRevealJob: bumpJobRevealToken,
         getCrossRepositoryRows,
         rememberScope: (scope) => usePullRequestsLayoutStore.getState().setLastScope(scope),
-        openExternal: (url) => openExternalLink(url, "Unable to open pull request"),
+        openExternal: (url) => openExternalLink(url, t("page.openFailed")),
       }),
-    [commit, getCrossRepositoryRows, getModel, getRepositoryParams, getSearch],
+    [commit, getCrossRepositoryRows, getModel, getRepositoryParams, getSearch, t],
   );
   // The URL names nothing and All repositories was the last choice: say so in the URL.
   useEffect(() => {

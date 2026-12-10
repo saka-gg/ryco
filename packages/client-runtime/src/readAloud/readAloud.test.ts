@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import {
+  createReadAloudController,
+  isReadAloudKeyInThread,
+  readAloudKey,
+  type ReadAloudSettings,
+} from "./controller.ts";
 import { createReadAloudPlayer, type ReadAloudEngine } from "./player.ts";
 import {
   READ_ALOUD_SEGMENT_MAX_CHARS,
@@ -106,5 +112,75 @@ describe("createReadAloudPlayer", () => {
     expect(player.getSnapshot().error).not.toBeNull();
     player.skip(1);
     expect(spoken).toHaveLength(2);
+  });
+});
+
+describe("createReadAloudController", () => {
+  const settingsOf = (overrides: Partial<ReadAloudSettings> = {}) => ({
+    rate: 1.25,
+    voice: "v",
+    skipCode: true,
+    ...overrides,
+  });
+
+  it("scopes reply keys to their thread", () => {
+    const key = readAloudKey("env:thread-1", "m1");
+    expect(isReadAloudKeyInThread(key, "env:thread-1")).toBe(true);
+    expect(isReadAloudKeyInThread(key, "env:thread")).toBe(false);
+    expect(isReadAloudKeyInThread(null, "env:thread-1")).toBe(false);
+  });
+
+  it("reads a reply with the current settings and toggles it off", () => {
+    const { engine, spoken } = fakeEngine();
+    let settings = settingsOf();
+    const options: Array<{ rate: number; voice: string }> = [];
+    const controller = createReadAloudController({
+      engine: () => ({
+        ...engine,
+        speak: (text, speakOptions, events) => {
+          options.push(speakOptions);
+          return engine.speak(text, speakOptions, events);
+        },
+      }),
+      settings: () => settings,
+      locale: () => "en",
+    });
+    const reply = "Intro.\n\n```ts\nconst a = 1;\n```\n\nOutro.";
+    const key = readAloudKey("env:t", "m1");
+    controller.toggle(key, reply);
+    expect(spoken.map((entry) => entry.text)).toEqual(["Intro."]);
+    expect(options[0]).toEqual({ rate: 1.25, voice: "v" });
+    settings = settingsOf({ rate: 2 });
+    spoken[0]!.end();
+    expect(spoken.map((entry) => entry.text)).toEqual(["Intro.", "Outro."]);
+    expect(options[1]).toEqual({ rate: 2, voice: "v" });
+    controller.toggle(key, reply);
+    expect(controller.player().getSnapshot().status).toBe("idle");
+
+    settings = settingsOf({ skipCode: false });
+    controller.toggle(key, reply);
+    expect(controller.player().getSnapshot().total).toBe(3);
+  });
+
+  it("stops only a reply of the thread being left, and makes no player to stop", () => {
+    let made = 0;
+    const { engine } = fakeEngine();
+    const controller = createReadAloudController({
+      engine: () => {
+        made += 1;
+        return engine;
+      },
+      settings: () => settingsOf(),
+      locale: () => undefined,
+    });
+    controller.stop();
+    controller.stopInThread("env:t");
+    expect(made).toBe(0);
+    controller.toggle(readAloudKey("env:t", "m1"), "Hello there.");
+    controller.stopInThread("env:other");
+    expect(controller.player().getSnapshot().status).toBe("speaking");
+    controller.stopInThread("env:t");
+    expect(controller.player().getSnapshot().status).toBe("idle");
+    expect(made).toBe(1);
   });
 });

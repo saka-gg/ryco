@@ -37,6 +37,8 @@ const sourceControlProviderRegistryTestLayer = (input: {
             detail: Option.none(),
           }),
           detectProviderFromRemoteUrl: () => null,
+          // No RYCO_FORGEJO_TOKEN secret reference configured.
+          secretReferenceStatus: Effect.succeed([]),
           ...input.forgejo,
         }),
         Layer.mock(GitHubCli.GitHubCli)({}),

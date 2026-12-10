@@ -99,7 +99,7 @@ describe("createMcpAppBridge", () => {
     ]);
   });
 
-  it("refuses server requests and anything else it did not advertise", () => {
+  it("refuses server requests and anything else it did not advertise without a server", () => {
     const { sent, request, initialize } = setup();
     initialize();
     sent.length = 0;
@@ -166,5 +166,110 @@ describe("createMcpAppBridge", () => {
       },
       expect.objectContaining({ method: "ui/resource-teardown", params: { reason: "closed" } }),
     ]);
+  });
+
+  describe("with a server", () => {
+    function serverSetup() {
+      const requests: Array<{
+        request: unknown;
+        signal: AbortSignal;
+        resolve: (value: Record<string, unknown>) => void;
+        reject: (cause: unknown) => void;
+      }> = [];
+      const harness = setup({
+        server: {
+          request: (request, signal) =>
+            new Promise((resolve, reject) => requests.push({ request, signal, resolve, reject })),
+        },
+      });
+      return { ...harness, requests };
+    }
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it("advertises server tools and resources", () => {
+      const { sent, request } = serverSetup();
+      request(1, "ui/initialize", {});
+      expect(sent[0]).toMatchObject({
+        result: { hostCapabilities: { serverTools: {}, serverResources: {} } },
+      });
+    });
+
+    it("forwards a tools/call and answers with the server's result", async () => {
+      const { sent, request, initialize, requests } = serverSetup();
+      initialize();
+      sent.length = 0;
+      request(2, "tools/call", { name: "refresh", arguments: { city: "Oslo" } });
+      expect(requests.map((entry) => entry.request)).toEqual([
+        { kind: "tool", name: "refresh", arguments: { city: "Oslo" } },
+      ]);
+      requests[0]?.resolve({ content: [{ type: "text", text: "20°C" }] });
+      await flush();
+      expect(sent).toEqual([
+        { jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "20°C" }] } },
+      ]);
+    });
+
+    it("answers a refused call with the node's words", async () => {
+      const { sent, request, initialize, requests } = serverSetup();
+      initialize();
+      sent.length = 0;
+      request(3, "resources/read", { uri: "ui://weather/view" });
+      requests[0]?.reject(new Error("The read was declined."));
+      await flush();
+      expect(sent).toEqual([
+        {
+          jsonrpc: "2.0",
+          id: 3,
+          error: { code: -32000, message: "The read was declined." },
+        },
+      ]);
+    });
+
+    it("refuses calls before the app initialized, and invalid params, without asking the node", () => {
+      const { sent, request, initialize, requests } = serverSetup();
+      request(4, "tools/call", { name: "refresh" });
+      initialize();
+      request(5, "tools/call", { arguments: {} });
+      request(6, "resources/read", { uri: "https://example.com" });
+      expect(requests).toEqual([]);
+      expect(
+        sent
+          .filter((message) => message.error !== undefined)
+          .map((message) => [message.id, (message.error as { code: number }).code]),
+      ).toEqual([
+        [4, -32000],
+        [5, -32602],
+        [6, -32602],
+      ]);
+    });
+
+    it("bounds the calls an app has running", () => {
+      const { sent, request, initialize, requests } = serverSetup();
+      initialize();
+      sent.length = 0;
+      for (let id = 10; id < 15; id += 1) request(id, "tools/call", { name: "refresh" });
+      expect(requests).toHaveLength(4);
+      expect(sent).toEqual([
+        expect.objectContaining({ id: 14, error: expect.objectContaining({ code: -32000 }) }),
+      ]);
+    });
+
+    it("cancels a call the app cancels, and every call at teardown, and answers neither", async () => {
+      const { bridge, sent, request, notify, initialize, requests } = serverSetup();
+      initialize();
+      sent.length = 0;
+      request(20, "tools/call", { name: "slow" });
+      request(21, "tools/call", { name: "slower" });
+      notify("notifications/cancelled", { requestId: 20 });
+      expect(requests[0]?.signal.aborted).toBe(true);
+      expect(requests[1]?.signal.aborted).toBe(false);
+      bridge.teardown("closed");
+      expect(requests[1]?.signal.aborted).toBe(true);
+      sent.length = 0;
+      requests[0]?.resolve({ content: [] });
+      requests[1]?.resolve({ content: [] });
+      await flush();
+      expect(sent).toEqual([]);
+    });
   });
 });

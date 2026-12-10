@@ -14,12 +14,11 @@ import type {
   OpinionatedPluginStatus,
 } from "@ryco/contracts";
 import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts";
+import { settingsPluginsMessages } from "@ryco/client-runtime/i18n/messages/settingsPlugins";
 import {
   canInstallOpinionatedPlugin,
   groupOpinionatedPluginStatuses,
-  opinionatedPluginImpactLabel,
   opinionatedPluginName,
-  opinionatedPluginScopeLabel,
   opinionatedPluginStatus,
   opinionatedPluginStatusKey,
   opinionatedPluginTargetLabel,
@@ -28,6 +27,7 @@ import {
 } from "@ryco/client-runtime/state/settings/opinionatedPlugins";
 
 import { readEnvironmentApi } from "../../environmentApi";
+import { type Translator, useTranslation } from "../../i18n";
 import { ensureLocalApi } from "../../localApi";
 import {
   SharedSettingRow,
@@ -48,6 +48,15 @@ import {
   SettingsBlock,
 } from "./settingsLayout";
 import { errorMessage } from "~/lib/errorMessage";
+
+type PluginsTranslator = Translator<typeof settingsPluginsMessages.source>;
+
+/** Who a plugin target installs for: this machine, or a provider by name. */
+function pluginTargetLabel(t: PluginsTranslator, status: OpinionatedPluginStatus): string {
+  return status.targetKind === "global"
+    ? t("plugins.targetSystem")
+    : opinionatedPluginTargetLabel(status);
+}
 
 function statusIcon(status: OpinionatedPluginStatus) {
   switch (status.state) {
@@ -70,6 +79,7 @@ function PluginTargetRow({
   isInstalling: boolean;
   onInstall: (status: OpinionatedPluginStatus) => void;
 }) {
+  const t = useTranslation(settingsPluginsMessages);
   const canInstall = canInstallOpinionatedPlugin(status);
   const presentation = opinionatedPluginStatus(status);
   return (
@@ -78,10 +88,10 @@ function PluginTargetRow({
         <div className="flex min-h-5 flex-wrap items-center gap-2">
           {statusIcon(status)}
           <span className="truncate text-[13px] font-medium text-foreground">
-            {opinionatedPluginTargetLabel(status)}
+            {pluginTargetLabel(t, status)}
           </span>
           <Badge variant={presentation.tone} size="sm">
-            {presentation.label}
+            {t(`pluginStatus.${status.state}`)}
           </Badge>
           {status.version ? (
             <span className="font-mono text-[11px] text-muted-foreground/70">{status.version}</span>
@@ -118,7 +128,7 @@ function PluginTargetRow({
           ) : (
             <DownloadIcon className="size-3.5" />
           )}
-          Install
+          {t("plugins.install")}
         </Button>
       ) : null}
     </div>
@@ -130,7 +140,9 @@ function TokenModeSelect({
 }: {
   readonly control: SharedSettingControl<"defaultAgentTokenMode">;
 }) {
-  const selected = tokenModePresentation[control.value ?? DEFAULT_AGENT_TOKEN_MODE];
+  const t = useTranslation(settingsPluginsMessages);
+  const selectedMode = control.value ?? DEFAULT_AGENT_TOKEN_MODE;
+  const selected = tokenModePresentation[selectedMode];
   const SelectedIcon = selected.icon;
   return (
     <Select
@@ -141,11 +153,11 @@ function TokenModeSelect({
       <SelectTrigger
         size="sm"
         className="w-full sm:w-52"
-        aria-label={sharedControlLabel("Default token mode", control)}
+        aria-label={sharedControlLabel(t("tokenMode.selectLabel"), control)}
       >
         <span className="inline-flex min-w-0 items-center gap-2">
           <SelectedIcon className="size-4 shrink-0 text-muted-foreground" />
-          <SelectValue>{selected.triggerLabel}</SelectValue>
+          <SelectValue>{t(`tokenMode.${selectedMode}.trigger`)}</SelectValue>
         </span>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false} className="w-60">
@@ -157,10 +169,10 @@ function TokenModeSelect({
               <div className="grid min-w-0 gap-0.5">
                 <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                   <OptionIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                  {option.label}
+                  {t(`tokenMode.${mode}.label`)}
                 </span>
                 <span className="text-muted-foreground text-xs leading-4">
-                  {option.description}
+                  {t(`tokenMode.${mode}.description`)}
                 </span>
               </div>
             </SelectItem>
@@ -172,6 +184,7 @@ function TokenModeSelect({
 }
 
 export function OpinionatedPluginsSettingsPanel() {
+  const t = useTranslation(settingsPluginsMessages);
   const settingsTarget = useSettingsTarget();
   const [plugins, setPlugins] = useState<ReadonlyArray<OpinionatedPluginCatalogItem>>([]);
   const [statuses, setStatuses] = useState<ReadonlyArray<OpinionatedPluginStatus>>([]);
@@ -200,8 +213,8 @@ export function OpinionatedPluginsSettingsPanel() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Failed to load plugins",
-            description: errorMessage(error, "An error occurred."),
+            title: t("plugins.toast.loadFailed"),
+            description: errorMessage(error, t("error.unknown")),
           }),
         );
       })
@@ -209,7 +222,7 @@ export function OpinionatedPluginsSettingsPanel() {
         loadingRef.current = false;
         setIsLoading(false);
       });
-  }, [settingsTarget]);
+  }, [settingsTarget, t]);
 
   useEffect(() => {
     loadPlugins();
@@ -225,8 +238,8 @@ export function OpinionatedPluginsSettingsPanel() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Failed to open plugin docs",
-            description: errorMessage(error, "An error occurred."),
+            title: t("plugins.toast.docsFailed"),
+            description: errorMessage(error, t("error.unknown")),
           }),
         );
       });
@@ -241,18 +254,18 @@ export function OpinionatedPluginsSettingsPanel() {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Plugin install unavailable",
-          description: `Node ${settingsTarget?.nodeLabel ?? "server"} is not connected.`,
+          title: t("plugins.toast.installUnavailable"),
+          description: settingsTarget?.nodeLabel
+            ? t("plugins.toast.nodeNotConnected", { node: settingsTarget.nodeLabel })
+            : t("plugins.toast.serverNotConnected"),
         }),
       );
       return;
     }
-    const label = opinionatedPluginTargetLabel(status);
+    const label = pluginTargetLabel(t, status);
     const pluginName = opinionatedPluginName(plugins, status.pluginId);
     void localApi.dialogs
-      .confirm(
-        `Install ${pluginName} for ${label}?\n\nThis may run networked CLI installation commands on this machine.`,
-      )
+      .confirm(t("plugins.installConfirm", { plugin: pluginName, target: label }))
       .then((confirmed) => {
         if (!confirmed) return;
         const key = opinionatedPluginStatusKey(status);
@@ -266,7 +279,7 @@ export function OpinionatedPluginsSettingsPanel() {
             setStatuses((current) => replaceOpinionatedPluginStatus(current, result.status));
             toastManager.add({
               type: "success",
-              title: `${pluginName} installed`,
+              title: t("plugins.toast.installed", { plugin: pluginName }),
               description:
                 result.commands.length > 0 ? result.commands[result.commands.length - 1] : label,
             });
@@ -276,8 +289,8 @@ export function OpinionatedPluginsSettingsPanel() {
             toastManager.add(
               stackedThreadToast({
                 type: "error",
-                title: "Plugin install failed",
-                description: errorMessage(error, "An error occurred."),
+                title: t("plugins.toast.installFailed"),
+                description: errorMessage(error, t("error.unknown")),
               }),
             );
           })
@@ -287,8 +300,8 @@ export function OpinionatedPluginsSettingsPanel() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Install confirmation failed",
-            description: errorMessage(error, "An error occurred."),
+            title: t("plugins.toast.confirmFailed"),
+            description: errorMessage(error, t("error.unknown")),
           }),
         );
       });
@@ -296,16 +309,16 @@ export function OpinionatedPluginsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection title="Token mode">
+      <SettingsSection title={t("tokenMode.title")}>
         <SharedSettingRow
           settingKey="defaultAgentTokenMode"
-          description="Applied to new threads and draft sessions. Existing threads keep their own mode."
+          description={t("tokenMode.description")}
           render={(control) => <TokenModeSelect control={control} />}
         />
       </SettingsSection>
 
       <SettingsSection
-        title="Opinionated plugins"
+        title={t("plugins.title")}
         headerAction={
           <Tooltip>
             <TooltipTrigger
@@ -316,7 +329,7 @@ export function OpinionatedPluginsSettingsPanel() {
                   className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground"
                   disabled={isLoading}
                   onClick={() => loadPlugins()}
-                  aria-label="Refresh plugin status"
+                  aria-label={t("plugins.refresh")}
                 >
                   {isLoading ? (
                     <LoaderIcon className="size-3 animate-spin" />
@@ -326,14 +339,14 @@ export function OpinionatedPluginsSettingsPanel() {
                 </Button>
               }
             />
-            <TooltipPopup side="top">Refresh plugin status</TooltipPopup>
+            <TooltipPopup side="top">{t("plugins.refresh")}</TooltipPopup>
           </Tooltip>
         }
       >
         {plugins.length === 0 && isLoading ? (
           <SettingsBlock className="flex items-center gap-2 text-xs text-muted-foreground">
             <LoaderIcon className="size-3.5 animate-spin" />
-            Loading plugin status
+            {t("plugins.loading")}
           </SettingsBlock>
         ) : null}
 
@@ -349,7 +362,9 @@ export function OpinionatedPluginsSettingsPanel() {
                 <span className="flex min-w-0 items-center gap-2">
                   <span className="truncate">{plugin.name}</span>
                   <Badge variant={installedCount > 0 ? "success" : "outline"} size="sm">
-                    {installedCount > 0 ? `${installedCount} installed` : "Available"}
+                    {installedCount > 0
+                      ? t("plugins.installedCount", { count: installedCount })
+                      : t("plugins.available")}
                   </Badge>
                 </span>
               }
@@ -357,25 +372,23 @@ export function OpinionatedPluginsSettingsPanel() {
               status={
                 <span className="flex flex-wrap gap-1.5">
                   <Badge variant="info" size="sm">
-                    {opinionatedPluginImpactLabel(plugin)}
+                    {t(`pluginImpact.${plugin.impact}`)}
                   </Badge>
                   <Badge variant="outline" size="sm">
-                    {opinionatedPluginScopeLabel(plugin)}
+                    {t(`pluginScope.${plugin.scope}`)}
                   </Badge>
                 </span>
               }
               control={
                 <Button size="xs" variant="ghost" onClick={() => openDocs(plugin)}>
                   <ExternalLinkIcon className="size-3.5" />
-                  Docs
+                  {t("plugins.docs")}
                 </Button>
               }
             >
               <div className="rounded-[min(var(--radius-lg),0.625rem)] bg-muted/40 px-3">
                 {pluginStatuses.length === 0 ? (
-                  <p className="py-3 text-xs text-muted-foreground">
-                    No compatible provider instances detected.
-                  </p>
+                  <p className="py-3 text-xs text-muted-foreground">{t("plugins.noTargets")}</p>
                 ) : (
                   pluginStatuses.map((status) => (
                     <PluginTargetRow

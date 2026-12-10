@@ -1,3 +1,4 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import type { ChangeRequest } from "@ryco/contracts";
 import {
   buildPullRequestListItems,
@@ -26,6 +27,7 @@ import {
   type Ref,
 } from "react";
 
+import { useTranslation } from "~/i18n";
 import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
 import { useEvent } from "../../../hooks/useEvent";
 import { readMotionDurationMs } from "../../../lib/perf/motion";
@@ -137,6 +139,7 @@ export function PullRequestInbox({
   /** Scrolls with the rows, above them (the active filter chips). */
   readonly header?: ReactNode;
 }) {
+  const t = useTranslation(pullRequestsMessages);
   const { variant, search, onFocusSearch } = props;
   const { model, nav, repository, repositoryStatus, selectionMotion, crossRepository } =
     usePullRequestsPage();
@@ -152,7 +155,7 @@ export function PullRequestInbox({
   const grouped = crossMode || list.involvementSupported;
   const isLoading = crossMode ? cross.isLoading : list.isLoading;
   const density: PullRequestRowDensity = variant === "fill" ? "wide" : "compact";
-  const providerName = model.provider?.name ?? "the web";
+  const providerName = model.provider?.name ?? null;
   const foldedGroups = usePullRequestsLayoutStore((state) => state.foldedGroups);
   const toggleGroupFolded = usePullRequestsLayoutStore((state) => state.toggleGroupFolded);
   const detailStack = model.selection?.detail.data?.stack ?? null;
@@ -164,7 +167,7 @@ export function PullRequestInbox({
     if (crossGroups !== null) {
       return crossGroups.map((group) => ({
         key: group.key,
-        label: group.label,
+        label: t(`group.${group.key}`),
         count: group.entries.length,
         reviewer: group.key === "needs-your-review",
         items: group.entries.map((row) => ({
@@ -202,7 +205,7 @@ export function PullRequestInbox({
       );
       return {
         key: group.key,
-        label: group.label,
+        label: t(`group.${group.key}`),
         count: group.entries.length,
         reviewer: grouped && group.key === "needs-your-review",
         items: buildPullRequestListItems(group.entries, {
@@ -217,7 +220,16 @@ export function PullRequestInbox({
         readiness,
       };
     });
-  }, [crossGroups, detailStack, grouped, list.byNumber, list.groups, listReadiness, viewerLogin]);
+  }, [
+    crossGroups,
+    detailStack,
+    grouped,
+    list.byNumber,
+    list.groups,
+    listReadiness,
+    t,
+    viewerLogin,
+  ]);
 
   const serverRows = search.server.results;
   const serverReadiness = useMemo(
@@ -441,13 +453,13 @@ export function PullRequestInbox({
   const { copyToClipboard } = useCopyToClipboard<void>({
     onCopy: () =>
       toastManager.add(
-        stackedThreadToast({ type: "success", title: "Copied link", timeout: 1600 }),
+        stackedThreadToast({ type: "success", title: t("bar.copiedLink"), timeout: 1600 }),
       ),
     onError: (error) =>
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Couldn’t copy link",
+          title: t("inbox.copyFailed"),
           description: error.message,
         }),
       ),
@@ -485,7 +497,11 @@ export function PullRequestInbox({
       rowKey: row.rowKey,
       repositoryLabel: row.repositoryLabel,
       viewerLogin: row.involvements.has("authored") ? (row.author ?? null) : row.viewerLogin,
-      providerName: resolveChangeRequestPresentationForKind(row.provider).providerName,
+      // An unknown host has no name to show ("Open in the browser").
+      providerName:
+        row.provider === "unknown"
+          ? null
+          : resolveChangeRequestPresentationForKind(row.provider).providerName,
       onCheckoutWorktree: ownCheckout ? checkoutWorktree : undefined,
       canCheckout: ownCheckout && getChangeRequestHostCapabilities(row.provider).checkout,
     };
@@ -542,7 +558,7 @@ export function PullRequestInbox({
   } else if (repository === null || repositoryStatus.kind !== "ready") {
     body =
       repositoryStatus.kind === "ready" ? (
-        <ListMessage title="Choose a repository" />
+        <ListMessage title={t("inbox.chooseRepository")} />
       ) : (
         <RepositoryStatusMessage status={repositoryStatus} />
       );
@@ -551,7 +567,7 @@ export function PullRequestInbox({
   } else if ((list.pause !== null || list.error !== null) && !hasRows) {
     body = (
       <ListMessage
-        title={list.pause?.title ?? "Couldn’t load pull requests"}
+        title={list.pause?.title ?? t("inbox.loadFailed")}
         detail={list.pause?.detail ?? list.error}
       >
         <Button
@@ -561,7 +577,7 @@ export function PullRequestInbox({
             invalidateSourceControl({ environmentId: model.environmentId, cwd: model.cwd })
           }
         >
-          Try again
+          {t("inbox.tryAgain")}
         </Button>
       </ListMessage>
     );
@@ -587,10 +603,16 @@ export function PullRequestInbox({
         ));
   } else if (search.server.active && (search.server.isLoading || serverRows.length > 0)) {
     showsRows = serverRows.length > 0;
+    const foundOn =
+      providerName !== null ? t("inbox.foundOn", { host: providerName }) : t("inbox.foundOnWeb");
     body = (
-      <section aria-label={`Found on ${providerName}`}>
+      <section aria-label={foundOn}>
         <div className="flex h-8 items-center gap-2 pl-2.5 text-[11px] text-muted-foreground">
-          {search.server.isLoading ? `Searching ${providerName}…` : `Found on ${providerName}`}
+          {search.server.isLoading
+            ? providerName !== null
+              ? t("inbox.searching", { host: providerName })
+              : t("inbox.searchingWeb")
+            : foundOn}
         </div>
         {serverRows.map((entry) => (
           <PullRequestRow
@@ -721,6 +743,7 @@ function InboxGroup(props: {
 
 /** Loading rows with the loaded list's exact geometry: header, rows, header, rows. */
 function InboxSkeleton(props: { readonly grouped: boolean }) {
+  const t = useTranslation(pullRequestsMessages);
   const header = (width: string) =>
     props.grouped ? (
       <div className="flex h-8 items-center pl-2.5">
@@ -728,7 +751,7 @@ function InboxSkeleton(props: { readonly grouped: boolean }) {
       </div>
     ) : null;
   return (
-    <div aria-label="Loading pull requests" className={props.grouped ? undefined : "pt-1.5"}>
+    <div aria-label={t("inbox.loading")} className={props.grouped ? undefined : "pt-1.5"}>
       {header("6.5rem")}
       {[0, 1, 2, 3].map((index) => (
         <PullRequestRowSkeleton key={index} index={index} />
@@ -761,35 +784,29 @@ function ListMessage(props: {
   );
 }
 
-const STATE_EMPTY_TITLE = {
-  open: "No open pull requests",
-  merged: "No merged pull requests",
-  closed: "No closed pull requests",
-  all: "No pull requests",
-} as const;
-
 /** Nothing to show: say why (query, filters, or simply none) and offer the way back. */
 function EmptyList(props: { readonly query: string; readonly serverError: string | null }) {
+  const t = useTranslation(pullRequestsMessages);
   const { nav, model, crossRepository } = usePullRequestsPage();
   const labels = crossRepository?.labels ?? model.list.labels;
   const filtered = pullRequestFilterChips(nav.search, labels).length > 0;
   const state = resolvePullRequestsStateFilter(nav.search);
   const title =
     props.query.length > 0
-      ? `Nothing matches “${props.query}”`
+      ? t("inbox.empty.query", { query: props.query })
       : filtered
-        ? "Nothing matches these filters"
+        ? t("inbox.empty.filtered")
         : crossRepository && state === "open"
           ? // The notes above say what could not be read; don't claim the whole answer.
             crossRepositoryNotesMissRepositories(crossRepository.notes)
-            ? "Nothing needs you in the repositories Ryco could read"
-            : "Nothing needs you right now"
-          : STATE_EMPTY_TITLE[state];
+            ? t("inbox.empty.crossUnread")
+            : t("inbox.empty.crossNone")
+          : t(`inbox.empty.${state}`);
   return (
     <ListMessage title={title} detail={props.serverError}>
       {filtered ? (
         <Button size="xs" variant="ghost" onClick={() => nav.setSearch(PULL_REQUEST_FILTER_RESET)}>
-          Clear filters
+          {t("inbox.clearFilters")}
         </Button>
       ) : null}
     </ListMessage>

@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import type { ChangeRequest, VcsRef } from "@ryco/contracts";
 import { getChangeRequestHostCapabilities } from "@ryco/shared/changeRequestHostCapabilities";
 import { Option } from "effect";
@@ -23,6 +25,8 @@ import {
   templateOptionLabel,
   templateOptionLabels,
 } from "./createPullRequest.logic";
+
+const t = i18n.translator(i18n.getSnapshot(), pullRequestsMessages);
 
 function local(name: string, extra: Partial<VcsRef> = {}): VcsRef {
   return { name, current: false, isDefault: false, worktreePath: null, isRemote: false, ...extra };
@@ -243,12 +247,14 @@ describe("validateCreatePullRequest", () => {
       describeCreatePullRequestNotice(
         { kind: "unpushed", tone: "blocker", branch: "feature" },
         { longName: "merge request" },
+        t,
       ),
     ).toBe("feature isn't on origin yet. Push it, then open the merge request.");
     expect(
       describeCreatePullRequestNotice(
         { kind: "unpushed-commits", tone: "note", branch: "feature", count: 1 },
         { longName: "pull request" },
+        t,
       ),
     ).toBe("1 local commit isn't on origin yet; the pull request opens without it.");
   });
@@ -325,13 +331,13 @@ describe("pull request templates", () => {
   });
 
   it("labels a template cut at its size limit", () => {
-    expect(templateOptionLabel(bug)).toBe("bug");
-    expect(templateOptionLabel({ ...feature, truncated: true })).toBe("feature (shortened)");
+    expect(templateOptionLabel(bug, t)).toBe("bug");
+    expect(templateOptionLabel({ ...feature, truncated: true }, t)).toBe("feature (shortened)");
   });
 
   it("tells templates with the same name apart by their paths", () => {
     const docsBug = template("docs/PULL_REQUEST_TEMPLATE/bug.md", { truncated: true });
-    expect([...templateOptionLabels([fallback, bug, docsBug, feature])]).toEqual([
+    expect([...templateOptionLabels([fallback, bug, docsBug, feature], t)]).toEqual([
       [fallback.path, "Default"],
       [bug.path, ".github/PULL_REQUEST_TEMPLATE/bug.md"],
       [docsBug.path, "docs/PULL_REQUEST_TEMPLATE/bug.md (shortened)"],

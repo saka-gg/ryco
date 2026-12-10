@@ -17,7 +17,7 @@ export interface SessionImportAccess {
 }
 
 /**
- * Who may import local Codex and Claude Code history on `target`'s node: a
+ * Who may import local Codex, Claude Code and Pi history on `target`'s node: a
  * connected owner whose hosted capability is current. Settings' conversation
  * import and the project import dialog share this one definition.
  */

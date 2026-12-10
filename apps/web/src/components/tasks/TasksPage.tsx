@@ -31,12 +31,14 @@ import {
 } from "@ryco/contracts";
 import { localTaskThreadId } from "@ryco/shared/localTasks";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
 import { useRouter } from "@tanstack/react-router";
 import { CloudOffIcon, LockIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { isHostedHubMode } from "~/env";
+import { useTranslation } from "~/i18n";
 import { useEnvironmentServerConfigSelector } from "~/hooks/useChatsAvailability";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useLocalDayNow } from "~/hooks/useLocalDayNow";
@@ -91,6 +93,7 @@ export function TasksPage(props: {
   readonly search: TasksSearch;
   readonly onSearchChange: (next: TasksSearch) => void;
 }) {
+  const t = useTranslation(tasksMessages);
   const tasks = useTasksEnvironment();
   // Hosted, the tasks are the node's under the selection cursor, and the
   // address names no node, so the page holds that node's demand while it
@@ -102,8 +105,8 @@ export function TasksPage(props: {
         state={
           <StatePanel
             icon={LockIcon}
-            title="Tasks aren’t available here"
-            description={tasks.reason ?? "This session can’t open this node’s tasks."}
+            title={t("page.deniedTitle")}
+            description={tasks.reason ?? t("page.deniedDescription")}
           />
         }
       />
@@ -128,11 +131,12 @@ export function TasksPage(props: {
 }
 
 function UnsupportedPanel() {
+  const t = useTranslation(tasksMessages);
   return (
     <StatePanel
       icon={CloudOffIcon}
-      title="This node doesn’t have tasks yet"
-      description="Update Ryco on it to keep tasks and start chats from them."
+      title={t("page.unsupportedTitle")}
+      description={t("page.unsupportedDescription")}
     />
   );
 }
@@ -147,6 +151,8 @@ interface TaskViewContext {
   readonly summaries: Readonly<Record<string, SidebarThreadOrStub | undefined>>;
   readonly projectById: ReadonlyMap<ProjectId, Project>;
   readonly providers: ReadonlyArray<ServerProvider> | null;
+  /** A chat's label when its model is unknown. */
+  readonly chatFallback: string;
   readonly uploads: Readonly<Record<string, ReadonlyArray<PendingTaskFile>>>;
   /** The node can create a worktree for a pull request, issue or Jira item. */
   readonly sourceWorktrees: boolean;
@@ -179,10 +185,11 @@ const taskViewCache = new WeakMap<
 function chatModel(
   summary: { readonly modelSelection?: ModelSelection | undefined } | undefined,
   providers: ReadonlyArray<ServerProvider> | null,
+  fallback: string,
 ): Pick<TaskChatView, "modelLabel" | "providerDriver"> {
   const selection = summary?.modelSelection;
   return {
-    modelLabel: modelDisplayName(selection, providers) ?? selection?.model ?? "Chat",
+    modelLabel: modelDisplayName(selection, providers) ?? selection?.model ?? fallback,
     providerDriver:
       providers?.find((provider) => provider.instanceId === selection?.instanceId)?.driver ?? null,
   };
@@ -231,7 +238,7 @@ function buildTaskView(task: LocalTaskView, context: TaskViewContext): TaskView 
         key: chat.key,
         threadId: chat.threadId,
         title: summary?.title.trim() || null,
-        ...chatModel(summary, context.providers),
+        ...chatModel(summary, context.providers, context.chatFallback),
         status:
           chat.status === "unavailable"
             ? "archived"
@@ -337,6 +344,7 @@ function TasksPageContent(props: {
   readonly onSearchChange: (next: TasksSearch) => void;
 }) {
   const { environmentId } = props;
+  const t = useTranslation(tasksMessages);
   useLocalTasksSync(environmentId, true);
   // Another surface (the sidebar badge) may have kept the tasks since long
   // ago; opening the page reads them again unless that read is recent.
@@ -366,7 +374,13 @@ function TasksPageContent(props: {
   ).allowed;
   const draftKeys = useTaskDraftKeys(environmentId);
 
-  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(props.search.task ?? null);
+  // A link to one task (`?task=`) opens it when it arrives, once per link.
+  const [linkedTaskId, setLinkedTaskId] = useState(props.search.task);
+  if (props.search.task !== linkedTaskId) {
+    setLinkedTaskId(props.search.task);
+    if (props.search.task !== undefined) setExpandedTaskId(props.search.task);
+  }
   const [showDone, setShowDone] = useState(false);
   const now = useLocalDayNow();
 
@@ -413,8 +427,16 @@ function TasksPageContent(props: {
   const everyDoneId = selectTaskIds(slice, environmentId, { done: true, projectId: null });
 
   const context = useMemo<TaskViewContext>(
-    () => ({ summaries, projectById, providers, uploads, sourceWorktrees, draftKeys }),
-    [draftKeys, projectById, providers, sourceWorktrees, summaries, uploads],
+    () => ({
+      summaries,
+      projectById,
+      providers,
+      uploads,
+      sourceWorktrees,
+      draftKeys,
+      chatFallback: t("chat.fallbackLabel"),
+    }),
+    [draftKeys, projectById, providers, sourceWorktrees, summaries, uploads, t],
   );
   const openTasks = useMemo(
     () => buildTaskViews(openIds, slice, environmentId, context),
@@ -511,7 +533,7 @@ function TasksPageContent(props: {
       if (!project) {
         // The chat needs a project to run in: open the row on its project chip.
         if (latestRef.current.model.expandedTaskId !== taskId) setExpandedTaskId(taskId);
-        toastManager.add({ type: "info", title: "Pick a project for this task first" });
+        toastManager.add({ type: "info", title: t("toast.pickProject") });
         return;
       }
       void openTaskDraft({
@@ -545,7 +567,7 @@ function TasksPageContent(props: {
           return taskId;
         });
         if (ids.length > 1)
-          toastManager.add({ type: "success", title: `${ids.length} tasks added` });
+          toastManager.add({ type: "success", title: t("toast.added", { count: ids.length }) });
         if (options.start && ids.length === 1) start(ids[0]!);
       },
       onToggleDone: (taskId, done) => {
@@ -554,7 +576,7 @@ function TasksPageContent(props: {
         const chats = chatCount(taskId);
         toastManager.add({
           type: "success",
-          title: chats > 0 ? "Done · its chats stay in the sidebar" : "Done",
+          title: chats > 0 ? t("toast.doneWithChats") : t("toast.done"),
         });
       },
       onToggleExpanded: (taskId) =>
@@ -570,7 +592,7 @@ function TasksPageContent(props: {
           if (links.length >= LOCAL_TASK_MAX_LINKS) {
             toastManager.add({
               type: "error",
-              title: `A task holds up to ${LOCAL_TASK_MAX_LINKS} links`,
+              title: t("links.max", { count: LOCAL_TASK_MAX_LINKS }),
             });
             return links;
           }
@@ -596,6 +618,14 @@ function TasksPageContent(props: {
           params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
         });
       },
+      onOpenChatElsewhere: (chatEnvironmentId, threadId) => {
+        const currentRouter = latestRef.current.router;
+        if (!currentRouter) return;
+        void currentRouter.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(scopeThreadRef(chatEnvironmentId, threadId)),
+        });
+      },
       onDelete: (taskId) => {
         const chats = chatCount(taskId);
         setExpandedTaskId((current) => (current === taskId ? null : current));
@@ -605,7 +635,7 @@ function TasksPageContent(props: {
         void writer.remove(taskId);
         toastManager.add({
           type: "success",
-          title: chats > 0 ? "Task deleted · its chats are kept" : "Task deleted",
+          title: chats > 0 ? t("toast.deletedWithChats") : t("toast.deleted"),
         });
       },
       onPrepareStart: (taskId) => {
@@ -634,7 +664,7 @@ function TasksPageContent(props: {
           if (!summary) return null;
           return {
             threadId,
-            title: summary.title.trim() || "Untitled chat",
+            title: summary.title.trim() || t("chat.untitled"),
             subtitle:
               summary.branch ??
               latestRef.current.context.projectById.get(summary.projectId)?.name ??
@@ -658,7 +688,7 @@ function TasksPageContent(props: {
         return [...new Set([...recent, ...linked])].flatMap((threadId) => toOption(threadId) ?? []);
       },
     };
-  }, [environmentId, writer]);
+  }, [environmentId, writer, t]);
 
   if (tasksState.status === "error" && tasksState.readAt === null) {
     return (
@@ -684,10 +714,11 @@ function LoadErrorPanel(props: {
   readonly environmentId: EnvironmentId;
   readonly state: LocalTasksEnvironmentState;
 }) {
+  const t = useTranslation(tasksMessages);
   return (
     <StatePanel
       icon={CloudOffIcon}
-      title="Couldn’t load the tasks"
+      title={t("page.loadFailed")}
       description={props.state.error?.message ?? LOCAL_TASKS_READ_ERROR.message}
       action={
         <Button
@@ -695,7 +726,7 @@ function LoadErrorPanel(props: {
           variant="outline"
           onClick={() => void refreshLocalTasks(props.environmentId)}
         >
-          <RefreshCwIcon /> Try again
+          <RefreshCwIcon /> {t("page.tryAgain")}
         </Button>
       }
     />

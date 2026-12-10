@@ -82,6 +82,7 @@ import {
   projectCopyError,
   projectCopyIo as io,
   readIgnoredCandidates,
+  readLfsChanges,
   readPushedState,
   readRepositoryFacts,
   scanWorkingTree,
@@ -450,6 +451,10 @@ export const makeProjectExport = Effect.fn("makeProjectExport")(function* (
   const inspect: ProjectExportShape["inspect"] = Effect.fn("ProjectExport.inspect")(
     function* (input) {
       const source = yield* readSource(input.projectId, input.checkoutPath);
+      const lfsChanges =
+        source.facts && source.pushed && source.scan
+          ? yield* readLfsChanges(git, source.facts, source.pushed, source.scan)
+          : null;
       return {
         projectId: input.projectId,
         repository: source.repository,
@@ -458,6 +463,7 @@ export const makeProjectExport = Effect.fn("makeProjectExport")(function* (
         settings: source.settings,
         ...(source.folderScan === null ? {} : { folder: source.folderScan.folder }),
         estimates: yield* estimateArtifacts(input.projectId, source),
+        ...(lfsChanges === null ? {} : { lfsChanges }),
       };
     },
   );

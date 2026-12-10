@@ -1,8 +1,10 @@
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../../lib/utils";
 import { ActorAvatar } from "../primitives";
+import { useTranslation } from "~/i18n";
 
 /**
  * The timeline's vertical rail. Each entry owns the segment that runs from
@@ -128,5 +130,8 @@ export function EventLine(props: {
 
 /** The actor's login inside an event line or post header. */
 export function Actor(props: { readonly login: string | null | undefined }) {
-  return <span className="font-medium text-foreground/90">{props.login ?? "Someone"}</span>;
+  const t = useTranslation(pullRequestsReviewMessages);
+  return (
+    <span className="font-medium text-foreground/90">{props.login ?? t("actor.someone")}</span>
+  );
 }

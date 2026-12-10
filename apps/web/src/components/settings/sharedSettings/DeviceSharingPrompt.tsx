@@ -7,11 +7,13 @@ import {
   resolveDeviceDifferences,
 } from "@ryco/client-runtime/state/settings/sharedDeviceSettings";
 import type { ShareableServerSettingKey } from "@ryco/shared/settingsSharing";
+import { settingsSharingMessages } from "@ryco/client-runtime/i18n/messages/settingsSharing";
 import { useMemo, useState } from "react";
 
+import { type Translator, useTranslation } from "../../../i18n";
 import { Button } from "../../ui/button";
 import { SettingsNotice } from "../settingsLayout";
-import { SHARED_SETTING_DISPLAY } from "./sharedSettingsCatalog";
+import { sharedSettingTitle } from "./sharedSettingsCatalog";
 import {
   useSharedSettingsSnapshot,
   useSharedSettingsSource,
@@ -38,11 +40,14 @@ function useValuesFromBeforeSharing(
   );
 }
 
-function settingTitles(keys: ReadonlyArray<ShareableServerSettingKey>): string {
-  const titles = keys.map((key) => SHARED_SETTING_DISPLAY[key].title);
+function settingTitles(
+  keys: ReadonlyArray<ShareableServerSettingKey>,
+  t: Translator<typeof settingsSharingMessages.source>,
+): string {
+  const titles = keys.map((key) => sharedSettingTitle(key, t));
   return titles.length <= 4
     ? titles.join(", ")
-    : `${titles.slice(0, 3).join(", ")} and ${titles.length - 3} more`;
+    : t("prompt.andMore", { titles: titles.slice(0, 3).join(", "), count: titles.length - 3 });
 }
 
 /**
@@ -53,6 +58,7 @@ function settingTitles(keys: ReadonlyArray<ShareableServerSettingKey>): string {
  * device has none.
  */
 export function DeviceSharingPrompt({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const t = useTranslation(settingsSharingMessages);
   const source = useSharedSettingsSource();
   const snapshot = useSharedSettingsSnapshot();
   const keys = useValuesFromBeforeSharing(snapshot, environmentId);
@@ -71,7 +77,7 @@ export function DeviceSharingPrompt({ environmentId }: { readonly environmentId:
   const resolve = async (choice: "shared" | "own") => {
     const stamp = source.nextStamp(snapshot.devices);
     if (stamp === null) {
-      setOutcome("Shared settings are not ready yet. Try again.");
+      setOutcome(t("prompt.notReady"));
       return;
     }
     const command = resolveDeviceDifferences({
@@ -93,7 +99,7 @@ export function DeviceSharingPrompt({ environmentId }: { readonly environmentId:
       const result = await source.run(command, extra);
       setOutcome(describeSettingsSharingResult(command, result));
     } catch (error) {
-      setOutcome(errorMessage(error, "The change was not saved."));
+      setOutcome(errorMessage(error, t("notes.notSaved")));
     }
     setBusy(false);
   };
@@ -103,9 +109,7 @@ export function DeviceSharingPrompt({ environmentId }: { readonly environmentId:
       tone="warning"
       role="status"
       className="mb-3"
-      title={`${device.label} has ${keys.length} ${
-        keys.length === 1 ? "setting" : "settings"
-      } that differ${keys.length === 1 ? "s" : ""} from your shared ones`}
+      title={t("prompt.title", { device: device.label, count: keys.length })}
       action={
         <span className="flex flex-wrap items-center gap-1.5">
           <Button
@@ -114,7 +118,7 @@ export function DeviceSharingPrompt({ environmentId }: { readonly environmentId:
             disabled={busy || !writable}
             onClick={() => void resolve("shared")}
           >
-            Use shared values
+            {t("prompt.useShared")}
           </Button>
           <Button
             size="xs"
@@ -122,18 +126,18 @@ export function DeviceSharingPrompt({ environmentId }: { readonly environmentId:
             disabled={busy || !writable}
             onClick={() => void resolve("own")}
           >
-            Keep its own
+            {t("prompt.keepOwn")}
           </Button>
         </span>
       }
     >
       <span data-testid="device-sharing-prompt" data-device={environmentId}>
-        {settingTitles(keys)}.{" "}
+        {t("prompt.titles", { titles: settingTitles(keys, t) })}{" "}
         {writable
-          ? "Nothing changes on it until you choose."
+          ? t("prompt.writable")
           : device.connected
-            ? `Only an owner of ${device.label} can choose.`
-            : `Choose once ${device.label} is connected.`}
+            ? t("prompt.ownerOnly", { device: device.label })
+            : t("prompt.disconnected", { device: device.label })}
         {outcome ? <span className="block">{outcome}</span> : null}
       </span>
     </SettingsNotice>

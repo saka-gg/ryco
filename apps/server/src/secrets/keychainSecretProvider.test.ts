@@ -63,5 +63,6 @@ describe("keychain secret provider", () => {
     expect(locked._tag === "Failure" && locked.failure.state).toBe("locked");
     const windows = await read("win32", runner({}));
     expect(windows._tag === "Failure" && windows.failure.state).toBe("unavailable");
+    expect(windows._tag === "Failure" && windows.failure.message).toContain("wincred://");
   });
 });

@@ -1,3 +1,4 @@
+import { statisticsMessages } from "@ryco/client-runtime/i18n/messages/statistics";
 import {
   cliProxyAccountHealth,
   cliProxyHubIdentity,
@@ -38,10 +39,9 @@ import { useMemo, useState, type ReactNode } from "react";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { formatInteger } from "~/lib/statisticsFormat";
+import { useTranslation } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { useSettingsDialogStore } from "~/settingsDialogStore";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
 
 import { formatRateLimitResetText } from "../../settings/codexUsageLimits";
 import { SettingsNotice } from "../../settings/settingsLayout";
@@ -51,6 +51,11 @@ import { AccountEmail, CliProxyAccountName } from "../../usage/AccountEmail";
 import { ProviderLimitWindow } from "../../usage/ProviderLimitWindow";
 import { EnvironmentSelect } from "../EnvironmentSelect";
 import type { StatisticsSearch } from "../statisticsSearch";
+import {
+  type StatisticsPageFormat,
+  type StatisticsTranslator,
+  useStatisticsPageFormat,
+} from "../useStatisticsPageFormat";
 import { useSubscriptionLimits, type LimitsEnvironmentResult } from "./useSubscriptionLimits";
 
 interface HubWithEnvironment {
@@ -61,14 +66,11 @@ interface HubWithEnvironment {
 
 type SourceFilter = "all" | "direct" | "hub";
 
-const SOURCE_FILTERS: ReadonlyArray<{ readonly value: SourceFilter; readonly label: string }> = [
-  { value: "all", label: "All" },
-  { value: "direct", label: "Direct" },
-  { value: "hub", label: "CLIProxyAPI" },
-];
+const SOURCE_FILTERS: ReadonlyArray<SourceFilter> = ["all", "direct", "hub"];
 
-function pluralize(count: number, singular: string, plural = `${singular}s`): string {
-  return `${count} ${count === 1 ? singular : plural}`;
+/** "3m ago", "in 2h", in the interface language. */
+function relativeLabel(format: StatisticsPageFormat, value: string, now: number): string {
+  return format.formatters.relativeTime(value, now);
 }
 
 const secondsToMs = (seconds: number | undefined) =>
@@ -107,6 +109,8 @@ export function LimitsView({
   readonly search: StatisticsSearch;
   readonly onSearchChange: (next: StatisticsSearch) => void;
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const result = useSubscriptionLimits({ environmentIds: search.environmentIds });
   const openSettings = useSettingsDialogStore((state) => state.openSettings);
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
@@ -193,7 +197,7 @@ export function LimitsView({
         search={search}
         onSearchChange={onSearchChange}
         environments={result.availableEnvironments}
-        ariaLabel="Limits environment"
+        ariaLabel={t("limits.environmentLabel")}
       />
     ) : null;
   const environmentNotices = failedEnvironments.map((environment) => (
@@ -223,11 +227,11 @@ export function LimitsView({
         ) : (
           <StatePanel
             icon={GaugeIcon}
-            title="No subscription limits to show"
-            description="Sign in to Claude, Codex or OpenCode Go with a subscription to see how much of it is left. To pool several subscriptions, connect a CLIProxyAPI hub in Settings → Providers."
+            title={t("limits.empty.title")}
+            description={t("limits.empty.description")}
             action={
               <Button size="sm" variant="outline" onClick={manageProviders}>
-                <SettingsIcon /> Open providers
+                <SettingsIcon /> {t("limits.empty.openProviders")}
               </Button>
             }
           />
@@ -243,9 +247,12 @@ export function LimitsView({
     .toSorted()
     .at(-1);
   const summary = [
-    directAccountCount > 0 ? `${directAccountCount} direct` : null,
+    directAccountCount > 0 ? t("limits.summary.direct", { count: directAccountCount }) : null,
     hubAccountCount > 0 || hubs.length > 0
-      ? `${hubAccountCount} via ${pluralize(hubs.length, "CLIProxyAPI hub")}`
+      ? t("limits.summary.viaHubs", {
+          accounts: format.integer(hubAccountCount),
+          hubs: t("limits.summary.hubs", { count: hubs.length }),
+        })
       : null,
   ]
     .filter(Boolean)
@@ -258,51 +265,54 @@ export function LimitsView({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-2">
           {environmentFilter}
-          <h2 className="text-lg font-semibold tracking-tight">Subscription limits</h2>
+          <h2 className="text-lg font-semibold tracking-tight">{t("limits.title")}</h2>
           <p className="text-xs text-muted-foreground">
-            {pluralize(directAccountCount + hubAccountCount, "account")} · {summary}
-            {lastChecked ? ` · checked ${formatRelativeTimeLabel(lastChecked, now)}` : ""}
-            {readingHubs ? " · reading hubs…" : ""}
+            {t("limits.summary.accounts", { count: directAccountCount + hubAccountCount })} ·{" "}
+            {summary}
+            {lastChecked
+              ? ` · ${t("limits.checked", { time: relativeLabel(format, lastChecked, now) })}`
+              : ""}
+            {readingHubs ? ` · ${t("limits.summary.readingHubs")}` : ""}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {filterable ? (
             <div
               role="radiogroup"
-              aria-label="Limit source"
+              aria-label={t("limits.source.label")}
               className="inline-flex rounded-lg bg-muted/75 p-0.5"
             >
               {SOURCE_FILTERS.map((option) => (
                 <button
-                  key={option.value}
+                  key={option}
                   type="button"
                   role="radio"
-                  aria-checked={source === option.value}
-                  onClick={() => setSourceFilter(option.value)}
+                  aria-checked={source === option}
+                  onClick={() => setSourceFilter(option)}
                   className={cn(
                     "inline-flex h-6 items-center rounded-md px-2.5 text-[11px] font-medium transition-colors",
-                    source === option.value
+                    source === option
                       ? "bg-background text-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {option.label}
+                  {t(`limits.source.${option}`)}
                 </button>
               ))}
             </div>
           ) : null}
           <Button size="xs" variant="ghost" onClick={manageProviders}>
-            <SettingsIcon /> Manage
+            <SettingsIcon /> {t("limits.manage")}
           </Button>
           <Button
             size="xs"
             variant="outline"
             onClick={result.refresh}
             disabled={result.refreshing}
-            aria-label="Refresh limits"
+            aria-label={t("limits.refreshLabel")}
           >
             <RefreshCwIcon className={result.refreshing ? "animate-spin" : undefined} />
-            Refresh
+            {t("common.refresh")}
           </Button>
         </div>
       </div>
@@ -324,7 +334,7 @@ export function LimitsView({
               <SettingsNotice
                 key={`${hub.hubId}:${environmentId}`}
                 tone="warning"
-                title={`${hub.label}: API-key counters unavailable`}
+                title={t("limits.apiKeysUnavailable", { hub: hub.label })}
               >
                 {hub.apiKeysError}
               </SettingsNotice>
@@ -348,12 +358,9 @@ export function LimitsView({
 
       {hubs.length === 0 && !readingHubs ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed px-4 py-3 text-xs text-muted-foreground">
-          <span>
-            Pool several subscriptions behind a CLIProxyAPI hub to see each one&apos;s quota and
-            request counts here.
-          </span>
+          <span>{t("limits.poolHint")}</span>
           <Button size="xs" variant="outline" onClick={manageProviders}>
-            <PlugIcon /> Connect a hub
+            <PlugIcon /> {t("limits.connectHub")}
           </Button>
         </div>
       ) : null}
@@ -379,6 +386,8 @@ function PooledSummary({
   /** Direct cards share the panel; the pool averages hub accounts only, so it says so. */
   readonly besideDirect: boolean;
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   return (
     <div className="flex flex-wrap gap-2 border-b border-border/60 px-3.5 py-2.5">
       {pooled.map((window) => {
@@ -387,15 +396,19 @@ function PooledSummary({
           <div
             key={window.id}
             className="min-w-32 rounded-lg bg-muted/50 px-2.5 py-1.5"
-            title="Plans of different sizes count equally in the average."
+            title={t("limits.pool.title")}
           >
             <p className="text-[11px] text-muted-foreground">{window.label}</p>
             <p className="text-sm font-semibold tabular-nums">
-              {Math.round(100 - window.usedPercent)}% left
+              {t("limits.pool.left", {
+                percent: format.formatters.percent(Math.round(100 - window.usedPercent) / 100),
+              })}
             </p>
             <p className="text-[11px] text-muted-foreground">
-              avg of {window.accountCount} {besideDirect ? "hub accounts" : "accounts"}
-              {reset ? ` · next ${reset}` : ""}
+              {besideDirect
+                ? t("limits.pool.averageHub", { count: window.accountCount })
+                : t("limits.pool.average", { count: window.accountCount })}
+              {reset ? ` · ${t("limits.pool.next", { reset })}` : ""}
             </p>
           </div>
         );
@@ -421,11 +434,16 @@ function ProviderGroup({
   readonly alsoInHubs: ReadonlyMap<string, readonly string[]>;
   readonly multipleEnvironments: boolean;
 }) {
+  const t = useTranslation(statisticsMessages);
   // A single account's window is already on its card; only shared windows are pooled.
   const pooled = group.pooled.filter((window) => window.accountCount > 1);
   const counts = [
-    group.directAccounts.length > 0 ? `${group.directAccounts.length} direct` : null,
-    group.hubAccounts.length > 0 ? `${group.hubAccounts.length} via hub` : null,
+    group.directAccounts.length > 0
+      ? t("limits.summary.direct", { count: group.directAccounts.length })
+      : null,
+    group.hubAccounts.length > 0
+      ? t("limits.group.viaHub", { count: group.hubAccounts.length })
+      : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -476,26 +494,37 @@ function RoutedNote({
   readonly instance: RoutedProviderInstance;
   readonly multipleEnvironments: boolean;
 }) {
+  const t = useTranslation(statisticsMessages);
+  const name = (
+    <span key="name" className="font-medium text-foreground">
+      {instance.displayName}
+    </span>
+  );
   return (
     <p className="flex items-start gap-2 border-t border-border/60 px-3.5 py-2.5 text-xs text-muted-foreground">
       <RouteIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <span>
-        <span className="font-medium text-foreground">{instance.displayName}</span>
-        {multipleEnvironments ? ` on ${instance.environmentLabel}` : ""} is routed through{" "}
-        {instance.hubLabel}, so it uses the hub&apos;s accounts and its own limits are not shown.
+        {multipleEnvironments
+          ? t.rich("limits.routedOn", {
+              name,
+              environment: instance.environmentLabel,
+              hub: instance.hubLabel,
+            })
+          : t.rich("limits.routed", { name, hub: instance.hubLabel })}
       </span>
     </p>
   );
 }
 
 function SourceBadge({ kind }: { readonly kind: "direct" | "hub" }) {
+  const t = useTranslation(statisticsMessages);
   return kind === "direct" ? (
     <Badge size="sm" variant="secondary" className="gap-1">
-      <MonitorIcon aria-hidden className="size-2.5" /> Direct
+      <MonitorIcon aria-hidden className="size-2.5" /> {t("limits.source.direct")}
     </Badge>
   ) : (
     <Badge size="sm" variant="info" className="gap-1">
-      <ServerIcon aria-hidden className="size-2.5" /> CLIProxyAPI
+      <ServerIcon aria-hidden className="size-2.5" /> {t("limits.source.hub")}
     </Badge>
   );
 }
@@ -534,15 +563,16 @@ function AccountCard({
 }
 
 function DirectHealthBadge({ health }: { readonly health: DirectAccountHealth }) {
+  const t = useTranslation(statisticsMessages);
   switch (health.kind) {
     case "ready":
-      return <Badge variant="success">Ready</Badge>;
+      return <Badge variant="success">{t("limits.health.ready")}</Badge>;
     case "limited":
-      return <Badge variant="warning">Limit reached</Badge>;
+      return <Badge variant="warning">{t("limits.health.limited")}</Badge>;
     case "unavailable":
       return (
         <Badge variant="outline" title={health.message}>
-          Not ready
+          {t("limits.health.notReady")}
         </Badge>
       );
   }
@@ -559,11 +589,13 @@ function DirectAccountCard({
   readonly alsoIn: readonly string[];
   readonly multipleEnvironments: boolean;
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const { snapshot } = account;
   const instanceNames = [...new Set(account.locations.map((location) => location.displayName))];
   const nodes = [...new Set(account.locations.map((location) => location.environmentLabel))];
   const where = multipleEnvironments
-    ? `${instanceNames.join(", ")} on ${nodes.join(" · ")}`
+    ? t("limits.card.where", { instances: instanceNames.join(", "), nodes: nodes.join(" · ") })
     : instanceNames.join(", ");
   const details = [account.plan, where].filter(Boolean).join(" · ");
   const credits = snapshot.rateLimits?.credits;
@@ -585,14 +617,15 @@ function DirectAccountCard({
       footer={
         <>
           {staleReason
-            ? `usage from ${formatRelativeTimeLabel(observedAt, now)} · ${staleReason}`
-            : `checked ${formatRelativeTimeLabel(snapshot.checkedAt, now)}`}
-          {nodes.length > 1 ? ` · signed in on ${nodes.length} nodes` : ""}
-          {alsoIn.length > 0 ? ` · also in ${alsoIn.join(", ")}` : ""}
-          {resets ? ` · ${pluralize(resets, "banked reset")}` : ""}
-          {credits?.hasCredits
-            ? ` · credits ${credits.unlimited ? "unlimited" : (credits.balance ?? "available")}`
-            : ""}
+            ? t("limits.card.staleUsage", {
+                time: relativeLabel(format, observedAt, now),
+                reason: staleReason,
+              })
+            : t("limits.checked", { time: relativeLabel(format, snapshot.checkedAt, now) })}
+          {nodes.length > 1 ? ` · ${t("limits.card.signedInOn", { count: nodes.length })}` : ""}
+          {alsoIn.length > 0 ? ` · ${t("limits.card.alsoIn", { hubs: alsoIn.join(", ") })}` : ""}
+          {resets ? ` · ${t("limits.card.bankedResets", { count: resets })}` : ""}
+          {credits?.hasCredits ? ` · ${creditsLabel(t, credits)}` : ""}
         </>
       }
     >
@@ -618,32 +651,37 @@ function HubHealthBadge({
   readonly health: CliProxyAccountHealth;
   readonly now: number;
 }) {
+  const t = useTranslation(statisticsMessages);
   switch (health.kind) {
     case "ready":
-      return <Badge variant="success">Ready</Badge>;
+      return <Badge variant="success">{t("limits.health.ready")}</Badge>;
     case "limited":
-      return <Badge variant="warning">Limit reached</Badge>;
+      return <Badge variant="warning">{t("limits.health.limited")}</Badge>;
     case "cooling":
       return (
         <Badge
           variant="warning"
           title={
             health.until
-              ? `The hub retries this account ${formatRateLimitResetText(Date.parse(health.until) / 1000, now) ?? "later"}.`
+              ? t("limits.health.retries", {
+                  when:
+                    formatRateLimitResetText(Date.parse(health.until) / 1000, now) ??
+                    t("limits.health.later"),
+                })
               : undefined
           }
         >
-          Cooling down
+          {t("limits.health.cooling")}
         </Badge>
       );
     case "error":
       return (
         <Badge variant="error" title={health.message}>
-          Error
+          {t("limits.health.error")}
         </Badge>
       );
     case "disabled":
-      return <Badge variant="outline">Disabled</Badge>;
+      return <Badge variant="outline">{t("limits.health.disabled")}</Badge>;
   }
 }
 
@@ -656,6 +694,8 @@ function HubAccountCard({
   readonly now: number;
   readonly hubLabel: string;
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const { account } = entry;
   const health = cliProxyAccountHealth(account, now);
   const plan = formatCliProxyPlan(account.quota.planType);
@@ -672,19 +712,23 @@ function HubAccountCard({
       }
       footer={
         <span
-          title={`${formatInteger(account.requests.success)} ok and ${formatInteger(account.requests.failed)} failed since the hub started`}
+          title={t("limits.hubCard.requestsTitle", {
+            ok: format.integer(account.requests.success),
+            failed: format.integer(account.requests.failed),
+          })}
         >
-          {formatInteger(account.requests.success)} ok · {formatInteger(account.requests.failed)}{" "}
-          failed · {formatInteger(recent)} in the last 200 min
-          {credits
-            ? ` · credits ${credits.unlimited ? "unlimited" : (credits.balance ?? "available")}`
-            : ""}
+          {t("limits.hubCard.requests", {
+            ok: format.integer(account.requests.success),
+            failed: format.integer(account.requests.failed),
+            recent: format.integer(recent),
+          })}
+          {credits ? ` · ${creditsLabel(t, credits)}` : ""}
         </span>
       }
     >
       {health.kind === "error" && health.message ? (
         <p className="text-xs leading-relaxed text-destructive-foreground">
-          The hub reports: {health.message}
+          {t("limits.hubCard.reports", { message: health.message })}
         </p>
       ) : null}
       {account.quota.status === "ok"
@@ -716,8 +760,20 @@ function HubAccountCard({
   );
 }
 
-function apiKeyHost(baseUrl: string | undefined): string {
-  if (!baseUrl) return "Default endpoint";
+/** "credits unlimited", "credits 12.50", "credits available". */
+function creditsLabel(
+  t: StatisticsTranslator,
+  credits: { readonly unlimited: boolean; readonly balance?: string | null | undefined },
+): string {
+  return credits.unlimited
+    ? t("limits.credits.unlimited")
+    : credits.balance
+      ? t("limits.credits.balance", { balance: credits.balance })
+      : t("limits.credits.available");
+}
+
+function apiKeyHost(baseUrl: string | undefined, t: StatisticsTranslator): string {
+  if (!baseUrl) return t("limits.apiKeys.defaultEndpoint");
   try {
     return new URL(baseUrl).host;
   } catch {
@@ -732,17 +788,19 @@ function ApiKeyPanel({
   readonly rows: ReadonlyArray<CliProxyApiKeyRow>;
   readonly hubLabels: HubLabels;
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   return (
-    <Panel title="API keys" icon={KeyRoundIcon} bodyClassName="overflow-x-auto">
+    <Panel title={t("limits.apiKeys.title")} icon={KeyRoundIcon} bodyClassName="overflow-x-auto">
       <table className="w-full min-w-[36rem] text-xs">
         <thead>
           <tr className="border-b border-border/60 text-left text-[11px] text-muted-foreground">
-            <th className="px-4 py-2.5 font-medium">Provider</th>
-            <th className="px-4 py-2.5 font-medium">Endpoint</th>
-            <th className="px-4 py-2.5 font-medium">Key</th>
-            <th className="px-4 py-2.5 font-medium">Last 200 min</th>
-            <th className="px-4 py-2.5 text-right font-medium">Requests</th>
-            <th className="px-4 py-2.5 text-right font-medium">Failed</th>
+            <th className="px-4 py-2.5 font-medium">{t("limits.apiKeys.provider")}</th>
+            <th className="px-4 py-2.5 font-medium">{t("limits.apiKeys.endpoint")}</th>
+            <th className="px-4 py-2.5 font-medium">{t("limits.apiKeys.key")}</th>
+            <th className="px-4 py-2.5 font-medium">{t("limits.apiKeys.recent")}</th>
+            <th className="px-4 py-2.5 text-right font-medium">{t("limits.apiKeys.requests")}</th>
+            <th className="px-4 py-2.5 text-right font-medium">{t("limits.apiKeys.failed")}</th>
           </tr>
         </thead>
         <tbody>
@@ -757,7 +815,7 @@ function ApiKeyPanel({
                 ) : null}
               </td>
               <td className="px-4 py-2.5 text-muted-foreground" title={usage.baseUrl}>
-                {apiKeyHost(usage.baseUrl)}
+                {apiKeyHost(usage.baseUrl, t)}
               </td>
               <td className="px-4 py-2.5 font-mono text-muted-foreground">{usage.keyHint}</td>
               <td className="px-4 py-2.5">
@@ -767,7 +825,7 @@ function ApiKeyPanel({
                 />
               </td>
               <td className="px-4 py-2.5 text-right tabular-nums">
-                {formatInteger(usage.requests.success + usage.requests.failed)}
+                {format.integer(usage.requests.success + usage.requests.failed)}
               </td>
               <td
                 className={cn(
@@ -777,15 +835,14 @@ function ApiKeyPanel({
                     : "text-muted-foreground",
                 )}
               >
-                {formatInteger(usage.requests.failed)}
+                {format.integer(usage.requests.failed)}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
       <p className="border-t border-border/60 px-4 py-2.5 text-[11px] text-muted-foreground">
-        API keys have no subscription quota to read; counts come from the hub and reset when it
-        restarts.
+        {t("limits.apiKeys.note")}
       </p>
     </Panel>
   );
@@ -800,8 +857,10 @@ function HubList({
   readonly now: number;
   readonly multipleEnvironments: boolean;
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   return (
-    <Panel title="Hubs" icon={ServerIcon}>
+    <Panel title={t("limits.hubs.title")} icon={ServerIcon}>
       <ul className="divide-y divide-border/60">
         {hubs.map(({ hub, environmentId, environmentLabel }) => (
           <li
@@ -813,17 +872,21 @@ function HubList({
                 {hub.label}
                 {multipleEnvironments ? (
                   <span className="ml-1.5 font-normal text-muted-foreground">
-                    via {environmentLabel}
+                    {t("limits.hubs.via", { environment: environmentLabel })}
                   </span>
                 ) : null}
               </p>
               <p className="break-all font-mono text-[11px] text-muted-foreground">{hub.url}</p>
             </div>
             <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-              {hub.version ? <span>CLIProxyAPI {hub.version}</span> : null}
-              <span>checked {formatRelativeTimeLabel(hub.checkedAt, now)}</span>
+              {hub.version ? (
+                <span>{t("limits.hubs.version", { version: hub.version })}</span>
+              ) : null}
+              <span>
+                {t("limits.checked", { time: relativeLabel(format, hub.checkedAt, now) })}
+              </span>
               <Badge variant={hub.status === "ok" ? "success" : "error"}>
-                {hub.status === "ok" ? "Connected" : "Unreachable"}
+                {hub.status === "ok" ? t("limits.hubs.connected") : t("limits.hubs.unreachable")}
               </Badge>
             </div>
           </li>

@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DesktopBridge, DesktopKeepAwakeMode, DesktopKeepAwakeState } from "@ryco/contracts";
+import { settingsComputerUseMessages } from "@ryco/client-runtime/i18n/messages/settingsComputerUse";
 
+import { useTranslation } from "../../i18n";
 import { createVisibilityAwarePoller } from "../../lib/visibilityPolling";
 import { webAppLifecycle } from "../../platform/appLifecycle";
 import {
-  DESKTOP_KEEP_AWAKE_MODE_OPTIONS,
   DESKTOP_KEEP_AWAKE_ROW_ID,
   describeDesktopKeepAwake,
-  desktopDeviceNoun,
+  desktopDeviceKind,
+  desktopKeepAwakeModeOptions,
 } from "./desktopKeepAwake.logic";
 import { SettingsSelect } from "./SettingsSelect";
 import { SettingsRow } from "./settingsLayout";
@@ -21,11 +23,13 @@ export function DesktopKeepAwakeRow({
 }: {
   readonly desktopBridge: Pick<DesktopBridge, "getKeepAwakeState" | "setKeepAwakeMode">;
 }) {
+  const t = useTranslation(settingsComputerUseMessages);
   const [state, setState] = useState<DesktopKeepAwakeState | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
-  const device = desktopDeviceNoun(typeof navigator === "undefined" ? "" : navigator.platform);
+  const deviceKind = desktopDeviceKind(typeof navigator === "undefined" ? "" : navigator.platform);
+  const title = t(`keepAwake.title.${deviceKind}`);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -55,12 +59,12 @@ export function DesktopKeepAwakeRow({
         const next = await write(mode);
         if (mountedRef.current) setState(next);
       } catch {
-        if (mountedRef.current) setError("Unable to change this setting.");
+        if (mountedRef.current) setError(t("keepAwake.changeFailed"));
       } finally {
         if (mountedRef.current) setSaving(false);
       }
     },
-    [desktopBridge],
+    [desktopBridge, t],
   );
 
   if (!desktopBridge.getKeepAwakeState || !desktopBridge.setKeepAwakeMode) return null;
@@ -68,16 +72,16 @@ export function DesktopKeepAwakeRow({
   return (
     <SettingsRow
       id={DESKTOP_KEEP_AWAKE_ROW_ID}
-      title={`Keep ${device} awake while plugged in`}
-      description={describeDesktopKeepAwake(state, device)}
+      title={title}
+      description={describeDesktopKeepAwake(state, deviceKind, t)}
       status={error ? <span className="block text-destructive">{error}</span> : null}
       control={
         <SettingsSelect<DesktopKeepAwakeMode>
           value={state?.mode ?? null}
-          options={DESKTOP_KEEP_AWAKE_MODE_OPTIONS}
+          options={desktopKeepAwakeModeOptions(t)}
           disabled={state === null || saving}
           onValueChange={(mode) => void setMode(mode)}
-          ariaLabel={`Keep ${device} awake while plugged in`}
+          ariaLabel={title}
           width="lg"
         />
       }

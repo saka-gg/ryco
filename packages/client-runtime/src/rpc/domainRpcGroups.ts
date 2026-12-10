@@ -19,10 +19,15 @@ export const WORK_TRACKING_RPC_GROUP = lazyRpcGroup(() =>
   import("@ryco/contracts/work-tracking-rpc").then((module) => module.WsWorkTrackingRpcGroup),
 );
 
+export const MCP_APP_RPC_GROUP = lazyRpcGroup(() =>
+  import("@ryco/contracts/mcp-app-rpc").then((module) => module.WsMcpAppRpcGroup),
+);
+
 const DOMAIN_RPC_GROUPS = [
   AGENT_CONTROL_RPC_GROUP,
   NODE_SETTINGS_RPC_GROUP,
   WORK_TRACKING_RPC_GROUP,
+  MCP_APP_RPC_GROUP,
 ];
 
 /**

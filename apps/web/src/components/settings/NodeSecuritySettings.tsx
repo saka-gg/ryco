@@ -81,6 +81,8 @@ import {
   SettingsToolbar,
 } from "./settingsLayout";
 import { cn } from "../../lib/utils";
+import { settingsSecurityMessages } from "@ryco/client-runtime/i18n/messages/settingsSecurity";
+import { useTranslation } from "~/i18n";
 import {
   nodeApprovalRole,
   nodeApprovalWithheldNotice,
@@ -113,6 +115,7 @@ import {
   nodePrekeyRemedy,
   nodePrekeyRows,
   nodeRefusedAttemptsDescription,
+  nodeSafetyNumberMatchHint,
   nodeSafetyNumberView,
   nodeSecurityMode,
   nodeSessionRows,
@@ -126,26 +129,10 @@ import {
   type NodeLocalOperatorAccess,
   type NodeFactRow,
   type NodeSecurityReads,
-  NODE_CONTINUITY_DESCRIPTION,
   NODE_E2EE_APPROVAL_CAPABILITY_SET,
-  NODE_FALLBACK_QUIET,
-  NODE_NO_CLIENTS_DESCRIPTION,
-  NODE_NO_SESSIONS_DESCRIPTION,
-  NODE_PAIRING_WINDOW_DESCRIPTION,
-  NODE_PANEL_SUBTITLE,
-  NODE_POLICY_GENERATION_DESCRIPTION,
-  NODE_POLICY_REQUIRE_E2EE_DESCRIPTION,
-  NODE_POLICY_REQUIRE_E2EE_TITLE,
-  NODE_POLICY_STRICT_DESCRIPTION,
-  NODE_POLICY_STRICT_TITLE,
-  NODE_POLICY_VALUE_UNREADABLE,
-  NODE_PREKEY_DESCRIPTION,
-  NODE_SAFETY_NUMBER_MATCH_HINT,
-  NODE_SAFETY_NUMBER_MATCH_LABEL,
-  NODE_SAFETY_NUMBER_UNAVAILABLE,
-  NODE_SESSION_NATIVE_CODE_ABSENT,
-  NODE_SESSION_WEB_ROW_DESCRIPTION,
-  NODE_SESSION_WEB_SAS_UNAVAILABLE,
+  NODE_SECURITY_ENROLLMENT_FINGERPRINT_ROW_ID,
+  NODE_SECURITY_SECTION_IDS,
+  NODE_SECURITY_SESSION_CODE_ROW_ID,
 } from "./NodeSecuritySettings.logic";
 import { errorMessage } from "~/lib/errorMessage";
 
@@ -215,7 +202,8 @@ function FactRows({ rows }: { readonly rows: ReadonlyArray<NodeFactRow> }) {
  * could restore — §13.4 makes it display-only.
  */
 function SafetyNumber({ value }: { readonly value: string }) {
-  const view = nodeSafetyNumberView(value);
+  const t = useTranslation(settingsSecurityMessages);
+  const view = nodeSafetyNumberView(t, value);
   if (!view) {
     return (
       <p
@@ -223,13 +211,13 @@ function SafetyNumber({ value }: { readonly value: string }) {
         data-value="absent"
         className="text-[11px] text-muted-foreground"
       >
-        {NODE_SAFETY_NUMBER_UNAVAILABLE}
+        {t("safetyNumber.unavailable")}
       </p>
     );
   }
   return (
     <div data-testid="node-safety-number" data-value="present" className="space-y-1.5">
-      <p className="text-[11px] font-medium">Comparison number</p>
+      <p className="text-[11px] font-medium">{t("safetyNumber.title")}</p>
       {/* Monospace and selectable as a whole: the comparison is digit by digit,
           so a proportional face costs the reader the only check §13.4 gives. */}
       <p
@@ -331,10 +319,11 @@ function OwnChannelVerificationCode({ code }: { readonly code: string | null }) 
  * with §13.5's denial restated in node-end terms.
  */
 function NodeSessionVerificationCode({ code }: { readonly code: string | null }) {
+  const t = useTranslation(settingsSecurityMessages);
   return (
     <VerificationCode
-      view={nodeSessionVerificationView(code)}
-      unavailable={NODE_SESSION_WEB_SAS_UNAVAILABLE}
+      view={nodeSessionVerificationView(t, code)}
+      unavailable={t("sessions.sasUnavailable")}
       testId="node-session-code"
     />
   );
@@ -353,6 +342,7 @@ function NodeSessionVerificationCode({ code }: { readonly code: string | null })
  * earned.
  */
 function ThisConnectionSection() {
+  const t = useTranslation(settingsSecurityMessages);
   const channelStatus = useWebE2eeChannelStatus();
   const code = useWebE2eeVerificationCode();
   const browserStatus = useHostedHubStore((state) => state.browserStatus);
@@ -366,11 +356,15 @@ function ThisConnectionSection() {
     transportStatus,
     e2eeStatus: channelStatus,
   });
-  const statement = nodeConnectionStatement("hosted", indicator);
+  const statement = nodeConnectionStatement(t, "hosted", indicator);
 
   return (
-    <SettingsSection title="This connection">
+    <SettingsSection
+      id={NODE_SECURITY_SECTION_IDS.thisConnection}
+      title={t("section.thisConnection")}
+    >
       <SettingsRow
+        id={NODE_SECURITY_SESSION_CODE_ROW_ID}
         title={statement.headline}
         description={statement.body}
         status={
@@ -424,13 +418,14 @@ interface PendingConfirmation {
 }
 
 function PrimaryNodeSecuritySettings() {
+  const t = useTranslation(settingsSecurityMessages);
   const mode = nodeSecurityMode(isHostedHubMode());
   const desktopOwner = typeof window !== "undefined" && window.desktopBridge != null;
   const [localOperatorAccess, setLocalOperatorAccess] = useState<NodeLocalOperatorAccess>(() =>
     desktopOwner ? "owner" : "checking",
   );
-  const availability = nodeOperatorDataAvailability(mode, localOperatorAccess);
-  const strictPolicy = nodeE2eeStrictPolicyDisposition(mode);
+  const availability = nodeOperatorDataAvailability(t, mode, localOperatorAccess);
+  const strictPolicy = nodeE2eeStrictPolicyDisposition(t, mode);
 
   const [snapshot, setSnapshot] = useState<NodeSecuritySnapshot>(EMPTY_SNAPSHOT);
   const [error, setError] = useState<string | null>(null);
@@ -500,7 +495,7 @@ function PrimaryNodeSecuritySettings() {
       () => undefined,
     );
     if (!mountedRef.current) return;
-    const failure = nodeSecurityReadFailure(results);
+    const failure = nodeSecurityReadFailure(t, results);
     failuresRef.current = failure === null ? 0 : failuresRef.current + 1;
     setSnapshot((previous) => ({
       ...mergeNodeSecurityReads(previous, results),
@@ -510,7 +505,7 @@ function PrimaryNodeSecuritySettings() {
           : enrollmentFingerprint,
     }));
     setError(failure);
-  }, [availability.available]);
+  }, [availability.available, t]);
 
   /**
    * The poll, WITH A CEILING ON HOW OFTEN IT RETRIES A FAILURE.
@@ -567,22 +562,22 @@ function PrimaryNodeSecuritySettings() {
         await refreshCurrent();
       } catch (cause) {
         if (!mountedRef.current) return;
-        setError(errorMessage(cause, "That didn't work."));
+        setError(errorMessage(cause, t("panel.errorFallback")));
       } finally {
         if (mountedRef.current) setBusy(false);
       }
     },
-    [refreshCurrent],
+    [refreshCurrent, t],
   );
 
   const confirmThen = useCallback(
     (action: NodeE2eeActionId, operation: () => Promise<unknown>, message: string) => {
       setConfirmation({
-        copy: nodeE2eeActionConfirmation(action),
+        copy: nodeE2eeActionConfirmation(t, action),
         run: () => run(operation, message),
       });
     },
-    [run],
+    [run, t],
   );
 
   /** The same gate, for the confirmations that must echo the record they name. */
@@ -603,7 +598,7 @@ function PrimaryNodeSecuritySettings() {
    */
   const startPolicyChange = useCallback(
     async (proposal: NodeE2eePolicyProposal) => {
-      const gate = nodeE2eePolicyGate(mode, proposal);
+      const gate = nodeE2eePolicyGate(t, mode, proposal);
       if (!gate.allowed) {
         setError(gate.refusal);
         return;
@@ -621,17 +616,17 @@ function PrimaryNodeSecuritySettings() {
         // tell a widening from a restatement.
         setPreview({
           proposal: gate.proposal,
-          warnings: nodePolicyPreviewWarnings(previewed, gate.proposal, snapshot.policy),
+          warnings: nodePolicyPreviewWarnings(t, previewed, gate.proposal, snapshot.policy),
           destructive: nodePolicyChangeDestructive(previewed, gate.proposal, snapshot.policy),
         });
       } catch (cause) {
         if (!mountedRef.current) return;
-        setError(errorMessage(cause, "Unable to preview that change."));
+        setError(errorMessage(cause, t("panel.previewFailed")));
       } finally {
         if (mountedRef.current) setBusy(false);
       }
     },
-    [mode, snapshot.policy],
+    [mode, snapshot.policy, t],
   );
 
   const applyPreviewedPolicy = useCallback(async () => {
@@ -640,7 +635,7 @@ function PrimaryNodeSecuritySettings() {
     // sitting in state while an operator read a warning, and a guard that ran
     // only where the proposal was built would be a guard on a code path rather
     // than on the request.
-    const gate = nodeE2eePolicyGate(mode, preview.proposal);
+    const gate = nodeE2eePolicyGate(t, mode, preview.proposal);
     if (!gate.allowed) {
       setError(gate.refusal);
       setPreview(null);
@@ -652,9 +647,9 @@ function PrimaryNodeSecuritySettings() {
     // overwrite it with the generic message on the next line.
     await run(async () => {
       const change: NodeE2eePolicyChange = await applyNodeE2eePolicy(proposal);
-      return nodePolicyChangeSummary(change);
-    }, "Policy applied.");
-  }, [mode, preview, run]);
+      return nodePolicyChangeSummary(t, change);
+    }, t("preview.applied"));
+  }, [mode, preview, run, t]);
 
   /**
    * §13.6's three per-record withdrawals, whose confirmation echoes the record.
@@ -676,12 +671,12 @@ function PrimaryNodeSecuritySettings() {
         status,
       };
       confirmCopyThen(
-        nodeE2eeRecordConfirmation(action, subject),
+        nodeE2eeRecordConfirmation(t, action, subject),
         () => applyNodeE2eeAuthorization(request),
         message,
       );
     },
-    [confirmCopyThen],
+    [confirmCopyThen, t],
   );
 
   /**
@@ -695,8 +690,9 @@ function PrimaryNodeSecuritySettings() {
   const approve = useCallback(
     (request: NodeE2eeAuthorizationRequest, approval: NodeE2eeRowApproval) => {
       const { role } = approval;
+      const roleLabel = t(`role.${role}`);
       setConfirmation({
-        copy: nodeApproveConfirmation(role, {
+        copy: nodeApproveConfirmation(t, role, {
           fingerprint: request.fingerprint,
           accountId: request.accountId,
           hubOrigin: request.hubOrigin,
@@ -704,58 +700,64 @@ function PrimaryNodeSecuritySettings() {
           pendingInPartition: approval.pendingInPartition,
         }),
         run: () =>
-          run(async () => {
-            await applyNodeE2eeAuthorization(request);
-            try {
-              const approval = await createNodeE2eeClientApprovalQr({
-                hubOrigin: request.hubOrigin,
-                accountId: request.accountId,
-                fingerprint: request.fingerprint,
-              });
-              if (mountedRef.current) {
-                setApprovalQr({ approval, label: request.fingerprint });
+          run(
+            async () => {
+              await applyNodeE2eeAuthorization(request);
+              try {
+                const approval = await createNodeE2eeClientApprovalQr({
+                  hubOrigin: request.hubOrigin,
+                  accountId: request.accountId,
+                  fingerprint: request.fingerprint,
+                });
+                if (mountedRef.current) {
+                  setApprovalQr({ approval, label: request.fingerprint });
+                }
+                return t("clients.approvedScan", { role: roleLabel });
+              } catch {
+                // Approval is already durable. Report that truthfully and leave
+                // the approved row's retry action available rather than turning
+                // a QR rendering failure into a false "approval failed" result.
+                return t("clients.approvedNoQr", { role: roleLabel });
               }
-              return `Client approved as ${role}. Scan the code on the new device.`;
-            } catch {
-              // Approval is already durable. Report that truthfully and leave
-              // the approved row's retry action available rather than turning
-              // a QR rendering failure into a false "approval failed" result.
-              return `Client approved as ${role}. The QR code was not created; use Show phone QR to retry.`;
-            }
-          }, `Client approved as ${role}.`),
+            },
+            t("clients.approvedPlain", { role: roleLabel }),
+          ),
       });
     },
-    [run],
+    [run, t],
   );
 
-  const showApprovalQr = useCallback(async (record: NodeE2eeClientRecord) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const approval = await createNodeE2eeClientApprovalQr({
-        hubOrigin: record.hubOrigin,
-        accountId: record.accountId,
-        fingerprint: record.fingerprint,
-      });
-      if (mountedRef.current) {
-        setApprovalQr({
-          approval,
-          label: record.displayLabel ?? record.fingerprint,
+  const showApprovalQr = useCallback(
+    async (record: NodeE2eeClientRecord) => {
+      setBusy(true);
+      setError(null);
+      try {
+        const approval = await createNodeE2eeClientApprovalQr({
+          hubOrigin: record.hubOrigin,
+          accountId: record.accountId,
+          fingerprint: record.fingerprint,
         });
+        if (mountedRef.current) {
+          setApprovalQr({
+            approval,
+            label: record.displayLabel ?? record.fingerprint,
+          });
+        }
+      } catch (cause) {
+        if (mountedRef.current) {
+          setError(errorMessage(cause, t("panel.qrFailed")));
+        }
+      } finally {
+        if (mountedRef.current) setBusy(false);
       }
-    } catch (cause) {
-      if (mountedRef.current) {
-        setError(errorMessage(cause, "Unable to create the phone QR code."));
-      }
-    } finally {
-      if (mountedRef.current) setBusy(false);
-    }
-  }, []);
+    },
+    [t],
+  );
 
-  const fingerprintView = nodeEnrollmentFingerprintView(snapshot.enrollmentFingerprint);
-  const fallback = useMemo(() => nodeFallbackReport(snapshot.fallback), [snapshot.fallback]);
-  const listingNotices = nodeClientListingNotices(snapshot.clients);
-  const prekeyRemedy = nodePrekeyRemedy(snapshot.prekey);
+  const fingerprintView = nodeEnrollmentFingerprintView(t, snapshot.enrollmentFingerprint);
+  const fallback = useMemo(() => nodeFallbackReport(t, snapshot.fallback), [snapshot.fallback, t]);
+  const listingNotices = nodeClientListingNotices(t, snapshot.clients);
+  const prekeyRemedy = nodePrekeyRemedy(t, snapshot.prekey);
   const continuityRemedy = nodeContinuityRemedy(snapshot.continuity);
   const activeConfirmation = confirmation?.copy ?? null;
   const canCopy =
@@ -776,12 +778,12 @@ function PrimaryNodeSecuritySettings() {
               onClick={() => void refreshCurrent()}
             >
               <RefreshCwIcon className={cn("size-3.5", busy && "animate-spin")} />
-              Refresh
+              {t("panel.refresh")}
             </Button>
           ) : null
         }
       >
-        {NODE_PANEL_SUBTITLE}
+        {t("panel.subtitle")}
       </SettingsToolbar>
 
       {/* `error !== null` rather than truthiness: a refusal that arrived as an
@@ -790,13 +792,13 @@ function PrimaryNodeSecuritySettings() {
       {error !== null ? (
         <Alert variant="error">
           <TriangleAlertIcon />
-          <AlertTitle>That didn&apos;t work</AlertTitle>
+          <AlertTitle>{t("panel.errorTitle")}</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
       {notice ? (
         <Alert variant="info">
-          <AlertTitle>Done</AlertTitle>
+          <AlertTitle>{t("panel.doneTitle")}</AlertTitle>
           <AlertDescription>{notice}</AlertDescription>
         </Alert>
       ) : null}
@@ -806,9 +808,16 @@ function PrimaryNodeSecuritySettings() {
       {mode === "hosted" ? <ThisConnectionSection /> : null}
 
       {!availability.available ? (
-        <SettingsSection title={mode === "hosted" ? "This node" : "This session"}>
+        <SettingsSection
+          id={
+            mode === "hosted"
+              ? NODE_SECURITY_SECTION_IDS.thisNode
+              : NODE_SECURITY_SECTION_IDS.thisSession
+          }
+          title={mode === "hosted" ? t("section.thisNode") : t("section.thisSession")}
+        >
           <SettingsRow
-            title={nodeConnectionStatement(mode, null).headline}
+            title={nodeConnectionStatement(t, mode, null).headline}
             description={availability.unavailableBody}
           />
           {/* `null`, not `false`. Hosted mode never reads the node's policy —
@@ -826,9 +835,10 @@ function PrimaryNodeSecuritySettings() {
         </SettingsSection>
       ) : (
         <>
-          <SettingsSection title="This node's identity">
+          <SettingsSection id={NODE_SECURITY_SECTION_IDS.identity} title={t("section.identity")}>
             <SettingsRow
-              title="Enrollment fingerprint"
+              id={NODE_SECURITY_ENROLLMENT_FINGERPRINT_ROW_ID}
+              title={t("fingerprint.title")}
               description={fingerprintView.caption}
               control={
                 fingerprintView.fingerprint !== null && canCopy ? (
@@ -838,7 +848,7 @@ function PrimaryNodeSecuritySettings() {
                     onClick={() => copyToClipboard(fingerprintView.fingerprint!)}
                   >
                     <CopyIcon className="size-3.5" />
-                    Copy
+                    {t("fingerprint.copy")}
                   </Button>
                 ) : null
               }
@@ -853,28 +863,28 @@ function PrimaryNodeSecuritySettings() {
               ) : null}
             </SettingsRow>
             <SettingsRow
-              title="Agreement prekey"
-              description={prekeyRemedy ?? NODE_PREKEY_DESCRIPTION}
+              title={t("prekey.title")}
+              description={prekeyRemedy ?? t("prekey.description")}
               control={
                 <Button
                   size="xs"
                   variant="outline"
                   disabled={busy}
                   onClick={() =>
-                    confirmThen("rotate-prekey", rotateNodeE2eePrekey, "Prekey rotated.")
+                    confirmThen("rotate-prekey", rotateNodeE2eePrekey, t("prekey.rotated"))
                   }
                 >
-                  Rotate
+                  {t("prekey.rotate")}
                 </Button>
               }
             >
               <div className="pb-3.5">
-                <FactRows rows={nodePrekeyRows(snapshot.prekey)} />
+                <FactRows rows={nodePrekeyRows(t, snapshot.prekey)} />
               </div>
             </SettingsRow>
             <SettingsRow
-              title="Continuity"
-              description={continuityRemedy ?? NODE_CONTINUITY_DESCRIPTION}
+              title={t("continuity.title")}
+              description={continuityRemedy ?? t("continuity.description")}
               control={
                 <>
                   <Button
@@ -885,11 +895,11 @@ function PrimaryNodeSecuritySettings() {
                       confirmThen(
                         "break-continuity",
                         () => applyNodeE2eeContinuity({ action: "break" }),
-                        "Continuity chain broken.",
+                        t("continuity.broken"),
                       )
                     }
                   >
-                    Break chain
+                    {t("continuity.breakChain")}
                   </Button>
                   <Button
                     size="xs"
@@ -899,35 +909,36 @@ function PrimaryNodeSecuritySettings() {
                       confirmThen(
                         "remint-continuity",
                         () => applyNodeE2eeContinuity({ action: "remint" }),
-                        "Fresh lineage minted.",
+                        t("continuity.minted"),
                       )
                     }
                   >
-                    Mint fresh
+                    {t("continuity.mintFresh")}
                   </Button>
                 </>
               }
             >
               <div className="pb-3.5">
-                <FactRows rows={nodeContinuityRows(snapshot.continuity)} />
+                <FactRows rows={nodeContinuityRows(t, snapshot.continuity)} />
               </div>
             </SettingsRow>
           </SettingsSection>
 
-          <SettingsSection title="Authorized clients">
+          <SettingsSection id={NODE_SECURITY_SECTION_IDS.clients} title={t("section.clients")}>
             {listingNotices.map((message) => (
-              <SettingsRow key={message} title="Pairing" description={message} />
+              <SettingsRow key={message} title={t("clients.pairing")} description={message} />
             ))}
             <SettingsRow
-              title="Pairing window"
-              description={NODE_PAIRING_WINDOW_DESCRIPTION}
+              title={t("window.title")}
+              description={t("window.description")}
               control={
                 <>
                   <Input
                     value={windowFingerprint}
                     disabled={busy}
+                    // oxlint-disable-next-line ryco/no-untranslated-text -- the fingerprint format, not prose
                     placeholder="SHA256:…"
-                    aria-label="Pairing window fingerprint"
+                    aria-label={t("window.fingerprintLabel")}
                     className="w-56 font-mono text-xs"
                     onChange={(event) => setWindowFingerprint(event.currentTarget.value)}
                   />
@@ -940,17 +951,17 @@ function PrimaryNodeSecuritySettings() {
                       // own body names a wrong fingerprint as the risk and the
                       // input it was typed into sits behind the dialog's scrim.
                       confirmCopyThen(
-                        nodeE2eePairingWindowConfirmation(windowFingerprint.trim()),
+                        nodeE2eePairingWindowConfirmation(t, windowFingerprint.trim()),
                         () =>
                           setNodeE2eePairingWindow({
                             action: "open",
                             fingerprint: windowFingerprint.trim(),
                           }),
-                        "Pairing window opened.",
+                        t("window.opened"),
                       )
                     }
                   >
-                    Open
+                    {t("window.open")}
                   </Button>
                   <Button
                     size="xs"
@@ -960,32 +971,32 @@ function PrimaryNodeSecuritySettings() {
                       confirmThen(
                         "close-window",
                         () => setNodeE2eePairingWindow({ action: "close" }),
-                        "Pairing window closed.",
+                        t("window.closed"),
                       )
                     }
                   >
-                    Close
+                    {t("window.close")}
                   </Button>
                 </>
               }
             >
               <div className="pb-3.5">
-                <FactRows rows={nodePairingWindowRows(snapshot.clients)} />
+                <FactRows rows={nodePairingWindowRows(t, snapshot.clients)} />
               </div>
             </SettingsRow>
             <SettingsRow
-              title="Refused attempts"
-              description={nodeRefusedAttemptsDescription(snapshot.clients)}
+              title={t("refused.title")}
+              description={nodeRefusedAttemptsDescription(t, snapshot.clients)}
               control={
                 <Button
                   size="xs"
                   variant="outline"
                   disabled={busy || (snapshot.clients?.refusedPairingAttempts ?? 0) === 0}
                   onClick={() =>
-                    confirmThen("clear-refusals", clearNodeE2eeRefusals, "Refusal count cleared.")
+                    confirmThen("clear-refusals", clearNodeE2eeRefusals, t("refused.cleared"))
                   }
                 >
-                  Clear
+                  {t("refused.clear")}
                 </Button>
               }
             />
@@ -1002,17 +1013,17 @@ function PrimaryNodeSecuritySettings() {
             ))}
             {snapshot.clients !== null && snapshot.clients.records.length === 0 ? (
               <SettingsRow
-                title="No client keys on file"
-                description={NODE_NO_CLIENTS_DESCRIPTION}
+                title={t("clients.emptyTitle")}
+                description={t("clients.emptyDescription")}
               />
             ) : null}
           </SettingsSection>
 
-          <SettingsSection title="Live sessions">
+          <SettingsSection id={NODE_SECURITY_SECTION_IDS.sessions} title={t("section.sessions")}>
             {(snapshot.sessions?.sessions ?? []).map((session) => (
               <SettingsRow
                 key={session.sessionIndex}
-                title={`Session ${session.sessionIndex}`}
+                title={t("sessions.rowTitle", { index: session.sessionIndex })}
                 // The comparison instruction is NOT here. It lives in the
                 // advisory that travels with the characters, and nowhere else:
                 // a row description telling the owner to check one screen, one
@@ -1020,12 +1031,12 @@ function PrimaryNodeSecuritySettings() {
                 // this panel came to contradict itself on §13.5.
                 description={
                   session.tier === "native"
-                    ? NODE_SESSION_NATIVE_CODE_ABSENT
-                    : NODE_SESSION_WEB_ROW_DESCRIPTION
+                    ? t("sessions.nativeCodeAbsent")
+                    : t("sessions.webRowDescription")
                 }
               >
                 <div className="space-y-3 pb-3.5">
-                  <FactRows rows={nodeSessionRows(session)} />
+                  <FactRows rows={nodeSessionRows(t, session)} />
                   {session.tier === "web" ? (
                     <NodeSessionVerificationCode code={session.verificationCode ?? null} />
                   ) : null}
@@ -1033,21 +1044,24 @@ function PrimaryNodeSecuritySettings() {
               </SettingsRow>
             ))}
             {snapshot.sessions !== null && snapshot.sessions.sessions.length === 0 ? (
-              <SettingsRow title="No sessions" description={NODE_NO_SESSIONS_DESCRIPTION} />
+              <SettingsRow
+                title={t("sessions.emptyTitle")}
+                description={t("sessions.emptyDescription")}
+              />
             ) : null}
           </SettingsSection>
 
-          <SettingsSection title="Admission policy">
+          <SettingsSection id={NODE_SECURITY_SECTION_IDS.policy} title={t("section.policy")}>
             {/* Both switches take `null` while the policy has not been read.
                 `?? false` drew them in the off position next to
                 `nodePolicyRows(null)`'s "Admission policy: unknown" — the two
                 disagreeing on screen about the same values. */}
             <PolicySwitchRow
-              title={NODE_POLICY_REQUIRE_E2EE_TITLE}
-              description={NODE_POLICY_REQUIRE_E2EE_DESCRIPTION}
+              title={t("policy.requireE2eeTitle")}
+              description={t("policy.requireE2eeDescription")}
               checked={snapshot.policy === null ? null : snapshot.policy.requireE2EE}
               busy={busy}
-              ariaLabel="Require E2EE"
+              ariaLabel={t("policy.requireE2eeLabel")}
               testId="require-e2ee"
               onChange={(checked) => void startPolicyChange({ requireE2EE: checked })}
             />
@@ -1058,8 +1072,8 @@ function PrimaryNodeSecuritySettings() {
               onChange={(checked) => void startPolicyChange({ requireApprovedClientE2EE: checked })}
             />
             <SettingsRow
-              title="Policy generation"
-              description={NODE_POLICY_GENERATION_DESCRIPTION}
+              title={t("policy.generationTitle")}
+              description={t("policy.generationDescription")}
               control={
                 <Button
                   size="xs"
@@ -1069,27 +1083,27 @@ function PrimaryNodeSecuritySettings() {
                     confirmThen(
                       "recover-policy",
                       recoverNodeE2eePolicyGeneration,
-                      "Policy generation advanced.",
+                      t("policy.generationAdvanced"),
                     )
                   }
                 >
-                  Advance
+                  {t("policy.advance")}
                 </Button>
               }
             >
               <div className="pb-3.5">
-                <FactRows rows={nodePolicyRows(snapshot.policy)} />
+                <FactRows rows={nodePolicyRows(t, snapshot.policy)} />
               </div>
             </SettingsRow>
           </SettingsSection>
 
-          <SettingsSection title="Fallback">
+          <SettingsSection id={NODE_SECURITY_SECTION_IDS.fallback} title={t("section.fallback")}>
             {fallback === null ? (
-              <SettingsRow title="Fallback" description="Waiting for the node." />
+              <SettingsRow title={t("section.fallback")} description={t("fallback.waiting")} />
             ) : fallback.quiet ? (
               <SettingsRow
-                title="Nothing has fallen back"
-                description={NODE_FALLBACK_QUIET}
+                title={t("fallback.quietTitle")}
+                description={t("fallback.quiet")}
                 control={<ResetFallbackButton busy={busy} onConfirm={confirmThen} />}
               />
             ) : (
@@ -1099,17 +1113,24 @@ function PrimaryNodeSecuritySettings() {
                     key={entry.label}
                     title={entry.label}
                     description={entry.meaning}
-                    status={`Last ${entry.lastOccurrence}${entry.ringOverflows > 0 ? ` · ${entry.ringOverflows} overflow(s)` : ""}`}
+                    status={
+                      entry.ringOverflows > 0
+                        ? t("fallback.lastWithOverflows", {
+                            time: entry.lastOccurrence,
+                            count: entry.ringOverflows,
+                          })
+                        : t("fallback.last", { time: entry.lastOccurrence })
+                    }
                     control={
                       <span className="font-mono text-sm font-semibold">{entry.occurrences}</span>
                     }
                   />
                 ))}
                 <SettingsRow
-                  title="Retained occurrences"
+                  title={t("fallback.retainedTitle")}
                   description={
                     fallback.overflowNotice ??
-                    `Observation window started ${fallback.windowStarted}.`
+                    t("fallback.windowStarted", { time: fallback.windowStarted })
                   }
                   control={<ResetFallbackButton busy={busy} onConfirm={confirmThen} />}
                 >
@@ -1126,7 +1147,7 @@ function PrimaryNodeSecuritySettings() {
                 </SettingsRow>
                 {fallback.undersizedNotice ? (
                   <SettingsRow
-                    title="Undersized connection"
+                    title={t("fallback.undersizedTitle")}
                     description={fallback.undersizedNotice}
                   />
                 ) : null}
@@ -1140,7 +1161,7 @@ function PrimaryNodeSecuritySettings() {
       <AlertDialog open={preview !== null} onOpenChange={(open) => !open && setPreview(null)}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Apply this policy change?</AlertDialogTitle>
+            <AlertDialogTitle>{t("preview.title")}</AlertDialogTitle>
             {/* There is no empty branch: `nodePolicyPreviewWarnings` never
                 returns an empty list, so the dialog cannot fall back to a
                 sentence that reads as "this is safe" for a change that reduces
@@ -1154,7 +1175,9 @@ function PrimaryNodeSecuritySettings() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Leave it</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("preview.leave")}
+            </AlertDialogClose>
             <Button
               // Red only when the node will shut live channels or the change
               // reduces what it enforces. Every policy change drawing the same
@@ -1166,7 +1189,7 @@ function PrimaryNodeSecuritySettings() {
               disabled={busy}
               onClick={() => void applyPreviewedPolicy()}
             >
-              Apply
+              {t("preview.apply")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -1190,7 +1213,9 @@ function PrimaryNodeSecuritySettings() {
             </div>
           ) : null}
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("confirm.cancel")}
+            </AlertDialogClose>
             <Button
               variant={activeConfirmation?.destructive ? "destructive" : "default"}
               data-testid="node-confirmation-confirm"
@@ -1210,11 +1235,8 @@ function PrimaryNodeSecuritySettings() {
       <Dialog open={approvalQr !== null} onOpenChange={(open) => !open && setApprovalQr(null)}>
         <DialogPopup className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Verify this phone</DialogTitle>
-            <DialogDescription>
-              On the new phone, open node verification and scan this code. It is bound to that
-              phone&apos;s key and expires after five minutes.
-            </DialogDescription>
+            <DialogTitle>{t("qr.title")}</DialogTitle>
+            <DialogDescription>{t("qr.description")}</DialogDescription>
           </DialogHeader>
           <DialogPanel className="space-y-4">
             {approvalQr ? (
@@ -1225,7 +1247,7 @@ function PrimaryNodeSecuritySettings() {
                     size={240}
                     level="M"
                     marginSize={2}
-                    title="Node approval — scan with Ryco on the new phone"
+                    title={t("qr.imageTitle")}
                   />
                 </div>
                 <p className="max-w-full break-all text-center font-mono text-[11px] text-muted-foreground">
@@ -1233,13 +1255,10 @@ function PrimaryNodeSecuritySettings() {
                 </p>
               </div>
             ) : null}
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              The code contains no secret and grants no access by itself. Ryco will reconnect and
-              prove both device keys after the scan.
-            </p>
+            <p className="text-xs leading-relaxed text-muted-foreground">{t("qr.note")}</p>
           </DialogPanel>
           <DialogFooter variant="bare">
-            <DialogClose render={<Button variant="outline" />}>Done</DialogClose>
+            <DialogClose render={<Button variant="outline" />}>{t("qr.done")}</DialogClose>
           </DialogFooter>
         </DialogPopup>
       </Dialog>
@@ -1248,18 +1267,15 @@ function PrimaryNodeSecuritySettings() {
 }
 
 export function NodeSecuritySettings() {
+  const t = useTranslation(settingsSecurityMessages);
   const settingsTarget = useSettingsTarget();
   if (settingsTarget && !settingsTarget.primary) {
     return (
       <SettingsPageContainer>
         <Alert variant="warning">
           <TriangleAlertIcon />
-          <AlertTitle>Open Security on {settingsTarget.nodeLabel}</AlertTitle>
-          <AlertDescription>
-            Security administration requires that node&apos;s direct local operator channel. Ryco
-            has disabled these controls here so an action can never be applied to this Mac by
-            mistake.
-          </AlertDescription>
+          <AlertTitle>{t("remote.title", { node: settingsTarget.nodeLabel })}</AlertTitle>
+          <AlertDescription>{t("remote.body")}</AlertDescription>
         </Alert>
       </SettingsPageContainer>
     );
@@ -1295,17 +1311,18 @@ function StrictPolicyRow({
   readonly busy: boolean;
   readonly onChange: (checked: boolean) => void;
 }) {
+  const t = useTranslation(settingsSecurityMessages);
   const blocked = disposition.kind === "blocked";
   return (
     <PolicySwitchRow
-      title={NODE_POLICY_STRICT_TITLE}
+      title={t("policy.strictTitle")}
       description={
-        disposition.kind === "blocked" ? disposition.reason : NODE_POLICY_STRICT_DESCRIPTION
+        disposition.kind === "blocked" ? disposition.reason : t("policy.strictDescription")
       }
       checked={checked}
       busy={busy}
       blocked={blocked}
-      ariaLabel="Require approved client E2EE"
+      ariaLabel={t("policy.strictLabel")}
       testId="require-approved-client-e2ee"
       onChange={onChange}
     />
@@ -1343,11 +1360,14 @@ function PolicySwitchRow({
   readonly testId: string;
   readonly onChange: (checked: boolean) => void;
 }) {
+  const t = useTranslation(settingsSecurityMessages);
   return (
     <SettingsRow
       title={title}
       description={
-        checked === null ? `${description} ${NODE_POLICY_VALUE_UNREADABLE}` : description
+        checked === null
+          ? t("policy.withUnreadable", { description, unreadable: t("policy.valueUnreadable") })
+          : description
       }
       control={
         checked === null ? (
@@ -1359,7 +1379,7 @@ function PolicySwitchRow({
             data-blocked={blocked ? "hosted" : undefined}
             className="text-[11px] text-muted-foreground"
           >
-            unknown
+            {t("value.unknown")}
           </span>
         ) : (
           <Switch
@@ -1388,14 +1408,15 @@ function ResetFallbackButton({
     message: string,
   ) => void;
 }) {
+  const t = useTranslation(settingsSecurityMessages);
   return (
     <Button
       size="xs"
       variant="outline"
       disabled={busy}
-      onClick={() => onConfirm("reset-fallback", resetNodeE2eeFallback, "Fallback counters reset.")}
+      onClick={() => onConfirm("reset-fallback", resetNodeE2eeFallback, t("fallback.resetDone"))}
     >
-      Reset
+      {t("fallback.reset")}
     </Button>
   );
 }
@@ -1430,6 +1451,7 @@ function ClientRecordRow({
   ) => void;
   readonly onShowApprovalQr: (record: NodeE2eeClientRecord) => void;
 }) {
+  const t = useTranslation(settingsSecurityMessages);
   const key = {
     hubOrigin: record.hubOrigin,
     accountId: record.accountId,
@@ -1437,8 +1459,8 @@ function ClientRecordRow({
   };
   const tone = nodeClientStatusTone(record.status);
   const approvalRole = nodeApprovalRole(record);
-  const approvalWithheld = nodeApprovalWithheldNotice(record);
-  const partitionWarning = nodePendingPartitionWarning(pendingInPartition);
+  const approvalWithheld = nodeApprovalWithheldNotice(t, record);
+  const partitionWarning = nodePendingPartitionWarning(t, pendingInPartition);
   // §13.2 step 5's comparison, as a per-row statement the owner makes. It is
   // tied to the exact status and number it was made about, so a re-read that
   // moves either one — a re-introduction, a revocation, a different number —
@@ -1460,19 +1482,22 @@ function ClientRecordRow({
   // when a prop changes" pattern does.
   if (matched !== null && !numberMatches) setMatched(null);
   // No readable number, nothing to compare — and so no approval from here.
-  const comparable = approvalRole !== null && nodeSafetyNumberView(record.safetyNumber) !== null;
+  const comparable = approvalRole !== null && nodeSafetyNumberView(t, record.safetyNumber) !== null;
 
   return (
     <SettingsRow
       title={
         <span className="flex items-center gap-2">
-          {nodeClientRowTitle(record)}
+          {nodeClientRowTitle(t, record)}
           <Badge size="sm" variant={tone === "success" ? "success" : tone}>
-            {record.status}
+            {t(`clients.status.${record.status}`)}
           </Badge>
         </span>
       }
-      description={`${record.accountId} at ${record.hubOrigin}`}
+      description={t("clients.rowDescription", {
+        account: record.accountId,
+        origin: record.hubOrigin,
+      })}
       control={
         <>
           {/* §13.6: an approval names the maximum role. It is the ONE role the
@@ -1510,7 +1535,7 @@ function ClientRecordRow({
                 )
               }
             >
-              Approve as {approvalRole}
+              {t("approval.confirm", { role: t(`role.${approvalRole}`) })}
             </Button>
           )}
           {/* Only when the device would still get in: a ceiling below the role it
@@ -1526,12 +1551,12 @@ function ClientRecordRow({
                 onAuthorize(
                   { ...key, action: "narrow", maxRole: "viewer" },
                   "narrow",
-                  "Authority reduced.",
+                  t("clients.authorityReduced"),
                   record.status,
                 )
               }
             >
-              Reduce to viewer
+              {t("clients.reduceToViewer")}
             </Button>
           ) : null}
           {record.status === "approved" ? (
@@ -1542,7 +1567,7 @@ function ClientRecordRow({
               onClick={() => onShowApprovalQr(record)}
             >
               <QrCodeIcon className="size-3.5" />
-              Show phone QR
+              {t("clients.showQr")}
             </Button>
           ) : null}
           {record.status === "revoked" ? null : (
@@ -1554,12 +1579,12 @@ function ClientRecordRow({
                 onAuthorize(
                   { ...key, action: "revoke" },
                   "revoke",
-                  "Client revoked.",
+                  t("clients.clientRevoked"),
                   record.status,
                 )
               }
             >
-              Revoke
+              {t("clients.revoke")}
             </Button>
           )}
           <Button
@@ -1567,16 +1592,21 @@ function ClientRecordRow({
             variant="destructive-outline"
             disabled={busy}
             onClick={() =>
-              onAuthorize({ ...key, action: "purge" }, "purge", "Record deleted.", record.status)
+              onAuthorize(
+                { ...key, action: "purge" },
+                "purge",
+                t("clients.recordDeleted"),
+                record.status,
+              )
             }
           >
-            Delete
+            {t("clients.delete")}
           </Button>
         </>
       }
     >
       <div className="space-y-3 pb-3.5">
-        <FactRows rows={nodeClientRows(record)} />
+        <FactRows rows={nodeClientRows(t, record)} />
         {approvalWithheld === null ? null : (
           <p
             data-testid="node-approval-withheld"
@@ -1609,11 +1639,9 @@ function ClientRecordRow({
               }
             />
             <span className="space-y-0.5">
-              <span className="block text-[12px] font-medium">
-                {NODE_SAFETY_NUMBER_MATCH_LABEL}
-              </span>
+              <span className="block text-[12px] font-medium">{t("safetyNumber.matchLabel")}</span>
               <span className="block text-[11px] leading-relaxed text-muted-foreground">
-                {NODE_SAFETY_NUMBER_MATCH_HINT}
+                {nodeSafetyNumberMatchHint(t)}
               </span>
             </span>
           </label>

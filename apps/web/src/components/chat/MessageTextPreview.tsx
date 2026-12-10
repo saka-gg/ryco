@@ -16,6 +16,7 @@ import { CheckIcon, ChevronDownIcon, CopyIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { ensureEnvironmentApi } from "~/environmentApi";
+import { writePendingClipboardText } from "~/lib/pendingClipboard";
 import { cn } from "~/lib/utils";
 import { useStore } from "~/store";
 import { Button } from "../ui/button";
@@ -104,25 +105,6 @@ export function MessageTextPreviewControl(props: MessageTextPreviewProps) {
       {MESSAGE_TEXT_PREVIEW_COPY.show(props.fullLength)}
     </button>
   );
-}
-
-/**
- * Writes text still being read to the clipboard. A `ClipboardItem` holding the
- * pending text keeps the click's clipboard permission across the read (Safari
- * allows writes only while the click is handled); elsewhere the text is
- * written once read.
- */
-async function writePendingClipboardText(text: Promise<string>): Promise<void> {
-  if (typeof ClipboardItem !== "undefined" && typeof navigator.clipboard.write === "function") {
-    try {
-      const blob = text.then((value) => new Blob([value], { type: "text/plain" }));
-      await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
-      return;
-    } catch {
-      // Fall through: a failed read rejects again below, with its own error.
-    }
-  }
-  await navigator.clipboard.writeText(await text);
 }
 
 const COPIED_MS = 1000;

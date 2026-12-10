@@ -26,6 +26,7 @@ import {
   type FilesystemBrowseResult,
   type ProjectId,
   type SourceControlRepositoryInfo,
+  type ThreadId,
 } from "@ryco/contracts";
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { useNavigate } from "@tanstack/react-router";
@@ -48,6 +49,8 @@ import {
   CircleDotIcon,
   Columns2Icon,
   CornerLeftUpIcon,
+  EyeIcon,
+  EyeOffIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -129,6 +132,8 @@ import {
   selectSidebarWorktreesAcrossEnvironments,
   useStore,
 } from "../store";
+import { useSharingModeActive, useThreadsVisibleWhileSharing } from "../sharingMode";
+import { toggleSharingModeWithNotice } from "../sharingModeNotice";
 import { requestCustomSnooze } from "../threadLifecycleCommands";
 import { isUnarchivedThreadEntry, type SidebarThreadSummary } from "../types";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -165,12 +170,16 @@ import {
 import { WorkspaceSearchDialog } from "./workspaceSearch/WorkspaceSearchDialog";
 import { ProjectFavicon } from "./ProjectFavicon";
 import {
+  buildSettingsSearchIndex,
   describeSettingsSearchEntry,
   filterSettingsSearchEntries,
   readSettingsSearchScope,
   settingsSearchEntryDestination,
 } from "./settings/settingsSearchIndex";
-import { requestSettingsReveal } from "./settings/settingsSearchReveal";
+import { requestSettingsReveal, settingsSearchRevealTarget } from "./settings/settingsSearchReveal";
+import { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
+import { settingsSearchMessages } from "@ryco/client-runtime/i18n/messages/settingsSearch";
+import { useTranslation } from "../i18n";
 import {
   ADD_PROJECT_SETUP_REQUIRED_FALLBACK_HINT,
   ADD_PROJECT_SETUP_REQUIRED_LABEL,
@@ -410,7 +419,16 @@ function OpenCommandPaletteDialog() {
   );
   // Archived threads may be stubs: they still name message-search results
   // (title, project), while thread actions list only unarchived threads.
-  const threads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
+  // Sharing mode leaves threads with a private tag out of every list and search result.
+  const allThreads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
+  const threads = useThreadsVisibleWhileSharing(allThreads);
+  const hiddenThreadIds = useMemo(() => {
+    if (threads === allThreads) return null;
+    const keyOf = (thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId }) =>
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    const shown = new Set(threads.map(keyOf));
+    return new Set(allThreads.map(keyOf).filter((key) => !shown.has(key)));
+  }, [allThreads, threads]);
   const unarchivedThreads = useMemo(() => threads.filter(isUnarchivedThreadEntry), [threads]);
   const worktrees = useStore(useShallow(selectSidebarWorktreesAcrossEnvironments));
   // A thread is found by its workspace's pull requests too (`#123`, `owner/repo#123`, the URL),
@@ -625,13 +643,27 @@ function OpenCommandPaletteDialog() {
   const messageSearchItems = useMemo(
     () =>
       buildMessageSearchItems({
-        searchResults: messageSearchResults,
+        searchResults:
+          hiddenThreadIds === null
+            ? messageSearchResults
+            : messageSearchResults.filter(
+                (result) =>
+                  !hiddenThreadIds.has(
+                    scopedThreadKey(scopeThreadRef(result.environmentId, result.threadId)),
+                  ),
+              ),
         threadTitleById,
         projectTitleByThreadId,
         icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
         runMessage: openMessageSearchResult,
       }),
-    [messageSearchResults, openMessageSearchResult, projectTitleByThreadId, threadTitleById],
+    [
+      hiddenThreadIds,
+      messageSearchResults,
+      openMessageSearchResult,
+      projectTitleByThreadId,
+      threadTitleById,
+    ],
   );
 
   const activeThreadId = activeThread?.id;
@@ -1351,6 +1383,13 @@ function OpenCommandPaletteDialog() {
   const appearanceItems = useAppearancePaletteItems();
   const promptLinkItems = usePromptLinkPaletteItems();
   const presentationTier = usePresentationTier();
+  const sharingModeActive = useSharingModeActive();
+  const settingsT = useTranslation(settingsMessages);
+  const settingsSearchT = useTranslation(settingsSearchMessages);
+  const settingsSearchEntries = useMemo(
+    () => buildSettingsSearchIndex(settingsSearchT),
+    [settingsSearchT],
+  );
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> =
     presentationTier === "phone" ? [] : [exportAction, guestShareAction, ...promptLinkItems];
 
@@ -1444,6 +1483,23 @@ function OpenCommandPaletteDialog() {
         threadTitle: activeThread.title,
         confirmUnpin: settings.confirmThreadUnpin,
       });
+    },
+  });
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-sharing-mode",
+    searchTerms: ["sharing mode", "screen sharing", "presentation", "private", "hide", "record"],
+    title: sharingModeActive ? "Turn off sharing mode" : "Turn on sharing mode",
+    description: "Hide threads with a tag you hide while sharing your screen",
+    icon: sharingModeActive ? (
+      <EyeIcon className={ITEM_ICON_CLASS} />
+    ) : (
+      <EyeOffIcon className={ITEM_ICON_CLASS} />
+    ),
+    shortcutCommand: "sharingMode.toggle",
+    run: async () => {
+      setOpen(false);
+      toggleSharingModeWithNotice();
     },
   });
   if (currentThreadActions) {
@@ -1647,7 +1703,7 @@ function OpenCommandPaletteDialog() {
         "projects",
         "migrate",
       ],
-      title: "Import from Codex or Claude Code…",
+      title: "Import from Codex, Claude Code or Pi…",
       ...unavailableDescription(sessionImportCapability, routedNodeLabel),
       disabled: !sessionImportCapability.allowed,
       icon: <FolderInputIcon className={ITEM_ICON_CLASS} />,
@@ -1911,11 +1967,13 @@ function OpenCommandPaletteDialog() {
           entries: filterSettingsSearchEntries(
             deferredQuery,
             readSettingsSearchScope(settingsPageTarget),
+            settingsSearchEntries,
           ),
           describeEntry: (entry) =>
             describeSettingsSearchEntry(
               entry,
               entry.storage === "device" ? settingsPageTarget.target?.nodeLabel : null,
+              settingsT,
             ),
           icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
           runEntry: (entry) => {
@@ -1929,7 +1987,7 @@ function OpenCommandPaletteDialog() {
             // The device only pins where the results were checked: a section keeps showing
             // every device, as a search on the page does.
             useSettingsDialogStore.getState().setDeviceView("all");
-            requestSettingsReveal(entry.targetId ?? entry.title);
+            requestSettingsReveal(settingsSearchRevealTarget(entry));
           },
         });
 

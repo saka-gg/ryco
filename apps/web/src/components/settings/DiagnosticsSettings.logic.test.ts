@@ -1,15 +1,20 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { localeFormatters } from "@ryco/client-runtime/i18n/format";
+import { settingsDiagnosticsMessages } from "@ryco/client-runtime/i18n/messages/settingsDiagnostics";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  diagnosticsFormat,
   durationBucketSeries,
-  formatBytes,
-  formatDuration,
-  formatPercent,
   isDiagnosticsSpanFailure,
-  relativeTimeLabel,
   resourceCpuSeries,
   resourceMemorySeries,
 } from "./DiagnosticsSettings.logic";
+
+const { bytes, duration, percent, relative } = diagnosticsFormat(
+  i18n.translator(i18n.getSnapshot(), settingsDiagnosticsMessages),
+  localeFormatters({ locale: "en", regionalLocale: "en-US" }),
+);
 
 describe("DiagnosticsSettings logic", () => {
   it("only gives failure styling to actual span failures", () => {
@@ -21,16 +26,17 @@ describe("DiagnosticsSettings logic", () => {
   });
 
   it("formats byte, duration, percent, and relative time labels", () => {
-    expect(formatBytes(0)).toBe("0 B");
-    expect(formatBytes(1536)).toBe("1.5 KB");
-    expect(formatDuration(950)).toBe("950 ms");
-    expect(formatDuration(1_500)).toBe("1.5 s");
-    expect(formatPercent(12.345)).toBe("12.3%");
-    expect(formatPercent(225)).toBe("225.0%");
-    expect(formatPercent(Number.NaN)).toBe("n/a");
-    expect(
-      relativeTimeLabel("2026-06-14T12:00:00.000Z", Date.parse("2026-06-14T12:00:30.000Z")),
-    ).toBe("30s ago");
+    expect(bytes(0)).toBe("0 B");
+    expect(bytes(1536)).toBe("1.5 KB");
+    expect(bytes(1023)).toBe("1023 B");
+    expect(duration(950)).toBe("950 ms");
+    expect(duration(1_500)).toBe("1.5 s");
+    expect(percent(12.345)).toBe("12.3%");
+    expect(percent(225)).toBe("225.0%");
+    expect(percent(Number.NaN)).toBe("n/a");
+    expect(relative("2026-06-14T12:00:00.000Z", Date.parse("2026-06-14T12:00:30.000Z"))).toBe(
+      "30s ago",
+    );
   });
 
   it("derives chart series from resource and bucket snapshots", () => {

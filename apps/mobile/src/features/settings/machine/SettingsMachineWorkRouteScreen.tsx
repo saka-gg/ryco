@@ -6,69 +6,101 @@ import {
   GIT_REF_NAME_PATTERN,
   type ChatFolderCleanupAfterDays,
   type GitWritingStyle,
+  type NewThreadProviderFallbackMode,
   type ResponseStreamingMode,
 } from "@ryco/contracts/settings";
+import { NEW_THREAD_PROVIDER_FALLBACK_OPTIONS } from "@ryco/client-runtime/state/settings/usageFallbackSettings";
 import { ScrollView, View } from "react-native";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+import { settingsChatMessages } from "@ryco/client-runtime/i18n/messages/settingsChat";
 
 import { AppText as Text } from "../../../components/AppText";
+import { useTranslation, type Translator } from "../../../i18n";
 import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
 import { SettingsSwitchRow } from "../components/SettingsSwitchRow";
 import { ChoiceSettingRow, TextSettingRow } from "./MachineSettingRows";
+import { UsageFallbackProviderRows } from "./UsageFallbackProviderRows";
 import { useMachineSettings } from "./useMachineSettings";
 
 type SettingsMachineWorkRouteScreenProps = StaticScreenProps<{ readonly environmentId: string }>;
 
 const GIT_WRITING_INSTRUCTIONS_MAX_LENGTH = 4_000;
 
-const STREAMING_OPTIONS: ReadonlyArray<{
+type MachineTranslator = Translator<typeof mobileMachineMessages.source>;
+
+const streamingOptions = (
+  t: Translator<typeof settingsChatMessages.source>,
+): ReadonlyArray<{
   readonly value: ResponseStreamingMode;
   readonly label: string;
   readonly description: string;
-}> = [
+}> => [
   {
     value: "paragraph",
-    label: "Paragraphs",
-    description: "Each paragraph or code block appears once it is finished.",
+    label: t("streaming.paragraph"),
+    description: t("streaming.paragraphDescription"),
   },
   {
     value: "turn",
-    label: "Whole messages",
-    description: "Each message appears once the agent has finished writing it.",
+    label: t("streaming.turn"),
+    description: t("streaming.turnDescription"),
   },
   {
     value: "token",
-    label: "Token by token",
-    description: "Text appears token by token. Slower, and long replies are harder to follow.",
+    label: t("streaming.tokenShort"),
+    description: t("streaming.tokenDescription"),
   },
 ];
 
-const WRITING_STYLE_OPTIONS: ReadonlyArray<{
+/** The choices of `newThreadsProviderFallback`, in `NEW_THREAD_PROVIDER_FALLBACK_OPTIONS` order. */
+const providerFallbackOptions = (
+  t: MachineTranslator,
+): ReadonlyArray<{
+  readonly value: NewThreadProviderFallbackMode;
+  readonly label: string;
+  readonly description: string;
+}> =>
+  NEW_THREAD_PROVIDER_FALLBACK_OPTIONS.map((option) => ({
+    value: option.value,
+    label: t(`work.limits.providerFallback.${option.value}`),
+    description: t(`work.limits.providerFallback.${option.value}Description`),
+  }));
+
+const writingStyleOptions = (
+  t: MachineTranslator,
+): ReadonlyArray<{
   readonly value: GitWritingStyle;
   readonly label: string;
   readonly description: string;
-}> = [
-  { value: "default", label: "Standard", description: "Ryco's own concise style." },
+}> => [
+  {
+    value: "default",
+    label: t("work.writingStyle.default"),
+    description: t("work.writingStyle.defaultDescription"),
+  },
   {
     value: "repository",
-    label: "Like the repository",
-    description: "Follows the repository's recent commits.",
+    label: t("work.writingStyle.repository"),
+    description: t("work.writingStyle.repositoryDescription"),
   },
   {
     value: "conventional",
-    label: "Conventional Commits",
-    description: "type(scope): summary.",
+    label: t("work.writingStyle.conventional"),
+    description: t("work.writingStyle.conventionalDescription"),
   },
 ];
 
 type CleanupChoice = "never" | `${(typeof CHAT_FOLDER_CLEANUP_DAY_OPTIONS)[number]}`;
 
-const CLEANUP_OPTIONS: ReadonlyArray<{ readonly value: CleanupChoice; readonly label: string }> = [
+const cleanupOptions = (
+  t: MachineTranslator,
+): ReadonlyArray<{ readonly value: CleanupChoice; readonly label: string }> => [
   ...CHAT_FOLDER_CLEANUP_DAY_OPTIONS.map((days) => ({
     value: `${days}` as CleanupChoice,
-    label: days === 1 ? "After 1 day" : `After ${days} days`,
+    label: t("work.chats.cleanupAfter", { count: days }),
   })),
-  { value: "never", label: "Never" },
+  { value: "never", label: t("work.chats.cleanupNever") },
 ];
 
 function cleanupChoice(days: ChatFolderCleanupAfterDays): CleanupChoice {
@@ -79,13 +111,15 @@ function cleanupDays(choice: CleanupChoice): ChatFolderCleanupAfterDays {
   return choice === "never" ? null : (Number(choice) as ChatFolderCleanupAfterDays);
 }
 
-function usagePriceCount(count: number): string {
-  return count === 0 ? "Provider prices" : count === 1 ? "1 custom" : `${count} custom`;
+function usagePriceCount(count: number, t: MachineTranslator): string {
+  return count === 0
+    ? t("work.limits.usagePricesProvider")
+    : t("work.limits.usagePricesCustom", { count });
 }
 
-function branchPrefixProblem(value: string): string | null {
-  if (value.length > 128) return "At most 128 characters.";
-  return GIT_REF_NAME_PATTERN.test(value) ? null : "Not a valid Git branch name.";
+function branchPrefixProblem(value: string, t: MachineTranslator): string | null {
+  if (value.length > 128) return t("work.worktrees.prefixTooLong", { max: 128 });
+  return GIT_REF_NAME_PATTERN.test(value) ? null : t("work.worktrees.prefixInvalid");
 }
 
 /**
@@ -94,6 +128,8 @@ function branchPrefixProblem(value: string): string | null {
  * are shared settings: an edit here is this machine's value, like the desktop's row.
  */
 export function SettingsMachineWorkRouteScreen(props: SettingsMachineWorkRouteScreenProps) {
+  const t = useTranslation(mobileMachineMessages);
+  const tChat = useTranslation(settingsChatMessages);
   const navigation = useNavigation();
   const environmentId = EnvironmentId.make(props.route.params.environmentId);
   const machine = useMachineSettings(environmentId);
@@ -105,8 +141,8 @@ export function SettingsMachineWorkRouteScreen(props: SettingsMachineWorkRouteSc
         <SettingsSection>
           <SettingsRow
             first
-            label={machine.connected ? "Loading settings…" : "Not connected"}
-            detail={machine.connected ? undefined : "Connect this machine to see its settings."}
+            label={machine.connected ? t("machine.loading") : t("machine.notConnected")}
+            detail={machine.connected ? undefined : t("machine.notConnectedDetail")}
           />
         </SettingsSection>
       </ScrollView>
@@ -128,23 +164,21 @@ export function SettingsMachineWorkRouteScreen(props: SettingsMachineWorkRouteSc
         <Text className="px-6 pt-3 text-xs text-danger-foreground">{machine.error}</Text>
       ) : null}
 
-      <SettingsSection
-        title="Chats"
-        footer="Chats without a project get a folder here. Empty folders are removed after the time you pick and come back when a chat needs one."
-      >
+      <SettingsSection title={t("work.chats.title")} footer={t("work.chats.footer")}>
         <TextSettingRow
           first
-          label="Chats folder"
+          label={t("work.chats.folder")}
           value={settings.chatsRoot}
-          emptyLabel="Default"
+          emptyLabel={t("machine.default")}
+          // oxlint-disable-next-line ryco/no-untranslated-text -- an example path, not prose
           placeholder="~/Ryco Chats"
           disabled={off}
           onSave={(value) => machine.writeShared("chatsRoot", value)}
         />
         <ChoiceSettingRow<CleanupChoice>
-          label="Remove empty folders"
+          label={t("work.chats.cleanup")}
           value={cleanupChoice(settings.chatFolderCleanupAfterDays)}
-          options={CLEANUP_OPTIONS}
+          options={cleanupOptions(t)}
           disabled={off}
           onPick={(choice) =>
             void machine.writeShared("chatFolderCleanupAfterDays", cleanupDays(choice))
@@ -152,67 +186,63 @@ export function SettingsMachineWorkRouteScreen(props: SettingsMachineWorkRouteSc
         />
       </SettingsSection>
 
-      <SettingsSection
-        title="Worktrees"
-        footer="Where new worktrees are created and how their branches are named. Existing checkouts keep their paths."
-      >
+      <SettingsSection title={t("work.worktrees.title")} footer={t("work.worktrees.footer")}>
         <TextSettingRow
           first
-          label="Worktree root"
+          label={t("work.worktrees.root")}
           value={settings.worktreeRoot}
-          emptyLabel="Default"
+          emptyLabel={t("machine.default")}
+          // oxlint-disable-next-line ryco/no-untranslated-text -- an example path, not prose
           placeholder="~/ryco-worktrees"
           disabled={off}
           onSave={(value) => machine.writeShared("worktreeRoot", value)}
         />
         <TextSettingRow
-          label="Branch prefix"
+          label={t("work.worktrees.prefix")}
           value={settings.worktreeBranchPrefix}
-          emptyLabel="None"
+          emptyLabel={t("machine.none")}
+          // oxlint-disable-next-line ryco/no-untranslated-text -- an example branch prefix, not prose
           placeholder="ryco"
           disabled={off}
-          validate={branchPrefixProblem}
+          validate={(value) => branchPrefixProblem(value, t)}
           onSave={(value) => machine.writeShared("worktreeBranchPrefix", value)}
         />
         <SettingsSwitchRow
-          label="Change type in branch names"
-          detail="Names branches like ryco/fix/… or ryco/feat/…."
+          label={t("work.worktrees.changeType")}
+          detail={t("work.worktrees.changeTypeDetail")}
           value={settings.worktreeBranchChangeTypes}
           disabled={off}
           onValueChange={(value) => void machine.writeShared("worktreeBranchChangeTypes", value)}
         />
       </SettingsSection>
 
-      <SettingsSection
-        title="Commits & pull requests"
-        footer="Instructions are added to the prompt whenever a commit message or pull request text is generated, and take precedence over the style."
-      >
+      <SettingsSection title={t("work.git.title")} footer={t("work.git.footer")}>
         {capabilities?.gitWritingStyle === true ? (
           <ChoiceSettingRow<GitWritingStyle>
             first
-            label="Writing style"
+            label={t("work.git.writingStyle")}
             value={settings.gitWritingStyle}
-            options={WRITING_STYLE_OPTIONS}
+            options={writingStyleOptions(t)}
             disabled={off}
             onPick={(style) => void machine.writeShared("gitWritingStyle", style)}
           />
         ) : null}
         <TextSettingRow
           first={capabilities?.gitWritingStyle !== true}
-          label="Commit messages"
+          label={t("work.git.commitMessages")}
           value={settings.commitMessageInstructions}
-          emptyLabel="No instructions"
-          placeholder="e.g. Describe what changed, not file by file."
+          emptyLabel={t("work.git.noInstructions")}
+          placeholder={t("work.git.commitPlaceholder")}
           multiline
           maxLength={GIT_WRITING_INSTRUCTIONS_MAX_LENGTH}
           disabled={off}
           onSave={(value) => machine.writeShared("commitMessageInstructions", value)}
         />
         <TextSettingRow
-          label="Pull requests"
+          label={t("work.git.pullRequests")}
           value={settings.pullRequestInstructions}
-          emptyLabel="No instructions"
-          placeholder="e.g. Plain language; add Before / After for UI changes."
+          emptyLabel={t("work.git.noInstructions")}
+          placeholder={t("work.git.pullRequestPlaceholder")}
           multiline
           maxLength={GIT_WRITING_INSTRUCTIONS_MAX_LENGTH}
           disabled={off}
@@ -220,8 +250,8 @@ export function SettingsMachineWorkRouteScreen(props: SettingsMachineWorkRouteSc
         />
         {capabilities?.changeRequestTemplates === true ? (
           <SettingsSwitchRow
-            label="Pull request templates"
-            detail="Fill generated descriptions from the repository's template."
+            label={t("work.git.templates")}
+            detail={t("work.git.templatesDetail")}
             value={settings.pullRequestTemplates}
             disabled={off}
             onValueChange={(value) => void machine.writeShared("pullRequestTemplates", value)}
@@ -230,36 +260,30 @@ export function SettingsMachineWorkRouteScreen(props: SettingsMachineWorkRouteSc
       </SettingsSection>
 
       {capabilities?.responseStreamingModes === true ? (
-        <SettingsSection
-          title="Responses"
-          footer="How assistant text reaches every app while a reply streams."
-        >
+        <SettingsSection title={tChat("responses.title")} footer={t("work.responses.footer")}>
           <ChoiceSettingRow<ResponseStreamingMode>
             first
-            label="Show replies"
+            label={t("work.responses.showReplies")}
             value={settings.responseStreamingMode ?? DEFAULT_RESPONSE_STREAMING_MODE}
-            options={STREAMING_OPTIONS}
+            options={streamingOptions(tChat)}
             disabled={off}
             onPick={(mode) => void machine.writeShared("responseStreamingMode", mode)}
           />
         </SettingsSection>
       ) : null}
 
-      <SettingsSection
-        title="Usage limits"
-        footer="Limits apply to the whole provider account. Every resumed thread re-reads its conversation, which on long Claude threads rebuilds the prompt cache at full input cost."
-      >
+      <SettingsSection title={t("work.limits.title")} footer={t("work.limits.footer")}>
         <SettingsSwitchRow
           first
-          label="Resume after the limit resets"
-          detail="Sends “Continue where you left off.” at the reported reset time."
+          label={t("work.limits.autoResume")}
+          detail={t("work.limits.autoResumeDetail")}
           value={settings.autoResumeLimitedThreads}
           disabled={off}
           onValueChange={(value) => void machine.writeShared("autoResumeLimitedThreads", value)}
         />
         <SettingsSwitchRow
-          label="Snooze limited threads"
-          detail="Hides a stopped thread until the reset time."
+          label={t("work.limits.snooze")}
+          detail={t("work.limits.snoozeDetail")}
           value={settings.snoozeLimitedThreads}
           disabled={off}
           onValueChange={(value) => void machine.writeShared("snoozeLimitedThreads", value)}
@@ -267,15 +291,15 @@ export function SettingsMachineWorkRouteScreen(props: SettingsMachineWorkRouteSc
         {capabilities?.usageLimitAccountFallback === true ? (
           <>
             <SettingsSwitchRow
-              label="Switch accounts at a limit"
-              detail="Continues a stopped thread on another account of the same provider that has usage left. Never on a different provider."
+              label={t("work.limits.handOff")}
+              detail={t("work.limits.handOffDetail")}
               value={settings.handOffLimitedThreads}
               disabled={off}
               onValueChange={(value) => void machine.writeShared("handOffLimitedThreads", value)}
             />
             <SettingsSwitchRow
-              label="New threads skip limited accounts"
-              detail="Opens a new thread on another account or provider when its default model is out of usage."
+              label={t("work.limits.avoid")}
+              detail={t("work.limits.avoidDetail")}
               value={settings.newThreadsAvoidLimitedAccounts}
               disabled={off}
               onValueChange={(value) =>
@@ -284,10 +308,30 @@ export function SettingsMachineWorkRouteScreen(props: SettingsMachineWorkRouteSc
             />
           </>
         ) : null}
+        {capabilities?.usageLimitProviderFallback === true ? (
+          <>
+            <ChoiceSettingRow<NewThreadProviderFallbackMode>
+              label={t("work.limits.providerFallback")}
+              detail={t("work.limits.providerFallbackDetail")}
+              value={settings.newThreadsProviderFallback}
+              options={providerFallbackOptions(t)}
+              disabled={off}
+              onPick={(mode) => void machine.writeShared("newThreadsProviderFallback", mode)}
+            />
+            {settings.newThreadsProviderFallback !== "off" && machine.config ? (
+              <UsageFallbackProviderRows
+                providers={machine.config.providers}
+                value={settings.usageFallbackProviders}
+                disabled={off}
+                onChange={(value) => void machine.write({ usageFallbackProviders: value })}
+              />
+            ) : null}
+          </>
+        ) : null}
         {capabilities?.usagePriceOverrides === true ? (
           <SettingsRow
-            label="Usage prices"
-            value={usagePriceCount(Object.keys(settings.usagePriceOverrides).length)}
+            label={t("work.limits.usagePrices")}
+            value={usagePriceCount(Object.keys(settings.usagePriceOverrides).length, t)}
             onPress={() => navigation.navigate("SettingsMachineUsagePrices", { environmentId })}
           />
         ) : null}

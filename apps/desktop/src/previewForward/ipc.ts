@@ -4,6 +4,10 @@
  * opens the tab on the forward's local port. A forward lives as long as a tab holds it: when the
  * last tab that opened it closes, its listener closes and every connection it carries ends.
  *
+ * The window can also hold a forward itself (`hold`), for a thread's dev server it opens outside
+ * the panel's tabs: the hold lasts until the window releases it (the server left the thread's
+ * list, the environment disconnected) or the window's document starts over (`releaseHolds`).
+ *
  * Main holds no credentials of the environment. For each connection it asks the Ryco window for
  * a fresh tunnel URL, which the renderer mints from the route it uses now; a URL that is not the
  * tunnel path for the port asked about is not used.
@@ -12,7 +16,7 @@
  */
 import * as Crypto from "node:crypto";
 
-import type { DesktopPreviewForwardOpenResult } from "@ryco/contracts";
+import type { DesktopPreviewForward, DesktopPreviewForwardOpenResult } from "@ryco/contracts";
 import {
   forwardedPreviewUrl,
   isPreviewTunnelUrlFor,
@@ -26,6 +30,10 @@ import { DESKTOP_PREVIEW_FORWARD_IPC } from "../desktopIpcChannels.ts";
 import { LoopbackForwards, PreviewForwardError } from "./loopbackForwards.ts";
 
 const RESOLVE_TIMEOUT_MS = 20_000;
+/** Owners the window holds itself, apart from tab ids and opens in flight. */
+const HOLD_PREFIX = "hold:";
+/** Holds one window may have at once; a thread lists at most 32 servers. */
+const MAX_HOLDS = 256;
 
 /** What the bridge uses of the project browser. */
 export type PreviewForwardBrowser = Pick<EmbeddedComputerBrowser, "onState" | "open" | "command">;
@@ -81,11 +89,18 @@ export function registerPreviewForwardIpc(
   // A tab holds the forward it opened with; forwards no open tab holds stop. Opens in flight
   // hold theirs until their tab exists.
   const opening = new Set<string>();
+  // The window's own holds: owner key → its environment.
+  const holds = new Map<string, string>();
   browser.onState((state) => {
     const owners = new Set<string>(opening);
+    for (const hold of holds.keys()) owners.add(hold);
     for (const tab of state.tabs) owners.add(tab.id);
     forwards.retainOwners(owners);
   });
+  const releaseHold = (owner: string) => {
+    if (!holds.delete(owner)) return;
+    forwards.release(owner);
+  };
 
   const handle = (channel: string, run: (input: unknown) => unknown) => {
     ipcMain.handle(channel, (event, input: unknown) => {
@@ -135,9 +150,42 @@ export function registerPreviewForwardIpc(
       }
     },
   );
+  handle(DESKTOP_PREVIEW_FORWARD_IPC.hold, async (input): Promise<DesktopPreviewForward> => {
+    const args = record(input);
+    const environmentId = textArg(args, "environmentId", 512);
+    const holder = textArg(args, "holder", 512);
+    const port = args.port;
+    if (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65_535) {
+      throw new Error("Only a loopback port is forwarded.");
+    }
+    const owner = `${HOLD_PREFIX}${holder}`;
+    if (!holds.has(owner) && holds.size >= MAX_HOLDS) {
+      throw new Error("Too many forwarded ports are open; close some first.");
+    }
+    // Held before the forward exists, so a tab state change while it starts keeps it.
+    const isNew = !holds.has(owner);
+    holds.set(owner, environmentId);
+    try {
+      return await forwards.acquire(environmentId, port, owner);
+    } catch (error) {
+      if (isNew) releaseHold(owner);
+      // A plain `Error`, so the window shows the reason without the class name.
+      throw error instanceof PreviewForwardError ? new Error(error.message) : error;
+    }
+  });
+  handle(DESKTOP_PREVIEW_FORWARD_IPC.release, (input) => {
+    releaseHold(`${HOLD_PREFIX}${textArg({ holder: input }, "holder", 512)}`);
+  });
+  handle(DESKTOP_PREVIEW_FORWARD_IPC.releaseHolds, () => {
+    for (const owner of [...holds.keys()]) releaseHold(owner);
+  });
   handle(DESKTOP_PREVIEW_FORWARD_IPC.list, () => forwards.list());
   handle(DESKTOP_PREVIEW_FORWARD_IPC.stopEnvironment, (input) => {
-    forwards.stopEnvironment(textArg({ environmentId: input }, "environmentId", 512));
+    const environmentId = textArg({ environmentId: input }, "environmentId", 512);
+    for (const [owner, holdEnvironment] of holds) {
+      if (holdEnvironment === environmentId) holds.delete(owner);
+    }
+    forwards.stopEnvironment(environmentId);
   });
   return forwards;
 }

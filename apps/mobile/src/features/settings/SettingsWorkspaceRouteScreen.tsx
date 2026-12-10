@@ -1,20 +1,28 @@
 import {
   isClaudeResumeReviewEnabled,
+  isUsageLimitWarningsEnabled,
   updatePreferences,
   useIsPreferencesHydrated,
   usePreferences,
 } from "../../state/preferencesStore";
 import { NodeNewTaskDefaults } from "./NodeNewTaskDefaults";
 import { NodeStorageSettings } from "./NodeStorageSettings";
+import { SharingModeSettings } from "./SharingModeSettings";
 import { NodeUpdatesSettings } from "./updates/NodeUpdatesSettings";
 import { useNavigation } from "@react-navigation/native";
 import { ScrollView } from "react-native";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
+import { settingsChatMessages } from "@ryco/client-runtime/i18n/messages/settingsChat";
+
+import { useTranslation } from "../../i18n";
 
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 
 export function SettingsWorkspaceRouteScreen() {
+  const t = useTranslation(mobileSettingsMessages);
+  const tChat = useTranslation(settingsChatMessages);
   const navigation = useNavigation();
   const preferences = usePreferences();
   const preferencesHydrated = useIsPreferencesHydrated();
@@ -25,14 +33,17 @@ export function SettingsWorkspaceRouteScreen() {
       className="flex-1 bg-screen"
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 40 }}
     >
-      <SettingsSection title="Context">
+      <SettingsSection title={t("workspace.context")}>
         <SettingsRow
           first
-          label="Preferred machine"
-          value="Last ready"
+          label={t("workspace.preferredMachine")}
+          value={t("workspace.lastReady")}
           onPress={() => navigation.navigate("Connections")}
         />
-        <SettingsRow label="Project and worktree" value="Current context" />
+        <SettingsRow
+          label={t("workspace.projectAndWorktree")}
+          value={t("workspace.currentContext")}
+        />
       </SettingsSection>
 
       <NodeStorageSettings />
@@ -43,16 +54,28 @@ export function SettingsWorkspaceRouteScreen() {
       {/* Device-local. Shown once preferences load: a switch flipped before then would
           save over the preferences this device already keeps. */}
       {preferencesHydrated ? (
-        <SettingsSection title="Sending">
+        <SettingsSection title={t("workspace.sending")}>
           <SettingsSwitchRow
             first
-            label="Review large Claude resumes"
-            detail="Before a send resumes a large Claude conversation that sat idle, ask whether to continue with full context or compact it first. Applies to this device."
+            label={tChat("resumeReview.title")}
+            detail={tChat("resumeReview.description")}
             value={isClaudeResumeReviewEnabled(preferences)}
             onValueChange={(claudeResumeReview) => updatePreferences({ claudeResumeReview })}
           />
         </SettingsSection>
       ) : null}
+      {preferencesHydrated ? (
+        <SettingsSection title={t("workspace.usageLimits")}>
+          <SettingsSwitchRow
+            first
+            label={t("workspace.usageLimitWarnings")}
+            detail={t("workspace.usageLimitWarningsDetail")}
+            value={isUsageLimitWarningsEnabled(preferences)}
+            onValueChange={(usageLimitWarnings) => updatePreferences({ usageLimitWarnings })}
+          />
+        </SettingsSection>
+      ) : null}
+      {preferencesHydrated ? <SharingModeSettings /> : null}
     </ScrollView>
   );
 }

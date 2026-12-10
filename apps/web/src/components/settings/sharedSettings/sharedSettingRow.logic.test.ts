@@ -5,6 +5,8 @@ import {
 } from "@ryco/client-runtime/state/settings/sharedDeviceSettings";
 import { DEFAULT_SERVER_SETTINGS, EnvironmentId, type ServerSettings } from "@ryco/contracts";
 import { SETTINGS_SHARING_VERSION } from "@ryco/shared/settingsSharing";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { settingsSharingMessages } from "@ryco/client-runtime/i18n/messages/settingsSharing";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -46,6 +48,8 @@ function model(
   const view = readSharedSettingView({ key: "worktreeRoot", devices });
   return readSharedRowModel({ view, devices, mode: input.mode ?? ALL, open: input.open ?? false });
 }
+
+const t = i18n.translator(i18n.getSnapshot(), settingsSharingMessages);
 
 describe("shared row model", () => {
   it("is one control while every device agrees, counting devices waiting for it", () => {
@@ -219,12 +223,18 @@ describe("shared row commands", () => {
     const action = { kind: "everywhere" as const, value: "/x" };
     const built = command(devices, action);
     if (built === null) throw new Error("expected a command");
-    const notes = describeSharedRowOutcome({
-      action,
-      command: built,
-      result: { applied: [{ environmentId: EnvironmentId.make("a"), label: "a" }], notApplied: [] },
-      view: readSharedSettingView({ key: "worktreeRoot", devices }),
-    });
+    const notes = describeSharedRowOutcome(
+      {
+        action,
+        command: built,
+        result: {
+          applied: [{ environmentId: EnvironmentId.make("a"), label: "a" }],
+          notApplied: [],
+        },
+        view: readSharedSettingView({ key: "worktreeRoot", devices }),
+      },
+      t,
+    );
     expect(notes).toEqual(["box keeps its own value until it is online."]);
   });
 });
@@ -335,31 +345,37 @@ describe("review fixes: shared row model and commands", () => {
       nextStamp: () => stamp(10),
     });
     if (command === null) throw new Error("expected a command");
-    const notes = describeSharedRowOutcome({
-      action: { kind: "everywhere", value: "/w" },
-      command,
-      view,
-      result: {
-        applied: [],
-        notApplied: [
-          { environmentId: EnvironmentId.make("a"), label: "a", reason: "disconnected" },
-          { environmentId: EnvironmentId.make("own"), label: "own", reason: "disconnected" },
-        ],
+    const notes = describeSharedRowOutcome(
+      {
+        action: { kind: "everywhere", value: "/w" },
+        command,
+        view,
+        result: {
+          applied: [],
+          notApplied: [
+            { environmentId: EnvironmentId.make("a"), label: "a", reason: "disconnected" },
+            { environmentId: EnvironmentId.make("own"), label: "own", reason: "disconnected" },
+          ],
+        },
       },
-    });
+      t,
+    );
     expect(notes).toEqual([
       "a went offline; it catches up when it reconnects.",
       "own went offline before the change was saved there.",
     ]);
-    const readOnly = describeSharedRowOutcome({
-      action: { kind: "device", environmentId: EnvironmentId.make("a"), value: "/v" },
-      command,
-      view,
-      result: {
-        applied: [],
-        notApplied: [{ environmentId: EnvironmentId.make("a"), label: "a", reason: "read-only" }],
+    const readOnly = describeSharedRowOutcome(
+      {
+        action: { kind: "device", environmentId: EnvironmentId.make("a"), value: "/v" },
+        command,
+        view,
+        result: {
+          applied: [],
+          notApplied: [{ environmentId: EnvironmentId.make("a"), label: "a", reason: "read-only" }],
+        },
       },
-    });
+      t,
+    );
     expect(readOnly).toEqual(["Not saved on a: only its owner can change it."]);
   });
 });

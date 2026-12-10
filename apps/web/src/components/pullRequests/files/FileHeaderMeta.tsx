@@ -1,7 +1,9 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import { ChevronRightIcon, CopyIcon, ExternalLinkIcon, MoreHorizontalIcon } from "lucide-react";
 import { memo } from "react";
 import { splitFilePath } from "@ryco/client-runtime/state/pull-request-review";
 
+import { useTranslation } from "~/i18n";
 import { openExternalLink } from "../../../lib/openExternalLink";
 import { cn } from "../../../lib/utils";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
@@ -11,11 +13,12 @@ import type { FileThreadCounts } from "./FileTreePane";
 import type { FileViewedState } from "./pullRequestFiles.logic";
 import type { PullRequestDiffFile } from "./usePullRequestDiffFiles";
 
-const STATUS_WORD: Partial<Record<PullRequestDiffFile["status"], string>> = {
-  added: "Added",
-  deleted: "Deleted",
-  renamed: "Renamed",
-};
+/** Statuses the header names next to the path (modified goes without a word). */
+const STATUS_WORD: ReadonlySet<PullRequestDiffFile["status"]> = new Set([
+  "added",
+  "deleted",
+  "renamed",
+]);
 
 /**
  * A file path that keeps the file name whole and gives way in the middle:
@@ -71,15 +74,20 @@ export const FileHeaderMeta = memo(function FileHeaderMeta(props: {
   readonly headUrl: string | null;
   readonly onCopyPath: () => void;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { file } = props;
-  const statusWord = STATUS_WORD[file.status];
+  const statusWord = STATUS_WORD.has(file.status) ? t(`fileStatus.${file.status}`) : undefined;
   const viewed = props.viewedState === "viewed";
   return (
     <div className="flex h-10 min-w-0 items-center gap-2">
       <button
         type="button"
         aria-expanded={props.open}
-        aria-label={`${props.open ? "Collapse" : "Expand"} ${file.path}`}
+        aria-label={
+          props.open
+            ? t("header.collapse", { path: file.path })
+            : t("header.expand", { path: file.path })
+        }
         onClick={props.onToggleOpen}
         className="group/file-toggle flex h-full min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
@@ -96,7 +104,7 @@ export const FileHeaderMeta = memo(function FileHeaderMeta(props: {
             className="shrink-0 text-[11px] text-muted-foreground"
             title={
               file.status === "renamed" && file.previousPath
-                ? `Renamed from ${file.previousPath}`
+                ? t("header.renamedFrom", { path: file.previousPath })
                 : undefined
             }
           >
@@ -126,7 +134,7 @@ export const FileHeaderMeta = memo(function FileHeaderMeta(props: {
             render={
               <button
                 type="button"
-                aria-label={`More for ${file.path}`}
+                aria-label={t("header.more", { path: file.path })}
                 className="-ml-1 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <MoreHorizontalIcon className="size-3.5" />
@@ -136,16 +144,16 @@ export const FileHeaderMeta = memo(function FileHeaderMeta(props: {
           <MenuPopup align="end" className="min-w-48">
             <MenuItem onClick={props.onCopyPath}>
               <CopyIcon aria-hidden />
-              Copy path
+              {t("header.copyPath")}
             </MenuItem>
             {props.headUrl ? (
               <MenuItem
                 onClick={() =>
-                  props.headUrl && openExternalLink(props.headUrl, "Unable to open the file")
+                  props.headUrl && openExternalLink(props.headUrl, t("header.openFailed"))
                 }
               >
                 <ExternalLinkIcon aria-hidden />
-                View at head
+                {t("header.viewAtHead")}
               </MenuItem>
             ) : null}
           </MenuPopup>

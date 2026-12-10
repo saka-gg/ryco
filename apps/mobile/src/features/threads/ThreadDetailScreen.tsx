@@ -120,6 +120,8 @@ import {
   type ProposedPlan,
 } from "@ryco/client-runtime/state/threads";
 import { isChatProject } from "@ryco/shared/projectKind";
+import { CONTINUE_ELSEWHERE_COPY } from "@ryco/client-runtime/state/threads/continueElsewhere";
+import { continueElsewhereBlockedReason } from "@ryco/client-runtime/state/threads/continueElsewhereView";
 import { listThreadLifecycleActions } from "@ryco/client-runtime/state/lifecycle";
 import { goBackOrHome } from "../../navigation/goBackOrHome";
 import { ThreadUsageLimitBanner } from "./ThreadUsageLimitBanner";
@@ -311,6 +313,7 @@ import {
 } from "./threadHeaderNativeMenu";
 import { ThreadHeaderMenuButton } from "./ThreadHeaderMenuButton";
 import { ThreadRenameSheet } from "./ThreadRenameSheet";
+import { registerComposerTextReader, takeHandedOffComposerText } from "./composerDraftHandoff";
 import { useTerminalHeaderActivity } from "../terminal/useTerminalHeaderActivity";
 import { ThreadTitlePill } from "./ThreadTitlePill";
 import { ThreadContextCard } from "./ThreadContextCard";
@@ -401,6 +404,7 @@ import {
 } from "./proposedPlanActions";
 import { derivePendingComposerHandoff } from "./contextHandoffModel";
 import { ForkDestinationSheet } from "./ForkDestinationSheet";
+import { readAloudThreadKey, stopReadAloudInThread } from "../readAloud/readAloud";
 import { mobileForkSheetPorts } from "./forkActions";
 import {
   buildForkSheetSource,
@@ -432,6 +436,11 @@ export function ThreadDetailScreen(props: {
   // Leaving the thread gives up the provider session its composer prewarmed.
   useEffect(
     () => () => void releaseThreadProviderSession({ environmentId, threadId }),
+    [environmentId, threadId],
+  );
+  // Leaving the thread stops a reply of it being read aloud.
+  useEffect(
+    () => () => stopReadAloudInThread(readAloudThreadKey(environmentId, threadId)),
     [environmentId, threadId],
   );
   // Find in chat steps through messages by anchoring at each, the way a link to a message does;
@@ -595,6 +604,18 @@ export function ThreadDetailScreen(props: {
     [environmentId, outboxMessages, threadId],
   );
   const outboxThreadKey = scopedThreadKey(scopeThreadRef(environmentId, threadId));
+  // The unsent text travels with a thread moved to another computer (`composerDraftHandoff`):
+  // this screen reads it out for the move, and takes the text a move handed to this thread.
+  useEffect(
+    () => registerComposerTextReader(outboxThreadKey, () => composerRef.current?.getText() ?? ""),
+    [outboxThreadKey],
+  );
+  useEffect(() => {
+    const composer = composerRef.current;
+    if (!composer) return;
+    const handed = takeHandedOffComposerText(outboxThreadKey);
+    if (handed !== null && !composer.hasText()) composer.setText(handed);
+  });
   const restoreFailedSend = useFailedSendRestore({
     threadKey: outboxThreadKey,
     composer: composerRef,
@@ -2947,6 +2968,18 @@ export function ThreadDetailScreen(props: {
         addTaskAvailable: thread !== undefined,
         findAvailable: thread !== undefined,
         promoteChatAvailable: thread !== undefined && project !== null && isChatProject(project),
+        ...(thread !== undefined
+          ? {
+              continueElsewhere: {
+                title: CONTINUE_ELSEWHERE_COPY.menuLabel,
+                blockedReason: continueElsewhereBlockedReason({
+                  project,
+                  sourceConfig: environmentServerConfig,
+                  summary: sidebarThread,
+                }),
+              },
+            }
+          : {}),
         // The live thread, not its list row: the row's session lags a Stop.
         sessionStoppable:
           thread !== undefined &&
@@ -3046,6 +3079,8 @@ export function ThreadDetailScreen(props: {
         return setArtifactsOpenFor(outboxThreadKey);
       case "turn-into-project":
         return navigation.navigate("ThreadPromoteChat", { environmentId, threadId });
+      case "continue-elsewhere":
+        return navigation.navigate("ThreadContinueElsewhere", { environmentId, threadId });
       case "add-task":
         if (thread && headerModel) {
           openTaskCapture({

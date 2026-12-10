@@ -1,4 +1,7 @@
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
+
+import { useTranslation } from "~/i18n";
 
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
@@ -30,6 +33,7 @@ export function StackPopover(props: {
   readonly align?: "start" | "center" | "end";
 }) {
   const { facts } = props;
+  const t = useTranslation(pullRequestsRailMessages);
   const anchorRef = useRef<HTMLElement | null>(null);
   const [mergeThrough, setMergeThrough] = useState<number | null>(null);
   return (
@@ -67,7 +71,9 @@ export function StackPopover(props: {
           viewportClassName="px-2 py-2 [--viewport-inline-padding:--spacing(2)]"
         >
           {props.triggerShows === "summary" ? (
-            <PopoverTitle className="sr-only">Stack #{facts.stack.number}</PopoverTitle>
+            <PopoverTitle className="sr-only">
+              {t("stack.title", { number: String(facts.stack.number) })}
+            </PopoverTitle>
           ) : (
             <div className="flex items-baseline gap-2 px-1.5 pt-1 pb-2">
               <PopoverTitle className="min-w-0 flex-1 text-xs font-normal">

@@ -1,4 +1,6 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useTranslation } from "~/i18n";
 
 import {
   clampPullRequestsListWidth,
@@ -33,6 +35,7 @@ interface DragState {
  * width to the layout store (and so to storage) when it ends.
  */
 export function ListResizeHandle() {
+  const t = useTranslation(pullRequestsMessages);
   const listWidth = usePullRequestsLayoutStore((state) => state.listWidth);
   const setListWidth = usePullRequestsLayoutStore((state) => state.setListWidth);
   const [dragging, setDragging] = useState(false);
@@ -134,11 +137,11 @@ export function ListResizeHandle() {
       role="separator"
       tabIndex={0}
       aria-orientation="vertical"
-      aria-label="Resize pull request list"
+      aria-label={t("list.resize")}
       aria-valuemin={PULL_REQUESTS_LIST_MIN_WIDTH}
       aria-valuemax={PULL_REQUESTS_LIST_MAX_WIDTH}
       aria-valuenow={listWidth}
-      aria-valuetext={`${listWidth} pixels`}
+      aria-valuetext={t("list.resizeValue", { width: listWidth })}
       data-dragging={dragging}
       className="pr-list-resize relative z-10 -ml-px w-px shrink-0 cursor-col-resize touch-none outline-hidden select-none"
       onPointerDown={onPointerDown}

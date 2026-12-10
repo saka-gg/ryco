@@ -49,6 +49,7 @@ import {
   titleToSave,
   type TaskThreadInfo,
 } from "./taskDetailModel";
+import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { TaskDuePicker } from "./TaskDuePicker";
 import { TaskCheckbox } from "./TaskRow";
 import { TASK_PRIORITY_LABELS, type TaskPriority } from "./tasksListModel";
@@ -207,6 +208,8 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
   // A Hub machine waiting for its connection is editable: the sheet asks for it, and saves wait.
   const machine = useTaskMachines().find((candidate) => candidate.environmentId === environmentId);
   const readOnly = !(machine?.reachable ?? false);
+  // The machines this phone reaches now: a chat that moved to one of them opens there.
+  const environments = useHomeEnvironments();
   const task = useLocalTasksStore((state) => selectTaskView(state, environmentId, taskId));
   const pendingFiles = useTaskFileUploadsStore(useShallow((state) => state.byTask[taskId] ?? []));
   const fileUploadMaxBytes = useComposerFileUploadMaxBytes(environmentId);
@@ -265,7 +268,13 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
     return summary ? (summary as TaskThreadInfo) : undefined;
   };
   const chats = taskChatRows(task, getSummary, readThread);
-  const links = taskLinkRows(task.links, readThread);
+  const links = taskLinkRows(task.links, readThread, (linkedEnvironmentId) =>
+    environments.some(
+      (candidate) =>
+        candidate.environmentId === linkedEnvironmentId &&
+        (candidate.connectionState === "connected" || candidate.connectionState === "read-only"),
+    ),
+  );
   const projectLocked = taskProjectLocked(task, (threadId) => summaries[threadId] !== undefined);
   const project = projects.find((candidate) => candidate.id === task.projectId) ?? null;
   const linkable = linkableTaskChats(task, Object.values(summaries) as TaskThreadInfo[]);
@@ -643,6 +652,8 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
                         if (target?.kind === "url") openWebLink(target.url);
                         else if (target?.kind === "thread")
                           openTaskChat(navigation, environmentId, target.threadId);
+                        else if (target?.kind === "elsewhere")
+                          openTaskChat(navigation, target.environmentId, target.threadId);
                       },
                     })}
                 accessory={

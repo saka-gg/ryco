@@ -14,6 +14,7 @@ import {
   resolveAgentTools,
 } from "@ryco/shared/agentTools";
 import { agentToolsSupported } from "@ryco/client-runtime/state/composer";
+import { settingsAgentControlMessages } from "@ryco/client-runtime/i18n/messages/settingsAgentControl";
 import {
   agentMcpServerConfigFromForm,
   agentMcpServerEnabledPatch,
@@ -33,6 +34,7 @@ import {
 
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
 import { updateEnvironmentServerSettings } from "../../environments/runtime";
+import { type Translator, useTranslation } from "../../i18n";
 import { ensureLocalApi } from "../../localApi";
 import { formatProviderDriverKindLabel } from "../../providerModels";
 import { applySettingsUpdated, useServerConfig } from "../../rpc/serverState";
@@ -64,15 +66,42 @@ import {
 } from "./settingsLayout";
 import { errorMessage } from "~/lib/errorMessage";
 
-const ENVIRONMENT_REFERENCE_HINT =
-  "Use ${GITHUB_TOKEN} to read a value from the environment instead of storing it. Sensitive values are kept in this device's secret store and never shown again.";
+type AgentControlTranslator = Translator<typeof settingsAgentControlMessages.source>;
 
-function showErrorToast(title: string, error: unknown) {
+/** Sample values the server form shows: environment references, commands and URLs, not prose. */
+const SAMPLES = {
+  envReference: "${GITHUB_TOKEN}",
+  envName: "GITHUB_TOKEN",
+  headerName: "Authorization",
+  headerValue: "Bearer ${GITHUB_TOKEN}",
+  name: "github",
+  command: "npx",
+  args: "-y\n@modelcontextprotocol/server-github",
+  url: "https://mcp.example.com/mcp",
+} as const;
+
+/** Notes for the drivers `AGENT_TOOLS_DRIVER_SUPPORT` explains; others keep its English note. */
+const DRIVER_NOTES = [
+  "cursor",
+  "acpRegistry",
+  "opencode",
+  "grok",
+  "antigravity",
+  "devin",
+  "pi",
+] as const;
+
+function driverNoteKey(driver: string) {
+  const known = DRIVER_NOTES.find((entry) => entry === driver);
+  return known === undefined ? null : (`support.note.${known}` as const);
+}
+
+function showErrorToast(t: AgentControlTranslator, title: string, error: unknown) {
   toastManager.add(
     stackedThreadToast({
       type: "error",
       title,
-      description: errorMessage(error, "An error occurred."),
+      description: errorMessage(error, t("error.unknown")),
     }),
   );
 }
@@ -113,8 +142,9 @@ function VariableRows(props: {
   readonly rows: ReadonlyArray<AgentMcpVariableDraft>;
   readonly onChange: (rows: ReadonlyArray<AgentMcpVariableDraft>) => void;
 }) {
-  const label = props.kind === "env" ? "Environment variables" : "HTTP headers";
-  const noun = props.kind === "env" ? "variable" : "header";
+  const t = useTranslation(settingsAgentControlMessages);
+  const env = props.kind === "env";
+  const label = env ? t("tools.envTitle") : t("tools.headersTitle");
   const edit = (id: string, change: (row: AgentMcpVariableDraft) => AgentMcpVariableDraft) =>
     props.onChange(props.rows.map((row) => (row.id === id ? change(row) : row)));
   return (
@@ -128,7 +158,7 @@ function VariableRows(props: {
           onClick={() => props.onChange([...props.rows, blankAgentMcpVariableDraft()])}
         >
           <PlusIcon />
-          Add
+          {t("tools.addVariable")}
         </Button>
       </div>
       {props.rows.map((row, index) => {
@@ -143,10 +173,14 @@ function VariableRows(props: {
               onChange={(event) =>
                 edit(row.id, (current) => ({ ...current, name: event.target.value }))
               }
-              placeholder={props.kind === "env" ? "GITHUB_TOKEN" : "Authorization"}
+              placeholder={env ? SAMPLES.envName : SAMPLES.headerName}
               autoComplete="off"
               spellCheck={false}
-              aria-label={`${label} name ${index + 1}`}
+              aria-label={
+                env
+                  ? t("tools.envNameLabel", { index: index + 1 })
+                  : t("tools.headerNameLabel", { index: index + 1 })
+              }
             />
             <Input
               value={row.valueRedacted ? "" : row.value}
@@ -157,13 +191,17 @@ function VariableRows(props: {
               autoComplete="off"
               placeholder={
                 row.valueRedacted
-                  ? "Stored secret - enter a new value to replace"
-                  : props.kind === "env"
-                    ? "${GITHUB_TOKEN}"
-                    : "Bearer ${GITHUB_TOKEN}"
+                  ? t("tools.storedSecretPlaceholder")
+                  : env
+                    ? SAMPLES.envReference
+                    : SAMPLES.headerValue
               }
               spellCheck={false}
-              aria-label={`${label} value ${index + 1}`}
+              aria-label={
+                env
+                  ? t("tools.envValueLabel", { index: index + 1 })
+                  : t("tools.headerValueLabel", { index: index + 1 })
+              }
             />
             <label className="inline-flex h-8 items-center gap-2 text-xs text-muted-foreground">
               <input
@@ -175,7 +213,7 @@ function VariableRows(props: {
                   edit(row.id, (current) => ({ ...current, sensitive }));
                 }}
               />
-              Sensitive
+              {t("tools.sensitive")}
             </label>
             <Button
               type="button"
@@ -183,7 +221,11 @@ function VariableRows(props: {
               variant="ghost"
               className="size-8 justify-self-start text-muted-foreground hover:text-destructive sm:justify-self-end"
               onClick={() => props.onChange(props.rows.filter((entry) => entry.id !== row.id))}
-              aria-label={`Remove ${noun} ${row.name || index + 1}`}
+              aria-label={
+                env
+                  ? t("tools.removeEnv", { name: row.name || index + 1 })
+                  : t("tools.removeHeader", { name: row.name || index + 1 })
+              }
             >
               <XIcon className="size-3.5" />
             </Button>
@@ -205,6 +247,7 @@ function AgentMcpServerDialog(props: {
   readonly onOpenChange: (open: boolean) => void;
   readonly onSubmit: (name: string, config: AgentMcpServerConfig) => Promise<void>;
 }) {
+  const t = useTranslation(settingsAgentControlMessages);
   const { open, editing } = props;
   const [form, setForm] = useState<AgentMcpServerForm>(() => emptyAgentMcpServerForm());
   const [error, setError] = useState<string | null>(null);
@@ -237,7 +280,7 @@ function AgentMcpServerDialog(props: {
       await props.onSubmit(result.name, result.config);
       props.onOpenChange(false);
     } catch (cause) {
-      setError(errorMessage(cause, "Could not save the server."));
+      setError(errorMessage(cause, t("tools.saveFailed")));
     }
     setSaving(false);
   };
@@ -246,24 +289,23 @@ function AgentMcpServerDialog(props: {
     <Dialog open={open} onOpenChange={props.onOpenChange}>
       <DialogPopup className="max-w-2xl" bottomStickOnMobile={false}>
         <DialogHeader>
-          <DialogTitle>{editing ? "Edit Ryco server" : "Add Ryco server"}</DialogTitle>
-          <DialogDescription>
-            Ryco adds this server to every thread whose provider can take it. Projects and threads
-            can turn it off.
-          </DialogDescription>
+          <DialogTitle>
+            {editing ? t("tools.dialogEditTitle") : t("tools.dialogAddTitle")}
+          </DialogTitle>
+          <DialogDescription>{t("tools.dialogDescription")}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-[1fr_12rem]">
-            <FieldLabel label="Name">
+            <FieldLabel label={t("tools.fieldName")}>
               <Input
                 value={form.name}
                 disabled={editing !== null}
                 onChange={(event) => setField("name", event.target.value)}
-                placeholder="github"
+                placeholder={SAMPLES.name}
                 spellCheck={false}
               />
             </FieldLabel>
-            <FieldLabel label="Transport">
+            <FieldLabel label={t("tools.fieldTransport")}>
               <TransportToggle
                 value={form.transport}
                 onChange={(value) => setField("transport", value)}
@@ -272,32 +314,32 @@ function AgentMcpServerDialog(props: {
           </div>
           {form.transport === "stdio" ? (
             <div className="grid gap-4">
-              <FieldLabel label="Command">
+              <FieldLabel label={t("tools.fieldCommand")}>
                 <Input
                   value={form.command}
                   onChange={(event) => setField("command", event.target.value)}
-                  placeholder="npx"
+                  placeholder={SAMPLES.command}
                   spellCheck={false}
                 />
               </FieldLabel>
-              <FieldLabel label="Arguments">
+              <FieldLabel label={t("tools.fieldArgs")}>
                 <Textarea
                   value={form.argsText}
                   onChange={(event) => setField("argsText", event.target.value)}
-                  placeholder={"-y\n@modelcontextprotocol/server-github"}
+                  placeholder={SAMPLES.args}
                   spellCheck={false}
                 />
-                <TextareaHelp>One argument per line.</TextareaHelp>
+                <TextareaHelp>{t("tools.fieldArgsHelp")}</TextareaHelp>
               </FieldLabel>
               <VariableRows kind="env" rows={form.env} onChange={(rows) => setField("env", rows)} />
             </div>
           ) : (
             <div className="grid gap-4">
-              <FieldLabel label="URL">
+              <FieldLabel label={t("tools.fieldUrl")}>
                 <Input
                   value={form.url}
                   onChange={(event) => setField("url", event.target.value)}
-                  placeholder="https://mcp.example.com/mcp"
+                  placeholder={SAMPLES.url}
                   spellCheck={false}
                 />
               </FieldLabel>
@@ -308,23 +350,25 @@ function AgentMcpServerDialog(props: {
               />
             </div>
           )}
-          <TextareaHelp>{ENVIRONMENT_REFERENCE_HINT}</TextareaHelp>
+          <TextareaHelp>
+            {t("tools.envReferenceHint", { example: SAMPLES.envReference })}
+          </TextareaHelp>
           <label className="flex items-center gap-2 border-t pt-4 text-xs font-medium text-foreground/80">
             <Switch
               checked={form.enabled}
               onCheckedChange={(value) => setField("enabled", Boolean(value))}
             />
-            On for new threads
+            {t("tools.onForNewThreads")}
           </label>
           {error ? <SettingsNotice tone="error">{error}</SettingsNotice> : null}
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" onClick={() => props.onOpenChange(false)} disabled={saving}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button onClick={() => void submit()} disabled={saving}>
             {saving ? <LoaderIcon className="animate-spin" /> : <SaveIcon />}
-            Save
+            {t("common.save")}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -340,6 +384,7 @@ function AgentMcpServerDialog(props: {
  * each provider's own servers, which the section below manages.
  */
 export function AgentToolsSettings() {
+  const t = useTranslation(settingsAgentControlMessages);
   const { config, supported, disabled, write } = useNodeSettingsWriter();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<{
@@ -356,13 +401,13 @@ export function AgentToolsSettings() {
   if (!supported) {
     return (
       <SettingsSection
-        title="Ryco servers (added to every thread)"
+        title={t("tools.title")}
         owner="node"
-        description="Ryco adds these to each thread's session, next to each provider's own servers."
+        description={t("tools.descriptionShort")}
       >
         <SettingsRow
-          title="Ryco servers and skills"
-          description="Update this device's Ryco server to add servers and hide skills for every thread."
+          title={t("tools.unsupportedTitle")}
+          description={t("tools.unsupportedDescription")}
         />
       </SettingsSection>
     );
@@ -373,17 +418,15 @@ export function AgentToolsSettings() {
     try {
       await write(patch);
     } catch (cause) {
-      showErrorToast(title, cause);
+      showErrorToast(t, title, cause);
     }
     setMutatingName(null);
   };
 
   const remove = async (name: string) => {
-    const confirmed = await ensureLocalApi().dialogs.confirm(
-      `Remove the Ryco server "${name}"? Its stored secrets are deleted too.`,
-    );
+    const confirmed = await ensureLocalApi().dialogs.confirm(t("tools.removeConfirm", { name }));
     if (!confirmed) return;
-    await run(name, "Could not remove the server", agentMcpServerRemovePatch(name));
+    await run(name, t("tools.removeFailed"), agentMcpServerRemovePatch(name));
   };
 
   const openAdd = () => {
@@ -394,21 +437,21 @@ export function AgentToolsSettings() {
   return (
     <>
       <SettingsSection
-        title="Ryco servers (added to every thread)"
+        title={t("tools.title")}
         owner="node"
-        description="Ryco adds these to each thread's session, next to each provider's own servers. Projects and threads can turn each one off."
+        description={t("tools.description")}
         headerAction={
           <Button size="xs" disabled={disabled} onClick={openAdd}>
             <PlusIcon />
-            Add server
+            {t("tools.add")}
           </Button>
         }
       >
         {servers.length === 0 ? (
           <SettingsEmpty
             icon={<ServerIcon />}
-            title="No Ryco servers"
-            description="Add a command or URL server once, and every thread gets it."
+            title={t("tools.emptyTitle")}
+            description={t("tools.emptyDescription")}
           />
         ) : (
           servers.map((server) => (
@@ -434,7 +477,7 @@ export function AgentToolsSettings() {
                       setDialogOpen(true);
                     }}
                   >
-                    Edit
+                    {t("common.edit")}
                   </Button>
                   <Button
                     size="icon-xs"
@@ -442,7 +485,7 @@ export function AgentToolsSettings() {
                     className="text-muted-foreground hover:text-destructive-foreground"
                     disabled={disabled || mutatingName === server.name}
                     onClick={() => void remove(server.name)}
-                    aria-label={`Remove ${server.name}`}
+                    aria-label={t("tools.removeLabel", { name: server.name })}
                   >
                     <Trash2Icon />
                   </Button>
@@ -453,13 +496,13 @@ export function AgentToolsSettings() {
                       onCheckedChange={(checked) =>
                         void run(
                           server.name,
-                          "Could not update the server",
+                          t("tools.updateFailed"),
                           agentMcpServerEnabledPatch(server.name, server.config, Boolean(checked)),
                         )
                       }
-                      aria-label={`${server.name} on for new threads`}
+                      aria-label={t("tools.onLabel", { name: server.name })}
                     />
-                    On for new threads
+                    {t("tools.onForNewThreads")}
                   </label>
                 </>
               }
@@ -488,6 +531,7 @@ function DisabledSkillsSection(props: {
   readonly disabled: boolean;
   readonly write: (patch: ServerSettingsPatch) => Promise<void>;
 }) {
+  const t = useTranslation(settingsAgentControlMessages);
   const listId = useId();
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -507,18 +551,14 @@ function DisabledSkillsSection(props: {
       await props.write({ disabledSkills: disabledSkillsWith(disabledSkills, name, hidden) });
       if (hidden) setDraft("");
     } catch (cause) {
-      showErrorToast("Could not update hidden skills", cause);
+      showErrorToast(t, t("skills.updateFailed"), cause);
     }
     setSaving(false);
   };
 
   const blocked = props.disabled || saving;
   return (
-    <SettingsSection
-      title="Skills"
-      owner="node"
-      description="Skills hidden from every agent on this device. Projects and threads can turn one back on."
-    >
+    <SettingsSection title={t("skills.title")} owner="node" description={t("skills.description")}>
       {disabledSkills.map((name) => (
         <SettingsRow
           key={name}
@@ -529,10 +569,10 @@ function DisabledSkillsSection(props: {
               variant="ghost"
               disabled={blocked}
               onClick={() => void save(name, false)}
-              aria-label={`Show ${name} again`}
+              aria-label={t("skills.showAgainLabel", { name })}
             >
               <XIcon />
-              Show again
+              {t("skills.showAgain")}
             </Button>
           }
         />
@@ -548,11 +588,11 @@ function DisabledSkillsSection(props: {
           <Input
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="Skill name"
+            placeholder={t("skills.placeholder")}
             list={listId}
             disabled={blocked}
             spellCheck={false}
-            aria-label="Skill to hide"
+            aria-label={t("skills.inputLabel")}
           />
           <datalist id={listId}>
             {suggestions.map((name) => (
@@ -560,7 +600,7 @@ function DisabledSkillsSection(props: {
             ))}
           </datalist>
           <Button type="submit" size="sm" variant="outline" disabled={blocked || !draft.trim()}>
-            Hide skill
+            {t("skills.hide")}
           </Button>
         </form>
       </SettingsBlock>
@@ -568,36 +608,35 @@ function DisabledSkillsSection(props: {
   );
 }
 
-function scopeLabel(scope: "session" | "unsupported"): string {
-  return scope === "session" ? "Per thread" : "Not applied";
-}
-
 /** Which providers apply Ryco's servers and skill switches per thread, and why not. */
 function AgentToolsDriverSupportSection() {
+  const t = useTranslation(settingsAgentControlMessages);
+  const scopeLabel = (scope: "session" | "unsupported") =>
+    scope === "session" ? t("support.session") : t("support.unsupported");
   return (
-    <SettingsSection
-      title="Where they apply"
-      owner="node"
-      description="Each provider gets Ryco's servers and skill switches only where it can take them per thread."
-    >
-      {AGENT_TOOLS_DRIVER_SUPPORT.map((support) => (
-        <SettingsRow
-          key={support.driver}
-          title={driverLabel(support.driver)}
-          description={support.note}
-          control={
-            <>
-              <Badge size="sm" variant={support.mcpServers === "session" ? "success" : "outline"}>
-                Servers: {scopeLabel(support.mcpServers)}
-                {support.stdioOnly ? " (commands only)" : ""}
-              </Badge>
-              <Badge size="sm" variant={support.skills === "session" ? "success" : "outline"}>
-                Skills: {scopeLabel(support.skills)}
-              </Badge>
-            </>
-          }
-        />
-      ))}
+    <SettingsSection title={t("support.title")} owner="node" description={t("support.description")}>
+      {AGENT_TOOLS_DRIVER_SUPPORT.map((support) => {
+        const noteKey = driverNoteKey(support.driver);
+        return (
+          <SettingsRow
+            key={support.driver}
+            title={driverLabel(support.driver)}
+            description={noteKey ? t(noteKey) : support.note}
+            control={
+              <>
+                <Badge size="sm" variant={support.mcpServers === "session" ? "success" : "outline"}>
+                  {support.stdioOnly
+                    ? t("support.serversCommandsOnly", { scope: scopeLabel(support.mcpServers) })
+                    : t("support.servers", { scope: scopeLabel(support.mcpServers) })}
+                </Badge>
+                <Badge size="sm" variant={support.skills === "session" ? "success" : "outline"}>
+                  {t("support.skills", { scope: scopeLabel(support.skills) })}
+                </Badge>
+              </>
+            }
+          />
+        );
+      })}
     </SettingsSection>
   );
 }
@@ -613,6 +652,7 @@ export function ProjectAgentToolsSettings(props: {
   readonly projectId: string;
   readonly projects: ReadonlyArray<{ readonly id: string; readonly title: string }>;
 }) {
+  const t = useTranslation(settingsAgentControlMessages);
   const { config, supported, disabled, write } = useNodeSettingsWriter();
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -620,9 +660,9 @@ export function ProjectAgentToolsSettings(props: {
   if (!supported || !config) {
     return (
       <SettingsRow
-        title="Ryco servers and skills"
+        title={t("tools.unsupportedTitle")}
         owner="node"
-        description="Update this device's Ryco server to choose servers and skills per project."
+        description={t("project.unsupportedDescription")}
       />
     );
   }
@@ -640,9 +680,9 @@ export function ProjectAgentToolsSettings(props: {
   if (servers.length === 0 && skillNames.length === 0) {
     return (
       <SettingsRow
-        title="Ryco servers and skills"
+        title={t("tools.unsupportedTitle")}
         owner="node"
-        description="This device has no Ryco servers or hidden skills. Add them in Settings → MCP servers."
+        description={t("project.emptyDescription")}
       />
     );
   }
@@ -661,14 +701,14 @@ export function ProjectAgentToolsSettings(props: {
         projectAgentToolPatch({ settings, projectId: props.projectId, kind, name, on, settingsOn }),
       );
     } catch (cause) {
-      setError(errorMessage(cause, "Could not save the project's tools."));
+      setError(errorMessage(cause, t("project.saveFailed")));
     }
     setSaving(null);
   };
   const inheritStatus = (settingsOn: boolean, defaultOn: boolean) =>
     settingsOn === defaultOn
-      ? `Follows the device (${settingsOn ? "on" : "off"}).`
-      : `${defaultOn ? "On" : "Off"} for this project; the device has it ${settingsOn ? "on" : "off"}.`;
+      ? t(settingsOn ? "project.followsOn" : "project.followsOff")
+      : t(defaultOn ? "project.onDeviceOff" : "project.offDeviceOn");
 
   return (
     <>
@@ -682,7 +722,13 @@ export function ProjectAgentToolsSettings(props: {
           key={`server:${server.name}`}
           title={
             <span>
-              Ryco server <span className="font-mono">{server.name}</span>
+              {t.rich("project.serverTitle", {
+                name: (
+                  <span key="name" className="font-mono">
+                    {server.name}
+                  </span>
+                ),
+              })}
             </span>
           }
           owner="node"
@@ -694,7 +740,7 @@ export function ProjectAgentToolsSettings(props: {
               onCheckedChange={(checked) =>
                 void toggle("mcpServers", server.name, Boolean(checked), server.settingsEnabled)
               }
-              aria-label={`${server.name} on for new threads in this project`}
+              aria-label={t("project.serverLabel", { name: server.name })}
             />
           }
         />
@@ -706,7 +752,13 @@ export function ProjectAgentToolsSettings(props: {
             key={`skill:${name.toLowerCase()}`}
             title={
               <span>
-                Skill <span className="font-mono">{name}</span>
+                {t.rich("project.skillTitle", {
+                  name: (
+                    <span key="name" className="font-mono">
+                      {name}
+                    </span>
+                  ),
+                })}
               </span>
             }
             owner="node"
@@ -718,7 +770,7 @@ export function ProjectAgentToolsSettings(props: {
                 onCheckedChange={(checked) =>
                   void toggle("skills", name, Boolean(checked), state.settingsEnabled)
                 }
-                aria-label={`Skill ${name} on for new threads in this project`}
+                aria-label={t("project.skillLabel", { name })}
               />
             }
           />

@@ -1,7 +1,8 @@
 /**
  * The pull requests of an agent's own chat: `ryco_read_pull_request` and `ryco_read_ci_logs` read
  * through the node's source-control providers; `ryco_propose_pull_request_respond`, `_update`,
- * `ryco_propose_ci_rerun` and `ryco_propose_pull_request_merge` submit a `pullRequestAction`
+ * `ryco_propose_ci_rerun` and `ryco_propose_pull_request_merge` (one pull request, a native stack,
+ * or a chain of ordinary pull requests: `pullRequestChainMerge.ts`) submit a `pullRequestAction`
  * request the user approves. Ported from T3 Code's pull request and CI tools (#26751, #26752,
  * #38973, #39901), which run their writes directly; here every write waits for the user.
  *
@@ -22,6 +23,7 @@ import {
   AGENT_CONTROL_CI_LOG_LINES_DEFAULT,
   AGENT_CONTROL_CI_LOG_LINES_MAX,
   AGENT_CONTROL_PULL_REQUEST_BODY_MAX_CHARS,
+  AGENT_CONTROL_PULL_REQUEST_CHAIN_MAX,
   AGENT_CONTROL_PULL_REQUEST_MCP_TOOLS as TOOLS,
   AgentControlProposeCiRerunInput,
   AgentControlProposePullRequestMergeInput,
@@ -51,6 +53,7 @@ import {
   updatePlan,
   type PullRequestActionDeps,
 } from "../pullRequestActions.ts";
+import { mergeChainPlan } from "../pullRequestChainMerge.ts";
 import type {
   AgentControlMcpToolDescriptor,
   AgentControlMcpToolResult,
@@ -164,7 +167,7 @@ const ciRerunDescriptor: AgentControlMcpToolDescriptor = {
 
 const mergeDescriptor: AgentControlMcpToolDescriptor = {
   name: TOOLS.proposeMerge,
-  description: `Ask the user to merge a pull request of this chat at expectedHeadSha (headSha from ryco_read_pull_request); it is refused if the head moves first. method defaults to squash where allowed. In a GitHub native stack, merging a layer lands every open layer below it in the same merge: pass stack true for that (merge the whole stack by naming its top layer), else merge the bottom layer. Never merge without the user asking for it. ${RECEIPT_NOTE}`,
+  description: `Ask the user to merge a pull request of this chat at expectedHeadSha (headSha from ryco_read_pull_request); it is refused if the head moves first. method defaults to squash where allowed. In a GitHub native stack, merging a layer lands every open layer below it in the same merge: pass stack true for that (merge the whole stack by naming its top layer), else merge the bottom layer. For a chain of ordinary pull requests, each based on the one before's head branch, pass chain instead of number, url and expectedHeadSha: every pull request bottom first, each with its headSha. Ryco merges them one by one into the bottom one's base, retargeting the next onto that base first, and stops at the first one that moved or cannot merge (checks failing or running, reviews missing, conflicts); the receipt says which merged. Never merge without the user asking for it. ${RECEIPT_NOTE}`,
   inputSchema: {
     type: "object",
     properties: {
@@ -177,8 +180,23 @@ const mergeDescriptor: AgentControlMcpToolDescriptor = {
         description: "Delete the head branch after. Default false.",
       },
       stack: { type: "boolean" },
+      chain: {
+        type: "array",
+        minItems: 2,
+        maxItems: AGENT_CONTROL_PULL_REQUEST_CHAIN_MAX,
+        description: "Bottom first. Not with number, url, expectedHeadSha or stack.",
+        items: {
+          type: "object",
+          properties: {
+            ...target,
+            expectedHeadSha: { type: "string", minLength: 1, maxLength: 256 },
+          },
+          required: ["expectedHeadSha"],
+          additionalProperties: false,
+        },
+      },
     },
-    required: ["requestId", "expectedHeadSha"],
+    required: ["requestId"],
     additionalProperties: false,
   },
 };
@@ -324,9 +342,34 @@ export function withPullRequestTools(
         );
       case TOOLS.proposeMerge:
         return decodeToolArgs(AgentControlProposePullRequestMergeInput, args).pipe(
-          Effect.flatMap((input) =>
-            propose(session, name, input, mergePlan(pullRequests, threadId, input)),
-          ),
+          Effect.flatMap((input) => {
+            const { chain, expectedHeadSha } = input;
+            if (chain !== undefined) {
+              return input.number !== undefined ||
+                input.url !== undefined ||
+                expectedHeadSha !== undefined ||
+                input.stack !== undefined
+                ? Effect.fail(
+                    new ToolFailure(
+                      "With chain, name every pull request and its head in chain only.",
+                    ),
+                  )
+                : propose(
+                    session,
+                    name,
+                    input,
+                    mergeChainPlan(pullRequests, threadId, { ...input, chain }),
+                  );
+            }
+            return expectedHeadSha === undefined
+              ? Effect.fail(new ToolFailure("Pass expectedHeadSha, or chain for a chain."))
+              : propose(
+                  session,
+                  name,
+                  input,
+                  mergePlan(pullRequests, threadId, { ...input, expectedHeadSha }),
+                );
+          }),
         );
       default:
         return Effect.fail(new ToolFailure("Unknown tool."));

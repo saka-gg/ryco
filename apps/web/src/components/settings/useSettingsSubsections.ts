@@ -54,11 +54,14 @@ export function useSettingsSubsections(
       if (target && !searching && !revealed) {
         const match = Array.from(
           root.querySelectorAll<HTMLElement>("h2, h3, [id], [data-settings-section]"),
-        ).find(
-          (element) =>
-            element.id === target.targetId ||
-            element.dataset.settingsSection === target.targetId ||
-            element.textContent?.trim() === target.targetId,
+        ).find((element) =>
+          [target.targetId, target.alsoMatches].some(
+            (id) =>
+              id !== undefined &&
+              (element.id === id ||
+                element.dataset.settingsSection === id ||
+                element.textContent?.trim() === id),
+          ),
         );
         if (match) {
           revealed = true;

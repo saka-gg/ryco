@@ -12,11 +12,6 @@ import {
   isProviderKnownUnusable,
   isProviderReady,
 } from "@ryco/shared/providerCapabilities";
-import {
-  findUsageFallbackAccount,
-  providerHasUsageHeadroom,
-  providerUsageExhaustion,
-} from "@ryco/shared/providerUsageLimit";
 
 import { getDefaultProviderModel } from "../composer/providerModels.ts";
 
@@ -100,78 +95,6 @@ export function resolveNewDraftModelSelection(input: {
       options: [],
     }
   );
-}
-
-/** A new draft that opened on another model because its default's account is out of usage. */
-export interface NewDraftUsageFallback {
-  /** The selection the draft would have opened on. */
-  readonly from: ModelSelection;
-  /** The selection it opened on instead. */
-  readonly to: ModelSelection;
-  /** Whether `to` is another account of `from`'s provider (same model) or another provider. */
-  readonly kind: "account" | "provider";
-  /** When `from`'s account has usage again; null when unknown. */
-  readonly resetAt: string | null;
-}
-
-/**
- * Whether a fresh draft should open on another model because the account of the one it would
- * open on (`selection`, from `resolveNewDraftModelSelection`) is out of usage now
- * (`providerUsageExhaustion`), and on which. Only a default counts: a caller's explicit choice is
- * never replaced. The same model on another account of the same provider comes first
- * (`findUsageFallbackAccount`); then the last-used provider, then the node's providers in order,
- * each with its last-used model or its default, when ready and with usage left. Null when the
- * account has usage, the setting is off, or nothing else can run.
- */
-export function resolveNewDraftUsageFallback(input: {
-  readonly selection: ModelSelection | null;
-  readonly explicit?: ModelSelection | undefined;
-  readonly sticky: StickyModelSelectionState;
-  readonly providers: ReadonlyArray<ServerProvider>;
-  /** `newThreadsAvoidLimitedAccounts`, on a node that supports it. */
-  readonly enabled: boolean;
-  readonly nowMs: number;
-}): NewDraftUsageFallback | null {
-  const { selection, providers, nowMs } = input;
-  if (!input.enabled || input.explicit || !selection) return null;
-  const current = providers.find((provider) => provider.instanceId === selection.instanceId);
-  if (!current) return null;
-  const exhaustion = providerUsageExhaustion(current, nowMs);
-  if (!exhaustion.exhausted) return null;
-  const from = { ...selection, options: selection.options ?? [] };
-  const account = findUsageFallbackAccount({
-    driver: current.driver,
-    selection: from,
-    providers,
-    nowMs,
-  });
-  if (account) {
-    return { from, to: account.selection, kind: "account", resetAt: exhaustion.resetAt };
-  }
-  const order = [
-    ...(input.sticky.stickyActiveProvider ? [input.sticky.stickyActiveProvider] : []),
-    ...providers.map((provider) => provider.instanceId),
-  ];
-  for (const instanceId of order) {
-    if (instanceId === selection.instanceId) continue;
-    const provider = providers.find((candidate) => candidate.instanceId === instanceId);
-    if (!provider || !providerHasUsageHeadroom(provider, nowMs)) continue;
-    const sticky = input.sticky.stickyModelSelectionByProvider[instanceId];
-    const to: ModelSelection = sticky
-      ? { ...sticky, options: sticky.options ?? [] }
-      : {
-          instanceId,
-          model: getDefaultProviderModel(provider.models, provider.driver),
-          options: [],
-        };
-    return {
-      from,
-      to,
-      kind: provider.driver === current.driver ? "account" : "provider",
-      resetAt: exhaustion.resetAt,
-    };
-  }
-  return null;
 }
 
 /** Never infer support from cached values or fall back after a capable node fails. */

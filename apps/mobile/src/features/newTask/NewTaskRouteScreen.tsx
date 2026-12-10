@@ -2,6 +2,16 @@ import {
   initialDraftModelSelection,
   readEffectiveProjectPreferences,
 } from "@ryco/client-runtime/state/settings";
+import {
+  describeNewDraftUsageFallback,
+  resolveNodeNewDraftUsageFallback,
+  type NewDraftUsageFallbackCopy,
+} from "@ryco/client-runtime/state/settings/usageFallback";
+import {
+  newThreadUsageFallbackNotice,
+  usageLimitNoticePresentation,
+  type UsageLimitNotice,
+} from "@ryco/client-runtime/state/threads";
 import { buildTemporaryWorktreeBranchName } from "@ryco/shared/git";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
@@ -21,6 +31,7 @@ import {
 } from "@ryco/client-runtime/state/composer";
 import { newWorktreeBaseBranch } from "@ryco/client-runtime/state/worktree-setup";
 import { EnvironmentId, ProjectId, type ThreadId } from "@ryco/contracts/base-schemas";
+import type { EffectiveProjectPreferences, ServerConfig } from "@ryco/contracts";
 import { WS_METHODS } from "@ryco/contracts/rpc";
 import type { CreateWorktreeIntent } from "@ryco/contracts/worktree";
 import {
@@ -51,6 +62,11 @@ import { newCommandId, newMessageId, newProjectId, newThreadId } from "../../lib
 import { buildModelOptions } from "../../lib/modelOptions";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
+import {
+  getPreferencesSnapshot,
+  isUsageLimitWarningsEnabled,
+  usePreferences,
+} from "../../state/preferencesStore";
 import { useHomeWorkspaceData } from "../../state/homeData";
 import { useStore } from "../../state/threadsRuntime";
 import { ensureEnvironmentApi, readEnvironmentApi } from "../../connection/environmentApi";
@@ -75,6 +91,7 @@ import {
 import { createNewTaskLaunchDeps } from "./newTaskLaunchRuntime";
 import { startNewTaskFromSource } from "./newTaskSourceStart";
 import { NewTaskComposer } from "./NewTaskComposer";
+import { NewTaskUsageFallbackNotice } from "./NewTaskUsageFallbackNotice";
 import { NewTaskContextSheet, type NewTaskWorktreeSelection } from "./NewTaskContextSheet";
 import {
   canQueueNewTaskFor,
@@ -294,6 +311,17 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   // A prompt link's notice (`promptLinkModel.ts`), until the user dismisses it.
   const [linkNotice, setLinkNotice] = useState<string | null>(null);
+  // The default's account is out of usage (`resolveNodeNewDraftUsageFallback`): what the task
+  // switched to or is offered, until dismissed. A dismissal holds for that default on that node.
+  const [usageFallback, setUsageFallback] = useState<{
+    readonly key: string;
+    readonly notice: UsageLimitNotice;
+    readonly copy: NewDraftUsageFallbackCopy;
+  } | null>(null);
+  // With usage-limit warnings off only an offer of another provider shows
+  // (`usageLimitNoticePresentation`).
+  const usageLimitWarnings = isUsageLimitWarningsEnabled(usePreferences());
+  const usageFallbackDismissed = useRef<string | null>(null);
   // A chat started for a task: seeded once from the task, then sent as the task's.
   const taskSeed = useTaskChatSeed(
     launch.environmentId,
@@ -383,6 +411,33 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
             candidate.archivedAt === null,
         )
       : null;
+  // The model a task opens on: the node's default, unless its account is out of usage.
+  const seedDefaultModel = useEffectEvent(
+    (effective: EffectiveProjectPreferences | null, config: ServerConfig) => {
+      const initial = initialDraftModelSelection({ effective, fallback: defaults.modelSelection });
+      const fallback = resolveNodeNewDraftUsageFallback({
+        config,
+        selection: initial,
+        // This app keeps no last-used model; favorites still count.
+        sticky: { stickyActiveProvider: null, stickyModelSelectionByProvider: {} },
+        favorites: getPreferencesSnapshot().favorites ?? [],
+        runtimeMode,
+        interactionMode: selectedInteractionMode,
+        nowMs: Date.now(),
+      });
+      setModelSelection(fallback?.action === "switched" ? fallback.to : initial);
+      const key = fallback ? `${environmentId}:${fallback.from.instanceId}` : null;
+      setUsageFallback(
+        fallback && key !== null && usageFallbackDismissed.current !== key
+          ? {
+              key,
+              notice: newThreadUsageFallbackNotice(fallback.action),
+              copy: describeNewDraftUsageFallback(fallback, config.providers),
+            }
+          : null,
+      );
+    },
+  );
   useEffect(() => {
     let current = true;
     setPreferencesReady(false);
@@ -398,10 +453,7 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
       )
       .then((effective) => {
         if (!current) return;
-        if (!modelEdited.current)
-          setModelSelection(
-            initialDraftModelSelection({ effective, fallback: defaults.modelSelection }),
-          );
+        if (!modelEdited.current) seedDefaultModel(effective, serverConfig);
         if (effective) {
           if (
             !locationEdited.current &&
@@ -1083,6 +1135,22 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
                 <Text className="font-ryco-medium text-sm text-foreground">Unlink</Text>
               </Pressable>
             </View>
+          ) : null}
+          {usageFallback &&
+          usageFallback.copy.shownForInstanceId === modelSelection.instanceId &&
+          usageLimitNoticePresentation(usageFallback.notice, usageLimitWarnings) !== "hidden" ? (
+            <NewTaskUsageFallbackNotice
+              copy={usageFallback.copy}
+              onSelect={(selection) => {
+                modelEdited.current = true;
+                setModelSelection(selection);
+                setUsageFallback(null);
+              }}
+              onDismiss={() => {
+                usageFallbackDismissed.current = usageFallback.key;
+                setUsageFallback(null);
+              }}
+            />
           ) : null}
           {linkNotice ? (
             <View className="mb-4 gap-2 rounded-2xl border border-border bg-card px-3.5 py-3">

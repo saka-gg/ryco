@@ -27,7 +27,10 @@ import type {
 } from "@ryco/contracts";
 import type { RelayEffectiveRole } from "@ryco/contracts/relay";
 import { WS_METHODS } from "@ryco/contracts/rpc";
-import { THREAD_FORKED_ACTIVITY_KIND } from "@ryco/contracts/thread-fork";
+import {
+  THREAD_FORK_ORIGIN_MAX_TASKS,
+  THREAD_FORKED_ACTIVITY_KIND,
+} from "@ryco/contracts/thread-fork";
 import {
   CARRIED_THREAD_HISTORY_MAX_BYTES,
   CARRIED_THREAD_HISTORY_MAX_MESSAGES,
@@ -388,14 +391,21 @@ export function carriedForkSource(input: {
   readonly environmentId: EnvironmentId;
   /** The machine it moves to; omitted when unnamed. */
   readonly targetMachineLabel?: string | null | undefined;
+  /** A move to a node that takes them: the source's Tasks the thread belongs to. */
+  readonly tasks?: ReadonlyArray<{ readonly taskId: string; readonly title: string }> | undefined;
 }): CarriedThreadSource {
   const target = input.targetMachineLabel?.trim().slice(0, 120).trim();
+  const tasks = (input.tasks ?? [])
+    .filter((task) => /^[a-zA-Z0-9_-]{1,128}$/.test(task.taskId))
+    .slice(0, THREAD_FORK_ORIGIN_MAX_TASKS)
+    .map((task) => ({ taskId: task.taskId, title: boundedLabel(task.title, 200, "Untitled") }));
   return {
     machineLabel: boundedLabel(input.machineLabel ?? "", 120, "Another machine"),
     threadTitle: boundedLabel(input.threadTitle, 200, "Untitled"),
     threadId: input.threadId,
     environmentId: input.environmentId,
     ...(target ? { targetMachineLabel: target } : {}),
+    ...(tasks.length > 0 ? { tasks } : {}),
   };
 }
 

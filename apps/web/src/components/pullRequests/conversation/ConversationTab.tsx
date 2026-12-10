@@ -1,3 +1,4 @@
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import { useCallback, useRef } from "react";
 
 import { useSettings } from "../../../hooks/useSettings";
@@ -16,6 +17,7 @@ import { DescriptionBlock } from "./DescriptionBlock";
 import { Masthead } from "./Masthead";
 import { PullRequestTimeline, TimelineNotice } from "./PullRequestTimeline";
 import type { TimelineComposerHandle } from "./TimelineComposer";
+import { useTranslation } from "~/i18n";
 
 /**
  * The Conversation tab: masthead, description and the timeline in one
@@ -31,6 +33,7 @@ export function ConversationTab() {
 }
 
 function Conversation() {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { layout, model, nav, readerKey } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -67,7 +70,7 @@ function Conversation() {
       {/* One reading measure (68ch prose plus the timeline gutter); wide readers centre it. */}
       <div className="flex w-full justify-center gap-x-12 px-5 @[40rem]/reader:px-8">
         <article
-          aria-label={`Pull request #${selection.number}`}
+          aria-label={t("conversation.label", { number: String(selection.number) })}
           className="min-w-0 max-w-[calc(68ch+2.125rem)] flex-1 pt-7 pb-24 text-[14px]"
         >
           {hasHeader ? <Masthead ref={mastheadRef} /> : <MastheadSkeleton />}
@@ -77,7 +80,10 @@ function Conversation() {
             </div>
           )}
           <DescriptionArea />
-          <section aria-label="Timeline" className="mt-10 border-t border-border/60 pt-7">
+          <section
+            aria-label={t("conversation.timeline")}
+            className="mt-10 border-t border-border/60 pt-7"
+          >
             <PullRequestTimeline composerRef={composerRef} onQuote={quote} />
           </section>
         </article>
@@ -93,6 +99,7 @@ function Conversation() {
 }
 
 function DescriptionArea() {
+  const t = useTranslation(pullRequestsReviewMessages);
   const selection = usePullRequestSelection();
   const timestampFormat = useSettings((settings) => settings.timestampFormat);
   if (selection.detail.data) {
@@ -108,7 +115,7 @@ function DescriptionArea() {
         <TimelineNotice
           message={
             formatSourceControlPause(selection.detail.error, timestampFormat)?.title ??
-            "Couldn’t load this pull request."
+            t("conversation.loadFailed")
           }
           onRetry={() =>
             invalidateSourceControl({

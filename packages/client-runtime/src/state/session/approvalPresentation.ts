@@ -21,3 +21,14 @@ export function pendingApprovalOffersAcceptForSession(
 ): boolean {
   return approval.acceptForSessionOffered !== false;
 }
+
+/**
+ * Who asked, when it was not the agent: an MCP app in the thread made the call itself. Shown
+ * with the approval so it never reads as the agent's request. Null for the agent's own.
+ */
+export function pendingApprovalOriginLabel(
+  approval: Pick<PendingApproval, "originApp">,
+): string | null {
+  const app = approval.originApp;
+  return app === undefined ? null : `Requested by the app ${app.tool} (${app.server})`;
+}
