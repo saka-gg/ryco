@@ -365,6 +365,41 @@ export function resolveNewDraftUsageFallback(input: {
   return { ...base, kind: "provider", action: "none", to: null };
 }
 
+/**
+ * `resolveNewDraftUsageFallback` with the node's own settings: account switching where the node
+ * supports it, its provider fallback, and Agent Control as the node runs it. Web and the iOS app
+ * open new drafts through this.
+ */
+export function resolveNodeNewDraftUsageFallback(input: {
+  readonly config: Pick<ServerConfig, "environment" | "settings" | "providers">;
+  readonly selection: ModelSelection | null;
+  readonly explicit?: ModelSelection | undefined;
+  readonly sticky: StickyModelSelectionState;
+  readonly favorites: ReadonlyArray<ModelFavorite>;
+  readonly runtimeMode?: RuntimeMode | undefined;
+  readonly interactionMode?: ProviderInteractionMode | undefined;
+  readonly nowMs: number;
+}): NewDraftUsageFallback | null {
+  const { config } = input;
+  return resolveNewDraftUsageFallback({
+    selection: input.selection,
+    explicit: input.explicit,
+    sticky: input.sticky,
+    providers: config.providers,
+    enabled:
+      config.environment.capabilities.usageLimitAccountFallback === true &&
+      config.settings.newThreadsAvoidLimitedAccounts,
+    providerFallback: newDraftProviderFallbackSettings(config),
+    favorites: input.favorites,
+    requirements: {
+      agentControl: config.settings.agentControl.enabled,
+      runtimeMode: input.runtimeMode,
+      interactionMode: input.interactionMode,
+    },
+    nowMs: input.nowMs,
+  });
+}
+
 /** Never infer support from cached values or fall back after a capable node fails. */
 export async function readEffectiveProjectPreferences(input: {
   readonly api: EnvironmentApi;

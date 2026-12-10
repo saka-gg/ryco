@@ -2,9 +2,8 @@ import { pickableProjectGroups } from "@ryco/client-runtime/projectSettings/orga
 import { nodeMutationLeaseIsCurrent } from "@ryco/client-runtime/authorization/nodeMutationLease";
 import { toastManager } from "../components/ui/toastManager";
 import {
-  newDraftProviderFallbackSettings,
   resolveNewDraftModelSelection,
-  resolveNewDraftUsageFallback,
+  resolveNodeNewDraftUsageFallback,
 } from "@ryco/client-runtime/state/settings";
 import { getClientSettingsSnapshot } from "./clientSettingsStore";
 import { readEnvironmentApi } from "../environmentApi";
@@ -233,21 +232,14 @@ function useNewThreadState() {
           const stickyApplied = useComposerDraftStore.getState();
           const composerDraft = stickyApplied.getComposerDraft(input.draftId);
           const draftSession = stickyApplied.draftThreadsByThreadKey[input.draftId];
-          const usageFallback = resolveNewDraftUsageFallback({
+          const usageFallback = resolveNodeNewDraftUsageFallback({
+            config,
             selection: initialModel,
             explicit: input.explicitModelSelection,
             sticky: store,
-            providers: config.providers,
-            enabled:
-              config.environment.capabilities.usageLimitAccountFallback === true &&
-              config.settings.newThreadsAvoidLimitedAccounts,
-            providerFallback: newDraftProviderFallbackSettings(config),
             favorites: getClientSettingsSnapshot().favorites,
-            requirements: {
-              agentControl: config.settings.agentControl.enabled,
-              runtimeMode: composerDraft?.runtimeMode ?? draftSession?.runtimeMode,
-              interactionMode: composerDraft?.interactionMode ?? draftSession?.interactionMode,
-            },
+            runtimeMode: composerDraft?.runtimeMode ?? draftSession?.runtimeMode,
+            interactionMode: composerDraft?.interactionMode ?? draftSession?.interactionMode,
             nowMs: Date.now(),
           });
           useNewThreadUsageFallbackStore

@@ -80,11 +80,58 @@ Two node settings under Settings → Usage limits, both on by default, decide wh
   still offers **Continue on <account>** when one does.
 - **New threads skip accounts out of usage** (`newThreadsAvoidLimitedAccounts`). When the model a
   new draft would open on (the project or node default, or the last-used model) is on an account
-  that is out of usage, the draft opens on the same model on another account of that provider;
-  without one, on the last-used provider, else the first ready provider in order, with usage left.
-  A model you chose explicitly is never replaced. The composer says which account is out of
-  usage, what the thread uses instead and when the account resets, and offers **Use <default>
-  anyway**. Automations and Agent Control threads keep the model they name.
+  that is out of usage, the draft opens on the same model on another account of that provider,
+  else on another account of it with that account's last-used, favorite or default model, when one
+  is ready and has usage left. With the setting off, a provider that has another account never
+  falls back to a different provider either. A model you chose explicitly is never replaced. The
+  composer says which account is out of usage, what the thread uses instead and when the account
+  resets, and offers **Use <default> anyway**.
+
+### Out of usage: other providers
+
+When no other account of the provider can take a new thread (there is none, or every one is
+out of usage, signed out or otherwise unusable), Ryco can use another configured provider.
+**Other providers for new threads** (`newThreadsProviderFallback`, Settings → Usage limits) decides
+how:
+
+- **Offer another provider** (the default). The draft keeps its model. The composer says which
+  account is out of usage and until when, names the provider it could use instead, and offers
+  **Use <provider · model>**. A different provider is a bigger change than a different account, so
+  Ryco asks.
+- **Switch automatically.** The draft opens on the other provider, the composer says so and offers
+  **Use <default> anyway**.
+- **Off.** The draft keeps its model.
+
+The candidate opens on your last-used model for that instance (with its options), else your first
+favorite there, else the provider's default; a remembered model the instance no longer offers is
+passed over. Candidates are tried in the order of **Fallback providers** (`usageFallbackProviders`,
+shown under the setting while it is not off): instances listed there come first, then the
+last-used provider, then the node's order. Turning one off there excludes it. The order names this
+node's provider instances, so it is stored per device and never shared.
+
+A candidate is skipped when it is turned off, its driver is unavailable, its last check failed or
+has not finished, it is signed out, its own account is out of usage, the settings exclude it, or it
+cannot run the thread as configured: with Agent Control on, a provider whose Ryco sessions do not
+receive Agent Control (`providerSessionsReceiveAgentControl`, kept in step with the node's support
+matrix) when the default's did, a model that cannot run in Auto mode when the draft is in Auto, or
+a provider without Plan or Ask mode when the draft uses it. The banner lists every instance it
+skipped and why ("Skipped: Codex (signed out), Grok (out of usage until Fri 09:00)."). When none
+qualifies, it says that no other provider with usage left can take the thread, until when the
+default is limited, and what was skipped. Ryco has no per-provider worktree limit: every provider
+runs in the worktree the node makes.
+
+This applies to new threads only. A running thread is never moved to another provider: a usage
+limit there is handled by the account switch above, the banner's **Continue on <account>**, or a
+resume at the reset. **Automations and Agent Control threads** (`ryco_create_threads`, scheduled
+runs) keep the provider and model they name, whatever the setting says: nobody is there to accept
+an offer, and an unattended run must not change provider on its own. Agents that want headroom read
+`ryco_usage_limits` and choose an instance themselves.
+
+The decision is one function in the shared client runtime (`resolveNewDraftUsageFallback`, with
+`resolveNodeNewDraftUsageFallback` reading the node's settings); its copy is
+`describeNewDraftUsageFallback`. Web and the iOS app use both; the node remains the source of the
+usage and readiness it reads. Nodes advertise the variant with `usageLimitProviderFallback`; on an
+older node new threads never fall back to another provider.
 
 Nodes that predate these settings show them disabled; their threads keep waiting for the reset.
 
