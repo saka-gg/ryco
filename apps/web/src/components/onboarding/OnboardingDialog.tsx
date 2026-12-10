@@ -477,7 +477,7 @@ export function OnboardingDialog({
                 onFocus={preloadSessionImportDialog}
                 onClick={() => openSessionImportDialog({ environmentId })}
               >
-                Import from Codex or Claude Code
+                Import from Codex, Claude Code or Pi
               </Button>
             </div>
           )}

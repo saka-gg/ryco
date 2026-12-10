@@ -2,6 +2,9 @@ import { ProviderRegistry } from "../provider/Services/ProviderRegistry.ts";
 import { createHash } from "node:crypto";
 import { materializeCodexShadowHome } from "../provider/Drivers/CodexHomeLayout.ts";
 import { forkClaudeNative, verifyClaudeNative } from "./claudeNativeFork.ts";
+import { forkPiNative } from "./piNativeFork.ts";
+import { makePiResumeCursor } from "../provider/pi/piSession.ts";
+import { piSessionDirectory } from "../provider/pi/piSessionStore.ts";
 import { stat } from "node:fs/promises";
 import {
   CommandId,
@@ -45,6 +48,7 @@ import {
   type SourceHistory,
 } from "./sourceHistory.ts";
 import { realpath } from "node:fs/promises";
+import path from "node:path";
 
 class ForkMismatch extends Schema.TaggedError<ForkMismatch>()("SessionImportForkMismatch", {
   message: Schema.String,
@@ -72,8 +76,34 @@ interface SavedImport {
   native_file: string | null;
   native_fingerprint: string | null;
 }
+/** The id of the native copy a saved import resumes. */
+function cursorNativeId(source: string, cursor: Record<string, unknown>): unknown {
+  return source === "codex" ? cursor.threadId : source === "pi" ? cursor.sessionId : cursor.resume;
+}
+/**
+ * The resume cursor of an imported copy, in each adapter's own shape. Pi's names, per imported
+ * turn, the entry of its user message, so a rollback can fork the copy at an imported turn too.
+ */
+function importCursor(input: {
+  source: SessionImportSource;
+  key: string;
+  threadId: string;
+  nativeId: string;
+  nativeFile: string | undefined;
+  history: SourceHistory;
+}) {
+  const users = input.history.messages.filter((message) => message.role === "user");
+  if (input.source === "codex") return { threadId: input.nativeId };
+  if (input.source === "pi")
+    return makePiResumeCursor({
+      sessionFile: input.nativeFile!,
+      sessionId: input.nativeId,
+      turns: users.map((message, index) => [`import:${input.key}:turn:${index + 1}`, message.id]),
+    });
+  return { threadId: input.threadId, resume: input.nativeId, turnCount: users.length };
+}
 export interface SessionImportTestOptions {
-  readonly rootForSource?: (source: "codex" | "claudeAgent") => string;
+  readonly rootForSource?: (source: SessionImportSource) => string;
   readonly verifyNative?: (input: {
     source: SessionImportSource;
     candidate: ForkCandidate;
@@ -81,8 +111,9 @@ export interface SessionImportTestOptions {
     root: string;
     sourceId: string;
   }) => Promise<void>;
+  /** Replaces the Codex and Claude forks; Pi's is a plain file copy and always runs. */
   readonly fork?: (input: {
-    source: "codex" | "claudeAgent";
+    source: SessionImportSource;
     sourceId: string;
     cwd: string;
     lastMessageId: string;
@@ -375,6 +406,15 @@ export const makeSessionImport = (options: SessionImportTestOptions = {}) =>
                   );
               }),
           );
+        } else if (saved.source === "pi") {
+          // Pi resumes a session file in the folder its header names; Ryco opens the copy by
+          // path, and Pi's own session list finds it where Pi itself would have written it.
+          if (
+            candidate.history.cwd !== saved.target_cwd ||
+            candidate.history.parentFile !== saved.source_file ||
+            path.dirname(candidate.file) !== piSessionDirectory(layout.pi!, root, saved.target_cwd)
+          )
+            return yield* mismatch("Pi copy has incompatible provenance or target.");
         } else {
           const compatible = yield* io(
             () =>
@@ -406,10 +446,16 @@ export const makeSessionImport = (options: SessionImportTestOptions = {}) =>
       Effect.gen(function* () {
         const { saved, root } = context;
         const cursor = JSON.parse(saved.cursor_json);
-        const nativeId = saved.source === "codex" ? cursor.threadId : cursor.resume;
+        const nativeId = cursorNativeId(saved.source, cursor);
         if (typeof nativeId !== "string" || nativeId === context.history.id)
           return yield* failure("The saved native identity is not an independent copy.");
         let file = saved.native_file;
+        if (saved.source === "pi") {
+          // Pi's cursor names the copy's file; it is the one place the copy may be.
+          if (typeof cursor.sessionFile !== "string" || (file && file !== cursor.sessionFile))
+            return yield* failure("The saved native copy's location is inconsistent.");
+          file = cursor.sessionFile;
+        }
         if (!file) {
           // Upgrade older successful copies and bind newly returned identities
           // using only a bounded catalog in their pinned canonical store.
@@ -575,16 +621,14 @@ export const makeSessionImport = (options: SessionImportTestOptions = {}) =>
               const fresh = yield* recoveryContext(input, "forking", context.source);
               if (fresh.pinned !== context.pinned)
                 return yield* failure("Pinned import changed during recovery.");
-              const cursor =
-                input.source === "codex"
-                  ? { threadId: candidate.history.id }
-                  : {
-                      threadId: context.saved.thread_id,
-                      resume: candidate.history.id,
-                      turnCount: context.command.messages.filter(
-                        (message) => message.role === "user",
-                      ).length,
-                    };
+              const cursor = importCursor({
+                source: input.source,
+                key: input.key,
+                threadId: context.saved.thread_id,
+                nativeId: candidate.history.id,
+                nativeFile: candidate.file,
+                history: context.history,
+              });
               const updated =
                 yield* sql`UPDATE session_imports SET cursor_json = ${JSON.stringify(cursor)}, native_file = ${candidate.file}, native_fingerprint = ${candidate.fingerprint}, phase = 'copied' WHERE source_key = ${input.key} AND phase = 'forking' AND cursor_json = ${context.saved.cursor_json} RETURNING source_key`;
               if (!updated.length)
@@ -635,7 +679,7 @@ export const makeSessionImport = (options: SessionImportTestOptions = {}) =>
           owned.flatMap((row) => {
             try {
               const cursor = JSON.parse(row.cursor_json);
-              return [input.source === "codex" ? cursor.threadId : cursor.resume];
+              return [cursorNativeId(input.source, cursor)];
             } catch {
               return [];
             }
@@ -951,8 +995,6 @@ export const makeSessionImport = (options: SessionImportTestOptions = {}) =>
                       };
                     }),
                   };
-              if (saved && command.type === "thread.history.import")
-                turn = command.messages.filter((message) => message.role === "user").length;
               const commandJson = saved?.command_json ?? JSON.stringify(command);
               if (!saved)
                 yield* sql`INSERT INTO session_imports (source_key, source, thread_id, project_id, command_json, cursor_json, instance_id, phase, target_cwd, provider_fingerprint, source_root, source_file, source_fingerprint) VALUES (${input.key}, ${input.source}, ${threadId}, ${projectId}, ${JSON.stringify(command)}, '{}', ${input.modelSelection.instanceId}, 'prepared', ${cwd}, ${fingerprint}, ${root}, ${source.file}, ${read.fingerprint})`;
@@ -966,7 +1008,24 @@ export const makeSessionImport = (options: SessionImportTestOptions = {}) =>
                     );
                 });
               let nativeId: string;
-              if (options.fork) {
+              let nativeFile: string | undefined;
+              if (input.source === "pi") {
+                // A plain file copy in Pi's format; no Pi process or model turn is involved.
+                yield* markForking();
+                const copy = yield* io(
+                  () =>
+                    forkPiNative({
+                      root,
+                      store: providerLayout.pi!,
+                      sourceFile: source.file,
+                      contents: read.contents,
+                      cwd,
+                    }),
+                  "Pi could not fork this conversation. Its outcome is uncertain; automatic reforking is disabled.",
+                );
+                nativeId = copy.sessionId;
+                nativeFile = copy.file;
+              } else if (options.fork) {
                 yield* markForking();
                 nativeId = yield* io(
                   () =>
@@ -1030,10 +1089,14 @@ export const makeSessionImport = (options: SessionImportTestOptions = {}) =>
                 return yield* failure(
                   "The provider did not create a separate session. Import was stopped.",
                 );
-              const cursor =
-                input.source === "codex"
-                  ? { threadId: nativeId }
-                  : { threadId, resume: nativeId, turnCount: turn };
+              const cursor = importCursor({
+                source: input.source,
+                key: input.key,
+                threadId,
+                nativeId,
+                nativeFile,
+                history,
+              });
               // Persist the returned identity before any further I/O. Failure
               // after this point must retry this exact copy, never fork again.
               yield* sql`UPDATE session_imports SET cursor_json = ${JSON.stringify(cursor)}, phase = 'copied' WHERE source_key = ${input.key} AND phase = 'forking' AND command_json = ${commandJson}`;

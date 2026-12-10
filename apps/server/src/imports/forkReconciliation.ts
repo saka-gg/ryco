@@ -10,6 +10,7 @@ import {
   sourceStamp,
   type SourceHistory,
 } from "./sourceHistory.ts";
+import { piForkEntries } from "./piNativeFork.ts";
 
 export interface ForkCandidate {
   readonly file: string;
@@ -210,8 +211,13 @@ export function makeForkScanner() {
 
 // Compare provider-native context as well as redacted display messages. IDs and
 // parent links are remapped by Claude; message payloads must remain identical.
+// Pi copies every entry verbatim (ids and parents included) under a new header.
 export function nativeContext(source: SessionImportSource, contents: string): string {
   const hash = createHash("sha256");
+  if (source === "pi") {
+    for (const entry of piForkEntries(contents)) hash.update(entry + "\n");
+    return hash.digest("hex");
+  }
   for (const line of contents.split("\n")) {
     if (!line.trim()) continue;
     const row = JSON.parse(line);

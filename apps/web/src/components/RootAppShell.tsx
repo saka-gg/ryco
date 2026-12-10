@@ -305,7 +305,7 @@ const SessionImportDialog = preloadableLazy(() =>
   import("./sessionImport/SessionImportDialog").then((module) => module.SessionImportDialog),
 );
 
-/** "Import from Codex or Claude Code" loads the first time something opens it, then stays mounted. */
+/** "Import from Codex, Claude Code or Pi" loads the first time something opens it, then stays mounted. */
 function SessionImportDialogMount() {
   const open = useSessionImportDialogStore((state) => state.open);
   if (!useMountedOnceWanted(SessionImportDialog, open)) return null;

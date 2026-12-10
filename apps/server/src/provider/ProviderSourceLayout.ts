@@ -1,6 +1,7 @@
 import {
   ClaudeSettings,
   CodexSettings,
+  PiSettings,
   type ProviderInstanceConfig,
   type SessionImportSource,
 } from "@ryco/contracts";
@@ -11,6 +12,12 @@ import {
 } from "./ProviderInstanceEnvironment.ts";
 import { resolveCodexInstanceLayout } from "./Drivers/CodexHomeLayout.ts";
 import { makeClaudeEnvironment, resolveClaudeSourceRoot } from "./Drivers/ClaudeHome.ts";
+import { resolvePiSessionStore } from "./pi/piSessionStore.ts";
+
+export class PiSessionStoreUnavailable extends Schema.TaggedError<PiSessionStoreUnavailable>()(
+  "PiSessionStoreUnavailable",
+  { detail: Schema.String },
+) {}
 
 // Runtime and archive discovery must resolve the same configured store. In
 // particular a Codex auth overlay owns credentials, never a second history.
@@ -28,6 +35,27 @@ export const resolveProviderSourceLayout = Effect.fn("resolveProviderSourceLayou
       root: codex.sharedHomePath,
       environment,
       codex,
+      pi: undefined,
+      binaryPath: config.binaryPath,
+      enabled: instance?.enabled ?? config.enabled,
+    };
+  }
+  if (source === "pi") {
+    const config = yield* Schema.decodeUnknownEffect(PiSettings)(instance?.config ?? {});
+    // The environment the Pi driver starts `pi` with.
+    const environment = mergeProviderInstanceEnvironment(instance?.environment);
+    const pi = yield* Effect.tryPromise({
+      try: () => resolvePiSessionStore(environment),
+      catch: (cause) =>
+        new PiSessionStoreUnavailable({
+          detail: cause instanceof Error ? cause.message : "Pi settings are unreadable.",
+        }),
+    });
+    return {
+      root: pi.root,
+      environment,
+      codex: undefined,
+      pi,
       binaryPath: config.binaryPath,
       enabled: instance?.enabled ?? config.enabled,
     };
@@ -40,6 +68,7 @@ export const resolveProviderSourceLayout = Effect.fn("resolveProviderSourceLayou
     root: yield* resolveClaudeSourceRoot(config, environment),
     environment: yield* makeClaudeEnvironment(config, environment),
     codex: undefined,
+    pi: undefined,
     binaryPath: config.binaryPath,
     enabled: instance?.enabled ?? config.enabled,
   };

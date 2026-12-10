@@ -121,11 +121,21 @@ async function chooseOption(label: string, option: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   harness.allowed = true;
-  harness.sources.mockImplementation(async ({ source }: { source: string }) => [
-    source === "codex"
-      ? { key: CODEX_STORE, label: "Default store", isDefault: true, instanceIds: ["codex"] }
-      : { key: CLAUDE_STORE, label: "Default store", isDefault: true, instanceIds: ["claude"] },
-  ]);
+  // This node has no Pi history: Pi lists no store, so it adds no row.
+  harness.sources.mockImplementation(async ({ source }: { source: string }) =>
+    source === "pi"
+      ? []
+      : [
+          source === "codex"
+            ? { key: CODEX_STORE, label: "Default store", isDefault: true, instanceIds: ["codex"] }
+            : {
+                key: CLAUDE_STORE,
+                label: "Default store",
+                isDefault: true,
+                instanceIds: ["claude"],
+              },
+        ],
+  );
   harness.discover.mockImplementation(async (input: SessionImportDiscoverInput) =>
     input.source === "codex"
       ? input.offset === 0

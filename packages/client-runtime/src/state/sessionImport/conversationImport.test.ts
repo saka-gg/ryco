@@ -11,6 +11,7 @@ import {
   createConversationImportController,
   SESSION_IMPORT_NO_MODEL,
   SESSION_IMPORT_NO_PROVIDER,
+  SESSION_IMPORT_SOURCES,
   SESSION_IMPORT_STATUS_ALREADY_IMPORTED,
   SESSION_IMPORT_STATUS_QUARANTINED,
   sessionImportConversationCount,
@@ -77,7 +78,11 @@ function fixture(items: SessionImportCandidate[] = [candidate("a"), candidate("b
         key: key("c"),
         label: "Default store",
         isDefault: true,
-        instanceIds: [ProviderInstanceId.make(source === "codex" ? "codex" : "claude")],
+        instanceIds: [
+          ProviderInstanceId.make(
+            source === "codex" ? "codex" : source === "pi" ? "pi-instance" : "claude",
+          ),
+        ],
       },
       {
         key: key("d"),
@@ -111,6 +116,7 @@ function fixture(items: SessionImportCandidate[] = [candidate("a"), candidate("b
       provider("codex"),
       provider("other", { models: [model("other-model")] }),
       provider("claude", { driver: ProviderDriverKind.make("claudeAgent") }),
+      provider("pi-instance", { driver: ProviderDriverKind.make("pi") }),
     ],
   };
   const view = () => buildConversationImportView(controller.getSnapshot(), input);
@@ -305,6 +311,24 @@ describe("conversation import", () => {
     expect(f.controller.getSnapshot()).toMatchObject({ storeKey: "", instanceId: "", items: [] });
     await flush();
     expect(f.view().provider?.instanceId).toBe("claude");
+  });
+
+  it("offers Pi as a source and continues its conversations with a Pi instance", async () => {
+    expect(SESSION_IMPORT_SOURCES.map((entry) => entry.value)).toEqual([
+      "codex",
+      "claudeAgent",
+      "pi",
+    ]);
+    expect(SESSION_IMPORT_SOURCES.find((entry) => entry.value === "pi")?.label).toBe("Pi");
+    const f = fixture([candidate("a", { source: "pi" })]);
+    f.controller.setInput(f.input);
+    await flush();
+    f.controller.setSource("pi");
+    await flush();
+    expect(f.calls.sources).toHaveBeenLastCalledWith({ source: "pi" });
+    expect(f.view().provider?.instanceId).toBe("pi-instance");
+    await f.controller.find();
+    expect(f.view().items.map((entry) => entry.item.source)).toEqual(["pi"]);
   });
 
   it("drops a late search after the store changed", async () => {

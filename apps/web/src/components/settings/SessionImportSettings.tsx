@@ -18,12 +18,12 @@ export function SessionImportSettings() {
   return (
     <SettingsSection
       title="Import conversations"
-      description={`Bring Codex or Claude Code history from ${target.nodeLabel} into Ryco. New turns continue in separate native session copies.`}
+      description={`Bring Codex, Claude Code or Pi history from ${target.nodeLabel} into Ryco. New turns continue in separate native session copies.`}
       owner="node"
     >
       <SettingsRow
         title="Whole projects"
-        description="Find every Codex and Claude Code project on this node, grouped by folder, and create the Ryco projects they need."
+        description="Find every Codex, Claude Code and Pi project on this node, grouped by folder, and create the Ryco projects they need."
         control={
           <Button
             size="sm"

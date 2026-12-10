@@ -1250,7 +1250,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
             id: EventId.make(`import:${command.threadId}`),
             kind: "history.imported",
             tone: "info",
-            summary: `Imported ${command.source === "codex" ? "Codex" : "Claude"} history. New turns continue in a separate native session.`,
+            summary: `Imported ${command.source === "codex" ? "Codex" : command.source === "pi" ? "Pi" : "Claude"} history. New turns continue in a separate native session.`,
             payload: {},
             turnId: null,
             createdAt: command.createdAt,

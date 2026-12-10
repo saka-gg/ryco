@@ -3652,7 +3652,7 @@ const InternalOrchestrationCommand = Schema.Union([
   Schema.Struct({
     ...ThreadCreateCommand.fields,
     type: Schema.Literal("thread.history.import"),
-    source: Schema.Literals(["codex", "claudeAgent"]),
+    source: Schema.Literals(["codex", "claudeAgent", "pi"]),
     archived: Schema.Boolean,
     messages: Schema.Array(OrchestrationMessage).check(Schema.isMaxLength(2000)),
   }),

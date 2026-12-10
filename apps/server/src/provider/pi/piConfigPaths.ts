@@ -22,23 +22,26 @@ function expandHome(value: string, environment: NodeJS.ProcessEnv): string {
   return value;
 }
 
-/** Pi's agent directory (`mcp.json`, `settings.json`, `sessions/`) for this environment. */
-export function piAgentDir(environment: NodeJS.ProcessEnv): string {
+/**
+ * Pi's agent directory (`mcp.json`, `settings.json`, `sessions/`) for this environment. Pi resolves a
+ * relative `PI_CODING_AGENT_DIR` against the folder it runs in, so it is resolved against `cwd`;
+ * without one it names no single directory and this returns `undefined`.
+ */
+export function piAgentDir(environment: NodeJS.ProcessEnv, cwd?: string): string | undefined {
   const configured = environment[PI_AGENT_DIR_ENV]?.trim();
-  return NodePath.resolve(
-    configured && configured.length > 0
-      ? expandHome(configured, environment)
-      : NodePath.join(homeDirectory(environment), ".pi", "agent"),
-  );
+  if (!configured) return NodePath.resolve(homeDirectory(environment), ".pi", "agent");
+  const expanded = expandHome(configured, environment);
+  if (NodePath.isAbsolute(expanded)) return NodePath.resolve(expanded);
+  return cwd === undefined ? undefined : NodePath.resolve(cwd, expanded);
 }
 
-/** The `mcp.json` files Pi reads MCP servers from: the user's, then the project's. */
+/** The `mcp.json` files Pi reads MCP servers from, for a session in `cwd`: the user's, then the project's. */
 export function piMcpConfigFiles(
   environment: NodeJS.ProcessEnv,
   cwd: string,
 ): ReadonlyArray<string> {
   return [
-    NodePath.join(piAgentDir(environment), "mcp.json"),
+    NodePath.join(piAgentDir(environment, cwd)!, "mcp.json"),
     NodePath.join(cwd, ".pi", "mcp.json"),
   ];
 }

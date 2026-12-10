@@ -3,7 +3,7 @@ import { ProjectId, ThreadId } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import { ModelSelection } from "./orchestration.ts";
 
-export const SessionImportSource = Schema.Literals(["codex", "claudeAgent"]);
+export const SessionImportSource = Schema.Literals(["codex", "claudeAgent", "pi"]);
 export type SessionImportSource = typeof SessionImportSource.Type;
 const ImportKey = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 export const SessionImportSourcesInput = Schema.Struct({ source: SessionImportSource });

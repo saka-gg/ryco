@@ -18,7 +18,7 @@ it("opens the import dialog, and once dismissed stays hidden on this device", as
 
   await page.getByRole("button", { name: "Dismiss import suggestion" }).click();
   await expect
-    .element(page.getByRole("region", { name: "Import from Codex or Claude Code" }))
+    .element(page.getByRole("region", { name: "Import from Codex, Claude Code or Pi" }))
     .not.toBeInTheDocument();
   await first.unmount();
 

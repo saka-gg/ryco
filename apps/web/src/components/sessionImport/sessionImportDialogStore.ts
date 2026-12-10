@@ -1,4 +1,4 @@
-// Opens the app's one "Import from Codex or Claude Code" dialog from any
+// Opens the app's one "Import from Codex, Claude Code or Pi" dialog from any
 // entry point (command palette, empty sidebar banner, first-run setup,
 // Settings). The dialog (`SessionImportDialog.tsx`) loads lazily on first
 // open; entry points import only this module.
