@@ -89,6 +89,24 @@ const commitFile = (cwd: string, name: string, contents: string, message = `edit
   return git(cwd, "rev-parse", "HEAD");
 };
 
+/**
+ * Commits `name` the way git-lfs stores it (a pointer in the index, the contents in the working
+ * tree) without git-lfs, and with no stat data in the index, so git has to compare contents.
+ */
+const commitLfsFile = (cwd: string, name: string, contents: Uint8Array) => {
+  const sha256 = createHash("sha256").update(contents).digest("hex");
+  const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${sha256}\nsize ${contents.length}\n`;
+  const oid = execFileSync("git", ["hash-object", "-w", "--stdin"], {
+    cwd,
+    env: GIT_ENV,
+    input: pointer,
+    encoding: "utf8",
+  }).trim();
+  git(cwd, "update-index", "--add", "--cacheinfo", `100644,${oid},${name}`);
+  git(cwd, "commit", "-q", "-m", `add ${name}`);
+  write(path.join(cwd, name), contents);
+};
+
 /** A bare origin and a clone of it with one pushed commit on main. */
 const makeRemoteAndClone = (root: string, name = "source") => {
   const bare = path.join(root, `${name}-origin.git`);
@@ -1093,6 +1111,37 @@ describe("ProjectExportLive", () => {
         ).toString("utf8");
         expect(staged).toContain("kept.txt");
         expect(staged).not.toContain("model.bin");
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("does not call a checked-out LFS file changed when only git has to re-read it", () => {
+    const harness = makeHarness();
+    return withFixtureRoot((root) =>
+      Effect.gen(function* () {
+        const { source } = makeRemoteAndClone(root);
+        commitFile(source, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n");
+        // The index holds the pointer and no stat data: a git without the LFS filter compares
+        // the pointer with the file's contents and lists the file as modified.
+        commitLfsFile(source, "weights.bin", Buffer.alloc(64, 3));
+        git(source, "push", "-q", "origin", "main");
+        const project = harness.addProject(source);
+        const exporter = yield* ProjectExport;
+
+        const untouched = yield* exporter.inspect({ projectId: project.id });
+        expect(untouched.lfsChanges).toBeUndefined();
+        expect(untouched.workingTree.trackedChangeCount).toBe(0);
+
+        // Same size, other bytes: a real change.
+        write(path.join(source, "weights.bin"), Buffer.alloc(64, 4));
+        const changed = yield* exporter.inspect({ projectId: project.id });
+        expect(changed.lfsChanges).toEqual({
+          uncommittedPaths: ["weights.bin"],
+          uncommittedCount: 1,
+          unpushedPaths: [],
+          unpushedCount: 0,
+        });
+        expect(changed.workingTree.trackedChangeCount).toBe(1);
       }),
     ).pipe(Effect.provide(harness.layer));
   });

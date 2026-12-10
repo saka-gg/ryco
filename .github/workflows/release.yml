@@ -369,6 +369,43 @@ jobs:
       - name: Align package versions to release version
         run: node scripts/update-release-package-versions.ts "${{ needs.resolve.outputs.version }}"
 
+      # The speech helper compiles against the macOS 26 SDK
+      # (apps/desktop/scripts/build-native-speech-helper.mjs), and the runner image's default
+      # Xcode can be older. Keeps the default when it is new enough; otherwise selects the
+      # newest released Xcode on the image that has that SDK.
+      - name: Select an Xcode with the macOS 26 SDK
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          set -euo pipefail
+          required=26
+          sdk_major() {
+            local version
+            version="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
+            echo "${version%%.*}"
+          }
+          current="$(sdk_major)"
+          if [[ "$current" =~ ^[0-9]+$ ]] && (( current >= required )); then
+            echo "The default Xcode has the macOS $current SDK."
+            exit 0
+          fi
+          selected=""
+          while IFS= read -r app; do
+            [[ -d "$app/Contents/Developer" ]] || continue
+            major="$(DEVELOPER_DIR="$app/Contents/Developer" sdk_major)"
+            if [[ "$major" =~ ^[0-9]+$ ]] && (( major >= required )); then
+              selected="$app"
+            fi
+          done < <(find /Applications -maxdepth 1 -name 'Xcode_*.app' \
+            ! -iname '*beta*' ! -iname '*candidate*' | sort -V)
+          if [[ -z "$selected" ]]; then
+            echo "::error::No released Xcode with the macOS $required SDK on this runner (default SDK: ${current:-unknown})."
+            ls -d /Applications/Xcode* >&2 || true
+            exit 1
+          fi
+          echo "Using $selected (default SDK: ${current:-unknown})."
+          echo "DEVELOPER_DIR=$selected/Contents/Developer" >> "$GITHUB_ENV"
+
       - name: Install Spectre-mitigated MSVC libs
         if: matrix.platform == 'win'
         shell: pwsh
