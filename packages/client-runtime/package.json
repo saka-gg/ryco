@@ -697,6 +697,10 @@
       "types": "./src/i18n/catalogs/en/mobileSettings.ts",
       "import": "./src/i18n/catalogs/en/mobileSettings.ts"
     },
+    "./i18n/messages/projectSettingsDialog": {
+      "types": "./src/i18n/catalogs/en/projectSettingsDialog.ts",
+      "import": "./src/i18n/catalogs/en/projectSettingsDialog.ts"
+    },
     "./i18n/messages/pullRequests": {
       "types": "./src/i18n/catalogs/en/pullRequests.ts",
       "import": "./src/i18n/catalogs/en/pullRequests.ts"
