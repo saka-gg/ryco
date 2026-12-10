@@ -26,8 +26,19 @@ const ROOT_DIRECTORY = "attachment-files";
 const MAX_ENTRIES = 160;
 const MAX_BYTES = 160 * 1024 * 1024;
 
-/** Images up to this size load as their row mounts; larger files wait for a tap. */
+/**
+ * Files up to this size load as their row mounts; larger ones wait for a tap. For an image the
+ * limit is on what the machine sends (its preview, usually far smaller than the original).
+ */
 export const ATTACHMENT_FILE_AUTO_LOAD_MAX_BYTES = 12 * 1024 * 1024;
+
+/** What the machine would send for a read with `maxBytes` is larger: it waits for a tap. */
+export class AttachmentTooLargeError extends Error {
+  constructor() {
+    super("Attachment too large to load without being asked.");
+    this.name = "AttachmentTooLargeError";
+  }
+}
 
 export interface AttachmentFileReference {
   readonly environmentId: EnvironmentId;
@@ -196,10 +207,77 @@ function writeAttachmentFile(reference: AttachmentFileReference, bytes: Uint8Arr
 interface InflightRead {
   readonly controller: AbortController;
   readonly promise: Promise<string>;
+  /** Starts the read now if it still waits for its turn (a reader asked for it). */
+  readonly startNow: () => void;
   holders: number;
 }
 
 const inflight = new Map<string, InflightRead>();
+
+/**
+ * Reads a row starts by itself (thread images, gallery thumbnails) run at most this many at a
+ * time, first asked first served; each still reads its chunks four at a time. Without a limit a
+ * thread of images read them all at once and the first on screen shared the connection with
+ * every other. A read the reader asked for (a tap, the gallery, the share sheet) never waits.
+ */
+export const ATTACHMENT_ROW_READS_AT_ONCE = 3;
+let rowReadsRunning = 0;
+const rowReadsWaiting: Array<() => void> = [];
+
+function startNextRowRead() {
+  while (rowReadsRunning < ATTACHMENT_ROW_READS_AT_ONCE && rowReadsWaiting.length > 0) {
+    rowReadsWaiting.shift()?.();
+  }
+}
+
+/**
+ * Runs `read` once a row read slot is free; at once (synchronously) when `waits` is false or a
+ * slot is free now. `startNow` lets a waiting read go ahead of the queue. A read aborted while it
+ * waits never starts.
+ */
+function readInTurn<T>(input: {
+  readonly waits: boolean;
+  readonly signal: AbortSignal;
+  readonly read: () => Promise<T>;
+}): { readonly promise: Promise<T>; readonly startNow: () => void } {
+  const run = (counted: boolean): Promise<T> => {
+    if (!counted) return input.read();
+    rowReadsRunning += 1;
+    return input.read().finally(() => {
+      rowReadsRunning -= 1;
+      startNextRowRead();
+    });
+  };
+  const startNow = () => undefined;
+  if (!input.waits) return { promise: run(false), startNow };
+  if (rowReadsRunning < ATTACHMENT_ROW_READS_AT_ONCE) return { promise: run(true), startNow };
+  let begin: (counted: boolean) => void = () => undefined;
+  const promise = new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const takeSlot = () => begin(true);
+    const leaveQueue = () => {
+      const index = rowReadsWaiting.indexOf(takeSlot);
+      if (index >= 0) rowReadsWaiting.splice(index, 1);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      leaveQueue();
+      reject(new Error("Attachment load cancelled."));
+    };
+    begin = (counted) => {
+      if (settled) return;
+      settled = true;
+      input.signal.removeEventListener("abort", onAbort);
+      leaveQueue();
+      run(counted).then(resolve, reject);
+    };
+    if (input.signal.aborted) return onAbort();
+    input.signal.addEventListener("abort", onAbort, { once: true });
+    rowReadsWaiting.push(takeSlot);
+  });
+  return { promise, startNow: () => begin(false) };
+}
 
 export interface AttachmentFileLease {
   readonly promise: Promise<string>;
@@ -216,6 +294,17 @@ export function acquireAttachmentFile(request: {
   readonly reference: AttachmentFileReference;
   /** The environment's authorized transport right now; undefined while disconnected. */
   readonly currentTransport: () => AttachmentReadTransport | undefined;
+  /**
+   * For a preview read: fail with `AttachmentTooLargeError` instead of reading more than this
+   * (a machine without previews sends the original). Callers joining a read in flight share
+   * the first caller's limit.
+   */
+  readonly maxBytes?: number | undefined;
+  /**
+   * A read a row starts by itself: it waits for one of `ATTACHMENT_ROW_READS_AT_ONCE` slots.
+   * A caller without it (the reader asked) starts the read at once, also one already waiting.
+   */
+  readonly rowRead?: boolean | undefined;
 }): AttachmentFileLease {
   const { reference } = request;
   const key = attachmentFileKey(reference);
@@ -224,6 +313,7 @@ export function acquireAttachmentFile(request: {
   const kept = readStoredAttachmentFile(key);
   if (kept !== undefined) return { promise: Promise.resolve(kept), release: () => undefined };
   let read = inflight.get(key);
+  if (read !== undefined && request.rowRead !== true) read.startNow();
   if (read === undefined) {
     const controller = new AbortController();
     const source = {
@@ -236,17 +326,28 @@ export function acquireAttachmentFile(request: {
       signal: controller.signal,
       currentTransport: request.currentTransport,
     };
-    const bytesRead: Promise<{ readonly bytes: Uint8Array; readonly original: boolean }> =
+    const readBytes = (): Promise<{ readonly bytes: Uint8Array; readonly original: boolean }> =>
       reference.preview === undefined
         ? readAttachmentBytesFromTransport(source).then((bytes) => ({ bytes, original: true }))
-        : readAttachmentPreviewFromTransport({ ...source, size: reference.preview }).then(
-            (preview) => {
-              // Without `maxBytes` a preview read always answers.
-              if (preview === null) throw new Error("Attachment preview unavailable.");
-              return { bytes: preview.bytes, original: !preview.preview };
-            },
-          );
-    const promise = bytesRead.then(({ bytes, original }) => {
+        : readAttachmentPreviewFromTransport({
+            ...source,
+            size: reference.preview,
+            ...(request.maxBytes === undefined ? {} : { maxBytes: request.maxBytes }),
+          }).then((preview) => {
+            // Without `maxBytes` a preview read always answers; with it, null is too large.
+            if (preview === null) {
+              throw request.maxBytes === undefined
+                ? new Error("Attachment preview unavailable.")
+                : new AttachmentTooLargeError();
+            }
+            return { bytes: preview.bytes, original: !preview.preview };
+          });
+    const turn = readInTurn({
+      waits: request.rowRead === true,
+      signal: controller.signal,
+      read: readBytes,
+    });
+    const promise = turn.promise.then(({ bytes, original }) => {
       if (controller.signal.aborted) throw new Error("Attachment load cancelled.");
       // The machine sent the original for a preview: keep it as the original.
       const storedKey = original ? originalKey : key;
@@ -258,7 +359,7 @@ export function acquireAttachmentFile(request: {
       evictOverBudget();
       return entry.uri;
     });
-    const started: InflightRead = { controller, promise, holders: 0 };
+    const started: InflightRead = { controller, promise, startNow: turn.startNow, holders: 0 };
     const settle = () => {
       if (inflight.get(key) === started) inflight.delete(key);
     };
@@ -301,6 +402,8 @@ export function purgeAttachmentFiles(environmentId: EnvironmentId): void {
 
 /** For tests: forget every kept file and read. */
 export function resetAttachmentFilesForTests(): void {
+  rowReadsRunning = 0;
+  rowReadsWaiting.length = 0;
   stored.clear();
   holds.clear();
   originalOfPreview.clear();

@@ -12,7 +12,6 @@ import {
   OrchestrationGetTaskOutputError,
   OrchestrationGetTurnDiffError,
   OrchestrationGetWorkflowScriptError,
-  OrchestrationReplayEventsError,
   OrchestrationStopBackgroundTaskError,
   OrchestrationMessageBackgroundTaskError,
   ORCHESTRATION_WS_METHODS,
@@ -60,11 +59,7 @@ import {
 import { TASK_MESSAGE_PENDING_LIMIT_METHOD } from "../provider/Errors.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
 import { rpcAccessFor } from "./RpcAccessPolicy.ts";
-import {
-  ORCHESTRATION_LEGACY_REPLAY_MAX_EVENTS,
-  ORCHESTRATION_REPLAY_PAGE_MAX_LIMIT,
-  ORCHESTRATION_SHELL_SNAPSHOT_PAGE_MAX_BYTES,
-} from "./context/constants.ts";
+import { ORCHESTRATION_SHELL_SNAPSHOT_PAGE_MAX_BYTES } from "./context/constants.ts";
 import { observeArrays } from "./streamBatching.ts";
 import { loadSharedThreadWindow } from "./context/sharedThreadWindowLoads.ts";
 
@@ -245,30 +240,12 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
     terminalManager,
     checkpointDiffQuery,
     orchestrationEngine,
-    enrichOrchestrationEvents,
     makeReplayableShellStream,
     makeReplayableThreadStream,
-    readLogReplayFloor,
     recordThreadSnapshotDurationMs,
     reconcileAllWorktrees,
     connectionVisibility,
   } = ctx;
-
-  // The legacy replay RPCs read from any cursor: one below the retention floor would get a
-  // replay with a gap (`EventLogRetention`), so it fails instead. Checked after the read, as the
-  // subscriptions do, so a pass that ran meanwhile is caught too.
-  const refuseBelowLogFloor = (fromSequenceExclusive: number) =>
-    readLogReplayFloor.pipe(
-      Effect.flatMap((floor) =>
-        fromSequenceExclusive < floor
-          ? Effect.fail(
-              new Error(
-                `events after sequence ${fromSequenceExclusive} were removed; load a snapshot`,
-              ),
-            )
-          : Effect.void,
-      ),
-    );
 
   // This connection's thread subscriptions, so a view that attaches to a
   // subscription a prewarm opened can turn its history recovery on (and off
@@ -824,66 +801,6 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
       observeRpcEffect(
         ORCHESTRATION_WS_METHODS.setThreadHistoryRecovery,
         historyRecoveryRegistry.setMode(input.threadId, input.mode).pipe(Effect.as({})),
-        { "rpc.aggregate": "orchestration" },
-      ),
-    [ORCHESTRATION_WS_METHODS.replayEvents]: (input) =>
-      observeRpcEffect(
-        ORCHESTRATION_WS_METHODS.replayEvents,
-        Stream.runCollect(
-          orchestrationEngine.readEvents(
-            clamp(input.fromSequenceExclusive, {
-              maximum: Number.MAX_SAFE_INTEGER,
-              minimum: 0,
-            }),
-            ORCHESTRATION_LEGACY_REPLAY_MAX_EVENTS,
-          ),
-        ).pipe(
-          Effect.map((events) => Array.from(events)),
-          Effect.tap(() => refuseBelowLogFloor(input.fromSequenceExclusive)),
-          Effect.flatMap(enrichOrchestrationEvents),
-          Effect.mapError(
-            (cause) =>
-              new OrchestrationReplayEventsError({
-                message: "Failed to replay orchestration events",
-                cause,
-              }),
-          ),
-        ),
-        { "rpc.aggregate": "orchestration" },
-      ),
-    [ORCHESTRATION_WS_METHODS.replayEventsPage]: (input) =>
-      observeRpcEffect(
-        ORCHESTRATION_WS_METHODS.replayEventsPage,
-        orchestrationEngine
-          .readEventsPage(
-            clamp(input.fromSequenceExclusive, {
-              maximum: Number.MAX_SAFE_INTEGER,
-              minimum: 0,
-            }),
-            clamp(input.limit, {
-              maximum: ORCHESTRATION_REPLAY_PAGE_MAX_LIMIT,
-              minimum: 1,
-            }),
-          )
-          .pipe(
-            Effect.tap(() => refuseBelowLogFloor(input.fromSequenceExclusive)),
-            Effect.flatMap((page) =>
-              enrichOrchestrationEvents(page.events).pipe(
-                Effect.map((events) => ({
-                  events,
-                  nextSequence: page.nextSequence,
-                  hasMore: page.hasMore,
-                })),
-              ),
-            ),
-            Effect.mapError(
-              (cause) =>
-                new OrchestrationReplayEventsError({
-                  message: "Failed to replay orchestration events page",
-                  cause,
-                }),
-            ),
-          ),
         { "rpc.aggregate": "orchestration" },
       ),
     [ORCHESTRATION_WS_METHODS.subscribeShell]: (input) =>

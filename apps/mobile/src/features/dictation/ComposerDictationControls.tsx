@@ -13,7 +13,11 @@ import Animated, {
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { DICTATION_LEVEL_SAMPLES, formatDictationElapsed } from "./dictationModel";
+import {
+  DICTATION_LEVEL_SAMPLES,
+  dictationElapsedTickDelayMs,
+  formatDictationElapsed,
+} from "./dictationModel";
 import type { ComposerDictation } from "./useComposerDictation";
 
 // The composer's dictation UI (attribution in NOTICE.md): the
@@ -94,17 +98,27 @@ function DictationRoundButton(props: {
 }
 
 /**
- * Seconds since `startedAt`, ticking in this component only, so the composer
- * around the bar does not re-render with the timer.
+ * Whole seconds since `startedAt`, ticking in this component only, so the composer around the
+ * bar does not re-render with the timer. It wakes on each second boundary of the recording, the
+ * only moments the shown "m:ss" changes (a 250 ms timer re-rendered the bar 4 times a second).
  */
 function useElapsedSeconds(startedAt: number | null): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [elapsed, setElapsed] = useState<{ readonly startedAt: number; readonly seconds: number }>({
+    startedAt: Number.NaN,
+    seconds: 0,
+  });
   useEffect(() => {
     if (startedAt === null) return;
-    const timer = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = () => {
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      setElapsed({ startedAt, seconds: Math.floor(elapsedMs / 1000) });
+      timer = setTimeout(tick, dictationElapsedTickDelayMs(elapsedMs));
+    };
+    tick();
+    return () => clearTimeout(timer);
   }, [startedAt]);
-  return startedAt === null ? 0 : Math.max(0, (now - startedAt) / 1000);
+  return startedAt !== null && elapsed.startedAt === startedAt ? elapsed.seconds : 0;
 }
 
 /** Cancel · level meter and elapsed time · confirm, in place of the composer's toolbar row. */

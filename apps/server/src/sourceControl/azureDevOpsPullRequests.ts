@@ -7,6 +7,7 @@ import {
   type SourceControlLabel,
 } from "@ryco/contracts";
 import { decodeJsonResult, formatSchemaError } from "@ryco/shared/schemaJson";
+import { trimOrNull } from "@ryco/shared/model";
 
 /**
  * Azure DevOps `GitPullRequest` as `az repos pr show` / `az repos pr list`
@@ -138,11 +139,6 @@ export interface NormalizedAzureDevOpsPullRequestRecord {
   readonly isCrossRepository?: boolean;
 }
 
-function trimOptionalString(value: string | null | undefined): string | null {
-  const trimmed = value?.trim() ?? "";
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 export function normalizeAzureDevOpsRefName(refName: string): string {
   return refName.trim().replace(/^refs\/heads\//, "");
 }
@@ -163,9 +159,9 @@ export function azureDevOpsIdentityLogin(
   identity: AzureDevOpsIdentityRef | null | undefined,
 ): string | null {
   return (
-    trimOptionalString(identity?.uniqueName) ??
-    trimOptionalString(identity?.displayName) ??
-    trimOptionalString(identity?.id)
+    trimOrNull(identity?.uniqueName) ??
+    trimOrNull(identity?.displayName) ??
+    trimOrNull(identity?.id)
   );
 }
 
@@ -199,24 +195,24 @@ export function azureDevOpsReviewDecisionFromVotes(
 }
 
 export function azureDevOpsPullRequestWebUrl(raw: AzureDevOpsPullRequest): string {
-  const web = trimOptionalString(raw._links?.web?.href);
+  const web = trimOrNull(raw._links?.web?.href);
   if (web) return web;
   // The repository's web URL, else its HTTPS clone URL (same path, minus credentials).
   const repositoryWebUrl =
-    trimOptionalString(raw.repository?.webUrl) ??
-    trimOptionalString(raw.repository?.remoteUrl)?.replace(/^(https?:\/\/)[^@/]+@/u, "$1") ??
+    trimOrNull(raw.repository?.webUrl) ??
+    trimOrNull(raw.repository?.remoteUrl)?.replace(/^(https?:\/\/)[^@/]+@/u, "$1") ??
     null;
   if (repositoryWebUrl && /^https?:\/\//u.test(repositoryWebUrl)) {
     return `${repositoryWebUrl.replace(/\/+$/u, "")}/pullrequest/${raw.pullRequestId}`;
   }
-  return trimOptionalString(raw.url) ?? "";
+  return trimOrNull(raw.url) ?? "";
 }
 
 export function normalizeAzureDevOpsPullRequestRecord(
   raw: AzureDevOpsPullRequest,
 ): NormalizedAzureDevOpsPullRequestRecord {
   const author = azureDevOpsIdentityLogin(raw.createdBy);
-  const headSha = trimOptionalString(raw.lastMergeSourceCommit?.commitId);
+  const headSha = trimOrNull(raw.lastMergeSourceCommit?.commitId);
   const createdAt = raw.creationDate ? Option.getOrUndefined(raw.creationDate) : undefined;
   const closedAt = raw.closedDate ? Option.getOrUndefined(raw.closedDate) : undefined;
   const labels = (raw.labels ?? [])

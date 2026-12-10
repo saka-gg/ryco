@@ -1,7 +1,7 @@
 {
   "apps/desktop": 137,
   "apps/mobile": 499,
-  "apps/server": 1199,
+  "apps/server": 1198,
   "apps/web": 709,
   "packages/client-runtime": 544,
   "packages/contracts": 20,

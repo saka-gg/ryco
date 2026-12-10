@@ -314,9 +314,6 @@ import {
   OrchestrationGetMessageTextError,
   OrchestrationGetTurnDiffError,
   OrchestrationGetTurnDiffInput,
-  OrchestrationReplayEventsError,
-  OrchestrationReplayEventsInput,
-  OrchestrationReplayEventsPageInput,
   OrchestrationRpcSchemas,
 } from "./orchestration.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
@@ -516,7 +513,6 @@ export const WS_METHODS = {
   // Project registry methods
   projectsList: "projects.list",
   projectsAdd: "projects.add",
-  projectsRemove: "projects.remove",
   projectsListEntries: "projects.listEntries",
   projectsSearchEntries: "projects.searchEntries",
   projectsSearchContent: "projects.searchContent",
@@ -2551,21 +2547,6 @@ export const WsOrchestrationSetThreadHistoryRecoveryRpc = Rpc.make(
   },
 );
 
-export const WsOrchestrationReplayEventsRpc = Rpc.make(ORCHESTRATION_WS_METHODS.replayEvents, {
-  payload: OrchestrationReplayEventsInput,
-  success: OrchestrationRpcSchemas.replayEvents.output,
-  error: OrchestrationReplayEventsError,
-});
-
-export const WsOrchestrationReplayEventsPageRpc = Rpc.make(
-  ORCHESTRATION_WS_METHODS.replayEventsPage,
-  {
-    payload: OrchestrationReplayEventsPageInput,
-    success: OrchestrationRpcSchemas.replayEventsPage.output,
-    error: OrchestrationReplayEventsError,
-  },
-);
-
 export const WsOrchestrationSubscribeShellRpc = Rpc.make(ORCHESTRATION_WS_METHODS.subscribeShell, {
   payload: OrchestrationRpcSchemas.subscribeShell.input,
   success: OrchestrationRpcSchemas.subscribeShell.output,
@@ -3080,8 +3061,6 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsOrchestrationGetActivityPayloadRpc
   | typeof WsOrchestrationGetMessageTextRpc
   | typeof WsOrchestrationSetThreadHistoryRecoveryRpc
-  | typeof WsOrchestrationReplayEventsRpc
-  | typeof WsOrchestrationReplayEventsPageRpc
   | typeof WsOrchestrationSubscribeShellRpc
   | typeof WsOrchestrationSubscribeThreadRpc
   | typeof WsOrchestrationSubscribeThreadWindowRpc
@@ -3332,8 +3311,6 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsOrchestrationGetActivityPayloadRpc,
   WsOrchestrationGetMessageTextRpc,
   WsOrchestrationSetThreadHistoryRecoveryRpc,
-  WsOrchestrationReplayEventsRpc,
-  WsOrchestrationReplayEventsPageRpc,
   WsOrchestrationSubscribeShellRpc,
   WsOrchestrationSubscribeThreadRpc,
   WsOrchestrationSubscribeThreadWindowRpc,

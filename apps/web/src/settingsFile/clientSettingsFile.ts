@@ -56,7 +56,6 @@ export const CLIENT_SETTINGS_FILE_SCOPE = {
   confirmThreadArchive: true,
   confirmThreadDelete: true,
   confirmThreadUnpin: true,
-  dismissedProviderUpdateNotificationKeys: false,
   diffIgnoreWhitespace: true,
   diffWordWrap: true,
   changeRequestLinkTarget: true,

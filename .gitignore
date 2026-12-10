@@ -50,12 +50,7 @@ scripts/**/*.d.ts
 /apps/web/output/task06-line-blame.png
 /apps/web/output/task07-staged-narrow.png
 /apps/web/output/task07-staged-review.png
-/output/automation-centre-editor.png
-/output/automation-centre-runs.png
-/output/automation-centre-schedules.png
-/output/task09/full-app-save-failure.png
-/output/task12/four-panes.png
-/output/task12/narrow-panes.png
-/output/task12/two-panes.png
+/output/
+/dogfood-output/
 # Vitest 5 artifacts: attachments, failure screenshots, blob/HTML/JSON/JUnit defaults.
 .vitest/

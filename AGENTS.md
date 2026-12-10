@@ -17,6 +17,8 @@
     narrow; fixture, snapshot, lockfile, patch and root Vitest config changes escalate on their own.
     `bun run test:changed` runs only the tests; for one file use
     `bun run --cwd apps/server test -- src/path/file.test.ts`.
+  - Tests that need a real provider CLI, or that only report numbers, skip unless an environment
+    variable turns them on; [docs/opt-in-tests.md](docs/opt-in-tests.md) says how to run each.
   - Do not run the full `bun run test` routinely: the server suite alone takes several minutes
     even with parallel files, it loads a machine other agents share, and CI runs every affected
     package's tests on each PR. `RYCO_TEST_MAX_WORKERS` caps the server's local workers.

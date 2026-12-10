@@ -49,7 +49,11 @@ import { seedIndexFromCheckout } from "../../vcs/GitTemporaryIndex.ts";
 import type { VcsDriverShape } from "../../vcs/VcsDriver.ts";
 import { VcsDriverRegistry } from "../../vcs/VcsDriverRegistry.ts";
 import type { VcsProcessOutput } from "../../vcs/VcsProcess.ts";
-import { CheckpointStore, type CheckpointStoreShape } from "../Services/CheckpointStore.ts";
+import {
+  type CaptureCheckpointInput,
+  CheckpointStore,
+  type CheckpointStoreShape,
+} from "../Services/CheckpointStore.ts";
 import { CheckpointRef } from "@ryco/contracts";
 import { RYCO_REFS_PREFIX } from "../Utils.ts";
 
@@ -94,6 +98,20 @@ const NESTED_REPOSITORY_PROBE_ENV = Object.freeze({
 } satisfies NodeJS.ProcessEnv);
 /** Checkouts remembered to need writeout-only flushes before the memo starts over. */
 const WRITEOUT_ONLY_CHECKOUT_LIMIT = 512;
+/**
+ * How long a checkout noted fresh (`noteFreshCheckout`) may wait for its first capture. The
+ * first send creates the worktree and starts the turn in one go, so this only bounds a note
+ * whose turn never came.
+ */
+const FRESH_CHECKOUT_TTL_MS = 120_000;
+const FRESH_CHECKOUT_LIMIT = 64;
+/** Who checkpoint commits are by. */
+const CHECKPOINT_IDENTITY_ENV = Object.freeze({
+  GIT_AUTHOR_NAME: "Ryco",
+  GIT_AUTHOR_EMAIL: "ryco@users.noreply.github.com",
+  GIT_COMMITTER_NAME: "Ryco",
+  GIT_COMMITTER_EMAIL: "ryco@users.noreply.github.com",
+});
 
 export interface CheckpointStoreOptions {
   /** Platform whose flush rules apply; defaults to `process.platform`. */
@@ -146,6 +164,8 @@ const makeCheckpointStore = Effect.fn("makeCheckpointStore")(function* (
   const vcsRegistry = yield* VcsDriverRegistry;
   /** Checkouts on volumes that reject full flushes (macOS network mounts). */
   const writeoutOnlyCheckouts = new Set<string>();
+  /** Checkouts noted fresh, with when: their next capture is HEAD's tree. */
+  const freshCheckouts = new Map<string, number>();
   // Captures only read a checkout, so threads capture concurrently; a restore
   // rewrites one and runs alone, so no capture records a half-restored tree.
   // A waiting restore holds the turnstile, so captures that keep arriving
@@ -443,10 +463,83 @@ const makeCheckpointStore = Effect.fn("makeCheckpointStore")(function* (
         Effect.catch(() => Effect.succeed(false)),
       );
 
+  const noteFreshCheckout: CheckpointStoreShape["noteFreshCheckout"] = (cwd) =>
+    Effect.gen(function* () {
+      const nowMs = yield* Clock.currentTimeMillis;
+      freshCheckouts.delete(cwd);
+      if (freshCheckouts.size >= FRESH_CHECKOUT_LIMIT) {
+        freshCheckouts.delete(freshCheckouts.keys().next().value!);
+      }
+      freshCheckouts.set(cwd, nowMs);
+    });
+
+  /** Whether `cwd` was noted fresh and the note is still good; the note is used up either way. */
+  const takeFreshCheckout = (cwd: string, nowMs: number) => {
+    const notedAtMs = freshCheckouts.get(cwd);
+    if (notedAtMs === undefined) return false;
+    freshCheckouts.delete(cwd);
+    return nowMs - notedAtMs <= FRESH_CHECKOUT_TTL_MS;
+  };
+
+  /**
+   * A fresh checkout's capture: HEAD's tree, which its files are, as the same parentless commit a
+   * full capture writes. Two git processes, and the working tree is never read.
+   */
+  const captureHeadTree = (input: CaptureCheckpointInput, operation: string) =>
+    Effect.gen(function* () {
+      const budget: CaptureRetryBudget = {
+        startedAtMs: yield* Clock.currentTimeMillis,
+        retriesUsed: 0,
+      };
+      const committed = yield* runCaptureStep(
+        {
+          operation,
+          cwd: input.cwd,
+          args: ["commit-tree", "HEAD^{tree}", "-m", `ryco checkpoint ref=${input.checkpointRef}`],
+          env: { ...process.env, ...CHECKPOINT_IDENTITY_ENV, ...gitCMessagesEnv(process.env) },
+        },
+        true,
+        budget,
+      );
+      const commitOid = committed.stdout.trim();
+      if (!FULL_COMMIT_OID.test(commitOid)) {
+        return yield* new VcsProcessExitError({
+          operation,
+          command: "git commit-tree",
+          cwd: input.cwd,
+          exitCode: 0,
+          detail: "git commit-tree returned no commit oid.",
+        });
+      }
+      yield* runCaptureStep(
+        {
+          operation,
+          cwd: input.cwd,
+          args: [...NO_USER_HOOK_ARGS, "update-ref", input.checkpointRef, commitOid],
+          env: gitCMessagesEnv(process.env),
+        },
+        true,
+        budget,
+      );
+    }).pipe(asCheckoutReader);
+
   const captureCheckpoint: CheckpointStoreShape["captureCheckpoint"] = Effect.fn(
     "captureCheckpoint",
   )(function* (input) {
     const operation = "CheckpointStore.captureCheckpoint";
+
+    if (takeFreshCheckout(input.cwd, yield* Clock.currentTimeMillis)) {
+      const captured = yield* captureHeadTree(input, operation).pipe(
+        Effect.as(true),
+        Effect.catch((error) =>
+          Effect.logInfo("checkpoint capture of a fresh checkout fell back to a full capture", {
+            cwd: input.cwd,
+            detail: error.message,
+          }).pipe(Effect.as(false)),
+        ),
+      );
+      if (captured) return;
+    }
 
     yield* Effect.acquireUseRelease(
       fs.makeTempDirectory({ prefix: "ryco-fs-checkpoint-" }),
@@ -461,10 +554,7 @@ const makeCheckpointStore = Effect.fn("makeCheckpointStore")(function* (
         const commitEnv: NodeJS.ProcessEnv = {
           ...process.env,
           GIT_INDEX_FILE: tempIndexPath,
-          GIT_AUTHOR_NAME: "Ryco",
-          GIT_AUTHOR_EMAIL: "ryco@users.noreply.github.com",
-          GIT_COMMITTER_NAME: "Ryco",
-          GIT_COMMITTER_EMAIL: "ryco@users.noreply.github.com",
+          ...CHECKPOINT_IDENTITY_ENV,
           ...gitCMessagesEnv(process.env),
         };
         const step = (
@@ -799,6 +889,7 @@ const makeCheckpointStore = Effect.fn("makeCheckpointStore")(function* (
 
   return {
     isGitRepository,
+    noteFreshCheckout,
     captureCheckpoint,
     hasHeadCommit,
     hasCheckpointRef,

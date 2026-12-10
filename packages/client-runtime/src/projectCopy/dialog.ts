@@ -30,6 +30,7 @@ import {
 } from "./progressView.ts";
 import { displayProjectPath } from "@ryco/shared/projectPaths";
 import { describeNodePresence, nodeOsLabel } from "./nodePicker.ts";
+import { formatCount } from "@ryco/shared/String";
 
 /** Text with its paths and commands marked, so the view sets them in mono. */
 export interface CopyTextSegment {
@@ -370,9 +371,6 @@ export interface CopyOptionsSummaryInput {
   readonly followUp: boolean;
 }
 
-const plural = (count: number, one: string, many = `${one}s`): string =>
-  `${count} ${count === 1 ? one : many}`;
-
 /** A setup command short enough for one line: its first words, "bun install …". */
 export function shortSetupCommand(command: string): string {
   const line = command.trim().split("\n")[0]?.trim() ?? "";
@@ -393,10 +391,10 @@ export function shortSetupCommand(command: string): string {
 export function copyOptionsSummary(input: CopyOptionsSummaryInput): ReadonlyArray<CopyTextSegment> {
   const parts: CopyTextSegment[][] = [];
   if (input.mode !== "link") {
-    if (input.changes > 0) parts.push([plain(plural(input.changes, "uncommitted change"))]);
-    if (input.commits > 0) parts.push([plain(plural(input.commits, "unpushed commit"))]);
+    if (input.changes > 0) parts.push([plain(formatCount(input.changes, "uncommitted change"))]);
+    if (input.commits > 0) parts.push([plain(formatCount(input.commits, "unpushed commit"))]);
     if (input.ignoredFiles > 0) {
-      parts.push([plain(plural(input.ignoredFiles, input.ignoredFileNoun ?? "ignored file"))]);
+      parts.push([plain(formatCount(input.ignoredFiles, input.ignoredFileNoun ?? "ignored file"))]);
     }
   }
   if (input.copySettings) parts.push([plain("settings")]);

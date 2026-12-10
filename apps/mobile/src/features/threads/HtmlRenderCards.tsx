@@ -65,8 +65,10 @@ function HtmlRenderCard(props: {
             // corner, never cropped at the sides or blown up.
             contentFit="contain"
             contentPosition="top left"
-            // Node-owned pixels stay in memory; nothing reaches the disk cache.
-            cachePolicy="none"
+            // Node-owned pixels stay in memory, never in the disk cache. The memory
+            // cache keeps the decoded thumbnail, so a card mounting again (scrolled
+            // back into view, thread reopened) does not decode its data URL again.
+            cachePolicy="memory"
             accessible={false}
           />
         )}

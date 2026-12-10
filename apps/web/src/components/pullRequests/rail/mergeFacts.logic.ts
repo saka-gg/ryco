@@ -21,6 +21,7 @@ import {
   type ChangeRequestHostCapabilities,
   type ChangeRequestUpdateBranchMethod,
 } from "@ryco/shared/changeRequestHostCapabilities";
+import { formatCount } from "@ryco/shared/String";
 
 /**
  * Pure derivations behind the merge section: the verdict line, the status
@@ -216,10 +217,6 @@ function checksTarget(check: ChangeRequestCheck | undefined): MergeStatusLineTar
   return jobId ? { kind: "job", jobId } : { kind: "checks" };
 }
 
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
-
 /** Every check listed is one the host says is optional (none unknown). */
 function allOptional(
   checks: ChangeRequestChecksSummary,
@@ -268,7 +265,7 @@ function checksLine(checks: ChangeRequestChecksSummary, hostAllowsMerge: boolean
       return {
         key: "checks",
         tone: "progress",
-        text: `${plural(running.length, "check")} running`,
+        text: `${formatCount(running.length, "check")} running`,
         meta: `${settled}/${total}`,
         target: checksTarget(running.find((check) => check.required === true) ?? running[0]),
         fix: null,

@@ -1,6 +1,6 @@
 /*
  * Notes pane — the approved prototype's "notes pane" header
- * (output/overview-concepts/rail-island.html, `.np*`) over one free-text
+ * (output/overview-concepts/rail-island.html in git history, `.np*`) over one free-text
  * editor per scope. It renders in the forced-dark Crown island, so colours
  * stay on semantic tokens. Durations are custom properties on `.notes-pane`,
  * zeroed under reduced motion.

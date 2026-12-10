@@ -55,6 +55,8 @@ import type { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
 
 import {
   acquireAttachmentFile,
+  ATTACHMENT_ROW_READS_AT_ONCE,
+  AttachmentTooLargeError,
   attachmentFileSegment,
   clearAttachmentFilesFromEarlierRuns,
   holdAttachmentFile,
@@ -319,5 +321,95 @@ describe("attachment files", () => {
     // A row holding it by its preview key holds the original's file.
     const release = holdAttachmentFile(attachmentFileKey(shown));
     release();
+  });
+
+  it("loads a large photo's preview by itself, and waits for a tap when only its original would come", async () => {
+    // A 30 MB photo: the auto-load limit (12 MB) is on what the machine sends, not the original.
+    const large = { ...reference("env-a"), sizeBytes: 30 * 1024 * 1024, preview: 1024 as const };
+    const previews = {
+      readChunk: vi.fn(async (input: { offset: number; preview?: number | undefined }) => ({
+        offset: input.offset,
+        totalBytes: 2,
+        dataBase64: btoa("pv"),
+        ...(input.preview === undefined ? {} : { preview: true }),
+      })),
+    };
+    const shown = await acquireAttachmentFile({
+      reference: large,
+      currentTransport: () => previews,
+      maxBytes: 12 * 1024 * 1024,
+    }).promise;
+    expect(new TextDecoder().decode(hoisted.files.get(shown))).toBe("pv");
+
+    // A machine that makes no previews would send the 30 MB original: nothing is read past the
+    // first chunk and nothing is kept.
+    const older = {
+      readChunk: vi.fn(async (input: { offset: number }) => ({
+        offset: input.offset,
+        totalBytes: 30 * 1024 * 1024,
+        dataBase64: btoa("abc"),
+      })),
+    };
+    await expect(
+      acquireAttachmentFile({
+        reference: { ...large, environmentId: "env-b" as EnvironmentId },
+        currentTransport: () => older,
+        maxBytes: 12 * 1024 * 1024,
+      }).promise,
+    ).rejects.toBeInstanceOf(AttachmentTooLargeError);
+    expect(older.readChunk).toHaveBeenCalledTimes(1);
+    expect(
+      peekStoredAttachmentFile(
+        attachmentFileKey({ ...large, environmentId: "env-b" as EnvironmentId }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("reads a few row images at a time, first asked first, and never holds back a reader's own", async () => {
+    // A machine whose chunk reads wait until the test answers them.
+    const answers: Array<() => void> = [];
+    const machine = {
+      readChunk: vi.fn(
+        (input: { offset: number; attachmentId: string }) =>
+          new Promise<{ offset: number; totalBytes: number; dataBase64: string }>((resolve) =>
+            answers.push(() =>
+              resolve({ offset: input.offset, totalBytes: 3, dataBase64: btoa("abc") }),
+            ),
+          ),
+      ),
+    };
+    const started = () => machine.readChunk.mock.calls.map(([input]) => input.attachmentId);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const row = (attachmentId: string) =>
+      acquireAttachmentFile({
+        reference: reference("env-a", attachmentId),
+        currentTransport: () => machine,
+        rowRead: true,
+      });
+
+    // A thread of six images mounts: three read, three wait (before: all six at once).
+    const rows = ["a", "b", "c", "d", "e", "f"].map(row);
+    await settle();
+    expect(ATTACHMENT_ROW_READS_AT_ONCE).toBe(3);
+    expect(started()).toEqual(["a", "b", "c"]);
+
+    // A waiting row scrolled away never reads.
+    rows[3]!.release();
+    // The reader opens one that waits: it goes at once.
+    const opened = acquireAttachmentFile({
+      reference: reference("env-a", "f"),
+      currentTransport: () => machine,
+    });
+    await settle();
+    expect(started()).toEqual(["a", "b", "c", "f"]);
+
+    // One finishes: the next waiting row takes its slot.
+    answers.shift()!();
+    await rows[0]!.promise;
+    await settle();
+    expect(started()).toEqual(["a", "b", "c", "f", "e"]);
+    for (const answer of answers.splice(0)) answer();
+    await Promise.all([rows[1]!.promise, rows[2]!.promise, rows[4]!.promise, opened.promise]);
+    expect(machine.readChunk).toHaveBeenCalledTimes(5);
   });
 });

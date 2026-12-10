@@ -25,8 +25,9 @@ const highlightedCodeCache = new Map<string, HighlightedCode>();
 const highlightedCodePromiseCache = new Map<string, Promise<HighlightedCode>>();
 const HIGHLIGHTED_CODE_CACHE_LIMIT = 64;
 
+/** By where the node starts, so a node that grows while a reply streams keeps its view. */
 function nodeKey(node: MarkdownNode, index: number): string {
-  return `${node.type}:${node.beg ?? index}:${node.end ?? index}`;
+  return `${node.type}:${node.beg ?? `#${index}`}`;
 }
 
 /** Code inside markdown scales with the base text size (12pt at the default 15pt body). */

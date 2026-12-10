@@ -61,7 +61,15 @@ export function shortCheckCounts(counts: PullRequestCheckCounts): string {
   return parts.join(" · ");
 }
 
-/** How often an open pull request on screen is read again: sooner while checks run. */
-export function pullRequestLiveChecksIntervalMs(overall: ChangeRequestChecksOverall): number {
-  return overall === "pending" || overall === "none" ? 45_000 : 60_000;
+/**
+ * How often an open pull request on screen is read again: while checks run or none are reported
+ * yet. Null once every reported check has finished: nothing moves on its own then, and the
+ * screen reads again when it regains focus or the app comes back to the front.
+ */
+export function pullRequestLiveChecksIntervalMs(
+  overall: ChangeRequestChecksOverall,
+  runningChecks: number,
+): number | null {
+  if (overall === "pending" || overall === "none") return 45_000;
+  return runningChecks > 0 ? 60_000 : null;
 }

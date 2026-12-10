@@ -1,7 +1,7 @@
 import type { EnvironmentId, ThreadGoal } from "@ryco/contracts";
 import type { AppSymbolName } from "../../components/AppSymbol";
 import type { AgentControlProposalView } from "@ryco/contracts/agent-control";
-import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/AppText";
@@ -11,7 +11,7 @@ import { CheckSummaryBadge } from "../../components/CheckSummaryBadge";
 import { DeviceIcon } from "../../components/DeviceIcon";
 import { SymbolView } from "../../components/AppSymbol";
 import { cn } from "../../lib/cn";
-import { secondClock } from "../../lib/secondClock";
+import { useSecondClock } from "../../lib/useSecondClock";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { AgentControlProposalCard } from "./AgentControlProposalCard";
 import { formatElapsed } from "./floatingThreadControlModel";
@@ -50,9 +50,6 @@ const RESULT_TEXT: Readonly<Record<NonNullable<ThreadParentLink["resultTone"]>, 
   success: "text-success",
   danger: "text-danger-foreground",
 };
-
-const subscribeToNothing = () => () => {};
-const readNoClock = () => 0;
 
 /** One label / value line of the sheet's card; a chevron when it leads somewhere. */
 function InfoRow(props: {
@@ -121,10 +118,7 @@ function StatusValue(props: {
   readonly runningSince: string | null;
 }) {
   const live = props.runningSince !== null;
-  const nowMs = useSyncExternalStore(
-    live ? secondClock.subscribe : subscribeToNothing,
-    live ? secondClock.read : readNoClock,
-  );
+  const nowMs = useSecondClock(live);
   const tone = threadStatusTone(props.model.statusLabel);
   const startedMs = props.runningSince === null ? Number.NaN : Date.parse(props.runningSince);
   const label =

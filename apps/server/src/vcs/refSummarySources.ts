@@ -12,7 +12,7 @@ import { Clock, Duration, Effect, Fiber, PubSub, Scope, Stream } from "effect";
 import type { GitManagerServiceError, VcsStatusStreamEvent } from "@ryco/contracts";
 
 import type { VcsRefSummary } from "../git/GitManager.ts";
-import { readCheckoutHead } from "./gitCheckoutHead.ts";
+import { readCheckoutBranch } from "./gitCheckoutHead.ts";
 
 /** A source outlives its last stream this long. */
 export const REF_SUMMARY_SOURCE_LINGER = Duration.seconds(30);
@@ -86,7 +86,7 @@ export function makeRefSummarySources(deps: {
           [
             Stream.fromSubscription(subscription).pipe(Stream.as("published")),
             Stream.tick(deps.headPollInterval).pipe(
-              Stream.mapEffect(() => readCheckoutHead(cwd)),
+              Stream.mapEffect(() => readCheckoutBranch(cwd)),
               Stream.map((head) => head?.branch ?? null),
               Stream.changes,
               Stream.drop(1),

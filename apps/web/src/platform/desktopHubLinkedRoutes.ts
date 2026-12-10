@@ -74,8 +74,9 @@ const upgradeChecksByHubId = new Map<string, () => void>();
 
 /**
  * Keep a Hub machine's connection on its best route: check better routes
- * every minute, when the network comes back and when the window is shown
- * again, and start a new attempt when one answers. Returns the stop.
+ * every minute while the window is shown, when the network comes back and
+ * when the window is shown again, and start a new attempt when one answers.
+ * Returns the stop.
  */
 export function keepDesktopHubRouteUpgraded(input: {
   readonly hubEnvironmentId: EnvironmentId;
@@ -97,6 +98,10 @@ export function keepDesktopHubRouteUpgraded(input: {
   });
   const trigger = (reason: "interval" | "network-changed" | "resume") => {
     if (input.readActiveRouteKey() === environmentRouteKey(RELAY_ROUTE)) input.onRelay?.();
+    // A hidden window (minimized, closed to the Dock) gains nothing from a better route until
+    // it is shown, which checks at once; meanwhile a linked address that does not answer (a home
+    // LAN while away) would be probed every minute. The link's renewal above still rides on it.
+    if (reason === "interval" && globalThis.document?.visibilityState === "hidden") return;
     if (input.mayUpgrade()) upgrader.trigger(reason);
   };
   const interval = globalThis.setInterval(

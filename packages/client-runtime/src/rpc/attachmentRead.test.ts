@@ -272,3 +272,34 @@ it("remembers for a while that an image's preview is too large to load by itself
   const firstChunkReads = transport.readChunk.mock.calls.filter(([call]) => call.offset === 0);
   expect(firstChunkReads).toHaveLength(3);
 });
+
+it("decodes chunks with the engine's own base64 decoder where there is one, else per character", async () => {
+  const bytes = Uint8Array.from({ length: 3000 }, (_, index) => (index * 151) % 256);
+  const base64 = btoa(String.fromCharCode(...bytes));
+  // Not in every engine's typings, so through Reflect.
+  const original: unknown = Reflect.get(Uint8Array, "fromBase64");
+  try {
+    // Without one (Hermes): the loop over atob's characters.
+    Reflect.deleteProperty(Uint8Array, "fromBase64");
+    vi.resetModules();
+    const fallback = await import("./attachmentRead.ts");
+    expect(fallback.decodeByteChunk(base64, 4096)).toEqual(bytes);
+
+    // With one (Chromium 140+, Safari 18.2+; 5-8x less CPU per chunk): that one decodes.
+    const native = vi.fn((text: string) => {
+      expect(text).toBe(base64);
+      return bytes.slice();
+    });
+    Reflect.set(Uint8Array, "fromBase64", native);
+    vi.resetModules();
+    const withNative = await import("./attachmentRead.ts");
+    expect(withNative.decodeByteChunk(base64, 4096)).toEqual(bytes);
+    expect(native).toHaveBeenCalledTimes(1);
+    // Its limits still hold.
+    expect(withNative.decodeByteChunk(base64, 2999)).toBeNull();
+  } finally {
+    if (original === undefined) Reflect.deleteProperty(Uint8Array, "fromBase64");
+    else Reflect.set(Uint8Array, "fromBase64", original);
+    vi.resetModules();
+  }
+});

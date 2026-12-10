@@ -130,8 +130,6 @@ export const RPC_ACCESS_POLICY = {
   [ORCHESTRATION_WS_METHODS.getWorkflowScript]: "operator",
   [ORCHESTRATION_WS_METHODS.stopBackgroundTask]: "operator",
   [ORCHESTRATION_WS_METHODS.messageBackgroundTask]: "operator",
-  [ORCHESTRATION_WS_METHODS.replayEvents]: "viewer",
-  [ORCHESTRATION_WS_METHODS.replayEventsPage]: "viewer",
   [ORCHESTRATION_WS_METHODS.searchThreadMessages]: "viewer",
   [ORCHESTRATION_WS_METHODS.subscribeShell]: "viewer",
   [ORCHESTRATION_WS_METHODS.subscribeThread]: "viewer",
@@ -156,7 +154,6 @@ export const RPC_ACCESS_POLICY = {
   // Reports a file's existence and content hash wherever projectsReadFile reaches, never its
   // content: the same tier as the read it revalidates.
   [WS_METHODS.projectsSubscribeFileChanges]: "operator",
-  [WS_METHODS.projectsRemove]: "operator",
   [WS_METHODS.projectsSearchEntries]: "operator",
   [WS_METHODS.projectsSearchContent]: "operator",
   [WS_METHODS.projectsStageFileReference]: "operator",
@@ -471,8 +468,6 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [ORCHESTRATION_WS_METHODS.getWorkflowScript]: "read",
   [ORCHESTRATION_WS_METHODS.stopBackgroundTask]: "mutation",
   [ORCHESTRATION_WS_METHODS.messageBackgroundTask]: "mutation",
-  [ORCHESTRATION_WS_METHODS.replayEvents]: "read",
-  [ORCHESTRATION_WS_METHODS.replayEventsPage]: "read",
   [ORCHESTRATION_WS_METHODS.searchThreadMessages]: "read",
   [ORCHESTRATION_WS_METHODS.subscribeShell]: "read",
   [ORCHESTRATION_WS_METHODS.subscribeThread]: "read",
@@ -493,7 +488,6 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.projectsReadFileBinary]: "read",
   [WS_METHODS.projectsReadFileChunk]: "read",
   [WS_METHODS.projectsSubscribeFileChanges]: "read",
-  [WS_METHODS.projectsRemove]: "mutation",
   [WS_METHODS.projectsSearchEntries]: "read",
   [WS_METHODS.projectsSearchContent]: "read",
   [WS_METHODS.projectsStageFileReference]: "mutation",

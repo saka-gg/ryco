@@ -8,6 +8,7 @@ const remote = vi.hoisted(() => ({
   signers: new Map<string, CryptoKey>(),
   proofAnswers: [] as Array<"unreachable">,
   proofs: [] as string[],
+  descriptorReads: 0,
   wsUrl: vi.fn(),
   authError: class AuthError extends Error {},
 }));
@@ -19,6 +20,7 @@ const catalog = vi.hoisted(() => ({
 
 vi.mock("../environments/remote/api", () => ({
   fetchRemoteEnvironmentDescriptor: async ({ httpBaseUrl }: { httpBaseUrl: string }) => {
+    remote.descriptorReads += 1;
     const environmentId = remote.descriptors.get(httpBaseUrl);
     if (environmentId === undefined) throw new Error("unreachable");
     return { environmentId };
@@ -67,8 +69,11 @@ vi.mock("../environments/runtime/catalog", () => ({
   },
 }));
 
+import { RELAY_ROUTE, environmentRouteKey } from "@ryco/client-runtime/connection";
+
 import {
   createDesktopHubLinkedRoutes,
+  keepDesktopHubRouteUpgraded,
   requestDesktopHubRouteCheck,
   forgetDesktopHubLinkedDirectAccess,
 } from "./desktopHubLinkedRoutes";
@@ -120,6 +125,7 @@ beforeEach(() => {
   remote.signers.clear();
   remote.proofAnswers = [];
   remote.proofs = [];
+  remote.descriptorReads = 0;
   remote.wsUrl.mockReset();
   remote.wsUrl.mockImplementation(
     async ({ wsBaseUrl, bearerToken }: { wsBaseUrl: string; bearerToken: string }) =>
@@ -296,5 +302,45 @@ describe("Desktop's routes to a Hub machine", () => {
     await forgetDesktopHubLinkedDirectAccess();
     expect(catalog.removed).toEqual([DIRECT, "env-other-direct"]);
     expect(catalog.bearers.size).toBe(0);
+  });
+
+  it("checks for a better route each minute only while the window is shown", async () => {
+    vi.useFakeTimers();
+    const listeners = new Map<string, () => void>();
+    const document = {
+      visibilityState: "hidden",
+      addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+      removeEventListener: () => undefined,
+    };
+    vi.stubGlobal("document", document);
+    // On the relay, with a linked address that does not answer (a home LAN while away).
+    catalog.linked = [linked("http://100.64.1.20:3773")];
+    const onRelay = vi.fn();
+    const stop = keepDesktopHubRouteUpgraded({
+      hubEnvironmentId: HUB,
+      readActiveRouteKey: () => environmentRouteKey(RELAY_ROUTE),
+      mayUpgrade: () => true,
+      reconnect: vi.fn(),
+      onRelay,
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      // Hidden: no probe for ten minutes (ten before), while the link's renewal still rides on
+      // each minute.
+      expect(remote.descriptorReads).toBe(0);
+      expect(onRelay).toHaveBeenCalledTimes(10);
+
+      // Shown again: it checks at once, then each minute.
+      document.visibilityState = "visible";
+      listeners.get("visibilitychange")?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(remote.descriptorReads).toBe(1);
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(remote.descriptorReads).toBe(3);
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });

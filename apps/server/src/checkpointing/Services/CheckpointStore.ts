@@ -82,6 +82,14 @@ export interface CheckpointStoreShape {
   readonly isGitRepository: (cwd: string) => Effect.Effect<boolean, CheckpointStoreError>;
 
   /**
+   * Notes a checkout Ryco has just created at HEAD that nothing has written into since (no setup
+   * script ran there): its next capture records HEAD's tree without reading the working tree,
+   * which a fresh checkout's index makes slow (every file is as new as the index). One capture
+   * uses the note; it lapses after two minutes.
+   */
+  readonly noteFreshCheckout: (cwd: string) => Effect.Effect<void>;
+
+  /**
    * Capture a checkpoint commit and store it at the provided checkpoint ref.
    *
    * Uses an isolated temporary Git index and writes a hidden ref.

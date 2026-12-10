@@ -1,6 +1,6 @@
 /**
  * Contract-typed fixtures for the pull requests page, mirroring the PR lab
- * (`.docs/pr-lab/data.js`): one repository (ryco-labs/ryco), one viewer
+ * (`.docs/pr-lab/data.js`, now in git history): one repository (ryco-labs/ryco), one viewer
  * (sak0a), 22 pull requests across "needs your review" / "yours" / "others",
  * the GitHub-native stack #701 → #704 and a second stack #715 → #716.
  *

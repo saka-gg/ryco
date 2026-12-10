@@ -438,6 +438,41 @@ describe("VcsStatusBroadcaster", () => {
     }).pipe(Effect.provide(makeTestLayer(state)));
   });
 
+  it.effect("reuses a local refresh begun after the changes a second caller must observe", () => {
+    const state = {
+      currentLocalStatus: baseLocalStatus,
+      currentRemoteStatus: baseRemoteStatus,
+      localStatusCalls: 0,
+      remoteStatusCalls: 0,
+      localInvalidationCalls: 0,
+      remoteInvalidationCalls: 0,
+    };
+
+    return Effect.gen(function* () {
+      const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      yield* TestClock.adjust(Duration.millis(1_000));
+      state.currentLocalStatus = { ...baseLocalStatus, hasWorkingTreeChanges: true };
+      // A turn completed at 1,000: the checkpoint reactor refreshes.
+      const first = yield* broadcaster.refreshLocalStatus("/repo", { observedSinceMs: 1_000 });
+      // 18 ms later the thread's git sync refreshes after the same turn: no second git status
+      // (two before).
+      yield* TestClock.adjust(Duration.millis(18));
+      const second = yield* broadcaster.refreshLocalStatus("/repo", { observedSinceMs: 1_000 });
+      assert.deepStrictEqual(second, first);
+      assert.equal(state.localStatusCalls, 1);
+
+      // A change reported after that refresh began is read again, as is a refresh that names no
+      // time (a git action from a client).
+      yield* broadcaster.refreshLocalStatus("/repo", { observedSinceMs: 1_010 });
+      assert.equal(state.localStatusCalls, 2);
+      yield* broadcaster.refreshLocalStatus("/repo");
+      assert.equal(state.localStatusCalls, 3);
+      // Through the full refresh too.
+      yield* broadcaster.refreshStatus("/repo", { observedSinceMs: 1_018 });
+      assert.equal(state.localStatusCalls, 3);
+    }).pipe(Effect.provide(makeTestLayer(state)));
+  });
+
   it.effect("refreshes only the cached local snapshot when requested", () => {
     const state = {
       currentLocalStatus: baseLocalStatus,

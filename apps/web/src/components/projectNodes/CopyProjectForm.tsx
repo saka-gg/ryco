@@ -127,6 +127,7 @@ import {
   type CopyUserChoices,
 } from "./useCopyProjectPlanning";
 import { errorMessage } from "~/lib/errorMessage";
+import { formatCount } from "@ryco/shared/String";
 
 /** A copy the form started, with what its progress view needs to word it. */
 export interface StartedProjectCopy {
@@ -412,10 +413,6 @@ function CheckRow(props: {
       ) : null}
     </div>
   );
-}
-
-function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 function formatFileSize(bytes: number): string {
@@ -1318,7 +1315,7 @@ function PlainFolderMethod(props: {
         <span className="block text-[11.5px] text-muted-foreground">
           {props.title} is a plain folder, not a git repository, so its files are sent node to node
           {folder && props.available
-            ? ` · ${plural(folder.fileCount, "file")}, ${formatCopyMegabytes(folder.totalBytes)}.`
+            ? ` · ${formatCount(folder.fileCount, "file")}, ${formatCopyMegabytes(folder.totalBytes)}.`
             : "."}
           {leftOut ? ` ${leftOut}` : null}
         </span>
@@ -1399,7 +1396,7 @@ function CopyOptions(props: {
         rows.push(
           mode === "send-files" ? (
             <CheckRow key="commits" testId="copy-option-commits" checked disabled>
-              {plural(unpushed, "unpushed commit")} come with the files
+              {formatCount(unpushed, "unpushed commit")} come with the files
             </CheckRow>
           ) : (
             <CheckRow
@@ -1416,13 +1413,13 @@ function CopyOptions(props: {
                     : options.bringCommits.reason
               }
             >
-              Bring the {plural(unpushed, "unpushed commit")} along
+              Bring the {formatCount(unpushed, "unpushed commit")} along
             </CheckRow>
           ),
         );
       }
       if (changeCount > 0) {
-        const changesLabel = plural(changeCount, "uncommitted change");
+        const changesLabel = formatCount(changeCount, "uncommitted change");
         rows.push(
           mode === "send-files" && options.bringChanges.available ? (
             <CheckRow key="changes" testId="copy-option-changes" checked disabled>

@@ -16,18 +16,12 @@ import type {
 import { ROTATE_LEFT } from "@ryco/shared/deviceOrientation";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import {
-  AppState,
-  Pressable,
-  ScrollView,
-  View,
-  type AppStateStatus,
-  type GestureResponderEvent,
-} from "react-native";
+import { AppState, Pressable, ScrollView, View, type GestureResponderEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/AppText";
 import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes";
+import { useAppActive } from "../../platform/useAppActive";
 import { useDeviceRpcClient } from "../../connection/useEnvironmentApi";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { parseTerminalRouteParams } from "../terminal/terminalRouteParams";
@@ -106,16 +100,6 @@ function ResolvedThreadDeviceRoute(props: {
       embedded={false}
     />
   );
-}
-
-/** The app is in front: a backgrounded app or a locked screen streams nothing. */
-function useAppActive(): boolean {
-  const [state, setState] = useState<AppStateStatus>(AppState.currentState);
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", setState);
-    return () => subscription.remove();
-  }, []);
-  return state === "active";
 }
 
 function deviceButtons(device: DeviceDescriptor | null): readonly DeviceHardwareButton[] {

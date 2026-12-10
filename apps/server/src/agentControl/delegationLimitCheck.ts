@@ -15,8 +15,7 @@ import {
   type DelegationLimits,
 } from "../orchestration/delegationLimits.ts";
 import { readDelegationTree } from "../persistence/delegationTreeQueries.ts";
-
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+import { formatCount } from "@ryco/shared/String";
 
 const RAISE_HINT = "The person can change delegation limits in Settings → Integrations.";
 
@@ -35,10 +34,10 @@ export function delegationLimitRefusal(input: {
   if (!mayDelegateAtDepth(input.limits, input.callerDepth)) {
     return input.callerDepth === 0 || maxDepth === null
       ? `Delegation limit: this chat may not delegate. ${RAISE_HINT}`
-      : `Delegation limit: tasks may sit at most ${plural(maxDepth, "level")} below the chat that started them, and this chat is ${plural(input.callerDepth, "level")} down, so it may not delegate. Do the work here instead. ${RAISE_HINT}`;
+      : `Delegation limit: tasks may sit at most ${formatCount(maxDepth, "level")} below the chat that started them, and this chat is ${formatCount(input.callerDepth, "level")} down, so it may not delegate. Do the work here instead. ${RAISE_HINT}`;
   }
   const left = Math.max(0, (maxTasksPerTree ?? 0) - input.treeTasks);
-  return `Delegation limit: this delegation tree may create ${plural(maxTasksPerTree ?? 0, "task")} in all and has ${plural(input.treeTasks, "task")}, so ${plural(left, "more task")} fit and ${input.newTasks} were requested. ${RAISE_HINT}`;
+  return `Delegation limit: this delegation tree may create ${formatCount(maxTasksPerTree ?? 0, "task")} in all and has ${formatCount(input.treeTasks, "task")}, so ${formatCount(left, "more task")} fit and ${input.newTasks} were requested. ${RAISE_HINT}`;
 }
 
 /** The refusal for `newTasks` more tasks from `callerThreadId`, read from the projection. */

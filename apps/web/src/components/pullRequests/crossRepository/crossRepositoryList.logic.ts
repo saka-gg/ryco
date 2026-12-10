@@ -33,6 +33,7 @@ import type {
 } from "../../../projectCheckouts.logic";
 import type { SourceControlQueryState } from "../../../rpc/sourceControlAtoms";
 import type { PullRequestsSearch } from "../pullRequestsSearch";
+import { formatCount } from "@ryco/shared/String";
 
 /**
  * The pull requests page's All repositories list: the rows every node reported
@@ -604,10 +605,6 @@ export function crossRepositoryNotesMissRepositories(
   return notes.some((note) => UNREAD_NOTE_KINDS.has(note.kind));
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 /** The one line a note shows. */
 export function describeCrossRepositoryNote(note: CrossRepositoryNote): string {
   const on = (label: string | null) => (label === null ? "" : ` on ${label}`);
@@ -633,9 +630,9 @@ export function describeCrossRepositoryNote(note: CrossRepositoryNote): string {
     case "answer-truncated":
       return `Some older pull requests${on(note.environmentLabel)} were left out`;
     case "skipped-rows":
-      return `${plural(note.count, "pull request", "pull requests")} on ${note.name} ${note.count === 1 ? "is" : "are"} in organizations this login can’t read`;
+      return `${formatCount(note.count, "pull request", "pull requests")} on ${note.name} ${note.count === 1 ? "is" : "are"} in organizations this login can’t read`;
     case "omitted":
-      return `${plural(note.count, "more repository", "more repositories")}${on(note.environmentLabel)} ${note.count === 1 ? "wasn’t" : "weren’t"} read`;
+      return `${formatCount(note.count, "more repository", "more repositories")}${on(note.environmentLabel)} ${note.count === 1 ? "wasn’t" : "weren’t"} read`;
     case "hidden":
       return `${note.count} more in repositories not added to Ryco`;
   }

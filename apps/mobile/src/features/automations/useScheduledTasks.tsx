@@ -1,8 +1,9 @@
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { useWallClock } from "../../lib/useWallClock";
 import { useAgentControlStore } from "../../state/agentControlRuntime";
 import { useAgentControlSync } from "../../state/agentControlSync";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
@@ -67,15 +68,6 @@ export function useScheduledMachines(
 /** How often an open list reads its snapshots again besides the queue's changes. */
 const SWEEP_MS = 5 * 60_000;
 
-function useMinuteClock(): number {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-  return nowMs;
-}
-
 export interface ScheduledTasks {
   readonly list: ScheduledList;
   readonly machines: ReadonlyArray<ScheduledMachine>;
@@ -126,7 +118,7 @@ export function useScheduledTasks(input: {
       ),
     [machines],
   );
-  const nowMs = useMinuteClock();
+  const nowMs = useWallClock(30_000);
   const checkoutsKey = checkouts
     .map((checkout) => `${checkout.environmentId}:${checkout.projectId}`)
     .join("|");

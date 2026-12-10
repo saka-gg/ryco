@@ -660,16 +660,24 @@ const make = Effect.fn("makeCheckpointReactor")(function* (options: CheckpointRe
       return;
     }
 
-    yield* vcsStatusBroadcaster.refreshLocalStatus(sessionRuntime.value.cwd).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("failed to refresh local git status after turn completion", {
-          threadId: event.threadId,
-          turnId: event.turnId ?? null,
-          cwd: sessionRuntime.value.cwd,
-          detail: error.message,
-        }),
-      ),
-    );
+    // The thread's git sync refreshes after the same turn: whichever starts second reuses the
+    // first's read, since both only need what the turn changed.
+    const completedAtMs = Date.parse(event.createdAt);
+    yield* vcsStatusBroadcaster
+      .refreshLocalStatus(
+        sessionRuntime.value.cwd,
+        Number.isFinite(completedAtMs) ? { observedSinceMs: completedAtMs } : undefined,
+      )
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("failed to refresh local git status after turn completion", {
+            threadId: event.threadId,
+            turnId: event.turnId ?? null,
+            cwd: sessionRuntime.value.cwd,
+            detail: error.message,
+          }),
+        ),
+      );
   });
 
   const ensurePreTurnBaselineFromDomainTurnStart = Effect.fn(
