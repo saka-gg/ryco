@@ -1,10 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { settingsUpdatesMessages } from "@ryco/client-runtime/i18n/messages/settingsUpdates";
 import type { DesktopBridge, DesktopHubLaunchConfig } from "@ryco/contracts";
 
-import {
-  countActiveDesktopTurns,
-  describeActiveDesktopTurns,
-} from "../../desktopRelaunchGuard.logic";
+import { countActiveDesktopTurns } from "../../desktopRelaunchGuard.logic";
+import { useTranslation } from "../../i18n";
 import {
   createDesktopRelaunchScheduler,
   type DesktopRelaunchChange,
@@ -43,12 +43,16 @@ function readActiveDesktopTurnCount(): number | null {
   );
 }
 
+/** The translator for the language showing now, for notices raised outside React. */
+const translateNow = () => i18n.translator(i18n.getSnapshot(), settingsUpdatesMessages);
+
 function reportRelaunchFailure(error: unknown): void {
+  const t = translateNow();
   toastManager.add(
     stackedThreadToast({
       type: "error",
-      title: "Ryco could not restart",
-      description: errorMessage(error, "Your saved change applies the next time Ryco starts."),
+      title: t("relaunch.failedTitle"),
+      description: errorMessage(error, t("relaunch.failedDescription")),
     }),
   );
 }
@@ -67,7 +71,7 @@ function handleWaitingNoticeClosed(): void {
 
 async function restartDesktop(): Promise<void> {
   const restartApp = window.desktopBridge?.restartApp;
-  if (!restartApp) throw new Error("Desktop restart is unavailable.");
+  if (!restartApp) throw new Error(translateNow()("relaunch.unavailable"));
   await restartApp();
 }
 
@@ -83,13 +87,17 @@ export const desktopRelaunchScheduler = createDesktopRelaunchScheduler({
       if (toastId !== null) toastManager.close(toastId);
       return;
     }
+    const t = translateNow();
     const notice = stackedThreadToast({
       type: "info",
-      title: "Ryco restarts when its agents finish",
-      description: `${describeActiveDesktopTurns(waiting.activeTurns)}. Your change is saved and applies when Ryco restarts; dismiss this to restart later yourself.`,
+      title: t("relaunch.waitingTitle"),
+      description:
+        waiting.activeTurns === null
+          ? t("relaunch.waitingDescriptionUnknown")
+          : t("relaunch.waitingDescription", { count: waiting.activeTurns }),
       timeout: 0,
       actionProps: {
-        children: "Restart now",
+        children: t("relaunch.now"),
         onClick: () => void desktopRelaunchScheduler.relaunchNow().catch(reportRelaunchFailure),
       },
     });
@@ -185,6 +193,7 @@ export function useDesktopRelaunchGuard(): {
   readonly guardRelaunch: GuardRelaunch;
   readonly dialog: ReactNode;
 } {
+  const t = useTranslation(settingsUpdatesMessages);
   const [pending, setPendingState] = useState<PendingRelaunch | null>(null);
   const [answering, setAnswering] = useState<"now" | "deferred" | null>(null);
   // Event handlers and the unmount cleanup read the question they answer here.
@@ -252,11 +261,13 @@ export function useDesktopRelaunchGuard(): {
     >
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>Restart while agents are working?</AlertDialogTitle>
+          <AlertDialogTitle>{t("relaunch.dialogTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
             {pending === null
               ? null
-              : `${describeActiveDesktopTurns(pending.activeTurns)} on this computer. Applying this change restarts Ryco, which stops ${pending.activeTurns === 1 ? "it" : "them"}.`}
+              : pending.activeTurns === null
+                ? t("relaunch.dialogDescriptionUnknown")
+                : t("relaunch.dialogDescription", { count: pending.activeTurns })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -264,21 +275,21 @@ export function useDesktopRelaunchGuard(): {
             disabled={answering !== null}
             render={<Button variant="outline" disabled={answering !== null} />}
           >
-            Cancel
+            {t("relaunch.cancel")}
           </AlertDialogClose>
           <Button
             variant="outline"
             disabled={answering !== null}
             onClick={() => void answer("deferred")}
           >
-            Restart after they finish
+            {t("relaunch.afterFinish")}
           </Button>
           <Button
             variant="destructive"
             disabled={answering !== null}
             onClick={() => void answer("now")}
           >
-            {answering === "now" ? "Restarting…" : "Restart now"}
+            {answering === "now" ? t("relaunch.restarting") : t("relaunch.now")}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>

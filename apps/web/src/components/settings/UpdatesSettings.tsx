@@ -1,5 +1,7 @@
+import { settingsUpdatesMessages } from "@ryco/client-runtime/i18n/messages/settingsUpdates";
 import { ArrowUpCircleIcon, LoaderIcon, MonitorSmartphoneIcon, RefreshCwIcon } from "lucide-react";
 
+import { useTranslation } from "../../i18n";
 import { useNodeUpdateState, useUpdateEverything } from "../../updates/useUpdateEverything";
 import { Button } from "../ui/button";
 import { UpdateDeviceCard } from "../updates/UpdateDeviceCard";
@@ -43,6 +45,7 @@ function UpdatesSettingsDevice({
   busy: boolean;
   onUpdate: () => void;
 }) {
+  const t = useTranslation(settingsUpdatesMessages);
   const nodeUpdate = useNodeUpdateState(entry.environmentId);
   const checkedAtMs = nodeUpdate?.checkedAt ? Date.parse(nodeUpdate.checkedAt) : undefined;
   const nowMs = useRelativeLabelTick([checkedAtMs]);
@@ -57,11 +60,11 @@ function UpdatesSettingsDevice({
           <Button
             size="xs"
             variant="outline"
-            aria-label={`Update ${view.label}`}
+            aria-label={t("device.updateLabel", { device: view.label })}
             className="ml-1"
             onClick={onUpdate}
           >
-            Update
+            {t("device.update")}
           </Button>
         ) : null
       }
@@ -74,6 +77,7 @@ function UpdatesSettingsDevice({
  * update there, a run for one device or all of them, and a fresh check.
  */
 export function UpdatesSettings() {
+  const t = useTranslation(settingsUpdatesMessages);
   const controller = useUpdateEverything();
   const { plan, run } = controller;
   const entries = updateEverythingDeviceEntries(plan, run);
@@ -95,18 +99,18 @@ export function UpdatesSettings() {
               onClick={() => void controller.checkAll()}
             >
               {controller.checking ? <LoaderIcon className="animate-spin" /> : <RefreshCwIcon />}
-              {controller.checking ? "Checking…" : "Check for updates"}
+              {controller.checking ? t("toolbar.checking") : t("toolbar.check")}
             </Button>
             <Button size="xs" disabled={!plan.hasWork || busy} onClick={() => controller.start()}>
               {busy ? <LoaderIcon className="animate-spin" /> : <ArrowUpCircleIcon />}
-              {busy ? "Updating…" : "Update all"}
+              {busy ? t("toolbar.updating") : t("toolbar.updateAll")}
             </Button>
           </>
         }
       >
         <span aria-live="polite">
           {progress
-            ? `Updating · ${progress.done} of ${progress.total} done`
+            ? t("toolbar.progress", { done: progress.done, total: progress.total })
             : updateEverythingPlanSummary(plan)}
         </span>
       </SettingsToolbar>
@@ -117,20 +121,20 @@ export function UpdatesSettings() {
           role="status"
           action={
             <Button size="xs" variant="ghost" onClick={() => controller.dismissRun()}>
-              Dismiss
+              {t("outcome.dismiss")}
             </Button>
           }
         >
           {outcome.description}
         </SettingsNotice>
       ) : null}
-      <SettingsSection title="Devices" description={updateEverythingSubtitle(plan)} bare>
+      <SettingsSection title={t("devices.title")} description={updateEverythingSubtitle(plan)} bare>
         {entries.length === 0 ? (
           <SettingsCard>
             <SettingsEmpty
               icon={<MonitorSmartphoneIcon />}
-              title="No devices connected"
-              description="Devices this app connects to show up here with their updates."
+              title={t("devices.emptyTitle")}
+              description={t("devices.emptyDescription")}
             />
           </SettingsCard>
         ) : (

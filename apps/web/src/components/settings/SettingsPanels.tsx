@@ -83,6 +83,8 @@ import { ProjectFavicon } from "../ProjectFavicon";
 import { RycoLetterMark } from "../RycoLetterMark";
 import { useServerAvailableEditors, useServerObservability } from "../../rpc/serverState";
 import { describeDesktopUpdateTrack } from "./desktopUpdateTrack";
+import { settingsUpdatesMessages } from "@ryco/client-runtime/i18n/messages/settingsUpdates";
+import { useTranslation } from "../../i18n";
 import { NightlyAppSettings } from "./NightlyAppSettings";
 import { openWhatsNewDialog, preloadWhatsNewDialog } from "../whatsNew/whatsNewDialogStore";
 import { getEditorIcon, getEditorLabel } from "./SettingsPanels.editor";
@@ -144,10 +146,14 @@ function AboutBrandingHeader() {
 
 function UpdateTrackRow({ scopeLabel }: { readonly scopeLabel: string }) {
   const updateState = useDesktopUpdateState();
-  const updateTrack = describeDesktopUpdateTrack({
-    channel: updateState?.channel ?? "latest",
-    currentVersion: updateState?.currentVersion ?? "",
-  });
+  const tUpdates = useTranslation(settingsUpdatesMessages);
+  const updateTrack = describeDesktopUpdateTrack(
+    {
+      channel: updateState?.channel ?? "latest",
+      currentVersion: updateState?.currentVersion ?? "",
+    },
+    tUpdates,
+  );
   return (
     <SettingsRow
       title="Update track"

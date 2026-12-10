@@ -1,35 +1,44 @@
+import type { Translator } from "@ryco/client-runtime/i18n";
+import { settingsUpdatesMessages } from "@ryco/client-runtime/i18n/messages/settingsUpdates";
 import type { DesktopNightlyState } from "@ryco/contracts";
 import { useCallback, useEffect, useState } from "react";
 
 import { desktopInvokeErrorMessage } from "~/lib/desktopInvokeError";
+import { useTranslation } from "../../i18n";
+import { type LocaleFormatters, useLocaleFormatters } from "../../i18n/formatters";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";
 import { confirmAction } from "../../confirmAction";
 
-const COPY_CONFIRMATION =
-  "Ryco Nightly's chats and settings are replaced by a copy of Ryco's when it starts. Ryco stays as it is. Ryco's node identity and sessions are not copied; schedules and chat goals come over paused.";
+/** The app's name, the same in every language. */
+const NIGHTLY_APP_NAME = "Ryco Nightly";
 
-const CHECK_FAILED = "Could not check for Ryco Nightly.";
+/** Stands for the failed check in `error`, so it shows in the language showing then. */
+const CHECK_FAILED = "check-failed";
 
-function describe(state: DesktopNightlyState): string {
+function describe(
+  state: DesktopNightlyState,
+  t: Translator<typeof settingsUpdatesMessages.source>,
+  formatters: LocaleFormatters,
+): string {
   if (state.flavor === "nightly") {
     const imported = state.lastImport;
-    if (imported === null) return "This is Ryco Nightly, with its own data next to Ryco's.";
-    const when = new Date(imported.completedAt).toLocaleString();
-    return imported.ok
-      ? `Ryco's data was copied in on ${when}. Ryco itself was not changed.`
-      : `The last copy of Ryco's data did not happen: ${imported.error ?? "it failed."}`;
+    if (imported === null) return t("nightly.isNightly");
+    if (imported.ok) {
+      return t("nightly.copied", { date: formatters.date(imported.completedAt, "dateTime") });
+    }
+    return imported.error
+      ? t("nightly.copyFailed", { error: imported.error })
+      : t("nightly.copyFailedUnknown");
   }
-  if (!state.otherAppInstalled) {
-    return "Try nightly builds as a separate app, Ryco Nightly, with its own data. Ryco stays as it is.";
-  }
-  return state.nightlyRunning
-    ? "Ryco Nightly is open. Quit it to start it with a copy of Ryco's data."
-    : "Open Ryco Nightly as it is, or start it with a copy of Ryco's chats and settings.";
+  if (!state.otherAppInstalled) return t("nightly.notInstalled");
+  return state.nightlyRunning ? t("nightly.running") : t("nightly.installed");
 }
 
 /** Ryco Nightly from Ryco (install, open, copy), and the way back from Ryco Nightly. */
 export function NightlyAppSettings({ scope }: { readonly scope: string }) {
+  const t = useTranslation(settingsUpdatesMessages);
+  const formatters = useLocaleFormatters();
   const api = window.desktopBridge?.nightly;
   const [state, setState] = useState<DesktopNightlyState | null>(null);
   const [pending, setPending] = useState(false);
@@ -51,13 +60,14 @@ export function NightlyAppSettings({ scope }: { readonly scope: string }) {
     return () => window.removeEventListener("focus", refresh);
   }, [refresh]);
   if (!api) return null;
+  const errorText = error === CHECK_FAILED ? t("nightly.checkFailed") : error;
   if (state === null) {
-    return error ? (
+    return errorText ? (
       <SettingsRow
-        title="Ryco Nightly"
+        title={NIGHTLY_APP_NAME}
         scope={scope}
-        description="Ryco Nightly is the nightly build as a separate app."
-        status={<span role="alert">{error}</span>}
+        description={t("nightly.description")}
+        status={<span role="alert">{errorText}</span>}
       />
     ) : null;
   }
@@ -66,7 +76,9 @@ export function NightlyAppSettings({ scope }: { readonly scope: string }) {
     setPending(true);
     setError(null);
     void action()
-      .catch((cause: unknown) => setError(desktopInvokeErrorMessage(cause, "It did not work.")))
+      .catch((cause: unknown) =>
+        setError(desktopInvokeErrorMessage(cause, t("nightly.actionFailed"))),
+      )
       .finally(() => {
         setPending(false);
         refresh();
@@ -78,14 +90,14 @@ export function NightlyAppSettings({ scope }: { readonly scope: string }) {
     state.flavor === "nightly" ? (
       state.otherAppInstalled ? (
         <Button size="sm" variant="outline" disabled={pending} onClick={() => run(api.switchBack)}>
-          Switch back to Ryco
+          {t("nightly.switchBack")}
         </Button>
       ) : (
-        <span className="text-xs text-muted-foreground">Ryco is not in Applications.</span>
+        <span className="text-xs text-muted-foreground">{t("nightly.stableMissing")}</span>
       )
     ) : !state.otherAppInstalled ? (
       <Button size="sm" variant="outline" onClick={openExternal}>
-        Get Ryco Nightly
+        {t("nightly.get")}
       </Button>
     ) : (
       <div className="flex flex-wrap justify-end gap-2">
@@ -95,28 +107,28 @@ export function NightlyAppSettings({ scope }: { readonly scope: string }) {
           disabled={pending}
           onClick={() => run(() => api.open({ copyData: false }))}
         >
-          Open Ryco Nightly
+          {t("nightly.open")}
         </Button>
         <Button
           size="sm"
           variant="outline"
           disabled={pending || state.nightlyRunning}
           onClick={async () => {
-            if (!(await confirmAction(COPY_CONFIRMATION).catch(() => false))) return;
+            if (!(await confirmAction(t("nightly.copyConfirmation")).catch(() => false))) return;
             run(() => api.open({ copyData: true }));
           }}
         >
-          Copy my data and open
+          {t("nightly.copyAndOpen")}
         </Button>
       </div>
     );
 
   return (
     <SettingsRow
-      title="Ryco Nightly"
+      title={NIGHTLY_APP_NAME}
       scope={scope}
-      description={describe(state)}
-      status={error ? <span role="alert">{error}</span> : undefined}
+      description={describe(state, t, formatters)}
+      status={errorText ? <span role="alert">{errorText}</span> : undefined}
       control={control}
     />
   );
