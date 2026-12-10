@@ -41,6 +41,9 @@ const selectStopsThreadServers = (config: ServerConfig | null) =>
   config?.environment.capabilities.threadLocalServerStop === true;
 const selectNodeLabel = (config: ServerConfig | null) => config?.environment.label ?? null;
 
+/** Desktop forwarding for thread servers, loaded with the first Open that forwards. */
+const loadThreadServerForwards = () => import("~/browser/threadServerForwards");
+
 /** Whether this client reaches the node over loopback, so its `localhost` is this computer's. */
 function nodeIsThisComputer(environmentId: EnvironmentId): boolean {
   try {
@@ -150,7 +153,7 @@ export function useCrownServersBinding(input: {
         openWithout(target);
         return;
       }
-      void import("~/browser/threadServerForwards")
+      void loadThreadServerForwards()
         .then(async (forwards) => {
           try {
             await forwards.openThreadServerForwarded({
