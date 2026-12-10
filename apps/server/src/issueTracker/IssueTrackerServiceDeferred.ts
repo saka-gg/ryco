@@ -8,7 +8,7 @@
  */
 import { Effect, Layer } from "effect";
 
-import type { JiraWorkItemService } from "../atlassian/JiraWorkItemService.ts";
+import type { JiraWorkItemService } from "../atlassian/JiraWorkItemServiceTag.ts";
 import type { LinearService } from "../linear/LinearServiceTag.ts";
 import { onFirstUse } from "../onFirstUse.ts";
 import type { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";

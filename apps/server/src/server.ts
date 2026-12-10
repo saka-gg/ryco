@@ -182,7 +182,7 @@ import { ServerSecretStoreLive } from "./auth/Layers/ServerSecretStore.ts";
 import { SecretResolverLive } from "./secrets/SecretResolver.ts";
 import { ServerAuthLive } from "./auth/Layers/ServerAuth.ts";
 import * as AtlassianConnectionService from "./atlassian/AtlassianConnectionService.ts";
-import * as JiraWorkItemService from "./atlassian/JiraWorkItemService.ts";
+import { JiraWorkItemServiceDeferredLive } from "./atlassian/JiraWorkItemServiceDeferred.ts";
 import { AtlassianConnectionRepositoryLive } from "./persistence/Layers/AtlassianConnections.ts";
 import { AtlassianResourceRepositoryLive } from "./persistence/Layers/AtlassianResources.ts";
 import { ProjectAtlassianLinkRepositoryLive } from "./persistence/Layers/ProjectAtlassianLinks.ts";
@@ -564,7 +564,7 @@ const AuthLayerLive = trackStartupLayer("auth.layer.build", ServerAuthLive).pipe
 // Jira and Linear: the issue trackers reached through their own connections.
 const AtlassianLayerLive = Layer.mergeAll(
   AtlassianConnectionService.layer,
-  JiraWorkItemService.layer,
+  JiraWorkItemServiceDeferredLive,
   LinearServiceDeferredLive,
 ).pipe(
   Layer.provideMerge(AtlassianConnectionRepositoryLive),

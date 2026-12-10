@@ -162,7 +162,7 @@ import {
   turnOriginOfPrincipal,
 } from "./RpcPrincipal.ts";
 import { AtlassianConnectionService } from "../atlassian/AtlassianConnectionService.ts";
-import { JiraWorkItemService } from "../atlassian/JiraWorkItemService.ts";
+import { JiraWorkItemService } from "../atlassian/JiraWorkItemServiceTag.ts";
 import { AdvertisedEndpointRegistry } from "../remote/Services/AdvertisedEndpointRegistry.ts";
 import { LocalDiagnosticsMetrics } from "../observability/Services/LocalDiagnosticsMetrics.ts";
 import { rpcAccessFor } from "./RpcAccessPolicy.ts";
