@@ -26,6 +26,7 @@ import {
   type FilesystemBrowseResult,
   type ProjectId,
   type SourceControlRepositoryInfo,
+  type ThreadId,
 } from "@ryco/contracts";
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { useNavigate } from "@tanstack/react-router";
@@ -48,6 +49,8 @@ import {
   CircleDotIcon,
   Columns2Icon,
   CornerLeftUpIcon,
+  EyeIcon,
+  EyeOffIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -129,6 +132,8 @@ import {
   selectSidebarWorktreesAcrossEnvironments,
   useStore,
 } from "../store";
+import { useSharingModeActive, useThreadsVisibleWhileSharing } from "../sharingMode";
+import { toggleSharingModeWithNotice } from "../sharingModeNotice";
 import { requestCustomSnooze } from "../threadLifecycleCommands";
 import { isUnarchivedThreadEntry, type SidebarThreadSummary } from "../types";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -410,7 +415,16 @@ function OpenCommandPaletteDialog() {
   );
   // Archived threads may be stubs: they still name message-search results
   // (title, project), while thread actions list only unarchived threads.
-  const threads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
+  // Sharing mode leaves threads with a private tag out of every list and search result.
+  const allThreads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
+  const threads = useThreadsVisibleWhileSharing(allThreads);
+  const hiddenThreadIds = useMemo(() => {
+    if (threads === allThreads) return null;
+    const keyOf = (thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId }) =>
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    const shown = new Set(threads.map(keyOf));
+    return new Set(allThreads.map(keyOf).filter((key) => !shown.has(key)));
+  }, [allThreads, threads]);
   const unarchivedThreads = useMemo(() => threads.filter(isUnarchivedThreadEntry), [threads]);
   const worktrees = useStore(useShallow(selectSidebarWorktreesAcrossEnvironments));
   // A thread is found by its workspace's pull requests too (`#123`, `owner/repo#123`, the URL),
@@ -625,13 +639,27 @@ function OpenCommandPaletteDialog() {
   const messageSearchItems = useMemo(
     () =>
       buildMessageSearchItems({
-        searchResults: messageSearchResults,
+        searchResults:
+          hiddenThreadIds === null
+            ? messageSearchResults
+            : messageSearchResults.filter(
+                (result) =>
+                  !hiddenThreadIds.has(
+                    scopedThreadKey(scopeThreadRef(result.environmentId, result.threadId)),
+                  ),
+              ),
         threadTitleById,
         projectTitleByThreadId,
         icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
         runMessage: openMessageSearchResult,
       }),
-    [messageSearchResults, openMessageSearchResult, projectTitleByThreadId, threadTitleById],
+    [
+      hiddenThreadIds,
+      messageSearchResults,
+      openMessageSearchResult,
+      projectTitleByThreadId,
+      threadTitleById,
+    ],
   );
 
   const activeThreadId = activeThread?.id;
@@ -1351,6 +1379,7 @@ function OpenCommandPaletteDialog() {
   const appearanceItems = useAppearancePaletteItems();
   const promptLinkItems = usePromptLinkPaletteItems();
   const presentationTier = usePresentationTier();
+  const sharingModeActive = useSharingModeActive();
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> =
     presentationTier === "phone" ? [] : [exportAction, guestShareAction, ...promptLinkItems];
 
@@ -1444,6 +1473,23 @@ function OpenCommandPaletteDialog() {
         threadTitle: activeThread.title,
         confirmUnpin: settings.confirmThreadUnpin,
       });
+    },
+  });
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-sharing-mode",
+    searchTerms: ["sharing mode", "screen sharing", "presentation", "private", "hide", "record"],
+    title: sharingModeActive ? "Turn off sharing mode" : "Turn on sharing mode",
+    description: "Hide threads with a tag you hide while sharing your screen",
+    icon: sharingModeActive ? (
+      <EyeIcon className={ITEM_ICON_CLASS} />
+    ) : (
+      <EyeOffIcon className={ITEM_ICON_CLASS} />
+    ),
+    shortcutCommand: "sharingMode.toggle",
+    run: async () => {
+      setOpen(false);
+      toggleSharingModeWithNotice();
     },
   });
   if (currentThreadActions) {

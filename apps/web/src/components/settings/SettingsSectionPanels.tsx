@@ -204,6 +204,9 @@ const LazyNotificationsTestSection = preloadableLazy<
 const LazyInboxSettings = preloadableLazy(() =>
   import("./InboxSettings").then((module) => module.InboxSettings),
 );
+const LazySharingModeSettings = preloadableLazy(() =>
+  import("./SharingModeSettings").then((module) => module.SharingModeSettings),
+);
 const LazyGitWritingSettingsSection = preloadableLazy(() =>
   import("./GitWritingStyleSettings").then((module) => module.GitWritingSettingsSection),
 );
@@ -458,6 +461,7 @@ function SectionBody({
             <SettingsSection title={t("heading.askBefore")}>
               <ThreadConfirmationSettings />
             </SettingsSection>
+            <LazySharingModeSettings />
           </AppPart>
           <DevicePart storage="device-read">
             <ArchivedThreadsPanel includeLifecycle={false} />

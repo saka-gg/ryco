@@ -1,4 +1,8 @@
 import { useAppKeybindings } from "../../appKeybindings";
+import { isThreadHiddenWhileSharing } from "@ryco/client-runtime/state/threads";
+import { scopedThreadKey } from "@ryco/client-runtime/scoped";
+import { useSharingModeStore, useSharingPrivacy } from "../../sharingMode";
+import { preloadableLazy, useLazyComponentReady } from "../../lib/preloadableLazy";
 import { navigateWithPreviewGuard } from "../../previewNavigation";
 import type { ScopedThreadRef } from "@ryco/contracts";
 import {
@@ -283,6 +287,10 @@ function PaneThread({
   );
 }
 
+const LazySharingModeCurtain = preloadableLazy(() =>
+  import("./SharingModeCurtain").then((module) => module.SharingModeCurtain),
+);
+
 export function PaneThreadAvailability({
   threadRef,
   children,
@@ -296,12 +304,25 @@ export function PaneThreadAvailability({
       !selectSidebarThreadSummaryByRef(s, threadRef)?.archivedAt,
   );
   const draftExists = useDraftThreadExistsByRef(threadRef);
+  // Sharing mode covers a private thread on screen until the person shows it anyway
+  // (docs/sharing-mode.md); its conversation, title and composer are not rendered meanwhile.
+  const privacy = useSharingPrivacy();
+  const threadKey = scopedThreadKey(threadRef);
+  const revealed = useSharingModeStore((state) => state.revealedThreadKeys.has(threadKey));
+  const hidden = useStore((s) => {
+    const summary = selectSidebarThreadSummaryByRef(s, threadRef);
+    return summary !== undefined && isThreadHiddenWhileSharing(summary, privacy);
+  });
+  const covered = hidden && !revealed;
+  const curtainReady = useLazyComponentReady(LazySharingModeCurtain, covered);
   if (!exists && !draftExists)
     return (
       <div className="m-auto p-4 text-center text-sm text-muted-foreground" role="status">
         Thread unavailable. Reconnect to its machine or close this pane.
       </div>
     );
+  // Nothing of the thread shows while the curtain's chunk loads.
+  if (covered) return curtainReady ? <LazySharingModeCurtain threadKey={threadKey} /> : null;
   return children;
 }
 

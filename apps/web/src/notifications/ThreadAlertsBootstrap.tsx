@@ -1,4 +1,5 @@
 import type { ScopedThreadRef } from "@ryco/contracts";
+import { readSharingPrivacy } from "../sharingMode";
 import { isThreadSnoozed } from "@ryco/shared/threadSnooze";
 import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -89,6 +90,7 @@ export function ThreadAlertsBootstrap() {
             navigateToThread,
             readVisibleThreadRefs: () => visibleThreadRefsRef.current,
             isPhoneTier: () => getPresentationTier() === "phone",
+            readSharingPrivacy,
           });
         })
         .catch((error: unknown) => console.warn("Thread alerts failed to load.", error));

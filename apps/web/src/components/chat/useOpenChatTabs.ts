@@ -8,9 +8,15 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import {
+  PRIVATE_THREAD_TITLE,
+  isThreadHiddenWhileSharing,
+} from "@ryco/client-runtime/state/threads";
+
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useOpenChatTabsStore } from "../../openChatTabsStore";
 import { navigateWithPreviewGuard } from "../../previewNavigation";
+import { useSharingModeStore, useSharingPrivacy } from "../../sharingMode";
 import { selectEnvironmentState, selectSidebarThreadSummaryByRef, useStore } from "../../store";
 import { buildThreadRouteParams, resolveThreadRouteTarget } from "../../threadRoutes";
 
@@ -66,14 +72,27 @@ export function useOpenChatTabs(activeRef: ScopedThreadRef | null): OpenChatTab[
     );
   }, [bootstrappedEnvironments, prune]);
 
-  return useMemo(
-    () =>
-      buildOpenChatTabs({
-        sources: refs.map((ref, index) => ({ ref, summary: summaries[index] })),
-        activeRef,
-      }),
-    [activeRef, refs, summaries],
-  );
+  // Sharing mode: a private chat's tab leaves the strip; the one on screen stays, untitled
+  // unless the person chose to show it anyway (docs/sharing-mode.md).
+  const privacy = useSharingPrivacy();
+  const revealed = useSharingModeStore((state) => state.revealedThreadKeys);
+  return useMemo(() => {
+    const tabs = buildOpenChatTabs({
+      sources: refs.map((ref, index) => ({ ref, summary: summaries[index] })),
+      activeRef,
+    });
+    if (!privacy.active) return tabs;
+    return tabs.flatMap((tab) => {
+      const summary = summaries[refs.indexOf(tab.ref)];
+      if (!summary || !isThreadHiddenWhileSharing(summary, privacy)) return [tab];
+      if (revealed.has(tab.key)) return [tab];
+      const active =
+        activeRef !== null &&
+        tab.ref.environmentId === activeRef.environmentId &&
+        tab.ref.threadId === activeRef.threadId;
+      return active ? [{ ...tab, title: PRIVATE_THREAD_TITLE }] : [];
+    });
+  }, [activeRef, privacy, refs, revealed, summaries]);
 }
 
 /**
