@@ -284,8 +284,7 @@ describe("resolveNewDraftUsageFallback", () => {
     // Pi's sessions receive Agent Control through Ryco's extension: not excluded, it is skipped
     // only for lacking Ask mode, never for Agent Control.
     expect(
-      resolve(providers, { requirements: { agentControl: true, interactionMode: "ask" } })
-        ?.skipped,
+      resolve(providers, { requirements: { agentControl: true, interactionMode: "ask" } })?.skipped,
     ).toContainEqual({ instanceId: "pi", reason: "no-ask-mode", resetAt: null });
     // Without Agent Control, Grok still cannot run an Ask thread; OpenCode can.
     expect(

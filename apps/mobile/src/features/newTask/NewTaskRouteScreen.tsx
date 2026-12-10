@@ -7,6 +7,11 @@ import {
   resolveNodeNewDraftUsageFallback,
   type NewDraftUsageFallbackCopy,
 } from "@ryco/client-runtime/state/settings/usageFallback";
+import {
+  newThreadUsageFallbackNotice,
+  usageLimitNoticePresentation,
+  type UsageLimitNotice,
+} from "@ryco/client-runtime/state/threads";
 import { buildTemporaryWorktreeBranchName } from "@ryco/shared/git";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
@@ -57,7 +62,11 @@ import { newCommandId, newMessageId, newProjectId, newThreadId } from "../../lib
 import { buildModelOptions } from "../../lib/modelOptions";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
-import { getPreferencesSnapshot } from "../../state/preferencesStore";
+import {
+  getPreferencesSnapshot,
+  isUsageLimitWarningsEnabled,
+  usePreferences,
+} from "../../state/preferencesStore";
 import { useHomeWorkspaceData } from "../../state/homeData";
 import { useStore } from "../../state/threadsRuntime";
 import { ensureEnvironmentApi, readEnvironmentApi } from "../../connection/environmentApi";
@@ -306,8 +315,12 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
   // switched to or is offered, until dismissed. A dismissal holds for that default on that node.
   const [usageFallback, setUsageFallback] = useState<{
     readonly key: string;
+    readonly notice: UsageLimitNotice;
     readonly copy: NewDraftUsageFallbackCopy;
   } | null>(null);
+  // With usage-limit warnings off only an offer of another provider shows
+  // (`usageLimitNoticePresentation`).
+  const usageLimitWarnings = isUsageLimitWarningsEnabled(usePreferences());
   const usageFallbackDismissed = useRef<string | null>(null);
   // A chat started for a task: seeded once from the task, then sent as the task's.
   const taskSeed = useTaskChatSeed(
@@ -416,7 +429,11 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
       const key = fallback ? `${environmentId}:${fallback.from.instanceId}` : null;
       setUsageFallback(
         fallback && key !== null && usageFallbackDismissed.current !== key
-          ? { key, copy: describeNewDraftUsageFallback(fallback, config.providers) }
+          ? {
+              key,
+              notice: newThreadUsageFallbackNotice(fallback.action),
+              copy: describeNewDraftUsageFallback(fallback, config.providers),
+            }
           : null,
       );
     },
@@ -1119,7 +1136,9 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
               </Pressable>
             </View>
           ) : null}
-          {usageFallback && usageFallback.copy.shownForInstanceId === modelSelection.instanceId ? (
+          {usageFallback &&
+          usageFallback.copy.shownForInstanceId === modelSelection.instanceId &&
+          usageLimitNoticePresentation(usageFallback.notice, usageLimitWarnings) !== "hidden" ? (
             <NewTaskUsageFallbackNotice
               copy={usageFallback.copy}
               onSelect={(selection) => {

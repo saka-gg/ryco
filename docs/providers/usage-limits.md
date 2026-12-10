@@ -145,8 +145,13 @@ shared rule (`usageLimitNoticePresentation` in `@ryco/client-runtime/state/threa
 chat shows with it off:
 
 - **Warnings are hidden:** the banner of a limit that has already reset ("Usage limit reset"), and
-  a new draft's note that its default account is out of usage (the model picker still shows the
-  model the draft uses).
+  a new draft's notes that only inform: that it opened on another account or switched to another
+  provider, or that no other provider with usage left can take it (the model picker still shows
+  the model the draft uses).
+- **An offer of another provider still shows.** With **Other providers for new threads** set to
+  **Offer another provider**, the composer's banner that offers **Use <provider · model>** stays,
+  in full: the owner chose "offer" in that setting, and an offer is an action, not a warning. To
+  stop it, set that setting to **Off** or **Switch automatically**.
 - **A stop is still explained.** While a limit holds, the thread is stopped and its queued
   follow-ups wait for the reset, so the banner stays, compact: its title and reset line, without
   the Continue, Resume, auto-resume and snooze actions. The node's own settings (auto-resume,
