@@ -15,7 +15,7 @@ import {
   approveProposalLabel,
   detailVerb,
   lapsedWords,
-  PROPOSAL_HEAD,
+  proposalHead,
   proposalNote,
   rejectProposalLabel,
   runHistoryText,
@@ -28,6 +28,7 @@ import type {
   ThreadId,
 } from "@ryco/contracts";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { countdown, phrase, when } from "@ryco/shared/automationSchedule";
 import * as Haptics from "expo-haptics";
 import { useLayoutEffect, useState, type ReactNode } from "react";
@@ -36,6 +37,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, View } from "react-native
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { EmptyState } from "../../components/EmptyState";
+import { useTranslation } from "../../i18n";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { runtimeModeConfig } from "../threads/sessionPolicyPresentation";
@@ -96,14 +98,20 @@ function ProposalBlock(props: {
   readonly proposal: ScheduleProposal;
 }) {
   const { checkout, item, proposal } = props;
+  const t = useTranslation(automationsMessages);
   const { pending, error, decide } = useDecision();
   const diff =
     proposal.kind === "edit" && proposal.before && proposal.after
-      ? diffScheduleDefinitions(proposal.before, proposal.after, {
-          nowMs: checkout.nowMs,
-          runtimeModeLabel,
-          providers: checkout.providers,
-        })
+      ? diffScheduleDefinitions(
+          proposal.before,
+          proposal.after,
+          {
+            nowMs: checkout.nowMs,
+            runtimeModeLabel,
+            providers: checkout.providers,
+          },
+          t,
+        )
       : [];
   const target = {
     environmentId: checkout.environmentId,
@@ -114,9 +122,9 @@ function ProposalBlock(props: {
   return (
     <Block
       icon="questionmark.circle"
-      title={PROPOSAL_HEAD[proposal.kind]}
+      title={proposalHead(proposal.kind, t)}
       body={[
-        proposalNote(proposal, item.row.automation, checkout.nowMs),
+        proposalNote(proposal, item.row.automation, checkout.nowMs, t),
         left > 0 ? `Expires in ${countdown(left)}.` : null,
       ]
         .filter(Boolean)
@@ -137,13 +145,13 @@ function ProposalBlock(props: {
       ) : null}
       <View className="flex-row justify-end gap-2">
         <DecisionButton
-          label={rejectProposalLabel(proposal.kind)}
+          label={rejectProposalLabel(proposal.kind, t)}
           busy={pending === "reject"}
           disabled={pending !== null || !checkout.editable}
           onPress={() => void decide(target, "reject")}
         />
         <DecisionButton
-          label={approveProposalLabel(proposal.kind)}
+          label={approveProposalLabel(proposal.kind, t)}
           primary
           busy={pending === "accept"}
           disabled={pending !== null || !checkout.editable}
@@ -227,8 +235,9 @@ function HistoryRow(props: {
   readonly onRetry: () => void;
 }) {
   const { entry, checkout } = props;
+  const t = useTranslation(automationsMessages);
   const status = AUTOMATION_RUN_STATUS[entry.run.status];
-  const words = runHistoryText(entry, null);
+  const words = runHistoryText(entry, null, t);
   const threadId = entry.threadIds[0] ?? null;
   const chevron = useThemeColor("--color-icon-subtle") as string;
   const dot =
@@ -297,6 +306,7 @@ function HistoryRow(props: {
  */
 export function ScheduleDetailRouteScreen(props: ScheduleDetailRouteScreenProps) {
   const navigation = useNavigation();
+  const t = useTranslation(automationsMessages);
   const environmentId = EnvironmentId.make(props.route.params.environmentId);
   const projectId = props.route.params.projectId as ProjectId;
   const automationId = props.route.params.automationId as AgentControlAutomationId;
@@ -333,7 +343,7 @@ export function ScheduleDetailRouteScreen(props: ScheduleDetailRouteScreenProps)
   const def = row.def;
   const execution = def.execution;
   const nowMs = checkout.nowMs;
-  const whenLine = scheduleWhenLine(row, nowMs);
+  const whenLine = scheduleWhenLine(row, nowMs, t);
   const failed = checkout.snapshot
     ? failedScheduleProposals({
         projectId,
@@ -421,7 +431,7 @@ export function ScheduleDetailRouteScreen(props: ScheduleDetailRouteScreenProps)
           {[checkout.projectName, checkout.machineLabel].join(" · ")}
         </Text>
         <Text className="text-[15px] text-foreground">
-          {`${detailVerb(row.state)} ${phrase(def.schedule, nowMs)}.`}
+          {`${detailVerb(row.state, t)} ${phrase(def.schedule, nowMs)}.`}
         </Text>
         {checkout.readOnlyReason !== null ? (
           <Text className="text-xs text-foreground-muted">{checkout.readOnlyReason}</Text>
@@ -442,12 +452,12 @@ export function ScheduleDetailRouteScreen(props: ScheduleDetailRouteScreenProps)
       {row.lapsed ? (
         <Block
           icon="clock.badge.xmark"
-          title={lapsedWords(row.lapsed.kind).title}
-          body={lapsedWords(row.lapsed.kind).body}
+          title={lapsedWords(row.lapsed.kind, t).title}
+          body={lapsedWords(row.lapsed.kind, t).body}
         >
           <View className="flex-row justify-end gap-2">
             <DecisionButton
-              label={lapsedWords(row.lapsed.kind).dismiss}
+              label={lapsedWords(row.lapsed.kind, t).dismiss}
               busy={false}
               disabled={false}
               onPress={() => {
@@ -524,7 +534,7 @@ export function ScheduleDetailRouteScreen(props: ScheduleDetailRouteScreenProps)
         <SettingsRow label="Permissions" value={runtimeModeLabel(execution.runtimeMode)} />
         <SettingsRow
           label="Runs in"
-          value={runsInWords(execution)}
+          value={runsInWords(execution, t)}
           {...(execution.target === undefined && execution.envMode === "worktree"
             ? { detail: `Off ${execution.baseRef ?? "the default branch"}` }
             : {})}

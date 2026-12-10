@@ -18,10 +18,10 @@ import { Countdown, DrainLine } from "./Ticking";
 import { DialogButton, type ScheduleDialogActions } from "./dialogControls";
 import type { DialogRow } from "@ryco/client-runtime/state/automations/dialogModel";
 import {
-  PROPOSAL_HEAD,
   approveProposalLabel,
   lapsedWords,
   proposalNote,
+  proposalHead,
   rejectProposalLabel,
   runStatusLabel,
 } from "@ryco/client-runtime/state/automations/words";
@@ -41,19 +41,26 @@ export function ProposalBlock(
   props: BlockProps & { readonly providers: readonly ServerProvider[] },
 ) {
   const t = useTranslation(automationsMessages);
+  const words = useScheduleWords();
   const { item, nowMs, actions } = props;
   const proposal = item.row.proposal;
   if (!proposal) return null;
-  const head = PROPOSAL_HEAD[proposal.kind];
+  const head = proposalHead(proposal.kind, t);
   const diff =
     proposal.kind === "edit" && proposal.before && proposal.after
-      ? diffScheduleDefinitions(proposal.before, proposal.after, {
-          nowMs,
-          runtimeModeLabel,
-          providers: props.providers,
-        })
+      ? diffScheduleDefinitions(
+          proposal.before,
+          proposal.after,
+          {
+            nowMs,
+            runtimeModeLabel,
+            providers: props.providers,
+          },
+          t,
+          words,
+        )
       : [];
-  const note = proposalNote(proposal, item.row.automation, nowMs);
+  const note = proposalNote(proposal, item.row.automation, nowMs, t, words);
   const aside =
     Number.isFinite(proposal.expiresAtMs) && proposal.expiresAtMs > nowMs
       ? t("blocks.expires", { time: formatTime(proposal.expiresAtMs) })
@@ -92,7 +99,7 @@ export function ProposalBlock(
           dataAct="approve-prop"
           onAction={() => actions.approveProposal(item)}
         >
-          {approveProposalLabel(proposal.kind)}
+          {approveProposalLabel(proposal.kind, t)}
         </DialogButton>
         <DialogButton
           tone="quiet"
@@ -100,7 +107,7 @@ export function ProposalBlock(
           dataAct="reject-prop"
           onAction={() => actions.rejectProposal(item)}
         >
-          {rejectProposalLabel(proposal.kind)}
+          {rejectProposalLabel(proposal.kind, t)}
         </DialogButton>
       </div>
     </section>
@@ -113,7 +120,7 @@ export function LapsedBlock(props: BlockProps) {
   const { item, actions } = props;
   const lapsed = item.row.lapsed;
   if (!lapsed) return null;
-  const words = lapsedWords(lapsed.kind);
+  const words = lapsedWords(lapsed.kind, t);
   return (
     <section className="ad-blk ad-blk-lapsed" aria-label={t("blocks.proposalExpired")}>
       <div className="ad-blk-h">
@@ -207,7 +214,7 @@ export function ActiveRunBlock(props: { readonly row: ScheduleRow; readonly devi
   return (
     <section className="ad-blk ad-blk-run">
       <span className="ad-glyph" data-g="running" aria-hidden="true" />
-      <b>{runStatusLabel(status)}</b>
+      <b>{runStatusLabel(status, t)}</b>
       <span className="ad-muted">
         {status === "approved"
           ? t("blocks.handingTo", { device: props.deviceLabel })

@@ -263,7 +263,7 @@ function QueueLine(props: {
           className="ad-q"
           data-act="q-run"
           aria-disabled={off}
-          aria-label={queueRunsLabel(runs.count, runs.title, formatTime(runs.expiresAtMs))}
+          aria-label={queueRunsLabel(runs.count, runs.title, formatTime(runs.expiresAtMs), t)}
           onClick={() => {
             if (!props.editing) props.onShowRow(runs.first.key);
           }}
@@ -283,7 +283,7 @@ function QueueLine(props: {
           className="ad-q"
           data-act="q-prop"
           aria-disabled={off}
-          aria-label={queueChangesLabel(changes.count)}
+          aria-label={queueChangesLabel(changes.count, t)}
           onClick={() => {
             if (!props.editing) props.onShowRow(changes.first.key);
           }}

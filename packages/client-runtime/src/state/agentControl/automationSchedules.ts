@@ -39,14 +39,17 @@ import { isChatsAutomationScope } from "@ryco/shared/projectKind";
 import {
   AUTOMATION_LIMITS,
   DAY_MS,
+  HOUR_MS,
   MINUTE_MS,
+  WEEK_MS,
   addDays,
   cadence,
   ceilQuarter,
-  everyWords,
   firstRun,
   floorMinute,
   formatDate,
+  formatDateTime,
+  formatDay,
   isoFromMs,
   localTimeZone,
   nextRun,
@@ -60,10 +63,13 @@ import {
   type AutomationProviderInfo,
   type ScheduleErrors,
   type ScheduleMs,
+  type TimeInput,
 } from "@ryco/shared/automationSchedule";
 import { localDateTime } from "@ryco/shared/automationCalendar";
 import { getModelDisplayName, sameModelSelection } from "@ryco/shared/model";
 
+import type { automationsMessages } from "../../i18n/catalogs/en/automations.ts";
+import type { Translator } from "../../i18n/runtime.ts";
 import { isSupportedAgentControlProposal } from "./proposalView.ts";
 
 // ── Run status ───────────────────────────────────────────────────────
@@ -809,6 +815,54 @@ export function scheduleRetryState(
 
 // ── Words for definitions ────────────────────────────────────────────
 
+/** The `automations` catalog's translator, which every helper that says words here takes. */
+export type AutomationsTranslator = Translator<typeof automationsMessages.source>;
+
+/**
+ * The dates and times a helper says. The shared English ones by default; a surface that speaks
+ * the interface language passes its own (the web dialog's `useScheduleWords`).
+ */
+export interface ScheduleTimeWords {
+  /** "today 16:00" · "tomorrow 09:00", else `dateTime`. */
+  readonly when: (ms: TimeInput, nowMs: number) => string;
+  /** "Oct 7" — with the year when `nowMs` is given and the year differs. */
+  readonly date: (ms: TimeInput, nowMs?: number) => string;
+  /** "Wed, Oct 7" */
+  readonly day: (ms: TimeInput, nowMs?: number) => string;
+  /** "Wed, Oct 7 · 09:00" */
+  readonly dateTime: (ms: TimeInput, nowMs?: number) => string;
+}
+
+export const ENGLISH_SCHEDULE_TIME_WORDS: ScheduleTimeWords = {
+  when,
+  date: formatDate,
+  day: formatDay,
+  dateTime: formatDateTime,
+};
+
+/** An interval in its largest whole unit: 2 days, 1 week, 45 minutes, or 3 h 20 min. */
+export type ScheduleIntervalParts =
+  | { readonly unit: "weeks" | "days" | "hours" | "minutes"; readonly count: number }
+  | { readonly unit: "hoursMinutes"; readonly hours: number; readonly minutes: number };
+
+export function scheduleIntervalParts(intervalMs: number): ScheduleIntervalParts {
+  const ms = intervalMs;
+  if (ms % WEEK_MS === 0) return { unit: "weeks", count: ms / WEEK_MS };
+  if (ms % DAY_MS === 0) return { unit: "days", count: ms / DAY_MS };
+  if (ms % HOUR_MS === 0) return { unit: "hours", count: ms / HOUR_MS };
+  const m = Math.round(ms / MINUTE_MS);
+  if (m < 60) return { unit: "minutes", count: m };
+  return { unit: "hoursMinutes", hours: Math.floor(m / 60), minutes: m % 60 };
+}
+
+/** "day" · "2 hours" — a changed interval in a proposal's diff. */
+function diffIntervalWords(intervalMs: number, t: AutomationsTranslator): string {
+  const parts = scheduleIntervalParts(intervalMs);
+  if (parts.unit === "hoursMinutes")
+    return t("words.diff.interval.hoursMinutes", { hours: parts.hours, minutes: parts.minutes });
+  return t(`words.diff.interval.${parts.unit}`, { count: parts.count });
+}
+
 /** "a new worktree" · "the main checkout" */
 export function envWords(mode: ThreadEnvMode): string {
   return mode === "local" ? "the main checkout" : "a new worktree";
@@ -821,25 +875,49 @@ export const EXISTING_CHAT_WORDS = "an existing chat";
 export const NEW_CHAT_WORDS = "a new chat";
 
 /**
+ * Which of the sentence's "Runs in" choices a schedule's runs go to: one existing chat (a
+ * heartbeat's `execution.target`), a new chat each time (a "No project" schedule naming no
+ * chat), else its new chat's checkout.
+ */
+export type ScheduleRunsIn = "chat" | "newChat" | ThreadEnvMode;
+
+export function scheduleRunsIn(
+  execution: Pick<AgentControlAutomationExecutionTemplate, "projectId" | "envMode" | "target">,
+): ScheduleRunsIn {
+  if (execution.target !== undefined) return "chat";
+  return isChatsAutomationScope(execution.projectId) ? "newChat" : execution.envMode;
+}
+
+/** The words of a "Runs in" choice: "an existing chat", "a new chat", "a new worktree" … */
+export function runsInChoiceWords(choice: ScheduleRunsIn, t: AutomationsTranslator): string {
+  return choice === "chat"
+    ? t("sentence.env.chat")
+    : choice === "newChat"
+      ? t("sentence.env.newChat")
+      : choice === "local"
+        ? t("sentence.env.local")
+        : t("sentence.env.worktree");
+}
+
+/**
  * Where each run goes: "an existing chat" (a heartbeat), "a new chat" (a schedule without a
  * project), else its new chat's checkout.
  */
 export function runsInWords(
   execution: Pick<AgentControlAutomationExecutionTemplate, "projectId" | "envMode" | "target">,
+  t: AutomationsTranslator,
 ): string {
-  if (execution.target !== undefined) return EXISTING_CHAT_WORDS;
-  return isChatsAutomationScope(execution.projectId) ? NEW_CHAT_WORDS : envWords(execution.envMode);
+  return runsInChoiceWords(scheduleRunsIn(execution), t);
 }
 
 const EFFORT_OPTION_IDS = ["effort", "reasoningEffort"] as const;
 
 /** "Sonnet 5.5", or with `{ effort: true }` "Sonnet 5.5 · High". */
 export function scheduleModelLabel(
-  selection: ModelSelection | null | undefined,
+  selection: ModelSelection,
   providers: ReadonlyArray<AutomationProviderInfo> = [],
   options: { readonly effort?: boolean } = {},
 ): string {
-  if (!selection) return "No model";
   const model = providers
     .find((p) => p.instanceId === selection.instanceId)
     ?.models.find((m) => m.slug === selection.model);
@@ -893,34 +971,41 @@ export function diffScheduleDefinitions(
     readonly runtimeModeLabel: (mode: RuntimeMode) => string;
     readonly providers?: ReadonlyArray<AutomationProviderInfo>;
   },
+  t: AutomationsTranslator,
+  time: ScheduleTimeWords = ENGLISH_SCHEDULE_TIME_WORDS,
 ): ScheduleDiffRow[] {
   const { nowMs } = options;
+  const when = time.when;
+  const formatDate = time.date;
   const out: ScheduleDiffRow[] = [];
-  const push = (key: ScheduleDiffKey, label: string, b: string | null, a: string) =>
-    out.push({ key, label, before: b, after: a });
+  const push = (key: ScheduleDiffKey, b: string | null, a: string) =>
+    out.push({ key, label: t(`words.diff.${key}`), before: b, after: a });
   const bs = scheduleToMs(before.schedule);
   const as = scheduleToMs(after.schedule);
-  if (bs.kind !== as.kind) push("when", "When", scheduleLabel(bs, nowMs), scheduleLabel(as, nowMs));
+  if (bs.kind !== as.kind) push("when", scheduleLabel(bs, nowMs), scheduleLabel(as, nowMs));
   else if (bs.kind === "once" && as.kind === "once") {
-    if (bs.runAt !== as.runAt)
-      push("runsAt", "Runs at", when(bs.runAt, nowMs), when(as.runAt, nowMs));
+    if (bs.runAt !== as.runAt) push("runsAt", when(bs.runAt, nowMs), when(as.runAt, nowMs));
   } else if (bs.kind === "fixed-interval" && as.kind === "fixed-interval") {
     if (bs.intervalMs !== as.intervalMs)
-      push("every", "Every", everyWords(bs.intervalMs), everyWords(as.intervalMs));
+      push("every", diffIntervalWords(bs.intervalMs, t), diffIntervalWords(as.intervalMs, t));
     const beforeNext = nextRun(bs, nowMs) ?? bs.startsAt;
     const samePhase =
       bs.intervalMs === as.intervalMs && (as.startsAt - bs.startsAt) % as.intervalMs === 0;
     if (!samePhase && beforeNext !== as.startsAt)
-      push("nextRun", "Next run", when(beforeNext, nowMs), when(as.startsAt, nowMs));
+      push("nextRun", when(beforeNext, nowMs), when(as.startsAt, nowMs));
     if (bs.endsAt !== as.endsAt)
-      push("ends", "Ends", formatDate(bs.endsAt, nowMs), formatDate(as.endsAt, nowMs));
+      push("ends", formatDate(bs.endsAt, nowMs), formatDate(as.endsAt, nowMs));
   }
   const be = before.execution;
   const ae = after.execution;
-  if (be.title !== ae.title) push("title", "Title", be.title, ae.title);
+  if (be.title !== ae.title) push("title", be.title, ae.title);
   if (be.prompt !== ae.prompt) {
     const added = ae.prompt.startsWith(be.prompt) ? ae.prompt.slice(be.prompt.length).trim() : null;
-    push("prompt", "Prompt", null, added ? `+ “${added}”` : "Rewritten");
+    push(
+      "prompt",
+      null,
+      added ? t("words.diff.promptAdded", { added }) : t("words.diff.promptRewritten"),
+    );
   }
   const providers = options.providers ?? [];
   if (
@@ -929,32 +1014,30 @@ export function diffScheduleDefinitions(
   )
     push(
       "model",
-      "Model",
       scheduleModelLabel(be.modelSelection, providers),
       scheduleModelLabel(ae.modelSelection, providers),
     );
   else {
     const b = scheduleModelLabel(be.modelSelection, providers, { effort: true });
     const a = scheduleModelLabel(ae.modelSelection, providers, { effort: true });
-    if (b !== a) push("effort", "Effort", b, a);
+    if (b !== a) push("effort", b, a);
   }
   if (be.runtimeMode !== ae.runtimeMode)
     push(
       "permissions",
-      "Permissions",
       options.runtimeModeLabel(be.runtimeMode),
       options.runtimeModeLabel(ae.runtimeMode),
     );
-  if (runsInWords(be) !== runsInWords(ae))
-    push("runsIn", "Runs in", runsInWords(be), runsInWords(ae));
+  if (scheduleRunsIn(be) !== scheduleRunsIn(ae))
+    push("runsIn", runsInWords(be, t), runsInWords(ae, t));
   else if (be.target?.threadId !== ae.target?.threadId)
-    push("runsIn", "Runs in", "an existing chat", "another existing chat");
+    push("runsIn", t("sentence.env.chat"), t("words.diff.anotherChat"));
   else if (
     ae.target === undefined &&
     ae.envMode === "worktree" &&
     (be.baseRef ?? "") !== (ae.baseRef ?? "")
   )
-    push("branch", "Branch", be.baseRef ?? "—", ae.baseRef ?? "—");
+    push("branch", be.baseRef ?? "—", ae.baseRef ?? "—");
   return out;
 }
 

@@ -34,6 +34,7 @@ import type { ProjectAutomationsCheckout } from "../data/useProjectAutomations";
 import { useScheduleChats } from "../data/useProjectChats";
 import { ActiveRunBlock, DueRunBlock, LapsedBlock, ProposalBlock, hasBlocks } from "./DetailBlocks";
 import { RunHistory } from "./RunHistory";
+import { useScheduleWords } from "../scheduleWords";
 import { RelativeTime } from "./Ticking";
 import { DialogButton, Tip, type ScheduleDialogActions } from "./dialogControls";
 import type { DialogRow } from "@ryco/client-runtime/state/automations/dialogModel";
@@ -62,7 +63,7 @@ export function ScheduleSentence(props: {
   return (
     <p className="ad-sentence-ro">
       {props.verb} <b>{phrase(props.definition.schedule, props.nowMs)}</b> {t("sentence.in")}{" "}
-      <b>{runsInWords(ex)}</b>
+      <b>{runsInWords(ex, t)}</b>
       {ex.target !== undefined && props.chat ? (
         <>
           {" "}
@@ -132,6 +133,7 @@ export interface ScheduleDetailProps {
 
 export function ScheduleDetail(props: ScheduleDetailProps) {
   const t = useTranslation(automationsMessages);
+  const words = useScheduleWords();
   const { item, checkout, nowMs, actions } = props;
   const row = item.row;
   const automation = row.automation;
@@ -157,7 +159,7 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
       })
     : null;
   const modelGone = !!resume?.errors.model;
-  const whenLine = scheduleWhenLine(row, nowMs);
+  const whenLine = scheduleWhenLine(row, nowMs, t, words);
   const dst = automation?.enabled && automation.nextRunAt ? clockChange(def.schedule, nowMs) : null;
   const longPrompt = ex.prompt.length > PROMPT_CLAMP_CHARS;
 
@@ -236,7 +238,7 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
         </div>
       </header>
       <ScheduleSentence
-        verb={detailVerb(row.state)}
+        verb={detailVerb(row.state, t)}
         definition={def}
         deviceLabel={checkout.deviceLabel}
         nowMs={nowMs}

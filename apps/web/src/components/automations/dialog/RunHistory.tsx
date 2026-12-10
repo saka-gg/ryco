@@ -119,7 +119,7 @@ function RunHistoryItem(props: {
           ?.title ?? null)
       : null,
   );
-  const text = runHistoryText(entry, threadTitle);
+  const text = runHistoryText(entry, threadTitle, t);
   const tabIndex = props.tabStop ? 0 : -1;
   const id = useId();
   const textId = `${id}-text`;
@@ -174,7 +174,7 @@ function RunHistoryItem(props: {
       data-status={run.status}
       data-unread={entry.unread ? "" : undefined}
       tabIndex={tabIndex}
-      aria-label={runAriaLabel(entry, props.nowMs)}
+      aria-label={runAriaLabel(entry, props.nowMs, t, words)}
       // The name is the status and time; what happened (and why it can't be
       // retried) is the description, so the tab stop says all the row shows.
       aria-describedby={described}
@@ -190,7 +190,7 @@ function RunHistoryItem(props: {
         data-tone={AUTOMATION_RUN_STATUS[run.status].tone}
         aria-hidden="true"
       />
-      <span className="ad-run-l">{runStatusLabel(run.status)}</span>
+      <span className="ad-run-l">{runStatusLabel(run.status, t)}</span>
       <span className="ad-run-w tnum">{words.when(run.scheduledFor, props.nowMs)}</span>
       <span
         id={textId}

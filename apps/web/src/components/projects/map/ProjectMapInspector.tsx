@@ -46,6 +46,7 @@ import { useNewThreadHandler } from "../../../hooks/useHandleNewThread";
 import { useThreadActions } from "../../../hooks/useThreadActions";
 import { useHostedRpcCapability } from "../../../hostedHub/capabilities";
 import { hostedCapabilityCopy } from "../../../hostedHub/switchTarget";
+import { useTranslation } from "../../../i18n";
 import { cn } from "../../../lib/utils";
 import { buildPullRequestsPageLocation } from "../../../pullRequestsRoute";
 import type { SidebarProjectSnapshot } from "../../../sidebarProjectGrouping";
@@ -58,7 +59,8 @@ import {
 import { DeviceIcon } from "../../DeviceIcon";
 import { openAutomationsDialog } from "../../automations/automationsDialogStore";
 import { checkoutAutomationCounts } from "@ryco/client-runtime/state/automations/projectCounts";
-import { PROPOSAL_HEAD, plural } from "@ryco/client-runtime/state/automations/words";
+import { plural, proposalHead } from "@ryco/client-runtime/state/automations/words";
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { useMinuteNow } from "../../automations/dialog/clock";
 import { InboxStatusGlyph } from "../../inboxSidebar/InboxStatusGlyph";
 import { RelativeTime } from "../../pullRequests/primitives";
@@ -374,6 +376,7 @@ function PendingChanges(props: {
   readonly detail: MapCheckoutDetail;
   readonly changes: readonly ScheduleProposal[];
 }) {
+  const t = useTranslation(automationsMessages);
   const { detail } = props;
   const canDecide =
     detail.capabilities.decideAutomation.allowed && detail.automationDisabledReason === null;
@@ -388,7 +391,7 @@ function PendingChanges(props: {
         >
           <ShieldCheckIcon className="size-3.5 shrink-0 text-warning-foreground" />
           <span className="min-w-0 flex-[1_1_9rem]">
-            <span className="font-medium">{PROPOSAL_HEAD[change.kind]}</span>
+            <span className="font-medium">{proposalHead(change.kind, t)}</span>
             {change.kind === "create" ? <> · {change.title}</> : null}
           </span>
           <span className="flex gap-1.5">
