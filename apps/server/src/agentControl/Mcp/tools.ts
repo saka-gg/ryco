@@ -109,7 +109,7 @@ import {
   type ProjectionSnapshotQueryShape,
   readProjectShells,
 } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
-import type { CliProxyCachedHub } from "../../cliProxy/CliProxyService.ts";
+import type { CliProxyCachedHub } from "../../cliProxy/CliProxyServiceTag.ts";
 import type { DeviceServiceShape } from "../../device/Services/DeviceService.ts";
 import { fitScreenshotToBase64Budget } from "../../screenshotFit.ts";
 import type { WorkspaceAccessPolicyShape } from "../../workspace/Services/WorkspaceAccessPolicy.ts";

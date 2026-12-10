@@ -881,6 +881,19 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     expect(graph.externals.filter((specifier) => /^cborg(?:\/|$)/u.test(specifier))).toEqual([]);
   });
 
+  it("loads CLIProxyAPI hubs on first use", () => {
+    // Boot holds the tag and CliProxyServiceDeferred.ts; the management client, quota reads and
+    // parsers load through import() with the first hub read.
+    const lazy =
+      /^apps\/server\/src\/(?:cliProxy\/(?:CliProxyService|cliProxyParsing)|provider\/claudeOAuthUsage)\.ts$/u;
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot.filter((file) => lazy.test(file))).toEqual([]);
+    expect(boot).toContain("apps/server/src/cliProxy/CliProxyServiceDeferred.ts");
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/cliProxy/CliProxyService.ts",
+    );
+  });
+
   it("loads webhook hooks' queries, pipeline, endpoint handler, view and Hub sync after boot", () => {
     // Boot holds the hook store's facade, the route and the run path; the rest loads with the
     // first hook operation, request, owner read or Hub connect.
@@ -1105,6 +1118,8 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       expect(source).not.toMatch(/^\/\/#region src\/atlassian\/JiraWorkItemService\.ts$/mu);
       // Loaded with Hub enrollment, key work and relay E2EE (nodeIdentity.ts and the relay codecs).
       expect(source).not.toMatch(/^\/\/#region .*\/node_modules\/cborg\//mu);
+      // Loaded with the first CLIProxyAPI hub read (CliProxyServiceDeferred.ts).
+      expect(source).not.toMatch(/^\/\/#region src\/cliProxy\/CliProxyService\.ts$/mu);
       // Loaded with the first usage summary (UsageServiceDeferred.ts).
       expect(source).not.toMatch(/^\/\/#region src\/usage\/UsageService\.ts$/mu);
       // Loaded with the first ACP Registry search or install.

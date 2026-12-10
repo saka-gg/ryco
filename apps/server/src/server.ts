@@ -153,7 +153,7 @@ import { ProjectSetupScriptRunnerLive } from "./project/Layers/ProjectSetupScrip
 import { ObservabilityLive } from "./observability/Layers/Observability.ts";
 import { ServerEnvironmentLive } from "./environment/Layers/ServerEnvironment.ts";
 import { UsageServiceDeferredLive } from "./usage/UsageServiceDeferred.ts";
-import { CliProxyServiceLive } from "./cliProxy/CliProxyService.ts";
+import { CliProxyServiceDeferredLive } from "./cliProxy/CliProxyServiceDeferred.ts";
 import { HostResourcesLive } from "./diagnostics/HostResourcesService.ts";
 import { AdvertisedEndpointRegistryLive } from "./remote/AdvertisedEndpointRegistry.ts";
 import { SleepInhibitorLive } from "./service/sleepInhibitor.ts";
@@ -639,7 +639,7 @@ const RuntimeCoreBaseDependenciesLive = RuntimeFeatureLayerLive.pipe(
 const RuntimeCoreBaseWithSettingsLive = Layer.mergeAll(
   RuntimeCoreBaseDependenciesLive,
   UsageServiceDeferredLive,
-  CliProxyServiceLive,
+  CliProxyServiceDeferredLive,
   HostResourcesLive,
 ).pipe(
   Layer.provideMerge(ServerSettingsLive),

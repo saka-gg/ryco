@@ -52,7 +52,7 @@ import {
 import { threadWakeSource, waitUntil } from "../eventDrivenWait.ts";
 import { Effect, Option } from "effect";
 import { ServerConfig } from "../../config.ts";
-import { CliProxyService } from "../../cliProxy/CliProxyService.ts";
+import { CliProxyService } from "../../cliProxy/CliProxyServiceTag.ts";
 import { IssueTrackerService } from "../../issueTracker/IssueTrackerServiceTag.ts";
 import { withComputerUseTools } from "./computerTools.ts";
 import { withAssistantAttachmentTools } from "./attachmentTools.ts";

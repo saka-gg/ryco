@@ -85,7 +85,7 @@ import { ContextHandoffInspection } from "../orchestration/Services/ContextHando
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { StatisticsQuery } from "../statistics/StatisticsQuery.ts";
 import { UsageService, UsageServiceTest } from "../usage/UsageServiceTag.ts";
-import { CliProxyService, CliProxyServiceUnavailable } from "../cliProxy/CliProxyService.ts";
+import { CliProxyService, CliProxyServiceUnavailable } from "../cliProxy/CliProxyServiceTag.ts";
 import { HostResources, makeHostResources } from "../diagnostics/HostResourcesService.ts";
 import { ProviderRegistry } from "../provider/Services/ProviderRegistry.ts";
 import { ModelManifest } from "../provider/ModelManifest.ts";

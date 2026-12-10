@@ -1,7 +1,7 @@
 import { Effect, Exit, Layer, Option, Scope, Stream } from "effect";
 import * as Semaphore from "effect/Semaphore";
 
-import { CliProxyService } from "../../cliProxy/CliProxyService.ts";
+import { CliProxyService } from "../../cliProxy/CliProxyServiceTag.ts";
 import { ServerConfig } from "../../config.ts";
 import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";

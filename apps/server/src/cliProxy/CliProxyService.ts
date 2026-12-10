@@ -23,13 +23,8 @@ import {
   type CliProxyHubConfig,
   type CliProxyHubId,
   type CliProxyHubSnapshot,
-  type CliProxyReadHubsInput,
-  type CliProxyReadHubsResult,
-  type CliProxyTestHubInput,
-  type CliProxyTestHubResult,
-  type ProviderInstanceId,
 } from "@ryco/contracts";
-import { Clock, Context, Data, DateTime, Duration, Effect, Exit, Layer, Option } from "effect";
+import { Clock, Data, DateTime, Duration, Effect, Exit, Layer, Option } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import * as Semaphore from "effect/Semaphore";
 
@@ -43,6 +38,11 @@ import {
 import { ServerSettingsService } from "../serverSettings.ts";
 import { hubKeyAddress, normalizeHubBaseUrl } from "@ryco/shared/cliProxyHubUrl";
 import { validateCloudflareAccessCredentials } from "@ryco/shared/cliProxyHubCredentials";
+import {
+  CliProxyService,
+  type CliProxyCachedHub,
+  type CliProxyServiceShape,
+} from "./CliProxyServiceTag.ts";
 import {
   describeManagementFailure,
   displayText,
@@ -62,6 +62,13 @@ import {
   type HubAccountRecord,
   type ParsedQuota,
 } from "./cliProxyParsing.ts";
+
+export {
+  CliProxyService,
+  CliProxyServiceUnavailable,
+  type CliProxyCachedHub,
+  type CliProxyServiceShape,
+} from "./CliProxyServiceTag.ts";
 
 const MANAGEMENT_TIMEOUT = Duration.seconds(15);
 // The hub's own upstream timeout for `api-call` is 60 seconds.
@@ -104,39 +111,6 @@ const ANTIGRAVITY_HEADERS = {
 };
 
 const QUOTA_PROVIDERS = new Set(["claude", "codex", "antigravity"]);
-
-export interface CliProxyServiceShape {
-  readonly readHubs: (
-    input: CliProxyReadHubsInput,
-  ) => Effect.Effect<CliProxyReadHubsResult, CliProxyHubError>;
-  readonly testHub: (
-    input: CliProxyTestHubInput,
-  ) => Effect.Effect<CliProxyTestHubResult, CliProxyHubError>;
-  /** What earlier reads left in the cache, per enabled hub. Sends nothing and refreshes nothing. */
-  readonly cachedQuotas: Effect.Effect<ReadonlyArray<CliProxyCachedHub>, CliProxyHubError>;
-}
-
-/** One enabled hub as the cache holds it, without account identities. */
-export interface CliProxyCachedHub {
-  /** The hub's own label, else its host. */
-  readonly label: string;
-  readonly routedInstanceIds: ReadonlyArray<ProviderInstanceId>;
-  /** The last account list a read returned, in the hub's order; absent before the first. */
-  readonly listed?: {
-    readonly fetchedAtMs: number;
-    readonly accounts: ReadonlyArray<{
-      readonly provider: string;
-      readonly disabled: boolean;
-      readonly quota: CliProxyAccountQuota;
-    }>;
-  };
-  /** The latest read failed, so `listed` is from an earlier one. */
-  readonly failed: boolean;
-}
-
-export class CliProxyService extends Context.Service<CliProxyService, CliProxyServiceShape>()(
-  "ryco/cliProxy/CliProxyService",
-) {}
 
 /** A failed hub or upstream request; `authOutcome` marks one the hub's IP ban counts or reports. */
 class HubRequestError extends Data.TaggedError("HubRequestError")<{
@@ -973,13 +947,3 @@ export const makeCliProxyService = Effect.gen(function* () {
 });
 
 export const CliProxyServiceLive = Layer.effect(CliProxyService, makeCliProxyService);
-
-/** Route tests that do not provide the live service read no hubs. */
-export const CliProxyServiceUnavailable = CliProxyService.of({
-  readHubs: () => Effect.succeed({ hubs: [] }),
-  cachedQuotas: Effect.succeed([]),
-  testHub: () =>
-    Effect.fail(
-      new CliProxyHubError({ message: "CLIProxyAPI hubs are unavailable on this node." }),
-    ),
-});
