@@ -3,7 +3,7 @@ import { mkdtemp, realpath, mkdir, writeFile, rm, symlink } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { makeForkScanner } from "./forkReconciliation.ts";
-import { codexFixture, id } from "./sourceHistory.fixtures.ts";
+import { codexFixture, id, piFileName, piFixture, piId } from "./sourceHistory.fixtures.ts";
 import { IMPORT_LIMITS } from "./sourceHistory.ts";
 const roots: string[] = [];
 afterEach(async () => {
@@ -105,4 +105,33 @@ it("keeps uniqueness unknown when linked archive entries cannot be inspected saf
   });
   expect(page.result.state).toBe("unknown");
   expect(page.result.adoptionToken).toBeNull();
+});
+
+it("proves a Pi copy from its parentSession and counts Pi's own forks of the source too", async () => {
+  const dir = await root();
+  const sourceFile = path.join(dir, "--old--", piFileName());
+  await mkdir(path.join(dir, "--old--"));
+  await mkdir(path.join(dir, "--target--"));
+  await writeFile(sourceFile, piFixture());
+  const copyId = "01938a4b-1c2d-7e3f-8a4b-00000000c0de";
+  const copy = (sessionId: string) =>
+    piFixture()
+      .replace(piId, sessionId)
+      .replace('"cwd":"/old/project"', `"cwd":"/target","parentSession":"${sourceFile}"`);
+  await writeFile(path.join(dir, "--target--", piFileName(copyId)), copy(copyId));
+  // An unrelated session whose parent is another file is not evidence.
+  const otherId = "01938a4b-1c2d-7e3f-8a4b-0000000000aa";
+  await writeFile(
+    path.join(dir, "--target--", piFileName(otherId)),
+    copy(otherId).replace(piFileName(), piFileName(otherId)),
+  );
+  const scan = makeForkScanner(),
+    input = { source: "pi" as const, sourceId: piId, root: dir, key: "fixture", pinned: "pin" };
+  const unique = await scan.page(input);
+  expect(unique.result.state).toBe("unique");
+  expect(unique.result.candidates).toEqual([{ id: copyId, messageCount: 2 }]);
+  expect((await scan.candidate(unique.token, input.key, input.pinned)).history.cwd).toBe("/target");
+  const secondId = "01938a4b-1c2d-7e3f-8a4b-0000000000bb";
+  await writeFile(path.join(dir, "--target--", piFileName(secondId)), copy(secondId));
+  expect((await scan.page(input)).result.state).toBe("multiple");
 });

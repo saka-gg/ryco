@@ -1,5 +1,5 @@
 // FILE: SessionImportDialogPanel.tsx
-// Purpose: Import whole Codex and Claude Code projects: read every store,
+// Purpose: Import whole Codex, Claude Code and Pi projects: read every store,
 //          show conversations grouped by the folder they ran in, let the user
 //          pick projects or single conversations and review each group's
 //          destination, then import one conversation at a time with progress,
@@ -63,10 +63,11 @@ export interface SessionImportDialogPanelProps {
   readonly onRunningChange?: (running: boolean) => void;
 }
 
-const SOURCES: readonly SessionImportSource[] = ["codex", "claudeAgent"];
+const SOURCES: readonly SessionImportSource[] = ["codex", "claudeAgent", "pi"];
 const SOURCE_LABEL: Record<SessionImportSource, string> = {
   codex: "Codex",
   claudeAgent: "Claude Code",
+  pi: "Pi",
 };
 
 interface SourceRow {
@@ -364,7 +365,7 @@ export function SessionImportDialogPanel({
         <h3 className="text-xs font-medium text-muted-foreground">Read from {nodeLabel}</h3>
         {phase === "loading" && allowed ? (
           <p className="text-sm text-muted-foreground">
-            Looking for Codex and Claude Code history…
+            Looking for Codex, Claude Code and Pi history…
           </p>
         ) : null}
         <ul className="flex flex-col gap-2">

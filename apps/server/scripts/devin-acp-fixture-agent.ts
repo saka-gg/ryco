@@ -18,7 +18,8 @@
  *
  * The prompt's last text block chooses the behavior: "ask" elicits, "permission" requests a
  * permission, anything else replies with text. `DEVIN_FIXTURE_SIGNED_OUT=1` fails `session/new`
- * like a signed-out CLI.
+ * like a signed-out CLI. `DEVIN_FIXTURE_NO_URL_MCP=1` advertises no HTTP/SSE MCP support, as Devin
+ * builds before that changelog entry do.
  */
 import { appendFileSync } from "node:fs";
 
@@ -34,6 +35,7 @@ import type * as AcpSchema from "effect-acp/schema";
 
 const logPath = readEnv("DEVIN_FIXTURE_LOG");
 const signedOut = readEnv("DEVIN_FIXTURE_SIGNED_OUT") === "1";
+const urlMcp = readEnv("DEVIN_FIXTURE_NO_URL_MCP") !== "1";
 const sessionId = "devin-fixture-session-1";
 
 function log(method: string, params: unknown): void {
@@ -99,7 +101,7 @@ const program = Effect.gen(function* () {
         authMethods: [{ id: "devin-browser", name: "Log in with Devin" }],
         agentCapabilities: {
           loadSession: true,
-          mcpCapabilities: { http: true, sse: true },
+          mcpCapabilities: { http: urlMcp, sse: urlMcp },
           promptCapabilities: { image: true, embeddedContext: true },
         },
       };

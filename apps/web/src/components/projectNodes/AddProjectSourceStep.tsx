@@ -2,8 +2,8 @@
 // Purpose: The add-project dialog's source step: open a folder, clone a repository (the
 //          node's clone sources with their readiness, the user's own repositories, provider
 //          lookup and Bitbucket search, any Git URL), copy a project from another node, and,
-//          for a link request, link a checkout that is already there. "Import from Codex or
-//          Claude Code" hands over to the conversation import dialog for the node.
+//          for a link request, link a checkout that is already there. "Import from Codex, Claude
+//          Code or Pi" hands over to the conversation import dialog for the node.
 // Layer: Web UI. Rendered by `AddProjectDialog`, which owns the flow; this step resolves the
 //        repository to clone and hands everything else back through callbacks.
 
@@ -296,7 +296,7 @@ export function AddProjectSourceStep(props: AddProjectSourceStepProps) {
               <ClaudeAI aria-hidden />
             </span>
           }
-          title="Import from Codex or Claude Code…"
+          title="Import from Codex, Claude Code or Pi…"
           description={
             hostedCapabilityCopy(sessionImportCapability, node.label) ??
             `Your conversations on ${node.label}, grouped into projects by folder`

@@ -4,13 +4,14 @@
  * `setTitle`, `set_editor_text`) need none.
  *
  * A `confirm` from Ryco's own extension (its message carries `PI_APPROVAL_MARKER`) is a tool
- * approval; every other dialog is a question for the person.
+ * approval, and its `input` titled `PI_SESSION_TOOLS_MARKER` asks Ryco (not the person) for the
+ * session's MCP servers; every other dialog is a question for the person.
  *
  * @module piExtensionUi
  */
 import type { ProviderUserInputAnswers, UserInputQuestion } from "@ryco/contracts";
 
-import { PI_APPROVAL_MARKER } from "./piExtension.ts";
+import { PI_APPROVAL_MARKER, PI_SESSION_TOOLS_MARKER } from "./piExtension.ts";
 import type { PiRecord } from "./piJsonl.ts";
 
 export const PI_QUESTION_ID = "answer";
@@ -28,6 +29,8 @@ export type PiDialogMethod = "select" | "confirm" | "input" | "editor";
 
 export type PiExtensionUiRequest =
   | { readonly _tag: "approval"; readonly id: string; readonly approval: PiToolApproval }
+  /** Ryco's extension asking for the session's MCP servers; Ryco answers it itself. */
+  | { readonly _tag: "sessionTools"; readonly id: string }
   | {
       readonly _tag: "question";
       readonly id: string;
@@ -128,6 +131,8 @@ export function parsePiExtensionUiRequest(record: PiRecord): PiExtensionUiReques
     case "input":
     case "editor": {
       if (id === undefined) return undefined;
+      if (method === "input" && record.title === PI_SESSION_TOOLS_MARKER)
+        return { _tag: "sessionTools", id };
       const hint =
         nonEmpty(record.placeholder) ??
         (method === "editor" ? nonEmpty(record.prefill) : undefined);

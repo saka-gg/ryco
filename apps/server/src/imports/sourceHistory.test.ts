@@ -9,7 +9,15 @@ import {
   sourceCwd,
   IMPORT_LIMITS,
 } from "./sourceHistory.ts";
-import { id, codexFixture, claudeFixture } from "./sourceHistory.fixtures.ts";
+import {
+  id,
+  codexFixture,
+  claudeFixture,
+  piBranchedFixture,
+  piFileName,
+  piFixture,
+  piId,
+} from "./sourceHistory.fixtures.ts";
 const roots: string[] = [];
 const root = async () => {
   const value = await realpath(await mkdtemp(path.join(tmpdir(), "ryco-import-")));
@@ -138,4 +146,92 @@ it("refuses conflicting native identities/provenance and never traverses linked 
   await writeFile(path.join(unrelated, "sessions", `rollout-${id}.jsonl`), codexFixture());
   await symlink(path.join(unrelated, "sessions"), path.join(dir, "sessions"));
   expect((await discoverFiles("codex", dir, true)).files).toEqual([]);
+});
+
+describe("Pi sessions", () => {
+  it("projects user text and each turn's final assistant text from the active branch", () => {
+    const history = parseHistory("pi", piFixture());
+    expect(history.id).toBe(piId);
+    expect(history.cwd).toBe("/old/project");
+    expect(history.messages.map((m) => [m.role, m.text])).toEqual([
+      ["user", "Please explain this Pi fixture."],
+      ["assistant", "A safe Pi answer."],
+    ]);
+    expect(history.messages.map((m) => m.id)).toEqual(["user0001", "asst0002"]);
+    expect(history.messages[1]?.createdAt).toBe("2026-01-01T00:01:00.000Z");
+    expect(history.title).toBe("Please explain this Pi fixture.");
+    expect(history.lastMessageId).toBe("label001");
+    expect(history.forkedFromId).toBeNull();
+    expect(JSON.stringify(history)).not.toMatch(/private|tool secret|Let me look/);
+  });
+  it("follows the branch the last entry is on and takes its latest session name", () => {
+    const history = parseHistory("pi", piBranchedFixture());
+    expect(history.messages.map((m) => m.text)).toEqual([
+      "First question",
+      "First answer",
+      "Second question",
+      "Second answer",
+    ]);
+    expect(history.title).toBe("Branch title");
+  });
+  it("skips unfinished turns, version 1 sessions and broken trees", () => {
+    const user = JSON.stringify({
+      type: "message",
+      id: "late",
+      parentId: "label001",
+      message: { role: "user", content: "Still typing" },
+    });
+    expect(() => parseHistory("pi", piFixture() + "\n" + user)).toThrow(/finish its last turn/);
+    expect(() =>
+      parseHistory("pi", piFixture().replace('"stopReason":"stop"', '"stopReason":"toolUse"')),
+    ).toThrow(/finish its last turn/);
+    expect(() =>
+      parseHistory(
+        "pi",
+        piFixture() +
+          "\n" +
+          JSON.stringify({
+            type: "message",
+            id: "result",
+            parentId: "label001",
+            message: { role: "toolResult", content: [] },
+          }),
+      ),
+    ).toThrow(/finish its last turn/);
+    expect(() => parseHistory("pi", piFixture().replace('"version":3,', ""))).toThrow(/version/);
+    expect(() =>
+      parseHistory("pi", piFixture().replace('"parentId":"asst0002"', '"parentId":"gone"')),
+    ).toThrow(/incomplete/);
+    expect(() =>
+      parseHistory("pi", piFixture().replace('"parentId":null', '"parentId":"label001"')),
+    ).toThrow(/cyclic/);
+    expect(() => parseHistory("pi", piFixture() + '\n{"type":')).toThrow(/malformed/);
+  });
+  it("names the session a fork came from by its parent's file name", () => {
+    const parent = `/store/--work--/${piFileName("01938a4b-0000-7000-8000-000000000000")}`;
+    const fork = parseHistory(
+      "pi",
+      piFixture().replace('"cwd":"/old/project"', `"cwd":"/work","parentSession":"${parent}"`),
+    );
+    expect(fork.forkedFromId).toBe("01938a4b-0000-7000-8000-000000000000");
+    expect(fork.parentFile).toBe(parent);
+  });
+  it("discovers default per-folder and custom flat layouts without following links", async () => {
+    const dir = await root();
+    await mkdir(path.join(dir, "--old-project--", "nested"), { recursive: true });
+    await writeFile(path.join(dir, "--old-project--", piFileName()), piFixture());
+    // Too deep, wrongly named, and linked entries are never read.
+    await writeFile(path.join(dir, "--old-project--", "nested", piFileName()), piFixture());
+    await writeFile(path.join(dir, "--old-project--", `${piId}.jsonl`), piFixture());
+    const flatId = "01938a4b-1c2d-7e3f-8a4b-000000000001";
+    await writeFile(path.join(dir, piFileName(flatId)), piFixture().replace(piId, flatId));
+    const catalog = await discoverFiles("pi", dir, false);
+    expect(catalog.files.map((file) => path.relative(dir, file.file)).toSorted()).toEqual([
+      path.join("--old-project--", piFileName()),
+      piFileName(flatId),
+    ]);
+    expect(catalog.blocked).toBe(false);
+    await symlink(path.join(dir, "--old-project--"), path.join(dir, "--linked--"));
+    expect((await discoverFiles("pi", dir, false)).blocked).toBe(true);
+  });
 });

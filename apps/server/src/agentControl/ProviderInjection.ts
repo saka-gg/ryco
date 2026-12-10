@@ -99,13 +99,16 @@ export const AGENT_CONTROL_PROVIDER_SUPPORT = {
     credentialIsolation: "unavailable",
     reason: "The Grok runtime does not expose a per-session MCP configuration surface.",
   }),
-  pi: unsupported({
-    http: "unsupported",
+  // One `pi --mode rpc` process per Ryco session. Ryco's extension registers the server with
+  // `pi.registerMcpServer` (this process only, never saved) and gets the bearer only as the answer
+  // to its own dialog over Pi's stdin: not in the environment or arguments the commands Pi runs
+  // inherit, and in no file. A `ryco` server in Pi's mcp.json would win, so none is issued then.
+  pi: supported({
+    http: "native",
     stdio: "unsupported",
-    configurationScope: "unknown",
-    credentialIsolation: "unavailable",
-    reason:
-      "Pi's MCP servers come from user and project mcp.json files, which take precedence over a server an extension registers, and an extension's credential reaches every command Pi runs; no audited per-session boundary yet.",
+    configurationScope: "runtime-session",
+    credentialIsolation: "scoped-header",
+    reason: null,
   }),
 } as const satisfies Record<string, AgentControlProviderSupport>;
 
@@ -252,7 +255,12 @@ const lifecycle = (input: {
 export const installAgentControlNativeHttp = (
   bridge: AgentControlProviderBridge | undefined,
   input: InstallInput & {
-    readonly injectionMode: "codex-http" | "claude-http" | "copilot-http" | "opencode-http";
+    readonly injectionMode:
+      | "codex-http"
+      | "claude-http"
+      | "copilot-http"
+      | "opencode-http"
+      | "pi-http";
     readonly computerOnly?: boolean;
   },
 ): Effect.Effect<Option.Option<AgentControlNativeHttpInjection>> => {

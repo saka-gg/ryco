@@ -2,7 +2,7 @@ import { ProviderRegistry } from "../provider/Services/ProviderRegistry.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { afterEach, expect, it } from "vitest";
 import { Effect, Layer, Option } from "effect";
-import { mkdtemp, mkdir, writeFile, readFile, realpath, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, writeFile, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { NodeServices } from "@effect/platform-node";
@@ -26,11 +26,95 @@ import { OrchestrationEngineService } from "../orchestration/Services/Orchestrat
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { WorkspaceAccessPolicy } from "../workspace/Services/WorkspaceAccessPolicy.ts";
 import { sourceKey } from "./sourceHistory.ts";
-import { id, codexFixture } from "./sourceHistory.fixtures.ts";
+import { id, codexFixture, piFileName, piFixture, piId } from "./sourceHistory.fixtures.ts";
+import { piEncodedCwd } from "../provider/pi/piSessionStore.ts";
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
+
+/**
+ * The importer's services around one target project and one provider instance. Publication
+ * fails while `state.fail` is set, like a process interrupted before it commits.
+ */
+function importEnvironment(input: {
+  readonly driver: "codex" | "pi";
+  readonly instanceId: ProviderInstanceId;
+  readonly model: string;
+  readonly projectId: ProjectId;
+  readonly workspaceRoot: string;
+  readonly state: { published: boolean; fail: boolean; writes: number };
+  readonly commands: Map<string, OrchestrationCommand>;
+  readonly bindings: ProviderRuntimeBinding[];
+}) {
+  const { state } = input;
+  return Layer.mergeAll(
+    NodeSqliteClient.layerMemory(),
+    NodeServices.layer,
+    Layer.succeed(ProviderRegistry, {
+      getProviders: Effect.succeed([
+        {
+          instanceId: input.instanceId,
+          driver: input.driver,
+          installed: true,
+          enabled: true,
+          models: [{ slug: input.model }],
+        },
+      ]),
+    } as unknown as ProviderRegistry["Service"]),
+    Layer.succeed(ServerSettingsService, {
+      withSettingsSnapshot: <A, E, R>(effect: Effect.Effect<A, E, R>) => effect,
+      getSettings: Effect.succeed({
+        providers: {},
+        providerInstances: {
+          [input.instanceId]: {
+            driver: ProviderDriverKind.make(input.driver),
+            enabled: true,
+            config: {},
+          },
+        },
+      }),
+    } as unknown as ServerSettingsService["Service"]),
+    Layer.succeed(ProviderSessionDirectory, {
+      upsert: (binding: ProviderRuntimeBinding) =>
+        Effect.sync(() => {
+          state.writes++;
+          input.bindings.push(binding);
+        }),
+    } as unknown as ProviderSessionDirectory["Service"]),
+    Layer.succeed(OrchestrationEngineService, {
+      dispatch: (
+        command: OrchestrationCommand,
+        admission?: Parameters<OrchestrationEngineService["Service"]["dispatch"]>[1],
+      ) => {
+        const commit = Effect.gen(function* () {
+          if (state.fail) return yield* Effect.fail(new Error("synthetic process interruption"));
+          input.commands.set(command.commandId, command);
+          state.published = true;
+          return { sequence: 1 };
+        });
+        const admitted = admission ? admission.admit(commit) : commit;
+        return admission?.withCommitLease ? admission.withCommitLease(admitted) : admitted;
+      },
+    } as unknown as OrchestrationEngineService["Service"]),
+    Layer.succeed(ProjectionSnapshotQuery, {
+      getProjectShellById: () =>
+        Effect.succeed(
+          Option.some({
+            id: input.projectId,
+            workspaceRoot: input.workspaceRoot,
+          } as OrchestrationProjectShell),
+        ),
+      getThreadShellById: () => Effect.succeed(state.published ? Option.some({}) : Option.none()),
+    } as unknown as ProjectionSnapshotQuery["Service"]),
+    Layer.succeed(WorkspaceAccessPolicy, {
+      isRestricted: false,
+      accessRoot: undefined,
+      assertExistingPath: ({ path: value }) => Effect.succeed(value),
+      assertPath: ({ path: value }) => Effect.succeed(value),
+    }),
+  );
+}
 
 it("restarts an interrupted import without reforking, deduplicates completed retries and never resumes the source", async () => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "ryco-import-restart-")));
@@ -41,71 +125,20 @@ it("restarts an interrupted import without reforking, deduplicates completed ret
   const native = "22222222-2222-4222-8222-222222222222";
   const projectId = ProjectId.make("target");
   const instanceId = ProviderInstanceId.make("codex");
-  let published = false;
-  let forks = 0,
-    fail = true,
-    writes = 0;
+  const state = { published: false, fail: true, writes: 0 };
+  let forks = 0;
   const commands = new Map<string, OrchestrationCommand>();
   const bindings: ProviderRuntimeBinding[] = [];
-  const env = Layer.mergeAll(
-    NodeSqliteClient.layerMemory(),
-    NodeServices.layer,
-    Layer.succeed(ProviderRegistry, {
-      getProviders: Effect.succeed([
-        {
-          instanceId,
-          driver: "codex",
-          installed: true,
-          enabled: true,
-          models: [{ slug: "fixture-model" }],
-        },
-      ]),
-    } as unknown as ProviderRegistry["Service"]),
-    Layer.succeed(ServerSettingsService, {
-      withSettingsSnapshot: <A, E, R>(effect: Effect.Effect<A, E, R>) => effect,
-      getSettings: Effect.succeed({
-        providers: {},
-        providerInstances: {
-          codex: { driver: ProviderDriverKind.make("codex"), enabled: true, config: {} },
-        },
-      }),
-    } as unknown as ServerSettingsService["Service"]),
-    Layer.succeed(ProviderSessionDirectory, {
-      upsert: (binding: ProviderRuntimeBinding) =>
-        Effect.sync(() => {
-          writes++;
-          bindings.push(binding);
-        }),
-    } as unknown as ProviderSessionDirectory["Service"]),
-    Layer.succeed(OrchestrationEngineService, {
-      dispatch: (
-        command: OrchestrationCommand,
-        admission?: Parameters<OrchestrationEngineService["Service"]["dispatch"]>[1],
-      ) => {
-        const commit = Effect.gen(function* () {
-          if (fail) return yield* Effect.fail(new Error("synthetic process interruption"));
-          commands.set(command.commandId, command);
-          published = true;
-          return { sequence: 1 };
-        });
-        const admitted = admission ? admission.admit(commit) : commit;
-        return admission?.withCommitLease ? admission.withCommitLease(admitted) : admitted;
-      },
-    } as unknown as OrchestrationEngineService["Service"]),
-    Layer.succeed(ProjectionSnapshotQuery, {
-      getProjectShellById: () =>
-        Effect.succeed(
-          Option.some({ id: projectId, workspaceRoot: root } as OrchestrationProjectShell),
-        ),
-      getThreadShellById: () => Effect.succeed(published ? Option.some({}) : Option.none()),
-    } as unknown as ProjectionSnapshotQuery["Service"]),
-    Layer.succeed(WorkspaceAccessPolicy, {
-      isRestricted: false,
-      accessRoot: undefined,
-      assertExistingPath: ({ path: value }) => Effect.succeed(value),
-      assertPath: ({ path: value }) => Effect.succeed(value),
-    }),
-  );
+  const env = importEnvironment({
+    driver: "codex",
+    instanceId,
+    model: "fixture-model",
+    projectId,
+    workspaceRoot: root,
+    state,
+    commands,
+    bindings,
+  });
   await Effect.runPromise(
     Effect.gen(function* () {
       yield* migration;
@@ -169,7 +202,7 @@ it("restarts an interrupted import without reforking, deduplicates completed ret
         ))._tag,
       ).toBe("Failure");
       expect(forks).toBe(1);
-      fail = false;
+      state.fail = false;
       // Reconstruct all process-local importer state while retaining its database.
       const restarted = yield* makeSessionImport(options);
       const result = yield* restarted.importSession(request);
@@ -179,9 +212,9 @@ it("restarts an interrupted import without reforking, deduplicates completed ret
       const binding = bindings.at(-1)!;
       expect(binding.resumeCursor).toEqual({ threadId: native });
       expect(binding.runtimeSessionId).not.toBe(id);
-      const before = writes;
+      const before = state.writes;
       expect((yield* restarted.importSession(request)).alreadyImported).toBe(true);
-      expect(writes).toBe(before);
+      expect(state.writes).toBe(before);
       const command = [...commands.values()][0]!;
       expect(command.type).toBe("thread.history.import");
       if (command.type === "thread.history.import") {
@@ -205,7 +238,7 @@ it("restarts an interrupted import without reforking, deduplicates completed ret
       // replace a runtime cursor that may already contain new turns.
       yield* sql`UPDATE session_imports SET completed = 0 WHERE source_key = ${request.key}`;
       yield* restarted.importSession(request);
-      expect(writes).toBe(before);
+      expect(state.writes).toBe(before);
       expect(forks).toBe(1);
       // Recheck a retained copy after a crash between identity persistence and
       // source verification. A changed source stays paused; a stable one recovers.
@@ -296,4 +329,136 @@ it("restarts an interrupted import without reforking, deduplicates completed ret
     }).pipe(Effect.provide(env)),
   );
   expect(await readFile(file, "utf8")).toBe(codexFixture());
+});
+
+const temporary = async (prefix: string) => {
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(), prefix)));
+  roots.push(dir);
+  return dir;
+};
+const sessionFiles = async (dir: string) =>
+  (await readdir(dir).catch(() => [] as string[])).filter((name) => name.endsWith(".jsonl"));
+
+it("forks a Pi session into the target folder's session directory exactly once", async () => {
+  const store = await temporary("ryco-import-pi-store-");
+  const target = await temporary("ryco-import-pi-target-");
+  const sourceDir = path.join(store, "--old-project--");
+  await mkdir(sourceDir);
+  const sourceFile = path.join(sourceDir, piFileName());
+  await writeFile(sourceFile, piFixture());
+  const targetDir = path.join(store, piEncodedCwd(target));
+  const projectId = ProjectId.make("target");
+  const instanceId = ProviderInstanceId.make("pi");
+  const state = { published: false, fail: true, writes: 0 };
+  const commands = new Map<string, OrchestrationCommand>();
+  const bindings: ProviderRuntimeBinding[] = [];
+  const env = importEnvironment({
+    driver: "pi",
+    instanceId,
+    model: "m",
+    projectId,
+    workspaceRoot: target,
+    state,
+    commands,
+    bindings,
+  });
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      yield* migration;
+      yield* recoveryMigration;
+      const sql = yield* SqlClient.SqlClient;
+      // Only the store is redirected; the fork itself is the real Pi port.
+      const options = { rootForSource: () => store };
+      const importer = yield* makeSessionImport(options);
+      const page = yield* importer.discover({
+        source: "pi",
+        search: "pi fixture",
+        offset: 0,
+        includeArchived: false,
+      });
+      expect(page.items.map((item) => [item.title, item.cwd, item.messageCount])).toEqual([
+        ["Please explain this Pi fixture.", "/old/project", 2],
+      ]);
+      const request = {
+        source: "pi" as const,
+        key: page.items[0]!.key,
+        projectId,
+        modelSelection: { instanceId, model: "m" },
+      };
+      // Publication fails after the copy's identity is saved; the retry reuses that copy.
+      expect((yield* Effect.exit(importer.importSession(request)))._tag).toBe("Failure");
+      const copies = yield* Effect.promise(() => sessionFiles(targetDir));
+      expect(copies).toHaveLength(1);
+      const copyFile = path.join(targetDir, copies[0]!);
+      state.fail = false;
+      const restarted = yield* makeSessionImport(options);
+      const result = yield* restarted.importSession(request);
+      expect(result.alreadyImported).toBe(false);
+      expect(yield* Effect.promise(() => sessionFiles(targetDir))).toEqual(copies);
+
+      const [headerLine, ...entries] = (yield* Effect.promise(() => readFile(copyFile, "utf8")))
+        .trimEnd()
+        .split("\n");
+      const header = JSON.parse(headerLine!);
+      expect(header).toMatchObject({
+        type: "session",
+        version: 3,
+        cwd: target,
+        parentSession: sourceFile,
+      });
+      expect(header.id).not.toBe(piId);
+      expect(copies[0]).toMatch(new RegExp(`^\\d{4}-\\d{2}-\\d{2}T[\\d-]+Z_${header.id}\\.jsonl$`));
+      expect(entries).toEqual(piFixture().split("\n").slice(1));
+
+      const binding = bindings.at(-1)!;
+      expect(binding.provider).toBe("pi");
+      expect(binding.resumeCursor).toEqual({
+        schemaVersion: 1,
+        sessionFile: copyFile,
+        sessionId: header.id,
+        turns: [[`import:${request.key}:turn:1`, "user0001"]],
+      });
+      const command = [...commands.values()][0]!;
+      expect(command.type === "thread.history.import" && command.source).toBe("pi");
+      if (command.type === "thread.history.import")
+        expect(command.messages.map((message) => [message.turnId, message.text])).toEqual([
+          [`import:${request.key}:turn:1`, "Please explain this Pi fixture."],
+          [`import:${request.key}:turn:1`, "A safe Pi answer."],
+        ]);
+
+      // Completed retries never fork again, and the copy is not offered as a source.
+      expect((yield* restarted.importSession(request)).alreadyImported).toBe(true);
+      expect(yield* Effect.promise(() => sessionFiles(targetDir))).toEqual(copies);
+      const again = yield* restarted.discover({
+        source: "pi",
+        search: "",
+        offset: 0,
+        includeArchived: false,
+      });
+      expect(again.items.map((item) => [item.key, item.importedThreadId])).toEqual([
+        [request.key, result.threadId],
+      ]);
+
+      // An uncertain fork outcome is proved from Pi's own provenance and adopted, not reforked.
+      yield* sql`UPDATE session_imports SET completed = 0, phase = 'forking', cursor_json = '{}', native_file = NULL, native_fingerprint = NULL WHERE source_key = ${request.key}`;
+      const recovering = yield* makeSessionImport(options);
+      expect((yield* Effect.exit(recovering.importSession(request)))._tag).toBe("Failure");
+      const recovery = yield* recovering.reconcile({ source: "pi", key: request.key });
+      expect(recovery.state).toBe("unique");
+      expect(recovery.candidates).toEqual([{ id: header.id, messageCount: 2 }]);
+      expect(recovery.adoptionToken).not.toBeNull();
+      const adopted = yield* recovering.adopt({
+        source: "pi",
+        key: request.key,
+        adoptionToken: recovery.adoptionToken!,
+      });
+      expect(adopted.threadId).toBe(result.threadId);
+      const saved = yield* sql<{
+        cursor_json: string;
+      }>`SELECT cursor_json FROM session_imports WHERE source_key = ${request.key}`;
+      expect(JSON.parse(saved[0]!.cursor_json)).toEqual(binding.resumeCursor);
+      expect(yield* Effect.promise(() => sessionFiles(targetDir))).toEqual(copies);
+    }).pipe(Effect.provide(env)),
+  );
+  expect(await readFile(sourceFile, "utf8")).toBe(piFixture());
 });

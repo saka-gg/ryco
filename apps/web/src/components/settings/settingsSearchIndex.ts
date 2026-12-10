@@ -722,7 +722,7 @@ export const SETTINGS_SEARCH_INDEX: ReadonlyArray<SettingsSearchEntry> = [
     section: "data",
     storage: "device",
     title: "Import conversations",
-    description: "Bring Codex or Claude history into Ryco, whole projects at a time.",
+    description: "Bring Codex, Claude or Pi history into Ryco, whole projects at a time.",
     keywords: "import sessions history codex claude migrate",
   },
   {

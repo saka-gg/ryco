@@ -94,6 +94,7 @@ export const AgentControlInjectionMode = Schema.Literals([
   "acp-stdio-proxy",
   "copilot-http",
   "opencode-http",
+  "pi-http",
 ]);
 export type AgentControlInjectionMode = typeof AgentControlInjectionMode.Type;
 

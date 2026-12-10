@@ -1,4 +1,4 @@
-// Project-level import of Codex and Claude Code history: groups discovered
+// Project-level import of Codex, Claude Code and Pi history: groups discovered
 // conversations by the folder they ran in, proposes where each group goes (an
 // existing project that holds the folder, or a new project in it), plans the
 // run and drives it one conversation at a time. Pure and platform-free, so the
@@ -168,7 +168,7 @@ function suggestDestination(
 
 /**
  * Groups conversations by the folder they ran in, never by name or remote.
- * Conversations from Codex and Claude Code in the same folder share a group.
+ * Conversations from Codex, Claude Code and Pi in the same folder share a group.
  * Existing folders come first, then gone ones, then conversations without a
  * folder; each part is ordered by path, and conversations keep their order.
  */

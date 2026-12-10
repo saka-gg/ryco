@@ -1647,7 +1647,7 @@ function OpenCommandPaletteDialog() {
         "projects",
         "migrate",
       ],
-      title: "Import from Codex or Claude Code…",
+      title: "Import from Codex, Claude Code or Pi…",
       ...unavailableDescription(sessionImportCapability, routedNodeLabel),
       disabled: !sessionImportCapability.allowed,
       icon: <FolderInputIcon className={ITEM_ICON_CLASS} />,

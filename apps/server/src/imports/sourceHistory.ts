@@ -34,6 +34,8 @@ export interface SourceHistory {
   readonly messages: readonly ImportMessage[];
   readonly lastMessageId: string;
   readonly forkedFromId: string | null;
+  /** Pi only: the session file the header's `parentSession` names. */
+  readonly parentFile?: string;
 }
 export interface SourceFile {
   readonly file: string;
@@ -94,7 +96,109 @@ function* sourceLines(contents: string): Generator<string> {
     offset = end + 1;
   }
 }
+/** Pi's session ids: `--session-id` admits these; Pi's own are UUIDs (v7). */
+const piSessionId = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?$/;
+/**
+ * The session id a Pi session file's name carries (`<ISO time with : and . as ->_<id>.jsonl`),
+ * or null for any other name. Pi names a fork's file this way too, so a copy's `parentSession`
+ * yields the id of the session it was forked from.
+ */
+export function piSessionFileId(name: string): string | null {
+  const id = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z_(.+)\.jsonl$/.exec(name)?.[1];
+  return id !== undefined && piSessionId.test(id) ? id : null;
+}
+function parseLine(line: string): Row {
+  if (Buffer.byteLength(line) > IMPORT_LIMITS.lineBytes)
+    throw new Error("A source record exceeds the import size limit.");
+  try {
+    return record(JSON.parse(line));
+  } catch {
+    throw new Error(
+      "Source history is malformed or truncated. Retry after the source finishes writing.",
+    );
+  }
+}
+/**
+ * A Pi session (format version 2 or 3; version 1 has no entry tree): the active branch is the
+ * path from the file's last entry, the leaf Pi resumes at, back to its root.
+ */
+function parsePiHistory(contents: string): SourceHistory {
+  let header: Row | undefined;
+  const entries = new Map<string, { parent: string | null; row: Row }>();
+  let leaf = "";
+  let records = 0;
+  for (const line of sourceLines(contents)) {
+    if (++records > IMPORT_LIMITS.records)
+      throw new Error("Source history exceeds the record limit.");
+    if (!line.trim()) continue;
+    const row = parseLine(line);
+    if (!header) {
+      if (row.type !== "session")
+        throw new Error("This source is not a supported conversation with visible messages.");
+      if (row.version !== 2 && row.version !== 3)
+        throw new Error("This Pi session format version is not supported.");
+      header = row;
+      continue;
+    }
+    if (row.type === "session") throw new Error("Conflicting source identity.");
+    if (typeof row.id !== "string" || !row.id || entries.has(row.id))
+      throw new Error("Source history has an incomplete message chain.");
+    entries.set(row.id, { parent: typeof row.parentId === "string" ? row.parentId : null, row });
+    leaf = row.id;
+  }
+  const id = string(header?.id);
+  if (!header || !piSessionId.test(id))
+    throw new Error("This source is not a supported conversation with visible messages.");
+  const branch: Row[] = [];
+  const seen = new Set<string>();
+  for (let current: string | null = leaf || null; current;) {
+    if (seen.has(current)) throw new Error("Source history has a cyclic message chain.");
+    seen.add(current);
+    const entry = entries.get(current);
+    if (!entry) throw new Error("Source history has an incomplete message chain.");
+    branch.push(entry.row);
+    current = entry.parent;
+  }
+  branch.reverse();
+  const messages: ImportMessage[] = [];
+  let name = "";
+  let last: Row | undefined;
+  for (const [index, row] of branch.entries()) {
+    if (row.type === "session_info") name = string(row.name).trim();
+    if (row.type !== "message") continue;
+    const message = record(row.message);
+    const role = string(message.role);
+    if (role !== "user" && role !== "assistant" && role !== "toolResult") continue;
+    last = message;
+    // Intermediate assistant messages that called tools are not a turn's final answer.
+    if (role === "toolResult" || (role === "assistant" && message.stopReason === "toolUse"))
+      continue;
+    const text = visibleText(message.content);
+    if (!text) continue;
+    messages.push({
+      id: string(row.id),
+      role,
+      text,
+      createdAt: validDate(row.timestamp, index),
+    });
+    if (messages.length > IMPORT_LIMITS.messages)
+      throw new Error("This conversation exceeds the import message limit.");
+  }
+  if (last && (last.role !== "assistant" || last.stopReason === "toolUse"))
+    throw new Error("Wait for the source conversation to finish its last turn before importing.");
+  const parentFile = string(header.parentSession);
+  return completeHistory({
+    id,
+    cwd: sourceCwd(header.cwd),
+    messages,
+    lastMessageId: leaf,
+    forkedFromId: parentFile ? piSessionFileId(parentFile.split(/[/\\]/).at(-1)!) : null,
+    title: name,
+    ...(parentFile ? { parentFile } : {}),
+  });
+}
 export function parseHistory(source: SessionImportSource, contents: string): SourceHistory {
+  if (source === "pi") return parsePiHistory(contents);
   let id = "",
     cwd = "",
     sidechain = false;
@@ -107,16 +211,7 @@ export function parseHistory(source: SessionImportSource, contents: string): Sou
     if (++records > IMPORT_LIMITS.records)
       throw new Error("Source history exceeds the record limit.");
     if (!line.trim()) continue;
-    if (Buffer.byteLength(line) > IMPORT_LIMITS.lineBytes)
-      throw new Error("A source record exceeds the import size limit.");
-    let row: Row;
-    try {
-      row = record(JSON.parse(line));
-    } catch {
-      throw new Error(
-        "Source history is malformed or truncated. Retry after the source finishes writing.",
-      );
-    }
+    const row = parseLine(line);
     if (source === "codex" && row.type === "session_meta") {
       const meta = record(row.payload);
       if (id && id !== string(meta.id)) throw new Error("Conflicting source identity.");
@@ -197,7 +292,15 @@ export function parseHistory(source: SessionImportSource, contents: string): Sou
     if (final.stop_reason !== "end_turn" && final.stop_reason !== "stop_sequence")
       throw new Error("Claude history must end at a completed assistant turn before importing.");
   }
-  if (!uuid.test(id) || sidechain || !messages.length)
+  if (!uuid.test(id) || sidechain)
+    throw new Error("This source is not a supported conversation with visible messages.");
+  return completeHistory({ id, cwd, messages, lastMessageId: leaf, forkedFromId, title: "" });
+}
+function completeHistory(
+  input: Omit<SourceHistory, "title"> & { readonly title: string },
+): SourceHistory {
+  const { messages } = input;
+  if (!messages.length)
     throw new Error("This source is not a supported conversation with visible messages.");
   if (messages.at(-1)?.role !== "assistant")
     throw new Error("Wait for the source conversation to finish its last turn before importing.");
@@ -208,14 +311,11 @@ export function parseHistory(source: SessionImportSource, contents: string): Sou
     return { ...message, createdAt: new Date(timestamp).toISOString() };
   });
   return {
-    id,
-    cwd,
-    title: (messages.find((m) => m.role === "user")?.text || "Imported conversation")
+    ...input,
+    title: (input.title || messages.find((m) => m.role === "user")?.text || "Imported conversation")
       .slice(0, 120)
       .replace(/[\r\n]/g, " "),
     messages: ordered,
-    lastMessageId: leaf,
-    forkedFromId,
   };
 }
 function validDate(value: unknown, index: number): string {
@@ -288,6 +388,7 @@ export async function discoverFiles(
   const deadline = Date.now() + IMPORT_LIMITS.pageMillis;
   async function visit(dir: string, depth: number, isArchived: boolean) {
     if (capped) return;
+    // Pi: sessions directly in a custom store, or one folder per cwd in the default one.
     if (depth > (source === "codex" ? 4 : 1)) return;
     let directory;
     try {
@@ -317,14 +418,22 @@ export async function discoverFiles(
       if (entry.isDirectory()) await visit(file, depth + 1, isArchived);
       if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
       const match =
-        source === "claudeAgent"
-          ? entry.name.slice(0, -6)
-          : entry.name.match(/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/i)?.[1];
-      if (match && uuid.test(match))
+        source === "pi"
+          ? piSessionFileId(entry.name)
+          : source === "claudeAgent"
+            ? entry.name.slice(0, -6)
+            : entry.name.match(/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/i)?.[1];
+      if (match && (source === "pi" || uuid.test(match)))
         files.push({ file, key: sourceKey(source, canonical, match), archived: isArchived });
     }
   }
-  await visit(path.join(canonical, source === "codex" ? "sessions" : "projects"), 0, false);
+  await visit(
+    source === "pi"
+      ? canonical
+      : path.join(canonical, source === "codex" ? "sessions" : "projects"),
+    0,
+    false,
+  );
   if (source === "codex" && archived)
     await visit(path.join(canonical, "archived_sessions"), 0, true);
   return { files: files.toSorted((a, b) => a.key.localeCompare(b.key)), capped, blocked };

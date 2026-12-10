@@ -1,5 +1,5 @@
 // FILE: SessionImportDialog.tsx
-// Purpose: The app's one "Import from Codex or Claude Code" dialog: resolves
+// Purpose: The app's one "Import from Codex, Claude Code or Pi" dialog: resolves
 //          the node to import on, who may import there, its projects and
 //          providers, and creates missing projects the way the project picker
 //          does. The import itself is `SessionImportDialogPanel`.
@@ -100,7 +100,7 @@ function SessionImportDialogBody(props: {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Import from Codex or Claude Code</DialogTitle>
+        <DialogTitle>Import from Codex, Claude Code or Pi</DialogTitle>
         <DialogDescription>
           Bring whole projects from {nodeLabel}. Conversations are grouped by the folder they ran
           in. Each becomes its own copy in Ryco; the originals stay unchanged.

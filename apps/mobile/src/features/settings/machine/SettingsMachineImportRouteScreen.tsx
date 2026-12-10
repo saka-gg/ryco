@@ -36,7 +36,7 @@ type Props = StaticScreenProps<{ readonly environmentId: string }>;
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 
 /**
- * Import conversations from one machine: bring its Codex or Claude Code history into Ryco.
+ * Import conversations from one machine: bring its Codex, Claude Code or Pi history into Ryco.
  * The same flow and rules as the web's Settings → Import conversations, through the one shared
  * controller: choose the source and store, search, select, choose the project and who
  * continues, then import one conversation at a time. Owner only, while connected.
@@ -79,7 +79,7 @@ export function SettingsMachineImportRouteScreen(props: Props) {
         contentContainerStyle={{ paddingTop: 4, paddingBottom: insets.bottom + 96 }}
       >
         <Text className="px-6 pt-3 text-xs leading-4 text-foreground-muted">
-          {`Bring Codex or Claude Code history from ${machine.label} into Ryco. New turns continue in separate native session copies.`}
+          {`Bring Codex, Claude Code or Pi history from ${machine.label} into Ryco. New turns continue in separate native session copies.`}
         </Text>
         {machine.readOnlyReason ? (
           <Text className="px-6 pt-2 text-xs text-foreground-muted">{machine.readOnlyReason}</Text>
