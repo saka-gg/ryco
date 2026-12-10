@@ -32,6 +32,46 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.57",
+    date: "December 10, 2026",
+    dateTime: "2026-12-10",
+    summary:
+      "Chats can move to another computer with their work, Devin and Pi join as providers, and there is a new Issues page, guest links and a German interface for Settings.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.57`,
+    highlights: [
+      {
+        title: "Continue a chat on another computer",
+        summary:
+          "A chat can move to another of your machines together with its uncommitted work: it opens there at once and its files follow. Messages you typed after the last reply arrive as held follow-ups, linked Tasks point to the chat's new machine, and a move that was interrupted is cleaned up on the next start.",
+      },
+      {
+        title: "Devin and Pi",
+        summary:
+          "Devin and Pi are new built-in providers. Both use the MCP servers you choose for a thread. Pi also has plan mode, can import its earlier sessions and gets Ryco's Agent Control tools.",
+      },
+      {
+        title: "Issues and pull requests",
+        summary:
+          "A new Issues page lists issues from Linear, GitHub, GitLab and Jira. Agents can read issues, pull requests and CI logs, and can propose pull request actions, including merging a chain of pull requests, that wait for your approval.",
+      },
+      {
+        title: "MCP servers, skills and secrets per thread",
+        summary:
+          "Choose MCP servers and skills for each thread. Apps from MCP servers show in the chat, and in Claude chats they can call their own server's tools once you approve each call. Provider variables, source-control tokens and MCP server values can point to 1Password, the macOS Keychain or Windows Credential Manager instead of holding the secret.",
+      },
+      {
+        title: "Guest links and sharing mode",
+        summary:
+          "Share one thread with a link that expires: the guest watches live and proposes messages that you approve. Guest links work for machines the guest's browser reaches directly. Sharing mode hides threads with tags you mark as private from lists and notification titles while your screen is shared.",
+      },
+      {
+        title: "German, usage limits and more",
+        summary:
+          "Settings, Tasks, Pull requests, Automations and Statistics are available in German under Settings → Appearance → Language. When an account reaches its usage limit, a new thread can be offered another account or provider. Messages take up to 20 attachments, tables copy as text, HTML or an image, the desktop app previews a dev server that runs on another machine, dictation and read-aloud are built in, and the app has less to load when it starts.",
+      },
+    ],
+  },
+  {
     version: "0.1.56",
     date: "December 6, 2026",
     dateTime: "2026-12-06",
