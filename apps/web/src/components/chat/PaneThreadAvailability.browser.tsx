@@ -10,7 +10,11 @@ import { afterEach, beforeEach, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { cleanup, render } from "vitest-browser-react";
 
-import { replaceClientSettingsSnapshot } from "../../hooks/clientSettingsStore";
+import {
+  __resetClientSettingsPersistenceForTests,
+  replaceClientSettingsSnapshot,
+  setClientSettingsHydrated,
+} from "../../hooks/clientSettingsStore";
 import { setSharingMode, useSharingModeStore } from "../../sharingMode";
 import { useStore, type EnvironmentState } from "../../store";
 import { PaneThreadAvailability } from "./ChatPanes";
@@ -100,13 +104,15 @@ async function mount() {
 }
 
 beforeEach(() => {
+  // Settings another file saved in this origin's storage must not replace the ones set here.
+  setClientSettingsHydrated(true);
   replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, privateThreadTags: ["personal"] });
 });
 
 afterEach(async () => {
   await cleanup();
   setSharingMode(false);
-  replaceClientSettingsSnapshot(DEFAULT_CLIENT_SETTINGS);
+  __resetClientSettingsPersistenceForTests();
   useStore.setState({ activeEnvironmentId: null, environmentStateById: {} });
 });
 
