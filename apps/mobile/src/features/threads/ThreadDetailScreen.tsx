@@ -401,6 +401,7 @@ import {
 } from "./proposedPlanActions";
 import { derivePendingComposerHandoff } from "./contextHandoffModel";
 import { ForkDestinationSheet } from "./ForkDestinationSheet";
+import { readAloudThreadKey, stopReadAloudInThread } from "../readAloud/readAloud";
 import { mobileForkSheetPorts } from "./forkActions";
 import {
   buildForkSheetSource,
@@ -432,6 +433,11 @@ export function ThreadDetailScreen(props: {
   // Leaving the thread gives up the provider session its composer prewarmed.
   useEffect(
     () => () => void releaseThreadProviderSession({ environmentId, threadId }),
+    [environmentId, threadId],
+  );
+  // Leaving the thread stops a reply of it being read aloud.
+  useEffect(
+    () => () => stopReadAloudInThread(readAloudThreadKey(environmentId, threadId)),
     [environmentId, threadId],
   );
   // Find in chat steps through messages by anchoring at each, the way a link to a message does;

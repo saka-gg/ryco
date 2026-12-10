@@ -22,6 +22,8 @@ const hoisted = vi.hoisted(() => ({
   openURL: vi.fn(async (_url: string) => true),
   nativeMarkdown: false,
   readWholeMessageText: vi.fn(async (_input: unknown) => "the whole text"),
+  /** This build has the read-aloud module. */
+  readAloudSupported: false,
   player: {
     replace: vi.fn(),
     play: vi.fn(),
@@ -101,6 +103,12 @@ vi.mock("./MessageTextPreview", () => ({
   readWholeMessageText: hoisted.readWholeMessageText,
 }));
 vi.mock("./ThreadHtmlRender", () => ({ ThreadHtmlRender: "ThreadHtmlRender" }));
+vi.mock("../readAloud/ReadAloudControls", () => ({ ReadAloudControls: "ReadAloudControls" }));
+vi.mock("../readAloud/readAloud", () => ({
+  readAloudSupported: () => hoisted.readAloudSupported,
+  readAloudMessageKey: (environment: string, thread: string, message: string) =>
+    `${environment}:${thread}\n${message}`,
+}));
 // Attachments are read over the machine's own connection into a local file
 // (attachmentFiles.ts); here the read is already done unless a test says so.
 vi.mock("./attachmentFiles", () => ({ ATTACHMENT_FILE_AUTO_LOAD_MAX_BYTES: 12 * 1024 * 1024 }));
@@ -195,7 +203,7 @@ function pressableLabel(pressable: ReactElement): string | undefined {
 
 function renderMessage(
   attachments: ChatAttachment[],
-  overrides: Partial<Pick<ChatMessage, "role" | "text">> = {},
+  overrides: Partial<Pick<ChatMessage, "role" | "text" | "streaming" | "textPreview">> = {},
 ): ReactElement {
   return ThreadMessage({
     environmentId,
@@ -214,6 +222,7 @@ function renderMessage(
 beforeEach(() => {
   hoisted.memo = null;
   hoisted.nativeMarkdown = false;
+  hoisted.readAloudSupported = false;
   hoisted.readWholeMessageText.mockClear();
   hoisted.openURL.mockClear();
   vi.mocked(htmlRenderOfAttachment).mockClear();
@@ -1082,5 +1091,45 @@ describe("ThreadMessage previews of very long messages", () => {
     ).toHaveLength(0);
     const copy = collectElements(tree, (element) => element.type === "CopyTextButton");
     expect(copy[0]?.props).toMatchObject({ text: "short", readText: undefined });
+  });
+});
+
+describe("ThreadMessage read aloud", () => {
+  const controls = (tree: ReactElement) =>
+    collectElements(tree, (element) => element.type === "ReadAloudControls");
+
+  it("offers a settled reply to read aloud, keyed by its thread and message", () => {
+    hoisted.readAloudSupported = true;
+    const found = controls(renderMessage([], { role: "assistant", text: "Done." }));
+    expect(found).toHaveLength(1);
+    expect(found[0]!.props).toMatchObject({
+      readAloudKey: "env-1:thread-1\nm-1",
+      markdown: "Done.",
+      readText: undefined,
+    });
+  });
+
+  it("reads the whole reply when the message holds only its head", async () => {
+    hoisted.readAloudSupported = true;
+    const found = controls(
+      renderMessage([], {
+        role: "assistant",
+        text: "the head",
+        textPreview: { fullLength: 48_000 },
+      }),
+    );
+    const readText = (found[0]!.props as { readText?: () => Promise<string> }).readText;
+    await expect(readText?.()).resolves.toBe("the whole text");
+  });
+
+  it("offers nothing while a reply streams, on an empty reply, on a sent message or without the module", () => {
+    hoisted.readAloudSupported = true;
+    expect(
+      controls(renderMessage([], { role: "assistant", text: "Do", streaming: true })),
+    ).toHaveLength(0);
+    expect(controls(renderMessage([], { role: "assistant", text: "  " }))).toHaveLength(0);
+    expect(controls(renderMessage([], { role: "user", text: "Read me" }))).toHaveLength(0);
+    hoisted.readAloudSupported = false;
+    expect(controls(renderMessage([], { role: "assistant", text: "Done." }))).toHaveLength(0);
   });
 });

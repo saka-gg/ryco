@@ -1,6 +1,8 @@
 import * as Schema from "effect/Schema";
 import { ModelFavorite } from "@ryco/contracts/settings";
 import { PushAlertKind } from "@ryco/contracts/push";
+import { READ_ALOUD_MAX_RATE, READ_ALOUD_MIN_RATE } from "@ryco/contracts/voice";
+import type { ReadAloudSettings } from "@ryco/client-runtime/read-aloud";
 import { uniqueModelFavorites } from "@ryco/client-runtime/state/composer";
 import { useSyncExternalStore } from "react";
 import {
@@ -64,7 +66,16 @@ export interface Preferences {
   readonly claudeResumeReview?: boolean;
   /** A light haptic tick as an open thread's reply streams in. Unset means on. */
   readonly streamHaptics?: boolean;
+  /** Read aloud speed, 1 for normal (as on web). Unset means 1. */
+  readonly readAloudRate?: number;
+  /** The iOS voice (`AVSpeechSynthesisVoice.identifier`) replies are read in; unset or empty for the system default. */
+  readonly readAloudVoice?: string;
+  /** Read aloud passes over code blocks. Unset means on. */
+  readonly readAloudSkipCode?: boolean;
 }
+
+/** Longest stored voice identifier, as the web setting allows. */
+const READ_ALOUD_VOICE_MAX_LENGTH = 512;
 
 export function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
@@ -88,6 +99,9 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     mutedAlertKinds?: ReadonlyArray<PushAlertKind>;
     claudeResumeReview?: boolean;
     streamHaptics?: boolean;
+    readAloudRate?: number;
+    readAloudVoice?: string;
+    readAloudSkipCode?: boolean;
   } = {};
 
   if (typeof parsed.liveActivitiesEnabled === "boolean") {
@@ -151,6 +165,19 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.claudeResumeReview === "boolean") {
     preferences.claudeResumeReview = parsed.claudeResumeReview;
+  }
+  if (typeof parsed.readAloudRate === "number" && Number.isFinite(parsed.readAloudRate)) {
+    preferences.readAloudRate = Math.min(
+      READ_ALOUD_MAX_RATE,
+      Math.max(READ_ALOUD_MIN_RATE, parsed.readAloudRate),
+    );
+  }
+  if (typeof parsed.readAloudVoice === "string") {
+    const voice = parsed.readAloudVoice.trim();
+    if (voice.length <= READ_ALOUD_VOICE_MAX_LENGTH) preferences.readAloudVoice = voice;
+  }
+  if (typeof parsed.readAloudSkipCode === "boolean") {
+    preferences.readAloudSkipCode = parsed.readAloudSkipCode;
   }
   if (Array.isArray(parsed.favorites)) {
     const decode = Schema.decodeUnknownOption(ModelFavorite);
@@ -282,6 +309,17 @@ export function isClaudeResumeReviewEnabled(preferences: Preferences = state.pre
 /** Whether an open thread ticks a haptic as its reply streams. On unless turned off. */
 export function isStreamHapticsEnabled(preferences: Preferences = state.preferences): boolean {
   return preferences.streamHaptics !== false;
+}
+
+/** Read aloud settings with web's defaults: normal speed, the system voice, code skipped. */
+export function readAloudSettingsOf(
+  preferences: Preferences = state.preferences,
+): ReadAloudSettings {
+  return {
+    rate: preferences.readAloudRate ?? 1,
+    voice: preferences.readAloudVoice ?? "",
+    skipCode: preferences.readAloudSkipCode !== false,
+  };
 }
 
 export function subscribePreferences(listener: Listener): () => void {

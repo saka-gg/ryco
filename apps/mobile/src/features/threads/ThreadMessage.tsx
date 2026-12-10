@@ -37,6 +37,8 @@ import { ActivityIndicator, Alert, Image, Pressable, ScrollView, View } from "re
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { CopyTextButton } from "../../components/CopyTextButton";
+import { ReadAloudControls } from "../readAloud/ReadAloudControls";
+import { readAloudMessageKey, readAloudSupported } from "../readAloud/readAloud";
 import { MessageTextPreviewControl, readWholeMessageText } from "./MessageTextPreview";
 import { openWebLink } from "../../lib/openWebLink";
 import { useThemeColor } from "../../lib/useThemeColor";
@@ -492,6 +494,12 @@ export function ThreadMessage(props: {
   // Attachment deliveries carry a placeholder " " body, which would render as
   // a blank line above the attachment.
   const showText = text.trim().length > 0 || (attachments.length === 0 && sentContextCount === 0);
+  // A settled reply with words in it can be read aloud, where this build can speak.
+  const canReadAloud =
+    props.message.role === "assistant" &&
+    !props.message.streaming &&
+    props.message.text.trim().length > 0 &&
+    readAloudSupported();
 
   if (agentFold && !agentFoldOpen) {
     return (
@@ -765,8 +773,29 @@ export function ThreadMessage(props: {
           ) : null}
         </View>
       ) : props.message.role === "assistant" &&
-        (props.onForkFromHere || props.onUndoFileChanges) ? (
+        (props.onForkFromHere || props.onUndoFileChanges || canReadAloud) ? (
         <View className="mt-1 flex-row items-center pl-1">
+          {canReadAloud ? (
+            <ReadAloudControls
+              readAloudKey={readAloudMessageKey(
+                props.environmentId,
+                props.threadId,
+                props.message.id,
+              )}
+              markdown={props.message.text}
+              readText={
+                props.message.textPreview
+                  ? () =>
+                      readWholeMessageText({
+                        environmentId: props.environmentId,
+                        threadId: props.threadId,
+                        message: props.message,
+                      })
+                  : undefined
+              }
+              tintColor={metadataColor}
+            />
+          ) : null}
           {props.onForkFromHere ? (
             <Pressable
               accessibilityRole="button"
