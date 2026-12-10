@@ -7,7 +7,7 @@ import {
   type EnvironmentApi,
   type ServerConfig,
 } from "@ryco/contracts";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 
 import {
@@ -17,6 +17,7 @@ import {
 import {
   __resetClientSettingsPersistenceForTests,
   replaceClientSettingsSnapshot,
+  setClientSettingsHydrated,
 } from "../../hooks/clientSettingsStore";
 import { DEFAULT_CLIENT_SETTINGS } from "@ryco/contracts/settings";
 import { useUsageLimitBannerItem, type UsageLimitBannerThread } from "./usageLimitBanner";
@@ -83,6 +84,9 @@ function snoozeButton(): HTMLButtonElement {
 }
 
 describe("useUsageLimitBannerItem", () => {
+  // Settings another file saved in this origin's storage must not replace the ones a test sets.
+  beforeEach(() => setClientSettingsHydrated(true));
+
   afterEach(() => {
     __resetEnvironmentApiOverridesForTests();
     __resetClientSettingsPersistenceForTests();
@@ -94,7 +98,7 @@ describe("useUsageLimitBannerItem", () => {
     try {
       await expect.element(screen.getByText("Claude usage limit reached")).toBeVisible();
       await expect.element(screen.getByText(/^Resets /)).toBeVisible();
-      expect(document.querySelectorAll("button")).toHaveLength(0);
+      expect(screen.container.querySelectorAll("button")).toHaveLength(0);
     } finally {
       await screen.unmount();
     }
