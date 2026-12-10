@@ -1,8 +1,22 @@
 import { ThreadId } from "@ryco/contracts";
-import type { GuestShareThreadState, GuestShareView } from "@ryco/contracts/guest-share";
+import {
+  GUEST_SHARE_DEFAULT_TTL_MINUTES,
+  GUEST_SHARE_MAX_TTL_MINUTES,
+  GUEST_SHARE_MIN_TTL_MINUTES,
+  type GuestShareThreadState,
+  type GuestShareView,
+} from "@ryco/contracts/guest-share";
 import { describe, expect, it } from "vitest";
 
-import { guestShareBannerTitle, guestShareLink, summarizeGuestShares } from "./guestShare.logic";
+import { formatExpiresInLabel } from "~/timestampFormat";
+
+import {
+  GUEST_SHARE_TTL_OPTIONS,
+  guestShareBannerTitle,
+  guestShareLink,
+  guestShareLinkDetail,
+  summarizeGuestShares,
+} from "./guestShare.logic";
 
 const THREAD = ThreadId.make("thread-1");
 
@@ -12,6 +26,7 @@ function share(overrides: Partial<GuestShareView> = {}): GuestShareView {
     threadId: THREAD,
     createdAt: "2026-12-09T10:00:00.000Z",
     expiresAt: "2026-12-10T10:00:00.000Z",
+    lastUsedAt: null,
     guests: [],
     proposals: [],
     ...overrides,
@@ -120,5 +135,33 @@ describe("summarizeGuestShares", () => {
         ),
       ),
     ).toBe("1 guest is watching this thread");
+  });
+});
+
+describe("guestShareLinkDetail", () => {
+  const now = Date.parse("2026-12-09T12:00:00.000Z");
+
+  it("says when a link was made, when it expires and that nobody used it yet", () => {
+    expect(guestShareLinkDetail(share(), now)).toBe(
+      `Created 2h ago · ${formatExpiresInLabel("2026-12-10T10:00:00.000Z", now)} · not used yet`,
+    );
+  });
+
+  it("says when a guest last used it", () => {
+    expect(guestShareLinkDetail(share({ lastUsedAt: "2026-12-09T11:55:00.000Z" }), now)).toMatch(
+      / · last used 5m ago$/u,
+    );
+  });
+});
+
+describe("GUEST_SHARE_TTL_OPTIONS", () => {
+  it("offers only lifetimes the node accepts, the default among them, and no 'never'", () => {
+    for (const option of GUEST_SHARE_TTL_OPTIONS) {
+      expect(option.minutes).toBeGreaterThanOrEqual(GUEST_SHARE_MIN_TTL_MINUTES);
+      expect(option.minutes).toBeLessThanOrEqual(GUEST_SHARE_MAX_TTL_MINUTES);
+    }
+    expect(GUEST_SHARE_TTL_OPTIONS.map((option) => option.minutes)).toContain(
+      GUEST_SHARE_DEFAULT_TTL_MINUTES,
+    );
   });
 });

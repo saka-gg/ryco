@@ -1,9 +1,12 @@
 import {
   GUEST_SHARE_DEFAULT_TTL_MINUTES,
+  GUEST_SHARE_MAX_TTL_MINUTES,
   type GuestShareProposal,
   type GuestShareThreadState,
   type GuestShareView,
 } from "@ryco/contracts/guest-share";
+
+import { formatExpiresInLabel, formatRelativeTimeLabel } from "~/timestampFormat";
 
 /** The link lifetimes the share dialog offers, in minutes. */
 export const GUEST_SHARE_TTL_OPTIONS: ReadonlyArray<{
@@ -14,7 +17,22 @@ export const GUEST_SHARE_TTL_OPTIONS: ReadonlyArray<{
   { minutes: 8 * 60, label: "8 hours" },
   { minutes: GUEST_SHARE_DEFAULT_TTL_MINUTES, label: "1 day" },
   { minutes: 7 * 24 * 60, label: "7 days" },
+  { minutes: GUEST_SHARE_MAX_TTL_MINUTES, label: "30 days" },
 ];
+
+/**
+ * One link's line in the owner's list: when it was made, when it expires, and when a guest last
+ * used it.
+ */
+export function guestShareLinkDetail(share: GuestShareView, nowMs: number = Date.now()): string {
+  return [
+    `Created ${formatRelativeTimeLabel(share.createdAt, nowMs)}`,
+    formatExpiresInLabel(share.expiresAt, nowMs),
+    share.lastUsedAt === null
+      ? "not used yet"
+      : `last used ${formatRelativeTimeLabel(share.lastUsedAt, nowMs)}`,
+  ].join(" · ");
+}
 
 export interface GuestShareSummary {
   readonly linkCount: number;
