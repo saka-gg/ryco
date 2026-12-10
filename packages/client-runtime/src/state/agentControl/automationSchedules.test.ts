@@ -1254,7 +1254,7 @@ describe("editor messages", () => {
     const past = { ...base, start: T(2026, 10, 7, 8, 0) };
     const { errors } = validateScheduleDraft(past, { nowMs: NOW });
     expect(startFix(past, NOW)).toBe(T(2026, 10, 7, 12, 0));
-    expect(scheduleDraftMessages(past, errors, { nowMs: NOW })).toEqual([
+    expect(scheduleDraftMessages(past, errors, { nowMs: NOW }, t)).toEqual([
       {
         key: "start",
         text: "Starts in the past.",
@@ -1266,7 +1266,7 @@ describe("editor messages", () => {
   it("offers the next quarter hour for a once that passed", () => {
     const past = { ...base, kind: "once" as const, start: NOW - HOUR_MS };
     const { errors } = validateScheduleDraft(past, { nowMs: NOW });
-    expect(scheduleDraftMessages(past, errors, { nowMs: NOW })).toEqual([
+    expect(scheduleDraftMessages(past, errors, { nowMs: NOW }, t)).toEqual([
       {
         key: "start",
         text: "That time has passed.",
@@ -1278,7 +1278,7 @@ describe("editor messages", () => {
   it("fixes the interval, the end, and shows the title only once it matters", () => {
     const bad = { ...base, title: "", intervalMs: 5 * MINUTE_MS, endsAt: base.start - HOUR_MS };
     const { errors } = validateScheduleDraft(bad, { nowMs: NOW });
-    expect(scheduleDraftMessages(bad, errors, { nowMs: NOW })).toEqual([
+    expect(scheduleDraftMessages(bad, errors, { nowMs: NOW }, t)).toEqual([
       {
         key: "interval",
         text: "Under the 15-minute minimum.",
@@ -1290,14 +1290,19 @@ describe("editor messages", () => {
         fix: { label: "End Oct 14", value: T(2026, 10, 14, 12, 0) },
       },
     ]);
-    expect(scheduleDraftMessages(bad, errors, { nowMs: NOW, attempted: true }).at(-1)).toEqual({
+    expect(scheduleDraftMessages(bad, errors, { nowMs: NOW, attempted: true }, t).at(-1)).toEqual({
       key: "title",
       text: "Give it a short title.",
       fix: null,
     });
     const far = { ...base, endsAt: NOW + 100 * DAY_MS };
     expect(
-      scheduleDraftMessages(far, validateScheduleDraft(far, { nowMs: NOW }).errors, { nowMs: NOW }),
+      scheduleDraftMessages(
+        far,
+        validateScheduleDraft(far, { nowMs: NOW }).errors,
+        { nowMs: NOW },
+        t,
+      ),
     ).toEqual([
       {
         key: "end",

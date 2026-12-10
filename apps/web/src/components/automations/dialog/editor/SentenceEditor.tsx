@@ -269,7 +269,7 @@ export function SentenceEditor(props: SentenceEditorProps) {
         <span className="ae-w">{t("sentence.webhook")}</span>
       </Pair>{" "}
       <Pair m="repeat" hidden={!repeat}>
-        <span className="ae-w">{t("sentence.every")}</span>{" "}
+        <span className="ae-w">{words.every}</span>{" "}
         <TokenPopover
           editorId={editorId}
           kind="interval"

@@ -48,7 +48,7 @@ import { Switch } from "../../../ui/switch";
 import { Textarea } from "../../../ui/textarea";
 import { toastManager } from "../../../ui/toast";
 import type { ProjectAutomationsCheckout } from "../../data/useProjectAutomations";
-import type { AutomationsTranslator } from "../../scheduleWords";
+import { type AutomationsTranslator, useScheduleWords } from "../../scheduleWords";
 import { useScheduleChats } from "../../data/useProjectChats";
 import { PickerRadioRow } from "../../pickers/PickerRadioRow";
 import { RunPreview } from "../../pickers/RunPreview";
@@ -157,6 +157,7 @@ function blankFor(
 export function ScheduleEditor(props: ScheduleEditorSlotProps) {
   const t = useTranslation(automationsMessages);
   const f = useLocaleFormatters();
+  const time = useScheduleWords();
   const { checkouts, nowMs, source } = props;
   const editorId = useId();
   const startKey =
@@ -242,10 +243,16 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
   useEffect(() => reportOpened(), []);
 
   // ── what it says ───────────────────────────────────────────────────
-  const words = sentenceWords(draft, nowMs, {
-    words: draft.target ? heartbeatChatWords(projectChats, draft.target.threadId, t) : null,
-    choosingChat: heartbeat?.choosing ?? false,
-  });
+  const words = sentenceWords(
+    draft,
+    nowMs,
+    t,
+    {
+      words: draft.target ? heartbeatChatWords(projectChats, draft.target.threadId, t) : null,
+      choosingChat: heartbeat?.choosing ?? false,
+    },
+    time,
+  );
   const validation = validateScheduleDraft(draft, {
     nowMs,
     snapshot: checkout?.snapshot ?? null,
@@ -253,11 +260,17 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
     projectName: props.project.displayName,
   });
   const errors = validation.errors;
-  const messages = scheduleDraftMessages(draft, errors, {
-    nowMs,
-    attempted,
-    titleTouched: touched.title,
-  });
+  const messages = scheduleDraftMessages(
+    draft,
+    errors,
+    {
+      nowMs,
+      attempted,
+      titleTouched: touched.title,
+    },
+    t,
+    time,
+  );
   const messageId = (key: string) => `${editorId}-msg-${key}`;
   const hintId = `${editorId}-hint`;
   const modelErrorId = `${editorId}-model-err`;

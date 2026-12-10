@@ -863,17 +863,6 @@ function diffIntervalWords(intervalMs: number, t: AutomationsTranslator): string
   return t(`words.diff.interval.${parts.unit}`, { count: parts.count });
 }
 
-/** "a new worktree" · "the main checkout" */
-export function envWords(mode: ThreadEnvMode): string {
-  return mode === "local" ? "the main checkout" : "a new worktree";
-}
-
-/** Where a heartbeat's runs go (`execution.target`): one chat, not a new one each time. */
-export const EXISTING_CHAT_WORDS = "an existing chat";
-
-/** Where a "No project" schedule's runs go when they name no chat: a new chat each time. */
-export const NEW_CHAT_WORDS = "a new chat";
-
 /**
  * Which of the sentence's "Runs in" choices a schedule's runs go to: one existing chat (a
  * heartbeat's `execution.target`), a new chat each time (a "No project" schedule naming no
@@ -1338,6 +1327,8 @@ export function scheduleDraftMessages(
     readonly attempted?: boolean;
     readonly titleTouched?: boolean;
   },
+  t: AutomationsTranslator,
+  time: ScheduleTimeWords = ENGLISH_SCHEDULE_TIME_WORDS,
 ): ScheduleDraftMessage[] {
   const now = options.nowMs;
   const out: ScheduleDraftMessage[] = [];
@@ -1350,17 +1341,17 @@ export function scheduleDraftMessages(
       key: "start",
       text: past
         ? draft.kind === "once"
-          ? "That time has passed."
-          : "Starts in the past."
-        : "More than 90 days ahead.",
-      fix: { label: `Use ${when(fix, now)}`, value: fix },
+          ? t("words.draft.timePassed")
+          : t("words.draft.startsInPast")
+        : t("words.draft.tooFarAhead"),
+      fix: { label: t("hint.use", { value: time.when(fix, now) }), value: fix },
     });
   }
   if (errors.interval)
     out.push({
       key: "interval",
-      text: "Under the 15-minute minimum.",
-      fix: { label: "Use 15 minutes", value: 15 * MINUTE_MS },
+      text: t("words.draft.underMinimum"),
+      fix: { label: t("words.draft.useMinimum"), value: 15 * MINUTE_MS },
     });
   if (errors.end) {
     const horizon = floorMinute(now + AUTOMATION_LIMITS.horizonMs);
@@ -1368,14 +1359,17 @@ export function scheduleDraftMessages(
       const fix = Math.min(addDays(draft.start, 7), horizon);
       out.push({
         key: "end",
-        text: "Ends before the first run.",
-        fix: fix >= draft.start ? { label: `End ${formatDate(fix, now)}`, value: fix } : null,
+        text: t("words.draft.endsBeforeStart"),
+        fix:
+          fix >= draft.start
+            ? { label: t("words.draft.endOn", { date: time.date(fix, now) }), value: fix }
+            : null,
       });
     } else
       out.push({
         key: "end",
-        text: "Ends past the 90-day limit.",
-        fix: { label: `End ${formatDate(horizon, now)}`, value: horizon },
+        text: t("words.draft.endsPastLimit"),
+        fix: { label: t("words.draft.endOn", { date: time.date(horizon, now) }), value: horizon },
       });
   }
   if (errors.title && (options.attempted || options.titleTouched))
