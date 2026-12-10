@@ -1109,18 +1109,21 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // 7.0045 MB later on 2026-12-10 (measured 7.003142 MB, +1.1 KB): the RPC contracts split
     // into domain groups the web client loads on first use (`@ryco/contracts/node-rpc`); the
     // server still serves them all, so it carries the same schemas in one more module.
-    // 7.0075 MB later on 2026-12-10 for hardening a chat's move (measured 7.006130 MB, +3.0 KB
-    // over 7.003142 MB): migration 109 and its repair check (0.6 KB), the linked-Task, LFS and
-    // capability schemas in the contracts (0.6 KB), the ledger's arrival record queries (0.7 KB)
-    // and the fork layer's crash-recovery wiring (1 KB). Recording, decoding and settling an
-    // interrupted arrival, the LFS checks and the export's LFS read load through import().
-    // 7.01 MB on 2026-12-10 for MCP app calls to their own server (measured 7.008477 MB, +5.3 KB
-    // over 7.003142 MB): the `mcpApp.call`/`mcpApp.cancel` schemas every node serves (1.5 KB)
-    // and their error class (0.6 KB), the handlers, the deferred service and its tag, the
-    // provider session routing and access-policy entries (2.9 KB), and the approval origin in
-    // the runtime event and activity schemas (0.4 KB). The call runner and Claude's `mcp_call`
-    // load through import() on first use.
-    expect(bytes).toBeLessThan(7_010_000);
+    // 7.018 MB on 2026-12-10 for nine feature branches merged together (measured on main
+    // 7.003142 MB, merged 7.016780 MB, +13.6 KB; each branch's share measured on its own over
+    // main, and the shares add up exactly): MCP app calls to their own server +5.3 KB (the
+    // `mcpApp.call`/`mcpApp.cancel` schemas and error class, handlers, deferred service and tag,
+    // provider session routing and the approval origin), hardening a chat's move +3.0 KB
+    // (migration 109 and its repair check, the linked-Task, LFS and capability schemas, the
+    // ledger's arrival queries and the fork layer's crash-recovery wiring), diagnostics
+    // redaction (loose ends) +1.2 KB, guest sharing's persistence +1.2 KB (migration 108, its
+    // repair check and the RPC handlers' new module), usage fallback to another provider
+    // +1.0 KB (its settings, capability and sharing entry), secret references +0.9 KB (the
+    // resolver shell, the resolution status fields and the forges' reference reads), small
+    // leftovers +0.9 KB (chained pull request merges and the settings they add), Pi and Devin
+    // +0.04 KB; the translations add nothing. Each branch's implementation loads through
+    // import() on first use.
+    expect(bytes).toBeLessThan(7_018_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.

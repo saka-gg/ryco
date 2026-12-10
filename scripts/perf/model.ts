@@ -545,12 +545,15 @@ const CHAT_ROUTE_FORBIDDEN_SOURCES: readonly ForbiddenBundleSource[] = [
  * per-thread MCP tools menu, MCP app frames, table copy, right-to-left blocks, model
  * switch markers, guest sharing's banner and the arriving-files banner of a moved
  * thread. The guest sharing dialog loads on its first open (-2.3 KiB).
- * 808.5 KiB on 2026-12-10 (route 806.8 → 808.1 KiB, 136 files): sharing mode, which must hide
- * private threads in the same render that lists them, so its rule and store (0.9 KiB, shared
- * with the shell) cannot wait for a chunk; the open private thread's curtain, the toggle's
- * notice and the tag editor load on first use.
+ * 808 KiB on 2026-12-10 for nine feature branches merged together (measured on main
+ * 806.8 KiB, merged 807.8 KiB, 136 files; the draft route 785.5 → 785.3 KiB). Measured on
+ * their own over main: sharing mode +1.3 KiB, which must hide private threads in the same
+ * render that lists them, so its rule and store (0.9 KiB, shared with the shell) cannot wait
+ * for a chunk (the curtain, the toggle's notice and the tag editor load on first use); the
+ * usage fallback +0.1 KiB; table copy made the route about 0.1 KiB smaller. The others did
+ * not move it measurably.
  */
-const CHAT_ROUTE_GZIP_BUDGET = 808.5 * KIB;
+const CHAT_ROUTE_GZIP_BUDGET = 808 * KIB;
 /**
  * 156 since removing AI Focus on 2026-10-29: the same 44 KiB of shared lucide
  * icons regrouped by importing entry set into six `icons` chunks instead of
@@ -684,14 +687,14 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       // filter and rules, project pin and archive, the low memory and disk warning, the
       // translated sidebar chrome and its English catalog, the Issues destination, and the
       // Issues and Tasks link rules that left boot.
-      // 442.5 KiB on 2026-12-10 (441.8 → 442.4 KiB, 109 files): the usage fallback's decision
-      // left boot for a chunk loaded on first use, so boot's exports were renumbered and every
-      // name the shell imports from boot got a new minified alias. Per-source raw bytes are
-      // unchanged (within 36 bytes); the growth is gzip losing matches over the renamed
-      // identifiers, plus the 145-byte usage-limit reset formatter both chunks share.
-      // 443 KiB on 2026-12-10 (441.8 → 442.8 KiB):
-      // sharing mode's rule and store (0.9 KiB, shared with the chat route), which the sidebar
-      // and inbox need in the render that lists threads; its notice loads on first use.
+      // 443 KiB on 2026-12-10 for nine feature branches merged together (measured on main
+      // 441.8 KiB, merged 442.9 KiB, 110 files). Measured on their own over main: sharing mode
+      // +1.0 KiB, its rule and store (0.9 KiB, shared with the chat route), which the sidebar and
+      // inbox need in the render that lists threads; its notice loads on first use. The usage
+      // fallback +0.6 KiB: its decision left boot for a chunk loaded on first use, so boot's
+      // exports were renumbered and the shell's minified aliases changed (per-source raw bytes
+      // within 36 bytes), plus the 145-byte usage-limit reset formatter both chunks share.
+      // Together they measure 442.9 KiB, not the sum: the renumbering overlaps.
       maxGzipBytes: 443 * KIB,
       maxFiles: 115,
       forbiddenSources: [
