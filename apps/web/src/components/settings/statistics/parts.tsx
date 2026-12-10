@@ -6,8 +6,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { formatTimestamp } from "~/lib/statisticsFormat";
 import { cn } from "~/lib/utils";
+
+import { useStatisticsFormat } from "./useStatisticsFormat";
 
 /** Section wrapper matching the settings aesthetic but without clipping (so chart tooltips can overflow). */
 export function Panel({
@@ -48,12 +49,17 @@ export function Panel({
 }
 
 export function DeltaBadge({ percent }: { percent: number | null }) {
+  const { formatters } = useStatisticsFormat();
   if (percent === null || !Number.isFinite(percent)) {
     return null;
   }
   const rounded = Math.round(percent);
   if (rounded === 0) {
-    return <span className="text-[11px] text-muted-foreground tabular-nums">0%</span>;
+    return (
+      <span className="text-[11px] text-muted-foreground tabular-nums">
+        {formatters.percent(0)}
+      </span>
+    );
   }
   const up = rounded > 0;
   const Icon = up ? ArrowUpRightIcon : ArrowDownRightIcon;
@@ -65,7 +71,7 @@ export function DeltaBadge({ percent }: { percent: number | null }) {
       )}
     >
       <Icon className="size-3" />
-      {Math.abs(rounded)}%
+      {formatters.percent(Math.abs(rounded) / 100)}
     </span>
   );
 }
@@ -191,15 +197,14 @@ export function StaleSnapshotNotice({
   generatedAt: string;
   error: string;
 }) {
+  const format = useStatisticsFormat();
   return (
     <div
       role="status"
       className="flex gap-2 rounded-lg border border-warning/30 bg-warning/8 px-3 py-2.5 text-xs text-muted-foreground"
     >
       <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
-      <span>
-        Showing data from {formatTimestamp(generatedAt)}. The refresh failed: {error}
-      </span>
+      <span>{format.t("stale", { time: format.timestamp(generatedAt), error })}</span>
     </div>
   );
 }

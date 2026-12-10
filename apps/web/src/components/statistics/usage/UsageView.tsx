@@ -27,7 +27,7 @@ import { useId, useMemo, useState } from "react";
 
 import {
   requestUsagePriceRow,
-  USAGE_PRICE_SECTION_TITLE,
+  USAGE_PRICE_SECTION_ID,
 } from "~/components/settings/usagePriceSettingsRequest";
 import { requestSettingsReveal } from "~/components/settings/settingsSearchReveal";
 import { Button } from "~/components/ui/button";
@@ -553,7 +553,7 @@ function LegendDot({ color, label }: { readonly color: string; readonly label: s
 function setModelPrices(environmentId: EnvironmentId, model: string) {
   requestUsagePriceRow(environmentId, model);
   useSettingsDialogStore.getState().openSettings("usage", environmentId);
-  requestSettingsReveal(USAGE_PRICE_SECTION_TITLE);
+  requestSettingsReveal(USAGE_PRICE_SECTION_ID);
 }
 
 function Coverage({

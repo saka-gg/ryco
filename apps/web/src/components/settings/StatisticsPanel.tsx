@@ -16,15 +16,7 @@ import {
 
 import { Button } from "../ui/button";
 import { chartColor } from "../ui/chart";
-import {
-  formatDuration,
-  formatEstimatedUsd,
-  formatInteger,
-  formatModelLabel,
-  formatProviderLabel,
-  formatTimestamp,
-  formatTokens,
-} from "~/lib/statisticsFormat";
+import { formatModelLabel } from "~/lib/statisticsFormat";
 import { SettingsPageContainer } from "./settingsLayout";
 import { ActivityHeatmap } from "./statistics/ActivityHeatmap";
 import {
@@ -50,8 +42,11 @@ import {
   sumTotals,
 } from "./statistics/selectors";
 import { useStatistics } from "./statistics/useStatistics";
+import { useStatisticsFormat } from "./statistics/useStatisticsFormat";
 
 export function StatisticsPanel() {
+  const format = useStatisticsFormat();
+  const { t } = format;
   const { snapshot, loading, error, refresh, refreshing } = useStatistics();
   const [filter, setFilter] = useState<StatFilter>({
     range: "30d",
@@ -94,11 +89,11 @@ export function StatisticsPanel() {
       <SettingsPageContainer>
         <StatePanel
           icon={TriangleAlertIcon}
-          title="Couldn’t load statistics"
+          title={t("panel.loadFailed")}
           description={error}
           action={
             <Button size="sm" variant="outline" onClick={refresh}>
-              <RefreshCwIcon /> Try again
+              <RefreshCwIcon /> {t("panel.tryAgain")}
             </Button>
           }
         />
@@ -126,24 +121,31 @@ export function StatisticsPanel() {
   );
   const tokenSubtitle =
     uncategorizedTokens > 0
-      ? `${formatTokens(totals.inputTokens)} in · ${formatTokens(totals.outputTokens)} out · ${formatTokens(uncategorizedTokens)} other`
-      : `${formatTokens(totals.inputTokens)} in · ${formatTokens(totals.outputTokens)} out`;
+      ? t("panel.tokensSplitOther", {
+          input: format.tokens(totals.inputTokens),
+          output: format.tokens(totals.outputTokens),
+          other: format.tokens(uncategorizedTokens),
+        })
+      : t("panel.tokensSplit", {
+          input: format.tokens(totals.inputTokens),
+          output: format.tokens(totals.outputTokens),
+        });
   const hasUncategorizedSeries = series.some((point) => point.uncategorizedTokens > 0);
   const attributionNote =
     snapshot.tokenAttribution === "thread-cumulative"
-      ? "Token figures use cumulative thread snapshots when providers or older sessions do not expose per-turn deltas."
+      ? t("panel.attribution.cumulative")
       : snapshot.tokenAttribution === "mixed"
-        ? "Token figures combine exact per-turn deltas where available with cumulative snapshots for older or provider-limited sessions."
-        : "Token figures use exact per-turn deltas where providers report them.";
+        ? t("panel.attribution.mixed")
+        : t("panel.attribution.exact");
 
   return (
     <SettingsPageContainer>
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
-            <h1 className="font-semibold text-foreground text-lg">Statistics</h1>
+            <h1 className="font-semibold text-foreground text-lg">{t("panel.title")}</h1>
             <p className="text-muted-foreground text-xs">
-              Usage across your projects · as of {formatTimestamp(snapshot.generatedAt)}
+              {t("panel.subtitle", { time: format.timestamp(snapshot.generatedAt) })}
             </p>
           </div>
           <Button
@@ -151,10 +153,10 @@ export function StatisticsPanel() {
             variant="outline"
             onClick={refresh}
             disabled={refreshing}
-            aria-label="Refresh statistics"
+            aria-label={t("panel.refreshLabel")}
           >
             <RefreshCwIcon className={refreshing ? "animate-spin" : undefined} />
-            Refresh
+            {t("panel.refresh")}
           </Button>
         </div>
         <StatFilters
@@ -169,38 +171,42 @@ export function StatisticsPanel() {
       {!hasAnyData ? (
         <StatePanel
           icon={BarChart3Icon}
-          title="No activity yet"
-          description="Once you start chatting with agents, your token usage, models, and code changes will show up here."
+          title={t("panel.emptyTitle")}
+          description={t("panel.emptyDescription")}
         />
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <StatCard
-              label="Total tokens"
+              label={t("card.totalTokens")}
               icon={CpuIcon}
-              value={formatTokens(totals.totalTokens)}
+              value={format.tokens(totals.totalTokens)}
               sub={tokenSubtitle}
               delta={percentChange(totals.totalTokens, previous?.totalTokens)}
               sparkline={tokenSpark}
             />
             <StatCard
-              label="Est. cost"
+              label={t("card.cost")}
               icon={DollarSignIcon}
-              value={cost.priced ? `~${formatEstimatedUsd(cost.usd)}` : "—"}
+              value={
+                cost.priced
+                  ? t("format.approximate", { value: format.estimatedUsd(cost.usd) })
+                  : "—"
+              }
               sub={
                 pricing === undefined
-                  ? "update this node to estimate"
+                  ? t("card.costUpdateNode")
                   : !cost.priced && cost.hasUnpriced
                     ? pricing === "unavailable"
-                      ? "price list unavailable"
-                      : "no known prices"
+                      ? t("card.costNoPriceList")
+                      : t("card.costNoPrices")
                     : cost.hasUnpriced
-                      ? "excludes unpriced models"
-                      : "estimated spend"
+                      ? t("card.costExcludesUnpriced")
+                      : t("card.costEstimated")
               }
             />
             <StatCard
-              label="Most used model"
+              label={t("card.topModel")}
               icon={LayersIcon}
               value={
                 <span
@@ -212,103 +218,117 @@ export function StatisticsPanel() {
               }
               sub={
                 topModel
-                  ? `${formatProviderLabel(topModel.provider)} · ${topModelShare}% of tokens`
-                  : "no usage in range"
+                  ? t("card.topModelShare", {
+                      provider: format.provider(topModel.provider),
+                      share: format.formatters.percent(topModelShare / 100),
+                    })
+                  : t("card.topModelNone")
               }
             />
             <StatCard
-              label="Chats"
+              label={t("card.chats")}
               icon={MessagesSquareIcon}
-              value={formatInteger(totals.threadsCreated)}
-              sub="threads started"
+              value={format.integer(totals.threadsCreated)}
+              sub={t("card.chatsSub")}
               delta={percentChange(totals.threadsCreated, previous?.threadsCreated)}
             />
             <StatCard
-              label="Active time"
+              label={t("card.activeTime")}
               icon={ClockIcon}
-              value={formatDuration(totals.activeMs)}
-              sub={`${formatInteger(totals.turns)} turns`}
+              value={format.duration(totals.activeMs)}
+              sub={t("card.turns", { count: totals.turns, value: format.integer(totals.turns) })}
               delta={percentChange(totals.activeMs, previous?.activeMs)}
               sparkline={activeSpark}
             />
           </div>
 
-          <Panel title="Token usage over time" icon={BarChart3Icon} bodyClassName="p-4">
+          <Panel title={t("panel.tokensOverTime")} icon={BarChart3Icon} bodyClassName="p-4">
             <TokensOverTimeChart data={series} />
             <div className="mt-2 flex items-center gap-4 px-1 text-[11px] text-muted-foreground">
-              <LegendDot colorIndex={0} label="Input" />
-              <LegendDot colorIndex={1} label="Output" />
-              {hasUncategorizedSeries ? <LegendDot colorIndex={2} label="Other" /> : null}
+              <LegendDot colorIndex={0} label={t("series.input")} />
+              <LegendDot colorIndex={1} label={t("series.output")} />
+              {hasUncategorizedSeries ? (
+                <LegendDot colorIndex={2} label={t("series.other")} />
+              ) : null}
             </div>
           </Panel>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel
-              title="Models"
+              title={t("panel.models")}
               icon={LayersIcon}
               bodyClassName="overflow-hidden"
               action={
-                <span className="text-[11px] text-muted-foreground">{models.length} total</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {t("panel.modelsTotal", { count: models.length })}
+                </span>
               }
             >
               <ModelLeaderboard models={models} />
             </Panel>
-            <Panel title="Tokens by provider" icon={PieChartIcon} bodyClassName="p-4">
+            <Panel title={t("panel.byProvider")} icon={PieChartIcon} bodyClassName="p-4">
               <ProviderDonut data={providers} />
             </Panel>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="Tokens by project" icon={BarChart3Icon} bodyClassName="p-4">
+            <Panel title={t("panel.byProject")} icon={BarChart3Icon} bodyClassName="p-4">
               <ProjectBars data={projects} />
             </Panel>
-            <Panel title="Activity" icon={ActivityIcon} bodyClassName="p-4">
+            <Panel title={t("panel.activity")} icon={ActivityIcon} bodyClassName="p-4">
               <ActivityHeatmap points={series} metric="turns" />
-              <p className="mt-3 text-[11px] text-muted-foreground">Turns per day</p>
+              <p className="mt-3 text-[11px] text-muted-foreground">{t("panel.turnsPerDay")}</p>
             </Panel>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="Code changes" icon={FileDiffIcon} bodyClassName="p-4">
+            <Panel title={t("panel.codeChanges")} icon={FileDiffIcon} bodyClassName="p-4">
               <div className="mb-3 flex items-center gap-4 text-sm">
-                <Metric label="Files" value={formatInteger(totals.filesChanged)} />
+                <Metric label={t("metric.files")} value={format.integer(totals.filesChanged)} />
                 <Metric
-                  label="Added"
-                  value={`+${formatInteger(totals.additions)}`}
+                  label={t("metric.added")}
+                  value={`+${format.integer(totals.additions)}`}
                   tone="success"
                 />
                 <Metric
-                  label="Removed"
-                  value={`−${formatInteger(totals.deletions)}`}
+                  label={t("metric.removed")}
+                  value={`−${format.integer(totals.deletions)}`}
                   tone="destructive"
                 />
               </div>
               <CodeChangesChart data={series} />
             </Panel>
-            <Panel title="Source control" icon={GitBranchIcon} bodyClassName="p-4">
+            <Panel title={t("panel.sourceControl")} icon={GitBranchIcon} bodyClassName="p-4">
               <div className="grid grid-cols-2 gap-3">
-                <Metric label="Worktrees" value={formatInteger(snapshot.worktrees.created)} />
-                <Metric label="Active" value={formatInteger(snapshot.worktrees.active)} />
-                <Metric label="Open PRs" value={formatInteger(snapshot.worktrees.openPrs)} />
-                <Metric label="Tool uses" value={formatInteger(totals.toolUses)} />
+                <Metric
+                  label={t("metric.worktrees")}
+                  value={format.integer(snapshot.worktrees.created)}
+                />
+                <Metric
+                  label={t("metric.active")}
+                  value={format.integer(snapshot.worktrees.active)}
+                />
+                <Metric
+                  label={t("metric.openPrs")}
+                  value={format.integer(snapshot.worktrees.openPrs)}
+                />
+                <Metric label={t("metric.toolUses")} value={format.integer(totals.toolUses)} />
               </div>
               {totals.commits + totals.pushes > 0 ? (
                 <div className="mt-3 grid grid-cols-2 gap-3 border-border/60 border-t pt-3">
-                  <Metric label="Commits" value={formatInteger(totals.commits)} />
-                  <Metric label="Pushes" value={formatInteger(totals.pushes)} />
+                  <Metric label={t("metric.commits")} value={format.integer(totals.commits)} />
+                  <Metric label={t("metric.pushes")} value={format.integer(totals.pushes)} />
                 </div>
               ) : (
                 <p className="mt-3 border-border/60 border-t pt-3 text-[11px] text-muted-foreground">
-                  Commit & push counts aren’t recorded yet.
+                  {t("metric.notRecorded")}
                 </p>
               )}
             </Panel>
           </div>
 
           <p className="px-1 text-[11px] text-muted-foreground/80">
-            {attributionNote} Costs are estimates at published API rates, from the same price list
-            and custom prices as Usage. They include cache writes and Fast mode where recorded, and
-            exclude models without a known price.
+            {attributionNote} {t("panel.costNote")}
           </p>
         </>
       )}

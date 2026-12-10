@@ -17,7 +17,7 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 
 import { requestSettingsReveal } from "~/components/settings/settingsSearchReveal";
-import { STATISTICS_OUTSIDE_SESSIONS_TITLE } from "~/components/settings/statisticsOutsideSessionsTitle";
+import { STATISTICS_OUTSIDE_SESSIONS_ID } from "~/components/settings/statisticsOutsideSessionsTitle";
 import { Button } from "~/components/ui/button";
 import { Badge } from "~/components/ui/badge";
 import { chartColor } from "~/components/ui/chart";
@@ -474,7 +474,7 @@ function MachineScopeStatus({
               variant="outline"
               onClick={() => {
                 useSettingsDialogStore.getState().openSettings("usage", environmentId);
-                requestSettingsReveal(STATISTICS_OUTSIDE_SESSIONS_TITLE);
+                requestSettingsReveal(STATISTICS_OUTSIDE_SESSIONS_ID);
               }}
             >
               Open settings

@@ -1,3 +1,4 @@
+import { settingsUsageMessages } from "@ryco/client-runtime/i18n/messages/settingsUsage";
 import { usageSummaryCache } from "@ryco/client-runtime/usage";
 import type { NodeSettingsConfig } from "@ryco/client-runtime/state/settings/nodeSettingsTargets";
 import { WS_METHODS, type UsagePriceOverrides } from "@ryco/contracts";
@@ -5,6 +6,7 @@ import { CircleDollarSignIcon, LoaderIcon, PlusIcon, Trash2Icon, Undo2Icon } fro
 import { useEffect, useRef, useState } from "react";
 
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
+import { useTranslation } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useServerConfig } from "../../rpc/serverState";
 import { useSettingsEditingScope, useSettingsTarget } from "../../settingsTarget";
@@ -33,17 +35,12 @@ import {
 } from "@ryco/client-runtime/state/settings/usagePrices";
 import {
   takeUsagePriceRow,
-  USAGE_PRICE_SECTION_TITLE,
+  USAGE_PRICE_SECTION_ID,
   useUsagePriceRowRequestStore,
   type UsagePriceRowRequest,
 } from "./usagePriceSettingsRequest";
 
 const NO_OVERRIDES: UsagePriceOverrides = {};
-
-const MODE_OPTIONS: ReadonlyArray<SettingsSelectOption<UsagePriceMode>> = [
-  { value: "price", label: "Price" },
-  { value: "map", label: "Map to" },
-];
 
 type SaveStatus =
   | { readonly kind: "saved" }
@@ -56,12 +53,13 @@ type SaveStatus =
  * frozen web phone tier, which has no usage view either.
  */
 export function UsagePriceSettings() {
+  const t = useTranslation(settingsUsageMessages);
   const target = useSettingsTarget();
   return (
     <SharedSettingRow
       settingKey="usagePriceOverrides"
       layout="editor"
-      title={USAGE_PRICE_SECTION_TITLE}
+      title={t("prices.title")}
       knowsSetting={nodeKeepsUsagePrices}
       render={(control) => (
         // Unsaved edits belong to the devices they were made for.
@@ -82,6 +80,7 @@ function UsagePriceEditor({
 }: {
   readonly control: SharedSettingControl<"usagePriceOverrides">;
 }) {
+  const t = useTranslation(settingsUsageMessages);
   const config = useServerConfig();
   const target = useSettingsTarget();
   const scope = useSettingsEditingScope();
@@ -160,7 +159,7 @@ function UsagePriceEditor({
       if (result === null || failed !== undefined) {
         setStatus({
           kind: "failed",
-          message: failed?.detail ?? "Could not save the prices. Try again.",
+          message: failed?.detail ?? t("prices.saveFailed"),
         });
         return;
       }
@@ -173,19 +172,20 @@ function UsagePriceEditor({
 
   return (
     <SettingsSection
-      title={USAGE_PRICE_SECTION_TITLE}
+      id={USAGE_PRICE_SECTION_ID}
+      title={t("prices.title")}
       owner="node"
-      description="Prices in USD per million tokens for models without published rates, such as preview IDs or models behind a gateway, or a model to count an ID as. They apply to all of this node's usage history at every speed, in place of provider-reported cost. A blank cache price charges the input price; 0 is free."
+      description={t("prices.description")}
       headerAction={
         <Button
           size="xs"
           variant="outline"
           disabled={!editable}
           onClick={addRow}
-          aria-label="Add model price"
+          aria-label={t("prices.addLabel")}
         >
           <PlusIcon />
-          Add model
+          {t("prices.add")}
         </Button>
       }
     >
@@ -194,19 +194,17 @@ function UsagePriceEditor({
       ) : null}
       {unsupported ? (
         <div className={cn("border-b border-border/60 py-3", SETTINGS_INSET_CLASS)}>
-          <SettingsNotice tone="warning">
-            Update Ryco on this node to set custom model prices.
-          </SettingsNotice>
+          <SettingsNotice tone="warning">{t("prices.unsupported")}</SettingsNotice>
         </div>
       ) : null}
       {rows.length === 0 ? (
         <SettingsEmpty
           icon={<CircleDollarSignIcon />}
-          title="No custom prices"
-          description="Usage cost uses published API rates. Add a model to price it yourself or to count it as another model."
+          title={t("prices.emptyTitle")}
+          description={t("prices.emptyDescription")}
         />
       ) : (
-        <ul aria-label="Custom model prices">
+        <ul aria-label={t("prices.listLabel")}>
           {rows.map((row) => (
             <UsagePriceRowEditor
               key={row.id}
@@ -242,7 +240,7 @@ function UsagePriceEditor({
         >
           {status?.kind === "saved" ? (
             <p role="status" className="mr-auto text-xs text-muted-foreground">
-              Saved. Usage cost on this node uses these prices now.
+              {t("prices.saved")}
             </p>
           ) : null}
           {drafts.length > 0 ? (
@@ -256,11 +254,11 @@ function UsagePriceEditor({
                   setDrafts([]);
                 }}
               >
-                Discard
+                {t("prices.discard")}
               </Button>
               <Button size="xs" disabled={!editable || blocked || changeCount === 0} onClick={save}>
                 {saving ? <LoaderIcon className="animate-spin" /> : null}
-                Save prices
+                {t("prices.save")}
               </Button>
             </>
           ) : null}
@@ -282,8 +280,13 @@ function UsagePriceRowEditor(props: {
   readonly onRemove: () => void;
   readonly onRestore: () => void;
 }) {
+  const t = useTranslation(settingsUsageMessages);
   const { row, disabled } = props;
-  const name = row.model.trim() || "new model";
+  const name = row.model.trim() || t("prices.newModel");
+  const modeOptions: ReadonlyArray<SettingsSelectOption<UsagePriceMode>> = [
+    { value: "price", label: t("prices.mode.price") },
+    { value: "map", label: t("prices.mode.map") },
+  ];
   return (
     <li
       data-slot="usage-price-row"
@@ -300,9 +303,9 @@ function UsagePriceRowEditor(props: {
               size="sm"
               value={row.model}
               onChange={(event) => props.onModel(event.target.value)}
-              aria-label="New model ID"
+              aria-label={t("prices.newModelLabel")}
               aria-invalid={props.error === undefined ? undefined : true}
-              placeholder="Model ID as recorded, e.g. claude-opus-5-preview"
+              placeholder={t("prices.newModelPlaceholder")}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -322,16 +325,18 @@ function UsagePriceRowEditor(props: {
         </div>
         {row.removed ? (
           <>
-            <span className="shrink-0 text-xs text-muted-foreground">Removed when saved</span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {t("prices.removedWhenSaved")}
+            </span>
             <Button
               size="xs"
               variant="ghost"
               disabled={disabled}
               onClick={props.onRestore}
-              aria-label={`Keep ${name}`}
+              aria-label={t("prices.keepLabel", { model: name })}
             >
               <Undo2Icon />
-              Undo
+              {t("prices.undo")}
             </Button>
           </>
         ) : (
@@ -339,8 +344,8 @@ function UsagePriceRowEditor(props: {
             <SettingsSelect
               value={row.form.mode}
               onValueChange={props.onMode}
-              options={MODE_OPTIONS}
-              ariaLabel={`How to price ${name}`}
+              options={modeOptions}
+              ariaLabel={t("prices.modeLabel", { model: name })}
               disabled={disabled}
               width="sm"
               size="sm"
@@ -352,7 +357,7 @@ function UsagePriceRowEditor(props: {
               className="text-muted-foreground hover:text-foreground"
               disabled={disabled}
               onClick={props.onRemove}
-              aria-label={`Remove ${name}`}
+              aria-label={t("prices.removeLabel", { model: name })}
             >
               <Trash2Icon className="size-3.5" />
             </Button>
@@ -365,8 +370,8 @@ function UsagePriceRowEditor(props: {
             size="sm"
             value={row.form.mapTo}
             onChange={(event) => props.onMapTo(event.target.value)}
-            aria-label={`Count ${name} as`}
-            placeholder="Model ID to count it as and price it like, e.g. claude-opus-4-1"
+            aria-label={t("prices.mapLabel", { model: name })}
+            placeholder={t("prices.mapPlaceholder")}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -377,14 +382,19 @@ function UsagePriceRowEditor(props: {
         <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {USAGE_PRICE_FIELDS.map((field) => (
             <label key={field.key} className="grid min-w-0 gap-1">
-              <span className="text-[11px] text-muted-foreground">{field.label}</span>
+              <span className="text-[11px] text-muted-foreground">
+                {t(`prices.field.${field.key}`)}
+              </span>
               <Input
                 size="sm"
                 inputMode="decimal"
                 value={row.form.prices[field.key]}
                 onChange={(event) => props.onPrice(field.key, event.target.value)}
-                aria-label={`${field.label} price of ${name}`}
-                placeholder={field.optional ? "Input price" : "0.00"}
+                aria-label={t("prices.fieldLabel", {
+                  field: t(`prices.field.${field.key}`),
+                  model: name,
+                })}
+                placeholder={field.optional ? t("prices.inputPricePlaceholder") : "0.00"}
                 autoComplete="off"
                 disabled={disabled}
               />

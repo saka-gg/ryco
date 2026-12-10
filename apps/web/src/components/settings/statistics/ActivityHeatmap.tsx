@@ -1,8 +1,7 @@
 import { useMemo } from "react";
 
-import { formatDayLabel, formatDuration, formatInteger } from "~/lib/statisticsFormat";
-
 import type { DayPoint } from "./selectors";
+import { useStatisticsFormat } from "./useStatisticsFormat";
 
 type HeatmapMetric = "turns" | "activeMs" | "files";
 
@@ -33,6 +32,8 @@ export function ActivityHeatmap({
   points: ReadonlyArray<DayPoint>;
   metric: HeatmapMetric;
 }) {
+  const format = useStatisticsFormat();
+  const { t } = format;
   const { weeks, max } = useMemo(() => {
     const cells: Array<Cell> = points.map((point) => ({
       date: point.date,
@@ -54,11 +55,13 @@ export function ActivityHeatmap({
   }, [points, metric]);
 
   const describe = (cell: Cell) => {
+    const day = format.dayLabel(cell.date);
     if (metric === "activeMs") {
-      return `${formatDayLabel(cell.date)}: ${formatDuration(cell.value)} active`;
+      return t("heatmap.active", { day, duration: format.duration(cell.value) });
     }
-    const unit = metric === "files" ? "files changed" : "turns";
-    return `${formatDayLabel(cell.date)}: ${formatInteger(cell.value)} ${unit}`;
+    return metric === "files"
+      ? t("heatmap.files", { day, count: cell.value, value: format.integer(cell.value) })
+      : t("heatmap.turns", { day, count: cell.value, value: format.integer(cell.value) });
   };
 
   return (
@@ -100,7 +103,7 @@ export function ActivityHeatmap({
         })}
       </div>
       <div className="flex items-center gap-1.5 self-end text-[11px] text-muted-foreground">
-        <span>Less</span>
+        <span>{t("heatmap.less")}</span>
         {LEVEL_OPACITY.map((opacity, index) => (
           <span
             key={opacity}
@@ -112,7 +115,7 @@ export function ActivityHeatmap({
             }
           />
         ))}
-        <span>More</span>
+        <span>{t("heatmap.more")}</span>
       </div>
     </div>
   );

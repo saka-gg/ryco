@@ -14,9 +14,8 @@ import {
 
 import { chartColor, ChartTooltipContent } from "~/components/ui/chart";
 import { cn } from "~/lib/utils";
-import { formatDayLabel, formatProviderLabel, formatTokens } from "~/lib/statisticsFormat";
-
 import type { DayPoint, ProviderAggregate } from "./selectors";
+import { useStatisticsFormat } from "./useStatisticsFormat";
 
 /*
  * Charts for the settings StatisticsPanel (the frozen phone tier). Its token
@@ -61,6 +60,8 @@ function ChartContainer({
 const ChartTooltip = Tooltip;
 
 export function TokensOverTimeChart({ data }: { data: ReadonlyArray<DayPoint> }) {
+  const format = useStatisticsFormat();
+  const { t } = format;
   const hasUncategorized = data.some((point) => point.uncategorizedTokens > 0);
   return (
     <ChartContainer className="h-[240px]">
@@ -86,25 +87,25 @@ export function TokensOverTimeChart({ data }: { data: ReadonlyArray<DayPoint> })
           axisLine={false}
           tickMargin={8}
           minTickGap={28}
-          tickFormatter={(value) => formatDayLabel(String(value))}
+          tickFormatter={(value) => format.dayLabel(String(value))}
         />
         <YAxis
           tickLine={false}
           axisLine={false}
           width={38}
-          tickFormatter={(value) => formatTokens(Number(value) || 0)}
+          tickFormatter={(value) => format.tokens(Number(value) || 0)}
         />
         <ChartTooltip
           content={
             <ChartTooltipContent
-              labelFormatter={(label) => formatDayLabel(String(label))}
-              formatter={(value) => formatTokens(Number(value) || 0)}
+              labelFormatter={(label) => format.dayLabel(String(label))}
+              formatter={(value) => format.tokens(Number(value) || 0)}
             />
           }
         />
         <Area
           dataKey="inputTokens"
-          name="Input"
+          name={t("series.input")}
           type="monotone"
           stackId="tokens"
           stroke={chartColor(0)}
@@ -113,7 +114,7 @@ export function TokensOverTimeChart({ data }: { data: ReadonlyArray<DayPoint> })
         />
         <Area
           dataKey="outputTokens"
-          name="Output"
+          name={t("series.output")}
           type="monotone"
           stackId="tokens"
           stroke={chartColor(1)}
@@ -123,7 +124,7 @@ export function TokensOverTimeChart({ data }: { data: ReadonlyArray<DayPoint> })
         {hasUncategorized ? (
           <Area
             dataKey="uncategorizedTokens"
-            name="Other"
+            name={t("series.other")}
             type="monotone"
             stackId="tokens"
             stroke={chartColor(2)}
@@ -137,8 +138,9 @@ export function TokensOverTimeChart({ data }: { data: ReadonlyArray<DayPoint> })
 }
 
 export function ProviderDonut({ data }: { data: ReadonlyArray<ProviderAggregate> }) {
+  const format = useStatisticsFormat();
   const chartData = data.map((entry, index) => ({
-    name: formatProviderLabel(entry.provider),
+    name: format.provider(entry.provider),
     value: entry.totalTokens,
     fill: chartColor(index),
   }));
@@ -146,7 +148,9 @@ export function ProviderDonut({ data }: { data: ReadonlyArray<ProviderAggregate>
 
   if (total === 0) {
     return (
-      <div className="py-10 text-center text-muted-foreground text-xs">No token usage yet.</div>
+      <div className="py-10 text-center text-muted-foreground text-xs">
+        {format.t("chart.noTokens")}
+      </div>
     );
   }
 
@@ -158,7 +162,7 @@ export function ProviderDonut({ data }: { data: ReadonlyArray<ProviderAggregate>
             content={
               <ChartTooltipContent
                 hideLabel
-                formatter={(value) => formatTokens(Number(value) || 0)}
+                formatter={(value) => format.tokens(Number(value) || 0)}
               />
             }
           />
@@ -179,7 +183,6 @@ export function ProviderDonut({ data }: { data: ReadonlyArray<ProviderAggregate>
       </ChartContainer>
       <ul className="flex min-w-0 flex-1 flex-col gap-2">
         {chartData.map((entry) => {
-          const share = Math.round((entry.value / total) * 100);
           return (
             <li key={entry.name} className="flex items-center gap-2 text-xs">
               <span
@@ -187,9 +190,11 @@ export function ProviderDonut({ data }: { data: ReadonlyArray<ProviderAggregate>
                 style={{ backgroundColor: entry.fill }}
               />
               <span className="min-w-0 flex-1 truncate text-foreground">{entry.name}</span>
-              <span className="text-muted-foreground tabular-nums">{share}%</span>
+              <span className="text-muted-foreground tabular-nums">
+                {format.formatters.percent(entry.value / total)}
+              </span>
               <span className="w-12 text-right font-medium text-foreground tabular-nums">
-                {formatTokens(entry.value)}
+                {format.tokens(entry.value)}
               </span>
             </li>
           );
