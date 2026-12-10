@@ -96,6 +96,7 @@ it.effect("refuses every guest-sharing RPC to a viewer or an operator", () =>
       const calls = [
         handlers[GUEST_SHARE_WS_METHODS.create]({ threadId: THREAD, expiresInMinutes: 60 }),
         handlers[GUEST_SHARE_WS_METHODS.revoke]({ shareId: "s" }),
+        handlers[GUEST_SHARE_WS_METHODS.revokeAll]({ threadId: THREAD }),
         handlers[GUEST_SHARE_WS_METHODS.removeGuest]({ shareId: "s", guestId: "g" }),
         handlers[GUEST_SHARE_WS_METHODS.decideMessage]({
           shareId: "s",
@@ -111,6 +112,27 @@ it.effect("refuses every guest-sharing RPC to a viewer or an operator", () =>
       }
     }
     expect(dispatched).toEqual([]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("revokes every link of a thread for its owner", () =>
+  Effect.gen(function* () {
+    const { build, guests } = yield* setup();
+    const handlers = yield* build(owner);
+    const first = yield* handlers[GUEST_SHARE_WS_METHODS.create]({
+      threadId: THREAD,
+      expiresInMinutes: 60,
+    });
+    yield* handlers[GUEST_SHARE_WS_METHODS.create]({ threadId: THREAD, expiresInMinutes: 60 });
+    expect((yield* guests.threadState(THREAD)).shares).toHaveLength(2);
+    expect(yield* handlers[GUEST_SHARE_WS_METHODS.revokeAll]({ threadId: THREAD })).toEqual({
+      revoked: 2,
+    });
+    expect((yield* guests.threadState(THREAD)).shares).toEqual([]);
+    expect(yield* guests.join(first.token, "Ada")).toMatchObject({ ok: false, reason: "revoked" });
+    expect(yield* handlers[GUEST_SHARE_WS_METHODS.revokeAll]({ threadId: THREAD })).toEqual({
+      revoked: 0,
+    });
   }).pipe(Effect.scoped),
 );
 

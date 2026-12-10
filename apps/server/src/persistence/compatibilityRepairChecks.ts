@@ -284,6 +284,8 @@ const checks: Record<CompatibilityRepairKey, (c: SchemaCatalog) => RepairApplied
   // The column only; no backfill.
   "projection-thread-tool-overrides": (c) =>
     columnsUnlessAbsent(c, "projection_threads", ["tool_overrides_json"]),
+  "guest-share-links": (c) =>
+    c.has("table", "guest_share_links") && c.has("table", "guest_share_guests"),
 };
 
 /** Of `keys`, the repairs whose effect this database already has, read without writing. */

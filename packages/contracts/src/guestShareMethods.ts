@@ -11,6 +11,7 @@ export const GUEST_SHARE_WS_METHODS = {
   create: "guestShare.create",
   subscribe: "guestShare.subscribe",
   revoke: "guestShare.revoke",
+  revokeAll: "guestShare.revokeAll",
   removeGuest: "guestShare.removeGuest",
   decideMessage: "guestShare.decideMessage",
 } as const;

@@ -36,6 +36,7 @@ export interface GuestShareStreamOptions {
 export interface GuestShareRpcMethods {
   readonly create: GuestUnaryMethod<typeof GUEST_SHARE_WS_METHODS.create>;
   readonly revoke: GuestUnaryMethod<typeof GUEST_SHARE_WS_METHODS.revoke>;
+  readonly revokeAll: GuestUnaryMethod<typeof GUEST_SHARE_WS_METHODS.revokeAll>;
   readonly removeGuest: GuestUnaryMethod<typeof GUEST_SHARE_WS_METHODS.removeGuest>;
   readonly decideMessage: GuestUnaryMethod<typeof GUEST_SHARE_WS_METHODS.decideMessage>;
   readonly subscribe: (
@@ -52,6 +53,8 @@ export function createGuestShareRpcMethods(
   return {
     create: (input) => guest.request((client) => client[GUEST_SHARE_WS_METHODS.create](input)),
     revoke: (input) => guest.request((client) => client[GUEST_SHARE_WS_METHODS.revoke](input)),
+    revokeAll: (input) =>
+      guest.request((client) => client[GUEST_SHARE_WS_METHODS.revokeAll](input)),
     removeGuest: (input) =>
       guest.request((client) => client[GUEST_SHARE_WS_METHODS.removeGuest](input)),
     decideMessage: (input) =>

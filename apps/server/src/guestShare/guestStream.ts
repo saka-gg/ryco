@@ -3,8 +3,8 @@
  * events as `guestProjection.ts` projects them, then `ended` when access ends.
  *
  * Access is re-checked whenever the thread's sharing changes (a revocation, a
- * removal, an expiry sweep) and on every keepalive tick, so revoking a link
- * closes its open streams at once and an expiry closes them within one tick.
+ * removal), at the link's expiry and on every keepalive tick, so revoking a
+ * link closes its open streams at once and so does its expiry.
  *
  * @module guestShare/guestStream
  */
@@ -113,7 +113,7 @@ export const makeGuestStream = (
       const changes = yield* deps.guests.subscribeChanges;
       const loaded = yield* loadThread(deps.query, threadId);
       if (Option.isNone(loaded) || isUnavailable(loaded.value.thread)) {
-        yield* deps.guests.revokeThread(threadId);
+        yield* deps.guests.revokeThread(threadId).pipe(Effect.ignore);
         return Stream.make(ended("thread-unavailable"));
       }
       const { snapshotSequence, thread } = loaded.value;
@@ -162,12 +162,25 @@ export const makeGuestStream = (
           return { kind: "items", items } as GuestEventProjection;
         });
 
-      const control: Stream.Stream<GuestEventProjection> = Stream.merge(
-        changes.pipe(
-          Stream.filter((changed) => changed === threadId),
-          Stream.map(() => false),
+      // A re-check at the link's expiry, on the store's own clock: it then answers `expired`.
+      const expiry = Stream.fromEffect(
+        Effect.suspend(() => Effect.sleep(Math.max(0, principal.expiresAt - Date.now()))).pipe(
+          Effect.as(false),
         ),
-        Stream.tick(deps.recheckInterval ?? DEFAULT_RECHECK_INTERVAL).pipe(Stream.map(() => true)),
+      );
+
+      const control: Stream.Stream<GuestEventProjection> = Stream.mergeAll(
+        [
+          changes.pipe(
+            Stream.filter((changed) => changed === threadId),
+            Stream.map(() => false),
+          ),
+          expiry,
+          Stream.tick(deps.recheckInterval ?? DEFAULT_RECHECK_INTERVAL).pipe(
+            Stream.map(() => true),
+          ),
+        ],
+        { concurrency: "unbounded" },
       ).pipe(Stream.mapEffect(recheck));
 
       const body = Stream.merge(live, control).pipe(
@@ -176,7 +189,7 @@ export const makeGuestStream = (
           projection.kind === "items"
             ? Effect.succeed(projection.items)
             : (projection.reason === "thread-unavailable"
-                ? deps.guests.revokeThread(threadId)
+                ? deps.guests.revokeThread(threadId).pipe(Effect.ignore)
                 : Effect.void
               ).pipe(Effect.as([ended(projection.reason)])),
         ),

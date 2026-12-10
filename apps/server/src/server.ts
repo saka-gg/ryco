@@ -841,12 +841,13 @@ const RuntimeServicesLive = Layer.mergeAll(
   Layer.provideMerge(ServerWakeFenceLive),
   // Squash- and rebase-merge proofs for checkout removal: lifecycle, storage, Agent Control.
   Layer.provideMerge(CheckoutMergeProverLive),
+  // Guest links: one authority for the guest routes and the owner's RPCs, on the database and
+  // the thread events (a removed thread's links are revoked) of the dependencies below.
+  Layer.provideMerge(GuestShareServiceLive),
   Layer.provideMerge(RuntimeDependenciesLive),
   // One process-scoped manager is shared by control RPC, frame streaming,
   // provider tools, idle cleanup, and crash-recovery ownership.
   Layer.provideMerge(DeviceServiceLive),
-  // Guest links: in memory, one authority for the guest routes and the owner's RPCs.
-  Layer.provideMerge(GuestShareServiceLive),
 );
 
 const authRoutesLayer = Layer.mergeAll(

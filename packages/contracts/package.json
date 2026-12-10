@@ -216,6 +216,11 @@
       "import": "./src/guestShare.ts",
       "require": "./src/guestShare.ts"
     },
+    "./guest-share-relay": {
+      "types": "./src/guestShareRelay.ts",
+      "import": "./src/guestShareRelay.ts",
+      "require": "./src/guestShareRelay.ts"
+    },
     "./guest-share-methods": {
       "types": "./src/guestShareMethods.ts",
       "import": "./src/guestShareMethods.ts",

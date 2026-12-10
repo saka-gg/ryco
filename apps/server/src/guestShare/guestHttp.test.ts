@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import { type OrchestrationEvent, type OrchestrationThread, ThreadId } from "@ryco/contracts";
 import { Effect, Layer, Option, PubSub, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 
@@ -153,8 +154,8 @@ const request = (
     return { status: response.status, headers: response.headers, text, json };
   });
 
-const createLink = (guests: GuestShareServiceShape) =>
-  guests.create(THREAD, 60 * 60_000).pipe(
+const createLink = (guests: GuestShareServiceShape, ttlMs = 60 * 60_000) =>
+  guests.create(THREAD, ttlMs, "direct:owner-pairing").pipe(
     Effect.map((created) => {
       if (!created.ok) throw new Error("create refused");
       return created;
@@ -365,6 +366,53 @@ it.layer(NodeServices.layer)("guest routes", (it) => {
         });
         expect(after.status).toBe(410);
         expect(after.json).toEqual({ error: "revoked" });
+      }),
+    ),
+  );
+
+  it.effect("end an open stream the moment its link expires", () =>
+    withGuestServer(({ origin, guests }) =>
+      Effect.gen(function* () {
+        const link = yield* createLink(guests, 500);
+        const guest = yield* join(origin, link.token);
+        const stream = yield* openStream(origin, guest.guestToken);
+        yield* Effect.promise(() => stream.nextOf(["snapshot"]));
+        // The link's time passes (the store reads the wall clock), then the stream's timer fires:
+        // no change and no keepalive tick (15 s) is due, so the expiry alone ends it.
+        yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 600)));
+        yield* TestClock.adjust(600);
+        expect(yield* Effect.promise(() => stream.nextOf(["ended"]))).toEqual({
+          kind: "ended",
+          reason: "expired",
+        });
+        expect(yield* Effect.promise(() => stream.next())).toBeNull();
+        const after = yield* request(origin, "/api/guest/stream", { token: guest.guestToken });
+        expect(after.status).toBe(410);
+        expect(after.json).toEqual({ error: "expired" });
+      }),
+    ),
+  );
+
+  it.effect("close every open stream of a thread when all its links are revoked", () =>
+    withGuestServer(({ origin, guests }) =>
+      Effect.gen(function* () {
+        const first = yield* createLink(guests);
+        const second = yield* createLink(guests);
+        const ada = yield* join(origin, first.token, "Ada");
+        const grace = yield* join(origin, second.token, "Grace");
+        const streams = [
+          yield* openStream(origin, ada.guestToken),
+          yield* openStream(origin, grace.guestToken),
+        ];
+        for (const stream of streams) yield* Effect.promise(() => stream.nextOf(["snapshot"]));
+        expect(yield* guests.revokeThread(THREAD)).toBe(2);
+        for (const stream of streams) {
+          expect(yield* Effect.promise(() => stream.nextOf(["ended"]))).toEqual({
+            kind: "ended",
+            reason: "revoked",
+          });
+        }
+        expect((yield* guests.threadState(THREAD)).shares).toEqual([]);
       }),
     ),
   );

@@ -137,7 +137,7 @@ const threadAvailable = (guests: GuestShareServiceShape, threadId: ThreadId) =>
       .getThreadShellById(threadId)
       .pipe(Effect.orElseSucceed(() => Option.none()));
     const available = Option.isSome(shell) && shell.value.archivedAt === null;
-    if (!available) yield* guests.revokeThread(threadId);
+    if (!available) yield* guests.revokeThread(threadId).pipe(Effect.ignore);
     return available;
   });
 
@@ -205,7 +205,7 @@ const handleSend = (
 /** Leaving ends the guest's own session, as the owner's removal does. */
 const handleLeave = (guests: GuestShareServiceShape, principal: GuestPrincipal) =>
   Effect.gen(function* () {
-    yield* guests.removeGuest(principal.shareId, principal.guestId);
+    yield* guests.removeGuest(principal.shareId, principal.guestId).pipe(Effect.ignore);
     return json({});
   });
 

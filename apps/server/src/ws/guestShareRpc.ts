@@ -1,7 +1,7 @@
 /**
  * The owner's guest-sharing RPCs (`WsGuestShareRpcGroup`): create a link for one
- * thread, watch its guests and proposals, revoke it, remove a guest, and
- * approve or reject a proposed message. Owner-only, reads included
+ * thread, watch its links, guests and proposals, revoke one link or all of a
+ * thread's, remove a guest, and approve or reject a proposed message. Owner-only, reads included
  * (`rpcAccessPolicy.ts`).
  *
  * Approving is the only way a guest's words reach the agent: it queues the
@@ -25,14 +25,24 @@ import { Effect, Layer, Option, Stream } from "effect";
 import { RpcSerialization } from "effect/rpc";
 
 import { authorizeRpcPrincipal } from "../auth/wsAuthorization.ts";
-import { GuestShareService } from "../guestShare/GuestShareService.ts";
+import { type GuestShareNotSaved, GuestShareService } from "../guestShare/GuestShareService.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { ServerRuntimeStartup } from "../serverRuntimeStartup.ts";
 import { rpcAccessFor } from "./RpcAccessPolicy.ts";
-import type { RpcPrincipal } from "./RpcPrincipal.ts";
+import { type RpcPrincipal, rpcPrincipalOwnerKey } from "./RpcPrincipal.ts";
 
 const fail = (message: string) => Effect.fail(new GuestShareRpcError({ message }));
+
+/** A revocation that holds now but was not written, so a restart would bring the link back. */
+const notSaved = <A, R>(effect: Effect.Effect<A, GuestShareNotSaved, R>) =>
+  effect.pipe(
+    Effect.catchTag("GuestShareNotSaved", () =>
+      fail(
+        "Done on this node, but it could not be saved and would be undone by a restart. Try again.",
+      ),
+    ),
+  );
 
 /** The text the agent receives for an approved guest message. */
 export const approvedGuestMessageText = (guestName: string, text: string) =>
@@ -71,7 +81,17 @@ export const makeGuestShareHandlers = (principal: RpcPrincipal) =>
           if (Option.isNone(yield* liveThread(input.threadId))) {
             return yield* fail("Only an open thread can be shared.");
           }
-          const created = yield* guests.create(input.threadId, input.expiresInMinutes * 60_000);
+          const created = yield* guests
+            .create(
+              input.threadId,
+              input.expiresInMinutes * 60_000,
+              rpcPrincipalOwnerKey(principal),
+            )
+            .pipe(
+              Effect.catchTag("GuestShareNotSaved", () =>
+                fail("The guest link could not be saved. Try again."),
+              ),
+            );
           if (!created.ok) {
             return yield* fail(
               "This thread or this node already has as many guest links as it allows.",
@@ -106,13 +126,21 @@ export const makeGuestShareHandlers = (principal: RpcPrincipal) =>
 
       [GUEST_SHARE_WS_METHODS.revoke]: (input) =>
         access(GUEST_SHARE_WS_METHODS.revoke).pipe(
-          Effect.flatMap((guests) => guests.revoke(input.shareId)),
+          Effect.flatMap((guests) => guests.revoke(input.shareId).pipe(notSaved)),
           Effect.map((changed) => ({ changed })),
+        ),
+
+      [GUEST_SHARE_WS_METHODS.revokeAll]: (input) =>
+        access(GUEST_SHARE_WS_METHODS.revokeAll).pipe(
+          Effect.flatMap((guests) => guests.revokeThread(input.threadId).pipe(notSaved)),
+          Effect.map((revoked) => ({ revoked })),
         ),
 
       [GUEST_SHARE_WS_METHODS.removeGuest]: (input) =>
         access(GUEST_SHARE_WS_METHODS.removeGuest).pipe(
-          Effect.flatMap((guests) => guests.removeGuest(input.shareId, input.guestId)),
+          Effect.flatMap((guests) =>
+            guests.removeGuest(input.shareId, input.guestId).pipe(notSaved),
+          ),
           Effect.map((changed) => ({ changed })),
         ),
 
