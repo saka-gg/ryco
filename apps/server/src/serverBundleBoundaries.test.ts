@@ -972,9 +972,10 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // `checks` and `lastCheck` schema fields and the send-turn `goalTurn` flag in the contracts,
     // the shared goal-turn prompt and the reactor's goal-turn mark. Reading and aligning Claude's
     // `/goal` loads with the Claude driver through import().
-    // 7.547 MB on 2026-12-10 for the ported features and performance work merged together
-    // (measured 7.545218 MB, +179.9 KB over main's 7.365310 MB, which had passed 7.3635 MB by
-    // 1.8 KB). Merged as built they measured 7.640056 MB; guest sharing's store, page, stream and
+    // 7.548 MB on 2026-12-10 for the ported features and performance work merged together
+    // (measured 7.546538 MB, +178.3 KB over main's 7.368263 MB at #1336, which is 4.8 KB past
+    // 7.3635 MB; 7.545218 MB before #1336 was merged in, over main's 7.365310 MB then). Merged
+    // as built they measured 7.640056 MB; guest sharing's store, page, stream and
     // handlers, the issue trackers and Linear, the 1Password and Keychain readers, cloud
     // dictation's providers and WAV encoder, the port-forwarding pump, title regeneration, the
     // machine-load sampler and per-thread MCP resolution now load through import() (-94.8 KB).
@@ -985,7 +986,7 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // voice's upload buffer and RPCs (7 KB), the issue RPCs and facades (6.4 KB), usage fallback
     // (4.9 KB), port forwarding's route (4.2 KB), prewarm (3.6 KB), MCP App snapshots (3.5 KB),
     // title regeneration's prompt (3.4 KB), PR and CI tools (2.5 KB), and 33 KB of chunk glue.
-    expect(bytes).toBeLessThan(7_547_000);
+    expect(bytes).toBeLessThan(7_548_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.
