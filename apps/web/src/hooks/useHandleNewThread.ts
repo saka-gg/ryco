@@ -69,6 +69,21 @@ import { useHostedHubStore } from "../hostedHub/state";
 import { usePrimaryEnvironmentId } from "../environments/primary";
 import { errorMessage } from "~/lib/errorMessage";
 
+/**
+ * The usage fallback's decision and copy, loaded only when some account of the node is out of
+ * usage; null otherwise or when the chunk fails to load (the draft then opens on its default).
+ * Outside the hooks: the React Compiler cannot compile a dynamic import.
+ */
+function loadUsageFallbackFor(
+  providers: ServerConfig["providers"],
+): Promise<typeof import("@ryco/client-runtime/state/settings/usageFallback") | null> {
+  const nowMs = Date.now();
+  if (!providers.some((provider) => providerUsageExhaustion(provider, nowMs).exhausted)) {
+    return Promise.resolve(null);
+  }
+  return import("@ryco/client-runtime/state/settings/usageFallback").catch(() => null);
+}
+
 function samePreferences(
   left: EffectiveProjectPreferences,
   right: EffectiveProjectPreferences | null,
@@ -212,12 +227,7 @@ function useNewThreadState() {
           );
         };
         if (input.superseded()) return input.resume();
-        // The usage fallback loads only when some account of this node is out of usage.
-        const usageFallbackModule = config.providers.some(
-          (provider) => providerUsageExhaustion(provider, Date.now()).exhausted,
-        )
-          ? await import("@ryco/client-runtime/state/settings/usageFallback").catch(() => null)
-          : null;
+        const usageFallbackModule = await loadUsageFallbackFor(config.providers);
         if (!stillCurrent())
           throw new Error("The workspace connection changed. Try creating the draft again.");
         if (input.superseded()) return input.resume();

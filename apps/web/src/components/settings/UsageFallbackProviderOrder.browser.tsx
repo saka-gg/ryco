@@ -65,7 +65,11 @@ function serverConfig(input: { readonly supported: boolean }): ServerConfig {
       label: "Build node",
       platform: { os: "darwin", arch: "arm64" },
       serverVersion: "0.0.0-test",
-      capabilities: { usageLimitProviderFallback: input.supported },
+      capabilities: {
+        repositoryIdentity: true,
+        threadSettlement: true,
+        usageLimitProviderFallback: input.supported,
+      },
     },
     auth: {
       policy: "loopback-browser",
