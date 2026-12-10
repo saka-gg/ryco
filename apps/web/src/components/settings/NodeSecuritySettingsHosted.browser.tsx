@@ -85,11 +85,15 @@ import {
   E2EE_WEB_SAS_DETAIL,
   E2EE_WEB_SAS_MORE,
 } from "../hostedHub/HostedE2eeVerification.logic";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { settingsSecurityMessages } from "@ryco/client-runtime/i18n/messages/settingsSecurity";
 import { NodeSecuritySettings } from "./NodeSecuritySettings";
 import {
   nodeConnectionStatement,
   nodeE2eeStrictPolicyDisposition,
 } from "./NodeSecuritySettings.logic";
+
+const t = i18n.translator(i18n.getSnapshot(), settingsSecurityMessages);
 
 const OWN_CHANNEL_CODE = ["3QRT", "9KZ0"].join(E2EE_WEB_SAS_CHARS.separator);
 
@@ -144,7 +148,7 @@ describe("the requireApprovedClientE2EE lockout is blocked outright in hosted mo
     control.click();
     expect(calls).not.toContain("policy-preview");
 
-    const disposition = nodeE2eeStrictPolicyDisposition("hosted");
+    const disposition = nodeE2eeStrictPolicyDisposition(t, "hosted");
     if (disposition.kind !== "blocked") throw new Error("unreachable");
     const body = document.body.textContent ?? "";
     expect(body).toContain(disposition.reason);
@@ -241,7 +245,7 @@ describe("this tab's own channel", () => {
     await expect.element(page.getByTestId("require-approved-client-e2ee")).toBeVisible();
 
     const body = document.body.textContent ?? "";
-    expect(body).toContain(nodeConnectionStatement("hosted", null).body);
+    expect(body).toContain(nodeConnectionStatement(t, "hosted", null).body);
     expect(body).not.toContain("No Ryco Hub sits between them");
     expect(body).not.toContain("nothing you send leaves this machine");
     // §2.3's web bullet denies the peer's identity, so the sentence does not

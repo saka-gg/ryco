@@ -157,19 +157,18 @@ import {
   E2EE_WEB_SAS_MORE,
 } from "../hostedHub/HostedE2eeVerification.logic";
 import { buildDiagnosticsBundle, serializeDiagnosticsBundle } from "./DiagnosticsPanel.logic";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { settingsSecurityMessages } from "@ryco/client-runtime/i18n/messages/settingsSecurity";
 import { NodeSecuritySettings } from "./NodeSecuritySettings";
 import {
   everyNodeSecurityString,
   nodeE2eeActionConfirmation,
   nodeE2eeRecordConfirmation,
   nodePolicyPreviewWarnings,
-  NODE_APPROVAL_REVOKED_NOTICE,
-  NODE_APPROVE_NUMBER_PROMPT,
   NODE_E2EE_APPROVAL_CAPABILITY_SET,
-  NODE_REVOKE_PENDING_NOTE,
-  NODE_SAFETY_NUMBER_MATCH_LABEL,
-  NODE_SESSION_WEB_SAS_ADVISORY,
 } from "./NodeSecuritySettings.logic";
+
+const t = i18n.translator(i18n.getSnapshot(), settingsSecurityMessages);
 
 /** A well-formed §13.4 rendering, built from the constants rather than typed. */
 const SAFETY_NUMBER = Array.from({ length: E2EE_SAFETY_NUMBER_DIGITS.groups }, (_unused, index) =>
@@ -421,7 +420,7 @@ describe("local mode: the node's operator state, and no alarm about a relay that
     // own container so a sentence elsewhere on the page cannot stand in for it.
     const code = document.querySelector<HTMLElement>('[data-testid="node-session-code"]')!;
     expect(code.textContent).toContain(NODE_SESSION_CODE);
-    expect(code.textContent).toContain(NODE_SESSION_WEB_SAS_ADVISORY);
+    expect(code.textContent).toContain(t("sessions.sasAdvisory"));
 
     // THE READER IS AT THE NODE. The shipped advisory says "Compare this code
     // with the one your node's CLI shows" — correct from the browser end, and a
@@ -584,9 +583,9 @@ describe("the confirmation stands between the click and the network", () => {
     expect(calls).not.toContain("authorization");
     // The dialog is the revoke one, tied to the action id rather than to
     // whatever copy happened to be lying in state.
-    expect(dialog.textContent).toContain(nodeE2eeActionConfirmation("revoke").title);
+    expect(dialog.textContent).toContain(nodeE2eeActionConfirmation(t, "revoke").title);
     expect(confirmButton()?.textContent?.trim()).toBe(
-      nodeE2eeActionConfirmation("revoke").confirmLabel,
+      nodeE2eeActionConfirmation(t, "revoke").confirmLabel,
     );
 
     // Cancelling still sends nothing.
@@ -660,7 +659,7 @@ describe("the confirmation stands between the click and the network", () => {
       expect(found).not.toBeNull();
       return found!.textContent ?? "";
     });
-    expect(pending).toContain(NODE_REVOKE_PENDING_NOTE);
+    expect(pending).toContain(t("record.revokePendingNote"));
     cancelButton()!.click();
     await vi.waitFor(() => {
       expect(confirmDialog()).toBeNull();
@@ -673,7 +672,7 @@ describe("the confirmation stands between the click and the network", () => {
       return found!.textContent ?? "";
     });
     expect(approved).toContain(SECOND_FINGERPRINT);
-    expect(approved).not.toContain(NODE_REVOKE_PENDING_NOTE);
+    expect(approved).not.toContain(t("record.revokePendingNote"));
   });
 
   it("echoes the fingerprint a pairing window would admit", async () => {
@@ -783,7 +782,7 @@ describe("§13.6 the request an approval builds is the one the owner was shown",
     ).toHaveLength(0);
     expect(numberMatchStatements()).toHaveLength(0);
     expect(document.querySelector('[data-testid="node-approval-withheld"]')?.textContent).toBe(
-      NODE_APPROVAL_REVOKED_NOTICE,
+      t("approval.revokedNotice"),
     );
     expect(document.body.textContent).toContain("Connected as (when introduced)");
   });
@@ -809,7 +808,7 @@ describe("§13.6 the request an approval builds is the one the owner was shown",
     // …and the confirmation says the capability grant is untouched, because the
     // request carries no capability set and the node reads that as "leave it".
     expect(confirmDialog()!.textContent).toContain(
-      nodeE2eeRecordConfirmation("narrow", {
+      nodeE2eeRecordConfirmation(t, "narrow", {
         fingerprint: SECOND_FINGERPRINT,
         accountId: "acct_reader",
         hubOrigin: "https://hub.example.test",
@@ -837,7 +836,7 @@ describe("§13.2 step 5 an approval waits for the owner to match the number", ()
     expect(numberMatchStatements()).toHaveLength(1);
     expect(
       document.querySelector('[data-testid="node-safety-number-match"]')!.textContent,
-    ).toContain(NODE_SAFETY_NUMBER_MATCH_LABEL);
+    ).toContain(t("safetyNumber.matchLabel"));
 
     await confirmNumberMatches();
     expect(buttonsLabelled("Approve as owner")).toHaveLength(1);
@@ -913,7 +912,7 @@ describe("§13.2 step 5 an approval waits for the owner to match the number", ()
     );
     expect(value, "the dialog does not carry the whole number").toBeDefined();
     expect(getComputedStyle(value!).fontFamily.toLowerCase()).toMatch(/mono/u);
-    expect(confirmDialog()!.textContent).toContain(NODE_APPROVE_NUMBER_PROMPT);
+    expect(confirmDialog()!.textContent).toContain(t("approval.numberPrompt"));
     expect(confirmDialog()!.textContent).toContain(FINGERPRINT);
     expect(applyNodeE2eeAuthorization).not.toHaveBeenCalled();
   });
@@ -997,6 +996,7 @@ describe("§12.6 preview first, always", () => {
       return confirmDialog()!;
     });
     for (const warning of nodePolicyPreviewWarnings(
+      t,
       { policy: POLICY, withdrawal: true, changed: true, counts: COUNTS },
       { requireE2EE: true },
       POLICY,
@@ -1083,7 +1083,7 @@ describe("the rendered panel makes no claim it has not earned", () => {
     // the module's sentences, or the `it.each` above is vacuous.
     await mountLocalPanel();
     const body = document.body.textContent ?? "";
-    const rendered = everyNodeSecurityString().filter((entry) => body.includes(entry.text));
+    const rendered = everyNodeSecurityString(t).filter((entry) => body.includes(entry.text));
     expect(rendered.length).toBeGreaterThan(10);
   });
 });

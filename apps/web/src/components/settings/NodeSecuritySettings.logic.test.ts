@@ -6,6 +6,8 @@ import type {
   NodeE2eeClientRecord,
   NodeE2eeContinuity,
 } from "@ryco/client-runtime/connection";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { settingsSecurityMessages } from "@ryco/client-runtime/i18n/messages/settingsSecurity";
 
 import {
   E2EE_WEB_SAS_ADVISORY,
@@ -42,24 +44,20 @@ import {
   nodePrekeyRows,
   nodeRefusedAttemptsDescription,
   nodeSafetyNumberGroups,
+  nodeSafetyNumberMatchHint,
   nodeSafetyNumberView,
   mergeNodeSecurityReads,
   nodeSecurityMode,
   nodeSecurityReadFailure,
   nodeSessionRows,
   nodeSessionVerificationView,
-  NODE_APPROVAL_REVOKED_NOTICE,
-  NODE_APPROVAL_ROLE_UNKNOWN_PENDING,
-  NODE_APPROVE_NUMBER_PROMPT,
   NODE_E2EE_ACTION_IDS,
   NODE_E2EE_APPROVABLE_ROLES,
   NODE_E2EE_APPROVAL_CAPABILITY_SET,
   NODE_E2EE_RECORD_ACTION_IDS,
-  NODE_REVOKE_PENDING_NOTE,
-  NODE_SAFETY_NUMBER_ADVISORY,
-  NODE_SAFETY_NUMBER_MATCH_HINT,
-  NODE_SESSION_WEB_SAS_ADVISORY,
 } from "./NodeSecuritySettings.logic";
+
+const t = i18n.translator(i18n.getSnapshot(), settingsSecurityMessages);
 
 /** A well-formed §13.4 rendering, built from the constants rather than typed. */
 const SAFETY_NUMBER = Array.from({ length: E2EE_SAFETY_NUMBER_DIGITS.groups }, (_unused, index) =>
@@ -75,8 +73,8 @@ describe("mode discrimination", () => {
 
 describe("THE HARD BLOCK: requireApprovedClientE2EE from a browser", () => {
   it("is unavailable in hosted mode and available in local mode", () => {
-    expect(nodeE2eeStrictPolicyDisposition("hosted").kind).toBe("blocked");
-    expect(nodeE2eeStrictPolicyDisposition("local").kind).toBe("available");
+    expect(nodeE2eeStrictPolicyDisposition(t, "hosted").kind).toBe("blocked");
+    expect(nodeE2eeStrictPolicyDisposition(t, "local").kind).toBe("available");
   });
 
   it("refuses the field in hosted mode whichever way it is being set", () => {
@@ -85,7 +83,7 @@ describe("THE HARD BLOCK: requireApprovedClientE2EE from a browser", () => {
     // session against a node that already has the policy on — such a node would
     // not admit this browser at all.
     for (const value of [true, false]) {
-      const gate = nodeE2eePolicyGate("hosted", { requireApprovedClientE2EE: value });
+      const gate = nodeE2eePolicyGate(t, "hosted", { requireApprovedClientE2EE: value });
       expect(gate.allowed, `requireApprovedClientE2EE: ${value}`).toBe(false);
       if (gate.allowed) throw new Error("unreachable");
       expect(gate.refusal.length).toBeGreaterThan(0);
@@ -96,7 +94,7 @@ describe("THE HARD BLOCK: requireApprovedClientE2EE from a browser", () => {
     // The gate reads the FIELD, not the shape of the request around it: a
     // proposal that also flips `requireE2EE` must not smuggle the blocked one
     // through on the back of an allowed one.
-    const gate = nodeE2eePolicyGate("hosted", {
+    const gate = nodeE2eePolicyGate(t, "hosted", {
       requireE2EE: true,
       requireApprovedClientE2EE: true,
       suiteRegistry: [1],
@@ -108,7 +106,7 @@ describe("THE HARD BLOCK: requireApprovedClientE2EE from a browser", () => {
     // The block is on one field. It is not a blanket refusal of policy edits,
     // and pretending otherwise would hide the fact that the hosted transport
     // refuses them all anyway.
-    const gate = nodeE2eePolicyGate("hosted", { requireE2EE: true });
+    const gate = nodeE2eePolicyGate(t, "hosted", { requireE2EE: true });
     expect(gate.allowed).toBe(true);
     if (!gate.allowed) throw new Error("unreachable");
     expect(gate.proposal).toEqual({ requireE2EE: true });
@@ -116,12 +114,14 @@ describe("THE HARD BLOCK: requireApprovedClientE2EE from a browser", () => {
 
   it("lets a local operator apply it, in both directions", () => {
     for (const value of [true, false]) {
-      expect(nodeE2eePolicyGate("local", { requireApprovedClientE2EE: value }).allowed).toBe(true);
+      expect(nodeE2eePolicyGate(t, "local", { requireApprovedClientE2EE: value }).allowed).toBe(
+        true,
+      );
     }
   });
 
   it("names the node command rather than only refusing", () => {
-    const disposition = nodeE2eeStrictPolicyDisposition("hosted");
+    const disposition = nodeE2eeStrictPolicyDisposition(t, "hosted");
     if (disposition.kind !== "blocked") throw new Error("unreachable");
     const lower = disposition.reason.toLowerCase();
     // A refusal with no route out is a dead end: §12.4's policy is a legitimate
@@ -135,7 +135,7 @@ describe("THE HARD BLOCK: requireApprovedClientE2EE from a browser", () => {
 
 describe("the local mode raises no alarm about a relay that is not there", () => {
   it("states what the connection is and stays quiet about relay encryption", () => {
-    const { headline, body } = nodeConnectionStatement("local", null);
+    const { headline, body } = nodeConnectionStatement(t, "local", null);
     expect(headline.toLowerCase()).toContain("direct");
     expect(body.toLowerCase()).toContain("on this machine");
     // A red badge in local mode trains an owner to ignore the one that matters.
@@ -152,27 +152,27 @@ describe("the local mode raises no alarm about a relay that is not there", () =>
     // rather than rendering an empty table that reads as "no clients".
     //
     // THE ASSERTION IS ON THE FUNCTION THIS TEST IS NAMED FOR. It used to check
-    // `nodeConnectionStatement("hosted", null).body` for the substring "hub" — a
+    // `nodeConnectionStatement(t, "hosted", null).body` for the substring "hub" — a
     // different function, and one the LOCAL body also satisfies ("No Ryco Hub
     // sits between them"). `nodeOperatorDataAvailability` had no node coverage at
     // all, so replacing it with `{ available: true }` left this suite green.
-    expect(nodeOperatorDataAvailability("hosted")).toEqual({
+    expect(nodeOperatorDataAvailability(t, "hosted")).toEqual({
       available: false,
       unavailableBody: expect.stringContaining("ryco e2ee"),
     });
-    expect(nodeOperatorDataAvailability("local")).toEqual({
+    expect(nodeOperatorDataAvailability(t, "local")).toEqual({
       available: true,
       unavailableBody: "",
     });
-    expect(nodeOperatorDataAvailability("local", "client")).toEqual({
+    expect(nodeOperatorDataAvailability(t, "local", "client")).toEqual({
       available: false,
       unavailableBody: expect.stringContaining("owner-only"),
     });
-    expect(nodeOperatorDataAvailability("local", "checking")).toEqual({
+    expect(nodeOperatorDataAvailability(t, "local", "checking")).toEqual({
       available: false,
       unavailableBody: expect.stringContaining("Checking"),
     });
-    expect(nodeOperatorDataAvailability("local", "unavailable")).toEqual({
+    expect(nodeOperatorDataAvailability(t, "local", "unavailable")).toEqual({
       available: false,
       unavailableBody: expect.stringContaining("could not verify"),
     });
@@ -183,8 +183,8 @@ describe("the local mode raises no alarm about a relay that is not there", () =>
     // the earlier check passed under a mutation that returned the local
     // statement for hosted too — which puts §2.4's forbidden conclusion
     // ("nothing you send leaves this machine") on a Hub-served page.
-    const local = nodeConnectionStatement("local", null);
-    const hosted = nodeConnectionStatement("hosted", null);
+    const local = nodeConnectionStatement(t, "local", null);
+    const hosted = nodeConnectionStatement(t, "hosted", null);
     expect(hosted.body).not.toBe(local.body);
     expect(hosted.headline).not.toBe(local.headline);
     expect(local.body).toContain("No Ryco Hub sits between them");
@@ -198,18 +198,18 @@ describe("the local mode raises no alarm about a relay that is not there", () =>
     // establish. `HostedRelayTrustNotice.logic.ts` calls it "the node this tab
     // was routed to" for that reason, and this sentence is drawn ABOVE that
     // disclosure in the larger, earlier position.
-    expect(nodeConnectionStatement("hosted", null).body).not.toContain("your node");
+    expect(nodeConnectionStatement(t, "hosted", null).body).not.toContain("your node");
   });
 });
 
 describe("§13.4 the safety number and its ceiling are one value", () => {
   it("returns the digits, the caption and the advisory together, or nothing", () => {
-    const view = nodeSafetyNumberView(SAFETY_NUMBER);
+    const view = nodeSafetyNumberView(t, SAFETY_NUMBER);
     expect(view).not.toBeNull();
     expect(view!.display).toBe(SAFETY_NUMBER);
     expect(view!.groups).toHaveLength(E2EE_SAFETY_NUMBER_DIGITS.groups);
     expect(view!.caption.length).toBeGreaterThan(0);
-    expect(view!.advisory).toBe(NODE_SAFETY_NUMBER_ADVISORY);
+    expect(view!.advisory).toBe(t("safetyNumber.advisory"));
   });
 
   it("cannot be constructed without its advisory", () => {
@@ -222,7 +222,7 @@ describe("§13.4 the safety number and its ceiling are one value", () => {
     // production code, so making `advisory` optional on the interface and
     // dropping it from the returned object left the test that carries the
     // mechanism's name green.
-    const view = nodeSafetyNumberView(SAFETY_NUMBER);
+    const view = nodeSafetyNumberView(t, SAFETY_NUMBER);
     expect(view).not.toBeNull();
     expect(Object.keys(view!)).toContain("advisory");
     expect(view!.advisory.trim().length).toBeGreaterThan(0);
@@ -248,13 +248,13 @@ describe("§13.4 the safety number and its ceiling are one value", () => {
       SAFETY_NUMBER.replace("1", "x"),
       SAFETY_NUMBER.slice(1),
     ]) {
-      expect(nodeSafetyNumberView(malformed), JSON.stringify(malformed)).toBeNull();
+      expect(nodeSafetyNumberView(t, malformed), JSON.stringify(malformed)).toBeNull();
       expect(nodeSafetyNumberGroups(malformed)).toEqual([]);
     }
   });
 
   it("quotes the format constants rather than writing the numbers", () => {
-    const view = nodeSafetyNumberView(SAFETY_NUMBER)!;
+    const view = nodeSafetyNumberView(t, SAFETY_NUMBER)!;
     expect(view.caption).toContain(String(E2EE_SAFETY_NUMBER_DIGITS.digits));
     expect(view.caption).toContain(String(E2EE_SAFETY_NUMBER_DIGITS.groups));
     expect(view.caption).toContain(String(E2EE_SAFETY_NUMBER_DIGITS.digitsPerGroup));
@@ -263,7 +263,7 @@ describe("§13.4 the safety number and its ceiling are one value", () => {
   it("tells the owner to read the other screen, not to trust this one", () => {
     // §13.2 step 5 is where this value is used: the owner compares it against
     // the device before approving the key.
-    const lower = NODE_SAFETY_NUMBER_ADVISORY.toLowerCase();
+    const lower = t("safetyNumber.advisory").toLowerCase();
     expect(lower).toContain("compare this with the number the device itself shows");
     expect(lower).toContain("approve nothing whose number you have not read");
   });
@@ -288,7 +288,7 @@ describe("prohibited claims", () => {
     // borrows no word from the connection ladder.
     "verified",
   ])("never says %j", (phrase) => {
-    for (const { where, text } of everyNodeSecurityString()) {
+    for (const { where, text } of everyNodeSecurityString(t)) {
       expect(text.toLowerCase(), `${where} says ${phrase}`).not.toContain(phrase);
     }
   });
@@ -297,7 +297,7 @@ describe("prohibited claims", () => {
     // The panel describes the NODE's operator state. §2.4 denies the web tier
     // operator-proof protection, so no sentence may let a hosted reader conclude
     // that a healthy-looking node makes their own channel safe.
-    for (const { where, text } of everyNodeSecurityString()) {
+    for (const { where, text } of everyNodeSecurityString(t)) {
       const lower = text.toLowerCase();
       for (const phrase of [
         "your connection is secure",
@@ -313,7 +313,7 @@ describe("prohibited claims", () => {
   it("ships a non-empty string everywhere it ships one at all", () => {
     // A scan over strings is vacuous if the strings are empty, and an empty
     // confirmation body is a confirmation dialog with no consequence stated.
-    const strings = everyNodeSecurityString();
+    const strings = everyNodeSecurityString(t);
     expect(strings.length).toBeGreaterThan(20);
     for (const { where, text } of strings) {
       expect(text.trim().length, where).toBeGreaterThan(0);
@@ -327,7 +327,7 @@ describe("prohibited claims", () => {
     // rendered to owners and none of them was ever read. Banned phrases written
     // into any of them passed. Pinning the producers by name here fails when one
     // is dropped from the flattener, which a "length > 20" check cannot.
-    const covered = everyNodeSecurityString().map((entry) => entry.where);
+    const covered = everyNodeSecurityString(t).map((entry) => entry.where);
     for (const producer of [
       "listingNotices",
       "fallbackClass",
@@ -366,7 +366,7 @@ describe("prohibited claims", () => {
 describe("owner actions carry a confirmation proportionate to the consequence", () => {
   it("has one for every action, and marks the irreversible ones", () => {
     for (const action of NODE_E2EE_ACTION_IDS) {
-      const confirmation = nodeE2eeActionConfirmation(action);
+      const confirmation = nodeE2eeActionConfirmation(t, action);
       expect(confirmation.title.length, action).toBeGreaterThan(0);
       expect(confirmation.body.length, action).toBeGreaterThan(0);
       expect(confirmation.confirmLabel.length, action).toBeGreaterThan(0);
@@ -382,10 +382,10 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
       "break-continuity",
       "recover-policy",
     ] as const) {
-      expect(nodeE2eeActionConfirmation(action).destructive, action).toBe(true);
+      expect(nodeE2eeActionConfirmation(t, action).destructive, action).toBe(true);
     }
     for (const action of ["approve", "open-window", "rotate-prekey", "reset-fallback"] as const) {
-      expect(nodeE2eeActionConfirmation(action).destructive, action).toBe(false);
+      expect(nodeE2eeActionConfirmation(t, action).destructive, action).toBe(false);
     }
   });
 
@@ -394,7 +394,7 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
     // by the time the command is acknowledged. An owner who thinks revocation
     // takes effect at the next reconnect would revoke and walk away.
     for (const action of ["revoke", "narrow", "purge"] as const) {
-      const lower = nodeE2eeActionConfirmation(action).body.toLowerCase();
+      const lower = nodeE2eeActionConfirmation(t, action).body.toLowerCase();
       expect(lower, action).toMatch(
         /closes? (immediately|before)|loses access now|immediate disconnection/u,
       );
@@ -402,10 +402,10 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
   });
 
   it("does not promise a way back from revocation that this panel refuses", () => {
-    // The panel withholds re-approval of a revoked key (`NODE_APPROVAL_REVOKED_NOTICE`),
+    // The panel withholds re-approval of a revoked key (`approval.revokedNotice`),
     // so a dialog saying the device can reconnect "until you approve it again"
     // sent owners into a revocation they expected to undo with one click.
-    const body = nodeE2eeActionConfirmation("revoke").body;
+    const body = nodeE2eeActionConfirmation(t, "revoke").body;
     expect(body).not.toMatch(/until you approve it again/u);
     expect(body).toContain("ryco e2ee client approve");
     expect(body).toMatch(/deleted and the device introduces itself again/u);
@@ -417,23 +417,23 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
       accountId: "acct_reader",
       hubOrigin: "https://hub.example.test",
     };
-    expect(nodeE2eeRecordConfirmation("revoke", { ...subject, status: "pending" }).body).toContain(
-      NODE_REVOKE_PENDING_NOTE,
-    );
+    expect(
+      nodeE2eeRecordConfirmation(t, "revoke", { ...subject, status: "pending" }).body,
+    ).toContain(t("record.revokePendingNote"));
     for (const status of ["approved", undefined] as const) {
-      expect(nodeE2eeRecordConfirmation("revoke", { ...subject, status }).body).not.toContain(
-        NODE_REVOKE_PENDING_NOTE,
+      expect(nodeE2eeRecordConfirmation(t, "revoke", { ...subject, status }).body).not.toContain(
+        t("record.revokePendingNote"),
       );
     }
     expect(
-      nodeE2eeRecordConfirmation("purge", { ...subject, status: "pending" }).body,
-    ).not.toContain(NODE_REVOKE_PENDING_NOTE);
+      nodeE2eeRecordConfirmation(t, "purge", { ...subject, status: "pending" }).body,
+    ).not.toContain(t("record.revokePendingNote"));
   });
 
   it("names the role it grants back in the confirmation, with what a smaller one does", () => {
     expect([...NODE_E2EE_APPROVABLE_ROLES]).toEqual(["viewer", "operator", "owner"]);
     for (const role of NODE_E2EE_APPROVABLE_ROLES) {
-      const confirmation = nodeApproveConfirmation(role);
+      const confirmation = nodeApproveConfirmation(t, role);
       expect(confirmation.title, role).toContain(role);
       expect(confirmation.confirmLabel, role).toContain(role);
       // The capability the approval actually grants is named, rather than the
@@ -452,7 +452,7 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
     }
     // Three distinct confirmations, so no two roles read the same.
     const labels = NODE_E2EE_APPROVABLE_ROLES.map(
-      (role) => nodeApproveConfirmation(role).confirmLabel,
+      (role) => nodeApproveConfirmation(t, role).confirmLabel,
     );
     expect(new Set(labels).size).toBe(labels.length);
   });
@@ -479,11 +479,11 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
     });
     for (const role of NODE_E2EE_APPROVABLE_ROLES) {
       expect(nodeApprovalRole(record(role)), role).toBe(role);
-      expect(nodeApprovalWithheldNotice(record(role)), role).toBeNull();
+      expect(nodeApprovalWithheldNotice(t, record(role)), role).toBeNull();
     }
     // Nothing to approve on an approved record.
     expect(nodeApprovalRole(record("owner", "approved"))).toBeNull();
-    expect(nodeApprovalWithheldNotice(record(undefined, "approved"))).toBeNull();
+    expect(nodeApprovalWithheldNotice(t, record(undefined, "approved"))).toBeNull();
 
     // A record that does not say which role is offered NONE — never a guess,
     // and in particular never `owner` because the account looks like the
@@ -491,7 +491,7 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
     for (const observedRole of [undefined, "superuser"]) {
       expect(nodeApprovalRole(record(observedRole)), String(observedRole)).toBeNull();
     }
-    expect(nodeApprovalWithheldNotice(record(undefined))).toBe(NODE_APPROVAL_ROLE_UNKNOWN_PENDING);
+    expect(nodeApprovalWithheldNotice(t, record(undefined))).toBe(t("approval.roleUnknownPending"));
 
     // A revoked record's role is the one the device introduced itself with —
     // frozen there, since a peer's hello never rewrites it — and the Hub may
@@ -501,12 +501,12 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
     for (const observedRole of [...NODE_E2EE_APPROVABLE_ROLES, undefined]) {
       const revoked = record(observedRole, "revoked");
       expect(nodeApprovalRole(revoked), String(observedRole)).toBeNull();
-      expect(nodeApprovalWithheldNotice(revoked), String(observedRole)).toBe(
-        NODE_APPROVAL_REVOKED_NOTICE,
+      expect(nodeApprovalWithheldNotice(t, revoked), String(observedRole)).toBe(
+        t("approval.revokedNotice"),
       );
     }
-    expect(NODE_APPROVAL_REVOKED_NOTICE).toContain("introduce itself again");
-    expect(NODE_APPROVAL_REVOKED_NOTICE).toContain("ryco e2ee client approve --max-role");
+    expect(t("approval.revokedNotice")).toContain("introduce itself again");
+    expect(t("approval.revokedNotice")).toContain("ryco e2ee client approve --max-role");
   });
 
   it("says when the role it shows was read, once the node stopped following it", () => {
@@ -526,7 +526,7 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
       observedRole: "owner",
     });
     const labels = (status: NodeE2eeClientRecord["status"]) =>
-      nodeClientRows(record(status)).map((row) => row.label);
+      nodeClientRows(t, record(status)).map((row) => row.label);
     expect(labels("pending")).toContain("Connects as");
     for (const status of ["approved", "revoked"] as const) {
       expect(labels(status), status).toContain("Connected as (when introduced)");
@@ -575,23 +575,23 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
       safetyNumber: SAFETY_NUMBER,
       pendingInPartition: 1,
     };
-    const confirmation = nodeApproveConfirmation("owner", subject);
+    const confirmation = nodeApproveConfirmation(t, "owner", subject);
     const number = confirmation.facts?.find((fact) => fact.value === SAFETY_NUMBER);
     expect(number, "the approval dialog does not carry the whole number").toBeDefined();
     expect(number!.mono).toBe(true);
-    expect(confirmation.body).toContain(NODE_APPROVE_NUMBER_PROMPT);
+    expect(confirmation.body).toContain(t("approval.numberPrompt"));
     // One request under the account: nothing to warn about.
     expect(confirmation.body).not.toContain("requests are waiting");
     // An unreadable number is not drawn as one.
     expect(
-      nodeApproveConfirmation("owner", { ...subject, safetyNumber: "12345" }).facts?.map(
+      nodeApproveConfirmation(t, "owner", { ...subject, safetyNumber: "12345" }).facts?.map(
         (fact) => fact.label,
       ),
     ).not.toContain("Comparison number");
     // The statement that gates the action is about all the digits — and says
     // the fingerprint tail in the row's title is not something to compare.
-    expect(NODE_SAFETY_NUMBER_MATCH_HINT).toContain(String(E2EE_SAFETY_NUMBER_DIGITS.digits));
-    expect(NODE_SAFETY_NUMBER_MATCH_HINT).toContain(
+    expect(nodeSafetyNumberMatchHint(t)).toContain(String(E2EE_SAFETY_NUMBER_DIGITS.digits));
+    expect(nodeSafetyNumberMatchHint(t)).toContain(
       "title only tell rows apart and are no comparison",
     );
   });
@@ -632,15 +632,15 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
     expect(nodePendingInPartition(listing, approved)).toBe(0);
     expect(nodePendingInPartition(null, phone)).toBe(0);
 
-    expect(nodePendingPartitionWarning(1)).toBeNull();
-    expect(nodePendingPartitionWarning(0)).toBeNull();
-    const warning = nodePendingPartitionWarning(2)!;
+    expect(nodePendingPartitionWarning(t, 1)).toBeNull();
+    expect(nodePendingPartitionWarning(t, 0)).toBeNull();
+    const warning = nodePendingPartitionWarning(t, 2)!;
     expect(warning).toContain("2 requests are waiting under this account");
     expect(warning.toLowerCase()).toContain("matches the phone in your hand");
     // The partition may be any account at the Hub, not only the owner's own.
     expect(warning).not.toContain("your account");
 
-    const dialog = nodeApproveConfirmation("owner", {
+    const dialog = nodeApproveConfirmation(t, "owner", {
       fingerprint: phone.fingerprint,
       accountId: phone.accountId,
       hubOrigin: phone.hubOrigin,
@@ -651,7 +651,7 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
   });
 
   it("does not promise a reconnect a narrowing cannot deliver", () => {
-    const lower = nodeE2eeActionConfirmation("narrow").body.toLowerCase();
+    const lower = nodeE2eeActionConfirmation(t, "narrow").body.toLowerCase();
     expect(lower).not.toContain("the device reconnects with the smaller role ceiling");
     expect(lower).toContain("refused, not limited");
     // The role it was offered on is the one from its introduction, which the
@@ -662,7 +662,7 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
   it("says that approving takes effect only on a fresh connection", () => {
     // §13.6: authority-widening changes "take effect only on a fresh ticket,
     // channel, and handshake, and never retroactively on an open one".
-    expect(nodeE2eeActionConfirmation("approve").body.toLowerCase()).toContain(
+    expect(nodeE2eeActionConfirmation(t, "approve").body.toLowerCase()).toContain(
       "not on anything open now",
     );
   });
@@ -670,7 +670,7 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
   it("has a distinct confirm label for every action", () => {
     // Two actions sharing a button label is how an owner confirms the wrong one.
     const labels = NODE_E2EE_ACTION_IDS.map(
-      (action) => nodeE2eeActionConfirmation(action).confirmLabel,
+      (action) => nodeE2eeActionConfirmation(t, action).confirmLabel,
     );
     expect(new Set(labels).size).toBe(labels.length);
   });
@@ -701,7 +701,7 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
     };
     const other = { ...subject, fingerprint: "SHA256:BBBBlaptopBBBB" };
     for (const action of NODE_E2EE_RECORD_ACTION_IDS) {
-      const confirmation = nodeE2eeRecordConfirmation(action, subject);
+      const confirmation = nodeE2eeRecordConfirmation(t, action, subject);
       const values = (confirmation.facts ?? []).map((fact) => fact.value);
       expect(values, action).toContain(subject.fingerprint);
       expect(values, action).toContain(subject.accountId);
@@ -712,7 +712,7 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
         action,
       ).toBe(true);
       // …and two records do not produce the same dialog.
-      expect(JSON.stringify(nodeE2eeRecordConfirmation(action, other)), action).not.toBe(
+      expect(JSON.stringify(nodeE2eeRecordConfirmation(t, action, other)), action).not.toBe(
         JSON.stringify(confirmation),
       );
     }
@@ -723,7 +723,7 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
     // typed into sits behind the dialog's scrim, so this is the last place a
     // transposed character or a stale paste can be caught. The node parses the
     // value and refuses only an unparseable one, never a wrong one.
-    const confirmation = nodeE2eePairingWindowConfirmation("SHA256:CCCCwindowCCCC");
+    const confirmation = nodeE2eePairingWindowConfirmation(t, "SHA256:CCCCwindowCCCC");
     expect((confirmation.facts ?? []).map((fact) => fact.value)).toContain("SHA256:CCCCwindowCCCC");
     expect(confirmation.body).toContain("lets the wrong device in");
   });
@@ -733,7 +733,7 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
     // "leave capabilities alone" (`capabilitySet ?? found.entry.capabilitySet`),
     // so only the role ceiling moves — while §13.6 treats the capability grant
     // as a separate authority the owner names.
-    const lower = nodeE2eeActionConfirmation("narrow").body.toLowerCase();
+    const lower = nodeE2eeActionConfirmation(t, "narrow").body.toLowerCase();
     expect(lower).toContain("capability grant is left exactly as it is");
     expect(lower).toContain("only the ceiling drops");
   });
@@ -749,17 +749,17 @@ describe("owner actions carry a confirmation proportionate to the consequence", 
       safetyNumber: SAFETY_NUMBER,
       pairingReserved: false,
     };
-    const phone = nodeClientRowTitle({ ...base, fingerprint: "SHA256:AAAAphone0" });
-    const laptop = nodeClientRowTitle({ ...base, fingerprint: "SHA256:BBBBlaptop1" });
+    const phone = nodeClientRowTitle(t, { ...base, fingerprint: "SHA256:AAAAphone0" });
+    const laptop = nodeClientRowTitle(t, { ...base, fingerprint: "SHA256:BBBBlaptop1" });
     expect(phone).not.toBe(laptop);
     expect(phone).not.toBe("Client key");
     // A stored label still wins: it is the owner's own name for the device.
     expect(
-      nodeClientRowTitle({ ...base, fingerprint: "SHA256:AAAAphone0", displayLabel: "Phone" }),
+      nodeClientRowTitle(t, { ...base, fingerprint: "SHA256:AAAAphone0", displayLabel: "Phone" }),
     ).toBe("Phone");
     // …and a blank one does not, because a blank title tells nobody anything.
     expect(
-      nodeClientRowTitle({ ...base, fingerprint: "SHA256:AAAAphone0", displayLabel: "   " }),
+      nodeClientRowTitle(t, { ...base, fingerprint: "SHA256:AAAAphone0", displayLabel: "   " }),
     ).toBe(phone);
   });
 });
@@ -784,6 +784,7 @@ describe("§12.6 the preview is what the warning is computed from", () => {
 
   it("states §12.4's three duties when the strict policy is being enabled", () => {
     const warnings = nodePolicyPreviewWarnings(
+      t,
       preview,
       { requireApprovedClientE2EE: true },
       CURRENT,
@@ -799,6 +800,7 @@ describe("§12.6 the preview is what the warning is computed from", () => {
     // it: relaxing it to `!== undefined` showed a local operator the consequence
     // of the OPPOSITE action immediately before they confirmed.
     const joined = nodePolicyPreviewWarnings(
+      t,
       { ...preview, withdrawal: false },
       { requireApprovedClientE2EE: false },
       { ...CURRENT, requireApprovedClientE2EE: true },
@@ -810,7 +812,7 @@ describe("§12.6 the preview is what the warning is computed from", () => {
   });
 
   it("reports §12.6's approximate counts and says they are approximate", () => {
-    const joined = nodePolicyPreviewWarnings(preview, { requireE2EE: true }, CURRENT).join(" ");
+    const joined = nodePolicyPreviewWarnings(t, preview, { requireE2EE: true }, CURRENT).join(" ");
     expect(joined).toContain("2 legacy");
     expect(joined).toContain("1 browser");
     expect(joined).toContain("3 handshake(s) in flight");
@@ -819,6 +821,7 @@ describe("§12.6 the preview is what the warning is computed from", () => {
 
   it("says so when the change would do nothing", () => {
     const joined = nodePolicyPreviewWarnings(
+      t,
       { ...preview, withdrawal: false, changed: false },
       { requireE2EE: true },
       CURRENT,
@@ -833,6 +836,7 @@ describe("§12.6 the preview is what the warning is computed from", () => {
     // channels." — one reassuring sentence, offered for the change that puts the
     // plaintext path back for every browser and legacy client.
     const joined = nodePolicyPreviewWarnings(
+      t,
       { ...preview, withdrawal: false },
       { requireE2EE: false },
       CURRENT,
@@ -843,6 +847,7 @@ describe("§12.6 the preview is what the warning is computed from", () => {
     expect(joined).toContain("has not encrypted");
 
     const clearing = nodePolicyPreviewWarnings(
+      t,
       { ...preview, withdrawal: false },
       { requireApprovedClientE2EE: false },
       { ...CURRENT, requireApprovedClientE2EE: true },
@@ -857,6 +862,7 @@ describe("§12.6 the preview is what the warning is computed from", () => {
     // saying it re-admits plaintext would train the owner to ignore the sentence
     // that matters.
     const joined = nodePolicyPreviewWarnings(
+      t,
       { ...preview, withdrawal: false },
       { requireE2EE: false, suiteRegistry: [1, 2] },
       { ...CURRENT, requireE2EE: false },
@@ -870,6 +876,7 @@ describe("§12.6 the preview is what the warning is computed from", () => {
     // Not knowing what the node enforces now is not a reason to tell an owner
     // nothing is being given up.
     const joined = nodePolicyPreviewWarnings(
+      t,
       { ...preview, withdrawal: false },
       { requireE2EE: false },
       null,
@@ -888,7 +895,7 @@ describe("§12.6 the preview is what the warning is computed from", () => {
       ["restate", { requireE2EE: true }, CURRENT],
     ] as const) {
       expect(
-        nodePolicyPreviewWarnings({ ...preview, withdrawal: false }, proposal, current).length,
+        nodePolicyPreviewWarnings(t, { ...preview, withdrawal: false }, proposal, current).length,
         where,
       ).toBeGreaterThan(0);
     }
@@ -918,17 +925,19 @@ describe("§12.6 the preview is what the warning is computed from", () => {
     // The apply route answers with these so the operator can be told what the
     // change actually did; the panel used to build the sentence and overwrite it
     // with "Policy applied." in the same microtask.
-    const summary = nodePolicyChangeSummary(preview);
+    const summary = nodePolicyChangeSummary(t, preview);
     expect(summary).toContain("2 legacy channel(s)");
     expect(summary).toContain("1 browser channel(s)");
     expect(summary).toContain("3 handshake(s)");
-    expect(nodePolicyChangeSummary({ ...preview, changed: false })).toContain("Policy unchanged.");
+    expect(nodePolicyChangeSummary(t, { ...preview, changed: false })).toContain(
+      "Policy unchanged.",
+    );
   });
 });
 
 describe("§12.3/§12.4 the policy display shows raw and effective, always", () => {
   it("never shows one without the other", () => {
-    const rows = nodePolicyRows({
+    const rows = nodePolicyRows(t, {
       requireE2EE: false,
       requireApprovedClientE2EE: true,
       effectiveRequireE2EE: true,
@@ -947,7 +956,7 @@ describe("§12.3/§12.4 the policy display shows raw and effective, always", () 
   });
 
   it("says the policy is unknown rather than inventing a default", () => {
-    expect(nodePolicyRows(null)).toEqual([{ label: "Admission policy", value: "unknown" }]);
+    expect(nodePolicyRows(t, null)).toEqual([{ label: "Admission policy", value: "unknown" }]);
   });
 });
 
@@ -959,9 +968,9 @@ describe("an unread value is a stated absence, never the reassuring one", () => 
     // `pairingWindow === undefined` collapsed that into "closed", an affirmative
     // "no device can introduce itself right now" about state the panel does not
     // have.
-    expect(nodePairingWindowRows(null)).toEqual([{ label: "Pairing window", value: "unknown" }]);
+    expect(nodePairingWindowRows(t, null)).toEqual([{ label: "Pairing window", value: "unknown" }]);
     expect(
-      nodePairingWindowRows({
+      nodePairingWindowRows(t, {
         records: [],
         pendingGlobalSaturated: false,
         saturatedAccounts: [],
@@ -971,16 +980,16 @@ describe("an unread value is a stated absence, never the reassuring one", () => 
   });
 
   it("does not report zero refused attempts on a listing it never read", () => {
-    expect(nodeRefusedAttemptsDescription(null)).not.toContain("0 attempt");
-    expect(nodeRefusedAttemptsDescription(null).toLowerCase()).toContain("has not been read");
+    expect(nodeRefusedAttemptsDescription(t, null)).not.toContain("0 attempt");
+    expect(nodeRefusedAttemptsDescription(t, null).toLowerCase()).toContain("has not been read");
     expect(
-      nodeRefusedAttemptsDescription({
+      nodeRefusedAttemptsDescription(t, {
         records: [],
         pendingGlobalSaturated: false,
         saturatedAccounts: [],
         refusedPairingAttempts: 2,
       }),
-    ).toContain("2 attempt(s)");
+    ).toContain("2 attempts");
   });
 });
 
@@ -995,9 +1004,9 @@ describe("§13.5 from the node's end of the comparison", () => {
     // node, so the comparison always matches and establishes nothing, and the
     // ceiling clause blames "the Hub operator, who serves this page" for a page
     // the node itself served in local mode.
-    const view = nodeSessionVerificationView(CODE);
+    const view = nodeSessionVerificationView(t, CODE);
     expect(view).not.toBeNull();
-    expect(view!.advisory).toBe(NODE_SESSION_WEB_SAS_ADVISORY);
+    expect(view!.advisory).toBe(t("sessions.sasAdvisory"));
     // NEITHER LENGTH OF THE BROWSER-END SENTENCE, because §13.5's copy now ships
     // as a short form and a long one and both invert here in the same way.
     expect(view!.advisory).not.toBe(E2EE_WEB_SAS_ADVISORY);
@@ -1017,19 +1026,19 @@ describe("§13.5 from the node's end of the comparison", () => {
     // from one prop, and an optional field there cannot tell "this end has no
     // second sentence" from "this caller dropped one" — so the field is present
     // and empty, and the renderer's type requires it.
-    expect(Object.keys(nodeSessionVerificationView(CODE)!)).toEqual([
+    expect(Object.keys(nodeSessionVerificationView(t, CODE)!)).toEqual([
       "groups",
       "display",
       "advisory",
       "more",
     ]);
-    expect(nodeSessionVerificationView(CODE)!.more).toBeNull();
+    expect(nodeSessionVerificationView(t, CODE)!.more).toBeNull();
   });
 
   it("keeps §13.5's denial at full strength in node-end terms", () => {
     // §13.5 forbids using the derivation "to strengthen the claims of §2.4 or
     // §17.5". Rewriting the referent may not soften the ceiling.
-    const lower = NODE_SESSION_WEB_SAS_ADVISORY.toLowerCase();
+    const lower = t("sessions.sasAdvisory").toLowerCase();
     expect(lower).toContain("cannot protect against whoever served that page");
     expect(lower).toContain("does not rule out someone sitting in the middle");
   });
@@ -1037,32 +1046,32 @@ describe("§13.5 from the node's end of the comparison", () => {
   it("reuses the shipped validator rather than parsing a second time", () => {
     // A value the shipped function refuses is refused here: half a comparison is
     // worse than none.
-    expect(nodeSessionVerificationView(null)).toBeNull();
-    expect(nodeSessionVerificationView("nope")).toBeNull();
-    expect(nodeSessionVerificationView(CODE)!.display).toBe(CODE);
+    expect(nodeSessionVerificationView(t, null)).toBeNull();
+    expect(nodeSessionVerificationView(t, "nope")).toBeNull();
+    expect(nodeSessionVerificationView(t, CODE)!.display).toBe(CODE);
   });
 
   it("carries its advisory as a required field of the returned object", () => {
-    expect(Object.keys(nodeSessionVerificationView(CODE)!)).toContain("advisory");
+    expect(Object.keys(nodeSessionVerificationView(t, CODE)!)).toContain("advisory");
   });
 });
 
 describe("§6.4 and §7.5 carry their own remedies", () => {
   it("tells a node with no prekey apart from one that expired", () => {
-    expect(nodePrekeyRows({ present: false })).toEqual([
+    expect(nodePrekeyRows(t, { present: false })).toEqual([
       { label: "Agreement prekey", value: "none held" },
     ]);
-    expect(nodePrekeyRemedy({ present: false })).toContain("re-signs one at startup");
+    expect(nodePrekeyRemedy(t, { present: false })).toContain("re-signs one at startup");
     // An expired one carries §6.4's own sentence, from the module that raised
     // the diagnostic rather than restated here.
     expect(
-      nodePrekeyRemedy({ present: true, validity: "expired", remedy: "§6.4's own words." }),
+      nodePrekeyRemedy(t, { present: true, validity: "expired", remedy: "§6.4's own words." }),
     ).toBe("§6.4's own words.");
-    expect(nodePrekeyRemedy({ present: true, validity: "usable" })).toBeNull();
+    expect(nodePrekeyRemedy(t, { present: true, validity: "usable" })).toBeNull();
   });
 
   it("reports an unresolvable lineage as unresolvable, with its reason", () => {
-    const rows = nodeContinuityRows({ status: "unavailable", reason: "anchor_disagrees" });
+    const rows = nodeContinuityRows(t, { status: "unavailable", reason: "anchor_disagrees" });
     expect(rows).toEqual([
       { label: "Continuity", value: "unresolvable" },
       { label: "Reason", value: "anchor_disagrees" },
@@ -1070,7 +1079,7 @@ describe("§6.4 and §7.5 carry their own remedies", () => {
   });
 
   it("shows the generation for an advertisable lineage", () => {
-    const rows = nodeContinuityRows({
+    const rows = nodeContinuityRows(t, {
       status: "advertisable",
       continuityId: "lineage",
       generation: 7,
@@ -1085,7 +1094,7 @@ describe("§6.4 and §7.5 carry their own remedies", () => {
       remedy: "Another copy of Ryco is using this machine's Hub identity.",
     };
     // No lineage row at all: nothing here read one, so nothing may look like one.
-    expect(nodeContinuityRows(continuity)).toEqual([
+    expect(nodeContinuityRows(t, continuity)).toEqual([
       { label: "Continuity", value: "not read here" },
     ]);
     expect(nodeContinuityRemedy(continuity)).toBe(
@@ -1136,7 +1145,7 @@ describe("each operator read stands on its own", () => {
     // The failures stay a stated absence, and the first one is the message.
     expect(reads.policy).toBeNull();
     expect(reads.continuity).toBeNull();
-    expect(nodeSecurityReadFailure(results)).toBe("Unable to read the node admission policy.");
+    expect(nodeSecurityReadFailure(t, results)).toBe("Unable to read the node admission policy.");
   });
 
   it("keeps a failed read's last value rather than blanking it", () => {
@@ -1151,7 +1160,9 @@ describe("each operator read stands on its own", () => {
     };
     // An emptied list would read as "nothing is authorized".
     expect(mergeNodeSecurityReads(previous, results).clients).toBe(LISTING);
-    expect(nodeSecurityReadFailure(results)).toBe("Unable to read client authorization records.");
+    expect(nodeSecurityReadFailure(t, results)).toBe(
+      "Unable to read client authorization records.",
+    );
   });
 
   it("reports no failure once every read answers", () => {
@@ -1174,13 +1185,13 @@ describe("each operator read stands on its own", () => {
         ring: [],
       }),
     };
-    expect(nodeSecurityReadFailure(results)).toBeNull();
+    expect(nodeSecurityReadFailure(t, results)).toBeNull();
   });
 });
 
 describe("§12.5 the fallback report is readable rather than a dump", () => {
   it("keeps the two classes separate and never sums them", () => {
-    const report = nodeFallbackReport({
+    const report = nodeFallbackReport(t, {
       windowStartedAt: 1_000,
       peerLegacy: { occurrences: 3, ringOverflows: 0, lastOccurrenceAt: 2_000 },
       advertisementUnavailable: { occurrences: 5, ringOverflows: 1 },
@@ -1200,7 +1211,7 @@ describe("§12.5 the fallback report is readable rather than a dump", () => {
 
   it("puts the retained occurrences in time order with their reasons", () => {
     // §12.5 requires the SHAPE to be legible, and a count is not a shape.
-    const report = nodeFallbackReport({
+    const report = nodeFallbackReport(t, {
       peerLegacy: { occurrences: 1, ringOverflows: 0 },
       advertisementUnavailable: { occurrences: 0, ringOverflows: 0 },
       ring: [
@@ -1215,7 +1226,7 @@ describe("§12.5 the fallback report is readable rather than a dump", () => {
   });
 
   it("says an overflowed ring is an incomplete account", () => {
-    const report = nodeFallbackReport({
+    const report = nodeFallbackReport(t, {
       peerLegacy: { occurrences: 9, ringOverflows: 2 },
       advertisementUnavailable: { occurrences: 0, ringOverflows: 0 },
       ring: [],
@@ -1225,7 +1236,7 @@ describe("§12.5 the fallback report is readable rather than a dump", () => {
   });
 
   it("shows both numbers for a live undersized connection, because it is the comparison", () => {
-    const report = nodeFallbackReport({
+    const report = nodeFallbackReport(t, {
       peerLegacy: { occurrences: 0, ringOverflows: 0 },
       advertisementUnavailable: { occurrences: 0, ringOverflows: 0 },
       ring: [],
@@ -1236,7 +1247,7 @@ describe("§12.5 the fallback report is readable rather than a dump", () => {
     // Absent when the condition is not live: §12.5 scopes the pair to the
     // current connection, so its absence is not "never was".
     expect(
-      nodeFallbackReport({
+      nodeFallbackReport(t, {
         peerLegacy: { occurrences: 0, ringOverflows: 0 },
         advertisementUnavailable: { occurrences: 0, ringOverflows: 0 },
         ring: [],
@@ -1246,7 +1257,7 @@ describe("§12.5 the fallback report is readable rather than a dump", () => {
 
   it("reports a quiet window as quiet", () => {
     expect(
-      nodeFallbackReport({
+      nodeFallbackReport(t, {
         peerLegacy: { occurrences: 0, ringOverflows: 0 },
         advertisementUnavailable: { occurrences: 0, ringOverflows: 0 },
         ring: [],
@@ -1257,14 +1268,19 @@ describe("§12.5 the fallback report is readable rather than a dump", () => {
 
 describe("§13.5 a native session has no per-session code and says so", () => {
   it("labels the tier with the node's own words and claims nothing about them", () => {
-    const native = nodeSessionRows({
+    const native = nodeSessionRows(t, {
       sessionIndex: 0,
       tier: "native",
       suite: 1,
       establishedAt: 1_000,
     });
     expect(native.find((row) => row.label === "Tier")!.value).toBe("native (IK)");
-    const web = nodeSessionRows({ sessionIndex: 1, tier: "web", suite: 1, establishedAt: 1_000 });
+    const web = nodeSessionRows(t, {
+      sessionIndex: 1,
+      tier: "web",
+      suite: 1,
+      establishedAt: 1_000,
+    });
     expect(web.find((row) => row.label === "Tier")!.value).toBe("browser (NX)");
   });
 });
@@ -1277,11 +1293,11 @@ describe("this node's own enrollment fingerprint", () => {
     // where to get it rather than showing the §6.4 AGREEMENT prekey fingerprint
     // under an identity heading — different keys, and the wrong one would send
     // an owner into a pairing comparison with a value that will never match.
-    const pending = nodeEnrollmentFingerprintView("SHA256:abc");
+    const pending = nodeEnrollmentFingerprintView(t, "SHA256:abc");
     expect(pending.available).toBe(true);
     expect(pending.fingerprint).toBe("SHA256:abc");
 
-    const absent = nodeEnrollmentFingerprintView(null);
+    const absent = nodeEnrollmentFingerprintView(t, null);
     expect(absent.available).toBe(false);
     expect(absent.fingerprint).toBeNull();
     expect(absent.caption).toContain("ryco hub status");
@@ -1290,7 +1306,7 @@ describe("this node's own enrollment fingerprint", () => {
 
 describe("timestamps", () => {
   it("says never rather than rendering an epoch for an absent one", () => {
-    expect(formatNodeEpoch(undefined)).toBe("never");
-    expect(formatNodeEpoch(0)).not.toBe("never");
+    expect(formatNodeEpoch(t, undefined)).toBe("never");
+    expect(formatNodeEpoch(t, 0)).not.toBe("never");
   });
 });

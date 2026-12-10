@@ -516,24 +516,28 @@ const SETTINGS_SEARCH_SPECS: ReadonlyArray<SettingsSearchSpec> = [
     section: "device",
     storage: "device",
     part: "security",
+    targetId: "node-security-session-code",
   },
   {
     id: "enrollment-fingerprint",
     section: "device",
     storage: "device",
     part: "security",
+    targetId: "node-security-enrollment-fingerprint",
   },
   {
     id: "authorized-client-keys",
     section: "device",
     storage: "device",
     part: "security",
+    targetId: "node-security-authorized-clients",
   },
   {
     id: "admission-policy",
     section: "device",
     storage: "device",
     part: "security",
+    targetId: "node-security-admission-policy",
   },
   {
     id: "diagnostics",
