@@ -8,6 +8,7 @@ import {
   type ComponentType,
   type FunctionComponent,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { scheduleIdleTask } from "./idleTask";
 import { allowsSpeculativePreload } from "./shellIdlePreload";
@@ -154,11 +155,17 @@ export function useLazyComponentReady(
     void component.preload().then(() => {
       if (!active) return;
       if (handlesLoadError && !component.isLoaded()) {
-        setFailedFor(() => component);
-        onLoadErrorRef.current?.(
-          component.loadFailure?.()?.error ?? new Error("Lazy component failed to load."),
-          () => setFailedFor(null),
-        );
+        // Rendered at once, with whatever the handler sets: a handler that closes the surface
+        // and offers a Retry that opens it again must have its close rendered (which lets the
+        // parked failure go) before that Retry can run. Batched with a reopen that came first,
+        // the close never rendered, the failure stayed parked while wanted, and nothing loaded.
+        flushSync(() => {
+          setFailedFor(() => component);
+          onLoadErrorRef.current?.(
+            component.loadFailure?.()?.error ?? new Error("Lazy component failed to load."),
+            () => setFailedFor(null),
+          );
+        });
         return;
       }
       setSettledFor(() => component);

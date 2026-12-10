@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { render, renderHook } from "vitest-browser-react";
 
@@ -96,6 +96,27 @@ describe("useLazyComponentReady", () => {
 
     await vi.waitFor(() => expect(hook.result.current).toBe(true));
     expect(LazyGreeting.isLoaded()).toBe(true);
+  });
+
+  it("loads again when a handler that closed the surface reopens it before React renders", async () => {
+    // The model picker's shape: the handler closes the surface and its Retry opens it again.
+    // A Retry that lands before the close rendered (a test's, or any next-microtask caller)
+    // left the failure parked while the surface was wanted, so it never loaded.
+    const LazyGreeting = preloadableLazy(failingOnceLoad(new Error("chunk failed")));
+    function Surface() {
+      const [open, setOpen] = useState(true);
+      const ready = useLazyComponentReady(LazyGreeting, open, {
+        onLoadError: () => {
+          setOpen(false);
+          queueMicrotask(() => setOpen(true));
+        },
+      });
+      return open && ready ? <LazyGreeting /> : null;
+    }
+
+    const screen = await render(<Surface />);
+
+    await expect.element(screen.getByText("hello")).toBeInTheDocument();
   });
 
   it("without a handler reports ready after a failure so the mount throws to its error boundary", async () => {
