@@ -1,6 +1,8 @@
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import { useEffect, useRef, useState } from "react";
 import { type AcpRegistryAgent, WS_METHODS } from "@ryco/contracts";
 import { readEnvironmentApi } from "../../environmentApi";
+import { useTranslation } from "../../i18n";
 import { ensureLocalApi } from "../../localApi";
 import { useSettingsTarget } from "../../settingsTarget";
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
@@ -33,12 +35,13 @@ export function AcpRegistrySettings({
   /** `dialog` edits a new instance's local draft; `card` saves each change to the node. */
   readonly variant: "card" | "dialog";
 }) {
+  const t = useTranslation(settingsProvidersMessages);
   const config = readAcpAgentConfig(value);
   return (
     <div className="grid gap-3">
       {variant === "dialog" ? (
         <ToggleGroup
-          aria-label="Agent source"
+          aria-label={t("acp.source")}
           value={[config.source]}
           variant="outline"
           size="sm"
@@ -50,10 +53,10 @@ export function AcpRegistrySettings({
           }}
         >
           <Toggle value="registry" className="px-3 sm:px-3">
-            Registry agent
+            {t("acp.registryAgent")}
           </Toggle>
           <Toggle value="local" className="px-3 sm:px-3">
-            Local command
+            {t("acp.localCommand")}
           </Toggle>
         </ToggleGroup>
       ) : null}
@@ -81,6 +84,7 @@ function AcpRegistryAgentPicker({
   readonly config: AcpAgentConfig;
   readonly onSelect: (installation: { readonly agentId: string; readonly version: string }) => void;
 }) {
+  const t = useTranslation(settingsProvidersMessages);
   const target = useSettingsTarget();
   const capability = useHostedRpcCapability(
     WS_METHODS.serverInstallAcpRegistry,
@@ -110,7 +114,7 @@ function AcpRegistryAgentPicker({
       setLoading(true);
       if (!server?.searchAcpRegistry) {
         setLoading(false);
-        setError("Reconnect to this node to browse the ACP registry.");
+        setError(t("acp.reconnect"));
         return;
       }
       void server
@@ -119,8 +123,7 @@ function AcpRegistryAgentPicker({
           if (generation.current === current) setAgents(result.agents);
         })
         .catch((cause: unknown) => {
-          if (generation.current === current)
-            setError(errorMessage(cause, "Could not load the registry."));
+          if (generation.current === current) setError(errorMessage(cause, t("acp.loadFailed")));
         })
         .finally(() => {
           if (generation.current === current) setLoading(false);
@@ -130,7 +133,7 @@ function AcpRegistryAgentPicker({
       clearTimeout(timer);
       generation.current = current + 1;
     };
-  }, [server, query]);
+  }, [server, query, t]);
 
   // A promise chain rather than try/finally, which the React Compiler cannot compile.
   const install = (agent: AcpRegistryAgent) => {
@@ -152,7 +155,7 @@ function AcpRegistryAgentPicker({
         );
       })
       .catch((cause: unknown) => {
-        if (generation.current === current) setError(errorMessage(cause, "Installation failed."));
+        if (generation.current === current) setError(errorMessage(cause, t("acp.installFailed")));
       })
       .finally(() => {
         if (generation.current === current) setInstalling(null);
@@ -162,23 +165,23 @@ function AcpRegistryAgentPicker({
   return (
     <div className="grid gap-3">
       <div className="space-y-1">
-        <p className="text-xs font-medium">ACP Registry</p>
-        <p className="text-xs text-muted-foreground">
-          Install an agent on this node at the displayed version. Ryco verifies its checksum before
-          installation. Agents run with this node’s permissions when used.
-        </p>
+        <p className="text-xs font-medium">{t("acp.title")}</p>
+        <p className="text-xs text-muted-foreground">{t("acp.description")}</p>
         {selectedId && selectedVersion ? (
           <p className="text-xs">
-            Selected:{" "}
-            <code>
-              {selectedId}@{selectedVersion}
-            </code>
+            {t.rich("acp.selected", {
+              agent: (
+                <code key="agent">
+                  {selectedId}@{selectedVersion}
+                </code>
+              ),
+            })}
           </p>
         ) : null}
       </div>
       <Input
-        aria-label="Search ACP registry"
-        placeholder="Search agents"
+        aria-label={t("acp.searchLabel")}
+        placeholder={t("acp.searchPlaceholder")}
         maxLength={200}
         value={query.text}
         disabled={installing !== null}
@@ -193,17 +196,17 @@ function AcpRegistryAgentPicker({
             disabled={installing !== null}
             onClick={() => setQuery((current) => ({ ...current }))}
           >
-            Retry
+            {t("acp.retry")}
           </Button>
         </div>
       ) : null}
       <div className="max-h-64 space-y-2 overflow-y-auto" aria-busy={loading}>
         {loading ? (
           <p className="text-xs text-muted-foreground" role="status">
-            Loading registry…
+            {t("acp.loading")}
           </p>
         ) : agents.length === 0 && !error ? (
-          <p className="text-xs text-muted-foreground">No matching agents.</p>
+          <p className="text-xs text-muted-foreground">{t("acp.empty")}</p>
         ) : null}
         {agents.map((agent) => (
           <div
@@ -236,20 +239,19 @@ function AcpRegistryAgentPicker({
               onClick={() => install(agent)}
             >
               {installing === agent.id
-                ? "Installing…"
+                ? t("acp.installing")
                 : selectedId === agent.id && selectedVersion === agent.version
-                  ? "Selected"
+                  ? t("acp.selectedButton")
                   : agent.installed
-                    ? "Use installed version"
-                    : `Install ${agent.version}`}
+                    ? t("acp.useInstalled")
+                    : t("acp.install", { version: agent.version })}
             </Button>
           </div>
         ))}
       </div>
       {!canInstall ? (
         <p className="text-xs text-muted-foreground">
-          {hostedCapabilityCopy(capability, target?.nodeLabel) ??
-            "Node management access and a current connection are required to install agents."}
+          {hostedCapabilityCopy(capability, target?.nodeLabel) ?? t("acp.installBlocked")}
         </p>
       ) : null}
     </div>

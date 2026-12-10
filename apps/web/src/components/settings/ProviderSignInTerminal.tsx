@@ -4,6 +4,8 @@ import type {
   ProviderSignInController,
   ProviderSignInOutput,
 } from "@ryco/client-runtime/state/providerSignIn";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import { createTerminalReplayGate } from "@ryco/client-runtime/state/terminal";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
@@ -40,11 +42,12 @@ function openSignInLink(text: string): void {
   void readLocalApi()
     ?.shell.openExternal(target)
     .catch(() => {
+      const t = i18n.translator(i18n.getSnapshot(), settingsProvidersMessages);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not open the link",
-          description: "Copy the address from the terminal and open it in a browser.",
+          title: t("terminal.openFailed"),
+          description: t("terminal.openFailedDescription"),
         }),
       );
     });
