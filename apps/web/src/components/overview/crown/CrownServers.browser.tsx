@@ -74,7 +74,8 @@ function fakeNode(capabilities: { readonly list: boolean; readonly stop: boolean
     },
   };
   writePrimaryEnvironmentDescriptor(environment);
-  appAtomRegistry.set(serverConfigAtom, { environment } as ServerConfig);
+  // No `settings.previewPortForwarding`: the page opens without a desktop forward.
+  appAtomRegistry.set(serverConfigAtom, { environment, settings: {} } as ServerConfig);
   const listeners: Array<(list: ThreadLocalServerList) => void> = [];
   const subscribed: Array<string> = [];
   const stops: Array<ThreadStopLocalServerInput> = [];
