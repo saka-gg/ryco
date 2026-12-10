@@ -66,7 +66,20 @@ const harness = (
   };
   const provider = {
     kind: "github",
-    getChangeRequestDetail: () => Effect.succeed(detail),
+    // #12 on feature → main; #13 on feature-2 → feature (a chain above it).
+    getChangeRequestDetail: (value: { readonly reference: string }) =>
+      Effect.succeed(
+        value.reference === "13"
+          ? {
+              ...detail,
+              number: 13,
+              url: "https://github.com/acme/app/pull/13",
+              baseRefName: "feature",
+              headRefName: "feature-2",
+              headSha: "b".repeat(40),
+            }
+          : detail,
+      ),
     getChangeRequestActivity: () =>
       Effect.succeed({
         provider: "github",
@@ -199,6 +212,74 @@ describe("pull request tools", () => {
           },
         },
       ]);
+    }),
+  );
+
+  it.effect("submits a chain merge, bottom first, as a pullRequestAction request", () =>
+    Effect.gen(function* () {
+      const { tools, submitted } = harness();
+      const chain = [
+        { number: 12, expectedHeadSha: HEAD },
+        { number: 13, expectedHeadSha: "b".repeat(40) },
+      ];
+      const result = yield* tools.callTool(session(), TOOLS.proposeMerge, {
+        requestId: "chain-1",
+        chain,
+      });
+      assert.isUndefined(result.isError);
+      assert.deepStrictEqual(submitted, [
+        {
+          requestId: "chain-1",
+          plan: {
+            kind: "pullRequestAction",
+            threadId: ThreadId.make("thread-caller"),
+            pullRequest: { number: 12, url: detail.url, title: "Ship it" },
+            action: {
+              kind: "mergeChain",
+              method: "merge",
+              deleteBranch: false,
+              pullRequests: [
+                {
+                  number: 12,
+                  url: detail.url,
+                  title: "Ship it",
+                  headRefName: "feature",
+                  baseRefName: "main",
+                  expectedHeadSha: HEAD,
+                },
+                {
+                  number: 13,
+                  url: "https://github.com/acme/app/pull/13",
+                  title: "Ship it",
+                  headRefName: "feature-2",
+                  baseRefName: "feature",
+                  expectedHeadSha: "b".repeat(40),
+                },
+              ],
+            },
+          },
+        },
+      ]);
+
+      const mixed = yield* tools.callTool(session(), TOOLS.proposeMerge, {
+        requestId: "chain-2",
+        chain,
+        expectedHeadSha: HEAD,
+      });
+      assert.strictEqual(
+        text(mixed),
+        "With chain, name every pull request and its head in chain only.",
+      );
+      const neither = yield* tools.callTool(session(), TOOLS.proposeMerge, {
+        requestId: "merge-2",
+      });
+      assert.strictEqual(text(neither), "Pass expectedHeadSha, or chain for a chain.");
+      const single = yield* tools.callTool(session(), TOOLS.proposeMerge, {
+        requestId: "chain-3",
+        chain: [chain[0]],
+      });
+      assert.isTrue(single.isError);
+      assert.strictEqual(submitted.length, 1);
     }),
   );
 

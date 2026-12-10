@@ -65,7 +65,7 @@ export const agentControlRiskTagsForPlan = (
       // Its continuation is the chat's own next turn, queued like any of its follow-ups.
       return [AGENT_CONTROL_RISK_TAGS.modifiesThreadMetadata];
     case "pullRequestAction":
-      return plan.action.kind === "merge"
+      return plan.action.kind === "merge" || plan.action.kind === "mergeChain"
         ? [AGENT_CONTROL_RISK_TAGS.forgeWrite, AGENT_CONTROL_RISK_TAGS.mergesPullRequest]
         : [AGENT_CONTROL_RISK_TAGS.forgeWrite];
     case "createThreads": {
@@ -266,5 +266,7 @@ export const agentControlPullRequestActionSummary = (
       return action.stackLayersBelow.length === 0
         ? `Merge ${pr} (${action.method})`
         : `Merge ${pr} with ${action.stackLayersBelow.length} stack layer${action.stackLayersBelow.length === 1 ? "" : "s"} below it (${action.method})`;
+    case "mergeChain":
+      return `Merge a chain of ${action.pullRequests.length} pull requests (${action.method})`;
   }
 };

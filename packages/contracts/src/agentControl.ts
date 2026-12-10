@@ -1185,6 +1185,8 @@ const AgentControlForgeName = TrimmedNonEmptyString.check(Schema.isMaxLength(300
 export const AGENT_CONTROL_PULL_REQUEST_RERUN_RUNS_MAX = 20;
 /** Open layers below a pull request one stack merge lands at most. */
 export const AGENT_CONTROL_PULL_REQUEST_STACK_LAYERS_MAX = 50;
+/** Pull requests one chain merge (`mergeChain`) merges at most, one after the other. */
+export const AGENT_CONTROL_PULL_REQUEST_CHAIN_MAX = 10;
 
 /** The pull request a plan acts on, as Ryco resolved it for the calling chat. */
 export const AgentControlPullRequestTarget = Schema.Struct({
@@ -1251,6 +1253,25 @@ export const AgentControlPullRequestAction = Schema.Union([
     stackLayersBelow: Schema.Array(PositiveInt).check(
       Schema.isMaxLength(AGENT_CONTROL_PULL_REQUEST_STACK_LAYERS_MAX),
     ),
+  }).pipe(rejectExcessProperties),
+  /**
+   * Merge a chain of ordinary pull requests (each based on the one before's head branch, not a
+   * native stack) into the bottom one's base, bottom first, each at exactly its
+   * `expectedHeadSha`. Before each merge the next one is retargeted onto that base. Execution
+   * stops at the first pull request that moved, changed base or cannot merge.
+   */
+  Schema.Struct({
+    kind: Schema.Literal("mergeChain"),
+    method: AgentControlPullRequestMergeMethod,
+    deleteBranch: Schema.Boolean,
+    pullRequests: Schema.Array(
+      Schema.Struct({
+        ...AgentControlPullRequestTarget.fields,
+        headRefName: AgentControlForgeName,
+        baseRefName: AgentControlForgeName,
+        expectedHeadSha: AgentControlForgeId,
+      }).pipe(rejectExcessProperties),
+    ).check(Schema.isMinLength(2), Schema.isMaxLength(AGENT_CONTROL_PULL_REQUEST_CHAIN_MAX)),
   }).pipe(rejectExcessProperties),
 ]);
 export type AgentControlPullRequestAction = typeof AgentControlPullRequestAction.Type;
