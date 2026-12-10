@@ -788,8 +788,8 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
 
   it("loads guest sharing, issue trackers, Linear, secret readers, cloud dictation, port forwarding's pump, title regeneration, the machine-load sampler and per-thread MCP resolution on first use", () => {
     // Boot holds each feature's tag or facade, its RPC handlers and routes; the implementation
-    // loads through import() with the first request (guestRoutes.ts, *Deferred.ts,
-    // HostResourcesService.ts, SecretResolver.ts, voiceRpc.ts, previewTunnelRoute.ts,
+    // loads through import() with the first request (guestRoutes.ts, GuestShareService.ts,
+    // *Deferred.ts, HostResourcesService.ts, SecretResolver.ts, voiceRpc.ts, previewTunnelRoute.ts,
     // sessionAgentToolsOnDemand.ts).
     const lazy = [
       "apps/server/src/guestShare/guestHttp.ts",
@@ -798,6 +798,11 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       "apps/server/src/guestShare/guestProjection.ts",
       "apps/server/src/guestShare/guestRedaction.ts",
       "apps/server/src/guestShare/GuestShareStore.ts",
+      "apps/server/src/guestShare/GuestShareServiceImpl.ts",
+      "apps/server/src/guestShare/GuestShareRepository.ts",
+      "apps/server/src/guestShare/guestShareRuntime.ts",
+      "apps/server/src/guestShare/guestShareTokens.ts",
+      "apps/server/src/guestShare/guestRequests.ts",
       "apps/server/src/issueTracker/IssueTrackerService.ts",
       "apps/server/src/issueTracker/issueTrackerMapping.ts",
       "apps/server/src/linear/LinearService.ts",
@@ -815,6 +820,7 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     const boot = staticGraph("src/cliMain.ts").files;
     expect(lazy.filter((file) => boot.includes(file))).toEqual([]);
     expect(boot).toContain("apps/server/src/guestShare/guestRoutes.ts");
+    expect(boot).toContain("apps/server/src/guestShare/GuestShareService.ts");
     expect(boot).toContain("apps/server/src/issueTracker/IssueTrackerServiceDeferred.ts");
     expect(boot).toContain("apps/server/src/linear/LinearServiceDeferred.ts");
     const reachable = staticGraph("src/cliMain.ts", { dynamic: true }).files;
