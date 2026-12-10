@@ -3,6 +3,7 @@
  * driver, and a bare origin with two clones (the source machine "A" pushes, B fetches).
  */
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,6 +13,7 @@ import {
   type ChatAttachment,
   CommandId,
   CONTEXT_HANDOFF_ACTIVITY_KIND,
+  DEFAULT_WORKTREE_BRANCH_PREFIX,
   MessageId,
   ProjectId,
   ProviderDriverKind,
@@ -809,6 +811,7 @@ describe("ThreadFork carried with its workspace", () => {
     };
     const moved: CarriedThreadHistory = {
       ...history,
+      source: { ...history.source, tasks: [{ taskId: "task-login", title: "Login bugs" }] },
       messages: history.messages.map((message, index) =>
         index === 0 ? { ...message, attachments: [image] } : message,
       ),
@@ -847,7 +850,12 @@ describe("ThreadFork carried with its workspace", () => {
     );
     expect(
       provenance === undefined ? null : readThreadForkedActivity(provenance)?.origin,
-    ).toMatchObject({ machineLabel: "Machine A", targetMachineLabel: "Machine B" });
+    ).toMatchObject({
+      machineLabel: "Machine A",
+      targetMachineLabel: "Machine B",
+      // The Tasks stay on A; the divider names them.
+      tasks: [{ taskId: "task-login", title: "Login bugs" }],
+    });
 
     // Nothing runs before the files are here: not a turn, not in B's own checkout.
     const turn = (commandId: string) =>
@@ -923,6 +931,170 @@ describe("ThreadFork carried with its workspace", () => {
     await h.run(turn("arrived-turn"));
     expect(await h.run(h.forks.forkCarriedArrive(arrival))).toEqual(result);
     expect(fake.claims).toHaveLength(1);
+  });
+
+  describe("after a crash during an arrival", () => {
+    /**
+     * A moved thread still waiting for its files, and what a crash right after `git worktree add`
+     * leaves: the worktree on the arrival's branch, at its base, and the arrival record.
+     */
+    async function interruptedArrival(
+      options: { readonly databasePath?: string; readonly forkKey: string } & {
+        readonly commitInStray?: boolean;
+      },
+    ) {
+      const { root, a, b } = await machines();
+      const exported = await exportWorkspace(root, a);
+      const fake = transfers({
+        [BUNDLE_ID]: exported.bundle,
+        [PATCH_ID]: exported.patch,
+        [STAGED_ID]: exported.staged,
+      });
+      const h = await harness(root, {
+        projectTransfers: fake.shape,
+        ...(options.databasePath === undefined ? {} : { databasePath: options.databasePath }),
+      });
+      await seedProject(h, { projectId, workspaceRoot: b });
+      const { forkKey } = options;
+      await h.run(
+        h.forks.forkCarried({
+          forkKey,
+          projectId,
+          destination: { kind: "new-worktree", start: { kind: "arriving" } },
+          history,
+        }),
+      );
+      const branch = threadForkIdentity(forkKey).branch(DEFAULT_WORKTREE_BRANCH_PREFIX);
+      const stray = path.join(root, "worktrees", "stray-arrival");
+      const baseCommit = git(b, "rev-parse", "HEAD");
+      git(b, "worktree", "add", "-b", branch, stray, baseCommit);
+      if (options.commitInStray === true) {
+        await writeFile(path.join(stray, "work.txt"), "someone's work\n");
+        git(stray, "add", "work.txt");
+        git(stray, "commit", "-m", "work in the stray worktree");
+      }
+      const written = await h.run(
+        h.ledger.compareAndSetPhase({
+          forkKey,
+          expectedPhase: "completed",
+          nextPhase: "completed",
+          patch: {
+            arrival: {
+              worktreeId: threadForkIdentity(forkKey).worktreeId,
+              branch,
+              worktreePath: stray,
+              repositoryRoot: b,
+              baseCommit,
+              startedAt: new Date().toISOString(),
+            },
+          },
+          updatedAt: new Date().toISOString(),
+        }),
+      );
+      expect(written._tag).toBe("Some");
+      const arrival = {
+        forkKey,
+        workspace: {
+          commit: exported.commit,
+          branch: "feature",
+          commitsTransferId: BUNDLE_ID,
+          unpushedCommitCount: 1,
+          changesTransferId: PATCH_ID,
+          stagedTransferId: STAGED_ID,
+        },
+        attachments: [],
+      };
+      return { root, a, b, h, branch, stray, arrival, exported };
+    }
+
+    const branchExists = (repo: string, branch: string) =>
+      git(repo, "branch", "--list", branch).length > 0;
+
+    it("removes the stray worktree and branch on the next attempt, then arrives", async () => {
+      const m = await interruptedArrival({ forkKey: "carried-crash-retry-0001" });
+      const result = await m.h.run(m.h.forks.forkCarriedArrive(m.arrival));
+      // The stray went first: the arrival took its branch name and worked.
+      expect(result.branch).toBe(m.branch);
+      expect(result.worktreePath).not.toBe(m.stray);
+      expect(forkWorktrees(m.b)).toEqual([`branch refs/heads/${m.branch}`]);
+      expect(existsSync(m.stray)).toBe(false);
+      expect(git(result.worktreePath, "rev-parse", "HEAD")).toBe(m.exported.commit);
+      expect(await m.h.run(m.h.ledger.listPendingArrivals())).toEqual([]);
+      expect(git(m.b, "for-each-ref", "refs/ryco")).toBe("");
+      // Idempotent: the same move id answers with the same worktree.
+      expect(await m.h.run(m.h.forks.forkCarriedArrive(m.arrival))).toEqual(result);
+    });
+
+    it("keeps a stray worktree that holds commits, and says so", async () => {
+      const m = await interruptedArrival({
+        forkKey: "carried-crash-kept-0001",
+        commitInStray: true,
+      });
+      const refused = await m.h.run(Effect.flip(m.h.forks.forkCarriedArrive(m.arrival)));
+      expect(refused).toMatchObject({ reason: "destination-unavailable" });
+      expect(String(refused.message)).toContain(m.stray);
+      expect(git(m.stray, "log", "-1", "--format=%s")).toBe("work in the stray worktree");
+      expect(branchExists(m.b, m.branch)).toBe(true);
+      // Settled once: the record is gone, the thread still waits for its files.
+      expect(await m.h.run(m.h.ledger.listPendingArrivals())).toEqual([]);
+      const thread = await m.h.detail(threadForkIdentity("carried-crash-kept-0001").forkThreadId);
+      expect(threadFilesArriving(thread?.activities ?? [])).toEqual({
+        machineLabel: "Machine A",
+      });
+    });
+
+    it("cleans up on the next start, leaving the thread waiting for its files", async () => {
+      const forkKey = "carried-crash-restart-0001";
+      const scratch = await realpath(await mkdtemp(path.join(tmpdir(), "ryco-carried-db-")));
+      roots.push(scratch);
+      const databasePath = path.join(scratch, "state.sqlite");
+      const m = await interruptedArrival({ forkKey, databasePath });
+      await m.h.dispose();
+      harnesses.splice(harnesses.indexOf(m.h), 1);
+
+      const second = await harness(m.root, { databasePath });
+      await second.run(second.forks.recover());
+      expect(forkWorktrees(m.b)).toEqual([]);
+      expect(existsSync(m.stray)).toBe(false);
+      expect(branchExists(m.b, m.branch)).toBe(false);
+      expect(await second.run(second.ledger.listPendingArrivals())).toEqual([]);
+      const thread = await second.detail(threadForkIdentity(forkKey).forkThreadId);
+      expect(thread?.worktreePath).toBeNull();
+      expect(threadFilesArriving(thread?.activities ?? [])).toEqual({
+        machineLabel: "Machine A",
+      });
+    });
+
+    it("only forgets the record once the thread moved into its worktree", async () => {
+      const m = await interruptedArrival({ forkKey: "carried-crash-moved-0001" });
+      // The arrival itself finished; only the record's clearing was lost.
+      await m.h.run(m.h.forks.forkCarriedArrive(m.arrival));
+      const arrived = await m.h.detail(threadForkIdentity("carried-crash-moved-0001").forkThreadId);
+      const worktreePath = arrived!.worktreePath!;
+      await m.h.run(
+        m.h.ledger.compareAndSetPhase({
+          forkKey: m.arrival.forkKey,
+          expectedPhase: "completed",
+          nextPhase: "completed",
+          patch: {
+            arrival: {
+              worktreeId: threadForkIdentity(m.arrival.forkKey).worktreeId,
+              branch: arrived!.branch!,
+              worktreePath,
+              repositoryRoot: m.b,
+              baseCommit: m.exported.commit,
+              startedAt: new Date().toISOString(),
+            },
+          },
+          updatedAt: new Date().toISOString(),
+        }),
+      );
+      await m.h.run(m.h.forks.recover());
+      expect(await m.h.run(m.h.ledger.listPendingArrivals())).toEqual([]);
+      expect(forkWorktrees(m.b)).toHaveLength(1);
+      expect(existsSync(worktreePath)).toBe(true);
+      expect(git(worktreePath, "rev-parse", "HEAD")).toBe(m.exported.commit);
+    });
   });
 
   it("is refused as unavailable on a node without project copy transfers", async () => {

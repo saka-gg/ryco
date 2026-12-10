@@ -284,6 +284,8 @@ const checks: Record<CompatibilityRepairKey, (c: SchemaCatalog) => RepairApplied
   // The column only; no backfill.
   "projection-thread-tool-overrides": (c) =>
     columnsUnlessAbsent(c, "projection_threads", ["tool_overrides_json"]),
+  // The column only, on the table 084 creates.
+  "thread-fork-arrival": (c) => columnsUnlessAbsent(c, "thread_forks", ["arrival_json"]),
 };
 
 /** Of `keys`, the repairs whose effect this database already has, read without writing. */

@@ -71,7 +71,7 @@ import {
   inheritedItemId,
   threadFilesArriving,
 } from "@ryco/shared/threadFork";
-import { Effect, Exit, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Schema } from "effect";
 
 import type { GitWorkflowServiceShape } from "../git/GitWorkflowService.ts";
 import type { ProjectionSnapshotQueryShape } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
@@ -88,6 +88,7 @@ import type {
   ThreadForkCheckoutPlan,
   ThreadForkFailure,
   threadForkIdentity,
+  ThreadForkArrivalRecord,
   ThreadForkLedgerRow,
 } from "./forkLedger.ts";
 import type { finalizeForkPublication, forkThreadTitle } from "./forkPlan.ts";
@@ -98,9 +99,12 @@ import {
   removeCarriedAttachments,
 } from "./carriedAttachments.ts";
 import {
+  CARRIED_LFS_MISSING_MESSAGE,
   type CarriedWorkspaceGit,
   carriedWorkspaceClaimId,
   CarriedWorkspaceRefusal,
+  commitUsesLfs,
+  gitLfsAvailable,
   prepareCarriedWorkspace,
 } from "./carriedWorkspace.ts";
 
@@ -865,6 +869,16 @@ const prepareCarriedFork = (deps: CarriedForkDeps, request: CarriedForkRequest) 
           "This project is not on this machine anymore.",
         );
       }
+      // Said before the thread opens here: its files could never arrive without git-lfs. The
+      // arrival checks the carried commit itself again.
+      const git = deps.workspace?.git;
+      if (
+        git !== undefined &&
+        (yield* commitUsesLfs(git, project.workspaceRoot, "HEAD")) &&
+        !(yield* gitLfsAvailable(git, project.workspaceRoot))
+      ) {
+        return yield* deps.forkError("destination-unavailable", CARRIED_LFS_MISSING_MESSAGE);
+      }
       return {
         settings,
         modelSelection,
@@ -1092,7 +1106,11 @@ const pinCarriedWorkspace = (
       Effect.mapError((error) =>
         error instanceof CarriedWorkspaceRefusal
           ? deps.forkError(
-              error.reason === "base-unavailable" ? "base-ref-unavailable" : "preparation-failed",
+              error.reason === "base-unavailable"
+                ? "base-ref-unavailable"
+                : error.reason === "lfs-unavailable"
+                  ? "destination-unavailable"
+                  : "preparation-failed",
               error.message,
               error.reason === "base-unavailable",
             )
@@ -1230,6 +1248,11 @@ const recordCarriedFork = (
       ...(history.source.targetMachineLabel && (request.workspace !== null || request.arriving)
         ? { targetMachineLabel: history.source.targetMachineLabel }
         : {}),
+      // A move's Tasks stay on the source: the divider names them, a client connected there
+      // opens them. A conversation-only fork belongs to no Task here.
+      ...(history.source.tasks !== undefined && (request.workspace !== null || request.arriving)
+        ? { tasks: history.source.tasks }
+        : {}),
     };
     const destination: ThreadForkDestination =
       prepared.kind === "new-worktree"
@@ -1320,14 +1343,33 @@ export interface CarriedArrivalDeps extends CarriedForkDeps {
   readonly readThread: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationThread | undefined, ProjectionRepositoryError>;
+  /** Reserves the planned worktree's folder under this node's rules; creates nothing. */
+  readonly reserveWorktree: (input: {
+    readonly row: ThreadForkLedgerRow;
+    readonly plan: Extract<ThreadForkCheckoutPlan, { readonly kind: "new-worktree" }>;
+  }) => Effect.Effect<string, ThreadForkRunError>;
   /**
-   * Creates the planned worktree like a fork's (its folder reserved under this node's rules, the
-   * carried changes and index restored), removing what it made when that fails.
+   * Creates the planned worktree in the reserved folder like a fork's (the carried changes and
+   * index restored), removing what it made when that fails.
    */
   readonly createWorktree: (input: {
     readonly row: ThreadForkLedgerRow;
     readonly plan: Extract<ThreadForkCheckoutPlan, { readonly kind: "new-worktree" }>;
+    readonly worktreePath: string;
   }) => Effect.Effect<{ readonly worktreePath: string }, ThreadForkRunError>;
+  /** Writes (or, with null, clears) the row's arrival record (`ThreadForkArrivalRecord`). */
+  readonly recordArrival: (
+    forkKey: string,
+    arrival: ThreadForkArrivalRecord | null,
+  ) => Effect.Effect<void, ThreadForkRunError>;
+  /**
+   * Removes the worktree and branch an interrupted arrival recorded, unless the folder holds
+   * commits of its own (`kept`): the folder only while it is a linked worktree still at the
+   * arrival's base commit (or missing), the branch only while it points there.
+   */
+  readonly removeStrayWorktree: (
+    arrival: ThreadForkArrivalRecord,
+  ) => Effect.Effect<"removed" | "kept", ThreadForkRunError>;
   /** Removes a worktree `createWorktree` made; never fails. */
   readonly removeWorktree: (input: {
     readonly plan: Extract<ThreadForkCheckoutPlan, { readonly kind: "new-worktree" }>;
@@ -1367,6 +1409,77 @@ function referencedAttachmentIds(thread: OrchestrationThread): ReadonlySet<strin
   }
   return ids;
 }
+
+/**
+ * An arrival that did not end (the node crashed or restarted while it laid the files): what it
+ * recorded is settled before anything else happens for the key (docs/thread-forks.md#crashes-
+ * during-arrival). While the thread still waits for its files (in Trash or not), the thread never
+ * moved into the recorded worktree, so its folder holds only what the arrival made: the worktree,
+ * its branch and the pin refs go, unless the folder has commits of its own, which stay (and the
+ * arrival is refused, since its branch name is taken). Once the thread moved into it, or when the
+ * thread is gone and that can't be told, nothing is removed. The record is cleared either way.
+ */
+export const settleInterruptedArrival = (
+  row: Pick<ThreadForkLedgerRow, "forkKey" | "forkThreadId" | "arrival">,
+  thread: OrchestrationThread | undefined,
+  deps: CarriedArrivalDeps,
+): Effect.Effect<void, ThreadForkRunError> =>
+  Effect.gen(function* () {
+    const arrival = row.arrival;
+    if (arrival == null) return;
+    const waiting =
+      thread !== undefined &&
+      thread.deletedAt === null &&
+      threadFilesArriving(thread.activities) !== null;
+    if (!waiting) {
+      if (thread?.worktreePath !== arrival.worktreePath) {
+        yield* Effect.logWarning(
+          "moved thread: keeping the worktree of an arrival it can't place",
+          {
+            forkKey: row.forkKey,
+            worktreePath: arrival.worktreePath,
+          },
+        );
+      }
+      return yield* deps.recordArrival(row.forkKey, null);
+    }
+    const removed = yield* deps.removeStrayWorktree(arrival);
+    if (deps.workspace !== undefined) {
+      yield* deps.workspace.deletePins(arrival.repositoryRoot, row.forkThreadId);
+    }
+    yield* deps.recordArrival(row.forkKey, null);
+    if (removed === "kept") {
+      return yield* deps.forkError(
+        "destination-unavailable",
+        `An earlier attempt left a worktree at ${arrival.worktreePath} that now holds commits, so Ryco kept it. Remove it, or move the thread again.`,
+      );
+    }
+  });
+
+/** Startup: settles every arrival an earlier process left (`settleInterruptedArrival`). */
+export const recoverInterruptedArrivals = (
+  rows: ReadonlyArray<Pick<ThreadForkLedgerRow, "forkKey" | "forkThreadId" | "arrival">>,
+  deps: CarriedArrivalDeps,
+  inFlight: Set<string>,
+): Effect.Effect<void> =>
+  Effect.forEach(
+    rows,
+    (row) => {
+      if (inFlight.has(row.forkKey)) return Effect.void;
+      inFlight.add(row.forkKey);
+      return deps.readThread(row.forkThreadId).pipe(
+        Effect.flatMap((thread) => settleInterruptedArrival(row, thread, deps)),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("moved thread: an interrupted arrival is not settled yet", {
+            forkKey: row.forkKey,
+            cause: Cause.pretty(cause),
+          }),
+        ),
+        Effect.ensuring(Effect.sync(() => inFlight.delete(row.forkKey))),
+      );
+    },
+    { discard: true },
+  );
 
 /**
  * `ThreadFork.forkCarriedArrive`: the files of a thread `forkCarried` published with an
@@ -1422,6 +1535,9 @@ export const arriveCarriedFork = (
         );
       }
       const thread = yield* deps.readThread(row.forkThreadId);
+      // A crash or restart interrupted an earlier attempt: settle what it left first, so this
+      // one starts from nothing (or answers with the worktree it moved into).
+      yield* settleInterruptedArrival(row, thread, deps);
       if (thread === undefined || thread.deletedAt !== null || thread.trashedAt != null) {
         return yield* deps.forkError(
           "deleted",
@@ -1484,9 +1600,35 @@ export const arriveCarriedFork = (
           "This project can't hold the thread's files in a worktree.",
         );
       }
-      const { worktreePath } = yield* deps
-        .createWorktree({ row, plan })
+      const reserved = yield* deps
+        .reserveWorktree({ row, plan })
         .pipe(Effect.onError(() => dropPins));
+      // Recorded before Git runs: a crash from here on leaves exactly this to settle.
+      yield* deps
+        .recordArrival(forkKey, {
+          worktreeId: plan.worktreeId,
+          branch: plan.branch,
+          worktreePath: reserved,
+          repositoryRoot: plan.repositoryRoot,
+          baseCommit: plan.baseCommit,
+          startedAt: deps.nowIso() as ThreadForkArrivalRecord["startedAt"],
+        })
+        .pipe(Effect.onError(() => dropPins));
+      const forget = deps.recordArrival(forkKey, null).pipe(Effect.ignoreCause({ log: true }));
+      const { worktreePath } = yield* deps
+        .createWorktree({ row, plan, worktreePath: reserved })
+        .pipe(
+          Effect.onError(() => Effect.andThen(dropPins, forget)),
+          Effect.mapError((error) =>
+            /git-lfs|filter lfs|smudge/i.test(error.message)
+              ? deps.forkError(
+                  "preparation-failed",
+                  `Git LFS couldn't fetch this repository's large files here (${error.message.slice(0, 300)}). Check this machine can download them from origin, then try again.`,
+                  true,
+                )
+              : error,
+          ),
+        );
       yield* deps
         .dispatchArrival({
           type: "thread.carried-files.arrive",
@@ -1499,11 +1641,14 @@ export const arriveCarriedFork = (
         })
         .pipe(
           Effect.onError(() =>
-            Effect.andThen(deps.removeWorktree({ plan, worktreePath }), dropPins),
+            Effect.andThen(deps.removeWorktree({ plan, worktreePath }), dropPins).pipe(
+              Effect.andThen(forget),
+            ),
           ),
         );
       // The worktree holds the files now: the pinned commits are of no further use.
       yield* dropPins;
+      yield* forget;
       return {
         threadId: thread.id,
         worktreeId: plan.worktreeId,

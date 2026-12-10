@@ -290,6 +290,26 @@ export const ThreadForkAttachmentsRecord = Schema.Struct({
 });
 export type ThreadForkAttachmentsRecord = typeof ThreadForkAttachmentsRecord.Type;
 
+/**
+ * The worktree a moved thread's files are being laid into (`threads.forkCarriedArrive`, migration
+ * 108). Written before Git runs and cleared once the thread moved into it, on a row that is
+ * otherwise `completed`: one that is still set names exactly what a crashed or interrupted arrival
+ * may have left behind, so the next attempt for the key, or startup, removes it (the folder only
+ * while it is a linked worktree of the project still at `baseCommit`, the branch only while it
+ * points there) and never anything else.
+ */
+export const ThreadForkArrivalRecord = Schema.Struct({
+  worktreeId: WorktreeId,
+  branch: TrimmedNonEmptyString,
+  worktreePath: TrimmedNonEmptyString,
+  /** Where `git worktree add` ran: the project's workspace root. */
+  repositoryRoot: TrimmedNonEmptyString,
+  /** The new branch's start commit. */
+  baseCommit: GitCommitOid,
+  startedAt: IsoDateTime,
+});
+export type ThreadForkArrivalRecord = typeof ThreadForkArrivalRecord.Type;
+
 /** The `ThreadForkError` a failed row answers with. */
 export const ThreadForkFailure = Schema.Struct({
   reason: ThreadForkErrorReason,
@@ -317,6 +337,8 @@ export const ThreadForkLedgerRow = Schema.Struct({
    * display-only. Null for a fork of a thread on this node.
    */
   origin: Schema.NullOr(ThreadForkOrigin),
+  /** An arrival in progress, or one a crash interrupted (migration 108). Absent or null: none. */
+  arrival: Schema.optional(Schema.NullOr(ThreadForkArrivalRecord)),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -345,6 +367,7 @@ export const ThreadForkLedgerPatch = Schema.Struct({
   attachments: Schema.optional(Schema.NullOr(ThreadForkAttachmentsRecord)),
   result: Schema.optional(Schema.NullOr(ThreadForkResult)),
   error: Schema.optional(Schema.NullOr(ThreadForkFailure)),
+  arrival: Schema.optional(Schema.NullOr(ThreadForkArrivalRecord)),
 });
 export type ThreadForkLedgerPatch = typeof ThreadForkLedgerPatch.Type;
 

@@ -137,6 +137,7 @@ function ledgerRow(key: string): ThreadForkLedgerRow {
     result: null,
     error: null,
     origin: null,
+    arrival: null,
     createdAt,
     updatedAt: createdAt,
   };

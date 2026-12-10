@@ -87,6 +87,14 @@ export interface ThreadForkRepositoryShape {
     ReadonlyArray<UnfinishedThreadFork>,
     ThreadForkRepositoryError
   >;
+  /**
+   * Rows whose arrival record is still set (`ThreadForkArrivalRecord`): arrivals in progress, or
+   * ones a crash interrupted. Small: an arrival clears it once it ends either way.
+   */
+  readonly listPendingArrivals: () => Effect.Effect<
+    ReadonlyArray<ThreadForkLedgerState>,
+    ThreadForkRepositoryError
+  >;
   /** `failed` rows a client may still retry, last changed before `updatedBefore`, oldest first. */
   readonly listRetryableFailed: (
     input: ListRetryableFailedThreadForksInput,
