@@ -43,17 +43,19 @@ import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { errorMessage } from "~/lib/errorMessage";
+import { settingsAppearanceMessages } from "@ryco/client-runtime/i18n/messages/settingsAppearance";
+import { useTranslation } from "../../i18n";
 
 type Mode = "form" | "json";
 
 type TokenCategory = {
-  title: string;
+  id: "surfaces" | "brand" | "neutrals" | "status" | "borders" | "scrollbars";
   tokens: ReadonlyArray<ThemeTokenName>;
 };
 
 const TOKEN_CATEGORIES: ReadonlyArray<TokenCategory> = [
   {
-    title: "Surfaces",
+    id: "surfaces",
     tokens: [
       "background",
       "app-chrome-background",
@@ -65,11 +67,11 @@ const TOKEN_CATEGORIES: ReadonlyArray<TokenCategory> = [
     ],
   },
   {
-    title: "Brand & focus",
+    id: "brand",
     tokens: ["primary", "primary-foreground", "ring"],
   },
   {
-    title: "Neutrals",
+    id: "neutrals",
     tokens: [
       "secondary",
       "secondary-foreground",
@@ -80,7 +82,7 @@ const TOKEN_CATEGORIES: ReadonlyArray<TokenCategory> = [
     ],
   },
   {
-    title: "Status",
+    id: "status",
     tokens: [
       "destructive",
       "destructive-foreground",
@@ -93,11 +95,11 @@ const TOKEN_CATEGORIES: ReadonlyArray<TokenCategory> = [
     ],
   },
   {
-    title: "Borders & inputs",
+    id: "borders",
     tokens: ["border", "input"],
   },
   {
-    title: "Scrollbars",
+    id: "scrollbars",
     tokens: [
       "scrollbar-thumb",
       "scrollbar-thumb-hover",
@@ -192,6 +194,7 @@ export function ThemeEditor({
   resolvedVariant,
   slot = "both",
 }: ThemeEditorProps) {
+  const t = useTranslation(settingsAppearanceMessages);
   const [mode, setMode] = useState<Mode>("form");
   const [variant, setVariant] = useState<ThemeVariant>(resolvedVariant);
   const [jsonText, setJsonText] = useState(() => JSON.stringify(draft, null, 2));
@@ -228,11 +231,11 @@ export function ThemeEditor({
     try {
       parsed = JSON.parse(value);
     } catch (error) {
-      setJsonError(errorMessage(error, "Invalid JSON"));
+      setJsonError(errorMessage(error, t("editor.invalidJson")));
       return;
     }
     if (!isValidTheme(parsed)) {
-      setJsonError("Invalid theme schema. Need string id/name and string-only light/dark tokens.");
+      setJsonError(t("editor.invalidSchema"));
       return;
     }
     setJsonError(null);
@@ -269,21 +272,21 @@ export function ThemeEditor({
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-muted/40 px-4 py-2.5 sm:px-5">
-        <span className="text-xs text-muted-foreground">Editing</span>
+        <span className="text-xs text-muted-foreground">{t("editor.editing")}</span>
         <span className="truncate text-[13px] font-medium text-foreground" title={draft.name}>
-          {draft.name || "Untitled"}
+          {draft.name || t("editor.untitled")}
         </span>
         {dirty ? (
           <Badge size="sm" variant="warning">
-            Unsaved
+            {t("editor.unsaved")}
           </Badge>
         ) : null}
         <div className="ms-auto flex items-center gap-2">
           <Button size="xs" variant="ghost" onClick={handleCancel}>
-            Cancel
+            {t("editor.cancel")}
           </Button>
           <Button size="xs" onClick={onSave} disabled={saveDisabled}>
-            Save
+            {t("editor.save")}
           </Button>
         </div>
       </div>
@@ -299,11 +302,11 @@ export function ThemeEditor({
               if (next === "form" || next === "json") setMode(next);
             }}
           >
-            <Toggle value="form" aria-label="Form editor" className="px-3 sm:px-3">
-              Form
+            <Toggle value="form" aria-label={t("editor.formLabel")} className="px-3 sm:px-3">
+              {t("editor.form")}
             </Toggle>
-            <Toggle value="json" aria-label="JSON editor" className="px-3 sm:px-3">
-              JSON
+            <Toggle value="json" aria-label={t("editor.jsonLabel")} className="px-3 sm:px-3">
+              {t("editor.json")}
             </Toggle>
           </ToggleGroup>
           <ToggleGroup
@@ -315,18 +318,18 @@ export function ThemeEditor({
               if (next === "light" || next === "dark") setVariant(next);
             }}
           >
-            <Toggle value="light" aria-label="Light variant" className="px-3 sm:px-3">
-              Light
+            <Toggle value="light" aria-label={t("editor.lightLabel")} className="px-3 sm:px-3">
+              {t("editor.light")}
             </Toggle>
-            <Toggle value="dark" aria-label="Dark variant" className="px-3 sm:px-3">
-              Dark
+            <Toggle value="dark" aria-label={t("editor.darkLabel")} className="px-3 sm:px-3">
+              {t("editor.dark")}
             </Toggle>
           </ToggleGroup>
         </div>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <label className="space-y-1.5">
-            <span className="text-xs font-medium text-foreground">Name</span>
+            <span className="text-xs font-medium text-foreground">{t("editor.name")}</span>
             <Input
               value={draft.name}
               nativeInput
@@ -335,12 +338,12 @@ export function ThemeEditor({
             />
           </label>
           <label className="space-y-1.5">
-            <span className="text-xs font-medium text-foreground">Description</span>
+            <span className="text-xs font-medium text-foreground">{t("editor.description")}</span>
             <Input
               value={draft.description ?? ""}
               nativeInput
               onChange={(event) => handleDescriptionChange(event.currentTarget.value)}
-              placeholder="Optional, shown under the picker."
+              placeholder={t("editor.descriptionPlaceholder")}
             />
           </label>
         </div>
@@ -348,9 +351,9 @@ export function ThemeEditor({
         {mode === "form" ? (
           <div className="mt-5 space-y-5">
             {TOKEN_CATEGORIES.map((category) => (
-              <div key={category.title} className="space-y-2">
+              <div key={category.id} className="space-y-2">
                 <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                  {category.title}
+                  {t(`editor.category.${category.id}`)}
                 </h4>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {category.tokens.map((token) => {
@@ -374,8 +377,7 @@ export function ThemeEditor({
             ))}
             {unknownTokenEntries.length > 0 ? (
               <p className="text-xs text-warning-foreground">
-                {unknownTokenEntries.length} token{unknownTokenEntries.length === 1 ? "" : "s"} not
-                in the allow-list will be ignored on save.
+                {t("editor.unknownTokens", { count: unknownTokenEntries.length })}
               </p>
             ) : null}
           </div>
@@ -393,9 +395,7 @@ export function ThemeEditor({
             {jsonError ? (
               <p className="text-xs text-destructive-foreground">{jsonError}</p>
             ) : (
-              <p className="text-xs text-muted-foreground/80">
-                Edit the JSON directly. Save is disabled while the schema is invalid.
-              </p>
+              <p className="text-xs text-muted-foreground/80">{t("editor.jsonHint")}</p>
             )}
           </div>
         )}
@@ -404,14 +404,15 @@ export function ThemeEditor({
       <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
+            <AlertDialogTitle>{t("editor.discard.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              You have unsaved edits to {source.name}. Discarding will revert any token changes you
-              made.
+              {t("editor.discard.description", { theme: source.name })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Keep editing</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("editor.discard.keep")}
+            </AlertDialogClose>
             <Button
               variant="destructive"
               onClick={() => {
@@ -419,7 +420,7 @@ export function ThemeEditor({
                 onCancel();
               }}
             >
-              Discard changes
+              {t("editor.discard.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -493,11 +494,12 @@ type RowProps = {
 };
 
 function ResetButton({ token, onChange }: { token: string; onChange: (next: string) => void }) {
+  const t = useTranslation(settingsAppearanceMessages);
   return (
     <Button
       size="icon-xs"
       variant="ghost"
-      aria-label={`Reset --${token}`}
+      aria-label={t("editor.token.reset", { token })}
       onClick={() => onChange("")}
       className="text-muted-foreground"
     >
@@ -521,6 +523,7 @@ function TokenLabel({ token, overridden }: { token: string; overridden: boolean 
 }
 
 function ColorRow({ token, value, inherited, overridden, onChange }: RowProps) {
+  const t = useTranslation(settingsAppearanceMessages);
   const resolvedRaw = value || inherited;
   const swatchSource = materializeTokenValue(resolvedRaw);
   const invalid = value.length > 0 && !isValidColorValue(value);
@@ -530,7 +533,7 @@ function ColorRow({ token, value, inherited, overridden, onChange }: RowProps) {
       <ColorPicker
         value={deriveHex(swatchSource)}
         onChange={(hex) => onChange(hex)}
-        ariaLabel={`Pick a color for --${token}`}
+        ariaLabel={t("editor.token.pickColor", { token })}
       >
         <span
           className="pointer-events-none absolute inset-0"
@@ -548,7 +551,7 @@ function ColorRow({ token, value, inherited, overridden, onChange }: RowProps) {
           unstyled
           size="sm"
           className="border-0 bg-transparent p-0 shadow-none focus-within:shadow-none"
-          placeholder={inherited || "inherit default"}
+          placeholder={inherited || t("editor.token.inheritDefault")}
           aria-invalid={invalid || undefined}
           onChange={(event) => onChange(event.currentTarget.value)}
         />
@@ -559,6 +562,7 @@ function ColorRow({ token, value, inherited, overridden, onChange }: RowProps) {
 }
 
 function OpacityRow({ token, value, inherited, overridden, onChange }: RowProps) {
+  const t = useTranslation(settingsAppearanceMessages);
   const resolved = value || inherited;
   const numeric = Number(resolved);
   const sliderValue = Number.isFinite(numeric) ? Math.min(1, Math.max(0, numeric)) : 0;
@@ -575,7 +579,7 @@ function OpacityRow({ token, value, inherited, overridden, onChange }: RowProps)
           step={0.005}
           value={sliderValue}
           onChange={(event) => onChange(event.currentTarget.value)}
-          aria-label={`--${token} value`}
+          aria-label={t("editor.token.value", { token })}
           className="settings-range h-7.5 flex-1 cursor-pointer"
         />
         <div className="w-20 shrink-0">
@@ -599,6 +603,7 @@ function OpacityRow({ token, value, inherited, overridden, onChange }: RowProps)
 }
 
 function LengthRow({ token, value, inherited, overridden, onChange }: RowProps) {
+  const t = useTranslation(settingsAppearanceMessages);
   const parsedValue = parseLength(value);
   const parsedInherited = parseLength(inherited);
   const inheritedSupported = parsedInherited ? isSupportedUnit(parsedInherited.unit) : false;
@@ -620,7 +625,7 @@ function LengthRow({ token, value, inherited, overridden, onChange }: RowProps) 
             value={value}
             nativeInput
             size="sm"
-            placeholder={inherited || "e.g. 1rem"}
+            placeholder={inherited || t("editor.token.lengthExample")}
             aria-invalid={invalid || undefined}
             onChange={(event) => onChange(event.currentTarget.value)}
           />
@@ -674,7 +679,7 @@ function LengthRow({ token, value, inherited, overridden, onChange }: RowProps) 
           />
         </div>
         <SettingsSelect<SupportedLengthUnit>
-          ariaLabel={`--${token} unit`}
+          ariaLabel={t("editor.token.unit", { token })}
           size="sm"
           width="sm"
           className="w-20 min-w-0 sm:w-20"
@@ -701,6 +706,7 @@ function FontFamilyRow({ token, value, inherited, overridden, onChange }: RowPro
             value={value}
             nativeInput
             size="sm"
+            // oxlint-disable-next-line ryco/no-untranslated-text -- a CSS value
             placeholder={inherited || "system-ui, sans-serif"}
             style={{ fontFamily: resolved || undefined }}
             aria-invalid={invalid || undefined}

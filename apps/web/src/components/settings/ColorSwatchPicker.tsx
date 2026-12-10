@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import { ColorPicker } from "../ui/color-picker";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { settingsAppearanceMessages } from "@ryco/client-runtime/i18n/messages/settingsAppearance";
+import { useTranslation } from "../../i18n";
 
 const SWATCH_CLASS =
   "relative flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none ring-offset-2 ring-offset-card transition-[transform,box-shadow] duration-(--app-motion-duration-chip) ease-(--app-motion-ease) hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
@@ -38,6 +40,7 @@ export function ColorSwatchPicker({
   disabled?: boolean | undefined;
   commitDelayMs?: number;
 }) {
+  const t = useTranslation(settingsAppearanceMessages);
   const [draft, setDraft] = useState(value);
   const timer = useRef<number | null>(null);
   // The latest custom colour that has not been reported yet.
@@ -119,7 +122,7 @@ export function ColorSwatchPicker({
             type="button"
             role="radio"
             aria-checked={selected}
-            aria-label={`Use ${swatch}`}
+            aria-label={t("swatch.use", { color: swatch })}
             disabled={disabled}
             onClick={() => commitNow(swatch)}
             className={cn(
@@ -140,7 +143,7 @@ export function ColorSwatchPicker({
         value={draft ?? swatches[0] ?? "#888888"}
         onChange={commitSoon}
         align="end"
-        ariaLabel={`${ariaLabel}: custom`}
+        ariaLabel={t("swatch.custom", { setting: ariaLabel })}
         triggerClassName={cn(
           SWATCH_CLASS,
           "overflow-visible rounded-full border-0",
