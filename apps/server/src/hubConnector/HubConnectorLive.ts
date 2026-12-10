@@ -2,7 +2,7 @@ import { dirname, join } from "node:path";
 
 import { Config, Context, DateTime, Effect, Exit, Layer, Option, Scope, Stream } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { WsNodeRpcGroup } from "@ryco/contracts/project-copy-rpc";
+import { WsNodeRpcGroup } from "@ryco/contracts/node-rpc";
 import { installE2eeNodeNativePrimitives } from "@ryco/shared/relayE2eeNodeCrypto";
 
 import { AgentControlExternalTopologyService } from "../agentControl/Services/AgentControlExternalTopology.ts";

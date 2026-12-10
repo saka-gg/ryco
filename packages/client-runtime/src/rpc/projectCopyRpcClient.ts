@@ -1,4 +1,4 @@
-import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control";
+import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constants";
 import type { ProjectImportSnapshot } from "@ryco/contracts/project-copy";
 import { WsProjectCopyRpcGroup } from "@ryco/contracts/project-copy-rpc";
 import { PROJECT_COPY_WS_METHODS } from "@ryco/contracts/project-copy-methods";

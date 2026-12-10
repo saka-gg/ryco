@@ -7,7 +7,7 @@ import {
   startNodeDirectoryPublisher,
   subscribeNodeDirectoryProjects,
 } from "@ryco/client-runtime/state/nodes";
-import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control";
+import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constants";
 import type { EnvironmentId } from "@ryco/contracts";
 import type { NodePathHints } from "@ryco/contracts/project-copy";
 

@@ -9,6 +9,8 @@ import { isUnknownUnionMember, UnknownUnionMember } from "@ryco/contracts/base-s
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { fakeSocketPlatform, type FakeWebSocket } from "../../test/fakeWebSocket.ts";
+import { WsAgentControlRpcGroup } from "@ryco/contracts/agent-control-rpc";
+import * as RpcClient from "effect/rpc/RpcClient";
 import { makeProjectCopyRpcProtocolClient } from "./projectCopyRpcClient.ts";
 import { type RpcRequestAdmission, type WsProtocolLifecycleHandlers } from "./protocol.ts";
 import { resetRequestLatencyStateForTests } from "./requestLatencyState.ts";
@@ -43,12 +45,15 @@ function connect(
   return transport;
 }
 
+// The Agent Control group rides the connection's socket through its own client.
+const makeAgentControlClient = RpcClient.make(WsAgentControlRpcGroup);
+
 function subscribeProposals(
   transport: WsTransport,
   onError: () => void,
   retryDelay = 5,
 ): () => void {
-  return transport.subscribe(
+  return transport.withClient(makeAgentControlClient).subscribe(
     (client) => client[AGENT_CONTROL_WS_METHODS.subscribeProposals]({}),
     () => undefined,
     { onError, retryDelay, tag: AGENT_CONTROL_WS_METHODS.subscribeProposals },
@@ -851,7 +856,7 @@ describe("WsTransport subscriptions while the socket is down", () => {
     });
     transports.push(transport);
     let attempts = 0;
-    transport.subscribe(
+    transport.withClient(makeAgentControlClient).subscribe(
       (client) => {
         attempts += 1;
         return client[AGENT_CONTROL_WS_METHODS.subscribeProposals]({});

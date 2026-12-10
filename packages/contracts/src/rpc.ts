@@ -118,13 +118,6 @@ import {
   GitReadComparisonInput,
   GitReadComparisonResult,
 } from "./git.ts";
-import {
-  AutomationCentreInput,
-  AutomationCentreCommand,
-  AutomationCentreSnapshot,
-  AutomationHookInput,
-  AutomationHookView,
-} from "./automationCentre.ts";
 import { ModelSelection } from "./orchestration.ts";
 import {
   ProviderProjectCommandsInput,
@@ -149,31 +142,6 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { OpenError, OpenInEditorInput } from "./editor.ts";
-import {
-  AGENT_CONTROL_WS_METHODS,
-  AgentControlAcceptProposalInput,
-  AgentControlDecideProposalInput,
-  AgentControlGetProposalInput,
-  AgentControlGetProposalResultView,
-  AgentControlListProposalsInput,
-  AgentControlProposalQueueView,
-  AgentControlProposalReceiptView,
-  AgentControlProposalStreamEventView,
-  AgentControlSubscribeProposalsInput,
-  AgentControlRpcError,
-  AgentControlExternalIntegrationCreateInput,
-  AgentControlExternalIntegrationDeleteResult,
-  AgentControlExternalIntegrationIdInput,
-  AgentControlExternalIntegrationListResult,
-  AgentControlExternalIntegrationMutationResult,
-  AgentControlExternalIntegrationUpdateInput,
-  AgentControlExternalPairingResult,
-  AgentControlExternalRpcError,
-  AgentControlMcpInstallationConnectInput,
-  AgentControlMcpInstallationIdInput,
-  AgentControlMcpInstallationListResult,
-  AgentControlMcpInstallationMutationResult,
-} from "./agentControl.ts";
 import {
   AuthAccessStreamEvent,
   AuthIssueLinkedDirectAccessInput,
@@ -2840,148 +2808,6 @@ export const WsDeviceRpcGroup = RpcGroup.make(
   WsSubscribeDeviceEventsRpc,
 );
 
-export const WsAutomationCentreRpc = Rpc.make(AGENT_CONTROL_WS_METHODS.automationCentre, {
-  payload: AutomationCentreInput,
-  success: AutomationCentreSnapshot,
-  error: Schema.Union([AgentControlRpcError, AuthRpcError]),
-});
-export const WsAutomationCommandRpc = Rpc.make(AGENT_CONTROL_WS_METHODS.automationCommand, {
-  payload: AutomationCentreCommand,
-  success: AutomationCentreSnapshot,
-  error: Schema.Union([AgentControlRpcError, AuthRpcError]),
-});
-export const WsAutomationHookRpc = Rpc.make(AGENT_CONTROL_WS_METHODS.automationHook, {
-  payload: AutomationHookInput,
-  success: AutomationHookView,
-  error: Schema.Union([AgentControlRpcError, AuthRpcError]),
-});
-
-// The proposal reads, the stream and the decisions answer with the tolerant
-// views, so a plan kind this build does not know arrives as `unsupported`.
-export const WsAgentControlListProposalsRpc = Rpc.make(AGENT_CONTROL_WS_METHODS.listProposals, {
-  payload: AgentControlListProposalsInput,
-  success: AgentControlProposalQueueView,
-  error: Schema.Union([AgentControlRpcError, AuthRpcError]),
-});
-
-export const WsAgentControlGetProposalRpc = Rpc.make(AGENT_CONTROL_WS_METHODS.getProposal, {
-  payload: AgentControlGetProposalInput,
-  success: AgentControlGetProposalResultView,
-  error: Schema.Union([AgentControlRpcError, AuthRpcError]),
-});
-
-export const WsAgentControlAcceptProposalRpc = Rpc.make(AGENT_CONTROL_WS_METHODS.acceptProposal, {
-  payload: AgentControlAcceptProposalInput,
-  success: AgentControlProposalReceiptView,
-  error: Schema.Union([AgentControlRpcError, AuthRpcError]),
-});
-
-export const WsAgentControlRejectProposalRpc = Rpc.make(AGENT_CONTROL_WS_METHODS.rejectProposal, {
-  payload: AgentControlDecideProposalInput,
-  success: AgentControlProposalReceiptView,
-  error: Schema.Union([AgentControlRpcError, AuthRpcError]),
-});
-
-export const WsAgentControlSubscribeProposalsRpc = Rpc.make(
-  AGENT_CONTROL_WS_METHODS.subscribeProposals,
-  {
-    payload: AgentControlSubscribeProposalsInput,
-    success: AgentControlProposalStreamEventView,
-    error: Schema.Union([AgentControlRpcError, AuthRpcError]),
-    stream: true,
-  },
-);
-
-export const WsAgentControlListIntegrationsRpc = Rpc.make(
-  AGENT_CONTROL_WS_METHODS.listIntegrations,
-  {
-    payload: Schema.Struct({}),
-    success: AgentControlExternalIntegrationListResult,
-    error: Schema.Union([AgentControlExternalRpcError, AuthRpcError]),
-  },
-);
-
-export const WsAgentControlCreateIntegrationRpc = Rpc.make(
-  AGENT_CONTROL_WS_METHODS.createIntegration,
-  {
-    payload: AgentControlExternalIntegrationCreateInput,
-    success: AgentControlExternalPairingResult,
-    error: Schema.Union([AgentControlExternalRpcError, AuthRpcError]),
-  },
-);
-
-export const WsAgentControlUpdateIntegrationRpc = Rpc.make(
-  AGENT_CONTROL_WS_METHODS.updateIntegration,
-  {
-    payload: AgentControlExternalIntegrationUpdateInput,
-    success: AgentControlExternalIntegrationMutationResult,
-    error: Schema.Union([AgentControlExternalRpcError, AuthRpcError]),
-  },
-);
-
-export const WsAgentControlResumeIntegrationPairingRpc = Rpc.make(
-  AGENT_CONTROL_WS_METHODS.resumeIntegrationPairing,
-  {
-    payload: AgentControlExternalIntegrationIdInput,
-    success: AgentControlExternalPairingResult,
-    error: Schema.Union([AgentControlExternalRpcError, AuthRpcError]),
-  },
-);
-
-export const WsAgentControlRevokeIntegrationRpc = Rpc.make(
-  AGENT_CONTROL_WS_METHODS.revokeIntegration,
-  {
-    payload: AgentControlExternalIntegrationIdInput,
-    success: AgentControlExternalIntegrationMutationResult,
-    error: Schema.Union([AgentControlExternalRpcError, AuthRpcError]),
-  },
-);
-
-export const WsAgentControlDeleteIntegrationRpc = Rpc.make(
-  AGENT_CONTROL_WS_METHODS.deleteIntegration,
-  {
-    payload: AgentControlExternalIntegrationIdInput,
-    success: AgentControlExternalIntegrationDeleteResult,
-    error: Schema.Union([AgentControlExternalRpcError, AuthRpcError]),
-  },
-);
-
-export const WsAgentControlListMcpInstallationsRpc = Rpc.make(
-  AGENT_CONTROL_WS_METHODS.listMcpInstallations,
-  {
-    payload: Schema.Struct({}),
-    success: AgentControlMcpInstallationListResult,
-    error: Schema.Union([AgentControlExternalRpcError, AuthRpcError]),
-  },
-);
-
-export const WsAgentControlConnectMcpInstallationRpc = Rpc.make(
-  AGENT_CONTROL_WS_METHODS.connectMcpInstallation,
-  {
-    payload: AgentControlMcpInstallationConnectInput,
-    success: AgentControlMcpInstallationMutationResult,
-    error: Schema.Union([AgentControlExternalRpcError, AuthRpcError]),
-  },
-);
-
-export const WsAgentControlRepairMcpInstallationRpc = Rpc.make(
-  AGENT_CONTROL_WS_METHODS.repairMcpInstallation,
-  {
-    payload: AgentControlMcpInstallationIdInput,
-    success: AgentControlMcpInstallationMutationResult,
-    error: Schema.Union([AgentControlExternalRpcError, AuthRpcError]),
-  },
-);
-
-export const WsAgentControlDisconnectMcpInstallationRpc = Rpc.make(
-  AGENT_CONTROL_WS_METHODS.disconnectMcpInstallation,
-  {
-    payload: AgentControlMcpInstallationIdInput,
-    success: AgentControlMcpInstallationMutationResult,
-    error: Schema.Union([AgentControlExternalRpcError, AuthRpcError]),
-  },
-);
-
 /** Keep declaration emit bounded as shared settings and RPC schemas grow. */
 export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsSessionImportSourcesRpc
@@ -3210,24 +3036,6 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsNodeBrowserCommandRpc
   | typeof WsNodeBrowserInputRpc
   | typeof WsNodeBrowserSubscribeRpc
-  | typeof WsAutomationCentreRpc
-  | typeof WsAutomationCommandRpc
-  | typeof WsAutomationHookRpc
-  | typeof WsAgentControlListProposalsRpc
-  | typeof WsAgentControlGetProposalRpc
-  | typeof WsAgentControlAcceptProposalRpc
-  | typeof WsAgentControlRejectProposalRpc
-  | typeof WsAgentControlSubscribeProposalsRpc
-  | typeof WsAgentControlListIntegrationsRpc
-  | typeof WsAgentControlCreateIntegrationRpc
-  | typeof WsAgentControlUpdateIntegrationRpc
-  | typeof WsAgentControlResumeIntegrationPairingRpc
-  | typeof WsAgentControlRevokeIntegrationRpc
-  | typeof WsAgentControlDeleteIntegrationRpc
-  | typeof WsAgentControlListMcpInstallationsRpc
-  | typeof WsAgentControlConnectMcpInstallationRpc
-  | typeof WsAgentControlRepairMcpInstallationRpc
-  | typeof WsAgentControlDisconnectMcpInstallationRpc
   | typeof WsOrchestrationDispatchCommandRpc
   | typeof WsOrchestrationGetWorkflowScriptRpc
   | typeof WsOrchestrationGetTaskOutputRpc
@@ -3476,24 +3284,6 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsNodeBrowserCommandRpc,
   WsNodeBrowserInputRpc,
   WsNodeBrowserSubscribeRpc,
-  WsAutomationCentreRpc,
-  WsAutomationCommandRpc,
-  WsAutomationHookRpc,
-  WsAgentControlListProposalsRpc,
-  WsAgentControlGetProposalRpc,
-  WsAgentControlAcceptProposalRpc,
-  WsAgentControlRejectProposalRpc,
-  WsAgentControlSubscribeProposalsRpc,
-  WsAgentControlListIntegrationsRpc,
-  WsAgentControlCreateIntegrationRpc,
-  WsAgentControlUpdateIntegrationRpc,
-  WsAgentControlResumeIntegrationPairingRpc,
-  WsAgentControlRevokeIntegrationRpc,
-  WsAgentControlDeleteIntegrationRpc,
-  WsAgentControlListMcpInstallationsRpc,
-  WsAgentControlConnectMcpInstallationRpc,
-  WsAgentControlRepairMcpInstallationRpc,
-  WsAgentControlDisconnectMcpInstallationRpc,
   WsOrchestrationDispatchCommandRpc,
   WsOrchestrationGetWorkflowScriptRpc,
   WsOrchestrationGetTaskOutputRpc,

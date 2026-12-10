@@ -1,4 +1,5 @@
-import { AGENT_CONTROL_WS_METHODS, type EnvironmentId, WS_METHODS } from "@ryco/contracts";
+import { type EnvironmentId, WS_METHODS } from "@ryco/contracts";
+import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constants";
 import { sidebarMessages } from "@ryco/client-runtime/i18n/messages/sidebar";
 import { Link, useLocation } from "@tanstack/react-router";
 import {

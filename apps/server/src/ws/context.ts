@@ -58,7 +58,7 @@ import {
   WORKTREE_SETUP_CANCELLED_MESSAGE,
   WorktreeId,
 } from "@ryco/contracts";
-import { WsApplicationRpcGroup } from "@ryco/contracts/project-copy-rpc";
+import { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
 import { RpcGroup } from "effect/rpc";
 import { issueLinkedDirectAccess } from "../auth/linkedDirectAccess.ts";
 

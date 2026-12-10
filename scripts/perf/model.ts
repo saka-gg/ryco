@@ -426,6 +426,23 @@ const PROJECT_COPY_RPC_SOURCES: readonly ForbiddenBundleSource[] = [
 ];
 
 /**
+ * The RPC domains the first screen never calls (`domainRpcGroups.ts`): their RPC
+ * definitions and the schemas only they use. The RPC client builds each group's
+ * client on its socket with the domain's first call; boot and the shell keep only
+ * their method names and constants (`agentControlConstants.ts`).
+ */
+const DOMAIN_RPC_SOURCES: readonly ForbiddenBundleSource[] = [
+  {
+    pattern: /^packages\/contracts\/src\/(?:agentControl|automationCentre|agentControlRpc)\.ts$/u,
+    reason: "Agent Control and automation RPCs and schemas (their first call loads them)",
+  },
+  {
+    pattern: /^packages\/contracts\/src\/nodeRpc\.ts$/u,
+    reason: "the whole node RPC API (servers and tests only)",
+  },
+];
+
+/**
  * The project-nodes dialogs' store loads with the app shell. The command palette's store
  * (boot) opens the add-project dialog through `addProjectDialogEntry.ts`, which the store
  * hands its opener as it loads.
@@ -617,6 +634,7 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
         ...QUOTE_CITATION_SOURCES,
         ...DESKTOP_ACCOUNT_PROMPT_SOURCES,
         ...PROJECT_COPY_RPC_SOURCES,
+        ...DOMAIN_RPC_SOURCES,
         ...PROJECT_NODES_DIALOG_STORE_SOURCES,
         ...THREE_SOURCES,
         ...TOAST_UI_SOURCES,
@@ -652,6 +670,7 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
         ...PULL_REQUESTS_POPOVER_SOURCES,
         ...RELAY_WIRE_SCHEMA_SOURCES,
         ...PAIRING_SOURCES,
+        ...DOMAIN_RPC_SOURCES,
         ...THREE_SOURCES,
       ],
     },

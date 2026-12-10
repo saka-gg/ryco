@@ -17,7 +17,7 @@ import type {
   TerminalRef,
   TerminalWireEvent,
 } from "@ryco/contracts";
-import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control";
+import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constants";
 import { isUnknownUnionMember } from "@ryco/contracts/base-schemas";
 import {
   CONTEXT_HANDOFF_WS_METHODS,
@@ -39,7 +39,9 @@ import { applyGitStatusStreamEvent } from "@ryco/shared/git";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import { type WsRpcProtocolClient } from "./protocol.ts";
+import type { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
+import { AGENT_CONTROL_RPC_GROUP } from "./domainRpcGroups.ts";
+import { lazyRpcGroupView, type RpcGroupClient } from "./lazyRpcGroup.ts";
 import { readClientVisibility, subscribeClientVisibility } from "./clientVisibility.ts";
 import { createTerminalOutputScope } from "./terminalOutputScope.ts";
 import { type SubscriptionFailureKind, WsTransport } from "./wsTransport.ts";
@@ -63,8 +65,14 @@ import {
   restoreSnapshotSections,
 } from "./configSectionCache.ts";
 
-type RpcTag = keyof WsRpcProtocolClient & string;
-type RpcMethod<TTag extends RpcTag> = WsRpcProtocolClient[TTag];
+/**
+ * Every method the node serves, whichever group carries it: the core group's
+ * calls go through the connection's own client, a domain group's through the
+ * client its first call builds (`domainRpcGroups.ts`).
+ */
+type NodeRpcClient = RpcGroupClient<typeof WsApplicationRpcGroup>;
+type RpcTag = keyof NodeRpcClient & string;
+type RpcMethod<TTag extends RpcTag> = NodeRpcClient[TTag];
 type RpcInput<TTag extends RpcTag> = Parameters<RpcMethod<TTag>>[0];
 
 interface StreamSubscriptionOptions {
@@ -988,6 +996,7 @@ export function createWsRpcClient(
   },
 ): WsRpcClient {
   const projectCopy = lazyProjectCopyRpc(transport);
+  const agentControlRpc = lazyRpcGroupView(transport, AGENT_CONTROL_RPC_GROUP);
   const terminalOutput = createTerminalOutputScope({
     environmentId: () => transport.environmentId(),
     detach: (ref) => transport.request((client) => client[WS_METHODS.terminalDetachOutput](ref)),
@@ -1772,11 +1781,15 @@ export function createWsRpcClient(
     },
     automationCentre: {
       snapshot: (input) =>
-        transport.request((client) => client[AGENT_CONTROL_WS_METHODS.automationCentre](input)),
+        agentControlRpc.request((client) =>
+          client[AGENT_CONTROL_WS_METHODS.automationCentre](input),
+        ),
       command: (input) =>
-        transport.request((client) => client[AGENT_CONTROL_WS_METHODS.automationCommand](input)),
+        agentControlRpc.request((client) =>
+          client[AGENT_CONTROL_WS_METHODS.automationCommand](input),
+        ),
       hook: (input) =>
-        transport.request((client) => client[AGENT_CONTROL_WS_METHODS.automationHook](input)),
+        agentControlRpc.request((client) => client[AGENT_CONTROL_WS_METHODS.automationHook](input)),
     },
     notes: {
       list: (input) => transport.request((client) => client[WS_METHODS.notesList](input)),
@@ -1794,19 +1807,19 @@ export function createWsRpcClient(
     // a plan kind it does not know as `unsupported`, so the node sends every kind.
     agentControl: {
       listProposals: (input) =>
-        transport.request((client) =>
+        agentControlRpc.request((client) =>
           client[AGENT_CONTROL_WS_METHODS.listProposals]({ ...input, planView: "tolerant" }),
         ),
       getProposal: (input) =>
-        transport.request((client) =>
+        agentControlRpc.request((client) =>
           client[AGENT_CONTROL_WS_METHODS.getProposal]({ ...input, planView: "tolerant" }),
         ),
       acceptProposal: (input) =>
-        transport.request((client) => client[AGENT_CONTROL_WS_METHODS.acceptProposal](input)),
+        agentControlRpc.request((client) => client[AGENT_CONTROL_WS_METHODS.acceptProposal](input)),
       rejectProposal: (input) =>
-        transport.request((client) => client[AGENT_CONTROL_WS_METHODS.rejectProposal](input)),
+        agentControlRpc.request((client) => client[AGENT_CONTROL_WS_METHODS.rejectProposal](input)),
       subscribeProposals: (listener, options) =>
-        transport.subscribe(
+        agentControlRpc.subscribe(
           (client) => client[AGENT_CONTROL_WS_METHODS.subscribeProposals]({ planView: "tolerant" }),
           listener,
           { ...options, tag: AGENT_CONTROL_WS_METHODS.subscribeProposals },
@@ -1814,31 +1827,41 @@ export function createWsRpcClient(
       publishNodeDirectory: projectCopy.publishNodeDirectory,
       reportClientExecution: projectCopy.reportClientExecution,
       listIntegrations: () =>
-        transport.request((client) => client[AGENT_CONTROL_WS_METHODS.listIntegrations]({})),
+        agentControlRpc.request((client) => client[AGENT_CONTROL_WS_METHODS.listIntegrations]({})),
       createIntegration: (input) =>
-        transport.request((client) => client[AGENT_CONTROL_WS_METHODS.createIntegration](input)),
+        agentControlRpc.request((client) =>
+          client[AGENT_CONTROL_WS_METHODS.createIntegration](input),
+        ),
       updateIntegration: (input) =>
-        transport.request((client) => client[AGENT_CONTROL_WS_METHODS.updateIntegration](input)),
+        agentControlRpc.request((client) =>
+          client[AGENT_CONTROL_WS_METHODS.updateIntegration](input),
+        ),
       resumeIntegrationPairing: (input) =>
-        transport.request((client) =>
+        agentControlRpc.request((client) =>
           client[AGENT_CONTROL_WS_METHODS.resumeIntegrationPairing](input),
         ),
       revokeIntegration: (input) =>
-        transport.request((client) => client[AGENT_CONTROL_WS_METHODS.revokeIntegration](input)),
+        agentControlRpc.request((client) =>
+          client[AGENT_CONTROL_WS_METHODS.revokeIntegration](input),
+        ),
       deleteIntegration: (input) =>
-        transport.request((client) => client[AGENT_CONTROL_WS_METHODS.deleteIntegration](input)),
+        agentControlRpc.request((client) =>
+          client[AGENT_CONTROL_WS_METHODS.deleteIntegration](input),
+        ),
       listMcpInstallations: () =>
-        transport.request((client) => client[AGENT_CONTROL_WS_METHODS.listMcpInstallations]({})),
+        agentControlRpc.request((client) =>
+          client[AGENT_CONTROL_WS_METHODS.listMcpInstallations]({}),
+        ),
       connectMcpInstallation: (input) =>
-        transport.request((client) =>
+        agentControlRpc.request((client) =>
           client[AGENT_CONTROL_WS_METHODS.connectMcpInstallation](input),
         ),
       repairMcpInstallation: (input) =>
-        transport.request((client) =>
+        agentControlRpc.request((client) =>
           client[AGENT_CONTROL_WS_METHODS.repairMcpInstallation](input),
         ),
       disconnectMcpInstallation: (input) =>
-        transport.request((client) =>
+        agentControlRpc.request((client) =>
           client[AGENT_CONTROL_WS_METHODS.disconnectMcpInstallation](input),
         ),
     },

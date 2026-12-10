@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
 import { WsDeviceRpcGroup } from "@ryco/contracts";
-import { WsNodeRpcGroup } from "@ryco/contracts/project-copy-rpc";
+import { WsNodeRpcGroup } from "@ryco/contracts/node-rpc";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 

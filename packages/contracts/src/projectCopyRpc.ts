@@ -9,9 +9,9 @@
  * publish (`agentControlProjectCopy.ts`).
  *
  * They are a group of their own so the app's boot never loads their schemas:
- * the server merges `WsProjectCopyRpcGroup` into what it serves (`WsNodeRpcGroup`)
- * the way it merges the device group, and a client builds this group's RPC
- * client on the socket it already has the first time a copy calls one.
+ * the server serves them with the rest (`WsNodeRpcGroup`, `nodeRpc.ts`), and a
+ * client builds this group's RPC client on the socket it already has the first
+ * time a copy calls one.
  *
  * Exported as `@ryco/contracts/project-copy-rpc`, not from the package root.
  *
@@ -21,7 +21,8 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 
-import { AGENT_CONTROL_WS_METHODS, AgentControlRpcError } from "./agentControl.ts";
+import { AgentControlRpcError } from "./agentControl.ts";
+import { AGENT_CONTROL_WS_METHODS } from "./agentControlConstants.ts";
 import {
   AgentControlPublishNodeDirectoryInput,
   AgentControlPublishNodeDirectoryResult,
@@ -29,7 +30,6 @@ import {
   AgentControlReportClientExecutionResult,
 } from "./agentControlProjectCopy.ts";
 import { AuthRpcError } from "./auth.ts";
-import { WsGuestShareRpcGroup } from "./guestShare.ts";
 import {
   FilesystemSearchDirectoriesInput,
   FilesystemSearchDirectoriesResult,
@@ -63,7 +63,7 @@ import {
   ProjectTransferProgress,
 } from "./projectCopy.ts";
 import { PROJECT_COPY_WS_METHODS } from "./projectCopyMethods.ts";
-import { EmptyRpcResult, WsHostedRpcGroup, WsRpcGroup } from "./rpc.ts";
+import { EmptyRpcResult } from "./rpc.ts";
 
 const ProjectCopyRpcError = Schema.Union([ProjectCopyError, AuthRpcError]);
 
@@ -215,23 +215,3 @@ export const WsProjectCopyRpcGroup = RpcGroup.make(
   WsAgentControlReportClientExecutionRpc,
   WsAgentControlPublishNodeDirectoryRpc,
 );
-
-/**
- * The application group with the copy RPCs: what a node's application handlers
- * serve. The explicit annotations keep the merged unions within the compiler's
- * serializable type limit.
- */
-export const WsApplicationRpcGroup: RpcGroup.RpcGroup<
-  RpcGroup.Rpcs<typeof WsRpcGroup> | RpcGroup.Rpcs<typeof WsProjectCopyRpcGroup>
-> = WsRpcGroup.merge(WsProjectCopyRpcGroup);
-
-/**
- * Everything a current node serves on its main socket and its relay channels:
- * the hosted group (application and device RPCs), the copy RPCs and the owner's
- * guest-sharing RPCs (`@ryco/contracts/guest-share`).
- */
-export const WsNodeRpcGroup: RpcGroup.RpcGroup<
-  | RpcGroup.Rpcs<typeof WsHostedRpcGroup>
-  | RpcGroup.Rpcs<typeof WsProjectCopyRpcGroup>
-  | RpcGroup.Rpcs<typeof WsGuestShareRpcGroup>
-> = WsHostedRpcGroup.merge(WsProjectCopyRpcGroup, WsGuestShareRpcGroup);

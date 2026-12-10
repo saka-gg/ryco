@@ -51,7 +51,7 @@ import {
   ProjectTransferId,
   type ProjectExportInspection,
 } from "@ryco/contracts/project-copy";
-import { WsNodeRpcGroup } from "@ryco/contracts/project-copy-rpc";
+import { WsNodeRpcGroup } from "@ryco/contracts/node-rpc";
 import {
   RELAY_INITIAL_LIMITS,
   RELAY_MAX_RPC_MESSAGE_BYTES,

@@ -1,5 +1,5 @@
 import type { RelayEffectiveRole } from "@ryco/contracts";
-import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control";
+import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constants";
 import { DEVICE_WS_METHODS } from "@ryco/contracts/device";
 import { GUEST_SHARE_WS_METHODS } from "@ryco/contracts/guest-share-methods";
 import { NODE_BROWSER_WS_METHODS } from "@ryco/contracts/node-browser";

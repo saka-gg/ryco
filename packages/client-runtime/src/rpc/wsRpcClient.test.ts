@@ -4,7 +4,7 @@ import type {
   VcsStatusStreamEvent,
 } from "@ryco/contracts";
 import { PROJECT_COPY_WS_METHODS, WS_METHODS } from "@ryco/contracts";
-import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control";
+import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constants";
 import { GitManagerError } from "@ryco/contracts/git";
 import { Effect, Stream } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -411,7 +411,7 @@ it("loads the copy RPC client only when a copy call is made, and stops a subscri
   expect(view.subscribe).not.toHaveBeenCalled();
 });
 
-it("asks for the tolerant plan view on every proposal read", async () => {
+it("sends Agent Control calls through their own group's client, with the tolerant plan view", async () => {
   const listProposals = vi.fn(() => Effect.succeed({ revision: 0, active: [], recent: [] }));
   const getProposal = vi.fn(() => Effect.succeed({ proposal: null }));
   const subscribeProposals = vi.fn(() => Effect.void);
@@ -420,11 +420,13 @@ it("asks for the tolerant plan view on every proposal read", async () => {
     [AGENT_CONTROL_WS_METHODS.getProposal]: getProposal,
     [AGENT_CONTROL_WS_METHODS.subscribeProposals]: subscribeProposals,
   };
-  const transport = {
+  const groupView = {
     request: (invoke: (client: unknown) => Effect.Effect<unknown>) =>
       Effect.runPromise(invoke(methods)),
     subscribe: vi.fn((_invoke: (client: unknown) => unknown) => () => undefined),
   };
+  const withClient = vi.fn(() => groupView);
+  const transport = { request: vi.fn(), subscribe: vi.fn(), withClient };
   const client = createWsRpcClient(transport as unknown as WsTransport);
   const proposalId = "proposal-1" as Parameters<
     typeof client.agentControl.getProposal
@@ -433,11 +435,15 @@ it("asks for the tolerant plan view on every proposal read", async () => {
   await client.agentControl.listProposals({ recentLimit: 5 });
   await client.agentControl.getProposal({ proposalId });
   client.agentControl.subscribeProposals(() => undefined);
-  transport.subscribe.mock.calls[0]?.[0](methods);
+  await vi.waitFor(() => expect(groupView.subscribe).toHaveBeenCalledTimes(1));
+  groupView.subscribe.mock.calls[0]?.[0](methods);
 
   expect(listProposals).toHaveBeenCalledWith({ recentLimit: 5, planView: "tolerant" });
   expect(getProposal).toHaveBeenCalledWith({ proposalId, planView: "tolerant" });
   expect(subscribeProposals).toHaveBeenCalledWith({ planView: "tolerant" });
+  // None of them goes through the connection's own (core group) client.
+  expect(transport.request).not.toHaveBeenCalled();
+  expect(transport.subscribe).not.toHaveBeenCalled();
 });
 
 describe("git stacked actions", () => {

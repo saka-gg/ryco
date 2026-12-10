@@ -45,6 +45,8 @@ export * from "./orchestration.ts";
 export * from "./threadMove.ts";
 export * from "./threadTags.ts";
 export * from "./agentControl.ts";
+export * from "./agentControlConstants.ts";
+export * from "./agentControlRpc.ts";
 export * from "./agentControlMcp.ts";
 export * from "./editor.ts";
 export * from "./project.ts";

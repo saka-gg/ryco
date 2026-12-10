@@ -34,10 +34,8 @@ import type {
   ProjectId,
   ServerConfig,
 } from "@ryco/contracts";
-import {
-  AGENT_CONTROL_TERMINAL_PROPOSAL_STATUSES,
-  AgentControlClientExecutorId,
-} from "@ryco/contracts/agent-control";
+import { AgentControlClientExecutorId } from "@ryco/contracts/agent-control";
+import { AGENT_CONTROL_TERMINAL_PROPOSAL_STATUSES } from "@ryco/contracts/agent-control-constants";
 import { ExecutionEnvironmentPlatformOs } from "@ryco/contracts/environment";
 import type { ProjectCopyJobRecord } from "./jobRecord.ts";
 import type { ProjectCopyRunPlan } from "./plan.ts";
