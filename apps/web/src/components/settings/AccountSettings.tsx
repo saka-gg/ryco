@@ -1080,6 +1080,7 @@ function TwoFactorSection({
   readonly enrolled: boolean | null;
   readonly run: RunAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
   const [code, setCode] = useState("");
   const [confirmRevokeOpen, setConfirmRevokeOpen] = useState(false);
   const enrolling = actionStatus === "enrolling-totp";
@@ -1108,23 +1109,30 @@ function TwoFactorSection({
 
   return (
     <SettingsSection
-      title="Two-factor authentication"
+      id="account-two-factor"
+      title={t("twoFactor.title")}
       icon={<ShieldCheckIcon aria-hidden className="size-3.5" />}
     >
       <SettingsRow
-        title="Authenticator app"
-        description="A six-digit code from an authenticator app, asked for when you sign in with your password and before password sessions change credentials. Passkey sign-ins never need one."
-        status={enrolled === null ? "Checking current state…" : enrolled ? "On" : "Off"}
+        title={t("twoFactor.rowTitle")}
+        description={t("twoFactor.rowDescription")}
+        status={
+          enrolled === null
+            ? t("security.checking")
+            : enrolled
+              ? t("twoFactor.on")
+              : t("twoFactor.off")
+        }
         control={
           enrolled === null ? null : enrolled ? (
             <Button
               size="xs"
               variant="destructive-outline"
-              aria-label="Turn off two-factor authentication"
+              aria-label={t("twoFactor.turnOffLabel")}
               disabled={busy}
               onClick={() => setConfirmRevokeOpen(true)}
             >
-              <ActionLabel busy={revoking}>Turn off</ActionLabel>
+              <ActionLabel busy={revoking}>{t("twoFactor.turnOff")}</ActionLabel>
             </Button>
           ) : (
             <Button
@@ -1133,7 +1141,7 @@ function TwoFactorSection({
               disabled={busy}
               onClick={() => void hostedHubController.beginTotpEnrollment()}
             >
-              <ActionLabel busy={enrolling}>Set up</ActionLabel>
+              <ActionLabel busy={enrolling}>{t("twoFactor.setUp")}</ActionLabel>
             </Button>
           )
         }
@@ -1148,11 +1156,8 @@ function TwoFactorSection({
         <DialogPopup className="max-w-md">
           <form className={DIALOG_FORM_CLASS_NAME} onSubmit={(event) => void submitConfirm(event)}>
             <DialogHeader>
-              <DialogTitle>Set up two-factor authentication</DialogTitle>
-              <DialogDescription>
-                Scan this with your authenticator app, then enter the code it shows. This is the
-                only time the key is displayed.
-              </DialogDescription>
+              <DialogTitle>{t("twoFactor.setupDialog.title")}</DialogTitle>
+              <DialogDescription>{t("twoFactor.setupDialog.description")}</DialogDescription>
             </DialogHeader>
             <DialogPanel className="space-y-4">
               {enrollment ? (
@@ -1163,15 +1168,15 @@ function TwoFactorSection({
                       size={168}
                       level="M"
                       marginSize={1}
-                      title="Two-factor setup code"
+                      title={t("twoFactor.setupDialog.qrTitle")}
                     />
                   </div>
                   <div className="space-y-1">
                     <p className="text-xs text-muted-foreground">
-                      Can&apos;t scan? Enter this key manually:
+                      {t("twoFactor.setupDialog.manual")}
                     </p>
                     <p
-                      aria-label="Two-factor setup key"
+                      aria-label={t("twoFactor.setupDialog.keyLabel")}
                       className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm break-all"
                     >
                       {enrollment.secretBase32}
@@ -1180,7 +1185,7 @@ function TwoFactorSection({
                 </>
               ) : null}
               <div className="space-y-2">
-                <Label htmlFor="account-totp-confirm">Code from your app</Label>
+                <Label htmlFor="account-totp-confirm">{t("twoFactor.setupDialog.codeLabel")}</Label>
                 <Input
                   id="account-totp-confirm"
                   value={code}
@@ -1195,10 +1200,10 @@ function TwoFactorSection({
             </DialogPanel>
             <DialogFooter>
               <Button variant="outline" onClick={dismissEnrollment}>
-                Cancel
+                {t("dialog.cancel")}
               </Button>
               <Button type="submit" disabled={busy || !isSubmittableTotpCode(code)}>
-                <ActionLabel busy={confirming}>Turn on</ActionLabel>
+                <ActionLabel busy={confirming}>{t("twoFactor.setupDialog.turnOn")}</ActionLabel>
               </Button>
             </DialogFooter>
           </form>
@@ -1214,16 +1219,17 @@ function TwoFactorSection({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove two-factor authentication?</AlertDialogTitle>
+            <AlertDialogTitle>{t("twoFactor.removeDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              Password, recovery-code, and emailed-link sign-ins will no longer need a code from
-              your authenticator app. You can set it up again at any time.
+              {t("twoFactor.removeDialog.description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Keep it on</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("twoFactor.removeDialog.keep")}
+            </AlertDialogClose>
             <Button variant="destructive" disabled={busy} onClick={() => void confirmRevoke()}>
-              Remove two-factor
+              {t("twoFactor.removeDialog.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -1255,6 +1261,7 @@ function PasswordSection({
   readonly run: RunAccountAction;
   readonly cancel: CancelAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -1262,7 +1269,7 @@ function PasswordSection({
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const setting = actionStatus === "setting-password";
   const removing = actionStatus === "removing-password";
-  const issue = passwordIssue(password, confirmation);
+  const issue = passwordIssue(password, confirmation, t);
 
   const clear = useCallback(() => {
     setPassword("");
@@ -1306,34 +1313,38 @@ function PasswordSection({
   };
 
   return (
-    <SettingsSection title="Password" icon={<LockKeyholeIcon aria-hidden className="size-3.5" />}>
+    <SettingsSection
+      id="account-password"
+      title={t("password.title")}
+      icon={<LockKeyholeIcon aria-hidden className="size-3.5" />}
+    >
       <SettingsRow
-        title="Password"
-        description="Sign in with your username and password where a passkey is not available. With a password, turn on two-factor authentication below."
+        title={t("password.title")}
+        description={t("password.rowDescription")}
         status={
           security === null
-            ? "Checking current state…"
+            ? t("security.checking")
             : security.passwordConfigured
-              ? "Set"
-              : "Not set"
+              ? t("password.set")
+              : t("password.notSet")
         }
         control={
           security === null ? null : (
             <div className="flex flex-wrap gap-2">
               <Button size="xs" variant="outline" disabled={busy} onClick={() => setOpen(true)}>
                 <ActionLabel busy={setting}>
-                  {security.passwordConfigured ? "Change" : "Set password"}
+                  {security.passwordConfigured ? t("password.change") : t("password.setAction")}
                 </ActionLabel>
               </Button>
               {security.passwordConfigured ? (
                 <Button
                   size="xs"
                   variant="destructive-outline"
-                  aria-label="Remove the password"
+                  aria-label={t("password.removeLabel")}
                   disabled={busy}
                   onClick={() => setConfirmRemoveOpen(true)}
                 >
-                  <ActionLabel busy={removing}>Remove</ActionLabel>
+                  <ActionLabel busy={removing}>{t("password.remove")}</ActionLabel>
                 </Button>
               ) : null}
             </div>
@@ -1358,15 +1369,15 @@ function PasswordSection({
           <form className={DIALOG_FORM_CLASS_NAME} onSubmit={(event) => void submit(event)}>
             <DialogHeader>
               <DialogTitle>
-                {security?.passwordConfigured ? "Change your password" : "Set a password"}
+                {security?.passwordConfigured
+                  ? t("password.dialog.changeTitle")
+                  : t("password.dialog.setTitle")}
               </DialogTitle>
-              <DialogDescription>
-                Use at least 12 characters. Passwords that appeared in a known breach are refused.
-              </DialogDescription>
+              <DialogDescription>{t("password.dialog.description")}</DialogDescription>
             </DialogHeader>
             <DialogPanel className="space-y-3">
               <div className="space-y-2">
-                <Label htmlFor="account-password">New password</Label>
+                <Label htmlFor="account-password">{t("password.dialog.newLabel")}</Label>
                 <Input
                   id="account-password"
                   type="password"
@@ -1379,7 +1390,9 @@ function PasswordSection({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="account-password-confirm">Confirm password</Label>
+                <Label htmlFor="account-password-confirm">
+                  {t("password.dialog.confirmLabel")}
+                </Label>
                 <Input
                   id="account-password-confirm"
                   type="password"
@@ -1399,10 +1412,10 @@ function PasswordSection({
             </DialogPanel>
             <DialogFooter>
               <Button variant="outline" onClick={abandon}>
-                Cancel
+                {t("dialog.cancel")}
               </Button>
               <Button type="submit" disabled={busy}>
-                <ActionLabel busy={setting}>Save password</ActionLabel>
+                <ActionLabel busy={setting}>{t("password.dialog.save")}</ActionLabel>
               </Button>
             </DialogFooter>
           </form>
@@ -1418,16 +1431,17 @@ function PasswordSection({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove the password?</AlertDialogTitle>
+            <AlertDialogTitle>{t("password.removeDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              You will no longer be able to sign in with a password. Make sure you still have a
-              passkey, or recovery codes you have saved.
+              {t("password.removeDialog.description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Keep it</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("password.removeDialog.keep")}
+            </AlertDialogClose>
             <Button variant="destructive" disabled={busy} onClick={() => void confirmRemove()}>
-              Remove password
+              {t("password.removeDialog.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
