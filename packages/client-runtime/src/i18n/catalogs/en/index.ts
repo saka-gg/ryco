@@ -20,6 +20,7 @@ import { settingsNotificationsMessages } from "./settingsNotifications.ts";
 import { settingsPluginsMessages } from "./settingsPlugins.ts";
 import { settingsProjectsMessages } from "./settingsProjects.ts";
 import { settingsProvidersMessages } from "./settingsProviders.ts";
+import { settingsSearchMessages } from "./settingsSearch.ts";
 import { settingsSecurityMessages } from "./settingsSecurity.ts";
 import { settingsSharingMessages } from "./settingsSharing.ts";
 import { settingsSourceControlMessages } from "./settingsSourceControl.ts";
@@ -45,6 +46,7 @@ export const SOURCE_NAMESPACES = [
   settingsPluginsMessages,
   settingsProjectsMessages,
   settingsProvidersMessages,
+  settingsSearchMessages,
   settingsSecurityMessages,
   settingsSharingMessages,
   settingsSourceControlMessages,

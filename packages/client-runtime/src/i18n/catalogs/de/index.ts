@@ -20,6 +20,7 @@ import settingsNotifications from "./settingsNotifications.ts";
 import settingsPlugins from "./settingsPlugins.ts";
 import settingsProjects from "./settingsProjects.ts";
 import settingsProviders from "./settingsProviders.ts";
+import settingsSearch from "./settingsSearch.ts";
 import settingsSecurity from "./settingsSecurity.ts";
 import settingsSharing from "./settingsSharing.ts";
 import settingsSourceControl from "./settingsSourceControl.ts";
@@ -45,6 +46,7 @@ const messages: LocaleMessages = {
   settingsPlugins,
   settingsProjects,
   settingsProviders,
+  settingsSearch,
   settingsSecurity,
   settingsSharing,
   settingsSourceControl,

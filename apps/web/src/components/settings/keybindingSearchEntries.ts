@@ -7,16 +7,27 @@ import {
 } from "@ryco/contracts";
 import { APP_DEFAULT_KEYBINDINGS } from "@ryco/client-runtime/state/settings";
 
-import { getCommandMeta, keybindingRowId } from "../../lib/keybindingCategories";
-import type { SettingsSearchEntry } from "./settingsSearchIndex";
+import { sourceTranslator, type Translator } from "@ryco/client-runtime/i18n";
+import { settingsKeyboardMessages } from "@ryco/client-runtime/i18n/messages/settingsKeyboard";
+
+import {
+  getCommandMeta,
+  KEYBINDING_CATEGORIES,
+  keybindingRowId,
+} from "../../lib/keybindingCategories";
+import { bilingualMatchText, type SettingsSearchEntry } from "./settingsSearchIndex";
+
+type KeyboardTranslator = Translator<typeof settingsKeyboardMessages.source>;
+
+const ENGLISH = sourceTranslator(settingsKeyboardMessages);
 
 // Each numbered set is one result, at the row of its first command.
 const NUMBERED_COMMAND_SETS: ReadonlyArray<{
   readonly commands: ReadonlyArray<StaticKeybindingCommand>;
-  readonly title: string;
+  readonly title: "command.jumpToThreads" | "command.pickModels";
 }> = [
-  { commands: THREAD_JUMP_KEYBINDING_COMMANDS, title: "Jump to thread 1–9" },
-  { commands: MODEL_PICKER_JUMP_KEYBINDING_COMMANDS, title: "Pick model 1–9" },
+  { commands: THREAD_JUMP_KEYBINDING_COMMANDS, title: "command.jumpToThreads" },
+  { commands: MODEL_PICKER_JUMP_KEYBINDING_COMMANDS, title: "command.pickModels" },
 ];
 
 // Default keys are saved as "mod+…"; people search for the key they press.
@@ -28,18 +39,31 @@ function keySearchTerms(key: string): ReadonlyArray<string> {
 
 function keybindingSearchEntry(
   commands: ReadonlyArray<StaticKeybindingCommand>,
-  title: string,
+  titleOf: (t: KeyboardTranslator) => string,
+  t: KeyboardTranslator,
 ): SettingsSearchEntry {
   const command = commands[0]!;
   const keys = APP_DEFAULT_KEYBINDINGS.filter((rule) =>
     (commands as ReadonlyArray<KeybindingCommand>).includes(rule.command),
   ).flatMap((rule) => keySearchTerms(rule.key));
+  const category = getCommandMeta(command).category.id as keyof typeof KEYBINDING_CATEGORIES;
+  const describe = (translate: KeyboardTranslator) =>
+    translate("command.shortcutOf", { category: translate(`category.${category}`) });
+  const title = titleOf(t);
+  const description = describe(t);
+  const keywords = [...new Set([...commands, ...keys])].join(" ");
   return {
     section: "keybindings",
     storage: "app",
     title,
-    description: `${getCommandMeta(command).category.label} shortcut`,
-    keywords: [...new Set([...commands, ...keys])].join(" "),
+    description,
+    keywords,
+    matchText: bilingualMatchText(
+      [title, description, keywords],
+      t === ENGLISH
+        ? [title, description, keywords]
+        : [titleOf(ENGLISH), describe(ENGLISH), keywords],
+    ),
     targetId: keybindingRowId(command),
   };
 }
@@ -48,11 +72,19 @@ function keybindingSearchEntry(
  * One search result per built-in command, by its title, its id or its default key. Kept out of
  * `SETTINGS_SEARCH_INDEX`, so only the settings search lists them, after the settings themselves.
  */
-export const KEYBINDING_SEARCH_ENTRIES: ReadonlyArray<SettingsSearchEntry> =
-  STATIC_KEYBINDING_COMMANDS.flatMap((command) => {
+export function buildKeybindingSearchEntries(
+  t: KeyboardTranslator,
+): ReadonlyArray<SettingsSearchEntry> {
+  return STATIC_KEYBINDING_COMMANDS.flatMap((command) => {
     const numbered = NUMBERED_COMMAND_SETS.find((set) => set.commands.includes(command));
-    if (!numbered) return [keybindingSearchEntry([command], getCommandMeta(command).title)];
+    if (!numbered)
+      return [keybindingSearchEntry([command], (translate) => translate(`command.${command}`), t)];
     return numbered.commands[0] === command
-      ? [keybindingSearchEntry(numbered.commands, numbered.title)]
+      ? [keybindingSearchEntry(numbered.commands, (translate) => translate(numbered.title), t)]
       : [];
   });
+}
+
+/** In English, the source language. */
+export const KEYBINDING_SEARCH_ENTRIES: ReadonlyArray<SettingsSearchEntry> =
+  buildKeybindingSearchEntries(ENGLISH);

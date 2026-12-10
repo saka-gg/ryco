@@ -753,6 +753,10 @@
       "types": "./src/i18n/catalogs/en/settingsProviders.ts",
       "import": "./src/i18n/catalogs/en/settingsProviders.ts"
     },
+    "./i18n/messages/settingsSearch": {
+      "types": "./src/i18n/catalogs/en/settingsSearch.ts",
+      "import": "./src/i18n/catalogs/en/settingsSearch.ts"
+    },
     "./i18n/messages/settingsSecurity": {
       "types": "./src/i18n/catalogs/en/settingsSecurity.ts",
       "import": "./src/i18n/catalogs/en/settingsSecurity.ts"
