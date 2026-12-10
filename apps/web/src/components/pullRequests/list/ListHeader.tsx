@@ -1,3 +1,4 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import { WS_METHODS } from "@ryco/contracts";
 import { resolveChangeRequestPresentation } from "@ryco/shared/sourceControl";
 import {
@@ -21,6 +22,7 @@ import {
   togglePullRequestLabelFilter,
 } from "@ryco/client-runtime/state/pull-request-review";
 
+import { useTranslation } from "~/i18n";
 import { isElectron } from "../../../env";
 import { useHostedRpcCapability } from "../../../hostedHub/capabilities";
 import { cn } from "../../../lib/utils";
@@ -51,6 +53,7 @@ import {
 import { ProjectFavicon } from "../../ProjectFavicon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { CreatePullRequestDialog } from "../create/CreatePullRequestDialog";
+import { changeRequestNoun } from "../create/createPullRequest.logic";
 import type { CreatePullRequestTarget } from "../create/createPullRequestDialogStore";
 import { PULL_REQUESTS_BAR_CLASS, usePullRequestsLeadingInsetClass } from "../PullRequestBar";
 import { KeyHint } from "../primitives";
@@ -125,6 +128,7 @@ export function ListHeader(props: {
  * Hidden where the host can't open change requests or the session can't.
  */
 function NewPullRequestButton() {
+  const t = useTranslation(pullRequestsMessages);
   const { repository, model, nav, crossRepository } = usePullRequestsPage();
   const allowed = useHostedRpcCapability(
     WS_METHODS.sourceControlCreateChangeRequest,
@@ -144,7 +148,9 @@ function NewPullRequestButton() {
   );
   // All repositories has no one repository to open a pull request in.
   if (!target || !allowed || !model.capabilities.create.supported || crossRepository) return null;
-  const label = `New ${resolveChangeRequestPresentation(model.provider).longName}`;
+  const label = t("list.newChangeRequest", {
+    kind: changeRequestNoun(resolveChangeRequestPresentation(model.provider), t).singular,
+  });
   const show = (number: number) => {
     setOpen(false);
     nav.selectPullRequest(number, { push: true });
@@ -192,6 +198,7 @@ function SearchField(props: {
   readonly onSubmit: () => void;
   readonly onFocusRows: () => void;
 }) {
+  const t = useTranslation(pullRequestsMessages);
   const { search } = props;
   const busy = search.server.isLoading;
   return (
@@ -215,8 +222,8 @@ function SearchField(props: {
           value={search.text}
           spellCheck={false}
           autoComplete="off"
-          aria-label="Search pull requests"
-          placeholder="Search or paste a link"
+          aria-label={t("list.search")}
+          placeholder={t("list.searchPlaceholder")}
           className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/70"
           onChange={(event) => search.setText(event.target.value)}
           onPaste={(event) => {
@@ -254,7 +261,7 @@ function SearchField(props: {
         {search.text.length > 0 ? (
           <button
             type="button"
-            aria-label="Clear search"
+            aria-label={t("list.clearSearch")}
             className="inline-flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground/80 outline-hidden hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => {
               search.clear();
@@ -275,10 +282,11 @@ function SearchField(props: {
 
 /** The switcher's first item: the pull requests that need you across every repository. */
 const ALL_REPOSITORIES_KEY = "\u0000all";
-const ALL_REPOSITORIES_LABEL = "All repositories";
 
 /** The repository (or All repositories), as the search field's leading segment. */
 function RepositorySwitcher() {
+  const t = useTranslation(pullRequestsMessages);
+  const allRepositoriesLabel = t("list.allRepositories");
   const { repository, repositories, nav, crossRepository } = usePullRequestsPage();
   const allRepositories = crossRepository != null;
   const [open, setOpen] = useState(false);
@@ -303,7 +311,7 @@ function RepositorySwitcher() {
         ? items
         : items.filter((key) => {
             if (key === ALL_REPOSITORIES_KEY) {
-              return ALL_REPOSITORIES_LABEL.toLowerCase().includes(needle);
+              return allRepositoriesLabel.toLowerCase().includes(needle);
             }
             const option = byKey.get(key);
             return (
@@ -313,7 +321,7 @@ function RepositorySwitcher() {
                 (option.environmentLabel?.toLowerCase().includes(needle) ?? false))
             );
           }),
-    [byKey, items, needle],
+    [allRepositoriesLabel, byKey, items, needle],
   );
   const choose = (key: string) => {
     setOpen(false);
@@ -327,7 +335,9 @@ function RepositorySwitcher() {
       nav.selectRepository(option);
     }
   };
-  const triggerName = allRepositories ? ALL_REPOSITORIES_LABEL : (repository?.name ?? "Repository");
+  const triggerName = allRepositories
+    ? allRepositoriesLabel
+    : (repository?.name ?? t("list.repository"));
   return (
     <Combobox
       items={items}
@@ -342,7 +352,13 @@ function RepositorySwitcher() {
     >
       <ComboboxTrigger
         ref={triggerRef}
-        aria-label={`Repository: ${allRepositories ? ALL_REPOSITORIES_LABEL : (repository?.name ?? "none")}`}
+        aria-label={
+          allRepositories || repository
+            ? t("list.repositoryTrigger", {
+                repository: allRepositories ? allRepositoriesLabel : (repository?.name ?? ""),
+              })
+            : t("list.repositoryTriggerNone")
+        }
         render={<button type="button" />}
         className="ml-1 inline-flex h-6 max-w-[42%] shrink-0 items-center gap-1.5 rounded-md pr-1 pl-1.5 text-xs font-medium text-foreground/80 outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
       >
@@ -360,14 +376,14 @@ function RepositorySwitcher() {
           <ComboboxInput
             className="rounded-md [&_input]:font-sans"
             inputClassName="ring-0"
-            placeholder="Find a repository"
+            placeholder={t("list.findRepository")}
             showTrigger={false}
             size="sm"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
-        <ComboboxEmpty>No repositories match.</ComboboxEmpty>
+        <ComboboxEmpty>{t("list.noRepositories")}</ComboboxEmpty>
         <ComboboxList className="max-h-72">
           {filtered.map((key, index) => {
             if (key === ALL_REPOSITORIES_KEY) {
@@ -378,9 +394,9 @@ function RepositorySwitcher() {
                       <LayersIcon aria-hidden className="size-3.5" />
                     </span>
                     <span className="flex min-w-0 flex-col py-0.5">
-                      <span className="truncate text-sm">{ALL_REPOSITORIES_LABEL}</span>
+                      <span className="truncate text-sm">{allRepositoriesLabel}</span>
                       <span className="truncate text-[11px] text-muted-foreground">
-                        Pull requests that need you
+                        {t("list.allRepositoriesHint")}
                       </span>
                     </span>
                   </span>
@@ -434,6 +450,7 @@ function RepositoryLogo(props: {
 
 /** State, "only", labels, and sort; a dot on the button while any is off its default. */
 function FilterMenu() {
+  const t = useTranslation(pullRequestsMessages);
   const { nav, model, crossRepository } = usePullRequestsPage();
   const search = nav.search;
   const state = resolvePullRequestsStateFilter(search);
@@ -457,11 +474,7 @@ function FilterMenu() {
           render={
             <MenuTrigger
               render={
-                <button
-                  type="button"
-                  aria-label="Filter pull requests"
-                  className={ICON_BUTTON_CLASS}
-                >
+                <button type="button" aria-label={t("filter.button")} className={ICON_BUTTON_CLASS}>
                   <ListFilterIcon aria-hidden className="size-3.5" />
                   <span
                     aria-hidden
@@ -474,12 +487,12 @@ function FilterMenu() {
           }
         />
         <TooltipPopup side="bottom" sideOffset={4}>
-          Filter
+          {t("filter.tooltip")}
         </TooltipPopup>
       </Tooltip>
       <MenuPopup align="end" className="min-w-52">
         <MenuGroup>
-          <MenuGroupLabel>Show</MenuGroupLabel>
+          <MenuGroupLabel>{t("filter.show")}</MenuGroupLabel>
           <MenuRadioGroup
             value={state}
             onValueChange={(value) =>
@@ -490,14 +503,14 @@ function FilterMenu() {
           >
             {PULL_REQUEST_STATE_OPTIONS.map((option) => (
               <MenuRadioItem key={option.value} value={option.value} closeOnClick>
-                {option.label}
+                {t(`filter.state.${option.value}`)}
               </MenuRadioItem>
             ))}
           </MenuRadioGroup>
         </MenuGroup>
         <MenuSeparator />
         <MenuGroup>
-          <MenuGroupLabel>Only</MenuGroupLabel>
+          <MenuGroupLabel>{t("filter.only")}</MenuGroupLabel>
           <MenuRadioGroup
             value={search.only ?? "any"}
             onValueChange={(value) =>
@@ -507,11 +520,11 @@ function FilterMenu() {
             }
           >
             <MenuRadioItem value="any" closeOnClick>
-              Everything
+              {t("filter.everything")}
             </MenuRadioItem>
             {onlyOptions.map((option) => (
               <MenuRadioItem key={option.value} value={option.value} closeOnClick>
-                {option.label}
+                {t(`filter.only.${option.value}`)}
               </MenuRadioItem>
             ))}
           </MenuRadioGroup>
@@ -519,7 +532,7 @@ function FilterMenu() {
         {labels.length > 0 ? (
           <MenuSub>
             <MenuSubTrigger>
-              Labels
+              {t("filter.labels")}
               {selectedLabels.size > 0 ? (
                 <span className="ml-auto text-xs tabular-nums text-muted-foreground">
                   {selectedLabels.size}
@@ -552,7 +565,7 @@ function FilterMenu() {
         ) : null}
         <MenuSeparator />
         <MenuGroup>
-          <MenuGroupLabel>Sort</MenuGroupLabel>
+          <MenuGroupLabel>{t("filter.sort")}</MenuGroupLabel>
           <MenuRadioGroup
             value={sort}
             onValueChange={(value) =>
@@ -563,7 +576,7 @@ function FilterMenu() {
           >
             {PULL_REQUEST_SORT_OPTIONS.map((option) => (
               <MenuRadioItem key={option.value} value={option.value} closeOnClick>
-                {option.label}
+                {t(`filter.sort.${option.value}`)}
               </MenuRadioItem>
             ))}
           </MenuRadioGroup>
@@ -572,7 +585,7 @@ function FilterMenu() {
           <>
             <MenuSeparator />
             <MenuItem onClick={() => nav.setSearch(PULL_REQUEST_FILTER_RESET)}>
-              Reset filters
+              {t("filter.reset")}
             </MenuItem>
           </>
         ) : null}

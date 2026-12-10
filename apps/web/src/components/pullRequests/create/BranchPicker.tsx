@@ -1,3 +1,4 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import type { EnvironmentId, VcsRef } from "@ryco/contracts";
 import { ChevronDownIcon } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -15,6 +16,7 @@ import {
   ComboboxTrigger,
 } from "../../ui/combobox";
 import { pickableRefs, type CreatePullRequestBranch } from "./createPullRequest.logic";
+import { useTranslation } from "~/i18n";
 
 /**
  * One side of the dialog's branch line: a searchable list of local and
@@ -24,6 +26,8 @@ import { pickableRefs, type CreatePullRequestBranch } from "./createPullRequest.
 export function BranchPicker(props: {
   /** "Head branch" / "Base branch": the trigger's accessible name and the list's. */
   readonly label: string;
+  /** "Find a head branch": the search field's accessible name. */
+  readonly searchLabel: string;
   readonly environmentId: EnvironmentId;
   readonly cwd: string;
   readonly value: CreatePullRequestBranch | null;
@@ -33,6 +37,7 @@ export function BranchPicker(props: {
   /** Trigger text while nothing is picked. */
   readonly placeholder: string;
 }) {
+  const t = useTranslation(pullRequestsMessages);
   const { environmentId, cwd } = props;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -66,7 +71,11 @@ export function BranchPicker(props: {
     >
       <ComboboxTrigger
         ref={triggerRef}
-        aria-label={`${props.label}: ${props.value?.name ?? "none"}`}
+        aria-label={
+          props.value
+            ? t("branchPicker.value", { label: props.label, branch: props.value.name })
+            : t("branchPicker.none", { label: props.label })
+        }
         render={<Button type="button" variant="outline" size="sm" />}
         className="min-w-0 max-w-[15rem] justify-between gap-1.5 px-2 font-mono text-xs font-normal"
       >
@@ -78,10 +87,10 @@ export function BranchPicker(props: {
       <ComboboxPopup anchor={triggerRef} align="start" className="w-80 overflow-hidden">
         <div className="border-b p-1">
           <ComboboxInput
-            aria-label={`Find a ${props.label.toLowerCase()}`}
+            aria-label={props.searchLabel}
             className="rounded-md [&_input]:font-sans"
             inputClassName="ring-0"
-            placeholder="Find a branch"
+            placeholder={t("branchPicker.find")}
             showTrigger={false}
             size="sm"
             value={query}

@@ -1,4 +1,6 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import { useId } from "react";
+import { useTranslation, type Translator } from "~/i18n";
 
 import { usePullRequestsPage, type PullRequestsRepositoryStatus } from "../PullRequestsPageContext";
 import { projectCheckoutQualifier } from "../../../projectCheckouts.logic";
@@ -6,33 +8,34 @@ import { projectCheckoutQualifier } from "../../../projectCheckouts.logic";
 /** The sentence for a repository the URL names but the page cannot read (yet). */
 export function describeRepositoryStatus(
   status: Exclude<PullRequestsRepositoryStatus, { readonly kind: "ready" }>,
+  t: Translator<typeof pullRequestsMessages.source>,
 ): { readonly title: string; readonly detail: string | null; readonly offerPicker: boolean } {
   const where = status.kind === "empty" ? null : status.environmentLabel;
   switch (status.kind) {
     case "empty":
-      return { title: "Add a project to see its pull requests", detail: null, offerPicker: false };
+      return { title: t("status.empty"), detail: null, offerPicker: false };
     case "waiting":
       return status.stalled
         ? {
-            title: where ? `Still waiting for ${where}` : "Still waiting for its environment",
-            detail: "The link opens here once its repository syncs.",
+            title: where ? t("status.stalledOn", { environment: where }) : t("status.stalled"),
+            detail: t("status.stalledDetail"),
             offerPicker: true,
           }
         : {
-            title: where ? `Connecting to ${where}…` : "Waiting for the repository to sync…",
+            title: where ? t("status.connectingTo", { environment: where }) : t("status.waiting"),
             detail: null,
             offerPicker: false,
           };
     case "unavailable":
       return status.reason === "offline"
         ? {
-            title: where ? `${where} is offline` : "Its environment is offline",
-            detail: "The link opens here when it reconnects.",
+            title: where ? t("status.offlineNamed", { environment: where }) : t("status.offline"),
+            detail: t("status.offlineDetail"),
             offerPicker: true,
           }
         : {
-            title: "This repository isn’t available here",
-            detail: "It may have been removed from Ryco, or the link is from another device.",
+            title: t("status.missing"),
+            detail: t("status.missingDetail"),
             offerPicker: true,
           };
   }
@@ -46,9 +49,10 @@ export function describeRepositoryStatus(
 export function RepositoryStatusMessage(props: {
   readonly status: Exclude<PullRequestsRepositoryStatus, { readonly kind: "ready" }>;
 }) {
+  const t = useTranslation(pullRequestsMessages);
   const { repositories, nav } = usePullRequestsPage();
   const pickerLabelId = useId();
-  const message = describeRepositoryStatus(props.status);
+  const message = describeRepositoryStatus(props.status, t);
   const options = message.offerPicker ? repositories : [];
   return (
     <div
@@ -67,7 +71,7 @@ export function RepositoryStatusMessage(props: {
           className="mt-4 flex w-full max-w-72 flex-col border-t border-border/60 pt-2 text-left"
         >
           <p id={pickerLabelId} className="px-2 pb-1 text-[11px] text-muted-foreground">
-            Open another repository
+            {t("status.openAnother")}
           </p>
           <ul className="max-h-64 overflow-y-auto">
             {options.map((option) => {

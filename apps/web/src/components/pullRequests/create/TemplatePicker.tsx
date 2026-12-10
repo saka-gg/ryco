@@ -1,3 +1,4 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import type { ChangeRequestTemplate } from "@ryco/contracts";
 import { ChevronDownIcon } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -13,6 +14,7 @@ import {
   ComboboxTrigger,
 } from "../../ui/combobox";
 import { templateOptionLabels } from "./createPullRequest.logic";
+import { useTranslation } from "~/i18n";
 
 // Template paths end in `.md` or `.txt`, so this never names one.
 const NO_TEMPLATE = "no-template";
@@ -29,6 +31,7 @@ export function TemplatePicker(props: {
   readonly disabled: boolean;
   readonly onChoose: (path: string | null) => void;
 }) {
+  const t = useTranslation(pullRequestsMessages);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -36,10 +39,10 @@ export function TemplatePicker(props: {
   const labels = useMemo(
     () =>
       new Map<string, string>([
-        [NO_TEMPLATE, "No template"],
-        ...templateOptionLabels(props.templates),
+        [NO_TEMPLATE, t("template.none")],
+        ...templateOptionLabels(props.templates, t),
       ]),
-    [props.templates],
+    [props.templates, t],
   );
   const items = useMemo(() => [...labels.keys()], [labels]);
   const filtered = useMemo(() => {
@@ -52,7 +55,7 @@ export function TemplatePicker(props: {
     props.selectedPath !== null && labels.has(props.selectedPath)
       ? props.selectedPath
       : NO_TEMPLATE;
-  const label = labels.get(value) ?? "No template";
+  const label = labels.get(value) ?? t("template.none");
 
   const choose = (next: string) => {
     setOpen(false);
@@ -63,9 +66,9 @@ export function TemplatePicker(props: {
   return (
     <div
       className="flex items-center justify-end gap-1.5 text-xs text-muted-foreground"
-      title={props.locked ? "Clear the description to switch templates" : undefined}
+      title={props.locked ? t("template.locked") : undefined}
     >
-      <span aria-hidden>Template</span>
+      <span aria-hidden>{t("template.label")}</span>
       <Combobox
         items={items}
         filteredItems={filtered}
@@ -79,7 +82,7 @@ export function TemplatePicker(props: {
       >
         <ComboboxTrigger
           ref={triggerRef}
-          aria-label={`Template: ${label}`}
+          aria-label={t("template.trigger", { template: label })}
           disabled={props.disabled || props.locked}
           render={<Button type="button" variant="ghost" size="xs" />}
           className="min-w-0 max-w-56 justify-between gap-1 font-medium"
@@ -90,18 +93,18 @@ export function TemplatePicker(props: {
         <ComboboxPopup anchor={triggerRef} align="end" className="w-64 overflow-hidden">
           <div className="border-b p-1">
             <ComboboxInput
-              aria-label="Find a template"
+              aria-label={t("template.find")}
               className="rounded-md"
               inputClassName="ring-0"
-              placeholder="Find a template"
+              placeholder={t("template.find")}
               showTrigger={false}
               size="sm"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
-          <ComboboxEmpty>No matching template</ComboboxEmpty>
-          <ComboboxList aria-label="Templates" className="max-h-64">
+          <ComboboxEmpty>{t("template.empty")}</ComboboxEmpty>
+          <ComboboxList aria-label={t("template.list")} className="max-h-64">
             {filtered.map((item, index) => (
               <ComboboxItem key={item} index={index} value={item} onClick={() => choose(item)}>
                 <span className="truncate">{labels.get(item)}</span>

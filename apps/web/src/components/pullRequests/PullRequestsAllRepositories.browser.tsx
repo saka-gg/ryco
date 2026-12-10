@@ -110,7 +110,7 @@ const notes: ReadonlyArray<CrossRepositoryNote> = [
     kind: "source-failed",
     environmentLabel: "Build box",
     name: "acme/tools",
-    message: "glab is not installed.",
+    failure: { kind: "message", message: "glab is not installed." },
   },
   { kind: "environment-outdated", environmentLabel: "M4" },
   { kind: "hidden", count: 1 },
