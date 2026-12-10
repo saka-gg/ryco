@@ -26,6 +26,14 @@ export const PREVIEW_TUNNEL_PARAMS = {
   wsToken: "wsToken",
 } as const;
 
+/**
+ * What the desktop forwarder answers for an environment whose loopback is this computer's (a
+ * saved route back to this machine): there the page opens without a forward. Shared, so the
+ * window can tell that refusal from the others after it crossed the IPC boundary as plain text.
+ */
+export const PREVIEW_FORWARD_SAME_MACHINE_MESSAGE =
+  "This environment runs on this computer: open its localhost directly.";
+
 /** Set on every refusal, with the reason as its value. */
 export const PREVIEW_TUNNEL_REFUSAL_HEADER = "x-ryco-preview-tunnel-refused";
 

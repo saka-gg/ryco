@@ -144,6 +144,39 @@ only shell metadata. It is separate from the hosted browser client's opt-in stor
   wait for a live connection, and a saved card cannot be answered until the thread's live window
   has arrived.
 
+## Read aloud
+
+A settled assistant reply has "Read aloud" in its footer: it reads the reply with the iPhone's
+system voices, turns into "Stop" while that reply is read, with pause and resume beside it.
+Starting another reply stops the current one, and leaving the thread stops a reply of it, as on
+web. Starting dictation stops reading, and no reply starts while dictation records. A reply shown
+as its head is read whole (it is loaded first).
+
+- **One player:** the shared `@ryco/client-runtime/read-aloud` player, segmenting
+  (`speakableSegments`) and the controller around it (`createReadAloudController`: reply keys
+  scoped to the thread, the person's settings and locale, stopping on leaving a thread) are the
+  same code web uses. The app supplies only the engine (`apps/mobile/src/features/readAloud/`).
+- **Settings:** Settings, Appearance, Read aloud: the voice (the installed iOS voices by language,
+  the app's language first; "System default" follows the iPhone's language), the speed (0.75× to
+  2×; 1× is iOS's default speech rate, and the speed scales it as expo-speech does, so 2× is iOS's
+  maximum) and "Skip code". They are device-local preferences with web's defaults. A stored voice
+  this iPhone does not have reads in the system default voice.
+- **Audio:** the app's own module `apps/mobile/modules/ryco-read-aloud` (AVSpeechSynthesizer). A
+  reply is spoken content the person started, so it plays with the iPhone set to silent (audio
+  session `.playback`, mode `.spokenAudio`). It lowers other apps' music (`.duckOthers`) and
+  pauses their spoken audio such as a podcast (`.interruptSpokenAudioAndMixWithOthers`) instead
+  of stopping music outright; shortly after reading pauses, stops or ends the session is handed
+  back with `.notifyOthersOnDeactivation`, so music comes back up. It never ends a session
+  dictation set up.
+- **Interruptions:** a call, Siri or an app that takes the audio pauses the reply; when iOS says
+  the interruption ended with "should resume", the reply resumes, but only if the interruption
+  paused it, not the person. Unplugged headphones pause it for the person to resume. The app has no
+  background audio mode and does not get one, so going to the background (or locking the screen)
+  pauses the reply; the person resumes it on return.
+- **Where:** iOS only. Android, Expo Go and development clients built before the module was added
+  do not show the control or the settings. **The module needs a native rebuild** (`pod install`
+  and a new development client or app build); no npm dependency was added.
+
 ## Open delivery slices
 
 | Slice                    | Repository state   | What remains                                                                                                                                                            |
@@ -157,6 +190,7 @@ only shell metadata. It is separate from the hosted browser client's opt-in stor
 | iPad keyboard            | Built, untested    | Thread jumps, the command palette and Return-to-send (`KEYBINDINGS.md`) need iPad hardware-keyboard QA; New Task's prompt still inserts a line on Return.               |
 | Find in files            | Web only           | The node's `projects.searchContent` and the client runtime's `createWorkspaceContentSearch` are shared; a native screen remains.                                        |
 | Agent's device viewer    | Built, no QA yet   | Live H.264 video instead of paced screenshots on direct routes, shake to show controls (a native sensor module), keyboard input, and the node-browser viewer.           |
+| Read aloud               | Built, no QA yet   | Needs a native rebuild; on an iPhone: silent mode, a call and Siri during a reply, another app's music, backgrounding and unplugged headphones. Not on Android.         |
 | Android                  | Unqualified        | Exercise image/SVG/HTML preview, WebView isolation, navigation, native modules, and relay lifecycle on Android.                                                         |
 | Store distribution       | Not complete       | Apple Developer/App Store Connect/TestFlight work remains separate from simulator and Personal Team development.                                                        |
 

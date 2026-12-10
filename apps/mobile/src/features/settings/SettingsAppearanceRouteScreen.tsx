@@ -3,6 +3,7 @@ import { ScrollView, View } from "react-native";
 import { AppText as Text } from "../../components/AppText";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { stepBaseFontSize, stepCodeFontSize } from "../../lib/appearancePreferences";
+import { ReadAloudSettingsSection } from "../readAloud/ReadAloudSettingsSection";
 import { AppIconSettings } from "./AppIconSettings";
 import { useAppearancePreferences } from "./appearance/AppearancePreferencesProvider";
 import { SettingsSection } from "./components/SettingsSection";
@@ -99,6 +100,7 @@ export function SettingsAppearanceRouteScreen() {
           onValueChange={(streamHaptics) => updatePreferences({ streamHaptics })}
         />
       </SettingsSection>
+      <ReadAloudSettingsSection />
     </ScrollView>
   );
 }

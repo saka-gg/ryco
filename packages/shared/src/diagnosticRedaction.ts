@@ -275,9 +275,13 @@ function standsAloneOnLine(text: string, start: number, value: RedactedValue): b
 
 /**
  * Hides the values of credential-named assignments in environment (`export OPENAI_API_KEY=…`),
- * shell, header, JSON and object-literal forms. Runs in one forward pass.
+ * shell, header, JSON and object-literal forms. Runs in one forward pass. `isSecretKey` decides
+ * which keys hold credentials; by default the ones {@link isCredentialKeyName} names.
  */
-function redactCredentialAssignments(text: string): string {
+function redactCredentialAssignments(
+  text: string,
+  isSecretKey: (key: string, normalizedKey: string) => boolean = isCredentialKeyName,
+): string {
   let redacted = "";
   let copiedUntil = 0;
   ASSIGNMENT_START.lastIndex = 0;
@@ -289,7 +293,7 @@ function redactCredentialAssignments(text: string): string {
     const [assignment, prefix = "", key = "", keyQuote] = match;
     const keyEnd = match.index + prefix.length + key.length;
     const normalizedKey = normalizeCredentialKey(key);
-    if (!isCredentialKeyName(key, normalizedKey)) {
+    if (!isSecretKey(key, normalizedKey)) {
       // The value may hold an assignment of its own (`url=token=…`).
       ASSIGNMENT_START.lastIndex = keyEnd;
       continue;
@@ -320,6 +324,11 @@ function redactCredentialAssignments(text: string): string {
 
 /** Free-text diagnostics can contain credentials even under harmless field names. */
 export function redactDiagnosticText(value: string): string {
+  return redactCredentialAssignments(redactKnownSecretShapes(value));
+}
+
+/** Token shapes, bearer headers and URL credentials, wherever they appear. */
+function redactKnownSecretShapes(value: string): string {
   const withoutKnownShapes = value
     .replace(
       /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/gu,
@@ -355,6 +364,64 @@ export function redactDiagnosticText(value: string): string {
     })
     // Other schemes keep their host: `postgres://app:secret@db`, `redis://:secret@cache`.
     .replace(/\b([a-z][a-z\d+.-]{0,31}:\/\/)[^\s/?#"'<>]+@/giu, `$1${REDACTED}@`);
-  // Last, so URL userinfo is already gone and `https://x-access-token:…@github.com` keeps its host.
-  return redactCredentialAssignments(withoutKnownShapes);
+  // Assignments come last, so URL userinfo is already gone and
+  // `https://x-access-token:…@github.com` keeps its host.
+  return withoutKnownShapes;
+}
+
+/**
+ * Keys a diagnostics line treats as secret on top of {@link isCredentialKeyName}: identifiers
+ * that name a session, a signature, an email or a ticket (`sessionId`, `x-signature`,
+ * `userEmail`). Counts, states and timestamps of such things (`sessionCount`, `input_tokens`,
+ * `session_status`, `sessionStartedAt`) are not secret.
+ */
+const DIAGNOSTIC_NON_SECRET_KEY_SUFFIX =
+  /(?:^|_)(?:count|total|tokens|status|state|type|kind|ms|at|limit|size|length|index|number|version|mode|reason|source|name)$/u;
+
+function isDiagnosticSecretKey(key: string, normalizedKey: string): boolean {
+  if (isCredentialKeyName(key, normalizedKey)) return true;
+  return (
+    DIAGNOSTIC_SECRET_KEY_PATTERN.test(normalizedKey) &&
+    !DIAGNOSTIC_NON_SECRET_KEY_SUFFIX.test(normalizedKey)
+  );
+}
+
+/**
+ * Whether a diagnostics attribute or JSON key holds a secret value, in any naming style including
+ * dotted attribute names: `password`, `thread.sessionId`, `authorization`, but not
+ * `session.status` or `usage.input_tokens`.
+ */
+export function isDiagnosticSecretKeyName(key: string): boolean {
+  const lastSegment = key.split(".").findLast((segment) => segment.length > 0) ?? key;
+  const normalizedKey = normalizeCredentialKey(key.replace(/\./gu, "_"));
+  return (
+    isDiagnosticSecretKey(lastSegment, normalizeCredentialKey(lastSegment)) ||
+    isDiagnosticSecretKey(key, normalizedKey)
+  );
+}
+
+/**
+ * A credential word in prose, followed by an opaque value without `=` or `:` between them:
+ * `refresh token abc123…`, `session id 7f3a…`, `password is hunter2…`. The value must look like a
+ * credential (at least eight characters mixing letters and digits), so prose that merely mentions
+ * a session or a token keeps reading.
+ */
+const UNASSIGNED_CREDENTIAL =
+  /\b(token|secret|passw(?:or)?d|passphrase|api[ _-]?key|access[ _-]?key|private[ _-]?key|cookie|session[ _-]?(?:id|key)|pairing[ _-]?code|signature|ticket)(\s+(?:(?:is|was|of|for|value)\s+)?)(?=[A-Za-z\d+/_.~%-]*\d)(?=[A-Za-z\d+/_.~%-]*[A-Za-z])([A-Za-z\d+/_.~%-]{8,}=*)/giu;
+
+/**
+ * Redaction for one diagnostics line or value: hides the secret values (tokens, keys, cookies,
+ * bearer headers, passwords, the values of secret-named keys in JSON, `key=value` and header
+ * forms, URL userinfo and signed query parameters) and keeps the rest of the line readable. A line
+ * that names a credential without an assignment loses everything from the key to the end of the
+ * value that follows it, so a value that cannot be located with confidence is never left behind.
+ */
+export function redactDiagnosticLine(value: string): string {
+  const assigned = redactCredentialAssignments(
+    redactKnownSecretShapes(value),
+    isDiagnosticSecretKey,
+  );
+  return assigned.replace(UNASSIGNED_CREDENTIAL, (_match, key: string, gap: string) => {
+    return `${key}${gap}${REDACTED}`;
+  });
 }

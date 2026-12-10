@@ -29,8 +29,9 @@ export interface CrownChatBinding {
 export interface CrownServersBinding {
   readonly servers: ReadonlyArray<ThreadLocalServer>;
   /**
-   * Opens a server's page: in the desktop Browser panel when the thread runs on this desktop's
-   * own backend, otherwise in the system browser.
+   * Opens a server's page: in the desktop app, for a remote node, through a port forward to this
+   * computer; otherwise in a Browser panel tab whose `localhost` is the node's, or in the system
+   * browser (`useCrownServersBinding`).
    */
   readonly open: (server: ThreadLocalServer) => void;
   /** Where Open goes, for its label. */

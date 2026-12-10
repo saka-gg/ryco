@@ -1,7 +1,4 @@
-import {
-  DIAGNOSTIC_SECRET_KEY_PATTERN,
-  redactDiagnosticText,
-} from "@ryco/shared/diagnosticRedaction";
+import { isDiagnosticSecretKeyName, redactDiagnosticLine } from "@ryco/shared/diagnosticRedaction";
 import { REGULAR_FILE_READ_FLAGS } from "@ryco/shared/regularFile";
 import { lstat, open, readdir, stat } from "node:fs/promises";
 import os from "node:os";
@@ -55,8 +52,6 @@ const FILE_TAIL_REFRESH_INTERVAL_MS = 30_000;
 const LIST_LIMIT = 50;
 const EVENT_LIMIT = 80;
 const RAW_MESSAGE_LIMIT = 1_200;
-
-const SENSITIVE_KEY_PATTERN = DIAGNOSTIC_SECRET_KEY_PATTERN;
 
 interface ResourceSampler {
   readonly sample: () => Promise<DiagnosticsResourceSample>;
@@ -130,7 +125,7 @@ function makeResourceSampler(): ResourceSampler {
 }
 
 export function redactDiagnosticValue(value: unknown, depth = 0, keyHint = ""): unknown {
-  if (SENSITIVE_KEY_PATTERN.test(keyHint)) {
+  if (keyHint !== "" && isDiagnosticSecretKeyName(keyHint)) {
     return "[redacted]";
   }
   if (depth >= 8) {
@@ -140,12 +135,9 @@ export function redactDiagnosticValue(value: unknown, depth = 0, keyHint = ""): 
     return value;
   }
   if (typeof value === "string") {
-    return SENSITIVE_KEY_PATTERN.test(value) ||
-      /(?:Bearer\s+\S+|https?:\/\/[^\s/]+@|sk-[A-Za-z0-9_-]{8,}|-----BEGIN .*PRIVATE KEY)/iu.test(
-        value,
-      )
-      ? "[redacted]"
-      : redactDiagnosticText(value).slice(0, RAW_MESSAGE_LIMIT);
+    // Only the secret values go; the rest of the line stays readable. Redact before truncating,
+    // so a cut never splits a credential the redaction would otherwise have recognised.
+    return redactDiagnosticLine(value).slice(0, RAW_MESSAGE_LIMIT);
   }
   if (typeof value !== "object") {
     return value;

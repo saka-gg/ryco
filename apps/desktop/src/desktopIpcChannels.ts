@@ -112,6 +112,11 @@ export const DESKTOP_BROWSER_IPC = {
 /** Preview port forwards of other environments (`previewForward/ipc.ts`). */
 export const DESKTOP_PREVIEW_FORWARD_IPC = {
   open: "desktop:preview-forward:open",
+  /** A forward held by the window for something other than a tab (a thread's server). */
+  hold: "desktop:preview-forward:hold",
+  release: "desktop:preview-forward:release",
+  /** Lets go of every hold of the window, for a document that starts over. */
+  releaseHolds: "desktop:preview-forward:release-holds",
   list: "desktop:preview-forward:list",
   stopEnvironment: "desktop:preview-forward:stop-environment",
   changed: "desktop:preview-forward:changed",

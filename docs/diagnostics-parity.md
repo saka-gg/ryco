@@ -37,6 +37,16 @@ Ryco additionally retains its connection/push-gap diagnostics, provider status, 
 - Native collection uses a bundled executable with bounded protocol responses, timeouts and history retention. It does not execute shell text obtained from diagnostics or download executables on demand.
 - Desktop process/power telemetry uses an inherited backend-generation pipe rather than a renderer-callable telemetry publishing API. Frames and process arrays are bounded and validated.
 - Process command arguments are intentionally omitted at the native protocol boundary. This prevents tokens or other argument secrets from becoming diagnostics content. Displayed command details therefore identify the executable rather than exposing complete argument vectors.
+- Log lines, span names, failure messages and attributes are redacted value by value
+  (`redactDiagnosticLine` in `@ryco/shared/diagnosticRedaction`): tokens, keys, cookies, bearer
+  headers, passwords, the values of secret-named keys (`sessionId=…`, `"token":"…"`,
+  `password=…`, `Cookie: …`), URL userinfo and signed query parameters (`?token=…`) become
+  `[redacted]`, and the rest of the line stays readable, so a line that merely mentions a session
+  keeps its text. A header value is hidden to the end of its line, and a credential named in prose
+  without an assignment (`refresh token a1b2…`) loses the value that follows it, so a value that
+  cannot be located with confidence is never left behind. Attribute keys that name a secret hide
+  their whole value; counts, states and timestamps of secret-like things (`sessionCount`,
+  `usage.input_tokens`, `session.status`) stay visible.
 - Trace records and support exports are sanitized. Logical attribution stores bounded labels and counters, not payloads, paths or credentials.
 
 ## Platform and presentation differences
