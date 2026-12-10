@@ -1,6 +1,10 @@
 import { SourceControlPreferences } from "./SourceControlPreferences";
 import { isSecretReference, malformedSecretReferenceProvider } from "@ryco/shared/secretReferences";
-import { SECRET_REFERENCE_HINT, SecretReferenceStatus } from "./SecretReferenceStatus";
+import {
+  SECRET_REFERENCE_HINT,
+  SecretReferenceStatus,
+  SecretResolutionNotice,
+} from "./SecretReferenceStatus";
 import { GitWritingSettingsSection } from "./GitWritingStyleSettings";
 import { KeyRoundIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { Option } from "effect";
@@ -203,8 +207,10 @@ function itemSummary({
 
 function DiscoveryItemRow({
   item,
+  onRescan,
 }: {
   readonly item: VcsDiscoveryItem | SourceControlProviderDiscoveryItem;
+  readonly onRescan: () => void;
 }) {
   const version = optionLabel(item.version);
   const auth = isProviderDiscoveryItem(item) ? item.auth : null;
@@ -225,6 +231,15 @@ function DiscoveryItemRow({
       description={
         <span className="flex min-w-0 flex-wrap items-center gap-x-1">
           {itemSummary({ item, auth, authAccount, authHost })}
+          {isProviderDiscoveryItem(item)
+            ? item.secretReferences?.map((resolution) => (
+                <SecretResolutionNotice
+                  key={resolution.variable}
+                  resolution={resolution}
+                  onResolved={onRescan}
+                />
+              ))
+            : null}
         </span>
       }
       control={
@@ -778,7 +793,7 @@ export function NodeSourceControlSettingsPanel({
       {hasVcsItems ? (
         <SettingsSection title="Version control" headerAction={scanButton}>
           {result.versionControlSystems.map((item) => (
-            <DiscoveryItemRow key={`vcs:${item.kind}`} item={item} />
+            <DiscoveryItemRow key={`vcs:${item.kind}`} item={item} onRescan={handleScan} />
           ))}
         </SettingsSection>
       ) : null}
@@ -791,7 +806,7 @@ export function NodeSourceControlSettingsPanel({
         >
           {hasProviderItems ? (
             result.sourceControlProviders.map((item) => (
-              <DiscoveryItemRow key={`provider:${item.kind}`} item={item} />
+              <DiscoveryItemRow key={`provider:${item.kind}`} item={item} onRescan={handleScan} />
             ))
           ) : (
             <SettingsBlock className="text-xs leading-relaxed text-muted-foreground">

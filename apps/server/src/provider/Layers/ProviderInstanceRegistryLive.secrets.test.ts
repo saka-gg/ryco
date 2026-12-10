@@ -146,7 +146,7 @@ const captureLogs = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   });
 
 describe("ProviderInstanceRegistryLive — secret references", () => {
-  it.live("never waits for an unanswered prompt: every other instance is ready", () =>
+  it.effect("never waits for an unanswered prompt: every other instance is ready", () =>
     Effect.gen(function* () {
       const runtime = yield* makeRuntime();
       const onePassword = fakeOnePassword();
@@ -174,13 +174,13 @@ describe("ProviderInstanceRegistryLive — secret references", () => {
       expect(yield* liveIds(registry)).toEqual(["added", "without_reference"]);
       expect((yield* registry.listUnavailable)[0]?.secretResolution?.state).toBe("pending");
       // One read, still waiting: the reconcile neither restarted nor duplicated it.
-      yield* Effect.sleep(20);
+      yield* settle;
       expect(onePassword.state.reads).toBe(1);
       yield* Scope.close(scope, Exit.void);
     }),
   );
 
-  it.live("builds with resolved values, and leaves only the instance that cannot read one", () =>
+  it.effect("builds with resolved values, and leaves only the instance that cannot read one", () =>
     Effect.gen(function* () {
       const runtime = yield* makeRuntime();
       const onePassword = fakeOnePassword();
@@ -232,7 +232,7 @@ describe("ProviderInstanceRegistryLive — secret references", () => {
     }),
   );
 
-  it.live("drops a pending read when its instance is removed", () =>
+  it.effect("drops a pending read when its instance is removed", () =>
     Effect.gen(function* () {
       const runtime = yield* makeRuntime();
       const onePassword = fakeOnePassword();
@@ -296,7 +296,7 @@ describe("ProviderInstanceRegistryLive — secret references", () => {
     }),
   );
 
-  it.live("reads the references again when the instance reports it is signed out", () =>
+  it.effect("reads the references again when the instance reports it is signed out", () =>
     Effect.gen(function* () {
       const runtime = yield* makeRuntime();
       const onePassword = fakeOnePassword();
@@ -308,14 +308,12 @@ describe("ProviderInstanceRegistryLive — secret references", () => {
 
       onePassword.state.value = ROTATED;
       // Let the instance's signed-out watcher subscribe.
-      yield* Effect.sleep(20);
+      yield* settle;
       yield* PubSub.publish(runtime.snapshots, {
         auth: { status: "unauthenticated" },
       } as ServerProvider);
       // The re-read notices the rotation and the idle instance is rebuilt.
-      yield* Effect.gen(function* () {
-        while ((yield* registry.getInstance(WITH_REFERENCE)) === first) yield* Effect.sleep(5);
-      }).pipe(Effect.timeout("2 seconds"));
+      yield* settle;
       yield* secrets.awaitResolution(WITH_REFERENCE);
       expect(onePassword.state.reads).toBeGreaterThan(readsBefore);
       expect(runtime.created.at(-1)?.[0]?.value).toBe(ROTATED);
@@ -325,13 +323,13 @@ describe("ProviderInstanceRegistryLive — secret references", () => {
       yield* PubSub.publish(runtime.snapshots, {
         auth: { status: "unauthenticated" },
       } as ServerProvider);
-      yield* Effect.sleep(20);
+      yield* settle;
       expect(onePassword.state.reads).toBe(readsAfter);
       yield* Scope.close(scope, Exit.void);
     }),
   );
 
-  it.live("does not read the secrets of a disabled instance", () =>
+  it.effect("does not read the secrets of a disabled instance", () =>
     Effect.gen(function* () {
       const runtime = yield* makeRuntime();
       const onePassword = fakeOnePassword();

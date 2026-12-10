@@ -55,7 +55,9 @@ const authorizationOf = (request: HttpClientRequest.HttpClientRequest | undefine
   request?.headers["authorization"];
 
 /** Lets the resolver's background read finish. */
-const settle = Effect.sleep(10);
+const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
+  discard: true,
+});
 
 describe("Forgejo token as a secret reference", () => {
   const env = { RYCO_FORGEJO_BASE_URL: "https://codeberg.test", RYCO_FORGEJO_TOKEN: REFERENCE };
@@ -72,7 +74,7 @@ describe("Forgejo token as a secret reference", () => {
     };
   };
 
-  it.live("reports pending instead of waiting for an unanswered prompt", () => {
+  it.effect("reports pending instead of waiting for an unanswered prompt", () => {
     const { execute, layer } = forgejo("hold");
     return Effect.gen(function* () {
       const api = yield* ForgejoApi.ForgejoApi;
@@ -87,7 +89,7 @@ describe("Forgejo token as a secret reference", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.live("sends the resolved token and keeps it out of the auth status", () => {
+  it.effect("sends the resolved token and keeps it out of the auth status", () => {
     const { execute, layer } = forgejo("open");
     return Effect.gen(function* () {
       const api = yield* ForgejoApi.ForgejoApi;
@@ -101,7 +103,7 @@ describe("Forgejo token as a secret reference", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.live("reports a failed reference, and a request fails naming the variable only", () => {
+  it.effect("reports a failed reference, and a request fails naming the variable only", () => {
     const { execute, layer, onePassword } = forgejo("locked");
     return Effect.gen(function* () {
       const api = yield* ForgejoApi.ForgejoApi;
@@ -143,7 +145,7 @@ describe("Bitbucket variables as secret references", () => {
     return { execute, layer: layer.pipe(Layer.provide(resolverLayer(onePassword.provider))) };
   };
 
-  it.live("reports pending, then authenticates with the resolved token", () =>
+  it.effect("reports pending, then authenticates with the resolved token", () =>
     Effect.gen(function* () {
       const held = bitbucket("hold");
       yield* Effect.gen(function* () {
@@ -177,7 +179,7 @@ describe("Bitbucket variables as secret references", () => {
     }),
   );
 
-  it.live("reports a reference that does not resolve", () => {
+  it.effect("reports a reference that does not resolve", () => {
     const { layer } = bitbucket("locked");
     return Effect.gen(function* () {
       const api = yield* BitbucketApi.BitbucketApi;
