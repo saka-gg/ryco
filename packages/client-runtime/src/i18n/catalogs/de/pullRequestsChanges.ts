@@ -98,6 +98,8 @@ export default {
 
   "composer.sendFailed": "Der Kommentar konnte nicht gesendet werden.",
   "composer.commentOn": "Kommentar zu {target}",
+  "target.line": "Zeile {line}",
+  "target.lines": "Zeilen {start}–{end}",
   "composer.suggest": "Vorschlagen",
   "composer.suggestHint": "Ersatztext für diese Zeilen vorschlagen",
   "composer.suggestUnavailable": "Vorschläge gelten nur für hinzugefügte oder unveränderte Zeilen",
@@ -171,7 +173,7 @@ export default {
   "checksOverall.pending": "Checks laufen",
   "checksOverall.none": "Keine Checks",
 
-  "checks.theWeb": "dem Web",
+  "checks.thisHost": "diesem Host",
   "checks.required": "Erforderlich",
   "checks.otherChecks": "Weitere Checks",
   "checks.runsFailed":
@@ -211,6 +213,7 @@ export default {
   "runs.rerunFailed": "Fehlgeschlagene Jobs erneut ausführen",
   "runs.openRunFailed": "Der Workflow-Lauf konnte nicht geöffnet werden",
   "runs.openOn": "Auf {host} öffnen",
+  "runs.openInBrowser": "Im Browser öffnen",
   "runs.fixWithAgent": "Mit Agent beheben",
   "runs.fixWithAgentHint": "Öffnet einen Agent-Thread auf dem Branch mit diesem Log",
   "runs.rerunJob": "Job erneut ausführen",

@@ -218,7 +218,9 @@ export const WorkflowSection = memo(function WorkflowSection(props: {
             ) : null}
             <MenuItem onClick={() => openExternalLink(run.url, t("runs.openRunFailed"))}>
               <ExternalLinkIcon aria-hidden />
-              {t("runs.openOn", { host: tab.providerName })}
+              {tab.providerName === null
+                ? t("runs.openInBrowser")
+                : t("runs.openOn", { host: tab.providerName })}
             </MenuItem>
           </RowMenu>
         ) : null}
@@ -418,7 +420,9 @@ const JobRow = memo(function JobRow(props: {
               {job.url ? (
                 <MenuItem onClick={() => openExternalLink(job.url!, t("runs.openJobFailed"))}>
                   <ExternalLinkIcon aria-hidden />
-                  {t("runs.openOn", { host: tab.providerName })}
+                  {tab.providerName === null
+                    ? t("runs.openInBrowser")
+                    : t("runs.openOn", { host: tab.providerName })}
                 </MenuItem>
               ) : null}
             </RowMenu>
@@ -599,7 +603,9 @@ function StepLog(props: {
               onClick={() => openExternalLink(props.url!, t("runs.openJobFailed"))}
               className="rounded-[4px] font-medium text-foreground/80 outline-hidden hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {t("runs.openOn", { host: tab.providerName })}
+              {tab.providerName === null
+                ? t("runs.openInBrowser")
+                : t("runs.openOn", { host: tab.providerName })}
             </button>
           </>
         ) : null}

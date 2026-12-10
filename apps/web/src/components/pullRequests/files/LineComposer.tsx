@@ -10,11 +10,20 @@ import { CommentField, SUBMIT_SHORTCUT_LABEL } from "../threads/ReplyComposer";
 import { useFocusAfterReveal } from "../threads/useFocusAfterReveal";
 import {
   appendSuggestionBlock,
-  lineCommentTargetLabel,
+  lineCommentTargetLines,
   type LineCommentTarget,
 } from "./pullRequestFiles.logic";
 import { errorMessage } from "~/lib/errorMessage";
-import { useTranslation } from "~/i18n";
+import { type Translator, useTranslation } from "~/i18n";
+
+/** "line 12" / "lines 10–12" in the language showing. */
+export function lineTargetLabel(
+  target: LineCommentTarget,
+  t: Translator<typeof pullRequestsChangesMessages.source>,
+): string {
+  const { start, end } = lineCommentTargetLines(target);
+  return start === null ? t("target.line", { line: end }) : t("target.lines", { start, end });
+}
 
 /**
  * A new comment on a line (or a dragged range), opened from the gutter `+` or
@@ -51,7 +60,7 @@ export function LineComposer(props: {
   };
 
   const t = useTranslation(pullRequestsChangesMessages);
-  const label = lineCommentTargetLabel(props.target);
+  const label = lineTargetLabel(props.target, t);
   const canSubmit = body.trim().length > 0 && !sending;
 
   const addToReview = () => {

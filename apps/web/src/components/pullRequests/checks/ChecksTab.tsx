@@ -59,7 +59,7 @@ export function ChecksTab() {
   const { capabilities } = model;
   // Workflow runs (job → step → log) where the host serves them; the rollup alone otherwise.
   const actionsSupported = capabilities.workflowRuns;
-  const providerName = model.provider?.name ?? t("checks.theWeb");
+  const providerName = model.provider?.name ?? null;
   const prState = selection.detail.data?.state ?? selection.summary?.state ?? null;
   const actionable = actionsSupported && prState === "open";
   const canRerun = actionable && capabilities.rerunWorkflows;
@@ -294,7 +294,9 @@ export function ChecksTab() {
           <ChecksEmpty
             error={selection.detail.error !== null && selection.detail.data === null}
             unsupportedHost={
-              capabilities.checkRollup || capabilities.workflowRuns ? null : providerName
+              capabilities.checkRollup || capabilities.workflowRuns
+                ? null
+                : (providerName ?? t("checks.thisHost"))
             }
           />
         ) : (

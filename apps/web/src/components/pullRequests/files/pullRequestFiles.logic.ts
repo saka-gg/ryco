@@ -98,10 +98,27 @@ export function lineCommentTargetRange(target: LineCommentTarget): SelectedLineR
 
 /** "line 12" / "lines 12–18" (deleted lines prefixed with L, as on the host). */
 export function lineCommentTargetLabel(target: LineCommentTarget): string {
+  const range = lineCommentTargetLines(target);
+  return range.start === null ? `line ${range.end}` : `lines ${range.start}–${range.end}`;
+}
+
+/**
+ * A target's line numbers as shown (`L12` on the left side), without words, so a translated
+ * surface builds "line 12" / "lines 10–12" from its own catalog. `start` is null for one line.
+ */
+export function lineCommentTargetLines(target: LineCommentTarget): {
+  readonly start: string | null;
+  readonly end: string;
+} {
   const format = (line: number, side: ChangeRequestDiffSide) =>
     side === "left" ? `L${line}` : String(line);
-  if (target.startLine === undefined) return `line ${format(target.line, target.side)}`;
-  return `lines ${format(target.startLine, target.startSide ?? target.side)}–${format(target.line, target.side)}`;
+  return {
+    start:
+      target.startLine === undefined
+        ? null
+        : format(target.startLine, target.startSide ?? target.side),
+    end: format(target.line, target.side),
+  };
 }
 
 // ── Line text ─────────────────────────────────────────────────────────

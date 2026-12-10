@@ -3,6 +3,7 @@ import { changeRequestCommitUrl } from "@ryco/shared/sourceControl";
 import { memo, useMemo, useState } from "react";
 
 import { useTranslation } from "~/i18n";
+import { useLocaleFormatters } from "~/i18n/formatters";
 import { cn } from "../../../lib/utils";
 import { Skeleton } from "../../ui/skeleton";
 import { useTabScrollMemory } from "../checks/checksUi";
@@ -22,6 +23,23 @@ import { buildCommitDays, formatCommitDay, type CommitDay } from "./commitsModel
  */
 export function CommitsTab() {
   const t = useTranslation(pullRequestsChangesMessages);
+  const { regionalLocale } = useLocaleFormatters();
+  // Day headings follow the interface language's regional format, not the system's.
+  const dayFormats = useMemo(
+    () => ({
+      weekday: new Intl.DateTimeFormat(regionalLocale, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      }),
+      withYear: new Intl.DateTimeFormat(regionalLocale, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+    }),
+    [regionalLocale],
+  );
   const { model, nav } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const hostName = usePullRequestHostName();
@@ -74,7 +92,7 @@ export function CommitsTab() {
             <CommitDayGroup
               key={day.key}
               day={day}
-              label={formatCommitDay(day.dayMs, nowMs, t)}
+              label={formatCommitDay(day.dayMs, nowMs, t, dayFormats)}
               scopedCommit={scopedCommit}
               commitUrlFor={commitUrlFor}
               hostName={hostName}
