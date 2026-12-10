@@ -76,6 +76,8 @@ const SERVER_SETTING_HOMES = {
   snoozeLimitedThreads: "usage",
   handOffLimitedThreads: "usage",
   newThreadsAvoidLimitedAccounts: "usage",
+  newThreadsProviderFallback: "usage",
+  usageFallbackProviders: "usage",
   promptSuggestions: "chat",
   threadTitleMaxWords: "chat",
   storageRetention: "data",

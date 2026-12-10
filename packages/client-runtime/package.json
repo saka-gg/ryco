@@ -494,6 +494,10 @@
       "types": "./src/state/settings/opinionatedPlugins.ts",
       "import": "./src/state/settings/opinionatedPlugins.ts"
     },
+    "./state/settings/usageFallback": {
+      "types": "./src/state/settings/usageFallback.ts",
+      "import": "./src/state/settings/usageFallback.ts"
+    },
     "./state/settings/usagePrices": {
       "types": "./src/state/settings/usagePrices.ts",
       "import": "./src/state/settings/usagePrices.ts"

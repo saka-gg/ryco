@@ -2,9 +2,11 @@ import { pickableProjectGroups } from "@ryco/client-runtime/projectSettings/orga
 import { nodeMutationLeaseIsCurrent } from "@ryco/client-runtime/authorization/nodeMutationLease";
 import { toastManager } from "../components/ui/toastManager";
 import {
+  newDraftProviderFallbackSettings,
   resolveNewDraftModelSelection,
   resolveNewDraftUsageFallback,
 } from "@ryco/client-runtime/state/settings";
+import { getClientSettingsSnapshot } from "./clientSettingsStore";
 import { readEnvironmentApi } from "../environmentApi";
 import { unreachableNodeMessage, useOfflineEnvironmentIds } from "../environments/nodeReachability";
 import { isHostedHubMode } from "../env";
@@ -226,7 +228,11 @@ function useNewThreadState() {
             sticky: store,
             providers: config.providers,
           });
-          // A default whose account is out of usage gives way, and the composer says so.
+          // A default whose account is out of usage gives way to another account, or another
+          // provider is offered (or switched to, per the node's setting); the composer says so.
+          const stickyApplied = useComposerDraftStore.getState();
+          const composerDraft = stickyApplied.getComposerDraft(input.draftId);
+          const draftSession = stickyApplied.draftThreadsByThreadKey[input.draftId];
           const usageFallback = resolveNewDraftUsageFallback({
             selection: initialModel,
             explicit: input.explicitModelSelection,
@@ -235,6 +241,13 @@ function useNewThreadState() {
             enabled:
               config.environment.capabilities.usageLimitAccountFallback === true &&
               config.settings.newThreadsAvoidLimitedAccounts,
+            providerFallback: newDraftProviderFallbackSettings(config),
+            favorites: getClientSettingsSnapshot().favorites,
+            requirements: {
+              agentControl: config.settings.agentControl.enabled,
+              runtimeMode: composerDraft?.runtimeMode ?? draftSession?.runtimeMode,
+              interactionMode: composerDraft?.interactionMode ?? draftSession?.interactionMode,
+            },
             nowMs: Date.now(),
           });
           useNewThreadUsageFallbackStore
@@ -243,7 +256,8 @@ function useNewThreadState() {
               input.draftId,
               usageFallback ? newThreadUsageFallbackNotice(usageFallback, config.providers) : null,
             );
-          const openingModel = usageFallback?.to ?? initialModel;
+          const openingModel =
+            usageFallback?.action === "switched" ? usageFallback.to : initialModel;
           if (openingModel) store.setModelSelection(input.draftId, openingModel);
           const seeded = useComposerDraftStore.getState();
           return seededDraftDefaultsOf(

@@ -4,21 +4,26 @@ import type {
   ModelSelection,
   ProjectId,
   ProviderInstanceId,
+  ProviderInteractionMode,
+  RuntimeMode,
   ServerConfig,
   ServerProvider,
 } from "@ryco/contracts";
+import type { ModelFavorite, NewThreadProviderFallbackMode } from "@ryco/contracts/settings";
 import {
   isProviderDefinitelyUnusable,
   isProviderKnownUnusable,
   isProviderReady,
+  providerSessionsReceiveAgentControl,
 } from "@ryco/shared/providerCapabilities";
-import {
-  findUsageFallbackAccount,
-  providerHasUsageHeadroom,
-  providerUsageExhaustion,
-} from "@ryco/shared/providerUsageLimit";
+import { findUsageFallbackAccount, providerUsageExhaustion } from "@ryco/shared/providerUsageLimit";
+import { findServerProviderModel } from "@ryco/shared/serverProviderModels";
 
-import { getDefaultProviderModel } from "../composer/providerModels.ts";
+import { applyModelFavorite } from "../composer/modelFavorites.ts";
+import {
+  getAutoRuntimeModeUnavailableReason,
+  getDefaultProviderModel,
+} from "../composer/providerModels.ts";
 
 /** Fresh drafts replace traits exactly; omission is not a request to retain sticky traits. */
 export function initialDraftModelSelection(input: {
@@ -102,26 +107,173 @@ export function resolveNewDraftModelSelection(input: {
   );
 }
 
-/** A new draft that opened on another model because its default's account is out of usage. */
-export interface NewDraftUsageFallback {
-  /** The selection the draft would have opened on. */
-  readonly from: ModelSelection;
-  /** The selection it opened on instead. */
-  readonly to: ModelSelection;
-  /** Whether `to` is another account of `from`'s provider (same model) or another provider. */
-  readonly kind: "account" | "provider";
-  /** When `from`'s account has usage again; null when unknown. */
+/**
+ * Why a fallback candidate was passed over: it is turned off, its driver is unavailable, its last
+ * probe failed or did not finish, it is signed out, its own account is out of usage, the settings
+ * exclude it, or it cannot run the thread as configured (no Agent Control, Auto mode, Plan or Ask).
+ */
+export type UsageFallbackSkipReason =
+  | "disabled"
+  | "unavailable"
+  | "error"
+  | "signed-out"
+  | "not-ready"
+  | "out-of-usage"
+  | "excluded"
+  | "no-agent-control"
+  | "no-auto-mode"
+  | "no-plan-mode"
+  | "no-ask-mode";
+
+export interface UsageFallbackSkip {
+  readonly instanceId: ProviderInstanceId;
+  readonly reason: UsageFallbackSkipReason;
+  /** For `out-of-usage`: when that account has usage again; null when unknown. */
   readonly resetAt: string | null;
 }
 
+/** What a new thread needs from the provider it runs on, so a fallback can run it as configured. */
+export interface NewDraftRequirements {
+  /**
+   * The node's Agent Control is on. When the default's driver would give the thread Agent
+   * Control's tools, a fallback must give them too (`providerSessionsReceiveAgentControl`).
+   */
+  readonly agentControl?: boolean | undefined;
+  readonly runtimeMode?: RuntimeMode | undefined;
+  readonly interactionMode?: ProviderInteractionMode | undefined;
+}
+
+/** The node's choice for falling back to another provider (`newThreadsProviderFallback`). */
+export interface NewDraftProviderFallbackSettings {
+  readonly mode: NewThreadProviderFallbackMode;
+  readonly order: ReadonlyArray<ProviderInstanceId>;
+  readonly excluded: ReadonlyArray<ProviderInstanceId>;
+}
+
 /**
- * Whether a fresh draft should open on another model because the account of the one it would
- * open on (`selection`, from `resolveNewDraftModelSelection`) is out of usage now
+ * A new draft whose default model's account is out of usage, and what Ryco does about it.
+ * `switched`: the draft opened on `to` (another account of the same provider, or another provider
+ * when the node's setting says so). `offered`: the draft kept `from` and the composer offers `to`.
+ * `none`: nothing else can take it; the composer says why and until when.
+ */
+export type NewDraftUsageFallback = {
+  /** The selection the draft would have opened on. */
+  readonly from: ModelSelection;
+  /** When `from`'s account has usage again; null when unknown. */
+  readonly resetAt: string | null;
+  /** Instances passed over on the way, in the order they were tried. */
+  readonly skipped: ReadonlyArray<UsageFallbackSkip>;
+} & (
+  | {
+      /** Another account of `from`'s provider. */
+      readonly kind: "account";
+      readonly action: "switched";
+      readonly to: ModelSelection;
+    }
+  | {
+      readonly kind: "provider";
+      readonly action: "switched" | "offered";
+      readonly to: ModelSelection;
+    }
+  | { readonly kind: "provider"; readonly action: "none"; readonly to: null }
+);
+
+/** The node's provider-fallback settings, or null when it predates them (no cross-provider). */
+export function newDraftProviderFallbackSettings(
+  config: Pick<ServerConfig, "environment" | "settings"> | null | undefined,
+): NewDraftProviderFallbackSettings | null {
+  if (config?.environment.capabilities.usageLimitProviderFallback !== true) return null;
+  return {
+    mode: config.settings.newThreadsProviderFallback,
+    order: config.settings.usageFallbackProviders.order,
+    excluded: config.settings.usageFallbackProviders.excluded,
+  };
+}
+
+/**
+ * Why `provider` cannot take a new thread on `model` now, or null when it can. Readiness comes
+ * from its last probe, usage from its last read (`providerUsageExhaustion`).
+ */
+export function usageFallbackBlocker(
+  provider: ServerProvider,
+  model: string,
+  requirements: NewDraftRequirements,
+  nowMs: number,
+): Omit<UsageFallbackSkip, "instanceId"> | null {
+  const reason = ((): UsageFallbackSkipReason | null => {
+    if (!provider.enabled || provider.status === "disabled") return "disabled";
+    if (provider.availability === "unavailable") return "unavailable";
+    if (provider.auth.status === "unauthenticated") return "signed-out";
+    if (provider.status === "error") return "error";
+    if (!isProviderReady(provider)) return "not-ready";
+    return null;
+  })();
+  if (reason) return { reason, resetAt: null };
+  const exhaustion = providerUsageExhaustion(provider, nowMs);
+  if (exhaustion.exhausted) return { reason: "out-of-usage", resetAt: exhaustion.resetAt };
+  const requirement = ((): UsageFallbackSkipReason | null => {
+    if (requirements.agentControl && !providerSessionsReceiveAgentControl(provider.driver))
+      return "no-agent-control";
+    if (
+      requirements.runtimeMode === "auto" &&
+      getAutoRuntimeModeUnavailableReason(provider.models, model) !== null
+    )
+      return "no-auto-mode";
+    if (requirements.interactionMode === "plan" && provider.showInteractionModeToggle === false)
+      return "no-plan-mode";
+    if (requirements.interactionMode === "ask" && provider.supportsAskMode !== true)
+      return "no-ask-mode";
+    return null;
+  })();
+  return requirement ? { reason: requirement, resetAt: null } : null;
+}
+
+/**
+ * The model a fallback opens on for an instance: the last-used one there (with its options), else
+ * the user's first favorite there, else the provider's default; a remembered model the instance no
+ * longer offers is passed over.
+ */
+function fallbackModelSelection(
+  provider: ServerProvider,
+  sticky: StickyModelSelectionState,
+  favorites: ReadonlyArray<ModelFavorite>,
+): ModelSelection {
+  const offers = (model: string) => findServerProviderModel(provider.models, model) !== undefined;
+  const lastUsed = sticky.stickyModelSelectionByProvider[provider.instanceId];
+  if (lastUsed && offers(lastUsed.model)) return { ...lastUsed, options: lastUsed.options ?? [] };
+  const empty: ModelSelection = { instanceId: provider.instanceId, model: "", options: [] };
+  for (const favorite of favorites) {
+    if (favorite.provider !== provider.instanceId || !offers(favorite.model)) continue;
+    const selection = applyModelFavorite(
+      favorite,
+      empty,
+      findServerProviderModel(provider.models, favorite.model)?.capabilities,
+    );
+    return { ...selection, options: selection.options ?? [] };
+  }
+  return {
+    instanceId: provider.instanceId,
+    model: getDefaultProviderModel(provider.models, provider.driver),
+    options: [],
+  };
+}
+
+/**
+ * Whether a fresh draft should open on (or be offered) another model because the account of the
+ * one it would open on (`selection`, from `resolveNewDraftModelSelection`) is out of usage now
  * (`providerUsageExhaustion`), and on which. Only a default counts: a caller's explicit choice is
- * never replaced. The same model on another account of the same provider comes first
- * (`findUsageFallbackAccount`); then the last-used provider, then the node's providers in order,
- * each with its last-used model or its default, when ready and with usage left. Null when the
- * account has usage, the setting is off, or nothing else can run.
+ * never replaced. The one rule for web and the iOS app.
+ *
+ * 1. Other accounts of the same provider, with `enabled` (`newThreadsAvoidLimitedAccounts`): the
+ *    same model on another account first (`findUsageFallbackAccount`), then each other account in
+ *    the node's order with its own model. The draft switches.
+ * 2. Without one, another provider (`providerFallback`, null on a node that predates it): the
+ *    settings' order first, then the last-used provider, then the node's order; excluded ones are
+ *    skipped. `offer` keeps the default and offers it; `switch` opens on it.
+ *
+ * A candidate must be enabled, ready, signed in, have usage left and run the thread as configured
+ * (`usageFallbackBlocker`); every one passed over is listed in `skipped` with why. Null when the
+ * account has usage, the draft has an explicit model, or the settings rule out any fallback.
  */
 export function resolveNewDraftUsageFallback(input: {
   readonly selection: ModelSelection | null;
@@ -130,48 +282,87 @@ export function resolveNewDraftUsageFallback(input: {
   readonly providers: ReadonlyArray<ServerProvider>;
   /** `newThreadsAvoidLimitedAccounts`, on a node that supports it. */
   readonly enabled: boolean;
+  /** `newDraftProviderFallbackSettings`; null or absent: no other provider. */
+  readonly providerFallback?: NewDraftProviderFallbackSettings | null | undefined;
+  readonly favorites?: ReadonlyArray<ModelFavorite> | undefined;
+  readonly requirements?: NewDraftRequirements | undefined;
   readonly nowMs: number;
 }): NewDraftUsageFallback | null {
   const { selection, providers, nowMs } = input;
-  if (!input.enabled || input.explicit || !selection) return null;
+  const providerMode = input.providerFallback?.mode ?? "off";
+  if (input.explicit || !selection || (!input.enabled && providerMode === "off")) return null;
   const current = providers.find((provider) => provider.instanceId === selection.instanceId);
   if (!current) return null;
   const exhaustion = providerUsageExhaustion(current, nowMs);
   if (!exhaustion.exhausted) return null;
   const from = { ...selection, options: selection.options ?? [] };
-  const account = findUsageFallbackAccount({
-    driver: current.driver,
-    selection: from,
-    providers,
-    nowMs,
-  });
-  if (account) {
-    return { from, to: account.selection, kind: "account", resetAt: exhaustion.resetAt };
+  const requirements: NewDraftRequirements = {
+    ...input.requirements,
+    agentControl:
+      input.requirements?.agentControl === true &&
+      providerSessionsReceiveAgentControl(current.driver),
+  };
+  const favorites = input.favorites ?? [];
+  const skipped: UsageFallbackSkip[] = [];
+  const base = { from, resetAt: exhaustion.resetAt, skipped };
+  const tryCandidate = (provider: ServerProvider, to: ModelSelection): boolean => {
+    const blocker = usageFallbackBlocker(provider, to.model, requirements, nowMs);
+    if (blocker) skipped.push({ instanceId: provider.instanceId, ...blocker });
+    return blocker === null;
+  };
+
+  const accounts = providers.filter(
+    (provider) => provider.driver === current.driver && provider.instanceId !== current.instanceId,
+  );
+  if (accounts.length > 0) {
+    // Another account exists: switching providers is not this setting's call.
+    if (!input.enabled) return null;
+    const sameModel = findUsageFallbackAccount({
+      driver: current.driver,
+      selection: from,
+      providers,
+      nowMs,
+    });
+    if (
+      sameModel &&
+      usageFallbackBlocker(sameModel.provider, from.model, requirements, nowMs) === null
+    ) {
+      return { ...base, kind: "account", action: "switched", to: sameModel.selection };
+    }
+    for (const account of accounts) {
+      const to = fallbackModelSelection(account, input.sticky, favorites);
+      if (tryCandidate(account, to)) return { ...base, kind: "account", action: "switched", to };
+    }
   }
+  if (providerMode === "off" || !input.providerFallback) return null;
+
+  const excluded = new Set<string>(input.providerFallback.excluded);
+  const seen = new Set<string>([current.instanceId]);
   const order = [
+    ...input.providerFallback.order,
     ...(input.sticky.stickyActiveProvider ? [input.sticky.stickyActiveProvider] : []),
     ...providers.map((provider) => provider.instanceId),
   ];
   for (const instanceId of order) {
-    if (instanceId === selection.instanceId) continue;
+    if (seen.has(instanceId)) continue;
+    seen.add(instanceId);
     const provider = providers.find((candidate) => candidate.instanceId === instanceId);
-    if (!provider || !providerHasUsageHeadroom(provider, nowMs)) continue;
-    const sticky = input.sticky.stickyModelSelectionByProvider[instanceId];
-    const to: ModelSelection = sticky
-      ? { ...sticky, options: sticky.options ?? [] }
-      : {
-          instanceId,
-          model: getDefaultProviderModel(provider.models, provider.driver),
-          options: [],
-        };
+    // Other accounts of the same provider were tried above.
+    if (!provider || provider.driver === current.driver) continue;
+    if (excluded.has(instanceId)) {
+      skipped.push({ instanceId, reason: "excluded", resetAt: null });
+      continue;
+    }
+    const to = fallbackModelSelection(provider, input.sticky, favorites);
+    if (!tryCandidate(provider, to)) continue;
     return {
-      from,
+      ...base,
+      kind: "provider",
+      action: providerMode === "switch" ? "switched" : "offered",
       to,
-      kind: provider.driver === current.driver ? "account" : "provider",
-      resetAt: exhaustion.resetAt,
     };
   }
-  return null;
+  return { ...base, kind: "provider", action: "none", to: null };
 }
 
 /** Never infer support from cached values or fall back after a capable node fails. */
