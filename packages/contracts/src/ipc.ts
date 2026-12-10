@@ -1122,6 +1122,19 @@ export interface DesktopBridge {
       project: string;
       tab?: string;
     }): Promise<DesktopPreviewForwardOpenResult>;
+    /**
+     * Forwards `port` from the environment and holds the forward for `holder` (a thread's dev
+     * server), apart from any tab: it stops once `holder` is released and no tab holds it either.
+     * The same holder and port reuse one forward. Rejects when the environment refuses the port.
+     */
+    hold(input: {
+      environmentId: string;
+      port: number;
+      holder: string;
+    }): Promise<DesktopPreviewForward>;
+    release(holder: string): Promise<void>;
+    /** Releases every hold of this window, for a document that starts over. */
+    releaseHolds(): Promise<void>;
     list(): Promise<readonly DesktopPreviewForward[]>;
     /** Stops every forward of the environment and closes what they carry. */
     stopEnvironment(environmentId: string): Promise<void>;

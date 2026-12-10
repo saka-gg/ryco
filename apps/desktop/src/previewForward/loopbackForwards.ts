@@ -23,6 +23,7 @@ import * as Crypto from "node:crypto";
 import * as Net from "node:net";
 
 import {
+  PREVIEW_FORWARD_SAME_MACHINE_MESSAGE,
   PREVIEW_TUNNEL_REFUSAL_HEADER,
   type PreviewTunnelRefusal,
   isPreviewTunnelRefusal,
@@ -172,10 +173,7 @@ export class LoopbackForwards {
 
   private async start(environmentId: string, remotePort: number): Promise<ForwardEntry> {
     if (await this.sharesLoopback(environmentId)) {
-      throw new PreviewForwardError(
-        "same-machine",
-        "This environment runs on this computer: open its localhost directly.",
-      );
+      throw new PreviewForwardError("same-machine", PREVIEW_FORWARD_SAME_MACHINE_MESSAGE);
     }
     // The port answers before anything binds here, so a typo or a stopped dev server reads as
     // such instead of as a blank page.

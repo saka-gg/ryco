@@ -5,11 +5,21 @@ the thread's Crown rail shows a **Servers** icon. It lists the servers that stil
 their page title (or process name), `localhost:<port>` and where they run from (Agent, Terminal,
 or neither once their launching shell is gone). The icon is hidden while the thread has none.
 
-- **Open** shows the page in the workspace's Browser panel, in the tabs whose `localhost` is the
-  node's: the node's own tabs when it runs them (also for a remote node and in a web browser), the
-  desktop app's tabs on its own backend, or the panel's frame when this browser runs on the node's
-  computer. Otherwise (no project, no node tabs for a remote node) it opens the system browser,
-  where a remote node's `localhost` opens only if its port is forwarded, and the card says so.
+- **Open** in the desktop app, for a remote node it reaches directly (LAN, Tailscale, SSH),
+  forwards the server's port to this computer ([preview port forwarding](preview-port-forwarding.md))
+  and opens the page on the forward: in the desktop app's own Browser panel tabs (the panel turns
+  to **This computer**), or in the system browser when the thread has no Browser panel. The page
+  loads as if it ran here, at `http://localhost:<port>` when that port is free on this computer
+  and on another free port otherwise. See [Opening from the Servers list](preview-port-forwarding.md#opening-from-the-servers-list)
+  for how long the forward lasts. A forward that cannot be made (nothing listens any more,
+  forwarding is off on the node, a viewer's session, the node cannot be reached) shows the reason
+  in a toast and opens nothing.
+- Otherwise **Open** shows the page in the workspace's Browser panel, in the tabs whose
+  `localhost` is the node's: the node's own tabs when it runs them (also for a remote node and in
+  a web browser), the desktop app's tabs on its own backend, or the panel's frame when this
+  browser runs on the node's computer. Otherwise (no project, no node tabs for a remote node, a
+  plain web browser) it opens the system browser, where a remote node's `localhost` opens only if
+  its port is forwarded, and the card says so.
 - **Stop** ends the server's process group: SIGTERM, then SIGKILL after 3 seconds if it is still
   running. It is offered to owners and operators, not viewers, and not on Windows.
 

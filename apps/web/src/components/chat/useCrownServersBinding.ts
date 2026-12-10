@@ -12,9 +12,13 @@ import {
 } from "@ryco/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { resolveNodePortPageTarget } from "~/browser/browserMode";
+import { type NodePortPageTarget, resolveNodePortPageTarget } from "~/browser/browserMode";
 import { openProjectBrowserPage } from "~/browser/openProjectBrowserPage";
-import { isDesktopOwnBackend, useBrowserMode } from "~/browser/useBrowserMode";
+import {
+  isDesktopOwnBackend,
+  useBrowserMode,
+  usePreviewForwarding,
+} from "~/browser/useBrowserMode";
 import { readEnvironmentApi } from "~/environmentApi";
 import { isPrimaryLoopbackHostname } from "~/environments/primary";
 import { getEnvironmentHttpBaseUrl } from "~/environments/runtime";
@@ -52,10 +56,16 @@ function nodeIsThisComputer(environmentId: EnvironmentId): boolean {
  * `threads.subscribeLocalServers`, followed only while the crown is open and the page visible, on
  * nodes that list them and for roles that may. Undefined when the section cannot show.
  *
- * `openInBrowserPanel` is set when the thread's workspace has a Browser panel. Open then puts the
- * page in a panel tab for the workspace (`cwd`) whose `localhost` is the node: the node's tabs,
- * the desktop app's own tabs on its own backend, or the frame when this client runs on the node
- * (`resolveNodePortPageTarget`), and shows that panel. Otherwise it opens the system browser.
+ * In the desktop app, a remote node's server opens through a port forward to this computer
+ * (`threadServerForwards.ts`): in the desktop app's own tabs when the workspace has a Browser
+ * panel, else in the system browser, and the page loads as if it ran here. A forward that cannot
+ * be made says why in a toast instead of opening a blank page.
+ *
+ * Otherwise `openInBrowserPanel` is set when the thread's workspace has a Browser panel. Open
+ * then puts the page in a panel tab for the workspace (`cwd`) whose `localhost` is the node: the
+ * node's tabs, the desktop app's own tabs on its own backend, or the frame when this client runs
+ * on the node (`resolveNodePortPageTarget`), and shows that panel. Otherwise it opens the system
+ * browser.
  */
 export function useCrownServersBinding(input: {
   readonly environmentId: EnvironmentId | null;
@@ -97,41 +107,79 @@ export function useCrownServersBinding(input: {
       : NO_SERVERS;
   // The node's side: there `localhost` is the node, wherever this client runs.
   const browser = useBrowserMode(environmentId, "node");
+  const forwarding = usePreviewForwarding(environmentId);
   const ownBackend = isDesktopOwnBackend(environmentId);
   const thisComputer = environmentId !== null && (ownBackend || nodeIsThisComputer(environmentId));
-  const target = resolveNodePortPageTarget({
+  const pageTarget = {
     mode: browser.nodeClient === null && browser.mode === "node" ? "iframe" : browser.mode,
     panel: openInBrowserPanel !== null,
     ownBackend,
     nodeIsThisComputer: thisComputer,
-  });
+  } as const;
+  const target = resolveNodePortPageTarget({ ...pageTarget, forwarding });
+  // Where Open goes when the forward finds the node on this computer after all.
+  const withoutForward = resolveNodePortPageTarget({ ...pageTarget, forwarding: null });
   const nodeClient = browser.nodeClient;
 
   const open = useCallback(
     (server: ThreadLocalServer) => {
       // Built here from the port, never taken from the node: Open only ever goes to localhost.
       const url = `http://localhost:${server.port}/`;
-      if (target === "external" || openInBrowserPanel === null) {
-        openExternalLink(url, "Could not open the server");
+      const openWithout = (to: NodePortPageTarget) => {
+        if (to === "external" || to === "forward" || openInBrowserPanel === null) {
+          openExternalLink(url, "Could not open the server");
+          return;
+        }
+        const page =
+          to === "node" && nodeClient !== null
+            ? ({ kind: "node", client: nodeClient } as const)
+            : to === "native"
+              ? ({ kind: "native" } as const)
+              : ({ kind: "frame" } as const);
+        void openProjectBrowserPage(page, { environmentId, cwd, url })
+          .then(openInBrowserPanel)
+          .catch((error: unknown) =>
+            toastManager.add({
+              type: "error",
+              title: "Could not open the server",
+              description: errorMessage(error, "The Browser panel refused it."),
+            }),
+          );
+      };
+      if (target !== "forward" || environmentId === null || threadId === null) {
+        openWithout(target);
         return;
       }
-      const page =
-        target === "node" && nodeClient !== null
-          ? ({ kind: "node", client: nodeClient } as const)
-          : target === "native"
-            ? ({ kind: "native" } as const)
-            : ({ kind: "frame" } as const);
-      void openProjectBrowserPage(page, { environmentId, cwd, url })
-        .then(openInBrowserPanel)
-        .catch((error: unknown) =>
+      void import("~/browser/threadServerForwards")
+        .then(async (forwards) => {
+          try {
+            await forwards.openThreadServerForwarded({
+              environmentId,
+              threadId,
+              server,
+              cwd,
+              inPanel: openInBrowserPanel !== null,
+            });
+          } catch (error) {
+            // The environment runs on this computer after all: its localhost is the node's.
+            if (error instanceof forwards.ThreadServerOnThisComputerError) return "this-computer";
+            throw error;
+          }
+          return "forwarded";
+        })
+        .then((outcome) => {
+          if (outcome === "this-computer") openWithout(withoutForward);
+          else openInBrowserPanel?.();
+        })
+        .catch((error: unknown) => {
           toastManager.add({
             type: "error",
-            title: "Could not open the server",
-            description: errorMessage(error, "The Browser panel refused it."),
-          }),
-        );
+            title: `Could not forward port ${server.port}`,
+            description: errorMessage(error, "The port could not be forwarded to this computer."),
+          });
+        });
     },
-    [cwd, environmentId, nodeClient, openInBrowserPanel, target],
+    [cwd, environmentId, nodeClient, openInBrowserPanel, target, threadId, withoutForward],
   );
 
   const canStop = stopsServers && stopCapability.allowed;
@@ -199,13 +247,19 @@ export function useCrownServersBinding(input: {
         : {
             servers,
             open,
-            opensIn: target === "external" ? "external" : "browser-panel",
-            // The node's tabs reach its localhost; anything else does only on that computer.
+            opensIn:
+              target === "external" || (target === "forward" && openInBrowserPanel === null)
+                ? "external"
+                : "browser-panel",
+            // The node's tabs and a forward reach its localhost; anything else does only on
+            // that computer.
             remoteNodeLabel:
-              thisComputer || target === "node" ? null : (nodeLabel ?? "the node's computer"),
+              thisComputer || target === "node" || target === "forward"
+                ? null
+                : (nodeLabel ?? "the node's computer"),
             stop: canStop ? stop : null,
             stopping,
           },
-    [canStop, nodeLabel, open, servers, stop, stopping, target, thisComputer],
+    [canStop, nodeLabel, open, openInBrowserPanel, servers, stop, stopping, target, thisComputer],
   );
 }

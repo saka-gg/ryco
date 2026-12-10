@@ -63,11 +63,29 @@ describe("where a page on the node's own port opens", () => {
   const target = (input: Partial<Parameters<typeof resolveNodePortPageTarget>[0]>) =>
     resolveNodePortPageTarget({
       mode: "node",
+      forwarding: null,
       panel: true,
       ownBackend: false,
       nodeIsThisComputer: false,
       ...input,
     });
+
+  it("forwards a remote node's port in the desktop app, with or without a Browser panel", () => {
+    for (const mode of ["node", "native", "iframe"] as const) {
+      expect(target({ mode, forwarding: "forward" })).toBe("forward");
+      expect(target({ mode, forwarding: "forward", panel: false })).toBe("forward");
+    }
+    // A loopback route (an SSH environment) is not this computer's localhost by itself.
+    expect(target({ mode: "iframe", forwarding: "forward", nodeIsThisComputer: true })).toBe(
+      "forward",
+    );
+  });
+
+  it("does not forward its own backend, nor when forwarding is off or not possible", () => {
+    expect(target({ mode: "native", forwarding: "forward", ownBackend: true })).toBe("native");
+    expect(target({ forwarding: "off" })).toBe("node");
+    expect(target({ mode: "native", forwarding: "unsupported" })).toBe("external");
+  });
 
   it("uses the node's tabs whenever the panel shows them, also for a remote node", () => {
     expect(target({})).toBe("node");
