@@ -1,3 +1,5 @@
+import { sourceTranslator, type Translator } from "@ryco/client-runtime/i18n";
+import { settingsSharingMessages } from "@ryco/client-runtime/i18n/messages/settingsSharing";
 import type { ServerSettings } from "@ryco/contracts/settings";
 import { GIT_WRITING_STYLE_OPTIONS } from "@ryco/shared/gitWritingStyle";
 import { projectPreferenceValueLabel } from "@ryco/shared/projectPreferences";
@@ -16,183 +18,211 @@ import type { SettingsPageSectionId } from "../settingsRegistry";
  */
 export interface SharedSettingDisplay<K extends ShareableServerSettingKey> {
   readonly section: SettingsPageSectionId;
+  /** The English name, for callers that do not translate yet; rows read `sharedSettingTitle`. */
   readonly title: string;
-  readonly format: (value: ShareableSettingValue<K>) => string;
+  readonly format: (value: ShareableSettingValue<K>, t: SharingTranslator) => string;
 }
 
-const onOff = (value: boolean): string => (value ? "On" : "Off");
+export type SharingTranslator = Translator<typeof settingsSharingMessages.source>;
+
+/** English, for callers that format without a translator (the settings file rows). */
+export const ENGLISH_SHARING: SharingTranslator = sourceTranslator(settingsSharingMessages);
+const english = (key: ShareableServerSettingKey): string => ENGLISH_SHARING(`setting.${key}.title`);
+
+/** A shared setting's name in the language showing. */
+export function sharedSettingTitle(key: ShareableServerSettingKey, t: SharingTranslator): string {
+  return t(`setting.${key}.title`);
+}
+
+const onOff = (value: boolean, t: SharingTranslator): string =>
+  value ? t("value.on") : t("value.off");
 const text =
-  (empty: string) =>
-  (value: string): string => {
+  (empty: "value.default" | "value.noPrefix" | "value.home" | "value.none") =>
+  (value: string, t: SharingTranslator): string => {
     const line = value.trim().replace(/\s+/g, " ");
-    if (!line) return empty;
+    if (!line) return t(empty);
     return line.length > 48 ? `${line.slice(0, 47)}…` : line;
   };
-const days = (value: number | null, never = "Never"): string =>
-  value === null ? never : value === 1 ? "1 day" : `${value} days`;
+const days = (
+  value: number | null,
+  t: SharingTranslator,
+  never: "value.never" | "value.forever" = "value.never",
+): string => (value === null ? t(never) : t("value.days", { count: value }));
+/** Days after "after" ("Archive after 3 days"), which German declines. */
+const daysAfter = (value: number | null, t: SharingTranslator): string =>
+  value === null ? t("value.neverInline") : t("value.daysAfter", { count: value });
 const option = <T extends string>(
   options: ReadonlyArray<{ readonly value: T; readonly label: string }>,
   value: T,
 ): string => options.find((entry) => entry.value === value)?.label ?? value;
 
 /** How a generated title length reads, in the setting's own control and in the device list. */
-export const threadTitleWordsLabel = (words: number): string => `Up to ${words} words`;
+export const threadTitleWordsLabel = (words: number, t: SharingTranslator): string =>
+  t("value.titleWords", { count: words });
 
-const STREAMING_LABELS: Record<ServerSettings["responseStreamingMode"], string> = {
-  paragraph: "Paragraphs",
-  turn: "Whole messages",
-  token: "Token by token",
-};
-const TOKEN_MODE_LABELS: Record<ServerSettings["defaultAgentTokenMode"], string> = {
-  off: "Off",
-  balanced: "Balanced",
-  aggressive: "Aggressive",
-};
+const STREAMING_MODES: ReadonlySet<ServerSettings["responseStreamingMode"]> = new Set([
+  "paragraph",
+  "turn",
+  "token",
+]);
+const TOKEN_MODES: ReadonlySet<ServerSettings["defaultAgentTokenMode"]> = new Set([
+  "off",
+  "balanced",
+  "aggressive",
+]);
 
 export const SHARED_SETTING_DISPLAY: {
   readonly [K in ShareableServerSettingKey]: SharedSettingDisplay<K>;
 } = {
   runSetupScript: {
     section: "projects",
-    title: "Worktree setup",
+    title: english("runSetupScript"),
     format: (value) => projectPreferenceValueLabel("runSetupScript", value),
   },
   responseStreamingMode: {
     section: "chat",
-    title: "Response streaming",
-    format: (value) => STREAMING_LABELS[value] ?? value,
+    title: english("responseStreamingMode"),
+    format: (value, t) => (STREAMING_MODES.has(value) ? t(`value.streaming.${value}`) : value),
   },
   enableProviderUpdateChecks: {
     section: "updates",
-    title: "Provider update checks",
+    title: english("enableProviderUpdateChecks"),
     format: onOff,
   },
-  automaticUpdates: { section: "updates", title: "Update automatically", format: onOff },
+  automaticUpdates: { section: "updates", title: english("automaticUpdates"), format: onOff },
   continueThreadsAfterRestart: {
     section: "projects",
-    title: "Continue after restart",
+    title: english("continueThreadsAfterRestart"),
     format: onOff,
   },
   autoResumeLimitedThreads: {
     section: "usage",
-    title: "Auto-resume limited threads",
+    title: english("autoResumeLimitedThreads"),
     format: onOff,
   },
-  snoozeLimitedThreads: { section: "usage", title: "Snooze limited threads", format: onOff },
+  snoozeLimitedThreads: { section: "usage", title: english("snoozeLimitedThreads"), format: onOff },
   handOffLimitedThreads: {
     section: "usage",
-    title: "Switch accounts when a thread hits a limit",
+    title: english("handOffLimitedThreads"),
     format: onOff,
   },
   newThreadsAvoidLimitedAccounts: {
     section: "usage",
-    title: "New threads skip accounts out of usage",
+    title: english("newThreadsAvoidLimitedAccounts"),
     format: onOff,
   },
-  promptSuggestions: { section: "chat", title: "Suggest next prompt", format: onOff },
+  promptSuggestions: { section: "chat", title: english("promptSuggestions"), format: onOff },
   threadTitleMaxWords: {
     section: "chat",
-    title: "Generated title length",
+    title: english("threadTitleMaxWords"),
     format: threadTitleWordsLabel,
   },
   storageRetention: {
     section: "data",
-    title: "Retention policy",
-    format: (value) =>
-      `${value.automatic ? "Automatic" : "Manual"} · worktrees ${days(value.completedWorktreeDays, "forever")} · temporary data ${days(value.temporaryDataDays, "forever")}`,
+    title: english("storageRetention"),
+    format: (value, t) =>
+      t("value.retention", {
+        mode: value.automatic ? t("value.automatic") : t("value.manual"),
+        worktrees: days(value.completedWorktreeDays, t, "value.forever"),
+        temporary: days(value.temporaryDataDays, t, "value.forever"),
+      }),
   },
   lifecycleSuggestions: {
     section: "data",
-    title: "Cleanup suggestions",
-    format: (value) =>
-      `Archive after ${days(value.archiveInactiveThreadsDays, "never")} · delete after ${days(value.removeArchivedCheckoutsDays, "never")}`,
+    title: english("lifecycleSuggestions"),
+    format: (value, t) =>
+      t("value.cleanup", {
+        archive: daysAfter(value.archiveInactiveThreadsDays, t),
+        remove: daysAfter(value.removeArchivedCheckoutsDays, t),
+      }),
   },
-  worktreeRoot: { section: "projects", title: "Worktree root", format: text("Default") },
-  chatsRoot: { section: "data", title: "Chats folder", format: text("Default") },
+  worktreeRoot: {
+    section: "projects",
+    title: english("worktreeRoot"),
+    format: text("value.default"),
+  },
+  chatsRoot: { section: "data", title: english("chatsRoot"), format: text("value.default") },
   chatFolderCleanupAfterDays: {
     section: "data",
-    title: "Remove empty chat folders",
-    format: (value) => days(value),
+    title: english("chatFolderCleanupAfterDays"),
+    format: (value, t) => days(value, t),
   },
   worktreeSubmodules: {
     section: "projects",
-    title: "Worktree submodules",
+    title: english("worktreeSubmodules"),
     format: (value) => option(WORKTREE_SUBMODULE_OPTIONS, value),
   },
   worktreeBranchPrefix: {
     section: "projects",
-    title: "Worktree branch prefix",
-    format: text("No prefix"),
+    title: english("worktreeBranchPrefix"),
+    format: text("value.noPrefix"),
   },
   worktreeBranchChangeTypes: {
     section: "projects",
-    title: "Name branches by change type",
+    title: english("worktreeBranchChangeTypes"),
     format: onOff,
   },
   worktreeDependencyReuse: {
     section: "projects",
-    title: "Worktree dependencies",
+    title: english("worktreeDependencyReuse"),
     format: (value) => projectPreferenceValueLabel("worktreeDependencyReuse", value),
   },
   defaultThreadEnvMode: {
     section: "projects",
-    title: "New threads",
+    title: english("defaultThreadEnvMode"),
     format: (value) => projectPreferenceValueLabel("defaultThreadEnvMode", value),
   },
   defaultAgentTokenMode: {
     section: "plugins",
-    title: "Default token mode",
-    format: (value) => TOKEN_MODE_LABELS[value] ?? value,
+    title: english("defaultAgentTokenMode"),
+    format: (value, t) => (TOKEN_MODES.has(value) ? t(`value.tokenMode.${value}`) : value),
   },
   addProjectBaseDirectory: {
     section: "projects",
-    title: "Add project starts in",
-    format: text("~/"),
+    title: english("addProjectBaseDirectory"),
+    format: text("value.home"),
   },
   commitMessageInstructions: {
     section: "source-control",
-    title: "Commit message instructions",
-    format: text("None"),
+    title: english("commitMessageInstructions"),
+    format: text("value.none"),
   },
   pullRequestInstructions: {
     section: "source-control",
-    title: "Pull request instructions",
-    format: text("None"),
+    title: english("pullRequestInstructions"),
+    format: text("value.none"),
   },
   gitWritingStyle: {
     section: "source-control",
-    title: "Writing style",
+    title: english("gitWritingStyle"),
     format: (value) => option(GIT_WRITING_STYLE_OPTIONS, value),
   },
   pullRequestTemplates: {
     section: "source-control",
-    title: "Use pull request templates",
+    title: english("pullRequestTemplates"),
     format: onOff,
   },
   threadAutoSettleAfterDays: {
     section: "inbox",
-    title: "Auto-settle inactive tasks",
-    format: (value) => (value === null ? "Off" : `After ${days(value)}`),
+    title: english("threadAutoSettleAfterDays"),
+    format: (value, t) =>
+      value === null ? t("value.off") : t("value.after", { duration: daysAfter(value, t) }),
   },
   usagePriceOverrides: {
     section: "usage",
-    title: "Model prices",
-    format: (value) => {
+    title: english("usagePriceOverrides"),
+    format: (value, t) => {
       const count = Object.keys(value).length;
-      return count === 0
-        ? "Default prices"
-        : count === 1
-          ? "1 custom price"
-          : `${count} custom prices`;
+      return count === 0 ? t("value.defaultPrices") : t("value.customPrices", { count });
     },
   },
   agentControl: {
     section: "agent-control",
-    title: "Agent Control",
-    format: (value) =>
+    title: english("agentControl"),
+    format: (value, t) =>
       value.delegation.maxDepth === null && value.delegation.maxTasksPerTree === null
-        ? onOff(value.enabled)
-        : `${onOff(value.enabled)} · custom limits`,
+        ? onOff(value.enabled, t)
+        : t("value.customLimits", { state: onOff(value.enabled, t) }),
   },
 };
 
@@ -200,9 +230,10 @@ export const SHARED_SETTING_DISPLAY: {
 export function formatSharedSettingValue<K extends ShareableServerSettingKey>(
   key: K,
   value: ShareableSettingValue<K> | undefined,
+  t: SharingTranslator = ENGLISH_SHARING,
 ): string {
-  if (value === undefined) return "Unknown";
-  return (SHARED_SETTING_DISPLAY[key] as SharedSettingDisplay<K>).format(value);
+  if (value === undefined) return t("value.unknown");
+  return (SHARED_SETTING_DISPLAY[key] as SharedSettingDisplay<K>).format(value, t);
 }
 
 /** The settings element id of a shared row, which the compare table and Open buttons reveal. */

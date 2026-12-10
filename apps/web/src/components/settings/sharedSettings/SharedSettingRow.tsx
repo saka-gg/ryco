@@ -12,11 +12,13 @@ import {
   type ShareableServerSettingKey,
   type ShareableSettingValue,
 } from "@ryco/shared/settingsSharing";
+import { settingsSharingMessages } from "@ryco/client-runtime/i18n/messages/settingsSharing";
 import { LayersIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 
 import { usePrimaryEnvironmentId } from "../../../environments/primary/context";
 import { usePresentationTier } from "../../../hooks/usePresentationTier";
+import { useTranslation } from "../../../i18n";
 import { cn } from "../../../lib/utils";
 import { relativeTime } from "../../hostedHub/HostedNodeDisplay.logic";
 import { useSettingsTarget } from "../../../settingsTarget";
@@ -41,9 +43,12 @@ import {
   type SharedSettingsMode,
 } from "./sharedSettingRow.logic";
 import {
+  ENGLISH_SHARING,
   formatSharedSettingValue,
   SHARED_SETTING_DISPLAY,
   sharedSettingRowId,
+  sharedSettingTitle,
+  type SharingTranslator,
 } from "./sharedSettingsCatalog";
 import {
   takeSharedRowOpen,
@@ -62,6 +67,8 @@ export interface SharedSettingControl<K extends ShareableServerSettingKey> {
   readonly disabled: boolean;
   /** The device this control edits, for its accessible name; null when it edits every device. */
   readonly deviceLabel: string | null;
+  /** A control's name on the device it edits ("Writing style on Studio Mac"). */
+  readonly nameOnDevice: (name: string) => string;
   /** `editor` layout: the row's sharing status, for the editor to show. */
   readonly sharing: ReactNode;
   /** The device knows the setting; false on a node too old for it (its value means nothing). */
@@ -118,15 +125,24 @@ export interface SharedSettingRowProps<K extends ShareableServerSettingKey> {
 /** A control's accessible name, naming the device it edits in a device list. */
 export function sharedControlLabel(
   name: string,
-  control: { readonly deviceLabel: string | null },
+  control: Pick<SharedSettingControl<ShareableServerSettingKey>, "deviceLabel" | "nameOnDevice">,
 ): string {
-  return control.deviceLabel === null ? name : `${name} on ${control.deviceLabel}`;
+  return control.deviceLabel === null ? name : control.nameOnDevice(name);
+}
+
+/** `nameOnDevice` for a control of one device, or of every device when `device` is null. */
+function nameOnDeviceFor(t: SharingTranslator, device: string | null) {
+  return (name: string): string =>
+    device === null ? name : t("control.onDevice", { name, device });
+}
+
+function PerDeviceChip() {
+  const t = useTranslation(settingsSharingMessages);
+  return <SettingsChip icon={<LayersIcon aria-hidden />}>{t("chip.perDevice")}</SettingsChip>;
 }
 
 /** The mark of a row stored on each device. */
-export const PER_DEVICE_CHIP = (
-  <SettingsChip icon={<LayersIcon aria-hidden />}>Per device</SettingsChip>
-);
+export const PER_DEVICE_CHIP = <PerDeviceChip />;
 
 /** A shared row marks itself "Per device" wherever device rows carry a mark. */
 function SettingsRow(props: ComponentProps<typeof LayoutSettingsRow>) {
@@ -176,16 +192,20 @@ function DeviceStateMark(props: {
   readonly onReset: (() => void) | null;
 }) {
   const { state } = props;
+  const t = useTranslation(settingsSharingMessages);
   switch (state.kind) {
     case "override":
       return (
         <span className="inline-flex flex-wrap items-center gap-1.5">
           <Badge variant="secondary" size="sm">
-            Own value
+            {t("mark.ownValue")}
           </Badge>
           {props.onReset ? (
-            <LinkButton onClick={props.onReset} label={`Reset ${props.label} to shared`}>
-              Reset to shared
+            <LinkButton
+              onClick={props.onReset}
+              label={t("mark.resetLabel", { device: props.label })}
+            >
+              {t("mark.reset")}
             </LinkButton>
           ) : null}
         </span>
@@ -197,41 +217,37 @@ function DeviceStateMark(props: {
           size="sm"
           title={
             state.reason === "offline"
-              ? `Applies when ${props.label} reconnects`
-              : `Applies when an owner of ${props.label} opens it`
+              ? t("mark.queuedOffline", { device: props.label })
+              : t("mark.queuedOwner", { device: props.label })
           }
         >
-          queued
+          {t("mark.queued")}
         </Badge>
       );
     case "syncing":
       return (
         <Badge variant="info" size="sm">
-          syncing
+          {t("mark.syncing")}
         </Badge>
       );
     case "unsupported":
       return (
         <span className="text-xs text-muted-foreground">
-          Update {props.label} to share settings
+          {t("mark.unsupported", { device: props.label })}
         </span>
       );
     case "couldNotApply":
       return (
         <span role="alert" className="text-xs text-destructive-foreground">
-          Couldn't apply: {state.reason}
+          {t("mark.couldNotApply", { reason: state.reason })}
         </span>
       );
     case "unknown":
-      return <span className="text-xs text-muted-foreground">Not connected yet</span>;
+      return <span className="text-xs text-muted-foreground">{t("mark.unknown")}</span>;
     case "differs":
       return (
-        <Badge
-          variant="warning"
-          size="sm"
-          title={`${props.label} keeps the value it had before sharing until you choose one`}
-        >
-          Not shared yet
+        <Badge variant="warning" size="sm" title={t("mark.differsTitle", { device: props.label })}>
+          {t("mark.differs")}
         </Badge>
       );
     case "shared":
@@ -261,6 +277,7 @@ function useSharedSettingState<K extends ShareableServerSettingKey>(props: {
   readonly formatValue?: ((value: ShareableSettingValue<K>) => string) | undefined;
 }) {
   const { settingKey: key } = props;
+  const t = useTranslation(settingsSharingMessages);
   const source = useSharedSettingsSource();
   const snapshot = useSharedSettingsSnapshot();
   const shared = useSharedSettingsMode();
@@ -307,7 +324,7 @@ function useSharedSettingState<K extends ShareableServerSettingKey>(props: {
   const format = (value: ShareableSettingValue<K> | undefined) =>
     value !== undefined && formatValue !== undefined
       ? formatValue(value)
-      : formatSharedSettingValue(key, value);
+      : formatSharedSettingValue(key, value, t);
 
   const send = async (action: SharedRowAction<K>): Promise<NodeSettingsApplyResult | null> => {
     const command = buildSharedRowCommand({
@@ -331,15 +348,15 @@ function useSharedSettingState<K extends ShareableServerSettingKey>(props: {
           !source.readDevices().some((known) => known.environmentId === device.environmentId),
       );
       result = await source.run(command, extra);
-      setNotes(describeSharedRowOutcome({ action, command, result, view }));
+      setNotes(describeSharedRowOutcome({ action, command, result, view }, t));
     } catch (error) {
-      setNotes([errorMessage(error, "The change was not saved.")]);
+      setNotes([errorMessage(error, t("notes.notSaved"))]);
     }
     setBusy(false);
     return result;
   };
 
-  return { key, model, view, setOpen, busy, notes, send, format, display, showDevice, mode };
+  return { key, model, view, setOpen, busy, notes, send, format, display, showDevice, mode, t };
 }
 
 /**
@@ -349,21 +366,23 @@ function useSharedSettingState<K extends ShareableServerSettingKey>(props: {
 export async function saveSharedSetting<V>(
   save: (next: V) => Promise<NodeSettingsApplyResult | null>,
   next: V,
+  t: SharingTranslator = ENGLISH_SHARING,
 ): Promise<NodeSettingsApplyResult> {
   const result = await save(next);
-  if (result === null) throw new Error("This device cannot be changed now.");
+  if (result === null) throw new Error(t("save.unavailable"));
   const failed = result.notApplied.find((entry) => entry.reason === "failed");
-  if (failed !== undefined) throw new Error(failed.detail ?? `${failed.label} refused the value.`);
+  if (failed !== undefined)
+    throw new Error(failed.detail ?? t("save.refused", { device: failed.label }));
   if (result.applied.length === 0) {
     const missed = result.notApplied[0];
     throw new Error(
       missed === undefined
-        ? "No device could be changed now."
+        ? t("save.noDevice")
         : missed.reason === "read-only"
-          ? `Only the owner of ${missed.label} can change it.`
+          ? t("save.ownerOnly", { device: missed.label })
           : missed.reason === "unsupported"
-            ? `Update ${missed.label} to change this setting.`
-            : `${missed.label} is not connected.`,
+            ? t("save.unsupported", { device: missed.label })
+            : t("save.disconnected", { device: missed.label }),
     );
   }
   return result;
@@ -383,7 +402,7 @@ export function useSharedSettingWriter<K extends ShareableServerSettingKey>(
 } {
   const state = useSharedSettingState({ settingKey, knowsSetting: options.knowsSetting });
   const settingsTarget = useSettingsTarget();
-  const { model, format, notes } = state;
+  const { model, format, notes, t } = state;
   const shownId =
     state.mode.kind === "device"
       ? state.mode.environmentId
@@ -414,8 +433,8 @@ export function useSharedSettingWriter<K extends ShareableServerSettingKey>(
     model.kind === "same" ? (
       model.deviceCount > 1 ? (
         <span>
-          Same on all {model.deviceCount} devices
-          {sameModelNotes(model)
+          {t("status.same", { count: model.deviceCount })}
+          {sameModelNotes(model, t)
             .map((part) => ` · ${part}`)
             .join("")}
         </span>
@@ -423,10 +442,10 @@ export function useSharedSettingWriter<K extends ShareableServerSettingKey>(
     ) : others.length > 0 ? (
       <span className="flex flex-wrap items-center gap-1.5">
         <Badge variant="warning" size="sm">
-          Differs
+          {t("status.differs")}
         </Badge>
         {others.map((other) => `${other.label}: ${format(other.value)}`).join(" · ")}
-        {shown !== null ? <span>· Saving changes {shown.label} only.</span> : null}
+        {shown !== null ? <span>· {t("status.savingOnly", { device: shown.label })}</span> : null}
       </span>
     ) : null;
   const mark =
@@ -453,21 +472,27 @@ export function useSharedSettingWriter<K extends ShareableServerSettingKey>(
 }
 
 /** What the one control of a "same" row does not reach, in short parts. */
-function sameModelNotes(model: {
-  readonly queued: number;
-  readonly waitingForOwner: number;
-  readonly syncing: number;
-  readonly needUpdate: ReadonlyArray<string>;
-  readonly notLoaded: number;
-}): ReadonlyArray<string> {
+function sameModelNotes(
+  model: {
+    readonly queued: number;
+    readonly waitingForOwner: number;
+    readonly syncing: number;
+    readonly needUpdate: ReadonlyArray<string>;
+    readonly notLoaded: number;
+  },
+  t: SharingTranslator,
+): ReadonlyArray<string> {
   return [
-    model.queued > 0 ? `${model.queued} queued until online` : null,
-    model.waitingForOwner > 0 ? `${model.waitingForOwner} waiting for an owner` : null,
-    model.syncing > 0 ? `${model.syncing} syncing` : null,
+    model.queued > 0 ? t("same.queued", { count: model.queued }) : null,
+    model.waitingForOwner > 0 ? t("same.waitingForOwner", { count: model.waitingForOwner }) : null,
+    model.syncing > 0 ? t("same.syncing", { count: model.syncing }) : null,
     model.needUpdate.length > 0
-      ? `${model.needUpdate.join(", ")} need${model.needUpdate.length === 1 ? "s" : ""} an update to share settings`
+      ? t("same.needUpdate", {
+          count: model.needUpdate.length,
+          devices: model.needUpdate.join(", "),
+        })
       : null,
-    model.notLoaded > 0 ? `${model.notLoaded} not loaded yet` : null,
+    model.notLoaded > 0 ? t("same.notLoaded", { count: model.notLoaded }) : null,
   ].filter((part) => part !== null);
 }
 
@@ -486,8 +511,9 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
   props: SharedSettingRowProps<K>,
 ) {
   const { render } = props;
-  const { key, model, setOpen, busy, notes, send, format, display, showDevice } =
+  const { key, model, setOpen, busy, notes, send, format, showDevice, t } =
     useSharedSettingState(props);
+  const displayTitle = sharedSettingTitle(key, t);
   const rowId =
     props.field === undefined
       ? sharedSettingRowId(key)
@@ -501,7 +527,7 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
 
   const block = props.layout === "block";
   const editor = props.layout === "editor";
-  const title = props.title ?? display.title;
+  const title = props.title ?? displayTitle;
   const reset = (value: ShareableSettingValue<K>, editable: boolean, onReset: () => void) =>
     props.defaultValue !== undefined &&
     props.resetLabel !== undefined &&
@@ -538,6 +564,7 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
               save: async () => null,
               disabled: true,
               deviceLabel: null,
+              nameOnDevice: nameOnDeviceFor(t, null),
               sharing: null,
               known: true,
             });
@@ -547,8 +574,12 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
           title={title}
           description={props.description}
           owner="node"
-          scope={device?.label ?? "Device connecting…"}
-          status={withStatus(device === null ? null : <span>Waiting for {device.label}…</span>)}
+          scope={device?.label ?? t("status.connecting")}
+          status={withStatus(
+            device === null ? null : (
+              <span>{t("status.waitingFor", { device: device.label })}</span>
+            ),
+          )}
           control={block ? undefined : waiting}
           {...(props.className === undefined ? {} : { className: props.className })}
         >
@@ -565,7 +596,7 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
       model.others.length === 0 ? null : (
         <span className="flex flex-wrap items-center gap-1.5">
           <Badge variant="warning" size="sm">
-            Differs
+            {t("status.differs")}
           </Badge>
           {model.others.map((other) => `${other.label}: ${format(other.value)}`).join(" · ")}
         </span>
@@ -583,7 +614,7 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
         />
       ) : null;
     const singleStatus = !device.knowsSetting ? (
-      (props.unknownSettingStatus ?? `Update ${device.label} to change this setting.`)
+      (props.unknownSettingStatus ?? t("save.unsupported", { device: device.label }))
     ) : others || mark ? (
       <span className="flex flex-col gap-1">
         {others}
@@ -596,6 +627,7 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
       save: (next) => send(deviceAction(next)),
       disabled: !device.editable || busy,
       deviceLabel: model.deviceCount > 1 ? device.label : null,
+      nameOnDevice: nameOnDeviceFor(t, model.deviceCount > 1 ? device.label : null),
       sharing: editor ? withStatus(singleStatus) : null,
       known: device.knowsSetting,
     });
@@ -630,10 +662,10 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
   }
 
   if (model.kind === "same") {
-    const waiting = sameModelNotes(model);
+    const waiting = sameModelNotes(model, t);
     const sameStatus = withStatus(
       <span className="flex flex-wrap items-center gap-x-1.5" data-testid="shared-setting-same">
-        <span>Same on all {model.deviceCount} devices</span>
+        <span>{t("status.same", { count: model.deviceCount })}</span>
         {waiting.map((part) => (
           <span key={part}>
             ·{" "}
@@ -645,9 +677,11 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
         <span aria-hidden>·</span>
         <LinkButton
           onClick={() => setOpen(true)}
-          label={`Set ${typeof title === "string" ? title : display.title} per device`}
+          label={t("status.perDeviceLabel", {
+            setting: typeof title === "string" ? title : displayTitle,
+          })}
         >
-          Set per device
+          {t("status.perDevice")}
         </LinkButton>
       </span>,
     );
@@ -657,6 +691,7 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
       save: (next) => send({ kind: "all", value: next }),
       disabled: !model.editable || busy,
       deviceLabel: null,
+      nameOnDevice: nameOnDeviceFor(t, null),
       sharing: editor ? sameStatus : null,
       known: true,
     });
@@ -669,7 +704,7 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
     return (
       <SettingsRow
         id={rowId}
-        scope="All devices"
+        scope={t("status.allDevices")}
         title={title}
         description={props.description}
         owner="node"
@@ -689,14 +724,14 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
   const list = (
     <SettingsRow
       id={rowId}
-      scope="All devices"
+      scope={t("status.allDevices")}
       title={title}
       description={props.description}
       owner="node"
       status={withStatus(
         model.differs > 0 ? (
           <Badge variant="warning" size="sm" data-testid="shared-setting-differs">
-            Differs on {model.differs} of {model.deviceCount}
+            {t("status.differsOn", { differs: model.differs, count: model.deviceCount })}
           </Badge>
         ) : null,
       )}
@@ -706,7 +741,9 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
         className="min-w-0 rounded-lg border border-border/70"
         data-testid="shared-setting-devices"
         role="group"
-        aria-label={`${typeof title === "string" ? title : display.title} on each device`}
+        aria-label={t("status.eachDeviceLabel", {
+          setting: typeof title === "string" ? title : displayTitle,
+        })}
       >
         {model.devices.map((device) => (
           <SharedDeviceRow
@@ -716,7 +753,7 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
             block={block || editor}
             format={format}
             render={render}
-            title={typeof title === "string" ? title : display.title}
+            title={typeof title === "string" ? title : displayTitle}
             onChange={(next) =>
               act({ kind: "device", environmentId: device.environmentId, value: next })
             }
@@ -727,11 +764,11 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
         ))}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-3 py-2">
           <span className="text-xs text-muted-foreground">
-            {everywhere === null ? "All devices match." : "Values differ across devices."}
+            {everywhere === null ? t("list.match") : t("list.differ")}
           </span>
           {everywhere === null ? (
             <Button size="xs" variant="outline" onClick={() => setOpen(false)}>
-              Done
+              {t("list.done")}
             </Button>
           ) : (
             <Button
@@ -740,7 +777,7 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
               disabled={busy || !model.everywhereEditable}
               onClick={() => act({ kind: "everywhere", value: everywhere })}
             >
-              Use “{format(everywhere)}” everywhere
+              {t("list.everywhere", { value: format(everywhere) })}
             </Button>
           )}
         </div>
@@ -748,7 +785,7 @@ function SharedSettingRowBody<K extends ShareableServerSettingKey>(
     </SettingsRow>
   );
   return editor ? (
-    <SettingsSection title={typeof title === "string" ? title : display.title}>
+    <SettingsSection title={typeof title === "string" ? title : displayTitle}>
       {list}
     </SettingsSection>
   ) : (
@@ -771,6 +808,7 @@ function SharedDeviceRow<K extends ShareableServerSettingKey>(props: {
   readonly lastSeen: string | null;
 }) {
   const { device } = props;
+  const t = useTranslation(settingsSharingMessages);
   const value = device.value;
   return (
     <div
@@ -786,7 +824,9 @@ function SharedDeviceRow<K extends ShareableServerSettingKey>(props: {
         />
         <span className="truncate text-[13px] text-foreground">{device.label}</span>
         <StatusDot connected={device.connected} />
-        {device.connected ? null : <span className="text-xs text-muted-foreground">offline</span>}
+        {device.connected ? null : (
+          <span className="text-xs text-muted-foreground">{t("device.offline")}</span>
+        )}
         <DeviceStateMark
           label={device.label}
           state={device.state}
@@ -795,12 +835,12 @@ function SharedDeviceRow<K extends ShareableServerSettingKey>(props: {
       </div>
       <div className="flex min-w-0 items-center gap-2">
         {value === undefined ? (
-          <span className="text-xs text-muted-foreground">Unknown</span>
+          <span className="text-xs text-muted-foreground">{t("value.unknown")}</span>
         ) : !device.connected ? (
           // Its last known value, read only: shared writes reach it through the queue.
           <span className="max-w-64 truncate text-xs text-muted-foreground">
             {props.format(value)}
-            {props.lastSeen ? ` · last seen ${props.lastSeen}` : ""}
+            {props.lastSeen ? ` · ${t("device.lastSeen", { time: props.lastSeen })}` : ""}
           </span>
         ) : props.block ? (
           <>
@@ -812,9 +852,9 @@ function SharedDeviceRow<K extends ShareableServerSettingKey>(props: {
                 size="xs"
                 variant="outline"
                 onClick={props.onEdit}
-                aria-label={`Edit ${props.title} on ${device.label}`}
+                aria-label={t("device.editLabel", { setting: props.title, device: device.label })}
               >
-                Edit
+                {t("device.edit")}
               </Button>
             ) : null}
           </>
@@ -828,6 +868,7 @@ function SharedDeviceRow<K extends ShareableServerSettingKey>(props: {
             },
             disabled: !device.editable || props.busy,
             deviceLabel: device.label,
+            nameOnDevice: nameOnDeviceFor(t, device.label),
             sharing: null,
             known: device.knowsSetting,
           })

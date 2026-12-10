@@ -17,11 +17,16 @@ import {
   type SharingDevice,
 } from "@ryco/client-runtime/state/settings/sharedDeviceSettings";
 import type { SettingsSharingStamp } from "@ryco/contracts/settings";
+import type { settingsSharingMessages } from "@ryco/client-runtime/i18n/messages/settingsSharing";
 import {
   shareableSettingValuesEqual,
   type ShareableServerSettingKey,
   type ShareableSettingValue,
 } from "@ryco/shared/settingsSharing";
+
+import type { Translator } from "../../../i18n";
+
+type SharingTranslator = Translator<typeof settingsSharingMessages.source>;
 
 /**
  * What one shared row shows and which command each edit sends (docs/shared-device-settings.md).
@@ -307,28 +312,34 @@ export function buildSharedRowCommand<K extends ShareableServerSettingKey>(input
   });
 }
 
-function skippedNote(skipped: SettingsSharingCommand["skipped"][number]): string {
+function skippedNote(
+  skipped: SettingsSharingCommand["skipped"][number],
+  t: SharingTranslator,
+): string {
   switch (skipped.reason) {
     case "offline":
-      return `Not saved: ${skipped.label} is offline.`;
+      return t("outcome.skipped.offline", { device: skipped.label });
     case "read-only":
-      return `Not saved: only the owner of ${skipped.label} can change it.`;
+      return t("outcome.skipped.readOnly", { device: skipped.label });
     case "unsupported":
-      return `Not saved: update ${skipped.label} to change this setting.`;
+      return t("outcome.skipped.unsupported", { device: skipped.label });
     case "unknown":
-      return `Not saved: ${skipped.label}'s settings have not loaded yet.`;
+      return t("outcome.skipped.unknown", { device: skipped.label });
     case "override":
-      return `${skipped.label} keeps its own value.`;
+      return t("outcome.skipped.override", { device: skipped.label });
   }
 }
 
 /** What an edit could not do, in one line each: devices left out and refused writes. */
-export function describeSharedRowOutcome<K extends ShareableServerSettingKey>(input: {
-  readonly action: SharedRowAction<K>;
-  readonly command: SettingsSharingCommand;
-  readonly result: NodeSettingsApplyResult;
-  readonly view: SharedSettingView<K>;
-}): ReadonlyArray<string> {
+export function describeSharedRowOutcome<K extends ShareableServerSettingKey>(
+  input: {
+    readonly action: SharedRowAction<K>;
+    readonly command: SettingsSharingCommand;
+    readonly result: NodeSettingsApplyResult;
+    readonly view: SharedSettingView<K>;
+  },
+  t: SharingTranslator,
+): ReadonlyArray<string> {
   const notes: string[] = [];
   if (input.action.kind === "everywhere") {
     for (const skipped of input.command.skipped) {
@@ -337,28 +348,33 @@ export function describeSharedRowOutcome<K extends ShareableServerSettingKey>(in
       )?.mode;
       // A shared device catches up on its own; one with its own value cannot be told now.
       if (skipped.reason === "offline" && mode === "override")
-        notes.push(`${skipped.label} keeps its own value until it is online.`);
+        notes.push(t("outcome.keepsUntilOnline", { device: skipped.label }));
       if (skipped.reason === "read-only" && mode === "override")
-        notes.push(`${skipped.label} keeps its own value: only its owner can change it.`);
+        notes.push(t("outcome.keepsOwnerOnly", { device: skipped.label }));
     }
   }
   if (input.action.kind === "device") {
     // A one-device edit the device could not take now: nothing is kept for it.
-    for (const skipped of input.command.skipped) notes.push(skippedNote(skipped));
+    for (const skipped of input.command.skipped) notes.push(skippedNote(skipped, t));
   }
   const catchUps = new Set(settingsSharingCommandCatchUps(input.command, input.result));
   for (const failed of input.result.notApplied) {
     if (failed.reason === "failed")
-      notes.push(`Couldn't save on ${failed.label}: ${failed.detail ?? "it refused the value"}.`);
+      notes.push(
+        t("outcome.failed", {
+          device: failed.label,
+          detail: failed.detail ?? t("outcome.refused"),
+        }),
+      );
     else if (failed.reason === "disconnected")
       notes.push(
         catchUps.has(failed.environmentId)
-          ? `${failed.label} went offline; it catches up when it reconnects.`
-          : `${failed.label} went offline before the change was saved there.`,
+          ? t("outcome.offlineCatchUp", { device: failed.label })
+          : t("outcome.offlineLost", { device: failed.label }),
       );
     else if (failed.reason === "read-only")
-      notes.push(`Not saved on ${failed.label}: only its owner can change it.`);
-    else notes.push(`Not saved on ${failed.label}: update it to change this setting.`);
+      notes.push(t("outcome.readOnly", { device: failed.label }));
+    else notes.push(t("outcome.unsupported", { device: failed.label }));
   }
   return notes;
 }
