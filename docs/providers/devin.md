@@ -66,6 +66,14 @@ Devin sessions get Ryco's Agent Control tools (`ryco_*`) through an MCP server t
 that session's own `session/new` / `session/load` request. The server goes to that one session, not
 to Devin's configuration, and Ryco revokes its credential when the session ends.
 
+## MCP servers
+
+A thread's own MCP servers (see [MCP servers and skills](../mcp-servers-and-skills.md)) go in the
+same `session/new` / `session/load` request, so only that session gets them. Command (stdio)
+servers are always passed. URL servers are passed only when Devin's `initialize` answer advertises
+HTTP or SSE MCP support; otherwise Ryco leaves them out of that session. Devin has no way to hide
+one skill, so a thread's skill choices do not apply.
+
 ## Updating
 
 ```bash

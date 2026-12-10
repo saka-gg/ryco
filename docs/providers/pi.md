@@ -78,12 +78,71 @@ the thread. Their notifications appear as notices; status lines and widgets are 
 Titles, branch names, commit messages and side questions run as separate short Pi processes with
 no tools, extensions, skills, context files, MCP servers or saved session.
 
+## Plan mode
+
+Pi has no plan mode of its own, so Ryco's extension provides one. Before a turn whose
+interaction mode changed, Ryco runs the extension's hidden `/ryco-interaction-mode` command (it
+answers without a model request and is not listed in the composer). In plan mode:
+
+- Pi's own read-only tools (`read`, `grep`, `find`, `ls`) run.
+- `edit` and `write` are blocked, and the model is told to investigate without changing files.
+- Every other tool (`bash`, extension and MCP tools) asks first, even in **Full access**.
+- The tool `ryco_propose_plan` is active. Its call is the plan: Ryco shows it as the turn's plan
+  card, and the model is told to end the turn there. The call itself is not shown as a tool row.
+
+Plan mode lasts until a turn in default mode switches it off, and Ryco sets it again after a
+restart, resume or rollback. A Pi that does not list the command (for example an extension that
+failed to load) refuses a plan-mode turn instead of running it unguarded. Pi has no ask mode.
+
+## Pi session import
+
+Pi sessions you started outside Ryco can be imported from **Import from Codex, Claude Code or
+Pi…** or from Settings → Data & backup → Import conversations, like Codex and Claude Code history
+(see [import](./import.md)). Ryco reads the session folder Pi itself uses:
+`PI_CODING_AGENT_SESSION_DIR`, else the `sessionDir` in `~/.pi/agent/settings.json` (or under
+`PI_CODING_AGENT_DIR`), else `~/.pi/agent/sessions`, with each instance's environment variables
+applied. A relative session folder or `PI_CODING_AGENT_DIR` isn't used as a store, and a project's
+own `.pi/settings.json` isn't read.
+
+Each imported conversation is forked first, the way Pi's own `/fork` does it, into a new session
+file in the target project's session folder that records the source as its parent. The original
+file is never changed, and new turns continue the copy. Ryco keeps each imported turn's position
+in the copy, so rolling back to an imported turn works like any other Pi turn. Sessions in Pi's
+oldest format (version 1) and sessions whose last turn hasn't finished are skipped.
+
+## MCP servers and Agent Control
+
+A thread's own MCP servers (see [MCP servers and skills](../mcp-servers-and-skills.md)) and
+Agent Control's `ryco_*` tools reach that one Pi session through Ryco's extension, which registers
+them with Pi's `registerMcpServer` when the session starts. Registrations last for that Pi process
+only: nothing is written to your `mcp.json`, and other Pi sessions do not see them.
+
+The server values, including keys and the Agent Control credential, reach the extension only as
+the answer to its own dialog over Pi's RPC input. They are never in Pi's environment, its command
+line or a file, so the commands Pi runs (`bash`, MCP servers, extensions' child processes) cannot
+read them from there. The environment carries only `RYCO_PI_SESSION_TOOLS=1`, which tells the
+extension to ask.
+
+- A server of the same name in your own or the project's `mcp.json` (`~/.pi/agent/mcp.json`,
+  `.pi/mcp.json`) wins in Pi, so Ryco leaves the thread's server out and says so in the thread.
+  When that name is `ryco`, Ryco gives the session no Agent Control at all rather than let the
+  file's server stand in for it.
+- Pi expands `${NAME}` and runs `!command` in server values, so a value that starts with `!` or
+  contains `${` is left out with a notice.
+- A Pi too old to register servers from an extension shows a notice and runs without them.
+- Agent Control turned on while a session runs takes effect by restarting the session (it resumes
+  the same session file).
+
+Other extensions you load run in the same Pi process as Ryco's and are trusted like Pi itself.
+
+## Usage limits
+
+Pi reports no account limits. It records each assistant message's token usage and cost in the
+session file, and `get_session_stats` gives a session's totals and context usage; Ryco shows the
+context usage. Quotas and reset windows of the model providers you signed in to are not exposed
+by Pi, so **Statistics → Limits** has nothing to show for a Pi instance.
+
 ## Not supported yet
 
-- Agent Control injection. Pi can add an MCP server from an extension, but a server of the same
-  name in your `mcp.json` takes precedence and a credential given to the extension reaches every
-  command Pi runs, so there is no audited per-session boundary yet.
-- Importing sessions started in Pi in a terminal.
-- Ryco's device tools (simulators and emulators) and plan mode.
-- Usage limits: Pi reports token usage per message, which Ryco shows as context usage, but no
-  account quotas.
+- Ryco's device tools (simulators and emulators).
+- Usage limits (see above).
