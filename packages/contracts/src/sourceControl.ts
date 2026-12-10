@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { SecretVariableResolution } from "./secretReference.ts";
 import { VcsDriverKind } from "./vcs.ts";
 
 export const SourceControlProviderKind = Schema.Literals([
@@ -704,6 +705,11 @@ export const SourceControlProviderDiscoveryItem = Schema.Struct({
   kind: SourceControlProviderKind,
   ...SourceControlDiscoverySharedFields,
   auth: SourceControlProviderAuth,
+  /**
+   * The node environment's variables for this provider that are secret references and are being
+   * read or did not resolve (RYCO_BITBUCKET_*, RYCO_FORGEJO_TOKEN). Absent when there are none.
+   */
+  secretReferences: Schema.optionalKey(Schema.Array(SecretVariableResolution)),
 });
 export type SourceControlProviderDiscoveryItem = typeof SourceControlProviderDiscoveryItem.Type;
 

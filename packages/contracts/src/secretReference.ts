@@ -14,7 +14,9 @@ import * as Schema from "effect/Schema";
  *   - 1Password: `op://vault/item/field` or `op://vault/item/section/field`, optionally with
  *     one `?attribute=…` style query (`op read` syntax);
  *   - OS keychain: `keychain://service/account` (macOS Keychain generic password, libsecret's
- *     `service`/`account` attributes on Linux).
+ *     `service`/`account` attributes on Linux);
+ *   - Windows Credential Manager: `wincred://target` (a generic credential's target name, read
+ *     only on a Windows node).
  *
  * Environment variables are not a reference kind here: a value names them as `${NAME}`, the
  * interpolation Ryco's own MCP servers use, so there is one syntax for them.
@@ -22,7 +24,7 @@ import * as Schema from "effect/Schema";
  * Schema only: parsing and status messages live in `@ryco/shared/secretReferences`.
  */
 
-export const SecretProviderKind = Schema.Literals(["onePassword", "keychain"]);
+export const SecretProviderKind = Schema.Literals(["onePassword", "keychain", "windowsCredential"]);
 export type SecretProviderKind = typeof SecretProviderKind.Type;
 
 export const SECRET_REFERENCE_MAX_CHARS = 1_024;
@@ -44,9 +46,18 @@ export const KEYCHAIN_REFERENCE_PATTERN = new RegExp(
   String.raw`^keychain://(${KEYCHAIN_NAME})/(${KEYCHAIN_NAME})$`,
 );
 
+/**
+ * `wincred://target`: a Credential Manager generic credential's target name, taken as written
+ * (it may hold `:` and `/`, as `git:https://host` does). No control characters, no leading `-`
+ * or whitespace, no trailing whitespace.
+ */
+export const WINDOWS_CREDENTIAL_REFERENCE_PATTERN = new RegExp(
+  String.raw`^wincred://([^\s\-\x00-\x1f](?:[^\x00-\x1f]{0,510}[^\s\x00-\x1f])?)$`,
+);
+
 /** Every reference form: a value is a reference only when the whole of it matches one. */
 export const SECRET_REFERENCE_PATTERN = new RegExp(
-  `(?:${ONE_PASSWORD_REFERENCE_PATTERN.source})|(?:${KEYCHAIN_REFERENCE_PATTERN.source})`,
+  `(?:${ONE_PASSWORD_REFERENCE_PATTERN.source})|(?:${KEYCHAIN_REFERENCE_PATTERN.source})|(?:${WINDOWS_CREDENTIAL_REFERENCE_PATTERN.source})`,
 );
 
 /** A reference, never a secret. */
@@ -93,6 +104,24 @@ export const SecretReferenceStatus = Schema.Struct({
   message: Schema.optionalKey(Schema.String),
 });
 export type SecretReferenceStatus = typeof SecretReferenceStatus.Type;
+
+/**
+ * A settings value whose secret reference is being read, or could not be read, where it is used:
+ * a provider instance's environment variable, a source-control variable of the node's
+ * environment. Names the variable and its reference, never a value.
+ *   - `pending`: the read runs in the background (an unlock prompt may wait for an answer);
+ *   - `failed`: it did not resolve; `failure` and `message` say why. Checking the reference
+ *     again (`secrets.checkReferences` with `refresh`) retries it.
+ * FROZEN literals: clients that ship separately decode them; put a new meaning in a new field.
+ */
+export const SecretVariableResolution = Schema.Struct({
+  variable: Schema.String,
+  reference: Schema.String,
+  state: Schema.Literals(["pending", "failed"]),
+  failure: Schema.optionalKey(SecretReferenceState),
+  message: Schema.optionalKey(Schema.String),
+});
+export type SecretVariableResolution = typeof SecretVariableResolution.Type;
 
 export const SECRET_REFERENCE_CHECK_MAX = 32;
 

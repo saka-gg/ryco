@@ -40,6 +40,17 @@ export const resolveSecretSettingValue = (
   return resolver.value.resolve(trimmed).pipe(Effect.map(Redacted.value));
 };
 
+/** The variables whose value is a secret reference. */
+export function secretReferenceVariables(
+  environment: ProviderInstanceEnvironment | undefined,
+): ReadonlyArray<{ readonly name: string; readonly reference: string }> {
+  return (environment ?? []).flatMap((variable) => {
+    return isSecretReference(variable.value)
+      ? [{ name: variable.name, reference: variable.value }]
+      : [];
+  });
+}
+
 /** Whether any variable's value is a secret reference. */
 export function environmentHasSecretReferences(
   environment: ProviderInstanceEnvironment | undefined,

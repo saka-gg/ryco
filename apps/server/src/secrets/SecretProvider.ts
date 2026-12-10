@@ -33,6 +33,12 @@ export interface SecretProvider {
   readonly read: (
     reference: ParsedSecretReference,
   ) => Effect.Effect<Redacted.Redacted<string>, SecretResolutionError>;
+  /**
+   * Whether a read can never ask the user anything now (a 1Password service account, Windows
+   * Credential Manager). Only such references are read again on a timer to notice a rotation.
+   * Absent means it may prompt.
+   */
+  readonly readsSilently?: () => boolean;
 }
 
 /** Runs a provider's CLI; `runProcess` on the node, a stub in tests. */
