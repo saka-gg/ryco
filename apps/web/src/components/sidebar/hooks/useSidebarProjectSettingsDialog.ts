@@ -1,3 +1,4 @@
+import { projectSettingsDialogMessages } from "@ryco/client-runtime/i18n/messages/projectSettingsDialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readLocalApi } from "../../../localApi";
 import {
@@ -10,12 +11,14 @@ import {
 import type { SidebarProjectGroupMember } from "../../../sidebarProjectGrouping";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { errorMessage } from "~/lib/errorMessage";
+import { useTranslation } from "~/i18n";
 
 export function useSidebarProjectSettingsDialog() {
   // Uncompiled on purpose: Babel's React Compiler never compiled this function
   // (it bails on value blocks inside try/catch). Oxc can, but its render reads
   // have not been audited for purity yet. Remove after that audit.
   "use no memo";
+  const t = useTranslation(projectSettingsDialogMessages);
   const [projectSettingsTarget, setProjectSettingsTarget] =
     useState<SidebarProjectGroupMember | null>(null);
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
@@ -92,7 +95,7 @@ export function useSidebarProjectSettingsDialog() {
     if (!api) {
       toastManager.add({
         type: "error",
-        title: "Folder picker is unavailable.",
+        title: t("toast.folderPickerUnavailable"),
       });
       return;
     }
@@ -103,7 +106,7 @@ export function useSidebarProjectSettingsDialog() {
     if (picked) {
       setProjectSettingsWorkspaceRoot(picked);
     }
-  }, [projectSettingsTarget?.cwd, projectSettingsWorkspaceRoot]);
+  }, [projectSettingsTarget?.cwd, projectSettingsWorkspaceRoot, t]);
 
   const submitProjectSettings = useCallback(async () => {
     if (!projectSettingsTarget || projectSettingsSaving) {
@@ -116,14 +119,14 @@ export function useSidebarProjectSettingsDialog() {
     if (title.length === 0) {
       toastManager.add({
         type: "warning",
-        title: "Project title cannot be empty",
+        title: t("toast.titleEmpty"),
       });
       return;
     }
     if (workspaceRoot.length === 0) {
       toastManager.add({
         type: "warning",
-        title: "Project root cannot be empty",
+        title: t("toast.rootEmpty"),
       });
       return;
     }
@@ -162,8 +165,8 @@ export function useSidebarProjectSettingsDialog() {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Failed to update project",
-          description: errorMessage(error, "An error occurred."),
+          title: t("toast.updateFailed"),
+          description: errorMessage(error, t("toast.errorOccurred")),
         }),
       );
     }
@@ -175,6 +178,7 @@ export function useSidebarProjectSettingsDialog() {
     projectSettingsTarget,
     projectSettingsTitle,
     projectSettingsWorkspaceRoot,
+    t,
   ]);
 
   const uploadProjectAvatar = useCallback(
@@ -196,13 +200,13 @@ export function useSidebarProjectSettingsDialog() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Failed to upload avatar",
-            description: errorMessage(error, "An error occurred."),
+            title: t("toast.uploadAvatarFailed"),
+            description: errorMessage(error, t("toast.errorOccurred")),
           }),
         );
       }
     },
-    [projectSettingsTarget],
+    [projectSettingsTarget, t],
   );
 
   const removeProjectAvatar = useCallback(async () => {
@@ -218,12 +222,12 @@ export function useSidebarProjectSettingsDialog() {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Failed to remove avatar",
-          description: errorMessage(error, "An error occurred."),
+          title: t("toast.removeAvatarFailed"),
+          description: errorMessage(error, t("toast.errorOccurred")),
         }),
       );
     }
-  }, [projectSettingsTarget]);
+  }, [projectSettingsTarget, t]);
 
   const openProjectRemoteByName = useCallback(
     (member: SidebarProjectGroupMember, remoteName: string) =>
