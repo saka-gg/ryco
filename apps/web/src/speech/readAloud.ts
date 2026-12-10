@@ -1,6 +1,5 @@
 import {
-  createReadAloudPlayer,
-  speakableSegments,
+  createReadAloudController,
   READ_ALOUD_IDLE,
   type ReadAloudEngine,
   type ReadAloudPlayer,
@@ -9,6 +8,8 @@ import {
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { getClientSettings } from "../hooks/useSettings";
+
+export { readAloudKey } from "@ryco/client-runtime/read-aloud";
 
 function synthesis(): SpeechSynthesis | null {
   return typeof window !== "undefined" && "speechSynthesis" in window
@@ -75,18 +76,22 @@ const speechSynthesisEngine: ReadAloudEngine = {
   resume: () => synthesis()?.resume(),
 };
 
-let player: ReadAloudPlayer | null = null;
+const controller = createReadAloudController({
+  engine: () => speechSynthesisEngine,
+  settings: () => {
+    const settings = getClientSettings();
+    return {
+      rate: settings.readAloudRate,
+      voice: settings.readAloudVoice,
+      skipCode: settings.readAloudSkipCode,
+    };
+  },
+  locale: () => globalThis.navigator?.language || undefined,
+});
 
 /** The app's one read-aloud player: starting another reply stops the current one. */
 export function readAloudPlayer(): ReadAloudPlayer {
-  player ??= createReadAloudPlayer({
-    engine: speechSynthesisEngine,
-    settings: () => {
-      const settings = getClientSettings();
-      return { rate: settings.readAloudRate, voice: settings.readAloudVoice };
-    },
-  });
-  return player;
+  return controller.player();
 }
 
 const subscribeIdle = () => () => undefined;
@@ -103,30 +108,12 @@ export function useReadAloudSnapshot(): ReadAloudSnapshot {
 }
 
 /** Reads a reply aloud, or stops it when it is the one being read. */
-export function toggleReadAloud(key: string, markdown: string): void {
-  readAloudPlayer().toggle(key, () => {
-    const settings = getClientSettings();
-    return speakableSegments(markdown, {
-      skipCode: settings.readAloudSkipCode,
-      ...(globalThis.navigator?.language ? { locale: navigator.language } : {}),
-    });
-  });
-}
+export const toggleReadAloud: (key: string, markdown: string) => void = controller.toggle;
 
-export function stopReadAloud(): void {
-  player?.stop();
-}
-
-/** The player key for a reply: its thread, then its message. */
-export function readAloudKey(threadKey: string, messageId: string): string {
-  return `${threadKey}\n${messageId}`;
-}
+export const stopReadAloud: () => void = controller.stop;
 
 /** Stops reading when the reply being read belongs to `threadKey` (leaving the thread). */
-export function stopReadAloudInThread(threadKey: string): void {
-  const key = player?.getSnapshot().key;
-  if (key?.startsWith(`${threadKey}\n`)) player?.stop();
-}
+export const stopReadAloudInThread: (threadKey: string) => void = controller.stopInThread;
 
 /** The system voices, refreshed when the browser finishes loading them. */
 export function useSystemVoices(): ReadonlyArray<SpeechSynthesisVoice> {

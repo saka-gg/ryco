@@ -1,4 +1,5 @@
 import { voiceCloudProviderName } from "@ryco/client-runtime/dictation";
+import { READ_ALOUD_RATE_CHOICES } from "@ryco/client-runtime/read-aloud";
 import type { DesktopSpeechState } from "@ryco/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@ryco/contracts/settings";
 import {
@@ -48,7 +49,7 @@ const DICTATION_LANGUAGES = [
   "hi-IN",
 ] as const;
 
-const READ_ALOUD_RATES = ["0.75", "1", "1.25", "1.5", "1.75", "2"] as const;
+const READ_ALOUD_RATES = READ_ALOUD_RATE_CHOICES.map(String);
 
 function languageLabel(tag: string): string {
   try {
