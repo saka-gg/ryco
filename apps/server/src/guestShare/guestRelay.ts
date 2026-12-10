@@ -173,8 +173,9 @@ export const openGuestRelayChannel = (
           const message = parsed.value;
           if (message.kind === "cancel") {
             const fiber = inFlight.get(message.id);
-            if (fiber !== undefined) yield* Fiber.interrupt(fiber);
-            return;
+            if (fiber === undefined) return;
+            yield* Fiber.interrupt(fiber);
+            return yield* io.send({ v: 1, id: message.id, kind: "end" });
           }
           // An id still in use is a client bug that would mix two answers.
           if (inFlight.has(message.id)) return yield* close("malformed");
