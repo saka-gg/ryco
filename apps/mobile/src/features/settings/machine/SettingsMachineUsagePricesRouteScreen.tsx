@@ -8,12 +8,15 @@ import {
   type UsagePriceMode,
   type UsagePriceRow,
 } from "@ryco/client-runtime/state/settings/usagePrices";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+import { settingsUsageMessages } from "@ryco/client-runtime/i18n/messages/settingsUsage";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 import type { UsagePriceOverrides } from "@ryco/contracts/settings";
 import { useState } from "react";
 import { Alert, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { AppText as Text } from "../../../components/AppText";
+import { useTranslation, type Translator } from "../../../i18n";
 import { cn } from "../../../lib/cn";
 import { useThemeColor } from "../../../lib/useThemeColor";
 import { SettingsRow } from "../components/SettingsRow";
@@ -26,10 +29,13 @@ type SettingsMachineUsagePricesRouteScreenProps = StaticScreenProps<{
 
 const NO_OVERRIDES: UsagePriceOverrides = {};
 
-function rowSummary(row: UsagePriceRow): string {
-  if (row.form.mode === "map") return `Uses ${row.form.mapTo}`;
+function rowSummary(
+  row: UsagePriceRow,
+  t: Translator<typeof mobileMachineMessages.source>,
+): string {
+  if (row.form.mode === "map") return t("prices.summaryMap", { model: row.form.mapTo });
   const { inputUsdPerMillion, outputUsdPerMillion } = row.form.prices;
-  return `$${inputUsdPerMillion} in · $${outputUsdPerMillion} out`;
+  return t("prices.summaryPrice", { input: inputUsdPerMillion, output: outputUsdPerMillion });
 }
 
 function RowEditor(props: {
@@ -41,6 +47,8 @@ function RowEditor(props: {
   readonly onCancel: () => void;
   readonly onSave: () => void;
 }) {
+  const t = useTranslation(mobileMachineMessages);
+  const tUsage = useTranslation(settingsUsageMessages);
   const { row, draft } = props;
   const placeholder = useThemeColor("--color-placeholder") as string;
   const foreground = useThemeColor("--color-foreground") as string;
@@ -67,7 +75,7 @@ function RowEditor(props: {
     <View className="gap-2.5 border-t border-border-subtle px-4 py-3">
       {row.isNew ? (
         <View className="gap-1">
-          <Text className="text-xs text-foreground-muted">Model ID</Text>
+          <Text className="text-xs text-foreground-muted">{t("prices.modelId")}</Text>
           {input(row.model, (model) => props.onChange({ ...draft, model }), "claude-sonnet-5-5")}
         </View>
       ) : (
@@ -91,7 +99,7 @@ function RowEditor(props: {
                 mode === value ? "font-ryco-bold text-foreground" : "text-foreground-muted",
               )}
             >
-              {value === "price" ? "Custom price" : "Use another model's"}
+              {value === "price" ? t("prices.mode.price") : t("prices.mode.map")}
             </Text>
           </Pressable>
         ))}
@@ -101,24 +109,24 @@ function RowEditor(props: {
           {USAGE_PRICE_FIELDS.map((field) => (
             <View key={field.key} className="min-w-[45%] flex-1 gap-1">
               <Text className="text-xs text-foreground-muted">
-                {`${field.label}${field.optional ? " (optional)" : ""}`}
+                {field.optional
+                  ? t("prices.optionalField", { field: tUsage(`prices.field.${field.key}`) })
+                  : tUsage(`prices.field.${field.key}`)}
               </Text>
               {input(
                 row.form.prices[field.key],
                 (value) =>
                   props.onChange({ ...draft, prices: { ...draft.prices, [field.key]: value } }),
-                field.optional ? "= input" : "0.00",
+                field.optional ? t("prices.cachePlaceholder") : "0.00",
                 true,
               )}
             </View>
           ))}
-          <Text className="w-full text-[11px] text-foreground-tertiary">
-            USD per million tokens. Blank cache prices charge the input price; 0 is free.
-          </Text>
+          <Text className="w-full text-[11px] text-foreground-tertiary">{t("prices.unit")}</Text>
         </View>
       ) : (
         <View className="gap-1">
-          <Text className="text-xs text-foreground-muted">Priced like</Text>
+          <Text className="text-xs text-foreground-muted">{t("prices.pricedLike")}</Text>
           {input(
             row.form.mapTo,
             (mapTo) => props.onChange({ ...draft, mapTo }),
@@ -133,7 +141,7 @@ function RowEditor(props: {
           onPress={props.onCancel}
           className="h-9 justify-center rounded-full bg-card-alt px-4 active:opacity-70"
         >
-          <Text className="text-[14px] font-ryco-bold text-foreground">Cancel</Text>
+          <Text className="text-[14px] font-ryco-bold text-foreground">{t("machine.cancel")}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -145,7 +153,7 @@ function RowEditor(props: {
           )}
         >
           <Text className="text-[14px] font-ryco-bold text-primary-foreground">
-            {props.saving ? "Saving…" : "Save"}
+            {props.saving ? t("machine.saving") : t("machine.save")}
           </Text>
         </Pressable>
       </View>
@@ -161,6 +169,8 @@ function RowEditor(props: {
 export function SettingsMachineUsagePricesRouteScreen(
   props: SettingsMachineUsagePricesRouteScreenProps,
 ) {
+  const t = useTranslation(mobileMachineMessages);
+  const tUsage = useTranslation(settingsUsageMessages);
   const environmentId = EnvironmentId.make(props.route.params.environmentId);
   const machine = useMachineSettings(environmentId);
   const saved = machine.config?.settings.usagePriceOverrides ?? NO_OVERRIDES;
@@ -173,9 +183,13 @@ export function SettingsMachineUsagePricesRouteScreen(
     if (ok) setDraft(null);
   };
   const remove = (model: string) =>
-    Alert.alert(`Remove ${model}?`, "Its usage is priced by the provider again.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Remove", style: "destructive", onPress: () => void commit({ [model]: null }) },
+    Alert.alert(t("prices.removeTitle", { model }), t("prices.removeMessage"), [
+      { text: t("machine.cancel"), style: "cancel" },
+      {
+        text: t("machine.remove"),
+        style: "destructive",
+        onPress: () => void commit({ [model]: null }),
+      },
     ]);
   const editorFor = (row: UsagePriceRow) =>
     draft && draft.id === row.id ? (
@@ -203,17 +217,17 @@ export function SettingsMachineUsagePricesRouteScreen(
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 48 }}
     >
       {!supported && machine.config ? (
-        <Text className="px-6 pt-3 text-xs text-foreground-muted">
-          Update this machine to set usage prices from here.
-        </Text>
+        <Text className="px-6 pt-3 text-xs text-foreground-muted">{t("prices.unsupported")}</Text>
       ) : machine.readOnlyReason ? (
         <Text className="px-6 pt-3 text-xs text-foreground-muted">{machine.readOnlyReason}</Text>
       ) : null}
       {machine.error ? (
         <Text className="px-6 pt-3 text-xs text-danger-foreground">{machine.error}</Text>
       ) : null}
-      <SettingsSection footer="Used for the cost in Usage. A custom price replaces what the provider reports, at every speed.">
-        {savedRows.length === 0 && !newRow ? <SettingsRow first label="No custom prices" /> : null}
+      <SettingsSection footer={t("prices.footer")}>
+        {savedRows.length === 0 && !newRow ? (
+          <SettingsRow first label={tUsage("prices.emptyTitle")} />
+        ) : null}
         {savedRows.map(
           (row, index) =>
             editorFor(row) ?? (
@@ -221,17 +235,21 @@ export function SettingsMachineUsagePricesRouteScreen(
                 key={row.id}
                 first={index === 0}
                 label={row.model}
-                value={rowSummary(row)}
+                value={rowSummary(row, t)}
                 disabled={off || draft !== null}
                 onPress={() =>
-                  Alert.alert(row.model, rowSummary(row), [
+                  Alert.alert(row.model, rowSummary(row, t), [
                     {
-                      text: "Edit",
+                      text: t("machine.edit"),
                       onPress: () =>
                         setDraft({ id: savedRowId(row.model), model: row.model, isNew: false }),
                     },
-                    { text: "Remove", style: "destructive", onPress: () => remove(row.model) },
-                    { text: "Cancel", style: "cancel" },
+                    {
+                      text: t("machine.remove"),
+                      style: "destructive",
+                      onPress: () => remove(row.model),
+                    },
+                    { text: t("machine.cancel"), style: "cancel" },
                   ])
                 }
               />
@@ -242,7 +260,7 @@ export function SettingsMachineUsagePricesRouteScreen(
         ) : (
           <SettingsRow
             icon="plus"
-            label="Add a model"
+            label={t("prices.add")}
             disabled={off || draft !== null}
             onPress={() => setDraft({ id: "new", model: "", isNew: true, mode: "price" })}
           />

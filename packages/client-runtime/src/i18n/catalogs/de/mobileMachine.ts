@@ -90,6 +90,7 @@ export default {
   "machine.add": "Hinzufügen",
   "machine.next": "Weiter",
   "machine.remove": "Entfernen",
+  "machine.edit": "Bearbeiten",
   "machine.fallbackLabel": "Rechner",
   "machine.noLongerPaired": "Dieser Rechner ist nicht mehr gekoppelt.",
   "machine.saveFailed": "Die Änderung konnte nicht gespeichert werden.",
@@ -240,7 +241,6 @@ export default {
     "Simulatoren auf einem anderen Mac, per SSH erreicht. Dieser Rechner führt dort ryco aus und installiert nichts.",
   "system.hosts.empty": "Keine Macs hinzugefügt",
   "system.hosts.add": "Mac hinzufügen",
-  "system.hosts.edit": "Bearbeiten",
   "system.hosts.removeTitle": "{name} entfernen?",
   "system.hosts.removeMessage": "Seine Simulatoren werden auf diesem Rechner nicht mehr angezeigt.",
   "system.simulators.title": "Simulatoren",
@@ -263,4 +263,21 @@ export default {
   "system.desktop.keepAwake": "Wach halten",
   "system.desktop.computerUse": "Computer-Nutzung",
   "system.desktop.onDesktop": "Am Desktop",
+
+  "prices.summaryMap": "Wie {model}",
+  "prices.summaryPrice": "${input} Eingabe · ${output} Ausgabe",
+  "prices.modelId": "Modell-ID",
+  "prices.mode.price": "Eigener Preis",
+  "prices.mode.map": "Preis eines anderen Modells",
+  "prices.optionalField": "{field} (optional)",
+  "prices.cachePlaceholder": "= Eingabe",
+  "prices.unit":
+    "USD pro Million Tokens. Leere Cache-Preise berechnen den Eingabepreis; 0 ist kostenlos.",
+  "prices.pricedLike": "Preis wie",
+  "prices.removeTitle": "{model} entfernen?",
+  "prices.removeMessage": "Seine Nutzung wird wieder mit den Preisen des Anbieters berechnet.",
+  "prices.unsupported": "Aktualisiere diesen Rechner, um Nutzungspreise von hier aus festzulegen.",
+  "prices.footer":
+    "Wird für die Kosten unter „Nutzung“ verwendet. Ein eigener Preis ersetzt, was der Anbieter meldet, bei jeder Geschwindigkeit.",
+  "prices.add": "Modell hinzufügen",
 } as const satisfies TranslationCatalog<typeof mobileMachineMessages.source>;

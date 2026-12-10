@@ -36,7 +36,6 @@ const hostFields = (
     placeholder: t("system.host.targetPlaceholder"),
   },
   { key: "name", label: t("system.host.name"), placeholder: t("system.host.namePlaceholder") },
-  // oxlint-disable-next-line ryco/no-untranslated-text -- the default SSH port
   { key: "port", label: t("system.host.port"), placeholder: "22", numeric: true },
   {
     key: "identityFile",
@@ -167,7 +166,7 @@ function DeviceHosts(props: {
             disabled={off}
             onPress={() =>
               Alert.alert(host.name, host.target, [
-                { text: t("system.hosts.edit"), onPress: () => setEditing({ index }) },
+                { text: t("machine.edit"), onPress: () => setEditing({ index }) },
                 { text: t("machine.remove"), style: "destructive", onPress: () => remove(index) },
                 { text: t("machine.cancel"), style: "cancel" },
               ])
