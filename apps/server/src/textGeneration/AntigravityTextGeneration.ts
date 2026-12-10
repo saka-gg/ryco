@@ -4,13 +4,10 @@ import { type AntigravitySettings } from "@ryco/contracts";
 
 import { makeAcpTextGeneration } from "./AcpTextGeneration.ts";
 import {
-  applyAcpModelSelection,
-  currentAcpModelIdFromSessionSetup,
-} from "../provider/acp/AcpModelSelection.ts";
-import {
-  makeAntigravityAcpRuntime,
-  resolveAntigravityAcpModelId,
-} from "../provider/acp/AntigravityAcpSupport.ts";
+  antigravityCurrentModelId,
+  applyAntigravityModelSelection,
+} from "../provider/acp/AntigravityAcpModels.ts";
+import { makeAntigravityAcpRuntime } from "../provider/acp/AntigravityAcpSupport.ts";
 
 /** Titles, commit messages and the like through a fresh `agy acp` session per request. */
 export const makeAntigravityTextGeneration = (
@@ -31,10 +28,10 @@ export const makeAntigravityTextGeneration = (
         clientInfo: { name: "ryco-git-text", version: "0.0.0" },
       }),
     applyModelSelection: ({ runtime, started, modelSelection }) =>
-      applyAcpModelSelection({
+      applyAntigravityModelSelection({
         runtime,
-        currentModelId: currentAcpModelIdFromSessionSetup(started.sessionSetupResult),
-        requestedModelId: resolveAntigravityAcpModelId(modelSelection.model) || undefined,
+        currentModelId: antigravityCurrentModelId(started.sessionSetupResult),
+        modelSelection,
         mapError: (cause) => cause,
       }),
     sideQuestionUnsupportedDetail:
