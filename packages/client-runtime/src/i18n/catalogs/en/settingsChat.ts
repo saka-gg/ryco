@@ -63,4 +63,55 @@ export const settingsChatMessages = defineMessages("settingsChat", {
   "floatDevices.description":
     "Show a simulator an agent starts or opens in a small window over the chat. Off opens it as a tab in the workspace panel.",
   "floatDevices.label": "Float devices agents open over the chat",
+  "voice.dictation": "Dictation",
+  "voice.dictateWith": "Dictate with",
+  "voice.dictationName": "dictation",
+  "voice.source.deviceMac": "Apple Speech on this Mac",
+  "voice.source.device": "On this device",
+  "voice.source.browserService": "Browser speech service",
+  "voice.source.cloud": "{provider} (cloud)",
+  "voice.source.off": "Off",
+  "voice.off": "The composer shows no microphone button on this device.",
+  "voice.device.unsupportedOs":
+    "Apple Speech needs macOS 26 or later. Choose a service below to dictate on this Mac.",
+  "voice.device.unavailable":
+    "Apple Speech isn't available in this app. Choose a service below to dictate here.",
+  "voice.device.mac":
+    "Apple Speech transcribes on this Mac; your voice never leaves it. The first use of a language may download its model.",
+  "voice.device.browser":
+    "Your browser recognizes speech on this device; your voice never leaves it. The first use of a language may download its model.",
+  "voice.device.browserUnsupported":
+    "This browser can't recognize speech on the device. Choose a service below to dictate here.",
+  "voice.browserService":
+    "Your browser sends your voice to its maker's speech service (Google for Chrome and Edge, Apple for Safari).",
+  "voice.cloud":
+    "Each finished recording goes from this device to the chat's environment, which sends it to {provider} with the environment's {variable}. Only this device is opted in; the key never leaves the environment.",
+  "voice.key.unavailable": "Connect to this device's environment to check its key.",
+  "voice.key.providerInstance": "Uses {variable} from a provider's environment variables.",
+  "voice.key.serverEnvironment": "Uses {variable} from the server's environment.",
+  "voice.key.missing":
+    "No {variable} on this environment. Add it to a provider's environment variables in Providers.",
+  "voice.language": "Language",
+  "voice.languageDescription":
+    "Automatic follows your system's preferred languages on the device, and lets a cloud service detect the language.",
+  "voice.languageAuto": "Automatic",
+  "voice.languageLabel": "Dictation language",
+  "voice.openRouter.title": "OpenRouter model",
+  "voice.openRouter.description":
+    "A speech-to-text model on OpenRouter, such as openai/whisper-large-v3-turbo. Ryco asks OpenRouter for a zero-data-retention route.",
+  "voice.openRouter.label": "OpenRouter transcription model",
+  "voice.readAloud": "Read aloud",
+  "voice.voice": "Voice",
+  "voice.voiceDescription":
+    "Replies are read with your system's voices. Online voices send the text to the browser's maker.",
+  "voice.voiceDefault": "System default",
+  "voice.voiceOption": "{name} ({lang})",
+  "voice.voiceOptionOnline": "{name} ({lang}) · online",
+  "voice.voiceLabel": "Read aloud voice",
+  "voice.speed": "Speed",
+  "voice.speedOption": "{rate}×",
+  "voice.speedLabel": "Read aloud speed",
+  "voice.skipCode": "Skip code",
+  "voice.skipCodeDescription": "Pass over code blocks instead of reading them out.",
+  "voice.skipCodeLabel": "Skip code blocks when reading aloud",
 });

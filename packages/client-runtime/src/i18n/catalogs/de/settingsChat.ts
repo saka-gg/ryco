@@ -73,4 +73,56 @@ export default {
   "floatDevices.description":
     "Einen Simulator, den ein Agent startet oder öffnet, in einem kleinen Fenster über dem Chat zeigen. Aus öffnet ihn als Tab im Workspace-Bereich.",
   "floatDevices.label": "Von Agents geöffnete Geräte über dem Chat schweben lassen",
+  "voice.dictation": "Diktat",
+  "voice.dictateWith": "Diktieren mit",
+  "voice.dictationName": "das Diktat",
+  "voice.source.deviceMac": "Apple Speech auf diesem Mac",
+  "voice.source.device": "Auf diesem Gerät",
+  "voice.source.browserService": "Spracherkennung des Browsers",
+  "voice.source.cloud": "{provider} (Cloud)",
+  "voice.source.off": "Aus",
+  "voice.off": "Das Eingabefeld zeigt auf diesem Gerät keine Mikrofontaste.",
+  "voice.device.unsupportedOs":
+    "Apple Speech braucht macOS 26 oder neuer. Wähle unten einen Dienst, um auf diesem Mac zu diktieren.",
+  "voice.device.unavailable":
+    "Apple Speech ist in dieser App nicht verfügbar. Wähle unten einen Dienst, um hier zu diktieren.",
+  "voice.device.mac":
+    "Apple Speech schreibt auf diesem Mac mit; deine Stimme verlässt ihn nie. Beim ersten Einsatz einer Sprache wird eventuell ihr Modell geladen.",
+  "voice.device.browser":
+    "Dein Browser erkennt Sprache auf diesem Gerät; deine Stimme verlässt es nie. Beim ersten Einsatz einer Sprache wird eventuell ihr Modell geladen.",
+  "voice.device.browserUnsupported":
+    "Dieser Browser kann Sprache nicht auf dem Gerät erkennen. Wähle unten einen Dienst, um hier zu diktieren.",
+  "voice.browserService":
+    "Dein Browser schickt deine Stimme an die Spracherkennung seines Herstellers (Google bei Chrome und Edge, Apple bei Safari).",
+  "voice.cloud":
+    "Jede fertige Aufnahme geht von diesem Gerät an die Umgebung des Chats, die sie mit ihrem {variable} an {provider} schickt. Nur dieses Gerät ist dafür freigeschaltet; der Schlüssel verlässt die Umgebung nie.",
+  "voice.key.unavailable":
+    "Verbinde dich mit der Umgebung dieses Geräts, um ihren Schlüssel zu prüfen.",
+  "voice.key.providerInstance": "Nutzt {variable} aus den Umgebungsvariablen eines Anbieters.",
+  "voice.key.serverEnvironment": "Nutzt {variable} aus der Umgebung des Servers.",
+  "voice.key.missing":
+    "Kein {variable} in dieser Umgebung. Füge ihn unter Anbieter zu den Umgebungsvariablen eines Anbieters hinzu.",
+  "voice.language": "Sprache",
+  "voice.languageDescription":
+    "Automatisch folgt auf dem Gerät den bevorzugten Sprachen deines Systems und lässt einen Cloud-Dienst die Sprache erkennen.",
+  "voice.languageAuto": "Automatisch",
+  "voice.languageLabel": "Sprache für das Diktat",
+  "voice.openRouter.title": "OpenRouter-Modell",
+  "voice.openRouter.description":
+    "Ein Sprache-zu-Text-Modell auf OpenRouter, etwa openai/whisper-large-v3-turbo. Ryco fragt OpenRouter nach einer Route ohne Datenspeicherung.",
+  "voice.openRouter.label": "Transkriptionsmodell auf OpenRouter",
+  "voice.readAloud": "Vorlesen",
+  "voice.voice": "Stimme",
+  "voice.voiceDescription":
+    "Antworten werden mit den Stimmen deines Systems vorgelesen. Online-Stimmen schicken den Text an den Hersteller des Browsers.",
+  "voice.voiceDefault": "Systemstandard",
+  "voice.voiceOption": "{name} ({lang})",
+  "voice.voiceOptionOnline": "{name} ({lang}) · online",
+  "voice.voiceLabel": "Stimme zum Vorlesen",
+  "voice.speed": "Tempo",
+  "voice.speedOption": "{rate}×",
+  "voice.speedLabel": "Tempo beim Vorlesen",
+  "voice.skipCode": "Code überspringen",
+  "voice.skipCodeDescription": "Codeblöcke überspringen, statt sie vorzulesen.",
+  "voice.skipCodeLabel": "Codeblöcke beim Vorlesen überspringen",
 } as const satisfies TranslationCatalog<typeof settingsChatMessages.source>;
