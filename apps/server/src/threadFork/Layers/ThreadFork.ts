@@ -39,7 +39,6 @@ import {
   ThreadForkError,
   type ThreadForkErrorReason,
   type ThreadForkInput,
-  type ThreadForkKey,
   type ThreadForkResult,
   type ThreadId,
   TrimmedNonEmptyString,
@@ -2504,16 +2503,17 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
     /** Keys whose files are being laid into a worktree right now (`forkCarriedArrive`). */
     const arrivalsInFlight = new Set<string>();
 
-    /** A moved thread's new worktree folder, reserved like a fork's. */
-    const reserveArrivedWorktree = (input: {
+    /** A moved thread's new worktree, made like a fork's: reserved, created, then restored. */
+    const createArrivedWorktree = (input: {
       readonly row: ThreadForkLedgerRow;
       readonly plan: WorktreeCheckoutPlan;
+      readonly onReserved: (worktreePath: string) => Effect.Effect<void, ThreadForkRunError>;
     }) =>
       Effect.gen(function* () {
         const { row, plan } = input;
         const settings = yield* loadSettings;
         const project = yield* requireProject(row.plan.projectId);
-        return yield* resolveManagedCheckoutPath(managedCheckoutDeps, {
+        const worktreePath = yield* resolveManagedCheckoutPath(managedCheckoutDeps, {
           operation: "threads.forkCarriedArrive",
           project,
           settings,
@@ -2531,24 +2531,7 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
                 ),
           ),
         );
-      }).pipe(
-        Effect.catch((error) =>
-          Effect.fail(
-            isForkRunError(error)
-              ? error
-              : interruptedRunError("The worktree could not be prepared yet. Try again."),
-          ),
-        ),
-      );
-
-    /** Creates the reserved worktree, then restores the carried files; removes it on failure. */
-    const createArrivedWorktree = (input: {
-      readonly row: ThreadForkLedgerRow;
-      readonly plan: WorktreeCheckoutPlan;
-      readonly worktreePath: string;
-    }) =>
-      Effect.gen(function* () {
-        const { row, plan, worktreePath } = input;
+        yield* input.onReserved(worktreePath);
         const created = yield* Effect.exit(createWorktree(row, plan, worktreePath));
         if (Exit.isSuccess(created)) return { worktreePath: created.value.worktreePath };
         if (Cause.hasInterrupts(created.cause)) {
@@ -2592,24 +2575,8 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
       ...carriedDeps,
       readThread: (threadId) =>
         snapshots.getThreadDetailById(threadId).pipe(Effect.map(Option.getOrUndefined)),
-      reserveWorktree: reserveArrivedWorktree,
       createWorktree: createArrivedWorktree,
       removeWorktree: removeArrivedWorktree,
-      recordArrival: (forkKey, arrival) =>
-        ledger
-          .compareAndSetPhase({
-            forkKey: forkKey as ThreadForkKey,
-            expectedPhase: "completed",
-            nextPhase: "completed",
-            patch: { arrival },
-            updatedAt: IsoDateTime.make(nowIso()),
-          })
-          .pipe(
-            Effect.flatMap((written) =>
-              Option.isSome(written) ? Effect.void : interruptedRunError(),
-            ),
-            Effect.mapError((error) => (isForkRunError(error) ? error : interruptedRunError())),
-          ),
       removeStrayWorktree: (arrival) =>
         Effect.gen(function* () {
           // Commits there are someone's work: the worktree and its branch stay.
@@ -2668,9 +2635,7 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
 
     /** Arrivals a crash or restart interrupted: their worktree goes, the thread stays arriving. */
     const recoverInterruptedArrivals = Effect.gen(function* () {
-      const pending = (yield* ledger.listPendingArrivals()).filter(
-        (row) => !arrivalsInFlight.has(row.forkKey),
-      );
+      const pending = yield* ledger.listArrivals();
       if (pending.length === 0) return;
       const carried = yield* loadCarriedFork;
       yield* carried.recoverInterruptedArrivals(pending, arrivalDeps, arrivalsInFlight);

@@ -137,7 +137,6 @@ function ledgerRow(key: string): ThreadForkLedgerRow {
     result: null,
     error: null,
     origin: null,
-    arrival: null,
     createdAt,
     updatedAt: createdAt,
   };
@@ -484,6 +483,43 @@ layer("ThreadForkRepository", (it) => {
         ),
         [old],
       );
+    }),
+  );
+
+  it.effect("records an arrival only on a completed row, and lists it until cleared", () =>
+    Effect.gen(function* () {
+      const repository = yield* ThreadForkRepository;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM thread_forks`;
+      const row = ledgerRow("fork-key-arrival-0000001");
+      yield* repository.insertIfAbsent(row);
+      const record = { arrivalJson: '{"worktreePath":"/w"}', updatedAt: createdAt };
+      // Not completed yet: nothing to arrive into.
+      assert.isFalse(yield* repository.setArrival({ forkKey: row.forkKey, ...record }));
+      yield* repository.compareAndSetPhase({
+        forkKey: row.forkKey,
+        expectedPhase: "accepted",
+        nextPhase: "completed",
+        patch: {},
+        updatedAt: "2026-10-11T00:00:01.000Z",
+      });
+      assert.isTrue(yield* repository.setArrival({ forkKey: row.forkKey, ...record }));
+      assert.deepStrictEqual(yield* repository.listArrivals(), [
+        { forkKey: row.forkKey, forkThreadId: row.forkThreadId, arrivalJson: record.arrivalJson },
+      ]);
+      // The row itself reads as before: the record is not part of the ledger row.
+      assert.strictEqual(
+        Option.getOrThrow(yield* repository.getByKey({ forkKey: row.forkKey })).phase,
+        "completed",
+      );
+      assert.isTrue(
+        yield* repository.setArrival({
+          forkKey: row.forkKey,
+          arrivalJson: null,
+          updatedAt: "2026-10-11T00:00:02.000Z",
+        }),
+      );
+      assert.deepStrictEqual(yield* repository.listArrivals(), []);
     }),
   );
 

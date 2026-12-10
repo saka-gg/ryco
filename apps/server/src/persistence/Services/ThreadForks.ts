@@ -87,18 +87,35 @@ export interface ThreadForkRepositoryShape {
     ReadonlyArray<UnfinishedThreadFork>,
     ThreadForkRepositoryError
   >;
-  /**
-   * Rows whose arrival record is still set (`ThreadForkArrivalRecord`): arrivals in progress, or
-   * ones a crash interrupted. Small: an arrival clears it once it ends either way.
-   */
-  readonly listPendingArrivals: () => Effect.Effect<
-    ReadonlyArray<ThreadForkLedgerState>,
-    ThreadForkRepositoryError
-  >;
   /** `failed` rows a client may still retry, last changed before `updatedBefore`, oldest first. */
   readonly listRetryableFailed: (
     input: ListRetryableFailedThreadForksInput,
   ) => Effect.Effect<ReadonlyArray<ThreadForkLedgerRow>, ThreadForkRepositoryError>;
+  /**
+   * Sets (or, with null, clears) a `completed` row's arrival record: the worktree a moved
+   * thread's files are being laid into (migration 108), as JSON its owner (`carriedFork.ts`)
+   * reads. False when no completed row has the key.
+   */
+  readonly setArrival: (
+    input: ThreadForkArrivalWrite,
+  ) => Effect.Effect<boolean, ThreadForkRepositoryError>;
+  /** Rows whose arrival record is set: arrivals in progress, or ones a crash interrupted. */
+  readonly listArrivals: () => Effect.Effect<
+    ReadonlyArray<ThreadForkArrivalRow>,
+    ThreadForkRepositoryError
+  >;
+}
+
+export interface ThreadForkArrivalWrite {
+  readonly forkKey: string;
+  readonly arrivalJson: string | null;
+  readonly updatedAt: string;
+}
+
+export interface ThreadForkArrivalRow {
+  readonly forkKey: string;
+  readonly forkThreadId: string;
+  readonly arrivalJson: string;
 }
 
 export class ThreadForkRepository extends Context.Service<

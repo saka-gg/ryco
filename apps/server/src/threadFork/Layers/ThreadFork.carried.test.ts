@@ -974,24 +974,20 @@ describe("ThreadFork carried with its workspace", () => {
         git(stray, "commit", "-m", "work in the stray worktree");
       }
       const written = await h.run(
-        h.ledger.compareAndSetPhase({
+        h.ledger.setArrival({
           forkKey,
-          expectedPhase: "completed",
-          nextPhase: "completed",
-          patch: {
-            arrival: {
-              worktreeId: threadForkIdentity(forkKey).worktreeId,
-              branch,
-              worktreePath: stray,
-              repositoryRoot: b,
-              baseCommit,
-              startedAt: new Date().toISOString(),
-            },
-          },
+          arrivalJson: JSON.stringify({
+            worktreeId: threadForkIdentity(forkKey).worktreeId,
+            branch,
+            worktreePath: stray,
+            repositoryRoot: b,
+            baseCommit,
+            startedAt: new Date().toISOString(),
+          }),
           updatedAt: new Date().toISOString(),
         }),
       );
-      expect(written._tag).toBe("Some");
+      expect(written).toBe(true);
       const arrival = {
         forkKey,
         workspace: {
@@ -1019,7 +1015,7 @@ describe("ThreadFork carried with its workspace", () => {
       expect(forkWorktrees(m.b)).toEqual([`branch refs/heads/${m.branch}`]);
       expect(existsSync(m.stray)).toBe(false);
       expect(git(result.worktreePath, "rev-parse", "HEAD")).toBe(m.exported.commit);
-      expect(await m.h.run(m.h.ledger.listPendingArrivals())).toEqual([]);
+      expect(await m.h.run(m.h.ledger.listArrivals())).toEqual([]);
       expect(git(m.b, "for-each-ref", "refs/ryco")).toBe("");
       // Idempotent: the same move id answers with the same worktree.
       expect(await m.h.run(m.h.forks.forkCarriedArrive(m.arrival))).toEqual(result);
@@ -1036,7 +1032,7 @@ describe("ThreadFork carried with its workspace", () => {
       expect(git(m.stray, "log", "-1", "--format=%s")).toBe("work in the stray worktree");
       expect(branchExists(m.b, m.branch)).toBe(true);
       // Settled once: the record is gone, the thread still waits for its files.
-      expect(await m.h.run(m.h.ledger.listPendingArrivals())).toEqual([]);
+      expect(await m.h.run(m.h.ledger.listArrivals())).toEqual([]);
       const thread = await m.h.detail(threadForkIdentity("carried-crash-kept-0001").forkThreadId);
       expect(threadFilesArriving(thread?.activities ?? [])).toEqual({
         machineLabel: "Machine A",
@@ -1057,7 +1053,7 @@ describe("ThreadFork carried with its workspace", () => {
       expect(forkWorktrees(m.b)).toEqual([]);
       expect(existsSync(m.stray)).toBe(false);
       expect(branchExists(m.b, m.branch)).toBe(false);
-      expect(await second.run(second.ledger.listPendingArrivals())).toEqual([]);
+      expect(await second.run(second.ledger.listArrivals())).toEqual([]);
       const thread = await second.detail(threadForkIdentity(forkKey).forkThreadId);
       expect(thread?.worktreePath).toBeNull();
       expect(threadFilesArriving(thread?.activities ?? [])).toEqual({
@@ -1072,25 +1068,21 @@ describe("ThreadFork carried with its workspace", () => {
       const arrived = await m.h.detail(threadForkIdentity("carried-crash-moved-0001").forkThreadId);
       const worktreePath = arrived!.worktreePath!;
       await m.h.run(
-        m.h.ledger.compareAndSetPhase({
+        m.h.ledger.setArrival({
           forkKey: m.arrival.forkKey,
-          expectedPhase: "completed",
-          nextPhase: "completed",
-          patch: {
-            arrival: {
-              worktreeId: threadForkIdentity(m.arrival.forkKey).worktreeId,
-              branch: arrived!.branch!,
-              worktreePath,
-              repositoryRoot: m.b,
-              baseCommit: m.exported.commit,
-              startedAt: new Date().toISOString(),
-            },
-          },
+          arrivalJson: JSON.stringify({
+            worktreeId: threadForkIdentity(m.arrival.forkKey).worktreeId,
+            branch: arrived!.branch!,
+            worktreePath,
+            repositoryRoot: m.b,
+            baseCommit: m.exported.commit,
+            startedAt: new Date().toISOString(),
+          }),
           updatedAt: new Date().toISOString(),
         }),
       );
       await m.h.run(m.h.forks.recover());
-      expect(await m.h.run(m.h.ledger.listPendingArrivals())).toEqual([]);
+      expect(await m.h.run(m.h.ledger.listArrivals())).toEqual([]);
       expect(forkWorktrees(m.b)).toHaveLength(1);
       expect(existsSync(worktreePath)).toBe(true);
       expect(git(worktreePath, "rev-parse", "HEAD")).toBe(m.exported.commit);

@@ -4,7 +4,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
 import {
-  ThreadForkArrivalRecord,
   ThreadForkAttachmentsRecord,
   ThreadForkCheckoutRecord,
   ThreadForkFailure,
@@ -22,6 +21,7 @@ import {
   CompareAndSetThreadForkPhaseInput,
   GetThreadForkInput,
   ListRetryableFailedThreadForksInput,
+  type ThreadForkArrivalRow,
   ThreadForkRepository,
   type ThreadForkRepositoryShape,
   UnfinishedThreadFork,
@@ -36,13 +36,10 @@ const JsonColumns = {
   error: Schema.NullOr(Schema.fromJsonString(ThreadForkFailure)),
   origin: Schema.NullOr(Schema.fromJsonString(ThreadForkOrigin)),
 } as const;
-const ArrivalColumn = Schema.NullOr(Schema.fromJsonString(ThreadForkArrivalRecord));
 
-const ThreadForkDbRow = ThreadForkLedgerRow.mapFields(
-  Struct.assign({ ...JsonColumns, arrival: Schema.optional(ArrivalColumn) }),
-);
+const ThreadForkDbRow = ThreadForkLedgerRow.mapFields(Struct.assign(JsonColumns));
 const ThreadForkDbState = ThreadForkLedgerState.mapFields(
-  Struct.assign({ ...Struct.omit(JsonColumns, ["plan"]), arrival: Schema.optional(ArrivalColumn) }),
+  Struct.assign(Struct.omit(JsonColumns, ["plan"])),
 );
 
 /** The patch with every provided column encoded to its stored JSON (or NULL). */
@@ -54,7 +51,6 @@ const CompareAndSetThreadForkPhaseDbInput = CompareAndSetThreadForkPhaseInput.ma
       attachments: Schema.optional(JsonColumns.attachments),
       result: Schema.optional(JsonColumns.result),
       error: Schema.optional(JsonColumns.error),
-      arrival: Schema.optional(ArrivalColumn),
     }),
   }),
 );
@@ -93,7 +89,6 @@ const makeThreadForkRepository = Effect.gen(function* () {
         result_json,
         error_json,
         origin_json,
-        arrival_json,
         created_at,
         updated_at
       ) VALUES (
@@ -111,7 +106,6 @@ const makeThreadForkRepository = Effect.gen(function* () {
         ${row.result},
         ${row.error},
         ${row.origin},
-        ${row.arrival ?? null},
         ${row.createdAt},
         ${row.updatedAt}
       )
@@ -135,7 +129,6 @@ const makeThreadForkRepository = Effect.gen(function* () {
     result_json AS "result",
     error_json AS "error",
     origin_json AS "origin",
-    arrival_json AS "arrival",
     created_at AS "createdAt",
     updated_at AS "updatedAt"
   `;
@@ -198,17 +191,6 @@ const makeThreadForkRepository = Effect.gen(function* () {
     `,
   });
 
-  const listPendingArrivalRows = SqlSchema.findAll({
-    Request: Schema.Void,
-    Result: ThreadForkDbState,
-    execute: () => sql`
-      SELECT ${sql.literal(stateColumns)}
-      FROM thread_forks
-      WHERE arrival_json IS NOT NULL
-      ORDER BY updated_at ASC, fork_key ASC
-    `,
-  });
-
   const compareAndSetRow = SqlSchema.findOneOption({
     Request: CompareAndSetThreadForkPhaseDbInput,
     Result: ThreadForkDbState,
@@ -241,8 +223,6 @@ const makeThreadForkRepository = Effect.gen(function* () {
             THEN ${patch.result ?? null} ELSE result_json END,
           error_json = CASE WHEN ${provided(patch.error)} = 1
             THEN ${patch.error ?? null} ELSE error_json END,
-          arrival_json = CASE WHEN ${provided(patch.arrival)} = 1
-            THEN ${patch.arrival ?? null} ELSE arrival_json END,
           updated_at = ${updatedAt}
       WHERE fork_key = ${forkKey}
         AND phase = ${expectedPhase}
@@ -322,19 +302,28 @@ const makeThreadForkRepository = Effect.gen(function* () {
       ),
     );
 
-  const listPendingArrivals: ThreadForkRepositoryShape["listPendingArrivals"] = () =>
-    listPendingArrivalRows(undefined).pipe(
-      Effect.mapError(
-        toSqlOrDecodeError(
-          "ThreadForkRepository.listPendingArrivals:query",
-          "ThreadForkRepository.listPendingArrivals:decodeRows",
-        ),
-      ),
+  const setArrival: ThreadForkRepositoryShape["setArrival"] = (input) =>
+    sql`
+      UPDATE thread_forks
+      SET arrival_json = ${input.arrivalJson}, updated_at = ${input.updatedAt}
+      WHERE fork_key = ${input.forkKey} AND phase = 'completed'
+      RETURNING fork_key
+    `.pipe(
+      Effect.map((rows) => rows.length > 0),
+      Effect.mapError(toPersistenceSqlError("ThreadForkRepository.setArrival:query")),
     );
+
+  const listArrivals: ThreadForkRepositoryShape["listArrivals"] = () =>
+    sql<ThreadForkArrivalRow>`
+      SELECT fork_key AS "forkKey", fork_thread_id AS "forkThreadId", arrival_json AS "arrivalJson"
+      FROM thread_forks
+      WHERE arrival_json IS NOT NULL
+    `.pipe(Effect.mapError(toPersistenceSqlError("ThreadForkRepository.listArrivals:query")));
 
   return {
     insertIfAbsent,
-    listPendingArrivals,
+    setArrival,
+    listArrivals,
     getByKey,
     getStateByKey,
     compareAndSetPhase,
