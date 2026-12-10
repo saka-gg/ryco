@@ -1,4 +1,5 @@
 import type { ChangeRequestReviewThread } from "@ryco/contracts";
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import { CheckCircle2Icon, ChevronRightIcon, RotateCcwIcon, SparklesIcon } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 
@@ -23,6 +24,7 @@ import {
   type DiffHunkLine,
 } from "./reviewThread.logic";
 import { useFocusAfterReveal } from "./useFocusAfterReveal";
+import { useTranslation } from "~/i18n";
 
 export interface ReviewThreadProps {
   readonly thread: ChangeRequestReviewThread;
@@ -67,6 +69,7 @@ export const ReviewThread = memo(function ReviewThread({
   variant,
   className,
 }: ReviewThreadProps) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { nav, model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const handoff = usePullRequestAgentHandoff();
@@ -141,7 +144,7 @@ export const ReviewThread = memo(function ReviewThread({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: next ? "Could not resolve the conversation" : "Could not reopen the conversation",
+          title: next ? t("thread.resolveFailed") : t("thread.reopenFailed"),
           description: errorDescription(error),
         }),
       );
@@ -214,7 +217,7 @@ export const ReviewThread = memo(function ReviewThread({
       }}
       data-review-thread-id={thread.id}
       data-resolved={resolved}
-      aria-label={`Conversation on ${location}`}
+      aria-label={t("thread.label", { location })}
       className={cn(
         "pr-review-thread overflow-hidden rounded-lg border border-border/70 bg-background text-[13px]",
         variant === "inline" && "max-w-[46rem]",
@@ -233,7 +236,7 @@ export const ReviewThread = memo(function ReviewThread({
           )}
         >
           <CheckCircle2Icon aria-hidden className="size-3.5 shrink-0 text-success" />
-          <span className="shrink-0 text-muted-foreground">Resolved</span>
+          <span className="shrink-0 text-muted-foreground">{t("thread.resolved")}</span>
           {variant === "timeline" ? (
             <span className="min-w-0 shrink truncate font-mono text-[11.5px] text-muted-foreground">
               {location}
@@ -276,7 +279,7 @@ export const ReviewThread = memo(function ReviewThread({
           ) : thread.isOutdated ? (
             <div className="border-b border-border/60">
               <p className="flex h-7 min-w-0 items-center gap-1.5 px-3 text-[11px] text-muted-foreground">
-                <span className="shrink-0">Outdated</span>
+                <span className="shrink-0">{t("thread.outdated")}</span>
                 <span aria-hidden>·</span>
                 <span className="min-w-0 truncate font-mono">{location}</span>
               </p>
@@ -313,7 +316,7 @@ export const ReviewThread = memo(function ReviewThread({
             ))}
             {hiddenCount > 0 ? (
               <p className="px-3 pb-2 pl-[2.625rem] text-xs text-muted-foreground">
-                {hiddenCount} more {hiddenCount === 1 ? "reply" : "replies"} on the host
+                {t("thread.moreReplies", { count: hiddenCount })}
               </p>
             ) : null}
           </div>
@@ -335,7 +338,7 @@ export const ReviewThread = memo(function ReviewThread({
                       onClick={() => setReplyOpen(true)}
                       className="flex h-7 min-w-0 flex-1 items-center rounded-md px-2 text-left text-xs text-muted-foreground outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      Reply…
+                      {t("thread.reply")}
                     </button>
                   ) : (
                     <span className="flex-1" />
@@ -353,7 +356,7 @@ export const ReviewThread = memo(function ReviewThread({
                       ) : (
                         <CheckCircle2Icon className="size-3 text-success" />
                       )}
-                      {resolved ? "Unresolve" : "Resolve"}
+                      {resolved ? t("thread.unresolve") : t("thread.resolve")}
                     </Button>
                   ) : null}
                   {handoff.supported ? (
@@ -389,6 +392,7 @@ function AskAgentButton(props: {
   readonly reason: string | undefined;
   readonly onClick: () => void;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -401,14 +405,14 @@ function AskAgentButton(props: {
             onClick={props.onClick}
           >
             <SparklesIcon className="size-3" />
-            Ask agent
+            {t("thread.askAgent")}
           </Button>
         }
       />
       <TooltipPopup side="top" sideOffset={4}>
         {props.available
-          ? "Open an agent thread on the branch to address this"
-          : (props.reason ?? "Agents are unavailable")}
+          ? t("thread.askAgentHint")
+          : (props.reason ?? t("thread.agentsUnavailable"))}
       </TooltipPopup>
     </Tooltip>
   );
@@ -422,6 +426,7 @@ function ThreadLocationHeader(props: {
   readonly showLocation: boolean;
   readonly onReveal: () => void;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   return (
     <div className="border-b border-border/60">
       {props.showLocation ? (
@@ -429,13 +434,15 @@ function ThreadLocationHeader(props: {
           type="button"
           onClick={props.onReveal}
           className="group/location flex h-8 w-full min-w-0 items-center gap-2 px-3 text-left outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:bg-accent/60 focus-visible:bg-accent/60"
-          title="Show in Files"
+          title={t("thread.showInFiles")}
         >
           <span className="min-w-0 truncate font-mono text-[11.5px] text-foreground/85 group-hover/location:text-foreground">
             {props.location}
           </span>
           {props.outdated ? (
-            <span className="shrink-0 text-[11px] text-muted-foreground">Outdated</span>
+            <span className="shrink-0 text-[11px] text-muted-foreground">
+              {t("thread.outdated")}
+            </span>
           ) : null}
         </button>
       ) : null}

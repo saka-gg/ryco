@@ -1,9 +1,11 @@
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import { useRef, useState, type KeyboardEvent } from "react";
 
 import { cn } from "../../../lib/utils";
 import { Button } from "../../ui/button";
 import { Spinner } from "../../ui/spinner";
 import { KeyHint } from "../primitives";
+import { useTranslation } from "~/i18n";
 import { errorMessage } from "~/lib/errorMessage";
 
 const SUBMIT_SHORTCUT_LABEL =
@@ -93,6 +95,7 @@ export function ReplyComposer(props: {
   readonly onSubmit: (body: string) => Promise<void>;
   readonly onCancel: () => void;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const [body, setBody] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,7 +111,7 @@ export function ReplyComposer(props: {
       setBody("");
       props.onCancel();
     } catch (cause) {
-      setError(errorMessage(cause, "Could not send the reply."));
+      setError(errorMessage(cause, t("reply.failed")));
     } finally {
       submittingRef.current = false;
       setPending(false);
@@ -122,8 +125,8 @@ export function ReplyComposer(props: {
         setBody(next);
         setError(null);
       }}
-      placeholder="Reply…"
-      ariaLabel="Reply"
+      placeholder={t("thread.reply")}
+      ariaLabel={t("reply.label")}
       onSubmit={() => void submit()}
       onCancel={() => {
         setBody("");
@@ -143,11 +146,11 @@ export function ReplyComposer(props: {
               props.onCancel();
             }}
           >
-            Cancel
+            {t("action.cancel")}
           </Button>
           <Button size="xs" disabled={!canSubmit} onClick={() => void submit()}>
             {pending ? <Spinner className="size-3" /> : null}
-            Reply
+            {t("reply.submit")}
             <KeyHint className="border-current/25 text-current/70">{SUBMIT_SHORTCUT_LABEL}</KeyHint>
           </Button>
         </>
