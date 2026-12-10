@@ -1,6 +1,8 @@
+import { settingsDataMessages } from "@ryco/client-runtime/i18n/messages/settingsData";
 import { useShallow } from "zustand/react/shallow";
 import { useSettingsTarget, useSettingsEditingScope } from "../../settingsTarget";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
+import { useTranslation } from "../../i18n";
 import { selectProjectsAcrossEnvironments, useStore } from "../../store";
 import { openSessionImportDialog } from "../sessionImport/sessionImportDialogStore";
 import { Button } from "../ui/button";
@@ -9,6 +11,7 @@ import { SessionImportPanel } from "./SessionImportPanel";
 import { useSessionImportAccess } from "./sessionImportAccess";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 export function SessionImportSettings() {
+  const t = useTranslation(settingsDataMessages);
   const target = useSettingsTarget();
   const scope = useSettingsEditingScope();
   const tier = usePresentationTier();
@@ -17,13 +20,13 @@ export function SessionImportSettings() {
   if (tier === "phone" || scope === "client" || !target) return null;
   return (
     <SettingsSection
-      title="Import conversations"
-      description={`Bring Codex or Claude Code history from ${target.nodeLabel} into Ryco. New turns continue in separate native session copies.`}
+      title={t("import.title")}
+      description={t("import.description", { device: target.nodeLabel })}
       owner="node"
     >
       <SettingsRow
-        title="Whole projects"
-        description="Find every Codex and Claude Code project on this node, grouped by folder, and create the Ryco projects they need."
+        title={t("import.wholeProjects")}
+        description={t("import.wholeProjectsDescription")}
         control={
           <Button
             size="sm"
@@ -31,7 +34,7 @@ export function SessionImportSettings() {
             disabled={!allowed}
             onClick={() => openSessionImportDialog({ environmentId: target.environmentId })}
           >
-            Import projects…
+            {t("import.projectsButton")}
           </Button>
         }
       />

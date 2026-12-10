@@ -13,8 +13,10 @@ import {
   type StorageRetentionPolicy,
   DEFAULT_STORAGE_RETENTION_POLICY,
 } from "@ryco/contracts";
+import type { Translator } from "@ryco/client-runtime/i18n";
+import { settingsDataMessages } from "@ryco/client-runtime/i18n/messages/settingsData";
 import { createStorageManagementController } from "@ryco/client-runtime/state/storage";
-import { formatStorageSize, resolveStorageRetentionPolicy } from "@ryco/shared/storageRetention";
+import { resolveStorageRetentionPolicy } from "@ryco/shared/storageRetention";
 import { usePrimaryEnvironmentId } from "../../environments/primary/context";
 import { useServerConfig } from "../../rpc/serverState";
 import { useSettingsEditingScope, useSettingsTarget } from "../../settingsTarget";
@@ -26,6 +28,8 @@ import {
 import { CheckIcon, CopyIcon, HardDriveIcon } from "lucide-react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useTranslation } from "../../i18n";
+import { type LocaleFormatters, useLocaleFormatters } from "../../i18n/formatters";
 import { cn } from "../../lib/utils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -45,6 +49,36 @@ import {
 import { saveSharedSetting, useSharedSettingWriter } from "./sharedSettings/SharedSettingRow";
 import { SettingsSelect } from "./SettingsSelect";
 import { errorMessage } from "~/lib/errorMessage";
+
+type DataTranslator = Translator<typeof settingsDataMessages.source>;
+type SizeStatus = "complete" | "bounded" | "unknown";
+
+const SIZE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"] as const;
+
+interface StorageText {
+  readonly t: DataTranslator;
+  readonly formatters: LocaleFormatters;
+  /** A measured size as `formatStorageSize` words it, in the reader's language. */
+  readonly size: (bytes: number | null, status: SizeStatus) => string;
+  readonly bytes: (bytes: number) => string;
+}
+
+function useStorageText(): StorageText {
+  const t = useTranslation(settingsDataMessages);
+  const formatters = useLocaleFormatters();
+  const size = (bytes: number | null, status: SizeStatus) => {
+    if (bytes === null || status === "unknown") return t("storage.sizeUnavailable");
+    const unit = Math.min(Math.floor(Math.log2(Math.max(1, bytes)) / 10), SIZE_UNITS.length - 1);
+    const digits = unit === 0 ? 0 : 1;
+    const amount = formatters.number(bytes / 1024 ** unit, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+    const value = `${amount} ${SIZE_UNITS[unit]}`;
+    return status === "bounded" ? t("storage.sizeAtLeast", { size: value }) : value;
+  };
+  return { t, formatters, size, bytes: (bytes) => size(bytes, "complete") };
+}
 
 /** Node storage is separate from client/device cache and never appears in the frozen phone tier. */
 export function StorageSettings() {
@@ -73,6 +107,8 @@ function StorageEditor({
   disabled: boolean;
 }) {
   const config = useServerConfig();
+  const text = useStorageText();
+  const { t, formatters } = text;
   const controller = useMemo(
     () =>
       createStorageManagementController({
@@ -114,26 +150,26 @@ function StorageEditor({
         await saveSharedSetting(sharedRetention.save, next);
       }
     } catch (cause) {
-      setSaveError(errorMessage(cause, "Could not save retention policy."));
+      setSaveError(errorMessage(cause, t("storage.saveFailed")));
     } finally {
       setSaving(false);
     }
   }
   const retentionScopeLabel =
     projectId && !settings?.projectStorageRetention[projectId]
-      ? "Inherits the device policy"
+      ? t("retention.inherits")
       : projectId
-        ? "Project policy"
-        : "Device policy";
+        ? t("retention.project")
+        : t("retention.device");
   const retentionOptions = (field: "completedWorktreeDays" | "temporaryDataDays") => {
     const current = policy[field];
     const days = [1, 7, 30, 90, 365];
     if (current !== null && !days.includes(current)) days.push(current);
     return [
-      { value: "forever", label: "Forever" },
+      { value: "forever", label: t("retention.forever") },
       ...days
         .toSorted((a, b) => a - b)
-        .map((value) => ({ value: String(value), label: value === 1 ? "1 day" : `${value} days` })),
+        .map((value) => ({ value: String(value), label: t("retention.days", { count: value }) })),
     ];
   };
   const visibleEntries =
@@ -141,9 +177,9 @@ function StorageEditor({
   const visibleError = state.error ?? saveError;
   return (
     <SettingsSection
-      title="Storage"
+      title={t("storage.title")}
       owner="node"
-      description="Measure what Ryco keeps on this device and clean up inactive checkouts. Provider archives, credentials, repositories, and persistent attachments stay protected."
+      description={t("storage.description")}
       headerAction={
         <Button
           size="xs"
@@ -156,22 +192,26 @@ function StorageEditor({
           }}
         >
           <HardDriveIcon />
-          {state.busy ? "Working…" : state.snapshot ? "Rescan" : "Scan storage"}
+          {state.busy
+            ? t("storage.working")
+            : state.snapshot
+              ? t("storage.rescan")
+              : t("storage.scan")}
         </Button>
       }
     >
       {!state.snapshot ? (
         <SettingsEmpty
           icon={<HardDriveIcon />}
-          title="Not scanned yet"
-          description="Scans share a time and entry budget. Sizes are apparent bytes; unavailable sizes and lower bounds are labelled."
+          title={t("storage.notScannedTitle")}
+          description={t("storage.notScannedDescription")}
           className="py-8"
         />
       ) : (
         <>
           <SettingsRow
-            title="Retention policy"
-            description="Applies hourly after the device starts. Only archived, stopped, unshared Ryco checkouts with no uncommitted work qualify. Dependency folders such as node_modules go with them; .env and other ignored files keep a checkout. Abandoned checkouts get a 24-hour grace period."
+            title={t("retention.title")}
+            description={t("retention.description")}
             status={
               projectId ? (
                 retentionScopeLabel
@@ -185,9 +225,9 @@ function StorageEditor({
             resetAction={
               projectId && settings?.projectStorageRetention[projectId] ? (
                 <SettingResetButton
-                  label="project retention policy"
-                  tooltip="Use device policy"
-                  ariaLabel="Use device retention policy"
+                  label={t("retention.resetName")}
+                  tooltip={t("retention.resetTooltip")}
+                  ariaLabel={t("retention.resetLabel")}
                   disabled={busy}
                   onClick={() => void save(null)}
                 />
@@ -195,7 +235,7 @@ function StorageEditor({
             }
             control={
               <SettingsSelect
-                ariaLabel="Retention policy scope"
+                ariaLabel={t("retention.scopeLabel")}
                 value={projectId || "device"}
                 disabled={busy}
                 onValueChange={(value) => {
@@ -206,18 +246,18 @@ function StorageEditor({
                   controller.invalidatePreview();
                 }}
                 options={[
-                  { value: "device", label: "All projects" },
+                  { value: "device", label: t("retention.allProjects") },
                   ...projects.map((entry) => ({ value: entry.projectId!, label: entry.label })),
                 ]}
               />
             }
           />
           <SettingsRow
-            title="Automatic cleanup"
-            description="Remove qualifying checkouts on schedule. Branches, messages, and usage history are kept."
+            title={t("cleanup.title")}
+            description={t("cleanup.description")}
             control={
               <Switch
-                aria-label="Automatic retention cleanup"
+                aria-label={t("cleanup.switchLabel")}
                 checked={policy.automatic}
                 disabled={busy}
                 onCheckedChange={(checked) => {
@@ -233,24 +273,24 @@ function StorageEditor({
             }
           >
             {enableApproval ? (
-              <div role="alertdialog" aria-label="Enable automatic cleanup">
+              <div role="alertdialog" aria-label={t("cleanup.enableLabel")}>
                 <SettingsNotice
                   tone="warning"
-                  title={`Enable automatic deletion on ${projectId ? "this project" : "this device"}?`}
+                  title={
+                    projectId ? t("cleanup.enableProjectTitle") : t("cleanup.enableDeviceTitle")
+                  }
                   action={
                     <div className="flex gap-2">
                       <Button size="xs" variant="ghost" onClick={() => setEnableApproval(null)}>
-                        Cancel
+                        {t("cleanup.cancel")}
                       </Button>
                       <Button size="xs" disabled={busy} onClick={() => void save(enableApproval)}>
-                        Enable automatic cleanup
+                        {t("cleanup.enable")}
                       </Button>
                     </div>
                   }
                 >
-                  Qualifying checkouts are removed after {enableApproval.completedWorktreeDays}{" "}
-                  days. Uncommitted, untracked, shared, and running work stays protected, and so do
-                  ignored files that are not dependency caches, such as .env.
+                  {t("cleanup.enableNotice", { count: enableApproval.completedWorktreeDays ?? 30 })}
                 </SettingsNotice>
               </div>
             ) : null}
@@ -260,20 +300,20 @@ function StorageEditor({
               key={field}
               title={
                 field === "completedWorktreeDays"
-                  ? "Keep completed checkouts"
-                  : "Keep temporary staging data"
+                  ? t("keep.completedTitle")
+                  : t("keep.temporaryTitle")
               }
               description={
                 field === "completedWorktreeDays"
-                  ? "How long archived, finished checkouts stay before cleanup."
-                  : "How long completed Ryco staging allocations stay before cleanup."
+                  ? t("keep.completedDescription")
+                  : t("keep.temporaryDescription")
               }
               control={
                 <SettingsSelect
                   ariaLabel={
                     field === "completedWorktreeDays"
-                      ? "Completed worktree retention"
-                      : "Temporary data retention"
+                      ? t("keep.completedLabel")
+                      : t("keep.temporaryLabel")
                   }
                   width="sm"
                   disabled={busy}
@@ -288,10 +328,8 @@ function StorageEditor({
           ))}
           <SettingsBlock className="flex flex-wrap items-center justify-between gap-2 py-2.5">
             <p className="text-xs text-muted-foreground">
-              Scanned {new Date(state.snapshot.scannedAt).toLocaleString()}
-              {state.snapshot.truncated
-                ? " · Scan limit reached; some sizes or entries are unavailable."
-                : ""}
+              {t("scan.scannedAt", { date: formatters.date(state.snapshot.scannedAt, "dateTime") })}
+              {state.snapshot.truncated ? ` · ${t("scan.truncated")}` : ""}
             </p>
             <Button
               size="xs"
@@ -302,13 +340,14 @@ function StorageEditor({
                 void controller.preview(selected);
               }}
             >
-              Preview cleanup ({selected.length})
+              {t("scan.preview", { count: selected.length })}
             </Button>
           </SettingsBlock>
           <SettingsBlock flush>
             <ul className="max-h-96 divide-y divide-border/60 overflow-y-auto">
               {visibleEntries.map((entry) => {
-                const size = formatStorageSize(entry.bytes, entry.sizeStatus);
+                const size = text.size(entry.bytes, entry.sizeStatus);
+                const category = t(`category.${entry.category}`);
                 return (
                   <li
                     key={entry.id}
@@ -316,7 +355,7 @@ function StorageEditor({
                   >
                     <Checkbox
                       className="mt-0.5"
-                      aria-label={`${entry.label} · ${entry.category} · ${size}`}
+                      aria-label={`${entry.label} · ${category} · ${size}`}
                       disabled={busy || !entry.eligible}
                       checked={selected.includes(entry.id)}
                       onCheckedChange={(checked) =>
@@ -333,7 +372,7 @@ function StorageEditor({
                           {entry.label}
                         </span>
                         <Badge variant="outline" size="sm" className="capitalize">
-                          {entry.category}
+                          {category}
                         </Badge>
                       </p>
                       {entry.path ? (
@@ -361,7 +400,7 @@ function StorageEditor({
                     void controller.scan(undefined, state.snapshot!.nextCursor!);
                   }}
                 >
-                  Next inventory page
+                  {t("scan.nextPage")}
                 </Button>
               </div>
             ) : null}
@@ -370,9 +409,9 @@ function StorageEditor({
             <SettingsBlock>
               <Collapsible>
                 <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 text-left text-xs font-medium text-foreground">
-                  Measured usage history
+                  {t("history.title")}
                   <span className="font-normal text-muted-foreground">
-                    {state.snapshot.history.length} recent samples
+                    {t("history.samples", { count: state.snapshot.history.length })}
                   </span>
                 </CollapsibleTrigger>
                 <CollapsiblePanel>
@@ -384,19 +423,21 @@ function StorageEditor({
                           className="flex flex-wrap gap-x-2 text-xs text-muted-foreground"
                           key={`${sample.projectId ?? "node"}:${sample.sampledAt}`}
                         >
-                          <span>{new Date(sample.sampledAt).toLocaleString()}</span>
+                          <span>{formatters.date(sample.sampledAt, "dateTime")}</span>
                           <span className="text-foreground">
                             {projects.find((entry) => entry.projectId === sample.projectId)
-                              ?.label ?? "Device data"}
+                              ?.label ?? t("history.deviceData")}
                           </span>
                           <span className="tabular-nums">
-                            {formatStorageSize(
+                            {text.size(
                               sample.measuredBytes,
                               sample.incompleteEntries ? "bounded" : "complete",
                             )}
                           </span>
                           {sample.incompleteEntries ? (
-                            <span>{sample.incompleteEntries} incomplete entries</span>
+                            <span>
+                              {t("history.incomplete", { count: sample.incompleteEntries })}
+                            </span>
                           ) : null}
                         </li>
                       ))}
@@ -426,25 +467,26 @@ function StorageEditor({
       )}
       {state.preview ? (
         <SettingsBlock>
-          <div role="alertdialog" aria-label="Confirm storage cleanup">
-            <SettingsNotice tone="error" title="Delete these reviewed checkouts and data?">
-              <p>This cannot be undone. Branches and conversation history are kept.</p>
+          <div role="alertdialog" aria-label={t("confirm.label")}>
+            <SettingsNotice tone="error" title={t("confirm.title")}>
+              <p>{t("confirm.irreversible")}</p>
               <ul className="my-2 space-y-0.5">
                 {state.preview.entries.map((entry) => (
                   <li className="break-all font-mono text-[11px] text-foreground" key={entry.id}>
-                    {entry.path} · {formatStorageSize(entry.bytes, entry.sizeStatus)}
+                    {entry.path} · {text.size(entry.bytes, entry.sizeStatus)}
                   </li>
                 ))}
               </ul>
               <p>
-                Preview expires {new Date(state.preview.expiresAt).toLocaleTimeString()}. The server
-                checks safety again before each removal.
+                {t("confirm.expires", {
+                  time: formatters.date(state.preview.expiresAt, "timeWithSeconds"),
+                })}
               </p>
               <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                 <Input
                   size="sm"
-                  aria-label="Type DELETE to confirm cleanup"
-                  placeholder="Type DELETE to confirm"
+                  aria-label={t("confirm.inputLabel")}
+                  placeholder={t("confirm.inputPlaceholder")}
                   value={confirmation}
                   className="sm:max-w-56"
                   onChange={(event) => setConfirmation(event.target.value)}
@@ -459,7 +501,7 @@ function StorageEditor({
                       setSelected([]);
                     }}
                   >
-                    Cancel
+                    {t("confirm.cancel")}
                   </Button>
                   <Button
                     size="sm"
@@ -469,7 +511,7 @@ function StorageEditor({
                       void controller.execute(true);
                     }}
                   >
-                    Delete reviewed data
+                    {t("confirm.delete")}
                   </Button>
                 </div>
               </div>
@@ -481,8 +523,10 @@ function StorageEditor({
         <SettingsBlock className="flex flex-col gap-2">
           {state.result?.results.map((result) => (
             <p role="status" key={result.id} className="text-xs text-muted-foreground">
-              <span className="font-medium capitalize text-foreground">{result.status}</span>:{" "}
-              {result.detail}
+              <span className="font-medium capitalize text-foreground">
+                {t(`result.${result.status}`)}
+              </span>
+              : {result.detail}
             </p>
           ))}
           {visibleError ? (
@@ -496,25 +540,33 @@ function StorageEditor({
   );
 }
 
-const formatBytes = (bytes: number) => formatStorageSize(bytes, "complete");
-
-function compactionStatus(compaction: DatabaseStorageReport["compaction"]): string {
+function compactionStatus(
+  { t, formatters, bytes }: StorageText,
+  compaction: DatabaseStorageReport["compaction"],
+): string {
   const removed =
     compaction.removedEvents > 0
-      ? `Removed ${compaction.removedEvents.toLocaleString()} superseded progress updates (${formatBytes(compaction.removedBytes)}).`
-      : "Nothing removed yet.";
-  if (!compaction.enabled) return `Off on this node. ${removed}`;
+      ? t("compaction.removed", {
+          count: compaction.removedEvents,
+          size: bytes(compaction.removedBytes),
+        })
+      : t("compaction.nothingRemoved");
+  if (!compaction.enabled) return t("compaction.off", { removed });
   if (compaction.lastPassCompletedAt === null)
     return compaction.compactedThroughSequence > 0
-      ? `${removed} The first pass is running.`
-      : "Not run yet; the first pass starts 10 minutes after the node starts.";
-  const lastRun = `last run ${new Date(compaction.lastPassCompletedAt).toLocaleString()}`;
-  if (compaction.caughtUp) return `${removed} Up to date, ${lastRun}.`;
+      ? t("compaction.firstPassRunning", { removed })
+      : t("compaction.notRun");
+  const date = formatters.date(compaction.lastPassCompletedAt, "dateTime");
+  if (compaction.caughtUp) return t("compaction.upToDate", { removed, date });
   const examined =
     compaction.headSequence > 0
       ? Math.floor((compaction.compactedThroughSequence / compaction.headSequence) * 100)
       : 0;
-  return `${removed} Catching up: ${examined}% of history examined, ${lastRun}.`;
+  return t("compaction.catchingUp", {
+    removed,
+    percent: formatters.percent(examined / 100, { maximumFractionDigits: 0 }),
+    date,
+  });
 }
 
 /**
@@ -533,59 +585,61 @@ function DatabaseStorageRows({
   /** The one-click compaction row, on nodes that offer it (it replaces the doctor command). */
   compaction: React.ReactNode;
 }) {
-  const value = (text: string) => (
-    <span className="text-xs tabular-nums text-muted-foreground">{text}</span>
+  const text = useStorageText();
+  const { t, bytes: formatBytes } = text;
+  const value = (shown: string) => (
+    <span className="text-xs tabular-nums text-muted-foreground">{shown}</span>
   );
   const shrinking = database.autoVacuum !== "none";
   return (
     <>
       <SettingsBlock className="pt-4 pb-1">
-        <h3 className="text-[13px] font-semibold text-foreground">Database</h3>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Chats, history and settings of this node, in one SQLite file.
-        </p>
+        <h3 className="text-[13px] font-semibold text-foreground">{t("database.title")}</h3>
+        <p className="mt-0.5 text-xs text-muted-foreground">{t("database.description")}</p>
       </SettingsBlock>
       <SettingsRow
-        title="Database file"
+        title={t("database.fileTitle")}
         description={
           // The log's file size, not pending writes: SQLite keeps the file after merging it.
           database.walBytes > 0
-            ? `On disk, including the ${formatBytes(database.walBytes)} write-ahead log. SQLite keeps reusing it after merging its writes into the file.`
-            : "On disk; the write-ahead log is empty."
+            ? t("database.fileWithWal", { size: formatBytes(database.walBytes) })
+            : t("database.fileNoWal")
         }
         control={value(formatBytes(database.fileBytes + database.walBytes))}
       />
       <SettingsRow
-        title="Free space inside the file"
-        description="Left by removed data. SQLite reuses it for new data before the file grows."
+        title={t("database.freeTitle")}
+        description={t("database.freeDescription")}
         control={value(formatBytes(database.freePages * database.pageSize))}
       />
       <SettingsRow
-        title="Automatic shrinking"
+        title={t("database.shrinkTitle")}
         description={
           database.autoVacuum === "incremental"
-            ? "Free space beyond 1 MiB is returned to the disk, up to 4 MiB a minute."
+            ? t("database.shrinkIncremental")
             : database.autoVacuum === "full"
-              ? "SQLite returns free space to the disk at every removal."
-              : "This database was created before automatic shrinking. Its free space is reused, but the file does not get smaller."
+              ? t("database.shrinkFull")
+              : t("database.shrinkNone")
         }
         control={
           <Badge variant="outline" size="sm">
-            {shrinking ? "On" : "Off"}
+            {shrinking ? t("database.on") : t("database.off")}
           </Badge>
         }
       />
       <SettingsRow
-        title="History compaction"
-        description="Removes older copies of progress updates once they are a day old; only the newest copy of each is ever shown."
-        status={compactionStatus(database.compaction)}
+        title={t("database.compactionTitle")}
+        description={t("database.compactionDescription")}
+        status={compactionStatus(text, database.compaction)}
       />
       <SettingsRow
-        title="Estimated reclaimable"
+        title={t("database.reclaimableTitle")}
         description={
           database.compaction.estimatedCompactableBytes === null
-            ? "Free space inside the file. An estimate of superseded history follows the first compaction pass."
-            : `Free space plus about ${formatBytes(database.compaction.estimatedCompactableBytes)} of superseded history not yet removed.`
+            ? t("database.reclaimableUnknown")
+            : t("database.reclaimableEstimate", {
+                size: formatBytes(database.compaction.estimatedCompactableBytes),
+              })
         }
         control={value(formatBytes(database.reclaimableBytes))}
       />
@@ -613,60 +667,71 @@ function DatabaseBackupRows({
   busy: boolean;
   onRemove: (name: string) => void;
 }) {
+  const { t, formatters, bytes: formatBytes } = useStorageText();
   const [confirming, setConfirming] = useState<string | null>(null);
   const total = backups.reduce((sum, backup) => sum + backup.bytes, 0);
   return (
     <>
       <SettingsRow
-        title="Database backups"
-        description="Copies taken before upgrades, to undo one. The newest three of each kind are kept; removing one frees its space."
+        title={t("backup.title")}
+        description={t("backup.description")}
         control={
           <span className="text-xs tabular-nums text-muted-foreground">{formatBytes(total)}</span>
         }
       />
-      {backups.map((backup) => (
-        <SettingsRow
-          key={backup.name}
-          title={
-            backup.kind === "manual"
-              ? `Manual backup (${schemaLabel(backup.fromSchema)})`
-              : `Before upgrade ${schemaLabel(backup.fromSchema)} → ${schemaLabel(backup.toSchema ?? backup.fromSchema)}`
-          }
-          description={`${new Date(backup.createdAt).toLocaleString()} · ${formatBytes(backup.bytes)}${
-            backup.newest ? " · the way back from the latest upgrade" : ""
-          }`}
-          control={
-            confirming === backup.name ? (
-              <span className="flex gap-1.5">
-                <Button size="xs" variant="outline" onClick={() => setConfirming(null)}>
-                  Keep
-                </Button>
+      {backups.map((backup) => {
+        const createdAt = formatters.date(backup.createdAt, "dateTime");
+        return (
+          <SettingsRow
+            key={backup.name}
+            title={
+              backup.kind === "manual"
+                ? t("backup.manual", { schema: schemaLabel(backup.fromSchema) })
+                : t("backup.beforeUpgrade", {
+                    from: schemaLabel(backup.fromSchema),
+                    to: schemaLabel(backup.toSchema ?? backup.fromSchema),
+                  })
+            }
+            description={[
+              createdAt,
+              formatBytes(backup.bytes),
+              backup.newest ? t("backup.newest") : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            control={
+              confirming === backup.name ? (
+                <span className="flex gap-1.5">
+                  <Button size="xs" variant="outline" onClick={() => setConfirming(null)}>
+                    {t("backup.keep")}
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="destructive"
+                    disabled={busy}
+                    onClick={() => {
+                      setConfirming(null);
+                      onRemove(backup.name);
+                    }}
+                  >
+                    {t("backup.removeConfirm")}
+                  </Button>
+                </span>
+              ) : (
                 <Button
                   size="xs"
-                  variant="destructive"
+                  variant="outline"
                   disabled={busy}
-                  onClick={() => {
-                    setConfirming(null);
-                    onRemove(backup.name);
-                  }}
+                  aria-label={t("backup.removeLabel", { date: createdAt })}
+                  onClick={() => setConfirming(backup.name)}
                 >
-                  Remove backup
+                  {t("backup.remove")}
                 </Button>
-              </span>
-            ) : (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={busy}
-                aria-label={`Remove backup from ${new Date(backup.createdAt).toLocaleString()}`}
-                onClick={() => setConfirming(backup.name)}
-              >
-                Remove
-              </Button>
-            )
-          }
-        />
-      ))}
+              )
+            }
+          />
+        );
+      })}
     </>
   );
 }
@@ -677,25 +742,26 @@ function DatabaseBackupRows({
  * own version through npx for the desktop app (which the CLI cannot stop).
  */
 function DatabaseDoctorRow({ database }: { database: DatabaseStorageReport }) {
+  const { t, bytes: formatBytes } = useStorageText();
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const command = database.doctor?.command ?? null;
   const desktop = command?.startsWith("npx ") === true;
-  const intro = `About ${formatBytes(database.reclaimableBytes)} could be returned to the disk, but this database never shrinks by itself.`;
+  const size = formatBytes(database.reclaimableBytes);
   return (
     <SettingsRow
-      title="Shrink the database file"
+      title={t("doctor.title")}
       description={
         command === null
-          ? `${intro} Stop this development server and run \`ryco doctor --apply\` with the same \`--base-dir\` and \`--dev-url\` it was started with.`
+          ? t("doctor.dev", { size })
           : desktop
-            ? `${intro} Quit the Ryco app first, then run this in a terminal (needs Node.js 22.16 or newer). It removes superseded history, writes a compacted copy and turns automatic shrinking on.`
-            : `${intro} Run this in a terminal on the node. It stops the node's background service while it works and starts it again; quit a running \`ryco serve\` first.`
+            ? t("doctor.desktop", { size })
+            : t("doctor.cli", { size })
       }
       control={
         command === null ? null : (
           <Button size="xs" variant="outline" onClick={() => copyToClipboard(command)}>
             {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-            {isCopied ? "Copied" : "Copy"}
+            {isCopied ? t("doctor.copied") : t("doctor.copy")}
           </Button>
         )
       }
@@ -721,33 +787,42 @@ type DesktopCompactionState = Awaited<
 /** While waiting for the node to idle, it is asked again this often. */
 const COMPACTION_IDLE_POLL_MS = 15_000;
 
-const RUN_STATUS_TEXT: Record<string, string> = {
-  running: "Running",
-  repaired: "Done",
-  compacted: "History removed; the file was not replaced",
-  "already-compact": "Nothing to shrink",
-  refused: "Not run",
-  failed: "Failed",
-  cancelled: "Cancelled",
-};
+const RUN_STATUSES = new Set([
+  "running",
+  "repaired",
+  "compacted",
+  "already-compact",
+  "refused",
+  "failed",
+  "cancelled",
+] as const);
+type RunStatus = typeof RUN_STATUSES extends Set<infer Status> ? Status : never;
 
-function describeRun(run: {
-  readonly status: string;
-  readonly message: string;
-  readonly beforeBytes: number | null;
-  readonly afterBytes: number | null;
-  readonly downtimeMs: number | null;
-}): string {
+const isRunStatus = (status: string): status is RunStatus => RUN_STATUSES.has(status as RunStatus);
+
+function describeRun(
+  { t, bytes: formatBytes }: StorageText,
+  run: {
+    readonly status: string;
+    readonly message: string;
+    readonly beforeBytes: number | null;
+    readonly afterBytes: number | null;
+    readonly downtimeMs: number | null;
+  },
+): string {
   // The doctor's own message already names the sizes when it shrank the file.
   const sizes =
     run.beforeBytes !== null && run.afterBytes !== null && !run.message.includes("→")
-      ? ` ${formatBytes(run.beforeBytes)} → ${formatBytes(run.afterBytes)}.`
-      : "";
+      ? `${formatBytes(run.beforeBytes)} → ${formatBytes(run.afterBytes)}.`
+      : null;
   const downtime =
     run.downtimeMs !== null
-      ? ` The server was stopped for ${Math.round(run.downtimeMs / 1000)} s.`
-      : "";
-  return `${RUN_STATUS_TEXT[run.status] ?? run.status}: ${run.message}${sizes}${downtime}`;
+      ? t("run.downtime", { seconds: Math.round(run.downtimeMs / 1000) })
+      : null;
+  const status = isRunStatus(run.status) ? t(`run.status.${run.status}`) : run.status;
+  return [t("run.line", { status, message: run.message }), sizes, downtime]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /**
@@ -767,6 +842,8 @@ function DatabaseCompactionRow({
   environmentId: EnvironmentId | undefined;
   disabled: boolean;
 }) {
+  const text = useStorageText();
+  const { t } = text;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const bridge =
     environmentId !== undefined && environmentId === primaryEnvironmentId
@@ -812,7 +889,7 @@ function DatabaseCompactionRow({
     const fresh = await controller.readCompactionStatus();
     setStatus(fresh);
     if (fresh === null) {
-      setMessage("The node could not be asked. Try again once it is connected.");
+      setMessage(t("compact.unreachable"));
       return;
     }
     if (fresh.busy.length > 0) {
@@ -825,7 +902,7 @@ function DatabaseCompactionRow({
       return;
     }
     const started = await controller.startServiceCompaction().catch(() => null);
-    setMessage(started?.detail ?? "The compaction could not start.");
+    setMessage(started?.detail ?? t("compact.startFailed"));
   };
 
   // Waiting for the node to idle: ask again until nothing would be cut off, then start.
@@ -842,24 +919,27 @@ function DatabaseCompactionRow({
   if (!database.doctor?.recommended && !running && lastRun === null) return null;
 
   const description = running
-    ? `${desktop.text}${desktop.detail ? ` · ${desktop.detail}` : ""}${
-        desktop.cancellable ? "" : " · Finishing; it can no longer be cancelled."
-      }`
+    ? [desktop.text, desktop.detail, desktop.cancellable ? null : t("compact.finishing")]
+        .filter(Boolean)
+        .join(" · ")
     : waiting
-      ? `Waiting until nothing would be interrupted: ${status?.busy.join(" ") ?? ""}`
+      ? t("compact.waiting", { busy: status?.busy.join(" ") ?? "" })
       : !database.doctor?.recommended
-        ? "The database file is compact; the last run is below."
+        ? t("compact.compact")
         : canRun
-          ? `About ${formatBytes(database.reclaimableBytes)} could be returned to the disk. Ryco's server stops while the database is compacted (a few minutes for a large one) and starts again; nothing is replaced unless the compacted copy passes its checks.`
+          ? t("compact.offer", { size: text.bytes(database.reclaimableBytes) })
           : runner === "none" && status !== null
-            ? "Stop this server and run the doctor to compact the database."
-            : "Checking whether the database can be compacted here…";
+            ? t("compact.runDoctor")
+            : t("compact.checking");
   return (
     <SettingsRow
-      title="Compact database"
+      title={t("compact.title")}
       description={description}
       status={
-        message ?? (lastRun !== null && !running ? `Last run: ${describeRun(lastRun)}` : undefined)
+        message ??
+        (lastRun !== null && !running
+          ? t("compact.lastRun", { run: describeRun(text, lastRun) })
+          : undefined)
       }
       control={
         running ? (
@@ -869,15 +949,15 @@ function DatabaseCompactionRow({
             disabled={!desktop.cancellable}
             onClick={() => void bridge?.cancel()}
           >
-            Cancel
+            {t("compact.cancel")}
           </Button>
         ) : waiting ? (
           <Button size="xs" variant="outline" onClick={() => setWaiting(false)}>
-            Stop waiting
+            {t("compact.stopWaiting")}
           </Button>
         ) : canRun && database.doctor?.recommended ? (
           <Button size="xs" variant="outline" disabled={disabled} onClick={() => void start()}>
-            Compact now
+            {t("compact.now")}
           </Button>
         ) : null
       }
@@ -887,7 +967,7 @@ function DatabaseCompactionRow({
           className="mt-2 w-full"
           max={1}
           value={desktop.fraction}
-          aria-label="Compaction progress"
+          aria-label={t("compact.progressLabel")}
         />
       ) : null}
       {runner === "none" && status !== null && database.doctor?.command ? (
