@@ -115,8 +115,15 @@ describe("people", () => {
 
 describe("live checks", () => {
   it("reads sooner while checks run or none are reported yet", () => {
-    expect(pullRequestLiveChecksIntervalMs("pending")).toBe(45_000);
-    expect(pullRequestLiveChecksIntervalMs("none")).toBe(45_000);
-    expect(pullRequestLiveChecksIntervalMs("passing")).toBe(60_000);
+    expect(pullRequestLiveChecksIntervalMs("pending", 2)).toBe(45_000);
+    expect(pullRequestLiveChecksIntervalMs("none", 0)).toBe(45_000);
+    // A failing check while others still run.
+    expect(pullRequestLiveChecksIntervalMs("failing", 1)).toBe(60_000);
+  });
+
+  it("stops reading once every check finished", () => {
+    // Finished checks kept the screen reading the whole pull request every 60 s.
+    expect(pullRequestLiveChecksIntervalMs("passing", 0)).toBeNull();
+    expect(pullRequestLiveChecksIntervalMs("failing", 0)).toBeNull();
   });
 });

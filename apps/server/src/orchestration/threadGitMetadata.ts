@@ -242,6 +242,12 @@ export interface ThreadGitSyncRequest {
   readonly turnEnd: { readonly overlap: TurnOverlap; readonly aborted: boolean } | null;
   /** A remote refresh held back by the per-checkout spacing is now due. */
   readonly remoteDue: boolean;
+  /**
+   * When the latest provider event behind this request was reported (epoch ms); null for none
+   * (a timer). Its changes were all made by then, so a local refresh of the checkout that started
+   * since (the checkpoint reactor's, after the same turn) is reused.
+   */
+  readonly observedSinceMs: number | null;
 }
 
 export const EMPTY_SYNC_REQUEST: ThreadGitSyncRequest = {
@@ -250,6 +256,7 @@ export const EMPTY_SYNC_REQUEST: ThreadGitSyncRequest = {
   signals: null,
   turnEnd: null,
   remoteDue: false,
+  observedSinceMs: null,
 };
 
 /**
@@ -296,6 +303,12 @@ export function mergeThreadGitSyncRequests(
     signals,
     turnEnd,
     remoteDue: current.remoteDue || next.remoteDue,
+    observedSinceMs:
+      current.observedSinceMs === null
+        ? next.observedSinceMs
+        : next.observedSinceMs === null
+          ? current.observedSinceMs
+          : Math.max(current.observedSinceMs, next.observedSinceMs),
   };
 }
 

@@ -1,7 +1,6 @@
 export const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 export const SOURCE_CONTROL_LINKED_REFRESH_DEBOUNCE_MS = 5_000;
 export const ORCHESTRATION_REPLAY_PAGE_MAX_LIMIT = 1_000;
-export const ORCHESTRATION_LEGACY_REPLAY_MAX_EVENTS = ORCHESTRATION_REPLAY_PAGE_MAX_LIMIT;
 /**
  * How far behind the global event log a thread subscription may resume from.
  * A thread decides resumption on its own backlog (at most one replay page),

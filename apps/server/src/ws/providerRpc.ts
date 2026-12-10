@@ -27,6 +27,7 @@ import {
 import { redactServerSettingsForClient } from "../serverSettings.ts";
 import { configSectionDigest, omitKnownConfigSections } from "./configSections.ts";
 import { omitKnownProviderCatalogs } from "./providerCatalogs.ts";
+import { holdLatestWhileBackground } from "./context/backgroundPacing.ts";
 import { makeProviderStatusDeltaTracker } from "./providerStatusDelta.ts";
 import type { BootstrapCredentialChange } from "../auth/Services/BootstrapCredentialService.ts";
 import type { SessionCredentialChange } from "../auth/Services/SessionCredentialService.ts";
@@ -747,8 +748,12 @@ export const makeProviderHandlers = (ctx: WsRpcContext) => {
               },
             })),
           );
+          // A client in the background (hidden tab, phone about to suspend) is sent no provider
+          // status (usage limits change often) until it returns, then the latest at once; a
+          // delta is computed against what this stream last sent, so skipped lists are safe.
           const debouncedProviders = providerRegistry.streamChanges.pipe(
             Stream.debounce(Duration.millis(PROVIDER_STATUS_DEBOUNCE_MS)),
+            holdLatestWhileBackground(ctx.connectionVisibility),
           );
           const settingsUpdates = serverSettings.streamChanges.pipe(
             Stream.map((settings) => redactServerSettingsForClient(settings)),

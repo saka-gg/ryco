@@ -3,6 +3,7 @@ import { userActionRequestIdOfRemoteViewTab } from "@ryco/shared/userActionReque
 import type {
   NodeBrowserCapability,
   NodeBrowserInputEvent,
+  NodeBrowserStill,
   NodeBrowserTab,
 } from "@ryco/contracts/node-browser";
 
@@ -15,6 +16,25 @@ import type {
 
 /** How often the shown still refreshes while the screen is in front. */
 export const PREVIEW_STILL_INTERVAL_MS = 700;
+/**
+ * The still to show after a read: the one shown when the page did not change. The node numbers
+ * every capture (`seq`), so only the image itself tells an unchanged page; keeping the shown
+ * object spares a re-render and a new image decode per poll of a still page.
+ */
+export function nextBrowserStill(
+  shown: NodeBrowserStill | null,
+  read: NodeBrowserStill,
+): NodeBrowserStill {
+  return shown !== null &&
+    shown.bytesBase64 === read.bytesBase64 &&
+    shown.width === read.width &&
+    shown.height === read.height &&
+    shown.cssWidth === read.cssWidth &&
+    shown.cssHeight === read.cssHeight
+    ? shown
+    : read;
+}
+
 /** The still's longest side the phone asks for, in device pixels. */
 export const PREVIEW_STILL_MAX_WIDTH = 1170;
 export const PREVIEW_STILL_MAX_HEIGHT = 1200;

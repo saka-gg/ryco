@@ -110,6 +110,7 @@ import { GitWorkflowService } from "../git/GitWorkflowService.ts";
 import { ProjectFaviconResolver } from "../project/Services/ProjectFaviconResolver.ts";
 import { ProjectAvatarStore } from "../project/Services/ProjectAvatarStore.ts";
 import { ProjectSetupScriptRunner } from "../project/Services/ProjectSetupScriptRunner.ts";
+import { CheckpointStore } from "../checkpointing/Services/CheckpointStore.ts";
 import { RepositoryIdentityResolver } from "../project/Services/RepositoryIdentityResolver.ts";
 import { resolveConfiguredWorktreeRoot } from "../project/worktreeRoot.ts";
 import { ChatFolders, sameChatsCapability } from "../project/chatFolders.ts";
@@ -183,10 +184,7 @@ import { GitActionRunner } from "../git/GitActionRunner.ts";
 export { isThreadDetailEvent } from "./context/orchestrationEvents.ts";
 export { isListedAuthAccessChange, toAuthAccessStreamEvent } from "./context/authEvents.ts";
 export { toOpinionatedPluginRpcError } from "./context/gitErrors.ts";
-export {
-  PROVIDER_STATUS_DEBOUNCE_MS,
-  ORCHESTRATION_REPLAY_PAGE_MAX_LIMIT,
-} from "./context/constants.ts";
+export { PROVIDER_STATUS_DEBOUNCE_MS } from "./context/constants.ts";
 
 function toDiagnosticsProviderProcess(provider: ServerProvider): DiagnosticsProviderProcess {
   return {
@@ -362,6 +360,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
     const fileSystem = yield* FileSystem.FileSystem;
     const workspaceAccessPolicy = yield* WorkspaceAccessPolicy;
     const projectSetupScriptRunner = yield* ProjectSetupScriptRunner;
+    const checkpointStore = yield* CheckpointStore;
     const repositoryIdentityResolver = yield* RepositoryIdentityResolver;
     const serverEnvironment = yield* ServerEnvironment;
     const serverAuth = yield* ServerAuth;
@@ -1056,6 +1055,15 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
               );
             }
             targetWorktreePath = worktree.worktree.path;
+            // Nothing writes into the new checkout before the turn starts unless a setup script
+            // runs (a project not resolved here may still have one): without one, the turn's
+            // baseline is HEAD's tree and need not read every file of the new checkout.
+            const setupScriptMayRun =
+              shouldRunSetupScript &&
+              (!bootstrapProject || setupProjectScript(bootstrapProject.scripts) !== null);
+            if (!setupScriptMayRun) {
+              yield* checkpointStore.noteFreshCheckout(targetWorktreePath);
+            }
             if (setupProgress) {
               yield* setupProgress.stage("checkout", { status: "done", percent: 100 });
               yield* setupProgress.setCheckout({
@@ -1416,15 +1424,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
         .refreshStatus(cwd)
         .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
-    // The whole log's retention floor (`EventLogRetention`); 0 without an event store.
-    const readLogReplayFloor = Option.match(orchestrationEventStore, {
-      onNone: () => Effect.succeed(0),
-      onSome: (eventStore) =>
-        eventStore.readReplayFloor === undefined
-          ? Effect.succeed(0)
-          : eventStore.readReplayFloor({ aggregateKind: "log", streamId: "" }),
-    });
-    const { enrichOrchestrationEvents, makeReplayableShellStream, makeReplayableThreadStream } =
+    const { makeReplayableShellStream, makeReplayableThreadStream } =
       makeOrchestrationStreamHelpers({
         orchestrationEngine,
         projectionSnapshotQuery,
@@ -1610,10 +1610,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       dispatchNormalizedCommand,
       enqueueStartupCommand,
       dispatchWorktreeCommand,
-      enrichOrchestrationEvents,
       makeReplayableShellStream,
       makeReplayableThreadStream,
-      readLogReplayFloor,
       loadServerConfig,
       streamChatsConfigSnapshots,
       loadAdvertisedEndpoints,

@@ -39,6 +39,7 @@ function makeThreadCheckpointContext(input: {
 
 const unusedStoreMethods = {
   isGitRepository: () => Effect.succeed(true),
+  noteFreshCheckout: () => Effect.void,
   hasHeadCommit: () => Effect.succeed(true),
   captureCheckpoint: () => Effect.void,
   hasCheckpointRef: () => Effect.die("CheckpointDiffQuery resolves refs in one batch"),

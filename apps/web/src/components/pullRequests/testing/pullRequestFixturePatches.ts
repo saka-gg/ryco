@@ -1,6 +1,6 @@
 /**
  * Per-file hunks for the pull request fixtures, ported verbatim from the PR
- * lab (`.docs/pr-lab/data.js`). Hunk headers carry exact line counts, so the
+ * lab (`.docs/pr-lab/data.js`, now in git history). Hunk headers carry exact line counts, so the
  * line numbers that review threads anchor to are real positions in the diff
  * that `fixtureDiff()` assembles from these entries.
  *

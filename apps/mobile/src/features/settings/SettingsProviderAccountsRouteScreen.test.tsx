@@ -82,6 +82,10 @@ vi.mock("../../connection/hostedConnectionScopes", () => ({
   mobileHostedConnectionScopes: { retain: hoisted.retain },
 }));
 vi.mock("../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: hoisted.copy }));
+vi.mock("../../navigation/useScreenFocused", () => ({ useScreenFocused: () => true }));
+vi.mock("../../lib/secondClock", () => ({
+  secondClock: { subscribe: () => () => undefined, read: () => Date.now() },
+}));
 
 import { ProviderSignInSheet, type ProviderSignInTarget } from "./ProviderSignInSheet";
 import { SettingsProviderAccountsRouteScreen } from "./SettingsProviderAccountsRouteScreen";

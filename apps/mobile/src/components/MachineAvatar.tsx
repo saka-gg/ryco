@@ -3,7 +3,6 @@ import { useColorScheme, View } from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
-  interpolateColor,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -47,11 +46,16 @@ const AVATAR_PALETTE = {
   light: { avatar: "rgba(0,0,0,0.06)", icon: "#262626" },
 } as const;
 
+/** The steady ring's opacity at the pulse's peak: its 0.85 amber fades to the band's 0.18. */
+const RING_PULSE_PEAK_OPACITY = 0.18 / 0.85;
+
 /**
- * The machine's ring: steady, or pulsing amber while it connects. The pulse animates layout (the
- * ring's insets and border), a layout pass every frame, and a machine can read as connecting for
- * a long time (a laptop asleep). The picker sits in every tab's header, so the pulse runs only on
- * the focused screen: a background tab or a screen under a thread shows the ring steady.
+ * The machine's ring: steady, or pulsing amber while it connects. The pulse moves only opacity
+ * and a transform, which the UI thread composites without a layout pass: the steady ring fades,
+ * and a band outside it (drawn once, 1.5 to 4 pt) scales out from the ring's edge and fades in.
+ * A machine can read as connecting for a long time (a laptop asleep), and the picker sits in
+ * every tab's header, so the pulse still runs only on the focused screen: a background tab or a
+ * screen under a thread shows the ring steady.
  */
 function ToneRing(props: { readonly tone: MachineTone; readonly size: number }) {
   const reduceMotion = useReducedMotion();
@@ -72,22 +76,50 @@ function ToneRing(props: { readonly tone: MachineTone; readonly size: number }) 
     return () => cancelAnimation(pulse);
   }, [pulse, pulsing]);
   const radius = props.size / 2;
-  const style = useAnimatedStyle(() => {
+  // The band starts as wide as the steady ring's outer edge and grows to its own.
+  const bandStartScale = (radius + RING_WIDTH) / (radius + RING_PULSE_WIDTH);
+  const ringStyle = useAnimatedStyle(() => ({
+    borderColor: pulsing ? RING_COLOR.connecting : color.get(),
+    opacity: pulsing ? 1 - (1 - RING_PULSE_PEAK_OPACITY) * pulse.get() : 1,
+  }));
+  const bandStyle = useAnimatedStyle(() => {
     const progress = pulse.get();
-    const spread = RING_WIDTH + (RING_PULSE_WIDTH - RING_WIDTH) * progress;
     return {
-      top: -spread,
-      left: -spread,
-      right: -spread,
-      bottom: -spread,
-      borderWidth: spread,
-      borderRadius: radius + spread,
-      borderColor: pulsing
-        ? interpolateColor(progress, [0, 1], [RING_COLOR.connecting, RING_PULSE_FADED])
-        : color.get(),
+      opacity: progress,
+      transform: [{ scale: bandStartScale + (1 - bandStartScale) * progress }],
     };
   });
-  return <Animated.View pointerEvents="none" style={[{ position: "absolute" }, style]} />;
+  return (
+    <>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          {
+            position: "absolute",
+            inset: -RING_WIDTH,
+            borderWidth: RING_WIDTH,
+            borderRadius: radius + RING_WIDTH,
+          },
+          ringStyle,
+        ]}
+      />
+      {pulsing ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            {
+              position: "absolute",
+              inset: -RING_PULSE_WIDTH,
+              borderWidth: RING_PULSE_WIDTH - RING_WIDTH,
+              borderRadius: radius + RING_PULSE_WIDTH,
+              borderColor: RING_PULSE_FADED,
+            },
+            bandStyle,
+          ]}
+        />
+      ) : null}
+    </>
+  );
 }
 
 function ToneDot(props: { readonly tone: MachineTone; readonly cutout: string }) {

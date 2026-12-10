@@ -6,17 +6,14 @@ import {
   threadGoalUsageLabel,
 } from "@ryco/client-runtime/state/threads";
 import type { ThreadGoal } from "@ryco/contracts";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
-import { secondClock } from "../../lib/secondClock";
+import { useSecondClock } from "../../lib/useSecondClock";
 import { useThemeColor } from "../../lib/useThemeColor";
-
-const subscribeToNothing = () => () => {};
-const readNoClock = () => 0;
 
 export interface ThreadGoalActions {
   /** Puts `/goal <objective>` in the composer to change it. */
@@ -66,10 +63,7 @@ export function ThreadGoalSection(props: {
   const iconColor = useThemeColor("--color-icon-subtle");
   const running = props.runningSince !== null;
   const ticking = running && goal.status === "active";
-  const nowMs = useSyncExternalStore(
-    ticking ? secondClock.subscribe : subscribeToNothing,
-    ticking ? secondClock.read : readNoClock,
-  );
+  const nowMs = useSecondClock(ticking);
   const runningSinceMs = props.runningSince === null ? 0 : Date.parse(props.runningSince);
   const elapsed = threadGoalElapsedLabel(goal, nowMs, runningSinceMs, ticking);
   const usage = threadGoalUsageLabel(goal);

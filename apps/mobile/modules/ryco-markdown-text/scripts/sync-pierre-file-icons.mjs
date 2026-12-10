@@ -7,18 +7,14 @@ import { getBuiltInSpriteSheet } from "@pierre/trees";
 
 const scriptDirectory = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 const moduleDirectory = NodePath.resolve(scriptDirectory, "..");
-const repositoryRoot = NodePath.resolve(moduleDirectory, "../../../..");
 const outputDirectory = NodePath.join(moduleDirectory, "assets/file-icons");
 const generatedModulePath = NodePath.join(moduleDirectory, "src/markdownFileIcons.generated.ts");
-const webIconSource = NodeFS.readFileSync(
-  NodePath.join(repositoryRoot, "apps/web/src/pierre-icons.ts"),
+// The icons Pierre has no built-in for. Ryco's web app never carried this sprite (it lived in
+// T3 Code's web app), so the script keeps its own copy.
+const customSprite = NodeFS.readFileSync(
+  NodePath.join(scriptDirectory, "custom-file-icons.svg"),
   "utf8",
 );
-const customSprite = webIconSource.match(/const RYCO_FILE_ICON_SPRITE = `([\s\S]*?)`;/)?.[1];
-
-if (!customSprite) {
-  throw new Error("Could not read the Pierre icon sprite from apps/web/src/pierre-icons.ts");
-}
 
 const colors = {
   astro: "#a631be",

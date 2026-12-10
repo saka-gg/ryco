@@ -4,6 +4,7 @@ import { readEnvironmentApi } from "../../connection/environmentApi";
 import { useWsConnectionStatusForEnvironment } from "../../rpc/wsConnectionState";
 import {
   acquireAttachmentFile,
+  AttachmentTooLargeError,
   attachmentFileKey,
   holdAttachmentFile,
   peekStoredAttachmentFile,
@@ -27,6 +28,17 @@ export type AttachmentFile =
 export function useAttachmentFile(input: {
   readonly reference: AttachmentFileReference | null;
   readonly auto: boolean;
+  /**
+   * With `auto`, for a preview read: at most this many bytes load by themselves; more (a
+   * machine without previews sending a large original) waits for a tap, like a file that is
+   * not `auto`.
+   */
+  readonly autoMaxBytes?: number | undefined;
+  /**
+   * A list row (a thread image, a sheet thumbnail): its read by itself waits for a row read slot
+   * (`ATTACHMENT_ROW_READS_AT_ONCE`). The reader's tap never waits.
+   */
+  readonly rowRead?: boolean | undefined;
   readonly uri?: string | undefined;
 }): AttachmentFile {
   const { reference } = input;
@@ -39,10 +51,17 @@ export function useAttachmentFile(input: {
   const connection = status.phase === "connected" ? (status.connectedAt ?? "connected") : "";
   const [request, setRequest] = useState({ key, attempt: 0, asked: false });
   const current = request.key === key ? request : { key, attempt: 0, asked: false };
-  const wanted = input.uri === undefined && reference !== null && (input.auto || current.asked);
+  const wantedByRow =
+    input.uri === undefined && reference !== null && (input.auto || current.asked);
   const generation = `${current.attempt}:${connection}`;
   const [loaded, setLoaded] = useState<{ readonly key: string; readonly uri: string }>();
   const [failure, setFailure] = useState<{ readonly key: string; readonly generation: string }>();
+  const [tooLarge, setTooLarge] = useState<string>();
+  // The reader's tap reads without the limit; until then a read found too large stays waiting.
+  const autoMaxBytes = current.asked ? undefined : input.autoMaxBytes;
+  const rowRead = input.rowRead === true && !current.asked;
+  const waitsForTap = !current.asked && tooLarge === key;
+  const wanted = wantedByRow && !waitsForTap;
   const kept = loaded?.key === key ? loaded.uri : key ? peekStoredAttachmentFile(key) : undefined;
   // The file this row shows stays on disk while it does.
   useEffect(() => {
@@ -72,14 +91,18 @@ export function useAttachmentFile(input: {
     const lease = acquireAttachmentFile({
       reference: { environmentId, threadId, messageId, attachmentId, name, sizeBytes, preview },
       currentTransport: () => readEnvironmentApi(environmentId)?.attachments,
+      maxBytes: autoMaxBytes,
+      rowRead,
     });
     let active = true;
     lease.promise.then(
       (uri) => {
         if (active) setLoaded({ key, uri });
       },
-      () => {
-        if (active) setFailure({ key, generation });
+      (error: unknown) => {
+        if (!active) return;
+        if (error instanceof AttachmentTooLargeError) setTooLarge(key);
+        else setFailure({ key, generation });
       },
     );
     return () => {
@@ -88,6 +111,7 @@ export function useAttachmentFile(input: {
     };
   }, [
     attachmentId,
+    autoMaxBytes,
     environmentId,
     generation,
     key,
@@ -95,6 +119,7 @@ export function useAttachmentFile(input: {
     messageId,
     name,
     preview,
+    rowRead,
     sizeBytes,
     threadId,
     wanted,

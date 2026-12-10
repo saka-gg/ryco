@@ -15,6 +15,7 @@ import {
 import { decodeJsonResult, formatSchemaError } from "@ryco/shared/schemaJson";
 import { authorName } from "./gitLabIssues.ts";
 import type { GitLabDiffRefs } from "./gitLabMergeRequestDiffs.ts";
+import { trimOrNull } from "@ryco/shared/model";
 
 /**
  * GitLab merge request payloads (REST v4 and `glab mr view/list --output
@@ -115,13 +116,8 @@ const GitLabMergeRequestSchema = Schema.Struct({
   closed_at: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
-function trimOptionalString(value: string | null | undefined): string | null {
-  const trimmed = value?.trim() ?? "";
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 export function parseGitLabTimestamp(value: string | null | undefined): DateTime.Utc | null {
-  const trimmed = trimOptionalString(value);
+  const trimmed = trimOrNull(value);
   if (!trimmed) return null;
   const date = new Date(trimmed);
   return Number.isNaN(date.getTime()) ? null : DateTime.fromDateUnsafe(date);
@@ -144,27 +140,26 @@ function projectPathWithNamespace(
   project: Schema.Schema.Type<typeof GitLabProjectReferenceSchema> | null | undefined,
 ): string | null {
   const explicit =
-    trimOptionalString(project?.path_with_namespace) ??
-    trimOptionalString(project?.pathWithNamespace);
+    trimOrNull(project?.path_with_namespace) ?? trimOrNull(project?.pathWithNamespace);
   if (explicit) {
     return explicit;
   }
 
   const namespacePath =
-    trimOptionalString(project?.namespace?.full_path) ??
-    trimOptionalString(project?.namespace?.fullPath) ??
-    trimOptionalString(project?.namespace?.path);
+    trimOrNull(project?.namespace?.full_path) ??
+    trimOrNull(project?.namespace?.fullPath) ??
+    trimOrNull(project?.namespace?.path);
   return namespacePath;
 }
 
 function ownerLoginFromPathWithNamespace(pathWithNamespace: string | null): string | null {
   const [owner] = pathWithNamespace?.split("/") ?? [];
-  return trimOptionalString(owner);
+  return trimOrNull(owner);
 }
 
 function usernames(users: ReadonlyArray<GitLabUserRef> | null | undefined): string[] {
   return (users ?? []).flatMap((user) => {
-    const login = trimOptionalString(user.username);
+    const login = trimOrNull(user.username);
     return login ? [login] : [];
   });
 }
@@ -217,8 +212,8 @@ export function gitLabMergeability(input: {
   readonly detailedMergeStatus?: string | null | undefined;
   readonly mergeStatus?: string | null | undefined;
 }): SourceControlChangeRequestMergeability | undefined {
-  const detailed = trimOptionalString(input.detailedMergeStatus)?.toLowerCase() ?? null;
-  const status = trimOptionalString(input.mergeStatus)?.toLowerCase() ?? null;
+  const detailed = trimOrNull(input.detailedMergeStatus)?.toLowerCase() ?? null;
+  const status = trimOrNull(input.mergeStatus)?.toLowerCase() ?? null;
   if (detailed === null && status === null && input.hasConflicts == null) return undefined;
   if (input.hasConflicts === true || detailed === "conflict") return "conflicting";
   if (status === "cannot_be_merged" || status === "cannot_be_merged_recheck") return "conflicting";
@@ -237,7 +232,7 @@ export function gitLabMergeability(input: {
 export function gitLabMergeStateStatus(
   detailedMergeStatus: string | null | undefined,
 ): SourceControlChangeRequestMergeStateStatus | undefined {
-  const status = trimOptionalString(detailedMergeStatus)?.toLowerCase();
+  const status = trimOrNull(detailedMergeStatus)?.toLowerCase();
   if (!status) return undefined;
   switch (status) {
     case "mergeable":
@@ -272,10 +267,10 @@ function normalizeGitLabMergeRequestRecord(
         : undefined;
   const headRepositoryOwnerLogin = ownerLoginFromPathWithNamespace(sourceProjectPath);
   const isDraft = raw.draft ?? raw.work_in_progress ?? undefined;
-  const author = trimOptionalString(raw.author?.username);
+  const author = trimOrNull(raw.author?.username);
   const assignees = raw.assignees ? usernames(raw.assignees) : undefined;
   const labels = raw.labels ? normalizeGitLabLabels(raw.labels) : undefined;
-  const headSha = trimOptionalString(raw.sha);
+  const headSha = trimOrNull(raw.sha);
   const mergeability = gitLabMergeability({
     hasConflicts: raw.has_conflicts,
     detailedMergeStatus: raw.detailed_merge_status,
@@ -284,7 +279,7 @@ function normalizeGitLabMergeRequestRecord(
   const createdAt = parseGitLabTimestamp(raw.created_at);
   const mergedAt = parseGitLabTimestamp(raw.merged_at);
   const closedAt = parseGitLabTimestamp(raw.closed_at);
-  const detailedStatus = trimOptionalString(raw.detailed_merge_status)?.toLowerCase();
+  const detailedStatus = trimOrNull(raw.detailed_merge_status)?.toLowerCase();
   const state = normalizeGitLabMergeRequestState(raw.state);
   const mergeStateStatus =
     state !== "open"
@@ -474,9 +469,9 @@ export const GitLabMergeRequestDetailSchema = Schema.Struct({
 type RawGitLabMergeRequestDetail = typeof GitLabMergeRequestDetailSchema.Type;
 
 function diffRefsOf(raw: RawGitLabMergeRequestDetail): GitLabDiffRefs | null {
-  const base = trimOptionalString(raw.diff_refs?.base_sha);
-  const start = trimOptionalString(raw.diff_refs?.start_sha);
-  const head = trimOptionalString(raw.diff_refs?.head_sha);
+  const base = trimOrNull(raw.diff_refs?.base_sha);
+  const start = trimOrNull(raw.diff_refs?.start_sha);
+  const head = trimOrNull(raw.diff_refs?.head_sha);
   return base && start && head ? { base_sha: base, start_sha: start, head_sha: head } : null;
 }
 
@@ -493,14 +488,14 @@ export function gitLabMergeRequestFacts(raw: RawGitLabMergeRequestDetail): GitLa
   return {
     iid: raw.iid,
     authorId: typeof raw.author?.id === "number" ? raw.author.id : null,
-    authorUsername: trimOptionalString(raw.author?.username),
-    headSha: diffRefs?.head_sha ?? trimOptionalString(raw.sha),
+    authorUsername: trimOrNull(raw.author?.username),
+    headSha: diffRefs?.head_sha ?? trimOrNull(raw.sha),
     diffRefs,
     canMerge: typeof raw.user?.can_merge === "boolean" ? raw.user.can_merge : null,
     discussionLocked: raw.discussion_locked === true,
     isDraft: record.isDraft === true,
     autoMergeEnabled: raw.merge_when_pipeline_succeeds === true && record.state === "open",
-    autoMergeBy: trimOptionalString(raw.merge_user?.username),
+    autoMergeBy: trimOrNull(raw.merge_user?.username),
     squash: raw.squash === true,
     forceRemoveSourceBranch:
       typeof raw.force_remove_source_branch === "boolean" ? raw.force_remove_source_branch : null,
@@ -509,19 +504,17 @@ export function gitLabMergeRequestFacts(raw: RawGitLabMergeRequestDetail): GitLa
       ? {
           id: raw.head_pipeline.id,
           iid: typeof raw.head_pipeline.iid === "number" ? raw.head_pipeline.iid : null,
-          name: trimOptionalString(raw.head_pipeline.name),
-          sha: trimOptionalString(raw.head_pipeline.sha),
+          name: trimOrNull(raw.head_pipeline.name),
+          sha: trimOrNull(raw.head_pipeline.sha),
         }
       : null,
     reviewers: raw.reviewers ?? [],
     assignees: raw.assignees ?? [],
-    detailedMergeStatus: trimOptionalString(raw.detailed_merge_status),
-    mergeCommitSha:
-      trimOptionalString(raw.squash_commit_sha) ?? trimOptionalString(raw.merge_commit_sha),
+    detailedMergeStatus: trimOrNull(raw.detailed_merge_status),
+    mergeCommitSha: trimOrNull(raw.squash_commit_sha) ?? trimOrNull(raw.merge_commit_sha),
     mergedAt: parseGitLabTimestamp(raw.merged_at),
     closedAt: parseGitLabTimestamp(raw.closed_at),
-    mergedBy:
-      trimOptionalString(raw.merged_by?.username) ?? trimOptionalString(raw.merge_user?.username),
+    mergedBy: trimOrNull(raw.merged_by?.username) ?? trimOrNull(raw.merge_user?.username),
     changesCount: changesCountOf(raw.changes_count),
     title: raw.title,
     sourceBranch: raw.source_branch,
@@ -606,9 +599,9 @@ export function gitLabReviewerStates(input: {
 }): SourceControlChangeRequestReviewer[] {
   const byLogin = new Map<string, SourceControlChangeRequestReviewer>();
   for (const reviewer of input.reviewers) {
-    const login = trimOptionalString(reviewer.user.username);
+    const login = trimOrNull(reviewer.user.username);
     if (!login) continue;
-    const avatarUrl = trimOptionalString(reviewer.user.avatar_url);
+    const avatarUrl = trimOrNull(reviewer.user.avatar_url);
     byLogin.set(login, {
       login,
       kind: reviewer.user.bot === true ? "bot" : "user",
@@ -617,11 +610,11 @@ export function gitLabReviewerStates(input: {
     });
   }
   for (const approval of input.approvals?.approved_by ?? []) {
-    const login = trimOptionalString(approval.user.username);
+    const login = trimOrNull(approval.user.username);
     if (!login) continue;
     const existing = byLogin.get(login);
     const submittedAt = parseGitLabTimestamp(approval.approved_at);
-    const avatarUrl = trimOptionalString(approval.user.avatar_url);
+    const avatarUrl = trimOrNull(approval.user.avatar_url);
     if (existing?.state === "changes_requested") continue;
     byLogin.set(login, {
       ...(existing ?? { login, kind: approval.user.bot === true ? "bot" : "user" }),

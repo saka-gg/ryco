@@ -97,6 +97,7 @@ function ImageThumbnail(props: { readonly image: GalleryImage; readonly sizeByte
   const file = useAttachmentFile({
     reference: galleryThumbnailReference(props.image),
     auto: props.sizeBytes <= ATTACHMENT_FILE_AUTO_LOAD_MAX_BYTES,
+    rowRead: true,
     uri: props.image.uri,
   });
   return (

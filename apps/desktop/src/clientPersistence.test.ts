@@ -55,7 +55,6 @@ const clientSettings: ClientSettings = {
   confirmThreadArchive: true,
   confirmThreadDelete: false,
   confirmThreadUnpin: false,
-  dismissedProviderUpdateNotificationKeys: [],
   diffIgnoreWhitespace: true,
   diffWordWrap: true,
   changeRequestLinkTarget: "ryco",
@@ -123,6 +122,15 @@ describe("clientPersistence", () => {
 
     writeClientSettings(settingsPath, clientSettings);
 
+    expect(readClientSettings(settingsPath)).toEqual(clientSettings);
+  });
+
+  it("reads a settings file that still holds a setting since removed", () => {
+    const settingsPath = makeTempPath("client-settings.json");
+    writeClientSettings(settingsPath, clientSettings);
+    const document = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+    document.settings.dismissedProviderUpdateNotificationKeys = ["codex:0.1.0"];
+    fs.writeFileSync(settingsPath, JSON.stringify(document));
     expect(readClientSettings(settingsPath)).toEqual(clientSettings);
   });
 

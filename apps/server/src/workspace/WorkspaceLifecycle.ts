@@ -98,7 +98,8 @@ import {
   type ProjectGitFacts,
   samePath,
 } from "./checkoutInspection.ts";
-import { checkoutChangeBlockers, describeProtectedIgnored, plural } from "./checkoutStatus.ts";
+import { checkoutChangeBlockers, describeProtectedIgnored } from "./checkoutStatus.ts";
+import { formatCount } from "@ryco/shared/String";
 import {
   type DiskUsageCache,
   type DiskUsageMeasurement,
@@ -771,13 +772,13 @@ export function makeWorkspaceLifecycle(deps: WorkspaceLifecycleDeps): WorkspaceL
       );
     if (effects.discardedRegenerableIgnored > 0)
       details.push(
-        `Discards ${plural(effects.discardedRegenerableIgnored, "ignored cache/build directory")} that can be regenerated (${(state.facts?.status?.regenerableIgnored ?? []).slice(0, 3).join(", ")}).`,
+        `Discards ${formatCount(effects.discardedRegenerableIgnored, "ignored cache/build directory")} that can be regenerated (${(state.facts?.status?.regenerableIgnored ?? []).slice(0, 3).join(", ")}).`,
       );
     if (request.action === "remove-checkout" && state.facts?.mergedBy)
       details.push(`The branch is ${describeMergeProof(state.facts.mergedBy)}.`);
     if (effects.stopSessionThreadIds.length > 0)
       details.push(
-        `Stops ${plural(effects.stopSessionThreadIds.length, "provider session")} first; removal is cancelled if any fails to stop.`,
+        `Stops ${formatCount(effects.stopSessionThreadIds.length, "provider session")} first; removal is cancelled if any fails to stop.`,
       );
     if (state.idleTerminalThreadIds.length > 0 && effects.removeCheckout)
       details.push("Closes idle terminals of these conversations; terminal history is kept.");
@@ -786,9 +787,11 @@ export function makeWorkspaceLifecycle(deps: WorkspaceLifecycleDeps): WorkspaceL
         "Conversation history, attachments and terminal history stay readable. Resuming a conversation requires recreating the checkout.",
       );
       if (effects.unchangedConversations > 0)
-        details.push(`${plural(effects.unchangedConversations, "conversation")} stay as they are.`);
+        details.push(
+          `${formatCount(effects.unchangedConversations, "conversation")} stay as they are.`,
+        );
       if (state.trashedCount > 0)
-        details.push(`${plural(state.trashedCount, "conversation")} in Trash stay in Trash.`);
+        details.push(`${formatCount(state.trashedCount, "conversation")} in Trash stay in Trash.`);
       details.push(
         effects.deleteBranch
           ? `Deletes the merged branch ${state.worktree.branch} only if it still points at the reviewed commit.`
@@ -831,9 +834,11 @@ export function makeWorkspaceLifecycle(deps: WorkspaceLifecycleDeps): WorkspaceL
       );
     if (effects.removeCheckout && status) {
       if (status.modified > 0)
-        details.push(`Discards uncommitted changes to ${plural(status.modified, "tracked file")}.`);
+        details.push(
+          `Discards uncommitted changes to ${formatCount(status.modified, "tracked file")}.`,
+        );
       if (status.untracked > 0)
-        details.push(`Deletes ${plural(status.untracked, "untracked file")}.`);
+        details.push(`Deletes ${formatCount(status.untracked, "untracked file")}.`);
       if (status.protectedIgnored.length > 0)
         details.push(`Deletes ${describeProtectedIgnored(status.protectedIgnored)}.`);
       if (status.truncated)
@@ -841,11 +846,11 @@ export function makeWorkspaceLifecycle(deps: WorkspaceLifecycleDeps): WorkspaceL
     }
     if (effects.discardedRegenerableIgnored > 0)
       details.push(
-        `Discards ${plural(effects.discardedRegenerableIgnored, "ignored cache/build directory")} that can be regenerated.`,
+        `Discards ${formatCount(effects.discardedRegenerableIgnored, "ignored cache/build directory")} that can be regenerated.`,
       );
     if (effects.stopSessionThreadIds.length > 0)
       details.push(
-        `Stops ${plural(effects.stopSessionThreadIds.length, "provider session")} first; nothing is removed if any fails to stop.`,
+        `Stops ${formatCount(effects.stopSessionThreadIds.length, "provider session")} first; nothing is removed if any fails to stop.`,
       );
     if (state.facts?.mergedBy)
       details.push(`The branch is ${describeMergeProof(state.facts.mergedBy)}.`);
@@ -863,20 +868,22 @@ export function makeWorkspaceLifecycle(deps: WorkspaceLifecycleDeps): WorkspaceL
     const trashed = effects.trashConversationIds?.length ?? 0;
     if (archived > 0)
       details.push(
-        `Archives ${plural(archived, "conversation")}; history stays readable in the archive.`,
+        `Archives ${formatCount(archived, "conversation")}; history stays readable in the archive.`,
       );
     if (trashed > 0)
       details.push(
         request.deleteConversations
-          ? `Deletes ${plural(trashed, "conversation")} with their history after a short grace period.`
-          : `Deletes ${plural(trashed, "never-used conversation")}.`,
+          ? `Deletes ${formatCount(trashed, "conversation")} with their history after a short grace period.`
+          : `Deletes ${formatCount(trashed, "never-used conversation")}.`,
       );
     if (effects.unchangedConversations > 0)
       details.push(
-        `${plural(effects.unchangedConversations, "archived conversation")} ${effects.unchangedConversations === 1 ? "stays" : "stay"} in the archive.`,
+        `${formatCount(effects.unchangedConversations, "archived conversation")} ${effects.unchangedConversations === 1 ? "stays" : "stay"} in the archive.`,
       );
     if (state.trashedCount > 0)
-      details.push(`${plural(state.trashedCount, "conversation")} already in Trash stay there.`);
+      details.push(
+        `${formatCount(state.trashedCount, "conversation")} already in Trash stay there.`,
+      );
     details.push(
       effects.deleteRecord
         ? "Deletes the workspace record: no conversation belongs to it."
@@ -1173,7 +1180,7 @@ export function makeWorkspaceLifecycle(deps: WorkspaceLifecycleDeps): WorkspaceL
                 step(
                   "stop-sessions",
                   "done",
-                  `Stopped ${plural(effects.stopSessionThreadIds.length, "session")}.`,
+                  `Stopped ${formatCount(effects.stopSessionThreadIds.length, "session")}.`,
                 );
               }
               for (const threadId of state.idleTerminalThreadIds)
@@ -1336,8 +1343,8 @@ export function makeWorkspaceLifecycle(deps: WorkspaceLifecycleDeps): WorkspaceL
                 "archive-conversations",
                 failedArchives.length === 0 ? "done" : "failed",
                 failedArchives.length === 0
-                  ? `Archived ${plural(effects.archiveConversationIds.length, "conversation")}.`
-                  : `${plural(failedArchives.length, "conversation")} could not be archived.`,
+                  ? `Archived ${formatCount(effects.archiveConversationIds.length, "conversation")}.`
+                  : `${formatCount(failedArchives.length, "conversation")} could not be archived.`,
               );
             const trashIds = effects.trashConversationIds ?? [];
             const failedTrash: ThreadId[] = [];
@@ -1356,8 +1363,8 @@ export function makeWorkspaceLifecycle(deps: WorkspaceLifecycleDeps): WorkspaceL
                 "archive-conversations",
                 failedTrash.length === 0 ? "done" : "failed",
                 failedTrash.length === 0
-                  ? `Deleted ${plural(trashIds.length, "conversation")}.`
-                  : `${plural(failedTrash.length, "conversation")} could not be deleted.`,
+                  ? `Deleted ${formatCount(trashIds.length, "conversation")}.`
+                  : `${formatCount(failedTrash.length, "conversation")} could not be deleted.`,
               );
             const conversationsFailed = failedArchives.length > 0 || failedTrash.length > 0;
             // A delete never hides a workspace whose conversations were not settled.

@@ -99,3 +99,26 @@ export const paceLivePulls =
       ),
     );
   };
+
+/**
+ * For a stream of whole states (each element replaces the one before, like a provider list):
+ * while the connection's client is in the background nothing is sent, and when it returns the
+ * latest state held meanwhile goes out at once. In the foreground elements pass unchanged.
+ */
+export const holdLatestWhileBackground =
+  (visibility: ConnectionVisibility | undefined) =>
+  <A, E, R>(stream: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
+    visibility === undefined
+      ? stream
+      : Stream.suspend(() => {
+          const foreground = Latch.makeUnsafe(!visibility.isBackground());
+          const unsubscribe = visibility.subscribe((background) => {
+            if (background) foreground.closeUnsafe();
+            else foreground.openUnsafe();
+          });
+          return stream.pipe(
+            // A newer state interrupts the wait of the one before, so only the latest is held.
+            Stream.switchMap((value) => Stream.fromEffect(Effect.as(foreground.await, value))),
+            Stream.ensuring(Effect.sync(unsubscribe)),
+          );
+        });

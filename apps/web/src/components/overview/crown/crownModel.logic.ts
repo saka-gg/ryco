@@ -20,7 +20,7 @@ import type { CrownProject, CrownShipBinding, CrownShipPhase } from "./crownType
 /**
  * Pure view model for the Crown rail: per-icon badges, the check ring and the
  * crown face headline. Mirrors the prototype's `sum()`, `headline()` and
- * `segRing()` (output/overview-concepts/rail-island.html).
+ * `segRing()` (output/overview-concepts/rail-island.html in git history).
  */
 
 /** `current` marks the Ship step running now; check runs never use it. */

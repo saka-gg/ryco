@@ -1,6 +1,7 @@
 import type { DiagnosticsEventLoopHistory, DiagnosticsEventLoopStall } from "@ryco/contracts";
 
 import { formatBytes, formatDuration, relativeTimeLabel } from "./DiagnosticsSettings.logic";
+import { formatCount } from "@ryco/shared/String";
 
 /** Records written while the server was this young are labelled "during startup". */
 export const STARTUP_STALL_UPTIME_MS = 60_000;
@@ -14,9 +15,6 @@ export interface EventLoopHistorySummary {
   readonly headline: string;
   readonly detail: string;
 }
-
-const plural = (count: number, singular: string, pluralForm = `${singular}s`) =>
-  `${count} ${count === 1 ? singular : pluralForm}`;
 
 const isThreadpoolKind = (kind: string) => kind.startsWith("threadpool");
 
@@ -46,12 +44,12 @@ export function summarizeEventLoopHistory(
   const threadpoolLast24h = history.last24h.threadpoolStalls;
   const threadpoolDetail =
     threadpoolLast24h > 0
-      ? `The libuv threadpool was slow ${plural(threadpoolLast24h, "time")} in the last 24 h.`
+      ? `The libuv threadpool was slow ${formatCount(threadpoolLast24h, "time")} in the last 24 h.`
       : "";
   if (history.last24h.stalls > 0) {
     return {
       state: "stalls",
-      headline: `${plural(history.last24h.stalls, "stall")} in the last 24 h, longest ${formatDuration(history.last24h.longestMs)}`,
+      headline: `${formatCount(history.last24h.stalls, "stall")} in the last 24 h, longest ${formatDuration(history.last24h.longestMs)}`,
       detail: threadpoolDetail,
     };
   }
@@ -122,15 +120,15 @@ function stallEvidence(record: DiagnosticsEventLoopStall): string {
   const cpu = cpuMs(record);
   if (cpu !== undefined) parts.push(`CPU ${formatDuration(cpu)}`);
   if ((record.majorPageFaults ?? 0) > 0) {
-    parts.push(plural(record.majorPageFaults ?? 0, "major page fault"));
+    parts.push(formatCount(record.majorPageFaults ?? 0, "major page fault"));
   }
   if ((record.involuntaryContextSwitches ?? 0) > 0) {
-    parts.push(plural(record.involuntaryContextSwitches ?? 0, "preemption"));
+    parts.push(formatCount(record.involuntaryContextSwitches ?? 0, "preemption"));
   }
   if (record.rssBytes !== undefined) parts.push(`RSS ${formatBytes(record.rssBytes)}`);
   if (record.loadAverage1m !== undefined) {
     parts.push(
-      `load ${record.loadAverage1m.toFixed(2)}${record.cpuCount !== undefined ? ` on ${plural(record.cpuCount, "core")}` : ""}`,
+      `load ${record.loadAverage1m.toFixed(2)}${record.cpuCount !== undefined ? ` on ${formatCount(record.cpuCount, "core")}` : ""}`,
     );
   }
   if ((record.suspendedMs ?? 0) > 0)

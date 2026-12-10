@@ -127,7 +127,8 @@ describe("HtmlRenderCards", () => {
     expect(images()[0]?.props).toMatchObject({
       source: { uri: DARK },
       style: HTML_RENDER_CARD_THUMBNAIL,
-      cachePolicy: "none",
+      // Decoded once per page, not per mount; never written to disk.
+      cachePolicy: "memory",
     });
     hoisted.scheme = "light";
     expect(images()[0]?.props).toMatchObject({ source: { uri: LIGHT } });

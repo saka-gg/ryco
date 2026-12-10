@@ -88,7 +88,6 @@ describe("the client settings file", () => {
       // Each device opts into a speech service on its own, and voices differ per system.
       "dictationSource",
       "readAloudVoice",
-      "dismissedProviderUpdateNotificationKeys",
       "favorites",
       "providerModelPreferences",
       "sidebarProjectGroupingOverrides",

@@ -20,8 +20,20 @@ export function decodeByteChunk(
   maxChunkBytes: number,
 ): Uint8Array<ArrayBuffer> | null {
   if (dataBase64.length > maxBase64ChunkLength(maxChunkBytes)) return null;
+  const bytes = decodeBase64(dataBase64);
+  if (bytes.length === 0 || bytes.length > maxChunkBytes) return null;
+  return bytes;
+}
+
+// The engine's own decoder (Chromium 140+, Safari 18.2+): 5-8x less CPU per chunk than a
+// per-character loop. Engines without it (Hermes) take the loop.
+const nativeFromBase64 = (
+  Uint8Array as unknown as { readonly fromBase64?: (text: string) => Uint8Array<ArrayBuffer> }
+).fromBase64?.bind(Uint8Array);
+
+function decodeBase64(dataBase64: string): Uint8Array<ArrayBuffer> {
+  if (nativeFromBase64 !== undefined) return nativeFromBase64(dataBase64);
   const chunk = atob(dataBase64);
-  if (chunk.length === 0 || chunk.length > maxChunkBytes) return null;
   const bytes = new Uint8Array(chunk.length);
   for (let index = 0; index < chunk.length; index++) bytes[index] = chunk.charCodeAt(index);
   return bytes;

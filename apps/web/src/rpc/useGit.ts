@@ -41,13 +41,8 @@ export interface UseGitBranchesTarget {
   readonly cwd: string | null;
   readonly query: string;
   /**
-   * Whether this reader keeps the list fresh (default true): a live reader
-   * subscribes, so the list loads, polls every minute while the app is
-   * visible and refetches on focus. A reader that only shows what a prefetch
-   * or an earlier subscriber loaded (a closed picker) passes `false`: it
-   * still watches until a first page has loaded, so a failed or missing
-   * prefetch retries, then stops. Going live later refetches a list older
-   * than the stale time.
+   * Whether to keep the list fresh (poll, refetch on focus and git changes); default true. False
+   * only reads what an earlier read or prefetch left, for a list that is not on screen.
    */
   readonly live?: boolean;
 }
@@ -65,15 +60,15 @@ export interface UseGitBranchesResult {
 
 export function useGitBranches(target: UseGitBranchesTarget): UseGitBranchesResult {
   const { environmentId, cwd, query } = target;
+  const live = target.live ?? true;
   const targetKey = getBranchesTargetKey({ environmentId, cwd, query });
-  const state = useAtomValue(getBranchesAtom(targetKey));
-  const watching = (target.live ?? true) || state.pages.length === 0;
 
   useEffect(
-    () => (watching ? watchBranches({ environmentId, cwd, query }) : undefined),
-    [environmentId, cwd, query, watching],
+    () => (live ? watchBranches({ environmentId, cwd, query }) : undefined),
+    [environmentId, cwd, query, live],
   );
 
+  const state = useAtomValue(getBranchesAtom(targetKey));
   const refs = useMemo(() => flattenBranchRefs(state.pages), [state.pages]);
   const lastPage = state.pages[state.pages.length - 1];
   const hasNextPage = lastPage ? lastPage.nextCursor !== null : false;

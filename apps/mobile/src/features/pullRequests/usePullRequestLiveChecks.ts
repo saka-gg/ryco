@@ -1,28 +1,39 @@
-import { useFocusEffect } from "@react-navigation/native";
 import type { ChangeRequestChecksOverall } from "@ryco/client-runtime/state/pull-request-review";
-import { useCallback } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
-import { mobileAppLifecycle } from "../../platform/appLifecycle";
+import { useOnScreen } from "../../platform/useAppActive";
 import { pullRequestLiveChecksIntervalMs } from "./pullRequestCheckRingModel";
 
 /**
- * Keeps an open pull request's checks current while its screen is focused and
- * the app is in the foreground, so a running CI moves on its own.
+ * Keeps an open pull request's checks current while its screen is on screen (focused, app in
+ * front), so a running CI moves on its own. Once every check finished it stops reading
+ * (`pullRequestLiveChecksIntervalMs`) and reads once each time the screen comes back instead.
  */
 export function usePullRequestLiveChecks(input: {
   readonly overall: ChangeRequestChecksOverall;
+  readonly runningChecks: number;
   readonly open: boolean;
-  /** Must keep its identity across renders, or the timer restarts each render. */
   readonly refresh: () => Promise<unknown>;
 }): void {
-  const { overall, open, refresh } = input;
-  useFocusEffect(
-    useCallback(() => {
-      if (!open) return;
-      const timer = setInterval(() => {
-        if (mobileAppLifecycle.isForeground()) void refresh();
-      }, pullRequestLiveChecksIntervalMs(overall));
-      return () => clearInterval(timer);
-    }, [open, overall, refresh]),
-  );
+  const { open } = input;
+  const intervalMs = pullRequestLiveChecksIntervalMs(input.overall, input.runningChecks);
+  const onScreen = useOnScreen();
+  const read = useEffectEvent(() => void input.refresh());
+  useEffect(() => {
+    if (!open || !onScreen || intervalMs === null) return;
+    const timer = setInterval(() => read(), intervalMs);
+    return () => clearInterval(timer);
+  }, [intervalMs, onScreen, open]);
+
+  const leftScreen = useRef(false);
+  const stopped = intervalMs === null;
+  useEffect(() => {
+    if (!onScreen) {
+      leftScreen.current = true;
+      return;
+    }
+    if (!leftScreen.current) return;
+    leftScreen.current = false;
+    if (open && stopped) read();
+  }, [onScreen, open, stopped]);
 }

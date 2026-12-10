@@ -60,6 +60,10 @@ import {
 } from "./threadGitMetadata.ts";
 import { isCanonicalPathInside } from "../pathContainment.ts";
 
+/** The refresh options a sync request allows: reuse a local refresh begun since its events. */
+const observedSince = (request: ThreadGitSyncRequest) =>
+  request.observedSinceMs === null ? undefined : { observedSinceMs: request.observedSinceMs };
+
 export interface ThreadGitMetadataOptions {
   /** Wait after a mid-turn command before reading HEAD, so a burst reads it once. Default 250 ms. */
   readonly midTurnSettleMs?: number;
@@ -361,7 +365,7 @@ export const makeThreadGitMetadataRuntime = (
           yield* refreshInBackground(
             "full",
             input.checkout,
-            deps.vcsStatus.refreshStatus(input.checkout),
+            deps.vcsStatus.refreshStatus(input.checkout, observedSince(request)),
           );
           return;
         }
@@ -375,7 +379,7 @@ export const makeThreadGitMetadataRuntime = (
         yield* refreshInBackground(
           "local",
           input.checkout,
-          deps.vcsStatus.refreshLocalStatus(input.checkout),
+          deps.vcsStatus.refreshLocalStatus(input.checkout, observedSince(request)),
         );
       }
     });
@@ -434,7 +438,7 @@ export const makeThreadGitMetadataRuntime = (
         } else {
           // git reads what the file read cannot; the read publishes, so it is also the local refresh.
           const status = yield* inBackgroundProcessLane(
-            deps.vcsStatus.refreshLocalStatus(checkout),
+            deps.vcsStatus.refreshLocalStatus(checkout, observedSince(request)),
           ).pipe(
             Effect.map(Option.some),
             Effect.catchCause((cause) =>
@@ -565,24 +569,29 @@ export const makeThreadGitMetadataRuntime = (
       const trigger = gitSyncTriggerFor(event);
       if (trigger === null) return Effect.void;
       const threadId = event.threadId;
+      const reportedAtMs = Date.parse(event.createdAt);
+      const base: ThreadGitSyncRequest = {
+        ...EMPTY_SYNC_REQUEST,
+        observedSinceMs: Number.isFinite(reportedAtMs) ? reportedAtMs : null,
+      };
       switch (trigger.kind) {
         case "turn-start":
           ownership.start(threadId, trigger.turnId);
-          return request(threadId, { ...EMPTY_SYNC_REQUEST, turnStart: true });
+          return request(threadId, { ...base, turnStart: true });
         case "command":
           // A signal's directory is checked in the lane: resolving it touches the disk.
           return request(
             threadId,
             trigger.cwd === undefined
-              ? { ...EMPTY_SYNC_REQUEST, command: trigger.effect }
-              : { ...EMPTY_SYNC_REQUEST, signals: new Map([[trigger.cwd, trigger.effect]]) },
+              ? { ...base, command: trigger.effect }
+              : { ...base, signals: new Map([[trigger.cwd, trigger.effect]]) },
           );
         case "turn-end": {
           // A late or stray end of another turn neither ends ownership nor syncs.
           const overlap = ownership.end(threadId, trigger.turnId);
           if (overlap === null) return Effect.void;
           return request(threadId, {
-            ...EMPTY_SYNC_REQUEST,
+            ...base,
             turnEnd: { overlap, aborted: trigger.aborted },
           });
         }
@@ -590,7 +599,7 @@ export const makeThreadGitMetadataRuntime = (
           // An idle session exiting (reaping, reload, shutdown) changed nothing.
           const overlap = ownership.endSession(threadId);
           if (overlap === null) return Effect.void;
-          return request(threadId, { ...EMPTY_SYNC_REQUEST, turnEnd: { overlap, aborted: true } });
+          return request(threadId, { ...base, turnEnd: { overlap, aborted: true } });
         }
       }
     };

@@ -91,6 +91,11 @@ export function pushDictationLevel(
   return next.length > DICTATION_LEVEL_SAMPLES ? next.slice(-DICTATION_LEVEL_SAMPLES) : next;
 }
 
+/** How long until the elapsed time `elapsedMs` into a recording reaches its next whole second. */
+export function dictationElapsedTickDelayMs(elapsedMs: number): number {
+  return 1000 - (Math.max(0, elapsedMs) % 1000);
+}
+
 export function formatDictationElapsed(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;

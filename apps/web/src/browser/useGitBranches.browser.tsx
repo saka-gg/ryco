@@ -59,19 +59,25 @@ describe("useGitBranches readers that are not live", () => {
     await hook.unmount();
   });
 
-  // Its trigger is disabled while the list is pending and empty, so a failed
-  // prefetch must not leave it there for good.
-  it("watches until a first page loads when the prefetch failed", async () => {
+  // A failed prefetch leaves a closed picker empty without retrying (its trigger stays enabled);
+  // opening it makes the reader live, which loads the list.
+  it("leaves a failed prefetch alone until the reader goes live", async () => {
     listRefsSpy.mockRejectedValueOnce(new Error("offline"));
     prefetchBranches(TARGET);
     await expect.poll(() => listRefsSpy.mock.calls.length).toBe(1);
 
     listRefsSpy.mockResolvedValue(refsPage("main"));
-    const hook = await renderHook(() => useGitBranches({ ...TARGET, live: false }), {
+    let live = false;
+    const hook = await renderHook(() => useGitBranches({ ...TARGET, live }), {
       wrapper: AppAtomRegistryProvider,
     });
+    await hook.rerender();
+    expect(listRefsSpy).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.refs).toEqual([]);
+
+    live = true;
+    await hook.rerender();
     await expect.poll(() => hook.result.current.refs.map((ref) => ref.name)).toEqual(["main"]);
-    expect(hook.result.current.isPending).toBe(false);
     expect(listRefsSpy).toHaveBeenCalledTimes(2);
     await hook.unmount();
   });

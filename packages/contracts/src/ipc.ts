@@ -321,10 +321,6 @@ import type {
   OrchestrationMessageBackgroundTaskInput,
   OrchestrationMessageBackgroundTaskResult,
   OrchestrationStopBackgroundTaskResult,
-  OrchestrationReplayEventsInput,
-  OrchestrationReplayEventsPageInput,
-  OrchestrationReplayEventsPageResult,
-  OrchestrationReplayEventsResult,
   OrchestrationShellSubscriptionItem,
   OrchestrationSubscribeThreadInput,
   OrchestrationThreadStreamItem,
@@ -2109,12 +2105,6 @@ export interface EnvironmentApi {
     getMessageText?: (
       input: OrchestrationGetMessageTextInput,
     ) => Promise<OrchestrationGetMessageTextResult>;
-    replayEvents?: (
-      input: OrchestrationReplayEventsInput,
-    ) => Promise<OrchestrationReplayEventsResult>;
-    replayEventsPage?: (
-      input: OrchestrationReplayEventsPageInput,
-    ) => Promise<OrchestrationReplayEventsPageResult>;
     subscribeShell: (
       callback: (event: OrchestrationShellSubscriptionItem) => void,
       options?: {

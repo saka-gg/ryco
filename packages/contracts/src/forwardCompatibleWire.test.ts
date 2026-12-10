@@ -9,6 +9,7 @@ import {
   OrchestrationShellStreamWireItem,
   OrchestrationThreadStreamItem,
   OrchestrationThreadWindowStreamItem,
+  OrchestrationWireEvent,
 } from "./orchestration.ts";
 import {
   WsAgentControlSubscribeProposalsRpc,
@@ -16,8 +17,6 @@ import {
   WsGitRunStackedActionRpc,
   WsProviderSignInSubscribeRpc,
   WsNodeBrowserSubscribeRpc,
-  WsOrchestrationReplayEventsPageRpc,
-  WsOrchestrationReplayEventsRpc,
   WsOrchestrationSubscribeShellRpc,
   WsOrchestrationSubscribeThreadRpc,
   WsOrchestrationSubscribeThreadWindowRpc,
@@ -290,21 +289,16 @@ describe.each(cases)("forward-compatible $name", (wireCase) => {
   });
 });
 
-describe("forward-compatible orchestration event replays", () => {
+describe("forward-compatible orchestration wire events", () => {
   const decodeReplay = Schema.decodeUnknownSync(
-    Schema.toCodecJson(WsOrchestrationReplayEventsRpc.successSchema),
-  );
-  const decodePage = Schema.decodeUnknownSync(
-    Schema.toCodecJson(WsOrchestrationReplayEventsPageRpc.successSchema),
+    Schema.toCodecJson(Schema.Array(OrchestrationWireEvent)),
   );
 
   it("keeps an event type a newer node added in place, with its sequence", () => {
     const replayed = decodeReplay([knownEvent, futureEvent]);
     expect(replayed.map((event) => event.sequence)).toEqual([7, 8]);
     expect(replayed.map(isUnknownUnionMember)).toEqual([false, true]);
-    expect(decodePage({ events: [futureEvent], nextSequence: 8, hasMore: false }).events).toEqual([
-      futureEventPlaceholder,
-    ]);
+    expect(decodeReplay([futureEvent])).toEqual([futureEventPlaceholder]);
   });
 
   it("still fails a known event whose payload is broken", () => {

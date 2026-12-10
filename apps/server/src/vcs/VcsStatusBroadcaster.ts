@@ -104,14 +104,28 @@ interface StreamStatusOptions {
   readonly afterRemotePollerRetained?: Effect.Effect<void>;
 }
 
+export interface RefreshStatusOptions {
+  /**
+   * When the changes this refresh must observe were all made (epoch ms; the provider event that
+   * reported them). A local refresh of the folder that started at or after it, finished or still
+   * running, already observed them and is reused instead of running git again: the checkpoint
+   * reactor and the thread's git sync both refresh after the same finished turn.
+   */
+  readonly observedSinceMs?: number;
+}
+
 export interface VcsStatusBroadcasterShape {
   readonly getStatus: (
     input: VcsStatusInput,
   ) => Effect.Effect<VcsStatusResult, GitManagerServiceError>;
   readonly refreshLocalStatus: (
     cwd: string,
+    options?: RefreshStatusOptions,
   ) => Effect.Effect<VcsStatusLocalResult, GitManagerServiceError>;
-  readonly refreshStatus: (cwd: string) => Effect.Effect<VcsStatusResult, GitManagerServiceError>;
+  readonly refreshStatus: (
+    cwd: string,
+    options?: RefreshStatusOptions,
+  ) => Effect.Effect<VcsStatusResult, GitManagerServiceError>;
   /**
    * Full status, or with `view: "summary"` only a folder's ref, hosting
    * provider and change request as snapshots whose working tree and ahead /
@@ -504,17 +518,43 @@ export const layer = Layer.effect(
       return mergeGitStatusParts(local, remote);
     });
 
+    /** Each folder's latest local refresh: when it started, and its outcome. */
+    const latestLocalRefresh = new Map<
+      string,
+      {
+        readonly startedAtMs: number;
+        readonly done: Deferred.Deferred<VcsStatusLocalResult, GitManagerServiceError>;
+      }
+    >();
+
     const refreshLocalStatus: VcsStatusBroadcasterShape["refreshLocalStatus"] = Effect.fn(
       "VcsStatusBroadcaster.refreshLocalStatus",
-    )(function* (rawCwd) {
+    )(function* (rawCwd, options) {
       const cwd = normalizeCwd(rawCwd);
+      const since = options?.observedSinceMs;
+      const latest = since === undefined ? undefined : latestLocalRefresh.get(cwd);
+      if (since !== undefined && latest !== undefined && latest.startedAtMs >= since) {
+        const exit = yield* Deferred.await(latest.done).pipe(Effect.exit);
+        // A failed one is no answer: read again.
+        if (Exit.isSuccess(exit)) return exit.value;
+      }
       return yield* coalesceLocalStatus(
         cwd,
         "refresh",
         Effect.gen(function* () {
-          yield* workflow.invalidateLocalStatus(cwd);
-          const local = yield* workflow.localStatus({ cwd });
-          return yield* updateCachedLocalStatus(cwd, local, { publish: true });
+          const startedAtMs = yield* Clock.currentTimeMillis;
+          const done = yield* Deferred.make<VcsStatusLocalResult, GitManagerServiceError>();
+          latestLocalRefresh.delete(cwd);
+          latestLocalRefresh.set(cwd, { startedAtMs, done });
+          for (const oldest of latestLocalRefresh.keys()) {
+            if (latestLocalRefresh.size <= STATUS_CACHE_MAX_FOLDERS) break;
+            latestLocalRefresh.delete(oldest);
+          }
+          return yield* Effect.gen(function* () {
+            yield* workflow.invalidateLocalStatus(cwd);
+            const local = yield* workflow.localStatus({ cwd });
+            return yield* updateCachedLocalStatus(cwd, local, { publish: true });
+          }).pipe(Effect.onExit((exit) => Deferred.done(done, exit)));
         }),
       );
     });
@@ -577,10 +617,10 @@ export const layer = Layer.effect(
 
     const refreshStatus: VcsStatusBroadcasterShape["refreshStatus"] = Effect.fn(
       "VcsStatusBroadcaster.refreshStatus",
-    )(function* (rawCwd) {
+    )(function* (rawCwd, options) {
       const cwd = normalizeCwd(rawCwd);
       const [local, remote] = yield* Effect.all([
-        refreshLocalStatus(cwd),
+        refreshLocalStatus(cwd, options),
         refreshRemoteStatus(cwd),
       ]);
       return mergeGitStatusParts(local, remote);

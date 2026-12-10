@@ -12,7 +12,7 @@ import { Clock, Duration, Effect, Fiber, PubSub, Scope, Stream } from "effect";
 import type { GitManagerServiceError, VcsStatusStreamEvent } from "@ryco/contracts";
 
 import type { VcsRefSummary } from "../git/GitManager.ts";
-import { makeCheckoutBranchProbe } from "./gitCheckoutHead.ts";
+import { readCheckoutBranch } from "./gitCheckoutHead.ts";
 
 /** A source outlives its last stream this long. */
 export const REF_SUMMARY_SOURCE_LINGER = Duration.seconds(30);
@@ -79,8 +79,6 @@ export function makeRefSummarySources(deps: {
     Effect.scoped(
       Effect.gen(function* () {
         const subscription = yield* deps.subscribeFolder(cwd);
-        // One stat of HEAD per check; HEAD itself is read only when it changed.
-        const readBranch = makeCheckoutBranchProbe(cwd);
         // Recompute on: a publication for this folder (a refresh after a git action or agent
         // turn), a checkout switch seen on disk, and, when polling, a slow periodic re-read of
         // change requests.
@@ -88,7 +86,8 @@ export function makeRefSummarySources(deps: {
           [
             Stream.fromSubscription(subscription).pipe(Stream.as("published")),
             Stream.tick(deps.headPollInterval).pipe(
-              Stream.mapEffect(() => readBranch),
+              Stream.mapEffect(() => readCheckoutBranch(cwd)),
+              Stream.map((head) => head?.branch ?? null),
               Stream.changes,
               Stream.drop(1),
               Stream.as("head"),

@@ -64,7 +64,7 @@ function isFocusDropped(): boolean {
 }
 
 /**
- * The Crown overview (prototype "Crown", output/overview-concepts/rail-island.html):
+ * The Crown overview (prototype "Crown", output/overview-concepts/rail-island.html in git history):
  * a 48px island-material icon rail headed by a round island. The island shows
  * the most urgent state, morphs into queued alerts that glow in their tone,
  * and expands into a card that swallows the rail as its spine. Hovering an

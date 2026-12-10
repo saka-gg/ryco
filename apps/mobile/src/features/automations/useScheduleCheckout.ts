@@ -16,6 +16,7 @@ import type {
 import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
 import { useEffect, useMemo, useState } from "react";
 
+import { useWallClock } from "../../lib/useWallClock";
 import { useAgentControlStore } from "../../state/agentControlRuntime";
 import { useAgentControlSync } from "../../state/agentControlSync";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
@@ -84,11 +85,7 @@ export function useScheduleCheckout(
       ),
     ),
   );
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  const nowMs = useWallClock(30_000);
   useEffect(() => {
     // The saved schedules show at once; a connected machine reads them again behind.
     loadSavedScheduled([{ environmentId, projectId }]);

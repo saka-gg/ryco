@@ -70,8 +70,6 @@ export const ORCHESTRATION_WS_METHODS = {
   getActivityPayload: "orchestration.getActivityPayload",
   getMessageText: "orchestration.getMessageText",
   setThreadHistoryRecovery: "orchestration.setThreadHistoryRecovery",
-  replayEvents: "orchestration.replayEvents",
-  replayEventsPage: "orchestration.replayEventsPage",
   subscribeShell: "orchestration.subscribeShell",
   subscribeThread: "orchestration.subscribeThread",
   subscribeThreadWindow: "orchestration.subscribeThreadWindow",
@@ -5005,28 +5003,6 @@ export const OrchestrationSearchThreadMessagesResult = Schema.Array(
 export type OrchestrationSearchThreadMessagesResult =
   typeof OrchestrationSearchThreadMessagesResult.Type;
 
-export const OrchestrationReplayEventsInput = Schema.Struct({
-  fromSequenceExclusive: NonNegativeInt,
-});
-export type OrchestrationReplayEventsInput = typeof OrchestrationReplayEventsInput.Type;
-
-/** Wire-only: an event type this build does not know stays in place, its sequence included. */
-const OrchestrationReplayEventsResult = Schema.Array(OrchestrationWireEvent);
-export type OrchestrationReplayEventsResult = typeof OrchestrationReplayEventsResult.Type;
-
-export const OrchestrationReplayEventsPageInput = Schema.Struct({
-  fromSequenceExclusive: NonNegativeInt,
-  limit: PositiveInt,
-});
-export type OrchestrationReplayEventsPageInput = typeof OrchestrationReplayEventsPageInput.Type;
-
-export const OrchestrationReplayEventsPageResult = Schema.Struct({
-  events: Schema.Array(OrchestrationWireEvent),
-  nextSequence: NonNegativeInt,
-  hasMore: Schema.Boolean,
-});
-export type OrchestrationReplayEventsPageResult = typeof OrchestrationReplayEventsPageResult.Type;
-
 export const OrchestrationGetWorkflowScriptInput = Schema.Struct({
   threadId: ThreadId,
   /** Absolute path from the workflow's runHandles.scriptPath. The server
@@ -5280,14 +5256,6 @@ export const OrchestrationRpcSchemas = {
     input: OrchestrationSetThreadHistoryRecoveryInput,
     output: Schema.Struct({}),
   },
-  replayEvents: {
-    input: OrchestrationReplayEventsInput,
-    output: OrchestrationReplayEventsResult,
-  },
-  replayEventsPage: {
-    input: OrchestrationReplayEventsPageInput,
-    output: OrchestrationReplayEventsPageResult,
-  },
   subscribeThread: {
     input: OrchestrationSubscribeThreadInput,
     output: OrchestrationThreadStreamItem,
@@ -5365,14 +5333,6 @@ export class OrchestrationGetTurnDiffError extends Schema.TaggedError<Orchestrat
 
 export class OrchestrationGetFullThreadDiffError extends Schema.TaggedError<OrchestrationGetFullThreadDiffError>()(
   "OrchestrationGetFullThreadDiffError",
-  {
-    message: TrimmedNonEmptyString,
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {}
-
-export class OrchestrationReplayEventsError extends Schema.TaggedError<OrchestrationReplayEventsError>()(
-  "OrchestrationReplayEventsError",
   {
     message: TrimmedNonEmptyString,
     cause: Schema.optional(Schema.Defect()),

@@ -297,6 +297,7 @@ describe("mergeThreadGitSyncRequests", () => {
         aborted: true,
       },
       remoteDue: true,
+      observedSinceMs: 2_000,
     };
     expect(mergeThreadGitSyncRequests(undefined, first)).toBe(first);
     expect(mergeThreadGitSyncRequests(first, second)).toEqual({
@@ -308,7 +309,15 @@ describe("mergeThreadGitSyncRequests", () => {
         aborted: true,
       },
       remoteDue: true,
+      // The latest event's time: a reused refresh must have started after every change.
+      observedSinceMs: 2_000,
     });
+    expect(
+      mergeThreadGitSyncRequests(
+        { ...first, observedSinceMs: 3_000 },
+        { ...EMPTY_SYNC_REQUEST, remoteDue: true },
+      ).observedSinceMs,
+    ).toBe(3_000);
   });
 
   it("keeps signals apart by directory, merging effects per directory", () => {

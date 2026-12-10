@@ -34,14 +34,13 @@ import { Checkbox } from "../../ui/checkbox";
 import { Skeleton } from "../../ui/skeleton";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import type { WorkspaceReviewAction } from "../projectsSearch";
+import { formatCount } from "@ryco/shared/String";
 
 type Phase =
   | { readonly kind: "review" }
   | { readonly kind: "applying" }
   | { readonly kind: "result"; readonly result: WorkspaceLifecycleResult }
   | { readonly kind: "apply-error"; readonly message: string };
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /**
  * The "Delete workspace" review, in the map's inspector or the app's review
@@ -348,7 +347,7 @@ export function WorkspaceReview(props: {
             onCheckedChange={(checked) => setDeleteConversations(checked === true)}
           />
           <span className="flex flex-col gap-0.5">
-            <span>Also delete {plural(conversationCount, "conversation")}</span>
+            <span>Also delete {formatCount(conversationCount, "conversation")}</span>
             <span className="text-muted-foreground">
               {deleteConversations
                 ? "You can undo for a few seconds."
