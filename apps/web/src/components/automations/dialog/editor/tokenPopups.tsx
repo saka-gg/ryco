@@ -6,9 +6,11 @@
  * first-letter type-ahead, two-line items and a check on the current one.
  */
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { CheckIcon } from "lucide-react";
 import { useId, useMemo, useRef, type ReactElement, type ReactNode } from "react";
 
+import { useTranslation } from "../../../../i18n";
 import { cn } from "../../../../lib/utils";
 import { Menu, MenuPopup, MenuTrigger } from "../../../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../../ui/popover";
@@ -193,6 +195,7 @@ export function ModelPickPopover(props: {
   readonly trigger: ReactElement;
   readonly children: ReactNode;
 }) {
+  const t = useTranslation(automationsMessages);
   const { editorId } = props;
   const anchor = useMemo(() => tokenAnchor(editorId, "model", MENU_GAP), [editorId]);
   return (
@@ -204,7 +207,7 @@ export function ModelPickPopover(props: {
         align="start"
         sideOffset={MENU_GAP}
         morph={{ origin: () => findEditorToken(editorId, "model") }}
-        aria-label="Model and effort"
+        aria-label={t("agent.modelAndEffort")}
         data-ae-pop={tokenPopupId(editorId, "model")}
         className="border-0 bg-transparent p-0 shadow-none before:hidden [--viewport-inline-padding:0] *:data-[slot=popover-viewport]:p-0"
       >
