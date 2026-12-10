@@ -37,7 +37,7 @@ import {
   createMcpAppCallLimiter,
   MCP_APP_MAX_CALL_RESULT_BYTES,
   mcpAppJsonByteLength,
-} from "@ryco/shared/mcpApp";
+} from "@ryco/shared/mcpAppCalls";
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, type Scope } from "effect";
 
 import type { OrchestrationEngineShape } from "../orchestration/Services/OrchestrationEngine.ts";

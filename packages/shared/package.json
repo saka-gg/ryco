@@ -81,6 +81,10 @@
       "types": "./src/mcpApp.ts",
       "import": "./src/mcpApp.ts"
     },
+    "./mcpAppCalls": {
+      "types": "./src/mcpAppCalls.ts",
+      "import": "./src/mcpAppCalls.ts"
+    },
     "./htmlRenderToolPresentation": {
       "types": "./src/htmlRenderToolPresentation.ts",
       "import": "./src/htmlRenderToolPresentation.ts"

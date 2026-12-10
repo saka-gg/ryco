@@ -1,7 +1,7 @@
 import { CommandId, MessageId, type OrchestrationCommand, ThreadId, TurnId } from "@ryco/contracts";
 import { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
 import type { McpAppCallInput } from "@ryco/contracts/mcp-app-rpc";
-import { MCP_APP_MAX_CALL_RESULT_BYTES } from "@ryco/shared/mcpApp";
+import { MCP_APP_MAX_CALL_RESULT_BYTES } from "@ryco/shared/mcpAppCalls";
 import { Deferred, Effect, Exit, Fiber, Option, type Scope } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 

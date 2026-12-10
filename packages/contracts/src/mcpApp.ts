@@ -23,11 +23,11 @@ export const MCP_APP_SNAPSHOT_MIME_TYPE = "application/vnd.ryco.mcp-app+json";
 export const MCP_APP_SNAPSHOT_VERSION = 1;
 
 const MCP_APP_MAX_NAME_CHARS = 256;
-export const MCP_APP_MAX_RESOURCE_URI_CHARS = 4096;
+const MCP_APP_MAX_RESOURCE_URI_CHARS = 4096;
 const MCP_APP_MAX_DOMAINS = 32;
 const MCP_APP_MAX_DOMAIN_CHARS = 256;
 
-export const McpAppName = TrimmedNonEmptyString.check(Schema.isMaxLength(MCP_APP_MAX_NAME_CHARS));
+const McpAppName = TrimmedNonEmptyString.check(Schema.isMaxLength(MCP_APP_MAX_NAME_CHARS));
 const McpAppDomains = Schema.Array(
   Schema.String.check(Schema.isMaxLength(MCP_APP_MAX_DOMAIN_CHARS)),
 ).check(Schema.isMaxLength(MCP_APP_MAX_DOMAINS));

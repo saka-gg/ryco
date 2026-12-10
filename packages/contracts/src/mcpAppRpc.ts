@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 
 import { AuthRpcError } from "./auth.ts";
 import { MessageId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { MCP_APP_MAX_RESOURCE_URI_CHARS, McpAppName, McpAppSnapshotReference } from "./mcpApp.ts";
+import { McpAppSnapshotReference } from "./mcpApp.ts";
 import { McpAppCallError } from "./mcpAppCallError.ts";
 import { WS_METHODS } from "./rpc.ts";
 
@@ -41,18 +41,19 @@ const McpAppCallId = TrimmedNonEmptyString.check(
  * (`resources/read`). The node speaks of kinds, not MCP method names: it answers no MCP method
  * itself; the session's provider calls the app's server.
  */
+// The app's own fields: a tool name and a `ui://` URI as its snapshot names them.
+const { tool: McpAppToolName, resourceUri: McpAppResourceUri } =
+  McpAppSnapshotReference.fields.app.fields;
+
 export const McpAppServerRequest = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("tool"),
-    name: McpAppName,
+    name: McpAppToolName,
     arguments: Schema.Record(Schema.String, Schema.Unknown),
   }),
   Schema.Struct({
     kind: Schema.Literal("resource"),
-    uri: TrimmedNonEmptyString.check(
-      Schema.isMaxLength(MCP_APP_MAX_RESOURCE_URI_CHARS),
-      Schema.isPattern(/^ui:\/\//),
-    ),
+    uri: McpAppResourceUri,
   }),
 ]);
 export type McpAppServerRequest = typeof McpAppServerRequest.Type;

@@ -7,13 +7,8 @@ import {
   type HtmlRenderMessageRequest,
 } from "@ryco/shared/htmlRender";
 import type { McpAppServerRequest } from "@ryco/contracts/mcp-app-rpc";
-import {
-  createMcpAppCallLimiter,
-  MCP_APP_PROTOCOL_VERSION,
-  readMcpAppCsp,
-  readMcpAppJsonRpc,
-  readMcpAppServerRequest,
-} from "@ryco/shared/mcpApp";
+import { MCP_APP_PROTOCOL_VERSION, readMcpAppCsp, readMcpAppJsonRpc } from "@ryco/shared/mcpApp";
+import { createMcpAppCallLimiter, readMcpAppServerRequest } from "@ryco/shared/mcpAppCalls";
 import * as Predicate from "effect/Predicate";
 
 /**

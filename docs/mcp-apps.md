@@ -62,7 +62,7 @@ no credentials. The bridge (`apps/web/src/components/chat/mcpAppBridge.ts`) only
 shape, and forwards it to the node with the web client's own connection. A frame never sees a
 token or an RPC.
 
-Limits, in `@ryco/shared/mcpApp`:
+Limits, in `@ryco/shared/mcpAppCalls`:
 
 - At most 4 calls running and 30 started per minute, per app (frame and node each count).
 - Arguments at most 256 KiB of JSON. A result over 2 MiB is refused as too large.
@@ -123,7 +123,7 @@ frame ⇄ bridge (web) ─ mcpApp.call ─▶ McpAppCalls (server, loaded on fir
 
 - Contracts: `@ryco/contracts/mcp-app-rpc` (RPCs and inputs) and
   `@ryco/contracts/mcp-app-call-error` (error and activity kind).
-- Shared: `@ryco/shared/mcpApp` (visibility, request parsing, limits, limiter).
+- Shared: `@ryco/shared/mcpAppCalls` (visibility, request parsing, limits, limiter).
 - Server: `apps/server/src/mcpApps/` (deferred service and call runner),
   `apps/server/src/ws/mcpAppRpc.ts`, `ProviderService.mcpAppRequest`,
   `ClaudeAdapter.mcpApps.ts` (`callClaudeMcpAppTool`, `readClaudeMcpAppResource`).

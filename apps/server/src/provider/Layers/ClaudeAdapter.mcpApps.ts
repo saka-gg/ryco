@@ -18,9 +18,9 @@
  */
 import type { McpAppSnapshotReference, McpAppToolDefinition } from "@ryco/contracts";
 import { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
+import { mcpAppToolCallableByApp } from "@ryco/shared/mcpAppCalls";
 import {
   MCP_APP_RESOURCE_SCHEME,
-  mcpAppToolCallableByApp,
   mcpAppToolResourceUri,
   normalizeMcpCallToolResult,
   readMcpAppResourceDocument,
