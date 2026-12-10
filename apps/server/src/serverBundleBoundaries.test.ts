@@ -1098,7 +1098,13 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // 7.0045 MB later on 2026-12-10 (measured 7.003142 MB, +1.1 KB): the RPC contracts split
     // into domain groups the web client loads on first use (`@ryco/contracts/node-rpc`); the
     // server still serves them all, so it carries the same schemas in one more module.
-    expect(bytes).toBeLessThan(7_004_500);
+    // 7.01 MB on 2026-12-10 for MCP app calls to their own server (measured 7.008571 MB, +5.4 KB
+    // over 7.003142 MB): the `mcpApp.call`/`mcpApp.cancel` schemas every node serves (1.5 KB)
+    // and their error class (0.6 KB), the handlers, the deferred service and its tag, the
+    // provider session routing and access-policy entries (2.9 KB), and the approval origin in
+    // the runtime event and activity schemas (0.4 KB). The call runner and Claude's `mcp_call`
+    // load through import() on first use.
+    expect(bytes).toBeLessThan(7_010_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.

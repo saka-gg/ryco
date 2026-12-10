@@ -1,6 +1,6 @@
 import { Effect, Option } from "effect";
 import { WS_METHODS } from "@ryco/contracts";
-import { McpAppCallError } from "@ryco/contracts/mcp-app-rpc";
+import { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
 import type { McpAppCallsShape } from "../mcpApps/McpAppCallsTag.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
 

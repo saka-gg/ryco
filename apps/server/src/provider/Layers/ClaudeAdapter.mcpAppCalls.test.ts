@@ -1,4 +1,4 @@
-import { McpAppCallError } from "@ryco/contracts/mcp-app-rpc";
+import type { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
 import { Effect, Exit, Fiber } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 

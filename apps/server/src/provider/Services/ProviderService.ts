@@ -37,7 +37,7 @@ import type { Effect, Option, Stream } from "effect";
 
 import type { HeldStoragePathUseLease } from "../../storage/lifecycle.ts";
 import type { ProviderServiceError, ProviderTaskEndedError } from "../Errors.ts";
-import type { McpAppCallError } from "@ryco/contracts/mcp-app-rpc";
+import type { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
 import type {
   ProviderAdapterCapabilities,
   ProviderMcpAppRequestInput,

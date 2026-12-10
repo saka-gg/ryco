@@ -31,22 +31,34 @@ import {
   MCP_APP_CALL_ACTIVITY_KIND,
   McpAppCallError,
   type McpAppCallActivityPayload,
-  type McpAppCallInput,
-  type McpAppCallResult,
-} from "@ryco/contracts/mcp-app-rpc";
+} from "@ryco/contracts/mcp-app-call-error";
+import type { McpAppCallInput, McpAppCallResult } from "@ryco/contracts/mcp-app-rpc";
 import {
   createMcpAppCallLimiter,
   MCP_APP_MAX_CALL_RESULT_BYTES,
   mcpAppJsonByteLength,
 } from "@ryco/shared/mcpApp";
-import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, Scope } from "effect";
+import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, type Scope } from "effect";
 
-import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
-import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
-import { OrchestrationCommandReceiptRepository } from "../persistence/Services/OrchestrationCommandReceipts.ts";
-import { ProjectionThreadMessageRepository } from "../persistence/Services/ProjectionThreadMessages.ts";
-import { ProviderService } from "../provider/Services/ProviderService.ts";
+import type { OrchestrationEngineShape } from "../orchestration/Services/OrchestrationEngine.ts";
+import type { ProjectionSnapshotQueryShape } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
+import type { OrchestrationCommandReceiptRepositoryShape } from "../persistence/Services/OrchestrationCommandReceipts.ts";
+import type { ProjectionThreadMessageRepositoryShape } from "../persistence/Services/ProjectionThreadMessages.ts";
+import type { ProviderServiceShape } from "../provider/Services/ProviderService.ts";
 import type { McpAppCallsShape } from "./McpAppCallsTag.ts";
+
+/**
+ * What the call path works with, handed over by `McpAppCallsDeferred.ts` (which resolves the
+ * services at boot), so this module imports none of their tags.
+ */
+export interface McpAppCallsDependencies {
+  readonly scope: Scope.Scope;
+  readonly engine: Pick<OrchestrationEngineShape, "dispatch">;
+  readonly messages: Pick<ProjectionThreadMessageRepositoryShape, "getByMessageId">;
+  readonly receipts: Pick<OrchestrationCommandReceiptRepositoryShape, "getByCommandId">;
+  readonly snapshots: Pick<ProjectionSnapshotQueryShape, "getThreadShellById">;
+  readonly providers: Pick<ProviderServiceShape, "mcpAppRequest">;
+}
 
 /** How long a call nobody waits for keeps running, so a reconnecting frame can join it. */
 export const MCP_APP_CALL_ABANDON_GRACE_MS = 15_000;
@@ -94,13 +106,8 @@ function readAppOrigin(
   return undefined;
 }
 
-export const make = Effect.gen(function* () {
-  const scope = yield* Effect.scope;
-  const engine = yield* OrchestrationEngineService;
-  const messages = yield* ProjectionThreadMessageRepository;
-  const receipts = yield* OrchestrationCommandReceiptRepository;
-  const snapshots = yield* ProjectionSnapshotQuery;
-  const providers = yield* ProviderService;
+export const make = (dependencies: McpAppCallsDependencies): McpAppCallsShape => {
+  const { scope, engine, messages, receipts, snapshots, providers } = dependencies;
 
   const runs = new Map<string, Run>();
   const limiters = new Map<string, ReturnType<typeof createMcpAppCallLimiter>>();
@@ -353,13 +360,5 @@ export const make = Effect.gen(function* () {
       { discard: true },
     );
 
-  return { call, cancel } satisfies McpAppCallsShape;
-});
-
-export type McpAppCallsServices =
-  | Scope.Scope
-  | OrchestrationEngineService
-  | ProjectionThreadMessageRepository
-  | OrchestrationCommandReceiptRepository
-  | ProjectionSnapshotQuery
-  | ProviderService;
+  return { call, cancel };
+};

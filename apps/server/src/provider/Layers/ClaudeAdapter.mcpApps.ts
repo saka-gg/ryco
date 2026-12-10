@@ -17,7 +17,7 @@
  * @module provider/Layers/ClaudeAdapter.mcpApps
  */
 import type { McpAppSnapshotReference, McpAppToolDefinition } from "@ryco/contracts";
-import { McpAppCallError } from "@ryco/contracts/mcp-app-rpc";
+import { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
 import {
   MCP_APP_RESOURCE_SCHEME,
   mcpAppToolCallableByApp,

@@ -456,6 +456,11 @@
       "import": "./src/nodeSettingsRpc.ts",
       "require": "./src/nodeSettingsRpc.ts"
     },
+    "./mcp-app-call-error": {
+      "types": "./src/mcpAppCallError.ts",
+      "import": "./src/mcpAppCallError.ts",
+      "require": "./src/mcpAppCallError.ts"
+    },
     "./mcp-app-rpc": {
       "types": "./src/mcpAppRpc.ts",
       "import": "./src/mcpAppRpc.ts",

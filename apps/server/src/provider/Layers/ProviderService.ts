@@ -43,7 +43,7 @@ import {
   type ProviderSession,
   type ProviderTurnStartResult,
 } from "@ryco/contracts";
-import { McpAppCallError } from "@ryco/contracts/mcp-app-rpc";
+import { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
 import {
   Cause,
   Clock,

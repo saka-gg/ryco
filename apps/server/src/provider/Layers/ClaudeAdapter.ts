@@ -138,7 +138,7 @@ import {
   readClaudeMcpAppResource,
   readClaudeRawToolUseResult,
 } from "./ClaudeAdapter.mcpApps.ts";
-import { McpAppCallError } from "@ryco/contracts/mcp-app-rpc";
+import { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
 import { logOnceEvery } from "../../logOnceEvery.ts";
 import { makeServerQueueMetrics } from "../../observability/QueueMetrics.ts";
 import {

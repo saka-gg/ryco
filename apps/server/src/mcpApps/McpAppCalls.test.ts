@@ -1,19 +1,14 @@
 import { CommandId, MessageId, type OrchestrationCommand, ThreadId, TurnId } from "@ryco/contracts";
-import { McpAppCallError, type McpAppCallInput } from "@ryco/contracts/mcp-app-rpc";
+import { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
+import type { McpAppCallInput } from "@ryco/contracts/mcp-app-rpc";
 import { MCP_APP_MAX_CALL_RESULT_BYTES } from "@ryco/shared/mcpApp";
-import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, type Scope } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
-import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
-import { OrchestrationCommandReceiptRepository } from "../persistence/Services/OrchestrationCommandReceipts.ts";
-import {
-  type ProjectionThreadMessage,
-  ProjectionThreadMessageRepository,
-} from "../persistence/Services/ProjectionThreadMessages.ts";
+import type { ProjectionThreadMessage } from "../persistence/Services/ProjectionThreadMessages.ts";
 import type { ProviderMcpAppRequestInput } from "../provider/Services/ProviderAdapter.ts";
-import { ProviderService } from "../provider/Services/ProviderService.ts";
-import { make, mcpAppCallIds } from "./McpAppCalls.ts";
+import { make, type McpAppCallsDependencies, mcpAppCallIds } from "./McpAppCalls.ts";
+import type { McpAppCallsShape } from "./McpAppCallsTag.ts";
 
 const threadId = ThreadId.make("thread-1");
 const messageId = MessageId.make("assistant:toolu_1:mcp-app");
@@ -60,27 +55,29 @@ interface Harness {
   readonly requests: Array<ProviderMcpAppRequestInput>;
 }
 
-function layer(input: {
+function dependencies(input: {
+  readonly scope: Scope.Scope;
   readonly harness: Harness;
   readonly answer: (
     request: ProviderMcpAppRequestInput,
   ) => Effect.Effect<Record<string, unknown>, McpAppCallError>;
   readonly startedBefore?: ReadonlySet<string>;
-}) {
+}): McpAppCallsDependencies {
   const { harness } = input;
-  return Layer.mergeAll(
-    Layer.mock(OrchestrationEngineService)({
+  return {
+    scope: input.scope,
+    engine: {
       dispatch: (command) =>
         Effect.sync(() => {
           harness.dispatched.push(command);
           return { sequence: harness.dispatched.length };
         }),
-    }),
-    Layer.mock(ProjectionThreadMessageRepository)({
+    },
+    messages: {
       getByMessageId: ({ messageId: id }) =>
         Effect.succeed(id === messageId ? Option.some(appMessage) : Option.none()),
-    }),
-    Layer.mock(OrchestrationCommandReceiptRepository)({
+    },
+    receipts: {
       getByCommandId: ({ commandId }) =>
         Effect.succeed(
           input.startedBefore?.has(commandId)
@@ -95,26 +92,26 @@ function layer(input: {
               })
             : Option.none(),
         ),
-    }),
-    Layer.mock(ProjectionSnapshotQuery)({
-      getThreadShellById: () => Effect.succeed(Option.none()),
-    }),
-    Layer.mock(ProviderService)({
+    },
+    snapshots: { getThreadShellById: () => Effect.succeed(Option.none()) },
+    providers: {
       mcpAppRequest: (request) =>
         Effect.suspend(() => {
           harness.requests.push(request);
           return input.answer(request);
         }),
-    }),
-  );
+    },
+  };
 }
 
 const run = <A, E>(
-  options: Parameters<typeof layer>[0],
-  body: (service: Effect.Success<typeof make>) => Effect.Effect<A, E>,
+  options: Omit<Parameters<typeof dependencies>[0], "scope">,
+  body: (service: McpAppCallsShape) => Effect.Effect<A, E>,
 ) =>
   Effect.runPromiseExit(
-    Effect.scoped(make.pipe(Effect.flatMap(body))).pipe(Effect.provide(layer(options))),
+    Effect.scoped(
+      Effect.flatMap(Effect.scope, (scope) => body(make(dependencies({ ...options, scope })))),
+    ),
   );
 
 const newHarness = (): Harness => ({ dispatched: [], requests: [] });

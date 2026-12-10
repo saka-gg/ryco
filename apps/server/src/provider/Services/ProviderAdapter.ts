@@ -28,7 +28,8 @@ import type {
 } from "@ryco/contracts";
 import type { Effect } from "effect";
 import type { McpAppOrigin } from "@ryco/contracts";
-import type { McpAppCallError, McpAppServerRequest } from "@ryco/contracts/mcp-app-rpc";
+import type { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
+import type { McpAppServerRequest } from "@ryco/contracts/mcp-app-rpc";
 import type { ProviderTaskEndedError, ProviderUnsupportedError } from "../Errors.ts";
 import type { Stream } from "effect";
 

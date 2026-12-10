@@ -5,8 +5,8 @@
  *
  * @module mcpApps/McpAppCallsTag
  */
+import type { McpAppCallError } from "@ryco/contracts/mcp-app-call-error";
 import type {
-  McpAppCallError,
   McpAppCallInput,
   McpAppCallResult,
   McpAppCancelInput,

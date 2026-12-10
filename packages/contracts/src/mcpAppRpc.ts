@@ -22,10 +22,12 @@ import { MessageId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
   MCP_APP_MAX_RESOURCE_URI_CHARS,
   McpAppName,
-  McpAppOrigin,
   McpAppSnapshotReference,
 } from "./mcpApp.ts";
+import { McpAppCallError } from "./mcpAppCallError.ts";
 import { WS_METHODS } from "./rpc.ts";
+
+export * from "./mcpAppCallError.ts";
 
 /**
  * An app's requests of its own MCP server (MCP Apps `tools/call` and
@@ -81,55 +83,6 @@ export const McpAppCancelInput = Schema.Struct({
   callIds: Schema.Array(McpAppCallId).check(Schema.isMaxLength(32)),
 });
 export type McpAppCancelInput = typeof McpAppCancelInput.Type;
-
-/**
- * Why a call did not produce a result:
- * - `refused`: Ryco or the thread's access mode does not allow it (another
- *   server, a tool not visible to apps, a mode that forbids it).
- * - `declined`: the person declined the approval, or it was cancelled.
- * - `unavailable`: the thread has no running session that can reach the
- *   server (or its provider cannot).
- * - `rateLimited`: too many calls from this app.
- * - `tooLarge`: the result is over the size limit (the tool did run).
- * - `interrupted`: the node lost the call (a restart) and does not know
- *   whether it ran; it is not run again.
- * - `failed`: the server or the provider failed it.
- */
-export const McpAppCallErrorReason = Schema.Literals([
-  "refused",
-  "declined",
-  "unavailable",
-  "rateLimited",
-  "tooLarge",
-  "interrupted",
-  "failed",
-]);
-export type McpAppCallErrorReason = typeof McpAppCallErrorReason.Type;
-
-export class McpAppCallError extends Schema.TaggedError<McpAppCallError>()("McpAppCallError", {
-  reason: McpAppCallErrorReason,
-  message: TrimmedNonEmptyString,
-}) {}
-
-/** The activity kind that records an app's call in its thread (one row per call). */
-export const MCP_APP_CALL_ACTIVITY_KIND = "mcp-app.call";
-
-/** The payload of an `mcp-app.call` activity: what the app asked and how it ended. */
-export const McpAppCallActivityPayload = Schema.Struct({
-  callId: McpAppCallId,
-  app: McpAppOrigin,
-  attachmentId: McpAppSnapshotReference.fields.attachmentId,
-  method: Schema.Literals(["tools/call", "resources/read"]),
-  /** The tool name or the resource URI. */
-  target: TrimmedNonEmptyString.check(Schema.isMaxLength(MCP_APP_MAX_RESOURCE_URI_CHARS)),
-  /** What the row shows: the call's arguments as JSON (cut at 4,000 characters) or its outcome. */
-  detail: Schema.optional(Schema.String.check(Schema.isMaxLength(4096))),
-  status: Schema.Literals(["started", "completed", "failed"]),
-  reason: Schema.optional(McpAppCallErrorReason),
-  /** The tool reported an error result (`isError`). */
-  toolError: Schema.optional(Schema.Boolean),
-});
-export type McpAppCallActivityPayload = typeof McpAppCallActivityPayload.Type;
 
 export const WsMcpAppCallRpc = Rpc.make(WS_METHODS.mcpAppCall, {
   payload: McpAppCallInput,
