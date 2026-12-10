@@ -1058,6 +1058,8 @@ export const ThreadActivityKind = /* @__PURE__ */ Schema.Literals([
   "user-input.response.submitted",
   "secret.requested",
   "secret.resolved",
+  // An MCP app's own call to its server (`@ryco/contracts/mcp-app-rpc`, docs/mcp-apps.md).
+  "mcp-app.call",
   "user-action.requested",
   "user-action.resolved",
   "user-action.hint",

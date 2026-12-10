@@ -5,6 +5,7 @@
 import type { AgentProcessPriorityShape } from "../agentProcessPriority.ts";
 import {
   type ClaudeCacheObservation,
+  type McpAppOrigin,
   type ModelSelection,
   ApprovalRequestId,
   type CanonicalItemType,
@@ -233,6 +234,24 @@ export interface PendingApproval {
   readonly decision: Deferred.Deferred<ProviderApprovalDecision>;
 }
 
+/**
+ * An MCP app's call running through this session (`mcpAppRequest`). While it runs, an approval
+ * the CLI asks for the same tool and arguments under a tool use id no agent tool of the session
+ * carries is this call's, and shows as the app's request.
+ */
+export interface ClaudeMcpAppCall {
+  readonly callId: string;
+  readonly origin: McpAppOrigin;
+  /** The `mcp__<server>__<tool>` name the call runs, once resolved. */
+  toolName: string | undefined;
+  /** The arguments as canonical JSON. */
+  readonly inputKey: string;
+  /** Cancels each approval of this call that is still open. */
+  readonly approvals: Set<() => void>;
+  /** The caller went away: an approval it raises now is cancelled at once. */
+  cancelled: boolean;
+}
+
 export interface PendingUserInput {
   readonly questions: ReadonlyArray<UserInputQuestion>;
   readonly answers: Deferred.Deferred<ProviderUserInputAnswers>;
@@ -354,6 +373,8 @@ export interface ClaudeSessionContext {
   /** The session a completed turn already ran the transcript check for. */
   transcriptCheckedFor: string | undefined;
   readonly pendingApprovals: Map<ApprovalRequestId, PendingApproval>;
+  /** MCP app calls running through this session (`ClaudeAdapter.mcpApps.ts`). */
+  readonly mcpAppCalls: Set<ClaudeMcpAppCall>;
   readonly pendingUserInputs: Map<ApprovalRequestId, PendingUserInput>;
   /** Completed turn ids only (resume `turnCount`, `readThread`); never message bodies. */
   readonly completedTurnIds: Array<TurnId>;
@@ -532,6 +553,13 @@ export interface ClaudeQueryRuntime extends AsyncIterable<SDKMessage> {
     serverName: string,
     uri: string,
   ) => Promise<{ readonly contents: ReadonlyArray<unknown> }>;
+  /**
+   * The SDK Query's control-request sender. The SDK has no public method for `mcp_call` (MCP
+   * Apps: an app's `tools/call`), so Ryco sends that one control request through it, the same
+   * channel `readMcpResource` and every other Query method uses. Feature-detected; a Query
+   * without it cannot serve app calls.
+   */
+  readonly request?: (request: Record<string, unknown>) => Promise<{ readonly response?: unknown }>;
   /** Resolves once the CLI accepted the initialize control request. */
   readonly initializationResult?: () => Promise<unknown>;
   /** SDK Query.setMcpServers: replaces the session's SDK-set MCP servers in the running CLI. */

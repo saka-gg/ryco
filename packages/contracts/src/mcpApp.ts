@@ -23,11 +23,11 @@ export const MCP_APP_SNAPSHOT_MIME_TYPE = "application/vnd.ryco.mcp-app+json";
 export const MCP_APP_SNAPSHOT_VERSION = 1;
 
 const MCP_APP_MAX_NAME_CHARS = 256;
-const MCP_APP_MAX_RESOURCE_URI_CHARS = 4096;
+export const MCP_APP_MAX_RESOURCE_URI_CHARS = 4096;
 const MCP_APP_MAX_DOMAINS = 32;
 const MCP_APP_MAX_DOMAIN_CHARS = 256;
 
-const McpAppName = TrimmedNonEmptyString.check(Schema.isMaxLength(MCP_APP_MAX_NAME_CHARS));
+export const McpAppName = TrimmedNonEmptyString.check(Schema.isMaxLength(MCP_APP_MAX_NAME_CHARS));
 const McpAppDomains = Schema.Array(
   Schema.String.check(Schema.isMaxLength(MCP_APP_MAX_DOMAIN_CHARS)),
 ).check(Schema.isMaxLength(MCP_APP_MAX_DOMAINS));
@@ -111,3 +111,15 @@ export const McpAppSnapshotDocument = Schema.Struct({
   toolResult: McpAppCallToolResult,
 });
 export type McpAppSnapshotDocument = typeof McpAppSnapshotDocument.Type;
+
+/**
+ * The app an approval came from: shown with an approval an app's own call
+ * (`mcpApp.call`, `@ryco/contracts/mcp-app-rpc`) raised, so it never reads as
+ * the agent's request.
+ */
+export const McpAppOrigin = Schema.Struct({
+  server: McpAppName,
+  /** The tool whose result rendered the app. */
+  tool: McpAppName,
+});
+export type McpAppOrigin = typeof McpAppOrigin.Type;

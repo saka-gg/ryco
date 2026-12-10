@@ -201,6 +201,9 @@ export interface ApprovalActivityPayload extends RequestActivityPayload {
   readonly reason?: string | undefined;
   readonly decision?: string | undefined;
   readonly acceptForSessionOffered?: boolean | undefined;
+  /** Set when an MCP app's own call raised the approval: the app's server and tool. */
+  readonly originAppServer?: string | undefined;
+  readonly originAppTool?: string | undefined;
   readonly approvalIdentity?: unknown;
 }
 
@@ -242,6 +245,8 @@ export const APPROVAL_FIELDS: PayloadFields<ApprovalActivityPayload> = {
   reason: "string",
   decision: "string",
   acceptForSessionOffered: "boolean",
+  originAppServer: "string",
+  originAppTool: "string",
 };
 
 export function approvalFieldsOk(record: Readonly<Record<string, unknown>>): boolean {
@@ -252,7 +257,9 @@ export function approvalFieldsOk(record: Readonly<Record<string, unknown>>): boo
     (record.reason === undefined || typeof record.reason === "string") &&
     (record.decision === undefined || typeof record.decision === "string") &&
     (record.acceptForSessionOffered === undefined ||
-      typeof record.acceptForSessionOffered === "boolean")
+      typeof record.acceptForSessionOffered === "boolean") &&
+    (record.originAppServer === undefined || typeof record.originAppServer === "string") &&
+    (record.originAppTool === undefined || typeof record.originAppTool === "string")
   );
 }
 

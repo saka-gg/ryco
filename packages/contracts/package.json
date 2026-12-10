@@ -456,6 +456,11 @@
       "import": "./src/nodeSettingsRpc.ts",
       "require": "./src/nodeSettingsRpc.ts"
     },
+    "./mcp-app-rpc": {
+      "types": "./src/mcpAppRpc.ts",
+      "import": "./src/mcpAppRpc.ts",
+      "require": "./src/mcpAppRpc.ts"
+    },
     "./work-tracking-rpc": {
       "types": "./src/workTrackingRpc.ts",
       "import": "./src/workTrackingRpc.ts",
