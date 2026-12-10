@@ -1,7 +1,7 @@
 import { LocalTaskServiceLive } from "./tasks/LocalTaskService.ts";
 import { WorktreeNotesServiceLive } from "./notes/WorktreeNotesService.ts";
-import * as IssueTrackerService from "./issueTracker/IssueTrackerService.ts";
-import * as LinearService from "./linear/LinearService.ts";
+import { IssueTrackerServiceDeferredLive } from "./issueTracker/IssueTrackerServiceDeferred.ts";
+import { LinearServiceDeferredLive } from "./linear/LinearServiceDeferred.ts";
 import {
   confirmNodeUpdateAfterServe,
   NodeUpdateServiceLive,
@@ -16,7 +16,7 @@ import { ChatFoldersLive } from "./project/chatFolders.ts";
 import { ProviderProtectedPathsLive } from "./storage/providerProtection.ts";
 import { SessionImportLive } from "./imports/SessionImport.ts";
 import { ThreadForkLive } from "./threadFork/Layers/ThreadFork.ts";
-import { ThreadTitleRegenerationLive } from "./orchestration/Layers/ThreadTitleRegeneration.ts";
+import { ThreadTitleRegenerationDeferredLive } from "./orchestration/Layers/ThreadTitleRegenerationDeferred.ts";
 import { ThreadForkRepositoryLive } from "./persistence/Layers/ThreadForks.ts";
 import { CompletionReturnRepositoryLive } from "./persistence/Layers/AgentControlCompletionReturns.ts";
 import { ProviderEffectIntentRepositoryLive } from "./persistence/Layers/ProviderEffectIntents.ts";
@@ -83,7 +83,7 @@ import { desktopLocalIntroductionRoutesLayer } from "./hubConnector/localIntrodu
 import { desktopHubReachabilityRouteLayer } from "./hubConnector/desktopHubReachabilityHttp.ts";
 import { directRouteIdentityRouteLayer } from "./hubConnector/directRouteIdentityHttp.ts";
 import { automationHookRouteLayer } from "./automationHooks/automationHookHttp.ts";
-import { guestRoutesLayer } from "./guestShare/guestHttp.ts";
+import { guestRoutesLayer } from "./guestShare/guestRoutes.ts";
 import { GuestShareServiceLive } from "./guestShare/GuestShareService.ts";
 import { AutomationHookStoreLive } from "./automationHooks/Layers/AutomationHookStore.ts";
 import { desktopNativeNodeClaimRoutesLayer } from "./hubConnector/desktopNativeNodeClaimHttp.ts";
@@ -154,7 +154,7 @@ import { ObservabilityLive } from "./observability/Layers/Observability.ts";
 import { ServerEnvironmentLive } from "./environment/Layers/ServerEnvironment.ts";
 import { UsageServiceDeferredLive } from "./usage/UsageServiceDeferred.ts";
 import { CliProxyServiceLive } from "./cliProxy/CliProxyService.ts";
-import { HostResourcesLive } from "./diagnostics/HostResources.ts";
+import { HostResourcesLive } from "./diagnostics/HostResourcesService.ts";
 import { AdvertisedEndpointRegistryLive } from "./remote/AdvertisedEndpointRegistry.ts";
 import { SleepInhibitorLive } from "./service/sleepInhibitor.ts";
 import { EventLoopMonitorLive } from "./observability/EventLoopMonitor.ts";
@@ -565,7 +565,7 @@ const AuthLayerLive = trackStartupLayer("auth.layer.build", ServerAuthLive).pipe
 const AtlassianLayerLive = Layer.mergeAll(
   AtlassianConnectionService.layer,
   JiraWorkItemService.layer,
-  LinearService.layer,
+  LinearServiceDeferredLive,
 ).pipe(
   Layer.provideMerge(AtlassianConnectionRepositoryLive),
   Layer.provideMerge(AtlassianResourceRepositoryLive),
@@ -701,7 +701,7 @@ const RuntimeServicesLive = Layer.mergeAll(
   DatabaseMaintenanceLive.pipe(Layer.provide(EventLogCompactionUsageReaderLive)),
   WorktreeNotesServiceLive,
   // The Issues page's one tracker over a project's repository host, Jira link and Linear.
-  IssueTrackerService.layer,
+  IssueTrackerServiceDeferredLive,
   // Compaction state for the database report (the same memoized layer the upkeep uses), and the
   // once-per-boot log line suggesting `ryco doctor` when the database could shrink a lot.
   Layer.mergeAll(
@@ -721,7 +721,7 @@ const RuntimeServicesLive = Layer.mergeAll(
   // beneath the services (below), so startup's orphan-chat sweep sees the chats forks still need.
   ThreadForkLive.pipe(Layer.provideMerge(ServerRuntimeStartupLive)),
   // "Regenerate title": one per process, so a running regeneration is seen by every connection.
-  ThreadTitleRegenerationLive,
+  ThreadTitleRegenerationDeferredLive,
   AutomationCentreLive.pipe(
     Layer.provideMerge(AgentControlActionValidatorLive),
     Layer.provideMerge(AgentControlProjectPlansLive),
@@ -749,7 +749,7 @@ const RuntimeServicesLive = Layer.mergeAll(
     // endpoint below never sees this service.
     Layer.provide(HtmlRenderLive),
     // The issue read tools; the same memoized layer the Issues page's RPC uses.
-    Layer.provide(IssueTrackerService.layer),
+    Layer.provide(IssueTrackerServiceDeferredLive),
     Layer.provideMerge(AgentControlDiagnosticsServiceLive),
     Layer.provideMerge(AgentControlActionValidatorLive),
     Layer.provideMerge(AgentControlProjectPlansLive),

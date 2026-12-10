@@ -22,6 +22,9 @@
  *
  * Disk: `statfs` on each data directory (state and worktrees); the fullest volume counts.
  *
+ * The server's `HostResources` service (`HostResourcesService.ts`) loads this module with the
+ * first sample a client asks for.
+ *
  * @module HostResources
  */
 import { execFile } from "node:child_process";
@@ -32,9 +35,6 @@ import type {
   HostPressureLevel,
   HostPressureReading,
 } from "@ryco/contracts";
-import { Context, Effect, Layer } from "effect";
-
-import { ServerConfig } from "../config.ts";
 import { readVolumeSpace, type VolumeSpace } from "../volumeSpace.ts";
 
 export const HOST_RESOURCES_MIN_SAMPLE_INTERVAL_MS = 5_000;
@@ -346,25 +346,3 @@ export function makeHostResourcesSampler(options: {
     },
   };
 }
-
-export interface HostResourcesShape {
-  readonly sample: Effect.Effect<DiagnosticsHostResources>;
-}
-
-export class HostResources extends Context.Service<HostResources, HostResourcesShape>()(
-  "ryco/diagnostics/HostResources",
-) {}
-
-export const makeHostResources = (directories: ReadonlyArray<string>): HostResourcesShape => {
-  const sampler = makeHostResourcesSampler({ directories });
-  return { sample: Effect.promise(() => sampler.sample()) };
-};
-
-/** One sampler for the whole server, so every client shares its samples and hysteresis. */
-export const HostResourcesLive = Layer.effect(
-  HostResources,
-  Effect.gen(function* () {
-    const config = yield* ServerConfig;
-    return HostResources.of(makeHostResources([config.stateDir, config.worktreesDir]));
-  }),
-);

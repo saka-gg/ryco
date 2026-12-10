@@ -1,8 +1,10 @@
 import { AgentToolsListError, WS_METHODS } from "@ryco/contracts";
 import { Effect, Option } from "effect";
 
-import { buildAgentToolsList } from "../agentTools/agentToolsList.ts";
-import { readProcessOrLoginShellEnvironment } from "../agentTools/sessionAgentTools.ts";
+import {
+  buildAgentToolsList,
+  readProcessOrLoginShellEnvironment,
+} from "../agentTools/sessionAgentToolsOnDemand.ts";
 import { observeRpcEffect } from "../observability/RpcInstrumentation.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
 

@@ -40,6 +40,7 @@ import { Effect, Redacted } from "effect";
 import type { SecretResolutionError } from "../secrets/SecretProvider.ts";
 import { SecretResolver } from "../secrets/SecretResolver.ts";
 import { resolveSecretSettingValue } from "../secrets/secretSettingValue.ts";
+import { NO_SESSION_AGENT_TOOLS } from "./sessionAgentToolsOnDemand.ts";
 
 type ToolSettings = Pick<ServerSettings, "mcpServers" | "disabledSkills" | "projectAgentTools">;
 
@@ -72,7 +73,7 @@ export interface SessionAgentTools {
   readonly missing: ReadonlyArray<MissingServerVariables>;
 }
 
-export const NO_SESSION_AGENT_TOOLS: SessionAgentTools = { tools: undefined, key: "", missing: [] };
+export { NO_SESSION_AGENT_TOOLS };
 
 function expandVariables(
   variables: ReadonlyArray<AgentMcpServerVariable>,

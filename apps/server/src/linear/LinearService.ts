@@ -2,6 +2,8 @@
  * The node's Linear connection: one personal API key, kept in the server
  * secret store (never in settings, thread state or logs), and the GraphQL
  * reads and writes the issue tracker makes with it.
+ *
+ * Loaded on first use (`LinearServiceDeferred.ts`); the tag lives in `LinearServiceTag.ts`.
  */
 import {
   IssueTrackerError,
@@ -12,10 +14,11 @@ import {
   type LinearSaveApiKeyInput,
   type WorkItemStateFilter,
 } from "@ryco/contracts";
-import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
+import { Effect, Layer, Option, Ref, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { ServerSecretStore } from "../auth/Services/ServerSecretStore.ts";
+import { LinearService, type LinearServiceShape } from "./LinearServiceTag.ts";
 import {
   buildLinearIssueFilter,
   LINEAR_COMMENT_CREATE_MUTATION,
@@ -36,6 +39,8 @@ import {
   type LinearViewerData as LinearViewer,
 } from "./linearIssues.ts";
 
+export { LinearService, type LinearServiceShape } from "./LinearServiceTag.ts";
+
 /** Where the key lives in the server secret store. */
 export const LINEAR_API_KEY_SECRET_NAME = "linear/api-key";
 
@@ -54,35 +59,6 @@ const DISCONNECTED: LinearConnectionSummary = {
 class LinearRequestFailure extends Schema.TaggedError<LinearRequestFailure>()(
   "LinearRequestFailure",
   { detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
-) {}
-
-export interface LinearServiceShape {
-  /** The connection as clients see it; reads Linear when a key is stored. */
-  readonly getConnection: Effect.Effect<LinearConnectionSummary, LinearConnectionError>;
-  /** Checks the key against Linear, then stores it. A rejected key is never stored. */
-  readonly saveApiKey: (
-    input: LinearSaveApiKeyInput,
-  ) => Effect.Effect<LinearConnectionSummary, LinearConnectionError>;
-  readonly removeApiKey: Effect.Effect<LinearConnectionSummary, LinearConnectionError>;
-  /** Whether a key is stored, without reading Linear. */
-  readonly isConfigured: Effect.Effect<boolean>;
-  /** The workspace name from the last successful read, for labels. */
-  readonly workspaceLabel: Effect.Effect<string | null>;
-  readonly listIssues: (input: {
-    readonly state: WorkItemStateFilter;
-    readonly query?: string | undefined;
-    readonly limit?: number | undefined;
-    readonly teamKeys?: ReadonlyArray<string> | undefined;
-  }) => Effect.Effect<ReadonlyArray<IssueSummary>, IssueTrackerError>;
-  readonly getIssue: (key: string) => Effect.Effect<IssueDetail, IssueTrackerError>;
-  readonly addComment: (input: {
-    readonly key: string;
-    readonly body: string;
-  }) => Effect.Effect<IssueDetail, IssueTrackerError>;
-}
-
-export class LinearService extends Context.Service<LinearService, LinearServiceShape>()(
-  "ryco/linear/LinearService",
 ) {}
 
 function trackerError(operation: string, detail: string, cause?: unknown): IssueTrackerError {

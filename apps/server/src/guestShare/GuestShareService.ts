@@ -5,20 +5,27 @@
  * guests or proposals changed, so owner views refresh and live guest streams
  * re-check their access at once (revocation closes them).
  *
+ * The store holds links in memory only, so it starts empty: its module loads
+ * through `import()` on the first call, and the expiry sweep skips a node that
+ * has not shared anything yet. A node nobody shares from never evaluates it
+ * (serverBundleBoundaries.test.ts).
+ *
  * @module guestShare/GuestShareService
  */
 import type { ThreadId } from "@ryco/contracts";
 import type { GuestOwnProposal, GuestShareThreadState } from "@ryco/contracts/guest-share";
 import { Context, Duration, Effect, Layer, PubSub, Schedule, type Scope, Stream } from "effect";
 
-import {
-  type GuestPrincipal,
-  type GuestRefusal,
-  type GuestShareStoreOptions,
+import type {
+  GuestPrincipal,
+  GuestRefusal,
+  GuestShareStoreOptions,
   makeGuestShareStore,
 } from "./GuestShareStore.ts";
 
 type Store = ReturnType<typeof makeGuestShareStore>;
+
+const loadGuestShareStore = () => import("./GuestShareStore.ts");
 
 export interface GuestShareServiceShape {
   readonly create: (
@@ -63,12 +70,30 @@ const SWEEP_INTERVAL = Duration.minutes(1);
 
 export const makeGuestShareService = (options: GuestShareStoreOptions = {}) =>
   Effect.gen(function* () {
-    const store = makeGuestShareStore(options);
+    let loaded: Store | null = null;
+    let loading: Promise<Store> | null = null;
+    /** The store, loading its module on the first call; a failed load is retried by the next. */
+    const storeReady = Effect.suspend(() =>
+      loaded !== null
+        ? Effect.succeed(loaded)
+        : Effect.promise(() => {
+            loading ??= loadGuestShareStore().then(
+              (module) => (loaded ??= module.makeGuestShareStore(options)),
+              (error: unknown) => {
+                loading = null;
+                throw error;
+              },
+            );
+            return loading;
+          }),
+    );
+    /** Runs `use` against the store once it is loaded. */
+    const withStore = <A>(use: (store: Store) => A) => storeReady.pipe(Effect.map(use));
     const changes = yield* PubSub.unbounded<ThreadId>();
     const publish = (threadId: ThreadId | null) =>
       threadId === null ? Effect.void : PubSub.publish(changes, threadId).pipe(Effect.asVoid);
 
-    yield* Effect.sync(() => store.sweep()).pipe(
+    yield* Effect.sync(() => loaded?.sweep() ?? []).pipe(
       Effect.flatMap((threads) => Effect.forEach(threads, publish, { discard: true })),
       Effect.repeat(Schedule.spaced(SWEEP_INTERVAL)),
       Effect.forkScoped,
@@ -76,51 +101,51 @@ export const makeGuestShareService = (options: GuestShareStoreOptions = {}) =>
 
     return GuestShareService.of({
       create: (threadId, ttlMs) =>
-        Effect.sync(() => store.create(threadId, ttlMs)).pipe(
+        withStore((store) => store.create(threadId, ttlMs)).pipe(
           Effect.tap((result) => (result.ok ? publish(threadId) : Effect.void)),
         ),
       revoke: (shareId) =>
-        Effect.sync(() => store.revoke(shareId)).pipe(
+        withStore((store) => store.revoke(shareId)).pipe(
           Effect.tap(publish),
           Effect.map((threadId) => threadId !== null),
         ),
       revokeThread: (threadId) =>
-        Effect.sync(() => store.revokeThread(threadId)).pipe(
+        withStore((store) => store.revokeThread(threadId)).pipe(
           Effect.tap((count) => (count > 0 ? publish(threadId) : Effect.void)),
         ),
       join: (token, name) =>
-        Effect.sync(() => store.join(token, name)).pipe(
+        withStore((store) => store.join(token, name)).pipe(
           Effect.tap((result) => (result.ok ? publish(result.principal.threadId) : Effect.void)),
         ),
-      authenticate: (guestToken) => Effect.sync(() => store.authenticate(guestToken)),
-      check: (principal) => Effect.sync(() => store.check(principal)),
+      authenticate: (guestToken) => withStore((store) => store.authenticate(guestToken)),
+      check: (principal) => withStore((store) => store.check(principal)),
       propose: (principal, text) =>
-        Effect.sync(() => store.propose(principal, text)).pipe(
+        withStore((store) => store.propose(principal, text)).pipe(
           Effect.tap((result) => (result.ok ? publish(principal.threadId) : Effect.void)),
         ),
       decide: (shareId, proposalId, decision) =>
-        Effect.sync(() => store.decide(shareId, proposalId, decision)).pipe(
+        withStore((store) => store.decide(shareId, proposalId, decision)).pipe(
           Effect.tap((result) => (result.ok ? publish(result.threadId) : Effect.void)),
         ),
       undoDecision: (threadId, undo) => Effect.sync(undo).pipe(Effect.andThen(publish(threadId))),
       removeGuest: (shareId, guestId) =>
-        Effect.sync(() => store.removeGuest(shareId, guestId)).pipe(
+        withStore((store) => store.removeGuest(shareId, guestId)).pipe(
           Effect.tap(publish),
           Effect.map((threadId) => threadId !== null),
         ),
       holdConnection: (principal) =>
         Effect.acquireRelease(
-          Effect.sync(() => store.connect(principal)).pipe(
+          withStore((store) => store.connect(principal)).pipe(
             Effect.andThen(publish(principal.threadId)),
           ),
           () =>
-            Effect.sync(() => store.disconnect(principal)).pipe(
+            withStore((store) => store.disconnect(principal)).pipe(
               Effect.andThen(publish(principal.threadId)),
             ),
         ),
-      ownProposals: (principal) => Effect.sync(() => store.ownProposals(principal)),
-      threadState: (threadId) => Effect.sync(() => store.threadState(threadId)),
-      threadOfShare: (shareId) => Effect.sync(() => store.threadOfShare(shareId)),
+      ownProposals: (principal) => withStore((store) => store.ownProposals(principal)),
+      threadState: (threadId) => withStore((store) => store.threadState(threadId)),
+      threadOfShare: (shareId) => withStore((store) => store.threadOfShare(shareId)),
       subscribeChanges: PubSub.subscribe(changes).pipe(Effect.map(Stream.fromSubscription)),
     });
   });

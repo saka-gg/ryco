@@ -139,7 +139,7 @@ import {
   type ThreadProviderStart,
   threadProviderStartInput,
 } from "../threadProviderStart.ts";
-import { sessionAgentToolsForStart } from "../../agentTools/sessionAgentTools.ts";
+import { sessionAgentToolsForStart } from "../../agentTools/sessionAgentToolsOnDemand.ts";
 import { OrchestrationEngineService } from "../Services/OrchestrationEngine.ts";
 import {
   ProjectionSnapshotQuery,

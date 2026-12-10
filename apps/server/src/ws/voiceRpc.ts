@@ -5,16 +5,17 @@ import {
   type ServerSettings,
   type ServerSettingsError,
 } from "@ryco/contracts";
-import { pcm16ToWav } from "@ryco/shared/voicePcm";
 
-import {
-  resolveVoiceProviderKey,
-  transcribeWithProvider,
-  voiceProviderStatuses,
-  type VoiceFetch,
-} from "../voice/cloudTranscription.ts";
+import type { VoiceFetch } from "../voice/cloudTranscription.ts";
 import { decodeVoiceChunk, makeVoiceUploads } from "../voice/voiceUploads.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
+
+/**
+ * The cloud providers' clients and the WAV encoder load with the first status read or
+ * transcription, so a node nobody dictates on never evaluates them (serverBundleBoundaries.test.ts).
+ */
+const loadCloudTranscription = Effect.promise(() => import("../voice/cloudTranscription.ts"));
+const loadVoicePcm = Effect.promise(() => import("@ryco/shared/voicePcm"));
 
 /** Transcriptions running at once on this server, across connections. */
 const MAX_CONCURRENT_TRANSCRIPTIONS = 4;
@@ -60,8 +61,10 @@ export const makeVoiceHandlers = (
     [WS_METHODS.voiceGetStatus]: () =>
       ctx.ownerEffect(
         WS_METHODS.voiceGetStatus,
-        settings.pipe(
-          Effect.map((current) => ({ cloud: voiceProviderStatuses(current, environment) })),
+        Effect.all([loadCloudTranscription, settings]).pipe(
+          Effect.map(([cloud, current]) => ({
+            cloud: cloud.voiceProviderStatuses(current, environment),
+          })),
         ),
       ),
     [WS_METHODS.voiceUploadChunk]: (input) =>
@@ -98,10 +101,16 @@ export const makeVoiceHandlers = (
           }),
           ({ pcm, cancelled }) =>
             Effect.gen(function* () {
-              const key = resolveVoiceProviderKey(input.provider, yield* settings, environment);
+              const cloud = yield* loadCloudTranscription;
+              const key = cloud.resolveVoiceProviderKey(
+                input.provider,
+                yield* settings,
+                environment,
+              );
               if (!key) return yield* voiceFailure("missing-key", input.provider);
+              const { pcm16ToWav } = yield* loadVoicePcm;
               const text = yield* Effect.raceFirst(
-                transcribeWithProvider({
+                cloud.transcribeWithProvider({
                   provider: input.provider,
                   key: key.key,
                   wav: pcm16ToWav(pcm),

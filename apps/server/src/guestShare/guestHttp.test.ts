@@ -14,7 +14,7 @@ import {
   ProjectionSnapshotQuery,
   type ProjectionSnapshotQueryShape,
 } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
-import { guestRoutesLayer } from "./guestHttp.ts";
+import { guestRoutesLayer } from "./guestRoutes.ts";
 import {
   GuestShareService,
   type GuestShareServiceShape,

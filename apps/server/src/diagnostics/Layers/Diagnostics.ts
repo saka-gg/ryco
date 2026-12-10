@@ -36,7 +36,6 @@ import {
 } from "../../observability/TraceRecord.ts";
 import { readResourceTelemetry, recordResourceAttribution } from "../ResourceTelemetry.ts";
 import { readProcessDiagnostics } from "../ProcessDiagnostics.ts";
-import { readHostMemory } from "../HostResources.ts";
 import { summarizeOperationalMetrics } from "../OperationalMetrics.ts";
 import type { DiagnosticsShape, DiagnosticsSnapshotInput } from "../Services/Diagnostics.ts";
 import { makeRingBuffer } from "../../ringBuffer.ts";
@@ -938,7 +937,8 @@ export const makeDiagnosticsService = Effect.fn("makeDiagnosticsService")(
                   ),
                 }),
                 eventLoopHistory.read(generatedAtMs, eventLoopWarnings),
-                readHostMemory(),
+                // The machine-load sampler's module loads on demand (`HostResourcesService.ts`).
+                import("../HostResources.ts").then((module) => module.readHostMemory()),
               ]);
             const persistedDiagnostics = await readPersistedShared(generatedAt);
             const warnings = [...persistedDiagnostics.warnings, ...eventLoopWarnings];

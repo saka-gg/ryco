@@ -59,7 +59,7 @@ import { threadWakeSource, waitUntil } from "../eventDrivenWait.ts";
 import { Effect, Exit, Layer, Option, Scope, Stream } from "effect";
 import { ServerConfig } from "../../config.ts";
 import { CliProxyService } from "../../cliProxy/CliProxyService.ts";
-import { IssueTrackerService } from "../../issueTracker/IssueTrackerService.ts";
+import { IssueTrackerService } from "../../issueTracker/IssueTrackerServiceTag.ts";
 import { withComputerUseTools } from "../Mcp/computerTools.ts";
 import { withAssistantAttachmentTools } from "../Mcp/attachmentTools.ts";
 import { withHtmlRenderTools } from "../Mcp/htmlRenderTools.ts";

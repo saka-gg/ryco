@@ -19,10 +19,10 @@ import {
   type ProjectId,
   type RepositoryIssueTrackerKind,
 } from "@ryco/contracts";
-import { Context, Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 
 import { JiraWorkItemService } from "../atlassian/JiraWorkItemService.ts";
-import { LinearService } from "../linear/LinearService.ts";
+import { LinearService } from "../linear/LinearServiceTag.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { ProjectAtlassianLinkRepository } from "../persistence/Services/ProjectAtlassianLinks.ts";
 import type { SourceControlProviderHandle } from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -40,19 +40,9 @@ import {
   repositoryTrackerKind,
   sanitizeIssueListLimit,
 } from "./issueTrackerMapping.ts";
+import { IssueTrackerService, type IssueTrackerServiceShape } from "./IssueTrackerServiceTag.ts";
 
-export interface IssueTrackerServiceShape {
-  readonly list: (input: IssuesListInput) => Effect.Effect<IssuesListResult, IssueTrackerError>;
-  readonly get: (input: IssuesGetInput) => Effect.Effect<IssueDetail, IssueTrackerError>;
-  readonly addComment: (
-    input: IssuesAddCommentInput,
-  ) => Effect.Effect<IssueDetail, IssueTrackerError>;
-}
-
-export class IssueTrackerService extends Context.Service<
-  IssueTrackerService,
-  IssueTrackerServiceShape
->()("ryco/issueTracker/IssueTrackerService") {}
+export { IssueTrackerService, type IssueTrackerServiceShape } from "./IssueTrackerServiceTag.ts";
 
 function trackerError(
   operation: string,

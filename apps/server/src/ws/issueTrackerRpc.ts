@@ -1,7 +1,7 @@
 import { Effect, Option } from "effect";
 import { IssueTrackerError, LinearConnectionError, WS_METHODS } from "@ryco/contracts";
-import type { IssueTrackerServiceShape } from "../issueTracker/IssueTrackerService.ts";
-import type { LinearServiceShape } from "../linear/LinearService.ts";
+import type { IssueTrackerServiceShape } from "../issueTracker/IssueTrackerServiceTag.ts";
+import type { LinearServiceShape } from "../linear/LinearServiceTag.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
 
 export function makeIssueTrackerHandlers(ctx: WsRpcContext) {

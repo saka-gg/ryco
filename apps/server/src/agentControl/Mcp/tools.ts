@@ -135,7 +135,7 @@ import {
   agentControlSettingsPlan,
   agentControlSettingsSummary,
 } from "../settingsControl.ts";
-import { readProcessOrLoginShellEnvironment } from "../../agentTools/sessionAgentTools.ts";
+import { readProcessOrLoginShellEnvironment } from "../../agentTools/sessionAgentToolsOnDemand.ts";
 import { environmentReferenceNames } from "@ryco/shared/agentTools";
 import {
   assertSafeAgentControlDeviceUrl,

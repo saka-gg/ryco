@@ -21,7 +21,7 @@ import {
 } from "@ryco/contracts";
 import { DateTime, Effect, Option } from "effect";
 
-import type { IssueTrackerServiceShape } from "../../issueTracker/IssueTrackerService.ts";
+import type { IssueTrackerServiceShape } from "../../issueTracker/IssueTrackerServiceTag.ts";
 import type { ProjectionSnapshotQueryShape } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import type { AgentControlPolicyShape } from "../Services/AgentControlPolicy.ts";
 import type { AgentControlSessionRecord } from "../Services/AgentControlSessionRegistry.ts";

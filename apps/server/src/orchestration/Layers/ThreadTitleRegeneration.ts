@@ -154,7 +154,7 @@ export function makeThreadTitleRegeneration(
   return { regenerate };
 }
 
-const make = Effect.gen(function* () {
+export const make = Effect.gen(function* () {
   const projections = yield* ProjectionSnapshotQuery;
   const engine = yield* OrchestrationEngineService;
   const textGeneration = yield* TextGeneration;

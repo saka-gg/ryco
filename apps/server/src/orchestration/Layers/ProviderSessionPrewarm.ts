@@ -20,7 +20,7 @@ import { ProviderSessionHolds } from "../../provider/ProviderSessionHolds.ts";
 import {
   NO_SESSION_AGENT_TOOLS,
   sessionAgentToolsForStart,
-} from "../../agentTools/sessionAgentTools.ts";
+} from "../../agentTools/sessionAgentToolsOnDemand.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
 import { ProviderService } from "../../provider/Services/ProviderService.ts";

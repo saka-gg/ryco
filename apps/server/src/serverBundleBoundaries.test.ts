@@ -786,6 +786,41 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     ]);
   });
 
+  it("loads guest sharing, issue trackers, Linear, secret readers, cloud dictation, port forwarding's pump, title regeneration, the machine-load sampler and per-thread MCP resolution on first use", () => {
+    // Boot holds each feature's tag or facade, its RPC handlers and routes; the implementation
+    // loads through import() with the first request (guestRoutes.ts, *Deferred.ts,
+    // HostResourcesService.ts, SecretResolver.ts, voiceRpc.ts, previewTunnelRoute.ts,
+    // sessionAgentToolsOnDemand.ts).
+    const lazy = [
+      "apps/server/src/guestShare/guestHttp.ts",
+      "apps/server/src/guestShare/guestPage.ts",
+      "apps/server/src/guestShare/guestStream.ts",
+      "apps/server/src/guestShare/guestProjection.ts",
+      "apps/server/src/guestShare/guestRedaction.ts",
+      "apps/server/src/guestShare/GuestShareStore.ts",
+      "apps/server/src/issueTracker/IssueTrackerService.ts",
+      "apps/server/src/issueTracker/issueTrackerMapping.ts",
+      "apps/server/src/linear/LinearService.ts",
+      "apps/server/src/linear/linearIssues.ts",
+      "apps/server/src/secrets/onePasswordSecretProvider.ts",
+      "apps/server/src/secrets/keychainSecretProvider.ts",
+      "apps/server/src/voice/cloudTranscription.ts",
+      "packages/shared/src/voicePcm.ts",
+      "apps/server/src/previewTunnel/previewTunnelPump.ts",
+      "apps/server/src/orchestration/Layers/ThreadTitleRegeneration.ts",
+      "apps/server/src/diagnostics/HostResources.ts",
+      "apps/server/src/agentTools/sessionAgentTools.ts",
+      "apps/server/src/agentTools/agentToolsList.ts",
+    ];
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(lazy.filter((file) => boot.includes(file))).toEqual([]);
+    expect(boot).toContain("apps/server/src/guestShare/guestRoutes.ts");
+    expect(boot).toContain("apps/server/src/issueTracker/IssueTrackerServiceDeferred.ts");
+    expect(boot).toContain("apps/server/src/linear/LinearServiceDeferred.ts");
+    const reachable = staticGraph("src/cliMain.ts", { dynamic: true }).files;
+    expect(lazy.filter((file) => !reachable.includes(file))).toEqual([]);
+  });
+
   it("loads webhook hooks' queries, pipeline, endpoint handler, view and Hub sync after boot", () => {
     // Boot holds the hook store's facade, the route and the run path; the rest loads with the
     // first hook operation, request, owner read or Hub connect.
@@ -937,7 +972,20 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // `checks` and `lastCheck` schema fields and the send-turn `goalTurn` flag in the contracts,
     // the shared goal-turn prompt and the reactor's goal-turn mark. Reading and aligning Claude's
     // `/goal` loads with the Claude driver through import().
-    expect(bytes).toBeLessThan(7_363_500);
+    // 7.547 MB on 2026-12-10 for the ported features and performance work merged together
+    // (measured 7.545218 MB, +179.9 KB over main's 7.365310 MB, which had passed 7.3635 MB by
+    // 1.8 KB). Merged as built they measured 7.640056 MB; guest sharing's store, page, stream and
+    // handlers, the issue trackers and Linear, the 1Password and Keychain readers, cloud
+    // dictation's providers and WAV encoder, the port-forwarding pump, title regeneration, the
+    // machine-load sampler and per-thread MCP resolution now load through import() (-94.8 KB).
+    // What stays is what every boot decodes or wires: the new RPC, settings and orchestration
+    // schemas and the decider's tag, tool-switch, move and title cases (about 66 KB), per-thread
+    // MCP's settings, Agent Control tools and session keys (13.5 KB), guest sharing's RPCs and
+    // facade (13 KB), the secret resolver and settings references (8.7 KB), chat move (7.1 KB),
+    // voice's upload buffer and RPCs (7 KB), the issue RPCs and facades (6.4 KB), usage fallback
+    // (4.9 KB), port forwarding's route (4.2 KB), prewarm (3.6 KB), MCP App snapshots (3.5 KB),
+    // title regeneration's prompt (3.4 KB), PR and CI tools (2.5 KB), and 33 KB of chunk glue.
+    expect(bytes).toBeLessThan(7_547_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.

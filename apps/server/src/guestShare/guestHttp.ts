@@ -1,5 +1,5 @@
 /**
- * The guest surface: `GET /guest` (the guest page) and `/api/guest/*`, whose
+ * The guest surface's handlers: `GET /guest` (the guest page) and `/api/guest/*`, whose
  * only routes are `GUEST_HTTP_ROUTES`. Every other method or path under
  * `/api/guest/` is a 404 from the same dispatcher, so a new guest capability
  * exists only once it is added to that table and handled here.
@@ -8,6 +8,8 @@
  * never sees it, and these routes never accept a session: they read only
  * their own bearer token, through `GuestShareService.authenticate`, and act
  * only on the one thread that token's link shares.
+ *
+ * `guestRoutes.ts` registers the routes and loads this module on the first guest request.
  *
  * @module guestShare/guestHttp
  */
@@ -25,7 +27,7 @@ import {
   type GuestHttpRoute,
 } from "@ryco/contracts/guest-share";
 import { Effect, Option, Schema, Stream } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { rejectCrossOriginMutation } from "../auth/http.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
@@ -33,17 +35,11 @@ import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSna
 import { GuestShareService, type GuestShareServiceShape } from "./GuestShareService.ts";
 import type { GuestPrincipal } from "./GuestShareStore.ts";
 import { GUEST_PAGE_HEADERS, renderGuestPage } from "./guestPage.ts";
+import { GUEST_RESPONSE_HEADERS } from "./guestRoutes.ts";
 import { makeGuestStream } from "./guestStream.ts";
 
-export const GUEST_API_PREFIX = "/api/guest/";
 /** Largest guest request body; a message is at most a few KiB. */
 const MAX_GUEST_BODY_BYTES = 32 * 1024;
-
-const GUEST_RESPONSE_HEADERS = {
-  "Cache-Control": "no-store",
-  "X-Content-Type-Options": "nosniff",
-  "Referrer-Policy": "no-referrer",
-} as const;
 
 const REFUSAL_STATUS: Record<GuestRefusalReason, number> = {
   invalid_request: 400,
@@ -261,16 +257,10 @@ export const handleGuestApiRequest = Effect.gen(function* () {
   ),
 );
 
-const guestPageResponse = Effect.sync(() =>
+export const guestPageResponse = Effect.sync(() =>
   HttpServerResponse.text(renderGuestPage(), {
     status: 200,
     contentType: "text/html; charset=utf-8",
     headers: GUEST_PAGE_HEADERS,
   }),
 );
-
-export const guestRoutesLayer = HttpRouter.addAll([
-  HttpRouter.route("GET", "/guest", guestPageResponse),
-  // Every method: what `GUEST_HTTP_ROUTES` does not name is refused by the dispatcher.
-  HttpRouter.route("*", `${GUEST_API_PREFIX}*`, handleGuestApiRequest),
-]);

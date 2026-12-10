@@ -12,14 +12,16 @@
  *
  * Log lines name the reference and its state, never a value.
  *
+ * Each provider's reader (its CLI calls and output parsing) loads through `import()` with the
+ * first reference of its kind, so a node without secret references never evaluates them
+ * (serverBundleBoundaries.test.ts).
+ *
  * @module secrets/SecretResolver
  */
-import type { SecretReferenceStatus } from "@ryco/contracts";
-import { parseSecretReference } from "@ryco/shared/secretReferences";
+import type { SecretProviderKind, SecretReferenceStatus } from "@ryco/contracts";
+import { parseSecretReference, secretProviderLabel } from "@ryco/shared/secretReferences";
 import { Context, Deferred, Effect, Layer, PubSub, Stream, type Redacted } from "effect";
 
-import { makeKeychainSecretProvider } from "./keychainSecretProvider.ts";
-import { makeOnePasswordSecretProvider } from "./onePasswordSecretProvider.ts";
 import { SecretResolutionError, type SecretProvider } from "./SecretProvider.ts";
 
 export const SECRET_CACHE_TTL_MS = 2 * 60_000;
@@ -51,13 +53,48 @@ export interface SecretResolverOptions {
   readonly now?: () => number;
 }
 
+/** A provider whose reader loads with its first read; a failed load is retried by the next. */
+const loadOnFirstRead = (
+  kind: SecretProviderKind,
+  load: () => Promise<SecretProvider>,
+): SecretProvider => {
+  let loaded: Promise<SecretProvider> | null = null;
+  return {
+    kind,
+    read: (reference) =>
+      Effect.tryPromise({
+        try: () =>
+          (loaded ??= load().catch((error: unknown) => {
+            loaded = null;
+            throw error;
+          })),
+        catch: () =>
+          new SecretResolutionError({
+            provider: kind,
+            reference: reference.reference,
+            state: "unavailable",
+            message: `This node could not load its ${secretProviderLabel(kind)} reader.`,
+          }),
+      }).pipe(Effect.flatMap((provider) => provider.read(reference))),
+  };
+};
+
+const defaultSecretProviders = (): ReadonlyArray<SecretProvider> => [
+  loadOnFirstRead("onePassword", () =>
+    import("./onePasswordSecretProvider.ts").then((module) =>
+      module.makeOnePasswordSecretProvider(),
+    ),
+  ),
+  loadOnFirstRead("keychain", () =>
+    import("./keychainSecretProvider.ts").then((module) => module.makeKeychainSecretProvider()),
+  ),
+];
+
 export const makeSecretResolver = Effect.fn("makeSecretResolver")(function* (
   options: SecretResolverOptions = {},
 ) {
   const providers = new Map(
-    (options.providers ?? [makeOnePasswordSecretProvider(), makeKeychainSecretProvider()]).map(
-      (provider) => [provider.kind, provider],
-    ),
+    (options.providers ?? defaultSecretProviders()).map((provider) => [provider.kind, provider]),
   );
   const ttlMs = options.ttlMs ?? SECRET_CACHE_TTL_MS;
   const now = options.now ?? Date.now;

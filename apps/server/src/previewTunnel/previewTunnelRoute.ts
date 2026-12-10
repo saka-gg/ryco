@@ -42,18 +42,15 @@ import { authorizeRpcPrincipal } from "../auth/wsAuthorization.ts";
 import { ServerConfig } from "../config.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { directRpcPrincipal } from "../ws/RpcPrincipal.ts";
-import {
-  connectLoopback,
-  MAX_UNSENT_BYTES,
-  PreviewTunnelAdmission,
-  pumpPreviewTunnel,
-  type TunnelSocket,
-} from "./previewTunnelPump.ts";
+import type { PreviewTunnelAdmission, TunnelSocket } from "./previewTunnelPump.ts";
 
-const admission = new PreviewTunnelAdmission(
-  PREVIEW_TUNNEL_MAX_PER_SESSION,
-  PREVIEW_TUNNEL_MAX_OPEN,
-);
+/**
+ * The pump (the loopback connect, the byte relay and the admission counts) loads with the first
+ * tunnel the checks admit, so a node nobody forwards ports from never evaluates it
+ * (serverBundleBoundaries.test.ts).
+ */
+const loadPump = Effect.promise(() => import("./previewTunnelPump.ts"));
+let admission: PreviewTunnelAdmission | null = null;
 
 export const refusePreviewTunnel = (reason: PreviewTunnelRefusal) =>
   HttpServerResponse.text(reason, {
@@ -110,6 +107,12 @@ export const previewTunnelRouteLayer = Layer.effectDiscard(
         if (isOwnServerPort(parsed.port, config.port, request)) {
           return refusePreviewTunnel("forbidden-port");
         }
+        const { connectLoopback, MAX_UNSENT_BYTES, PreviewTunnelAdmission, pumpPreviewTunnel } =
+          yield* loadPump;
+        admission ??= new PreviewTunnelAdmission(
+          PREVIEW_TUNNEL_MAX_PER_SESSION,
+          PREVIEW_TUNNEL_MAX_OPEN,
+        );
         const release = admission.acquire(session.sessionId);
         if (release === null) return refusePreviewTunnel("capacity");
         return yield* Effect.gen(function* () {
