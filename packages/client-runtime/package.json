@@ -685,9 +685,33 @@
       "types": "./src/i18n/format.ts",
       "import": "./src/i18n/format.ts"
     },
+    "./i18n/messages/automations": {
+      "types": "./src/i18n/catalogs/en/automations.ts",
+      "import": "./src/i18n/catalogs/en/automations.ts"
+    },
+    "./i18n/messages/mobileMachine": {
+      "types": "./src/i18n/catalogs/en/mobileMachine.ts",
+      "import": "./src/i18n/catalogs/en/mobileMachine.ts"
+    },
     "./i18n/messages/mobileSettings": {
       "types": "./src/i18n/catalogs/en/mobileSettings.ts",
       "import": "./src/i18n/catalogs/en/mobileSettings.ts"
+    },
+    "./i18n/messages/pullRequests": {
+      "types": "./src/i18n/catalogs/en/pullRequests.ts",
+      "import": "./src/i18n/catalogs/en/pullRequests.ts"
+    },
+    "./i18n/messages/pullRequestsChanges": {
+      "types": "./src/i18n/catalogs/en/pullRequestsChanges.ts",
+      "import": "./src/i18n/catalogs/en/pullRequestsChanges.ts"
+    },
+    "./i18n/messages/pullRequestsRail": {
+      "types": "./src/i18n/catalogs/en/pullRequestsRail.ts",
+      "import": "./src/i18n/catalogs/en/pullRequestsRail.ts"
+    },
+    "./i18n/messages/pullRequestsReview": {
+      "types": "./src/i18n/catalogs/en/pullRequestsReview.ts",
+      "import": "./src/i18n/catalogs/en/pullRequestsReview.ts"
     },
     "./i18n/messages/settings": {
       "types": "./src/i18n/catalogs/en/settings.ts",
@@ -780,6 +804,10 @@
     "./i18n/messages/sidebar": {
       "types": "./src/i18n/catalogs/en/sidebar.ts",
       "import": "./src/i18n/catalogs/en/sidebar.ts"
+    },
+    "./i18n/messages/statistics": {
+      "types": "./src/i18n/catalogs/en/statistics.ts",
+      "import": "./src/i18n/catalogs/en/statistics.ts"
     },
     "./i18n/messages/tasks": {
       "types": "./src/i18n/catalogs/en/tasks.ts",

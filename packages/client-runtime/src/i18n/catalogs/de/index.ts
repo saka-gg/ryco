@@ -3,7 +3,13 @@
  * `LocaleMessages`, so a namespace or key German lacks fails typecheck.
  */
 import type { LocaleMessages } from "../namespaces.ts";
+import automations from "./automations.ts";
+import mobileMachine from "./mobileMachine.ts";
 import mobileSettings from "./mobileSettings.ts";
+import pullRequests from "./pullRequests.ts";
+import pullRequestsChanges from "./pullRequestsChanges.ts";
+import pullRequestsRail from "./pullRequestsRail.ts";
+import pullRequestsReview from "./pullRequestsReview.ts";
 import settings from "./settings.ts";
 import settingsAccount from "./settingsAccount.ts";
 import settingsAgentControl from "./settingsAgentControl.ts";
@@ -27,10 +33,17 @@ import settingsSourceControl from "./settingsSourceControl.ts";
 import settingsUpdates from "./settingsUpdates.ts";
 import settingsUsage from "./settingsUsage.ts";
 import sidebar from "./sidebar.ts";
+import statistics from "./statistics.ts";
 import tasks from "./tasks.ts";
 
 const messages: LocaleMessages = {
+  automations,
+  mobileMachine,
   mobileSettings,
+  pullRequests,
+  pullRequestsChanges,
+  pullRequestsRail,
+  pullRequestsReview,
   settings,
   settingsAccount,
   settingsAgentControl,
@@ -54,6 +67,7 @@ const messages: LocaleMessages = {
   settingsUpdates,
   settingsUsage,
   sidebar,
+  statistics,
   tasks,
 };
 

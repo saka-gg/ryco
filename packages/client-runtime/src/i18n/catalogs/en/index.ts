@@ -3,7 +3,13 @@
  * one namespace it shows (`@ryco/client-runtime/i18n/messages/<id>`), never this list, so each
  * chunk carries only its own English.
  */
+import { automationsMessages } from "./automations.ts";
+import { mobileMachineMessages } from "./mobileMachine.ts";
 import { mobileSettingsMessages } from "./mobileSettings.ts";
+import { pullRequestsMessages } from "./pullRequests.ts";
+import { pullRequestsChangesMessages } from "./pullRequestsChanges.ts";
+import { pullRequestsRailMessages } from "./pullRequestsRail.ts";
+import { pullRequestsReviewMessages } from "./pullRequestsReview.ts";
 import { settingsMessages } from "./settings.ts";
 import { settingsAccountMessages } from "./settingsAccount.ts";
 import { settingsAgentControlMessages } from "./settingsAgentControl.ts";
@@ -27,10 +33,17 @@ import { settingsSourceControlMessages } from "./settingsSourceControl.ts";
 import { settingsUpdatesMessages } from "./settingsUpdates.ts";
 import { settingsUsageMessages } from "./settingsUsage.ts";
 import { sidebarMessages } from "./sidebar.ts";
+import { statisticsMessages } from "./statistics.ts";
 import { tasksMessages } from "./tasks.ts";
 
 export const SOURCE_NAMESPACES = [
+  automationsMessages,
+  mobileMachineMessages,
   mobileSettingsMessages,
+  pullRequestsMessages,
+  pullRequestsChangesMessages,
+  pullRequestsRailMessages,
+  pullRequestsReviewMessages,
   settingsMessages,
   settingsAccountMessages,
   settingsAgentControlMessages,
@@ -54,5 +67,6 @@ export const SOURCE_NAMESPACES = [
   settingsUpdatesMessages,
   settingsUsageMessages,
   sidebarMessages,
+  statisticsMessages,
   tasksMessages,
 ] as const;
