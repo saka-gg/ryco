@@ -4,9 +4,49 @@
  */
 import type { LocaleMessages } from "../namespaces.ts";
 import settings from "./settings.ts";
+import settingsAccount from "./settingsAccount.ts";
+import settingsAgentControl from "./settingsAgentControl.ts";
 import settingsAppearance from "./settingsAppearance.ts";
+import settingsChat from "./settingsChat.ts";
+import settingsComputerUse from "./settingsComputerUse.ts";
+import settingsData from "./settingsData.ts";
+import settingsDevices from "./settingsDevices.ts";
+import settingsDiagnostics from "./settingsDiagnostics.ts";
+import settingsInbox from "./settingsInbox.ts";
+import settingsKeyboard from "./settingsKeyboard.ts";
+import settingsNotifications from "./settingsNotifications.ts";
+import settingsPlugins from "./settingsPlugins.ts";
+import settingsProjects from "./settingsProjects.ts";
+import settingsProviders from "./settingsProviders.ts";
+import settingsSecurity from "./settingsSecurity.ts";
+import settingsSharing from "./settingsSharing.ts";
+import settingsSourceControl from "./settingsSourceControl.ts";
+import settingsUpdates from "./settingsUpdates.ts";
+import settingsUsage from "./settingsUsage.ts";
 import sidebar from "./sidebar.ts";
 
-const messages: LocaleMessages = { settings, settingsAppearance, sidebar };
+const messages: LocaleMessages = {
+  settings,
+  settingsAccount,
+  settingsAgentControl,
+  settingsAppearance,
+  settingsChat,
+  settingsComputerUse,
+  settingsData,
+  settingsDevices,
+  settingsDiagnostics,
+  settingsInbox,
+  settingsKeyboard,
+  settingsNotifications,
+  settingsPlugins,
+  settingsProjects,
+  settingsProviders,
+  settingsSecurity,
+  settingsSharing,
+  settingsSourceControl,
+  settingsUpdates,
+  settingsUsage,
+  sidebar,
+};
 
 export default messages;

@@ -689,9 +689,81 @@
       "types": "./src/i18n/catalogs/en/settings.ts",
       "import": "./src/i18n/catalogs/en/settings.ts"
     },
+    "./i18n/messages/settingsAccount": {
+      "types": "./src/i18n/catalogs/en/settingsAccount.ts",
+      "import": "./src/i18n/catalogs/en/settingsAccount.ts"
+    },
+    "./i18n/messages/settingsAgentControl": {
+      "types": "./src/i18n/catalogs/en/settingsAgentControl.ts",
+      "import": "./src/i18n/catalogs/en/settingsAgentControl.ts"
+    },
     "./i18n/messages/settingsAppearance": {
       "types": "./src/i18n/catalogs/en/settingsAppearance.ts",
       "import": "./src/i18n/catalogs/en/settingsAppearance.ts"
+    },
+    "./i18n/messages/settingsChat": {
+      "types": "./src/i18n/catalogs/en/settingsChat.ts",
+      "import": "./src/i18n/catalogs/en/settingsChat.ts"
+    },
+    "./i18n/messages/settingsComputerUse": {
+      "types": "./src/i18n/catalogs/en/settingsComputerUse.ts",
+      "import": "./src/i18n/catalogs/en/settingsComputerUse.ts"
+    },
+    "./i18n/messages/settingsData": {
+      "types": "./src/i18n/catalogs/en/settingsData.ts",
+      "import": "./src/i18n/catalogs/en/settingsData.ts"
+    },
+    "./i18n/messages/settingsDevices": {
+      "types": "./src/i18n/catalogs/en/settingsDevices.ts",
+      "import": "./src/i18n/catalogs/en/settingsDevices.ts"
+    },
+    "./i18n/messages/settingsDiagnostics": {
+      "types": "./src/i18n/catalogs/en/settingsDiagnostics.ts",
+      "import": "./src/i18n/catalogs/en/settingsDiagnostics.ts"
+    },
+    "./i18n/messages/settingsInbox": {
+      "types": "./src/i18n/catalogs/en/settingsInbox.ts",
+      "import": "./src/i18n/catalogs/en/settingsInbox.ts"
+    },
+    "./i18n/messages/settingsKeyboard": {
+      "types": "./src/i18n/catalogs/en/settingsKeyboard.ts",
+      "import": "./src/i18n/catalogs/en/settingsKeyboard.ts"
+    },
+    "./i18n/messages/settingsNotifications": {
+      "types": "./src/i18n/catalogs/en/settingsNotifications.ts",
+      "import": "./src/i18n/catalogs/en/settingsNotifications.ts"
+    },
+    "./i18n/messages/settingsPlugins": {
+      "types": "./src/i18n/catalogs/en/settingsPlugins.ts",
+      "import": "./src/i18n/catalogs/en/settingsPlugins.ts"
+    },
+    "./i18n/messages/settingsProjects": {
+      "types": "./src/i18n/catalogs/en/settingsProjects.ts",
+      "import": "./src/i18n/catalogs/en/settingsProjects.ts"
+    },
+    "./i18n/messages/settingsProviders": {
+      "types": "./src/i18n/catalogs/en/settingsProviders.ts",
+      "import": "./src/i18n/catalogs/en/settingsProviders.ts"
+    },
+    "./i18n/messages/settingsSecurity": {
+      "types": "./src/i18n/catalogs/en/settingsSecurity.ts",
+      "import": "./src/i18n/catalogs/en/settingsSecurity.ts"
+    },
+    "./i18n/messages/settingsSharing": {
+      "types": "./src/i18n/catalogs/en/settingsSharing.ts",
+      "import": "./src/i18n/catalogs/en/settingsSharing.ts"
+    },
+    "./i18n/messages/settingsSourceControl": {
+      "types": "./src/i18n/catalogs/en/settingsSourceControl.ts",
+      "import": "./src/i18n/catalogs/en/settingsSourceControl.ts"
+    },
+    "./i18n/messages/settingsUpdates": {
+      "types": "./src/i18n/catalogs/en/settingsUpdates.ts",
+      "import": "./src/i18n/catalogs/en/settingsUpdates.ts"
+    },
+    "./i18n/messages/settingsUsage": {
+      "types": "./src/i18n/catalogs/en/settingsUsage.ts",
+      "import": "./src/i18n/catalogs/en/settingsUsage.ts"
     },
     "./i18n/messages/sidebar": {
       "types": "./src/i18n/catalogs/en/sidebar.ts",
