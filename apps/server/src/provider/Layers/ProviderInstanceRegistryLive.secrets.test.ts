@@ -14,10 +14,8 @@ import { SecretResolutionError, type SecretProvider } from "../../secrets/Secret
 import { SecretResolver, type SecretResolverShape } from "../../secrets/SecretResolver.ts";
 import { makeSecretResolver } from "../../secrets/secretResolverCore.ts";
 import type { AnyProviderDriver, ProviderInstance } from "../ProviderDriver.ts";
-import {
-  makeProviderInstanceRegistry,
-  STALE_REBUILD_RETRY_MS,
-} from "./ProviderInstanceRegistryLive.ts";
+import { makeProviderInstanceRegistry } from "./ProviderInstanceRegistryLive.ts";
+import { STALE_REBUILD_RETRY_MS } from "./providerInstanceSecretBuilds.ts";
 
 const SECRET = "sk-registry-secret-never-shown";
 const ROTATED = "sk-registry-rotated-never-shown";
