@@ -821,6 +821,19 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     expect(lazy.filter((file) => !reachable.includes(file))).toEqual([]);
   });
 
+  it("loads the Agent Control tool catalogue with the first tools/list or tools/call", () => {
+    // Boot holds the listener and its layer; the catalogue (tools.ts and the modules that wrap it)
+    // loads through import() in agentControlToolset.ts (AgentControlMcpServer.ts).
+    const lazy =
+      /^apps\/server\/src\/agentControl\/Mcp\/(?:agentControlToolset|tools|inspectionTools|artifactTools|delegationTools|localTaskTools|computerTools|attachmentTools|htmlRenderTools|turnAttachmentDelivery|lazyTools|proposalReads)\.ts$/u;
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot.filter((file) => lazy.test(file))).toEqual([]);
+    expect(boot).toContain("apps/server/src/agentControl/Mcp/listener.ts");
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/agentControl/Mcp/agentControlToolset.ts",
+    );
+  });
+
   it("loads webhook hooks' queries, pipeline, endpoint handler, view and Hub sync after boot", () => {
     // Boot holds the hook store's facade, the route and the run path; the rest loads with the
     // first hook operation, request, owner read or Hub connect.
@@ -1033,6 +1046,8 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
         /^\/\/#region .*\/effect\/dist\/observability\/internal\/\w+\.js$/mu,
       );
       expect(source).not.toMatch(/^\/\/#region src\/cliTrace\/traceSummary\.ts$/mu);
+      // Loaded with the first Agent Control tools/list or tools/call (agentControlToolset.ts).
+      expect(source).not.toMatch(/^\/\/#region src\/agentControl\/Mcp\/tools\.ts$/mu);
       // Loaded with the first usage summary (UsageServiceDeferred.ts).
       expect(source).not.toMatch(/^\/\/#region src\/usage\/UsageService\.ts$/mu);
       // Loaded with the first ACP Registry search or install.

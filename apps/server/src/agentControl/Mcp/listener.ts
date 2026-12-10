@@ -97,7 +97,8 @@ export interface AgentControlMcpListenerDeps {
     AgentControlSessionRegistryShape,
     "authenticate" | "registerInFlight" | "getTurnAuthority" | "exchangeStdioBootstrap"
   >;
-  readonly tools: AgentControlMcpTools;
+  /** The tool catalogue, built on its first use (`AgentControlMcpServer.ts`). */
+  readonly tools: Effect.Effect<AgentControlMcpTools>;
 }
 
 export interface AgentControlMcpListenerHandle {
@@ -255,7 +256,8 @@ const makeRequestHandler = (deps: AgentControlMcpListenerDeps) => {
         return;
       }
       case "tools/list": {
-        const descriptors = await Effect.runPromise(deps.tools.descriptorsFor(session.value));
+        const tools = await Effect.runPromise(deps.tools);
+        const descriptors = await Effect.runPromise(tools.descriptorsFor(session.value));
         endJson(response, 200, jsonRpcResult(id ?? null, { tools: descriptors }));
         return;
       }
@@ -263,7 +265,8 @@ const makeRequestHandler = (deps: AgentControlMcpListenerDeps) => {
         const call =
           typeof params === "object" && params !== null ? (params as Record<string, unknown>) : {};
         const toolName = call.name;
-        if (typeof toolName !== "string" || !deps.tools.hasTool(toolName)) {
+        const tools = await Effect.runPromise(deps.tools);
+        if (typeof toolName !== "string" || !tools.hasTool(toolName)) {
           endJson(
             response,
             200,
@@ -281,7 +284,7 @@ const makeRequestHandler = (deps: AgentControlMcpListenerDeps) => {
         };
         response.once("close", onDisconnect);
         const timeout = setTimeout(() => controller.abort(), AGENT_CONTROL_MCP_REQUEST_TIMEOUT_MS);
-        const authority = deps.tools.isWriteTool(toolName)
+        const authority = tools.isWriteTool(toolName)
           ? await Effect.runPromise(deps.registry.getTurnAuthority(session.value.sessionId))
           : undefined;
         const registration = await Effect.runPromise(
@@ -310,7 +313,7 @@ const makeRequestHandler = (deps: AgentControlMcpListenerDeps) => {
         const unregister = registration.value;
         try {
           const result = await Effect.runPromise(
-            deps.tools.callTool(session.value, toolName, call.arguments),
+            tools.callTool(session.value, toolName, call.arguments),
             { signal: controller.signal },
           );
           endJson(response, 200, jsonRpcResult(id ?? null, mcpToolCallResult(result)));
