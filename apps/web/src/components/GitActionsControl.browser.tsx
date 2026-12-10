@@ -800,6 +800,11 @@ describe("useCrownShipBinding", () => {
   const mounted: Array<{ unmount: () => Promise<void> | void; host: HTMLElement }> = [];
   /** The probe's latest binding, read by the assertions. */
   const shipRef: { current: CrownShipBinding | undefined } = { current: undefined };
+  /**
+   * Notice collectors still presenting. Presenters are module-wide, so one left behind by a
+   * failed test would take every later test's notices on this checkout away from the toasts.
+   */
+  const noticeReleases: Array<() => void> = [];
 
   beforeEach(() => {
     liveBranchRef.current = BRANCH_NAME;
@@ -807,6 +812,7 @@ describe("useCrownShipBinding", () => {
   });
 
   afterEach(async () => {
+    for (const release of noticeReleases.splice(0)) release();
     for (const mount of mounted.splice(0)) {
       await mount.unmount();
       mount.host.remove();
@@ -863,10 +869,10 @@ describe("useCrownShipBinding", () => {
 
   function collectNotices() {
     const notices: GitActionNotice[] = [];
-    const release = presentGitActionNotices(ENVIRONMENT_A, GIT_CWD, (notice) =>
-      notices.push(notice),
+    noticeReleases.push(
+      presentGitActionNotices(ENVIRONMENT_A, GIT_CWD, (notice) => notices.push(notice)),
     );
-    return { notices, release };
+    return { notices };
   }
 
   /** Reports the server's "push" phase to the run the probe started. */
@@ -884,7 +890,7 @@ describe("useCrownShipBinding", () => {
   }
 
   it("ships local changes in one click once the grace has passed", async () => {
-    const { notices, release } = collectNotices();
+    const { notices } = collectNotices();
     await mountShip(dirty);
     expect(shipRef.current?.steps).toEqual(["commit", "push", "pr"]);
     expect(shipRef.current?.label).toBe("Commit, push & create PR");
@@ -902,10 +908,11 @@ describe("useCrownShipBinding", () => {
     expect(runStackedActionMutateAsyncSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({ action: "commit_push_pr" }),
     );
-    expect(shipRef.current?.phase).toBe("running");
+    // The grace timer sets the run and calls the runner in one task: on a busy page the poll
+    // that saw the call can run before React renders the run.
+    await expect.poll(() => shipRef.current?.phase).toBe("running");
     expect(shipRef.current?.runSteps).toEqual(["commit", "push", "pr"]);
     expect(notices.at(-1)?.title).not.toBe("Shipping in a moment…");
-    release();
   });
 
   it("follows the server's phases as the running step", async () => {
@@ -916,13 +923,13 @@ describe("useCrownShipBinding", () => {
         timeout: CROWN_SHIP_GRACE_MS + 1_000,
       })
       .toBe(1);
-    expect(shipRef.current?.activeStep).toBe("commit");
+    await expect.poll(() => shipRef.current?.activeStep).toBe("commit");
     emitPushPhase();
     await expect.poll(() => shipRef.current?.activeStep).toBe("push");
   });
 
   it("takes the click back with a second click or Escape", async () => {
-    const { notices, release } = collectNotices();
+    const { notices } = collectNotices();
     await mountShip(dirty);
 
     await page.getByRole("button", { name: "Ship" }).click();
@@ -937,7 +944,6 @@ describe("useCrownShipBinding", () => {
 
     await new Promise((resolve) => setTimeout(resolve, CROWN_SHIP_GRACE_MS + 300));
     expect(runStackedActionMutateAsyncSpy).not.toHaveBeenCalled();
-    release();
   });
 
   it("pulls first when the branch is behind, then runs the rest", async () => {
@@ -993,7 +999,7 @@ describe("useCrownShipBinding", () => {
     expect(runStackedActionMutateAsyncSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({ commitMessage: "Keep me" }),
     );
-    expect(shipRef.current?.commitMessage).toBe("");
+    await expect.poll(() => shipRef.current?.commitMessage).toBe("");
     activeRunStackedActionDeferredRef.current.reject(new Error("hook failed"));
     await expect.poll(() => shipRef.current?.commitMessage).toBe("Keep me");
   });
@@ -1057,14 +1063,13 @@ describe("useCrownShipBinding", () => {
   });
 
   it("reports a pull to the crown presenting the checkout instead of toasting", async () => {
-    const { notices, release } = collectNotices();
+    const { notices } = collectNotices();
     await mountShip({ aheadCount: 0, behindCount: 1 });
     toastAddSpy.mockClear();
     await page.getByRole("button", { name: "Pull only" }).click();
     await expect.poll(() => notices.map((notice) => notice.status)).toEqual(["running", "success"]);
     expect(notices[1]).toMatchObject({ kind: "pull", title: "Pulled" });
     expect(toastAddSpy).not.toHaveBeenCalled();
-    release();
   });
 
   it("opens the pull request when nothing is left to ship", async () => {
