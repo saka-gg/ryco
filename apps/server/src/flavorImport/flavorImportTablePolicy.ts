@@ -85,6 +85,9 @@ export const FLAVOR_IMPORT_TABLE_POLICY = {
   // Credentials: Nightly pairs on its own, and a Ryco session or link never opens Nightly.
   auth_sessions: "clear",
   auth_pairing_links: "clear",
+  // Guest links Ryco gave out open Ryco's threads, never Nightly's.
+  guest_share_links: "clear",
+  guest_share_guests: "clear",
   // Their tokens stay in Ryco's secrets; Nightly connects on its own.
   atlassian_connections: "clear",
   atlassian_resources: "clear",
