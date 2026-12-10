@@ -1,6 +1,7 @@
 import { ComputerBetaSettings } from "./ComputerBetaSettings";
 import { useEffect, useRef, useState } from "react";
 import type { ComputerBrowser, ComputerUsePolicy, ComputerUseState } from "@ryco/contracts";
+import { settingsComputerUseMessages } from "@ryco/client-runtime/i18n/messages/settingsComputerUse";
 import { FolderOpenIcon, MousePointer2Icon, SquareIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { Badge } from "../ui/badge";
@@ -18,17 +19,20 @@ import {
 } from "./settingsLayout";
 import { SettingsSelect } from "./SettingsSelect";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useTranslation } from "../../i18n";
 import { errorMessage } from "~/lib/errorMessage";
 
-const BROWSERS: ReadonlyArray<{ id: ComputerBrowser; label: string }> = [
-  { id: "ryco", label: "Ryco Browser" },
-  { id: "chrome", label: "Google Chrome" },
-  { id: "brave", label: "Brave" },
-  { id: "edge", label: "Microsoft Edge" },
+/** Browser product names, not translated. */
+const BROWSERS: ReadonlyArray<{ id: ComputerBrowser; name: string }> = [
+  { id: "ryco", name: "Ryco Browser" },
+  { id: "chrome", name: "Google Chrome" },
+  { id: "brave", name: "Brave" },
+  { id: "edge", name: "Microsoft Edge" },
 ];
 
 /** Local machine settings; a remote environment never becomes the computer target implicitly. */
 export function ComputerUseSettings() {
+  const t = useTranslation(settingsComputerUseMessages);
   const api = window.desktopBridge?.computerUse;
   const [state, setState] = useState<ComputerUseState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +43,7 @@ export function ComputerUseSettings() {
   const [extensionDirectory, setExtensionDirectory] = useState<string | null>(null);
   const permissionCheckRequested = useRef(false);
   const { copyToClipboard, isCopied } = useCopyToClipboard({
-    onError: () => setError("Could not copy. Select the text and copy it manually."),
+    onError: () => setError(t("use.copyFailed")),
   });
   useEffect(() => {
     if (!api) return;
@@ -52,7 +56,7 @@ export function ComputerUseSettings() {
         const value = await (permissions ? api.checkPermissions() : api.getState());
         if (mounted) setState(value);
       } catch {
-        if (mounted) setError("Computer-use settings could not be loaded.");
+        if (mounted) setError(t("use.loadFailed"));
       } finally {
         pending = false;
       }
@@ -75,7 +79,7 @@ export function ComputerUseSettings() {
       window.removeEventListener("focus", focus);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [api]);
+  }, [api, t]);
   if (!api) return null;
   const run = async (operation: () => Promise<unknown>) => {
     setBusy(true);
@@ -83,7 +87,7 @@ export function ComputerUseSettings() {
     try {
       await operation();
     } catch (error) {
-      setError(errorMessage(error, "Computer-use request failed."));
+      setError(errorMessage(error, t("use.requestFailed")));
     } finally {
       setBusy(false);
     }
@@ -111,7 +115,7 @@ export function ComputerUseSettings() {
   );
   for (const entry of state?.apps ?? []) appEntries.set(entry.id, entry);
   for (const browser of BROWSERS)
-    appEntries.set(`browser:${browser.id}`, { id: `browser:${browser.id}`, name: browser.label });
+    appEntries.set(`browser:${browser.id}`, { id: `browser:${browser.id}`, name: browser.name });
   const enabled = state?.policy.enabled ?? false;
   const permissionChecked = Boolean(state?.permissionInfo?.checkedAt);
   const visibleApps = state
@@ -125,20 +129,13 @@ export function ComputerUseSettings() {
   return (
     <>
       <ComputerBetaSettings />
-      <SettingsSection
-        title="Browser and app control"
-        description="Let agents work in apps on this computer while you keep working. An independent Ryco cursor shows their actions. Native tools require Agent Control and a new provider session."
-      >
+      <SettingsSection title={t("use.title")} description={t("use.description")}>
         <SettingsRow
-          title="Enable on this computer"
-          description={
-            enabled
-              ? "Stop any time with ⌘/Ctrl + Shift + Escape. A stopped turn must be restarted."
-              : "Off. Agents cannot inspect or operate apps or browsers through Ryco."
-          }
+          title={t("use.enable")}
+          description={enabled ? t("use.enabledDescription") : t("use.disabledDescription")}
           control={
             <Switch
-              aria-label="Enable computer use on this computer"
+              aria-label={t("use.enableLabel")}
               checked={enabled}
               disabled={busy || !state}
               onCheckedChange={(next) => update({ enabled: Boolean(next) })}
@@ -159,24 +156,27 @@ export function ComputerUseSettings() {
                 <span className="flex items-center gap-2" role="status">
                   <MousePointer2Icon className="size-3.5 text-muted-foreground" />
                   {state.activity
-                    ? `Working in ${state.activity.target} · ${state.activity.mode}`
-                    : "Waiting for an agent"}
+                    ? t("use.activity.working", {
+                        target: state.activity.target,
+                        mode: state.activity.mode,
+                      })
+                    : t("use.activity.waiting")}
                 </span>
               }
-              description="Current activity on this computer."
+              description={t("use.activity.description")}
               control={
                 <Button size="xs" variant="outline" onClick={() => void run(() => api.stop())}>
                   <SquareIcon className="size-3" />
-                  Stop all
+                  {t("use.stopAll")}
                 </Button>
               }
             />
             <SettingsRow
-              title="Native permissions"
+              title={t("use.permissions.title")}
               description={
                 state.permissionInfo?.development
-                  ? `Development build: grant permissions to ${state.permissionInfo.appName} in macOS Settings. If Screen Recording stays denied after granting it, restart this build.`
-                  : "Click a permission to request it. Access is checked again when you return from System Settings."
+                  ? t("use.permissions.development", { app: state.permissionInfo.appName })
+                  : t("use.permissions.description")
               }
               status={
                 state.permissionInfo?.error ? (
@@ -197,15 +197,15 @@ export function ComputerUseSettings() {
                     })
                   }
                 >
-                  Check permissions
+                  {t("use.permissions.check")}
                 </Button>
               }
             >
               <div className="grid gap-2 sm:grid-cols-2">
                 {(
                   [
-                    ["Accessibility", "accessibility"],
-                    ["Screen recording", "screenRecording"],
+                    [t("use.permissions.accessibility"), "accessibility"],
+                    [t("use.permissions.screenRecording"), "screenRecording"],
                   ] as const
                 ).map(([label, kind]) => (
                   <button
@@ -222,11 +222,11 @@ export function ComputerUseSettings() {
               </div>
             </SettingsRow>
             <SettingsRow
-              title="Allow foreground takeover requests"
-              description="Ask before taking over your mouse and keyboard when background control is unavailable."
+              title={t("use.foreground.title")}
+              description={t("use.foreground.description")}
               control={
                 <Switch
-                  aria-label="Allow foreground takeover requests"
+                  aria-label={t("use.foreground.title")}
                   checked={state.policy.foregroundEnabled}
                   disabled={busy}
                   onCheckedChange={(next) => update({ foregroundEnabled: Boolean(next) })}
@@ -238,11 +238,9 @@ export function ComputerUseSettings() {
       </SettingsSection>
 
       <SettingsSection
-        title="Browser Use"
+        title={t("browser.title")}
         description={
-          state?.policy.enabled
-            ? "Ryco Browser has a separate profile. Pair Chrome, Brave, or Edge to use your existing tabs and sign-ins."
-            : "Enable browser and app control above to configure Ryco Browser or pair Chrome, Brave, and Edge."
+          state?.policy.enabled ? t("browser.description") : t("browser.descriptionDisabled")
         }
         headerAction={
           state?.policy.enabled ? (
@@ -257,7 +255,7 @@ export function ComputerUseSettings() {
               }
             >
               <FolderOpenIcon />
-              Show browser extension folder
+              {t("browser.showExtensionFolder")}
             </Button>
           ) : null
         }
@@ -272,7 +270,7 @@ export function ComputerUseSettings() {
                   key={browser.id}
                   title={
                     <span className="flex items-center gap-2">
-                      {browser.label}
+                      {browser.name}
                       <Badge
                         size="sm"
                         variant={
@@ -280,10 +278,10 @@ export function ComputerUseSettings() {
                         }
                       >
                         {browser.id === "ryco"
-                          ? "Built in"
+                          ? t("browser.builtIn")
                           : connected
-                            ? "Connected"
-                            : "Not connected"}
+                            ? t("browser.connected")
+                            : t("browser.notConnected")}
                       </Badge>
                     </span>
                   }
@@ -301,11 +299,11 @@ export function ComputerUseSettings() {
                             })
                           }
                         >
-                          Pair
+                          {t("browser.pair")}
                         </Button>
                       ) : null}
                       <Switch
-                        aria-label={`Enable ${browser.label} control`}
+                        aria-label={t("browser.enableLabel", { browser: browser.name })}
                         checked={state.policy.browsers.includes(browser.id)}
                         disabled={busy}
                         onCheckedChange={(checked) =>
@@ -323,17 +321,13 @@ export function ComputerUseSettings() {
             })}
             {pairing ? (
               <SettingsBlock className="bg-muted/30">
-                <p className="text-[13px] font-medium text-foreground">Connect your browser</p>
+                <p className="text-[13px] font-medium text-foreground">
+                  {t("browser.connect.title")}
+                </p>
                 <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs text-muted-foreground">
-                  <li>Open Extensions, enable Developer mode, then choose Load unpacked.</li>
-                  <li>
-                    Select the Ryco extension folder shown below. On macOS, paste its path with ⌘ +
-                    Shift + G in the folder chooser.
-                  </li>
-                  <li>
-                    Open Ryco Browser Control in the browser toolbar and paste the pairing
-                    configuration.
-                  </li>
+                  <li>{t("browser.connect.step1")}</li>
+                  <li>{t("browser.connect.step2")}</li>
+                  <li>{t("browser.connect.step3")}</li>
                 </ol>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {pairingBrowser ? (
@@ -343,7 +337,7 @@ export function ComputerUseSettings() {
                       disabled={busy}
                       onClick={() => void run(() => api.openBrowserSetup(pairingBrowser))}
                     >
-                      Open browser Extensions
+                      {t("browser.connect.openExtensions")}
                     </Button>
                   ) : null}
                   <Button
@@ -356,24 +350,24 @@ export function ComputerUseSettings() {
                       })
                     }
                   >
-                    Show extension folder
+                    {t("browser.connect.showFolder")}
                   </Button>
                   <Button
                     size="xs"
                     variant="outline"
                     onClick={() => copyToClipboard(pairing, undefined)}
                   >
-                    Copy pairing configuration
+                    {t("browser.connect.copyConfig")}
                   </Button>
                   <Button size="xs" variant="ghost" onClick={() => setPairing(null)}>
-                    Hide configuration
+                    {t("browser.connect.hideConfig")}
                   </Button>
                 </div>
                 {extensionDirectory ? (
                   <div className="mt-3 flex items-center gap-2">
                     <Input
                       size="sm"
-                      aria-label="Extension folder path"
+                      aria-label={t("browser.connect.folderPath")}
                       readOnly
                       value={extensionDirectory}
                       className="min-w-0 flex-1 font-mono text-xs"
@@ -384,12 +378,12 @@ export function ComputerUseSettings() {
                       variant="ghost"
                       onClick={() => copyToClipboard(extensionDirectory, undefined)}
                     >
-                      Copy folder path
+                      {t("browser.connect.copyFolderPath")}
                     </Button>
                   </div>
                 ) : null}
                 <Textarea
-                  aria-label="Browser pairing configuration"
+                  aria-label={t("browser.connect.configLabel")}
                   readOnly
                   value={pairing}
                   className="mt-3 font-mono text-xs"
@@ -398,10 +392,10 @@ export function ComputerUseSettings() {
                 <p className="mt-2 text-xs text-muted-foreground">
                   {isCopied ? (
                     <span role="status" className="text-success-foreground">
-                      Copied.{" "}
+                      {t("browser.connect.copied")}{" "}
                     </span>
                   ) : null}
-                  Pairing replaces the previous connection. Pair again after restarting Ryco.
+                  {t("browser.connect.replaceNote")}
                 </p>
               </SettingsBlock>
             ) : null}
@@ -410,10 +404,7 @@ export function ComputerUseSettings() {
       </SettingsSection>
 
       {state?.policy.enabled ? (
-        <SettingsSection
-          title="App access"
-          description="Apps ask on first use. Blocked apps cannot be inspected or controlled. Changing access stops current work."
-        >
+        <SettingsSection title={t("apps.title")} description={t("apps.description")}>
           <SettingsBlock>
             <form
               className="flex gap-2"
@@ -426,14 +417,14 @@ export function ComputerUseSettings() {
             >
               <Input
                 size="sm"
-                aria-label="Find installed apps"
-                placeholder="Find installed apps…"
+                aria-label={t("apps.findLabel")}
+                placeholder={t("apps.findPlaceholder")}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 className="min-w-0 flex-1"
               />
               <Button type="submit" variant="outline" size="sm" disabled={busy}>
-                Find apps
+                {t("apps.find")}
               </Button>
             </form>
           </SettingsBlock>
@@ -454,7 +445,7 @@ export function ComputerUseSettings() {
                     </p>
                   </div>
                   <SettingsSelect<"ask" | "allow" | "block">
-                    ariaLabel={`Access to ${entry.name}`}
+                    ariaLabel={t("apps.accessLabel", { app: entry.name })}
                     width="sm"
                     size="sm"
                     disabled={busy}
@@ -463,9 +454,9 @@ export function ComputerUseSettings() {
                       update({ apps: { ...state.policy.apps, [entry.id]: value } })
                     }
                     options={[
-                      { value: "ask", label: "Ask" },
-                      { value: "allow", label: "Always allow" },
-                      { value: "block", label: "Block" },
+                      { value: "ask", label: t("apps.access.ask") },
+                      { value: "allow", label: t("apps.access.allow") },
+                      { value: "block", label: t("apps.access.block") },
                     ]}
                   />
                 </li>

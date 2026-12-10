@@ -1,10 +1,16 @@
 import type { DesktopKeepAwakeMode, DesktopKeepAwakeState } from "@ryco/contracts";
+import type { settingsComputerUseMessages } from "@ryco/client-runtime/i18n/messages/settingsComputerUse";
 
+import type { Translator } from "../../i18n";
 import { isMacPlatform } from "../../lib/utils";
 
-/** "this Mac" on macOS, "this computer" everywhere else. */
-export function desktopDeviceNoun(platform: string): string {
-  return isMacPlatform(platform) ? "this Mac" : "this computer";
+type ComputerUseTranslator = Translator<typeof settingsComputerUseMessages.source>;
+
+/** The machine the row names: "this Mac" on macOS, "this computer" everywhere else. */
+export type DesktopDeviceKind = "mac" | "computer";
+
+export function desktopDeviceKind(platform: string): DesktopDeviceKind {
+  return isMacPlatform(platform) ? "mac" : "computer";
 }
 
 /**
@@ -13,42 +19,42 @@ export function desktopDeviceNoun(platform: string): string {
  */
 export const DESKTOP_KEEP_AWAKE_ROW_ID = "desktop-keep-awake";
 
-export const DESKTOP_KEEP_AWAKE_MODE_OPTIONS: ReadonlyArray<{
+export const DESKTOP_KEEP_AWAKE_MODES = [
+  "off",
+  "reachable",
+  "reachable-or-working",
+] as const satisfies ReadonlyArray<DesktopKeepAwakeMode>;
+
+export function desktopKeepAwakeModeOptions(t: ComputerUseTranslator): ReadonlyArray<{
   readonly value: DesktopKeepAwakeMode;
   readonly label: string;
-}> = [
-  { value: "off", label: "Off" },
-  { value: "reachable", label: "While reachable" },
-  { value: "reachable-or-working", label: "While reachable or agents work" },
-];
+}> {
+  return DESKTOP_KEEP_AWAKE_MODES.map((value) => ({
+    value,
+    label: t(`keepAwake.mode.${value}`),
+  }));
+}
 
 /** One sentence for the keep-awake row: what Ryco is doing right now, and why. */
 export function describeDesktopKeepAwake(
   state: DesktopKeepAwakeState | null,
-  device: string,
+  kind: DesktopDeviceKind,
+  t: ComputerUseTranslator,
 ): string {
-  if (state === null) return "Loading…";
+  if (state === null) return t("keepAwake.loading");
+  // The object form ("this Mac") fills every sentence but the first, whose subject it is.
+  const device = t(`keepAwake.device.${kind}`);
   if (state.mode === "off") {
-    return `${capitalize(device)} may sleep when idle. Running chats pause and devices that reach it lose access until it wakes.`;
+    return t("keepAwake.state.off", { device: t(`keepAwake.deviceSubject.${kind}`) });
   }
   const wanted = state.reachable || (state.mode === "reachable-or-working" && state.agentWorking);
   if (!wanted) {
     return state.mode === "reachable-or-working"
-      ? `Turns on while agents work, or once other devices can reach ${device} through the Hub, the network, or Tailscale.`
-      : `Turns on once other devices can reach ${device} through the Hub, the network, or Tailscale.`;
+      ? t("keepAwake.state.waitingOrWorking", { device })
+      : t("keepAwake.state.waiting", { device });
   }
-  if (state.onBattery) {
-    return `Paused on battery power. Ryco keeps ${device} awake again when it is plugged in.`;
-  }
-  if (state.active && state.reachable) {
-    return `Ryco keeps ${device} awake so other devices can reach it. The display can still sleep.`;
-  }
-  if (state.active) {
-    return `Ryco keeps ${device} awake while agents work. The display can still sleep.`;
-  }
-  return `Ryco keeps ${device} awake while it is plugged in.`;
-}
-
-function capitalize(value: string): string {
-  return value.length === 0 ? value : `${value[0]!.toUpperCase()}${value.slice(1)}`;
+  if (state.onBattery) return t("keepAwake.state.onBattery", { device });
+  if (state.active && state.reachable) return t("keepAwake.state.reachable", { device });
+  if (state.active) return t("keepAwake.state.working", { device });
+  return t("keepAwake.state.pluggedIn", { device });
 }

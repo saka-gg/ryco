@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { DesktopKeepAwakeState } from "@ryco/contracts";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { settingsComputerUseMessages } from "@ryco/client-runtime/i18n/messages/settingsComputerUse";
 
 import {
-  DESKTOP_KEEP_AWAKE_MODE_OPTIONS,
   describeDesktopKeepAwake,
-  desktopDeviceNoun,
+  desktopDeviceKind,
+  desktopKeepAwakeModeOptions,
 } from "./desktopKeepAwake.logic";
+
+const t = i18n.translator(i18n.getSnapshot(), settingsComputerUseMessages);
 
 const state = (overrides: Partial<DesktopKeepAwakeState> = {}): DesktopKeepAwakeState => ({
   mode: "reachable-or-working",
@@ -16,17 +20,17 @@ const state = (overrides: Partial<DesktopKeepAwakeState> = {}): DesktopKeepAwake
   ...overrides,
 });
 
-describe("desktopDeviceNoun", () => {
+describe("desktopDeviceKind", () => {
   it("names the machine without assuming a Mac", () => {
-    expect(desktopDeviceNoun("MacIntel")).toBe("this Mac");
-    expect(desktopDeviceNoun("Linux x86_64")).toBe("this computer");
-    expect(desktopDeviceNoun("Win32")).toBe("this computer");
+    expect(desktopDeviceKind("MacIntel")).toBe("mac");
+    expect(desktopDeviceKind("Linux x86_64")).toBe("computer");
+    expect(desktopDeviceKind("Win32")).toBe("computer");
   });
 });
 
-describe("DESKTOP_KEEP_AWAKE_MODE_OPTIONS", () => {
+describe("desktopKeepAwakeModeOptions", () => {
   it("offers every mode once", () => {
-    expect(DESKTOP_KEEP_AWAKE_MODE_OPTIONS.map((option) => option.value)).toEqual([
+    expect(desktopKeepAwakeModeOptions(t).map((option) => option.value)).toEqual([
       "off",
       "reachable",
       "reachable-or-working",
@@ -36,39 +40,41 @@ describe("DESKTOP_KEEP_AWAKE_MODE_OPTIONS", () => {
 
 describe("describeDesktopKeepAwake", () => {
   it("explains each state of the hold", () => {
-    expect(describeDesktopKeepAwake(null, "this Mac")).toBe("Loading…");
-    expect(describeDesktopKeepAwake(state({ mode: "off", active: false }), "this Mac")).toBe(
+    expect(describeDesktopKeepAwake(null, "mac", t)).toBe("Loading…");
+    expect(describeDesktopKeepAwake(state({ mode: "off", active: false }), "mac", t)).toBe(
       "This Mac may sleep when idle. Running chats pause and devices that reach it lose access until it wakes.",
     );
     expect(
       describeDesktopKeepAwake(
         state({ mode: "reachable", reachable: false, agentWorking: true, active: false }),
-        "this computer",
+        "computer",
+        t,
       ),
     ).toBe(
       "Turns on once other devices can reach this computer through the Hub, the network, or Tailscale.",
     );
     expect(
-      describeDesktopKeepAwake(state({ reachable: false, active: false }), "this computer"),
+      describeDesktopKeepAwake(state({ reachable: false, active: false }), "computer", t),
     ).toBe(
       "Turns on while agents work, or once other devices can reach this computer through the Hub, the network, or Tailscale.",
     );
-    expect(describeDesktopKeepAwake(state({ onBattery: true, active: false }), "this Mac")).toMatch(
+    expect(describeDesktopKeepAwake(state({ onBattery: true, active: false }), "mac", t)).toMatch(
       /^Paused on battery power/,
     );
     expect(
       describeDesktopKeepAwake(
         state({ reachable: false, agentWorking: true, onBattery: true, active: false }),
-        "this Mac",
+        "mac",
+        t,
       ),
     ).toMatch(/^Paused on battery power/);
-    expect(describeDesktopKeepAwake(state(), "this Mac")).toBe(
+    expect(describeDesktopKeepAwake(state(), "mac", t)).toBe(
       "Ryco keeps this Mac awake so other devices can reach it. The display can still sleep.",
     );
     expect(
-      describeDesktopKeepAwake(state({ reachable: false, agentWorking: true }), "this Mac"),
+      describeDesktopKeepAwake(state({ reachable: false, agentWorking: true }), "mac", t),
     ).toBe("Ryco keeps this Mac awake while agents work. The display can still sleep.");
-    expect(describeDesktopKeepAwake(state({ active: false }), "this Mac")).toBe(
+    expect(describeDesktopKeepAwake(state({ active: false }), "mac", t)).toBe(
       "Ryco keeps this Mac awake while it is plugged in.",
     );
   });

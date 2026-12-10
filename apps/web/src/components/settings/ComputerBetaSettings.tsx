@@ -1,4 +1,5 @@
 import type { ComputerGetAuditHistoryResult } from "@ryco/contracts";
+import { settingsComputerUseMessages } from "@ryco/client-runtime/i18n/messages/settingsComputerUse";
 import { useCallback, useEffect, useState } from "react";
 import type {
   ComputerBetaPreferences,
@@ -7,6 +8,8 @@ import type {
 } from "@ryco/contracts";
 import { useLocalComputerEnvironmentId } from "../../computerUse/localComputer";
 import { readEnvironmentApi } from "../../environmentApi";
+import { useTranslation } from "../../i18n";
+import { useLocaleFormatters } from "../../i18n/formatters";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
@@ -19,34 +22,23 @@ import { errorMessage } from "~/lib/errorMessage";
 /** Distinct from the system cursor and from each other on light and dark windows. */
 const CURSOR_SWATCHES = ["#e8794a", "#f43f5e", "#a855f7", "#3b82f6", "#14b8a6", "#22c55e"] as const;
 
+/** App names macOS lists, used when the desktop app does not report its own. */
+const APP_NAME = "Ryco";
+const HELPER_APP_NAME = "Ryco Computer Use";
+const COMPUTER_USE_COMMAND = "/computer-use";
+
 const PERMISSIONS = [
-  {
-    kind: "accessibility",
-    label: "Accessibility",
-    detail: "Click, type and read apps.",
-    optional: false,
-  },
-  {
-    kind: "screenRecording",
-    label: "Screen Recording",
-    detail: "See app windows.",
-    optional: false,
-  },
-  {
-    kind: "inputMonitoring",
-    label: "Input Monitoring",
-    detail: "Optional. Lets the Escape key stop an agent and allows foreground takeover.",
-    optional: true,
-  },
+  { kind: "accessibility", optional: false },
+  { kind: "screenRecording", optional: false },
+  { kind: "inputMonitoring", optional: true },
 ] as const satisfies ReadonlyArray<{
   kind: DesktopAppSnapPermissionKind;
-  label: string;
-  detail: string;
   optional: boolean;
 }>;
 
 /** Agent Control on this Mac's own server; Computer Use's tools come through it. */
 function useLocalAgentControl() {
+  const t = useTranslation(settingsComputerUseMessages);
   const environmentId = useLocalComputerEnvironmentId();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const server = () => (environmentId ? readEnvironmentApi(environmentId)?.server : undefined);
@@ -65,8 +57,7 @@ function useLocalAgentControl() {
   }, [refresh]);
   const enable = async () => {
     const api = server();
-    if (!api)
-      throw new Error("This Mac's Ryco server is not connected. Reconnect, then try again.");
+    if (!api) throw new Error(t("beta.serverNotConnected"));
     const settings = await api.updateSettings({ agentControl: { enabled: true } });
     setEnabled(settings.agentControl.enabled);
   };
@@ -82,6 +73,8 @@ export function ComputerBetaSettings() {
 }
 
 function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
+  const t = useTranslation(settingsComputerUseMessages);
+  const formatters = useLocaleFormatters();
   const [state, setState] = useState<ComputerBetaState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -125,7 +118,7 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
     try {
       setState(await operation());
     } catch (cause) {
-      setError(errorMessage(cause, "Computer setup failed."));
+      setError(errorMessage(cause, t("beta.setupFailed")));
     } finally {
       setBusy(false);
     }
@@ -144,33 +137,36 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
   const restartApp = window.desktopBridge?.restartApp;
   return (
     <SettingsSection
-      title="Computer Use"
-      description="Let agents use your Mac's apps and a browser from any chat."
+      title={t("beta.title")}
+      description={t("beta.description")}
       headerAction={
         <Badge size="sm" variant="outline">
-          Beta
+          {t("beta.badge")}
         </Badge>
       }
     >
       {granted ? (
         <SettingsRow
-          title="Use in every chat"
+          title={t("beta.everyChat.title")}
           description={
             on ? (
-              <>Agents can use the computer in any chat. Apps ask once before an agent uses them.</>
+              <>{t("beta.everyChat.on")}</>
             ) : (
               <>
-                Off. Start a single task with{" "}
-                <code className="font-mono text-foreground">/computer-use</code>.
-                {agentControl.enabled === false
-                  ? " Turning it on also turns on Agent Control."
-                  : null}
+                {t.rich("beta.everyChat.off", {
+                  command: (
+                    <code key="command" className="font-mono text-foreground">
+                      {COMPUTER_USE_COMMAND}
+                    </code>
+                  ),
+                })}
+                {agentControl.enabled === false ? ` ${t("beta.everyChat.alsoAgentControl")}` : null}
               </>
             )
           }
           control={
             <Switch
-              aria-label="Use Computer Use in every chat"
+              aria-label={t("beta.everyChat.label")}
               disabled={busy || !state}
               checked={on}
               onCheckedChange={(value) => (value ? turnOn() : change({ defaultEnabled: false }))}
@@ -179,15 +175,15 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
         />
       ) : (
         <SettingsRow
-          title={state?.preferences.defaultEnabled ? "Setup isn't finished" : "Computer Use is off"}
+          title={state?.preferences.defaultEnabled ? t("beta.setupUnfinished") : t("beta.off")}
           description={
             agentControl.enabled === false
-              ? "Asks macOS for two permissions and turns on Agent Control, which gives agents Ryco's private tools."
-              : "Asks macOS for two permissions. Ryco checks each one when you come back."
+              ? t("beta.offDescriptionAgentControl")
+              : t("beta.offDescription")
           }
           control={
             <Button size="sm" disabled={busy || !state} onClick={turnOn}>
-              {state?.preferences.defaultEnabled ? "Continue setup" : "Turn on Computer Use"}
+              {state?.preferences.defaultEnabled ? t("beta.continueSetup") : t("beta.turnOn")}
             </Button>
           }
         />
@@ -196,7 +192,9 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
         <SettingsBlock>
           <SettingsNotice
             tone="warning"
-            title={`Computer Use now runs as ${state?.permissions.appDisplayName || "Ryco Computer Use"}`}
+            title={t("beta.helper.title", {
+              app: state?.permissions.appDisplayName || HELPER_APP_NAME,
+            })}
             action={
               <Button
                 size="xs"
@@ -204,12 +202,11 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
                 disabled={busy || !state}
                 onClick={() => void run(() => api.setup())}
               >
-                Set up
+                {t("beta.helper.setUp")}
               </Button>
             }
           >
-            It is its own app in System Settings. Allow it once; you can remove Ryco from those
-            lists.
+            {t("beta.helper.body")}
           </SettingsNotice>
         </SettingsBlock>
       ) : null}
@@ -224,33 +221,38 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
                 disabled={busy}
                 onClick={() =>
                   void agentControl.enable().catch((cause: unknown) => {
-                    setError(errorMessage(cause, "Could not turn it on."));
+                    setError(errorMessage(cause, t("beta.agentControl.enableFailed")));
                   })
                 }
               >
-                Turn on Agent Control
+                {t("beta.agentControl.turnOn")}
               </Button>
             }
           >
-            Agent Control is off, so agents can't use the computer.
+            {t("beta.agentControl.off")}
           </SettingsNotice>
         </SettingsBlock>
       ) : null}
       <SettingsRow
-        title="Mac permissions"
-        description={`Granted to ${state?.permissions.appDisplayName || "Ryco"} in System Settings → Privacy & Security.`}
+        title={t("beta.permissions.title")}
+        description={t("beta.permissions.description", {
+          app: state?.permissions.appDisplayName || APP_NAME,
+        })}
       >
         <ul className="grid gap-2">
           {PERMISSIONS.map((permission) => {
             const status = state?.permissions[`${permission.kind}Permission`];
+            const label = t(`beta.permission.${permission.kind}.label`);
             return (
               <li
                 key={permission.kind}
                 className="flex items-center justify-between gap-3 rounded-[min(var(--radius-md),0.5rem)] bg-muted/50 px-2.5 py-2 text-xs"
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-foreground">{permission.label}</span>
-                  <span className="block truncate text-muted-foreground">{permission.detail}</span>
+                  <span className="block truncate text-foreground">{label}</span>
+                  <span className="block truncate text-muted-foreground">
+                    {t(`beta.permission.${permission.kind}.detail`)}
+                  </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
                   <PermissionStatusBadge status={status} checked={status !== undefined} />
@@ -259,10 +261,16 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
                       size="xs"
                       variant="outline"
                       disabled={busy}
-                      aria-label={`${permission.optional ? "Turn on" : "Fix"} ${permission.label}`}
+                      aria-label={
+                        permission.optional
+                          ? t("beta.permissions.turnOnLabel", { permission: label })
+                          : t("beta.permissions.fixLabel", { permission: label })
+                      }
                       onClick={() => void run(() => api.setupPermission(permission.kind))}
                     >
-                      {permission.optional ? "Turn on" : "Fix"}
+                      {permission.optional
+                        ? t("beta.permissions.turnOn")
+                        : t("beta.permissions.fix")}
                     </Button>
                   ) : null}
                 </span>
@@ -272,8 +280,7 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
         </ul>
         {setup && !setup.escapeStop ? (
           <p className="mt-2 text-xs text-muted-foreground">
-            Without Input Monitoring, agents stay in the background. Stop them with Stop in chat or
-            in the menu bar.
+            {t("beta.permissions.noInputMonitoring")}
           </p>
         ) : null}
       </SettingsRow>
@@ -281,24 +288,20 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
         <SettingsBlock>
           <SettingsNotice
             tone="warning"
-            title={`macOS may still list an older ${state?.permissions.appDisplayName || "Ryco"}`}
+            title={t("beta.stale.title", { app: state?.permissions.appDisplayName || APP_NAME })}
             action={
               restartApp ? (
                 <Button size="xs" variant="outline" onClick={() => void restartApp()}>
-                  Quit & Reopen
+                  {t("beta.stale.restart")}
                 </Button>
               ) : undefined
             }
           >
-            In System Settings, select {state?.permissions.appDisplayName || "Ryco"} under each
-            missing permission, remove it with −, add it again, then quit and reopen Ryco.
+            {t("beta.stale.body", { app: state?.permissions.appDisplayName || APP_NAME })}
           </SettingsNotice>
         </SettingsBlock>
       ) : null}
-      <SettingsRow
-        title="Always allowed apps"
-        description="Agents use these apps without asking. Other apps ask the first time."
-      >
+      <SettingsRow title={t("beta.apps.title")} description={t("beta.apps.description")}>
         {state?.approvedApps.length ? (
           <ul className="divide-y divide-border/60 rounded-[min(var(--radius-md),0.5rem)] bg-muted/40 text-xs">
             {state.approvedApps.map((app) => (
@@ -308,24 +311,24 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
                   size="xs"
                   variant="ghost"
                   disabled={busy}
-                  aria-label={`Remove ${app.name}`}
+                  aria-label={t("beta.apps.removeLabel", { app: app.name })}
                   onClick={() => void run(() => api.revokeApp(app.key))}
                 >
-                  Remove
+                  {t("beta.apps.remove")}
                 </Button>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-xs text-muted-foreground">None yet.</p>
+          <p className="text-xs text-muted-foreground">{t("beta.apps.empty")}</p>
         )}
       </SettingsRow>
       <SettingsRow
-        title="Show preview automatically"
-        description="Open a view-only preview while an agent works. It is never added to model context."
+        title={t("beta.preview.auto")}
+        description={t("beta.preview.autoDescription")}
         control={
           <Switch
-            aria-label="Show preview automatically"
+            aria-label={t("beta.preview.auto")}
             disabled={!state || busy}
             checked={state?.preferences.autoPreview ?? true}
             onCheckedChange={(value) => change({ autoPreview: !!value })}
@@ -333,39 +336,36 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
         }
       />
       <SettingsRow
-        title="Preview size"
-        description="How much room the live preview takes beside the conversation."
+        title={t("beta.preview.size")}
+        description={t("beta.preview.sizeDescription")}
         control={
           <SettingsSelect<"compact" | "large">
-            ariaLabel="Preview size"
+            ariaLabel={t("beta.preview.size")}
             width="sm"
             value={state?.preferences.previewSize ?? "compact"}
             disabled={!state || busy}
             onValueChange={(value) => change({ previewSize: value })}
             options={[
-              { value: "compact", label: "Compact" },
-              { value: "large", label: "Large" },
+              { value: "compact", label: t("beta.preview.compact") },
+              { value: "large", label: t("beta.preview.large") },
             ]}
           />
         }
       />
-      <SettingsRow
-        title="Agent cursor color"
-        description="The color of the agent's own cursor, so you can tell its actions from yours."
-      >
+      <SettingsRow title={t("beta.cursor.title")} description={t("beta.cursor.description")}>
         <ColorSwatchPicker
-          ariaLabel="Agent cursor color"
+          ariaLabel={t("beta.cursor.title")}
           value={state?.preferences.cursorColor ?? null}
           disabled={!state}
           swatches={CURSOR_SWATCHES}
-          defaultOption={{ label: "Default cursor" }}
+          defaultOption={{ label: t("beta.cursor.default") }}
           onChange={(cursorColor) => change({ cursorColor })}
         />
       </SettingsRow>
       <SettingsRow
-        title="Recent actions"
-        description="Bounded local activity history. Typed values and clipboard contents are omitted."
-        status={history?.truncated ? "Some older activity is no longer retained." : undefined}
+        title={t("beta.history.title")}
+        description={t("beta.history.description")}
+        status={history?.truncated ? t("beta.history.truncated") : undefined}
         control={
           <>
             {history?.nextCursor ? (
@@ -376,10 +376,10 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
                   void api
                     .getHistory({ before: history.nextCursor! })
                     .then(setHistory)
-                    .catch(() => setError("Could not load older actions."))
+                    .catch(() => setError(t("beta.history.olderFailed")))
                 }
               >
-                Older actions
+                {t("beta.history.older")}
               </Button>
             ) : null}
             <Button
@@ -389,10 +389,10 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
                 void api
                   .getHistory()
                   .then(setHistory)
-                  .catch(() => setError("Could not load recent actions."))
+                  .catch(() => setError(t("beta.history.loadFailed")))
               }
             >
-              {history ? "Refresh" : "Load recent actions"}
+              {history ? t("beta.history.refresh") : t("beta.history.load")}
             </Button>
           </>
         }
@@ -406,20 +406,19 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
                     {entry.tool.replaceAll("_", " ")}
                   </span>
                   <span className="shrink-0 text-muted-foreground tabular-nums">
-                    {entry.effect.replaceAll("-", " ")} · {new Date(entry.ts).toLocaleTimeString()}
+                    {entry.effect.replaceAll("-", " ")} ·{" "}
+                    {formatters.date(entry.ts, "timeWithSeconds")}
                   </span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-muted-foreground">No actions recorded.</p>
+            <p className="text-xs text-muted-foreground">{t("beta.history.empty")}</p>
           )
         ) : null}
       </SettingsRow>
       <SettingsBlock className="text-xs leading-relaxed text-muted-foreground">
-        {setup?.escapeStop
-          ? "Escape interrupts the current action. Stop in chat or the menu bar ends the task. Your own input pauses foreground work."
-          : "Stop in chat or the menu bar ends the task."}
+        {setup?.escapeStop ? t("beta.stopHint.escape") : t("beta.stopHint.default")}
       </SettingsBlock>
       {error || state?.error ? (
         <SettingsBlock>
