@@ -1,9 +1,10 @@
 import type { StaticScreenProps } from "@react-navigation/native";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+import { settingsDataMessages } from "@ryco/client-runtime/i18n/messages/settingsData";
 import {
   buildConversationImportView,
   createConversationImportController,
   SESSION_IMPORT_SOURCES,
-  sessionImportConversationCount,
 } from "@ryco/client-runtime/state/sessionImport";
 import type { ServerProvider } from "@ryco/contracts";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
@@ -15,6 +16,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import { AppText as Text } from "../../../components/AppText";
 import { readRpcClient } from "../../../connection/environmentApi";
+import { useTranslation } from "../../../i18n";
 import { cn } from "../../../lib/cn";
 import { useThemeColor } from "../../../lib/useThemeColor";
 import { selectProjectsAcrossEnvironments, useStore } from "../../../state/threadsRuntime";
@@ -42,6 +44,8 @@ const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
  * continues, then import one conversation at a time. Owner only, while connected.
  */
 export function SettingsMachineImportRouteScreen(props: Props) {
+  const t = useTranslation(mobileMachineMessages);
+  const tData = useTranslation(settingsDataMessages);
   const environmentId = EnvironmentId.make(props.route.params.environmentId);
   const machine = useMachineSettings(environmentId);
   const insets = useSafeAreaInsets();
@@ -79,17 +83,17 @@ export function SettingsMachineImportRouteScreen(props: Props) {
         contentContainerStyle={{ paddingTop: 4, paddingBottom: insets.bottom + 96 }}
       >
         <Text className="px-6 pt-3 text-xs leading-4 text-foreground-muted">
-          {`Bring Codex or Claude Code history from ${machine.label} into Ryco. New turns continue in separate native session copies.`}
+          {tData("import.description", { device: machine.label })}
         </Text>
         {machine.readOnlyReason ? (
           <Text className="px-6 pt-2 text-xs text-foreground-muted">{machine.readOnlyReason}</Text>
         ) : null}
-        <SettingsSection footer="Which agent's history to read. Originals stay unchanged.">
+        <SettingsSection footer={tData("import.sourceDescription")}>
           <ImportPickerRow
             first
-            label="Source"
+            label={tData("import.source")}
             value={state.source}
-            placeholder="Choose a source"
+            placeholder={t("import.sourcePlaceholder")}
             disabled={view.busy}
             options={SESSION_IMPORT_SOURCES}
             onPick={(value) =>
@@ -97,28 +101,28 @@ export function SettingsMachineImportRouteScreen(props: Props) {
             }
           />
           <ImportPickerRow
-            label="Store"
+            label={t("import.store")}
             value={view.activeStore ? view.activeStore.key : ""}
-            placeholder="Choose a store"
+            placeholder={tData("import.storePlaceholder")}
             disabled={locked}
             options={state.stores.map((store) => ({
               value: store.key,
               label: store.label,
-              ...(store.instanceIds.length ? {} : { subtitle: "No enabled continuation instance" }),
+              ...(store.instanceIds.length ? {} : { subtitle: t("import.storeUnavailable") }),
             }))}
             onPick={controller.setStore}
           />
         </SettingsSection>
         <SettingsSection
-          title="Search"
+          title={t("import.search")}
           footer={state.notices.length > 0 ? state.notices.join("\n") : undefined}
         >
           <View className="px-4 py-2.5">
             <TextInput
-              accessibilityLabel="Search local conversations"
+              accessibilityLabel={tData("import.searchLabel")}
               value={state.search}
               onChangeText={controller.setSearch}
-              placeholder="Title or project folder"
+              placeholder={t("import.searchPlaceholder")}
               placeholderTextColor={placeholder}
               maxLength={200}
               editable={!view.busy}
@@ -131,14 +135,14 @@ export function SettingsMachineImportRouteScreen(props: Props) {
             />
           </View>
           <SettingsSwitchRow
-            label="Include archived"
+            label={tData("import.includeArchived")}
             value={state.includeArchived}
             disabled={view.busy}
             onValueChange={controller.setIncludeArchived}
           />
           <SettingsRow
             icon="magnifyingglass"
-            label="Find conversations"
+            label={tData("import.find")}
             disabled={!view.canFind}
             onPress={() => void controller.find()}
           />
@@ -147,8 +151,8 @@ export function SettingsMachineImportRouteScreen(props: Props) {
           <SettingsSection
             title={
               view.selectedCount > 0
-                ? `${sessionImportConversationCount(view.importableCount)} selected`
-                : "Conversations"
+                ? tData("import.selected", { count: view.importableCount })
+                : t("import.conversations")
             }
           >
             {view.items.map((row, index) => (
@@ -169,7 +173,7 @@ export function SettingsMachineImportRouteScreen(props: Props) {
             {view.hasNextPage ? (
               <SettingsRow
                 icon="arrow.down.circle"
-                label="Search next page"
+                label={tData("import.searchNext")}
                 disabled={locked}
                 onPress={() => void controller.nextPage()}
               />
@@ -177,35 +181,28 @@ export function SettingsMachineImportRouteScreen(props: Props) {
           </SettingsSection>
         ) : null}
         <SettingsSection
-          title="Add to project"
-          footer={
-            projects.length
-              ? "Imported threads join this project, including ones whose original folder moved."
-              : "Add a project on this machine, then return here to import."
-          }
+          title={tData("import.project")}
+          footer={projects.length ? tData("import.projectDescription") : t("import.noProjects")}
         >
           <ImportPickerRow
             first
-            label="Project"
+            label={t("import.projectLabel")}
             value={view.projectId}
-            placeholder="Choose a project"
+            placeholder={tData("import.projectPlaceholder")}
             disabled={view.busy}
             options={projects.map((project) => ({ value: project.id, label: project.name }))}
             onPick={controller.setProject}
           />
         </SettingsSection>
         <SettingsSection
-          title="Continue with"
-          footer={
-            view.continuationStatus ??
-            "The agent and model that take over new turns in imported threads."
-          }
+          title={tData("import.continue")}
+          footer={view.continuationStatus ?? tData("import.continueDescription")}
         >
           <ImportPickerRow
             first
-            label="Agent"
+            label={t("import.agent")}
             value={provider ? provider.instanceId : ""}
-            placeholder="No provider"
+            placeholder={tData("import.providerPlaceholder")}
             disabled={view.busy}
             options={view.providers.map((entry) => ({
               value: entry.instanceId,
@@ -214,9 +211,9 @@ export function SettingsMachineImportRouteScreen(props: Props) {
             onPick={controller.setInstance}
           />
           <ImportPickerRow
-            label="Model"
+            label={t("import.model")}
             value={view.model ? view.model.slug : ""}
-            placeholder="No model"
+            placeholder={tData("import.modelPlaceholder")}
             disabled={view.busy}
             options={models.map((choice) => ({ value: choice.slug, label: choice.name }))}
             onPick={controller.setModel}
@@ -238,7 +235,7 @@ export function SettingsMachineImportRouteScreen(props: Props) {
           )}
         >
           <Text className="text-[16px] font-ryco-bold text-primary-foreground">
-            {machineImportButtonLabel(view)}
+            {machineImportButtonLabel(view, t)}
           </Text>
         </Pressable>
       </View>

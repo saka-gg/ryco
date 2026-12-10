@@ -65,4 +65,22 @@ export default {
   "work.limits.usagePrices": "Nutzungspreise",
   "work.limits.usagePricesProvider": "Anbieterpreise",
   "work.limits.usagePricesCustom": { one: "{count} eigener", other: "{count} eigene" },
+
+  "import.sourcePlaceholder": "Quelle wählen",
+  "import.store": "Speicher",
+  "import.storeUnavailable": "Keine aktivierte Instanz zum Fortsetzen",
+  "import.search": "Suche",
+  "import.searchPlaceholder": "Titel oder Projektordner",
+  "import.conversations": "Unterhaltungen",
+  "import.noProjects":
+    "Füge auf diesem Rechner ein Projekt hinzu und komm dann zum Importieren hierher zurück.",
+  "import.projectLabel": "Projekt",
+  "import.agent": "Agent",
+  "import.model": "Modell",
+  "import.button.working": "Arbeitet …",
+  "import.button.select": "Unterhaltungen auswählen",
+  "import.button.run": {
+    one: "{count} Unterhaltung importieren",
+    other: "{count} Unterhaltungen importieren",
+  },
 } as const satisfies TranslationCatalog<typeof mobileMachineMessages.source>;

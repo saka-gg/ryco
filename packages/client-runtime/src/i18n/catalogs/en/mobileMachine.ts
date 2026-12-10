@@ -60,4 +60,21 @@ export const mobileMachineMessages = defineMessages("mobileMachine", {
   "work.limits.usagePrices": "Usage prices",
   "work.limits.usagePricesProvider": "Provider prices",
   "work.limits.usagePricesCustom": { one: "{count} custom", other: "{count} custom" },
+
+  "import.sourcePlaceholder": "Choose a source",
+  "import.store": "Store",
+  "import.storeUnavailable": "No enabled continuation instance",
+  "import.search": "Search",
+  "import.searchPlaceholder": "Title or project folder",
+  "import.conversations": "Conversations",
+  "import.noProjects": "Add a project on this machine, then return here to import.",
+  "import.projectLabel": "Project",
+  "import.agent": "Agent",
+  "import.model": "Model",
+  "import.button.working": "Working…",
+  "import.button.select": "Select conversations",
+  "import.button.run": {
+    one: "Import {count} conversation",
+    other: "Import {count} conversations",
+  },
 });

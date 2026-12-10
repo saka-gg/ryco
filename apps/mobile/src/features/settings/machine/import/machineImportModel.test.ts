@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import type { WsRpcClient } from "@ryco/client-runtime/rpc";
 import {
   buildConversationImportView,
@@ -16,6 +18,7 @@ import {
 
 const here = EnvironmentId.make("here");
 const there = EnvironmentId.make("there");
+const t = i18n.translator(i18n.getSnapshot(), mobileMachineMessages);
 
 describe("machine import", () => {
   it("reads the machine's live client for every call and refuses without one", () => {
@@ -50,11 +53,11 @@ describe("machine import", () => {
       projects: [],
       providerOptions: [],
     });
-    expect(machineImportButtonLabel(view)).toBe("Select conversations");
-    expect(machineImportButtonLabel({ ...view, importableCount: 2 })).toBe(
+    expect(machineImportButtonLabel(view, t)).toBe("Select conversations");
+    expect(machineImportButtonLabel({ ...view, importableCount: 2 }, t)).toBe(
       "Import 2 conversations",
     );
-    expect(machineImportButtonLabel({ ...view, busy: true })).toBe("Working…");
+    expect(machineImportButtonLabel({ ...view, busy: true }, t)).toBe("Working…");
     expect(machineImportCanRun({ ...view, canRun: true, importableCount: 0 })).toBe(false);
     expect(machineImportCanRun({ ...view, canRun: true, importableCount: 1 })).toBe(true);
   });

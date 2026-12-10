@@ -4,10 +4,11 @@
  * web's Settings panel uses; this file only adapts the machine to it: who may import, which
  * client the calls go to, the machine's projects and the button's words.
  */
+import type { Translator } from "@ryco/client-runtime/i18n";
+import type { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import type { WsRpcClient } from "@ryco/client-runtime/rpc";
 import {
   SESSION_IMPORT_RECONNECT,
-  sessionImportConversationCount,
   type ConversationImportProject,
   type ConversationImportView,
   type SessionImportClient,
@@ -47,10 +48,13 @@ export function machineImportProjects(
 }
 
 /** The primary button: what a tap does now. */
-export function machineImportButtonLabel(view: ConversationImportView): string {
-  if (view.busy) return "Working…";
-  if (view.importableCount === 0) return "Select conversations";
-  return `Import ${sessionImportConversationCount(view.importableCount)}`;
+export function machineImportButtonLabel(
+  view: ConversationImportView,
+  t: Translator<typeof mobileMachineMessages.source>,
+): string {
+  if (view.busy) return t("import.button.working");
+  if (view.importableCount === 0) return t("import.button.select");
+  return t("import.button.run", { count: view.importableCount });
 }
 
 /** The primary button takes a tap: a run may start and would import something. */
