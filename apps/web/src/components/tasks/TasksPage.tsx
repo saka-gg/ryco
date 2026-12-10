@@ -366,7 +366,13 @@ function TasksPageContent(props: {
   ).allowed;
   const draftKeys = useTaskDraftKeys(environmentId);
 
-  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(props.search.task ?? null);
+  // A link to one task (`?task=`) opens it when it arrives, once per link.
+  const [linkedTaskId, setLinkedTaskId] = useState(props.search.task);
+  if (props.search.task !== linkedTaskId) {
+    setLinkedTaskId(props.search.task);
+    if (props.search.task !== undefined) setExpandedTaskId(props.search.task);
+  }
   const [showDone, setShowDone] = useState(false);
   const now = useLocalDayNow();
 
@@ -594,6 +600,14 @@ function TasksPageContent(props: {
         void currentRouter.navigate({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
+        });
+      },
+      onOpenChatElsewhere: (chatEnvironmentId, threadId) => {
+        const currentRouter = latestRef.current.router;
+        if (!currentRouter) return;
+        void currentRouter.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(scopeThreadRef(chatEnvironmentId, threadId)),
         });
       },
       onDelete: (taskId) => {

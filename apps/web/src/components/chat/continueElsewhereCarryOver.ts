@@ -17,7 +17,7 @@ import type {
   ContinueElsewhereWatch,
 } from "@ryco/client-runtime/state/threads/continueElsewhere";
 import { type EnvironmentId, type ScopedThreadRef, WS_METHODS } from "@ryco/contracts";
-import type { ProjectExportArtifactEstimate } from "@ryco/contracts/project-copy";
+import type { ProjectExportInspection } from "@ryco/contracts/project-copy";
 import { readWorktreePullRequestLinks } from "@ryco/shared/worktreePullRequests";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
@@ -48,21 +48,23 @@ export function continueElsewhereRelayed(
   });
 }
 
-/** What the export would send of the checkout (estimates), or null when the source can't say. */
-export async function continueElsewhereEstimates(input: {
+/**
+ * What the export would send of the checkout (its estimates and changed Git LFS files), or null
+ * when the source can't say.
+ */
+export async function continueElsewhereInspection(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId: Parameters<
     NonNullable<NonNullable<ReturnType<typeof readEnvironmentApi>>["projects"]["exportInspect"]>
   >[0]["projectId"];
   readonly checkoutPath: string | null;
-}): Promise<ReadonlyArray<ProjectExportArtifactEstimate> | null> {
+}): Promise<ProjectExportInspection | null> {
   const inspect = readEnvironmentApi(input.environmentId)?.projects.exportInspect;
   if (!inspect) return null;
-  const inspection = await inspect({
+  return inspect({
     projectId: input.projectId,
     ...(input.checkoutPath ? { checkoutPath: input.checkoutPath as never } : {}),
   }).catch(() => null);
-  return inspection?.estimates ?? null;
 }
 
 /** The bytes of the attachments the thread's loaded messages hold (the pre-confirm estimate). */

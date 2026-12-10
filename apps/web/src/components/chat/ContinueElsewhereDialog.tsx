@@ -30,11 +30,12 @@ import {
 import {
   carryOverContinueElsewhere,
   CONTINUE_ELSEWHERE_COPY,
-  continueElsewhereSizeCheck,
+  continueElsewhereExportCheck,
   type ContinueElsewherePhase,
   type ContinueElsewhereProgress,
   type ContinueElsewhereRetry,
   type ContinueElsewhereTarget,
+  listContinueElsewhereLinkedTasks,
   listContinueElsewhereTargets,
   startContinueElsewhere,
 } from "@ryco/client-runtime/state/threads/continueElsewhere";
@@ -90,7 +91,7 @@ import { providersOf, useCarriedForkCandidates } from "./carriedForkCandidates";
 import {
   carryOverContinueElsewhereLocal,
   continueElsewhereCarryOverPorts,
-  continueElsewhereEstimates,
+  continueElsewhereInspection,
   continueElsewhereLoadedAttachmentBytes,
   continueElsewhereRelayed,
   continueElsewhereSourceLinks,
@@ -218,8 +219,9 @@ function ContinueElsewhereBody(props: {
   const cancelRef = useRef<(() => void) | null>(null);
   const busy = phase !== "idle" && phase !== "failed" && phase !== "cancelled";
 
-  // Before confirming: would the move pass the Hub's cap? The checkout's export estimates and the
-  // loaded attachments, checked again with every attachment once the move reads the thread.
+  // Before confirming: can the checkout move (changed Git LFS files can't), and would the move
+  // pass the Hub's cap? The checkout's export inspection and the loaded attachments, checked
+  // again with every attachment once the move reads the thread.
   const pickedTarget = retryTarget ?? target;
   const attachmentBytes = useStore(
     useMemo(
@@ -232,15 +234,15 @@ function ContinueElsewhereBody(props: {
   useEffect(() => {
     setTooLarge(null);
     if (!project || !pickedTarget?.enabled) return;
-    if (!continueElsewhereRelayed(sourceEnvironmentId, pickedTarget.environmentId)) return;
+    const relayed = continueElsewhereRelayed(sourceEnvironmentId, pickedTarget.environmentId);
     let current = true;
-    void continueElsewhereEstimates({
+    void continueElsewhereInspection({
       environmentId: sourceEnvironmentId,
       projectId: project.id,
       checkoutPath,
-    }).then((estimates) => {
+    }).then((inspection) => {
       if (!current) return;
-      setTooLarge(continueElsewhereSizeCheck({ relayed: true, estimates, attachmentBytes }));
+      setTooLarge(continueElsewhereExportCheck({ relayed, inspection, attachmentBytes }));
     });
     return () => {
       current = false;
@@ -309,6 +311,7 @@ function ContinueElsewhereBody(props: {
       readHostedRpcCapability(WS_METHODS.threadsForkCarriedArrive, picked.environmentId).allowed;
     /** The thread opened on the target before its files went; progress shows on it from then. */
     let openedRef: ScopedThreadRef | null = null;
+    const listSourceTasks = sourceApi.server?.listLocalTasks;
     // Read before the move: the original's archive ends its watches.
     const sourceLinks = continueElsewhereSourceLinks(useStore.getState(), threadRef);
     setPhase("reading");
@@ -335,14 +338,29 @@ function ContinueElsewhereBody(props: {
         }),
       sourceProviders: () => providersOf(readEnvironmentServerConfig(sourceEnvironmentId)),
       checkSize: async ({ attachmentBytes: bytes }) => {
-        if (!continueElsewhereRelayed(sourceEnvironmentId, picked.environmentId)) return null;
-        const estimates = await continueElsewhereEstimates({
+        const inspection = await continueElsewhereInspection({
           environmentId: sourceEnvironmentId,
           projectId: project.id,
           checkoutPath: shell?.worktreePath ?? null,
         });
-        return continueElsewhereSizeCheck({ relayed: true, estimates, attachmentBytes: bytes });
+        return continueElsewhereExportCheck({
+          relayed: continueElsewhereRelayed(sourceEnvironmentId, picked.environmentId),
+          inspection,
+          attachmentBytes: bytes,
+        });
       },
+      // The Tasks the thread belongs to stay here; the target names them on its divider.
+      ...(listSourceTasks !== undefined &&
+      readEnvironmentServerConfig(picked.environmentId)?.environment.capabilities
+        ?.threadForkCarriedTasks === true
+        ? {
+            linkedTasks: () =>
+              listContinueElsewhereLinkedTasks({
+                listTasks: listSourceTasks,
+                threadId: threadRef.threadId,
+              }),
+          }
+        : {}),
       carryOver: async (result, context) => {
         const targetRef = scopeThreadRef(picked.environmentId, result.threadId);
         carryOverContinueElsewhereLocal({ source: threadRef, target: targetRef });

@@ -22,6 +22,7 @@ import { useRouter } from "@tanstack/react-router";
 import { GitForkIcon } from "lucide-react";
 import { memo, useMemo } from "react";
 
+import { usePrimaryEnvironmentId } from "../../environments/primary/context";
 import { selectThreadAvailabilityByRef, useStore, type AppState } from "../../store";
 import { buildThreadRouteParams } from "../../threadRoutes";
 
@@ -54,6 +55,17 @@ export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
       params: buildThreadRouteParams(sourceRef),
       search: link.messageId ? { messageId: link.messageId } : {},
     });
+  };
+  // A moved thread's Tasks stay on its source machine: this app's Tasks page opens one there
+  // when that machine is the one it shows; otherwise the line says where it lives.
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const tasks = marker.origin?.tasks ?? [];
+  const originLabel = marker.origin?.machineLabel ?? "";
+  const tasksHere =
+    marker.origin !== undefined && marker.origin.sourceEnvironmentId === primaryEnvironmentId;
+  const openTask = (taskId: string) => {
+    if (!router) return;
+    void router.navigate({ to: "/tasks", search: { task: taskId } });
   };
   const title = `“${marker.sourceTitle}”`;
   const details = [
@@ -104,6 +116,24 @@ export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
       <div className="mx-auto flex max-w-xl flex-col gap-0.5 px-2 text-center text-[11px] leading-4 text-muted-foreground/60">
         {details.map((line) => (
           <p key={line}>{line}</p>
+        ))}
+        {tasks.map((task) => (
+          <p key={task.taskId} data-fork-origin-task={task.taskId}>
+            {FORK_ORIGIN_COPY.task(task.title, originLabel)}
+            {tasksHere && router ? (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  onClick={() => openTask(task.taskId)}
+                  className="rounded-sm font-medium text-foreground/80 underline decoration-border underline-offset-2 outline-none transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/60"
+                  data-fork-origin-task-link
+                >
+                  {FORK_ORIGIN_COPY.openTask}
+                </button>
+              </>
+            ) : null}
+          </p>
         ))}
       </div>
     </div>

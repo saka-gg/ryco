@@ -137,6 +137,8 @@ export interface TasksViewHandlers {
   /** Opens the draft that starts the task's chat (its unsent one when it has one). */
   readonly onStart: (taskId: string) => void;
   readonly onOpenChat: (taskId: string, threadId: ThreadId) => void;
+  /** Opens a linked chat that moved to another machine there (`taskThreadLinkTarget`). */
+  readonly onOpenChatElsewhere?: (environmentId: EnvironmentId, threadId: ThreadId) => void;
   readonly onDelete: (taskId: string) => void;
   /** Called when a row opens or the pointer enters Start, to warm the start path. */
   readonly onPrepareStart: (taskId: string) => void;

@@ -1,6 +1,13 @@
-import { taskLinkKey, describeTaskLink, taskLinkLabelIn } from "@ryco/client-runtime/state/tasks";
+import {
+  describeTaskLink,
+  TASK_ELSEWHERE_COPY,
+  taskLinkKey,
+  taskLinkLabelIn,
+  taskThreadLinkTarget,
+} from "@ryco/client-runtime/state/tasks";
 import { XIcon } from "lucide-react";
 
+import { useConnectedEnvironmentIds } from "../automations/data/useConnectedEnvironmentIds";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { TaskDuePopover } from "./TaskDuePopover";
@@ -125,31 +132,68 @@ function TaskProjectChip(props: {
  */
 function TaskLinkChips(props: {
   readonly task: TaskView;
-  readonly handlers: Pick<TasksViewHandlers, "onRemoveLink">;
+  readonly handlers: Pick<TasksViewHandlers, "onRemoveLink" | "onOpenChatElsewhere">;
 }) {
   const { task, handlers } = props;
-  return task.links.map((link, index) => (
-    <span
-      key={taskLinkKey(link)}
-      className={TASK_CHIP_CLASS}
-      data-removable=""
-      title={"title" in link ? link.title : undefined}
-    >
-      <TaskLinkIcon kind={link.kind} className="size-3 shrink-0" />
-      <span className={TASK_CHIP_LABEL_CLASS}>
+  const connected = useConnectedEnvironmentIds();
+  return task.links.map((link, index) => {
+    // A chat that moved to another machine opens there, or says where it lives: never a dead link.
+    const target = taskThreadLinkTarget(link, (environmentId) => connected.includes(environmentId));
+    const elsewhere = target?.kind === "elsewhere" ? target : null;
+    const openElsewhere =
+      elsewhere?.connected === true && handlers.onOpenChatElsewhere !== undefined
+        ? () => handlers.onOpenChatElsewhere?.(elsewhere.environmentId, elsewhere.threadId)
+        : null;
+    const label = (
+      <>
         {taskLinkLabelIn(link, task.chats)}
         {"title" in link && link.title ? (
           <span className="text-(--task-faint)"> {link.title}</span>
         ) : null}
-      </span>
-      <button
-        type="button"
-        className={TASK_CHIP_REMOVE_CLASS}
-        aria-label={`Unlink ${describeTaskLink(link)}`}
-        onClick={() => handlers.onRemoveLink(task.id, index)}
+      </>
+    );
+    return (
+      <span
+        key={taskLinkKey(link)}
+        className={TASK_CHIP_CLASS}
+        data-removable=""
+        title={
+          elsewhere !== null
+            ? elsewhere.connected
+              ? TASK_ELSEWHERE_COPY.open(elsewhere.machineLabel)
+              : TASK_ELSEWHERE_COPY.offline(elsewhere.machineLabel)
+            : "title" in link
+              ? link.title
+              : undefined
+        }
       >
-        <XIcon className="size-3" aria-hidden />
-      </button>
-    </span>
-  ));
+        <TaskLinkIcon kind={link.kind} className="size-3 shrink-0" />
+        {openElsewhere !== null ? (
+          <button
+            type="button"
+            className={`${TASK_CHIP_LABEL_CLASS} cursor-pointer underline-offset-2 hover:underline`}
+            onClick={openElsewhere}
+            data-task-link-elsewhere="open"
+          >
+            {label}
+          </button>
+        ) : (
+          <span
+            className={TASK_CHIP_LABEL_CLASS}
+            {...(elsewhere !== null ? { "data-task-link-elsewhere": "offline" } : {})}
+          >
+            {label}
+          </span>
+        )}
+        <button
+          type="button"
+          className={TASK_CHIP_REMOVE_CLASS}
+          aria-label={`Unlink ${describeTaskLink(link)}`}
+          onClick={() => handlers.onRemoveLink(task.id, index)}
+        >
+          <XIcon className="size-3" aria-hidden />
+        </button>
+      </span>
+    );
+  });
 }
