@@ -229,6 +229,8 @@ export function SecretResolutionNotice(props: {
       )}
       {status && !resolvedNow && status.message ? (
         <span className="text-warning">{status.message}</span>
+      ) : failed && !status && resolution.message ? (
+        <span className="text-warning">{resolution.message}</span>
       ) : null}
       {error ? <span className="text-destructive-foreground">{error}</span> : null}
     </span>
