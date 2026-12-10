@@ -35,11 +35,16 @@ describe("BUILT_IN_DRIVERS", () => {
     });
   });
 
-  it("registers Pi, off by default and without Agent Control", () => {
+  it("registers Pi, off by default, with Agent Control through its extension", () => {
     const pi = BUILT_IN_DRIVERS.find((driver) => driver.driverKind === "pi");
 
     expect(pi?.metadata.displayName).toBe("Pi");
-    expect(pi?.metadata.agentControl?.supported).toBe(false);
+    expect(pi?.metadata.agentControl).toMatchObject({
+      supported: true,
+      http: "native",
+      stdio: "unsupported",
+      credentialIsolation: "scoped-header",
+    });
     expect(pi?.defaultConfig()).toEqual({ enabled: false, binaryPath: "pi", customModels: [] });
   });
 
