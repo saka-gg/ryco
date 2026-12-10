@@ -2,7 +2,7 @@ import {
   moveUsageFallbackProvider,
   setUsageFallbackProviderExcluded,
   usageFallbackProviderRows,
-} from "@ryco/client-runtime/state/settings/usageFallback";
+} from "@ryco/client-runtime/state/settings/usageFallbackSettings";
 import type { ServerProvider } from "@ryco/contracts";
 import type { UsageFallbackProviders } from "@ryco/contracts/settings";
 import { Pressable, Switch, View } from "react-native";

@@ -1,4 +1,4 @@
-import { newThreadProviderFallbackLabel } from "@ryco/client-runtime/state/settings/usageFallbackOptions";
+import { newThreadProviderFallbackLabel } from "@ryco/client-runtime/state/settings/usageFallbackSettings";
 import type { ServerSettings } from "@ryco/contracts/settings";
 import { GIT_WRITING_STYLE_OPTIONS } from "@ryco/shared/gitWritingStyle";
 import { projectPreferenceValueLabel } from "@ryco/shared/projectPreferences";

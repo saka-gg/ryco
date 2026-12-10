@@ -2,9 +2,9 @@ import {
   moveUsageFallbackProvider,
   setUsageFallbackProviderExcluded,
   usageFallbackProviderRows,
-} from "@ryco/client-runtime/state/settings/usageFallback";
+} from "@ryco/client-runtime/state/settings/usageFallbackSettings";
 import { DEFAULT_UNIFIED_SETTINGS } from "@ryco/contracts/settings";
-import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 import { useServerConfig } from "../../rpc/serverState";
@@ -72,7 +72,7 @@ export function UsageFallbackProviderOrder() {
                 })
               }
             >
-              <ArrowUpIcon />
+              <ChevronUpIcon />
             </Button>
             <Button
               size="icon-xs"
@@ -85,7 +85,7 @@ export function UsageFallbackProviderOrder() {
                 })
               }
             >
-              <ArrowDownIcon />
+              <ChevronDownIcon />
             </Button>
             <Switch
               checked={!row.excluded}

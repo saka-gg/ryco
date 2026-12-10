@@ -9,7 +9,7 @@ import {
   type NewThreadProviderFallbackMode,
   type ResponseStreamingMode,
 } from "@ryco/contracts/settings";
-import { NEW_THREAD_PROVIDER_FALLBACK_OPTIONS } from "@ryco/client-runtime/state/settings/usageFallbackOptions";
+import { NEW_THREAD_PROVIDER_FALLBACK_OPTIONS } from "@ryco/client-runtime/state/settings/usageFallbackSettings";
 import { ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../../components/AppText";

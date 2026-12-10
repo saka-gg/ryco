@@ -1,8 +1,8 @@
 /**
  * New threads whose default account is out of usage: whether they move to another account or are
  * offered (or switched to) another provider (`resolveNewDraftUsageFallback`), what web and the
- * iOS app say about it, and the provider order its settings edit. One module for both apps,
- * loaded on first use: web imports it only when a provider is out of usage, or in Settings.
+ * iOS app say about it. One module for both apps, loaded on first use: web imports it only when
+ * one of the node's accounts is out of usage. The settings side is `usageFallbackSettings.ts`.
  *
  * @module usageFallback
  */
@@ -14,11 +14,7 @@ import type {
   ServerConfig,
   ServerProvider,
 } from "@ryco/contracts";
-import type {
-  ModelFavorite,
-  NewThreadProviderFallbackMode,
-  UsageFallbackProviders,
-} from "@ryco/contracts/settings";
+import type { ModelFavorite, NewThreadProviderFallbackMode } from "@ryco/contracts/settings";
 import { PROVIDER_DISPLAY_NAMES } from "@ryco/contracts/model";
 import { getModelDisplayName } from "@ryco/shared/model";
 import {
@@ -34,7 +30,7 @@ import {
   getAutoRuntimeModeUnavailableReason,
   getDefaultProviderModel,
 } from "../composer/providerModels.ts";
-import { formatUsageLimitReset } from "../threads/usageLimit.ts";
+import { formatUsageLimitReset } from "../threads/usageLimitReset.ts";
 import type { StickyModelSelectionState } from "./projectPreferences.ts";
 
 /**
@@ -454,57 +450,4 @@ export function describeNewDraftUsageFallback(
     action: { label: `Use ${fromLabel} anyway`, selection: fallback.from },
     shownForInstanceId: fallback.to.instanceId,
   };
-}
-
-export interface UsageFallbackProviderRow {
-  readonly instanceId: ProviderInstanceId;
-  readonly label: string;
-  readonly excluded: boolean;
-}
-
-/**
- * The node's instances in the order a new thread tries them as another provider: the saved order
- * first, then the rest in the node's order. Saved instances the node no longer lists are dropped.
- */
-export function usageFallbackProviderRows(
-  providers: ReadonlyArray<ServerProvider>,
-  value: UsageFallbackProviders,
-): ReadonlyArray<UsageFallbackProviderRow> {
-  const excluded = new Set<string>(value.excluded);
-  const ordered: ServerProvider[] = [];
-  for (const instanceId of value.order) {
-    const provider = providers.find((candidate) => candidate.instanceId === instanceId);
-    if (provider && !ordered.includes(provider)) ordered.push(provider);
-  }
-  for (const provider of providers) if (!ordered.includes(provider)) ordered.push(provider);
-  return ordered.map((provider) => ({
-    instanceId: provider.instanceId,
-    label: providerInstanceDisplayName(provider),
-    excluded: excluded.has(provider.instanceId),
-  }));
-}
-
-/** The settings value after moving one row up (-1) or down (1); the whole order is saved. */
-export function moveUsageFallbackProvider(
-  rows: ReadonlyArray<UsageFallbackProviderRow>,
-  value: UsageFallbackProviders,
-  instanceId: ProviderInstanceId,
-  delta: -1 | 1,
-): UsageFallbackProviders {
-  const order = rows.map((row) => row.instanceId);
-  const index = order.indexOf(instanceId);
-  const target = index + delta;
-  if (index < 0 || target < 0 || target >= order.length) return value;
-  [order[index], order[target]] = [order[target]!, order[index]!];
-  return { order, excluded: value.excluded };
-}
-
-/** The settings value with one instance excluded from (or allowed back into) the fallback. */
-export function setUsageFallbackProviderExcluded(
-  value: UsageFallbackProviders,
-  instanceId: ProviderInstanceId,
-  excluded: boolean,
-): UsageFallbackProviders {
-  const rest = value.excluded.filter((candidate) => candidate !== instanceId);
-  return { order: value.order, excluded: excluded ? [...rest, instanceId] : rest };
 }

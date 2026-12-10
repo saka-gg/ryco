@@ -494,9 +494,9 @@
       "types": "./src/state/settings/opinionatedPlugins.ts",
       "import": "./src/state/settings/opinionatedPlugins.ts"
     },
-    "./state/settings/usageFallbackOptions": {
-      "types": "./src/state/settings/usageFallbackOptions.ts",
-      "import": "./src/state/settings/usageFallbackOptions.ts"
+    "./state/settings/usageFallbackSettings": {
+      "types": "./src/state/settings/usageFallbackSettings.ts",
+      "import": "./src/state/settings/usageFallbackSettings.ts"
     },
     "./state/settings/usageFallback": {
       "types": "./src/state/settings/usageFallback.ts",

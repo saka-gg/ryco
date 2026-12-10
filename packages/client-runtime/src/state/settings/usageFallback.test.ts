@@ -14,9 +14,6 @@ import {
   type NewDraftProviderFallbackSettings,
   type NewDraftRequirements,
   type NewDraftUsageFallback,
-  moveUsageFallbackProvider,
-  setUsageFallbackProviderExcluded,
-  usageFallbackProviderRows,
 } from "./usageFallback.ts";
 
 const provider = (instanceId: string, driver: string, displayName: string): ServerProvider => ({
@@ -97,33 +94,6 @@ describe("describeNewDraftUsageFallback", () => {
     expect(copy.action).toBeNull();
     expect(copy.description).toContain("No other provider with usage left can take this thread.");
     expect(copy.description).toContain("Skipped: Codex (out of usage).");
-  });
-});
-
-describe("fallback provider order", () => {
-  const value = {
-    order: [ProviderInstanceId.make("grok"), ProviderInstanceId.make("gone")],
-    excluded: [],
-  };
-
-  it("lists the saved order first, then the node's order, without unknown instances", () => {
-    expect(usageFallbackProviderRows(providers, value).map((row) => row.instanceId)).toEqual([
-      "grok",
-      "claudeAgent",
-      "codex",
-    ]);
-  });
-
-  it("moves a row and saves the whole order; excluding keeps the order", () => {
-    const rows = usageFallbackProviderRows(providers, value);
-    const moved = moveUsageFallbackProvider(rows, value, ProviderInstanceId.make("codex"), -1);
-    expect(moved.order).toEqual(["grok", "codex", "claudeAgent"]);
-    expect(moveUsageFallbackProvider(rows, value, ProviderInstanceId.make("grok"), -1)).toBe(value);
-    const excluded = setUsageFallbackProviderExcluded(moved, ProviderInstanceId.make("grok"), true);
-    expect(excluded).toEqual({ order: moved.order, excluded: ["grok"] });
-    expect(
-      setUsageFallbackProviderExcluded(excluded, ProviderInstanceId.make("grok"), false).excluded,
-    ).toEqual([]);
   });
 });
 
