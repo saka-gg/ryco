@@ -76,6 +76,7 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/settings/RedactedSensitiveText.tsx",
   "apps/web/src/components/settings/ResourceTelemetryDiagnostics.tsx",
   "apps/web/src/components/settings/ResponseStreamingSettings.tsx",
+  "apps/web/src/components/settings/SecretReferenceStatus.tsx",
   "apps/web/src/components/settings/SessionImportPanel.tsx",
   "apps/web/src/components/settings/SessionImportSettings.tsx",
   "apps/web/src/components/settings/SettingsDeviceCards.tsx",
