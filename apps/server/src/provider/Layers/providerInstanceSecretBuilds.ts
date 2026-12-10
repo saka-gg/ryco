@@ -18,21 +18,23 @@ import {
   type ProviderInstanceConfigMap,
   type ServerProvider,
 } from "@ryco/contracts";
-import { Effect, Option, PubSub, Ref, type Scope, Stream } from "effect";
+import { Effect, Equal, Fiber, Option, PubSub, Ref, type Scope, Stream } from "effect";
 import type * as Semaphore from "effect/Semaphore";
 
 import type { SecretResolverShape } from "../../secrets/SecretResolver.ts";
 import {
-  resolveProviderInstanceEnvironment,
   secretReferenceVariables,
   secretVariableResolutionMessage,
-} from "../../secrets/secretSettingValue.ts";
+} from "../../secrets/environmentSecrets.ts";
+import { resolveProviderInstanceEnvironment } from "../../secrets/secretSettingValue.ts";
 import type { AnyProviderDriver } from "../ProviderDriver.ts";
 import { buildUnavailableProviderSnapshot } from "../unavailableProviderSnapshot.ts";
 import {
   buildEntry,
   type BuildEntryResult,
   type LiveEntry,
+  type ReconcileBuildPlan,
+  type ReconcileBuildResult,
   type RegistryState,
 } from "./ProviderInstanceRegistryLive.ts";
 
@@ -87,8 +89,33 @@ const inConfigOrder = <A>(
   return ordered;
 };
 
+/** Whether no session of the instance is starting or running a turn. */
+const isIdle = (live: LiveEntry): Effect.Effect<boolean> =>
+  live.instance.adapter.listSessions().pipe(
+    Effect.map(
+      (sessions) =>
+        !sessions.some(
+          (session) => session.status === "running" || session.status === "connecting",
+        ),
+    ),
+    Effect.orElseSucceed(() => false),
+  );
+
 export const makeInstanceSecretBuilds = <R>(input: InstanceSecretBuildsInput<R>) => {
   const { state, driversById, parentScope, semaphore, secretResolver } = input;
+  // Changed only under the reconcile semaphore.
+  /** Background reads of instances' references; `token` tells a superseded one apart. */
+  const pending = new Map<
+    ProviderInstanceId,
+    {
+      readonly entry: ProviderInstanceConfig;
+      readonly token: object;
+      readonly fiber: Fiber.Fiber<void>;
+    }
+  >();
+  /** Live instances built with a secret value that has since changed. */
+  const stale = new Set<ProviderInstanceId>();
+  let staleRetryScheduled = false;
 
   /** Publishes the outcome of a background build, keeping settings-author order. */
   const install = (
@@ -167,8 +194,8 @@ export const makeInstanceSecretBuilds = <R>(input: InstanceSecretBuildsInput<R>)
       yield* semaphore.withPermits(1)(
         Effect.gen(function* () {
           // Superseded: a newer reconcile changed or removed the instance.
-          if (state.pending.get(instanceId)?.token !== token) return;
-          state.pending.delete(instanceId);
+          if (pending.get(instanceId)?.token !== token) return;
+          pending.delete(instanceId);
           if (resolved._tag === "Failure") {
             const { variable, cause } = resolved.failure;
             yield* Effect.logWarning("provider instance secret reference did not resolve", {
@@ -217,34 +244,78 @@ export const makeInstanceSecretBuilds = <R>(input: InstanceSecretBuildsInput<R>)
 
   /**
    * Starts reading an instance's references in the background (under the semaphore, from
-   * `reconcile`) and answers the snapshot it is published with meanwhile.
+   * `reconcile`) and answers the result it is published with meanwhile: unavailable, pending.
    */
   const start = (
-    instanceId: ProviderInstanceId,
-    rawInstanceId: string,
-    entry: ProviderInstanceConfig,
-  ): Effect.Effect<ServerProvider, never, R> =>
+    plan: Extract<ReconcileBuildPlan, { readonly rawInstanceId: string }>,
+  ): Effect.Effect<ReconcileBuildResult, never, R> =>
     Effect.gen(function* () {
+      const { instanceId, entry } = plan;
       const token = {};
       const fiber = yield* Effect.forkIn(
-        resolveThenBuild(instanceId, rawInstanceId, entry, token),
+        resolveThenBuild(instanceId, plan.rawInstanceId, entry, token),
         parentScope,
       );
-      state.pending.set(instanceId, { entry, token, fiber });
-      return pendingSecretsSnapshot(instanceId, entry);
+      pending.set(instanceId, { entry, token, fiber });
+      return {
+        kind: "built",
+        instanceId,
+        entry,
+        result: { kind: "unavailable", snapshot: pendingSecretsSnapshot(instanceId, entry) },
+      };
+    });
+
+  /** Whether a read of the instance's references for this very config runs: keep waiting for it. */
+  const reading = (instanceId: ProviderInstanceId, entry: ProviderInstanceConfig) => {
+    const read = pending.get(instanceId);
+    return read !== undefined && Equal.equals(read.entry, entry);
+  };
+
+  /** Whether `reconcile` rebuilds a live instance now: it is stale and idle. */
+  const rebuildsNow = (instanceId: ProviderInstanceId, live: LiveEntry) =>
+    Effect.gen(function* () {
+      if (!stale.has(instanceId) || !(yield* isIdle(live))) return false;
+      yield* Effect.logInfo("provider instance rebuilt with a rotated secret", { instanceId });
+      return true;
+    });
+
+  /**
+   * After `reconcile` planned its builds: closing instances are no longer stale, and a read for
+   * an instance that changed or went away no longer builds it.
+   */
+  const reconciled = (
+    closingIds: ReadonlyArray<ProviderInstanceId>,
+    plans: ReadonlyArray<ReconcileBuildPlan>,
+  ) =>
+    Effect.gen(function* () {
+      for (const id of closingIds) stale.delete(id);
+      const planned = new Map(plans.map((plan) => [plan.instanceId, plan.kind]));
+      for (const id of stale) if (planned.get(id) !== "existing") stale.delete(id);
+      for (const [id, read] of pending) {
+        if (planned.get(id) === "existingUnavailable") continue;
+        pending.delete(id);
+        yield* Fiber.interrupt(read.fiber);
+      }
+    });
+
+  /** Waits until a background read of the instance's references built or failed it. */
+  const awaitResolution = (instanceId: ProviderInstanceId): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const read = pending.get(instanceId);
+      return read === undefined ? Effect.void : Fiber.await(read.fiber).pipe(Effect.asVoid);
     });
 
   /** Rebuilds the idle stale instances; checks again later while one is busy. */
   const rebuildStale: Effect.Effect<void, never, R> = Effect.gen(function* () {
-    if (state.stale.size === 0) return;
+    if (stale.size === 0) return;
     yield* semaphore.withPermits(1)(Effect.suspend(() => input.reconcile(state.lastConfigMap)));
-    if (state.stale.size === 0 || state.staleRetryScheduled) return;
-    state.staleRetryScheduled = true;
+    if (stale.size === 0 || staleRetryScheduled) return;
+    staleRetryScheduled = true;
     yield* Effect.forkIn(
       Effect.sleep(STALE_REBUILD_RETRY_MS).pipe(
         Effect.andThen(
           Effect.suspend(() => {
-            state.staleRetryScheduled = false;
+            staleRetryScheduled = false;
             return rebuildStale;
           }),
         ),
@@ -268,7 +339,7 @@ export const makeInstanceSecretBuilds = <R>(input: InstanceSecretBuildsInput<R>)
             if (fingerprints?.has(reference) !== true || fingerprints.get(reference) === current) {
               continue;
             }
-            state.stale.add(instanceId);
+            stale.add(instanceId);
             yield* Effect.logInfo("provider instance secret changed; rebuilding when idle", {
               instanceId,
               reference,
@@ -279,7 +350,7 @@ export const makeInstanceSecretBuilds = <R>(input: InstanceSecretBuildsInput<R>)
       yield* rebuildStale;
     });
 
-  return { start, rotated };
+  return { start, reading, rebuildsNow, reconciled, awaitResolution, rotated };
 };
 
 export type InstanceSecretBuilds<R> = ReturnType<typeof makeInstanceSecretBuilds<R>>;

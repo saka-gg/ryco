@@ -63,7 +63,7 @@ import {
   type ServerProvider,
 } from "@ryco/contracts";
 import { providerInstanceEnvelopeEnabled } from "@ryco/shared/providerInstanceEnablement";
-import { Effect, Equal, Exit, Fiber, Option, PubSub, Ref, Schema, Scope, Stream } from "effect";
+import { Effect, Equal, Exit, Option, PubSub, Ref, Schema, Scope, Stream } from "effect";
 import * as Semaphore from "effect/Semaphore";
 
 import { SecretResolver, type SecretResolverShape } from "../../secrets/SecretResolver.ts";
@@ -91,13 +91,6 @@ export interface LiveEntry {
   readonly secretFingerprints?: ReadonlyMap<string, string | undefined>;
 }
 
-/** A background read of an instance's secret references (see the module docs). */
-interface PendingSecrets {
-  readonly entry: ProviderInstanceConfig;
-  readonly token: object;
-  readonly fiber: Fiber.Fiber<void>;
-}
-
 export interface UnavailableEntry {
   readonly snapshot: ServerProvider;
   readonly entry: ProviderInstanceConfig;
@@ -116,13 +109,8 @@ export interface RegistryState {
   readonly entries: Ref.Ref<ReadonlyMap<ProviderInstanceId, LiveEntry>>;
   readonly unavailable: Ref.Ref<ReadonlyMap<ProviderInstanceId, UnavailableEntry>>;
   readonly changes: PubSub.PubSub<void>;
-  // The fields below change only under the reconcile semaphore.
-  readonly pending: Map<ProviderInstanceId, PendingSecrets>;
-  /** Live instances built with a secret value that has since changed. */
-  readonly stale: Set<ProviderInstanceId>;
-  /** The config map the last reconcile applied. */
+  /** The config map the last reconcile applied (changes under the reconcile semaphore). */
   lastConfigMap: ProviderInstanceConfigMap;
-  staleRetryScheduled: boolean;
 }
 
 export type BuildEntryResult =
@@ -133,7 +121,7 @@ export type BuildEntryResult =
       readonly retryable?: boolean;
     };
 
-type ReconcileBuildPlan =
+export type ReconcileBuildPlan =
   | { readonly kind: "existing"; readonly instanceId: ProviderInstanceId; readonly live: LiveEntry }
   | {
       readonly kind: "existingUnavailable";
@@ -147,7 +135,7 @@ type ReconcileBuildPlan =
       readonly entry: ProviderInstanceConfig;
     };
 
-type ReconcileBuildResult =
+export type ReconcileBuildResult =
   | { readonly kind: "existing"; readonly instanceId: ProviderInstanceId; readonly live: LiveEntry }
   | {
       readonly kind: "existingUnavailable";
@@ -360,18 +348,6 @@ export const buildEntry = <R>(input: {
     };
   });
 
-/** Whether no session of the instance is starting or running a turn. */
-const isIdle = (live: LiveEntry): Effect.Effect<boolean> =>
-  live.instance.adapter.listSessions().pipe(
-    Effect.map(
-      (sessions) =>
-        !sessions.some(
-          (session) => session.status === "running" || session.status === "connecting",
-        ),
-    ),
-    Effect.orElseSucceed(() => false),
-  );
-
 /**
  * Reconcile-only implementation of the mutator, plus the secret reference work that runs beside
  * it (see the module docs). Exposed to the hydration layer; never called directly by the rest
@@ -436,16 +412,11 @@ const makeReconcile = <R>(input: {
         const nextEntry = configMap[instanceId];
         if (nextEntry !== undefined && !entryEqual(live.entry, nextEntry)) {
           replacedIds.add(instanceId);
-        } else if (state.stale.has(instanceId) && (yield* isIdle(live))) {
-          yield* Effect.logInfo("provider instance rebuilt with a rotated secret", {
-            instanceId,
-          });
+        } else if (secretBuilds !== null && (yield* secretBuilds.rebuildsNow(instanceId, live))) {
           replacedIds.add(instanceId);
         }
       }
       const closingIds = [...removedIds, ...replacedIds];
-      for (const id of closingIds) state.stale.delete(id);
-      for (const id of state.stale) if (!previousEntries.has(id)) state.stale.delete(id);
       // Unpublish them first: `getInstance` / `listInstances` read `entries`
       // without the reconcile semaphore, and replacements may take seconds to
       // build. A lookup in that window must fail with "instance not found"
@@ -488,12 +459,11 @@ const makeReconcile = <R>(input: {
           }
 
           const existingUnavailable = previousUnavailable.get(instanceId);
-          const pending = state.pending.get(instanceId);
           if (
             existingUnavailable !== undefined &&
-            ((pending !== undefined && entryEqual(pending.entry, entry)) ||
-              (existingUnavailable.retryable !== true &&
-                entryEqual(existingUnavailable.entry, entry)))
+            ((existingUnavailable.retryable !== true &&
+              entryEqual(existingUnavailable.entry, entry)) ||
+              secretBuilds?.reading(instanceId, entry) === true)
           ) {
             // Unchanged: still unavailable, or its references are still being read.
             return {
@@ -512,19 +482,7 @@ const makeReconcile = <R>(input: {
         },
       );
 
-      // A read for an instance that changed or went away no longer builds it.
-      const keptPending = new Set(
-        buildPlans.flatMap((plan) =>
-          plan.kind === "existingUnavailable" && state.pending.has(plan.instanceId)
-            ? [plan.instanceId]
-            : [],
-        ),
-      );
-      for (const [id, pending] of state.pending) {
-        if (keptPending.has(id)) continue;
-        state.pending.delete(id);
-        yield* Fiber.interrupt(pending.fiber);
-      }
+      if (secretBuilds !== null) yield* secretBuilds.reconciled(closingIds, buildPlans);
 
       const buildResults: ReadonlyArray<ReconcileBuildResult> = yield* Effect.forEach(
         buildPlans,
@@ -546,17 +504,7 @@ const makeReconcile = <R>(input: {
           }
 
           if (plan.kind === "resolveSecrets") {
-            return loadSecretBuilds.pipe(
-              Effect.flatMap((builds) =>
-                builds.start(plan.instanceId, plan.rawInstanceId, plan.entry),
-              ),
-              Effect.map((snapshot) => ({
-                kind: "built" as const,
-                instanceId: plan.instanceId,
-                entry: plan.entry,
-                result: { kind: "unavailable" as const, snapshot },
-              })),
-            );
+            return Effect.flatMap(loadSecretBuilds, (builds) => builds.start(plan));
           }
 
           return buildEntry({
@@ -651,18 +599,15 @@ const makeReconcile = <R>(input: {
       });
     });
 
-  /** Waits until a background read of the instance's references has built or failed it. */
-  const awaitSecrets = (instanceId: ProviderInstanceId): Effect.Effect<void> =>
-    Effect.suspend(() => {
-      const pending = state.pending.get(instanceId);
-      return pending === undefined ? Effect.void : Fiber.await(pending.fiber).pipe(Effect.asVoid);
-    });
+  /** Only instances with references read them, and they loaded the builds. */
+  const secrets = {
+    rotated: (reference: string): Effect.Effect<void, never, R> =>
+      Effect.suspend(() => secretBuilds?.rotated(reference) ?? Effect.void),
+    awaitResolution: (instanceId: ProviderInstanceId): Effect.Effect<void> =>
+      Effect.suspend(() => secretBuilds?.awaitResolution(instanceId) ?? Effect.void),
+  };
 
-  /** Only instances built with references can be stale, and they loaded the builds. */
-  const secretsRotated = (reference: string): Effect.Effect<void, never, R> =>
-    Effect.suspend(() => (secretBuilds === null ? Effect.void : secretBuilds.rotated(reference)));
-
-  return { reconcile, secretsRotated, awaitSecrets };
+  return { reconcile, secrets };
 };
 
 /**
@@ -733,10 +678,7 @@ export const makeProviderInstanceRegistry = <R>(input: {
       entries,
       unavailable,
       changes,
-      pending: new Map(),
-      stale: new Set(),
       lastConfigMap: input.configMap,
-      staleRetryScheduled: false,
     };
     const reconcileSemaphore = yield* Semaphore.make(1);
     const core = makeReconcile({
@@ -789,8 +731,8 @@ export const makeProviderInstanceRegistry = <R>(input: {
     const mutator: ProviderInstanceRegistryMutatorShape = { reconcile };
     const secrets = {
       rotated: (reference: string) =>
-        core.secretsRotated(reference).pipe(Effect.provideContext(driverContext)),
-      awaitResolution: core.awaitSecrets,
+        core.secrets.rotated(reference).pipe(Effect.provideContext(driverContext)),
+      awaitResolution: core.secrets.awaitResolution,
     };
 
     return { registry, mutator, secrets };

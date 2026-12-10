@@ -7,7 +7,6 @@ import type {
 } from "@ryco/contracts";
 import { Effect, Option } from "effect";
 
-import { secretVariableResolutionMessage } from "../secrets/secretSettingValue.ts";
 import type * as SourceControlProvider from "./SourceControlProvider.ts";
 import type * as VcsProcess from "../vcs/VcsProcess.ts";
 
@@ -46,24 +45,6 @@ export type SourceControlApiDiscoverySpec = SourceControlDiscoverySpecBase & {
   /** The node environment's secret references this provider waits for or could not read. */
   readonly secretReferences?: Effect.Effect<ReadonlyArray<SecretVariableResolution>>;
 };
-
-/**
- * The auth a forge reports while a node-environment secret reference it needs is being read
- * (`unknown`) or did not resolve (`unauthenticated`); `null` when none is.
- */
-export function secretReferenceAuth(
-  resolutions: ReadonlyArray<SecretVariableResolution | null>,
-  host: string,
-): SourceControlProviderAuth | null {
-  const waiting = resolutions.filter((resolution) => resolution !== null);
-  const shown = waiting.find((resolution) => resolution.state === "failed") ?? waiting[0];
-  if (shown === undefined) return null;
-  return providerAuth({
-    status: shown.state === "failed" ? "unauthenticated" : "unknown",
-    host,
-    detail: secretVariableResolutionMessage(shown),
-  });
-}
 
 export type SourceControlProviderDiscoverySpec =
   | SourceControlCliDiscoverySpec

@@ -7,7 +7,7 @@
  *
  * @module secrets/secretSettingValue
  */
-import type { ProviderInstanceEnvironment, SecretVariableResolution } from "@ryco/contracts";
+import type { ProviderInstanceEnvironment } from "@ryco/contracts";
 import {
   isSecretReference,
   parseSecretReference,
@@ -18,7 +18,8 @@ import { Data, Effect, Option, Redacted } from "effect";
 import { SecretResolutionError } from "./SecretProvider.ts";
 import type { SecretResolverShape } from "./SecretResolver.ts";
 
-const noResolver = (reference: string) =>
+/** The error for a reference read where no resolver is available. */
+export const noResolver = (reference: string) =>
   new SecretResolutionError({
     provider: parseSecretReference(reference)?.provider ?? null,
     reference,
@@ -40,37 +41,11 @@ export const resolveSecretSettingValue = (
   return resolver.value.resolve(trimmed).pipe(Effect.map(Redacted.value));
 };
 
-/** The variables whose value is a secret reference. */
-export function secretReferenceVariables(
-  environment: ProviderInstanceEnvironment | undefined,
-): ReadonlyArray<{ readonly name: string; readonly reference: string }> {
-  return (environment ?? []).flatMap((variable) => {
-    return isSecretReference(variable.value)
-      ? [{ name: variable.name, reference: variable.value }]
-      : [];
-  });
-}
-
 /** Whether any variable's value is a secret reference. */
 export function environmentHasSecretReferences(
   environment: ProviderInstanceEnvironment | undefined,
 ): boolean {
   return (environment ?? []).some((variable) => isSecretReference(variable.value));
-}
-
-const providerOf = (reference: string): string => {
-  const provider = parseSecretReference(reference)?.provider;
-  return provider === undefined ? "its secret provider" : secretProviderLabel(provider);
-};
-
-/**
- * What a variable's reference resolution reads as for the user: "Reading X from 1Password…" or
- * "Could not read X from 1Password: why". Names the variable and the provider, never a value.
- */
-export function secretVariableResolutionMessage(resolution: SecretVariableResolution): string {
-  return resolution.state === "pending"
-    ? `Reading ${resolution.variable} from ${providerOf(resolution.reference)}. Answer the unlock prompt on the node if one is open.`
-    : `Could not read ${resolution.variable} from ${providerOf(resolution.reference)}: ${resolution.message ?? "it did not resolve."}`;
 }
 
 export class ProviderEnvironmentSecretError extends Data.TaggedError(
@@ -80,66 +55,14 @@ export class ProviderEnvironmentSecretError extends Data.TaggedError(
   readonly cause: SecretResolutionError;
 }> {
   override get message(): string {
-    return secretVariableResolutionMessage({
-      variable: this.variable,
-      reference: this.cause.reference,
-      state: "failed",
-      message: this.cause.message,
-    });
+    // Reads as `secretVariableResolutionMessage` (environmentSecrets.ts) of a failed read.
+    const provider =
+      this.cause.provider === null
+        ? "its secret provider"
+        : secretProviderLabel(this.cause.provider);
+    return `Could not read ${this.variable} from ${provider}: ${this.cause.message}`;
   }
 }
-
-/**
- * A node-environment variable (RYCO_FORGEJO_TOKEN, say) whose value may be a secret reference:
- * the value itself, or the secret it names. A failure names the variable.
- */
-export const resolveEnvironmentSecret = (
-  resolver: Option.Option<SecretResolverShape>,
-  variable: string,
-  value: string,
-): Effect.Effect<string, ProviderEnvironmentSecretError> =>
-  resolveSecretSettingValue(resolver, value).pipe(
-    Effect.mapError((cause) => new ProviderEnvironmentSecretError({ variable, cause })),
-  );
-
-/**
- * Where such a variable stands, for a status read that must not wait for an unlock prompt:
- * `null` when it is a literal or its secret is held now; `pending` while a read runs (one starts
- * when nothing was read yet); `failed` after the last read failed. A failed reference is not
- * read again from here, so showing a status never prompts twice: a request that needs the value
- * does, and so does Check in Settings.
- */
-export const environmentSecretResolution = (
-  resolver: Option.Option<SecretResolverShape>,
-  variable: string,
-  value: string | undefined,
-): Effect.Effect<SecretVariableResolution | null> =>
-  Effect.gen(function* () {
-    const reference = value?.trim() ?? "";
-    if (!isSecretReference(reference)) return null;
-    if (Option.isNone(resolver)) {
-      const error = noResolver(reference);
-      return { variable, reference, state: "failed", failure: error.state, message: error.message };
-    }
-    const read = yield* resolver.value.peek(reference);
-    switch (read.state) {
-      case "cached":
-        return null;
-      case "failed":
-        return {
-          variable,
-          reference,
-          state: "failed",
-          failure: read.error.state,
-          message: read.error.message,
-        };
-      case "unread":
-        yield* resolver.value.warm(reference);
-        return { variable, reference, state: "pending" };
-      case "pending":
-        return { variable, reference, state: "pending" };
-    }
-  });
 
 /**
  * The environment with every reference replaced by the secret it names, read in order (a locked

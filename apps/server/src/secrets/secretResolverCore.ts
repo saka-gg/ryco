@@ -26,13 +26,10 @@ import { parseSecretReference, secretProviderLabel } from "@ryco/shared/secretRe
 import { Deferred, Effect, PubSub, Redacted, Schedule, type Scope, Stream } from "effect";
 
 import { SecretResolutionError, type SecretProvider } from "./SecretProvider.ts";
-import {
-  SECRET_CACHE_TTL_MS,
-  type SecretReadState,
-  type SecretResolverShape,
-} from "./SecretResolver.ts";
+import type { SecretReadState, SecretResolverShape } from "./SecretResolver.ts";
 
-export { SECRET_CACHE_TTL_MS };
+/** How long a value read is held (see `SecretResolver.ts`). */
+export const SECRET_CACHE_TTL_MS = 2 * 60_000;
 
 const SECRET_CACHE_MAX_ENTRIES = 256;
 /** How often references whose provider never prompts are read again to notice a rotation. */

@@ -22,11 +22,11 @@ import { manualBitbucketTokenSecretName } from "../atlassian/AtlassianConnection
 import { ServerSecretStore } from "../auth/Services/ServerSecretStore.ts";
 import { SecretResolver } from "../secrets/SecretResolver.ts";
 import {
-  environmentSecretResolution,
+  environmentSecretResolutions,
   resolveEnvironmentSecret,
-  resolveSecretSettingValue,
-} from "../secrets/secretSettingValue.ts";
-import { secretReferenceAuth } from "./SourceControlProviderDiscovery.ts";
+  secretReferenceAuth,
+} from "../secrets/environmentSecrets.ts";
+import { resolveSecretSettingValue } from "../secrets/secretSettingValue.ts";
 import { AtlassianConnectionRepository } from "../persistence/Services/AtlassianConnections.ts";
 import type { AtlassianConnectionRecord } from "../persistence/Services/AtlassianConnections.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -771,9 +771,7 @@ export const make = Effect.fn("makeBitbucketApi")(function* () {
               : []),
             ["RYCO_BITBUCKET_API_TOKEN", envCredential.token],
           ];
-  const envSecretReferences = Effect.forEach(envSecretVariables, ([variable, value]) =>
-    environmentSecretResolution(secretResolver, variable, value),
-  );
+  const envSecretReferences = environmentSecretResolutions(secretResolver, envSecretVariables);
   const resolveEnvCredential = (operation: string) =>
     Effect.gen(function* () {
       if (envCredential === null) return null;
@@ -1186,13 +1184,7 @@ export const make = Effect.fn("makeBitbucketApi")(function* () {
     ),
     secretReferenceStatus: resolveStoredCredential("secretReferenceStatus").pipe(
       Effect.orElseSucceed(() => null),
-      Effect.flatMap((stored) =>
-        stored === null
-          ? envSecretReferences.pipe(
-              Effect.map((all) => all.filter((resolution) => resolution !== null)),
-            )
-          : Effect.succeed([]),
-      ),
+      Effect.flatMap((stored) => (stored === null ? envSecretReferences : Effect.succeed([]))),
     ),
     listPullRequests: (input) =>
       Effect.all({
