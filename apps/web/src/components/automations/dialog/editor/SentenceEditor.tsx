@@ -160,10 +160,11 @@ function envItems(withoutProject: boolean, heartbeat: boolean, t: AutomationsTra
     : heartbeat
       ? HEARTBEAT_ENV_ITEMS
       : ENV_ITEMS;
-  return items.map(({ labelKey, hintKey, ...item }) => ({
-    ...item,
-    label: t(labelKey),
-    hint: t(hintKey),
+  return items.map((item) => ({
+    value: item.value,
+    icon: item.icon,
+    label: t(item.labelKey),
+    hint: t(item.hintKey),
   }));
 }
 
