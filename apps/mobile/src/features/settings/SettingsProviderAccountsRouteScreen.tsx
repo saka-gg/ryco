@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { ScrollView } from "react-native";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 
 import { AppText as Text } from "../../components/AppText";
+import { useTranslation } from "../../i18n";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { SettingsRow } from "./components/SettingsRow";
@@ -14,6 +16,7 @@ import { buildProviderAccounts } from "./providerAccountsModel";
  * sign-in opens a sheet that runs the provider's own login on its machine.
  */
 export function SettingsProviderAccountsRouteScreen() {
+  const t = useTranslation(mobileSettingsMessages);
   const environments = useHomeEnvironments();
   const configs = useEnvironmentServerConfigs();
   const view = buildProviderAccounts({ environments, configs });
@@ -32,15 +35,14 @@ export function SettingsProviderAccountsRouteScreen() {
         contentContainerStyle={{ paddingTop: 4, paddingBottom: 40 }}
       >
         <Text className="px-5 pt-4 font-sans text-sm leading-relaxed text-foreground-muted">
-          A sign-in runs on the machine the provider runs on and finishes there, even when you leave
-          this screen.
+          {t("accounts.intro")}
         </Text>
         {view.nodes.map((node) => (
           <SettingsSection key={node.environmentId} title={node.label}>
             {node.rows === null ? (
-              <SettingsRow first label="Loading providers…" />
+              <SettingsRow first label={t("accounts.loading")} />
             ) : node.rows.length === 0 ? (
-              <SettingsRow first label="No providers" />
+              <SettingsRow first label={t("accounts.none")} />
             ) : (
               node.rows.map((row, index) => (
                 <SettingsRow
@@ -69,14 +71,14 @@ export function SettingsProviderAccountsRouteScreen() {
           <SettingsSection>
             <SettingsRow
               first
-              label="No machine connected"
-              detail="Connect a machine to see its provider accounts."
+              label={t("accounts.noMachine")}
+              detail={t("accounts.noMachineDetail")}
             />
           </SettingsSection>
         ) : null}
         {view.offline.length > 0 ? (
           <Text className="px-5 pt-4 font-sans text-xs leading-4 text-foreground-muted">
-            {`Not connected: ${view.offline.join(", ")}.`}
+            {t("accounts.offline", { machines: view.offline.join(", ") })}
           </Text>
         ) : null}
       </ScrollView>
@@ -88,7 +90,7 @@ export function SettingsProviderAccountsRouteScreen() {
           access={
             targetNode?.access ?? {
               allowed: false,
-              reason: `Available when ${target.nodeLabel} is connected`,
+              reason: t("accounts.availableWhenConnected", { machine: target.nodeLabel }),
             }
           }
           onClose={() => setTarget(null)}

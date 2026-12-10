@@ -2,8 +2,11 @@ import Constants from "expo-constants";
 import * as Updates from "expo-updates";
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView } from "react-native";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
+import type { LocaleFormatters } from "@ryco/client-runtime/i18n/format";
 
 import { AppText as Text } from "../../components/AppText";
+import { useLocaleFormatters, useTranslation, type Translator } from "../../i18n";
 import {
   appCrashRecords,
   type CrashRecord,
@@ -35,13 +38,21 @@ async function readCrashes(): Promise<ReadonlyArray<CrashRecord>> {
   return mergeCrashRecords(app, startup);
 }
 
-function crashLabel(record: CrashRecord): string {
-  const when = new Date(record.timestamp).toLocaleString();
-  return `${when} · ${record.source === "startup" ? "at startup" : "while running"}`;
+function crashLabel(
+  record: CrashRecord,
+  t: Translator<typeof mobileSettingsMessages.source>,
+  format: LocaleFormatters,
+): string {
+  const when = format.date(record.timestamp, "dateTime");
+  return record.source === "startup"
+    ? t("diagnostics.crashAtStartup", { when })
+    : t("diagnostics.crashWhileRunning", { when });
 }
 
 /** Settings > About > Diagnostics: recent crashes, kept on this device, copied only on request. */
 export function SettingsDiagnosticsRouteScreen() {
+  const t = useTranslation(mobileSettingsMessages);
+  const format = useLocaleFormatters();
   const [records, setRecords] = useState<ReadonlyArray<CrashRecord> | null>(null);
   const reload = useCallback(() => {
     void readCrashes().then(setRecords);
@@ -76,41 +87,41 @@ export function SettingsDiagnosticsRouteScreen() {
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 40 }}
     >
       {Updates.isEmergencyLaunch ? (
-        <SettingsSection title="This launch">
+        <SettingsSection title={t("diagnostics.thisLaunch")}>
           <SettingsRow
             first
-            label="Fell back to the bundled version"
-            detail={Updates.emergencyLaunchReason ?? "The downloaded update did not start."}
+            label={t("diagnostics.emergencyLaunch")}
+            detail={Updates.emergencyLaunchReason ?? t("diagnostics.emergencyLaunchDetail")}
           />
         </SettingsSection>
       ) : null}
 
-      <SettingsSection title="Recent crashes">
+      <SettingsSection title={t("diagnostics.recentCrashes")}>
         {records === null ? (
-          <SettingsRow first label="Reading…" />
+          <SettingsRow first label={t("diagnostics.reading")} />
         ) : records.length === 0 ? (
-          <SettingsRow first label="No crashes recorded" />
+          <SettingsRow first label={t("diagnostics.noCrashes")} />
         ) : (
           records.map((record, index) => (
             <SettingsRow
               key={`${record.timestamp}-${index}`}
               first={index === 0}
               label={record.description}
-              detail={crashLabel(record)}
+              detail={crashLabel(record, t, format)}
             />
           ))
         )}
       </SettingsSection>
 
-      <SettingsSection title="Report">
+      <SettingsSection title={t("diagnostics.report")}>
         <SettingsRow
           first
-          label="Copy crash report"
-          detail="Version, update and the crashes above, with file paths reduced to names and web address queries removed."
+          label={t("diagnostics.copyReport")}
+          detail={t("diagnostics.copyReportDetail")}
           onPress={() => copyTextWithHaptic(report(), { target: "crash report" })}
         />
         <SettingsRow
-          label="Clear"
+          label={t("diagnostics.clear")}
           destructive
           disabled={records === null || records.length === 0}
           onPress={clear}
@@ -118,8 +129,7 @@ export function SettingsDiagnosticsRouteScreen() {
       </SettingsSection>
 
       <Text className="mx-5 mt-2 font-sans text-xs leading-4 text-foreground-muted">
-        Crashes stay on this device until you copy them. The app keeps its own for up to seven days,
-        outside device backups; startup crashes caught by the update system are kept about a day.
+        {t("diagnostics.footer")}
       </Text>
     </ScrollView>
   );
