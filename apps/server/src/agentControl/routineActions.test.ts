@@ -90,6 +90,19 @@ describe("routine device control", () => {
         deleteBranch: false,
         stackLayersBelow: [11],
       },
+      {
+        kind: "mergeChain",
+        method: "squash",
+        deleteBranch: false,
+        pullRequests: [11, 12].map((number) => ({
+          number,
+          url: null,
+          title: null,
+          headRefName: `part-${number}`,
+          baseRefName: number === 11 ? "main" : "part-11",
+          expectedHeadSha: "a".repeat(40),
+        })),
+      },
     ];
     for (const action of actions) {
       for (const mode of [

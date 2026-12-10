@@ -1,7 +1,12 @@
+import {
+  newThreadUsageFallbackNotice,
+  usageLimitNoticePresentation,
+} from "@ryco/client-runtime/state/threads";
 import type { ModelSelection, ProviderInstanceId } from "@ryco/contracts";
 import { GaugeIcon } from "lucide-react";
 
 import type { DraftId } from "../../composerDraftStore";
+import { useSettings } from "../../hooks/useSettings";
 import { useNewThreadUsageFallbackStore } from "../../newThreadUsageFallbackStore";
 import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -21,8 +26,19 @@ export function useNewThreadUsageFallbackBannerItem(input: {
     draftId === null ? undefined : store.byDraftId[draftId],
   );
   const setNotice = useNewThreadUsageFallbackStore((store) => store.set);
+  const warningsEnabled = useSettings((settings) => settings.usageLimitWarnings);
   if (draftId === null || !notice || activeInstanceId !== notice.copy.shownForInstanceId)
     return null;
+  // With warnings off only an offer to use another provider still shows: an action the owner
+  // chose with "Offer another provider", not a warning (`usageLimitNoticePresentation`).
+  if (
+    usageLimitNoticePresentation(
+      newThreadUsageFallbackNotice(notice.fallback.action),
+      warningsEnabled,
+    ) === "hidden"
+  ) {
+    return null;
+  }
   const { copy } = notice;
   const action = copy.action;
   return {

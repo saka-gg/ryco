@@ -16,6 +16,7 @@ import {
   selectSidebarWorktreesForProjectRefs,
   useStore,
 } from "../../store";
+import { useThreadsVisibleWhileSharing } from "../../sharingMode";
 import { useUiStateStore } from "../../uiStateStore";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
@@ -122,12 +123,14 @@ export const SidebarProjectItem = memo(function SidebarProjectItem(props: Sideba
     event.stopPropagation();
     openExternalLink(prUrl, "Unable to open pull request link");
   }, []);
-  const sidebarThreads = useStore(
-    useShallow(
-      useMemo(
-        () => (state: import("../../store").AppState) =>
-          selectSidebarThreadsForProjectRefs(state, project.memberProjectRefs),
-        [project.memberProjectRefs],
+  const sidebarThreads = useThreadsVisibleWhileSharing(
+    useStore(
+      useShallow(
+        useMemo(
+          () => (state: import("../../store").AppState) =>
+            selectSidebarThreadsForProjectRefs(state, project.memberProjectRefs),
+          [project.memberProjectRefs],
+        ),
       ),
     ),
   );

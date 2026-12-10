@@ -289,6 +289,13 @@ These defaults live in the app, not on the node, so older apps have no keys for 
 
 This default lives in the app, not on the node, so older apps have no key for it.
 
+#### Sharing mode
+
+- `sharingMode.toggle`: turn [sharing mode](docs/sharing-mode.md) on or off. While it is on,
+  threads with a tag you hide while sharing leave the sidebar, the Inbox, the command palette,
+  search and chat tabs, and their titles leave notifications. It defaults to `mod+alt+shift+h`,
+  also from the terminal. This default lives in the app, not on the node.
+
 #### Scripts
 
 - `projectScript.{environment}/{project}/{id}.run`: a locally assigned script shortcut. The app constructs these scoped IDs; legacy `script.{id}.run` rules are supported only through explicit import.

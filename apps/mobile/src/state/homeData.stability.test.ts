@@ -20,6 +20,10 @@ const runtimeMock = vi.hoisted(() => {
 });
 vi.mock("./threadsRuntime", () => runtimeMock);
 vi.mock("./preferencesStore", () => ({ usePreferences: () => ({}) }));
+// Sharing mode filters the rows after the selector; nothing is hidden here.
+vi.mock("./sharingMode", () => ({
+  useThreadsVisibleWhileSharing: <T>(threads: ReadonlyArray<T>) => threads,
+}));
 
 import { useHomeThreadGroups } from "./homeData";
 

@@ -66,6 +66,7 @@ import {
   selectSidebarWorktreesAcrossEnvironments,
   useStore,
 } from "../store";
+import { useThreadsVisibleWhileSharing } from "../sharingMode";
 import { selectThreadTerminalState, useTerminalStateStore } from "../terminalStateStore";
 import {
   parseProjectTreeItemId,
@@ -434,7 +435,10 @@ function buildThreadJumpLabelMap(input: {
 export default function Sidebar() {
   usePerfMark("Sidebar");
   const projects = useStore(useShallow(selectProjectsAcrossEnvironments));
-  const sidebarThreads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
+  // Sharing mode leaves threads with a private tag out of every list (docs/sharing-mode.md).
+  const sidebarThreads = useThreadsVisibleWhileSharing(
+    useStore(useShallow(selectSidebarThreadsAcrossEnvironments)),
+  );
   // Archived threads may be stubs; everything listed as active reads full rows.
   const unarchivedSidebarThreads = useMemo(
     () => sidebarThreads.filter(isUnarchivedThreadEntry),

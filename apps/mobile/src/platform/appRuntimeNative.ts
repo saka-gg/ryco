@@ -13,10 +13,29 @@ export interface RycoAppRuntimeNativeModule {
   readonly getAppIconName?: () => Promise<string | null>;
   /** Switches the home screen icon; iOS tells the user itself. Absent in older builds. */
   readonly setAppIconName?: (name: string | null) => Promise<void>;
+  /** Whether iOS reports the screen as recorded, mirrored or shared; absent in older builds. */
+  readonly isScreenCaptured?: () => Promise<boolean>;
   readonly addListener: (
     event: "onBackgroundStayExpiring",
     listener: (event: { readonly stayId: number }) => void,
   ) => { readonly remove: () => void };
+}
+
+/** The same module's screen-capture reading and event (sharing mode, docs/sharing-mode.md). */
+export interface RycoScreenCaptureNative {
+  readonly isScreenCaptured: () => Promise<boolean>;
+  readonly addListener: (
+    event: "onScreenCaptureChanged",
+    listener: (event: { readonly captured: boolean }) => void,
+  ) => { readonly remove: () => void };
+}
+
+/** The screen-capture side of the module; null on Android and in builds without it. */
+export function rycoScreenCaptureNative(): RycoScreenCaptureNative | null {
+  const native = rycoAppRuntimeNative();
+  if (!native || typeof native.isScreenCaptured !== "function") return null;
+  // One Expo module object: `addListener` takes every event the module declares.
+  return native as unknown as RycoScreenCaptureNative;
 }
 
 let resolved: RycoAppRuntimeNativeModule | null | undefined;

@@ -110,8 +110,9 @@ called. This matters for clients such as Codex that cache the initial MCP catalo
 - `ryco_read_pull_request`, `ryco_read_ci_logs`, `ryco_propose_pull_request_respond`,
   `ryco_propose_pull_request_update`, `ryco_propose_ci_rerun`, `ryco_propose_pull_request_merge`:
   read the chat's pull requests and failing CI logs through the node's forge sign-in, and ask the
-  user to post a reply, change a pull request, re-run failed checks or merge it (a whole stack in
-  one merge) (see [Pull requests and CI](#pull-requests-and-ci)).
+  user to post a reply, change a pull request, re-run failed checks or merge it (a whole native
+  stack in one merge, or a chain of ordinary pull requests one by one) (see
+  [Pull requests and CI](#pull-requests-and-ci)).
 - `ryco_watch_command`, `ryco_unwatch_command`, `ryco_list_command_watches`: have Ryco run a shell
   command for the caller's own chat on an interval and wake it only when the output changes (see
   [Command watches](#command-watches)).
@@ -298,6 +299,32 @@ provider supports, and says so when it does not.
 - **Stacks.** On GitHub, merging a layer of a native stack lands every open layer below it in the
   same merge. The merge tool refuses that unless it gets `stack: true`, and the card lists the
   layers it lands; to land a whole stack in one call, name its top layer with `stack: true`.
+- **Chains.** A chain is ordinary pull requests that each target the previous one's head branch
+  (not a native stack). Merging them one at a time with `expectedHeadSha` does not work well: each
+  merge needs its own approval, and nothing retargets the next pull request, so it would merge into
+  the previous head branch instead of the base. Pass `chain` instead: every pull request bottom
+  first, each `{ number or url, expectedHeadSha }` (2 to 10), with no top-level `number`, `url`,
+  `expectedHeadSha` or `stack`; `method` and `deleteBranch` apply to every merge. Proposing checks
+  that they are all open, not drafts, in one repository, outside native stacks, at the heads named,
+  and each based on the head branch of the one before. The card lists every pull request with its
+  number, title, branches and exact head. The request is never routine, like every merge.
+  Approved, the node first checks that every pull request is still at its head and base, and
+  merges nothing otherwise. Then, bottom first, for each one it waits until the host has worked
+  out whether it can merge (up to a minute), checks it, retargets the next pull request onto the
+  bottom one's base, and merges it at its pinned head. Retargeting before the merge means deleting
+  or squashing the merged branch never closes or strands the next one, on any host. The run stops
+  at the first pull request whose head or base moved, that is closed, a draft, conflicting, behind
+  a base it must be up to date with, blocked by the host's rules, has failing or running checks, or
+  lacks a review the host requires, or that the host refuses to merge. Ryco never forces a merge
+  and never asks for an admin or bypass merge. When it stops, the receipt says which pull requests
+  merged, where it stopped and why, and which did not merge; a next pull request it had retargeted
+  for the failed merge is set back to its old base. A merge the host queues (a merge queue) must
+  land within the same minute before the next one merges, or the run stops there; the top one may
+  stay queued. Chains work on every host that merges from Ryco (GitHub, GitLab, Bitbucket, Forgejo,
+  Azure DevOps): all of them change a pull request's base through the same update call. Approved
+  requests run one at a time on the node, so a long chain delays other approved requests while it
+  waits. A restart in the middle fails the request like any other action (below): read the pull
+  requests to see which merged, then propose the rest as a new chain.
 - **Restarts.** Each host call is recorded as it completes and comments carry a marker, so nothing
   is posted twice. An action a restart interrupts is not replayed: the request fails and says to
   read the pull request first.

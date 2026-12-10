@@ -74,7 +74,7 @@ const COMMENTS_MAX = 30;
 const THREADS_MAX = 50;
 const WORKFLOW_RUNS_READ = 50;
 
-const forge = <A>(effect: Effect.Effect<A, SourceControlProviderError>) =>
+export const forge = <A>(effect: Effect.Effect<A, SourceControlProviderError>) =>
   effect.pipe(Effect.mapError((error) => new ToolFailure(error.detail.slice(0, 2_000))));
 
 const clip = (text: string, max: number) =>
@@ -98,7 +98,7 @@ export const resolvePullRequest = (
     .resolve({ threadId, number: input.number, url: input.url })
     .pipe(Effect.mapError((error) => new ToolFailure(error.detail)));
 
-const readDetail = (deps: PullRequestActionDeps, target: ResolvedPullRequest) =>
+export const readDetail = (deps: PullRequestActionDeps, target: ResolvedPullRequest) =>
   deps.provider(target.cwd, null).pipe(
     Effect.flatMap((provider) =>
       provider.getChangeRequestDetail({
@@ -471,7 +471,9 @@ export const readCiLogs = (
 
 // ── Plans ─────────────────────────────────────────────────────────────
 
-const targetOf = (detail: SourceControlChangeRequestDetail): AgentControlPullRequestTarget => ({
+export const targetOf = (
+  detail: SourceControlChangeRequestDetail,
+): AgentControlPullRequestTarget => ({
   number: detail.number,
   url: /^https?:\/\//iu.test(detail.url) ? detail.url.slice(0, 2_048) : null,
   title: detail.title.slice(0, 300).trim() || null,
@@ -632,7 +634,7 @@ export const ciRerunPlan = (
     });
   });
 
-const defaultMergeMethod = (
+export const defaultMergeMethod = (
   detail: SourceControlChangeRequestDetail,
 ): AgentControlPullRequestMergeMethod => {
   const allowed = detail.mergeCapabilities;
@@ -720,6 +722,11 @@ export interface PullRequestActionRunContext {
   readonly markDone: (step: string) => Effect.Effect<void, ToolFailure>;
   /** Marks this operation's comments so a replay finds the one it posted. */
   readonly clientMutationId: string;
+  /**
+   * How long a chain merge waits for the host to settle a pull request (work out whether it
+   * can merge after a retarget, land a queued merge): `attempts` reads, `intervalMs` apart.
+   */
+  readonly settle?: { readonly intervalMs: number; readonly attempts: number } | undefined;
 }
 
 const pullRequestLabel = (plan: AgentControlPullRequestActionPlan) => `#${plan.pullRequest.number}`;
@@ -923,6 +930,11 @@ export const runPullRequestAction = (
         return result.outcome === "enqueued"
           ? `Queued ${label}${layers} to merge; the merge queue lands it once its checks pass.`
           : `Merged ${label}${layers}.`;
+      }
+      case "mergeChain": {
+        // Its own module, which imports this one: loaded here rather than imported.
+        const { runMergeChain } = yield* Effect.promise(() => import("./pullRequestChainMerge.ts"));
+        return yield* runMergeChain(deps, plan, action, context);
       }
     }
   });

@@ -108,6 +108,7 @@ import { replaceClientSettingsSnapshot } from "../hooks/clientSettingsStore";
 import { selectEnvironmentState, useStore } from "../store";
 import { getProjectOrderKey } from "../logicalProject";
 import { useUiStateStore } from "../uiStateStore";
+import { toastManager } from "./ui/toast";
 
 /** The running opacity transitions of an element (the streaming fade-in). */
 function opacityTransitions(element: Element) {
@@ -673,23 +674,175 @@ describe("chat table copy menu", () => {
   });
   afterEach(() => stopTier());
 
+  /** Opens the table's copy menu (revealed on hover) and picks `label`. */
+  async function copyTableAs(screen: Awaited<ReturnType<typeof render>>, label: string) {
+    await screen.getByRole("table").hover();
+    await screen.getByRole("button", { name: /^(Copy table|Copied)$/ }).click();
+    await screen.getByRole("menuitem", { name: label }).click();
+  }
+
+  /** A spy on `navigator.clipboard.write`. */
+  type ClipboardWriteSpy = { mock: { lastCall: [ClipboardItems] | undefined } };
+
+  /** The clipboard entries of the last write, by MIME type. */
+  async function lastClipboardWrite(write: ClipboardWriteSpy) {
+    const [item] = write.mock.lastCall?.[0] ?? [];
+    const entries: Record<string, Blob> = {};
+    for (const type of item!.types) entries[type] = await item!.getType(type);
+    return entries;
+  }
+
+  async function lastClipboardText(write: ClipboardWriteSpy, type = "text/plain") {
+    return (await lastClipboardWrite(write))[type]!.text();
+  }
+
   it("copies a table as Markdown or as tab-separated values", async () => {
-    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
     const screen = await render(<ChatMarkdown cwd={undefined} text={TABLE} />);
     try {
-      await screen.getByRole("button", { name: "Copy table" }).click();
-      await screen.getByRole("menuitem", { name: "Copy as Markdown" }).click();
-      await vi.waitFor(() =>
-        expect(write).toHaveBeenLastCalledWith(
-          "| Check    | Result |\n| :------- | -----: |\n| `a \\| b` | **42** |",
-        ),
+      await copyTableAs(screen, "Copy as Markdown");
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      expect(Object.keys(await lastClipboardWrite(write))).toEqual(["text/plain"]);
+      expect(await lastClipboardText(write)).toBe(
+        "| Check    | Result |\n| :------- | -----: |\n| `a \\| b` | **42** |",
       );
       await expect.element(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
-      await screen.getByRole("button", { name: "Copied" }).click();
-      await screen.getByRole("menuitem", { name: "Copy as TSV" }).click();
-      await vi.waitFor(() => expect(write).toHaveBeenLastCalledWith("Check\tResult\na | b\t42"));
+      await copyTableAs(screen, "Copy as TSV");
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+      expect(await lastClipboardText(write)).toBe("Check\tResult\na | b\t42");
     } finally {
       write.mockRestore();
+      await screen.unmount();
+    }
+  });
+
+  it("copies a table as aligned text, wide characters counting two columns", async () => {
+    const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+    const screen = await render(
+      <ChatMarkdown
+        cwd={undefined}
+        text={"| City | n |\n| --- | ---: |\n| 東京 | 1 |\n| ok ✅ | 20 |"}
+      />,
+    );
+    try {
+      await copyTableAs(screen, "Copy as aligned text");
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      expect(await lastClipboardText(write)).toBe(
+        ["City    n", "-----  --", "東京    1", "ok ✅  20"].join("\n"),
+      );
+    } finally {
+      write.mockRestore();
+      await screen.unmount();
+    }
+  });
+
+  it("copies a table as HTML with an aligned plain-text fallback", async () => {
+    const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+    const screen = await render(
+      <ChatMarkdown
+        cwd={undefined}
+        text={"| Tag | n |\n| --- | ---: |\n| `<b>` & co | **42** |"}
+      />,
+    );
+    try {
+      await copyTableAs(screen, "Copy as HTML");
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      const entries = await lastClipboardWrite(write);
+      expect(Object.keys(entries).toSorted()).toEqual(["text/html", "text/plain"]);
+      const html = await entries["text/html"]!.text();
+      const pasted = new DOMParser().parseFromString(html, "text/html");
+      expect([...pasted.querySelectorAll("th")].map((cell) => cell.textContent)).toEqual([
+        "Tag",
+        "n",
+      ]);
+      expect(pasted.querySelector("td code")?.textContent).toBe("<b>");
+      expect(pasted.querySelector("td")?.textContent).toBe("<b> & co");
+      expect(pasted.querySelector("td strong")?.textContent).toBe("42");
+      expect(pasted.querySelectorAll("td")[1]?.getAttribute("style")).toContain("text-align:right");
+      expect(await entries["text/plain"]!.text()).toBe(
+        ["Tag        n", "--------  --", "<b> & co  42"].join("\n"),
+      );
+    } finally {
+      write.mockRestore();
+      await screen.unmount();
+    }
+  });
+
+  it("copies a table as a PNG image of the rendered table", async () => {
+    const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+    const screen = await render(<ChatMarkdown cwd={undefined} text={TABLE} />);
+    try {
+      await copyTableAs(screen, "Copy as PNG");
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      const entries = await lastClipboardWrite(write);
+      expect(Object.keys(entries)).toEqual(["image/png"]);
+      const png = entries["image/png"]!;
+      expect(png.type).toBe("image/png");
+      const bitmap = await createImageBitmap(png);
+      const rendered = document.querySelector(".chat-markdown table")!.getBoundingClientRect();
+      // Two rows drawn at twice their size or more, with a margin around them.
+      expect(bitmap.height).toBeGreaterThan(rendered.height * 2);
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const colors = new Set<number>();
+      for (let index = 0; index < pixels.length; index += 4) {
+        colors.add((pixels[index]! << 16) | (pixels[index + 1]! << 8) | pixels[index + 2]!);
+      }
+      // Background, borders and anti-aliased text, not a blank image.
+      expect(colors.size).toBeGreaterThan(10);
+      await expect.element(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    } finally {
+      write.mockRestore();
+      await screen.unmount();
+    }
+  });
+
+  it("says why when the browser refuses the clipboard", async () => {
+    const write = vi
+      .spyOn(navigator.clipboard, "write")
+      .mockRejectedValue(new DOMException("Write permission denied.", "NotAllowedError"));
+    const toast = vi.spyOn(toastManager, "add");
+    const screen = await render(<ChatMarkdown cwd={undefined} text={TABLE} />);
+    try {
+      await copyTableAs(screen, "Copy as HTML");
+      await vi.waitFor(() =>
+        expect(toast).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "error",
+            title: "Failed to copy table",
+            description:
+              "The browser blocked clipboard access. Allow it for this site and try again.",
+          }),
+        ),
+      );
+      await expect.element(screen.getByRole("button", { name: "Copy table" })).toBeInTheDocument();
+    } finally {
+      write.mockRestore();
+      toast.mockRestore();
+      await screen.unmount();
+    }
+  });
+
+  it("says so when the browser has no clipboard", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    const toast = vi.spyOn(toastManager, "add");
+    const screen = await render(<ChatMarkdown cwd={undefined} text={TABLE} />);
+    try {
+      await copyTableAs(screen, "Copy as TSV");
+      await vi.waitFor(() =>
+        expect(toast).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: "Failed to copy table",
+            description: "Clipboard API unavailable.",
+          }),
+        ),
+      );
+    } finally {
+      // The prototype's getter answers again.
+      delete (navigator as { clipboard?: unknown }).clipboard;
+      toast.mockRestore();
       await screen.unmount();
     }
   });

@@ -545,8 +545,12 @@ const CHAT_ROUTE_FORBIDDEN_SOURCES: readonly ForbiddenBundleSource[] = [
  * per-thread MCP tools menu, MCP app frames, table copy, right-to-left blocks, model
  * switch markers, guest sharing's banner and the arriving-files banner of a moved
  * thread. The guest sharing dialog loads on its first open (-2.3 KiB).
+ * 808.5 KiB on 2026-12-10 (route 806.8 → 808.1 KiB, 136 files): sharing mode, which must hide
+ * private threads in the same render that lists them, so its rule and store (0.9 KiB, shared
+ * with the shell) cannot wait for a chunk; the open private thread's curtain, the toggle's
+ * notice and the tag editor load on first use.
  */
-const CHAT_ROUTE_GZIP_BUDGET = 807 * KIB;
+const CHAT_ROUTE_GZIP_BUDGET = 808.5 * KIB;
 /**
  * 156 since removing AI Focus on 2026-10-29: the same 44 KiB of shared lucide
  * icons regrouped by importing entry set into six `icons` chunks instead of
@@ -685,7 +689,10 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       // name the shell imports from boot got a new minified alias. Per-source raw bytes are
       // unchanged (within 36 bytes); the growth is gzip losing matches over the renamed
       // identifiers, plus the 145-byte usage-limit reset formatter both chunks share.
-      maxGzipBytes: 442.5 * KIB,
+      // 443 KiB on 2026-12-10 (441.8 → 442.8 KiB):
+      // sharing mode's rule and store (0.9 KiB, shared with the chat route), which the sidebar
+      // and inbox need in the render that lists threads; its notice loads on first use.
+      maxGzipBytes: 443 * KIB,
       maxFiles: 115,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,

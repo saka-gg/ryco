@@ -61,6 +61,7 @@ import { StorageSettings } from "./StorageSettings";
 import { ThreadNotificationSettings } from "./ThreadNotificationSettings";
 import { VoiceSettings } from "./VoiceSettings";
 import { UsageLimitSettings } from "./UsageLimitSettings";
+import { UsageLimitWarningSettings } from "./UsageLimitWarningSettings";
 import { UsagePriceSettings } from "./UsagePriceSettings";
 import { WindowCaptureSettings, preloadWindowCaptureSettings } from "./WindowCaptureSettings";
 import { SettingsDeviceCards, SettingsDeviceFactTiles } from "./SettingsDeviceCards";
@@ -202,6 +203,9 @@ const LazyNotificationsTestSection = preloadableLazy<
 >(() => import("./NotificationsTestSection").then((module) => module.NotificationsTestSection));
 const LazyInboxSettings = preloadableLazy(() =>
   import("./InboxSettings").then((module) => module.InboxSettings),
+);
+const LazySharingModeSettings = preloadableLazy(() =>
+  import("./SharingModeSettings").then((module) => module.SharingModeSettings),
 );
 const LazyGitWritingSettingsSection = preloadableLazy(() =>
   import("./GitWritingStyleSettings").then((module) => module.GitWritingSettingsSection),
@@ -457,6 +461,7 @@ function SectionBody({
             <SettingsSection title={t("heading.askBefore")}>
               <ThreadConfirmationSettings />
             </SettingsSection>
+            <LazySharingModeSettings />
           </AppPart>
           <DevicePart storage="device-read">
             <ArchivedThreadsPanel includeLifecycle={false} />
@@ -507,13 +512,20 @@ function SectionBody({
       );
     case "usage":
       return (
-        <DevicePart>
-          <UsageLimitSettings />
-          <UsagePriceSettings />
-          <DeviceBound>
-            <StatisticsLinkSection />
-          </DeviceBound>
-        </DevicePart>
+        <>
+          <DevicePart>
+            <UsageLimitSettings />
+          </DevicePart>
+          <AppPart>
+            <UsageLimitWarningSettings />
+          </AppPart>
+          <DevicePart>
+            <UsagePriceSettings />
+            <DeviceBound>
+              <StatisticsLinkSection />
+            </DeviceBound>
+          </DevicePart>
+        </>
       );
     case "plugins":
       return (

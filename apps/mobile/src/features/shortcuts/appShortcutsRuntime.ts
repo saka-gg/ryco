@@ -66,6 +66,10 @@ export function createRecentThreadShortcuts(dependencies: RecentThreadShortcutsD
 
   return {
     loaded,
+    /** Shows the list on the icon again, for a change in what may be shown (sharing mode). */
+    republish(): void {
+      if (recents !== null) void dependencies.publish(recents).catch(() => undefined);
+    },
     /** Resolves once every save issued so far has finished. */
     saved: () => saveQueue,
     record(opened: RecentThreadShortcut): Promise<void> {
@@ -93,8 +97,26 @@ function recentShortcuts() {
       return raw === null ? [] : sanitizeRecentThreadShortcuts(JSON.parse(raw));
     },
     save: (recents) => mobileKV.setItem(STORAGE_KEY, JSON.stringify(recents)),
-    publish: (recents) => QuickActions.setItems(buildShortcutActions(recents)),
+    publish: (recents) =>
+      QuickActions.setItems(buildShortcutActions(recents.map(shortcutWhileSharing))),
   }));
+}
+
+let presentShortcut: (recent: RecentThreadShortcut) => RecentThreadShortcut = (recent) => recent;
+
+function shortcutWhileSharing(recent: RecentThreadShortcut): RecentThreadShortcut {
+  return presentShortcut(recent);
+}
+
+/**
+ * How the icon names each recent thread (sharing mode names a private one "Private thread",
+ * docs/sharing-mode.md), and publishes the list again with it.
+ */
+export function presentRecentThreadShortcuts(
+  present: (recent: RecentThreadShortcut) => RecentThreadShortcut,
+): void {
+  presentShortcut = present;
+  shortcuts?.republish();
 }
 
 /** Puts the quick actions on the app icon (New task, and the recents once read). */

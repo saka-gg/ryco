@@ -11,6 +11,7 @@ const RESTORABLE_SETTINGS = {
   followUpBehavior: "Follow-up while working",
   sendShortcut: "Send shortcut",
   claudeResumeReview: "Claude resume review",
+  usageLimitWarnings: "Usage-limit warnings",
   chatWidth: "Chat width",
   openChatTabs: "Open chat tabs",
   deviceAutoShowFloating: "Float devices agents open",

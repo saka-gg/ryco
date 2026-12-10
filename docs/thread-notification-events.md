@@ -51,7 +51,10 @@ connection supervisor. Every client runs one feed and owns only delivery:
    the Hub read cache) and optimistic client edits never reach the supervisor, so they
    never reach the projector.
 5. A candidate carries `ref`, `groupKey`, `kind`, `title`, `turnId`, and `id`, and the feed
-   adds whether the thread was delegated. Group by `groupKey`; route to the exact
+   adds whether the thread was delegated. `title` is the thread's title, or what the feed's
+   optional `presentTitle` makes of it when the alert is made: web, desktop and the iOS app
+   pass sharing mode's `threadTitleWhileSharing`, so a private thread's alert says "Private
+   thread" while sharing mode is on (see [Sharing mode](./sharing-mode.md)). Group by `groupKey`; route to the exact
    environment and thread in `ref`. Revalidate with `isCurrent(candidate)` after every
    asynchronous step (permission prompts, platform calls). A new connection, snapshot,
    resolved request, or removed thread invalidates queued candidates.

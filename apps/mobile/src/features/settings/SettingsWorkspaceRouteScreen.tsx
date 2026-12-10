@@ -1,11 +1,13 @@
 import {
   isClaudeResumeReviewEnabled,
+  isUsageLimitWarningsEnabled,
   updatePreferences,
   useIsPreferencesHydrated,
   usePreferences,
 } from "../../state/preferencesStore";
 import { NodeNewTaskDefaults } from "./NodeNewTaskDefaults";
 import { NodeStorageSettings } from "./NodeStorageSettings";
+import { SharingModeSettings } from "./SharingModeSettings";
 import { NodeUpdatesSettings } from "./updates/NodeUpdatesSettings";
 import { useNavigation } from "@react-navigation/native";
 import { ScrollView } from "react-native";
@@ -53,6 +55,18 @@ export function SettingsWorkspaceRouteScreen() {
           />
         </SettingsSection>
       ) : null}
+      {preferencesHydrated ? (
+        <SettingsSection title="Usage limits">
+          <SettingsSwitchRow
+            first
+            label="Usage-limit warnings"
+            detail="Show usage-limit banners in chats. When off, a limit that stops a chat still shows as one line with its reset time. Applies to this device."
+            value={isUsageLimitWarningsEnabled(preferences)}
+            onValueChange={(usageLimitWarnings) => updatePreferences({ usageLimitWarnings })}
+          />
+        </SettingsSection>
+      ) : null}
+      {preferencesHydrated ? <SharingModeSettings /> : null}
     </ScrollView>
   );
 }

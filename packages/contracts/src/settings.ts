@@ -178,6 +178,13 @@ export const ClientSettingsSchema = Schema.Struct({
   // again") sends from this device continue with full context, unreviewed; the node's
   // restart continuation still leaves such threads for a person to resume.
   claudeResumeReview: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Usage-limit warnings in a chat on this device. Off hides them; a limit that stops a thread
+  // still shows, compactly (`usageLimitNoticePresentation` in the client runtime).
+  usageLimitWarnings: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Thread tags this device hides while the screen is shared (docs/sharing-mode.md).
+  privateThreadTags: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_CHAT_WIDTH))),
   // Desktop and web: open chats as closable, reorderable tabs in the chat header.
   openChatTabs: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -1566,6 +1573,8 @@ export const ClientSettingsPatch = Schema.Struct({
   followUpBehavior: Schema.optionalKey(FollowUpBehavior),
   sendShortcut: Schema.optionalKey(SendShortcut),
   claudeResumeReview: Schema.optionalKey(Schema.Boolean),
+  usageLimitWarnings: Schema.optionalKey(Schema.Boolean),
+  privateThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   chatWidth: Schema.optionalKey(ChatWidth),
   openChatTabs: Schema.optionalKey(Schema.Boolean),
   deviceAutoShowFloating: Schema.optionalKey(Schema.Boolean),

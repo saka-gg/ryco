@@ -11,12 +11,8 @@ import {
 } from "./chat/codeHighlightQueue";
 import { terminalFenceSource } from "../lib/terminalFenceSource";
 import { rehypeBlockDirection } from "../lib/markdownBlockDirection";
-import {
-  formatMarkdownTable,
-  formatTsvTable,
-  readMarkdownTable,
-  type TableHastNode,
-} from "../lib/markdownTableCopy";
+import type { MarkdownTableCopyFormat, TableHastNode } from "../lib/markdownTableCopy";
+import { writePendingClipboard } from "../lib/pendingClipboard";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import type { EnvironmentId, ServerProviderSkill } from "@ryco/contracts";
 import { isQuoteCitationHref, parseQuoteCitationHref } from "@ryco/shared/quoteCitations";
@@ -335,12 +331,40 @@ function MarkdownCodeBlock({
   );
 }
 
-type MarkdownTableCopyFormat = "markdown" | "tsv";
+/** A copy that failed says why; a clipboard the browser refused gets a hint. */
+function showCopyFailure(subject: string, error: unknown) {
+  toastManager.add(
+    stackedThreadToast({
+      type: "error",
+      title: `Failed to copy ${subject}`,
+      description:
+        error instanceof DOMException && error.name === "NotAllowedError"
+          ? "The browser blocked clipboard access. Allow it for this site and try again."
+          : errorMessage(error, "An error occurred."),
+    }),
+  );
+}
+
+// The table formats and the image renderer load on first use, kept out of the chat's bundle.
+const loadMarkdownTableCopy = () => import("../lib/markdownTableCopy");
+
+const TABLE_COPY_ITEMS: ReadonlyArray<{
+  readonly format: MarkdownTableCopyFormat;
+  readonly label: string;
+  /** What `markdownTableClipboardData` writes, known before it loads. */
+  readonly types: readonly string[];
+}> = [
+  { format: "markdown", label: "Copy as Markdown", types: ["text/plain"] },
+  { format: "tsv", label: "Copy as TSV", types: ["text/plain"] },
+  { format: "text", label: "Copy as aligned text", types: ["text/plain"] },
+  { format: "html", label: "Copy as HTML", types: ["text/html", "text/plain"] },
+  { format: "png", label: "Copy as PNG", types: ["image/png"] },
+];
 
 /**
  * A chat table in its own horizontal scroller, with a hover-revealed menu that
- * copies it as Markdown or as tab-separated values. The table is serialized
- * from its hast node only when the reader copies.
+ * copies it as Markdown, tab-separated values, aligned text, an HTML table or a
+ * PNG image. The table is serialized from its hast node only when the reader copies.
  */
 function MarkdownTable({
   node,
@@ -351,18 +375,36 @@ function MarkdownTable({
 }) {
   // The frozen phone tier keeps its tables as they were: no hover to reveal a button.
   const isPhone = usePresentationTier() === "phone";
-  const { copyToClipboard, isCopied } = useCopyToClipboard(MARKDOWN_COPY_OPTIONS);
-  const copyTable = (format: MarkdownTableCopyFormat) => {
-    const table = node ? readMarkdownTable(node) : null;
-    if (!table) return;
-    copyToClipboard(format === "markdown" ? formatMarkdownTable(table) : formatTsvTable(table));
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [copiedAt, setCopiedAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (copiedAt === null) return;
+    const timeout = setTimeout(() => setCopiedAt(null), MARKDOWN_COPY_OPTIONS.timeout);
+    return () => clearTimeout(timeout);
+  }, [copiedAt]);
+  const copyTable = (item: (typeof TABLE_COPY_ITEMS)[number]) => {
+    if (!node) return;
+    const element = containerRef.current?.querySelector("table") ?? null;
+    const data = loadMarkdownTableCopy().then((module) =>
+      module.markdownTableClipboardData(item.format, node, element),
+    );
+    void writePendingClipboard(item.types, data).then(
+      () => setCopiedAt(performance.now()),
+      (error: unknown) => showCopyFailure("table", error),
+    );
   };
+  const isCopied = copiedAt !== null;
   const label = isCopied ? "Copied" : "Copy table";
 
   return (
-    <div className="chat-markdown-table">
+    <div className="chat-markdown-table" ref={containerRef}>
       {!isPhone && node ? (
-        <Menu>
+        <Menu
+          onOpenChange={(open) => {
+            // Start loading the formats now; a failure is reported by the copy itself.
+            if (open) loadMarkdownTableCopy().catch(() => undefined);
+          }}
+        >
           <MenuTrigger
             className="chat-markdown-copy-button chat-markdown-table-copy-button"
             title={label}
@@ -371,8 +413,11 @@ function MarkdownTable({
             {isCopied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
           </MenuTrigger>
           <MenuPopup align="end">
-            <MenuItem onClick={() => copyTable("markdown")}>Copy as Markdown</MenuItem>
-            <MenuItem onClick={() => copyTable("tsv")}>Copy as TSV</MenuItem>
+            {TABLE_COPY_ITEMS.map((item) => (
+              <MenuItem key={item.format} onClick={() => copyTable(item)}>
+                {item.label}
+              </MenuItem>
+            ))}
           </MenuPopup>
         </Menu>
       ) : null}
@@ -625,13 +670,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
 
   const handleCopy = useCallback((value: string, title: string) => {
     if (typeof window === "undefined" || !navigator.clipboard?.writeText) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: `Failed to copy ${title.toLowerCase()}`,
-          description: "Clipboard API unavailable.",
-        }),
-      );
+      showCopyFailure(title.toLowerCase(), new Error("Clipboard API unavailable."));
       return;
     }
 
@@ -643,15 +682,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
           description: value,
         });
       },
-      (error) => {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: `Failed to copy ${title.toLowerCase()}`,
-            description: errorMessage(error, "An error occurred."),
-          }),
-        );
-      },
+      (error: unknown) => showCopyFailure(title.toLowerCase(), error),
     );
   }, []);
 

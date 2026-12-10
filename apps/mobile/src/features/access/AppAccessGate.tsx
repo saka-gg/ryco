@@ -36,6 +36,7 @@ import {
   LockedLiveActivityBridge,
 } from "../../liveActivity/LiveActivityBridge";
 import { ThreadAlertsBridge } from "../../notifications/ThreadAlertsBridge";
+import { SharingModeBridge } from "../../state/sharingModeBridge";
 import { LockedWidgetsBridge, WidgetsBridge } from "../../widgets/WidgetsBridge";
 import { SettingsSharingBridge } from "../settings/sharing/SettingsSharingBridge";
 
@@ -203,6 +204,7 @@ export function AppAccessGate(props: {
   return (
     <>
       <ServerStateBootstrap />
+      <SharingModeBridge />
       <ThreadAlertsBridge />
       <WidgetsBridge />
       <SettingsSharingBridge />
