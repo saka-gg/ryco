@@ -1305,7 +1305,8 @@ function ArchivedThreadRow(props: {
   const { thread, mutationAllowed, mutationReason, onOpenMenu, onUnarchive } = props;
   const t = useTranslation(settingsInboxMessages);
   const { relativeTime } = useLocaleFormatters();
-  const nowMs = Date.now();
+  // Read once per row, like the labels before: archived rows do not tick.
+  const [nowMs] = useState(() => Date.now());
   const isPhoneTier = usePresentationTier() === "phone";
   const longPress = useLongPress(
     (point) => {
