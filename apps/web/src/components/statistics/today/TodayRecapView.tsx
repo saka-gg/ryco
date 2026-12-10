@@ -1,3 +1,4 @@
+import { statisticsMessages } from "@ryco/client-runtime/i18n/messages/statistics";
 import {
   buildDailyRecapDigest,
   buildDailyRecapTiles,
@@ -27,27 +28,29 @@ import {
 import { Fragment, useMemo, useState } from "react";
 
 import { Button } from "~/components/ui/button";
-import {
-  formatCompact,
-  formatDuration,
-  formatInteger,
-  formatModelLabel,
-  formatUsd,
-} from "~/lib/statisticsFormat";
+import { useTranslation } from "~/i18n";
+import { formatModelLabel } from "~/lib/statisticsFormat";
 import { cn } from "~/lib/utils";
 
 import { Panel, StatCard, StatePanel, StatSkeleton } from "../../settings/statistics/parts";
 import { EnvironmentSelect } from "../EnvironmentSelect";
 import type { StatisticsSearch } from "../statisticsSearch";
+import {
+  type StatisticsPageFormat,
+  type StatisticsTranslator,
+  useStatisticsPageFormat,
+} from "../useStatisticsPageFormat";
 import type { DailyRecapNodeView, UseDailyRecapResult } from "./useDailyRecap";
 
-const RECAP_FORMAT: DailyRecapFormat = {
-  integer: formatInteger,
-  duration: formatDuration,
-  compact: formatCompact,
-  model: formatModelLabel,
-  cost: formatUsd,
-};
+function recapFormat(format: StatisticsPageFormat): DailyRecapFormat {
+  return {
+    integer: format.integer,
+    duration: format.duration,
+    compact: format.tokens,
+    model: formatModelLabel,
+    cost: format.usd,
+  };
+}
 
 const TILE_ICONS: Record<DailyRecapTile["id"], LucideIcon> = {
   finished: ActivityIcon,
@@ -61,10 +64,8 @@ const TILE_ICONS: Record<DailyRecapTile["id"], LucideIcon> = {
 /** Rows a list shows before "Show all". */
 const LISTED_ROWS = 8;
 
-const nodeList = new Intl.ListFormat("en-US", { type: "conjunction" });
-
-function formatClockTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+function formatClockTime(format: StatisticsPageFormat, ms: number): string {
+  return format.formatters.date(ms, "time");
 }
 
 export interface TodayRecapViewProps {
@@ -99,7 +100,12 @@ export interface TodayRecapViewProps {
  */
 export function TodayRecapView(props: TodayRecapViewProps) {
   const { recap } = props;
-  const notes = useMemo(() => nodeNotes(recap.nodes, recap.today), [recap.nodes, recap.today]);
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
+  const notes = useMemo(
+    () => nodeNotes(recap.nodes, recap.today, t, format),
+    [recap.nodes, recap.today, t, format],
+  );
 
   if (recap.today !== null) {
     return <TodayRecapContent {...props} today={recap.today} notes={notes} />;
@@ -115,23 +121,21 @@ export function TodayRecapView(props: TodayRecapViewProps) {
           search={props.search}
           onSearchChange={props.onSearchChange}
           environments={recap.availableEnvironments}
-          ariaLabel="Recap environment"
+          ariaLabel={t("today.environmentLabel")}
         />
       ) : null}
       {recap.nodes.length === 0 ? (
         <StatePanel
           icon={DatabaseIcon}
-          title={filteredOut ? "The selected device isn’t connected" : "No devices are connected"}
+          title={filteredOut ? t("today.notConnected") : t("today.noDevices")}
           description={
-            filteredOut
-              ? "Choose a connected device to see what happened on it today."
-              : "Connect a device to see what happened on it today."
+            filteredOut ? t("today.notConnectedDescription") : t("today.noDevicesDescription")
           }
         />
       ) : (
         <StatePanel
           icon={AlertCircleIcon}
-          title="Couldn’t load today’s recap"
+          title={t("today.loadFailed")}
           description={notes.map((note) => note.text).join(" ")}
           action={
             <Button
@@ -140,7 +144,8 @@ export function TodayRecapView(props: TodayRecapViewProps) {
               onClick={props.onRefresh}
               disabled={recap.refreshing}
             >
-              <RefreshCwIcon className={recap.refreshing ? "animate-spin" : undefined} /> Try again
+              <RefreshCwIcon className={recap.refreshing ? "animate-spin" : undefined} />{" "}
+              {t("common.tryAgain")}
             </Button>
           }
         />
@@ -156,6 +161,8 @@ function TodayRecapContent(
   },
 ) {
   const { recap, today, usage } = props;
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const digestInput = useMemo(
     (): DailyRecapDigestInput => ({
       today,
@@ -166,8 +173,14 @@ function TodayRecapContent(
     }),
     [props.tasks, props.waitingThreads, recap.yesterday, today, usage],
   );
-  const digest = useMemo(() => buildDailyRecapDigest(digestInput, RECAP_FORMAT), [digestInput]);
-  const tiles = useMemo(() => buildDailyRecapTiles(digestInput, RECAP_FORMAT), [digestInput]);
+  const digest = useMemo(
+    () => buildDailyRecapDigest(digestInput, recapFormat(format)),
+    [digestInput, format],
+  );
+  const tiles = useMemo(
+    () => buildDailyRecapTiles(digestInput, recapFormat(format)),
+    [digestInput, format],
+  );
   const sources = recap.nodes.flatMap((node) => (node.recap === undefined ? [] : [node.label]));
   const listProps = {
     showNode: sources.length > 1,
@@ -182,18 +195,18 @@ function TodayRecapContent(
           search={props.search}
           onSearchChange={props.onSearchChange}
           environments={recap.availableEnvironments}
-          ariaLabel="Recap environment"
+          ariaLabel={t("today.environmentLabel")}
         />
         <Button size="sm" variant="outline" onClick={props.onRefresh} disabled={recap.refreshing}>
           <RefreshCwIcon className={recap.refreshing ? "animate-spin" : undefined} />
-          {recap.refreshing ? "Refreshing" : "Refresh"}
+          {recap.refreshing ? t("common.refreshing") : t("common.refresh")}
         </Button>
       </div>
 
       <section className="rounded-2xl border bg-card p-6 text-card-foreground shadow-sm/4 not-dark:bg-clip-padding">
         <p className="max-w-4xl text-base leading-relaxed text-muted-foreground">
           {digest.length === 0
-            ? "Nothing finished yet today."
+            ? t("today.nothingFinished")
             : digest.map((sentence, index) => (
                 <Fragment key={sentence.id}>
                   {index > 0 ? " " : null}
@@ -202,7 +215,7 @@ function TodayRecapContent(
               ))}
         </p>
         <p className="mt-4 text-[11px] text-muted-foreground">
-          Updated {formatClockTime(today.updatedAtMs)}
+          {t("today.updated", { time: formatClockTime(format, today.updatedAtMs) })}
         </p>
       </section>
 
@@ -224,7 +237,7 @@ function TodayRecapContent(
                       className="font-medium text-foreground underline-offset-4 hover:underline"
                       onClick={props.onOpenTasks}
                     >
-                      Open tasks
+                      {t("today.openTasks")}
                     </button>
                   </>
                 ) : tile.detail.length > 0 ? (
@@ -237,27 +250,33 @@ function TodayRecapContent(
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Finished today" icon={MessagesSquareIcon} bodyClassName="overflow-hidden">
+        <Panel
+          title={t("today.finished")}
+          icon={MessagesSquareIcon}
+          bodyClassName="overflow-hidden"
+        >
           <RecapThreadList
             section={today.completed}
-            emptyText="No chat finished a turn yet."
+            emptyText={t("today.finishedEmpty")}
             {...listProps}
           />
         </Panel>
-        <Panel title="Failed today" icon={TriangleAlertIcon} bodyClassName="overflow-hidden">
-          <RecapThreadList section={today.failed} emptyText="No failed turns." {...listProps} />
+        <Panel title={t("today.failed")} icon={TriangleAlertIcon} bodyClassName="overflow-hidden">
+          <RecapThreadList
+            section={today.failed}
+            emptyText={t("today.failedEmpty")}
+            {...listProps}
+          />
         </Panel>
       </div>
 
       <footer className="space-y-1 text-xs text-muted-foreground">
-        <p>From {nodeList.format(sources)}.</p>
+        <p>{t("today.from", { devices: format.formatters.list(sources) })}</p>
         {props.notes.map((note) => (
           <p key={note.key}>{note.text}</p>
         ))}
-        {usage !== null && usage.today.tokens > 0 ? (
-          <p>Provider tokens come from provider histories and include sessions outside Ryco.</p>
-        ) : null}
-        {props.hosted ? <p>Includes connected devices only.</p> : null}
+        {usage !== null && usage.today.tokens > 0 ? <p>{t("today.providerTokensNote")}</p> : null}
+        {props.hosted ? <p>{t("today.connectedOnly")}</p> : null}
       </footer>
     </div>
   );
@@ -288,6 +307,8 @@ function RecapThreadList(props: {
   readonly onOpenThread: (environmentId: EnvironmentId, threadId: ThreadId) => void;
 }) {
   const { section } = props;
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const [expanded, setExpanded] = useState(false);
   if (section.threads.length === 0) {
     return <p className="px-4 py-8 text-center text-xs text-muted-foreground">{props.emptyText}</p>;
@@ -310,7 +331,7 @@ function RecapThreadList(props: {
               {[
                 props.projectLabel(thread),
                 ...(props.showNode ? [thread.environmentLabel] : []),
-                formatClockTime(Date.parse(thread.lastActivityAt)),
+                formatClockTime(format, Date.parse(thread.lastActivityAt)),
               ].join(" · ")}
             </span>
           </button>
@@ -324,12 +345,12 @@ function RecapThreadList(props: {
               className="font-medium text-foreground underline-offset-4 hover:underline"
               onClick={() => setExpanded(true)}
             >
-              Show all
+              {t("today.showAll")}
             </button>
           ) : (
             <span />
           )}
-          {unlisted > 0 ? <span>{formatInteger(unlisted)} more not shown</span> : null}
+          {unlisted > 0 ? <span>{t("today.moreNotShown", { count: unlisted })}</span> : null}
         </div>
       ) : null}
     </>
@@ -346,21 +367,26 @@ interface NodeNote {
  * Why a device is missing from the recap or shows earlier numbers; null while
  * it is current or still answering.
  */
-function nodeStatusText(node: DailyRecapNodeView): string | null {
+function nodeStatusText(
+  node: DailyRecapNodeView,
+  t: StatisticsTranslator,
+  format: StatisticsPageFormat,
+): string | null {
   const { label, result } = node;
   const earlier =
     node.stale && node.recap !== undefined
-      ? ` Its numbers are from ${formatClockTime(node.recap.requestedAtMs)}.`
-      : "";
+      ? t("today.node.earlier", { time: formatClockTime(format, node.recap.requestedAtMs) })
+      : null;
+  const withEarlier = (text: string) => (earlier === null ? text : `${text} ${earlier}`);
   switch (result?.status) {
     case "offline":
-      return `${label} is offline.${earlier}`;
+      return withEarlier(t("today.node.offline", { device: label }));
     case "unsupported":
-      return `${label} needs a Ryco update for the recap.`;
+      return t("today.node.unsupported", { device: label });
     case "forbidden":
-      return `No access to ${label}’s recap.`;
+      return t("today.node.forbidden", { device: label });
     case "failed":
-      return `${label}: ${result.message}${earlier}`;
+      return withEarlier(t("today.node.failed", { device: label, error: result.message }));
     default:
       return null;
   }
@@ -370,15 +396,17 @@ function nodeStatusText(node: DailyRecapNodeView): string | null {
 function nodeNotes(
   nodes: readonly DailyRecapNodeView[],
   today: MergedDailyRecap | null,
+  t: StatisticsTranslator,
+  format: StatisticsPageFormat,
 ): NodeNote[] {
   const notes: NodeNote[] = [];
   for (const node of nodes) {
-    const status = nodeStatusText(node);
+    const status = nodeStatusText(node, t, format);
     if (status !== null) notes.push({ key: `${node.environmentId}:status`, text: status });
     if (today?.activityMissing.includes(node.environmentId)) {
       notes.push({
         key: `${node.environmentId}:activity`,
-        text: `${node.label} needs a Ryco update for agent time and projects.`,
+        text: t("today.node.activityMissing", { device: node.label }),
       });
     }
   }

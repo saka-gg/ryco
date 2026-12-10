@@ -7,6 +7,7 @@
  * nice-number y ticks, non-overlapping date ticks, monotone curves, and a
  * pointer-tracking tooltip that reuses the shared tooltip body.
  */
+import { statisticsMessages } from "@ryco/client-runtime/i18n/messages/statistics";
 import {
   useLayoutEffect,
   useMemo,
@@ -21,15 +22,11 @@ import {
   ChartTooltipContent,
   type ChartTooltipPayloadItem,
 } from "~/components/ui/chart";
-import {
-  formatDayLabel,
-  formatDuration,
-  formatInteger,
-  formatTokens,
-} from "~/lib/statisticsFormat";
+import { useTranslation } from "~/i18n";
 import { cn } from "~/lib/utils";
 
 import type { DayPoint, ProjectAggregate } from "../settings/statistics/selectors";
+import { useStatisticsFormat } from "../settings/statistics/useStatisticsFormat";
 
 // ── Scales ──────────────────────────────────────────────────────────────────
 
@@ -376,8 +373,9 @@ export function SeriesAreaChart({
   readonly marginTop?: number;
   readonly marginRight?: number;
 }) {
+  const statFormat = useStatisticsFormat();
   const [hover, setHover] = useState<HoverState | null>(null);
-  const labels = useMemo(() => dates.map(formatDayLabel), [dates]);
+  const labels = useMemo(() => dates.map(statFormat.dayLabel), [dates, statFormat]);
   const max = series.reduce(
     (acc, entry) => entry.values.reduce<number>((inner, value) => Math.max(inner, value ?? 0), acc),
     0,
@@ -391,7 +389,7 @@ export function SeriesAreaChart({
       <ChartTooltipContent
         active
         label={dates[hovered]}
-        labelFormatter={(value) => formatDayLabel(String(value))}
+        labelFormatter={(value) => statFormat.dayLabel(String(value))}
         formatter={(value) => formatValue(Number(value) || 0)}
         payload={series.flatMap((entry): ChartTooltipPayloadItem[] => {
           const value = entry.values[hovered];
@@ -516,6 +514,8 @@ export function ProjectBars({
   data: ReadonlyArray<ProjectAggregate>;
   metric?: "tokens" | "turns" | "activeMs" | "files";
 }) {
+  const t = useTranslation(statisticsMessages);
+  const statFormat = useStatisticsFormat();
   const [hover, setHover] = useState<HoverState | null>(null);
   const valueOf = (entry: ProjectAggregate) =>
     metric === "tokens"
@@ -527,10 +527,10 @@ export function ProjectBars({
           : entry.filesChanged;
   const format = (value: number) =>
     metric === "tokens"
-      ? formatTokens(value)
+      ? statFormat.tokens(value)
       : metric === "activeMs"
-        ? formatDuration(value)
-        : formatInteger(value);
+        ? statFormat.duration(value)
+        : statFormat.integer(value);
   const rows = [...data]
     .toSorted((left, right) => valueOf(right) - valueOf(left))
     .slice(0, 6)
@@ -544,7 +544,7 @@ export function ProjectBars({
   if (rows.length === 0) {
     return (
       <div className="py-10 text-center text-muted-foreground text-xs">
-        No project activity yet.
+        {t("charts.noProjectActivity")}
       </div>
     );
   }
@@ -558,7 +558,7 @@ export function ProjectBars({
   return (
     <ChartFrame
       className="h-[220px]"
-      label="Projects"
+      label={t("charts.projects")}
       hover={hover}
       tooltip={
         hoveredRow === undefined ? null : (
@@ -657,8 +657,13 @@ function roundedBar(
 // ── Code changes ────────────────────────────────────────────────────────────
 
 export function CodeChangesChart({ data }: { data: ReadonlyArray<DayPoint> }) {
+  const t = useTranslation(statisticsMessages);
+  const statFormat = useStatisticsFormat();
   const [hover, setHover] = useState<HoverState | null>(null);
-  const labels = useMemo(() => data.map((point) => formatDayLabel(point.date)), [data]);
+  const labels = useMemo(
+    () => data.map((point) => statFormat.dayLabel(point.date)),
+    [data, statFormat],
+  );
   const maxAdded = data.reduce((max, point) => Math.max(max, point.additions), 0);
   const maxRemoved = data.reduce((max, point) => Math.max(max, point.deletions), 0);
   const ticks = niceTicks(-maxRemoved, maxAdded, { allowDecimals: false });
@@ -668,18 +673,26 @@ export function CodeChangesChart({ data }: { data: ReadonlyArray<DayPoint> }) {
   return (
     <ChartFrame
       className="h-[200px]"
-      label="Code changes"
+      label={t("charts.codeChanges")}
       hover={hover}
       tooltip={
         hoveredPoint === undefined ? null : (
           <ChartTooltipContent
             active
             label={hoveredPoint.date}
-            labelFormatter={(value) => formatDayLabel(String(value))}
-            formatter={(value) => formatInteger(Math.abs(Number(value) || 0))}
+            labelFormatter={(value) => statFormat.dayLabel(String(value))}
+            formatter={(value) => statFormat.integer(Math.abs(Number(value) || 0))}
             payload={[
-              { name: "Added", value: hoveredPoint.additions, color: "var(--success)" },
-              { name: "Removed", value: -hoveredPoint.deletions, color: "var(--destructive)" },
+              {
+                name: t("charts.added"),
+                value: hoveredPoint.additions,
+                color: "var(--success)",
+              },
+              {
+                name: t("charts.removed"),
+                value: -hoveredPoint.deletions,
+                color: "var(--destructive)",
+              },
             ]}
           />
         )
@@ -712,7 +725,7 @@ export function CodeChangesChart({ data }: { data: ReadonlyArray<DayPoint> }) {
               scale={yAt}
               left={left}
               right={right}
-              format={(value) => formatTokens(Math.abs(value))}
+              format={(value) => statFormat.tokens(Math.abs(value))}
             />
             <XAxisTicks
               labels={labels}
