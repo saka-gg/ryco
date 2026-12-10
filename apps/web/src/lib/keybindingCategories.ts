@@ -25,6 +25,7 @@ export const KEYBINDING_CATEGORIES = {
   pane: { id: "pane", label: "Split view", sortWeight: 105 },
   pullRequests: { id: "pullRequests", label: "Pull requests", sortWeight: 107 },
   projects: { id: "projects", label: "Projects", sortWeight: 108 },
+  sharingMode: { id: "sharingMode", label: "Sharing mode", sortWeight: 109 },
   script: { id: "script", label: "Project scripts", sortWeight: 110 },
 } as const satisfies Record<string, KeybindingCategory>;
 
@@ -151,6 +152,11 @@ const THREAD_TITLE_COMMAND_META = {
   "thread.regenerateTitle": { title: "Regenerate current thread's title", sortWeight: 50 },
 } satisfies StaticCommandMetaGroup;
 
+// Sharing mode on or off.
+const SHARING_MODE_COMMAND_META = {
+  "sharingMode.toggle": { title: "Turn sharing mode on or off", sortWeight: 1 },
+} satisfies StaticCommandMetaGroup;
+
 // Typed over every static command, so a command without a title fails typecheck.
 const STATIC_COMMAND_META: Readonly<Record<StaticKeybindingCommand, StaticCommandMeta>> = {
   ...CORE_COMMAND_META,
@@ -164,6 +170,7 @@ const STATIC_COMMAND_META: Readonly<Record<StaticKeybindingCommand, StaticComman
   ...THREAD_TAB_COMMAND_META,
   ...SEND_AND_NEXT_THREAD_COMMAND_META,
   ...THREAD_TITLE_COMMAND_META,
+  ...SHARING_MODE_COMMAND_META,
 };
 
 function isStaticCommand(command: KeybindingCommand): command is StaticKeybindingCommand {

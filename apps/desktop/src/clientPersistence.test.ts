@@ -62,6 +62,7 @@ const clientSettings: ClientSettings = {
   sendShortcut: "enter",
   claudeResumeReview: false,
   usageLimitWarnings: true,
+  privateThreadTags: [],
   chatWidth: "comfortable",
   openChatTabs: true,
   deviceAutoShowFloating: true,

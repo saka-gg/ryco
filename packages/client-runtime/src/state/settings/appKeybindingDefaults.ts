@@ -96,6 +96,11 @@ const SEND_AND_NEXT_THREAD_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   { key: "mod+enter", command: "composer.sendAndNextThread", when: "composerFocus" },
 ];
 
+// Sharing mode on or off, everywhere including the terminal: it hides private threads at once.
+const SHARING_MODE_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
+  { key: "mod+alt+shift+h", command: "sharingMode.toggle" },
+];
+
 export const CLIENT_ONLY_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   ...CORE_CLIENT_DEFAULT_KEYBINDINGS,
   ...FILE_SEARCH_DEFAULT_KEYBINDINGS,
@@ -107,6 +112,7 @@ export const CLIENT_ONLY_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   ...DIFF_HUNK_DEFAULT_KEYBINDINGS,
   ...THREAD_TAB_DEFAULT_KEYBINDINGS,
   ...SEND_AND_NEXT_THREAD_DEFAULT_KEYBINDINGS,
+  ...SHARING_MODE_DEFAULT_KEYBINDINGS,
 ];
 
 /** The node's rules minus the superseded ones, in node order, then the client-only rules. */

@@ -29,6 +29,7 @@ const CLIENT_SETTING_HOMES = {
   sendShortcut: "keybindings",
   claudeResumeReview: "chat",
   usageLimitWarnings: "usage",
+  privateThreadTags: "inbox",
   chatWidth: "appearance",
   openChatTabs: "chat",
   deviceAutoShowFloating: "chat",
