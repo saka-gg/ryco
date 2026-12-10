@@ -29,7 +29,13 @@ import {
   type ContinueElsewhereTarget,
   type ContinueElsewhereWatch,
 } from "./continueElsewhere.ts";
+import {
+  type ContinueElsewhereServerFacts,
+  continueElsewhereSourceSupported,
+} from "./continueElsewhereSupport.ts";
 import { threadSummaryMoveBlocker } from "./threadProjectMove.ts";
+
+export { type ContinueElsewhereServerFacts, continueElsewhereSourceSupported };
 import { isArchivedThreadStub, type SidebarThreadSummary } from "./types.ts";
 
 /**
@@ -57,32 +63,8 @@ export function carriedForkProvidersOf(
   }));
 }
 
-/** The part of a machine's server config the move reads: its capabilities. */
-export interface ContinueElsewhereServerFacts {
-  readonly environment: {
-    readonly capabilities: {
-      readonly projectCopy?: boolean | undefined;
-      readonly threadForkCarried?: boolean | undefined;
-      readonly threadForkCarriedWorkspace?: boolean | undefined;
-      readonly threadForkCarriedArriving?: boolean | undefined;
-      readonly threadForkCarriedTasks?: boolean | undefined;
-    };
-  };
-}
-
 /** Pull requests a move links on the target at most; more stay linked on the source only. */
 export const CONTINUE_ELSEWHERE_MAX_PULL_REQUESTS = 10;
-
-/**
- * The thread's own machine can send a move: it exports checkouts (`projectCopy`) and records the
- * continuation (`threadForkCarriedWorkspace` comes with `thread.continuation.record`).
- */
-export function continueElsewhereSourceSupported(
-  config: ContinueElsewhereServerFacts | null | undefined,
-): boolean {
-  const capabilities = config?.environment.capabilities;
-  return capabilities?.projectCopy === true && capabilities?.threadForkCarriedWorkspace === true;
-}
 
 /**
  * Why the thread can't move now, or null: a chat without a project, a source machine too old to

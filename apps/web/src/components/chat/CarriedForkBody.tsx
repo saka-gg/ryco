@@ -39,6 +39,7 @@ import {
   runCarriedFork,
   settleCarriedForkKey,
 } from "@ryco/client-runtime/state/threads/carriedFork";
+import { carriedForkProvidersOf } from "@ryco/client-runtime/state/threads/continueElsewhereView";
 import {
   type EnvironmentId,
   type GitRunStackedActionResult,
@@ -85,7 +86,7 @@ import {
 import { RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { providersOf, useCarriedForkCandidates } from "./carriedForkCandidates";
+import { useCarriedForkCandidates } from "./carriedForkCandidates";
 import { closeForkThreadDialog, type ForkThreadDialogRequest } from "./forkThreadDialogStore";
 import { errorMessage } from "~/lib/errorMessage";
 
@@ -123,7 +124,7 @@ export function useCarriedForkTargets(
   return useMemo(() => {
     if (!shell || !project || isArchivedThreadStub(shell)) return [];
     const driver =
-      carriedForkModel(shell.modelSelection, providersOf(sourceConfig))?.driver ?? null;
+      carriedForkModel(shell.modelSelection, carriedForkProvidersOf(sourceConfig))?.driver ?? null;
     return listCarriedForkTargets({
       sourceEnvironmentId: environmentId,
       source: isChatProject(project)
@@ -341,7 +342,7 @@ export function CarriedForkBody(props: {
     }
     const model = carriedForkModel(
       read.thread.modelSelection,
-      providersOf(readEnvironmentServerConfig(sourceEnvironmentId)),
+      carriedForkProvidersOf(readEnvironmentServerConfig(sourceEnvironmentId)),
     );
     if (model === null) return fail({ message: THREAD_FORK_COPY.errors.unavailable });
     const built = buildCarriedThreadHistory({

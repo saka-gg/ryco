@@ -11,14 +11,17 @@
 import { scopedThreadKey } from "@ryco/client-runtime/scoped";
 import { captureReviewedSendReadiness } from "@ryco/client-runtime/state/composer";
 import { isArchivedThreadStub } from "@ryco/client-runtime/state/threads";
-import type {
-  ContinueElsewhereCarryOverInput,
-  ContinueElsewherePullRequest,
-  ContinueElsewhereWatch,
-} from "@ryco/client-runtime/state/threads/continueElsewhere";
-import { type EnvironmentId, type ScopedThreadRef, WS_METHODS } from "@ryco/contracts";
-import type { ProjectExportInspection } from "@ryco/contracts/project-copy";
-import { readWorktreePullRequestLinks } from "@ryco/shared/worktreePullRequests";
+import type { ContinueElsewhereCarryOverInput } from "@ryco/client-runtime/state/threads/continueElsewhere";
+import {
+  continueElsewhereRelayed as isContinueElsewhereRelayed,
+  readContinueElsewhereInspection,
+} from "@ryco/client-runtime/state/threads/continueElsewhereView";
+import {
+  type EnvironmentId,
+  type ProjectId,
+  type ScopedThreadRef,
+  WS_METHODS,
+} from "@ryco/contracts";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { readEnvironmentApi } from "../../environmentApi";
@@ -26,15 +29,8 @@ import { readNodeCatalog } from "../../environments/nodeCatalog";
 import { readEnvironmentConnection } from "../../environments/runtime";
 import { isHostedHubMode } from "../../env";
 import { readHostedRpcCapability } from "../../hostedHub/capabilities";
-import {
-  type AppState,
-  selectEnvironmentState,
-  selectSidebarThreadSummaryByRef,
-} from "../../store";
+import { type AppState } from "../../store";
 import { useUiStateStore } from "../../uiStateStore";
-
-/** Pull requests a move links on the target at most; more stay linked on the source only. */
-const MAX_CARRIED_PULL_REQUESTS = 10;
 
 /** Whether the move goes through the Hub: either machine is reached by relay. */
 export function continueElsewhereRelayed(
@@ -42,9 +38,11 @@ export function continueElsewhereRelayed(
   targetEnvironmentId: EnvironmentId,
 ): boolean {
   const catalog = readNodeCatalog();
-  return [sourceEnvironmentId, targetEnvironmentId].some((environmentId) => {
-    const transport = catalog.find((node) => node.environmentId === environmentId)?.transport;
-    return transport === "relay" || (transport == null && isHostedHubMode());
+  return isContinueElsewhereRelayed({
+    environmentIds: [sourceEnvironmentId, targetEnvironmentId],
+    transportOf: (environmentId) =>
+      catalog.find((node) => node.environmentId === environmentId)?.transport,
+    unknownIsRelay: () => isHostedHubMode(),
   });
 }
 
@@ -52,70 +50,16 @@ export function continueElsewhereRelayed(
  * What the export would send of the checkout (its estimates and changed Git LFS files), or null
  * when the source can't say.
  */
-export async function continueElsewhereInspection(input: {
+export function continueElsewhereInspection(input: {
   readonly environmentId: EnvironmentId;
-  readonly projectId: Parameters<
-    NonNullable<NonNullable<ReturnType<typeof readEnvironmentApi>>["projects"]["exportInspect"]>
-  >[0]["projectId"];
+  readonly projectId: ProjectId;
   readonly checkoutPath: string | null;
-}): Promise<ProjectExportInspection | null> {
-  const inspect = readEnvironmentApi(input.environmentId)?.projects.exportInspect;
-  if (!inspect) return null;
-  return inspect({
+}) {
+  return readContinueElsewhereInspection({
+    exportInspect: readEnvironmentApi(input.environmentId)?.projects.exportInspect,
     projectId: input.projectId,
-    ...(input.checkoutPath ? { checkoutPath: input.checkoutPath as never } : {}),
-  }).catch(() => null);
-}
-
-/** The bytes of the attachments the thread's loaded messages hold (the pre-confirm estimate). */
-export function continueElsewhereLoadedAttachmentBytes(
-  state: AppState,
-  threadRef: ScopedThreadRef,
-): number {
-  const environment = selectEnvironmentState(state, threadRef.environmentId);
-  const messageIds = environment.messageIdsByThreadId?.[threadRef.threadId] ?? [];
-  const messages = environment.messageByThreadId?.[threadRef.threadId];
-  const seen = new Set<string>();
-  let bytes = 0;
-  for (const messageId of messageIds) {
-    for (const attachment of messages?.[messageId]?.attachments ?? []) {
-      if (attachment.type !== "image" && attachment.type !== "file") continue;
-      if (attachment.id === undefined || seen.has(attachment.id)) continue;
-      seen.add(attachment.id);
-      bytes += attachment.sizeBytes ?? 0;
-    }
-  }
-  return bytes;
-}
-
-/** The source thread's pull requests and watches, read before the move. */
-export function continueElsewhereSourceLinks(
-  state: AppState,
-  threadRef: ScopedThreadRef,
-): {
-  readonly pullRequests: ReadonlyArray<ContinueElsewherePullRequest>;
-  readonly watches: ReadonlyArray<ContinueElsewhereWatch>;
-} {
-  const environment = selectEnvironmentState(state, threadRef.environmentId);
-  const shell = environment.threadShellById[threadRef.threadId];
-  const worktreeId = shell && "worktreeId" in shell ? shell.worktreeId : null;
-  const worktree = worktreeId ? environment.worktreeById?.[worktreeId as never] : undefined;
-  const pullRequests = (worktree ? readWorktreePullRequestLinks(worktree) : [])
-    .slice(0, MAX_CARRIED_PULL_REQUESTS)
-    .map((link) => ({ number: link.number, url: link.url ?? null }));
-  const summary = selectSidebarThreadSummaryByRef(state, threadRef);
-  const watchShell =
-    summary && !isArchivedThreadStub(summary) ? summary.pullRequestWatches : undefined;
-  const watches =
-    watchShell !== undefined
-      ? watchShell.active.map((watch) => ({
-          number: watch.number,
-          url: watch.url,
-          news: watch.news,
-          autoFix: watch.autoFix !== null,
-        }))
-      : [];
-  return { pullRequests, watches };
+    checkoutPath: input.checkoutPath,
+  });
 }
 
 /** One mutation on a node, behind its hosted capability and reviewed readiness. */
