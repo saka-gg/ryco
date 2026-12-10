@@ -88,6 +88,7 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/settings/SettingsSectionPanels.tsx",
   "apps/web/src/components/settings/SettingsSelect.tsx",
   "apps/web/src/components/settings/SourceControlPreferences.tsx",
+  "apps/web/src/components/settings/SourceControlSettings.tsx",
   "apps/web/src/components/settings/StatisticsOutsideSessionsSetting.tsx",
   "apps/web/src/components/settings/StatisticsPanel.tsx",
   "apps/web/src/components/settings/StorageSettings.tsx",
