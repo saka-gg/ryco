@@ -1,3 +1,4 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import type { ChangeRequestReviewEvent } from "@ryco/contracts";
 import {
   buildSubmitReviewInput,
@@ -26,6 +27,7 @@ import { SUBMIT_SHORTCUT_LABEL } from "../threads/ReplyComposer";
 import { commentSnippet } from "../threads/reviewThread.logic";
 import { lineCommentTargetLabel } from "./pullRequestFiles.logic";
 import { errorMessage } from "~/lib/errorMessage";
+import { useTranslation } from "~/i18n";
 
 const CONFIRM_WINDOW_MS = 4000;
 
@@ -58,6 +60,7 @@ export function ReviewSubmitPopover(props: {
   // (it bails on value blocks inside try/catch). Oxc can, but its render reads
   // have not been audited for purity yet. Remove after that audit.
   "use no memo";
+  const t = useTranslation(pullRequestsChangesMessages);
   const { nav, model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const hostName = usePullRequestHostName();
@@ -112,7 +115,7 @@ export function ReviewSubmitPopover(props: {
       hostPendingComments: hostPending?.commentsCount ?? 0,
     });
     if (!built.ok) {
-      setError(built.message);
+      setError(t(`submit.error.${built.reason}`));
       return;
     }
     const { cwd: _cwd, reference: _reference, ...payload } = built.input;
@@ -128,16 +131,16 @@ export function ReviewSubmitPopover(props: {
           type: "success",
           title:
             built.event === "approve"
-              ? "Approved"
+              ? t("submit.approved")
               : built.event === "request_changes"
-                ? "Changes requested"
-                : "Review submitted",
+                ? t("submit.changesRequested")
+                : t("submit.submitted"),
           timeout: 2000,
         }),
       );
       props.onClose();
     } catch (cause) {
-      setError(errorMessage(cause, "Could not submit the review."));
+      setError(errorMessage(cause, t("submit.failed")));
     }
   };
 
@@ -170,11 +173,11 @@ export function ReviewSubmitPopover(props: {
   return (
     <div className="flex w-[min(24rem,calc(100vw-2rem))] flex-col">
       <div className="space-y-3 px-4 pt-4 pb-3">
-        <p className="text-[13px] font-medium text-foreground">Finish your review</p>
+        <p className="text-[13px] font-medium text-foreground">{t("submit.title")}</p>
         <textarea
           ref={summaryRef}
-          aria-label="Review summary"
-          placeholder="Leave a summary (optional)"
+          aria-label={t("submit.summaryLabel")}
+          placeholder={t("submit.summaryPlaceholder")}
           value={draft.summary}
           onChange={(change) => setSummary(draftKey, change.target.value)}
           onKeyDown={onSummaryKeyDown}
@@ -184,7 +187,7 @@ export function ReviewSubmitPopover(props: {
         <div>
           <div
             role="radiogroup"
-            aria-label="Verdict"
+            aria-label={t("submit.verdict")}
             className="flex gap-0.5 rounded-lg border border-border/70 p-0.5"
             onKeyDown={verdictGroup.onKeyDown}
           >
@@ -201,14 +204,14 @@ export function ReviewSubmitPopover(props: {
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {option.label}
+                  {t(`submit.event.${option.event}`)}
                 </button>
               );
             })}
           </div>
           {isAuthor ? (
             <p className="mt-1.5 text-[11px] text-muted-foreground">
-              You opened this pull request, so you can comment but not approve or request changes.
+              {t("submit.authorOnlyComment")}
             </p>
           ) : null}
         </div>
@@ -217,7 +220,14 @@ export function ReviewSubmitPopover(props: {
         <div className="border-t border-border/60 px-4 pt-3 pb-2">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] text-muted-foreground">
-              Pending comments <span className="tabular-nums">· {draft.comments.length}</span>
+              {t.rich("submit.pendingComments", {
+                count: draft.comments.length,
+                num: (chunks) => (
+                  <span key="num" className="tabular-nums">
+                    {chunks}
+                  </span>
+                ),
+              })}
             </p>
             {outdated.length > 0 ? (
               <button
@@ -230,7 +240,7 @@ export function ReviewSubmitPopover(props: {
                 }
                 className="rounded text-[11px] text-muted-foreground underline-offset-2 outline-hidden hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
               >
-                Remove {outdated.length} outdated
+                {t("submit.removeOutdated", { count: outdated.length })}
               </button>
             ) : null}
           </div>
@@ -254,7 +264,7 @@ export function ReviewSubmitPopover(props: {
                         {draftLocation(comment)}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                        {isOutdated ? "Outdated · " : ""}
+                        {isOutdated ? t("submit.outdatedPrefix") : ""}
                         {commentSnippet(comment.body, 90)}
                       </span>
                       <ArrowUpRightIcon
@@ -264,7 +274,7 @@ export function ReviewSubmitPopover(props: {
                     </button>
                     <button
                       type="button"
-                      aria-label={`Remove pending comment on ${draftLocation(comment)}`}
+                      aria-label={t("submit.removePending", { location: draftLocation(comment) })}
                       onClick={() => removeComment(draftKey, comment.id)}
                       className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-hidden transition-[opacity,color,background-color] duration-(--app-motion-duration-chip) group-focus-within/pending:opacity-100 group-hover/pending:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
                     >
@@ -277,9 +287,7 @@ export function ReviewSubmitPopover(props: {
           ) : null}
           {hostPending && hostPending.commentsCount > 0 ? (
             <p className="mt-1.5 mb-1 text-[11px] text-muted-foreground">
-              Also submits {hostPending.commentsCount}{" "}
-              {hostPending.commentsCount === 1 ? "comment" : "comments"} from the review you started
-              on {hostName}.
+              {t("submit.alsoSubmits", { count: hostPending.commentsCount, host: hostName })}
             </p>
           ) : null}
         </div>
@@ -306,8 +314,10 @@ export function ReviewSubmitPopover(props: {
             )}
           >
             {confirmDiscard
-              ? `Discard ${draft.comments.length > 0 ? `${draft.comments.length} ${draft.comments.length === 1 ? "comment" : "comments"}` : "review"}?`
-              : "Discard"}
+              ? draft.comments.length > 0
+                ? t("submit.discardComments", { count: draft.comments.length })
+                : t("submit.discardReview")
+              : t("submit.discard")}
           </Button>
         ) : null}
         <div className="min-w-0 flex-1 truncate text-xs text-destructive" aria-live="polite">
@@ -319,7 +329,7 @@ export function ReviewSubmitPopover(props: {
           onClick={() => void onSubmit()}
         >
           {submit.isPending ? <Spinner className="size-3.5" /> : null}
-          Submit review
+          {t("submit.submit")}
           <KeyHint className="border-current/25 text-current/70">{SUBMIT_SHORTCUT_LABEL}</KeyHint>
         </Button>
       </div>

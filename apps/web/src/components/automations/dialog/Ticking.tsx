@@ -2,9 +2,10 @@
  * Leaf text that moves every second. Each leaf re-renders on its own when its
  * text changes, so a tick never touches the row, block or button around it.
  */
-import { MINUTE_MS, countdown, rel } from "@ryco/shared/automationSchedule";
+import { MINUTE_MS, countdown } from "@ryco/shared/automationSchedule";
 import { AGENT_CONTROL_AUTOMATION_PROPOSAL_TTL_MS } from "@ryco/contracts";
 
+import { useScheduleWords } from "../scheduleWords";
 import { useTickingText } from "./clock";
 
 /** "13m" · "1h 5m" · m:ss in the last two minutes, when it also turns warm. */
@@ -22,7 +23,8 @@ export function Countdown(props: { readonly expiresAtMs: number; readonly classN
 /** "in 1h 58m" · "in 16h" · "tomorrow" · "in 2 days". */
 export function RelativeTime(props: { readonly atMs: number }) {
   const { atMs } = props;
-  return useTickingText((nowMs) => rel(atMs, nowMs));
+  const words = useScheduleWords();
+  return useTickingText((nowMs) => words.rel(atMs, nowMs));
 }
 
 /** The approval window draining along a block's bottom edge. */

@@ -1,5 +1,6 @@
 import type { FileDiffContentsLoader, SelectedLineRange } from "@pierre/diffs";
 import { FileDiff, type DiffLineAnnotation, type FileDiffOptions } from "@pierre/diffs/react";
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import type { ChangeRequestReviewThread } from "@ryco/contracts";
 import {
   reviewDraftAnchor,
@@ -20,18 +21,18 @@ import {
 import { resolveDiffThemeName } from "../../../lib/diffRendering";
 import { readMotionDurationMs } from "../../../lib/perf/motion";
 import { cn } from "../../../lib/utils";
+import { useTranslation } from "~/i18n";
 import { diffSearchHighlightCss } from "../../diffSearch/diffSearchDom";
 import { ReviewThread } from "../threads/ReviewThread";
 import { findDiffLineElement, PULL_REQUEST_DIFF_UNSAFE_CSS } from "./diffReveal";
 import { FileHeaderMeta } from "./FileHeaderMeta";
 import type { FileThreadCounts } from "./FileTreePane";
-import { LineComposer } from "./LineComposer";
+import { LineComposer, lineTargetLabel } from "./LineComposer";
 import { OutdatedThreads } from "./OutdatedThreads";
 import { PendingDraftCard } from "./PendingDraftCard";
 import {
   buildFileLineAnnotations,
   lineCommentTarget,
-  lineCommentTargetLabel,
   lineCommentTargetRange,
   lineCommentTargetTexts,
   suggestionSourceLines,
@@ -143,6 +144,7 @@ export const DiffFileSection = memo(function DiffFileSection(props: DiffFileSect
   const path = file.path;
   const renderKey = file.renderKey;
   const mounted = useMountedWhileOpen(props.open);
+  const t = useTranslation(pullRequestsChangesMessages);
   const sectionRef = useRef<HTMLElement>(null);
 
   const lineThreads = useMemo(
@@ -285,7 +287,7 @@ export const DiffFileSection = memo(function DiffFileSection(props: DiffFileSect
       </div>
       {chip && selectionTarget && (settings.commenting.supported || settings.ask.supported) ? (
         <SelectionChip
-          label={lineCommentTargetLabel(selectionTarget)}
+          label={lineTargetLabel(selectionTarget, t)}
           style={chip}
           showComment={settings.commenting.supported}
           showAsk={settings.ask.supported}

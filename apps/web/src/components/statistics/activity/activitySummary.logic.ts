@@ -1,6 +1,5 @@
-import { formatDuration, formatInteger } from "~/lib/statisticsFormat";
-
 import type { DayPoint } from "../../settings/statistics/selectors";
+import type { StatisticsFormat } from "../../settings/statistics/useStatisticsFormat";
 import type { StatisticsSearch } from "../statisticsSearch";
 
 export function activityValue(point: DayPoint, metric: StatisticsSearch["activityMetric"]): number {
@@ -14,6 +13,7 @@ export function activityValue(point: DayPoint, metric: StatisticsSearch["activit
 export function summarizeActivity(
   days: readonly DayPoint[],
   metric: StatisticsSearch["activityMetric"],
+  format: Pick<StatisticsFormat, "dayLabel" | "duration" | "integer">,
 ): { readonly activeDays: number; readonly currentStreak: number; readonly busiestLabel: string } {
   let activeDays = 0;
   let currentStreak = 0;
@@ -36,10 +36,10 @@ export function summarizeActivity(
     return { activeDays, currentStreak, busiestLabel: "—" };
   }
   const value = activityValue(busiest, metric);
-  const formattedValue = metric === "activeMs" ? formatDuration(value) : formatInteger(value);
+  const formattedValue = metric === "activeMs" ? format.duration(value) : format.integer(value);
   return {
     activeDays,
     currentStreak,
-    busiestLabel: `${busiest.date.slice(5)} · ${formattedValue}`,
+    busiestLabel: `${format.dayLabel(busiest.date)} · ${formattedValue}`,
   };
 }

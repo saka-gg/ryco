@@ -7,6 +7,10 @@ import {
   staleRateLimitsReason,
 } from "@ryco/client-runtime/usage";
 import { ProviderLimitWindow } from "../usage/ProviderLimitWindow";
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
+import { settingsSecurityMessages } from "@ryco/client-runtime/i18n/messages/settingsSecurity";
+import { useTranslation } from "../../i18n";
+import { useLocaleFormatters } from "../../i18n/formatters";
 import { SETTINGS_CONTROL_WIDTH, SettingsRow } from "./settingsLayout";
 import { useRelativeTimeTick } from "../../hooks/useRelativeTimeTick";
 
@@ -46,11 +50,7 @@ import { AcpRegistryAuthentication } from "./AcpRegistryAuthentication";
 import { AcpRegistrySettings } from "./AcpRegistrySettings";
 import { readAcpAgentConfig } from "@ryco/client-runtime/state/settings/acpAgentConfig";
 import { ProviderSettingsForm } from "./ProviderSettingsForm";
-import {
-  SECRET_REFERENCE_HINT,
-  SecretReferenceStatus,
-  SecretResolutionNotice,
-} from "./SecretReferenceStatus";
+import { SecretReferenceStatus, SecretResolutionNotice } from "./SecretReferenceStatus";
 import { isSecretReference, malformedSecretReferenceProvider } from "@ryco/shared/secretReferences";
 import { ProviderModelsSection } from "./ProviderModelsSection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -62,7 +62,6 @@ import {
   getProviderVersionLabel,
 } from "./providerStatus";
 import { deriveProviderInstancePresentation } from "./providerInstancePresentation";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
 import {
   blankEnvironmentDraftRow,
   environmentDraftRowFromVariable,
@@ -100,12 +99,13 @@ function ProviderAccentColorPicker(props: {
   readonly value: string | undefined;
   readonly onCommit: (value: string) => void;
 }) {
+  const t = useTranslation(settingsProvidersMessages);
   return (
     <ColorSwatchPicker
-      ariaLabel={`Accent color for ${props.displayName}`}
+      ariaLabel={t("card.accentFor", { name: props.displayName })}
       value={normalizeProviderAccentColor(props.value ?? "") ?? null}
       swatches={PROVIDER_ACCENT_SWATCHES}
-      defaultOption={{ label: "No accent" }}
+      defaultOption={{ label: t("card.noAccent") }}
       onChange={(next) => props.onCommit(next ?? "")}
     />
   );
@@ -117,6 +117,8 @@ function ProviderUsageLimitsSection(props: {
   readonly observedAt: string;
   readonly available: boolean;
 }) {
+  const t = useTranslation(settingsProvidersMessages);
+  const formatters = useLocaleFormatters();
   const now = useRelativeTimeTick();
   const windows = rateLimitWindowList(props.rateLimits);
   if (windows.length === 0) return null;
@@ -125,7 +127,7 @@ function ProviderUsageLimitsSection(props: {
   return (
     <div className="border-t border-border/60 px-4 py-3 sm:px-5">
       <div className="grid gap-2.5">
-        <span className="text-xs font-medium text-foreground">Usage limits</span>
+        <span className="text-xs font-medium text-foreground">{t("card.usageLimits")}</span>
         <div className="grid gap-3">
           {windows.map(({ label, window }) => (
             <ProviderLimitWindow
@@ -140,7 +142,10 @@ function ProviderUsageLimitsSection(props: {
         </div>
         {staleReason ? (
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            Usage from {formatRelativeTimeLabel(props.observedAt, now)}; {staleReason}.
+            {t("card.usageStale", {
+              time: formatters.relativeTime(props.observedAt, now),
+              reason: staleReason,
+            })}
           </p>
         ) : null}
       </div>
@@ -164,6 +169,8 @@ function ProviderEnvironmentSection(props: {
   readonly environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>;
   readonly onChange: (environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>) => void;
 }) {
+  const t = useTranslation(settingsProvidersMessages);
+  const securityT = useTranslation(settingsSecurityMessages);
   const [rows, setRows] = useState<ReadonlyArray<EnvironmentDraftRow>>(() =>
     props.environment.map((variable) => environmentDraftRowFromVariable(variable)),
   );
@@ -192,7 +199,7 @@ function ProviderEnvironmentSection(props: {
   return (
     <div className="grid gap-2">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-medium text-foreground">Environment variables</span>
+        <span className="text-xs font-medium text-foreground">{t("card.envTitle")}</span>
         <Button
           type="button"
           size="sm"
@@ -201,13 +208,11 @@ function ProviderEnvironmentSection(props: {
           onClick={() => setRows([...rows, blankEnvironmentDraftRow()])}
         >
           <PlusIcon className="size-3" />
-          Add
+          {t("card.envAdd")}
         </Button>
       </div>
       {rows.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          Add variables to pass API keys, base URLs, or other per-instance CLI settings.
-        </p>
+        <p className="text-xs text-muted-foreground">{t("card.envEmpty")}</p>
       ) : (
         <div className="grid gap-2">
           {rows.map((variable, index) => {
@@ -245,10 +250,10 @@ function ProviderEnvironmentSection(props: {
                   }}
                   onBlur={() => publishRows(rows)}
                   onKeyDown={blurOnEnter}
-                  placeholder="VARIABLE_NAME"
+                  placeholder={t("card.envNamePlaceholder")}
                   autoComplete="off"
                   spellCheck={false}
-                  aria-label={`Environment variable name ${index + 1}`}
+                  aria-label={t("card.envNameLabel", { index: index + 1 })}
                   aria-invalid={issue?.kind === "error" || undefined}
                   aria-describedby={issue?.kind === "error" ? issueId : undefined}
                 />
@@ -267,11 +272,11 @@ function ProviderEnvironmentSection(props: {
                   autoComplete="off"
                   placeholder={
                     variable.valueRedacted
-                      ? "Stored secret - enter a new value to replace"
-                      : "Value or op://vault/item/field"
+                      ? t("card.envStoredPlaceholder")
+                      : t("card.envValuePlaceholder")
                   }
                   spellCheck={false}
-                  aria-label={`Environment variable value ${index + 1}`}
+                  aria-label={t("card.envValueLabel", { index: index + 1 })}
                   aria-describedby={issue?.kind === "pending" ? issueId : undefined}
                 />
                 <label className="inline-flex h-8 items-center gap-2 text-xs text-muted-foreground">
@@ -284,7 +289,7 @@ function ProviderEnvironmentSection(props: {
                       publishRows(editRow(variable.id, (row) => ({ ...row, sensitive })));
                     }}
                   />
-                  Sensitive
+                  {t("card.envSensitive")}
                 </label>
                 <Button
                   type="button"
@@ -292,7 +297,7 @@ function ProviderEnvironmentSection(props: {
                   variant="ghost"
                   className="size-8 justify-self-start text-muted-foreground hover:text-destructive sm:justify-self-end"
                   onClick={() => publishRows(rows.filter((row) => row.id !== variable.id))}
-                  aria-label={`Remove environment variable ${variable.name || index + 1}`}
+                  aria-label={t("card.envRemove", { name: variable.name || index + 1 })}
                 >
                   <XIcon className="size-3.5" />
                 </Button>
@@ -318,9 +323,9 @@ function ProviderEnvironmentSection(props: {
                         size="xs"
                         variant="ghost"
                         onClick={() => publishRows(editRow(variable.id, revertEnvironmentDraftRow))}
-                        aria-label={`Cancel changes to environment variable ${variable.saved.name}`}
+                        aria-label={t("card.envCancelLabel", { name: variable.saved.name })}
                       >
-                        Cancel
+                        {t("card.envCancel")}
                       </Button>
                     ) : null}
                   </div>
@@ -331,8 +336,7 @@ function ProviderEnvironmentSection(props: {
         </div>
       )}
       <span className="text-xs text-muted-foreground">
-        Sensitive values are stored separately and are not returned to the app after saving.{" "}
-        {SECRET_REFERENCE_HINT} Ryco reads it when it starts the provider and never shows it.
+        {t("card.envFooter", { hint: securityT("secretReference.hint") })}
       </span>
     </div>
   );
@@ -423,6 +427,7 @@ export function ProviderInstanceCard({
     liveProvider,
   });
   const { enabled, displayName, driverKind, accentColor, summary, statusKey } = presentation;
+  const t = useTranslation(settingsProvidersMessages);
   const settingsTarget = useSettingsTarget();
   const statusStyle = PROVIDER_STATUS_STYLES[statusKey];
   const authEmail = liveProvider?.auth.email;
@@ -443,15 +448,15 @@ export function ProviderInstanceCard({
     onCopy: ({ providerName }) => {
       toastManager.add({
         type: "success",
-        title: `${providerName} update command copied`,
-        description: "Run it in a terminal when you are ready to update.",
+        title: t("card.updateCopied", { provider: providerName }),
+        description: t("card.updateCopiedDescription"),
       });
     },
     onError: (error, { providerName }) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: `Could not copy ${providerName} update command`,
+          title: t("card.updateCopyFailed", { provider: providerName }),
           description: error.message,
         }),
       );
@@ -524,7 +529,7 @@ export function ProviderInstanceCard({
         </code>
       ) : null}
       <Badge variant="outline" size="sm" className="shrink-0">
-        {isDefault ? "Default" : "Custom"}
+        {isDefault ? t("card.default") : t("card.custom")}
       </Badge>
       {driverOption?.badgeLabel ? (
         <Badge variant="warning" size="sm" className="shrink-0">
@@ -543,10 +548,10 @@ export function ProviderInstanceCard({
           variant="ghost"
           className="text-muted-foreground hover:text-destructive-foreground"
           onClick={onDelete}
-          aria-label={`Delete provider instance ${instanceId}`}
+          aria-label={t("card.deleteLabel", { id: instanceId })}
         >
           <Trash2Icon className="size-3" />
-          Delete
+          {t("card.delete")}
         </Button>
       ) : null}
     </>
@@ -556,14 +561,14 @@ export function ProviderInstanceCard({
     <p className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
       {hasAuthenticatedEmail ? (
         <>
-          <span>Authenticated as</span>
+          <span>{t("card.authenticatedAs")}</span>
           <AccountEmail email={authEmail} />
           {authenticatedDetail ? <span>· {authenticatedDetail}</span> : null}
         </>
       ) : (
         <>
           <span>{summary.headline}</span>
-          <AccountEmail email={authEmail} separator prefix="Email" />
+          <AccountEmail email={authEmail} separator prefix={t("card.email")} />
         </>
       )}
       {summary.detail ? <span>- {summary.detail}</span> : null}
@@ -596,7 +601,7 @@ export function ProviderInstanceCard({
                             ? "text-warning hover:text-warning"
                             : "text-primary hover:text-primary",
                         )}
-                        aria-label="Update available — view details"
+                        aria-label={t("card.updateAvailableLabel")}
                       >
                         <ArrowUpCircleIcon className="size-3.5 [animation:bounce_2.4s_ease-in-out_infinite] motion-reduce:animate-none" />
                       </Button>
@@ -606,7 +611,7 @@ export function ProviderInstanceCard({
                     <div className="grid gap-3">
                       <div className="grid gap-0.5">
                         <p className="text-[13px] font-semibold leading-tight text-foreground">
-                          Update available
+                          {t("card.updateAvailable")}
                         </p>
                         <p
                           className={cn(
@@ -629,13 +634,13 @@ export function ProviderInstanceCard({
                           onClick={onRunUpdate}
                         >
                           {isUpdating ? <LoaderIcon className="animate-spin" /> : <DownloadIcon />}
-                          {isUpdating ? "Updating" : "Update now"}
+                          {isUpdating ? t("card.updating") : t("card.updateNow")}
                         </Button>
                       ) : null}
                       {onRunUpdate && updateCommand ? (
                         <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                           <span aria-hidden className="h-px flex-1 bg-border" />
-                          or, update manually using
+                          {t("card.updateManually")}
                           <span aria-hidden className="h-px flex-1 bg-border" />
                         </div>
                       ) : null}
@@ -657,13 +662,13 @@ export function ProviderInstanceCard({
                                       providerName: displayName,
                                     })
                                   }
-                                  aria-label="Copy update command"
+                                  aria-label={t("card.copyCommandLabel")}
                                 >
                                   <CopyIcon className="size-3" />
                                 </Button>
                               }
                             />
-                            <TooltipPopup side="top">Copy command</TooltipPopup>
+                            <TooltipPopup side="top">{t("card.copyCommand")}</TooltipPopup>
                           </Tooltip>
                         </div>
                       ) : null}
@@ -690,7 +695,7 @@ export function ProviderInstanceCard({
             <Switch
               checked={enabled}
               onCheckedChange={(checked) => updateEnabled(Boolean(checked))}
-              aria-label={`Enable ${displayName}`}
+              aria-label={t("card.enable", { name: displayName })}
             />
           </div>
         </div>
@@ -709,25 +714,24 @@ export function ProviderInstanceCard({
 
         <SettingsRow
           title={
-            <label htmlFor={`provider-instance-${instanceId}-display-name`}>Display name</label>
+            <label htmlFor={`provider-instance-${instanceId}-display-name`}>
+              {t("card.displayName")}
+            </label>
           }
-          description="Optional label shown in the provider list."
+          description={t("card.displayNameDescription")}
           control={
             <DraftInput
               id={`provider-instance-${instanceId}-display-name`}
               className={SETTINGS_CONTROL_WIDTH.md}
               value={instance.displayName ?? ""}
               onCommit={updateDisplayName}
-              placeholder={driverOption?.label ?? "Instance label"}
+              placeholder={driverOption?.label ?? t("card.displayNamePlaceholder")}
               spellCheck={false}
             />
           }
         />
 
-        <SettingsRow
-          title="Accent color"
-          description="Distinguishes this instance in picker rails and model lists."
-        >
+        <SettingsRow title={t("card.accentColor")} description={t("card.accentColorDescription")}>
           <ProviderAccentColorPicker
             displayName={displayName}
             value={accentColor}
@@ -783,10 +787,13 @@ export function ProviderInstanceCard({
         ) : (
           <div className="border-t border-border/60 px-4 py-3 sm:px-5">
             <p className="text-xs text-muted-foreground">
-              This instance uses a driver (
-              <code className="text-foreground">{String(instance.driver)}</code>) that is not
-              shipped with the current build. Configuration values are preserved but cannot be
-              edited from this surface.
+              {t.rich("card.unknownDriver", {
+                driver: (
+                  <code key="driver" className="text-foreground">
+                    {String(instance.driver)}
+                  </code>
+                ),
+              })}
             </p>
           </div>
         )}

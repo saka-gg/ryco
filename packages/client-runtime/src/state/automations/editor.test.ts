@@ -3,7 +3,10 @@ process.env.TZ = "Europe/Berlin";
 import { blankScheduleDraft, scheduleDraftKey, type ScheduleDraft } from "../agentControl/index.ts";
 import type { ProjectId, ProviderInstanceId, ServerProvider, ThreadId } from "@ryco/contracts";
 import { DAY_MS, HOUR_MS, MINUTE_MS, WEEK_MS } from "@ryco/shared/automationSchedule";
-import { describe, expect, it } from "vite-plus/test";
+import { afterAll, describe, expect, it } from "vite-plus/test";
+
+import { i18n, resolveLocaleSelection } from "../../i18n/index.ts";
+import { automationsMessages } from "../../i18n/catalogs/en/automations.ts";
 
 import {
   applyDraftFix,
@@ -22,14 +25,18 @@ const NOW = new Date(2026, 9, 7, 10, 40).getTime();
 const PROJECT = "project-ryco" as ProjectId;
 const MODEL = { instanceId: "claude" as ProviderInstanceId, model: "claude-sonnet-5-5" };
 
+const t = i18n.translator(i18n.getSnapshot(), automationsMessages);
+
 const blank = (overrides: Partial<ScheduleDraft> = {}): ScheduleDraft => ({
   ...blankScheduleDraft({ projectId: PROJECT, nowMs: NOW, modelSelection: MODEL }),
   ...overrides,
 });
 
+afterAll(() => i18n.select(resolveLocaleSelection("en", ["en-US"])));
+
 describe("the sentence", () => {
   it("says the lab's words for a repeating schedule", () => {
-    const words = sentenceWords(blank(), NOW);
+    const words = sentenceWords(blank(), NOW, t);
     expect(words.interval).toBe("day");
     expect(words.startWord).toBe("from");
     expect(words.start).toBe("tomorrow 09:00");
@@ -40,7 +47,7 @@ describe("the sentence", () => {
 
   it("says once, and an end on a date", () => {
     const draft = blank({ kind: "once", start: NOW + 3 * DAY_MS, endsAt: NOW + 12 * DAY_MS });
-    const words = sentenceWords(draft, NOW);
+    const words = sentenceWords(draft, NOW, t);
     expect(words.startWord).toBe("Once,");
     expect(words.start).toBe("Sat, Oct 10 · 10:40");
     expect(words.startLabel).toBe("Runs at: Sat, Oct 10 · 10:40");
@@ -49,20 +56,20 @@ describe("the sentence", () => {
 
   it("says a heartbeat runs in an existing chat called its title, or asks for one", () => {
     const heartbeat = blank({ target: { kind: "thread", threadId: "thread-ci" as ThreadId } });
-    const words = sentenceWords(heartbeat, NOW, { words: "Fix CI flakes", choosingChat: false });
+    const words = sentenceWords(heartbeat, NOW, t, { words: "Fix CI flakes", choosingChat: false });
     expect([words.env, words.envLabel]).toEqual(["an existing chat", "Runs in: an existing chat"]);
     expect([words.chat, words.chatLabel]).toEqual(["Fix CI flakes", "Chat: Fix CI flakes"]);
     // Picking a chat for a draft that has none yet.
-    const choosing = sentenceWords(blank(), NOW, { words: null, choosingChat: true });
+    const choosing = sentenceWords(blank(), NOW, t, { words: null, choosingChat: true });
     expect([choosing.env, choosing.chat, choosing.chatLabel]).toEqual([
       "an existing chat",
       "pick a chat",
       "Chat: none picked yet",
     ]);
     // A draft without a chat reads its checkout, whatever chat words come along.
-    expect(sentenceWords(blank(), NOW, { words: "Fix CI flakes", choosingChat: false }).env).toBe(
-      "a new worktree",
-    );
+    expect(
+      sentenceWords(blank(), NOW, t, { words: "Fix CI flakes", choosingChat: false }).env,
+    ).toBe("a new worktree");
   });
 });
 
@@ -74,10 +81,29 @@ describe("calendar schedules", () => {
   });
 
   it("says the days and the first run's time after Every", () => {
-    const words = sentenceWords(weekdays, NOW);
+    const words = sentenceWords(weekdays, NOW, t);
     expect(words.interval).toBe("weekday at 09:00");
     expect(words.intervalLabel).toBe("Repeats: every weekday at 09:00");
-    expect(sentenceWords({ ...weekdays, weekdays: [4] }, NOW).interval).toBe("Thursday at 09:00");
+    expect(sentenceWords({ ...weekdays, weekdays: [4] }, NOW, t).interval).toBe(
+      "Thursday at 09:00",
+    );
+  });
+
+  it("says the sentence's words in German, the frame word agreeing with the interval", async () => {
+    await i18n.select(resolveLocaleSelection("de", ["de-DE"]));
+    const de = i18n.translator(i18n.getSnapshot(), automationsMessages);
+    const daily = sentenceWords(blank(), NOW, de);
+    expect([daily.every, daily.interval]).toEqual(["Jeden", "Tag"]);
+    expect([daily.startWord, daily.end, daily.env]).toEqual([
+      "ab",
+      "30 Tage",
+      "einem neuen Worktree",
+    ]);
+    expect(daily.intervalLabel).toBe("Wiederholungsintervall: jeden Tag");
+    const hourly = sentenceWords(blank({ intervalMs: 2 * HOUR_MS }), NOW, de);
+    expect([hourly.every, hourly.interval]).toEqual(["Alle", "2 Stunden"]);
+    const calendar = sentenceWords({ ...weekdays, weekdays: [1, 3, 5] }, NOW, de);
+    expect([calendar.every, calendar.interval]).toEqual(["Jeden", "Mo., Mi. und Fr. um 09:00"]);
   });
 
   it("names the choice and runs a weekly schedule on its first run's weekday", () => {
@@ -205,7 +231,7 @@ describe("save failures and the counter", () => {
   });
 
   it("counts the prompt once there is one", () => {
-    expect(promptCount(0, 12_000)).toBe("");
-    expect(promptCount(257, 12_000)).toBe("257 / 12,000");
+    expect(promptCount(0, 12_000, t)).toBe("");
+    expect(promptCount(257, 12_000, t)).toBe("257 / 12,000");
   });
 });

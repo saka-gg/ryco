@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import {
   collectInterruptibleTurnsByEnvironment,
   countActiveDesktopTurns,
-  describeActiveDesktopTurns,
   interruptibleThreadStatus,
 } from "./desktopRelaunchGuard.logic";
 
@@ -120,14 +119,6 @@ describe("collectInterruptibleTurnsByEnvironment", () => {
       thread({ environmentId: REMOTE, backgroundLiveness: "monitoring" }),
     ]);
     expect(activity.size).toBe(0);
-  });
-});
-
-describe("describeActiveDesktopTurns", () => {
-  it("pluralises the running turns", () => {
-    expect(describeActiveDesktopTurns(1)).toBe("1 agent turn is still running");
-    expect(describeActiveDesktopTurns(3)).toBe("3 agent turns are still running");
-    expect(describeActiveDesktopTurns(null)).toBe("Agent turns may still be running");
   });
 });
 

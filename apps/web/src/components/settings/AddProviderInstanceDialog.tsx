@@ -1,11 +1,13 @@
 "use client";
 
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import { CheckIcon } from "lucide-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ProviderInstanceId, ProviderDriverKind } from "@ryco/contracts";
 
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
+import { useTranslation } from "../../i18n";
 import { ColorSwatchPicker } from "./ColorSwatchPicker";
 import { cn } from "../../lib/utils";
 import { normalizeProviderAccentColor } from "../../providerInstances";
@@ -57,6 +59,7 @@ interface ComingSoonDriverOption {
 const COMING_SOON_DRIVER_OPTIONS: readonly ComingSoonDriverOption[] = [
   {
     value: ProviderDriverKind.make("gemini"),
+    // oxlint-disable-next-line ryco/no-untranslated-text -- a product name
     label: "Gemini",
     icon: Gemini,
   },
@@ -87,6 +90,7 @@ export function AddProviderInstanceDialog({
   // (it bails on value blocks inside try/catch). Oxc can, but its render reads
   // have not been audited for purity yet. Remove after that audit.
   "use no memo";
+  const t = useTranslation(settingsProvidersMessages);
   const settings = useSettings();
   const { updateSettings } = useUpdateSettings();
   // The dialog folds into the row of the instance it just added.
@@ -143,8 +147,8 @@ export function AddProviderInstanceDialog({
   );
   const instanceIdError = providerInstanceIdError(instanceId, existingIds);
   const showInstanceIdError = hasAttemptedSubmit && instanceIdError !== null;
-  const previewLabel = label.trim() || `${driverOption.label} Workspace`;
-  const wizardSteps = ["Driver", "Identity", "Config"] as const;
+  const previewLabel = label.trim() || t("add.previewLabel", { driver: driverOption.label });
+  const wizardSteps = ["driver", "identity", "config"] as const;
   const wizardStepSummaries = [driverOption.label, previewLabel, null] as const;
 
   const configDraft = configByDriver[driver] ?? EMPTY_CONFIG_DRAFT;
@@ -194,15 +198,15 @@ export function AddProviderInstanceDialog({
       onCreated?.(brandedId);
       toastManager.add({
         type: "success",
-        title: "Provider instance added",
-        description: `${driverOption.label} instance '${instanceId}' was added.`,
+        title: t("add.added"),
+        description: t("add.addedDescription", { driver: driverOption.label, id: instanceId }),
       });
       onOpenChange(false);
     } catch (error) {
       toastManager.add({
         type: "error",
-        title: "Could not add provider instance",
-        description: errorMessage(error, "Update failed."),
+        title: t("add.failed"),
+        description: errorMessage(error, t("add.failedFallback")),
       });
     }
   }, [
@@ -217,6 +221,7 @@ export function AddProviderInstanceDialog({
     onOpenChange,
     onCreated,
     settings.providerInstances,
+    t,
     updateSettings,
   ]);
 
@@ -238,11 +243,8 @@ export function AddProviderInstanceDialog({
       >
         <div className="flex min-h-0 flex-col overflow-hidden border-foreground/10 bg-background shadow-2xl">
           <DialogHeader className="border-b border-border/70 bg-background">
-            <DialogTitle>Add provider instance</DialogTitle>
-            <DialogDescription>
-              Configure an additional provider instance — for example, a second Codex install
-              pointed at a different workspace.
-            </DialogDescription>
+            <DialogTitle>{t("add.title")}</DialogTitle>
+            <DialogDescription>{t("add.description")}</DialogDescription>
             <div className="grid grid-cols-3 gap-2">
               {wizardSteps.map((step, index) => (
                 <button
@@ -272,10 +274,10 @@ export function AddProviderInstanceDialog({
                     {index < wizardStep ? <CheckIcon className="size-3" /> : null}
                   </span>
                   <span className="text-[10px] font-medium uppercase text-muted-foreground">
-                    Step {index + 1}
+                    {t("add.stepNumber", { number: index + 1 })}
                   </span>
                   <span className="truncate text-xs font-semibold text-foreground">
-                    {step}
+                    {t(`add.step.${step}`)}
                     {index < wizardStep && wizardStepSummaries[index]
                       ? `: ${wizardStepSummaries[index]}`
                       : ""}
@@ -295,7 +297,7 @@ export function AddProviderInstanceDialog({
                   id="add-instance-driver-label"
                   className="text-xs font-medium text-foreground"
                 >
-                  Driver
+                  {t("add.step.driver")}
                 </span>
                 <RadioGroup
                   value={driver}
@@ -349,7 +351,7 @@ export function AddProviderInstanceDialog({
                           {option.label}
                         </span>
                         <Badge variant="warning" size="sm">
-                          Coming Soon
+                          {t("add.comingSoon")}
                         </Badge>
                       </RadioPrimitive.Root>
                     );
@@ -358,22 +360,21 @@ export function AddProviderInstanceDialog({
               </div>
 
               <label className={cn("grid gap-2", wizardStep !== 1 && "hidden")}>
-                <span className="text-xs font-medium text-foreground">Label</span>
+                <span className="text-xs font-medium text-foreground">{t("add.label")}</span>
                 <Input
                   className="bg-background"
-                  placeholder="e.g. Work"
+                  placeholder={t("add.labelPlaceholder")}
                   value={label}
                   onChange={(event) => setLabel(event.target.value)}
                 />
-                <span className="text-[11px] text-muted-foreground">
-                  Shown in the provider list. Optional.
-                </span>
+                <span className="text-[11px] text-muted-foreground">{t("add.labelHint")}</span>
               </label>
 
               <label className={cn("grid gap-2", wizardStep !== 1 && "hidden")}>
-                <span className="text-xs font-medium text-foreground">Instance ID</span>
+                <span className="text-xs font-medium text-foreground">{t("add.instanceId")}</span>
                 <Input
                   className="bg-background"
+                  // oxlint-disable-next-line ryco/no-untranslated-text -- a sample instance id
                   placeholder={`${driver}_work`}
                   value={instanceId}
                   onChange={(event) => {
@@ -386,23 +387,21 @@ export function AddProviderInstanceDialog({
                   <span className="text-[11px] text-destructive">{instanceIdError}</span>
                 ) : (
                   <span className="text-[11px] text-muted-foreground">
-                    Routing key used by threads and sessions. Letters, digits, '-', or '_'.
+                    {t("add.instanceIdHint")}
                   </span>
                 )}
               </label>
 
               <div className={cn("grid gap-2", wizardStep !== 1 && "hidden")}>
-                <span className="text-xs font-medium text-foreground">Accent color</span>
+                <span className="text-xs font-medium text-foreground">{t("add.accent")}</span>
                 <ColorSwatchPicker
-                  ariaLabel="Provider instance accent color"
+                  ariaLabel={t("add.accentLabel")}
                   value={normalizeProviderAccentColor(accentColor) ?? null}
                   swatches={PROVIDER_ACCENT_SWATCHES}
-                  defaultOption={{ label: "No accent" }}
+                  defaultOption={{ label: t("add.noAccent") }}
                   onChange={(next) => setAccentColor(next ?? "")}
                 />
-                <span className="text-[11px] text-muted-foreground">
-                  Optional marker shown in the picker.
-                </span>
+                <span className="text-[11px] text-muted-foreground">{t("add.accentHint")}</span>
               </div>
 
               {driver === "acpRegistry" ? (
@@ -425,9 +424,7 @@ export function AddProviderInstanceDialog({
                 </div>
               ) : wizardStep === 2 ? (
                 <div className="grid gap-2">
-                  <p className="text-sm text-muted-foreground">
-                    This driver has no required configuration. You can add the instance now.
-                  </p>
+                  <p className="text-sm text-muted-foreground">{t("add.noConfig")}</p>
                 </div>
               ) : null}
             </AnimatedHeight>
@@ -445,11 +442,11 @@ export function AddProviderInstanceDialog({
                 setWizardStep((step) => Math.max(0, step - 1));
               }}
             >
-              {wizardStep === 0 ? "Cancel" : "Back"}
+              {wizardStep === 0 ? t("add.cancel") : t("add.back")}
             </Button>
             {wizardStep < wizardSteps.length - 1 ? (
               <Button size="sm" onClick={() => setWizardStep((step) => Math.min(2, step + 1))}>
-                Next
+                {t("add.next")}
               </Button>
             ) : (
               <Button
@@ -457,7 +454,7 @@ export function AddProviderInstanceDialog({
                 onClick={handleSave}
                 disabled={driver === "acpRegistry" && !isAcpAgentConfigComplete(configDraft)}
               >
-                Add instance
+                {t("add.submit")}
               </Button>
             )}
           </DialogFooter>

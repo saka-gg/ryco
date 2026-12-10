@@ -1,20 +1,30 @@
+import { settingsComputerUseMessages } from "@ryco/client-runtime/i18n/messages/settingsComputerUse";
 import { CheckCircle2Icon, CircleHelpIcon, XCircleIcon } from "lucide-react";
 
+import { useTranslation } from "../../i18n";
 import { Badge } from "../ui/badge";
 
 export type PermissionTone = "success" | "error" | "neutral";
 
+export type PermissionStatusLabel =
+  | "granted"
+  | "restricted"
+  | "notGranted"
+  | "notRequired"
+  | "checkFailed"
+  | "notChecked";
+
 export function permissionStatusPresentation(
   status: string | undefined,
   checked: boolean,
-): { readonly label: string; readonly tone: PermissionTone } {
-  if (status === "granted") return { label: "Granted", tone: "success" };
-  if (status === "restricted") return { label: "Restricted", tone: "error" };
+): { readonly labelId: PermissionStatusLabel; readonly tone: PermissionTone } {
+  if (status === "granted") return { labelId: "granted", tone: "success" };
+  if (status === "restricted") return { labelId: "restricted", tone: "error" };
   // macOS has not asked yet ("not-determined"): to the user that is still not granted.
   if (status === "denied" || status === "not-determined")
-    return { label: "Not granted", tone: "error" };
-  if (status === "not_required") return { label: "Not required", tone: "neutral" };
-  return { label: checked ? "Could not check" : "Not checked", tone: "neutral" };
+    return { labelId: "notGranted", tone: "error" };
+  if (status === "not_required") return { labelId: "notRequired", tone: "neutral" };
+  return { labelId: checked ? "checkFailed" : "notChecked", tone: "neutral" };
 }
 
 /** One look for an operating-system permission grant, wherever settings shows one. */
@@ -25,7 +35,8 @@ export function PermissionStatusBadge({
   status: string | undefined;
   checked?: boolean;
 }) {
-  const { label, tone } = permissionStatusPresentation(status, checked);
+  const t = useTranslation(settingsComputerUseMessages);
+  const { labelId, tone } = permissionStatusPresentation(status, checked);
   const Icon =
     tone === "success" ? CheckCircle2Icon : tone === "error" ? XCircleIcon : CircleHelpIcon;
   return (
@@ -36,7 +47,7 @@ export function PermissionStatusBadge({
       variant={tone === "success" ? "success" : tone === "error" ? "error" : "secondary"}
     >
       <Icon aria-hidden />
-      {label}
+      {t(`permission.status.${labelId}`)}
     </Badge>
   );
 }

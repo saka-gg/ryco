@@ -1,5 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
+import { useTranslation } from "~/i18n";
 import { preloadableLazy, useLazyComponentReady } from "../../lib/preloadableLazy";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -36,6 +38,7 @@ function preloadPullRequestFilesTab(): void {
 }
 
 function FilesTabBody() {
+  const t = useTranslation(pullRequestsMessages);
   // The skeleton stands in only until the chunk lands; the tab itself mounts
   // once, so its scroll position and expanded files are never reset. A failed
   // load stays inside the tab with a Retry: the page has no error boundary of
@@ -47,9 +50,7 @@ function FilesTabBody() {
   if (loadFailed) {
     return (
       <div role="alert" className="flex flex-col items-start gap-3 px-6 pt-5 text-sm">
-        <p className="text-muted-foreground">
-          Couldn't load the changed files. Check the connection, then try again.
-        </p>
+        <p className="text-muted-foreground">{t("reader.filesLoadFailed")}</p>
         <Button
           size="sm"
           variant="outline"
@@ -58,7 +59,7 @@ function FilesTabBody() {
             loadFailed.retry();
           }}
         >
-          Retry
+          {t("reader.retry")}
         </Button>
       </div>
     );

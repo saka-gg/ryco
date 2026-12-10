@@ -1,5 +1,7 @@
 import type { ScopedThreadRef } from "@ryco/contracts";
 import { createContext, useContext } from "react";
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
+import { useTranslation } from "~/i18n";
 
 import type { ProjectCheckoutOption, ProjectCheckoutRequest } from "../../projectCheckouts.logic";
 import type { CrossRepositoryListModel } from "./crossRepository/crossRepositoryList.logic";
@@ -191,8 +193,9 @@ export function usePullRequestsPage(): PullRequestsPageContextValue {
 
 /** The host's name for "Open on …" and "… on GitHub" copy. */
 export function usePullRequestHostName(): string {
+  const t = useTranslation(pullRequestsMessages);
   const { model } = usePullRequestsPage();
-  return model.provider?.name ?? "the host";
+  return model.provider?.name ?? t("page.theHost");
 }
 
 /** The selected change request; throws when nothing is selected (reader-only areas). */

@@ -5,9 +5,11 @@ import type {
 import { useMemo, useState, type RefObject } from "react";
 import {
   isHeadMovedError,
-  MERGE_METHOD_LABEL,
   mergeMethodOptions,
 } from "@ryco/client-runtime/state/pull-request-review";
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
+
+import { useTranslation } from "~/i18n";
 
 import { cn } from "../../../lib/utils";
 import { useMergeChangeRequestMutation } from "../../../rpc/useSourceControl";
@@ -34,12 +36,6 @@ const EMPTY_STACK: SourceControlChangeRequestStack = {
   position: 1,
   baseRefName: "main",
   entries: [],
-};
-
-const METHOD_SHORT: Record<SourceControlChangeRequestMergeMethod, string> = {
-  squash: "Squash",
-  rebase: "Rebase",
-  merge: "Merge commit",
 };
 
 /**
@@ -89,6 +85,7 @@ function MergeThroughForm(props: {
   "use no memo";
   const model = useMergeModel();
   const selection = usePullRequestSelection();
+  const t = useTranslation(pullRequestsRailMessages);
   const { capabilities } = usePullRequestsPage().model;
   const stack = model?.detail.stack ?? null;
   const [picked, setPicked] = useState<number | null>(() =>
@@ -155,8 +152,11 @@ function MergeThroughForm(props: {
         toastManager.add(
           stackedThreadToast({
             type: "info",
-            title: "Queued to merge",
-            description: `${count === 1 ? "#" + throughEntry.number : `${count} pull requests`} merge when the queue reaches ${count === 1 ? "it" : "them"}.`,
+            title: t("toast.queued.title"),
+            description:
+              count === 1
+                ? t("toast.queued.one", { number: String(throughEntry.number) })
+                : t("toast.queued.many", { count }),
           }),
         );
       }
@@ -167,12 +167,12 @@ function MergeThroughForm(props: {
           isHeadMovedError(error)
             ? {
                 type: "warning",
-                title: "New commits were pushed",
-                description: "Review the latest changes, then try again.",
+                title: t("toast.headMoved.title"),
+                description: t("toast.headMoved.description"),
               }
             : {
                 type: "error",
-                title: count > 1 ? "Couldn’t merge the stack" : "Couldn’t merge",
+                title: count > 1 ? t("toast.failed.mergeStack") : t("toast.failed.merge"),
                 description: error instanceof Error ? error.message : String(error),
               },
         ),
@@ -184,12 +184,19 @@ function MergeThroughForm(props: {
     <div className="flex flex-col">
       <div className="px-4 pt-3.5 pb-2">
         <PopoverTitle className="text-[13px] font-medium">
-          Merge into <span className="font-mono text-xs">{stack.baseRefName}</span>
+          {t.rich("through.title", {
+            base: stack.baseRefName,
+            branch: (chunks) => (
+              <span key="branch" className="font-mono text-xs">
+                {chunks}
+              </span>
+            ),
+          })}
         </PopoverTitle>
       </div>
       <div
         role="radiogroup"
-        aria-label="Merge through"
+        aria-label={t("through.label")}
         className="flex flex-col px-2"
         onKeyDown={layerGroup.onKeyDown}
       >
@@ -236,7 +243,7 @@ function MergeThroughForm(props: {
                 </span>
                 {heldBy !== null ? (
                   <span className="truncate text-[11px] text-muted-foreground">
-                    Held by #{heldBy}
+                    {t("through.heldBy", { number: String(heldBy) })}
                   </span>
                 ) : null}
               </span>
@@ -246,7 +253,7 @@ function MergeThroughForm(props: {
               ) : (
                 <button
                   {...layerGroup.radio(String(entry.number))}
-                  aria-label={`Merge through #${entry.number}`}
+                  aria-label={t("through.layer", { number: String(entry.number) })}
                   className="relative inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border border-input bg-background outline-none transition-colors duration-(--app-motion-duration-chip) focus-visible:ring-2 focus-visible:ring-ring data-checked:border-foreground data-disabled:opacity-40"
                 >
                   {checked ? (
@@ -271,7 +278,7 @@ function MergeThroughForm(props: {
               checked={deleteBranches}
               onCheckedChange={(checked) => setDeleteBranches(checked === true)}
             />
-            Delete merged branches
+            {t("through.deleteBranches")}
           </label>
         ) : null}
         {confirmation ? (
@@ -286,9 +293,7 @@ function MergeThroughForm(props: {
           onClick={() => void submit()}
         >
           {merge.isPending ? <Spinner className="size-3.5" /> : null}
-          {merge.isPending
-            ? "Merging…"
-            : `Merge ${count} ${count === 1 ? "pull request" : "pull requests"}`}
+          {merge.isPending ? t("through.merging") : t("through.submit", { count })}
         </Button>
       </div>
     </div>
@@ -300,6 +305,7 @@ function MethodSegment(props: {
   readonly options: ReturnType<typeof mergeMethodOptions>;
   readonly onChange: (method: SourceControlChangeRequestMergeMethod) => void;
 }) {
+  const t = useTranslation(pullRequestsRailMessages);
   const group = rovingRadioGroup({
     options: props.options.map((option) => ({
       value: option.method,
@@ -311,7 +317,7 @@ function MethodSegment(props: {
   return (
     <div
       role="radiogroup"
-      aria-label="Merge method"
+      aria-label={t("menu.mergeMethod")}
       className="flex items-center gap-0.5"
       onKeyDown={group.onKeyDown}
     >
@@ -321,7 +327,7 @@ function MethodSegment(props: {
           <button
             key={option.method}
             {...group.radio(option.method)}
-            title={option.disabledReason ?? MERGE_METHOD_LABEL[option.method]}
+            title={option.disabledReason ?? t(`mergeMethod.label.${option.method}`)}
             className={cn(
               "h-6 rounded-md px-2 text-xs outline-hidden transition-colors duration-(--app-motion-duration-chip) focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45",
               selected
@@ -329,7 +335,7 @@ function MethodSegment(props: {
                 : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
             )}
           >
-            {METHOD_SHORT[option.method]}
+            {t(`mergeMethod.short.${option.method}`)}
           </button>
         );
       })}

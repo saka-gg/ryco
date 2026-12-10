@@ -3,14 +3,17 @@ import { useEffect, useState } from "react";
 import type { DesktopQuitShortcutMode } from "@ryco/contracts";
 import { SettingsRow } from "./settingsLayout";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { settingsKeyboardMessages } from "@ryco/client-runtime/i18n/messages/settingsKeyboard";
+import { useTranslation } from "../../i18n";
 
-const labels = {
-  "press-twice": "Press twice",
-  hold: "Hold for 1 second",
-  immediately: "Immediately",
-} as const;
+const MODES = [
+  "press-twice",
+  "hold",
+  "immediately",
+] as const satisfies ReadonlyArray<DesktopQuitShortcutMode>;
 
 export function QuitShortcutSetting() {
+  const t = useTranslation(settingsKeyboardMessages);
   const appLabel = useAppPreferencesLabel();
   const api = window.desktopBridge?.quitShortcut;
   const [mode, setMode] = useState<DesktopQuitShortcutMode | null>(null);
@@ -24,18 +27,18 @@ export function QuitShortcutSetting() {
         if (live) setMode(value);
       })
       .catch(() => {
-        if (live) setError("Could not load quit shortcut preference.");
+        if (live) setError(t("quit.loadFailed"));
       });
     return () => {
       live = false;
     };
-  }, [api]);
+  }, [api, t]);
   if (!api) return null;
   return (
     <SettingsRow
-      title="Quit shortcut"
+      title={t("quit.title")}
       scope={appLabel}
-      description="Prevent accidental quits with a second press within 1.5 seconds, or hold for 1 second and release."
+      description={t("quit.description")}
       status={error ? <span role="alert">{error}</span> : undefined}
       control={
         <Select
@@ -48,17 +51,17 @@ export function QuitShortcutSetting() {
             void api
               .setMode(value)
               .then(() => setMode(value))
-              .catch(() => setError("Could not save quit shortcut preference."))
+              .catch(() => setError(t("quit.saveFailed")))
               .finally(() => setSaving(false));
           }}
         >
-          <SelectTrigger size="sm" aria-label="Quit shortcut" className="w-full sm:w-44">
-            <SelectValue>{mode ? labels[mode] : "Loading…"}</SelectValue>
+          <SelectTrigger size="sm" aria-label={t("quit.title")} className="w-full sm:w-44">
+            <SelectValue>{mode ? t(`quit.${mode}`) : t("quit.loading")}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            {Object.entries(labels).map(([value, label]) => (
+            {MODES.map((value) => (
               <SelectItem key={value} value={value}>
-                {label}
+                {t(`quit.${value}`)}
               </SelectItem>
             ))}
           </SelectPopup>

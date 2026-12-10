@@ -1,7 +1,8 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  DIRECT_ORIGIN_PLACEHOLDER,
   hookActionsSnippet,
   hookCloudRow,
   hookCurlSnippet,
@@ -14,71 +15,75 @@ import {
   maskedSecret,
 } from "./webhookPanel.logic";
 
+const t = i18n.translator(i18n.getSnapshot(), automationsMessages);
+const DIRECT_ORIGIN_PLACEHOLDER = t("webhook.direct.placeholder");
 const PATH = "/api/automation-hooks/h00k";
 const CLOUD = "https://hub.example/hooks/h00k";
 
 describe("a webhook's words", () => {
   it("says every outcome, refusals in the error tone", () => {
-    expect(hookOutcomeWords("started")).toBe("started a run");
-    expect(hookOutcomeWords("awaiting-approval")).toBe("waiting for approval");
-    expect(hookOutcomeWords("duplicate")).toBe("duplicate, nothing new ran");
-    expect(hookOutcomeWords("ping")).toBe("GitHub ping");
-    expect(hookOutcomeWords("unauthorized")).toBe("refused: bad signature");
-    expect(hookOutcomeWords("not-accepting")).toBe("refused: paused");
-    expect(hookOutcomeWords("rate-limited")).toBe("refused: rate limited");
-    expect(hookOutcomeWords("busy")).toBe("refused for now: a run was still waiting or starting");
-    expect(hookOutcomeWords("too-large")).toBe("refused: too large");
-    expect(hookOutcomeWords("failed")).toBe("failed");
+    expect(hookOutcomeWords("started", t)).toBe("started a run");
+    expect(hookOutcomeWords("awaiting-approval", t)).toBe("waiting for approval");
+    expect(hookOutcomeWords("duplicate", t)).toBe("duplicate, nothing new ran");
+    expect(hookOutcomeWords("ping", t)).toBe("GitHub ping");
+    expect(hookOutcomeWords("unauthorized", t)).toBe("refused: bad signature");
+    expect(hookOutcomeWords("not-accepting", t)).toBe("refused: paused");
+    expect(hookOutcomeWords("rate-limited", t)).toBe("refused: rate limited");
+    expect(hookOutcomeWords("busy", t)).toBe(
+      "refused for now: a run was still waiting or starting",
+    );
+    expect(hookOutcomeWords("too-large", t)).toBe("refused: too large");
+    expect(hookOutcomeWords("failed", t)).toBe("failed");
     expect(hookOutcomeRefused("started")).toBe(false);
     expect(hookOutcomeRefused("ping")).toBe(false);
     expect(hookOutcomeRefused("unauthorized")).toBe(true);
     expect(hookOutcomeRefused("busy")).toBe(true);
-    expect(hookViaWords("cloud")).toBe("through the Hub");
-    expect(hookViaWords("direct")).toBe("directly");
+    expect(hookViaWords("cloud", t)).toBe("through the Hub");
+    expect(hookViaWords("direct", t)).toBe("directly");
   });
 
   it("shows the Cloud row by the Hub's state, and none without a Hub", () => {
-    expect(hookCloudRow({ cloudUrl: CLOUD, cloudState: "registered" })).toEqual({
+    expect(hookCloudRow({ cloudUrl: CLOUD, cloudState: "registered" }, t)).toEqual({
       url: CLOUD,
       note: null,
     });
-    expect(hookCloudRow({ cloudUrl: CLOUD, cloudState: "pending" })?.note).toBe(
+    expect(hookCloudRow({ cloudUrl: CLOUD, cloudState: "pending" }, t)?.note).toBe(
       "Registering with the Hub…",
     );
-    expect(hookCloudRow({ cloudUrl: CLOUD, cloudState: "paused" })?.note).toBe(
+    expect(hookCloudRow({ cloudUrl: CLOUD, cloudState: "paused" }, t)?.note).toBe(
       "Paused: the Hub refuses requests until you resume it.",
     );
-    expect(hookCloudRow({ cloudUrl: CLOUD, cloudState: "unsupported" })).toEqual({
+    expect(hookCloudRow({ cloudUrl: CLOUD, cloudState: "unsupported" }, t)).toEqual({
       url: null,
       note: "The Cloud URL isn't available yet: this Hub doesn't support webhooks.",
     });
-    expect(hookCloudRow({ cloudUrl: null, cloudState: "none" })).toBeNull();
+    expect(hookCloudRow({ cloudUrl: null, cloudState: "none" }, t)).toBeNull();
   });
 
   it("composes the direct URL from the node's origin, or says where the address goes", () => {
-    expect(hookDirectUrl("http://studio.local:3773/", PATH)).toEqual({
+    expect(hookDirectUrl("http://studio.local:3773/", PATH, t)).toEqual({
       url: `http://studio.local:3773${PATH}`,
       display: `http://studio.local:3773${PATH}`,
       hint: null,
     });
-    expect(hookDirectUrl("http://127.0.0.1:3773", PATH).hint).toMatch(/only on this machine/);
-    expect(hookDirectUrl("http://localhost:5173", PATH).hint).toMatch(/only on this machine/);
-    const unknown = hookDirectUrl(null, PATH);
+    expect(hookDirectUrl("http://127.0.0.1:3773", PATH, t).hint).toMatch(/only on this machine/);
+    expect(hookDirectUrl("http://localhost:5173", PATH, t).hint).toMatch(/only on this machine/);
+    const unknown = hookDirectUrl(null, PATH, t);
     expect(unknown.url).toBeNull();
     expect(unknown.display).toBe(`${DIRECT_ORIGIN_PLACEHOLDER}${PATH}`);
     expect(unknown.hint).toMatch(/Tailscale/);
-    expect(hookDirectUrl("not a url", PATH).url).toBeNull();
+    expect(hookDirectUrl("not a url", PATH, t).url).toBeNull();
   });
 
   it("posts snippets to the Cloud URL while the Hub takes it, else directly", () => {
-    const direct = hookDirectUrl("http://studio.local:3773", PATH);
-    expect(hookSnippetUrl(hookCloudRow({ cloudUrl: CLOUD, cloudState: "pending" }), direct)).toBe(
-      CLOUD,
-    );
+    const direct = hookDirectUrl("http://studio.local:3773", PATH, t);
     expect(
-      hookSnippetUrl(hookCloudRow({ cloudUrl: CLOUD, cloudState: "unsupported" }), direct),
+      hookSnippetUrl(hookCloudRow({ cloudUrl: CLOUD, cloudState: "pending" }, t), direct),
+    ).toBe(CLOUD);
+    expect(
+      hookSnippetUrl(hookCloudRow({ cloudUrl: CLOUD, cloudState: "unsupported" }, t), direct),
     ).toBe(`http://studio.local:3773${PATH}`);
-    expect(hookSnippetUrl(null, hookDirectUrl(null, PATH))).toBe(
+    expect(hookSnippetUrl(null, hookDirectUrl(null, PATH, t))).toBe(
       `${DIRECT_ORIGIN_PLACEHOLDER}${PATH}`,
     );
   });
@@ -106,7 +111,7 @@ describe("a webhook's snippets", () => {
   });
 
   it("fills GitHub's webhook form field by field", () => {
-    const fields = hookGithubFields(CLOUD);
+    const fields = hookGithubFields(CLOUD, t);
     expect(fields.map((field) => [field.label, field.copy])).toEqual([
       ["Payload URL", "value"],
       ["Content type", "value"],

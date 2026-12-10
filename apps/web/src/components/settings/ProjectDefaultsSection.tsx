@@ -17,6 +17,8 @@ import { WorktreeRootSettings } from "./WorktreeRootSettings";
 import { ChatsFolderSettings } from "./ChatsFolderSettings";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 import { WorktreeSubmoduleSettings } from "./WorktreeSubmoduleSettings";
+import { settingsProjectsMessages } from "@ryco/client-runtime/i18n/messages/settingsProjects";
+import { useTranslation } from "../../i18n";
 
 export interface ProjectScopeChoice {
   readonly id: string;
@@ -40,6 +42,7 @@ export function ProjectScopeSelect({
   onChange: (projectId: string) => void;
   disabled?: boolean;
 }) {
+  const t = useTranslation(settingsProjectsMessages);
   const selected = projects.find((project) => project.id === value);
   return (
     <Select
@@ -58,7 +61,7 @@ export function ProjectScopeSelect({
           onChange(next.slice("project:".length));
       }}
     >
-      <SelectTrigger size="sm" aria-label="Project default scope" className="w-full sm:w-52">
+      <SelectTrigger size="sm" aria-label={t("scope.label")} className="w-full sm:w-52">
         <SelectValue>
           <span className="flex min-w-0 items-center gap-2">
             {value ? (
@@ -67,13 +70,13 @@ export function ProjectScopeSelect({
               <ServerIcon className="size-3.5 shrink-0 opacity-70" />
             )}
             <span className="truncate">
-              {selected?.title ?? (value ? "Project removed" : "All projects")}
+              {selected?.title ?? (value ? t("scope.removed") : t("scope.all"))}
             </span>
           </span>
         </SelectValue>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false}>
-        <SelectItem value="node">All projects</SelectItem>
+        <SelectItem value="node">{t("scope.all")}</SelectItem>
         {projects.map((project) => (
           <SelectItem key={project.id} value={`project:${project.id}`}>
             {project.title}
@@ -114,6 +117,7 @@ export function ProjectDefaultsSection({
   /** The settings page shows the chats folder under Data & backup. */
   readonly includeChatsFolder?: boolean;
 } = {}) {
+  const t = useTranslation(settingsProjectsMessages);
   const config = useServerConfig();
   const target = useSettingsTarget();
   const navigate = useNavigate();
@@ -126,9 +130,9 @@ export function ProjectDefaultsSection({
     .map((project) => ({ id: project.id, title: project.name }));
   return (
     <SettingsSection
-      title="Project defaults"
+      title={t("defaults.title")}
       owner="node"
-      description="Used by new threads and worktrees in every project on this device."
+      description={t("defaults.description")}
       headerAction={
         <Button
           size="xs"
@@ -143,7 +147,7 @@ export function ProjectDefaultsSection({
             void navigate(location);
           }}
         >
-          Per-project overrides
+          {t("defaults.overrides")}
           <ArrowUpRightIcon className="size-3" />
         </Button>
       }

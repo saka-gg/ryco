@@ -2,9 +2,11 @@ import { MenuView } from "@react-native-menu/menu";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 
 import { SymbolView } from "../../../components/AppSymbol";
 import { AppText as Text } from "../../../components/AppText";
+import { useTranslation } from "../../../i18n";
 import { cn } from "../../../lib/cn";
 import { useThemeColor } from "../../../lib/useThemeColor";
 
@@ -27,6 +29,7 @@ export function TextSettingRow(props: {
   readonly validate?: (draft: string) => string | null;
   readonly onSave: (value: string) => Promise<boolean>;
 }) {
+  const t = useTranslation(mobileMachineMessages);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(props.value);
   const [saving, setSaving] = useState(false);
@@ -118,7 +121,9 @@ export function TextSettingRow(props: {
               onPress={() => setEditing(false)}
               className="h-9 justify-center rounded-full bg-card-alt px-4 active:opacity-70"
             >
-              <Text className="text-[14px] font-ryco-bold text-foreground">Cancel</Text>
+              <Text className="text-[14px] font-ryco-bold text-foreground">
+                {t("machine.cancel")}
+              </Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -131,7 +136,7 @@ export function TextSettingRow(props: {
               )}
             >
               <Text className="text-[14px] font-ryco-bold text-primary-foreground">
-                {saving ? "Saving…" : "Save"}
+                {saving ? t("machine.saving") : t("machine.save")}
               </Text>
             </Pressable>
           </View>

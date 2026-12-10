@@ -14,6 +14,8 @@ import {
   APPEARANCE_TILE_SELECTED_CLASS,
 } from "./appearanceTiles";
 import { SettingsSection } from "./settingsLayout";
+import { settingsAppearanceMessages } from "@ryco/client-runtime/i18n/messages/settingsAppearance";
+import { useTranslation } from "../../i18n";
 
 const TILE = APP_ICON_PREVIEW_TILE;
 
@@ -57,14 +59,15 @@ export function AppIconPreview({
   );
 }
 
-function appIconDescription(platform: string): string {
-  if (isMacPlatform(platform)) return "Shown in the Dock while Ryco runs.";
-  if (isWindowsPlatform(platform)) return "Shown on the taskbar and in window title bars.";
-  return "Shown in window title bars and, where your desktop draws it, the taskbar.";
+function appIconDescription(platform: string): "appIcon.mac" | "appIcon.windows" | "appIcon.linux" {
+  if (isMacPlatform(platform)) return "appIcon.mac";
+  if (isWindowsPlatform(platform)) return "appIcon.windows";
+  return "appIcon.linux";
 }
 
 /** Settings → Appearance → App icon; desktop only (`desktopBridge.appIcon`). */
 export function AppIconSettings() {
+  const t = useTranslation(settingsAppearanceMessages);
   const api = window.desktopBridge?.appIcon;
   const [variant, setVariant] = useState<AppIconVariant | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -91,27 +94,30 @@ export function AppIconSettings() {
     setError(null);
     void api.setVariant(next).catch(() => {
       setVariant(previous);
-      setError("Could not change the app icon.");
+      setError(t("appIcon.changeFailed"));
     });
   };
 
   return (
     <SettingsSection
-      title="App icon"
+      title={t("appIcon.title")}
       description={
         error ? (
           <span role="alert" className="text-destructive">
             {error}
           </span>
         ) : (
-          appIconDescription(navigator.platform)
+          t(appIconDescription(navigator.platform))
         )
       }
       bare
     >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="group" aria-label="App icon">
+      <div
+        className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+        role="group"
+        aria-label={t("appIcon.title")}
+      >
         {APP_ICON_VARIANTS.map((option) => {
-          const spec = APP_ICON_VARIANT_SPECS[option];
           const selected = variant === option;
           return (
             <button
@@ -128,8 +134,12 @@ export function AppIconSettings() {
             >
               <AppIconPreview variant={option} className="size-14 drop-shadow-sm" />
               <span className="flex flex-col gap-0.5">
-                <span className="text-[13px] font-medium text-foreground">{spec.label}</span>
-                <span className="text-[11px] text-muted-foreground">{spec.description}</span>
+                <span className="text-[13px] font-medium text-foreground">
+                  {t(`appIcon.variant.${option}.label`)}
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {t(`appIcon.variant.${option}.description`)}
+                </span>
               </span>
             </button>
           );

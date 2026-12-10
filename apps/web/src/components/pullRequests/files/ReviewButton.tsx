@@ -1,9 +1,11 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import {
   EMPTY_REVIEW_DRAFT,
   selectReviewDraft,
 } from "@ryco/client-runtime/state/pull-request-review";
 import { useEffect } from "react";
 
+import { useTranslation } from "~/i18n";
 import { usePullRequestReviewDraftStore } from "../../../pullRequestReviewDraftStore";
 import { RollingText, useTravelDirection } from "../../chat/RollingText";
 import { Button } from "../../ui/button";
@@ -23,6 +25,7 @@ import { ReviewSubmitPopover } from "./ReviewSubmitPopover";
  * `R` opens it from any tab.
  */
 export function ReviewButton() {
+  const t = useTranslation(pullRequestsChangesMessages);
   const selection = usePullRequestSelection();
   const draftKey = selection.draftKey;
   const headSha = selection.headSha;
@@ -58,12 +61,12 @@ export function ReviewButton() {
                 <Button
                   size="sm"
                   variant="outline"
-                  aria-label={count > 0 ? `Review, ${count} pending` : "Review"}
+                  aria-label={count > 0 ? t("review.labelPending", { count }) : t("review.button")}
                   className="gap-1.5"
                 />
               }
             >
-              Review
+              {t("review.button")}
               {count > 0 ? (
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] leading-none font-medium text-background tabular-nums">
                   <RollingText text={String(count)} direction={direction} align="center" />
@@ -74,7 +77,8 @@ export function ReviewButton() {
         />
         <TooltipPopup side="bottom" sideOffset={4}>
           <span className="inline-flex items-center gap-1.5">
-            Finish your review
+            {t("submit.title")}
+            {/* oxlint-disable-next-line ryco/no-untranslated-text -- a keyboard key */}
             <KeyHint>R</KeyHint>
           </span>
         </TooltipPopup>

@@ -1,5 +1,7 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import { RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "~/i18n";
 
 import { cn } from "../../../lib/utils";
 import { describeCrossRepositoryNote } from "../crossRepository/crossRepositoryList.logic";
@@ -17,6 +19,7 @@ const QUIET_BUTTON_CLASS =
  * and "Refresh", which reads every node again past their caches.
  */
 export function CrossRepositoryNotes() {
+  const t = useTranslation(pullRequestsMessages);
   const { crossRepository } = usePullRequestsPage();
   const [expanded, setExpanded] = useState(false);
   if (!crossRepository) return null;
@@ -26,14 +29,14 @@ export function CrossRepositoryNotes() {
   return (
     <div className="flex flex-col px-1.5 pt-1.5">
       {shown.length > 0 ? (
-        <ul aria-label="About this list" className="flex flex-col gap-0.5 px-2.5 pt-0.5">
+        <ul aria-label={t("notes.label")} className="flex flex-col gap-0.5 px-2.5 pt-0.5">
           {shown.map((note) => (
             <li
               key={JSON.stringify(note)}
               role="status"
               className="text-[11px] leading-4 break-words text-muted-foreground"
             >
-              {describeCrossRepositoryNote(note)}
+              {describeCrossRepositoryNote(note, t)}
             </li>
           ))}
         </ul>
@@ -41,7 +44,7 @@ export function CrossRepositoryNotes() {
       <div className="flex items-center gap-0.5 pl-1">
         {more > 0 ? (
           <button type="button" className={QUIET_BUTTON_CLASS} onClick={() => setExpanded(true)}>
-            and {more} more
+            {t("notes.more", { count: more })}
           </button>
         ) : null}
         <button
@@ -51,7 +54,7 @@ export function CrossRepositoryNotes() {
           onClick={refresh}
         >
           <RefreshCwIcon aria-hidden className={cn("size-3", isFetching && "animate-spin")} />
-          Refresh
+          {t("notes.refresh")}
         </button>
       </div>
     </div>

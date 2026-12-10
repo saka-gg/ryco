@@ -11,13 +11,13 @@ import {
   applyDraftFix,
   calendarChoiceOf,
   promptCount,
-  SAVE_REFUSED,
   sentenceWords,
   withStart,
 } from "@ryco/client-runtime/state/automations/editor";
 import { AgentControlAutomationId } from "@ryco/contracts/agent-control";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 import type { ProjectId } from "@ryco/contracts";
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import {
   AUTOMATION_LIMITS,
   endFor,
@@ -45,6 +45,7 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { EmptyState } from "../../components/EmptyState";
 import { OverlayPortalScope } from "../../components/OverlayPortal";
+import { useTranslation } from "../../i18n";
 import { cn } from "../../lib/cn";
 import { uuidv4 } from "../../lib/uuid";
 import { useThemeColor } from "../../lib/useThemeColor";
@@ -269,6 +270,7 @@ function Editor(props: {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { checkout } = props;
+  const t = useTranslation(automationsMessages);
   const [draft, setDraft] = useState(props.opening.draft);
   const [attempted, setAttempted] = useState(false);
   const [titleTouched, setTitleTouched] = useState(false);
@@ -293,12 +295,17 @@ function Editor(props: {
     ...(providers.length ? { providers } : {}),
     projectName: checkout.projectName,
   });
-  const messages = scheduleDraftMessages(draft, validation.errors, {
-    nowMs,
-    attempted,
-    titleTouched,
-  });
-  const words = sentenceWords(draft, nowMs);
+  const messages = scheduleDraftMessages(
+    draft,
+    validation.errors,
+    {
+      nowMs,
+      attempted,
+      titleTouched,
+    },
+    t,
+  );
+  const words = sentenceWords(draft, nowMs, t);
   const repeat = scheduleRepeatOf(draft);
   const calendarChoice = calendarChoiceOf(draft);
   const dirty =
@@ -343,7 +350,7 @@ function Editor(props: {
     });
     setSaving(false);
     if (!result.ok) {
-      setRefused(result.error || SAVE_REFUSED);
+      setRefused(result.error || t("editor.saveRefused"));
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       return;
     }
@@ -471,7 +478,7 @@ function Editor(props: {
           </View>
           {draft.prompt.length > 0 ? (
             <Text className="pe-1.5 text-[11px] text-foreground-tertiary">
-              {promptCount(draft.prompt.length, AUTOMATION_LIMITS.promptMax)}
+              {promptCount(draft.prompt.length, AUTOMATION_LIMITS.promptMax, t)}
             </Text>
           ) : null}
         </View>

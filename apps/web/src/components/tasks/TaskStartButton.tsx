@@ -1,11 +1,16 @@
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
+import { type Translator, useTranslation } from "~/i18n";
 import { MessageSquareDashedIcon, PlayIcon, Trash2Icon } from "lucide-react";
 
 import type { TaskView, TasksViewHandlers } from "./tasksViewModel";
 
 /** What Start says: its unsent draft when it has one, else a first or another chat. */
-export function taskStartLabel(task: Pick<TaskView, "hasDraft" | "chats">): string {
-  if (task.hasDraft) return "Open draft";
-  return task.chats.length > 0 ? "Another chat" : "Start chat";
+export function taskStartLabel(
+  task: Pick<TaskView, "hasDraft" | "chats">,
+  t: Translator<typeof tasksMessages.source>,
+): string {
+  if (task.hasDraft) return t("start.openDraft");
+  return task.chats.length > 0 ? t("start.another") : t("start.first");
 }
 
 /**
@@ -19,6 +24,7 @@ export function TaskStartButton(props: {
   readonly task: TaskView;
   readonly handlers: Pick<TasksViewHandlers, "onStart" | "onDelete" | "onPrepareStart">;
 }) {
+  const t = useTranslation(tasksMessages);
   const { task, handlers } = props;
   const hint = task.startHint;
   const prepare = () => handlers.onPrepareStart(task.id);
@@ -33,15 +39,15 @@ export function TaskStartButton(props: {
         onClick={() => handlers.onStart(task.id)}
       >
         <StartIcon className="size-3.5 shrink-0" aria-hidden />
-        {taskStartLabel(task)}
+        {taskStartLabel(task, t)}
       </button>
       {task.hasDraft ? (
         <span className="min-w-0 truncate text-[12px] text-(--task-faint)">
-          Not sent yet · pick up where you left off
+          {t("start.draftHint")}
         </span>
       ) : hint ? (
         <span className="min-w-0 truncate text-[12px] text-(--task-faint)">
-          in {hint.prefix}
+          {t("start.in", { place: hint.prefix })}
           {hint.ref !== null ? (
             <>
               {" · "}
@@ -56,11 +62,11 @@ export function TaskStartButton(props: {
         type="button"
         className="tsk-del ml-auto inline-flex shrink-0 items-center gap-[5px] rounded-[6px] border-0 bg-transparent px-[7px] py-[4px] text-[12px] text-(--task-faint) outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60"
         disabled={task.starting}
-        title={task.starting ? "Wait for the chat to start" : undefined}
+        title={task.starting ? t("start.wait") : undefined}
         onClick={() => handlers.onDelete(task.id)}
       >
         <Trash2Icon className="size-3.5 shrink-0" aria-hidden />
-        Delete
+        {t("start.delete")}
       </button>
     </div>
   );

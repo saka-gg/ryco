@@ -1,15 +1,14 @@
+import { settingsUsageMessages } from "@ryco/client-runtime/i18n/messages/settingsUsage";
 import { DEFAULT_UNIFIED_SETTINGS } from "@ryco/contracts/settings";
 
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
+import { useTranslation } from "../../i18n";
 import { useServerConfigSelector } from "../../rpc/serverState";
 import { useSettingsEditingScope, useSettingsTarget } from "../../settingsTarget";
 import { Switch } from "../ui/switch";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { isNodeSettingsTargetReadOnly } from "./settingsSections.logic";
-import {
-  STATISTICS_OUTSIDE_SESSIONS_DESCRIPTION,
-  STATISTICS_OUTSIDE_SESSIONS_TITLE,
-} from "./statisticsOutsideSessionsTitle";
+import { STATISTICS_OUTSIDE_SESSIONS_ID } from "./statisticsOutsideSessionsTitle";
 
 /**
  * Whether the device's Statistics may read its Claude Code and Codex session files outside
@@ -17,6 +16,7 @@ import {
  * a node too old to read them.
  */
 export function StatisticsOutsideSessionsSetting() {
+  const t = useTranslation(settingsUsageMessages);
   const enabled = useSettings((settings) => settings.statisticsOutsideSessions);
   const { updateSettings } = useUpdateSettings();
   const supported = useServerConfigSelector(
@@ -29,13 +29,14 @@ export function StatisticsOutsideSessionsSetting() {
   const disabled = isNodeSettingsTargetReadOnly(editingScope, settingsTarget);
   return (
     <SettingsRow
-      title={STATISTICS_OUTSIDE_SESSIONS_TITLE}
-      description={STATISTICS_OUTSIDE_SESSIONS_DESCRIPTION}
+      id={STATISTICS_OUTSIDE_SESSIONS_ID}
+      title={t("outsideSessions.title")}
+      description={t("outsideSessions.description")}
       owner="node"
       resetAction={
         !disabled && enabled !== DEFAULT_UNIFIED_SETTINGS.statisticsOutsideSessions ? (
           <SettingResetButton
-            label="count sessions outside Ryco"
+            label={t("outsideSessions.resetLabel")}
             onClick={() =>
               updateSettings({
                 statisticsOutsideSessions: DEFAULT_UNIFIED_SETTINGS.statisticsOutsideSessions,
@@ -51,7 +52,7 @@ export function StatisticsOutsideSessionsSetting() {
           onCheckedChange={(checked) =>
             updateSettings({ statisticsOutsideSessions: Boolean(checked) })
           }
-          aria-label={STATISTICS_OUTSIDE_SESSIONS_TITLE}
+          aria-label={t("outsideSessions.title")}
         />
       }
     />

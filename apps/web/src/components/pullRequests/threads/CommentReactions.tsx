@@ -2,12 +2,14 @@ import type {
   SourceControlCommentReaction,
   SourceControlCommentReactionContent,
 } from "@ryco/contracts";
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import { SmilePlusIcon } from "lucide-react";
 import { memo, useState } from "react";
 
 import { cn } from "../../../lib/utils";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
+import { useTranslation } from "~/i18n";
 
 export const REACTION_EMOJI: Record<SourceControlCommentReactionContent, string> = {
   "thumbs-up": "👍",
@@ -18,17 +20,6 @@ export const REACTION_EMOJI: Record<SourceControlCommentReactionContent, string>
   heart: "❤️",
   rocket: "🚀",
   eyes: "👀",
-};
-
-const REACTION_LABEL: Record<SourceControlCommentReactionContent, string> = {
-  "thumbs-up": "Thumbs up",
-  "thumbs-down": "Thumbs down",
-  laugh: "Laugh",
-  hooray: "Hooray",
-  confused: "Confused",
-  heart: "Heart",
-  rocket: "Rocket",
-  eyes: "Eyes",
 };
 
 const REACTION_ORDER = Object.keys(REACTION_EMOJI) as SourceControlCommentReactionContent[];
@@ -45,6 +36,7 @@ export const CommentReactions = memo(function CommentReactions(props: {
     | undefined;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const [pending, setPending] = useState<SourceControlCommentReactionContent | null>(null);
   const visible = (props.reactions ?? []).filter((reaction) => reaction.count > 0);
   if (visible.length === 0) return null;
@@ -57,7 +49,7 @@ export const CommentReactions = memo(function CommentReactions(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not update the reaction",
+          title: t("reaction.updateFailed"),
           description: error instanceof Error ? error.message : String(error),
         }),
       );
@@ -69,7 +61,10 @@ export const CommentReactions = memo(function CommentReactions(props: {
     <div className={cn("flex flex-wrap items-center gap-1", props.className)}>
       {visible.map((reaction) => {
         const reacted = reaction.viewerHasReacted === true;
-        const label = `${REACTION_LABEL[reaction.content]}: ${reaction.count}`;
+        const label = t("reaction.count", {
+          reaction: t(`reaction.${reaction.content}`),
+          count: reaction.count,
+        });
         return (
           <button
             key={reaction.content}
@@ -102,13 +97,14 @@ export function ReactionPicker(props: {
   readonly onPick: (content: SourceControlCommentReactionContent) => void;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   return (
     <Menu>
       <MenuTrigger
         render={
           <button
             type="button"
-            aria-label="Add reaction"
+            aria-label={t("reaction.add")}
             className={cn(
               "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground outline-hidden transition-[color,background-color,opacity] duration-(--app-motion-duration-chip) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
               props.className,
@@ -123,7 +119,7 @@ export function ReactionPicker(props: {
           {REACTION_ORDER.map((content) => (
             <MenuItem
               key={content}
-              aria-label={REACTION_LABEL[content]}
+              aria-label={t(`reaction.${content}`)}
               className="size-8 justify-center p-0 text-base"
               onClick={() => props.onPick(content)}
             >

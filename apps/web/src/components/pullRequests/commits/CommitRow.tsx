@@ -1,3 +1,4 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import {
   CopyIcon,
   ExternalLinkIcon,
@@ -7,12 +8,13 @@ import {
 } from "lucide-react";
 import { memo } from "react";
 
+import { useTranslation } from "~/i18n";
 import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
 import { openExternalLink } from "../../../lib/openExternalLink";
 import { cn } from "../../../lib/utils";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
-import { ActorAvatar, CHECKS_OVERALL_LABEL, CheckStateGlyph, RelativeTime } from "../primitives";
+import { ActorAvatar, CheckStateGlyph, RelativeTime } from "../primitives";
 import { ROW_HOVER_REVEAL_CLASS, ROW_ICON_BUTTON_CLASS } from "../checks/checksUi";
 import type { CommitListCommit, CommitListForcePush } from "./commitsModel";
 
@@ -25,9 +27,12 @@ import type { CommitListCommit, CommitListForcePush } from "./commitsModel";
 const TIME_CLASS = "w-9 shrink-0 text-right text-xs text-muted-foreground";
 
 function useCopySha() {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { copyToClipboard } = useCopyToClipboard<void>({
     onCopy: () =>
-      toastManager.add(stackedThreadToast({ type: "success", title: "Copied SHA", timeout: 1600 })),
+      toastManager.add(
+        stackedThreadToast({ type: "success", title: t("commits.copiedSha"), timeout: 1600 }),
+      ),
   });
   return copyToClipboard;
 }
@@ -47,6 +52,7 @@ export const CommitRow = memo(function CommitRow(props: {
   /** Scope Files to the commit; null where the host has no single-commit diffs. */
   readonly onScope: ((oid: string) => void) | null;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { commit, commitUrl, onScope } = props;
   const copySha = useCopySha();
   const overall = commit.checks ?? "none";
@@ -54,10 +60,10 @@ export const CommitRow = memo(function CommitRow(props: {
     <>
       <CheckStateGlyph
         overall={overall}
-        label={commit.checks ? CHECKS_OVERALL_LABEL[commit.checks] : "No checks reported"}
+        label={commit.checks ? t(`checksOverall.${commit.checks}`) : t("commits.noChecksReported")}
       />
       <span className="min-w-0 truncate text-[13px] text-foreground">
-        {commit.headline || "(no message)"}
+        {commit.headline || t("commits.noMessage")}
       </span>
     </>
   );
@@ -73,7 +79,7 @@ export const CommitRow = memo(function CommitRow(props: {
           <button
             type="button"
             aria-current={props.scoped || undefined}
-            title={`Show the changes in ${commit.shortOid}`}
+            title={t("commits.showChangesIn", { sha: commit.shortOid })}
             onClick={() => onScope(commit.oid)}
             className="flex min-w-0 flex-1 items-center gap-2.5 self-stretch text-left outline-hidden before:absolute before:inset-0 before:rounded-md focus-visible:before:ring-2 focus-visible:before:ring-ring focus-visible:before:ring-inset"
           >
@@ -94,8 +100,8 @@ export const CommitRow = memo(function CommitRow(props: {
         ) : null}
         <button
           type="button"
-          title="Copy SHA"
-          aria-label={`Copy SHA ${commit.shortOid}`}
+          title={t("commits.copySha")}
+          aria-label={t("commits.copyShaOf", { sha: commit.shortOid })}
           onClick={() => copySha(commit.oid)}
           className="relative shrink-0 rounded-[4px] px-1 font-mono text-[11px] text-muted-foreground outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -107,7 +113,7 @@ export const CommitRow = memo(function CommitRow(props: {
             render={
               <button
                 type="button"
-                aria-label={`${commit.shortOid} actions`}
+                aria-label={t("runs.actions", { name: commit.shortOid })}
                 className={cn(ROW_ICON_BUTTON_CLASS, ROW_HOVER_REVEAL_CLASS)}
               >
                 <MoreHorizontalIcon className="size-3.5" />
@@ -118,17 +124,17 @@ export const CommitRow = memo(function CommitRow(props: {
             {onScope ? (
               <MenuItem onClick={() => onScope(commit.oid)}>
                 <FileDiffIcon aria-hidden />
-                Show changes
+                {t("commits.showChanges")}
               </MenuItem>
             ) : null}
             <MenuItem onClick={() => copySha(commit.oid)}>
               <CopyIcon aria-hidden />
-              Copy SHA
+              {t("commits.copySha")}
             </MenuItem>
             {commitUrl ? (
-              <MenuItem onClick={() => openExternalLink(commitUrl, "Couldn't open the commit")}>
+              <MenuItem onClick={() => openExternalLink(commitUrl, t("commits.openFailed"))}>
                 <ExternalLinkIcon aria-hidden />
-                Open on {props.hostName}
+                {t("runs.openOn", { host: props.hostName })}
               </MenuItem>
             ) : null}
           </MenuPopup>
@@ -139,9 +145,10 @@ export const CommitRow = memo(function CommitRow(props: {
 });
 
 function Sha(props: { readonly oid: string | null }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   return (
     <code className="font-mono text-[11px] text-foreground/75">
-      {props.oid ? props.oid.slice(0, 7) : "unknown"}
+      {props.oid ? props.oid.slice(0, 7) : t("commits.unknownSha")}
     </code>
   );
 }
@@ -150,15 +157,34 @@ function Sha(props: { readonly oid: string | null }) {
 export const ForcePushMarker = memo(function ForcePushMarker(props: {
   readonly push: CommitListForcePush;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { push } = props;
   return (
     <li className="border-b border-border/60">
       <div className="flex h-9 items-center gap-2.5 pr-1 pl-1 text-xs text-muted-foreground">
         <RefreshCwIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/70" />
         <span className="min-w-0 flex-1 truncate">
-          {push.actor ? <span className="text-foreground/80">{push.actor}</span> : "Someone"}{" "}
-          force-pushed <Sha oid={push.beforeOid} /> <span aria-hidden>→</span>
-          <span className="sr-only">to</span> <Sha oid={push.afterOid} />
+          {t.rich("commits.forcePushed", {
+            actor: push.actor ? (
+              <span key="actor" className="text-foreground/80">
+                {push.actor}
+              </span>
+            ) : (
+              t("commits.someone")
+            ),
+            before: <Sha key="before" oid={push.beforeOid} />,
+            after: <Sha key="after" oid={push.afterOid} />,
+            arrow: (chunks) => (
+              <span key="arrow" aria-hidden>
+                {chunks}
+              </span>
+            ),
+            sr: (chunks) => (
+              <span key="sr" className="sr-only">
+                {chunks}
+              </span>
+            ),
+          })}
         </span>
         <RelativeTime value={isoOrNull(push.atMs)} className={TIME_CLASS} />
         <span aria-hidden className="size-6 shrink-0" />

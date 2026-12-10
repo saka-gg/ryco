@@ -1,9 +1,11 @@
 // The reader styles load with the panel chunk, not the boot stylesheet.
 import "../pullRequests.css";
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import type { EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { GitPullRequestIcon } from "lucide-react";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useTranslation } from "~/i18n";
 
 import { useElementWidth } from "../../../hooks/useElementWidth";
 import { useEvent } from "../../../hooks/useEvent";
@@ -297,16 +299,17 @@ function WorkspacePullRequestEmptyState(props: {
   readonly resolving: boolean;
   readonly onLinkPullRequest?: ((anchor: HTMLElement) => void) | undefined;
 }) {
+  const t = useTranslation(pullRequestsMessages);
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center">
       <div className="max-w-64">
         <GitPullRequestIcon aria-hidden className="mx-auto size-5 text-muted-foreground/60" />
         <p className="mt-3 text-sm font-medium text-foreground">
-          {props.resolving ? "Looking for this thread's pull request…" : "No pull request yet"}
+          {props.resolving ? t("workspace.resolving") : t("workspace.none")}
         </p>
         {props.resolving ? null : (
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            Once this thread's branch has an open pull request, it opens here.
+            {t("workspace.noneDetail")}
           </p>
         )}
         {!props.resolving && props.onLinkPullRequest ? (
@@ -316,7 +319,7 @@ function WorkspacePullRequestEmptyState(props: {
             className="mt-3"
             onClick={(event) => props.onLinkPullRequest?.(event.currentTarget)}
           >
-            Link pull request…
+            {t("workspace.link")}
           </Button>
         ) : null}
       </div>

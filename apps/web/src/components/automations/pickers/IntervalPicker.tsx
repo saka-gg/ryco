@@ -1,16 +1,19 @@
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import {
   AUTOMATION_LIMITS,
   DAY_MS,
   HOUR_MS,
   INTERVAL_PRESETS,
   MINUTE_MS,
-  durationWords,
-  intervalLabel,
+  WEEK_MS,
 } from "@ryco/shared/automationSchedule";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 
+import { useTranslation } from "~/i18n";
 import { cn } from "~/lib/utils";
+
+import { type AutomationsTranslator, useScheduleWords } from "../scheduleWords";
 
 import { PickerHint } from "./PickerHint";
 import { PickerRadioRow, type PickerRadioOption } from "./PickerRadioRow";
@@ -20,15 +23,27 @@ const MAX_INTERVAL = AUTOMATION_LIMITS.horizonMs;
 
 type Unit = "min" | "h" | "d";
 const UNIT_MS: Readonly<Record<Unit, number>> = { min: MINUTE_MS, h: HOUR_MS, d: DAY_MS };
-const UNIT_OPTIONS: ReadonlyArray<PickerRadioOption<Unit>> = [
-  { value: "min", label: "min" },
-  { value: "h", label: "hours" },
-  { value: "d", label: "days" },
+const unitOptions = (t: AutomationsTranslator): ReadonlyArray<PickerRadioOption<Unit>> => [
+  { value: "min", label: t("interval.unit.min") },
+  { value: "h", label: t("interval.unit.h") },
+  { value: "d", label: t("interval.unit.d") },
 ];
 const CUSTOM = "custom";
 
-const unitWord = (unit: Unit, n: number) =>
-  unit === "min" ? "min" : unit === "h" ? (n === 1 ? "hour" : "hours") : n === 1 ? "day" : "days";
+/** The preset chips' short names, by interval. */
+const PRESET_KEYS = new Map([
+  [15 * MINUTE_MS, "interval.preset.15m"],
+  [30 * MINUTE_MS, "interval.preset.30m"],
+  [HOUR_MS, "interval.preset.1h"],
+  [2 * HOUR_MS, "interval.preset.2h"],
+  [6 * HOUR_MS, "interval.preset.6h"],
+  [DAY_MS, "interval.preset.daily"],
+  [WEEK_MS, "interval.preset.weekly"],
+] as const);
+
+/** "2 hours" · "1 day" · "45 min": an amount of a unit. */
+const amountWords = (t: AutomationsTranslator, unit: Unit, n: number) =>
+  t(`interval.amount.${unit}`, { count: Math.round(n * 100) / 100 });
 /** The amount as typed back: at most two decimals, no trailing zeros. */
 const formatAmount = (n: number) => String(Math.round(n * 100) / 100);
 const clampInterval = (ms: number) =>
@@ -91,6 +106,12 @@ export interface IntervalPickerProps {
  * field settles on the nearest valid amount.
  */
 export function IntervalPicker(props: IntervalPickerProps) {
+  const t = useTranslation(automationsMessages);
+  const words = useScheduleWords();
+  const presetLabel = (preset: (typeof INTERVAL_PRESETS)[number]) => {
+    const key = PRESET_KEYS.get(preset.ms);
+    return key ? t(key) : preset.label;
+  };
   const incoming = clampInterval(Number.isFinite(props.valueMs) ? props.valueMs : HOUR_MS);
   const [state, setState] = useState<IntervalState>(() => stateFor(incoming));
   if (state.value !== incoming) setState(stateFor(incoming));
@@ -183,7 +204,7 @@ export function IntervalPicker(props: IntervalPickerProps) {
           unit: next,
           amount: rounded,
           text: formatAmount(rounded),
-          note: `Rounded to ${formatAmount(rounded)} ${unitWord(next, rounded)}`,
+          note: t("interval.rounded", { amount: amountWords(t, next, rounded) }),
           bad: null,
         },
         rounded * UNIT_MS[next],
@@ -198,10 +219,10 @@ export function IntervalPicker(props: IntervalPickerProps) {
     let nextNote: string | null = null;
     if (n * UNIT_MS[unit] < MIN_INTERVAL) {
       n = MIN_INTERVAL / UNIT_MS[unit];
-      if (direction < 0) nextNote = "15 min is the shortest interval";
+      if (direction < 0) nextNote = t("interval.shortest");
     } else if (n * UNIT_MS[unit] > MAX_INTERVAL) {
       n = MAX_INTERVAL / UNIT_MS[unit];
-      if (direction > 0) nextNote = "90 days is the longest interval";
+      if (direction > 0) nextNote = t("interval.longest");
     }
     apply(
       withValue(
@@ -226,13 +247,13 @@ export function IntervalPicker(props: IntervalPickerProps) {
       return;
     }
     const ms = n * UNIT_MS[unit];
-    const typed = `${formatAmount(n)} ${unitWord(unit, n)}`;
+    const typed = amountWords(t, unit, n);
     if (ms < MIN_INTERVAL) {
       apply({
         ...state,
         text,
         note: null,
-        bad: { text: `${typed} is under the 15-minute minimum`, fixMs: MIN_INTERVAL },
+        bad: { text: t("interval.underMinimum", { amount: typed }), fixMs: MIN_INTERVAL },
       });
       return;
     }
@@ -241,7 +262,7 @@ export function IntervalPicker(props: IntervalPickerProps) {
         ...state,
         text,
         note: null,
-        bad: { text: `${typed} is over the 90-day limit`, fixMs: MAX_INTERVAL },
+        bad: { text: t("interval.overLimit", { amount: typed }), fixMs: MAX_INTERVAL },
       });
       return;
     }
@@ -266,7 +287,10 @@ export function IntervalPicker(props: IntervalPickerProps) {
             amount: nextAmount,
             text: formatAmount(nextAmount),
             bad: null,
-            note: `Set to ${durationWords(to)} — ${to === MIN_INTERVAL ? "the shortest" : "the longest"} interval`,
+            note:
+              to === MIN_INTERVAL
+                ? t("interval.setToShortest", { duration: words.duration(to) })
+                : t("interval.setToLongest", { duration: words.duration(to) }),
           },
           to,
           true,
@@ -304,16 +328,16 @@ export function IntervalPicker(props: IntervalPickerProps) {
     : note
       ? { text: note, tone: "muted" }
       : props.dstHint && value % DAY_MS === 0
-        ? { text: "Elapsed time — shifts an hour when clocks change", tone: "muted" }
+        ? { text: t("interval.dstHint"), tone: "muted" }
         : null;
 
   const presetOptions: ReadonlyArray<PickerRadioOption<string>> = [
     ...INTERVAL_PRESETS.map((preset) => ({
       value: String(preset.ms),
-      label: preset.label,
-      ariaLabel: intervalLabel(preset.ms),
+      label: presetLabel(preset),
+      ariaLabel: words.interval(preset.ms),
     })),
-    { value: CUSTOM, label: "Custom", ariaLabel: "Custom interval" },
+    { value: CUSTOM, label: t("interval.custom"), ariaLabel: t("interval.customInterval") },
   ];
   const checked = props.unselected ? null : customOpen ? CUSTOM : String(value);
   const revealOpen = customOpen && !props.unselected;
@@ -322,7 +346,7 @@ export function IntervalPicker(props: IntervalPickerProps) {
   return (
     <div className={cn("pk flex min-w-0 flex-col items-start", props.className)}>
       <PickerRadioRow
-        label={props.label ?? "Repeat every"}
+        label={props.label ?? t("interval.repeatEvery")}
         options={presetOptions}
         value={checked}
         onSelect={onPreset}
@@ -330,7 +354,7 @@ export function IntervalPicker(props: IntervalPickerProps) {
       <div
         className="pk-reveal"
         role="group"
-        aria-label="Custom interval"
+        aria-label={t("interval.customInterval")}
         data-open={revealOpen ? "" : undefined}
         inert={!revealOpen}
       >
@@ -339,7 +363,7 @@ export function IntervalPicker(props: IntervalPickerProps) {
             <button
               type="button"
               className="pk-icon-btn"
-              aria-label="Less"
+              aria-label={t("interval.less")}
               onClick={() => stepBy(-1)}
             >
               <MinusIcon className="pk-ic" aria-hidden />
@@ -349,7 +373,7 @@ export function IntervalPicker(props: IntervalPickerProps) {
               className="pk-step-input"
               type="text"
               inputMode="decimal"
-              aria-label="Interval amount"
+              aria-label={t("interval.amountLabel")}
               autoComplete="off"
               value={inputFocused || bad ? state.text : formatAmount(amount)}
               onChange={(event) => onAmountInput(event.target.value)}
@@ -366,15 +390,15 @@ export function IntervalPicker(props: IntervalPickerProps) {
             <button
               type="button"
               className="pk-icon-btn"
-              aria-label="More"
+              aria-label={t("interval.more")}
               onClick={() => stepBy(1)}
             >
               <PlusIcon className="pk-ic" aria-hidden />
             </button>
           </div>
           <PickerRadioRow
-            label="Unit"
-            options={UNIT_OPTIONS}
+            label={t("interval.unitLabel")}
+            options={unitOptions(t)}
             value={unit}
             onSelect={(next) => onUnit(next)}
           />
@@ -384,7 +408,7 @@ export function IntervalPicker(props: IntervalPickerProps) {
         <PickerHint
           text={hint?.text ?? null}
           tone={hint?.tone}
-          fixLabel={bad ? `Use ${durationWords(bad.fixMs)}` : null}
+          fixLabel={bad ? t("hint.use", { value: words.duration(bad.fixMs) }) : null}
           onFix={applyFix}
         />
       </div>

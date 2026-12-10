@@ -5,9 +5,11 @@ import {
   type DeviceHostSummary,
   type DeviceSshHost,
 } from "@ryco/contracts";
+import { settingsDevicesMessages } from "@ryco/client-runtime/i18n/messages/settingsDevices";
 import { useEffect, useState } from "react";
 
 import { readEnvironmentApi } from "../../environmentApi";
+import { useTranslation } from "../../i18n";
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 import { useServerConfig } from "../../rpc/serverState";
 import { useSettingsEditingScope, useSettingsTarget } from "../../settingsTarget";
@@ -23,6 +25,13 @@ import {
 } from "@ryco/client-runtime/state/settings/deviceHosts";
 import { errorMessage } from "~/lib/errorMessage";
 
+/** Sample values for the host form: a port, a key path and the Ryco binary. */
+const HOST_SAMPLES = {
+  port: "22",
+  identityFile: "/Users/me/.ssh/id_ed25519",
+  executable: "/opt/homebrew/bin/ryco",
+} as const;
+
 const fieldClass =
   "h-8 w-full rounded-md border border-border bg-background px-2 text-xs disabled:opacity-60";
 
@@ -33,6 +42,7 @@ const fieldClass =
  * version, and installs nothing.
  */
 export function DeviceHostsSettings() {
+  const t = useTranslation(settingsDevicesMessages);
   const hosts = useSettings((settings) => settings.deviceHosts);
   const { updateSettings } = useUpdateSettings();
   const serverConfig = useServerConfig();
@@ -78,7 +88,7 @@ export function DeviceHostsSettings() {
         setProbes((current) => ({
           ...current,
           [key]: {
-            error: errorMessage(error, "Test connection failed."),
+            error: errorMessage(error, t("hosts.testFailed")),
           },
         })),
     );
@@ -90,9 +100,9 @@ export function DeviceHostsSettings() {
 
   return (
     <SettingsSection
-      title="Device hosts over SSH"
+      title={t("hosts.title")}
       owner="node"
-      description="Drive the simulators of other Macs from this node. Each Mac needs the same Ryco version and SSH key access with a trusted host key; nothing is installed on it. Changes apply without a restart."
+      description={t("hosts.description")}
       headerAction={
         <Button
           size="xs"
@@ -100,20 +110,18 @@ export function DeviceHostsSettings() {
           disabled={disabled || atLimit || editing !== null}
           onClick={() => setEditing({ index: null, draft: EMPTY_DRAFT })}
         >
-          Add host
+          {t("hosts.add")}
         </Button>
       }
     >
       <div className="space-y-2 p-4">
         {!supported ? (
-          <p className="text-xs text-muted-foreground">
-            This node does not support editing device hosts. Update the node to change them.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("hosts.unsupported")}</p>
         ) : null}
         {hosts.length === 0 && fileHosts.length === 0 && editing === null ? (
-          <p className="text-xs text-muted-foreground">No SSH device hosts.</p>
+          <p className="text-xs text-muted-foreground">{t("hosts.empty")}</p>
         ) : null}
-        <ul className="space-y-2" aria-label="SSH device hosts">
+        <ul className="space-y-2" aria-label={t("hosts.listLabel")}>
           {hosts.map((host, index) => {
             const key = `settings:${index}`;
             return (
@@ -133,7 +141,7 @@ export function DeviceHostsSettings() {
                       disabled={!device?.probeHost || probes[key] === "testing"}
                       onClick={() => probe(key, host)}
                     >
-                      {probes[key] === "testing" ? "Testing…" : "Test connection"}
+                      {probes[key] === "testing" ? t("hosts.testing") : t("hosts.test")}
                     </Button>
                     <Button
                       size="xs"
@@ -141,7 +149,7 @@ export function DeviceHostsSettings() {
                       disabled={disabled || editing !== null}
                       onClick={() => setEditing({ index, draft: toDraft(host) })}
                     >
-                      Edit
+                      {t("hosts.edit")}
                     </Button>
                     <Button
                       size="xs"
@@ -149,7 +157,7 @@ export function DeviceHostsSettings() {
                       disabled={disabled}
                       onClick={() => save(hosts.filter((_, other) => other !== index))}
                     >
-                      Remove
+                      {t("hosts.remove")}
                     </Button>
                   </div>
                 </div>
@@ -160,16 +168,14 @@ export function DeviceHostsSettings() {
           {fileHosts.map((host) => (
             <li key={host.id} className="rounded-md border border-dashed border-border/70 p-3">
               <p className="text-sm font-medium">{host.name}</p>
-              <p className="text-[11px] text-muted-foreground">
-                From RYCO_DEVICE_HOSTS_FILE: edit that file and restart the node to change it.
-              </p>
+              <p className="text-[11px] text-muted-foreground">{t("hosts.fromFile")}</p>
             </li>
           ))}
         </ul>
 
         {editing ? (
           <form
-            aria-label={editing.index === null ? "Add SSH device host" : "Edit SSH device host"}
+            aria-label={editing.index === null ? t("hosts.addFormLabel") : t("hosts.editFormLabel")}
             className="space-y-2 rounded-md border border-border p-3"
             onSubmit={(event) => {
               event.preventDefault();
@@ -184,38 +190,38 @@ export function DeviceHostsSettings() {
           >
             <div className="grid grid-cols-2 gap-2">
               <Field
-                label="Name"
+                label={t("hosts.field.name")}
                 value={editing.draft.name}
-                placeholder="Simulator Mac"
+                placeholder={t("hosts.field.namePlaceholder")}
                 onChange={(name) => setEditing({ ...editing, draft: { ...editing.draft, name } })}
               />
               <Field
-                label="SSH destination"
+                label={t("hosts.field.target")}
                 value={editing.draft.target}
-                placeholder="me@studio.local or an alias"
+                placeholder={t("hosts.field.targetPlaceholder")}
                 onChange={(target) =>
                   setEditing({ ...editing, draft: { ...editing.draft, target } })
                 }
               />
               <Field
-                label="Port (optional)"
+                label={t("hosts.field.port")}
                 value={editing.draft.port}
-                placeholder="22"
+                placeholder={HOST_SAMPLES.port}
                 onChange={(port) => setEditing({ ...editing, draft: { ...editing.draft, port } })}
               />
               <Field
-                label="Key file on this node (optional)"
+                label={t("hosts.field.identityFile")}
                 value={editing.draft.identityFile}
-                placeholder="/Users/me/.ssh/id_ed25519"
+                placeholder={HOST_SAMPLES.identityFile}
                 onChange={(identityFile) =>
                   setEditing({ ...editing, draft: { ...editing.draft, identityFile } })
                 }
               />
             </div>
             <Field
-              label="Ryco on the Mac (absolute path)"
+              label={t("hosts.field.executable")}
               value={editing.draft.executable}
-              placeholder="/opt/homebrew/bin/ryco"
+              placeholder={HOST_SAMPLES.executable}
               onChange={(executable) =>
                 setEditing({ ...editing, draft: { ...editing.draft, executable } })
               }
@@ -232,13 +238,13 @@ export function DeviceHostsSettings() {
                 disabled={!draftHost || !device?.probeHost || probes.draft === "testing"}
                 onClick={() => draftHost && probe("draft", draftHost)}
               >
-                {probes.draft === "testing" ? "Testing…" : "Test connection"}
+                {probes.draft === "testing" ? t("hosts.testing") : t("hosts.test")}
               </Button>
               <Button type="button" size="xs" variant="ghost" onClick={() => setEditing(null)}>
-                Cancel
+                {t("hosts.cancel")}
               </Button>
               <Button type="submit" size="xs" disabled={disabled || !draftHost}>
-                Save
+                {t("hosts.save")}
               </Button>
             </div>
           </form>
@@ -272,6 +278,7 @@ function Field(props: {
 function ProbeLine(props: {
   readonly probe: DeviceHostProbeResult | "testing" | { readonly error: string } | undefined;
 }) {
+  const t = useTranslation(settingsDevicesMessages);
   const probe = props.probe;
   if (probe === undefined || probe === "testing") return null;
   const ok = "stage" in probe && probe.stage === "ok";
@@ -286,7 +293,7 @@ function ProbeLine(props: {
       )}
     >
       {text}
-      {"elapsedMs" in probe ? ` (${probe.elapsedMs} ms)` : ""}
+      {"elapsedMs" in probe ? ` ${t("hosts.elapsed", { ms: probe.elapsedMs })}` : ""}
     </p>
   );
 }

@@ -1,5 +1,7 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import type { ChangeRequest } from "@ryco/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useTranslation, type Translator } from "~/i18n";
 
 import { openExternalLink } from "../../../lib/openExternalLink";
 import { useSourceControlChangeRequestSearch } from "../../../rpc/useSourceControl";
@@ -43,8 +45,10 @@ export interface PullRequestListSearch {
   };
 }
 
-function hostLabel(url: string): string {
-  return /^https?:\/\/(?:www\.)?github\.com\//iu.test(url) ? "Open on GitHub" : "Open link";
+function hostLabel(url: string, t: Translator<typeof pullRequestsMessages.source>): string {
+  return /^https?:\/\/(?:www\.)?github\.com\//iu.test(url)
+    ? t("search.openOnGitHub")
+    : t("search.openLink");
 }
 
 /**
@@ -53,6 +57,7 @@ function hostLabel(url: string): string {
  * treats a pasted link or `#123` + Enter as "open this pull request".
  */
 export function usePullRequestListSearch(): PullRequestListSearch {
+  const t = useTranslation(pullRequestsMessages);
   const { nav, model, repository, repositories, crossRepository } = usePullRequestsPage();
   const committed = nav.search.q ?? "";
   const [text, setTextState] = useState(committed);
@@ -196,18 +201,18 @@ export function usePullRequestListSearch(): PullRequestListSearch {
           toastManager.add(
             stackedThreadToast({
               type: "info",
-              title: `#${resolution.number} is in another repository`,
-              description: "None of your projects has a checkout of it.",
+              title: t("search.otherRepository", { number: String(resolution.number) }),
+              description: t("search.noCheckout"),
               actionProps: {
-                children: hostLabel(resolution.url),
-                onClick: () => openExternalLink(resolution.url, "Unable to open pull request"),
+                children: hostLabel(resolution.url, t),
+                onClick: () => openExternalLink(resolution.url, t("page.openFailed")),
               },
             }),
           );
           return true;
       }
     },
-    [clear],
+    [clear, t],
   );
 
   const openReference = useCallback(

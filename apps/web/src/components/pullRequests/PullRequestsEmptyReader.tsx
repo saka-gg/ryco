@@ -1,4 +1,6 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import { GitPullRequestIcon } from "lucide-react";
+import { useTranslation } from "~/i18n";
 
 import { cn } from "../../lib/utils";
 import { RepositoryStatusMessage } from "./list/RepositoryStatusMessage";
@@ -16,6 +18,7 @@ import { usePullRequestsPage } from "./PullRequestsPageContext";
  * itself is missing and no list says so, the reason and a picker live here.
  */
 export function PullRequestsEmptyReader() {
+  const t = useTranslation(pullRequestsMessages);
   const { layout, repository, repositoryStatus, model, crossRepository } = usePullRequestsPage();
   // All repositories lists across nodes; one repository's list otherwise.
   const ordered = crossRepository?.ordered ?? model.list.ordered;
@@ -33,8 +36,8 @@ export function PullRequestsEmptyReader() {
         : ordered.length === 0
           ? listShown
             ? null
-            : "No pull requests match."
-          : "Choose a pull request.";
+            : t("emptyReader.noMatch")
+          : t("emptyReader.choose");
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className={cn(PULL_REQUESTS_BAR_CLASS, insetClass, "pr-3")}>
@@ -51,17 +54,19 @@ export function PullRequestsEmptyReader() {
           {ordered.length > 0 ? (
             <p className="flex items-center gap-3 text-[11px] text-muted-foreground/70">
               <span className="inline-flex items-center gap-1">
+                {/* oxlint-disable-next-line ryco/no-untranslated-text -- keyboard keys */}
                 <KeyHint>J</KeyHint>
+                {/* oxlint-disable-next-line ryco/no-untranslated-text -- keyboard keys */}
                 <KeyHint>K</KeyHint>
-                move
+                {t("emptyReader.move")}
               </span>
               <span className="inline-flex items-center gap-1">
                 <KeyHint>/</KeyHint>
-                search
+                {t("emptyReader.search")}
               </span>
               <span className="inline-flex items-center gap-1">
                 <KeyHint>?</KeyHint>
-                shortcuts
+                {t("emptyReader.shortcuts")}
               </span>
             </p>
           ) : null}

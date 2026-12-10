@@ -13,6 +13,8 @@ import type {
   ProviderInstanceId,
 } from "@ryco/contracts";
 import { DAY_MS } from "@ryco/shared/automationSchedule";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -26,6 +28,7 @@ import {
 // Wed, Oct 7 2026 10:40 in Berlin.
 const NOW = new Date(2026, 9, 7, 10, 40).getTime();
 const PROJECT = "project-ryco" as ProjectId;
+const t = i18n.translator(i18n.getSnapshot(), automationsMessages);
 const MODEL = { instanceId: "claude" as ProviderInstanceId, model: "claude-sonnet-5-5" };
 
 const blank = (overrides: Partial<ScheduleDraft> = {}): ScheduleDraft => ({
@@ -172,32 +175,32 @@ describe("where the editor starts", () => {
 
 describe("the footer and the counter", () => {
   it("asks before a dirty draft goes, else says the limit, else what saving means", () => {
-    expect(editorHint({ confirm: "escape", limit: "full", isNew: true }).text).toBe(
+    expect(editorHint({ confirm: "escape", limit: "full", isNew: true }, t).text).toBe(
       "Unsaved changes. Press Esc again to discard them, or",
     );
-    expect(editorHint({ confirm: "close", limit: undefined, isNew: true }).text).toBe(
+    expect(editorHint({ confirm: "close", limit: undefined, isNew: true }, t).text).toBe(
       "Unsaved changes. Close again to discard them, or",
     );
-    expect(editorHint({ confirm: null, limit: "full", isNew: true })).toEqual({
+    expect(editorHint({ confirm: null, limit: "full", isNew: true }, t)).toEqual({
       kind: "limit",
       text: "full",
     });
-    expect(editorHint({ confirm: null, limit: undefined, isNew: true }).text).toBe(
+    expect(editorHint({ confirm: null, limit: undefined, isNew: true }, t).text).toBe(
       "Nothing runs until you approve it.",
     );
-    expect(editorHint({ confirm: null, limit: undefined, isNew: false }).text).toBe(
+    expect(editorHint({ confirm: null, limit: undefined, isNew: false }, t).text).toBe(
       "Nothing changes until you approve it.",
     );
   });
 
   it("says why a save was refused until the draft changes, after a pending question", () => {
     const reason = "Requested worktree base ref is unavailable.";
-    expect(editorHint({ confirm: null, failure: reason, limit: "full", isNew: true })).toEqual({
+    expect(editorHint({ confirm: null, failure: reason, limit: "full", isNew: true }, t)).toEqual({
       kind: "failed",
       text: reason,
     });
     expect(
-      editorHint({ confirm: "escape", failure: reason, limit: undefined, isNew: true }).kind,
+      editorHint({ confirm: "escape", failure: reason, limit: undefined, isNew: true }, t).kind,
     ).toBe("confirm");
   });
 });

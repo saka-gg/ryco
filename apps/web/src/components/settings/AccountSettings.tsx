@@ -42,7 +42,10 @@ import {
   type HostedHubPasskey,
   type HostedPendingEmailVerification,
 } from "@ryco/client-runtime/authorization";
+import { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
 
+import { useTranslation } from "../../i18n";
+import { type LocaleFormatters, useLocaleFormatters } from "../../i18n/formatters";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import {
   hostedHubController,
@@ -99,7 +102,7 @@ import {
   stepUpDescription,
   syncedPasskeyCount,
   stepUpTitle,
-  STEP_UP_UNRESOLVED_MESSAGE,
+  stepUpUnresolvedMessage,
   TOTP_CODE_MAX_LENGTH,
   type AccountStepUpAction,
 } from "./AccountSettings.logic";
@@ -112,14 +115,9 @@ import {
 import { AccountE2eeDevices } from "./AccountE2eeDevices";
 import { ProfileSection, SessionsSection } from "./AccountProfileSections";
 
-const timestampFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-function formatEpoch(value: number | null): string | null {
+function formatEpoch(value: number | null, formatters: LocaleFormatters): string | null {
   if (value === null || !Number.isFinite(value)) return null;
-  return timestampFormatter.format(new Date(value));
+  return formatters.date(value, "dateTime");
 }
 
 /**
@@ -360,6 +358,7 @@ function ActionLabel({ busy, children }: { readonly busy: boolean; readonly chil
 export type AccountSettingsGroup = "all" | "profile" | "security" | "devices";
 
 export function AccountSettingsPanel({ group = "all" }: { readonly group?: AccountSettingsGroup }) {
+  const t = useTranslation(settingsAccountMessages);
   const accountStatus = useHostedHubStore((state) => state.accountStatus);
   const shows = (candidate: Exclude<AccountSettingsGroup, "all">) =>
     group === "all" || group === candidate;
@@ -405,9 +404,7 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
       });
     } catch (cause) {
       setExternalIdentityError(
-        cause instanceof HostedHubApiError
-          ? cause.message
-          : "GitHub connection is temporarily unavailable.",
+        cause instanceof HostedHubApiError ? cause.message : t("panel.githubUnavailable"),
       );
       setExternalIdentityPending(false);
     }
@@ -445,10 +442,8 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
       <SettingsPageContainer>
         <Alert variant="warning">
           <TriangleAlertIcon aria-hidden />
-          <AlertTitle>Not signed in</AlertTitle>
-          <AlertDescription>
-            Sign in to the Hub to manage passkeys, two-factor authentication, and recovery codes.
-          </AlertDescription>
+          <AlertTitle>{t("panel.signedOut.title")}</AlertTitle>
+          <AlertDescription>{t("panel.signedOut.description")}</AlertDescription>
         </Alert>
       </SettingsPageContainer>
     );
@@ -458,10 +453,10 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
   // "enter a code", and by then that is the claim this surface has stopped
   // believing.
   const inlineError = action.stepUpUnresolved
-    ? STEP_UP_UNRESOLVED_MESSAGE
+    ? stepUpUnresolvedMessage(t)
     : inlineErrorMessage(errorMessage, errorCode, action.stepUp !== null, errorAction);
   const passkeySessionGate = !action.stepUpUnresolved && isPasskeySessionRequired(errorCode);
-  const posture = accountPosture(passkeys, passkeysStatus);
+  const posture = accountPosture(passkeys, passkeysStatus, t);
 
   // The page descends by strength: passkey, second factor, last-resort
   // recovery, then the weak ways in. Recovery codes sit *above* the fallbacks
@@ -473,7 +468,9 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
       {inlineError ? (
         <Alert variant={passkeySessionGate ? "info" : "error"} aria-live="polite">
           <TriangleAlertIcon aria-hidden />
-          <AlertTitle>{passkeySessionGate ? "Passkey needed" : "That did not work"}</AlertTitle>
+          <AlertTitle>
+            {passkeySessionGate ? t("panel.error.passkeyNeeded") : t("panel.error.failed")}
+          </AlertTitle>
           <AlertDescription>{inlineError}</AlertDescription>
         </Alert>
       ) : null}
@@ -481,7 +478,7 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
       {externalIdentityError ? (
         <Alert variant="warning" aria-live="polite">
           <TriangleAlertIcon aria-hidden />
-          <AlertTitle>GitHub connection did not complete</AlertTitle>
+          <AlertTitle>{t("panel.githubIncomplete")}</AlertTitle>
           <AlertDescription>{externalIdentityError}</AlertDescription>
         </Alert>
       ) : null}
@@ -489,10 +486,8 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
       {security === null && securityStatus !== "stale" ? (
         <Alert variant="info" aria-live="polite">
           <ShieldCheckIcon aria-hidden />
-          <AlertTitle>Checking account security</AlertTitle>
-          <AlertDescription>
-            Reading which fallback sign-in methods are configured on this Hub.
-          </AlertDescription>
+          <AlertTitle>{t("panel.checking.title")}</AlertTitle>
+          <AlertDescription>{t("panel.checking.description")}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -500,14 +495,12 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
         <Alert variant="warning" aria-live="polite">
           <TriangleAlertIcon aria-hidden />
           <AlertTitle>
-            {security === null
-              ? "Account security unavailable"
-              : "Account security may be outdated"}
+            {security === null ? t("panel.stale.unavailable") : t("panel.stale.outdated")}
           </AlertTitle>
           <AlertDescription>
             {security === null
-              ? "Ryco could not read the current password, authenticator, and email state."
-              : "These controls use the last state Ryco successfully read from the Hub."}
+              ? t("panel.stale.unavailableDescription")
+              : t("panel.stale.outdatedDescription")}
           </AlertDescription>
           <AlertAction>
             <Button
@@ -516,7 +509,7 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
               disabled={busy}
               onClick={() => void hostedHubController.refreshAccountSecurity({ force: true })}
             >
-              Retry
+              {t("panel.retry")}
             </Button>
           </AlertAction>
         </Alert>
@@ -653,6 +646,8 @@ function ExternalIdentitySection({
   readonly onConnect: () => void;
   readonly run: RunAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
+  const formatters = useLocaleFormatters();
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const connecting = actionStatus === "connecting-external-identity";
   const disconnecting = actionStatus === "disconnecting-external-identity";
@@ -667,23 +662,28 @@ function ExternalIdentitySection({
 
   return (
     <SettingsSection
-      title="Connected accounts"
+      id="account-connected-accounts"
+      title={t("identity.title")}
       icon={<GitHubIcon aria-hidden className="size-3.5" />}
     >
       <SettingsRow
-        title={identity ? `GitHub · @${identity.login}` : "GitHub"}
-        description={
-          identity
-            ? "Use this GitHub identity to sign in to Ryco. Repository access remains separate."
-            : "Connect GitHub as another way to sign in. Ryco requests no repository access."
+        title={
+          identity ? t("identity.githubLogin", { login: identity.login }) : t("identity.github")
         }
+        description={identity ? t("github.linkedDescription") : t("github.description")}
         status={
           identity
-            ? `Connected ${formatEpoch(identity.connectedAt) ?? "at an unknown time"}${
-                identity.lastUsedAt === null
-                  ? ""
-                  : ` · last used ${formatEpoch(identity.lastUsedAt) ?? "at an unknown time"}`
-              }`
+            ? identity.lastUsedAt === null
+              ? t("identity.connected", {
+                  connected:
+                    formatEpoch(identity.connectedAt, formatters) ?? t("identity.unknownTime"),
+                })
+              : t("identity.connectedLastUsed", {
+                  connected:
+                    formatEpoch(identity.connectedAt, formatters) ?? t("identity.unknownTime"),
+                  lastUsed:
+                    formatEpoch(identity.lastUsedAt, formatters) ?? t("identity.unknownTime"),
+                })
             : null
         }
         control={
@@ -694,11 +694,11 @@ function ExternalIdentitySection({
               disabled={busy}
               onClick={() => setDisconnectOpen(true)}
             >
-              <ActionLabel busy={disconnecting}>Disconnect</ActionLabel>
+              <ActionLabel busy={disconnecting}>{t("github.disconnect")}</ActionLabel>
             </Button>
           ) : (
             <Button size="sm" variant="outline" disabled={busy} onClick={onConnect}>
-              <ActionLabel busy={connecting}>Connect GitHub</ActionLabel>
+              <ActionLabel busy={connecting}>{t("github.connect")}</ActionLabel>
             </Button>
           )
         }
@@ -706,16 +706,15 @@ function ExternalIdentitySection({
       <AlertDialog open={disconnectOpen} onOpenChange={setDisconnectOpen}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Disconnect GitHub?</AlertDialogTitle>
-            <AlertDialogDescription>
-              You will no longer be able to sign in with GitHub. Ryco refuses this change if GitHub
-              is your only remaining sign-in method.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("github.disconnectTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("identity.disconnectDescription")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("dialog.cancel")}
+            </AlertDialogClose>
             <Button disabled={busy} onClick={() => void disconnect()}>
-              <ActionLabel busy={disconnecting}>Disconnect GitHub</ActionLabel>
+              <ActionLabel busy={disconnecting}>{t("github.disconnectConfirm")}</ActionLabel>
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -740,6 +739,7 @@ function DeleteAccountSection({
   readonly actionStatus: string;
   readonly run: RunAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
   const [open, setOpen] = useState(false);
   const [identifier, setIdentifier] = useState("");
   const deleting = actionStatus === "deleting-account";
@@ -757,10 +757,14 @@ function DeleteAccountSection({
   };
 
   return (
-    <SettingsSection title="Delete account" icon={<Trash2Icon aria-hidden className="size-3.5" />}>
+    <SettingsSection
+      id="account-delete"
+      title={t("deleteAccount.title")}
+      icon={<Trash2Icon aria-hidden className="size-3.5" />}
+    >
       <SettingsRow
-        title="Delete this Hub account"
-        description="Ends every session, removes your devices and your access to nodes, and erases the account. Chats and projects on your nodes stay there."
+        title={t("deleteAccount.rowTitle")}
+        description={t("deleteAccount.rowDescription")}
         control={
           <Button
             size="sm"
@@ -768,22 +772,19 @@ function DeleteAccountSection({
             disabled={busy}
             onClick={() => close(true)}
           >
-            <ActionLabel busy={deleting}>Delete account…</ActionLabel>
+            <ActionLabel busy={deleting}>{t("deleteAccount.open")}</ActionLabel>
           </Button>
         }
       />
       <AlertDialog open={open} onOpenChange={close}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete your Hub account?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This can't be undone. Type your account's email, or its username if it has no email,
-              to confirm.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("deleteAccount.dialogTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("deleteAccount.dialogDescription")}</AlertDialogDescription>
           </AlertDialogHeader>
           <div className="px-6 pb-2">
             <Input
-              aria-label="Account email or username"
+              aria-label={t("deleteAccount.identifierLabel")}
               autoComplete="off"
               value={identifier}
               onChange={(event) => setIdentifier(event.target.value)}
@@ -791,14 +792,14 @@ function DeleteAccountSection({
           </div>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="outline" />}>
-              Keep my account
+              {t("deleteAccount.keep")}
             </AlertDialogClose>
             <Button
               variant="destructive"
               disabled={busy || identifier.trim().length === 0}
               onClick={() => void confirm()}
             >
-              <ActionLabel busy={deleting}>Delete account</ActionLabel>
+              <ActionLabel busy={deleting}>{t("deleteAccount.confirm")}</ActionLabel>
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -830,6 +831,8 @@ function PasskeysSection({
   readonly run: RunAccountAction;
   readonly cancel: CancelAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
+  const formatters = useLocaleFormatters();
   const [label, setLabel] = useState("");
   const [pendingRevoke, setPendingRevoke] = useState<HostedHubPasskey | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
@@ -880,70 +883,76 @@ function PasskeysSection({
 
   return (
     <SettingsSection
-      title="Passkeys"
+      id="account-passkeys"
+      title={t("passkeys.title")}
       icon={<KeyRoundIcon aria-hidden className="size-3.5" />}
       headerAction={
         <Button size="xs" variant="outline" disabled={busy} onClick={() => setAddOpen(true)}>
-          Add passkey
+          {t("passkeys.add")}
         </Button>
       }
     >
       <SettingsRow
-        title="Passkeys on this account"
-        description="Sign in with your fingerprint, face or device PIN. Add one for each device you use, and keep at least two so losing a device does not lock you out."
+        title={t("passkeys.rowTitle")}
+        description={t("passkeys.rowDescription")}
         status={
           stale ? (
-            "This list could not be refreshed and may be out of date."
+            t("passkeys.stale")
           ) : (
             <>
               {/* Its own element so the count stays independently addressable
                   and readable, whether or not the sync clause follows it. */}
-              <span>{`${String(active.length)} usable ${active.length === 1 ? "passkey" : "passkeys"}`}</span>
+              <span>{t("passkeys.usableCount", { count: active.length })}</span>
               {/* Only a positive count is reported. `backupState` is nullable
                   and `null` means the Hub did not say, so "0 synced" would be
                   a claim about credentials nobody made. */}
               {synced > 0 ? (
-                <span>{` · ${String(synced)} synced to a password manager`}</span>
+                <span>{` · ${t("passkeys.syncedCount", { count: synced })}`}</span>
               ) : null}
             </>
           )
         }
       />
       {loading && passkeys.length === 0 ? (
-        <SettingsRow title="Loading passkeys…" description="Reading the credentials on file." />
+        <SettingsRow
+          title={t("passkeys.loading.title")}
+          description={t("passkeys.loading.description")}
+        />
       ) : null}
       {!loading && passkeys.length === 0 ? (
         <SettingsRow
-          title="No passkeys yet"
-          description="Add one to sign in without typing a password."
+          title={t("passkeys.empty.title")}
+          description={t("passkeys.empty.description")}
         />
       ) : null}
       {ordered.map((passkey) => {
         const revoked = isPasskeyRevoked(passkey);
-        const backup = passkeyBackupSummary(passkey);
-        const created = formatEpoch(passkey.createdAt);
-        const lastUsed = formatEpoch(passkey.lastUsedAt);
+        const backup = passkeyBackupSummary(passkey, t);
+        const created = formatEpoch(passkey.createdAt, formatters);
+        const lastUsed = formatEpoch(passkey.lastUsedAt, formatters);
         return (
           <SettingsRow
             key={passkey.id}
             title={
               <span className="flex items-center gap-2">
-                {passkeyDisplayLabel(passkey)}
+                {passkeyDisplayLabel(passkey, t)}
                 {revoked ? (
                   <Badge variant="error" size="sm">
-                    Revoked
+                    {t("passkeys.revoked")}
                   </Badge>
                 ) : null}
               </span>
             }
             description={
               revoked
-                ? `Revoked${passkey.revocationReasonCode ? ` — ${passkey.revocationReasonCode}` : ""}. This credential can no longer sign in.`
-                : (backup ?? "The Hub did not report whether this credential is backed up.")
+                ? passkey.revocationReasonCode
+                  ? t("passkeys.revokedReason", { reason: passkey.revocationReasonCode })
+                  : t("passkeys.revokedDescription")
+                : (backup ?? t("passkeys.backup.unknown"))
             }
             status={[
-              created ? `Added ${created}` : null,
-              lastUsed ? `Last used ${lastUsed}` : "Never used",
+              created ? t("passkeys.added", { time: created }) : null,
+              lastUsed ? t("passkeys.lastUsed", { time: lastUsed }) : t("passkeys.neverUsed"),
             ]
               .filter((part): part is string => part !== null)
               .join(" · ")}
@@ -952,13 +961,13 @@ function PasskeysSection({
                 <Button
                   size="xs"
                   variant="destructive-outline"
-                  aria-label={`Revoke ${passkeyDisplayLabel(passkey)}`}
+                  aria-label={t("passkeys.revokeLabel", { label: passkeyDisplayLabel(passkey, t) })}
                   disabled={busy}
                   onClick={() => setPendingRevoke(passkey)}
                 >
                   <ActionLabel busy={revoking && revokingId === passkey.id}>
                     <Trash2Icon aria-hidden />
-                    Revoke
+                    {t("passkeys.revoke")}
                   </ActionLabel>
                 </Button>
               )
@@ -984,19 +993,16 @@ function PasskeysSection({
         <DialogPopup className="max-w-md">
           <form className={DIALOG_FORM_CLASS_NAME} onSubmit={(event) => void submitAdd(event)}>
             <DialogHeader>
-              <DialogTitle>Add a passkey</DialogTitle>
-              <DialogDescription>
-                Your browser will ask you to create a passkey for this account. Adding one replaces
-                the current Hub session with a fresh one.
-              </DialogDescription>
+              <DialogTitle>{t("passkeys.addDialog.title")}</DialogTitle>
+              <DialogDescription>{t("passkeys.addDialog.description")}</DialogDescription>
             </DialogHeader>
             <DialogPanel className="space-y-3">
-              <Label htmlFor="account-passkey-label">Name (optional)</Label>
+              <Label htmlFor="account-passkey-label">{t("passkeys.addDialog.nameLabel")}</Label>
               <Input
                 id="account-passkey-label"
                 value={label}
                 autoComplete="off"
-                placeholder="Work laptop"
+                placeholder={t("passkeys.addDialog.namePlaceholder")}
                 disabled={adding}
                 className={TOUCH_INPUT_CLASS_NAME}
                 onChange={(event) => setLabel(event.target.value)}
@@ -1014,10 +1020,10 @@ function PasskeysSection({
                   closeAdd();
                 }}
               >
-                Cancel
+                {t("dialog.cancel")}
               </Button>
               <Button type="submit" disabled={busy}>
-                <ActionLabel busy={adding}>Create passkey</ActionLabel>
+                <ActionLabel busy={adding}>{t("passkeys.addDialog.create")}</ActionLabel>
               </Button>
             </DialogFooter>
           </form>
@@ -1033,22 +1039,24 @@ function PasskeysSection({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Revoke this passkey?</AlertDialogTitle>
+            <AlertDialogTitle>{t("passkeys.revokeDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
               {/* Stated, never enforced: the Hub is the authority here and
                   answers `conflict` on the last credential. A client-side
                   disable would be a guess whenever the list is stale, and a
                   client must not enforce a server rule it only inferred. */}
-              {active.length === 1 ? "This is the only usable passkey on this account. " : ""}
-              {pendingRevoke ? passkeyDisplayLabel(pendingRevoke) : ""} will stop working
-              immediately, on every device it is stored on. This cannot be undone — you would have
-              to enrol the device again.
+              {active.length === 1 ? `${t("passkeys.revokeDialog.onlyOne")} ` : ""}
+              {t("passkeys.revokeDialog.description", {
+                label: pendingRevoke ? passkeyDisplayLabel(pendingRevoke, t) : "",
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Keep it</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("passkeys.revokeDialog.keep")}
+            </AlertDialogClose>
             <Button variant="destructive" disabled={busy} onClick={() => void confirmRevoke()}>
-              Revoke passkey
+              {t("passkeys.revokeDialog.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -1072,6 +1080,7 @@ function TwoFactorSection({
   readonly enrolled: boolean | null;
   readonly run: RunAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
   const [code, setCode] = useState("");
   const [confirmRevokeOpen, setConfirmRevokeOpen] = useState(false);
   const enrolling = actionStatus === "enrolling-totp";
@@ -1100,23 +1109,30 @@ function TwoFactorSection({
 
   return (
     <SettingsSection
-      title="Two-factor authentication"
+      id="account-two-factor"
+      title={t("twoFactor.title")}
       icon={<ShieldCheckIcon aria-hidden className="size-3.5" />}
     >
       <SettingsRow
-        title="Authenticator app"
-        description="A six-digit code from an authenticator app, asked for when you sign in with your password and before password sessions change credentials. Passkey sign-ins never need one."
-        status={enrolled === null ? "Checking current state…" : enrolled ? "On" : "Off"}
+        title={t("twoFactor.rowTitle")}
+        description={t("twoFactor.rowDescription")}
+        status={
+          enrolled === null
+            ? t("security.checking")
+            : enrolled
+              ? t("twoFactor.on")
+              : t("twoFactor.off")
+        }
         control={
           enrolled === null ? null : enrolled ? (
             <Button
               size="xs"
               variant="destructive-outline"
-              aria-label="Turn off two-factor authentication"
+              aria-label={t("twoFactor.turnOffLabel")}
               disabled={busy}
               onClick={() => setConfirmRevokeOpen(true)}
             >
-              <ActionLabel busy={revoking}>Turn off</ActionLabel>
+              <ActionLabel busy={revoking}>{t("twoFactor.turnOff")}</ActionLabel>
             </Button>
           ) : (
             <Button
@@ -1125,7 +1141,7 @@ function TwoFactorSection({
               disabled={busy}
               onClick={() => void hostedHubController.beginTotpEnrollment()}
             >
-              <ActionLabel busy={enrolling}>Set up</ActionLabel>
+              <ActionLabel busy={enrolling}>{t("twoFactor.setUp")}</ActionLabel>
             </Button>
           )
         }
@@ -1140,11 +1156,8 @@ function TwoFactorSection({
         <DialogPopup className="max-w-md">
           <form className={DIALOG_FORM_CLASS_NAME} onSubmit={(event) => void submitConfirm(event)}>
             <DialogHeader>
-              <DialogTitle>Set up two-factor authentication</DialogTitle>
-              <DialogDescription>
-                Scan this with your authenticator app, then enter the code it shows. This is the
-                only time the key is displayed.
-              </DialogDescription>
+              <DialogTitle>{t("twoFactor.setupDialog.title")}</DialogTitle>
+              <DialogDescription>{t("twoFactor.setupDialog.description")}</DialogDescription>
             </DialogHeader>
             <DialogPanel className="space-y-4">
               {enrollment ? (
@@ -1155,15 +1168,15 @@ function TwoFactorSection({
                       size={168}
                       level="M"
                       marginSize={1}
-                      title="Two-factor setup code"
+                      title={t("twoFactor.setupDialog.qrTitle")}
                     />
                   </div>
                   <div className="space-y-1">
                     <p className="text-xs text-muted-foreground">
-                      Can&apos;t scan? Enter this key manually:
+                      {t("twoFactor.setupDialog.manual")}
                     </p>
                     <p
-                      aria-label="Two-factor setup key"
+                      aria-label={t("twoFactor.setupDialog.keyLabel")}
                       className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm break-all"
                     >
                       {enrollment.secretBase32}
@@ -1172,7 +1185,7 @@ function TwoFactorSection({
                 </>
               ) : null}
               <div className="space-y-2">
-                <Label htmlFor="account-totp-confirm">Code from your app</Label>
+                <Label htmlFor="account-totp-confirm">{t("twoFactor.setupDialog.codeLabel")}</Label>
                 <Input
                   id="account-totp-confirm"
                   value={code}
@@ -1187,10 +1200,10 @@ function TwoFactorSection({
             </DialogPanel>
             <DialogFooter>
               <Button variant="outline" onClick={dismissEnrollment}>
-                Cancel
+                {t("dialog.cancel")}
               </Button>
               <Button type="submit" disabled={busy || !isSubmittableTotpCode(code)}>
-                <ActionLabel busy={confirming}>Turn on</ActionLabel>
+                <ActionLabel busy={confirming}>{t("twoFactor.setupDialog.turnOn")}</ActionLabel>
               </Button>
             </DialogFooter>
           </form>
@@ -1206,16 +1219,17 @@ function TwoFactorSection({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove two-factor authentication?</AlertDialogTitle>
+            <AlertDialogTitle>{t("twoFactor.removeDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              Password, recovery-code, and emailed-link sign-ins will no longer need a code from
-              your authenticator app. You can set it up again at any time.
+              {t("twoFactor.removeDialog.description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Keep it on</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("twoFactor.removeDialog.keep")}
+            </AlertDialogClose>
             <Button variant="destructive" disabled={busy} onClick={() => void confirmRevoke()}>
-              Remove two-factor
+              {t("twoFactor.removeDialog.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -1247,6 +1261,7 @@ function PasswordSection({
   readonly run: RunAccountAction;
   readonly cancel: CancelAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -1254,7 +1269,7 @@ function PasswordSection({
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const setting = actionStatus === "setting-password";
   const removing = actionStatus === "removing-password";
-  const issue = passwordIssue(password, confirmation);
+  const issue = passwordIssue(password, confirmation, t);
 
   const clear = useCallback(() => {
     setPassword("");
@@ -1298,34 +1313,38 @@ function PasswordSection({
   };
 
   return (
-    <SettingsSection title="Password" icon={<LockKeyholeIcon aria-hidden className="size-3.5" />}>
+    <SettingsSection
+      id="account-password-section"
+      title={t("password.title")}
+      icon={<LockKeyholeIcon aria-hidden className="size-3.5" />}
+    >
       <SettingsRow
-        title="Password"
-        description="Sign in with your username and password where a passkey is not available. With a password, turn on two-factor authentication below."
+        title={t("password.title")}
+        description={t("password.rowDescription")}
         status={
           security === null
-            ? "Checking current state…"
+            ? t("security.checking")
             : security.passwordConfigured
-              ? "Set"
-              : "Not set"
+              ? t("password.set")
+              : t("password.notSet")
         }
         control={
           security === null ? null : (
             <div className="flex flex-wrap gap-2">
               <Button size="xs" variant="outline" disabled={busy} onClick={() => setOpen(true)}>
                 <ActionLabel busy={setting}>
-                  {security.passwordConfigured ? "Change" : "Set password"}
+                  {security.passwordConfigured ? t("password.change") : t("password.setAction")}
                 </ActionLabel>
               </Button>
               {security.passwordConfigured ? (
                 <Button
                   size="xs"
                   variant="destructive-outline"
-                  aria-label="Remove the password"
+                  aria-label={t("password.removeLabel")}
                   disabled={busy}
                   onClick={() => setConfirmRemoveOpen(true)}
                 >
-                  <ActionLabel busy={removing}>Remove</ActionLabel>
+                  <ActionLabel busy={removing}>{t("password.remove")}</ActionLabel>
                 </Button>
               ) : null}
             </div>
@@ -1350,15 +1369,15 @@ function PasswordSection({
           <form className={DIALOG_FORM_CLASS_NAME} onSubmit={(event) => void submit(event)}>
             <DialogHeader>
               <DialogTitle>
-                {security?.passwordConfigured ? "Change your password" : "Set a password"}
+                {security?.passwordConfigured
+                  ? t("password.dialog.changeTitle")
+                  : t("password.dialog.setTitle")}
               </DialogTitle>
-              <DialogDescription>
-                Use at least 12 characters. Passwords that appeared in a known breach are refused.
-              </DialogDescription>
+              <DialogDescription>{t("password.dialog.description")}</DialogDescription>
             </DialogHeader>
             <DialogPanel className="space-y-3">
               <div className="space-y-2">
-                <Label htmlFor="account-password">New password</Label>
+                <Label htmlFor="account-password">{t("password.dialog.newLabel")}</Label>
                 <Input
                   id="account-password"
                   type="password"
@@ -1371,7 +1390,9 @@ function PasswordSection({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="account-password-confirm">Confirm password</Label>
+                <Label htmlFor="account-password-confirm">
+                  {t("password.dialog.confirmLabel")}
+                </Label>
                 <Input
                   id="account-password-confirm"
                   type="password"
@@ -1391,10 +1412,10 @@ function PasswordSection({
             </DialogPanel>
             <DialogFooter>
               <Button variant="outline" onClick={abandon}>
-                Cancel
+                {t("dialog.cancel")}
               </Button>
               <Button type="submit" disabled={busy}>
-                <ActionLabel busy={setting}>Save password</ActionLabel>
+                <ActionLabel busy={setting}>{t("password.dialog.save")}</ActionLabel>
               </Button>
             </DialogFooter>
           </form>
@@ -1410,16 +1431,17 @@ function PasswordSection({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove the password?</AlertDialogTitle>
+            <AlertDialogTitle>{t("password.removeDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              You will no longer be able to sign in with a password. Make sure you still have a
-              passkey, or recovery codes you have saved.
+              {t("password.removeDialog.description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Keep it</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("password.removeDialog.keep")}
+            </AlertDialogClose>
             <Button variant="destructive" disabled={busy} onClick={() => void confirmRemove()}>
-              Remove password
+              {t("password.removeDialog.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -1460,6 +1482,8 @@ function EmailSection({
   readonly deliveryConfigured: boolean | undefined;
   readonly run: RunAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
+  const formatters = useLocaleFormatters();
   const [editing, setEditing] = useState(false);
   const [email, setEmail] = useState("");
   const [touched, setTouched] = useState(false);
@@ -1470,7 +1494,7 @@ function EmailSection({
   const [codeError, setCodeError] = useState<string | null>(null);
   const requesting = actionStatus === "requesting-email-verification";
   const cancelling = actionStatus === "cancelling-email-verification";
-  const issue = emailIssue(email);
+  const issue = emailIssue(email, t);
   const unverified = configuredEmail != null && !configuredEmail.verified;
   const unverifiedAddress = unverified ? configuredEmail.address : null;
   const pendingChange = pending?.change === true ? pending : null;
@@ -1528,21 +1552,22 @@ function EmailSection({
     if (outcome.status === "committed") {
       setSentTo(null);
     } else {
-      setCodeError(emailCodeRefusalMessage(outcome));
+      setCodeError(emailCodeRefusalMessage(outcome, t));
     }
   };
 
   return (
-    <SettingsSection title="Email" icon={<MailIcon aria-hidden className="size-3.5" />}>
+    <SettingsSection
+      id="account-email"
+      title={t("email.title")}
+      icon={<MailIcon aria-hidden className="size-3.5" />}
+    >
       {deliveryConfigured === false ? (
         <div className="px-4 pt-3.5 sm:px-5">
           <Alert variant="warning">
             <TriangleAlertIcon aria-hidden />
-            <AlertTitle>This Hub cannot send email yet</AlertTitle>
-            <AlertDescription>
-              Verification messages are accepted but not delivered until an operator configures
-              mail. Do not rely on email to get back into the account.
-            </AlertDescription>
+            <AlertTitle>{t("email.noDelivery.title")}</AlertTitle>
+            <AlertDescription>{t("email.noDelivery.description")}</AlertDescription>
           </Alert>
         </div>
       ) : null}
@@ -1551,30 +1576,30 @@ function EmailSection({
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate">
               {configuredEmail === undefined
-                ? "Email address"
+                ? t("email.address")
                 : configuredEmail === null
-                  ? "No email address"
+                  ? t("email.none")
                   : configuredEmail.address}
             </span>
             {configuredEmail ? (
               <Badge variant={configuredEmail.verified ? "success" : "warning"}>
-                {configuredEmail.verified ? "Verified" : "Unverified"}
+                {configuredEmail.verified ? t("email.verified") : t("email.unverified")}
               </Badge>
             ) : null}
           </span>
         }
-        description="Used for sign-in codes, password resets and security notices."
-        status={configuredEmail === undefined ? "Checking current state…" : null}
+        description={t("email.rowDescription")}
+        status={configuredEmail === undefined ? t("security.checking") : null}
         control={
           configuredEmail === undefined || editing ? null : (
             <Button
               size="xs"
               variant="outline"
-              aria-label={configuredEmail === null ? undefined : "Change email"}
+              aria-label={configuredEmail === null ? undefined : t("email.changeLabel")}
               disabled={busy}
               onClick={() => setEditing(true)}
             >
-              {configuredEmail === null ? "Add email" : "Change"}
+              {configuredEmail === null ? t("email.add") : t("email.change")}
             </Button>
           )
         }
@@ -1583,12 +1608,12 @@ function EmailSection({
           <form className="pt-3 pb-3.5" onSubmit={(event) => void submit(event)}>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input
-                aria-label="Email address"
+                aria-label={t("email.address")}
                 type="email"
                 autoFocus
                 value={email}
                 autoComplete="email"
-                placeholder="you@example.com"
+                placeholder={t("email.placeholder")}
                 maxLength={EMAIL_MAX_LENGTH}
                 disabled={requesting}
                 className={TOUCH_INPUT_CLASS_NAME}
@@ -1596,7 +1621,7 @@ function EmailSection({
               />
               <div className="flex shrink-0 gap-2">
                 <Button type="submit" size="sm" disabled={busy}>
-                  <ActionLabel busy={requesting}>Send code</ActionLabel>
+                  <ActionLabel busy={requesting}>{t("email.sendCode")}</ActionLabel>
                 </Button>
                 <Button
                   type="button"
@@ -1609,7 +1634,7 @@ function EmailSection({
                     setTouched(false);
                   }}
                 >
-                  Cancel
+                  {t("dialog.cancel")}
                 </Button>
               </div>
             </div>
@@ -1620,8 +1645,8 @@ function EmailSection({
             ) : (
               <p className="pt-2 text-xs text-muted-foreground">
                 {pendingKnown && configuredEmail?.verified
-                  ? "We mail a six-digit code to this address. Your current address stays in use until you enter the code."
-                  : "We mail a six-digit code to this address. It replaces your current one right away and counts once you enter the code."}
+                  ? t("email.hint.keepsCurrent")
+                  : t("email.hint.replacesCurrent")}
               </p>
             )}
           </form>
@@ -1629,19 +1654,30 @@ function EmailSection({
           <form className="pt-3 pb-3.5" onSubmit={(event) => void confirm(event)}>
             <p role="status" className="text-xs text-muted-foreground">
               {pendingChange
-                ? `Change to ${pendingChange.address} pending until ${formatEpoch(pendingChange.expiresAt)}. ${configuredEmail?.address ?? "Your current address"} stays in use until you confirm it. `
+                ? `${
+                    configuredEmail?.address
+                      ? t("email.pendingChange", {
+                          address: pendingChange.address,
+                          expires: formatEpoch(pendingChange.expiresAt, formatters) ?? "",
+                          current: configuredEmail.address,
+                        })
+                      : t("email.pendingChangeNoCurrent", {
+                          address: pendingChange.address,
+                          expires: formatEpoch(pendingChange.expiresAt, formatters) ?? "",
+                        })
+                  } `
                 : null}
               {deliveryConfigured === false
-                ? "Request accepted. No message is delivered until this Hub can send mail."
+                ? t("email.status.undelivered")
                 : pendingKnown && pending === null
-                  ? "The last verification email is no longer valid. Send a new code."
+                  ? t("email.status.expired")
                   : sentTo
-                    ? `We sent a code to ${sentTo}. Enter it here, or open the link in that email.`
-                    : "Enter the code from the verification email, or open the link in it."}
+                    ? t("email.status.sent", { address: sentTo })
+                    : t("email.status.enterCode")}
             </p>
             <div className="flex flex-col gap-2 pt-2 sm:flex-row">
               <Input
-                aria-label="Verification code"
+                aria-label={t("email.codeLabel")}
                 value={code}
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -1661,7 +1697,7 @@ function EmailSection({
                 className="shrink-0"
                 disabled={busy || confirming || code.length !== EMAIL_CODE_LENGTH}
               >
-                <ActionLabel busy={confirming}>Verify</ActionLabel>
+                <ActionLabel busy={confirming}>{t("email.verify")}</ActionLabel>
               </Button>
               {resendAddress === null ? null : (
                 <Button
@@ -1672,7 +1708,7 @@ function EmailSection({
                   disabled={busy || confirming}
                   onClick={() => void request(resendAddress)}
                 >
-                  <ActionLabel busy={requesting}>Resend code</ActionLabel>
+                  <ActionLabel busy={requesting}>{t("email.resend")}</ActionLabel>
                 </Button>
               )}
               {pendingChange === null ? null : (
@@ -1684,7 +1720,7 @@ function EmailSection({
                   disabled={busy || confirming}
                   onClick={() => void cancelChange()}
                 >
-                  <ActionLabel busy={cancelling}>Cancel change</ActionLabel>
+                  <ActionLabel busy={cancelling}>{t("email.cancelChange")}</ActionLabel>
                 </Button>
               )}
             </div>
@@ -1715,6 +1751,7 @@ function RecoveryCodesSection({
   readonly recoveryCodes: ReadonlyArray<string>;
   readonly run: RunAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const regenerating = actionStatus === "regenerating-recovery-codes";
   const { copyToClipboard, isCopied } = useCopyToClipboard();
@@ -1739,13 +1776,14 @@ function RecoveryCodesSection({
 
   return (
     <SettingsSection
-      title="Recovery codes"
+      id="account-recovery-codes"
+      title={t("recoveryCodes.title")}
       icon={<RefreshCwIcon aria-hidden className="size-3.5" />}
     >
       <SettingsRow
-        title="One-time recovery codes"
-        description="Single-use codes that get you back in if you lose your passkeys and your authenticator. Store them somewhere safe: anyone holding one can sign in as you."
-        status="Shown once. Generating new codes replaces the old ones."
+        title={t("recoveryCodes.rowTitle")}
+        description={t("recoveryCodes.rowDescription")}
+        status={t("recoveryCodes.status")}
         control={
           <Button
             size="xs"
@@ -1753,7 +1791,7 @@ function RecoveryCodesSection({
             disabled={busy}
             onClick={() => setConfirmOpen(true)}
           >
-            <ActionLabel busy={regenerating}>Generate new codes</ActionLabel>
+            <ActionLabel busy={regenerating}>{t("recoveryCodes.generate")}</ActionLabel>
           </Button>
         }
       />
@@ -1767,17 +1805,17 @@ function RecoveryCodesSection({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Replace your recovery codes?</AlertDialogTitle>
+            <AlertDialogTitle>{t("recoveryCodes.replaceDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              Every code you have already saved stops working immediately. You will get a new set,
-              shown once — if you lose them you will have to generate another set from a session you
-              can still sign in to.
+              {t("recoveryCodes.replaceDialog.description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("dialog.cancel")}
+            </AlertDialogClose>
             <Button variant="destructive" disabled={busy} onClick={() => void confirmRegenerate()}>
-              Replace codes
+              {t("recoveryCodes.replaceDialog.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -1800,21 +1838,19 @@ function RecoveryCodesSection({
       >
         <DialogPopup className="max-w-md" showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>Save your recovery codes</DialogTitle>
+            <DialogTitle>{t("recoveryCodes.saveDialog.title")}</DialogTitle>
             <DialogDescription>
               {/* The count is read from the set, never assumed: the Hub
                   validates 1..256 codes, so copy or a layout that hard-assumes
                   eight or ten is wrong the day an operator changes it. It sits
                   in the sentence rather than in the heading because "Save your
                   1 recovery codes" is what a heading template produces. */}
-              Save all {String(recoveryCodes.length)} codes — they are shown once and cannot be
-              retrieved later. Store them somewhere only you can reach — a password manager, or
-              paper somewhere safe.
+              {t("recoveryCodes.saveDialog.description", { count: recoveryCodes.length })}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <ul
-              aria-label="Recovery codes"
+              aria-label={t("recoveryCodes.title")}
               className="grid gap-2 rounded-xl border border-border bg-background p-4 font-mono text-sm break-all sm:grid-cols-2"
             >
               {recoveryCodes.map((code) => (
@@ -1830,10 +1866,10 @@ function RecoveryCodesSection({
               }
             >
               {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-              {isCopied ? "Copied" : "Copy codes"}
+              {isCopied ? t("recoveryCodes.saveDialog.copied") : t("recoveryCodes.saveDialog.copy")}
             </Button>
             <Button onClick={() => hostedHubController.dismissRecoveryCodes()}>
-              I saved the codes
+              {t("recoveryCodes.saveDialog.acknowledge")}
             </Button>
           </DialogFooter>
         </DialogPopup>
@@ -1861,6 +1897,7 @@ function StepUpDialog({
   readonly onCancel: () => void;
   readonly busy: boolean;
 }) {
+  const t = useTranslation(settingsAccountMessages);
   return (
     <Dialog
       open={pending !== null}
@@ -1880,13 +1917,13 @@ function StepUpDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle>{pending ? stepUpTitle(pending.action) : ""}</DialogTitle>
+            <DialogTitle>{pending ? stepUpTitle(pending.action, t) : ""}</DialogTitle>
             <DialogDescription>
-              {stepUpDescription(attempts, pending?.inferred ?? false)}
+              {stepUpDescription(attempts, pending?.inferred ?? false, t)}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel className="space-y-2">
-            <Label htmlFor="account-step-up-code">Authenticator code</Label>
+            <Label htmlFor="account-step-up-code">{t("stepUp.codeLabel")}</Label>
             <Input
               id="account-step-up-code"
               value={code}
@@ -1900,10 +1937,10 @@ function StepUpDialog({
           </DialogPanel>
           <DialogFooter>
             <Button variant="outline" onClick={onCancel}>
-              Cancel
+              {t("dialog.cancel")}
             </Button>
             <Button type="submit" disabled={busy || !isSubmittableTotpCode(code)}>
-              <ActionLabel busy={busy}>Confirm code</ActionLabel>
+              <ActionLabel busy={busy}>{t("stepUp.confirmCode")}</ActionLabel>
             </Button>
           </DialogFooter>
         </form>

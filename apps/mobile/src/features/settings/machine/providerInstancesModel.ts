@@ -7,6 +7,8 @@ import type {
   ServerProvider,
 } from "@ryco/contracts";
 import type { ProviderDriverKind } from "@ryco/contracts/provider-instance";
+import type { Translator } from "@ryco/client-runtime/i18n";
+import type { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import {
   readAcpAgentConfig,
   type AcpAgentConfig,
@@ -55,6 +57,8 @@ import {
 
 type MachineConfig = Pick<ServerConfig, "settings" | "providers">;
 
+type MachineTranslator = Translator<typeof mobileMachineMessages.source>;
+
 /** The drivers "Add provider" offers, in the web's order. */
 export interface AddProviderChoice {
   readonly driver: ProviderDriverKind;
@@ -94,9 +98,13 @@ function accountRowsByInstance(
 }
 
 /** A row's short state when the machine reports no provider for it yet. */
-function unreportedStatus(instance: ProviderInstanceConfig, connected: boolean): string {
-  if (instance.enabled === false) return "Disabled";
-  return connected ? "Checking…" : "Not connected";
+function unreportedStatus(
+  instance: ProviderInstanceConfig,
+  connected: boolean,
+  t: MachineTranslator,
+): string {
+  if (instance.enabled === false) return t("provider.status.disabled");
+  return connected ? t("provider.status.checking") : t("machine.notConnected");
 }
 
 // ── The list ─────────────────────────────────────────────────────────
@@ -117,11 +125,14 @@ export interface ProviderInstancesListView {
   readonly takenIds: ReadonlySet<string>;
 }
 
-export function buildProviderInstancesList(input: {
-  readonly node: ProviderAccountsEnvironment | null;
-  readonly config: MachineConfig | null;
-  readonly connected: boolean;
-}): ProviderInstancesListView {
+export function buildProviderInstancesList(
+  input: {
+    readonly node: ProviderAccountsEnvironment | null;
+    readonly config: MachineConfig | null;
+    readonly connected: boolean;
+  },
+  t: MachineTranslator,
+): ProviderInstancesListView {
   if (input.config === null) return { rows: null, takenIds: new Set() };
   const config = input.config;
   const accounts = accountRowsByInstance(input.node, config);
@@ -129,7 +140,7 @@ export function buildProviderInstancesList(input: {
     (row): ProviderInstanceListRow => {
       const definition = getProviderDriverDefinition(row.driver);
       const account = accounts.get(row.instanceId);
-      const extra = row.isDefault ? undefined : "Added";
+      const extra = row.isDefault ? undefined : t("provider.added");
       const badge = definition === undefined ? undefined : definition.badgeLabel;
       return {
         instanceId: row.instanceId,
@@ -137,9 +148,9 @@ export function buildProviderInstancesList(input: {
         label: providerDisplayName(row.instance, definition),
         status:
           account === undefined
-            ? unreportedStatus(row.instance, input.connected)
+            ? unreportedStatus(row.instance, input.connected, t)
             : row.instance.enabled === false
-              ? "Disabled"
+              ? t("provider.status.disabled")
               : account.status,
         detail: [extra, badge].filter(Boolean).join(" · ") || undefined,
       };
@@ -195,29 +206,44 @@ export interface ProviderFieldRow {
   readonly note: string | undefined;
 }
 
-function selectLabel(field: ProviderSettingsFieldModel, stored: string): string {
+function selectLabel(
+  field: ProviderSettingsFieldModel,
+  stored: string,
+  t: MachineTranslator,
+): string {
   const value = stored === "" ? (field.defaultStringValue ?? "") : stored;
   const option = (field.options ?? []).find((candidate) => candidate.value === value);
   if (option !== undefined) return option.label;
-  return value === "" ? "Default" : value;
+  return value === "" ? t("machine.default") : value;
 }
 
 export function providerFieldRow(
   field: ProviderSettingsFieldModel,
   config: unknown,
+  t: MachineTranslator,
 ): ProviderFieldRow {
   const stored = readProviderConfigString(config, field.key);
   const base = { field, checked: false, promptDefault: "", saved: false, note: field.description };
   if (field.control === "switch") {
     const checked = readProviderConfigBoolean(config, field.key, field.defaultBooleanValue);
-    return { ...base, kind: "switch", value: checked ? "On" : "Off", checked };
+    return {
+      ...base,
+      kind: "switch",
+      value: checked ? t("provider.field.on") : t("provider.field.off"),
+      checked,
+    };
   }
   if (field.control === "select") {
-    return { ...base, kind: "select", value: selectLabel(field, stored), promptDefault: stored };
+    return { ...base, kind: "select", value: selectLabel(field, stored, t), promptDefault: stored };
   }
   if (field.control === "password") {
     const saved = providerSettingsTextFieldDisplay(field, stored).savedSecret || stored.length > 0;
-    return { ...base, kind: "secret", value: saved ? "Set" : "Not set", saved };
+    return {
+      ...base,
+      kind: "secret",
+      value: saved ? t("provider.field.set") : t("provider.field.notSet"),
+      saved,
+    };
   }
   const display = providerSettingsTextFieldDisplay(field, stored);
   if (display.hiddenCredentials) {
@@ -225,13 +251,13 @@ export function providerFieldRow(
       ...base,
       kind: "text",
       value: stored.split(REDACTED_SETTING_SECRET).join("•••"),
-      note: "Credentials in this address are hidden. To change it, enter it again in full.",
+      note: t("provider.field.hiddenCredentials"),
     };
   }
   return {
     ...base,
     kind: "text",
-    value: stored.length > 0 ? stored : "Default",
+    value: stored.length > 0 ? stored : t("machine.default"),
     promptDefault: stored,
   };
 }
@@ -262,12 +288,15 @@ export interface ProviderEnvironmentRow {
   readonly name: string;
   readonly sensitive: boolean;
   readonly value: string;
+  /** A sensitive value is stored on the machine (the row shows only that). */
+  readonly saved: boolean;
   /** The plain value a prompt may start with; "" for a secret. */
   readonly promptDefault: string;
 }
 
 export function providerEnvironmentRows(
   environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>,
+  t: MachineTranslator,
 ): ReadonlyArray<ProviderEnvironmentRow> {
   return environment.map((variable) => {
     if (variable.sensitive) {
@@ -275,14 +304,16 @@ export function providerEnvironmentRows(
       return {
         name: variable.name,
         sensitive: true,
-        value: set ? "Set" : "Not set",
+        value: set ? t("provider.field.set") : t("provider.field.notSet"),
+        saved: set,
         promptDefault: "",
       };
     }
     return {
       name: variable.name,
       sensitive: false,
-      value: variable.value.length > 0 ? variable.value : "Empty",
+      value: variable.value.length > 0 ? variable.value : t("provider.env.empty"),
+      saved: false,
       promptDefault: variable.value,
     };
   });
@@ -312,12 +343,15 @@ export interface ProviderInstanceDetail {
 const EMPTY_ENVIRONMENT: ReadonlyArray<ProviderInstanceEnvironmentVariable> = [];
 
 /** One instance's settings view, or `null` when the machine has no such instance (any more). */
-export function buildProviderInstanceDetail(input: {
-  readonly node: ProviderAccountsEnvironment | null;
-  readonly config: MachineConfig;
-  readonly instanceId: ProviderInstanceId;
-  readonly connected: boolean;
-}): ProviderInstanceDetail | null {
+export function buildProviderInstanceDetail(
+  input: {
+    readonly node: ProviderAccountsEnvironment | null;
+    readonly config: MachineConfig;
+    readonly instanceId: ProviderInstanceId;
+    readonly connected: boolean;
+  },
+  t: MachineTranslator,
+): ProviderInstanceDetail | null {
   const { config } = input;
   const row = deriveProviderSettingsInstanceRows(config.settings, config.providers).find(
     (candidate) => candidate.instanceId === input.instanceId,
@@ -342,7 +376,7 @@ export function buildProviderInstanceDetail(input: {
     account,
     status:
       account === undefined || !enabled
-        ? unreportedStatus(row.instance, input.connected)
+        ? unreportedStatus(row.instance, input.connected, t)
         : account.status,
     statusDetail: account === undefined || !enabled ? undefined : account.detail,
     version:
@@ -353,12 +387,12 @@ export function buildProviderInstanceDetail(input: {
       definition === undefined || isAcp
         ? []
         : deriveProviderSettingsFields(definition).map((field) =>
-            providerFieldRow(field, row.instance.config),
+            providerFieldRow(field, row.instance.config, t),
           ),
     builtInModelCount: models.filter((model) => !model.isCustom).length,
     customModels,
     environment,
-    environmentRows: providerEnvironmentRows(environment),
+    environmentRows: providerEnvironmentRows(environment, t),
     acp: isAcp ? readAcpAgentConfig(row.instance.config) : null,
     canRemove: !row.isDefault,
     canReset: row.isDefault && row.isDirty,
@@ -484,10 +518,11 @@ function editVariable(
   environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>,
   name: string,
   edit: (row: EnvironmentDraftRow) => EnvironmentDraftRow,
+  t: MachineTranslator,
 ): EnvironmentEdit {
   const rows = draftsOf(environment);
   const index = rows.findIndex((row) => row.name === name);
-  if (index === -1) return { ok: false, error: `${name} is no longer set on this provider.` };
+  if (index === -1) return { ok: false, error: t("provider.env.missing", { name }) };
   rows[index] = edit(rows[index]!);
   return publishDrafts(rows, draftId(index));
 }
@@ -515,8 +550,9 @@ export function environmentWithValue(
   environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>,
   name: string,
   value: string,
+  t: MachineTranslator,
 ): EnvironmentEdit {
-  return editVariable(environment, name, (row) => withEnvironmentDraftValue(row, value));
+  return editVariable(environment, name, (row) => withEnvironmentDraftValue(row, value), t);
 }
 
 /**
@@ -527,12 +563,17 @@ export function environmentWithSensitivity(
   environment: ReadonlyArray<ProviderInstanceEnvironmentVariable>,
   name: string,
   sensitive: boolean,
+  t: MachineTranslator,
   value?: string,
 ): EnvironmentEdit {
-  return editVariable(environment, name, (row) =>
-    value === undefined
-      ? { ...row, sensitive }
-      : withEnvironmentDraftValue({ ...row, sensitive }, value),
+  return editVariable(
+    environment,
+    name,
+    (row) =>
+      value === undefined
+        ? { ...row, sensitive }
+        : withEnvironmentDraftValue({ ...row, sensitive }, value),
+    t,
   );
 }
 
@@ -545,7 +586,7 @@ export function environmentWithout(
 
 /** Whether turning this variable into plain text needs a new value (it holds a stored secret). */
 export function environmentNeedsValueForPlain(row: ProviderEnvironmentRow): boolean {
-  return row.sensitive && row.value === "Set";
+  return row.sensitive && row.saved;
 }
 
 // ── ACP agent sign-in ────────────────────────────────────────────────
@@ -559,16 +600,22 @@ export interface AcpAuthMethodRow {
   readonly runnable: boolean;
 }
 
-export function acpAuthMethodRow(method: AcpRegistryAuthMethod): AcpAuthMethodRow {
+export function acpAuthMethodRow(
+  method: AcpRegistryAuthMethod,
+  t: MachineTranslator,
+): AcpAuthMethodRow {
   if (method.type === "env_var") {
     const variables = (method.variables ?? []).map(
       (variable) =>
-        `${variable.name}${variable.optional ? " (optional)" : ""}${variable.secret ? " (sensitive)" : ""}`,
+        `${variable.name}${variable.optional ? ` (${t("acp.auth.optional")})` : ""}${variable.secret ? ` (${t("acp.auth.sensitive")})` : ""}`,
     );
     return {
       id: method.id,
       label: method.name,
-      detail: `Set ${variables.length > 0 ? variables.join(", ") : "its variables"} under Environment variables, then start a new chat.`,
+      detail:
+        variables.length > 0
+          ? t("acp.auth.envVars", { variables: variables.join(", ") })
+          : t("acp.auth.envVarsUnnamed"),
       runnable: false,
     };
   }
@@ -576,7 +623,7 @@ export function acpAuthMethodRow(method: AcpRegistryAuthMethod): AcpAuthMethodRo
     return {
       id: method.id,
       label: method.name,
-      detail: "Finish this sign-in in a terminal on the machine, then start a new chat.",
+      detail: t("acp.auth.terminal"),
       runnable: false,
     };
   }

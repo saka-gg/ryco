@@ -1,4 +1,5 @@
 import type { SourceControlCommentReactionContent } from "@ryco/contracts";
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import { memo, useMemo, type ReactNode } from "react";
 
 import { cn } from "../../../lib/utils";
@@ -7,6 +8,7 @@ import { ActorAvatar, RelativeTime, type TimeLike } from "../primitives";
 import { CommentReactions, ReactionPicker } from "./CommentReactions";
 import { splitSuggestionBlocks } from "./reviewThread.logic";
 import { SuggestionBlock } from "./SuggestionBlock";
+import { useTranslation } from "~/i18n";
 
 /**
  * A review comment's body: prose through the shared Markdown renderer, and
@@ -19,9 +21,10 @@ export const ReviewCommentBody = memo(function ReviewCommentBody(props: {
   readonly onApplySuggestion?: ((lines: ReadonlyArray<string>) => void) | undefined;
   readonly applyUnavailableReason?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const segments = useMemo(() => splitSuggestionBlocks(props.body), [props.body]);
   if (segments.length === 0) {
-    return <p className="text-[13px] text-muted-foreground italic">No comment.</p>;
+    return <p className="text-[13px] text-muted-foreground italic">{t("comment.empty")}</p>;
   }
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -91,6 +94,7 @@ export const ReviewCommentRow = memo(function ReviewCommentRow(props: {
 
 /** "Pending": text that only exists in the viewer's unsent review. */
 export function PendingChip(props: { readonly className?: string | undefined }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   return (
     <span
       className={cn(
@@ -98,7 +102,7 @@ export function PendingChip(props: { readonly className?: string | undefined }) 
         props.className,
       )}
     >
-      Pending
+      {t("comment.pending")}
     </span>
   );
 }

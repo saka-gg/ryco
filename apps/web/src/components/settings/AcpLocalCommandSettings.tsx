@@ -1,6 +1,8 @@
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import { useEffect, useRef, useState } from "react";
 import { ACP_LOCAL_COMMAND_MAX_ARGS, WS_METHODS } from "@ryco/contracts";
 import { PlusIcon, XIcon } from "lucide-react";
+import { useTranslation } from "../../i18n";
 import { useSettingsTarget } from "../../settingsTarget";
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
 import { hostedCapabilityCopy } from "../../hostedHub/switchTarget";
@@ -67,6 +69,7 @@ export function AcpLocalCommandSettings({
   readonly commitOnChange: boolean;
   readonly onChange: (next: AcpLocalCommand) => void;
 }) {
+  const t = useTranslation(settingsProvidersMessages);
   const target = useSettingsTarget();
   const capability = useHostedRpcCapability(
     WS_METHODS.serverUpdateSettings,
@@ -75,7 +78,7 @@ export function AcpLocalCommandSettings({
   const canEdit =
     capability.allowed &&
     (!target || (target.connected && target.canManage !== false && target.canMutate !== false));
-  const nodeLabel = target?.nodeLabel || "this node";
+  const nodeLabel = target?.nodeLabel || t("acpLocal.thisNode");
   // The fields show local state and publish from it, so an edit made before a remote node echoes
   // the previous ones builds on them rather than on the config the node last reported.
   const [draft, setDraft] = useState<CommandDraft>(() => ({
@@ -132,19 +135,17 @@ export function AcpLocalCommandSettings({
   return (
     <div className="grid gap-3">
       <div className="space-y-1">
-        <p className="text-xs font-medium">Local command</p>
+        <p className="text-xs font-medium">{t("acp.localCommand")}</p>
         <p className="text-xs text-muted-foreground">
-          Ryco starts this command on {nodeLabel} without a shell, with that node’s permissions.
-          Arguments are visible to anyone who can view settings; keep credentials in Environment
-          variables marked Sensitive.
+          {t("acpLocal.description", { node: nodeLabel })}
         </p>
       </div>
       <label className="grid gap-1">
-        <span className="text-xs font-medium">Executable</span>
+        <span className="text-xs font-medium">{t("acpLocal.executable")}</span>
         <CommandField
           commitOnChange={commitOnChange}
-          aria-label="Executable"
-          placeholder="gemini or /usr/local/bin/agent"
+          aria-label={t("acpLocal.executable")}
+          placeholder={t("acpLocal.executablePlaceholder")}
           maxLength={4096}
           value={draft.command}
           disabled={!canEdit}
@@ -159,13 +160,12 @@ export function AcpLocalCommandSettings({
         <span
           className={commandError ? "text-xs text-destructive" : "text-xs text-muted-foreground"}
         >
-          {commandError ??
-            "An absolute path or a command name on the node’s PATH. Nothing is installed."}
+          {commandError ?? t("acpLocal.executableHint")}
         </span>
       </label>
       <div className="grid gap-2">
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-medium">Arguments</span>
+          <span className="text-xs font-medium">{t("acpLocal.arguments")}</span>
           <Button
             type="button"
             size="xs"
@@ -174,18 +174,15 @@ export function AcpLocalCommandSettings({
             onClick={() => publish({ rows: [...draft.rows, ...argumentRows([""])] })}
           >
             <PlusIcon className="size-3" />
-            Add argument
+            {t("acpLocal.addArgument")}
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">
-          One literal argument per row, in launch order. Quotes, variables, and globs are passed as
-          typed.
-        </p>
+        <p className="text-xs text-muted-foreground">{t("acpLocal.argumentsHint")}</p>
         {draft.rows.map((row, index) => (
           <div key={row.id} className="flex min-w-0 items-center gap-1.5">
             <CommandField
               commitOnChange={commitOnChange}
-              aria-label={`Argument ${index + 1}`}
+              aria-label={t("acpLocal.argumentLabel", { number: index + 1 })}
               maxLength={4096}
               value={row.value}
               disabled={!canEdit}
@@ -205,7 +202,7 @@ export function AcpLocalCommandSettings({
               variant="ghost"
               className="text-muted-foreground hover:text-destructive"
               disabled={!canEdit}
-              aria-label={`Remove argument ${index + 1}`}
+              aria-label={t("acpLocal.removeArgument", { number: index + 1 })}
               onClick={() =>
                 publish({ rows: draft.rows.filter((current) => current.id !== row.id) })
               }
@@ -217,8 +214,7 @@ export function AcpLocalCommandSettings({
       </div>
       {!canEdit ? (
         <p className="text-xs text-muted-foreground">
-          {hostedCapabilityCopy(capability, target?.nodeLabel) ??
-            "Node management access and a current connection are required to change this command."}
+          {hostedCapabilityCopy(capability, target?.nodeLabel) ?? t("acpLocal.editBlocked")}
         </p>
       ) : null}
     </div>

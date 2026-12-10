@@ -1,10 +1,13 @@
 import { WS_METHODS, type EnvironmentId } from "@ryco/contracts";
+import { settingsAgentControlMessages } from "@ryco/client-runtime/i18n/messages/settingsAgentControl";
 import { KeyRoundIcon, Trash2Icon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import { useHostedRpcCapability } from "~/hostedHub/capabilities";
 import { errorMessage } from "~/lib/errorMessage";
 import { useLinearApiKeyMutations, useLinearConnection } from "~/rpc/useIssues";
+
+import { useTranslation } from "../../i18n";
 
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -19,12 +22,17 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 
+/** The product's name and its key format: the same in every language. */
+const LINEAR = "Linear";
+const LINEAR_KEY_SAMPLE = "lin_api_…";
+
 /**
  * The node's Linear workspace for the Issues page. The key is typed here once
  * and goes straight to the node's secret store (after Linear accepts it); no
  * read ever returns it, so this section only shows who it signs in as.
  */
 export function LinearConfiguration(props: { readonly environmentId: EnvironmentId | null }) {
+  const t = useTranslation(settingsAgentControlMessages);
   const { environmentId } = props;
   const capability = useHostedRpcCapability(WS_METHODS.linearGetConnection, environmentId);
   const connection = useLinearConnection({ environmentId, enabled: capability.allowed });
@@ -45,10 +53,10 @@ export function LinearConfiguration(props: { readonly environmentId: Environment
         setAdding(false);
         toastManager.add({
           type: "success",
-          title: "Linear connected",
+          title: t("linear.toast.connected"),
           description: next.organizationName
-            ? `Issues from ${next.organizationName} now show on the Issues page.`
-            : "Linear issues now show on the Issues page.",
+            ? t("linear.toast.connectedOrganization", { organization: next.organizationName })
+            : t("linear.toast.connectedDescription"),
         });
       },
       onError: (error) => {
@@ -56,8 +64,8 @@ export function LinearConfiguration(props: { readonly environmentId: Environment
         setApiKey("");
         toastManager.add({
           type: "error",
-          title: "Linear key not saved",
-          description: errorMessage(error, "Linear did not accept the key."),
+          title: t("linear.toast.notSaved"),
+          description: errorMessage(error, t("linear.toast.notAccepted")),
         });
       },
     });
@@ -65,8 +73,8 @@ export function LinearConfiguration(props: { readonly environmentId: Environment
 
   return (
     <SettingsSection
-      title="Linear"
-      description="A Linear API key lets the Issues page list, read and comment on your workspace's issues. It stays in this device's secret store."
+      title={LINEAR}
+      description={t("linear.description")}
       headerAction={
         summary?.connected ? null : (
           <Button
@@ -76,7 +84,7 @@ export function LinearConfiguration(props: { readonly environmentId: Environment
             onClick={() => setAdding((current) => !current)}
           >
             <KeyRoundIcon className="size-3.5" aria-hidden />
-            {summary?.error ? "Replace key" : "Add key"}
+            {summary?.error ? t("linear.replaceKey") : t("linear.addKey")}
           </Button>
         )
       }
@@ -85,9 +93,9 @@ export function LinearConfiguration(props: { readonly environmentId: Environment
         <SettingsBlock className="settings-subsections-enter bg-muted/30">
           <form className="grid gap-3" onSubmit={handleSubmit}>
             <SettingsField
-              label="API key"
+              label={t("linear.apiKey")}
               htmlFor="linear-api-key"
-              description="Create one under Linear › Settings › Security & access. Stored in this device's server secret store, never in the browser."
+              description={t("linear.apiKeyDescription")}
             >
               <Input
                 id="linear-api-key"
@@ -97,7 +105,7 @@ export function LinearConfiguration(props: { readonly environmentId: Environment
                 autoComplete="off"
                 spellCheck={false}
                 onChange={(event) => setApiKey(event.currentTarget.value)}
-                placeholder="lin_api_…"
+                placeholder={LINEAR_KEY_SAMPLE}
               />
             </SettingsField>
             <div className="flex justify-end gap-2">
@@ -110,11 +118,11 @@ export function LinearConfiguration(props: { readonly environmentId: Environment
                   setAdding(false);
                 }}
               >
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button type="submit" size="sm" disabled={!canSubmit}>
                 {save.isPending ? <Spinner className="size-3" /> : null}
-                Save key
+                {t("linear.saveKey")}
               </Button>
             </div>
           </form>
@@ -124,28 +132,30 @@ export function LinearConfiguration(props: { readonly environmentId: Environment
       {summary === null ? (
         connection.isError ? (
           <SettingsBlock className="text-destructive text-xs">
-            {errorMessage(connection.error, "Couldn’t read the Linear connection.")}
+            {errorMessage(connection.error, t("linear.readFailed"))}
           </SettingsBlock>
         ) : (
           <SettingsBlock className="flex items-center gap-2 text-muted-foreground text-xs">
             <Spinner className="size-3.5" />
-            Reading the Linear connection
+            {t("linear.reading")}
           </SettingsBlock>
         )
       ) : summary.connected || summary.error ? (
         <SettingsRow
           title={
             <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate">{summary.organizationName ?? "Linear"}</span>
+              <span className="truncate">{summary.organizationName ?? LINEAR}</span>
               <Badge variant={summary.connected ? "success" : "error"} size="sm">
-                {summary.connected ? "Connected" : "Not working"}
+                {summary.connected ? t("linear.connected") : t("linear.notWorking")}
               </Badge>
             </span>
           }
           description={
             summary.connected
               ? [
-                  summary.accountName ? `Signed in as ${summary.accountName}` : null,
+                  summary.accountName
+                    ? t("linear.signedInAs", { account: summary.accountName })
+                    : null,
                   summary.teams.length > 0
                     ? summary.teams.map((team) => team.key).join(" · ")
                     : null,
@@ -160,15 +170,15 @@ export function LinearConfiguration(props: { readonly environmentId: Environment
               size="icon-xs"
               variant="ghost"
               className="text-muted-foreground hover:text-destructive-foreground"
-              aria-label="Remove the Linear key"
+              aria-label={t("linear.removeLabel")}
               disabled={remove.isPending}
               onClick={() =>
                 remove.mutate(undefined, {
                   onError: (error) =>
                     toastManager.add({
                       type: "error",
-                      title: "Linear key not removed",
-                      description: errorMessage(error, "The key was not changed."),
+                      title: t("linear.toast.notRemoved"),
+                      description: errorMessage(error, t("linear.toast.notChanged")),
                     }),
                 })
               }
@@ -180,8 +190,8 @@ export function LinearConfiguration(props: { readonly environmentId: Environment
       ) : (
         <SettingsEmpty
           icon={<KeyRoundIcon />}
-          title="Linear isn’t connected"
-          description="Add an API key to show Linear issues next to the repository's and Jira's."
+          title={t("linear.emptyTitle")}
+          description={t("linear.emptyDescription")}
           className="py-8"
         />
       )}

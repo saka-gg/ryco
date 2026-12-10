@@ -1,10 +1,7 @@
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import {
   type ScheduleInput,
-  formatDateTime,
-  formatDay,
-  formatShortDateTime,
   formatTime,
-  rel,
   runPreviewNote,
   runPreviewWindow,
   sameDay,
@@ -12,8 +9,11 @@ import {
 } from "@ryco/shared/automationSchedule";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { useTranslation } from "~/i18n";
+import { useLocaleFormatters } from "~/i18n/formatters";
 import { cn } from "~/lib/utils";
 
+import { useScheduleWords } from "../scheduleWords";
 import { Crossfade } from "./Crossfade";
 import { onAnimationSettled, pickerEase, pickerMotionOn } from "./pickerMotion";
 
@@ -67,7 +67,9 @@ export interface RunPreviewProps {
  */
 export function RunPreview(props: RunPreviewProps) {
   const { schedule, nowMs } = props;
-  const title = props.title ?? "Next runs";
+  const t = useTranslation(automationsMessages);
+  const words = useScheduleWords();
+  const title = props.title ?? t("preview.title");
   const scheduleMs = schedule ? scheduleToMs(schedule) : null;
   const preview = runPreviewWindow(scheduleMs, nowMs);
   const note = runPreviewNote(scheduleMs, nowMs, props.approvals ?? "auto");
@@ -86,9 +88,9 @@ export function RunPreview(props: RunPreviewProps) {
     const sameDayAsPrevious = previous != null && sameDay(previous, ms);
     return {
       ms,
-      day: sameDayAsPrevious ? "" : formatDay(ms, nowMs),
+      day: sameDayAsPrevious ? "" : words.day(ms, nowMs),
       time: formatTime(ms),
-      rel: sameDayAsPrevious ? "" : rel(ms, nowMs),
+      rel: sameDayAsPrevious ? "" : words.rel(ms, nowMs),
     };
   });
   const rowsKey = rows.map((row) => row.ms).join(",");
@@ -238,32 +240,36 @@ export function RunPreview(props: RunPreviewProps) {
   }, [period, stripShown]);
 
   // One settled read-back for screen readers.
-  const at = (ms: number | null) => (ms != null ? formatDateTime(ms, nowMs) : "");
+  const at = (ms: number | null) => (ms != null ? words.dateTime(ms, nowMs) : "");
   const readBack = !preview
-    ? "No schedule"
+    ? t("preview.noSchedule")
     : !count
-      ? "No runs left"
+      ? t("preview.noRunsLeft")
       : preview.kind === "once" || count === 1
-        ? `Runs once, ${at(first)}`
-        : `${count.toLocaleString("en-US")} runs, first ${at(first)}, last ${at(last)}`;
+        ? t("preview.runsOnceAt", { at: at(first) })
+        : t("preview.readBack", { count, first: at(first), last: at(last) });
   const spoken = note ? `${readBack}. ${note}` : `${readBack}.`;
   useEffect(() => {
     const timer = setTimeout(() => setAnnounced(spoken), ANNOUNCE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [spoken]);
 
-  const tail =
-    preview && count > 1 && last != null ? ` · last ${formatShortDateTime(last, nowMs)}` : "";
+  const tail = preview && count > 1 && last != null ? words.shortDateTime(last, nowMs) : "";
   const totalKey = !preview ? "none" : `${count}|${tail}`;
+  const countUp = () => (
+    <CountUp key="count" value={count} from={counted.from} motionRef={animateRef} />
+  );
   const total = !preview ? (
-    "No schedule"
+    t("preview.noSchedule")
   ) : count === 0 ? (
-    "No runs left"
+    t("preview.noRunsLeft")
   ) : preview.kind === "once" || count === 1 ? (
-    "Runs once"
+    t("preview.runsOnce")
   ) : (
     <>
-      <CountUp value={count} from={counted.from} motionRef={animateRef} /> runs{tail}
+      {tail
+        ? t.rich("preview.totalWithLast", { count, last: tail, n: countUp })
+        : t.rich("preview.total", { count, n: countUp })}
     </>
   );
   const empty = preview != null && count === 0;
@@ -287,7 +293,7 @@ export function RunPreview(props: RunPreviewProps) {
         ref={listRef}
         className="pk-pv-list relative m-0 list-none overflow-hidden p-0"
         style={{ height: (props.visibleRows ?? 5) * ROW_HEIGHT }}
-        data-empty={empty ? "Nothing left to run in this window" : undefined}
+        data-empty={empty ? t("preview.emptyWindow") : undefined}
       >
         {list.leaving.map((row) => (
           <li
@@ -342,6 +348,7 @@ function CountUp(props: {
   readonly motionRef: { readonly current: boolean };
 }) {
   const { value, from, motionRef } = props;
+  const f = useLocaleFormatters();
   const [tween, setTween] = useState<{
     readonly from: number;
     readonly to: number;
@@ -360,7 +367,7 @@ function CountUp(props: {
     return () => cancelAnimationFrame(frame);
   }, [from, value, motionRef]);
   const shown = tween != null && tween.from === from && tween.to === value ? tween.shown : value;
-  return <b>{Math.round(shown).toLocaleString("en-US")}</b>;
+  return <b>{f.number(Math.round(shown))}</b>;
 }
 
 function PreviewCells(props: { readonly row: PreviewRow }) {

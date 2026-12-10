@@ -6,6 +6,14 @@ const preferences = vi.hoisted(() => ({
   hydrated: true,
   update: vi.fn(),
 }));
+// No React renderer here: the translator is read straight from the shared runtime (English).
+vi.mock("../../i18n", async () => {
+  const { i18n } = await import("@ryco/client-runtime/i18n");
+  return {
+    useTranslation: (namespace: Parameters<typeof i18n.translator>[1]) =>
+      i18n.translator(i18n.getSnapshot(), namespace),
+  };
+});
 vi.mock("react-native", () => ({ ScrollView: "ScrollView" }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({}) }));
 vi.mock("../../state/preferencesStore", () => ({

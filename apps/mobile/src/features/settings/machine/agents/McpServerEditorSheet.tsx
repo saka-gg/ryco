@@ -7,12 +7,15 @@ import {
   type McpSecretKind,
   type McpServerFormState,
 } from "@ryco/client-runtime/state/settings/mcpServers";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+import { settingsPluginsMessages } from "@ryco/client-runtime/i18n/messages/settingsPlugins";
 import type { McpServer } from "@ryco/contracts";
 import { useState, type ReactNode } from "react";
 import { Alert, Modal, Pressable, ScrollView, View } from "react-native";
 
 import { AppText as Text, AppTextInput } from "../../../../components/AppText";
 import { ErrorBanner } from "../../../../components/ErrorBanner";
+import { useTranslation } from "../../../../i18n";
 import { SettingsRow } from "../../components/SettingsRow";
 import { SettingsSection } from "../../components/SettingsSection";
 import { SettingsSwitchRow } from "../../components/SettingsSwitchRow";
@@ -23,7 +26,6 @@ import {
   mcpSecretRows,
   readLoginPassword,
   SECRET_ACTION,
-  SECRET_KIND_LABEL,
   type McpSecretRowView,
 } from "./mcpServerEditorModel";
 
@@ -67,6 +69,8 @@ function McpServerEditor(props: {
   readonly onClose: () => void;
   readonly onSave: (form: McpServerFormState) => Promise<AgentsActionResult>;
 }) {
+  const t = useTranslation(mobileMachineMessages);
+  const tPlugins = useTranslation(settingsPluginsMessages);
   const [form, setForm] = useState<McpServerFormState>(() =>
     props.server ? formFromMcpServer(props.server) : createEmptyMcpServerForm(),
   );
@@ -93,9 +97,9 @@ function McpServerEditor(props: {
   };
 
   const enterSecret = (kind: McpSecretKind, key: string, value: string) => {
-    const entryProblem = mcpSecretEntryProblem(key, value);
+    const entryProblem = mcpSecretEntryProblem(key, value, t);
     if (entryProblem) {
-      Alert.alert("Not added", entryProblem);
+      Alert.alert(t("agents.secret.notAdded"), entryProblem);
       return;
     }
     setForm((current) => setMcpFormSecretValue(current, kind, key, value));
@@ -103,10 +107,8 @@ function McpServerEditor(props: {
 
   const addSecret = (kind: McpSecretKind) => {
     Alert.prompt(
-      kind === "env" ? "Add environment value" : "Add HTTP header",
-      kind === "env"
-        ? "The name, then its value. The value is sent to the machine and never shown again."
-        : "The header name, then its value. The value is sent to the machine and never shown again.",
+      kind === "env" ? t("agents.secret.addEnv") : t("agents.secret.addHeader"),
+      kind === "env" ? t("agents.secret.addEnvMessage") : t("agents.secret.addHeaderMessage"),
       // A login-password prompt answers `{ login, password }`; React Native types it as a string.
       ((entry: unknown) => {
         const typed = readLoginPassword(entry);
@@ -118,8 +120,8 @@ function McpServerEditor(props: {
 
   const replaceSecret = (row: McpSecretRowView) => {
     Alert.prompt(
-      `Replace ${row.key}`,
-      "The new value is sent to the machine and never shown again.",
+      t("agents.secret.replaceTitle", { key: row.key }),
+      t("agents.secret.replaceMessage"),
       (value: string) => enterSecret(row.kind, row.key, value),
       "secure-text",
     );
@@ -130,17 +132,22 @@ function McpServerEditor(props: {
     else setForm((current) => applyMcpSecretAction(current, row, actionId));
   };
 
-  const secrets = mcpSecretRows(form);
+  const secrets = mcpSecretRows(form, t);
   const http = form.transport === "http";
 
   return (
     <View className="flex-1 bg-screen">
       <View className="flex-row items-center gap-3 px-3 pt-3">
-        <HeaderButton label="Cancel" onPress={props.onClose} />
+        <HeaderButton label={tPlugins("dialog.cancel")} onPress={props.onClose} />
         <Text className="flex-1 text-center text-lg font-ryco-bold text-foreground">
-          {editing ? "Edit server" : "Add server"}
+          {editing ? t("agents.editor.editTitle") : t("agents.mcp.add")}
         </Text>
-        <HeaderButton label={saving ? "Saving…" : "Save"} bold disabled={saving} onPress={save} />
+        <HeaderButton
+          label={saving ? t("machine.saving") : tPlugins("dialog.save")}
+          bold
+          disabled={saving}
+          onPress={save}
+        />
       </View>
       <ScrollView
         keyboardShouldPersistTaps="handled"
@@ -148,7 +155,7 @@ function McpServerEditor(props: {
         contentContainerStyle={{ paddingBottom: 48 }}
       >
         <Text className="px-5 pt-4 font-sans text-sm leading-relaxed text-foreground-muted">
-          {`Written to ${props.providerName}'s own MCP configuration on this machine.`}
+          {t("agents.editor.description", { provider: props.providerName })}
         </Text>
         {problem ? (
           <View className="px-4 pt-4">
@@ -156,12 +163,13 @@ function McpServerEditor(props: {
           </View>
         ) : null}
 
-        <SettingsSection title="Server">
-          <Field label="Name" first>
+        <SettingsSection title={t("agents.editor.server")}>
+          <Field label={t("agents.editor.name")} first>
             <AppTextInput
               value={form.name}
               editable={!editing}
               onChangeText={(value) => setField("name", value)}
+              // oxlint-disable-next-line ryco/no-untranslated-text -- an example value, not prose
               placeholder="github"
               autoCapitalize="none"
               autoCorrect={false}
@@ -169,7 +177,7 @@ function McpServerEditor(props: {
             />
           </Field>
           <MenuView
-            title="Transport"
+            title={tPlugins("field.transport")}
             actions={(["stdio", "http"] as const).map((transport) => ({
               id: transport,
               title: TRANSPORT_LABEL[transport],
@@ -179,67 +187,73 @@ function McpServerEditor(props: {
               setField("transport", event.nativeEvent.event === "http" ? "http" : "stdio")
             }
           >
-            <SettingsRow label="Transport" value={TRANSPORT_LABEL[form.transport]} />
+            <SettingsRow
+              label={tPlugins("field.transport")}
+              value={TRANSPORT_LABEL[form.transport]}
+            />
           </MenuView>
         </SettingsSection>
 
         {http ? (
+          // oxlint-disable-next-line ryco/no-untranslated-text -- the protocol name
           <SettingsSection title="HTTP">
-            <Field label="URL" first>
+            <Field label={tPlugins("field.url")} first>
               <TextField
                 value={form.url}
                 onChange={(value) => setField("url", value)}
+                // oxlint-disable-next-line ryco/no-untranslated-text -- an example value, not prose
                 placeholder="https://mcp.example.com/mcp"
                 keyboardType="url"
               />
             </Field>
-            <Field label="Bearer token env var">
+            <Field label={tPlugins("field.bearerTokenEnvVar")}>
               <TextField
                 value={form.bearerTokenEnvVar}
                 onChange={(value) => setField("bearerTokenEnvVar", value)}
+                // oxlint-disable-next-line ryco/no-untranslated-text -- an example value, not prose
                 placeholder="MCP_TOKEN"
               />
             </Field>
-            <Field label="Env-backed headers" hint="Header=ENV_VAR_NAME, one per line.">
+            <Field label={t("agents.editor.envHeaders")} hint={t("agents.editor.envHeadersHint")}>
               <TextField
                 multiline
                 value={form.envHttpHeadersText}
                 onChange={(value) => setField("envHttpHeadersText", value)}
+                // oxlint-disable-next-line ryco/no-untranslated-text -- an example value, not prose
                 placeholder="Authorization=GITHUB_TOKEN"
               />
             </Field>
           </SettingsSection>
         ) : (
-          <SettingsSection title="Command">
-            <Field label="Command" first>
+          <SettingsSection title={tPlugins("field.command")}>
+            <Field label={tPlugins("field.command")} first>
               <TextField
                 value={form.command}
                 onChange={(value) => setField("command", value)}
+                // oxlint-disable-next-line ryco/no-untranslated-text -- an example value, not prose
                 placeholder="npx"
               />
             </Field>
-            <Field label="Arguments" hint="One per line.">
+            <Field label={tPlugins("field.args")} hint={t("agents.editor.onePerLine")}>
               <TextField
                 multiline
                 value={form.argsText}
                 onChange={(value) => setField("argsText", value)}
+                // oxlint-disable-next-line ryco/no-untranslated-text -- an example value, not prose
                 placeholder={"-y\n@modelcontextprotocol/server-filesystem"}
               />
             </Field>
-            <Field label="Working directory">
+            <Field label={tPlugins("field.cwd")}>
               <TextField
                 value={form.cwd}
                 onChange={(value) => setField("cwd", value)}
-                placeholder="/path/to/project"
+                placeholder={tPlugins("field.cwdPlaceholder")}
               />
             </Field>
           </SettingsSection>
         )}
 
-        <SettingsSection
-          title="Secrets"
-          footer="Values are never shown. A stored value stays unless you replace or clear it."
-        >
+        <SettingsSection title={t("agents.secret.title")} footer={t("agents.secret.footer")}>
           {secrets.map((row, index) => (
             <MenuView
               key={row.id}
@@ -264,24 +278,29 @@ function McpServerEditor(props: {
           <SettingsRow
             first={secrets.length === 0}
             icon="plus"
-            label={`Add ${SECRET_KIND_LABEL.env.toLowerCase()}`}
+            label={t("agents.secret.addEnv")}
             onPress={() => addSecret("env")}
           />
           {http ? (
             <SettingsRow
               icon="plus"
-              label={`Add ${SECRET_KIND_LABEL.header.toLowerCase()}`}
+              label={t("agents.secret.addHeader")}
               onPress={() => addSecret("header")}
             />
           ) : null}
         </SettingsSection>
 
-        <SettingsSection title="Environment allow-list">
-          <Field label="Variables passed through" hint="One name per line." first>
+        <SettingsSection title={tPlugins("field.envVars")}>
+          <Field
+            label={t("agents.editor.passedThrough")}
+            hint={t("agents.editor.oneNamePerLine")}
+            first
+          >
             <TextField
               multiline
               value={form.envVarsText}
               onChange={(value) => setField("envVarsText", value)}
+              // oxlint-disable-next-line ryco/no-untranslated-text -- an example value, not prose
               placeholder={"GITHUB_TOKEN\nSENTRY_AUTH_TOKEN"}
             />
           </Field>
@@ -290,20 +309,20 @@ function McpServerEditor(props: {
         <SettingsSection>
           <SettingsSwitchRow
             first
-            label="Enabled"
+            label={tPlugins("field.enabled")}
             value={form.enabled}
             onValueChange={(value) => setField("enabled", value)}
           />
           <SettingsSwitchRow
-            label="Required"
-            detail="The agent fails to start when this server does."
+            label={tPlugins("field.required")}
+            detail={t("agents.editor.requiredDetail")}
             value={form.required}
             onValueChange={(value) => setField("required", value)}
           />
         </SettingsSection>
 
-        <SettingsSection title="Advanced">
-          <Field label="Startup timeout (seconds)" first>
+        <SettingsSection title={t("provider.advanced")}>
+          <Field label={t("agents.editor.startupTimeout")} first>
             <TextField
               value={form.startupTimeoutSec}
               onChange={(value) => setField("startupTimeoutSec", value)}
@@ -311,7 +330,7 @@ function McpServerEditor(props: {
               keyboardType="decimal-pad"
             />
           </Field>
-          <Field label="Tool timeout (seconds)">
+          <Field label={t("agents.editor.toolTimeout")}>
             <TextField
               value={form.toolTimeoutSec}
               onChange={(value) => setField("toolTimeoutSec", value)}
@@ -319,21 +338,21 @@ function McpServerEditor(props: {
               keyboardType="decimal-pad"
             />
           </Field>
-          <Field label="Enabled tools" hint="One per line. Empty allows every tool.">
+          <Field label={tPlugins("field.enabledTools")} hint={t("agents.editor.enabledToolsHint")}>
             <TextField
               multiline
               value={form.enabledToolsText}
               onChange={(value) => setField("enabledToolsText", value)}
             />
           </Field>
-          <Field label="Disabled tools" hint="One per line.">
+          <Field label={tPlugins("field.disabledTools")} hint={t("agents.editor.onePerLine")}>
             <TextField
               multiline
               value={form.disabledToolsText}
               onChange={(value) => setField("disabledToolsText", value)}
             />
           </Field>
-          <Field label="OAuth scopes" hint="One per line.">
+          <Field label={tPlugins("field.oauthScopes")} hint={t("agents.editor.onePerLine")}>
             <TextField
               multiline
               value={form.oauthScopesText}

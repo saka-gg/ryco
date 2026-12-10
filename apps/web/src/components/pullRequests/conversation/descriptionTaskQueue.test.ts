@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  createDescriptionTaskQueue,
-  DESCRIPTION_CHANGED_MESSAGE,
-  type DescriptionTaskHost,
-} from "./descriptionTaskQueue";
+import { createDescriptionTaskQueue, type DescriptionTaskHost } from "./descriptionTaskQueue";
 import { setTaskState } from "./markdownTasks";
+
+const CHANGED = "changed";
 
 const BODY = "- [ ] One\n- [ ] Two\n- [ ] Three";
 const ONE = 3;
@@ -70,7 +68,10 @@ function fakeHost(initial: string): FakeHost {
 
 describe("createDescriptionTaskQueue", () => {
   it("serializes saves and folds clicks made meanwhile into the next one", async () => {
-    const queue = createDescriptionTaskQueue(() => "failed");
+    const queue = createDescriptionTaskQueue(
+      () => "failed",
+      () => CHANGED,
+    );
     const host = fakeHost(BODY);
     queue.toggle("pr", { base: BODY, offset: ONE, checked: true }, host.api);
     await flush();
@@ -97,7 +98,10 @@ describe("createDescriptionTaskQueue", () => {
   });
 
   it("saves onto the host's current body, keeping a teammate's ticks", async () => {
-    const queue = createDescriptionTaskQueue(() => "failed");
+    const queue = createDescriptionTaskQueue(
+      () => "failed",
+      () => CHANGED,
+    );
     const host = fakeHost(setTaskState(BODY, THREE, true));
     queue.toggle("pr", { base: BODY, offset: ONE, checked: true }, host.api);
     await flush();
@@ -105,14 +109,17 @@ describe("createDescriptionTaskQueue", () => {
   });
 
   it("refuses to save over a description edited since it loaded", async () => {
-    const queue = createDescriptionTaskQueue(() => "failed");
+    const queue = createDescriptionTaskQueue(
+      () => "failed",
+      () => CHANGED,
+    );
     const edited = "Context from a bot\n\n- [ ] One\n- [ ] Two\n- [ ] Three";
     const host = fakeHost(edited);
     const unsubscribe = queue.subscribe("pr", () => {});
     queue.toggle("pr", { base: BODY, offset: ONE, checked: true }, host.api);
     await flush();
     expect(host.saves).toEqual([]);
-    expect(queue.snapshot("pr")).toEqual({ pending: [], error: DESCRIPTION_CHANGED_MESSAGE });
+    expect(queue.snapshot("pr")).toEqual({ pending: [], error: CHANGED });
 
     // A click on the reloaded body saves again and clears the message.
     const offset = edited.indexOf("[ ] One") + 1;
@@ -124,7 +131,10 @@ describe("createDescriptionTaskQueue", () => {
   });
 
   it("drops the queue and reports the error when a save fails", async () => {
-    const queue = createDescriptionTaskQueue((error) => `failed: ${(error as Error).message}`);
+    const queue = createDescriptionTaskQueue(
+      (error) => `failed: ${(error as Error).message}`,
+      () => CHANGED,
+    );
     const host = fakeHost(BODY);
     host.failNextSave = new Error("offline");
     const unsubscribe = queue.subscribe("pr", () => {});
@@ -138,7 +148,10 @@ describe("createDescriptionTaskQueue", () => {
   });
 
   it("keeps pull requests apart and notifies subscribers", async () => {
-    const queue = createDescriptionTaskQueue(() => "failed");
+    const queue = createDescriptionTaskQueue(
+      () => "failed",
+      () => CHANGED,
+    );
     const first = fakeHost(BODY);
     const second = fakeHost(BODY);
     let notified = 0;

@@ -267,7 +267,8 @@ export function buildSettingsSearchItems(input: {
   return input.entries.map((entry) => ({
     kind: "action" as const,
     value: `settings:${entry.storage}:${entry.section}:${entry.title}`,
-    searchTerms: [entry.title, entry.description, entry.keywords ?? ""],
+    // The shown language first; `matchText` adds the English, so either language finds it.
+    searchTerms: [entry.title, entry.description, entry.keywords ?? "", entry.matchText ?? ""],
     title: entry.title,
     description: input.describeEntry(entry),
     icon: input.icon,

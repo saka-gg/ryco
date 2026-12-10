@@ -1,3 +1,5 @@
+import type { Translator } from "@ryco/client-runtime/i18n";
+import type { settingsUpdatesMessages } from "@ryco/client-runtime/i18n/messages/settingsUpdates";
 import type { DesktopUpdateState } from "@ryco/contracts";
 import { isNightlyVersion } from "@ryco/shared/desktopFlavor";
 
@@ -9,24 +11,18 @@ import { isNightlyVersion } from "@ryco/shared/desktopFlavor";
  */
 export function describeDesktopUpdateTrack(
   state: Pick<DesktopUpdateState, "channel" | "currentVersion">,
+  t: Translator<typeof settingsUpdatesMessages.source>,
 ): { readonly label: string; readonly description: string } {
   if (state.channel === "nightly") {
     return {
-      label: "Nightly",
-      description:
-        "Ryco Nightly follows nightly builds. It is its own app with its own data, so Ryco keeps your stable workspace untouched.",
-    };
-  }
-  if (isNightlyVersion(state.currentVersion)) {
-    return {
-      label: "Stable",
-      description:
-        "Nightly builds now come as a separate app, Ryco Nightly. This copy moves to the next stable release when it is out.",
+      label: t("track.nightly.label"),
+      description: t("track.nightly.description"),
     };
   }
   return {
-    label: "Stable",
-    description:
-      "Ryco follows stable releases. Nightly builds come as a separate app, Ryco Nightly, with its own data.",
+    label: t("track.stable.label"),
+    description: isNightlyVersion(state.currentVersion)
+      ? t("track.stableFromNightly.description")
+      : t("track.stable.description"),
   };
 }

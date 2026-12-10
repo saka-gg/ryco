@@ -1,3 +1,4 @@
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { minutesOf, sameDay, withMinutes } from "@ryco/shared/automationSchedule";
 import { parseTimeOfDay } from "@ryco/shared/automationWhenParser";
 import {
@@ -10,10 +11,11 @@ import {
   useState,
 } from "react";
 
+import { useTranslation } from "~/i18n";
+
 import { pickerMotionOn } from "./pickerMotion";
 
 const SLOT_HEIGHT = 28;
-const TIME_HINT = "Try 9:30, 21:05 or 9pm";
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 /** "09:30" for minutes after midnight. */
@@ -61,6 +63,7 @@ export interface TimeColumnProps {
  * choose, a digit types into the field.
  */
 export function TimeColumn(props: TimeColumnProps) {
+  const t = useTranslation(automationsMessages);
   const listId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -150,7 +153,7 @@ export function TimeColumn(props: TimeColumnProps) {
     }
     const minutes = parseTimeOfDay(raw);
     if (minutes == null) {
-      props.say(TIME_HINT, "info");
+      props.say(t("time.hint"), "info");
       return;
     }
     props.say(null);
@@ -218,7 +221,7 @@ export function TimeColumn(props: TimeColumnProps) {
       event.preventDefault();
       const minutes = parseTimeOfDay(event.currentTarget.value);
       if (minutes == null) {
-        props.say(TIME_HINT, "warn");
+        props.say(t("time.hint"), "warn");
         return;
       }
       pickAt(minutes);
@@ -234,7 +237,7 @@ export function TimeColumn(props: TimeColumnProps) {
         ref={inputRef}
         className="pk-time-input"
         type="text"
-        aria-label="Time, 24-hour"
+        aria-label={t("time.inputLabel")}
         placeholder="09:00"
         spellCheck={false}
         autoComplete="off"
@@ -255,7 +258,7 @@ export function TimeColumn(props: TimeColumnProps) {
         ref={listRef}
         id={listId}
         role="listbox"
-        aria-label="Times"
+        aria-label={t("time.listLabel")}
         className="pk-slots"
         onKeyDown={onListKeyDown}
         onBlur={onListBlur}

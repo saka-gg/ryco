@@ -24,9 +24,12 @@ import {
   type McpServer,
   type McpWorkspace,
 } from "@ryco/contracts";
+import { settingsPluginsMessages } from "@ryco/client-runtime/i18n/messages/settingsPlugins";
 
 import { cn } from "../../lib/utils";
 import { readEnvironmentApi } from "../../environmentApi";
+import { type Translator, useTranslation } from "../../i18n";
+import { useLocaleFormatters } from "../../i18n/formatters";
 import { ensureLocalApi } from "../../localApi";
 import { useSettingsTarget } from "../../settingsTarget";
 import {
@@ -35,11 +38,7 @@ import {
   formFromMcpServer,
   isMcpServerWritable,
   mcpProviderSupportStatus,
-  mcpServerAuthLabel,
-  mcpServerInventoryLabel,
-  mcpServerSourceLabel,
   mcpServerStatus,
-  mcpWorkspaceLimits,
   secretMutationsFromMcpServerForm,
   summarizeMcpServerConnection,
   validateMcpServerForm,
@@ -79,24 +78,70 @@ import {
 import { errorMessage } from "~/lib/errorMessage";
 
 type McpApi = NonNullable<EnvironmentApi["mcp"]>;
+type PluginsTranslator = Translator<typeof settingsPluginsMessages.source>;
 const EMPTY_WORKSPACES: readonly McpWorkspace[] = [];
 const EMPTY_PROVIDERS: readonly McpProviderSupport[] = [];
 
-function requireMcpApi(api: McpApi | undefined): McpApi {
+/** Example values the form shows as placeholders: commands, names and env vars, not prose. */
+const FORM_SAMPLES = {
+  name: "github",
+  command: "npx",
+  args: "-y\n@modelcontextprotocol/server-filesystem\n/tmp/project",
+  url: "https://mcp.example.com/mcp",
+  bearerTokenEnvVar: "MCP_TOKEN",
+  httpHeaders: "X-Client=ryco",
+  envHttpHeaders: "Authorization=GITHUB_TOKEN",
+  env: "API_BASE=https://example.com",
+  envVars: "GITHUB_TOKEN\nSENTRY_AUTH_TOKEN",
+} as const;
+
+function requireMcpApi(api: McpApi | undefined, t: PluginsTranslator): McpApi {
   if (!api) {
-    throw new Error("MCP settings are unavailable before a backend is paired.");
+    throw new Error(t("mcp.unavailable"));
   }
   return api;
 }
 
-function showErrorToast(title: string, error: unknown) {
+function showErrorToast(t: PluginsTranslator, title: string, error: unknown) {
   toastManager.add(
     stackedThreadToast({
       type: "error",
       title,
-      description: errorMessage(error, "An error occurred."),
+      description: errorMessage(error, t("error.unknown")),
     }),
   );
+}
+
+/** The catalog key of a server's status; mirrors `mcpServerStatus`, which picks the tone. */
+function mcpServerStatusKey(server: McpServer) {
+  if (server.startupStatus === "disabled") return "serverStatus.disabled";
+  if (server.startupStatus === "failed") return "serverStatus.failed";
+  if (server.authStatus === "notLoggedIn") return "serverStatus.loginNeeded";
+  if (server.startupStatus === "ready") return "serverStatus.ready";
+  return "serverStatus.unknown";
+}
+
+const AUTH_STATUS_KEYS = {
+  unsupported: null,
+  notLoggedIn: "auth.notLoggedIn",
+  bearerToken: "auth.bearerToken",
+  oAuth: "auth.oAuth",
+  unknown: null,
+} as const satisfies Record<McpServer["authStatus"], string | null>;
+
+/** What the agent's MCP surface cannot do, for a quiet line under the workspace. */
+function mcpWorkspaceLimitLabels(
+  t: PluginsTranslator,
+  workspace: McpWorkspace,
+  providerName: string,
+): string[] {
+  return [
+    workspace.capabilities.health !== "available"
+      ? t("limits.noHealth", { provider: providerName })
+      : null,
+    workspace.capabilities.inventory !== "available" ? t("limits.noInventory") : null,
+    workspace.capabilities.enableDisable !== "available" ? t("limits.noToggle") : null,
+  ].filter((entry): entry is string => entry !== null);
 }
 
 function providerDisplayName(provider: McpProviderSupport): string {
@@ -107,8 +152,7 @@ function providerDisplayName(provider: McpProviderSupport): string {
   );
 }
 
-function workspaceProviderDisplayName(workspace: McpWorkspace | null): string {
-  if (!workspace) return "the provider";
+function workspaceProviderDisplayName(workspace: McpWorkspace): string {
   return (
     workspace.providerDisplayName ??
     getDriverOption(workspace.driver)?.label ??
@@ -129,6 +173,7 @@ function McpServerDialog({
   readonly onOpenChange: (open: boolean) => void;
   readonly onSubmit: (form: McpServerFormState) => Promise<void>;
 }) {
+  const t = useTranslation(settingsPluginsMessages);
   const [form, setForm] = useState<McpServerFormState>(() => createEmptyMcpServerForm());
   const [validationError, setValidationError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -159,7 +204,7 @@ function McpServerDialog({
       savedServerNameRef.current = form.name.trim();
       onOpenChange(false);
     } catch (cause) {
-      showErrorToast("Failed to save MCP server", cause);
+      showErrorToast(t, t("toast.saveFailed"), cause);
     } finally {
       setSaving(false);
     }
@@ -182,25 +227,23 @@ function McpServerDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{editing ? "Edit MCP server" : "Add MCP server"}</DialogTitle>
+          <DialogTitle>{editing ? t("dialog.editTitle") : t("dialog.addTitle")}</DialogTitle>
           <DialogDescription>
-            Configuration is written through {providerName}&apos;s native MCP management surface.
-            Existing secret values are never loaded into this form and are retained unless you enter
-            replacements with the same keys.
+            {t("dialog.description", { provider: providerName })}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-[1fr_12rem]">
-            <FieldLabel label="Server name">
+            <FieldLabel label={t("field.name")}>
               <Input
                 value={form.name}
                 disabled={editing}
                 onChange={(event) => setField("name", event.target.value)}
-                placeholder="github"
+                placeholder={FORM_SAMPLES.name}
                 spellCheck={false}
               />
             </FieldLabel>
-            <FieldLabel label="Transport">
+            <FieldLabel label={t("field.transport")}>
               <TransportToggle
                 value={form.transport}
                 onChange={(value) => setField("transport", value)}
@@ -210,94 +253,94 @@ function McpServerDialog({
 
           {form.transport === "stdio" ? (
             <div className="grid gap-4">
-              <FieldLabel label="Command">
+              <FieldLabel label={t("field.command")}>
                 <Input
                   value={form.command}
                   onChange={(event) => setField("command", event.target.value)}
-                  placeholder="npx"
+                  placeholder={FORM_SAMPLES.command}
                   spellCheck={false}
                 />
               </FieldLabel>
-              <FieldLabel label="Arguments">
+              <FieldLabel label={t("field.args")}>
                 <Textarea
                   value={form.argsText}
                   onChange={(event) => setField("argsText", event.target.value)}
-                  placeholder={"-y\n@modelcontextprotocol/server-filesystem\n/tmp/project"}
+                  placeholder={FORM_SAMPLES.args}
                   spellCheck={false}
                 />
-                <TextareaHelp>One argument per line.</TextareaHelp>
+                <TextareaHelp>{t("field.argsHelp")}</TextareaHelp>
               </FieldLabel>
-              <FieldLabel label="Working directory">
+              <FieldLabel label={t("field.cwd")}>
                 <Input
                   value={form.cwd}
                   onChange={(event) => setField("cwd", event.target.value)}
-                  placeholder="/path/to/project"
+                  placeholder={t("field.cwdPlaceholder")}
                   spellCheck={false}
                 />
               </FieldLabel>
             </div>
           ) : (
             <div className="grid gap-4">
-              <FieldLabel label="URL">
+              <FieldLabel label={t("field.url")}>
                 <Input
                   value={form.url}
                   onChange={(event) => setField("url", event.target.value)}
-                  placeholder="https://mcp.example.com/mcp"
+                  placeholder={FORM_SAMPLES.url}
                   spellCheck={false}
                 />
               </FieldLabel>
-              <FieldLabel label="Bearer token env var">
+              <FieldLabel label={t("field.bearerTokenEnvVar")}>
                 <Input
                   value={form.bearerTokenEnvVar}
                   onChange={(event) => setField("bearerTokenEnvVar", event.target.value)}
-                  placeholder="MCP_TOKEN"
+                  placeholder={FORM_SAMPLES.bearerTokenEnvVar}
                   spellCheck={false}
                 />
               </FieldLabel>
-              <FieldLabel label="HTTP headers">
+              <FieldLabel label={t("field.httpHeaders")}>
                 <Textarea
                   value={form.httpHeadersText}
                   onChange={(event) => setField("httpHeadersText", event.target.value)}
-                  placeholder="X-Client=ryco"
+                  placeholder={FORM_SAMPLES.httpHeaders}
                   spellCheck={false}
                 />
-                <TextareaHelp>Static headers as KEY=VALUE lines.</TextareaHelp>
+                <TextareaHelp>{t("field.httpHeadersHelp")}</TextareaHelp>
               </FieldLabel>
-              <FieldLabel label="Env-backed HTTP headers">
+              <FieldLabel label={t("field.envHttpHeaders")}>
                 <Textarea
                   value={form.envHttpHeadersText}
                   onChange={(event) => setField("envHttpHeadersText", event.target.value)}
-                  placeholder="Authorization=GITHUB_TOKEN"
+                  placeholder={FORM_SAMPLES.envHttpHeaders}
                   spellCheck={false}
                 />
-                <TextareaHelp>Header name to environment variable name, one per line.</TextareaHelp>
+                <TextareaHelp>{t("field.envHttpHeadersHelp")}</TextareaHelp>
               </FieldLabel>
             </div>
           )}
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <FieldLabel label="Environment values">
+            <FieldLabel label={t("field.env")}>
               <Textarea
                 value={form.envText}
                 onChange={(event) => setField("envText", event.target.value)}
-                placeholder="API_BASE=https://example.com"
+                placeholder={FORM_SAMPLES.env}
                 spellCheck={false}
               />
-              <TextareaHelp>KEY=VALUE lines stored by the selected provider.</TextareaHelp>
+              <TextareaHelp>{t("field.envHelp")}</TextareaHelp>
             </FieldLabel>
-            <FieldLabel label="Environment allow-list">
+            <FieldLabel label={t("field.envVars")}>
               <Textarea
                 value={form.envVarsText}
                 onChange={(event) => setField("envVarsText", event.target.value)}
-                placeholder={"GITHUB_TOKEN\nSENTRY_AUTH_TOKEN"}
+                placeholder={FORM_SAMPLES.envVars}
                 spellCheck={false}
               />
-              <TextareaHelp>One env var name per line.</TextareaHelp>
+              <TextareaHelp>{t("field.envVarsHelp")}</TextareaHelp>
             </FieldLabel>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <FieldLabel label="Startup timeout seconds">
+            <FieldLabel label={t("field.startupTimeout")}>
               <Input
                 value={form.startupTimeoutSec}
                 onChange={(event) => setField("startupTimeoutSec", event.target.value)}
@@ -305,7 +348,7 @@ function McpServerDialog({
                 placeholder="10"
               />
             </FieldLabel>
-            <FieldLabel label="Tool timeout seconds">
+            <FieldLabel label={t("field.toolTimeout")}>
               <Input
                 value={form.toolTimeoutSec}
                 onChange={(event) => setField("toolTimeoutSec", event.target.value)}
@@ -316,21 +359,21 @@ function McpServerDialog({
           </div>
 
           <div className="grid gap-4 sm:grid-cols-3">
-            <FieldLabel label="Enabled tools">
+            <FieldLabel label={t("field.enabledTools")}>
               <Textarea
                 value={form.enabledToolsText}
                 onChange={(event) => setField("enabledToolsText", event.target.value)}
                 spellCheck={false}
               />
             </FieldLabel>
-            <FieldLabel label="Disabled tools">
+            <FieldLabel label={t("field.disabledTools")}>
               <Textarea
                 value={form.disabledToolsText}
                 onChange={(event) => setField("disabledToolsText", event.target.value)}
                 spellCheck={false}
               />
             </FieldLabel>
-            <FieldLabel label="OAuth scopes">
+            <FieldLabel label={t("field.oauthScopes")}>
               <Textarea
                 value={form.oauthScopesText}
                 onChange={(event) => setField("oauthScopesText", event.target.value)}
@@ -345,28 +388,27 @@ function McpServerDialog({
                 checked={form.enabled}
                 onCheckedChange={(value) => setField("enabled", Boolean(value))}
               />
-              Enabled
+              {t("field.enabled")}
             </label>
             <label className="flex items-center gap-2 text-xs font-medium text-foreground/80">
               <Switch
                 checked={form.required}
                 onCheckedChange={(value) => setField("required", Boolean(value))}
               />
-              Required
+              {t("field.required")}
             </label>
           </div>
 
           {form.secretFields.length > 0 ? (
             <fieldset className="grid gap-2 border-t pt-4">
-              <legend className="text-xs font-medium">Stored secret fields</legend>
+              <legend className="text-xs font-medium">{t("secrets.title")}</legend>
               <p className="text-[11px] leading-relaxed text-muted-foreground/70">
-                Values remain inside the provider configuration and are never loaded by this page.
-                Select a field only when you want it removed on save.
+                {t("secrets.description")}
               </p>
               {form.secretFields.map((field) => (
                 <div key={field} className="flex items-center gap-2 text-xs">
                   <Checkbox
-                    aria-label={`Clear ${field}`}
+                    aria-label={t("secrets.clear", { field })}
                     checked={form.clearedSecretFields.includes(field)}
                     onCheckedChange={(checked) =>
                       setField(
@@ -378,7 +420,13 @@ function McpServerDialog({
                     }
                   />
                   <span aria-hidden>
-                    Clear <code className="font-mono">{field}</code>
+                    {t.rich("secrets.clear", {
+                      field: (
+                        <code key="field" className="font-mono">
+                          {field}
+                        </code>
+                      ),
+                    })}
                   </span>
                 </div>
               ))}
@@ -389,11 +437,11 @@ function McpServerDialog({
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            Cancel
+            {t("dialog.cancel")}
           </Button>
           <Button onClick={() => void submit()} disabled={saving}>
             {saving ? <LoaderIcon className="animate-spin" /> : <SaveIcon />}
-            Save
+            {t("dialog.save")}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -401,8 +449,8 @@ function McpServerDialog({
   );
 }
 
-function workspaceOptionLabel(workspace: McpWorkspace): string {
-  return `${workspaceProviderDisplayName(workspace)} · ${workspace.nativeScope} scope`;
+function workspaceOptionLabel(t: PluginsTranslator, workspace: McpWorkspace): string {
+  return `${workspaceProviderDisplayName(workspace)} · ${t(`nativeScope.${workspace.nativeScope}`)}`;
 }
 
 function WorkspaceSelect({
@@ -414,6 +462,7 @@ function WorkspaceSelect({
   readonly selectedWorkspaceId: string | null;
   readonly onChange: (workspaceId: string) => void;
 }) {
+  const t = useTranslation(settingsPluginsMessages);
   if (workspaces.length <= 1 || !selectedWorkspaceId) return null;
   const selected = workspaces.find((workspace) => workspace.id === selectedWorkspaceId);
 
@@ -424,14 +473,16 @@ function WorkspaceSelect({
         if (workspaceId) onChange(workspaceId);
       }}
     >
-      <SelectTrigger size="sm" className="w-full sm:w-56" aria-label="MCP workspace">
-        <SelectValue>{selected ? workspaceOptionLabel(selected) : "Select workspace"}</SelectValue>
+      <SelectTrigger size="sm" className="w-full sm:w-56" aria-label={t("workspace.label")}>
+        <SelectValue>
+          {selected ? workspaceOptionLabel(t, selected) : t("workspace.select")}
+        </SelectValue>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false}>
         {workspaces.map((workspace) => (
           <SelectItem hideIndicator key={workspace.id} value={workspace.id}>
             <span className="flex min-w-0 flex-col">
-              <span className="truncate">{workspaceOptionLabel(workspace)}</span>
+              <span className="truncate">{workspaceOptionLabel(t, workspace)}</span>
               <span className="truncate font-mono text-[11px] text-muted-foreground">
                 {workspace.displayPath}
               </span>
@@ -452,13 +503,11 @@ function ProviderSupportSection({
   readonly selectedWorkspaceId: string | null;
   readonly onSelectWorkspace: (workspaceId: string) => void;
 }) {
+  const t = useTranslation(settingsPluginsMessages);
   if (providers.length === 0) return null;
 
   return (
-    <SettingsSection
-      title="Provider support"
-      description="Each agent manages MCP servers in its own configuration. Pick one to view its servers."
-    >
+    <SettingsSection title={t("providers.title")} description={t("providers.description")}>
       {providers.map((provider) => {
         const driverOption = getDriverOption(provider.driver);
         const Icon = driverOption?.icon ?? ServerIcon;
@@ -490,7 +539,9 @@ function ProviderSupportSection({
             control={
               <>
                 <Badge size="sm" variant={mcpProviderSupportStatus(provider).tone}>
-                  {mcpProviderSupportStatus(provider).label}
+                  {provider.enabled
+                    ? t(`providerStatus.${provider.status}`)
+                    : t("providerStatus.disabled")}
                 </Badge>
                 {provider.workspaceId ? (
                   <Button
@@ -501,7 +552,7 @@ function ProviderSupportSection({
                       if (provider.workspaceId) onSelectWorkspace(provider.workspaceId);
                     }}
                   >
-                    {workspaceSelected ? "Showing" : "Show servers"}
+                    {workspaceSelected ? t("providers.showing") : t("providers.show")}
                   </Button>
                 ) : null}
               </>
@@ -524,13 +575,14 @@ function InventoryColumn({
     readonly detail?: string | undefined;
   }>;
 }) {
+  const t = useTranslation(settingsPluginsMessages);
   return (
     <div className="min-w-0">
       <h4 className="mb-1.5 text-xs font-medium text-foreground">
         {title} <span className="font-normal text-muted-foreground">{items.length}</span>
       </h4>
       {items.length === 0 ? (
-        <p className="text-xs text-muted-foreground/70">None</p>
+        <p className="text-xs text-muted-foreground/70">{t("inventory.none")}</p>
       ) : (
         <ul className="space-y-1.5">
           {items.map((item) => (
@@ -548,18 +600,19 @@ function InventoryColumn({
 }
 
 function InventoryList({ server }: { readonly server: McpServer }) {
+  const t = useTranslation(settingsPluginsMessages);
   if (
     server.tools.length === 0 &&
     server.resources.length === 0 &&
     server.resourceTemplates.length === 0
   ) {
-    return <p className="text-xs text-muted-foreground/70">No tools or resources reported.</p>;
+    return <p className="text-xs text-muted-foreground/70">{t("inventory.empty")}</p>;
   }
 
   return (
     <div className="grid gap-5 md:grid-cols-3">
       <InventoryColumn
-        title="Tools"
+        title={t("inventory.tools")}
         items={server.tools.slice(0, 12).map((tool) => ({
           key: tool.name,
           name: tool.title ?? tool.name,
@@ -567,7 +620,7 @@ function InventoryList({ server }: { readonly server: McpServer }) {
         }))}
       />
       <InventoryColumn
-        title="Resources"
+        title={t("inventory.resources")}
         items={server.resources.slice(0, 10).map((resource) => ({
           key: resource.uri,
           name: resource.title ?? resource.name,
@@ -575,7 +628,7 @@ function InventoryList({ server }: { readonly server: McpServer }) {
         }))}
       />
       <InventoryColumn
-        title="Templates"
+        title={t("inventory.templates")}
         items={server.resourceTemplates.slice(0, 10).map((template) => ({
           key: template.uriTemplate,
           name: template.title ?? template.name,
@@ -605,14 +658,26 @@ function McpServerCard({
   readonly onRemove: (server: McpServer) => void;
   readonly onOauthLogin: (server: McpServer) => void;
 }) {
+  const t = useTranslation(settingsPluginsMessages);
   const [expanded, setExpanded] = useState(false);
-  const connection = summarizeMcpServerConnection(server);
+  const connection =
+    server.config.transport === "unknown"
+      ? t("server.unknownConfig")
+      : summarizeMcpServerConnection(server);
   const inventoryAvailable = capabilities.inventory === "available";
   const status = mcpServerStatus(server);
+  const authKey = AUTH_STATUS_KEYS[server.authStatus];
   const meta = [
     server.config.transport.toUpperCase(),
-    mcpServerInventoryLabel(server, capabilities),
-    mcpServerAuthLabel(server),
+    ...(inventoryAvailable
+      ? [
+          t("server.toolCount", { count: server.tools.length }),
+          t("server.resourceCount", {
+            count: server.resources.length + server.resourceTemplates.length,
+          }),
+        ]
+      : [t("server.inventoryUnavailable")]),
+    authKey ? t(authKey) : null,
   ].filter(Boolean);
 
   return (
@@ -637,10 +702,10 @@ function McpServerCard({
               {server.name}
             </h3>
             <Badge size="sm" variant={status.tone}>
-              {status.label}
+              {t(mcpServerStatusKey(server))}
             </Badge>
             <Badge size="sm" variant="outline">
-              {mcpServerSourceLabel(server.source)}
+              {t(`source.${server.source}`)}
             </Badge>
           </div>
           <p
@@ -662,15 +727,15 @@ function McpServerCard({
               variant="outline"
               disabled={mutating}
               onClick={() => onOauthLogin(server)}
-              aria-label={`Log in to ${server.name}`}
+              aria-label={t("server.logInLabel", { server: server.name })}
             >
               <LogInIcon />
-              Log in
+              {t("server.logIn")}
             </Button>
           ) : null}
           {writable && capabilities.upsert === "available" ? (
             <Button size="xs" variant="outline" onClick={() => onEdit(server)} disabled={mutating}>
-              Edit
+              {t("server.edit")}
             </Button>
           ) : null}
           {writable && capabilities.remove === "available" ? (
@@ -683,13 +748,13 @@ function McpServerCard({
                     className="text-muted-foreground hover:text-destructive-foreground"
                     disabled={mutating}
                     onClick={() => onRemove(server)}
-                    aria-label={`Remove ${server.name}`}
+                    aria-label={t("server.removeLabel", { server: server.name })}
                   >
                     <Trash2Icon />
                   </Button>
                 }
               />
-              <TooltipPopup>Remove server</TooltipPopup>
+              <TooltipPopup>{t("server.remove")}</TooltipPopup>
             </Tooltip>
           ) : null}
           {writable && capabilities.enableDisable === "available" ? (
@@ -697,7 +762,7 @@ function McpServerCard({
               checked={server.config.enabled}
               disabled={mutating}
               onCheckedChange={(checked) => onToggleEnabled(server, Boolean(checked))}
-              aria-label={`Enable ${server.name}`}
+              aria-label={t("server.enableLabel", { server: server.name })}
             />
           ) : null}
           {inventoryAvailable ? (
@@ -706,7 +771,7 @@ function McpServerCard({
               variant="ghost"
               onClick={() => setExpanded((current) => !current)}
               aria-expanded={expanded}
-              aria-label={`Toggle ${server.name} inventory`}
+              aria-label={t("server.toggleInventory", { server: server.name })}
             >
               <ChevronDownIcon
                 className={cn(
@@ -734,6 +799,8 @@ function McpServerCard({
 }
 
 export function McpServersSettings() {
+  const t = useTranslation(settingsPluginsMessages);
+  const { list } = useLocaleFormatters();
   const settingsTarget = useSettingsTarget();
   const mcpApi = useMemo(
     () =>
@@ -757,7 +824,9 @@ export function McpServersSettings() {
     [selectedWorkspaceId, workspaces],
   );
   const selectedCapabilities = selectedWorkspace?.capabilities;
-  const selectedProviderName = workspaceProviderDisplayName(selectedWorkspace);
+  const selectedProviderName = selectedWorkspace
+    ? workspaceProviderDisplayName(selectedWorkspace)
+    : t("mcp.providerFallback");
 
   // The selection is read through a ref so loading does not depend on it:
   // the initial load runs once per MCP API, and a selection change loads only
@@ -789,27 +858,27 @@ export function McpServersSettings() {
       if (!options?.quiet) setRefreshing(true);
       setError(null);
       try {
-        const result = await requireMcpApi(mcpApi).listServers({
+        const result = await requireMcpApi(mcpApi, t).listServers({
           workspaceId: McpWorkspaceId.make(workspaceId),
           detail: "full",
         });
         if (isCurrent()) setSnapshot(result);
       } catch (cause) {
         if (!isCurrent()) return;
-        setError(errorMessage(cause, "Failed to load MCP servers."));
-        showErrorToast("Failed to load MCP servers", cause);
+        setError(errorMessage(cause, t("servers.loadFailed")));
+        showErrorToast(t, t("toast.loadServersFailed"), cause);
       } finally {
         if (loadGeneration === loadGenerationRef.current) setRefreshing(false);
       }
     },
-    [mcpApi],
+    [mcpApi, t],
   );
 
   const loadWorkspaces = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const result = await requireMcpApi(mcpApi).listWorkspaces();
+      const result = await requireMcpApi(mcpApi, t).listWorkspaces();
       setWorkspacesResult(result);
       const nextSelected =
         result.workspaces.find((workspace) => workspace.id === selectedWorkspaceIdRef.current)
@@ -823,12 +892,12 @@ export function McpServersSettings() {
         setSnapshot(null);
       }
     } catch (cause) {
-      setError(errorMessage(cause, "Failed to load MCP workspaces."));
-      showErrorToast("Failed to load MCP workspaces", cause);
+      setError(errorMessage(cause, t("servers.loadWorkspacesFailed")));
+      showErrorToast(t, t("toast.loadWorkspacesFailed"), cause);
     } finally {
       setLoading(false);
     }
-  }, [loadServers, mcpApi, selectWorkspace]);
+  }, [loadServers, mcpApi, selectWorkspace, t]);
 
   useEffect(() => {
     void loadWorkspaces();
@@ -846,13 +915,13 @@ export function McpServersSettings() {
     if (!selectedWorkspaceId) return;
     setRefreshing(true);
     try {
-      const result = await requireMcpApi(mcpApi).reloadServers({
+      const result = await requireMcpApi(mcpApi, t).reloadServers({
         workspaceId: McpWorkspaceId.make(selectedWorkspaceId),
       });
       applyServersResult(selectedWorkspaceId, result);
-      toastManager.add(stackedThreadToast({ type: "success", title: "MCP servers reloaded" }));
+      toastManager.add(stackedThreadToast({ type: "success", title: t("toast.reloaded") }));
     } catch (cause) {
-      showErrorToast("Failed to reload MCP servers", cause);
+      showErrorToast(t, t("toast.reloadFailed"), cause);
     } finally {
       setRefreshing(false);
     }
@@ -860,28 +929,28 @@ export function McpServersSettings() {
 
   const submitForm = async (form: McpServerFormState) => {
     if (!selectedWorkspaceId) return;
-    const result = await requireMcpApi(mcpApi).upsertServer({
+    const result = await requireMcpApi(mcpApi, t).upsertServer({
       workspaceId: McpWorkspaceId.make(selectedWorkspaceId),
       name: McpServerName.make(form.name.trim()),
       config: configFromMcpServerForm(form),
       secretMutations: secretMutationsFromMcpServerForm(form),
     });
     applyServersResult(selectedWorkspaceId, result);
-    toastManager.add(stackedThreadToast({ type: "success", title: "MCP server saved" }));
+    toastManager.add(stackedThreadToast({ type: "success", title: t("toast.saved") }));
   };
 
   const toggleEnabled = async (server: McpServer, enabled: boolean) => {
     if (!selectedWorkspaceId) return;
     setMutatingName(server.name);
     try {
-      const result = await requireMcpApi(mcpApi).setServerEnabled({
+      const result = await requireMcpApi(mcpApi, t).setServerEnabled({
         workspaceId: McpWorkspaceId.make(selectedWorkspaceId),
         name: server.name,
         enabled,
       });
       applyServersResult(selectedWorkspaceId, result);
     } catch (cause) {
-      showErrorToast("Failed to update MCP server", cause);
+      showErrorToast(t, t("toast.updateFailed"), cause);
     } finally {
       setMutatingName(null);
     }
@@ -889,18 +958,20 @@ export function McpServersSettings() {
 
   const removeServer = async (server: McpServer) => {
     if (!selectedWorkspaceId) return;
-    const confirmed = await ensureLocalApi().dialogs.confirm(`Remove MCP server "${server.name}"?`);
+    const confirmed = await ensureLocalApi().dialogs.confirm(
+      t("servers.removeConfirm", { server: server.name }),
+    );
     if (!confirmed) return;
     setMutatingName(server.name);
     try {
-      const result = await requireMcpApi(mcpApi).removeServer({
+      const result = await requireMcpApi(mcpApi, t).removeServer({
         workspaceId: McpWorkspaceId.make(selectedWorkspaceId),
         name: server.name,
       });
       applyServersResult(selectedWorkspaceId, result);
-      toastManager.add(stackedThreadToast({ type: "success", title: "MCP server removed" }));
+      toastManager.add(stackedThreadToast({ type: "success", title: t("toast.removed") }));
     } catch (cause) {
-      showErrorToast("Failed to remove MCP server", cause);
+      showErrorToast(t, t("toast.removeFailed"), cause);
     } finally {
       setMutatingName(null);
     }
@@ -910,15 +981,15 @@ export function McpServersSettings() {
     if (!selectedWorkspaceId) return;
     setMutatingName(server.name);
     try {
-      const result = await requireMcpApi(mcpApi).startOauthLogin({
+      const result = await requireMcpApi(mcpApi, t).startOauthLogin({
         workspaceId: McpWorkspaceId.make(selectedWorkspaceId),
         serverName: server.name,
         scopes: server.config.oauthScopes,
       });
       await ensureLocalApi().shell.openExternal(result.authorizationUrl);
-      toastManager.add(stackedThreadToast({ type: "success", title: "OAuth login opened" }));
+      toastManager.add(stackedThreadToast({ type: "success", title: t("toast.oauthOpened") }));
     } catch (cause) {
-      showErrorToast("Failed to start OAuth login", cause);
+      showErrorToast(t, t("toast.oauthFailed"), cause);
     } finally {
       setMutatingName(null);
     }
@@ -935,18 +1006,18 @@ export function McpServersSettings() {
   };
 
   const limits = selectedWorkspace
-    ? mcpWorkspaceLimits(selectedWorkspace, selectedProviderName)
+    ? mcpWorkspaceLimitLabels(t, selectedWorkspace, selectedProviderName)
     : [];
 
   return (
     <SettingsPageContainer>
       <AgentToolsSettings />
       <SettingsSection
-        title="Servers"
+        title={t("servers.title")}
         description={
           selectedWorkspace
-            ? `Read from ${selectedProviderName}'s own configuration. Controls appear only where it exposes a reliable operation.`
-            : "Read from each agent's own configuration."
+            ? t("servers.description", { provider: selectedProviderName })
+            : t("servers.descriptionNone")
         }
         headerAction={
           <>
@@ -967,13 +1038,13 @@ export function McpServersSettings() {
                     className="text-muted-foreground hover:text-foreground"
                     onClick={() => void refresh()}
                     disabled={loading || refreshing}
-                    aria-label="Refresh MCP servers"
+                    aria-label={t("servers.refreshLabel")}
                   >
                     <RefreshCwIcon className={cn((loading || refreshing) && "animate-spin")} />
                   </Button>
                 }
               />
-              <TooltipPopup>Refresh</TooltipPopup>
+              <TooltipPopup>{t("servers.refresh")}</TooltipPopup>
             </Tooltip>
             {selectedCapabilities?.reload === "available" ? (
               <Button
@@ -983,13 +1054,13 @@ export function McpServersSettings() {
                 onClick={() => void reload()}
               >
                 <WrenchIcon />
-                Reload
+                {t("servers.reload")}
               </Button>
             ) : null}
             {selectedCapabilities?.upsert === "available" ? (
               <Button size="xs" disabled={!selectedWorkspaceId} onClick={openAddDialog}>
                 <PlusIcon />
-                Add server
+                {t("servers.add")}
               </Button>
             ) : null}
           </>
@@ -1005,10 +1076,14 @@ export function McpServersSettings() {
             </p>
             <p className="mt-1 text-[11px] text-muted-foreground">
               {[
-                `${selectedWorkspace.nativeScope} scope`,
-                `used by ${selectedWorkspace.providerInstances
-                  .map((instance) => instance.displayName ?? instance.instanceId)
-                  .join(", ")}`,
+                t(`nativeScope.${selectedWorkspace.nativeScope}`),
+                t("workspace.usedBy", {
+                  instances: list(
+                    selectedWorkspace.providerInstances.map(
+                      (instance) => instance.displayName ?? instance.instanceId,
+                    ),
+                  ),
+                }),
                 ...limits,
               ].join(" · ")}
             </p>
@@ -1034,19 +1109,19 @@ export function McpServersSettings() {
         ) : workspaces.length === 0 ? (
           <SettingsEmpty
             icon={<ServerIcon />}
-            title="No MCP provider profiles"
-            description="Add or enable a provider instance with a supported MCP configuration surface."
+            title={t("servers.noProfilesTitle")}
+            description={t("servers.noProfilesDescription")}
           />
         ) : snapshot?.servers.length === 0 ? (
           <SettingsEmpty
             icon={<CheckCircle2Icon />}
-            title="No MCP servers configured"
-            description={`Add a stdio or HTTP server to make its tools available to ${selectedProviderName} sessions.`}
+            title={t("servers.emptyTitle")}
+            description={t("servers.emptyDescription", { provider: selectedProviderName })}
             action={
               selectedCapabilities?.upsert === "available" ? (
                 <Button size="sm" onClick={openAddDialog}>
                   <PlusIcon />
-                  Add server
+                  {t("servers.add")}
                 </Button>
               ) : null
             }

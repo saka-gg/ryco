@@ -10,43 +10,49 @@ import { updateEnvironmentServerSettings } from "../../environments/runtime";
 import { useServerConfig } from "../../rpc/serverState";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { errorMessage } from "~/lib/errorMessage";
+import type { Translator } from "@ryco/client-runtime/i18n";
+import { settingsProjectsMessages } from "@ryco/client-runtime/i18n/messages/settingsProjects";
+import { useTranslation } from "../../i18n";
 
 export type LifecycleSuggestionField = keyof LifecycleSuggestionPolicy;
 
 const DAY_OPTIONS = [7, 14, 30, 60, 90];
 
-export const LIFECYCLE_SUGGESTION_COPY: Record<
-  LifecycleSuggestionField,
-  { readonly title: string; readonly description: string; readonly ariaLabel: string }
-> = {
-  archiveInactiveThreadsDays: {
-    title: "Suggest archiving inactive conversations",
-    description: "After this many days without activity.",
-    ariaLabel: "Inactive conversation suggestion",
-  },
-  removeArchivedCheckoutsDays: {
-    title: "Suggest deleting finished workspaces",
-    description:
-      "Once every conversation of a workspace has been archived this long. Nothing is deleted until you review it.",
-    ariaLabel: "Finished workspace suggestion",
-  },
-};
+export type ProjectsTranslator = Translator<typeof settingsProjectsMessages.source>;
 
-export function formatSuggestionDays(days: number | null): string {
-  return days === null ? "Off" : `${days} days`;
+const SUGGESTION_KEY = {
+  archiveInactiveThreadsDays: "archive",
+  removeArchivedCheckoutsDays: "remove",
+} as const satisfies Record<LifecycleSuggestionField, string>;
+
+export function lifecycleSuggestionCopy(
+  field: LifecycleSuggestionField,
+  t: ProjectsTranslator,
+): { readonly title: string; readonly description: string; readonly ariaLabel: string } {
+  const key = SUGGESTION_KEY[field];
+  return {
+    title: t(`cleanup.${key}.title`),
+    description: t(`cleanup.${key}.description`),
+    ariaLabel: t(`cleanup.${key}.ariaLabel`),
+  };
+}
+
+export function formatSuggestionDays(days: number | null, t: ProjectsTranslator): string {
+  return days === null ? t("cleanup.off") : t("cleanup.days", { count: days });
 }
 
 /** "Off", then day counts; an unusual saved value stays selectable. */
 export function suggestionDayOptions(
   current: number | null,
+  t: ProjectsTranslator,
 ): Array<{ readonly value: string; readonly label: string }> {
   const days =
     current !== null && !DAY_OPTIONS.includes(current) ? [...DAY_OPTIONS, current] : DAY_OPTIONS;
   return [
-    { value: "off", label: "Off" },
+    { value: "off", label: t("cleanup.off") },
     ...days
       .toSorted((a, b) => a - b)
-      .map((value) => ({ value: String(value), label: formatSuggestionDays(value) })),
+      .map((value) => ({ value: String(value), label: formatSuggestionDays(value, t) })),
   ];
 }
 
@@ -66,6 +72,7 @@ export function useLifecycleSuggestionPolicyEditor(input: {
   readonly projectId: string | null;
 }) {
   const { environmentId, projectId } = input;
+  const t = useTranslation(settingsProjectsMessages);
   const settings = useServerConfig()?.settings;
   const [saving, setSaving] = useState(false);
   const policy = settings ? resolveLifecycleSuggestionPolicy(settings, projectId) : null;
@@ -87,8 +94,8 @@ export function useLifecycleSuggestionPolicyEditor(input: {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not save suggestion settings",
-            description: errorMessage(error, "An error occurred."),
+            title: t("cleanup.saveFailed"),
+            description: errorMessage(error, t("cleanup.errorOccurred")),
           }),
         );
         return false;
@@ -96,7 +103,7 @@ export function useLifecycleSuggestionPolicyEditor(input: {
         setSaving(false);
       }
     },
-    [environmentId, projectId],
+    [environmentId, projectId, t],
   );
 
   const setField = useCallback(

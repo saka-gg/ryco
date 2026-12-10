@@ -20,10 +20,12 @@ import {
   isSavedEnvironmentSwitchedOff,
   SavedEnvironmentSwitchedOffError,
 } from "@ryco/client-runtime/connection";
+import { settingsDevicesMessages } from "@ryco/client-runtime/i18n/messages/settingsDevices";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";
-import { formatElapsedDurationLabel, formatExpiresInLabel } from "../../timestampFormat";
+import { type Translator, useTranslation } from "../../i18n";
+import { type LocaleFormatters, useLocaleFormatters } from "../../i18n/formatters";
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useRelativeTimeTick } from "../../hooks/useRelativeTimeTick";
@@ -68,7 +70,7 @@ import { savedChangeRelaunch, useDesktopRelaunchGuard } from "./useDesktopRelaun
 import {
   isHostedAppPairingUrl,
   resolveAdvertisedEndpointPairingUrl,
-  savedBackendConnectionActionLabel,
+  savedBackendConnectionAction,
   savedBackendNeedsRepair,
   savedBackendRepairHost,
   savedPairingLifetimeNote,
@@ -85,12 +87,9 @@ import {
   type AddDeviceOperations,
 } from "@ryco/client-runtime/machineAccess/addDeviceCode";
 import {
-  accessRoleLabel,
-  clientSessionDetail,
   clientSessionIsLive,
   clientSessionPrimaryLabel,
   pairingLinkCanShare,
-  pairingLinkPrimaryLabel,
   removeClientSession,
   removePairingLink,
   sortClientSessions,
@@ -144,17 +143,28 @@ import { errorMessage } from "~/lib/errorMessage";
 
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
 
-const accessTimestampFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
+type DevicesTranslator = Translator<typeof settingsDevicesMessages.source>;
 
-function formatAccessTimestamp(value: string): string {
+function formatAccessTimestamp(value: string, formatters: LocaleFormatters): string {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) {
     return value;
   }
-  return accessTimestampFormatter.format(parsed);
+  return formatters.date(parsed, "dateTime");
+}
+
+/** "Role · Device type · OS · Browser · IP", leaving out what the node does not know. */
+function clientSessionDetail(t: DevicesTranslator, clientSession: ServerClientSessionRecord) {
+  const deviceType = clientSession.client.deviceType;
+  return [
+    t(`role.${clientSession.role}`),
+    deviceType !== "unknown" ? t(`deviceType.${deviceType}`) : null,
+    clientSession.client.os ?? null,
+    clientSession.client.browser ?? null,
+    clientSession.client.ipAddress ?? null,
+  ]
+    .filter((value): value is string => value !== null)
+    .join(" · ");
 }
 
 type ConnectionStatusDotProps = {
@@ -215,20 +225,24 @@ function getSavedBackendStatusTooltip(
   runtime: SavedEnvironmentRuntimeState | null,
   record: SavedEnvironmentRecord,
   nowMs: number,
+  t: DevicesTranslator,
+  formatters: LocaleFormatters,
 ) {
   const connectionState = runtime?.connectionState ?? "disconnected";
 
   if (isSavedEnvironmentSwitchedOff(record)) {
-    return "Switched off. It stays paired, and this app does not connect to it until you switch it on.";
+    return t("status.switchedOffTooltip");
   }
 
   if (savedBackendNeedsRepair(runtime, record)) {
-    return runtime?.lastError ?? "This environment no longer accepts its saved pairing.";
+    return runtime?.lastError ?? t("status.pairingRejected");
   }
 
   if (connectionState === "connected") {
     const connectedAt = runtime?.connectedAt ?? record.lastConnectedAt;
-    return connectedAt ? `Connected for ${formatElapsedDurationLabel(connectedAt, nowMs)}` : null;
+    return connectedAt
+      ? t("status.connectedSince", { time: formatters.relativeTime(connectedAt, nowMs) })
+      : null;
   }
 
   if (connectionState === "connecting") {
@@ -236,12 +250,14 @@ function getSavedBackendStatusTooltip(
   }
 
   if (connectionState === "error") {
-    return runtime?.lastError ?? "An unknown connection error occurred.";
+    return runtime?.lastError ?? t("status.unknownError");
   }
 
   return record.lastConnectedAt
-    ? `Last connected at ${formatAccessTimestamp(record.lastConnectedAt)}`
-    : "Not connected yet.";
+    ? t("status.lastConnectedAt", {
+        time: formatAccessTimestamp(record.lastConnectedAt, formatters),
+      })
+    : t("status.notConnectedYet");
 }
 
 function formatDesktopSshTarget(target: NonNullable<SavedEnvironmentRecord["desktopSsh"]>): string {
@@ -249,14 +265,17 @@ function formatDesktopSshTarget(target: NonNullable<SavedEnvironmentRecord["desk
   return target.port ? `${authority}:${target.port}` : authority;
 }
 
-function parseManualDesktopSshTarget(input: {
-  readonly host: string;
-  readonly username: string;
-  readonly port: string;
-}): DesktopSshEnvironmentTarget {
+function parseManualDesktopSshTarget(
+  input: {
+    readonly host: string;
+    readonly username: string;
+    readonly port: string;
+  },
+  t: DevicesTranslator,
+): DesktopSshEnvironmentTarget {
   const rawHost = input.host.trim();
   if (rawHost.length === 0) {
-    throw new Error("SSH host or alias is required.");
+    throw new Error(t("ssh.hostRequired"));
   }
 
   let hostname = rawHost;
@@ -292,11 +311,11 @@ function parseManualDesktopSshTarget(input: {
   }
 
   if (hostname.length === 0) {
-    throw new Error("SSH host or alias is required.");
+    throw new Error(t("ssh.hostRequired"));
   }
 
   if (port !== null && (!Number.isInteger(port) || port <= 0 || port > 65_535)) {
-    throw new Error("SSH port must be between 1 and 65535.");
+    throw new Error(t("ssh.portRange"));
   }
 
   return {
@@ -338,7 +357,10 @@ function parsePairingUrlFields(
   }
 }
 
-function parseRemotePairingFields(input: { readonly host: string; readonly pairingCode: string }): {
+function parseRemotePairingFields(
+  input: { readonly host: string; readonly pairingCode: string },
+  t: DevicesTranslator,
+): {
   readonly host: string;
   readonly pairingCode: string;
 } {
@@ -348,16 +370,16 @@ function parseRemotePairingFields(input: { readonly host: string; readonly pairi
   const host = input.host.trim();
   const pairingCode = input.pairingCode.trim();
   if (!host) {
-    throw new Error("Enter a backend host.");
+    throw new Error(t("remote.hostRequired"));
   }
   if (!pairingCode) {
-    throw new Error("Enter a pairing code.");
+    throw new Error(t("remote.codeRequired"));
   }
   return { host, pairingCode };
 }
 
-function formatDesktopSshConnectionError(error: unknown): string {
-  const fallback = "Failed to connect SSH host.";
+function formatDesktopSshConnectionError(error: unknown, t: DevicesTranslator): string {
+  const fallback = t("ssh.connectFailed");
   const rawMessage = errorMessage(error, fallback);
   const withoutIpcPrefix = rawMessage.replace(
     /^Error invoking remote method 'desktop:ensure-ssh-environment':\s*/u,
@@ -366,6 +388,12 @@ function formatDesktopSshConnectionError(error: unknown): string {
   const withoutTaggedErrorPrefix = withoutIpcPrefix.replace(/^Ssh[A-Za-z]+Error:\s*/u, "");
   return withoutTaggedErrorPrefix.trim() || fallback;
 }
+
+/** Example values the add-environment form shows: hosts, codes and user names, not prose. */
+const REMOTE_HOST_SAMPLE = "backend.example.com";
+const PAIRING_CODE_SAMPLE = "PAIRCODE";
+const SSH_USER_SAMPLE = "root";
+const SSH_MODE_TITLE = "SSH";
 
 /** Direct row in the card – same pattern as the Provider / ACP-agent list rows. */
 const ITEM_ROW_CLASSNAME = "border-t border-border/60 px-4 py-3.5 first:border-t-0 sm:px-5";
@@ -393,12 +421,13 @@ function endpointRowClassName(presentation: AccessSectionPresentation, isAvailab
 
 function hostedHttpsCompatibilityLabel(
   compatibility: AdvertisedEndpoint["compatibility"]["hostedHttpsApp"],
+  t: DevicesTranslator,
 ): string | null {
   switch (compatibility) {
     case "mixed-content-blocked":
-      return "Hosted app blocked";
+      return t("hosted.blocked");
     case "requires-configuration":
-      return "Setup required for hosted app";
+      return t("hosted.setupRequired");
     default:
       return null;
   }
@@ -406,12 +435,13 @@ function hostedHttpsCompatibilityLabel(
 
 function hostedHttpsCompatibilityDescription(
   compatibility: AdvertisedEndpoint["compatibility"]["hostedHttpsApp"],
+  t: DevicesTranslator,
 ): string | null {
   switch (compatibility) {
     case "mixed-content-blocked":
-      return "The hosted HTTPS app cannot connect to HTTP endpoints because browsers block mixed content.";
+      return t("hosted.blockedDescription");
     case "requires-configuration":
-      return "Configure HTTPS access before using this endpoint from the hosted app.";
+      return t("hosted.setupRequiredDescription");
     default:
       return null;
   }
@@ -448,6 +478,8 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
   revokingPairingLinkId,
   onRevoke,
 }: PairingLinkListRowProps) {
+  const t = useTranslation(settingsDevicesMessages);
+  const formatters = useLocaleFormatters();
   const nowMs = useRelativeTimeTick(1_000);
   const expiresAtMs = useMemo(
     () => new Date(pairingLink.expiresAt).getTime(),
@@ -480,10 +512,12 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
             key: endpointDefaultPreferenceKey(endpoint),
             label: endpoint.label,
             url,
-            detail: isHostedAppPairingUrl(url) ? "Hosted app link" : "Backend pairing URL",
+            detail: isHostedAppPairingUrl(url)
+              ? t("link.hostedAppLink")
+              : t("link.backendPairingUrl"),
           };
         }),
-    [endpoints, pairingLink.credential],
+    [endpoints, pairingLink.credential, t],
   );
   const shareablePairingUrl =
     endpointPairingUrl ??
@@ -527,18 +561,8 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
     onCopy: (kind) => {
       toastManager.add({
         type: "success",
-        title:
-          kind === "hosted-link"
-            ? "Hosted app link copied"
-            : kind === "link"
-              ? "Pairing URL copied"
-              : "Pairing code copied",
-        description:
-          kind === "hosted-link"
-            ? "Open it in the browser on the device you want to connect."
-            : kind === "link"
-              ? "Open it in the client you want to pair to this environment."
-              : "Paste it into another client to finish pairing.",
+        title: t(`link.copied.${kind}`),
+        description: t(`link.copiedDescription.${kind}`),
       });
     },
     onError: (error, kind) => {
@@ -546,14 +570,8 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: canCopyToClipboard
-            ? kind === "hosted-link"
-              ? "Could not copy hosted app link"
-              : kind === "link"
-                ? "Could not copy pairing URL"
-                : "Could not copy pairing code"
-            : "Clipboard copy unavailable",
-          description: canCopyToClipboard ? error.message : "Showing the full value instead.",
+          title: canCopyToClipboard ? t(`link.copyFailed.${kind}`) : t("link.clipboardUnavailable"),
+          description: canCopyToClipboard ? error.message : t("link.showingFullValue"),
         }),
       );
     },
@@ -580,10 +598,14 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
     copyPairingValue(shareablePairingUrl, copyKindForUrl(shareablePairingUrl));
   }, [copyKindForUrl, copyPairingValue, shareablePairingUrl]);
 
-  const expiresAbsolute = formatAccessTimestamp(pairingLink.expiresAt);
+  const expiresAbsolute = formatAccessTimestamp(pairingLink.expiresAt, formatters);
 
-  const roleLabel = accessRoleLabel(pairingLink.role);
-  const primaryLabel = pairingLinkPrimaryLabel(pairingLink);
+  const roleLabel = t(`role.${pairingLink.role}`);
+  const primaryLabel = pairingLink.label ?? t(`link.roleLink.${pairingLink.role}`);
+  const expiresLabel =
+    expiresAtMs <= nowMs
+      ? t("link.expired")
+      : t("link.expires", { time: formatters.relativeTime(pairingLink.expiresAt, nowMs) });
   const canShare = pairingLinkCanShare(pairingLink);
   const defaultEndpointCopyOption =
     endpointCopyOptions.find((option) => option.key === defaultEndpointKey) ??
@@ -618,9 +640,11 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
   const renderPairingCodeMenuItem = (renderDetail = true) => (
     <MenuItem onClick={handleCopyCode}>
       <span className="min-w-0 flex-1">
-        <span className="block truncate">Copy code</span>
+        <span className="block truncate">{t("link.copyCode")}</span>
         {renderDetail ? (
-          <span className="block truncate text-[11px] text-muted-foreground">Token only</span>
+          <span className="block truncate text-[11px] text-muted-foreground">
+            {t("link.tokenOnly")}
+          </span>
         ) : null}
       </span>
     </MenuItem>
@@ -644,15 +668,15 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
       {options?.codeFirst ? (
         <>
           <MenuGroup>
-            <MenuGroupLabel>Pairing code</MenuGroupLabel>
+            <MenuGroupLabel>{t("link.pairingCode")}</MenuGroupLabel>
             {renderPairingCodeMenuItem(false)}
           </MenuGroup>
           {endpointCopyOptions.length > 0 ? <MenuSeparator /> : null}
         </>
       ) : null}
-      {renderCompactEndpointGroup("Pairing URLs", backendEndpointCopyOptions, false)}
+      {renderCompactEndpointGroup(t("link.pairingUrls"), backendEndpointCopyOptions, false)}
       {renderCompactEndpointGroup(
-        "Hosted app link",
+        t("link.hostedAppLink"),
         hostedEndpointCopyOptions,
         backendEndpointCopyOptions.length > 0,
       )}
@@ -660,7 +684,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
         <>
           {endpointCopyOptions.length > 0 ? <MenuSeparator /> : null}
           <MenuGroup>
-            <MenuGroupLabel>Pairing code</MenuGroupLabel>
+            <MenuGroupLabel>{t("link.pairingCode")}</MenuGroupLabel>
             {renderPairingCodeMenuItem(false)}
           </MenuGroup>
         </>
@@ -678,7 +702,9 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
             <ConnectionStatusDot
-              tooltipText={`Link created at ${formatAccessTimestamp(pairingLink.createdAt)}`}
+              tooltipText={t("link.createdAt", {
+                time: formatAccessTimestamp(pairingLink.createdAt, formatters),
+              })}
               dotClassName="bg-warning"
             />
             <h3 className="min-w-0 truncate text-[13px] font-medium text-foreground">
@@ -695,7 +721,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                       <button
                         type="button"
                         className="inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground/50 outline-none hover:text-foreground"
-                        aria-label="Show QR code"
+                        aria-label={t("link.showQr")}
                       />
                     }
                   >
@@ -707,7 +733,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                       size={88}
                       level="M"
                       marginSize={2}
-                      title="Pairing link — scan to open on another device"
+                      title={t("link.qrTitle")}
                     />
                   </PopoverPopup>
                 </>
@@ -715,16 +741,12 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
             </Popover>
           </div>
           <p className="text-xs text-muted-foreground" title={expiresAbsolute}>
-            {[roleLabel, formatExpiresInLabel(pairingLink.expiresAt, nowMs)].join(" · ")}
+            {[roleLabel, expiresLabel].join(" · ")}
           </p>
           {!canShare ? (
-            <p className="text-[11px] text-muted-foreground/70">
-              Grants full access to this node, so its link is not shown here.
-            </p>
+            <p className="text-[11px] text-muted-foreground/70">{t("link.ownerNotShown")}</p>
           ) : shareablePairingUrl === null ? (
-            <p className="text-[11px] text-muted-foreground/70">
-              Copy the token and pair from another client using this backend&apos;s reachable host.
-            </p>
+            <p className="text-[11px] text-muted-foreground/70">{t("link.copyTokenHint")}</p>
           ) : null}
         </div>
         <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
@@ -733,16 +755,16 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
               {canCopyToClipboard ? (
                 <>
                   {shareablePairingUrl ? (
-                    <Group aria-label="Copy selected endpoint">
+                    <Group aria-label={t("link.copySelectedEndpoint")}>
                       <Button
                         size="xs"
                         variant="outline"
                         className="max-w-56"
-                        title={`Copy pairing URL for: ${defaultEndpointCopyLabel}`}
+                        title={t("link.copyUrlFor", { endpoint: defaultEndpointCopyLabel })}
                         onClick={handleCopyDefaultLink}
                       >
                         <span className="truncate">
-                          Copy pairing URL for: {defaultEndpointCopyLabel}
+                          {t("link.copyUrlFor", { endpoint: defaultEndpointCopyLabel })}
                         </span>
                       </Button>
                       <GroupSeparator />
@@ -752,7 +774,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                             <Button
                               size="icon-xs"
                               variant="outline"
-                              aria-label="Choose endpoint to copy"
+                              aria-label={t("link.chooseEndpoint")}
                             />
                           }
                         >
@@ -765,13 +787,13 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                     </Group>
                   ) : (
                     <Button size="xs" variant="outline" onClick={handleCopyCode}>
-                      Copy code
+                      {t("link.copyCode")}
                     </Button>
                   )}
                 </>
               ) : (
                 <DialogTrigger render={<Button size="xs" variant="outline" />}>
-                  {shareablePairingUrl ? "Show link" : "Show code"}
+                  {shareablePairingUrl ? t("link.showLink") : t("link.showCode")}
                 </DialogTrigger>
               )}
               <DialogPopup className="max-w-md">
@@ -779,16 +801,16 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                   <DialogTitle>
                     {shareablePairingUrl
                       ? isShareableHostedAppPairingUrl
-                        ? "Hosted app pairing link"
-                        : "Pairing link"
-                      : "Pairing code"}
+                        ? t("link.hostedDialogTitle")
+                        : t("link.linkDialogTitle")
+                      : t("link.pairingCode")}
                   </DialogTitle>
                   <DialogDescription>
                     {shareablePairingUrl
                       ? isShareableHostedAppPairingUrl
-                        ? "Clipboard copy is unavailable here. Open or manually copy this hosted app link on the device you want to connect."
-                        : "Clipboard copy is unavailable here. Open or manually copy this full pairing URL on the device you want to connect."
-                      : "Clipboard copy is unavailable here. Manually copy this code into another client."}
+                        ? t("link.hostedDialogDescription")
+                        : t("link.linkDialogDescription")
+                      : t("link.codeDialogDescription")}
                   </DialogDescription>
                 </DialogHeader>
                 <DialogPanel className="space-y-4">
@@ -807,23 +829,22 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                         size={132}
                         level="M"
                         marginSize={2}
-                        title="Pairing link — scan to open on another device"
+                        title={t("link.qrTitle")}
                       />
                     </div>
                   ) : shareablePairingUrl ? (
                     <p className="text-center text-[11px] text-muted-foreground/70">
-                      No QR for this endpoint. Another device scanning a loopback link would reach
-                      itself.
+                      {t("link.noQr")}
                     </p>
                   ) : null}
                 </DialogPanel>
                 <DialogFooter variant="bare">
                   <Button variant="outline" onClick={() => setIsRevealDialogOpen(false)}>
-                    Done
+                    {t("common.done")}
                   </Button>
                   {canCopyToClipboard ? (
                     <Button variant="outline" size="xs" onClick={handleCopyCode}>
-                      Copy code
+                      {t("link.copyCode")}
                     </Button>
                   ) : null}
                 </DialogFooter>
@@ -836,7 +857,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
             disabled={revokingPairingLinkId === pairingLink.id}
             onClick={() => void onRevoke(pairingLink.id)}
           >
-            {revokingPairingLinkId === pairingLink.id ? "Revoking…" : "Revoke"}
+            {revokingPairingLinkId === pairingLink.id ? t("common.revoking") : t("common.revoke")}
           </Button>
         </div>
       </div>
@@ -857,16 +878,18 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
   revokingClientSessionId,
   onRevokeSession,
 }: ConnectedClientListRowProps) {
+  const t = useTranslation(settingsDevicesMessages);
+  const formatters = useLocaleFormatters();
   const nowMs = useRelativeTimeTick(1_000);
   const isLive = clientSessionIsLive(clientSession);
   const lastConnectedAt = clientSession.lastConnectedAt;
   const statusTooltip = isLive
     ? lastConnectedAt
-      ? `Connected for ${formatElapsedDurationLabel(lastConnectedAt, nowMs)}`
-      : "Connected"
+      ? t("status.connectedSince", { time: formatters.relativeTime(lastConnectedAt, nowMs) })
+      : t("status.connected")
     : lastConnectedAt
-      ? `Last connected at ${formatAccessTimestamp(lastConnectedAt)}`
-      : "Not connected yet.";
+      ? t("status.lastConnectedAt", { time: formatAccessTimestamp(lastConnectedAt, formatters) })
+      : t("status.notConnectedYet");
   const primaryLabel = clientSessionPrimaryLabel(clientSession);
 
   return (
@@ -884,11 +907,11 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
             </h3>
             {clientSession.current ? (
               <Badge size="sm" variant="outline" className="shrink-0">
-                Current session
+                {t("client.currentSession")}
               </Badge>
             ) : null}
           </div>
-          <p className="text-xs text-muted-foreground">{clientSessionDetail(clientSession)}</p>
+          <p className="text-xs text-muted-foreground">{clientSessionDetail(t, clientSession)}</p>
         </div>
         <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
           {!clientSession.current ? (
@@ -898,7 +921,9 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
               disabled={revokingClientSessionId === clientSession.sessionId}
               onClick={() => void onRevokeSession(clientSession.sessionId)}
             >
-              {revokingClientSessionId === clientSession.sessionId ? "Revoking…" : "Revoke"}
+              {revokingClientSessionId === clientSession.sessionId
+                ? t("common.revoking")
+                : t("common.revoke")}
             </Button>
           ) : null}
         </div>
@@ -920,6 +945,7 @@ const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHeaderActio
   onRevokeOtherClients,
   onAddDevice,
 }: AuthorizedClientsHeaderActionProps) {
+  const t = useTranslation(settingsDevicesMessages);
   return (
     <div className="flex items-center gap-2">
       <Button
@@ -930,7 +956,7 @@ const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHeaderActio
         }
         onClick={() => void onRevokeOtherClients()}
       >
-        {isRevokingOtherClients ? "Revoking…" : "Revoke others"}
+        {isRevokingOtherClients ? t("common.revoking") : t("client.revokeOthers")}
       </Button>
       {/* The frozen phone tier keeps the link it had (AGENTS.md); others get the dialog. */}
       <PhonePairingLinkAction />
@@ -944,6 +970,7 @@ const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHeaderActio
  * phone tier is frozen: it keeps this and gets nothing new.
  */
 function PhonePairingLinkAction() {
+  const t = useTranslation(settingsDevicesMessages);
   const isPhoneTier = usePresentationTier() === "phone";
   const [dialogOpen, setDialogOpen] = useState(false);
   const [pairingLabel, setPairingLabel] = useState("");
@@ -957,17 +984,17 @@ function PhonePairingLinkAction() {
         setDialogOpen(false);
       })
       .catch((error: unknown) => {
-        const message = errorMessage(error, "Failed to create pairing URL.");
+        const message = errorMessage(error, t("phoneLink.createFailed"));
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not create pairing URL",
+            title: t("phoneLink.createFailedTitle"),
             description: message,
           }),
         );
       })
       .finally(() => setIsCreatingPairingLink(false));
-  }, [pairingLabel]);
+  }, [pairingLabel, t]);
 
   if (!isPhoneTier) return null;
   return (
@@ -984,27 +1011,24 @@ function PhonePairingLinkAction() {
         render={
           <Button size="xs" variant="default">
             <PlusIcon className="size-3" />
-            Create link
+            {t("phoneLink.create")}
           </Button>
         }
       />
       <DialogPopup className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Create pairing link</DialogTitle>
-          <DialogDescription>
-            Generate a one-time link that another device can use to pair with this backend as an
-            authorized client.
-          </DialogDescription>
+          <DialogTitle>{t("phoneLink.title")}</DialogTitle>
+          <DialogDescription>{t("phoneLink.description")}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <label className="block">
             <span className="mb-1.5 block text-xs font-medium text-foreground">
-              Client label (optional)
+              {t("phoneLink.label")}
             </span>
             <Input
               value={pairingLabel}
               onChange={(event) => setPairingLabel(event.target.value)}
-              placeholder="e.g. Living room iPad"
+              placeholder={t("phoneLink.placeholder")}
               disabled={isCreatingPairingLink}
               autoFocus
             />
@@ -1016,10 +1040,10 @@ function PhonePairingLinkAction() {
             disabled={isCreatingPairingLink}
             onClick={() => setDialogOpen(false)}
           >
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button disabled={isCreatingPairingLink} onClick={handleCreatePairingLink}>
-            {isCreatingPairingLink ? "Creating…" : "Create link"}
+            {isCreatingPairingLink ? t("phoneLink.creating") : t("phoneLink.create")}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -1054,6 +1078,7 @@ const PairingClientsList = memo(function PairingClientsList({
   onRevokePairingLink,
   onRevokeClientSession,
 }: PairingClientsListProps) {
+  const t = useTranslation(settingsDevicesMessages);
   return (
     <>
       {pairingLinks.map((pairingLink) => (
@@ -1081,7 +1106,7 @@ const PairingClientsList = memo(function PairingClientsList({
 
       {pairingLinks.length === 0 && clientSessions.length === 0 && !isLoading ? (
         <div className={accessRowClassName(presentation)}>
-          <p className="text-xs text-muted-foreground/60">No pairing links or client sessions.</p>
+          <p className="text-xs text-muted-foreground/60">{t("access.empty")}</p>
         </div>
       ) : null}
     </>
@@ -1107,13 +1132,16 @@ const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow({
   onDisableTailscaleServe,
   isUpdatingTailscaleServe,
 }: AdvertisedEndpointListRowProps) {
+  const t = useTranslation(settingsDevicesMessages);
   const isAvailable = endpoint.status === "available";
   const needsTailscaleSetup = isTailscaleHttpsEndpoint(endpoint) && endpoint.status !== "available";
   const hostedCompatibilityLabel = hostedHttpsCompatibilityLabel(
     endpoint.compatibility.hostedHttpsApp,
+    t,
   );
   const hostedCompatibilityDescription = hostedHttpsCompatibilityDescription(
     endpoint.compatibility.hostedHttpsApp,
+    t,
   );
   const canDisableTailscaleServe =
     isTailscaleHttpsEndpoint(endpoint) && endpoint.status === "available";
@@ -1139,7 +1167,7 @@ const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow({
           ) : null}
           {!isAvailable ? (
             <Badge size="sm" variant="outline" className="shrink-0">
-              Setup required
+              {t("endpoint.setupRequired")}
             </Badge>
           ) : null}
           {hostedCompatibilityLabel ? (
@@ -1157,7 +1185,7 @@ const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow({
         <div className="ml-auto flex min-h-6 shrink-0 items-center justify-end gap-2">
           {isDefault ? (
             <Badge size="sm" variant="info">
-              Default
+              {t("common.default")}
             </Badge>
           ) : null}
           {needsTailscaleSetup ? (
@@ -1167,7 +1195,7 @@ const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow({
               onClick={() => onSetupTailscaleServe(endpoint)}
               disabled={isUpdatingTailscaleServe}
             >
-              {isUpdatingTailscaleServe ? "Restarting…" : "Setup"}
+              {isUpdatingTailscaleServe ? t("common.restarting") : t("common.setup")}
             </Button>
           ) : null}
           {canDisableTailscaleServe ? (
@@ -1177,12 +1205,12 @@ const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow({
               onClick={() => onDisableTailscaleServe(endpoint)}
               disabled={isUpdatingTailscaleServe}
             >
-              {isUpdatingTailscaleServe ? "Restarting…" : "Disable"}
+              {isUpdatingTailscaleServe ? t("common.restarting") : t("common.disable")}
             </Button>
           ) : null}
           {!needsTailscaleSetup && !isDefault ? (
             <Button size="xs" variant="outline" onClick={() => onSetDefault(endpoint)}>
-              Set as default
+              {t("endpoint.setDefault")}
             </Button>
           ) : null}
         </div>
@@ -1209,16 +1237,17 @@ function SavedForRelaunchNotice({
   onRestart: (() => void) | null;
   onUndo: () => void;
 }) {
+  const t = useTranslation(settingsDevicesMessages);
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className="text-warning">{message}</span>
       {onRestart ? (
         <Button size="xs" variant="outline" disabled={busy} onClick={onRestart}>
-          Restart
+          {t("common.restart")}
         </Button>
       ) : null}
       <Button size="xs" variant="ghost" disabled={busy} onClick={onUndo}>
-        Undo
+        {t("common.undo")}
       </Button>
     </span>
   );
@@ -1237,27 +1266,33 @@ function NetworkAccessDescription({
   onToggleExpanded: () => void;
   fallback: ReactNode;
 }) {
+  const t = useTranslation(settingsDevicesMessages);
   if (!endpoint) {
     return fallback;
   }
 
+  const compatibilityLabel = hostedHttpsCompatibilityLabel(
+    endpoint.compatibility.hostedHttpsApp,
+    t,
+  );
   const summary = (
     <>
       <span className="min-w-0 truncate">{endpoint.httpBaseUrl}</span>
-      {hostedHttpsCompatibilityLabel(endpoint.compatibility.hostedHttpsApp) ? (
+      {compatibilityLabel ? (
         <span
           className="inline-flex shrink-0 items-center gap-1 text-[11px] text-warning-foreground"
           title={
-            hostedHttpsCompatibilityDescription(endpoint.compatibility.hostedHttpsApp) ?? undefined
+            hostedHttpsCompatibilityDescription(endpoint.compatibility.hostedHttpsApp, t) ??
+            undefined
           }
         >
           <TriangleAlertIcon aria-hidden className="size-3" />
-          {hostedHttpsCompatibilityLabel(endpoint.compatibility.hostedHttpsApp)}
+          {compatibilityLabel}
         </span>
       ) : null}
       {hiddenEndpointCount > 0 ? (
         <span className="shrink-0 text-xs font-medium">
-          {expanded ? "Hide" : `+${hiddenEndpointCount}`}
+          {expanded ? t("common.hide") : `+${hiddenEndpointCount}`}
         </span>
       ) : null}
     </>
@@ -1265,7 +1300,7 @@ function NetworkAccessDescription({
 
   return (
     <span className="inline-flex min-w-0 max-w-full items-baseline gap-1">
-      <span className="shrink-0">Reachable at</span>
+      <span className="shrink-0">{t("endpoint.reachableAt")}</span>
       {hiddenEndpointCount > 0 ? (
         <button
           type="button"
@@ -1307,6 +1342,8 @@ function SavedBackendListRow({
   onRemove,
   onSetEnabled,
 }: SavedBackendListRowProps) {
+  const t = useTranslation(settingsDevicesMessages);
+  const formatters = useLocaleFormatters();
   const nowMs = useRelativeTimeTick(1_000);
   const record = useSavedEnvironmentRegistryStore((state) => state.byId[environmentId] ?? null);
   const runtime = useSavedEnvironmentRuntimeStore((state) => state.byId[environmentId] ?? null);
@@ -1333,10 +1370,10 @@ function SavedBackendListRow({
         : connectionState === "error" || needsRepair
           ? "bg-destructive"
           : "bg-muted-foreground/40";
-  const roleLabel = runtime?.role ? (runtime.role === "owner" ? "Owner" : "Client") : null;
+  const roleLabel = runtime?.role ? t(`role.${runtime.role}`) : null;
   const descriptorLabel = runtime?.descriptor?.label ?? null;
   const displayLabel = descriptorLabel ?? record.label;
-  const statusTooltip = getSavedBackendStatusTooltip(runtime, record, nowMs);
+  const statusTooltip = getSavedBackendStatusTooltip(runtime, record, nowMs, t, formatters);
   const versionMismatch = switchedOff
     ? null
     : resolveServerConfigVersionMismatch(runtime?.serverConfig);
@@ -1345,11 +1382,15 @@ function SavedBackendListRow({
     ? null
     : describeHostFreeze(runtime?.serverConfig?.lastEventLoopStall, { nowMs });
   const metadataBits = [
-    switchedOff ? "Switched off" : null,
-    record.desktopSsh ? `SSH ${formatDesktopSshTarget(record.desktopSsh)}` : null,
+    switchedOff ? t("status.switchedOff") : null,
+    record.desktopSsh
+      ? t("status.ssh", { target: formatDesktopSshTarget(record.desktopSsh) })
+      : null,
     roleLabel,
     record.lastConnectedAt
-      ? `Last connected ${formatAccessTimestamp(record.lastConnectedAt)}`
+      ? t("status.lastConnected", {
+          time: formatAccessTimestamp(record.lastConnectedAt, formatters),
+        })
       : null,
   ].filter((value): value is string => value !== null);
 
@@ -1375,8 +1416,10 @@ function SavedBackendListRow({
           {versionMismatch ? (
             <p className="flex items-center gap-1 text-warning text-xs">
               <TriangleAlertIcon className="size-3.5 shrink-0" />
-              Version drift: client {versionMismatch.clientVersion}, server{" "}
-              {versionMismatch.serverVersion}.
+              {t("status.versionDrift", {
+                client: versionMismatch.clientVersion,
+                server: versionMismatch.serverVersion,
+              })}
             </p>
           ) : null}
           {freezeNotice ? (
@@ -1391,11 +1434,11 @@ function SavedBackendListRow({
             checked={!switchedOff}
             disabled={switchingEnvironmentId === environmentId}
             onCheckedChange={(checked) => onSetEnabled(environmentId, checked)}
-            aria-label={`Use ${displayLabel}`}
+            aria-label={t("saved.useLabel", { name: displayLabel })}
           />
           {needsRepair ? (
             <Button size="xs" variant="outline" onClick={() => onRepair(environmentId)}>
-              Re-pair
+              {t("saved.repair")}
             </Button>
           ) : null}
           {switchedOff ? null : (
@@ -1407,12 +1450,14 @@ function SavedBackendListRow({
                 void (isConnected ? onDisconnect(environmentId) : onConnect(environmentId))
               }
             >
-              {savedBackendConnectionActionLabel({
-                isConnected,
-                isConnecting,
-                isDisconnecting,
-                needsRepair,
-              })}
+              {t(
+                `saved.action.${savedBackendConnectionAction({
+                  isConnected,
+                  isConnecting,
+                  isDisconnecting,
+                  needsRepair,
+                })}`,
+              )}
             </Button>
           )}
           <Button
@@ -1421,7 +1466,7 @@ function SavedBackendListRow({
             disabled={removingEnvironmentId === environmentId}
             onClick={() => void onRemove(environmentId)}
           >
-            {removingEnvironmentId === environmentId ? "Removing…" : "Remove"}
+            {removingEnvironmentId === environmentId ? t("common.removing") : t("common.remove")}
           </Button>
         </div>
       </div>
@@ -1440,9 +1485,11 @@ const DesktopSshHostRow = memo(function DesktopSshHostRow({
   connectingHostAlias,
   onConnect,
 }: DesktopSshHostRowProps) {
+  const t = useTranslation(settingsDevicesMessages);
   const address = formatDesktopSshTarget(target);
   const showAddress = address !== target.alias;
-  const buttonLabel = connectingHostAlias === target.alias ? "Adding…" : "Add environment";
+  const buttonLabel =
+    connectingHostAlias === target.alias ? t("common.adding") : t("common.addEnvironment");
 
   return (
     <div className="border-t border-border/60 px-4 py-3.5 first:border-t-0 sm:px-5">
@@ -1476,6 +1523,7 @@ const DesktopSshHostRow = memo(function DesktopSshHostRow({
  * flow on All devices each mount it only while they show.
  */
 function useLocalBackendAccess() {
+  const t = useTranslation(settingsDevicesMessages);
   const desktopBridge = window.desktopBridge;
   const { role: currentSessionRole, authPolicy: currentAuthPolicy } = useLocalSessionAccess();
   const [desktopServerExposureState, setDesktopServerExposureState] =
@@ -1571,20 +1619,20 @@ function useLocalBackendAccess() {
         setIsDesktopServerExposureDialogOpen(false);
         setIsUpdatingDesktopServerExposure(false);
       } catch (error) {
-        const message = errorMessage(error, "Failed to update network exposure.");
+        const message = errorMessage(error, t("network.updateFailed"));
         setIsDesktopServerExposureDialogOpen(false);
         setDesktopServerExposureError(message);
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not update network access",
+            title: t("network.updateFailedTitle"),
             description: message,
           }),
         );
         setIsUpdatingDesktopServerExposure(false);
       }
     },
-    [desktopBridge, guardRelaunch],
+    [desktopBridge, guardRelaunch, t],
   );
 
   const handleConfirmDesktopServerExposureChange = useCallback(() => {
@@ -1612,19 +1660,19 @@ function useLocalBackendAccess() {
       );
       setPendingTailscaleServeEndpoint(null);
     } catch (error) {
-      const message = errorMessage(error, "Failed to configure Tailscale HTTPS.");
+      const message = errorMessage(error, t("tailscale.setupFailed"));
       setDesktopServerExposureError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not set up Tailscale HTTPS",
+          title: t("tailscale.setupFailedTitle"),
           description: message,
         }),
       );
     } finally {
       setIsUpdatingTailscaleServe(false);
     }
-  }, [desktopBridge, guardRelaunch, isTailscaleServePortValid, parsedTailscaleServePort]);
+  }, [desktopBridge, guardRelaunch, isTailscaleServePortValid, parsedTailscaleServePort, t]);
 
   const handleStartTailscaleServeSetup = useCallback(
     (endpoint: AdvertisedEndpoint) => {
@@ -1654,19 +1702,19 @@ function useLocalBackendAccess() {
       );
       setDisableTailscaleServeDialogOpen(false);
     } catch (error) {
-      const message = errorMessage(error, "Failed to disable Tailscale HTTPS.");
+      const message = errorMessage(error, t("tailscale.disableFailed"));
       setDesktopServerExposureError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not disable Tailscale HTTPS",
+          title: t("tailscale.disableFailedTitle"),
           description: message,
         }),
       );
     } finally {
       setIsUpdatingTailscaleServe(false);
     }
-  }, [desktopBridge, desktopServerExposureState?.tailscaleServePort, guardRelaunch]);
+  }, [desktopBridge, desktopServerExposureState?.tailscaleServePort, guardRelaunch, t]);
 
   const handleStartTailscaleServeDisable = useCallback((_endpoint: AdvertisedEndpoint) => {
     setDisableTailscaleServeDialogOpen(true);
@@ -1681,13 +1729,13 @@ function useLocalBackendAccess() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Ryco could not restart",
-            description: errorMessage(error, "Restart Ryco to apply it."),
+            title: t("restart.failedTitle"),
+            description: errorMessage(error, t("restart.failedDescription")),
           }),
         );
       });
     };
-  }, [desktopBridge, guardRelaunch]);
+  }, [desktopBridge, guardRelaunch, t]);
 
   // Asking for what the backend already serves withdraws the saved change;
   // Desktop never relaunches for it.
@@ -1700,11 +1748,11 @@ function useLocalBackendAccess() {
         await desktopBridge.setServerExposureMode(desktopServerExposureState.mode),
       );
     } catch (error) {
-      setDesktopServerExposureError(errorMessage(error, "Failed to update network exposure."));
+      setDesktopServerExposureError(errorMessage(error, t("network.updateFailed")));
     } finally {
       setIsUpdatingDesktopServerExposure(false);
     }
-  }, [desktopBridge, desktopServerExposureState]);
+  }, [desktopBridge, desktopServerExposureState, t]);
 
   const handleWithdrawSavedTailscaleServe = useCallback(async () => {
     if (!desktopBridge || !desktopServerExposureState) return;
@@ -1718,11 +1766,11 @@ function useLocalBackendAccess() {
         }),
       );
     } catch (error) {
-      setDesktopServerExposureError(errorMessage(error, "Failed to update Tailscale HTTPS."));
+      setDesktopServerExposureError(errorMessage(error, t("tailscale.updateFailed")));
     } finally {
       setIsUpdatingTailscaleServe(false);
     }
-  }, [desktopBridge, desktopServerExposureState]);
+  }, [desktopBridge, desktopServerExposureState, t]);
 
   const handleOpenAddDevice = useCallback(() => {
     setAddDeviceOpening((opening) => opening + 1);
@@ -1747,25 +1795,28 @@ function useLocalBackendAccess() {
     [canTurnOnNetworkAccess],
   );
 
-  const handleRevokeDesktopPairingLink = useCallback(async (id: string) => {
-    setRevokingDesktopPairingLinkId(id);
-    setDesktopAccessManagementError(null);
-    try {
-      await revokeServerPairingLink(id);
-    } catch (error) {
-      const message = errorMessage(error, "Failed to revoke pairing link.");
-      setDesktopAccessManagementError(message);
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: "Could not revoke pairing link",
-          description: message,
-        }),
-      );
-    } finally {
-      setRevokingDesktopPairingLinkId(null);
-    }
-  }, []);
+  const handleRevokeDesktopPairingLink = useCallback(
+    async (id: string) => {
+      setRevokingDesktopPairingLinkId(id);
+      setDesktopAccessManagementError(null);
+      try {
+        await revokeServerPairingLink(id);
+      } catch (error) {
+        const message = errorMessage(error, t("access.revokeLinkFailed"));
+        setDesktopAccessManagementError(message);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: t("access.revokeLinkFailedTitle"),
+            description: message,
+          }),
+        );
+      } finally {
+        setRevokingDesktopPairingLinkId(null);
+      }
+    },
+    [t],
+  );
 
   const handleRevokeDesktopClientSession = useCallback(
     async (sessionId: ServerClientSessionRecord["sessionId"]) => {
@@ -1774,12 +1825,12 @@ function useLocalBackendAccess() {
       try {
         await revokeServerClientSession(sessionId);
       } catch (error) {
-        const message = errorMessage(error, "Failed to revoke client access.");
+        const message = errorMessage(error, t("access.revokeClientFailed"));
         setDesktopAccessManagementError(message);
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not revoke client access",
+            title: t("access.revokeClientFailedTitle"),
             description: message,
           }),
         );
@@ -1787,7 +1838,7 @@ function useLocalBackendAccess() {
         setRevokingDesktopClientSessionId(null);
       }
     },
-    [],
+    [t],
   );
 
   const handleRevokeOtherDesktopClients = useCallback(async () => {
@@ -1797,23 +1848,23 @@ function useLocalBackendAccess() {
       const revokedCount = await revokeOtherServerClientSessions();
       toastManager.add({
         type: "success",
-        title: revokedCount === 1 ? "Revoked 1 other client" : `Revoked ${revokedCount} clients`,
-        description: "Other paired clients will need a new pairing link before reconnecting.",
+        title: t("access.revokedOthers", { count: revokedCount }),
+        description: t("access.revokedOthersDescription"),
       });
     } catch (error) {
-      const message = errorMessage(error, "Failed to revoke other clients.");
+      const message = errorMessage(error, t("access.revokeOthersFailed"));
       setDesktopAccessManagementError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not revoke other clients",
+          title: t("access.revokeOthersFailedTitle"),
           description: message,
         }),
       );
     } finally {
       setIsRevokingOtherDesktopClients(false);
     }
-  }, []);
+  }, [t]);
   useEffect(() => {
     if (!canManageLocalBackend) return;
 
@@ -1878,7 +1929,7 @@ function useLocalBackendAccess() {
         })
         .catch((error: unknown) => {
           if (cancelled) return;
-          const message = errorMessage(error, "Failed to load network exposure state.");
+          const message = errorMessage(error, t("network.loadStateFailed"));
           setDesktopServerExposureError(message);
         });
       void desktopBridge
@@ -1889,7 +1940,7 @@ function useLocalBackendAccess() {
         })
         .catch((error: unknown) => {
           if (cancelled) return;
-          const message = errorMessage(error, "Failed to load reachable endpoints.");
+          const message = errorMessage(error, t("network.loadEndpointsFailed"));
           setDesktopServerExposureError(message);
         });
     } else {
@@ -1902,7 +1953,7 @@ function useLocalBackendAccess() {
         })
         .catch((error: unknown) => {
           if (cancelled) return;
-          const message = errorMessage(error, "Failed to load reachable endpoints.");
+          const message = errorMessage(error, t("network.loadEndpointsFailed"));
           setDesktopServerExposureError(message);
         });
     }
@@ -1911,7 +1962,7 @@ function useLocalBackendAccess() {
       cancelled = true;
       unsubscribeAuthAccess();
     };
-  }, [canManageLocalBackend, desktopBridge]);
+  }, [canManageLocalBackend, desktopBridge, t]);
 
   useEffect(() => {
     if (canManageLocalBackend) return;
@@ -2040,6 +2091,7 @@ function LocalBackendAccessSettings({
 }: {
   readonly includeDesktopRows: boolean;
 }) {
+  const t = useTranslation(settingsDevicesMessages);
   const access = useLocalBackendAccess();
   const {
     desktopBridge,
@@ -2098,7 +2150,7 @@ function LocalBackendAccessSettings({
         setPendingDesktopServerExposureMode(checked ? "network-accessible" : "local-only");
         setIsDesktopServerExposureDialogOpen(true);
       }}
-      aria-label="Enable network access"
+      aria-label={t("network.enableLabel")}
     />
   );
   const renderEndpointRows = (presentation: AccessSectionPresentation) =>
@@ -2122,23 +2174,23 @@ function LocalBackendAccessSettings({
   const pendingTailscaleServe = desktopServerExposureState?.pendingTailscaleServe;
   const renderTailscaleRow = () => (
     <SettingsRow
-      title="Tailscale HTTPS"
+      title={t("tailscale.title")}
       description={
         tailscaleHttpsEndpoint
           ? tailscaleHttpsEndpoint.status === "available"
             ? tailscaleHttpsEndpoint.httpBaseUrl
-            : "Use Tailscale Serve to expose this backend through a MagicDNS HTTPS URL."
-          : "Start Tailscale to set up HTTPS access through MagicDNS."
+            : t("tailscale.serveDescription")
+          : t("tailscale.startDescription")
       }
       status={
         pendingTailscaleServe ? (
           <SavedForRelaunchNotice
             message={
               !pendingTailscaleServe.enabled
-                ? "Saved to turn off when Ryco restarts."
+                ? t("relaunch.savedOff")
                 : desktopServerExposureState?.tailscaleServeEnabled
-                  ? `Saved to serve on port ${pendingTailscaleServe.port} when Ryco restarts.`
-                  : "Saved to turn on when Ryco restarts."
+                  ? t("relaunch.savedPort", { port: String(pendingTailscaleServe.port) })
+                  : t("relaunch.savedOn")
             }
             busy={isUpdatingTailscaleServe}
             onRestart={restartForSavedChanges}
@@ -2158,7 +2210,7 @@ function LocalBackendAccessSettings({
               }
               handleStartTailscaleServeDisable(tailscaleHttpsEndpoint);
             }}
-            aria-label="Enable Tailscale HTTPS"
+            aria-label={t("tailscale.enableLabel")}
           />
         ) : null
       }
@@ -2189,7 +2241,7 @@ function LocalBackendAccessSettings({
   const renderNetworkAccessRow = () => (
     <SettingsRow
       id={PAIRING_LINK_TARGET_ID}
-      title="Network access"
+      title={t("network.title")}
       description={
         isLocalBackendNetworkAccessible ? (
           <NetworkAccessDescription
@@ -2199,16 +2251,16 @@ function LocalBackendAccessSettings({
             onToggleExpanded={() => setIsAdvertisedEndpointListExpanded((expanded) => !expanded)}
             fallback={
               desktopServerExposureState?.endpointUrl
-                ? `Reachable at ${desktopServerExposureState.endpointUrl}`
+                ? t("network.reachableAt", { url: desktopServerExposureState.endpointUrl })
                 : desktopServerExposureState?.advertisedHost
-                  ? `Exposed on all interfaces. Pairing links use ${desktopServerExposureState.advertisedHost}.`
-                  : "Exposed on all interfaces."
+                  ? t("network.exposedUsing", { host: desktopServerExposureState.advertisedHost })
+                  : t("network.exposed")
             }
           />
         ) : desktopServerExposureState ? (
-          "Limited to this machine."
+          t("network.localOnly")
         ) : (
-          "Loading…"
+          t("common.loading")
         )
       }
       status={
@@ -2218,8 +2270,8 @@ function LocalBackendAccessSettings({
               <SavedForRelaunchNotice
                 message={
                   desktopServerExposureState.pendingMode === "network-accessible"
-                    ? "Saved to turn on when Ryco restarts."
-                    : "Saved to turn off when Ryco restarts."
+                    ? t("relaunch.savedOn")
+                    : t("relaunch.savedOff")
                 }
                 busy={isUpdatingDesktopServerExposure}
                 onRestart={restartForSavedChanges}
@@ -2238,11 +2290,11 @@ function LocalBackendAccessSettings({
   const renderDisabledNetworkAccessRow = () => (
     <SettingsRow
       id={PAIRING_LINK_TARGET_ID}
-      title="Network access"
+      title={t("network.title")}
       description={
         currentAuthPolicy === "remote-reachable"
-          ? "This backend is already configured for remote access. Network exposure changes must be made where the server is launched."
-          : "This backend is only reachable on this machine. Restart it with a non-loopback host to enable remote pairing."
+          ? t("network.remoteConfigured")
+          : t("network.loopbackOnly")
       }
       control={
         <Tooltip>
@@ -2252,15 +2304,12 @@ function LocalBackendAccessSettings({
                 <Switch
                   checked={isLocalBackendNetworkAccessible}
                   disabled
-                  aria-label="Enable network access"
+                  aria-label={t("network.enableLabel")}
                 />
               </span>
             }
           />
-          <TooltipPopup side="top">
-            Network exposure changes restart the backend and must be controlled where the server
-            process is launched.
-          </TooltipPopup>
+          <TooltipPopup side="top">{t("network.controlledElsewhere")}</TooltipPopup>
         </Tooltip>
       }
     />
@@ -2271,20 +2320,21 @@ function LocalBackendAccessSettings({
       {canManageLocalBackend ? (
         <>
           <SettingsSection
-            title="Manage local backend"
+            title={t("local.title")}
             headerAction={
               includeDesktopRows ? <AddDeviceButton onClick={handleOpenAddDevice} /> : undefined
             }
           >
             {primaryVersionMismatch ? (
               <SettingsRow
-                title="Version drift"
+                title={t("local.versionDrift")}
                 description={
                   <span className="flex items-center gap-1 text-warning">
                     <TriangleAlertIcon className="size-3.5 shrink-0" />
-                    Client {primaryVersionMismatch.clientVersion}, server{" "}
-                    {primaryVersionMismatch.serverVersion}. Sync them if RPC calls or reconnects
-                    fail.
+                    {t("local.versionDriftDescription", {
+                      client: primaryVersionMismatch.clientVersion,
+                      server: primaryVersionMismatch.serverVersion,
+                    })}
                   </span>
                 }
               />
@@ -2309,7 +2359,7 @@ function LocalBackendAccessSettings({
 
           {isLocalBackendRemotelyReachable ? (
             <SettingsSection
-              title="Authorized clients"
+              title={t("clients.title")}
               headerAction={
                 <AuthorizedClientsHeaderAction
                   clientSessions={desktopClientSessions}
@@ -2332,17 +2382,15 @@ function LocalBackendAccessSettings({
           >
             <AlertDialogPopup>
               <AlertDialogHeader>
-                <AlertDialogTitle>Disable Tailscale HTTPS?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Ryco will restart the local backend without Tailscale Serve.
-                </AlertDialogDescription>
+                <AlertDialogTitle>{t("tailscale.disableTitle")}</AlertDialogTitle>
+                <AlertDialogDescription>{t("tailscale.disableDescription")}</AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogClose
                   disabled={isUpdatingTailscaleServe}
                   render={<Button variant="outline" disabled={isUpdatingTailscaleServe} />}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </AlertDialogClose>
                 <Button
                   variant="destructive"
@@ -2352,10 +2400,10 @@ function LocalBackendAccessSettings({
                   {isUpdatingTailscaleServe ? (
                     <>
                       <Spinner className="size-3.5" />
-                      Restarting…
+                      {t("common.restarting")}
                     </>
                   ) : (
-                    "Restart and disable"
+                    t("tailscale.restartAndDisable")
                   )}
                 </Button>
               </AlertDialogFooter>
@@ -2370,15 +2418,12 @@ function LocalBackendAccessSettings({
           >
             <DialogPopup className="max-w-md">
               <DialogHeader>
-                <DialogTitle>Set up Tailscale HTTPS?</DialogTitle>
-                <DialogDescription>
-                  Ryco will restart the local backend with Tailscale Serve enabled and ask Tailscale
-                  to proxy HTTPS traffic to this backend.
-                </DialogDescription>
+                <DialogTitle>{t("tailscale.setupTitle")}</DialogTitle>
+                <DialogDescription>{t("tailscale.setupDescription")}</DialogDescription>
               </DialogHeader>
               <DialogPanel className="space-y-4">
                 <label className="block">
-                  <span className="text-sm font-medium text-foreground">HTTPS port</span>
+                  <span className="text-sm font-medium text-foreground">{t("tailscale.port")}</span>
                   <Input
                     className="mt-2"
                     type="number"
@@ -2392,15 +2437,17 @@ function LocalBackendAccessSettings({
                   />
                 </label>
                 {!isTailscaleServePortValid ? (
-                  <p className="mt-2 text-xs text-destructive">Enter a port from 1 to 65535.</p>
+                  <p className="mt-2 text-xs text-destructive">{t("tailscale.portInvalid")}</p>
                 ) : null}
                 <div className="rounded-md border border-border/70 bg-muted/20 px-3 py-2">
-                  <p className="text-xs font-medium text-muted-foreground">HTTPS endpoint</p>
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {t("tailscale.endpoint")}
+                  </p>
                   <p
                     className="mt-1 truncate text-sm text-foreground"
                     title={pendingTailscaleServeBaseUrl ?? undefined}
                   >
-                    {pendingTailscaleServeBaseUrl ?? "Pending MagicDNS endpoint"}
+                    {pendingTailscaleServeBaseUrl ?? t("tailscale.pendingEndpoint")}
                   </p>
                 </div>
               </DialogPanel>
@@ -2409,7 +2456,7 @@ function LocalBackendAccessSettings({
                   disabled={isUpdatingTailscaleServe}
                   render={<Button variant="outline" disabled={isUpdatingTailscaleServe} />}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </DialogClose>
                 <Button
                   onClick={() => void handleConfirmTailscaleServeSetup()}
@@ -2418,10 +2465,10 @@ function LocalBackendAccessSettings({
                   {isUpdatingTailscaleServe ? (
                     <>
                       <Spinner className="size-3.5" />
-                      Restarting…
+                      {t("common.restarting")}
                     </>
                   ) : (
-                    "Enable"
+                    t("common.enable")
                   )}
                 </Button>
               </DialogFooter>
@@ -2429,10 +2476,10 @@ function LocalBackendAccessSettings({
           </Dialog>
         </>
       ) : (
-        <SettingsSection title="Local backend access">
+        <SettingsSection title={t("local.accessTitle")}>
           <SettingsRow
-            title="Owner tools"
-            description="Pairing links and client-session management are only available to owner sessions for this backend."
+            title={t("local.ownerTools")}
+            description={t("local.ownerToolsDescription")}
           />
         </SettingsSection>
       )}
@@ -2448,6 +2495,7 @@ function LocalBackendAccessSettings({
  * with its rows, All devices on their own ({@link AddDeviceFlow}).
  */
 function LocalBackendAddDeviceDialogs({ access }: { readonly access: LocalBackendAccess }) {
+  const t = useTranslation(settingsDevicesMessages);
   const {
     isAddDeviceOpen,
     setIsAddDeviceOpen,
@@ -2491,13 +2539,13 @@ function LocalBackendAddDeviceDialogs({ access }: { readonly access: LocalBacken
           <AlertDialogHeader>
             <AlertDialogTitle>
               {pendingDesktopServerExposureMode === "network-accessible"
-                ? "Enable network access?"
-                : "Disable network access?"}
+                ? t("network.enableTitle")
+                : t("network.disableTitle")}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {pendingDesktopServerExposureMode === "network-accessible"
-                ? "Ryco will restart to expose this environment over the network."
-                : "Ryco will restart and limit this environment back to this machine."}
+                ? t("network.enableDescription")
+                : t("network.disableDescription")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -2505,7 +2553,7 @@ function LocalBackendAddDeviceDialogs({ access }: { readonly access: LocalBacken
               disabled={isUpdatingDesktopServerExposure}
               render={<Button variant="outline" disabled={isUpdatingDesktopServerExposure} />}
             >
-              Cancel
+              {t("common.cancel")}
             </AlertDialogClose>
             <Button
               variant={
@@ -2519,12 +2567,12 @@ function LocalBackendAddDeviceDialogs({ access }: { readonly access: LocalBacken
               {isUpdatingDesktopServerExposure ? (
                 <>
                   <Spinner className="size-3.5" />
-                  Restarting…
+                  {t("common.restarting")}
                 </>
               ) : pendingDesktopServerExposureMode === "network-accessible" ? (
-                "Restart and enable"
+                t("network.restartAndEnable")
               ) : (
-                "Restart and disable"
+                t("network.restartAndDisable")
               )}
             </Button>
           </AlertDialogFooter>
@@ -2564,6 +2612,7 @@ export function AddDeviceFlow({ opening }: { readonly opening: number }) {
  * saved remote environments. All devices shows it below the device cards.
  */
 export function ConnectedDevicesSettings() {
+  const t = useTranslation(settingsDevicesMessages);
   const desktopBridge = window.desktopBridge;
   const savedEnvironmentsById = useSavedEnvironmentRegistryStore((state) => state.byId);
   const savedEnvironmentIds = useMemo(
@@ -2638,11 +2687,14 @@ export function ConnectedDevicesSettings() {
       setIsAddingSavedBackend(true);
       setSavedBackendError(null);
       try {
-        const target = parseManualDesktopSshTarget({
-          host: savedBackendSshHost,
-          username: savedBackendSshUsername,
-          port: savedBackendSshPort,
-        });
+        const target = parseManualDesktopSshTarget(
+          {
+            host: savedBackendSshHost,
+            username: savedBackendSshUsername,
+            port: savedBackendSshPort,
+          },
+          t,
+        );
         const record = await connectDesktopSshEnvironment(target, { label: "" });
         setSavedBackendHost("");
         setSavedBackendPairingCode("");
@@ -2653,11 +2705,11 @@ export function ConnectedDevicesSettings() {
         setAddBackendDialogOpen(false);
         toastManager.add({
           type: "success",
-          title: "Environment connected",
-          description: `${record.label} is ready over an SSH-managed tunnel.`,
+          title: t("remote.sshConnected"),
+          description: t("remote.sshReady", { name: record.label }),
         });
       } catch (error) {
-        const message = formatDesktopSshConnectionError(error);
+        const message = formatDesktopSshConnectionError(error, t);
         setSavedBackendError(message);
       } finally {
         setIsAddingSavedBackend(false);
@@ -2668,10 +2720,13 @@ export function ConnectedDevicesSettings() {
     setIsAddingSavedBackend(true);
     setSavedBackendError(null);
     try {
-      const remotePairingInput = parseRemotePairingFields({
-        host: savedBackendHost,
-        pairingCode: savedBackendPairingCode,
-      });
+      const remotePairingInput = parseRemotePairingFields(
+        {
+          host: savedBackendHost,
+          pairingCode: savedBackendPairingCode,
+        },
+        t,
+      );
       const record = await addSavedEnvironment({
         label: "",
         ...remotePairingInput,
@@ -2684,16 +2739,16 @@ export function ConnectedDevicesSettings() {
       setAddBackendDialogOpen(false);
       toastManager.add({
         type: "success",
-        title: "Backend added",
-        description: `${record.label} is now saved and will reconnect on app startup.`,
+        title: t("remote.added"),
+        description: t("remote.addedDescription", { name: record.label }),
       });
     } catch (error) {
-      const message = errorMessage(error, "Failed to add backend.");
+      const message = errorMessage(error, t("remote.addFailed"));
       setSavedBackendError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not add backend",
+          title: t("remote.addFailedTitle"),
           description: message,
         }),
       );
@@ -2707,29 +2762,33 @@ export function ConnectedDevicesSettings() {
     savedBackendSshHost,
     savedBackendSshPort,
     savedBackendSshUsername,
+    t,
   ]);
 
-  const handleConnectSavedBackend = useCallback(async (environmentId: EnvironmentId) => {
-    setReconnectingSavedEnvironmentId(environmentId);
-    setSavedBackendError(null);
-    try {
-      await reconnectSavedEnvironment(environmentId);
-    } catch (error) {
-      // Switched off while it connected: its row says so.
-      if (error instanceof SavedEnvironmentSwitchedOffError) return;
-      const message = errorMessage(error, "Failed to connect backend.");
-      setSavedBackendError(message);
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: "Could not connect backend",
-          description: message,
-        }),
-      );
-    } finally {
-      setReconnectingSavedEnvironmentId(null);
-    }
-  }, []);
+  const handleConnectSavedBackend = useCallback(
+    async (environmentId: EnvironmentId) => {
+      setReconnectingSavedEnvironmentId(environmentId);
+      setSavedBackendError(null);
+      try {
+        await reconnectSavedEnvironment(environmentId);
+      } catch (error) {
+        // Switched off while it connected: its row says so.
+        if (error instanceof SavedEnvironmentSwitchedOffError) return;
+        const message = errorMessage(error, t("remote.connectFailed"));
+        setSavedBackendError(message);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: t("remote.connectFailedTitle"),
+            description: message,
+          }),
+        );
+      } finally {
+        setReconnectingSavedEnvironmentId(null);
+      }
+    },
+    [t],
+  );
 
   const handleRepairSavedBackend = useCallback((environmentId: EnvironmentId) => {
     const record = useSavedEnvironmentRegistryStore.getState().byId[environmentId];
@@ -2743,25 +2802,28 @@ export function ConnectedDevicesSettings() {
     setAddBackendDialogOpen(true);
   }, []);
 
-  const handleDisconnectSavedBackend = useCallback(async (environmentId: EnvironmentId) => {
-    setDisconnectingSavedEnvironmentId(environmentId);
-    setSavedBackendError(null);
-    try {
-      await disconnectSavedEnvironment(environmentId);
-    } catch (error) {
-      const message = errorMessage(error, "Failed to disconnect backend.");
-      setSavedBackendError(message);
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: "Could not disconnect backend",
-          description: message,
-        }),
-      );
-    } finally {
-      setDisconnectingSavedEnvironmentId(null);
-    }
-  }, []);
+  const handleDisconnectSavedBackend = useCallback(
+    async (environmentId: EnvironmentId) => {
+      setDisconnectingSavedEnvironmentId(environmentId);
+      setSavedBackendError(null);
+      try {
+        await disconnectSavedEnvironment(environmentId);
+      } catch (error) {
+        const message = errorMessage(error, t("remote.disconnectFailed"));
+        setSavedBackendError(message);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: t("remote.disconnectFailedTitle"),
+            description: message,
+          }),
+        );
+      } finally {
+        setDisconnectingSavedEnvironmentId(null);
+      }
+    },
+    [t],
+  );
 
   const handleSetSavedBackendEnabled = useCallback(
     async (environmentId: EnvironmentId, enabled: boolean) => {
@@ -2772,13 +2834,13 @@ export function ConnectedDevicesSettings() {
       } catch (error) {
         const message = errorMessage(
           error,
-          `Failed to switch the environment ${enabled ? "on" : "off"}.`,
+          enabled ? t("remote.switchOnFailed") : t("remote.switchOffFailed"),
         );
         setSavedBackendError(message);
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: enabled ? "Could not switch environment on" : "Could not switch environment off",
+            title: enabled ? t("remote.switchOnFailedTitle") : t("remote.switchOffFailedTitle"),
             description: message,
           }),
         );
@@ -2786,28 +2848,31 @@ export function ConnectedDevicesSettings() {
         setSwitchingSavedEnvironmentId(null);
       }
     },
-    [],
+    [t],
   );
 
-  const handleRemoveSavedBackend = useCallback(async (environmentId: EnvironmentId) => {
-    setRemovingSavedEnvironmentId(environmentId);
-    setSavedBackendError(null);
-    try {
-      await removeSavedEnvironment(environmentId);
-    } catch (error) {
-      const message = errorMessage(error, "Failed to remove backend.");
-      setSavedBackendError(message);
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: "Could not remove backend",
-          description: message,
-        }),
-      );
-    } finally {
-      setRemovingSavedEnvironmentId(null);
-    }
-  }, []);
+  const handleRemoveSavedBackend = useCallback(
+    async (environmentId: EnvironmentId) => {
+      setRemovingSavedEnvironmentId(environmentId);
+      setSavedBackendError(null);
+      try {
+        await removeSavedEnvironment(environmentId);
+      } catch (error) {
+        const message = errorMessage(error, t("remote.removeFailed"));
+        setSavedBackendError(message);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: t("remote.removeFailedTitle"),
+            description: message,
+          }),
+        );
+      } finally {
+        setRemovingSavedEnvironmentId(null);
+      }
+    },
+    [t],
+  );
 
   const loadDiscoveredSshHosts = useCallback(async () => {
     if (!desktopBridge) {
@@ -2824,13 +2889,13 @@ export function ConnectedDevicesSettings() {
       setDiscoveredSshHosts(hosts);
       setHasLoadedDiscoveredSshHosts(true);
     } catch (error) {
-      const message = errorMessage(error, "Failed to discover SSH hosts.");
+      const message = errorMessage(error, t("ssh.discoverFailed"));
       setDiscoveredSshHostsError(message);
       setHasLoadedDiscoveredSshHosts(true);
     } finally {
       setIsLoadingDiscoveredSshHosts(false);
     }
-  }, [desktopBridge]);
+  }, [desktopBridge, t]);
 
   const handleConnectSshHost = useCallback(
     async (target: DesktopSshEnvironmentTarget, label?: string) => {
@@ -2852,12 +2917,12 @@ export function ConnectedDevicesSettings() {
         toastManager.add({
           type: "success",
           title: savedDesktopSshEnvironmentsByAlias[target.alias]
-            ? "Environment reconnected"
-            : "Environment connected",
-          description: `${record.label} is ready over an SSH-managed tunnel.`,
+            ? t("remote.sshReconnected")
+            : t("remote.sshConnected"),
+          description: t("remote.sshReady", { name: record.label }),
         });
       } catch (error) {
-        const message = formatDesktopSshConnectionError(error);
+        const message = formatDesktopSshConnectionError(error, t);
         if (savedBackendMode === "ssh") {
           setSavedBackendError(message);
         } else {
@@ -2867,7 +2932,7 @@ export function ConnectedDevicesSettings() {
         setConnectingSshHostAlias(null);
       }
     },
-    [savedBackendMode, savedDesktopSshEnvironmentsByAlias],
+    [savedBackendMode, savedDesktopSshEnvironmentsByAlias, t],
   );
 
   useEffect(() => {
@@ -2943,21 +3008,25 @@ export function ConnectedDevicesSettings() {
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
         <label className="block">
-          <span className="mb-1.5 block text-xs font-medium text-foreground">Host</span>
+          <span className="mb-1.5 block text-xs font-medium text-foreground">
+            {t("remote.host")}
+          </span>
           <Input
             value={savedBackendHost}
             onChange={(event) => handleSavedBackendHostChange(event.target.value)}
-            placeholder="backend.example.com"
+            placeholder={REMOTE_HOST_SAMPLE}
             disabled={isAddingSavedBackend}
             spellCheck={false}
           />
         </label>
         <label className="block">
-          <span className="mb-1.5 block text-xs font-medium text-foreground">Pairing code</span>
+          <span className="mb-1.5 block text-xs font-medium text-foreground">
+            {t("remote.pairingCode")}
+          </span>
           <Input
             value={savedBackendPairingCode}
             onChange={(event) => setSavedBackendPairingCode(event.target.value)}
-            placeholder="PAIRCODE"
+            placeholder={PAIRING_CODE_SAMPLE}
             disabled={isAddingSavedBackend}
             spellCheck={false}
           />
@@ -2965,8 +3034,9 @@ export function ConnectedDevicesSettings() {
       </div>
       <div>
         <span className="mt-1 block text-[11px] text-muted-foreground">
-          Paste a full pairing URL here to fill both fields automatically.{" "}
-          {savedPairingLifetimeNote(desktopBridge ? "desktop" : "browser")}
+          {t("remote.pasteHint", {
+            lifetime: savedPairingLifetimeNote(desktopBridge ? "desktop" : "browser", t),
+          })}
         </span>
       </div>
     </div>
@@ -2982,7 +3052,7 @@ export function ConnectedDevicesSettings() {
         onClick={() => void handleAddSavedBackend()}
       >
         <PlusIcon className="size-3.5" />
-        {isAddingSavedBackend ? "Adding…" : "Add environment"}
+        {isAddingSavedBackend ? t("common.adding") : t("common.addEnvironment")}
       </Button>
     </div>
   );
@@ -2990,30 +3060,32 @@ export function ConnectedDevicesSettings() {
     <div className="space-y-4">
       <div className="space-y-3">
         <label className="block">
-          <span className="mb-1.5 block text-xs font-medium text-foreground">
-            SSH host or alias
-          </span>
+          <span className="mb-1.5 block text-xs font-medium text-foreground">{t("ssh.host")}</span>
           <Input
             value={savedBackendSshHost}
             onChange={(event) => setSavedBackendSshHost(event.target.value)}
-            placeholder="Search hosts or type devbox"
+            placeholder={t("ssh.hostPlaceholder")}
             disabled={isAddingSavedBackend}
             spellCheck={false}
           />
         </label>
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_7rem]">
           <label className="block">
-            <span className="mb-1.5 block text-xs font-medium text-foreground">Username</span>
+            <span className="mb-1.5 block text-xs font-medium text-foreground">
+              {t("ssh.username")}
+            </span>
             <Input
               value={savedBackendSshUsername}
               onChange={(event) => setSavedBackendSshUsername(event.target.value)}
-              placeholder="root"
+              placeholder={SSH_USER_SAMPLE}
               disabled={isAddingSavedBackend}
               spellCheck={false}
             />
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-xs font-medium text-foreground">Port</span>
+            <span className="mb-1.5 block text-xs font-medium text-foreground">
+              {t("ssh.port")}
+            </span>
             <Input
               value={savedBackendSshPort}
               onChange={(event) => setSavedBackendSshPort(event.target.value)}
@@ -3036,14 +3108,14 @@ export function ConnectedDevicesSettings() {
           onClick={() => void handleAddSavedBackend()}
         >
           <PlusIcon className="size-3.5" />
-          {isAddingSavedBackend ? "Adding…" : "Add environment"}
+          {isAddingSavedBackend ? t("common.adding") : t("common.addEnvironment")}
         </Button>
       </div>
       <div className="overflow-hidden rounded-lg border border-border/60">
         <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-muted/30 px-3 py-2">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-foreground">Suggested hosts</p>
-            <p className="text-[11px] text-muted-foreground">From SSH config and known hosts</p>
+            <p className="text-xs font-medium text-foreground">{t("ssh.suggested")}</p>
+            <p className="text-[11px] text-muted-foreground">{t("ssh.suggestedSource")}</p>
           </div>
           <Button
             size="xs"
@@ -3056,7 +3128,7 @@ export function ConnectedDevicesSettings() {
             ) : (
               <RefreshCwIcon className="size-3" />
             )}
-            Refresh
+            {t("ssh.refresh")}
           </Button>
         </div>
         <ScrollArea scrollFade className="max-h-56">
@@ -3073,7 +3145,7 @@ export function ConnectedDevicesSettings() {
             !isLoadingDiscoveredSshHosts &&
             unsavedDiscoveredSshHosts.length === 0 ? (
               <div className={ITEM_ROW_CLASSNAME}>
-                <p className="text-xs text-muted-foreground">No new SSH hosts were discovered.</p>
+                <p className="text-xs text-muted-foreground">{t("ssh.noneDiscovered")}</p>
               </div>
             ) : null}
           </div>
@@ -3087,7 +3159,7 @@ export function ConnectedDevicesSettings() {
       {desktopBridge ? <HubSection desktopBridge={desktopBridge} /> : null}
 
       <SettingsSection
-        title="Remote environments"
+        title={t("remote.title")}
         headerAction={
           <Dialog
             open={addBackendDialogOpen}
@@ -3102,29 +3174,29 @@ export function ConnectedDevicesSettings() {
               render={
                 <Button size="xs" variant="outline">
                   <PlusIcon className="size-3" />
-                  Add environment
+                  {t("common.addEnvironment")}
                 </Button>
               }
             />
             <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
               <DialogHeader>
-                <DialogTitle>Add Environment</DialogTitle>
-                <DialogDescription>Pair another environment to this client.</DialogDescription>
+                <DialogTitle>{t("remote.dialogTitle")}</DialogTitle>
+                <DialogDescription>{t("remote.dialogDescription")}</DialogDescription>
               </DialogHeader>
               <DialogPanel>
                 <div className="space-y-4">
                   <div className="grid gap-3 sm:grid-cols-2">
                     {renderConnectionModeCard({
                       mode: "remote",
-                      title: "Remote link",
-                      description: "Enter a backend host and pairing code.",
+                      title: t("remote.modeRemote"),
+                      description: t("remote.modeRemoteDescription"),
                       icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
                     })}
                     {desktopBridge
                       ? renderConnectionModeCard({
                           mode: "ssh",
-                          title: "SSH",
-                          description: "Use local SSH config, agent, and tunnels for the backend.",
+                          title: SSH_MODE_TITLE,
+                          description: t("remote.modeSshDescription"),
                           icon: <TerminalIcon aria-hidden className="size-4" />,
                         })
                       : null}
@@ -3156,10 +3228,7 @@ export function ConnectedDevicesSettings() {
 
         {savedEnvironmentIds.length === 0 ? (
           <div className={ITEM_ROW_CLASSNAME}>
-            <p className="text-xs text-muted-foreground">
-              No remote environments yet. Click &ldquo;Add environment&rdquo; to pair another
-              environment.
-            </p>
+            <p className="text-xs text-muted-foreground">{t("remote.empty")}</p>
           </div>
         ) : null}
       </SettingsSection>

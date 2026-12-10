@@ -5,8 +5,10 @@ import type {
   ShareableSettingValue,
 } from "@ryco/shared/settingsSharing";
 import { useMemo, useState } from "react";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 
 import { updateEnvironmentServerSettings } from "../../../connection/environmentApi";
+import { useTranslation } from "../../../i18n";
 import { useEnvironmentServerConfigs } from "../../../state/environmentServerConfigs";
 import { useHomeEnvironments } from "../../home/useHomeEnvironments";
 import type { InboxEnvironment } from "../../inbox/inboxModel";
@@ -62,6 +64,7 @@ export interface MachineSettings {
  * device may change it (the node's own owner rule), and a write through its connection.
  */
 export function useMachineSettings(environmentId: EnvironmentId): MachineSettings {
+  const t = useTranslation(mobileMachineMessages);
   const nodes = useHomeEnvironments();
   const configs = useEnvironmentServerConfigs();
   const node = nodes.find((candidate) => candidate.environmentId === environmentId) ?? null;
@@ -77,7 +80,7 @@ export function useMachineSettings(environmentId: EnvironmentId): MachineSetting
     if (!editable) return false;
     setSaving(true);
     setError(null);
-    const failure = await settle(save);
+    const failure = await settle(save, t("machine.saveFailed"));
     setSaving(false);
     setError(failure);
     return failure === null;
@@ -98,12 +101,11 @@ export function useMachineSettings(environmentId: EnvironmentId): MachineSetting
   return {
     environmentId,
     node,
-    label: node?.label ?? "Machine",
+    label: node?.label ?? t("machine.fallbackLabel"),
     config: configs.get(environmentId) ?? null,
     connected: node !== null && nodeConnected(node),
     editable,
-    readOnlyReason:
-      node === null ? "This machine is no longer paired." : nodeSettingsReadOnlyReason(node),
+    readOnlyReason: node === null ? t("machine.noLongerPaired") : nodeSettingsReadOnlyReason(node),
     saving,
     error,
     write,
@@ -113,15 +115,15 @@ export function useMachineSettings(environmentId: EnvironmentId): MachineSetting
 }
 
 /** Runs a save; resolves its failure message, or null when it saved. */
-async function settle(save: () => Promise<void>): Promise<string | null> {
+async function settle(save: () => Promise<void>, fallback: string): Promise<string | null> {
   try {
     await save();
     return null;
   } catch (cause) {
-    return writeErrorMessage(cause);
+    return writeErrorMessage(cause, fallback);
   }
 }
 
-function writeErrorMessage(cause: unknown): string {
-  return cause instanceof Error && cause.message ? cause.message : "The change could not be saved.";
+function writeErrorMessage(cause: unknown, fallback: string): string {
+  return cause instanceof Error && cause.message ? cause.message : fallback;
 }

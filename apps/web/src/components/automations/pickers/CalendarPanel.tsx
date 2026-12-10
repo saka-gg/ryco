@@ -1,14 +1,11 @@
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import {
   AUTOMATION_LIMITS,
   DAY_MS,
   dayStart,
-  formatDate,
-  formatDateTime,
-  formatDay,
   formatTime,
   localTimeZone,
   minutesOf,
-  rel,
   sameDay,
   withMinutes,
 } from "@ryco/shared/automationSchedule";
@@ -16,6 +13,9 @@ import { explainWhen, whenQuickPicks } from "@ryco/shared/automationWhenParser";
 import { CheckIcon } from "lucide-react";
 import { type ReactNode, type Ref, useState } from "react";
 
+import { useTranslation } from "~/i18n";
+
+import { useScheduleWords } from "../scheduleWords";
 import { CalendarGrid } from "./CalendarGrid";
 import { TimeColumn } from "./TimeColumn";
 
@@ -59,6 +59,8 @@ export interface CalendarPanelProps {
  * time or the fix is accepted. Compact, it is a date grid only.
  */
 export function CalendarPanel({ ref, ...props }: CalendarPanelProps) {
+  const t = useTranslation(automationsMessages);
+  const words = useScheduleWords();
   const { value, min, max, nowMs } = props;
   const compact = props.compact === true;
   const [pending, setPending] = useState<number | null>(null);
@@ -86,13 +88,15 @@ export function CalendarPanel({ ref, ...props }: CalendarPanelProps) {
       say(null);
       return;
     }
-    const at = sameDay(ms, nowMs) ? formatTime(ms) : formatDateTime(ms, nowMs);
-    const text = reason.kind === "past" ? `${at} has passed` : reason.short;
+    const at = sameDay(ms, nowMs) ? formatTime(ms) : words.dateTime(ms, nowMs);
+    const text = reason.kind === "past" ? t("calendar.passed", { at }) : reason.short;
     const fix =
       reason.fix != null
         ? {
             ms: reason.fix,
-            label: `Use ${sameDay(reason.fix, ms) ? formatTime(reason.fix) : reason.fixLabel}`,
+            label: t("hint.use", {
+              value: sameDay(reason.fix, ms) ? formatTime(reason.fix) : (reason.fixLabel ?? ""),
+            }),
           }
         : null;
     say(text, "warn", fix);
@@ -109,7 +113,7 @@ export function CalendarPanel({ ref, ...props }: CalendarPanelProps) {
       ? props.pickDay(picked)
       : withMinutes(picked, value != null ? minutesOf(value) : 540);
     if (ms == null) {
-      say(`No times left on ${formatDay(picked, nowMs)}`, "warn");
+      say(t("calendar.noTimesLeft", { day: words.day(picked, nowMs) }), "warn");
       return;
     }
     const reason = explain(ms);
@@ -131,7 +135,7 @@ export function CalendarPanel({ ref, ...props }: CalendarPanelProps) {
     const tz = props.tz ? `${localTimeZone()} · ` : "";
     if (max == null) return tz.replace(/ · $/, "");
     const horizon = Math.abs(max - nowMs - AUTOMATION_LIMITS.horizonMs) < DAY_MS;
-    return `${tz}${horizon ? `90-day limit · ${formatDate(max, nowMs)}` : `Latest ${formatDate(max, nowMs)}`}`;
+    return `${tz}${horizon ? t("calendar.horizonLimit", { date: words.date(max, nowMs) }) : t("calendar.latest", { date: words.date(max, nowMs) })}`;
   };
 
   const quickPicks = compact
@@ -142,7 +146,7 @@ export function CalendarPanel({ ref, ...props }: CalendarPanelProps) {
           label: pick.label,
           ms: pick.ms,
           why,
-          when: `${formatDateTime(pick.ms, nowMs)} · ${rel(pick.ms, nowMs)}`,
+          when: `${words.dateTime(pick.ms, nowMs)} · ${words.rel(pick.ms, nowMs)}`,
           pressed: value === pick.ms && pending == null,
         };
       });
@@ -150,7 +154,9 @@ export function CalendarPanel({ ref, ...props }: CalendarPanelProps) {
 
   const announcement =
     message?.tone === "warn"
-      ? `${message.text}${message.fix ? `. ${message.fix.label}?` : ""}`
+      ? message.fix
+        ? t("hint.announceWithFix", { text: message.text, fix: message.fix.label })
+        : message.text
       : "";
 
   return (
@@ -163,7 +169,7 @@ export function CalendarPanel({ ref, ...props }: CalendarPanelProps) {
           nowMs={nowMs}
           rangeStart={props.rangeStart}
           compact={compact}
-          maxNote={props.maxNote}
+          maxNote={props.maxNote ?? t("calendar.beyondLimit")}
           autoFocus
           onPick={onDay}
           onFocusDayChange={setGridDay}
@@ -191,7 +197,7 @@ export function CalendarPanel({ ref, ...props }: CalendarPanelProps) {
       {compact ? null : (
         <div
           role="group"
-          aria-label="Quick picks"
+          aria-label={t("calendar.quickPicks")}
           className="flex flex-wrap gap-0.5 border-t border-(--pk-hair) px-2 py-1.5"
           onPointerLeave={() => {
             if (message && (message.tone !== "warn" || !message.fix)) say(null);
@@ -212,7 +218,7 @@ export function CalendarPanel({ ref, ...props }: CalendarPanelProps) {
                 className="pk-qp"
                 aria-disabled={pick.why != null}
                 aria-pressed={pick.pressed}
-                aria-label={`${pick.label}, ${pick.why ?? formatDateTime(pick.ms, nowMs)}`}
+                aria-label={`${pick.label}, ${pick.why ?? words.dateTime(pick.ms, nowMs)}`}
                 onPointerOver={explainPick}
                 onFocus={explainPick}
                 onClick={() => {

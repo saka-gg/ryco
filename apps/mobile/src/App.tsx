@@ -37,7 +37,13 @@ import {
   subscribeAppAccessDecided,
 } from "./features/access/launchDecision";
 
+import { startAppI18n } from "./i18n";
+
 import "../global.css";
+
+// The interface language: the device's languages, or the app's Language setting once
+// preferences hydrate (docs/i18n.md).
+startAppI18n();
 
 void SplashScreen.preventAutoHideAsync().catch(() => {
   // The native module can be unavailable in non-native test environments.

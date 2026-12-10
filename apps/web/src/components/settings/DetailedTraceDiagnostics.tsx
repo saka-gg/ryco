@@ -1,12 +1,16 @@
+import { settingsDiagnosticsMessages } from "@ryco/client-runtime/i18n/messages/settingsDiagnostics";
 import type { DiagnosticsSnapshot } from "@ryco/contracts";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useTranslation } from "../../i18n";
+import { useLocaleFormatters } from "../../i18n/formatters";
 import { Button } from "../ui/button";
 import { SettingsSection } from "./settingsLayout";
-import { formatDuration, relativeTimeLabel } from "./DiagnosticsSettings.logic";
+import { diagnosticsFormat } from "./DiagnosticsSettings.logic";
 
 export function DiagnosticsTraceId({ value }: { readonly value: string }) {
+  const t = useTranslation(settingsDiagnosticsMessages);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   return (
     <div className="flex min-w-0 items-center gap-2">
@@ -14,10 +18,10 @@ export function DiagnosticsTraceId({ value }: { readonly value: string }) {
       <Button
         size="xs"
         variant="ghost"
-        aria-label="Copy trace ID"
+        aria-label={t("trace.copyId")}
         onClick={() => copyToClipboard(value, undefined)}
       >
-        {isCopied ? "Copied" : "Copy"}
+        {isCopied ? t("common.copied") : t("common.copy")}
       </Button>
     </div>
   );
@@ -45,8 +49,11 @@ function Table({
   readonly children: ReactNode;
   readonly empty: boolean;
 }) {
+  const t = useTranslation(settingsDiagnosticsMessages);
   if (empty)
-    return <p className="px-4 sm:px-5 py-4 text-sm text-muted-foreground">No retained records.</p>;
+    return (
+      <p className="px-4 sm:px-5 py-4 text-sm text-muted-foreground">{t("trace.noRecords")}</p>
+    );
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[680px] text-left text-xs [&_td]:px-4 [&_td]:py-3 [&_td]:align-top">
@@ -72,50 +79,55 @@ export function DetailedTraceDiagnostics({
   readonly snapshot: DiagnosticsSnapshot | null;
   readonly nowMs: number;
 }) {
+  const t = useTranslation(settingsDiagnosticsMessages);
+  const formatters = useLocaleFormatters();
+  const { duration, relative } = useMemo(() => diagnosticsFormat(t, formatters), [t, formatters]);
   const summary = snapshot?.tracing.summary;
   const names = snapshot?.tracing.topSpanNames ?? [];
   const failures = snapshot?.failures.common ?? [];
   const logs = summary?.latestWarningAndErrorLogs ?? [];
   return (
     <>
-      <SettingsSection title="Trace diagnostics">
+      <SettingsSection title={t("trace.title")}>
         <dl className="grid grid-cols-2 gap-4 px-4 sm:px-5 py-4 text-xs lg:grid-cols-4">
-          {[
-            ["Retained spans", snapshot?.tracing.retainedSpanCount],
-            ["Failures", summary?.failureCount],
-            ["Interrupted spans", summary?.interruptionCount],
-            ["Slow spans", summary?.slowSpanCount],
-            ["Parse errors", summary?.parseErrorCount],
-            ["Slow threshold", summary ? formatDuration(summary.slowSpanThresholdMs) : undefined],
+          {(
             [
-              "First span",
-              summary?.firstSpanAt ? relativeTimeLabel(summary.firstSpanAt, nowMs) : undefined,
-            ],
-            [
-              "Last span",
-              summary?.lastSpanAt ? relativeTimeLabel(summary.lastSpanAt, nowMs) : undefined,
-            ],
-          ].map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="mt-1 font-mono">{value ?? "Unavailable"}</dd>
+              ["trace.retainedSpans", snapshot?.tracing.retainedSpanCount],
+              ["trace.failures", summary?.failureCount],
+              ["trace.interrupted", summary?.interruptionCount],
+              ["trace.slowSpans", summary?.slowSpanCount],
+              ["trace.parseErrors", summary?.parseErrorCount],
+              ["trace.slowThreshold", summary ? duration(summary.slowSpanThresholdMs) : undefined],
+              [
+                "trace.firstSpan",
+                summary?.firstSpanAt ? relative(summary.firstSpanAt, nowMs) : undefined,
+              ],
+              [
+                "trace.lastSpan",
+                summary?.lastSpanAt ? relative(summary.lastSpanAt, nowMs) : undefined,
+              ],
+            ] as const
+          ).map(([key, value]) => (
+            <div key={key}>
+              <dt className="text-muted-foreground">{t(key)}</dt>
+              <dd className="mt-1 font-mono">{value ?? t("common.unavailable")}</dd>
             </div>
           ))}
         </dl>
         {summary?.partialFailure ? (
-          <p className="px-4 sm:px-5 pb-3 text-xs text-warning">
-            Some trace files could not be read. These results are incomplete.
-          </p>
+          <p className="px-4 sm:px-5 pb-3 text-xs text-warning">{t("trace.partial")}</p>
         ) : null}
         {summary ? (
           <details className="border-t px-4 sm:px-5 py-3 text-xs">
-            <summary className="cursor-pointer">Collection details</summary>
+            <summary className="cursor-pointer">{t("trace.collection")}</summary>
             <div className="mt-2 space-y-2">
               <p>
-                Log levels:{" "}
-                {Object.entries(summary.logLevelCounts)
-                  .map(([level, count]) => `${level}: ${count}`)
-                  .join(" · ") || "None"}
+                {t("trace.logLevels", {
+                  levels:
+                    Object.entries(summary.logLevelCounts)
+                      .map(([level, count]) => `${level}: ${count}`)
+                      .join(" · ") || t("common.none"),
+                })}
               </p>
               {summary.scannedFilePaths.map((path) => (
                 <p key={path} className="break-all font-mono">
@@ -126,9 +138,14 @@ export function DetailedTraceDiagnostics({
           </details>
         ) : null}
       </SettingsSection>
-      <SettingsSection title="Most common failures">
+      <SettingsSection title={t("trace.commonFailures")}>
         <Table
-          headers={["Source / category", "Count", "Cause", "Last seen"]}
+          headers={[
+            t("trace.col.sourceCategory"),
+            t("trace.col.count"),
+            t("trace.col.cause"),
+            t("trace.col.lastSeen"),
+          ]}
           empty={failures.length === 0}
         >
           {failures.map((failure) => (
@@ -141,16 +158,25 @@ export function DetailedTraceDiagnostics({
               <td className="max-w-96">
                 <FullText>{failure.sampleMessage}</FullText>
               </td>
-              <td className="whitespace-nowrap">{relativeTimeLabel(failure.latestAt, nowMs)}</td>
+              <td className="whitespace-nowrap">{relative(failure.latestAt, nowMs)}</td>
             </tr>
           ))}
         </Table>
       </SettingsSection>
-      <SettingsSection title="Span warning and error logs">
-        <Table headers={["Time", "Level", "Span", "Message", "Trace"]} empty={logs.length === 0}>
+      <SettingsSection title={t("trace.spanLogs")}>
+        <Table
+          headers={[
+            t("trace.col.time"),
+            t("trace.col.level"),
+            t("trace.col.span"),
+            t("trace.col.message"),
+            t("trace.col.trace"),
+          ]}
+          empty={logs.length === 0}
+        >
           {logs.map((log) => (
             <tr key={`${log.traceId}:${log.spanId}:${log.seenAt}:${log.level}:${log.message}`}>
-              <td className="whitespace-nowrap">{relativeTimeLabel(log.seenAt, nowMs)}</td>
+              <td className="whitespace-nowrap">{relative(log.seenAt, nowMs)}</td>
               <td>{log.level}</td>
               <td>{log.spanName}</td>
               <td className="max-w-96">
@@ -163,9 +189,16 @@ export function DetailedTraceDiagnostics({
           ))}
         </Table>
       </SettingsSection>
-      <SettingsSection title="Top span names">
+      <SettingsSection title={t("tracing.topSpans")}>
         <Table
-          headers={["Span", "Count", "Failures", "Average", "Maximum", "Total"]}
+          headers={[
+            t("trace.col.span"),
+            t("trace.col.count"),
+            t("trace.col.failures"),
+            t("trace.col.average"),
+            t("trace.col.maximum"),
+            t("trace.col.total"),
+          ]}
           empty={names.length === 0}
         >
           {names.map((span) => (
@@ -173,16 +206,22 @@ export function DetailedTraceDiagnostics({
               <td>{span.name}</td>
               <td>{span.count}</td>
               <td>{span.failureCount}</td>
-              <td>{formatDuration(span.averageDurationMs)}</td>
-              <td>{formatDuration(span.maxDurationMs)}</td>
-              <td>{formatDuration(span.totalDurationMs)}</td>
+              <td>{duration(span.averageDurationMs)}</td>
+              <td>{duration(span.maxDurationMs)}</td>
+              <td>{duration(span.totalDurationMs)}</td>
             </tr>
           ))}
         </Table>
       </SettingsSection>
-      <SettingsSection title="Recent spans">
+      <SettingsSection title={t("trace.recentSpans")}>
         <Table
-          headers={["Span", "Status", "Duration", "Ended", "Trace"]}
+          headers={[
+            t("trace.col.span"),
+            t("trace.col.status"),
+            t("trace.col.duration"),
+            t("trace.col.ended"),
+            t("trace.col.trace"),
+          ]}
           empty={!snapshot?.tracing.recentSpans.length}
         >
           {snapshot?.tracing.recentSpans.map((span) => (
@@ -196,8 +235,8 @@ export function DetailedTraceDiagnostics({
                 ) : null}
               </td>
               <td>{span.status}</td>
-              <td>{formatDuration(span.durationMs)}</td>
-              <td className="whitespace-nowrap">{relativeTimeLabel(span.endTime, nowMs)}</td>
+              <td>{duration(span.durationMs)}</td>
+              <td className="whitespace-nowrap">{relative(span.endTime, nowMs)}</td>
               <td>
                 <DiagnosticsTraceId value={span.traceId} />
               </td>

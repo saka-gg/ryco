@@ -1,5 +1,7 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { useTranslation } from "~/i18n";
 import { cn } from "../../../lib/utils";
 import {
   JOB_LOG_TAIL_LINES,
@@ -24,8 +26,6 @@ const TONE_CLASS: Record<JobLogTone, string> = {
   muted: "text-muted-foreground",
 };
 
-const LINE_NUMBER_FORMAT = new Intl.NumberFormat();
-
 export interface JobLogBlockProps {
   /** The step's own lines. */
   readonly lines: ReadonlyArray<JobLogLine>;
@@ -38,6 +38,7 @@ export interface JobLogBlockProps {
 }
 
 export const JobLogBlock = memo(function JobLogBlock(props: JobLogBlockProps) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const [full, setFull] = useState(false);
   const source = full ? props.allLines : props.lines;
   const tail = useMemo(() => {
@@ -62,13 +63,13 @@ export const JobLogBlock = memo(function JobLogBlock(props: JobLogBlockProps) {
       <div
         ref={scrollRef}
         role="log"
-        aria-label={full ? "Job log" : "Step log"}
+        aria-label={full ? t("log.jobLog") : t("log.stepLog")}
         tabIndex={0}
         className="max-h-[min(24rem,55vh)] overflow-auto rounded-md border border-border/70 bg-muted/25 py-2 font-mono text-[11.5px] leading-[18px] outline-hidden focus-visible:ring-2 focus-visible:ring-ring dark:bg-muted/15"
       >
         <div className="w-max min-w-full">
           {tail.rows.length === 0 ? (
-            <p className="px-3 font-sans text-xs text-muted-foreground">No output.</p>
+            <p className="px-3 font-sans text-xs text-muted-foreground">{t("log.noOutput")}</p>
           ) : (
             tail.rows.map((row) => (
               <LogLine
@@ -86,8 +87,7 @@ export const JobLogBlock = memo(function JobLogBlock(props: JobLogBlockProps) {
       <div className="flex min-h-7 flex-wrap items-center gap-x-1.5 pt-1 text-xs text-muted-foreground">
         {hiddenLines > 0 ? (
           <span className="tabular-nums">
-            Last {LINE_NUMBER_FORMAT.format(JOB_LOG_TAIL_LINES)} of{" "}
-            {LINE_NUMBER_FORMAT.format(source.length)} lines
+            {t("log.lastLines", { shown: JOB_LOG_TAIL_LINES, total: source.length })}
           </span>
         ) : null}
         {hiddenLines > 0 && (canShowFull || full) ? <span aria-hidden>·</span> : null}
@@ -97,10 +97,10 @@ export const JobLogBlock = memo(function JobLogBlock(props: JobLogBlockProps) {
             onClick={() => setFull((value) => !value)}
             className="rounded-[4px] font-medium text-foreground/80 underline-offset-2 outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {full ? "Show this step only" : "Show full log"}
+            {full ? t("log.showStep") : t("log.showFull")}
           </button>
         ) : null}
-        {props.truncated ? <span className="ml-auto">The host cut this log short.</span> : null}
+        {props.truncated ? <span className="ml-auto">{t("log.truncated")}</span> : null}
       </div>
     </div>
   );
@@ -125,6 +125,7 @@ const LogLine = memo(function LogLine(props: {
   readonly resolvePath: (raw: string) => string | null;
   readonly onRevealFile: (path: string, line: number) => void;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const segments = useMemo(
     () => withStarts(linkifyJobLogLine(props.line.text, props.resolvePath)),
     [props.line.text, props.resolvePath],
@@ -145,7 +146,7 @@ const LogLine = memo(function LogLine(props: {
             <button
               key={start}
               type="button"
-              title={`Open ${segment.path}:${segment.line} in Files`}
+              title={t("log.openInFiles", { location: `${segment.path}:${segment.line}` })}
               onClick={() => props.onRevealFile(segment.path, segment.line)}
               className="cursor-pointer rounded-[3px] text-info-foreground underline decoration-info-foreground/40 underline-offset-2 outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring"
             >

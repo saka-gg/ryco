@@ -7,10 +7,12 @@
  * right.
  */
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import type { EnvironmentId, VcsRef } from "@ryco/contracts";
 import { CheckIcon, GitBranchIcon } from "lucide-react";
 import { useMemo, useState, type KeyboardEvent } from "react";
 
+import { useTranslation } from "../../../../i18n";
 import { branchSearchEmptyText, useGitBranchSearch } from "../../../../rpc/useGitBranchSearch";
 import {
   Combobox,
@@ -51,6 +53,7 @@ export function RefToken(props: {
   readonly onPick: (ref: string) => void;
   readonly onTokenKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
+  const t = useTranslation(automationsMessages);
   const { editorId, environmentId, cwd, open } = props;
   const [query, setQuery] = useState("");
   const search = useGitBranchSearch({ environmentId, cwd, open, query });
@@ -94,15 +97,15 @@ export function RefToken(props: {
         align="start"
         sideOffset={REF_GAP}
         className="ae-ref-pop w-72"
-        aria-label="Branch"
+        aria-label={t("refToken.label")}
         data-ae-pop={tokenPopupId(editorId, "ref")}
       >
         <div className="border-b p-1">
           <ComboboxInput
-            aria-label="Find a branch"
+            aria-label={t("refToken.find")}
             className="rounded-md"
             inputClassName="ring-0"
-            placeholder="Find a branch"
+            placeholder={t("refToken.find")}
             showTrigger={false}
             size="sm"
             value={query}
@@ -112,7 +115,7 @@ export function RefToken(props: {
         <ComboboxEmpty>
           {branchSearchEmptyText(search.isPending && items.length <= 1)}
         </ComboboxEmpty>
-        <ComboboxList aria-label="Branch" className="max-h-64">
+        <ComboboxList aria-label={t("refToken.label")} className="max-h-64">
           {filtered.map((name, index) => (
             <ComboboxItem
               key={name}

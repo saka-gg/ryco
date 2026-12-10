@@ -5,8 +5,11 @@ import {
   type SidebarThreadOrStub,
   type SidebarThreadSummary,
 } from "@ryco/client-runtime/state/threads";
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
+
+import { useTranslation } from "~/i18n";
 
 import { cn } from "../../../lib/utils";
 import {
@@ -84,14 +87,17 @@ export function AgentsSection(props: {
   readonly threads: ReadonlyArray<SidebarThreadSummary>;
   readonly layout: "rail" | "band";
 }) {
+  const t = useTranslation(pullRequestsRailMessages);
   if (props.threads.length === 0) return null;
   const rows = props.layout === "band" ? props.threads.slice(0, 1) : props.threads;
   return (
     <section
-      aria-label="Agents"
+      aria-label={t("agents.title")}
       className={cn("flex min-w-0 flex-col", props.layout === "rail" && "gap-1")}
     >
-      {props.layout === "rail" ? <SectionLabel className="h-6">Agents</SectionLabel> : null}
+      {props.layout === "rail" ? (
+        <SectionLabel className="h-6">{t("agents.title")}</SectionLabel>
+      ) : null}
       <ThreadLinkList threads={rows} tone={props.layout} />
       {props.layout === "rail" ? <PullRequestWatchRow threads={props.threads} /> : null}
     </section>
@@ -113,6 +119,7 @@ const TONE_CLASS: Record<PullRequestWatchTone, string> = {
 function PullRequestWatchRow(props: { readonly threads: ReadonlyArray<SidebarThreadSummary> }) {
   const { repository } = usePullRequestsPage();
   const selection = usePullRequestSelection();
+  const t = useTranslation(pullRequestsRailMessages);
   const worktrees = useProjectWorktrees();
   const pullRequest = selection.detail.data ?? selection.summary;
   const url = pullRequest?.url ?? null;
@@ -138,13 +145,13 @@ function PullRequestWatchRow(props: { readonly threads: ReadonlyArray<SidebarThr
       {control.switchOffered ? (
         <div className="flex h-7 min-w-0 items-center gap-2 text-[13px] text-foreground/90">
           <span className="min-w-0 flex-1 truncate" aria-hidden>
-            Auto-fix CI
+            {t("watch.autoFix")}
           </span>
           <Switch
             checked={control.autoFixChecked}
             disabled={disabled}
-            aria-label="Auto-fix CI"
-            title={control.ready ? undefined : "Reconnect to change Auto-fix CI"}
+            aria-label={t("watch.autoFix")}
+            title={control.ready ? undefined : t("watch.reconnect")}
             onCheckedChange={(checked) => control.run(checked ? "auto-fix-on" : "auto-fix-off")}
           />
         </div>
@@ -161,17 +168,19 @@ function PullRequestWatchRow(props: { readonly threads: ReadonlyArray<SidebarThr
       ) : null}
       {/* Several linked threads: the switch names the one it acts for, before it is on too. */}
       {props.threads.length > 1 ? (
-        <p className="truncate text-[11px] text-muted-foreground">For {thread.title}</p>
+        <p className="truncate text-[11px] text-muted-foreground">
+          {t("watch.forThread", { title: thread.title })}
+        </p>
       ) : null}
       {view ? (
         <div className="flex min-w-0 items-center gap-3">
           {view.paused ? (
             <WatchTextButton disabled={disabled} onClick={() => control.run("resume")}>
-              Resume
+              {t("watch.resume")}
             </WatchTextButton>
           ) : null}
           <WatchTextButton disabled={disabled} onClick={() => control.run("stop")}>
-            Stop watching
+            {t("watch.stop")}
           </WatchTextButton>
         </div>
       ) : null}

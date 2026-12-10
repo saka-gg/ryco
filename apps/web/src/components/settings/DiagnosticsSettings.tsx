@@ -1,3 +1,4 @@
+import { settingsDiagnosticsMessages } from "@ryco/client-runtime/i18n/messages/settingsDiagnostics";
 import { WS_METHODS, type DiagnosticsSnapshot, type DiagnosticsSpan } from "@ryco/contracts";
 import { PauseIcon, PlayIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -5,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSavedEnvironmentRuntimeStore } from "../../environments/runtime";
 import { readEnvironmentApi } from "../../environmentApi";
 import { ensureLocalApi } from "../../localApi";
+import { useTranslation } from "../../i18n";
+import { useLocaleFormatters } from "../../i18n/formatters";
 import { cn } from "../../lib/utils";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { useSlowRpcAckRequests } from "../../rpc/requestLatencyState";
@@ -23,13 +26,10 @@ import { EventLoopStallsDiagnostics } from "./EventLoopStallsDiagnostics";
 import { NotificationsTestSection } from "./NotificationsTestSection";
 import { SettingsPageContainer, SettingsSection, SettingsToolbar } from "./settingsLayout";
 import {
+  diagnosticsFormat,
+  type DiagnosticsFormat,
   durationBucketSeries,
-  formatBytes,
-  formatDuration,
-  formatPercent,
   isDiagnosticsSpanFailure,
-  latestFailureLabel,
-  relativeTimeLabel,
   resourceCpuSeries,
   resourceMemorySeries,
   topSpanSeries,
@@ -37,6 +37,12 @@ import {
 import { errorMessage } from "~/lib/errorMessage";
 
 const POLL_INTERVAL_MS = 5_000;
+
+function useDiagnosticsFormat(): DiagnosticsFormat {
+  const t = useTranslation(settingsDiagnosticsMessages);
+  const formatters = useLocaleFormatters();
+  return useMemo(() => diagnosticsFormat(t, formatters), [t, formatters]);
+}
 
 interface SeriesPoint {
   readonly label: string;
@@ -50,6 +56,7 @@ function MiniLineChart({
   points: ReadonlyArray<SeriesPoint>;
   formatValue: (value: number) => string;
 }) {
+  const t = useTranslation(settingsDiagnosticsMessages);
   const width = 320;
   const height = 96;
   const path = useMemo(() => {
@@ -69,7 +76,7 @@ function MiniLineChart({
     <div className="min-w-0">
       <div className="mb-2 flex items-baseline justify-between gap-3">
         <span className="font-mono text-[11px] text-muted-foreground/70">
-          {points.length} samples
+          {t("chart.samples", { count: points.length })}
         </span>
         <span className="font-mono text-xs text-foreground">{formatValue(latest)}</span>
       </div>
@@ -77,7 +84,7 @@ function MiniLineChart({
         viewBox={`0 0 ${width} ${height}`}
         className="h-24 w-full overflow-visible text-info"
         role="img"
-        aria-label="Diagnostics history chart"
+        aria-label={t("chart.label")}
       >
         <path
           d={path}
@@ -99,9 +106,10 @@ function BarList({
   points: ReadonlyArray<SeriesPoint>;
   formatValue?: (value: number) => string;
 }) {
+  const t = useTranslation(settingsDiagnosticsMessages);
   const max = Math.max(...points.map((point) => point.value), 1);
   if (points.length === 0) {
-    return <p className="px-4 sm:px-5 py-4 text-muted-foreground text-sm">No data yet.</p>;
+    return <p className="px-4 sm:px-5 py-4 text-muted-foreground text-sm">{t("common.noData")}</p>;
   }
 
   return (
@@ -172,10 +180,11 @@ function EvidenceRow({
 }
 
 function RawDetails({ value }: { value: unknown }) {
+  const t = useTranslation(settingsDiagnosticsMessages);
   return (
     <details className="group">
       <summary className="cursor-pointer select-none text-[11px] text-muted-foreground hover:text-foreground">
-        raw
+        {t("common.raw")}
       </summary>
       <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted/60 p-3 text-[11px] leading-relaxed">
         {JSON.stringify(value, null, 2)}
@@ -191,10 +200,9 @@ function SpanRows({
   spans: ReadonlyArray<DiagnosticsSpan>;
   showTraceId?: boolean;
 }) {
+  const { t, duration, relative } = useDiagnosticsFormat();
   if (spans.length === 0) {
-    return (
-      <p className="px-4 sm:px-5 py-4 text-muted-foreground text-sm">No spans retained yet.</p>
-    );
+    return <p className="px-4 sm:px-5 py-4 text-muted-foreground text-sm">{t("spans.none")}</p>;
   }
   return (
     <div className="divide-y divide-border/60">
@@ -227,10 +235,10 @@ function SpanRows({
             </div>
           </div>
           <div className="font-mono text-[11px] text-muted-foreground sm:text-right">
-            {formatDuration(span.durationMs)}
+            {duration(span.durationMs)}
           </div>
           <div className="font-mono text-[11px] text-muted-foreground sm:text-right">
-            {relativeTimeLabel(span.endTime)}
+            {relative(span.endTime)}
           </div>
         </div>
       ))}
@@ -245,16 +253,17 @@ function ResourceHistorySection({
   readonly memorySeries: ReadonlyArray<SeriesPoint>;
   readonly cpuSeries: ReadonlyArray<SeriesPoint>;
 }) {
+  const { t, bytes, percent } = useDiagnosticsFormat();
   return (
-    <SettingsSection title="Resource history">
+    <SettingsSection title={t("resourceHistory.title")}>
       <div className="grid gap-0 divide-y divide-border/60 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
         <div className="min-w-0 p-4">
-          <div className="mb-1 text-[12px] font-semibold">RSS memory</div>
-          <MiniLineChart points={memorySeries} formatValue={formatBytes} />
+          <div className="mb-1 text-[12px] font-semibold">{t("resourceHistory.memory")}</div>
+          <MiniLineChart points={memorySeries} formatValue={bytes} />
         </div>
         <div className="min-w-0 p-4">
-          <div className="mb-1 text-[12px] font-semibold">CPU utilization</div>
-          <MiniLineChart points={cpuSeries} formatValue={(value) => `${value.toFixed(1)}%`} />
+          <div className="mb-1 text-[12px] font-semibold">{t("resourceHistory.cpu")}</div>
+          <MiniLineChart points={cpuSeries} formatValue={percent} />
         </div>
       </div>
     </SettingsSection>
@@ -268,25 +277,26 @@ function TracingDiagnosticsSection({
   readonly snapshot: DiagnosticsSnapshot | null;
   readonly showTraceId?: boolean;
 }) {
+  const t = useTranslation(settingsDiagnosticsMessages);
   return (
-    <SettingsSection title="Tracing diagnostics">
+    <SettingsSection title={t("tracing.title")}>
       <div className="grid gap-0 divide-y divide-border/60 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
         <div className="min-w-0">
           <div className="border-border/60 border-b px-4 sm:px-5 py-2 text-[12px] font-semibold">
-            Top span names
+            {t("tracing.topSpans")}
           </div>
           <BarList points={topSpanSeries(snapshot?.tracing.topSpanNames ?? [])} />
         </div>
         <div className="min-w-0">
           <div className="border-border/60 border-b px-4 sm:px-5 py-2 text-[12px] font-semibold">
-            Duration buckets
+            {t("tracing.durationBuckets")}
           </div>
           <BarList points={durationBucketSeries(snapshot?.tracing.durationBuckets ?? [])} />
         </div>
       </div>
       <div className="border-border/60 border-t">
         <div className="border-border/60 border-b px-4 sm:px-5 py-2 text-[12px] font-semibold">
-          Slowest spans
+          {t("tracing.slowest")}
         </div>
         <SpanRows spans={snapshot?.tracing.slowestSpans ?? []} showTraceId={showTraceId} />
       </div>
@@ -301,8 +311,9 @@ function FailuresSection({
   readonly snapshot: DiagnosticsSnapshot | null;
   readonly nowMs: number;
 }) {
+  const { t, relative } = useDiagnosticsFormat();
   return (
-    <SettingsSection title="Failures">
+    <SettingsSection title={t("failures.title")}>
       <div className="divide-y divide-border/60">
         {(snapshot?.failures.latest ?? []).slice(0, 8).map((failure) => (
           <div
@@ -324,12 +335,12 @@ function FailuresSection({
               </div>
             </div>
             <div className="font-mono text-[11px] text-muted-foreground sm:text-right">
-              {relativeTimeLabel(failure.occurredAt, nowMs)}
+              {relative(failure.occurredAt, nowMs)}
             </div>
           </div>
         ))}
         {snapshot && snapshot.failures.latest.length === 0 ? (
-          <p className="px-4 sm:px-5 py-4 text-muted-foreground text-sm">No failures retained.</p>
+          <p className="px-4 sm:px-5 py-4 text-muted-foreground text-sm">{t("failures.none")}</p>
         ) : null}
       </div>
     </SettingsSection>
@@ -345,12 +356,13 @@ function LiveActivitySection({
   readonly slowRpcAcks: ReturnType<typeof useSlowRpcAckRequests>;
   readonly nowMs: number;
 }) {
+  const { t, relative } = useDiagnosticsFormat();
   return (
-    <SettingsSection title="Live activity">
+    <SettingsSection title={t("live.title")}>
       <div className="grid gap-0 divide-y divide-border/60 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
         <div className="min-w-0">
           <div className="border-border/60 border-b px-4 sm:px-5 py-2 text-[12px] font-semibold">
-            Providers
+            {t("live.providers")}
           </div>
           <div className="divide-y divide-border/60">
             {(snapshot?.liveProcesses.providers ?? []).map((provider) => (
@@ -384,7 +396,7 @@ function LiveActivitySection({
         </div>
         <div className="min-w-0">
           <div className="border-border/60 border-b px-4 sm:px-5 py-2 text-[12px] font-semibold">
-            Terminals and slow RPCs
+            {t("live.terminals")}
           </div>
           <div className="divide-y divide-border/60">
             {(snapshot?.liveProcesses.terminals ?? []).map((terminal) => (
@@ -399,8 +411,12 @@ function LiveActivitySection({
                   </Badge>
                 </div>
                 <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-                  pid {terminal.pid ?? "n/a"} / subprocess{" "}
-                  {terminal.hasRunningSubprocess ? "yes" : "no"}
+                  {t(
+                    terminal.hasRunningSubprocess
+                      ? "live.terminalSubprocess"
+                      : "live.terminalNoSubprocess",
+                    { pid: terminal.pid ?? t("common.notAvailable") },
+                  )}
                 </div>
               </div>
             ))}
@@ -408,14 +424,12 @@ function LiveActivitySection({
               <div key={request.requestId} className="px-4 sm:px-5 py-2.5">
                 <div className="truncate text-[13px] font-medium">{request.tag}</div>
                 <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                  slow ack / {relativeTimeLabel(request.startedAt, nowMs)}
+                  {t("live.slowAck", { time: relative(request.startedAt, nowMs) })}
                 </div>
               </div>
             ))}
             {(snapshot?.liveProcesses.terminals.length ?? 0) === 0 && slowRpcAcks.length === 0 ? (
-              <p className="px-4 sm:px-5 py-4 text-muted-foreground text-sm">
-                No live terminal or slow RPC activity.
-              </p>
+              <p className="px-4 sm:px-5 py-4 text-muted-foreground text-sm">{t("live.none")}</p>
             ) : null}
           </div>
         </div>
@@ -439,48 +453,66 @@ function LegacyDiagnosticsSections({
   readonly latestFailure: string;
   readonly nowMs: number;
 }) {
+  const { t, bytes, duration, percent, relative } = useDiagnosticsFormat();
+  const notAvailable = t("common.notAvailable");
   return (
     <>
-      <SettingsSection title="Overview">
+      <SettingsSection title={t("overview.title")}>
         <div className="-mr-px -mb-px grid sm:grid-cols-2 lg:grid-cols-3">
           <OverviewMetric
-            label="Uptime"
-            value={snapshot ? formatDuration(snapshot.uptimeMs) : "n/a"}
-            detail={
-              snapshot ? `Started ${relativeTimeLabel(snapshot.serverStartedAt, nowMs)}` : undefined
-            }
-          />
-          <OverviewMetric
-            label="Memory"
-            value={snapshot ? formatBytes(snapshot.resources.current.memory.rssBytes) : "n/a"}
+            label={t("overview.uptime")}
+            value={snapshot ? duration(snapshot.uptimeMs) : notAvailable}
             detail={
               snapshot
-                ? `${formatBytes(snapshot.resources.current.memory.heapUsedBytes)} heap used`
+                ? t("overview.started", { time: relative(snapshot.serverStartedAt, nowMs) })
                 : undefined
             }
           />
           <OverviewMetric
-            label="CPU"
+            label={t("overview.memory")}
+            value={snapshot ? bytes(snapshot.resources.current.memory.rssBytes) : notAvailable}
+            detail={
+              snapshot
+                ? t("overview.heapUsed", {
+                    size: bytes(snapshot.resources.current.memory.heapUsedBytes),
+                  })
+                : undefined
+            }
+          />
+          <OverviewMetric
+            label={t("overview.cpu")}
             value={
-              snapshot ? formatPercent(snapshot.resources.current.cpu.utilizationPercent) : "n/a"
+              snapshot ? percent(snapshot.resources.current.cpu.utilizationPercent) : notAvailable
             }
             detail={
               snapshot?.resources.current.eventLoopDelayMs !== undefined
-                ? `${formatDuration(snapshot.resources.current.eventLoopDelayMs)} event loop delay`
+                ? t("overview.eventLoopDelay", {
+                    duration: duration(snapshot.resources.current.eventLoopDelayMs),
+                  })
                 : undefined
             }
           />
           <OverviewMetric
-            label="Activity"
-            value={`${snapshot?.liveProcesses.providers.filter((provider) => provider.enabled).length ?? 0} providers`}
-            detail={`${snapshot?.liveProcesses.terminals.length ?? 0} terminal sessions`}
+            label={t("overview.activity")}
+            value={t("overview.providers", {
+              count:
+                snapshot?.liveProcesses.providers.filter((provider) => provider.enabled).length ??
+                0,
+            })}
+            detail={t("overview.terminalSessions", {
+              count: snapshot?.liveProcesses.terminals.length ?? 0,
+            })}
           />
           <OverviewMetric
-            label="Tracing"
-            value={`${snapshot?.tracing.retainedSpanCount ?? 0} spans`}
-            detail={snapshot ? `${snapshot.limits.fileTailBytes / 1024} KB file tail` : undefined}
+            label={t("overview.tracing")}
+            value={t("overview.spans", { count: snapshot?.tracing.retainedSpanCount ?? 0 })}
+            detail={
+              snapshot
+                ? t("overview.fileTail", { size: snapshot.limits.fileTailBytes / 1024 })
+                : undefined
+            }
           />
-          <OverviewMetric label="Latest failure" value={latestFailure} />
+          <OverviewMetric label={t("overview.latestFailure")} value={latestFailure} />
         </div>
       </SettingsSection>
 
@@ -499,12 +531,13 @@ function DiagnosticsWarnings({
   snapshot: DiagnosticsSnapshot | null;
   error: string | null;
 }) {
+  const t = useTranslation(settingsDiagnosticsMessages);
   if (!error && (!snapshot || snapshot.warnings.length === 0)) return null;
 
   return (
     <Alert variant={error ? "error" : "warning"}>
       <TriangleAlertIcon />
-      <AlertTitle>{error ? "Diagnostics refresh failed" : "Diagnostics warnings"}</AlertTitle>
+      <AlertTitle>{error ? t("warnings.refreshFailed") : t("warnings.title")}</AlertTitle>
       <AlertDescription>
         {error ? <span>{error}</span> : null}
         {snapshot?.warnings.slice(0, 4).map((warning) => (
@@ -519,12 +552,12 @@ function DiagnosticsWarnings({
 }
 
 const TIER_PREVIEW_OPTIONS: ReadonlyArray<{
-  label: string;
+  labelKey: "tier.auto" | "tier.phone" | "tier.desktop";
   value: PresentationTierOverride | null;
 }> = [
-  { label: "Auto", value: null },
-  { label: "Phone preview", value: "phone" },
-  { label: "Desktop preview", value: "desktop" },
+  { labelKey: "tier.auto", value: null },
+  { labelKey: "tier.phone", value: "phone" },
+  { labelKey: "tier.desktop", value: "desktop" },
 ];
 
 /**
@@ -535,36 +568,37 @@ const TIER_PREVIEW_OPTIONS: ReadonlyArray<{
  * `display-mode`, reduced motion, PWA lifecycle, or capability logic.
  */
 export function TierPreviewSection() {
+  const t = useTranslation(settingsDiagnosticsMessages);
   const override = useTierOverrideStore((state) => state.override);
   const setOverride = useTierOverrideStore((state) => state.setOverride);
   const tier = usePresentationTier();
 
   return (
-    <SettingsSection title="Presentation tier preview">
+    <SettingsSection title={t("tier.title")}>
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
         <div
           className="flex flex-wrap items-center gap-1.5"
           role="group"
-          aria-label="Presentation tier preview"
+          aria-label={t("tier.title")}
         >
           {TIER_PREVIEW_OPTIONS.map((option) => (
             <Button
-              key={option.label}
+              key={option.labelKey}
               size="xs"
               variant={override === option.value ? "secondary" : "outline"}
               aria-pressed={override === option.value}
               onClick={() => setOverride(option.value)}
             >
-              {option.label}
+              {t(option.labelKey)}
             </Button>
           ))}
         </div>
-        <span className="font-mono text-[11px] text-muted-foreground">Effective tier: {tier}</span>
+        <span className="font-mono text-[11px] text-muted-foreground">
+          {t("tier.effective", { tier })}
+        </span>
       </div>
       <p className="border-border/60 border-t px-4 py-2.5 text-[11px] text-muted-foreground sm:px-5">
-        Development-only QA preview. Forces the phone/desktop layout tier; residual width-based
-        cosmetics may differ slightly from a real device. Theme, display-mode, and PWA behavior are
-        never affected.
+        {t("tier.note")}
       </p>
     </SettingsSection>
   );
@@ -599,6 +633,9 @@ function DiagnosticsSettingsContent({
 }: {
   readonly presentation: DiagnosticsPresentation;
 }) {
+  const format = useDiagnosticsFormat();
+  const { t, bytes, duration, percent, relative } = format;
+  const notAvailable = t("common.notAvailable");
   const settingsTarget = useSettingsTarget();
   const scope = useSettingsEditingScope();
   const [snapshot, setSnapshot] = useState<DiagnosticsSnapshot | null>(null);
@@ -634,15 +671,18 @@ function DiagnosticsSettingsContent({
           ? readEnvironmentApi(targetEnvironmentId)?.server
           : ensureLocalApi().server;
         if (!server)
-          throw new Error(`Diagnostics are unavailable on ${targetLabel ?? "this environment"}.`);
+          throw new Error(
+            targetLabel
+              ? t("error.unavailableOn", { target: targetLabel })
+              : t("error.unavailable"),
+          );
         return server.getDiagnosticsSnapshot();
       },
       onSuccess: (next) => {
         setSnapshot(next);
         setError(null);
       },
-      onError: (refreshError) =>
-        setError(errorMessage(refreshError, "Unable to refresh diagnostics.")),
+      onError: (refreshError) => setError(errorMessage(refreshError, t("error.refreshFailed"))),
       onLoading: setLoading,
     });
     refreshRef.current = controller.refresh;
@@ -658,7 +698,7 @@ function DiagnosticsSettingsContent({
       window.clearInterval(intervalId);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [targetEnvironmentId, targetLabel, readCapability.allowed, readCapability.reason]);
+  }, [targetEnvironmentId, targetLabel, readCapability.allowed, readCapability.reason, t]);
 
   useEffect(() => {
     if (!paused && document.visibilityState === "visible") void refresh();
@@ -669,7 +709,9 @@ function DiagnosticsSettingsContent({
     [snapshot],
   );
   const cpuSeries = useMemo(() => resourceCpuSeries(snapshot?.resources.history ?? []), [snapshot]);
-  const latestFailure = snapshot ? latestFailureLabel(snapshot) : "No snapshot";
+  const latestFailure = snapshot
+    ? (snapshot.failures.latest[0]?.message ?? t("failures.noneShort"))
+    : t("common.noSnapshot");
   const activeProviderCount =
     snapshot?.liveProcesses.providers.filter((provider) => provider.enabled).length ?? 0;
   const activeTerminalCount =
@@ -685,8 +727,15 @@ function DiagnosticsSettingsContent({
   ).length;
   const websocketState =
     environmentConnectionStates.length === 0
-      ? "No tracked clients"
-      : `${connectedEnvironmentCount} connected${connectingEnvironmentCount > 0 ? ` · ${connectingEnvironmentCount} connecting` : ""}`;
+      ? t("ws.none")
+      : [
+          t("ws.connected", { count: connectedEnvironmentCount }),
+          connectingEnvironmentCount > 0
+            ? t("ws.connecting", { count: connectingEnvironmentCount })
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
   const slowestServerSpan =
     snapshot?.tracing.slowestSpans.find((span) => span.source === "server") ?? null;
   const latestSlowRpc = slowRpcAcks[0] ?? null;
@@ -708,7 +757,7 @@ function DiagnosticsSettingsContent({
               onClick={() => setPaused((value) => !value)}
             >
               {paused ? <PlayIcon className="size-3.5" /> : <PauseIcon className="size-3.5" />}
-              {paused ? "Resume" : "Pause"}
+              {paused ? t("toolbar.resume") : t("toolbar.pause")}
             </Button>
             <Button
               size="xs"
@@ -718,7 +767,7 @@ function DiagnosticsSettingsContent({
               disabled={loading}
             >
               <RefreshCwIcon className={cn("size-3.5", loading && "animate-spin")} />
-              Refresh
+              {t("common.refresh")}
             </Button>
           </>
         }
@@ -732,8 +781,10 @@ function DiagnosticsSettingsContent({
             )}
           />
           {snapshot
-            ? `${paused ? "Paused · " : "Live · "}updated ${relativeTimeLabel(snapshot.generatedAt, nowMs)}`
-            : "Waiting for snapshot"}
+            ? t(paused ? "toolbar.paused" : "toolbar.live", {
+                time: relative(snapshot.generatedAt, nowMs),
+              })
+            : t("toolbar.waiting")}
         </span>
       </SettingsToolbar>
 
@@ -767,156 +818,189 @@ function DiagnosticsSettingsContent({
           <TracingDiagnosticsSection snapshot={snapshot} showTraceId />
           <FailuresSection snapshot={snapshot} nowMs={nowMs} />
           <LiveActivitySection snapshot={snapshot} slowRpcAcks={slowRpcAcks} nowMs={nowMs} />
-          <SettingsSection title="Performance now">
+          <SettingsSection title={t("performance.title")}>
             <div className="-mr-px -mb-px grid sm:grid-cols-2 lg:grid-cols-3">
               <OverviewMetric
-                label="Backend CPU"
+                label={t("performance.backendCpu")}
                 value={
                   snapshot
-                    ? formatPercent(snapshot.resources.current.cpu.utilizationPercent)
-                    : "n/a"
+                    ? percent(snapshot.resources.current.cpu.utilizationPercent)
+                    : notAvailable
                 }
-                detail={
-                  snapshot ? `Process uptime ${formatDuration(snapshot.uptimeMs)}` : undefined
-                }
-              />
-              <OverviewMetric
-                label="RSS / heap"
-                value={snapshot ? formatBytes(snapshot.resources.current.memory.rssBytes) : "n/a"}
                 detail={
                   snapshot
-                    ? `${formatBytes(snapshot.resources.current.memory.heapUsedBytes)} heap used`
+                    ? t("performance.processUptime", { duration: duration(snapshot.uptimeMs) })
                     : undefined
                 }
               />
               <OverviewMetric
-                label="Event-loop delay"
+                label={t("performance.rssHeap")}
+                value={snapshot ? bytes(snapshot.resources.current.memory.rssBytes) : notAvailable}
+                detail={
+                  snapshot
+                    ? t("overview.heapUsed", {
+                        size: bytes(snapshot.resources.current.memory.heapUsedBytes),
+                      })
+                    : undefined
+                }
+              />
+              <OverviewMetric
+                label={t("performance.eventLoopDelay")}
                 value={
                   snapshot?.resources.current.eventLoopDelayMs !== undefined
-                    ? formatDuration(snapshot.resources.current.eventLoopDelayMs)
-                    : "n/a"
+                    ? duration(snapshot.resources.current.eventLoopDelayMs)
+                    : notAvailable
                 }
-                detail="Measured once for this requested snapshot"
+                detail={t("performance.measuredOnce")}
               />
               <OverviewMetric
-                label="Providers / terminals"
-                value={`${activeProviderCount} enabled providers`}
-                detail={`${activeTerminalCount} active terminals`}
+                label={t("performance.providersTerminals")}
+                value={t("performance.enabledProviders", { count: activeProviderCount })}
+                detail={t("performance.activeTerminals", { count: activeTerminalCount })}
               />
               <OverviewMetric
-                label="Turn quiescence"
+                label={t("performance.turnQuiescence")}
                 value={
-                  turnQuiescenceAvgMs === null ? "No samples" : formatDuration(turnQuiescenceAvgMs)
+                  turnQuiescenceAvgMs === null
+                    ? t("common.noSamples")
+                    : duration(turnQuiescenceAvgMs)
                 }
-                detail="Rolling average"
+                detail={t("performance.rollingAverage")}
               />
               <OverviewMetric
-                label="Checkpoint duration"
+                label={t("performance.checkpointDuration")}
                 value={
                   checkpointDurationP95Ms === null
-                    ? "No samples"
-                    : formatDuration(checkpointDurationP95Ms)
+                    ? t("common.noSamples")
+                    : duration(checkpointDurationP95Ms)
                 }
-                detail="Rolling p95"
+                detail={t("performance.rollingP95")}
               />
               <OverviewMetric
-                label="WebSocket state"
+                label={t("performance.wsState")}
                 value={websocketState}
-                detail={`${performance?.local.wsReconnectCount ?? 0} reconnects in this server process`}
+                detail={t("performance.reconnects", {
+                  count: performance?.local.wsReconnectCount ?? 0,
+                })}
               />
               <OverviewMetric
-                label="Thread snapshot"
+                label={t("performance.threadSnapshot")}
                 value={
                   latestThreadSnapshotDurationMs === null
-                    ? "No samples"
-                    : formatDuration(latestThreadSnapshotDurationMs)
+                    ? t("common.noSamples")
+                    : duration(latestThreadSnapshotDurationMs)
                 }
                 detail={
                   threadSnapshotDurationP95Ms === null
-                    ? "Latest successful subscription snapshot"
-                    : `${formatDuration(threadSnapshotDurationP95Ms)} rolling p95`
+                    ? t("performance.latestSubscription")
+                    : t("performance.durationP95", {
+                        duration: duration(threadSnapshotDurationP95Ms),
+                      })
                 }
               />
-              <OverviewMetric label="Latest failure" value={latestFailure} />
+              <OverviewMetric label={t("overview.latestFailure")} value={latestFailure} />
             </div>
           </SettingsSection>
 
           <EventLoopStallsDiagnostics snapshot={snapshot} nowMs={nowMs} />
 
-          <SettingsSection title="Why was this slow?">
+          <SettingsSection title={t("slow.title")}>
             <EvidenceRow
-              label="Thread snapshot"
+              label={t("performance.threadSnapshot")}
               value={
                 latestThreadSnapshotDurationMs === null
-                  ? "No thread snapshot timing yet"
-                  : `${formatDuration(latestThreadSnapshotDurationMs)} latest`
+                  ? t("slow.noThreadTiming")
+                  : t("slow.latest", { duration: duration(latestThreadSnapshotDurationMs) })
               }
               detail={
                 threadSnapshotDurationP95Ms === null
-                  ? "Replay duration and payload bytes are not collected because the current transport has no zero-copy attribution hook."
-                  : `${formatDuration(threadSnapshotDurationP95Ms)} rolling p95. Replay duration and payload bytes are not collected because the current transport has no zero-copy attribution hook.`
+                  ? t("slow.replayNote")
+                  : t("slow.replayNoteWithP95", { duration: duration(threadSnapshotDurationP95Ms) })
               }
             />
             <EvidenceRow
-              label="Queue pressure"
+              label={t("slow.queue")}
               value={
                 performance
-                  ? `${performance.queues.runtimeDepthTotal + performance.queues.liveBufferDepthTotal} queued now`
-                  : "No snapshot"
+                  ? t("slow.queued", {
+                      count:
+                        performance.queues.runtimeDepthTotal +
+                        performance.queues.liveBufferDepthTotal,
+                    })
+                  : t("common.noSnapshot")
               }
               detail={
                 performance
-                  ? `Largest runtime high-water ${performance.queues.runtimeHighWaterMax}; live-buffer high-water ${performance.queues.liveBufferHighWaterMax}; ${performance.queues.liveBufferOverflowCount} overflows; replay depth ${performance.queues.replayDepthMax}; replay lag ${performance.queues.replayLagMax}; ${performance.queues.providerLogDroppedRecords} provider log records dropped.`
-                  : "Runtime and replay queue evidence will appear after the first snapshot."
+                  ? t("slow.queueDetail", {
+                      runtime: performance.queues.runtimeHighWaterMax,
+                      liveBuffer: performance.queues.liveBufferHighWaterMax,
+                      overflows: performance.queues.liveBufferOverflowCount,
+                      replayDepth: performance.queues.replayDepthMax,
+                      replayLag: performance.queues.replayLagMax,
+                      dropped: performance.queues.providerLogDroppedRecords,
+                    })
+                  : t("slow.queueEmpty")
               }
             />
             <EvidenceRow
-              label="Slowest server stage"
+              label={t("slow.serverStage")}
               value={
                 slowestServerSpan
-                  ? `${slowestServerSpan.name} · ${formatDuration(slowestServerSpan.durationMs)}`
-                  : "No retained spans"
+                  ? `${slowestServerSpan.name} · ${duration(slowestServerSpan.durationMs)}`
+                  : t("slow.noSpans")
               }
               detail={
                 slowestServerSpan
-                  ? `Server span completed ${relativeTimeLabel(slowestServerSpan.endTime, nowMs)}.`
-                  : "Tracing has not retained a server stage yet."
+                  ? t("slow.serverSpanCompleted", {
+                      time: relative(slowestServerSpan.endTime, nowMs),
+                    })
+                  : t("slow.noServerStage")
               }
             />
             <EvidenceRow
-              label="Current slow client RPC"
-              value={latestSlowRpc?.tag ?? "No slow RPC acknowledgement in progress"}
+              label={t("slow.clientRpc")}
+              value={latestSlowRpc?.tag ?? t("slow.noSlowRpc")}
               detail={
                 latestSlowRpc
-                  ? `Exceeded its ${formatDuration(latestSlowRpc.thresholdMs)} acknowledgement threshold; started ${relativeTimeLabel(latestSlowRpc.startedAt, nowMs)}.`
-                  : "Only RPCs that cross the existing client acknowledgement threshold appear here."
+                  ? t("slow.rpcDetail", {
+                      threshold: duration(latestSlowRpc.thresholdMs),
+                      time: relative(latestSlowRpc.startedAt, nowMs),
+                    })
+                  : t("slow.rpcNote")
               }
             />
             <EvidenceRow
-              label="Reconnect / resume"
+              label={t("slow.reconnect")}
               value={websocketState}
-              detail={`${performance?.local.wsReconnectCount ?? 0} server-side reconnects. Per-environment push gaps and recovery state are in the Environments section.`}
+              detail={t("slow.reconnectDetail", {
+                count: performance?.local.wsReconnectCount ?? 0,
+              })}
             />
             <EvidenceRow
-              label="Recent failure"
-              value={snapshot?.failures.latest[0]?.message ?? "No retained failures"}
+              label={t("slow.recentFailure")}
+              value={snapshot?.failures.latest[0]?.message ?? t("slow.noFailures")}
               detail={
                 snapshot?.failures.latest[0]
-                  ? `${snapshot.failures.latest[0].source} · ${relativeTimeLabel(snapshot.failures.latest[0].occurredAt, nowMs)}`
-                  : "No failure evidence is available for the current server process."
+                  ? `${snapshot.failures.latest[0].source} · ${relative(snapshot.failures.latest[0].occurredAt, nowMs)}`
+                  : t("slow.noFailureEvidence")
               }
             />
             <EvidenceRow
-              label="Trace persistence"
+              label={t("slow.tracePersistence")}
               value={
                 performance?.traceSink
-                  ? `${formatBytes(performance.traceSink.bufferedBytes)} buffered`
-                  : "Health unavailable"
+                  ? t("slow.buffered", { size: bytes(performance.traceSink.bufferedBytes) })
+                  : t("slow.healthUnavailable")
               }
               detail={
                 performance?.traceSink
-                  ? `${formatBytes(performance.traceSink.maxBufferedBytes)} cap; ${performance.traceSink.droppedRecords} dropped records; ${performance.traceSink.writeFailures} write failures; retry delay ${formatDuration(performance.traceSink.retryDelayMs)}.`
-                  : "This diagnostics service is not attached to the local trace-file sink."
+                  ? t("slow.traceSinkDetail", {
+                      cap: bytes(performance.traceSink.maxBufferedBytes),
+                      dropped: performance.traceSink.droppedRecords,
+                      failures: performance.traceSink.writeFailures,
+                      delay: duration(performance.traceSink.retryDelayMs),
+                    })
+                  : t("slow.noTraceSink")
               }
             />
           </SettingsSection>

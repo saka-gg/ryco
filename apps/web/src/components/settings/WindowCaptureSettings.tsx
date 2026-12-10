@@ -11,12 +11,14 @@ import {
   appSnapShortcutLabels,
 } from "@ryco/shared/appSnapShortcut";
 import { APP_DEFAULT_RESOLVED_KEYBINDINGS } from "@ryco/client-runtime/state/settings";
+import { settingsComputerUseMessages } from "@ryco/client-runtime/i18n/messages/settingsComputerUse";
 import { useEffect, useState } from "react";
 
 import { useAppKeybindingsState } from "~/appKeybindings";
 import { getCommandMeta } from "~/lib/keybindingCategories";
 import { preloadableLazy, useLazyComponentReady } from "~/lib/preloadableLazy";
 import { windowCaptureErrorMessage } from "~/windowCapture";
+import { type Translator, useTranslation } from "../../i18n";
 import { Button } from "../ui/button";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { SettingsSelect } from "./SettingsSelect";
@@ -40,6 +42,9 @@ export function preloadWindowCaptureSettings(): Promise<void> {
     ? LazyPermissionStatusBadge.preload()
     : Promise.resolve();
 }
+
+/** The app name macOS lists when the desktop app does not report its own. */
+const APP_NAME = "Ryco";
 
 type ShortcutMode = "off" | "both-option-keys" | "custom";
 
@@ -70,12 +75,13 @@ function ShortcutKeys({ shortcut }: { shortcut: DesktopAppSnapShortcut }) {
 function appBindingConflict(
   chord: DesktopAppSnapKeyChord,
   bindings: ResolvedKeybindingsConfig,
+  t: Translator<typeof settingsComputerUseMessages.source>,
 ): string | null {
   const command = appSnapShortcutAppConflict(chord, bindings);
   if (!command) return null;
   return command.startsWith("projectScript.")
-    ? "a project script"
-    : `“${getCommandMeta(command).title}”`;
+    ? t("capture.conflict.projectScript")
+    : t("capture.conflict.command", { title: getCommandMeta(command).title });
 }
 
 /** Records the next modifier + key chord; Escape or Tab cancels. */
@@ -84,6 +90,7 @@ function ShortcutRecorder(props: {
   onCancel: () => void;
 }) {
   const { onRecord, onCancel } = props;
+  const t = useTranslation(settingsComputerUseMessages);
   const [hint, setHint] = useState<string | null>(null);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -108,10 +115,10 @@ function ShortcutRecorder(props: {
         role="status"
         className="inline-flex h-6 items-center rounded-[min(var(--radius-md),0.4rem)] border border-primary/60 bg-primary/10 px-2 font-mono text-[11px] text-foreground"
       >
-        Press shortcut…
+        {t("capture.pressShortcut")}
       </span>
       <Button type="button" size="xs" variant="ghost" onClick={onCancel}>
-        Cancel
+        {t("capture.cancel")}
       </Button>
       {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
     </div>
@@ -124,6 +131,7 @@ function ShortcutRecorder(props: {
  * without the shortcut and asks for Screen Recording on first use.
  */
 export function WindowCaptureSettings({ scope }: { scope?: string }) {
+  const t = useTranslation(settingsComputerUseMessages);
   const api = window.desktopBridge?.windowCapture;
   const [state, setState] = useState<DesktopWindowCaptureState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -149,7 +157,7 @@ export function WindowCaptureSettings({ scope }: { scope?: string }) {
           if (live) setState(next);
         })
         .catch(() => {
-          if (live) setError("Could not check window capture.");
+          if (live) setError(t("capture.checkFailed"));
         });
     };
     refresh();
@@ -163,7 +171,7 @@ export function WindowCaptureSettings({ scope }: { scope?: string }) {
       unsubscribe();
       window.removeEventListener("focus", refresh);
     };
-  }, [api]);
+  }, [api, t]);
 
   if (!api || state?.supported === false) return null;
 
@@ -182,17 +190,17 @@ export function WindowCaptureSettings({ scope }: { scope?: string }) {
     run(async () => {
       const result = await api.setShortcut(shortcut);
       if (!result.availability.available) {
-        throw new Error(result.availability.reason ?? "This shortcut is not available.");
+        throw new Error(result.availability.reason ?? t("capture.unavailable"));
       }
       return result.state;
     });
 
   const mode = recording ? "custom" : shortcutMode(state?.shortcut);
-  const appName = state?.appDisplayName || "Ryco";
+  const appName = state?.appDisplayName || APP_NAME;
   const permissions = [
-    ["Screen Recording", state?.screenRecordingPermission] as const,
+    [t("capture.permission.screenRecording"), state?.screenRecordingPermission] as const,
     ...(state?.shortcut?.kind === "both-option-keys"
-      ? [["Input Monitoring", state.inputMonitoringPermission] as const]
+      ? [[t("capture.permission.inputMonitoring"), state.inputMonitoringPermission] as const]
       : []),
   ];
   // The desktop app arms the shortcut only once its grants are held; its
@@ -207,29 +215,25 @@ export function WindowCaptureSettings({ scope }: { scope?: string }) {
   const savedChord = state?.shortcut?.kind === "key-chord" ? state.shortcut : null;
   const savedConflict =
     savedChord && keybindings.hydrated
-      ? appBindingConflict(savedChord, keybindings.bindings)
+      ? appBindingConflict(savedChord, keybindings.bindings, t)
       : null;
   const conflictWarning =
     savedChord && savedConflict
-      ? `${appSnapKeyChordText(savedChord)} also runs ${savedConflict} in Ryco, ${
-          shortcutArmed
-            ? "and the capture shortcut takes it over"
-            : "which the capture shortcut would take over once it works"
-        }. Choose another shortcut.`
+      ? t(shortcutArmed ? "capture.conflict.armed" : "capture.conflict.pending", {
+          chord: appSnapKeyChordText(savedChord),
+          command: savedConflict,
+        })
       : null;
   const alerts = [message, conflictWarning].filter((line): line is string => line !== null);
-  const grantsHint =
-    waitingForGrants && !message
-      ? "The shortcut starts working once the permissions below are allowed."
-      : null;
+  const grantsHint = waitingForGrants && !message ? t("capture.grantsHint") : null;
 
   return (
-    <SettingsSection title="Window capture" owner="client">
+    <SettingsSection title={t("capture.title")} owner="client">
       <SettingsRow
-        title="Capture shortcut"
+        title={t("capture.shortcut")}
         owner="client"
         {...(scope ? { scope } : {})}
-        description="Press it in any app to attach the frontmost window to the chat you have open. The attachment menu can capture any window without it."
+        description={t("capture.shortcutDescription")}
         status={
           alerts.length > 0 || grantsHint ? (
             <>
@@ -246,7 +250,7 @@ export function WindowCaptureSettings({ scope }: { scope?: string }) {
         }
         control={
           <SettingsSelect<ShortcutMode>
-            ariaLabel="Capture shortcut"
+            ariaLabel={t("capture.shortcut")}
             width="md"
             value={state ? mode : null}
             disabled={!state || busy}
@@ -260,9 +264,9 @@ export function WindowCaptureSettings({ scope }: { scope?: string }) {
               void saveShortcut(next === "off" ? null : { kind: "both-option-keys" });
             }}
             options={[
-              { value: "off", label: "Off" },
-              { value: "both-option-keys", label: "Both ⌥ Option keys" },
-              { value: "custom", label: "Custom shortcut" },
+              { value: "off", label: t("capture.mode.off") },
+              { value: "both-option-keys", label: t("capture.mode.bothOptionKeys") },
+              { value: "custom", label: t("capture.mode.custom") },
             ]}
           />
         }
@@ -272,10 +276,13 @@ export function WindowCaptureSettings({ scope }: { scope?: string }) {
             onCancel={() => setRecording(false)}
             onRecord={(chord) => {
               setRecording(false);
-              const conflict = appBindingConflict(chord, appBindings);
+              const conflict = appBindingConflict(chord, appBindings, t);
               if (conflict) {
                 setError(
-                  `${appSnapKeyChordText(chord)} already runs ${conflict} in Ryco. Choose another shortcut.`,
+                  t("capture.conflict.recorded", {
+                    chord: appSnapKeyChordText(chord),
+                    command: conflict,
+                  }),
                 );
                 return;
               }
@@ -296,16 +303,16 @@ export function WindowCaptureSettings({ scope }: { scope?: string }) {
                   setRecording(true);
                 }}
               >
-                Change
+                {t("capture.change")}
               </Button>
             ) : null}
           </div>
         ) : null}
       </SettingsRow>
       <SettingsRow
-        title="Mac permissions"
+        title={t("capture.permissions.title")}
         owner="client"
-        description={`Screen Recording lets ${appName} capture windows. The Option-key shortcut also needs Input Monitoring. Nothing is asked until you set it up.`}
+        description={t("capture.permissions.description", { app: appName })}
         control={
           <Button
             type="button"
@@ -314,7 +321,7 @@ export function WindowCaptureSettings({ scope }: { scope?: string }) {
             disabled={busy || !state || state.missingPermissions.length === 0}
             onClick={() => void run(() => api.setup())}
           >
-            Set up
+            {t("capture.permissions.setUp")}
           </Button>
         }
       >

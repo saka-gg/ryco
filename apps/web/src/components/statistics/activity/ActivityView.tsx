@@ -1,3 +1,4 @@
+import { statisticsMessages } from "@ryco/client-runtime/i18n/messages/statistics";
 import type { StatisticsProjectRef, StatisticsSnapshot } from "@ryco/contracts";
 import { formatBytes } from "@ryco/shared/byteSize";
 import {
@@ -17,20 +18,13 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 
 import { requestSettingsReveal } from "~/components/settings/settingsSearchReveal";
-import { STATISTICS_OUTSIDE_SESSIONS_TITLE } from "~/components/settings/statisticsOutsideSessionsTitle";
+import { STATISTICS_OUTSIDE_SESSIONS_ID } from "~/components/settings/statisticsOutsideSessionsTitle";
 import { Button } from "~/components/ui/button";
 import { Badge } from "~/components/ui/badge";
 import { chartColor } from "~/components/ui/chart";
 import { getPrimaryKnownEnvironment, usePrimaryEnvironmentId } from "~/environments/primary";
-import {
-  formatCost,
-  formatDuration,
-  formatInteger,
-  formatModelLabel,
-  formatProviderLabel,
-  formatTimestamp,
-  formatTokens,
-} from "~/lib/statisticsFormat";
+import { useTranslation } from "~/i18n";
+import { formatModelLabel } from "~/lib/statisticsFormat";
 import { cn } from "~/lib/utils";
 import { useServerConfigSelector } from "~/rpc/serverState";
 import { useSettingsDialogStore } from "~/settingsDialogStore";
@@ -61,6 +55,7 @@ import {
 } from "../../settings/statistics/selectors";
 import { useStatistics } from "../../settings/statistics/useStatistics";
 import type { ActivityScope, StatisticsSearch } from "../statisticsSearch";
+import { type StatisticsPageFormat, useStatisticsPageFormat } from "../useStatisticsPageFormat";
 import { summarizeActivity } from "./activitySummary.logic";
 
 /** Ryco's usage (its threads and their subagents) and usage outside Ryco, in every chart of the split. */
@@ -75,6 +70,8 @@ export function ActivityView({
   readonly search: StatisticsSearch;
   readonly onSearchChange: (next: StatisticsSearch) => void;
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const scope = search.scope;
   const { snapshot, loading, error, refresh, refreshing } = useStatistics(scope);
   const machineScopeSupported = useServerConfigSelector(
@@ -130,11 +127,11 @@ export function ActivityView({
         {scopeControl}
         <StatePanel
           icon={TriangleAlertIcon}
-          title="Couldn’t load Ryco activity"
+          title={t("activity.loadFailed")}
           description={error}
           action={
             <Button size="sm" variant="outline" onClick={refresh}>
-              <RefreshCwIcon /> Try again
+              <RefreshCwIcon /> {t("common.tryAgain")}
             </Button>
           }
         />
@@ -144,8 +141,13 @@ export function ActivityView({
   if (!snapshot || !derived) return null;
 
   const { totals, days, projects } = derived;
-  const environmentLabel = getPrimaryKnownEnvironment()?.label ?? "Current environment";
-  const activitySummary = summarizeActivity(days, search.activityMetric);
+  const environmentLabel = getPrimaryKnownEnvironment()?.label ?? t("common.currentEnvironment");
+  const activitySummary = summarizeActivity(days, search.activityMetric, format);
+  const environment = (
+    <span key="environment" className="font-medium text-foreground">
+      {environmentLabel}
+    </span>
+  );
   // A node without the machine scope ignores the request and answers for Ryco's threads.
   const machineAnswered = scope === "machine" && snapshot.scope === "machine";
   const machine = machineAnswered ? snapshot.machine : undefined;
@@ -171,7 +173,7 @@ export function ActivityView({
         </div>
         <Button size="sm" variant="outline" onClick={refresh} disabled={refreshing}>
           <RefreshCwIcon className={refreshing ? "animate-spin" : undefined} />
-          {refreshing ? "Refreshing" : "Refresh"}
+          {refreshing ? t("common.refreshing") : t("common.refresh")}
         </Button>
       </div>
 
@@ -182,20 +184,13 @@ export function ActivityView({
 
       <p className="max-w-4xl text-sm leading-relaxed text-muted-foreground">
         {scope === "machine" ? (
-          <>
-            Activity includes work observed by Ryco on{" "}
-            <span className="font-medium text-foreground">{environmentLabel}</span>, and Claude Code
-            and Codex sessions run on this machine outside Ryco, read from their session files.
-            Those sessions add tokens and cost only. Ryco’s subagents are counted from the same
-            files, because Ryco’s own records only count the main session.
-          </>
+          t.rich("activity.intro.machine", { environment })
         ) : (
           <>
-            Activity includes work observed by Ryco on{" "}
-            <span className="font-medium text-foreground">{environmentLabel}</span>.{" "}
+            {t.rich("activity.intro.ryco", { environment })}{" "}
             {machineScopeSupported
-              ? "Choose This machine to also count Claude Code and Codex sessions run outside Ryco."
-              : "Usage from other CLI sessions appears in the Usage tab and is not assigned to projects."}
+              ? t("activity.intro.machineHint")
+              : t("activity.intro.otherSessionsHint")}
           </>
         )}
       </p>
@@ -203,45 +198,48 @@ export function ActivityView({
       {snapshot.dailyBuckets.length === 0 ? (
         <StatePanel
           icon={ActivityIcon}
-          title={scope === "machine" ? "No activity yet" : "No Ryco activity yet"}
+          title={scope === "machine" ? t("activity.empty.machine") : t("activity.empty.ryco")}
           description={
             scope === "machine"
-              ? "Ryco’s threads and this machine’s Claude Code and Codex sessions will appear here."
-              : "Project and agent activity will appear here after your first completed turns."
+              ? t("activity.empty.machineDescription")
+              : t("activity.empty.rycoDescription")
           }
         />
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
             <StatCard
-              label="Active time"
+              label={t("activity.card.activeTime")}
               icon={Clock3Icon}
-              value={formatDuration(totals.activeMs)}
-              sub={`${formatTokens(totals.totalTokens)} observed tokens`}
+              value={format.duration(totals.activeMs)}
+              sub={t("activity.card.activeTimeSub", { tokens: format.tokens(totals.totalTokens) })}
             />
             <StatCard
-              label="Turns"
+              label={t("activity.card.turns")}
               icon={ActivityIcon}
-              value={formatInteger(totals.turns)}
-              sub="Completed agent turns"
+              value={format.integer(totals.turns)}
+              sub={t("activity.card.turnsSub")}
             />
             <StatCard
-              label="Chats"
+              label={t("activity.card.chats")}
               icon={MessagesSquareIcon}
-              value={formatInteger(totals.threadsCreated)}
-              sub="Conversations started"
+              value={format.integer(totals.threadsCreated)}
+              sub={t("activity.card.chatsSub")}
             />
             <StatCard
-              label="Tool uses"
+              label={t("activity.card.toolUses")}
               icon={WrenchIcon}
-              value={formatInteger(totals.toolUses)}
-              sub="Observed invocations"
+              value={format.integer(totals.toolUses)}
+              sub={t("activity.card.toolUsesSub")}
             />
             <StatCard
-              label="Files changed"
+              label={t("activity.card.filesChanged")}
               icon={FileDiffIcon}
-              value={formatInteger(totals.filesChanged)}
-              sub={`+${formatInteger(totals.additions)} / −${formatInteger(totals.deletions)} lines`}
+              value={format.integer(totals.filesChanged)}
+              sub={t("activity.card.filesChangedSub", {
+                added: format.integer(totals.additions),
+                removed: format.integer(totals.deletions),
+              })}
             />
           </div>
 
@@ -254,62 +252,82 @@ export function ActivityView({
               showOrigins={machineAnswered}
               projects={snapshot.projects}
             />
-            {machine ? <MachineReadSummary machine={machine} /> : null}
+            {machine ? <MachineReadSummary machine={machine} format={format} /> : null}
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
             <Panel
-              title="Activity rhythm"
+              title={t("activity.rhythm")}
               icon={ActivityIcon}
               bodyClassName="p-5"
               action={<ActivityMetricControl search={search} onSearchChange={onSearchChange} />}
             >
               <ActivityHeatmap points={days} metric={search.activityMetric} />
               <div className="mt-5 grid grid-cols-3 gap-3 border-t border-border/60 pt-4">
-                <MiniMetric label="Active days" value={formatInteger(activitySummary.activeDays)} />
                 <MiniMetric
-                  label="Current streak"
-                  value={`${formatInteger(activitySummary.currentStreak)}d`}
+                  label={t("activity.activeDays")}
+                  value={format.integer(activitySummary.activeDays)}
                 />
-                <MiniMetric label="Busiest UTC day" value={activitySummary.busiestLabel} />
+                <MiniMetric
+                  label={t("activity.currentStreak")}
+                  value={t("activity.streakDays", {
+                    days: format.integer(activitySummary.currentStreak),
+                  })}
+                />
+                <MiniMetric label={t("activity.busiestDay")} value={activitySummary.busiestLabel} />
               </div>
             </Panel>
-            <Panel title="Projects" icon={ActivityIcon} bodyClassName="p-4">
+            <Panel title={t("activity.projects")} icon={ActivityIcon} bodyClassName="p-4">
               <ProjectBars data={projects} metric={search.activityMetric} />
             </Panel>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="Code changes" icon={FileDiffIcon} bodyClassName="p-4">
+            <Panel title={t("activity.codeChanges")} icon={FileDiffIcon} bodyClassName="p-4">
               <div className="mb-4 flex gap-6 text-sm">
-                <MiniMetric label="Files" value={formatInteger(totals.filesChanged)} />
                 <MiniMetric
-                  label="Added"
-                  value={`+${formatInteger(totals.additions)}`}
+                  label={t("activity.files")}
+                  value={format.integer(totals.filesChanged)}
+                />
+                <MiniMetric
+                  label={t("activity.added")}
+                  value={`+${format.integer(totals.additions)}`}
                   tone="positive"
                 />
                 <MiniMetric
-                  label="Removed"
-                  value={`−${formatInteger(totals.deletions)}`}
+                  label={t("activity.removed")}
+                  value={`−${format.integer(totals.deletions)}`}
                   tone="negative"
                 />
               </div>
               <CodeChangesChart data={days} />
             </Panel>
             <Panel
-              title="Source control · all time"
+              title={t("activity.sourceControl")}
               icon={GitPullRequestIcon}
               bodyClassName="overflow-hidden"
             >
               <div className="grid grid-cols-4 gap-3 border-b border-border/60 px-4 py-4">
-                <MiniMetric label="Active" value={formatInteger(snapshot.worktrees.active)} />
-                <MiniMetric label="Created" value={formatInteger(snapshot.worktrees.created)} />
-                <MiniMetric label="Archived" value={formatInteger(snapshot.worktrees.archived)} />
-                <MiniMetric label="Open PRs" value={formatInteger(snapshot.worktrees.openPrs)} />
+                <MiniMetric
+                  label={t("activity.worktrees.active")}
+                  value={format.integer(snapshot.worktrees.active)}
+                />
+                <MiniMetric
+                  label={t("activity.worktrees.created")}
+                  value={format.integer(snapshot.worktrees.created)}
+                />
+                <MiniMetric
+                  label={t("activity.worktrees.archived")}
+                  value={format.integer(snapshot.worktrees.archived)}
+                />
+                <MiniMetric
+                  label={t("activity.worktrees.openPrs")}
+                  value={format.integer(snapshot.worktrees.openPrs)}
+                />
               </div>
               {snapshot.recentPullRequests.length === 0 ? (
                 <div className="flex h-[260px] items-center justify-center px-6 text-center text-xs text-muted-foreground">
-                  No projected pull requests yet.
+                  {t("activity.noPullRequests")}
                 </div>
               ) : (
                 <div className="divide-y divide-border/60">
@@ -326,8 +344,11 @@ export function ActivityView({
                           {pullRequest.prTitle || pullRequest.worktreeTitle || pullRequest.branch}
                         </p>
                         <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                          {pullRequest.projectTitle} · #{pullRequest.prNumber} ·{" "}
-                          {formatTimestamp(pullRequest.updatedAt)}
+                          {t("activity.pullRequestMeta", {
+                            project: pullRequest.projectTitle,
+                            number: String(pullRequest.prNumber),
+                            time: format.timestamp(pullRequest.updatedAt),
+                          })}
                         </p>
                       </div>
                       <Badge
@@ -340,8 +361,12 @@ export function ActivityView({
                         }
                       >
                         {pullRequest.prIsDraft
-                          ? "Draft"
-                          : (pullRequest.prState ?? (pullRequest.active ? "Open" : "Archived"))}
+                          ? t("activity.pullRequestState.draft")
+                          : pullRequest.prState
+                            ? t(`activity.pullRequestState.${pullRequest.prState}`)
+                            : pullRequest.active
+                              ? t("activity.pullRequestState.active")
+                              : t("activity.pullRequestState.archived")}
                       </Badge>
                     </div>
                   ))}
@@ -362,6 +387,7 @@ function ActivityMetricControl({
   readonly search: StatisticsSearch;
   readonly onSearchChange: (next: StatisticsSearch) => void;
 }) {
+  const t = useTranslation(statisticsMessages);
   return (
     <div className="inline-flex rounded-md bg-muted p-0.5">
       {(["turns", "activeMs", "files"] as const).map((metric) => (
@@ -376,7 +402,7 @@ function ActivityMetricControl({
               : "text-muted-foreground",
           )}
         >
-          {metric === "activeMs" ? "Time" : metric === "files" ? "Files" : "Turns"}
+          {t(`activity.metric.${metric}`)}
         </button>
       ))}
     </div>
@@ -418,10 +444,11 @@ function ScopeControl({
   readonly scope: ActivityScope;
   readonly onChange: (next: ActivityScope) => void;
 }) {
+  const t = useTranslation(statisticsMessages);
   return (
     <div
       role="group"
-      aria-label="Sessions to count"
+      aria-label={t("activity.scope.label")}
       className="inline-flex items-center rounded-lg border bg-card p-0.5 not-dark:bg-clip-padding"
     >
       {(["ryco", "machine"] as const).map((value) => {
@@ -437,7 +464,7 @@ function ScopeControl({
               active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
             )}
           >
-            {value === "ryco" ? "Ryco" : "This machine"}
+            {t(`activity.scope.${value}`)}
           </button>
         );
       })}
@@ -455,11 +482,10 @@ function MachineScopeStatus({
   readonly machine: MachineUsage | undefined;
   readonly answered: boolean;
 }) {
+  const t = useTranslation(statisticsMessages);
   const environmentId = usePrimaryEnvironmentId();
   if (!answered) {
-    return (
-      <Notice tone="warning">Update Ryco on this node to include sessions outside Ryco.</Notice>
-    );
+    return <Notice tone="warning">{t("activity.machine.updateNode")}</Notice>;
   }
   switch (machine?.state) {
     case "reading":
@@ -474,22 +500,18 @@ function MachineScopeStatus({
               variant="outline"
               onClick={() => {
                 useSettingsDialogStore.getState().openSettings("usage", environmentId);
-                requestSettingsReveal(STATISTICS_OUTSIDE_SESSIONS_TITLE);
+                requestSettingsReveal(STATISTICS_OUTSIDE_SESSIONS_ID);
               }}
             >
-              Open settings
+              {t("activity.machine.openSettings")}
             </Button>
           }
         >
-          Counting sessions outside Ryco is turned off on this node.
+          {t("activity.machine.disabled")}
         </Notice>
       );
     case "failed":
-      return (
-        <Notice tone="warning">
-          Sessions outside Ryco couldn’t be read on this node. Ryco’s own activity is still shown.
-        </Notice>
-      );
+      return <Notice tone="warning">{t("activity.machine.failed")}</Notice>;
     default:
       return null;
   }
@@ -529,6 +551,8 @@ function Notice({
 
 /** A slim line while the node reads the session files; the earlier data stays on screen. */
 function MachineReadProgress({ progress }: { readonly progress: MachineUsage["progress"] }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const fraction =
     progress === undefined
       ? null
@@ -541,17 +565,21 @@ function MachineReadProgress({ progress }: { readonly progress: MachineUsage["pr
   return (
     <div className="space-y-2" aria-live="polite">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span>Reading Claude Code and Codex sessions on this machine…</span>
+        <span>{t("activity.machine.reading")}</span>
         {progress === undefined ? null : (
           <span className="tabular-nums">
-            {formatInteger(progress.readFileCount)} of {formatInteger(progress.fileCount)} files ·{" "}
-            {formatBytes(progress.readBytes)} of {formatBytes(progress.totalBytes)}
+            {t("activity.machine.readingProgress", {
+              read: format.integer(progress.readFileCount),
+              total: format.integer(progress.fileCount),
+              readBytes: formatBytes(progress.readBytes),
+              totalBytes: formatBytes(progress.totalBytes),
+            })}
           </span>
         )}
       </div>
       <div
         role="progressbar"
-        aria-label="Reading session files"
+        aria-label={t("activity.machine.readingLabel")}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent ?? undefined}
@@ -570,34 +598,37 @@ function MachineReadProgress({ progress }: { readonly progress: MachineUsage["pr
 }
 
 /** "Read N files (X GB) · at <time>", with the read's problems when there were any. */
-function MachineReadSummary({ machine }: { readonly machine: MachineUsage }) {
+function MachineReadSummary({
+  machine,
+  format,
+}: {
+  readonly machine: MachineUsage;
+  readonly format: StatisticsPageFormat;
+}) {
+  const t = useTranslation(statisticsMessages);
   if (machine.readAt === undefined) return null;
   const parts = [
-    `Read ${plural(machine.fileCount, "session file")} (${formatBytes(machine.totalBytes)})`,
-    `at ${formatTimestamp(machine.readAt)}`,
-    machine.malformedLineCount > 0 ? `${plural(machine.malformedLineCount, "line")} skipped` : null,
-    machine.failedFileCount > 0 ? `${plural(machine.failedFileCount, "file")} unreadable` : null,
+    t("activity.readSummary.read", {
+      count: machine.fileCount,
+      size: formatBytes(machine.totalBytes),
+      time: format.timestamp(machine.readAt),
+    }),
+    machine.malformedLineCount > 0
+      ? t("activity.readSummary.skippedLines", { count: machine.malformedLineCount })
+      : null,
+    machine.failedFileCount > 0
+      ? t("activity.readSummary.unreadableFiles", { count: machine.failedFileCount })
+      : null,
     machine.unreadableDirectoryCount > 0
-      ? `${plural(machine.unreadableDirectoryCount, "folder")} unreadable`
+      ? t("activity.readSummary.unreadableFolders", { count: machine.unreadableDirectoryCount })
       : null,
   ].filter((part) => part !== null);
   return <p className="px-1 text-[11px] text-muted-foreground">{parts.join(" · ")}</p>;
 }
 
-function plural(count: number, noun: string): string {
-  return `${formatInteger(count)} ${noun}${count === 1 ? "" : "s"}`;
-}
-
-/** A share of a whole, e.g. "42%", "<1%" for a sliver. */
-function formatShare(part: number, whole: number): string {
-  if (whole <= 0 || part <= 0) return "0%";
-  const share = (part / whole) * 100;
-  return share < 1 ? "<1%" : `${Math.round(share)}%`;
-}
-
 /** The node-priced cost, or "Unavailable" when nothing of it had a price. */
-function costLabel(usage: TokenCost): string {
-  return formatCost(usage.cost.priced ? usage.cost.usd : null);
+function costLabel(usage: TokenCost, format: StatisticsPageFormat): string {
+  return format.cost(usage.cost.priced ? usage.cost.usd : null);
 }
 
 function TokenCostPanel({
@@ -616,12 +647,14 @@ function TokenCostPanel({
   readonly showOrigins: boolean;
   readonly projects: readonly StatisticsProjectRef[];
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const { all } = split;
   const maxRowTokens = rows.reduce((max, row) => Math.max(max, row.totalTokens), 0);
   const hidden = rows.slice(BREAKDOWN_ROW_LIMIT);
   return (
     <Panel
-      title="Tokens and cost"
+      title={t("tokenCost.title")}
       icon={CircleDollarSignIcon}
       action={<DimensionToggle dimension={dimension} onChange={onDimensionChange} />}
       bodyClassName="grid overflow-hidden lg:grid-cols-[minmax(16rem,0.75fr)_minmax(0,1.5fr)]"
@@ -629,23 +662,23 @@ function TokenCostPanel({
       <div className="flex flex-col gap-5 border-b border-border/60 p-5 lg:border-r lg:border-b-0">
         <div>
           <p className="text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">
-            Estimated cost
+            {t("tokenCost.estimatedCost")}
           </p>
           <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
-            {costLabel(all)}
+            {costLabel(all, format)}
           </p>
           <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-            At published API rates. Subscriptions and provider billing may differ.
+            {t("tokenCost.note")}
           </p>
         </div>
         <div className="space-y-2 border-t border-border/60 pt-4 text-xs">
           <div className="flex items-center justify-between gap-4">
-            <span className="text-muted-foreground">Total tokens</span>
-            <span className="font-medium tabular-nums">{formatInteger(all.totalTokens)}</span>
+            <span className="text-muted-foreground">{t("tokenCost.totalTokens")}</span>
+            <span className="font-medium tabular-nums">{format.integer(all.totalTokens)}</span>
           </div>
           {all.cost.unpricedTokens > 0 ? (
             <p className="text-[11px] text-muted-foreground">
-              {formatTokens(all.cost.unpricedTokens)} tokens without a price
+              {t("tokenCost.unpriced", { tokens: format.tokens(all.cost.unpricedTokens) })}
             </p>
           ) : null}
         </div>
@@ -654,10 +687,10 @@ function TokenCostPanel({
       <div className="min-w-0">
         {rows.length === 0 ? (
           <div className="flex h-full min-h-40 items-center justify-center px-6 text-center text-xs text-muted-foreground">
-            No token usage in this range.
+            {t("tokenCost.empty")}
           </div>
         ) : (
-          <ul aria-label={`Tokens and cost by ${dimension}`} className="divide-y divide-border/60">
+          <ul aria-label={t(`tokenCost.by.${dimension}`)} className="divide-y divide-border/60">
             {rows.slice(0, BREAKDOWN_ROW_LIMIT).map((row) => (
               <TokenCostRowView
                 key={row.key}
@@ -671,8 +704,10 @@ function TokenCostPanel({
             ))}
             {hidden.length > 0 ? (
               <li className="px-4 py-2.5 text-[11px] text-muted-foreground sm:px-5">
-                {plural(hidden.length, `more ${dimension}`)} ·{" "}
-                {formatTokens(hidden.reduce((sum, row) => sum + row.totalTokens, 0))} tokens
+                {t(`tokenCost.more.${dimension}`, {
+                  count: hidden.length,
+                  tokens: format.tokens(hidden.reduce((sum, row) => sum + row.totalTokens, 0)),
+                })}
               </li>
             ) : null}
           </ul>
@@ -683,10 +718,12 @@ function TokenCostPanel({
 }
 
 function OriginSplit({ split }: { readonly split: TokenCostByOrigin }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const total = split.all.totalTokens;
   const origins = [
-    { key: "ryco", label: "Ryco", usage: split.ryco },
-    { key: "outside", label: "Outside Ryco", usage: split.outside },
+    { key: "ryco", label: t("tokenCost.origin.ryco"), usage: split.ryco },
+    { key: "outside", label: t("tokenCost.origin.outside"), usage: split.outside },
   ] as const;
   return (
     <div className="space-y-3 border-t border-border/60 pt-4">
@@ -707,7 +744,7 @@ function OriginSplit({ split }: { readonly split: TokenCostByOrigin }) {
             )
           : null}
       </div>
-      <ul aria-label="Tokens and cost by source" className="space-y-1.5 text-xs">
+      <ul aria-label={t("tokenCost.bySource")} className="space-y-1.5 text-xs">
         {origins.map((origin) => (
           <li key={origin.key} className="flex items-center justify-between gap-4">
             <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
@@ -720,11 +757,11 @@ function OriginSplit({ split }: { readonly split: TokenCostByOrigin }) {
             </span>
             <span className="inline-flex items-baseline gap-2 tabular-nums">
               <span className="text-muted-foreground">
-                {formatTokens(origin.usage.totalTokens)}
+                {format.tokens(origin.usage.totalTokens)}
               </span>
-              <span className="font-medium">{costLabel(origin.usage)}</span>
+              <span className="font-medium">{costLabel(origin.usage, format)}</span>
               <span className="w-9 text-right text-muted-foreground">
-                {formatShare(origin.usage.totalTokens, total)}
+                {format.share(origin.usage.totalTokens, total)}
               </span>
             </span>
           </li>
@@ -741,8 +778,13 @@ function DimensionToggle({
   readonly dimension: TokenCostDimension;
   readonly onChange: (next: TokenCostDimension) => void;
 }) {
+  const t = useTranslation(statisticsMessages);
   return (
-    <div role="group" aria-label="Break down by" className="inline-flex rounded-md bg-muted p-0.5">
+    <div
+      role="group"
+      aria-label={t("tokenCost.breakDownBy")}
+      className="inline-flex rounded-md bg-muted p-0.5"
+    >
       {(["provider", "model", "project"] as const).map((value) => (
         <button
           key={value}
@@ -756,7 +798,7 @@ function DimensionToggle({
               : "text-muted-foreground",
           )}
         >
-          {value}
+          {t(`tokenCost.dimension.${value}`)}
         </button>
       ))}
     </div>
@@ -789,6 +831,8 @@ function TokenCostRowView({
   readonly showOrigins: boolean;
   readonly projects: readonly StatisticsProjectRef[];
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const project =
     dimension === "project" && row.projectId !== undefined
       ? projectRef(row.projectId, projects)
@@ -798,14 +842,14 @@ function TokenCostRowView({
       ? project.title
       : dimension === "model" && row.model !== undefined
         ? formatModelLabel(row.model)
-        : formatProviderLabel(row.provider);
-  const share = `${formatShare(row.totalTokens, total)} of tokens`;
+        : format.provider(row.provider);
+  const share = format.share(row.totalTokens, total);
   const detail =
     dimension === "model"
-      ? formatProviderLabel(row.provider)
+      ? format.provider(row.provider)
       : project?.folder
-        ? `Folder outside Ryco projects · ${share}`
-        : share;
+        ? t("tokenCost.row.folderShare", { share })
+        : t("tokenCost.row.share", { share });
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-5 px-4 py-3 sm:px-5">
       <span className="block min-w-0">
@@ -826,16 +870,16 @@ function TokenCostRowView({
       </span>
       <span className="block text-right">
         <span className="block text-sm font-medium tabular-nums">
-          {formatTokens(row.totalTokens)}
+          {format.tokens(row.totalTokens)}
         </span>
-        <span className="block text-[11px] text-muted-foreground">tokens</span>
+        <span className="block text-[11px] text-muted-foreground">{t("tokenCost.row.tokens")}</span>
       </span>
       <span className="block w-24 text-right">
-        <span className="block text-sm font-medium tabular-nums">{costLabel(row)}</span>
+        <span className="block text-sm font-medium tabular-nums">{costLabel(row, format)}</span>
         <span className="block text-[11px] text-muted-foreground">
           {row.cost.unpricedTokens > 0
-            ? `${formatTokens(row.cost.unpricedTokens)} unpriced`
-            : "estimated"}
+            ? t("tokenCost.row.unpriced", { tokens: format.tokens(row.cost.unpricedTokens) })
+            : t("tokenCost.row.estimated")}
         </span>
       </span>
     </li>
@@ -852,11 +896,16 @@ function OriginMiniBar({
   readonly outsideTokens: number;
   readonly maxTokens: number;
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const width = (tokens: number) => `${maxTokens > 0 ? (tokens / maxTokens) * 100 : 0}%`;
   return (
     <span
       role="img"
-      aria-label={`Ryco ${formatTokens(rycoTokens)} tokens, outside Ryco ${formatTokens(outsideTokens)} tokens`}
+      aria-label={t("tokenCost.originBar", {
+        ryco: format.tokens(rycoTokens),
+        outside: format.tokens(outsideTokens),
+      })}
       className="mt-1.5 flex h-1.5 w-full max-w-48 gap-px overflow-hidden rounded-full bg-muted"
     >
       {rycoTokens > 0 ? (

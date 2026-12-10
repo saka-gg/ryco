@@ -1,3 +1,4 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import { ChevronRightIcon } from "lucide-react";
 import {
   useCallback,
@@ -9,6 +10,7 @@ import {
   type UIEvent,
 } from "react";
 
+import { useTranslation } from "~/i18n";
 import { cn } from "../../../lib/utils";
 import { usePullRequestsPage } from "../PullRequestsPageContext";
 import { readPullRequestScrollTop, usePullRequestReaderStore } from "../pullRequestsLayoutStore";
@@ -77,7 +79,8 @@ export function DisclosureChevron(props: {
  * Plain words, no chip, like "Outdated" on a thread.
  */
 export function RequiredTag() {
-  return <span className="shrink-0 text-[11px] text-muted-foreground">Required</span>;
+  const t = useTranslation(pullRequestsChangesMessages);
+  return <span className="shrink-0 text-[11px] text-muted-foreground">{t("checks.required")}</span>;
 }
 
 /**

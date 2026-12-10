@@ -1,4 +1,5 @@
 import type { ChangeRequestReviewThread, SourceControlLabel } from "@ryco/contracts";
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import {
   commitChecksOverall,
   sameRepositoryPullNumber,
@@ -34,6 +35,9 @@ import { CheckStateGlyph, CHECKS_OVERALL_LABEL, RelativeTime } from "../primitiv
 import { usePullRequestSelection, usePullRequestsPage } from "../PullRequestsPageContext";
 import { ThreadSlot } from "./TimelinePost";
 import { Actor, EventLine, IconNode, TimelineItem, type TimelineNodeTone } from "./TimelineRail";
+import { type Translator, useTranslation } from "~/i18n";
+
+type ReviewTranslator = Translator<typeof pullRequestsReviewMessages.source>;
 
 type EventsGroup = Extract<ChangeRequestTimelineGroup, { kind: "events" }>;
 type CommitsGroup = Extract<ChangeRequestTimelineGroup, { kind: "commits" }>;
@@ -50,24 +54,35 @@ function Ref(props: { readonly children: ReactNode }) {
   return <code className="font-mono text-[11px] text-foreground/80">{props.children}</code>;
 }
 
-function shortSha(oid: string | undefined): string {
-  return oid ? oid.slice(0, 7) : "unknown";
+function shortSha(oid: string | undefined, t: ReviewTranslator): string {
+  return oid ? oid.slice(0, 7) : t("commit.unknown");
 }
 
-/** "a", "a and b", "a, b and c". */
-function andList(parts: ReadonlyArray<ReactNode>): ReactNode {
+/** Parts joined by the language's separator, in order. */
+function joinParts(parts: ReadonlyArray<ReactNode>, separator: string): ReactNode {
   return parts.map((part, index) => (
     // oxlint-disable-next-line react/no-array-index-key -- a fixed, positional phrase
     <Fragment key={index}>
-      {index === 0 ? null : index === parts.length - 1 ? " and " : ", "}
+      {index === 0 ? null : separator}
       {part}
     </Fragment>
   ));
 }
 
+/** "a", "a and b", "a, b and c". */
+function andList(parts: ReadonlyArray<ReactNode>, t: ReviewTranslator): ReactNode {
+  const last = parts.at(-1);
+  if (parts.length < 2) return last ?? null;
+  return t.rich<ReactNode, "list.and">("list.and", {
+    items: <Fragment key="items">{joinParts(parts.slice(0, -1), t("list.separator"))}</Fragment>,
+    last: <Fragment key="last">{last}</Fragment>,
+  });
+}
+
 // ── Commit runs ──────────────────────────────────────────────────────
 
 function CommitRow(props: { readonly commit: ChangeRequestTimelineCommitItem }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { nav, model } = usePullRequestsPage();
   const { commit } = props;
   const overall = commitChecksOverall(commit.checkState);
@@ -87,7 +102,7 @@ function CommitRow(props: { readonly commit: ChangeRequestTimelineCommitItem }) 
         <button
           type="button"
           onClick={() => nav.scopeToCommit(commit.oid)}
-          title={`Show changes in ${commit.shortOid}`}
+          title={t("commit.showChanges", { sha: commit.shortOid })}
           className={cn(
             rowClass,
             "outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
@@ -104,6 +119,7 @@ function CommitRow(props: { readonly commit: ChangeRequestTimelineCommitItem }) 
 
 /** A lone commit inside its event line: sha, headline and checks; scopes Files to it. */
 function InlineCommit(props: { readonly commit: ChangeRequestTimelineCommitItem }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { nav, model } = usePullRequestsPage();
   const { commit } = props;
   const overall = commitChecksOverall(commit.checkState);
@@ -115,7 +131,7 @@ function InlineCommit(props: { readonly commit: ChangeRequestTimelineCommitItem 
         ? {
             type: "button" as const,
             onClick: () => nav.scopeToCommit(commit.oid),
-            title: `Show changes in ${commit.shortOid}`,
+            title: t("commit.showChanges", { sha: commit.shortOid }),
           }
         : {})}
       className="group/commit inline-flex min-w-0 items-center gap-1.5 self-center rounded-[4px] text-left outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
@@ -144,6 +160,7 @@ function InlineCommit(props: { readonly commit: ChangeRequestTimelineCommitItem 
 export const CommitRunEntry = memo(function CommitRunEntry(props: {
   readonly group: CommitsGroup;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { group } = props;
   const [open, setOpen] = useState(false);
   const regionId = useId();
@@ -155,10 +172,14 @@ export const CommitRunEntry = memo(function CommitRunEntry(props: {
       <TimelineItem size="event" node={<IconNode icon={GitCommitHorizontalIcon} />}>
         <EventLine time={time}>
           <span className="flex min-w-0 items-baseline gap-1">
-            <span className="shrink-0">
-              <Actor login={group.actor?.login} /> pushed
-            </span>
-            <InlineCommit commit={only} />
+            {t.rich<ReactNode, "commits.pushedOne">("commits.pushedOne", {
+              actor: (
+                <span key="actor" className="shrink-0">
+                  <Actor login={group.actor?.login} />
+                </span>
+              ),
+              commit: <InlineCommit key="commit" commit={only} />,
+            })}
           </span>
         </EventLine>
       </TimelineItem>
@@ -168,23 +189,29 @@ export const CommitRunEntry = memo(function CommitRunEntry(props: {
   return (
     <TimelineItem size="event" node={<IconNode icon={GitCommitHorizontalIcon} />}>
       <EventLine time={time}>
-        <Actor login={group.actor?.login} />{" "}
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={regionId}
-          onClick={() => setOpen((value) => !value)}
-          className="inline-flex items-center gap-0.5 rounded-[4px] outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          pushed <span className="tabular-nums">{group.commits.length}</span> commits
-          <ChevronRightIcon
-            aria-hidden
-            className={cn(
-              "size-3 transition-transform duration-(--app-motion-duration-chip) ease-(--app-motion-spring-snappy)",
-              open && "rotate-90",
-            )}
-          />
-        </button>
+        {t.rich<ReactNode, "commits.pushedMany">("commits.pushedMany", {
+          count: group.commits.length,
+          actor: <Actor key="actor" login={group.actor?.login} />,
+          toggle: (chunks) => (
+            <button
+              key="toggle"
+              type="button"
+              aria-expanded={open}
+              aria-controls={regionId}
+              onClick={() => setOpen((value) => !value)}
+              className="inline-flex items-center gap-0.5 rounded-[4px] tabular-nums outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {chunks}
+              <ChevronRightIcon
+                aria-hidden
+                className={cn(
+                  "size-3 transition-transform duration-(--app-motion-duration-chip) ease-(--app-motion-spring-snappy)",
+                  open && "rotate-90",
+                )}
+              />
+            </button>
+          ),
+        })}
       </EventLine>
       <div
         id={regionId}
@@ -224,47 +251,74 @@ function LabelName(props: { readonly label: SourceControlLabel }) {
 }
 
 function People(props: { readonly logins: ReadonlyArray<string>; readonly actor?: string }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   return andList(
     props.logins.map((login) =>
-      login === props.actor ? "themselves" : <Actor key={login} login={login} />,
+      login === props.actor ? t("minor.themselves") : <Actor key={login} login={login} />,
     ),
+    t,
   );
 }
 
-function summaryParts(summary: ChangeRequestTimelineEventSummary, actor: string | undefined) {
+function summaryParts(
+  summary: ChangeRequestTimelineEventSummary,
+  actor: string | undefined,
+  t: ReviewTranslator,
+) {
   const parts: ReactNode[] = [];
-  const labels = (list: ReadonlyArray<SourceControlLabel>) =>
-    andList(list.map((label) => <LabelName key={label.name} label={label} />));
-  if (summary.labelsAdded.length > 0) parts.push(<>added {labels(summary.labelsAdded)}</>);
-  if (summary.labelsRemoved.length > 0) parts.push(<>removed {labels(summary.labelsRemoved)}</>);
+  const labels = (list: ReadonlyArray<SourceControlLabel>) => (
+    <Fragment key="labels">
+      {andList(
+        list.map((label) => <LabelName key={label.name} label={label} />),
+        t,
+      )}
+    </Fragment>
+  );
+  const people = (logins: ReadonlyArray<string>, self?: string) => (
+    <People key="people" logins={logins} {...(self ? { actor: self } : {})} />
+  );
+  if (summary.labelsAdded.length > 0) {
+    parts.push(
+      t.rich<ReactNode, "minor.labelsAdded">("minor.labelsAdded", {
+        count: summary.labelsAdded.length,
+        labels: labels(summary.labelsAdded),
+      }),
+    );
+  }
+  if (summary.labelsRemoved.length > 0) {
+    parts.push(
+      t.rich<ReactNode, "minor.labelsRemoved">("minor.labelsRemoved", {
+        count: summary.labelsRemoved.length,
+        labels: labels(summary.labelsRemoved),
+      }),
+    );
+  }
   if (summary.assigned.length > 0) {
     parts.push(
-      <>
-        assigned <People logins={summary.assigned} {...(actor ? { actor } : {})} />
-      </>,
+      t.rich<ReactNode, "minor.assigned">("minor.assigned", {
+        people: people(summary.assigned, actor),
+      }),
     );
   }
   if (summary.unassigned.length > 0) {
     parts.push(
-      <>
-        unassigned <People logins={summary.unassigned} {...(actor ? { actor } : {})} />
-      </>,
+      t.rich<ReactNode, "minor.unassigned">("minor.unassigned", {
+        people: people(summary.unassigned, actor),
+      }),
     );
   }
   if (summary.reviewRequested.length > 0) {
     parts.push(
-      <>
-        requested review from{" "}
-        <People logins={summary.reviewRequested.map((entry) => entry.reviewer)} />
-      </>,
+      t.rich<ReactNode, "minor.reviewRequested">("minor.reviewRequested", {
+        people: people(summary.reviewRequested.map((entry) => entry.reviewer)),
+      }),
     );
   }
   if (summary.reviewRequestRemoved.length > 0) {
     parts.push(
-      <>
-        removed the review request for{" "}
-        <People logins={summary.reviewRequestRemoved.map((entry) => entry.reviewer)} />
-      </>,
+      t.rich<ReactNode, "minor.reviewRequestRemoved">("minor.reviewRequestRemoved", {
+        people: people(summary.reviewRequestRemoved.map((entry) => entry.reviewer)),
+      }),
     );
   }
   return parts;
@@ -280,19 +334,16 @@ function summaryIcon(summary: ChangeRequestTimelineEventSummary): LucideIcon {
 export const MinorEventsEntry = memo(function MinorEventsEntry(props: {
   readonly group: EventsGroup;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { group } = props;
-  const parts = summaryParts(group.summary, group.actor?.login);
+  const parts = summaryParts(group.summary, group.actor?.login, t);
   return (
     <TimelineItem size="event" node={<IconNode icon={summaryIcon(group.summary)} />}>
       <EventLine time={<RelativeTime value={group.lastAt} />}>
-        <Actor login={group.actor?.login} />{" "}
-        {parts.map((part, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- a fixed, positional phrase
-          <Fragment key={index}>
-            {index > 0 ? ", " : null}
-            {part}
-          </Fragment>
-        ))}
+        {t.rich<ReactNode, "minor.line">("minor.line", {
+          actor: <Actor key="actor" login={group.actor?.login} />,
+          changes: <Fragment key="changes">{joinParts(parts, t("list.separator"))}</Fragment>,
+        })}
       </EventLine>
     </TimelineItem>
   );
@@ -304,7 +355,9 @@ type OtherItem = Exclude<ChangeRequestTimelineOtherItem, { kind: "comment" }>;
 
 function CrossReference(props: {
   readonly item: Extract<OtherItem, { kind: "cross-referenced" }>;
+  readonly actor: ReactNode;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { nav } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const { source } = props.item;
@@ -317,111 +370,174 @@ function CrossReference(props: {
     event.preventDefault();
     nav.selectPullRequest(number, { push: true, via: "link" });
   };
+  const link = (
+    <a
+      key="link"
+      href={source.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={open}
+      className="rounded-[4px] text-foreground/85 outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:text-foreground hover:underline hover:decoration-border hover:underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="tabular-nums">#{source.number}</span> {source.title}
+      {number === null ? (
+        <ArrowUpRightIcon aria-hidden className="ml-0.5 inline size-3 align-[-1px]" />
+      ) : null}
+    </a>
+  );
   return (
     <>
-      mentioned this in{" "}
-      <a
-        href={source.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={open}
-        className="rounded-[4px] text-foreground/85 outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:text-foreground hover:underline hover:decoration-border hover:underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <span className="tabular-nums">#{source.number}</span> {source.title}
-        {number === null ? (
-          <ArrowUpRightIcon aria-hidden className="ml-0.5 inline size-3 align-[-1px]" />
-        ) : null}
-      </a>
-      {props.item.willCloseTarget ? " (closes this)" : null}
+      {t.rich<ReactNode, "event.crossReferenced" | "event.crossReferencedCloses">(
+        props.item.willCloseTarget ? "event.crossReferencedCloses" : "event.crossReferenced",
+        { actor: props.actor, link },
+      )}
     </>
   );
 }
 
-function describeEvent(item: OtherItem): {
+function describeEvent(
+  item: OtherItem,
+  actor: ReactNode,
+  t: ReviewTranslator,
+): {
   readonly icon: LucideIcon;
   readonly tone?: TimelineNodeTone;
   readonly text: ReactNode;
 } {
   switch (item.kind) {
     case "force-pushed":
-      return { icon: RefreshCwIcon, text: <ForcePushText item={item} /> };
+      return { icon: RefreshCwIcon, text: <ForcePushText item={item} actor={actor} /> };
     case "renamed":
       return {
         icon: PencilLineIcon,
-        text: (
-          <>
-            changed the title <del className="text-muted-foreground/70">{item.previousTitle}</del>{" "}
-            to <span className="text-foreground/85">{item.currentTitle}</span>
-          </>
-        ),
+        text: t.rich<ReactNode, "event.renamed">("event.renamed", {
+          actor,
+          previous: (
+            <del key="previous" className="text-muted-foreground/70">
+              {item.previousTitle}
+            </del>
+          ),
+          current: (
+            <span key="current" className="text-foreground/85">
+              {item.currentTitle}
+            </span>
+          ),
+        }),
       };
-    case "merged":
+    case "merged": {
+      const commit = item.commitOid ? <Sha key="commit">{shortSha(item.commitOid, t)}</Sha> : null;
+      const base = item.baseRefName ? <Ref key="base">{item.baseRefName}</Ref> : null;
       return {
         icon: GitMergeIcon,
         tone: "merged",
-        text: (
-          <>
-            merged {item.commitOid ? <Sha>{shortSha(item.commitOid)}</Sha> : "this"}
-            {item.baseRefName ? (
-              <>
-                {" "}
-                into <Ref>{item.baseRefName}</Ref>
-              </>
-            ) : null}
-          </>
-        ),
+        text:
+          commit && base
+            ? t.rich<ReactNode, "event.mergedCommitInto">("event.mergedCommitInto", {
+                actor,
+                commit,
+                base,
+              })
+            : commit
+              ? t.rich<ReactNode, "event.mergedCommit">("event.mergedCommit", { actor, commit })
+              : base
+                ? t.rich<ReactNode, "event.mergedInto">("event.mergedInto", { actor, base })
+                : t.rich<ReactNode, "event.merged">("event.merged", { actor }),
       };
+    }
     case "closed":
-      return { icon: GitPullRequestClosedIcon, tone: "danger", text: "closed this" };
+      return {
+        icon: GitPullRequestClosedIcon,
+        tone: "danger",
+        text: t.rich<ReactNode, "event.closed">("event.closed", { actor }),
+      };
     case "reopened":
-      return { icon: GitPullRequestIcon, tone: "open", text: "reopened this" };
+      return {
+        icon: GitPullRequestIcon,
+        tone: "open",
+        text: t.rich<ReactNode, "event.reopened">("event.reopened", { actor }),
+      };
     case "ready-for-review":
-      return { icon: EyeIcon, text: "marked this ready for review" };
+      return {
+        icon: EyeIcon,
+        text: t.rich<ReactNode, "event.readyForReview">("event.readyForReview", { actor }),
+      };
     case "converted-to-draft":
-      return { icon: GitPullRequestDraftIcon, text: "converted this to a draft" };
+      return {
+        icon: GitPullRequestDraftIcon,
+        text: t.rich<ReactNode, "event.convertedToDraft">("event.convertedToDraft", { actor }),
+      };
     case "head-ref-deleted":
-      return { icon: GitBranchIcon, text: "deleted the head branch" };
-    case "head-ref-restored":
-      return { icon: GitBranchIcon, text: "restored the head branch" };
-    case "base-ref-changed":
       return {
         icon: GitBranchIcon,
-        text: (
-          <>
-            changed the base
-            {item.previousRefName ? (
-              <>
-                {" "}
-                from <Ref>{item.previousRefName}</Ref>
-              </>
-            ) : null}
-            {item.currentRefName ? (
-              <>
-                {" "}
-                to <Ref>{item.currentRefName}</Ref>
-              </>
-            ) : null}
-          </>
-        ),
+        text: t.rich<ReactNode, "event.headRefDeleted">("event.headRefDeleted", { actor }),
       };
+    case "head-ref-restored":
+      return {
+        icon: GitBranchIcon,
+        text: t.rich<ReactNode, "event.headRefRestored">("event.headRefRestored", { actor }),
+      };
+    case "base-ref-changed": {
+      const previous = item.previousRefName ? (
+        <Ref key="previous">{item.previousRefName}</Ref>
+      ) : null;
+      const current = item.currentRefName ? <Ref key="current">{item.currentRefName}</Ref> : null;
+      return {
+        icon: GitBranchIcon,
+        text:
+          previous && current
+            ? t.rich<ReactNode, "event.baseChangedFromTo">("event.baseChangedFromTo", {
+                actor,
+                previous,
+                current,
+              })
+            : previous
+              ? t.rich<ReactNode, "event.baseChangedFrom">("event.baseChangedFrom", {
+                  actor,
+                  previous,
+                })
+              : current
+                ? t.rich<ReactNode, "event.baseChangedTo">("event.baseChangedTo", {
+                    actor,
+                    current,
+                  })
+                : t.rich<ReactNode, "event.baseChanged">("event.baseChanged", { actor }),
+      };
+    }
     case "cross-referenced":
-      return { icon: LinkIcon, text: <CrossReference item={item} /> };
+      return { icon: LinkIcon, text: <CrossReference item={item} actor={actor} /> };
     case "auto-merge-enabled":
       return {
         icon: ClockIcon,
-        text: `enabled auto-merge${item.mergeMethod ? ` (${item.mergeMethod})` : ""}`,
+        text: item.mergeMethod
+          ? t.rich<ReactNode, "event.autoMergeEnabledMethod">("event.autoMergeEnabledMethod", {
+              actor,
+              method: item.mergeMethod,
+            })
+          : t.rich<ReactNode, "event.autoMergeEnabled">("event.autoMergeEnabled", { actor }),
       };
     case "auto-merge-disabled":
-      return { icon: ClockIcon, text: "disabled auto-merge" };
+      return {
+        icon: ClockIcon,
+        text: t.rich<ReactNode, "event.autoMergeDisabled">("event.autoMergeDisabled", { actor }),
+      };
     case "review-dismissed":
       return {
         icon: CircleSlashIcon,
         text: (
           <>
-            dismissed {item.reviewAuthor ? <Actor login={item.reviewAuthor} /> : "a"}
-            {item.reviewAuthor ? "’s" : null} review
+            {item.reviewAuthor
+              ? t.rich<ReactNode, "event.reviewDismissed">("event.reviewDismissed", {
+                  actor,
+                  author: <Actor key="author" login={item.reviewAuthor} />,
+                })
+              : t.rich<ReactNode, "event.reviewDismissedAnonymous">(
+                  "event.reviewDismissedAnonymous",
+                  { actor },
+                )}
             {item.message ? (
-              <span className="text-muted-foreground/80">: {item.message}</span>
+              <span className="text-muted-foreground/80">
+                {t("event.dismissMessage", { message: item.message })}
+              </span>
             ) : null}
           </>
         ),
@@ -431,12 +547,20 @@ function describeEvent(item: OtherItem): {
 
 type ForcePushItem = Extract<OtherItem, { kind: "force-pushed" }>;
 
-function ForcePushText(props: { readonly item: ForcePushItem }) {
+function ForcePushText(props: { readonly item: ForcePushItem; readonly actor: ReactNode }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   return (
     <>
-      force-pushed <Sha>{shortSha(props.item.beforeOid)}</Sha>
-      <span className="text-muted-foreground/70"> → </span>
-      <Sha>{shortSha(props.item.afterOid)}</Sha>
+      {t.rich<ReactNode, "event.forcePushed">("event.forcePushed", {
+        actor: props.actor,
+        before: <Sha key="before">{shortSha(props.item.beforeOid, t)}</Sha>,
+        arrow: (chunks) => (
+          <span key="arrow" className="text-muted-foreground/70">
+            {chunks}
+          </span>
+        ),
+        after: <Sha key="after">{shortSha(props.item.afterOid, t)}</Sha>,
+      })}
     </>
   );
 }
@@ -448,7 +572,10 @@ export const ForcePushEntry = memo(function ForcePushEntry(props: {
   return (
     <TimelineItem size="event" node={<IconNode icon={RefreshCwIcon} />}>
       <EventLine time={<RelativeTime value={props.item.createdAt} />}>
-        <Actor login={props.item.actor?.login} /> <ForcePushText item={props.item} />
+        <ForcePushText
+          item={props.item}
+          actor={<Actor key="actor" login={props.item.actor?.login} />}
+        />
       </EventLine>
     </TimelineItem>
   );
@@ -456,24 +583,26 @@ export const ForcePushEntry = memo(function ForcePushEntry(props: {
 
 /** Any other event (lifecycle, rename, references) as one muted line. */
 export const EventEntry = memo(function EventEntry(props: { readonly item: OtherItem }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { item } = props;
-  const event = describeEvent(item);
+  const event = describeEvent(item, <Actor key="actor" login={item.actor?.login} />, t);
   return (
     <TimelineItem size="event" node={<IconNode icon={event.icon} tone={event.tone} />}>
-      <EventLine time={<RelativeTime value={item.createdAt} />}>
-        <Actor login={item.actor?.login} /> {event.text}
-      </EventLine>
+      <EventLine time={<RelativeTime value={item.createdAt} />}>{event.text}</EventLine>
     </TimelineItem>
   );
 });
 
 /** A thread whose review is not in the (truncated) timeline. */
 export function UnattachedThreadEntry(props: { readonly thread: ChangeRequestReviewThread }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const first = props.thread.comments[0];
   return (
     <TimelineItem size="post" node={<IconNode icon={MessageSquareIcon} />}>
       <EventLine time={first ? <RelativeTime value={first.createdAt} /> : null}>
-        <Actor login={first?.author.login} /> commented on a line
+        {t.rich<ReactNode, "event.commentedOnLine">("event.commentedOnLine", {
+          actor: <Actor key="actor" login={first?.author.login} />,
+        })}
       </EventLine>
       <div className="mt-1.5 max-w-[68ch]">
         <ThreadSlot thread={props.thread} />

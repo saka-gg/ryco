@@ -1,7 +1,11 @@
+import type { Translator } from "@ryco/client-runtime/i18n";
+import { settingsDataMessages } from "@ryco/client-runtime/i18n/messages/settingsData";
 import type { EnvironmentId } from "@ryco/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { useTheme } from "../../hooks/useTheme";
+import { useTranslation } from "../../i18n";
+import { type LocaleFormatters, useLocaleFormatters } from "../../i18n/formatters";
 import { getClientSettingsSnapshot } from "../../hooks/clientSettingsStore";
 import { persistClientSettingsUpdate } from "../../hooks/useSettings";
 import {
@@ -62,7 +66,6 @@ import {
   type SharedSettingsSnapshot,
 } from "./sharedSettings/sharedSettingsSource";
 import { errorMessage } from "~/lib/errorMessage";
-import { formatCount } from "@ryco/shared/String";
 
 function Choice(props: {
   readonly label: string;
@@ -92,33 +95,35 @@ function settingTitle(key: DeviceSettingsFileKey): string {
   return SHARED_SETTING_DISPLAY[key].title;
 }
 
-function titles(keys: ReadonlyArray<DeviceSettingsFileKey>): string {
-  return keys.map(settingTitle).join(", ");
+type DataTranslator = Translator<typeof settingsDataMessages.source>;
+
+function titles(formatters: LocaleFormatters, keys: ReadonlyArray<DeviceSettingsFileKey>): string {
+  return formatters.list(keys.map(settingTitle));
 }
 
 /** One change as its row reads values: "Writing style: Conventional -> Repository". */
-function changeLine({ key, from, to }: DeviceRestoreChange): string {
+function changeLine(t: DataTranslator, { key, from, to }: DeviceRestoreChange): string {
   const before = formatSharedSettingValue(key, from);
   const after = formatSharedSettingValue(key, to);
   return before === after
-    ? `${settingTitle(key)}: ${after} (edited)`
-    : `${settingTitle(key)}: ${before} -> ${after}`;
+    ? t("preview.edited", { setting: settingTitle(key), value: after })
+    : t("preview.change", { setting: settingTitle(key), from: before, to: after });
 }
 
-function waitNote(preview: DeviceRestorePreview): string | null {
+function waitNote(t: DataTranslator, preview: DeviceRestorePreview): string | null {
   if (preview.waits === null || preview.changes.length === 0) return null;
-  if (preview.catchesUp) return "takes it when it is back online";
-  return preview.waits === "offline"
-    ? "not changed: offline"
-    : "not changed: only an owner can change it";
+  if (preview.catchesUp) return t("preview.catchesUp");
+  return preview.waits === "offline" ? t("preview.offline") : t("preview.readOnly");
 }
 
 function DevicePreview({ preview }: { readonly preview: DeviceRestorePreview }) {
+  const t = useTranslation(settingsDataMessages);
+  const formatters = useLocaleFormatters();
   const notes = [
     preview.changes.length === 0
-      ? "nothing changes"
-      : formatCount(preview.changes.length, "change", "changes"),
-    waitNote(preview),
+      ? t("preview.nothing")
+      : t("preview.changes", { count: preview.changes.length }),
+    waitNote(t, preview),
   ].filter(Boolean);
   return (
     <li data-device-preview={preview.label} className="space-y-1">
@@ -127,46 +132,54 @@ function DevicePreview({ preview }: { readonly preview: DeviceRestorePreview }) 
         <span className="text-muted-foreground"> · {notes.join(" · ")}</span>
       </p>
       {preview.changes.length > 0 ? (
-        <ul aria-label={`Changes on ${preview.label}`} className="space-y-0.5 text-xs">
+        <ul
+          aria-label={t("preview.changesLabel", { device: preview.label })}
+          className="space-y-0.5 text-xs"
+        >
           {preview.changes.map((change) => (
-            <li key={change.key}>{changeLine(change)}</li>
+            <li key={change.key}>{changeLine(t, change)}</li>
           ))}
         </ul>
       ) : null}
       {preview.keepsOwn.length > 0 ? (
         <p className="text-xs text-muted-foreground">
-          Keeps its own value: {titles(preview.keepsOwn)}
+          {t("preview.keepsOwn", { settings: titles(formatters, preview.keepsOwn) })}
         </p>
       ) : null}
       {preview.becomesOwn.length > 0 ? (
         <p className="text-xs text-muted-foreground">
-          Becomes its own value here: {titles(preview.becomesOwn)}
+          {t("preview.becomesOwn", { settings: titles(formatters, preview.becomesOwn) })}
         </p>
       ) : null}
     </li>
   );
 }
 
-function outcomeLine(outcome: DeviceRestoreOutcome): string {
+function outcomeLine(t: DataTranslator, outcome: DeviceRestoreOutcome): string {
   const parts = [
-    outcome.applied.length > 0
-      ? `${formatCount(outcome.applied.length, "setting", "settings")} applied`
-      : null,
-    outcome.queued.length > 0 ? `${outcome.queued.length} queued until online` : null,
+    outcome.applied.length > 0 ? t("outcome.applied", { count: outcome.applied.length }) : null,
+    outcome.queued.length > 0 ? t("outcome.queued", { count: outcome.queued.length }) : null,
     ...(["offline", "read-only"] as const).map((reason) => {
       const count = outcome.notApplied.filter((entry) => entry.reason === reason).length;
       if (count === 0) return null;
-      return `${count} not applied (${reason === "offline" ? "offline" : "only an owner can change it"})`;
+      return reason === "offline"
+        ? t("outcome.notAppliedOffline", { count })
+        : t("outcome.notAppliedReadOnly", { count });
     }),
     outcome.kept.some((entry) => entry.reason === "override")
-      ? `${outcome.kept.filter((entry) => entry.reason === "override").length} kept its own value`
+      ? t("outcome.keptOwn", {
+          count: outcome.kept.filter((entry) => entry.reason === "override").length,
+        })
       : null,
-    outcome.kept.some((entry) => entry.reason === "unsupported")
-      ? "needs a Ryco update to share settings"
-      : null,
-    ...outcome.failed.map((entry) => `Couldn't apply ${settingTitle(entry.key)}: ${entry.detail}`),
+    outcome.kept.some((entry) => entry.reason === "unsupported") ? t("outcome.needsUpdate") : null,
+    ...outcome.failed.map((entry) =>
+      t("outcome.failed", { setting: settingTitle(entry.key), detail: entry.detail }),
+    ),
   ].filter(Boolean);
-  return `${outcome.label}: ${parts.length === 0 ? "nothing to change" : parts.join(" · ")}`;
+  return t("outcome.line", {
+    device: outcome.label,
+    notes: parts.length === 0 ? t("outcome.nothing") : parts.join(" · "),
+  });
 }
 
 /** Devices the snapshot knows that the source does not list (the settings target). */
@@ -190,6 +203,7 @@ export function SettingsFileRows({
   /** The device the settings show: a backup takes its value where the devices disagree. */
   readonly shownEnvironmentId?: EnvironmentId | null;
 } = {}) {
+  const t = useTranslation(settingsDataMessages);
   const { theme, setTheme, activeThemeId, setActiveTheme } = useTheme();
   const snapshot = useSharedSettingsSnapshot();
   // Apply reads the devices as they are once the app part is saved, not as they were rendered.
@@ -274,7 +288,7 @@ export function SettingsFileRows({
         );
         setPlan(next);
       })
-      .catch((cause: unknown) => setError(errorMessage(cause, "Could not read the file.")));
+      .catch((cause: unknown) => setError(errorMessage(cause, t("file.readFailed"))));
   };
 
   const deviceValues = plan?.deviceSettings?.values ?? null;
@@ -313,7 +327,11 @@ export function SettingsFileRows({
         });
         setAppRestored(true);
       } catch (cause) {
-        setError(`Nothing was restored: ${errorMessage(cause, "saving failed.")}`);
+        setError(
+          t("restore.nothingRestored", {
+            error: errorMessage(cause, t("restore.savingFailed")),
+          }),
+        );
         setApplying(false);
         return;
       }
@@ -331,11 +349,7 @@ export function SettingsFileRows({
       nextStamp: () => source.nextStamp(now.devices),
     });
     if (commands === null) {
-      setError(
-        appWork
-          ? "This app's settings were restored. Device settings can't be written yet: sign in first."
-          : "Device settings can't be written yet: sign in first.",
-      );
+      setError(appWork ? t("restore.appRestoredSignIn") : t("restore.signIn"));
       setApplying(false);
       return;
     }
@@ -345,7 +359,7 @@ export function SettingsFileRows({
       try {
         runs.push({ command, result: await source.run(command, extra) });
       } catch (cause) {
-        const detail = errorMessage(cause, "The write failed.");
+        const detail = errorMessage(cause, t("restore.writeFailed"));
         runs.push({
           command,
           result: {
@@ -369,17 +383,17 @@ export function SettingsFileRows({
   return (
     <>
       <SettingsRow
-        title="Back up settings"
-        description="Save this app's settings and the settings your devices share to one file."
+        title={t("file.backupTitle")}
+        description={t("file.backupDescription")}
         control={
           <Button size="sm" variant="outline" onClick={() => setBackupOpen(true)}>
-            Export
+            {t("file.export")}
           </Button>
         }
       />
       <SettingsRow
-        title="Restore settings"
-        description="Pick what to restore, and to which devices."
+        title={t("file.restoreTitle")}
+        description={t("file.restoreDescription")}
         status={
           error && !plan ? (
             <span role="alert" className="text-destructive">
@@ -390,14 +404,14 @@ export function SettingsFileRows({
         control={
           <>
             <Button size="sm" variant="outline" onClick={() => inputRef.current?.click()}>
-              Import…
+              {t("file.import")}
             </Button>
             <input
               ref={inputRef}
               type="file"
               accept=".json,application/json"
               className="hidden"
-              aria-label="Settings file to restore"
+              aria-label={t("file.inputLabel")}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";
@@ -411,21 +425,19 @@ export function SettingsFileRows({
       <Dialog open={backupOpen} onOpenChange={setBackupOpen}>
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>Back up settings</DialogTitle>
-            <DialogDescription>
-              The file never holds a device, an account, a connection or a credential.
-            </DialogDescription>
+            <DialogTitle>{t("file.backupTitle")}</DialogTitle>
+            <DialogDescription>{t("backupDialog.note")}</DialogDescription>
           </DialogHeader>
           <DialogPanel className="grid gap-3">
             <Choice
-              label="This app's settings"
-              description="Appearance, themes, chat, shortcuts and other preferences of this app."
+              label={t("backupDialog.app")}
+              description={t("backupDialog.appDescription")}
               checked={backupApp}
               onChange={setBackupApp}
             />
             <Choice
-              label="Shared device settings"
-              description="Worktree and Git defaults, retention, prices and the other settings devices share. Paths and providers stay out."
+              label={t("backupDialog.devices")}
+              description={t("backupDialog.devicesDescription")}
               checked={backupDevices && knownDevices.length > 0}
               disabled={knownDevices.length === 0}
               onChange={setBackupDevices}
@@ -433,13 +445,13 @@ export function SettingsFileRows({
           </DialogPanel>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setBackupOpen(false)}>
-              Cancel
+              {t("file.cancel")}
             </Button>
             <Button
               disabled={!backupApp && !(backupDevices && knownDevices.length > 0)}
               onClick={exportFile}
             >
-              Export
+              {t("file.export")}
             </Button>
           </DialogFooter>
         </DialogPopup>
@@ -448,41 +460,40 @@ export function SettingsFileRows({
       <Dialog open={plan !== null} onOpenChange={(open) => !open && closeRestore()}>
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>Restore settings</DialogTitle>
+            <DialogTitle>{t("file.restoreTitle")}</DialogTitle>
             <DialogDescription>
-              {outcomes !== null
-                ? "Restored. Here is how each device took it."
-                : "Nothing changes until you apply. Nodes, accounts and connections stay as they are."}
+              {outcomes !== null ? t("restore.done") : t("restore.intro")}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel className="grid gap-5">
             {outcomes !== null ? (
-              <ul aria-label="Device results" className="space-y-1 text-xs">
-                {outcomes.length === 0 ? <li>No device was changed.</li> : null}
+              <ul aria-label={t("restore.resultsLabel")} className="space-y-1 text-xs">
+                {outcomes.length === 0 ? <li>{t("restore.noDeviceChanged")}</li> : null}
                 {outcomes.map((outcome) => (
-                  <li key={outcome.environmentId}>{outcomeLine(outcome)}</li>
+                  <li key={outcome.environmentId}>{outcomeLine(t, outcome)}</li>
                 ))}
               </ul>
             ) : (
               <>
                 {plan?.hasAppSettings && appRestored ? (
-                  <p className="text-xs text-muted-foreground">This app's settings are restored.</p>
+                  <p className="text-xs text-muted-foreground">{t("restore.appRestored")}</p>
                 ) : null}
                 {plan?.hasAppSettings && !appRestored ? (
                   <section className="grid gap-2">
                     <Choice
-                      label="This app's settings"
-                      description="Restored all at once: if one can't be saved, none change."
+                      label={t("restore.app")}
+                      description={t("restore.appDescription")}
                       checked={restoreApp}
                       onChange={setRestoreApp}
                     />
                     {restoreApp ? (
                       plan.changes.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">
-                          They match yours; nothing would change.
-                        </p>
+                        <p className="text-xs text-muted-foreground">{t("restore.appUnchanged")}</p>
                       ) : (
-                        <ul aria-label="Changes" className="space-y-0.5 font-mono text-xs">
+                        <ul
+                          aria-label={t("restore.changesLabel")}
+                          className="space-y-0.5 font-mono text-xs"
+                        >
                           {plan.changes.map((change) => (
                             <li key={change}>{change}</li>
                           ))}
@@ -494,15 +505,15 @@ export function SettingsFileRows({
                 {plan?.deviceSettings ? (
                   <section className="grid gap-3">
                     <Choice
-                      label="Device settings"
-                      description="The settings your devices share."
+                      label={t("restore.devices")}
+                      description={t("restore.devicesDescription")}
                       checked={restoreDevices}
                       onChange={setRestoreDevices}
                     />
                     {restoreDevices ? (
                       <>
                         <RadioGroup
-                          aria-label="Restore to"
+                          aria-label={t("restore.targetLabel")}
                           value={targetsKind}
                           onValueChange={(value) =>
                             setTargetsKind(value === "chosen" ? "chosen" : "every")
@@ -512,25 +523,28 @@ export function SettingsFileRows({
                           <label className="flex cursor-pointer items-start gap-2.5 text-[13px] text-foreground">
                             <Radio value="every" className="mt-0.5" />
                             <span>
-                              Every device
+                              {t("restore.every")}
                               <span className="block text-xs text-muted-foreground">
-                                Shared on all of them. Offline devices take it when they are back.
+                                {t("restore.everyDescription")}
                               </span>
                             </span>
                           </label>
                           <label className="flex cursor-pointer items-start gap-2.5 text-[13px] text-foreground">
                             <Radio value="chosen" className="mt-0.5" />
                             <span>
-                              Only these devices
+                              {t("restore.chosen")}
                               <span className="block text-xs text-muted-foreground">
-                                As if you changed each one on its own: it keeps the value as its
-                                own. Only online devices you can change.
+                                {t("restore.chosenDescription")}
                               </span>
                             </span>
                           </label>
                         </RadioGroup>
                         {targetsKind === "chosen" ? (
-                          <div className="grid gap-2 ps-14" role="group" aria-label="Devices">
+                          <div
+                            className="grid gap-2 ps-14"
+                            role="group"
+                            aria-label={t("restore.devicesGroup")}
+                          >
                             {pickable.map((device) => (
                               <label
                                 key={device.environmentId}
@@ -555,7 +569,10 @@ export function SettingsFileRows({
                             ))}
                           </div>
                         ) : null}
-                        <ul aria-label="Device changes" className="grid gap-3 ps-7">
+                        <ul
+                          aria-label={t("restore.deviceChangesLabel")}
+                          className="grid gap-3 ps-7"
+                        >
                           {previews.map((preview) => (
                             <DevicePreview key={preview.environmentId} preview={preview} />
                           ))}
@@ -567,7 +584,7 @@ export function SettingsFileRows({
                 {plan &&
                 (plan.warnings.length > 0 || (plan.deviceSettings?.warnings.length ?? 0) > 0) ? (
                   <ul
-                    aria-label="Left as they are"
+                    aria-label={t("restore.warningsLabel")}
                     className="space-y-1 text-xs text-muted-foreground"
                   >
                     {[...plan.warnings, ...(plan.deviceSettings?.warnings ?? [])].map((warning) => (
@@ -585,17 +602,17 @@ export function SettingsFileRows({
           </DialogPanel>
           <DialogFooter>
             {outcomes !== null ? (
-              <Button onClick={closeRestore}>Done</Button>
+              <Button onClick={closeRestore}>{t("restore.doneButton")}</Button>
             ) : (
               <>
                 <Button variant="ghost" onClick={closeRestore}>
-                  Cancel
+                  {t("file.cancel")}
                 </Button>
                 <Button
                   disabled={applying || (!appWork && !deviceWork)}
                   onClick={() => void apply()}
                 >
-                  Apply
+                  {t("restore.apply")}
                 </Button>
               </>
             )}

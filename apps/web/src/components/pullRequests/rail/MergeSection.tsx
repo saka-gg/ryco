@@ -1,5 +1,8 @@
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
 import { preferredUpdateBranchMethod } from "@ryco/shared/changeRequestHostCapabilities";
 import type { RefObject } from "react";
+
+import { useTranslation } from "~/i18n";
 
 import { cn } from "../../../lib/utils";
 import { InboxMotionContext, useInboxListMotion } from "../../inboxSidebar/useInboxListMotion";
@@ -22,6 +25,7 @@ export function MergeSection(props: { readonly layout: "rail" | "band" }) {
   const selection = usePullRequestSelection();
   const model = useMergeModel();
   const commands = useMergeCommands(model);
+  const t = useTranslation(pullRequestsRailMessages);
   // One motion gate for the whole section: marks (verdict and lines) that
   // remount after the first paint pop, and reordered lines glide.
   const { listRef, gateRef } = useInboxListMotion({
@@ -40,7 +44,7 @@ export function MergeSection(props: { readonly layout: "rail" | "band" }) {
   if (props.layout === "band") {
     return (
       <InboxMotionContext.Provider value={gateRef}>
-        <section aria-label="Merge status" className="flex flex-col gap-2">
+        <section aria-label={t("merge.status")} className="flex flex-col gap-2">
           <div className="flex min-h-8 items-center gap-3">
             <VerdictLine verdict={model.verdict} className="min-w-0 flex-1" />
             <NextActionControl
@@ -59,7 +63,7 @@ export function MergeSection(props: { readonly layout: "rail" | "band" }) {
 
   return (
     <InboxMotionContext.Provider value={gateRef}>
-      <section aria-label="Merge status" className="flex flex-col">
+      <section aria-label={t("merge.status")} className="flex flex-col">
         <VerdictLine verdict={model.verdict} />
         {model.verdict.reason ? (
           <VerdictReason text={model.verdict.reason} className="mt-1" />
@@ -129,11 +133,12 @@ function StatusLines({
   readonly layout: "rail" | "band";
   readonly className?: string;
 }) {
+  const t = useTranslation(pullRequestsRailMessages);
   return (
     <div
       ref={listRef}
       role="list"
-      aria-label="Merge requirements"
+      aria-label={t("merge.requirements")}
       className={cn(
         "relative",
         layout === "rail" ? "flex flex-col" : "flex flex-wrap items-center gap-x-4 gap-y-1",

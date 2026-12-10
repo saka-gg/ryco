@@ -3,10 +3,74 @@
  * `LocaleMessages`, so a namespace or key German lacks fails typecheck.
  */
 import type { LocaleMessages } from "../namespaces.ts";
+import automations from "./automations.ts";
+import mobileMachine from "./mobileMachine.ts";
+import mobileSettings from "./mobileSettings.ts";
+import projectSettingsDialog from "./projectSettingsDialog.ts";
+import pullRequests from "./pullRequests.ts";
+import pullRequestsChanges from "./pullRequestsChanges.ts";
+import pullRequestsRail from "./pullRequestsRail.ts";
+import pullRequestsReview from "./pullRequestsReview.ts";
 import settings from "./settings.ts";
+import settingsAccount from "./settingsAccount.ts";
+import settingsAgentControl from "./settingsAgentControl.ts";
 import settingsAppearance from "./settingsAppearance.ts";
+import settingsChat from "./settingsChat.ts";
+import settingsComputerUse from "./settingsComputerUse.ts";
+import settingsData from "./settingsData.ts";
+import settingsDevices from "./settingsDevices.ts";
+import settingsDiagnostics from "./settingsDiagnostics.ts";
+import settingsInbox from "./settingsInbox.ts";
+import settingsKeyboard from "./settingsKeyboard.ts";
+import settingsNode from "./settingsNode.ts";
+import settingsNotifications from "./settingsNotifications.ts";
+import settingsPlugins from "./settingsPlugins.ts";
+import settingsProjects from "./settingsProjects.ts";
+import settingsProviders from "./settingsProviders.ts";
+import settingsSearch from "./settingsSearch.ts";
+import settingsSecurity from "./settingsSecurity.ts";
+import settingsSharing from "./settingsSharing.ts";
+import settingsSourceControl from "./settingsSourceControl.ts";
+import settingsUpdates from "./settingsUpdates.ts";
+import settingsUsage from "./settingsUsage.ts";
 import sidebar from "./sidebar.ts";
+import statistics from "./statistics.ts";
+import tasks from "./tasks.ts";
 
-const messages: LocaleMessages = { settings, settingsAppearance, sidebar };
+const messages: LocaleMessages = {
+  automations,
+  mobileMachine,
+  mobileSettings,
+  projectSettingsDialog,
+  pullRequests,
+  pullRequestsChanges,
+  pullRequestsRail,
+  pullRequestsReview,
+  settings,
+  settingsAccount,
+  settingsAgentControl,
+  settingsAppearance,
+  settingsChat,
+  settingsComputerUse,
+  settingsData,
+  settingsDevices,
+  settingsDiagnostics,
+  settingsInbox,
+  settingsKeyboard,
+  settingsNode,
+  settingsNotifications,
+  settingsPlugins,
+  settingsProjects,
+  settingsProviders,
+  settingsSearch,
+  settingsSecurity,
+  settingsSharing,
+  settingsSourceControl,
+  settingsUpdates,
+  settingsUsage,
+  sidebar,
+  statistics,
+  tasks,
+};
 
 export default messages;

@@ -1,3 +1,5 @@
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
+import { useTranslation } from "~/i18n";
 import type { ProjectId } from "@ryco/contracts";
 import { CalendarIcon, PlusIcon } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -23,6 +25,7 @@ export function TaskAddRow(props: {
   readonly now: number;
   readonly onAdd: TasksViewHandlers["onAdd"];
 }) {
+  const t = useTranslation(tasksMessages);
   const { projects, filterProjectId, now, onAdd } = props;
   const [value, setValue] = useState("");
   const [focused, setFocused] = useState(false);
@@ -46,8 +49,8 @@ export function TaskAddRow(props: {
       <input
         className="tsk-add-input min-w-0 flex-1 border-0 bg-transparent px-[2px] py-px text-[14px] text-foreground outline-none"
         value={value}
-        placeholder={focused ? "Add a task…   #project  due:fri" : "Add a task…"}
-        aria-label="Add a task"
+        placeholder={focused ? t("add.placeholderFocused") : t("add.placeholder")}
+        aria-label={t("add.label")}
         autoComplete="off"
         spellCheck={false}
         onFocus={() => setFocused(true)}

@@ -1,5 +1,7 @@
+import { settingsDiagnosticsMessages } from "@ryco/client-runtime/i18n/messages/settingsDiagnostics";
 import { useMemo, useState } from "react";
 
+import { useTranslation } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
@@ -69,12 +71,13 @@ export function RedactedEmail(props: {
   readonly email: string | null | undefined;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(settingsDiagnosticsMessages);
   return (
     <RedactedSensitiveText
       value={props.email}
-      ariaLabel="Toggle account email visibility"
-      revealTooltip="Click to reveal email"
-      hideTooltip="Click to hide email"
+      ariaLabel={t("email.toggle")}
+      revealTooltip={t("email.reveal")}
+      hideTooltip={t("email.hide")}
       // A long email wraps inside narrow containers instead of running past them.
       className={cn("wrap-anywhere", props.className)}
     />

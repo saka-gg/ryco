@@ -6,7 +6,11 @@ import {
 } from "@ryco/contracts/settings";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ScrollView } from "react-native";
+import type { Translator } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
+import { settingsInboxMessages } from "@ryco/client-runtime/i18n/messages/settingsInbox";
 
+import { useTranslation } from "../../i18n";
 import { updateEnvironmentServerSettings } from "../../connection/environmentApi";
 import { getCachedHubNodeRoster, subscribeCachedHubNodeRoster } from "../../hostedHub/nodeRoster";
 import { useMobileHostedConnectionsStore } from "../../hostedHub/state";
@@ -26,18 +30,19 @@ import { buildNodeSettingsTargets } from "./nodeSettingsTargets";
 import { mobileSettingsSharing } from "./sharing/mobileSettingsSharing";
 import { saveNodeSharedSetting, applySharedSettingToAllNodes } from "./sharing/sharedSettingEdits";
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "An unexpected error occurred.";
+type InboxTranslator = Translator<typeof settingsInboxMessages.source>;
+
+function errorMessage(error: unknown, t: InboxTranslator): string {
+  return error instanceof Error ? error.message : t("autoSettle.unexpectedError");
 }
 
-const AUTO_SETTLE_DETAIL =
-  "Uses the last message or turn. Running work, queued messages, pending input, open pull requests, and tasks kept active are protected.";
-
-function autoSettleLabel(value: SidebarAutoSettleAfterDays): string {
-  return value === null ? "Off" : `After ${value} ${value === 1 ? "day" : "days"}`;
+function autoSettleLabel(value: SidebarAutoSettleAfterDays, t: InboxTranslator): string {
+  return value === null ? t("autoSettle.off") : t("autoSettle.afterDays", { count: value });
 }
 
 export function SettingsInboxRouteScreen() {
+  const tInbox = useTranslation(settingsInboxMessages);
+  const t = useTranslation(mobileSettingsMessages);
   const { driver } = useConnectionRegistry();
   const [connections, setConnections] = useState(() => driver.supervisor.list());
   const configs = useEnvironmentServerConfigs();
@@ -122,7 +127,12 @@ export function SettingsInboxRouteScreen() {
         updatePreferences({ sidebarAutoSettleAfterDays }),
     })
       .catch((error: unknown) =>
-        setRuleStatus(`${editingRuleNode?.label ?? "Node"}: ${errorMessage(error)}`),
+        setRuleStatus(
+          t("inbox.machineError", {
+            machine: editingRuleNode?.label ?? t("inbox.machine"),
+            error: errorMessage(error, tInbox),
+          }),
+        ),
       )
       .finally(() => {
         if (writesNode) setRuleBusy(false);
@@ -139,13 +149,18 @@ export function SettingsInboxRouteScreen() {
       key: "threadAutoSettleAfterDays",
       value: ruleModel.value,
     })
-      .then(setRuleStatus, (error: unknown) => setRuleStatus(errorMessage(error)))
+      .then(setRuleStatus, (error: unknown) => setRuleStatus(errorMessage(error, tInbox)))
       .finally(() => setRuleBusy(false));
   };
 
-  const ruleNote = autoSettleRuleModelNote(ruleModel);
+  const ruleNote = autoSettleRuleModelNote(ruleModel, tInbox);
   const autoSettleDetail =
-    ruleNote === null ? AUTO_SETTLE_DETAIL : `${AUTO_SETTLE_DETAIL} ${ruleNote}`;
+    ruleNote === null
+      ? tInbox("autoSettle.description")
+      : tInbox("autoSettle.withNote", {
+          description: tInbox("autoSettle.description"),
+          note: ruleNote,
+        });
   const knownNodeCount = new Set<EnvironmentId>([...nodeLabels.keys(), ...configs.keys()]).size;
   const autoSettleOptionsDisabled =
     ruleBusy || (editingRuleNode !== null && !editingRuleNode.editable);
@@ -157,14 +172,18 @@ export function SettingsInboxRouteScreen() {
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 40 }}
     >
       {ruleModel.nodes.length > 1 ? (
-        <SettingsSection title="Auto-settle by node">
+        <SettingsSection title={t("inbox.byMachine")}>
           {ruleModel.nodes.map((node, index) => (
             <SettingsRow
               key={node.environmentId}
               first={index === 0}
               label={node.label}
-              detail={autoSettleLabel(node.value)}
-              value={node.environmentId === editingRuleNode?.environmentId ? "Editing" : undefined}
+              detail={autoSettleLabel(node.value, tInbox)}
+              value={
+                node.environmentId === editingRuleNode?.environmentId
+                  ? t("inbox.editing")
+                  : undefined
+              }
               onPress={() => {
                 setRuleStatus(null);
                 setRuleEnvironmentId(node.environmentId);
@@ -174,32 +193,29 @@ export function SettingsInboxRouteScreen() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection title="Auto-settle inactive tasks">
+      <SettingsSection title={tInbox("autoSettle.title")}>
         <SettingsRow
           first
-          label="Off"
+          label={tInbox("autoSettle.off")}
           detail={autoSettleDetail}
-          value={ruleModel.value === null ? "Selected" : undefined}
+          value={ruleModel.value === null ? t("row.selected") : undefined}
           disabled={autoSettleOptionsDisabled}
           onPress={() => setAutoSettleRule(null)}
         />
         {SIDEBAR_AUTO_SETTLE_DAY_OPTIONS.map((days) => (
           <SettingsRow
             key={days}
-            label={autoSettleLabel(days)}
-            value={ruleModel.value === days ? "Selected" : undefined}
+            label={autoSettleLabel(days, tInbox)}
+            value={ruleModel.value === days ? t("row.selected") : undefined}
             disabled={autoSettleOptionsDisabled}
             onPress={() => setAutoSettleRule(days)}
           />
         ))}
         {knownNodeCount > 1 || ruleStatus !== null ? (
           <SettingsRow
-            label="Use on every node"
-            detail={
-              ruleStatus ??
-              "Shares the rule selected above with every node. Offline nodes take it when they reconnect."
-            }
-            value={ruleBusy ? "Applying…" : undefined}
+            label={t("inbox.applyAll")}
+            detail={ruleStatus ?? t("inbox.applyAllDetail")}
+            value={ruleBusy ? t("inbox.applying") : undefined}
             disabled={ruleBusy}
             onPress={applyRuleToAllNodes}
           />

@@ -1,6 +1,5 @@
-import { formatInteger, formatTokens, formatUsd, formatUsdAxisTick } from "~/lib/statisticsFormat";
-
 import { SeriesAreaChart, type AreaSeries } from "../charts";
+import { useStatisticsPageFormat } from "../useStatisticsPageFormat";
 
 export type UsageChartMetric = "cost" | "tokens";
 
@@ -18,6 +17,7 @@ export function UsageMetricChart({
   readonly label: string;
   readonly className: string;
 }) {
+  const format = useStatisticsPageFormat();
   return (
     <SeriesAreaChart
       className={className}
@@ -27,9 +27,9 @@ export function UsageMetricChart({
       yAxisWidth={44}
       dashedGrid
       formatYTick={(value, ticks) =>
-        metric === "cost" ? formatUsdAxisTick(value, ticks) : formatTokens(value)
+        metric === "cost" ? format.usdAxisTick(value, ticks) : format.tokens(value)
       }
-      formatValue={(value) => (metric === "cost" ? formatUsd(value) : formatInteger(value))}
+      formatValue={(value) => (metric === "cost" ? format.usd(value) : format.integer(value))}
     />
   );
 }

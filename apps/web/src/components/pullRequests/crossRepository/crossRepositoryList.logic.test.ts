@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import type {
   ChangeRequest,
   ChangeRequestInvolvement,
@@ -31,6 +33,7 @@ import {
   type CrossRepositoryEnvironment,
 } from "./crossRepositoryList.logic";
 
+const t = i18n.translator(i18n.getSnapshot(), pullRequestsMessages);
 const STUDIO = "env-studio" as EnvironmentId;
 const BUILD = "env-build" as EnvironmentId;
 
@@ -438,7 +441,7 @@ describe("deriveCrossRepositoryNotes", () => {
       ],
       hiddenCount: 3,
     });
-    expect(notes.map(describeCrossRepositoryNote)).toEqual([
+    expect(notes.map((note) => describeCrossRepositoryNote(note, t))).toEqual([
       "Couldn’t read acme/tools on Build box: glab is not installed.",
       "Laptop isn’t connected",
       "Open Mini to include its repositories",
@@ -462,7 +465,7 @@ describe("deriveCrossRepositoryNotes", () => {
       states: [state(null, new Error("Not signed in\nmore detail"))],
       hiddenCount: 0,
     });
-    expect(notes.map(describeCrossRepositoryNote)).toEqual([
+    expect(notes.map((note) => describeCrossRepositoryNote(note, t))).toEqual([
       "Couldn’t read pull requests: Not signed in",
     ]);
     expect(crossRepositoryNotesMissRepositories(notes)).toBe(true);
@@ -491,7 +494,7 @@ describe("deriveCrossRepositoryNotes", () => {
       ],
       hiddenCount: 0,
     });
-    expect(notes.map(describeCrossRepositoryNote)).toEqual([
+    expect(notes.map((note) => describeCrossRepositoryNote(note, t))).toEqual([
       "Couldn’t read github.com: None of its checkouts could be opened.",
       "Couldn’t read tools: Its checkout couldn’t be opened.",
     ]);
@@ -509,7 +512,7 @@ describe("deriveCrossRepositoryNotes", () => {
       states: [state(result([]))],
       hiddenCount: 0,
     });
-    expect(notes.map(describeCrossRepositoryNote)).toEqual([
+    expect(notes.map((note) => describeCrossRepositoryNote(note, t))).toEqual([
       "Still reading pull requests on Build box…",
     ]);
     expect(crossRepositoryNotesMissRepositories(notes)).toBe(true);
@@ -522,7 +525,7 @@ describe("deriveCrossRepositoryNotes", () => {
       states: [state({ ...result([]), truncated: true }), state(result([]))],
       hiddenCount: 2,
     });
-    expect(notes.map(describeCrossRepositoryNote)).toEqual([
+    expect(notes.map((note) => describeCrossRepositoryNote(note, t))).toEqual([
       "Some older pull requests on Studio were left out",
       "2 more in repositories not added to Ryco",
     ]);

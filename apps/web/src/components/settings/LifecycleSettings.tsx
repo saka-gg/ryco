@@ -1,8 +1,8 @@
 import type { LifecycleSuggestionPolicy } from "@ryco/contracts";
 
 import {
-  LIFECYCLE_SUGGESTION_COPY,
   formatSuggestionDays,
+  lifecycleSuggestionCopy,
   parseSuggestionDays,
   suggestionDayOptions,
   suggestionDaysValue,
@@ -11,6 +11,8 @@ import {
 import { SettingsSection } from "./settingsLayout";
 import { SettingsSelect } from "./SettingsSelect";
 import { SharedSettingRow, sharedControlLabel } from "./sharedSettings/SharedSettingRow";
+import { settingsProjectsMessages } from "@ryco/client-runtime/i18n/messages/settingsProjects";
+import { useTranslation } from "../../i18n";
 
 const FIELDS = ["archiveInactiveThreadsDays", "removeArchivedCheckoutsDays"] as const;
 
@@ -29,14 +31,11 @@ const SELECT_FIELD: Record<
  * archived or removed without a confirmed action.
  */
 export function LifecycleSuggestionSettings(props: { readonly disabled: boolean }) {
+  const t = useTranslation(settingsProjectsMessages);
   return (
-    <SettingsSection
-      title="Cleanup suggestions"
-      owner="node"
-      description="Suggestions appear on each project's page under Workspaces, where a project can also change these. They always need your approval: running work, background tasks, open terminals, pinned threads and unfinished goals are never suggested, and nothing is removed because a pull request merged."
-    >
+    <SettingsSection title={t("cleanup.title")} owner="node" description={t("cleanup.description")}>
       {FIELDS.map((field, index) => {
-        const copy = LIFECYCLE_SUGGESTION_COPY[field];
+        const copy = lifecycleSuggestionCopy(field, t);
         return (
           <SharedSettingRow
             key={field}
@@ -47,7 +46,7 @@ export function LifecycleSuggestionSettings(props: { readonly disabled: boolean 
             applyField={(current, edited) => ({ ...current, [field]: edited[field] })}
             // The first row is the setting's own ("Open" reveals it); the other names its field.
             {...(index === 0 ? {} : { field })}
-            formatValue={(policy) => formatSuggestionDays(policy[field])}
+            formatValue={(policy) => formatSuggestionDays(policy[field], t)}
             render={(control) => (
               <SettingsSelect
                 ariaLabel={sharedControlLabel(copy.ariaLabel, control)}
@@ -57,7 +56,7 @@ export function LifecycleSuggestionSettings(props: { readonly disabled: boolean 
                 onValueChange={(value) =>
                   control.onChange({ ...control.value, [field]: parseSuggestionDays(value) })
                 }
-                options={suggestionDayOptions(control.value[field])}
+                options={suggestionDayOptions(control.value[field], t)}
               />
             )}
           />

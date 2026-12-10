@@ -446,7 +446,6 @@ export function buildPullRequestChecksModel(input: {
 export interface ChecksSummarySegment {
   readonly key: "failing" | "action-required" | "passed" | "running" | "skipped" | "required";
   readonly count: number;
-  readonly label: string;
   readonly tone: "destructive" | "warning" | "muted";
 }
 
@@ -459,17 +458,16 @@ export function checksSummarySegments(counts: ChecksCounts): ReadonlyArray<Check
   const push = (
     key: ChecksSummarySegment["key"],
     count: number,
-    label: string,
     tone: ChecksSummarySegment["tone"],
   ) => {
-    if (count > 0) segments.push({ key, count, label, tone });
+    if (count > 0) segments.push({ key, count, tone });
   };
-  push("failing", counts.failing, "failing", "destructive");
-  push("action-required", counts.actionRequired, "awaiting action", "warning");
-  push("passed", counts.passed, "passed", "muted");
-  push("running", counts.running, "running", "muted");
-  push("skipped", counts.skipped, "skipped", "muted");
-  push("required", counts.required, "required", "muted");
+  push("failing", counts.failing, "destructive");
+  push("action-required", counts.actionRequired, "warning");
+  push("passed", counts.passed, "muted");
+  push("running", counts.running, "muted");
+  push("skipped", counts.skipped, "muted");
+  push("required", counts.required, "muted");
   return segments;
 }
 

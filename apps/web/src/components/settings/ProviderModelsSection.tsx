@@ -16,8 +16,10 @@ import {
   type ProviderInstanceId,
   type ServerProviderModel,
 } from "@ryco/contracts";
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import { resolveCustomModelSlug } from "@ryco/client-runtime/state/settings/providerInstanceSettings";
 
+import { useTranslation } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { sortModelsForProviderInstance } from "../../modelOrdering";
 import { Button } from "../ui/button";
@@ -100,6 +102,7 @@ export function ProviderModelsSection({
   onFavoriteModelsChange,
   onModelOrderChange,
 }: ProviderModelsSectionProps) {
+  const t = useTranslation(settingsProvidersMessages);
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -177,9 +180,9 @@ export function ProviderModelsSection({
 
   return (
     <div className="border-t border-border/60 px-4 py-3 sm:px-5">
-      <div className="text-xs font-medium text-foreground">Models</div>
+      <div className="text-xs font-medium text-foreground">{t("models.title")}</div>
       <div className="mt-1 text-xs text-muted-foreground">
-        {models.length} model{models.length === 1 ? "" : "s"} available.
+        {t("models.available", { count: models.length })}
       </div>
       <div ref={listRef} className="mt-2 max-h-40 overflow-y-auto pb-1">
         {orderedModels.map((model, index) => {
@@ -195,13 +198,13 @@ export function ProviderModelsSection({
             nextModel !== undefined && favoriteModelSet.has(nextModel.slug) === isFavorite;
           const descriptors = caps?.optionDescriptors ?? [];
           if (descriptors.some((descriptor) => descriptor.id === "fastMode")) {
-            capLabels.push("Fast mode");
+            capLabels.push(t("models.capability.fastMode"));
           }
           if (descriptors.some((descriptor) => descriptor.id === "ultrafastMode")) {
-            capLabels.push("Ultrafast");
+            capLabels.push(t("models.capability.ultrafast"));
           }
           if (descriptors.some((descriptor) => descriptor.id === "thinking")) {
-            capLabels.push("Thinking");
+            capLabels.push(t("models.capability.thinking"));
           }
           if (
             descriptors.some(
@@ -213,7 +216,7 @@ export function ProviderModelsSection({
                   descriptor.id === "variant"),
             )
           ) {
-            capLabels.push("Reasoning");
+            capLabels.push(t("models.capability.reasoning"));
           }
           const hasDetails = capLabels.length > 0 || model.name !== model.slug;
 
@@ -242,7 +245,7 @@ export function ProviderModelsSection({
                           size="icon-xs"
                           variant="ghost"
                           className="size-5 rounded-sm p-0 text-muted-foreground/60 hover:text-muted-foreground"
-                          aria-label={`Details for ${model.name}`}
+                          aria-label={t("models.detailsLabel", { model: model.name })}
                         />
                       }
                     >
@@ -265,10 +268,10 @@ export function ProviderModelsSection({
                   </Tooltip>
                 ) : null}
                 {isHidden ? (
-                  <span className="text-[10px] text-muted-foreground">hidden</span>
+                  <span className="text-[10px] text-muted-foreground">{t("models.hidden")}</span>
                 ) : null}
                 {model.isCustom ? (
-                  <span className="text-[10px] text-muted-foreground">custom</span>
+                  <span className="text-[10px] text-muted-foreground">{t("models.custom")}</span>
                 ) : null}
               </div>
               <div className="flex shrink-0 items-center gap-0.5">
@@ -283,16 +286,18 @@ export function ProviderModelsSection({
                           isFavorite && "text-warning hover:text-warning/80",
                         )}
                         onClick={() => handleToggleFavorite(model.slug)}
-                        aria-label={`${isFavorite ? "Remove" : "Add"} ${model.name} ${
-                          isFavorite ? "from" : "to"
-                        } favorites`}
+                        aria-label={
+                          isFavorite
+                            ? t("models.unfavoriteLabel", { model: model.name })
+                            : t("models.favoriteLabel", { model: model.name })
+                        }
                       />
                     }
                   >
                     <StarIcon className={cn("size-3", isFavorite && "fill-current")} />
                   </TooltipTrigger>
                   <TooltipPopup side="top">
-                    {isFavorite ? "Remove from favorites" : "Add to favorites"}
+                    {isFavorite ? t("models.unfavorite") : t("models.favorite")}
                   </TooltipPopup>
                 </Tooltip>
                 <Tooltip>
@@ -304,13 +309,13 @@ export function ProviderModelsSection({
                         className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground"
                         disabled={!canMoveUp}
                         onClick={() => handleMove(model.slug, -1)}
-                        aria-label={`Move ${model.name} up`}
+                        aria-label={t("models.moveUpLabel", { model: model.name })}
                       />
                     }
                   >
                     <ArrowUpIcon className="size-3" />
                   </TooltipTrigger>
-                  <TooltipPopup side="top">Move up</TooltipPopup>
+                  <TooltipPopup side="top">{t("models.moveUp")}</TooltipPopup>
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger
@@ -321,13 +326,13 @@ export function ProviderModelsSection({
                         className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground"
                         disabled={!canMoveDown}
                         onClick={() => handleMove(model.slug, 1)}
-                        aria-label={`Move ${model.name} down`}
+                        aria-label={t("models.moveDownLabel", { model: model.name })}
                       />
                     }
                   >
                     <ArrowDownIcon className="size-3" />
                   </TooltipTrigger>
-                  <TooltipPopup side="top">Move down</TooltipPopup>
+                  <TooltipPopup side="top">{t("models.moveDown")}</TooltipPopup>
                 </Tooltip>
                 {!model.isCustom ? (
                   <Tooltip>
@@ -338,7 +343,11 @@ export function ProviderModelsSection({
                           variant="ghost"
                           className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground"
                           onClick={() => handleToggleHidden(model.slug)}
-                          aria-label={`${isHidden ? "Show" : "Hide"} ${model.name}`}
+                          aria-label={
+                            isHidden
+                              ? t("models.showLabel", { model: model.name })
+                              : t("models.hideLabel", { model: model.name })
+                          }
                         />
                       }
                     >
@@ -349,7 +358,7 @@ export function ProviderModelsSection({
                       )}
                     </TooltipTrigger>
                     <TooltipPopup side="top">
-                      {isHidden ? "Show in picker" : "Hide from picker"}
+                      {isHidden ? t("models.show") : t("models.hide")}
                     </TooltipPopup>
                   </Tooltip>
                 ) : null}
@@ -361,14 +370,14 @@ export function ProviderModelsSection({
                           size="icon-xs"
                           variant="ghost"
                           className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground"
-                          aria-label={`Remove ${model.slug}`}
+                          aria-label={t("models.removeLabel", { model: model.slug })}
                           onClick={() => handleRemove(model.slug)}
                         />
                       }
                     >
                       <XIcon className="size-3" />
                     </TooltipTrigger>
-                    <TooltipPopup side="top">Remove custom model</TooltipPopup>
+                    <TooltipPopup side="top">{t("models.remove")}</TooltipPopup>
                   </Tooltip>
                 ) : null}
               </div>
@@ -390,12 +399,13 @@ export function ProviderModelsSection({
             event.preventDefault();
             handleAdd();
           }}
+          // oxlint-disable-next-line ryco/no-untranslated-text -- a sample model slug, not prose
           placeholder={driverKind ? CUSTOM_MODEL_PLACEHOLDER_BY_KIND[driverKind] : "model-slug"}
           spellCheck={false}
         />
         <Button className="shrink-0" variant="outline" onClick={handleAdd}>
           <PlusIcon className="size-3.5" />
-          Add
+          {t("models.add")}
         </Button>
       </div>
 

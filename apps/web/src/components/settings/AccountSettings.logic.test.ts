@@ -7,6 +7,8 @@ import {
   type HostedAccountRefused,
   type HostedHubPasskey,
 } from "@ryco/client-runtime/authorization";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
 
 import {
   accountPosture,
@@ -32,6 +34,8 @@ import {
   STEP_UP_INFERRED_ATTEMPT_LIMIT,
   TOTP_CODE_MAX_LENGTH,
 } from "./AccountSettings.logic";
+
+const t = i18n.translator(i18n.getSnapshot(), settingsAccountMessages);
 
 function passkey(overrides: Partial<HostedHubPasskey> = {}): HostedHubPasskey {
   return {
@@ -201,6 +205,7 @@ describe("email code refusals", () => {
     expect(
       emailCodeRefusalMessage(
         refusal({ errorCode: "not_found", errorMessage: "That code expired. Send a new one." }),
+        t,
       ),
     ).toBe("That code expired. Send a new one.");
   });
@@ -209,9 +214,10 @@ describe("email code refusals", () => {
     expect(
       emailCodeRefusalMessage(
         refusal({ reason: "session-expired", errorMessage: "Your Hub session has expired." }),
+        t,
       ),
     ).toBe("Your session ended. Sign in again.");
-    expect(emailCodeRefusalMessage(refusal({ reason: "cancelled" }))).toBe(
+    expect(emailCodeRefusalMessage(refusal({ reason: "cancelled" }), t)).toBe(
       "The Hub could not complete that. Try again in a moment.",
     );
   });
@@ -221,6 +227,7 @@ describe("email code refusals", () => {
       expect(
         emailCodeRefusalMessage(
           refusal({ errorCode, errorMessage: "Hub is temporarily unavailable." }),
+          t,
         ),
       ).toBe("The Hub could not complete that. Try again in a moment.");
     }
@@ -237,15 +244,19 @@ describe("passkey presentation", () => {
   it("distinguishes unlabelled credentials by their public id", () => {
     const a = passkey({ id: "pkey_aaaaaaaaaaaaaaaaaaaaaa", label: null });
     const b = passkey({ id: "pkey_bbbbbbbbbbbbbbbbbbbbbb", label: "   " });
-    expect(passkeyDisplayLabel(a)).not.toBe(passkeyDisplayLabel(b));
-    expect(passkeyDisplayLabel(passkey({ label: " Work laptop " }))).toBe("Work laptop");
+    expect(passkeyDisplayLabel(a, t)).not.toBe(passkeyDisplayLabel(b, t));
+    expect(passkeyDisplayLabel(passkey({ label: " Work laptop " }), t)).toBe("Work laptop");
   });
 
   it("never renders an unreported backup state as 'not backed up'", () => {
-    expect(passkeyBackupSummary(passkey())).toBeNull();
-    expect(passkeyBackupSummary(passkey({ backupState: true }))).toMatch(/synced/i);
-    expect(passkeyBackupSummary(passkey({ backupEligible: true }))).toMatch(/not yet backed up/i);
-    expect(passkeyBackupSummary(passkey({ backupEligible: false }))).toMatch(/this device only/i);
+    expect(passkeyBackupSummary(passkey(), t)).toBeNull();
+    expect(passkeyBackupSummary(passkey({ backupState: true }), t)).toMatch(/synced/i);
+    expect(passkeyBackupSummary(passkey({ backupEligible: true }), t)).toMatch(
+      /not yet backed up/i,
+    );
+    expect(passkeyBackupSummary(passkey({ backupEligible: false }), t)).toMatch(
+      /this device only/i,
+    );
   });
 
   it("omits a blank label rather than sending one the Hub rejects", () => {
@@ -277,20 +288,20 @@ describe("TOTP code input", () => {
 
 describe("credential input validation", () => {
   it("owns the confirmation match and leaves strength to the Hub", () => {
-    expect(passwordIssue("", "")).toMatch(/enter a password/i);
-    expect(passwordIssue("correct horse", "")).toMatch(/re-enter/i);
-    expect(passwordIssue("correct horse", "correct horsf")).toMatch(/do not match/i);
-    expect(passwordIssue("a", "a")).toBeNull();
-    expect(passwordIssue("x".repeat(257), "x".repeat(257))).toMatch(/256/);
+    expect(passwordIssue("", "", t)).toMatch(/enter a password/i);
+    expect(passwordIssue("correct horse", "", t)).toMatch(/re-enter/i);
+    expect(passwordIssue("correct horse", "correct horsf", t)).toMatch(/do not match/i);
+    expect(passwordIssue("a", "a", t)).toBeNull();
+    expect(passwordIssue("x".repeat(257), "x".repeat(257), t)).toMatch(/256/);
   });
 
   it("checks email structurally without second-guessing deliverability", () => {
-    expect(emailIssue("")).toMatch(/enter an email/i);
-    expect(emailIssue("not-an-email")).toMatch(/valid email/i);
-    expect(emailIssue("ada@example.com")).toBeNull();
-    expect(emailIssue("  ada@example.com  ")).toBeNull();
-    expect(emailIssue("ada+tag@sub.example.co.uk")).toBeNull();
-    expect(emailIssue(`${"a".repeat(250)}@example.com`)).toMatch(/254/);
+    expect(emailIssue("", t)).toMatch(/enter an email/i);
+    expect(emailIssue("not-an-email", t)).toMatch(/valid email/i);
+    expect(emailIssue("ada@example.com", t)).toBeNull();
+    expect(emailIssue("  ada@example.com  ", t)).toBeNull();
+    expect(emailIssue("ada+tag@sub.example.co.uk", t)).toBeNull();
+    expect(emailIssue(`${"a".repeat(250)}@example.com`, t)).toMatch(/254/);
   });
 });
 
@@ -303,13 +314,13 @@ describe("recovery-code clipboard form", () => {
 
 describe("step-up prompt copy", () => {
   it("names the action being confirmed", () => {
-    expect(stepUpTitle("regenerate-recovery-codes")).toMatch(/recovery codes/i);
-    expect(stepUpTitle("set-password")).toMatch(/password/i);
+    expect(stepUpTitle("regenerate-recovery-codes", t)).toMatch(/recovery codes/i);
+    expect(stepUpTitle("set-password", t)).toMatch(/password/i);
   });
 
   it("does not claim to know whether the first code was wrong or missing", () => {
-    const first = stepUpDescription(0, false);
-    const retry = stepUpDescription(1, false);
+    const first = stepUpDescription(0, false, t);
+    const retry = stepUpDescription(1, false, t);
     expect(first).not.toBe(retry);
     expect(first).toMatch(/asked for a code/i);
     expect(retry).toMatch(/not accepted/i);
@@ -322,20 +333,20 @@ describe("step-up prompt copy", () => {
     // came from a role check, a disabled account, or a gateway. This is the one
     // assertion that pins the whole fix.
     for (const attempts of [0, 1, 5]) {
-      const copy = stepUpDescription(attempts, true);
+      const copy = stepUpDescription(attempts, true, t);
       expect(copy).not.toMatch(/not started with a passkey/i);
       expect(copy).not.toMatch(/this session was/i);
     }
   });
 
   it("distinguishes a refusal the Hub explained from one this client inferred", () => {
-    expect(stepUpDescription(0, true)).not.toBe(stepUpDescription(0, false));
-    expect(stepUpDescription(1, true)).not.toBe(stepUpDescription(1, false));
+    expect(stepUpDescription(0, true, t)).not.toBe(stepUpDescription(0, false, t));
+    expect(stepUpDescription(1, true, t)).not.toBe(stepUpDescription(1, false, t));
     // The inferred cells name the inference as an inference and still say what
     // to try, rather than going silent or repeating a claim they cannot back.
-    expect(stepUpDescription(0, true)).toMatch(/without saying why/i);
-    expect(stepUpDescription(1, true)).toMatch(/may not be about the code/i);
-    expect(stepUpDescription(1, true)).toMatch(/code showing now/i);
+    expect(stepUpDescription(0, true, t)).toMatch(/without saying why/i);
+    expect(stepUpDescription(1, true, t)).toMatch(/may not be about the code/i);
+    expect(stepUpDescription(1, true, t)).toMatch(/code showing now/i);
   });
 });
 
@@ -384,21 +395,21 @@ describe("account posture", () => {
     // Warning about a credential set the surface cannot see is worse than
     // silence: the user has no way to tell the warning from a real finding.
     for (const status of ["loading", "stale", "idle"]) {
-      expect(accountPosture([], status)).toBeNull();
-      expect(accountPosture([passkey()], status)).toBeNull();
+      expect(accountPosture([], status, t)).toBeNull();
+      expect(accountPosture([passkey()], status, t)).toBeNull();
     }
   });
 
   it("escalates only on the one input the client can actually read", () => {
-    expect(accountPosture([], "ready")?.variant).toBe("warning");
-    expect(accountPosture([passkey()], "ready")?.variant).toBe("info");
+    expect(accountPosture([], "ready", t)?.variant).toBe("warning");
+    expect(accountPosture([passkey()], "ready", t)?.variant).toBe("info");
     expect(
-      accountPosture([passkey({ id: "pkey_a" }), passkey({ id: "pkey_b" })], "ready"),
+      accountPosture([passkey({ id: "pkey_a" }), passkey({ id: "pkey_b" })], "ready", t),
     ).toBeNull();
   });
 
   it("treats revoked credentials as absent", () => {
-    expect(accountPosture([passkey({ revokedAt: 2 })], "ready")?.variant).toBe("warning");
+    expect(accountPosture([passkey({ revokedAt: 2 })], "ready", t)?.variant).toBe("warning");
   });
 
   it("has no positive state, because a green claim would need facts the client cannot see", () => {
@@ -406,7 +417,7 @@ describe("account posture", () => {
     // is on file are all unreadable. Silence is the only honest rendering of
     // "nothing is wrong that I can detect".
     const many = [0, 1, 2, 3, 4].map((index) => passkey({ id: `pkey_${String(index)}` }));
-    expect(accountPosture(many, "ready")).toBeNull();
+    expect(accountPosture(many, "ready", t)).toBeNull();
   });
 
   it("names no recovery path this Hub cannot deliver", () => {
@@ -417,7 +428,7 @@ describe("account posture", () => {
     // have a way back into the account, so it may not offer a path that
     // provably does not work.
     for (const passkeys of [[], [passkey()]]) {
-      const description = accountPosture(passkeys, "ready")?.description ?? "";
+      const description = accountPosture(passkeys, "ready", t)?.description ?? "";
       expect(description.toLowerCase(), "the posture alert offers an email path").not.toContain(
         "email",
       );
@@ -431,10 +442,10 @@ describe("account posture", () => {
     // Two buttons on one page with the same accessible name and the same
     // destination are an ambiguity for voice control and for anyone listing
     // the page's controls.
-    expect(accountPosture([], "ready")?.actionLabel).not.toBe("Add passkey");
-    expect(accountPosture([passkey()], "ready")?.actionLabel).not.toBe("Add passkey");
-    expect(accountPosture([], "ready")?.actionLabel).not.toBe(
-      accountPosture([passkey()], "ready")?.actionLabel,
+    expect(accountPosture([], "ready", t)?.actionLabel).not.toBe("Add passkey");
+    expect(accountPosture([passkey()], "ready", t)?.actionLabel).not.toBe("Add passkey");
+    expect(accountPosture([], "ready", t)?.actionLabel).not.toBe(
+      accountPosture([passkey()], "ready", t)?.actionLabel,
     );
   });
 });

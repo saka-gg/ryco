@@ -1,5 +1,8 @@
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
 import { UsersIcon } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
+
+import { useTranslation } from "~/i18n";
 
 import { cn } from "../../../lib/utils";
 import {
@@ -34,6 +37,7 @@ export interface PickerOption {
  * the whole session so rows do not jump while toggling.
  */
 export function PickerPopover(props: {
+  /** The trigger's accessible name ("Edit reviewers"). */
   readonly label: string;
   readonly placeholder: string;
   readonly selected: ReadonlyArray<string>;
@@ -46,6 +50,7 @@ export function PickerPopover(props: {
   readonly children: ReactNode;
   readonly triggerClassName?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsRailMessages);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<ReadonlyArray<string>>(props.selected);
   const [pinned, setPinned] = useState<ReadonlyArray<string>>(props.selected);
@@ -96,7 +101,7 @@ export function PickerPopover(props: {
     >
       <ComboboxTrigger
         ref={triggerRef}
-        aria-label={`Edit ${props.label.toLowerCase()}`}
+        aria-label={props.label}
         className={props.triggerClassName}
         render={<button type="button" />}
       >
@@ -115,9 +120,9 @@ export function PickerPopover(props: {
           />
         </div>
         {props.loading && props.options.length === 0 ? (
-          <ComboboxStatus>Loading…</ComboboxStatus>
+          <ComboboxStatus>{t("picker.loading")}</ComboboxStatus>
         ) : null}
-        <ComboboxEmpty>No matches.</ComboboxEmpty>
+        <ComboboxEmpty>{t("picker.noMatches")}</ComboboxEmpty>
         <ComboboxList className="max-h-64">
           {filtered.map((value, index) => {
             const option = byValue.get(value);

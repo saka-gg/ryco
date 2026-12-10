@@ -72,6 +72,10 @@ work is load-bearing.
 - Since 2026-08-16: Expo/React Native upgrades, deterministic-clock E2EE pairing tests, queued
   messages steering into active turns (`8244e7b92`), and the shared Agent Control queue state
   with proposal approval surfaces (`caf8af36c`, `022d2430c`).
+- The interface language ([docs/i18n.md](./i18n.md#mobile)): the shared catalogs and runtime,
+  with the device's languages from `expo-localization` and Settings → Appearance → Language as the
+  override. The Settings list, Appearance and Chats (auto-settle) pages are translated; the other
+  Settings pages and the rest of the app still show English.
 - iOS-first simulator/development-client workflows. Android code exists in several platform
   seams, but Android product QA is not complete.
 

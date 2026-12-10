@@ -6,9 +6,12 @@
  * device (listbox > group > option), so every option says where it runs.
  * The dialog owns the keys (↑ ↓ Home End, ↵), across groups.
  */
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { scheduleRowPresentation } from "@ryco/client-runtime/state/agentControl";
 import type { EnvironmentId } from "@ryco/contracts";
 import { Fragment, memo, useLayoutEffect, useRef } from "react";
+
+import { useTranslation } from "~/i18n";
 
 import { DeviceIcon } from "../../DeviceIcon";
 import { RelativeTime } from "./Ticking";
@@ -37,6 +40,7 @@ export function ScheduleList(props: {
   readonly takeSettle: () => boolean;
   readonly onSelect: (key: string) => void;
 }) {
+  const t = useTranslation(automationsMessages);
   const { takeSettle } = props;
   const listRef = useRef<HTMLDivElement | null>(null);
   const hasRows = props.sections.length > 0;
@@ -55,7 +59,7 @@ export function ScheduleList(props: {
       ref={listRef}
       className="ad-rows"
       role="listbox"
-      aria-label={`Schedules in ${props.projectName}`}
+      aria-label={t("list.label", { project: props.projectName })}
     >
       {props.sections.map((section) => {
         const rows = section.rows.map((item) => (

@@ -1,16 +1,17 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { SessionImportSource } from "@ryco/contracts";
+import { settingsDataMessages } from "@ryco/client-runtime/i18n/messages/settingsData";
 import {
   buildConversationImportView,
   createConversationImportController,
   SESSION_IMPORT_SOURCES,
-  sessionImportConversationCount,
   sessionImportStoreLabel,
   type SessionImportClient,
   type SessionImportContinuationProvider,
 } from "@ryco/client-runtime/state/sessionImport";
 import { SearchIcon } from "lucide-react";
 
+import { useTranslation } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -34,6 +35,7 @@ export function SessionImportPanel({
   providerOptions,
   client,
 }: SessionImportPanelProps) {
+  const t = useTranslation(settingsDataMessages);
   const [controller] = useState(createConversationImportController);
   useLayoutEffect(() => {
     controller.setInput({ allowed, projects, providerOptions, client });
@@ -43,14 +45,14 @@ export function SessionImportPanel({
   const view = buildConversationImportView(state, { allowed, projects, providerOptions });
   const { busy, activeStore, providers, provider: activeProvider, model: activeModel } = view;
   return (
-    <div aria-label="Import local conversations" role="group">
+    <div aria-label={t("import.groupLabel")} role="group">
       <SettingsRow
-        title="Source"
-        description="Which agent's history to read. Originals stay unchanged."
+        title={t("import.source")}
+        description={t("import.sourceDescription")}
         control={
           <>
             <SettingsSelect<SessionImportSource>
-              ariaLabel="Import source"
+              ariaLabel={t("import.sourceLabel")}
               width="sm"
               value={state.source}
               disabled={busy}
@@ -58,10 +60,10 @@ export function SessionImportPanel({
               options={SESSION_IMPORT_SOURCES}
             />
             <SettingsSelect
-              ariaLabel="Import source store"
+              ariaLabel={t("import.storeLabel")}
               value={activeStore?.key ?? ""}
               disabled={busy || !allowed}
-              placeholder="Choose a store"
+              placeholder={t("import.storePlaceholder")}
               onValueChange={controller.setStore}
               options={state.stores.map((store) => ({
                 value: store.key,
@@ -81,8 +83,8 @@ export function SessionImportPanel({
           }}
         >
           <Input
-            aria-label="Search local conversations"
-            placeholder={`Search ${nodeLabel} by title or project folder`}
+            aria-label={t("import.searchLabel")}
+            placeholder={t("import.searchPlaceholder", { device: nodeLabel })}
             value={state.search}
             maxLength={200}
             disabled={busy}
@@ -96,11 +98,11 @@ export function SessionImportPanel({
                 disabled={busy}
                 onCheckedChange={(checked) => controller.setIncludeArchived(checked === true)}
               />
-              Include archived
+              {t("import.includeArchived")}
             </label>
             <Button type="submit" size="sm" variant="outline" disabled={!view.canFind}>
               <SearchIcon />
-              Find conversations
+              {t("import.find")}
             </Button>
           </div>
         </form>
@@ -119,7 +121,7 @@ export function SessionImportPanel({
               <li key={item.key} className={cn("flex gap-3 py-3", SETTINGS_INSET_CLASS)}>
                 <Checkbox
                   className="mt-0.5"
-                  aria-label={`Select ${item.title}`}
+                  aria-label={t("import.selectLabel", { title: item.title })}
                   disabled={busy || !selectable}
                   checked={selected}
                   onCheckedChange={(checked) => controller.setSelected(item.key, checked === true)}
@@ -129,12 +131,13 @@ export function SessionImportPanel({
                     <span className="min-w-0 break-words">{item.title}</span>
                     {item.archived ? (
                       <Badge variant="outline" size="sm">
-                        Archived
+                        {t("import.archived")}
                       </Badge>
                     ) : null}
                   </p>
                   <p className="mt-0.5 break-all text-xs text-muted-foreground">
-                    {item.cwd || "Original folder unknown"} · {item.messageCount} messages
+                    {item.cwd || t("import.folderUnknown")} ·{" "}
+                    {t("import.messages", { count: item.messageCount })}
                   </p>
                   {status ? (
                     <p
@@ -159,17 +162,17 @@ export function SessionImportPanel({
                         disabled={busy || !allowed}
                         onClick={() => void controller.inspect(item.key)}
                       >
-                        Inspect existing copies
+                        {t("import.inspect")}
                       </Button>
                       {recovery ? (
                         <div
-                          aria-label={`Recovery for ${item.title}`}
+                          aria-label={t("import.recoveryLabel", { title: item.title })}
                           className="flex flex-col items-start gap-1.5 text-xs text-muted-foreground"
                         >
                           <p role="status">{recovery.notice}</p>
                           {recovery.candidates.map((copy) => (
                             <p key={copy.id} className="break-all font-mono text-[11px]">
-                              Copy {copy.id} · {copy.messageCount} messages
+                              {t("import.copy", { id: copy.id, count: copy.messageCount })}
                             </p>
                           ))}
                           <div className="flex flex-wrap gap-2">
@@ -180,7 +183,7 @@ export function SessionImportPanel({
                                 disabled={busy || !allowed}
                                 onClick={() => void controller.inspectNextPage(item.key)}
                               >
-                                Inspect next page
+                                {t("import.inspectNext")}
                               </Button>
                             ) : null}
                             {row.canAdopt ? (
@@ -189,7 +192,7 @@ export function SessionImportPanel({
                                 disabled={busy || !allowed}
                                 onClick={() => void controller.adopt(item.key)}
                               >
-                                Adopt proven copy
+                                {t("import.adopt")}
                               </Button>
                             ) : null}
                           </div>
@@ -209,43 +212,39 @@ export function SessionImportPanel({
                 disabled={busy || !allowed}
                 onClick={() => void controller.nextPage()}
               >
-                Search next page
+                {t("import.searchNext")}
               </Button>
             </div>
           ) : null}
         </SettingsBlock>
       ) : null}
       <SettingsRow
-        title="Add to project"
-        description="Imported threads join this project, including ones whose original folder moved."
-        status={
-          !projects.length
-            ? "Add a project folder in the sidebar, then return here to import."
-            : undefined
-        }
+        title={t("import.project")}
+        description={t("import.projectDescription")}
+        status={!projects.length ? t("import.noProjects") : undefined}
         control={
           <SettingsSelect
-            ariaLabel="Import target project"
+            ariaLabel={t("import.projectLabel")}
             value={view.projectId}
             disabled={busy}
-            placeholder="Choose a project"
+            placeholder={t("import.projectPlaceholder")}
             onValueChange={controller.setProject}
             options={projects.map((entry) => ({ value: entry.id, label: entry.name }))}
           />
         }
       />
       <SettingsRow
-        title="Continue with"
-        description="The agent and model that take over new turns in imported threads."
+        title={t("import.continue")}
+        description={t("import.continueDescription")}
         status={view.continuationStatus ?? undefined}
         control={
           <>
             <SettingsSelect
-              ariaLabel="Import provider instance"
+              ariaLabel={t("import.providerLabel")}
               width="sm"
               value={activeProvider?.instanceId ?? ""}
               disabled={busy || !providers.length}
-              placeholder="No provider"
+              placeholder={t("import.providerPlaceholder")}
               onValueChange={controller.setInstance}
               options={providers.map((entry) => ({
                 value: entry.instanceId,
@@ -253,10 +252,10 @@ export function SessionImportPanel({
               }))}
             />
             <SettingsSelect
-              ariaLabel="Continuation model"
+              ariaLabel={t("import.modelLabel")}
               value={activeModel?.slug ?? ""}
               disabled={busy || !activeModel}
-              placeholder="No model"
+              placeholder={t("import.modelPlaceholder")}
               onValueChange={controller.setModel}
               options={(activeProvider?.models ?? []).map((choice) => ({
                 value: choice.slug,
@@ -269,11 +268,11 @@ export function SessionImportPanel({
       <SettingsBlock className="flex items-center justify-end gap-3">
         {view.selectedCount > 0 ? (
           <span className="text-xs text-muted-foreground">
-            {sessionImportConversationCount(view.importableCount)} selected
+            {t("import.selected", { count: view.importableCount })}
           </span>
         ) : null}
         <Button size="sm" disabled={!view.canRun} onClick={() => void controller.run()}>
-          {busy ? "Working…" : "Import selected"}
+          {busy ? t("import.working") : t("import.run")}
         </Button>
       </SettingsBlock>
     </div>

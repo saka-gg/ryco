@@ -9,10 +9,12 @@ import {
 } from "@ryco/shared/thirdPartyLicenses";
 import { useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { EmptyState } from "../../components/EmptyState";
+import { useTranslation } from "../../i18n";
 import { openWebLink } from "../../lib/openWebLink";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { SettingsRow } from "./components/SettingsRow";
@@ -46,6 +48,7 @@ function LicenseRow(props: {
  * ships, searchable by name or license. The notices load on this screen's first render.
  */
 export function SettingsOpenSourceLicensesRouteScreen() {
+  const t = useTranslation(mobileSettingsMessages);
   const navigation = useNavigation();
   const [query, setQuery] = useState("");
   const placeholderColor = useThemeColor("--color-foreground-tertiary");
@@ -70,8 +73,8 @@ export function SettingsOpenSourceLicensesRouteScreen() {
       <View className="flex-1 justify-center bg-screen">
         <EmptyState
           variant="plain"
-          title="Licenses unavailable"
-          detail="This build does not include its open source license notices."
+          title={t("licenses.unavailable")}
+          detail={t("licenses.unavailableDetail")}
         />
       </View>
     );
@@ -84,9 +87,9 @@ export function SettingsOpenSourceLicensesRouteScreen() {
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder="Search by name or license"
+          placeholder={t("licenses.searchPlaceholder")}
           placeholderTextColor={placeholderColor as string}
-          accessibilityLabel="Search open source licenses"
+          accessibilityLabel={t("licenses.searchLabel")}
           autoCapitalize="none"
           autoCorrect={false}
           clearButtonMode="while-editing"
@@ -95,7 +98,7 @@ export function SettingsOpenSourceLicensesRouteScreen() {
         />
       </View>
       <Text className="px-2 font-sans text-xs leading-4 text-foreground-muted">
-        Ryco is built with these open source packages and libraries. Tap one for its license.
+        {t("licenses.intro")}
       </Text>
     </View>
   );
@@ -117,8 +120,8 @@ export function SettingsOpenSourceLicensesRouteScreen() {
           <View className="px-2 py-12">
             <EmptyState
               variant="plain"
-              title="Nothing matches"
-              detail="Search by package name or license, such as MIT."
+              title={t("licenses.noMatch")}
+              detail={t("licenses.noMatchDetail")}
             />
           </View>
         }
@@ -131,6 +134,7 @@ type LicenseNoticeProps = StaticScreenProps<{ readonly entryKey: string }>;
 
 /** One package's license: name, version, license and platforms, its source, then the notice. */
 export function SettingsOpenSourceLicenseRouteScreen({ route }: LicenseNoticeProps) {
+  const t = useTranslation(mobileSettingsMessages);
   const linkColor = useThemeColor("--color-accent");
   const manifest = loadMobileThirdPartyLicenses();
   const entry = manifest
@@ -142,8 +146,8 @@ export function SettingsOpenSourceLicenseRouteScreen({ route }: LicenseNoticePro
       <View className="flex-1 justify-center bg-screen">
         <EmptyState
           variant="plain"
-          title="License unavailable"
-          detail="This build does not include that license notice."
+          title={t("licenses.noticeUnavailable")}
+          detail={t("licenses.noticeUnavailableDetail")}
         />
       </View>
     );
@@ -169,11 +173,11 @@ export function SettingsOpenSourceLicenseRouteScreen({ route }: LicenseNoticePro
         {sourceUrl ? (
           <Pressable
             accessibilityRole="link"
-            accessibilityHint="Opens the project's website"
+            accessibilityHint={t("licenses.sourceHint")}
             onPress={() => openWebLink(sourceUrl)}
             className="min-h-11 flex-row items-center gap-1.5 self-start active:opacity-60"
           >
-            <Text className="font-ryco-medium text-[15px] text-accent">Project source</Text>
+            <Text className="font-ryco-medium text-[15px] text-accent">{t("licenses.source")}</Text>
             <SymbolView
               name="arrow.up.right"
               size={13}

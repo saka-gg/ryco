@@ -20,6 +20,8 @@ import {
   settingsSummaryHub,
   type SettingsListTarget,
 } from "./settingsListModel";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
+import { useTranslation } from "../../i18n";
 
 /**
  * The Settings tab, after t3code's phone Settings: who and what this phone is
@@ -27,23 +29,27 @@ import {
  * used ones last. Each page pushes above the tabs.
  */
 export function SettingsTabScreen() {
+  const t = useTranslation(mobileSettingsMessages);
   const navigation = useNavigation();
   const environments = useHomeEnvironments();
   // Follows the saved Hub profile: the tab stays mounted while Hub and account changes it.
   const cachedHub = useSyncExternalStore(subscribeMobileHubProfile, readCachedMobileHubProfile);
   const buildHubOrigin = useMemo(() => readMobileHostedConfig()?.hubOrigin ?? null, []);
   const hub = settingsSummaryHub(cachedHub, buildHubOrigin);
-  const summary = buildSettingsSummary({
-    hub,
-    machines: {
-      total: environments.length,
-      connected: environments.filter((environment) => environment.connectionState === "connected")
-        .length,
+  const summary = buildSettingsSummary(
+    {
+      hub,
+      machines: {
+        total: environments.length,
+        connected: environments.filter((environment) => environment.connectionState === "connected")
+          .length,
+      },
     },
-  });
+    t,
+  );
   const sections = useMemo(
-    () => buildSettingsSections({ version: Constants.expoConfig?.version ?? null }),
-    [],
+    () => buildSettingsSections({ version: Constants.expoConfig?.version ?? null }, t),
+    [t],
   );
   const { collapsed, onScroll } = useLargeTitleCollapse();
   useTabStackHeader({ title: collapsed ? MAIN_TABS.Settings.title : "" });
@@ -71,7 +77,7 @@ export function SettingsTabScreen() {
             settings, its access and security. */}
         <SettingsRow
           icon="desktopcomputer"
-          label="Machines"
+          label={t("list.machines")}
           value={summary.machinesValue}
           onPress={() => open("Connections")}
         />

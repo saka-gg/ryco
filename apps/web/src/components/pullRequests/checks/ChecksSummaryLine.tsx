@@ -1,6 +1,8 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import { RotateCwIcon } from "lucide-react";
 import { Fragment, memo } from "react";
 
+import { useTranslation } from "~/i18n";
 import { cn } from "../../../lib/utils";
 import { Button } from "../../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
@@ -27,6 +29,7 @@ export const ChecksSummaryLine = memo(function ChecksSummaryLine(props: {
   readonly rerunPending: boolean;
   readonly rerunJobCount: number;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const segments = checksSummarySegments(props.counts);
   return (
     <div className="flex min-h-12 items-center gap-3 pr-1 pl-1">
@@ -39,15 +42,19 @@ export const ChecksSummaryLine = memo(function ChecksSummaryLine(props: {
               </span>
             )}
             <span className={cn("whitespace-nowrap", TONE_CLASS[segment.tone])}>
-              <span
-                className={cn(
-                  "font-medium",
-                  segment.tone === "muted" ? "text-foreground" : undefined,
-                )}
-              >
-                <RollingCount value={segment.count} />
-              </span>{" "}
-              {segment.label}
+              {t.rich(`summary.${segment.key}`, {
+                num: (
+                  <span
+                    key="num"
+                    className={cn(
+                      "font-medium",
+                      segment.tone === "muted" ? "text-foreground" : undefined,
+                    )}
+                  >
+                    <RollingCount value={segment.count} />
+                  </span>
+                ),
+              })}
             </span>
           </Fragment>
         ))}
@@ -67,14 +74,12 @@ export const ChecksSummaryLine = memo(function ChecksSummaryLine(props: {
                   aria-hidden
                   className={cn("size-3", props.rerunPending && "inbox-glyph-spin")}
                 />
-                Re-run failed
+                {t("summary.rerunFailed")}
               </Button>
             }
           />
           <TooltipPopup side="bottom" sideOffset={4}>
-            {props.rerunJobCount === 1
-              ? "Re-run the failed job"
-              : `Re-run the ${props.rerunJobCount} failed jobs`}
+            {t("summary.rerunHint", { count: props.rerunJobCount })}
           </TooltipPopup>
         </Tooltip>
       ) : null}

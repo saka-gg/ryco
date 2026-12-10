@@ -18,7 +18,8 @@ export interface ChecksTabContextValue {
   readonly cwd: string | null;
   readonly pullRequestNumber: number;
   /** The host's name, for "Open on GitHub". */
-  readonly providerName: string;
+  /** The host's name, or null when unknown ("Open in the browser"). */
+  readonly providerName: string | null;
   /** Agent fixes only make sense on an open change request. */
   readonly actionable: boolean;
   /** Open, and the host re-runs workflows (`capabilities.rerunWorkflows`). */

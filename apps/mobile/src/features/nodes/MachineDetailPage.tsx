@@ -1,3 +1,4 @@
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import type { EnvironmentId } from "@ryco/contracts";
 import type { ReactNode } from "react";
 import { Pressable, Switch, View } from "react-native";
@@ -11,6 +12,7 @@ import Animated, {
 
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
+import { useTranslation } from "../../i18n";
 import { machineSettingsSummary } from "../settings/machine/machineSettingsModel";
 import { useMachineSettings } from "../settings/machine/useMachineSettings";
 import { deviceIconChoiceLabel, useDeviceIconEditable } from "./DeviceIconPicker";
@@ -77,7 +79,8 @@ export function MachineDetailPage(props: MachineDetailPageProps) {
   const icon = useDeviceIconEditable(props.environmentId, props.canEditIcon);
   const detail = machineDetail(facts, { iconEditable: icon.editable });
   const settings = useMachineSettings(props.environmentId);
-  const summary = machineSettingsSummary(settings.config);
+  const tMachine = useTranslation(mobileMachineMessages);
+  const summary = machineSettingsSummary(settings.config, tMachine);
   const settingsFooter = machineSettingsFooter(facts, settings.readOnlyReason);
 
   const titleShown = useSharedValue(0);

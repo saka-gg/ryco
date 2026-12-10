@@ -1,11 +1,13 @@
 import { MenuView, type MenuAction, type NativeActionEvent } from "@react-native-menu/menu";
 import type { StaticScreenProps } from "@react-navigation/native";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import type { EnvironmentId, McpServer } from "@ryco/contracts";
 import { useState, type ReactNode } from "react";
 import { Alert, Linking, RefreshControl, ScrollView, Switch, View } from "react-native";
 
 import { AppText as Text } from "../../../components/AppText";
 import { useEnvironmentApi } from "../../../connection/useEnvironmentApi";
+import { useTranslation } from "../../../i18n";
 import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
 import {
@@ -33,18 +35,22 @@ type Props = StaticScreenProps<{ readonly environmentId: string }>;
  * which agents have Ryco's Agent Control MCP server installed. Its owner changes them.
  */
 export function SettingsMachineAgentsRouteScreen(props: Props) {
+  const t = useTranslation(mobileMachineMessages);
   const environmentId = props.route.params.environmentId as EnvironmentId;
   const machine = useMachineSettings(environmentId);
   const connectedApi = useEnvironmentApi(environmentId);
   const { state, controller } = useMachineAgents(machine.connected ? connectedApi : undefined);
   const editable = machine.editable;
-  const mcp = buildMcpSectionView({ state: state.mcp, editable });
-  const plugins = buildPluginsSectionView({ state: state.plugins, editable });
-  const agentControl = buildAgentControlSectionView({
-    state: state.agentControl,
-    mcp: state.mcp,
-    editable,
-  });
+  const mcp = buildMcpSectionView({ state: state.mcp, editable }, t);
+  const plugins = buildPluginsSectionView({ state: state.plugins, editable }, t);
+  const agentControl = buildAgentControlSectionView(
+    {
+      state: state.agentControl,
+      mcp: state.mcp,
+      editable,
+    },
+    t,
+  );
   // Kept after closing so the sheet slides out with its content; `session` restarts its form.
   const [editor, setEditor] = useState<{
     readonly server: McpServer | null;
@@ -67,15 +73,17 @@ export function SettingsMachineAgentsRouteScreen(props: Props) {
     }
     if (actionId !== "remove") return;
     Alert.alert(
-      `Remove ${row.title}?`,
-      `It is removed from ${mcp.providerName}'s MCP configuration on ${machine.label}.`,
+      t("agents.mcp.removeTitle", { name: row.title }),
+      t("agents.mcp.removeMessage", { provider: mcp.providerName, machine: machine.label }),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("machine.cancel"), style: "cancel" },
         {
-          text: "Remove",
+          text: t("machine.remove"),
           style: "destructive",
           onPress: () => {
-            void controller.removeServer(row.server.name).then(alertFailure("Not removed"));
+            void controller
+              .removeServer(row.server.name)
+              .then(alertFailure(t("agents.failed.notRemoved")));
           },
         },
       ],
@@ -91,14 +99,18 @@ export function SettingsMachineAgentsRouteScreen(props: Props) {
     if (!target) return;
     const action = row.actions.find((candidate) => candidate.id === actionId);
     Alert.alert(
-      `${action ? action.title : "Install"}?`,
-      `${row.title} may run networked installation commands on ${machine.label}.`,
+      t("agents.plugins.confirmTitle", {
+        action: action ? action.title : t("agents.control.install"),
+      }),
+      t("agents.plugins.confirmMessage", { plugin: row.title, machine: machine.label }),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("machine.cancel"), style: "cancel" },
         {
-          text: "Install",
+          text: t("agents.control.install"),
           onPress: () => {
-            void controller.installPlugin(target).then(alertFailure("Not installed"));
+            void controller
+              .installPlugin(target)
+              .then(alertFailure(t("agents.failed.notInstalled")));
           },
         },
       ],
@@ -108,29 +120,31 @@ export function SettingsMachineAgentsRouteScreen(props: Props) {
   const onAgentControlAction = (row: AgentControlRowView, actionId: string) => {
     const installation = row.installation;
     if (actionId === "connect") {
-      void controller.connectAgentControl(row.workspaceId).then(alertFailure("Not installed"));
+      void controller
+        .connectAgentControl(row.workspaceId)
+        .then(alertFailure(t("agents.failed.notInstalled")));
       return;
     }
     if (!installation) return;
     if (actionId === "repair") {
       void controller
         .repairAgentControl(row.workspaceId, installation)
-        .then(alertFailure("Not repaired"));
+        .then(alertFailure(t("agents.failed.notRepaired")));
       return;
     }
     if (actionId !== "disconnect") return;
     Alert.alert(
-      `Remove Agent Control from ${row.title}?`,
-      "Its MCP entry and credential are removed. Ryco-started sessions are not affected.",
+      t("agents.control.removeTitle", { agent: row.title }),
+      t("agents.control.removeMessage"),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("machine.cancel"), style: "cancel" },
         {
-          text: "Remove",
+          text: t("machine.remove"),
           style: "destructive",
           onPress: () => {
             void controller
               .disconnectAgentControl(row.workspaceId, installation)
-              .then(alertFailure("Not removed"));
+              .then(alertFailure(t("agents.failed.notRemoved")));
           },
         },
       ],
@@ -151,14 +165,17 @@ export function SettingsMachineAgentsRouteScreen(props: Props) {
           </Text>
         ) : null}
 
-        <SettingsSection title="MCP servers" footer={joinLines([mcp.footer, mcp.unmanaged])}>
+        <SettingsSection
+          title={t("agents.mcp.title")}
+          footer={joinLines([mcp.footer, mcp.unmanaged])}
+        >
           {mcp.notice !== null ? (
             <SettingsRow first label={mcp.notice} />
           ) : (
             <>
               {mcp.picker ? (
                 <MenuView
-                  title="Agent"
+                  title={t("agents.agent")}
                   actions={mcp.picker.options.map((option): MenuAction => ({
                     id: option.id,
                     title: option.title,
@@ -171,7 +188,7 @@ export function SettingsMachineAgentsRouteScreen(props: Props) {
                     if (workspace) void controller.selectWorkspace(workspace.id);
                   }}
                 >
-                  <SettingsRow first label="Agent" value={mcp.picker.value} />
+                  <SettingsRow first label={t("agents.agent")} value={mcp.picker.value} />
                 </MenuView>
               ) : null}
               {mcp.warnings.map((warning, index) => (
@@ -188,7 +205,7 @@ export function SettingsMachineAgentsRouteScreen(props: Props) {
                   onToggle={(enabled) => {
                     void controller
                       .setServerEnabled(row.server.name, enabled)
-                      .then(alertFailure("Not changed"));
+                      .then(alertFailure(t("agents.failed.notChanged")));
                   }}
                 />
               ))}
@@ -196,16 +213,22 @@ export function SettingsMachineAgentsRouteScreen(props: Props) {
                 <SettingsRow first={!mcp.picker && mcp.warnings.length === 0} label={mcp.empty} />
               ) : null}
               {mcp.canAdd ? (
-                <SettingsRow icon="plus" label="Add server" onPress={() => openEditor(null)} />
+                <SettingsRow
+                  icon="plus"
+                  label={t("agents.mcp.add")}
+                  onPress={() => openEditor(null)}
+                />
               ) : null}
               {mcp.canReload ? (
                 <SettingsRow
                   icon="arrow.clockwise"
-                  label={state.mcp.reloading ? "Reloading…" : "Reload servers"}
-                  detail={`Restarts ${mcp.providerName}'s MCP servers.`}
+                  label={state.mcp.reloading ? t("agents.mcp.reloading") : t("agents.mcp.reload")}
+                  detail={t("agents.mcp.reloadDetail", { provider: mcp.providerName })}
                   disabled={state.mcp.reloading}
                   onPress={() => {
-                    void controller.reloadServers().then(alertFailure("Not reloaded"));
+                    void controller
+                      .reloadServers()
+                      .then(alertFailure(t("agents.failed.notReloaded")));
                   }}
                 />
               ) : null}
@@ -213,10 +236,7 @@ export function SettingsMachineAgentsRouteScreen(props: Props) {
           )}
         </SettingsSection>
 
-        <SettingsSection
-          title="Plugins"
-          footer="Opinionated helpers that trim what agents read or write. An install runs on the machine."
-        >
+        <SettingsSection title={t("agents.plugins.title")} footer={t("agents.plugins.footer")}>
           {plugins.notice !== null ? (
             <SettingsRow first label={plugins.notice} />
           ) : (
@@ -232,11 +252,8 @@ export function SettingsMachineAgentsRouteScreen(props: Props) {
         </SettingsSection>
 
         <SettingsSection
-          title="Agent Control"
-          footer={joinLines([
-            agentControl.automatic,
-            "Installing writes Ryco's Agent Control MCP server into the agent's own configuration, for sessions you start outside Ryco. Every task it asks for still needs your approval.",
-          ])}
+          title={t("agents.control.title")}
+          footer={joinLines([agentControl.automatic, t("agents.control.footer")])}
         >
           {agentControl.notice !== null ? (
             <Note first tone={agentControl.rows.length > 0 ? "warning" : "muted"}>
@@ -341,6 +358,7 @@ function McpServerRow(props: {
   readonly onAction: (actionId: string) => void;
   readonly onToggle: (enabled: boolean) => void;
 }) {
+  const t = useTranslation(mobileMachineMessages);
   const { row } = props;
   return (
     <RowFrame first={props.first}>
@@ -359,7 +377,7 @@ function McpServerRow(props: {
               <Text
                 className={`text-[13px] font-ryco-medium ${STATUS_TONE_CLASS[row.status.tone]}`}
               >
-                {row.busy ? "Saving…" : row.status.label}
+                {row.busy ? t("machine.saving") : row.status.label}
               </Text>
             </View>
             <Text
@@ -378,7 +396,7 @@ function McpServerRow(props: {
       </View>
       {row.toggle ? (
         <Switch
-          accessibilityLabel={`Enable ${row.title}`}
+          accessibilityLabel={t("agents.mcp.enable", { name: row.title })}
           value={row.toggle.value}
           disabled={row.toggle.disabled}
           onValueChange={props.onToggle}
@@ -425,6 +443,7 @@ function AgentControlRow(props: {
   readonly first: boolean;
   readonly onAction: (actionId: string) => void;
 }) {
+  const t = useTranslation(mobileMachineMessages);
   const { row } = props;
   return (
     <WithMenu title={row.title} actions={row.actions} disabled={row.busy} onAction={props.onAction}>
@@ -445,7 +464,7 @@ function AgentControlRow(props: {
           ))}
         </View>
         <Text className={`text-[15px] ${STATUS_TONE_CLASS[row.status.tone]}`}>
-          {row.busy ? "Working…" : row.status.label}
+          {row.busy ? t("agents.control.working") : row.status.label}
         </Text>
       </RowFrame>
     </WithMenu>

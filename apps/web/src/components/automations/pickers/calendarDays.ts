@@ -3,13 +3,34 @@
  * a day reads aloud. Pure local-time arithmetic on top of the shared schedule
  * module (no schedule math lives here).
  */
-import {
-  MONTH_NAMES_LONG,
-  WEEKDAY_NAMES_LONG,
-  WEEKDAY_NAMES_SHORT,
-  addDays,
-  daysInMonth,
-} from "@ryco/shared/automationSchedule";
+import { addDays, daysInMonth } from "@ryco/shared/automationSchedule";
+
+import type { LocaleFormatters } from "~/i18n/formatters";
+
+/**
+ * The tag dates follow: the system's while it speaks the interface's language, else the
+ * interface's (`formatLocaleOf` in client-runtime), so month and weekday names match the text.
+ */
+export function dateLocale(f: Pick<LocaleFormatters, "locale" | "regionalLocale">): string {
+  const language = (tag: string) => tag.split("-")[0]?.toLowerCase();
+  return language(f.regionalLocale) === language(f.locale) ? f.regionalLocale : f.locale;
+}
+
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** A cached `Intl.DateTimeFormat` for `locale`. */
+export function dateFormat(
+  locale: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let format = dateFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, options);
+    dateFormats.set(key, format);
+  }
+  return format;
+}
 
 /** Local midnight on the first of `ms`'s month. */
 export function monthStart(ms: number): number {
@@ -36,18 +57,23 @@ export function monthGridDays(viewMs: number): number[] {
 }
 
 /** "October 2026" */
-export function monthTitle(viewMs: number): string {
-  const d = new Date(viewMs);
-  return `${MONTH_NAMES_LONG[d.getMonth()] ?? ""} ${d.getFullYear()}`;
+export function monthTitle(viewMs: number, locale: string): string {
+  return dateFormat(locale, { month: "long", year: "numeric" }).format(viewMs);
 }
 
 /** Monday-first weekday columns: `{ short: "Mo", long: "Monday" }`. */
-export const WEEK_COLUMNS: ReadonlyArray<{ readonly short: string; readonly long: string }> = [
-  1, 2, 3, 4, 5, 6, 0,
-].map((day) => ({
-  short: (WEEKDAY_NAMES_SHORT[day] ?? "").slice(0, 2),
-  long: WEEKDAY_NAMES_LONG[day] ?? "",
-}));
+export function weekColumns(
+  locale: string,
+): ReadonlyArray<{ readonly short: string; readonly long: string }> {
+  // 5 January 2026 is a Monday.
+  return [5, 6, 7, 8, 9, 10, 11].map((date) => {
+    const day = new Date(2026, 0, date);
+    return {
+      short: dateFormat(locale, { weekday: "short" }).format(day).slice(0, 2),
+      long: dateFormat(locale, { weekday: "long" }).format(day),
+    };
+  });
+}
 
 /** "Thursday, October 8, 2026, today, unavailable, in the past" */
 export function dayAriaLabel(
@@ -56,16 +82,22 @@ export function dayAriaLabel(
     readonly today: boolean;
     readonly unavailable: "past" | "late" | null;
     readonly lateNote: string;
+    readonly locale: string;
   },
 ): string {
-  const d = new Date(dayMs);
   const why =
     options.unavailable === "late"
       ? `, unavailable, ${options.lateNote}`
       : options.unavailable === "past"
         ? ", unavailable, in the past"
         : "";
-  return `${WEEKDAY_NAMES_LONG[d.getDay()] ?? ""}, ${MONTH_NAMES_LONG[d.getMonth()] ?? ""} ${d.getDate()}, ${d.getFullYear()}${options.today ? ", today" : ""}${why}`;
+  const date = dateFormat(options.locale, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  }).format(dayMs);
+  return `${date}${options.today ? ", today" : ""}${why}`;
 }
 
 /** `dayMs`'s day of the month in `viewMs`'s month, clamped to that month's length. */

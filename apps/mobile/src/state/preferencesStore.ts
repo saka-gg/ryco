@@ -81,6 +81,11 @@ export interface Preferences {
   readonly readAloudVoice?: string;
   /** Read aloud passes over code blocks. Unset means on. */
   readonly readAloudSkipCode?: boolean;
+  /**
+   * The interface language: a locale code, or "system" (unset) to follow the device's
+   * languages (`src/i18n`, docs/i18n.md). An open string, so a newer build's code never fails.
+   */
+  readonly language?: string;
 }
 
 /** Longest stored voice identifier, as the web setting allows. */
@@ -114,6 +119,7 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     readAloudRate?: number;
     readAloudVoice?: string;
     readAloudSkipCode?: boolean;
+    language?: string;
   } = {};
 
   if (typeof parsed.liveActivitiesEnabled === "boolean") {
@@ -170,6 +176,9 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.streamHaptics === "boolean") {
     preferences.streamHaptics = parsed.streamHaptics;
+  }
+  if (typeof parsed.language === "string" && parsed.language.length > 0) {
+    preferences.language = parsed.language;
   }
   if (Array.isArray(parsed.mutedAlertKinds)) {
     const isKind = Schema.is(PushAlertKind);

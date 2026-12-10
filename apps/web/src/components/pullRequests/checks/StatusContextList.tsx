@@ -1,10 +1,9 @@
-import {
-  CHECK_STATE_LABEL,
-  checkStateOverall,
-} from "@ryco/client-runtime/state/pull-request-review";
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
+import { checkStateOverall } from "@ryco/client-runtime/state/pull-request-review";
 import { ArrowUpRightIcon } from "lucide-react";
 import { memo } from "react";
 
+import { useTranslation } from "~/i18n";
 import { openExternalLink } from "../../../lib/openExternalLink";
 import { CheckStateGlyph, RelativeTime } from "../primitives";
 import type { ChecksStatusEntry } from "./checksModel";
@@ -20,12 +19,13 @@ export const StatusContextList = memo(function StatusContextList(props: {
   /** "Other checks" under workflows; untitled when nothing else is listed. */
   readonly title: string | null;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const worst = props.statuses[0]?.check.state ?? "unknown";
   const worstOverall = checkStateOverall(worst);
   return (
     <section
       data-inbox-row-key="statuses"
-      aria-label={props.title ?? "Checks"}
+      aria-label={props.title ?? t("statuses.label")}
       className="relative pt-5 first:pt-1"
     >
       {props.title ? (
@@ -33,7 +33,7 @@ export const StatusContextList = memo(function StatusContextList(props: {
           <CheckStateGlyph
             key={worstOverall}
             overall={worstOverall}
-            label={CHECK_STATE_LABEL[worst]}
+            label={t(`checkState.${worst}`)}
           />
           <h3 className="min-w-0 truncate text-[13px] font-semibold text-foreground">
             {props.title}
@@ -50,13 +50,14 @@ export const StatusContextList = memo(function StatusContextList(props: {
 });
 
 function StatusRow(props: { readonly status: ChecksStatusEntry }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { check } = props.status;
   const overall = checkStateOverall(check.state);
   const time = check.completedAtMs ?? check.startedAtMs;
   const content = (
     <>
       <span aria-hidden className="size-3 shrink-0" />
-      <CheckStateGlyph key={overall} overall={overall} label={CHECK_STATE_LABEL[check.state]} />
+      <CheckStateGlyph key={overall} overall={overall} label={t(`checkState.${check.state}`)} />
       <span className="min-w-0 truncate text-[13px] font-medium text-foreground">
         {check.label}
       </span>
@@ -85,7 +86,9 @@ function StatusRow(props: { readonly status: ChecksStatusEntry }) {
       {check.url ? (
         <button
           type="button"
-          onClick={() => openExternalLink(check.url!, `Couldn't open ${check.label}`)}
+          onClick={() =>
+            openExternalLink(check.url!, t("statuses.openFailed", { name: check.label }))
+          }
           className={`${rowClass} transition-colors duration-(--app-motion-duration-chip) hover:bg-foreground/[0.025] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset`}
         >
           {content}

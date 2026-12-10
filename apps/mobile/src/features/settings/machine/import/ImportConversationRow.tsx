@@ -1,8 +1,10 @@
+import { settingsDataMessages } from "@ryco/client-runtime/i18n/messages/settingsData";
 import type { ConversationImportItemView } from "@ryco/client-runtime/state/sessionImport";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../../../components/AppSymbol";
 import { AppText as Text } from "../../../../components/AppText";
+import { useTranslation } from "../../../../i18n";
 import { cn } from "../../../../lib/cn";
 import { useThemeColor } from "../../../../lib/useThemeColor";
 
@@ -57,6 +59,7 @@ export function ImportConversationRow(props: {
   readonly onInspectNextPage: () => void;
   readonly onAdopt: () => void;
 }) {
+  const t = useTranslation(settingsDataMessages);
   const { row } = props;
   const { item, recovery } = row;
   const primary = useThemeColor("--color-primary") as string;
@@ -65,7 +68,7 @@ export function ImportConversationRow(props: {
     <View className={cn("px-4 py-3", !props.first && "border-t border-border-subtle")}>
       <Pressable
         accessibilityRole="checkbox"
-        accessibilityLabel={`Select ${item.title}`}
+        accessibilityLabel={t("import.selectLabel", { title: item.title })}
         accessibilityState={{ checked: row.selected, disabled: !canToggle }}
         disabled={!canToggle}
         onPress={props.onToggle}
@@ -91,7 +94,7 @@ export function ImportConversationRow(props: {
             </Text>
             {item.archived ? (
               <Text className="rounded-md bg-subtle px-1.5 py-0.5 text-[11px] text-foreground-muted">
-                Archived
+                {t("import.archived")}
               </Text>
             ) : null}
           </View>
@@ -100,7 +103,7 @@ export function ImportConversationRow(props: {
             numberOfLines={1}
             ellipsizeMode="middle"
           >
-            {`${item.cwd || "Original folder unknown"} · ${item.messageCount} messages`}
+            {`${item.cwd || t("import.folderUnknown")} · ${t("import.messages", { count: item.messageCount })}`}
           </Text>
           {row.status ? (
             <Text className={cn("mt-1 text-xs leading-4", STATUS_CLASS[row.tone])}>
@@ -121,27 +124,27 @@ export function ImportConversationRow(props: {
                   numberOfLines={1}
                   ellipsizeMode="middle"
                 >
-                  {`Copy ${copy.id} · ${copy.messageCount} messages`}
+                  {t("import.copy", { id: copy.id, count: copy.messageCount })}
                 </Text>
               ))}
             </View>
           ) : null}
           <View className="flex-row flex-wrap gap-2">
             <SmallButton
-              label="Inspect existing copies"
+              label={t("import.inspect")}
               disabled={props.locked}
               onPress={props.onInspect}
             />
             {row.canInspectNextPage ? (
               <SmallButton
-                label="Inspect next page"
+                label={t("import.inspectNext")}
                 disabled={props.locked}
                 onPress={props.onInspectNextPage}
               />
             ) : null}
             {row.canAdopt ? (
               <SmallButton
-                label="Adopt proven copy"
+                label={t("import.adopt")}
                 primary
                 disabled={props.locked}
                 onPress={props.onAdopt}

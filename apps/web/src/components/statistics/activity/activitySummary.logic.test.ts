@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { DayPoint } from "../../settings/statistics/selectors";
-import { summarizeActivity } from "./activitySummary.logic";
+import { summarizeActivity as summarize } from "./activitySummary.logic";
+
+const format = {
+  dayLabel: (date: string) => date,
+  duration: (ms: number) => `${ms}ms`,
+  integer: (value: number) => String(value),
+};
+
+const summarizeActivity = (days: readonly DayPoint[], metric: "turns" | "activeMs" | "files") =>
+  summarize(days, metric, format);
 
 function day(date: string, turns: number): DayPoint {
   return {

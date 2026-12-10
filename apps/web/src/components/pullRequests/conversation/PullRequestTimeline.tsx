@@ -8,6 +8,7 @@ import {
   groupChangeRequestTimeline,
   type ConversationTimelineEntry,
 } from "@ryco/client-runtime/state/pull-request-review";
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import { ArrowUpRightIcon, HistoryIcon } from "lucide-react";
 import { memo, useMemo, type Ref } from "react";
 
@@ -26,6 +27,7 @@ import {
 } from "./TimelineEvents";
 import { CommentEntry, ReviewEntry, type PostActions } from "./TimelinePost";
 import { AvatarNode, EventLine, IconNode, TimelineItem, TimelineList } from "./TimelineRail";
+import { useTranslation } from "~/i18n";
 
 type CommentItem = Extract<ChangeRequestTimelineItem, { kind: "comment" }>;
 
@@ -39,6 +41,7 @@ export function PullRequestTimeline(props: {
   readonly composerRef?: Ref<TimelineComposerHandle> | undefined;
   readonly onQuote: (markdown: string) => void;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const activity = selection.activity;
@@ -59,7 +62,7 @@ export function PullRequestTimeline(props: {
       <TimelineNotice
         message={
           formatSourceControlPause(activity.error, timestampFormat)?.title ??
-          "Couldn’t load the activity."
+          t("timeline.activityFailed")
         }
         onRetry={() =>
           invalidateSourceControl({
@@ -82,6 +85,7 @@ function ActivityTimeline({
   readonly composerRef?: Ref<TimelineComposerHandle> | undefined;
   readonly onQuote: (markdown: string) => void;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const detail = selection.detail.data;
@@ -109,7 +113,7 @@ function ActivityTimeline({
   const url = detail?.url ?? selection.summary?.url ?? null;
 
   return (
-    <TimelineList label="Activity">
+    <TimelineList label={t("timeline.activity")}>
       {activity.timelineTruncated && url ? (
         <EarlierActivityEntry url={url} host={model.provider?.name ?? "GitHub"} />
       ) : null}
@@ -168,7 +172,9 @@ const TimelineEntry = memo(function TimelineEntry(props: {
   }
 });
 
-function EarlierActivityEntry(props: { readonly url: string; readonly host: string }) {
+/** The host's own page for what the timeline left out; `host` is its name when known. */
+function EarlierActivityEntry(props: { readonly url: string; readonly host: string | null }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   return (
     <TimelineItem size="event" node={<IconNode icon={HistoryIcon} />}>
       <EventLine>
@@ -178,7 +184,9 @@ function EarlierActivityEntry(props: { readonly url: string; readonly host: stri
           rel="noopener noreferrer"
           className="inline-flex items-center gap-0.5 rounded-[4px] outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Earlier activity on {props.host}
+          {props.host === null
+            ? t("timeline.earlierOnHost")
+            : t("timeline.earlierOn", { host: props.host })}
           <ArrowUpRightIcon aria-hidden className="size-3" />
         </a>
       </EventLine>
@@ -203,6 +211,7 @@ function detailCommentItem(comment: SourceControlIssueComment, index: number): C
 const READ_ONLY_ACTIONS: PostActions = { canReact: false, canEdit: false, canDelete: false };
 
 function DetailCommentsTimeline() {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const detail = selection.detail.data;
@@ -210,9 +219,9 @@ function DetailCommentsTimeline() {
   if (!detail) return selection.detail.error ? null : <TimelineSkeleton />;
   if (items.length === 0 && !detail.truncated) return null;
   return (
-    <TimelineList label="Comments">
+    <TimelineList label={t("timeline.comments")}>
       {detail.truncated ? (
-        <EarlierActivityEntry url={detail.url} host={model.provider?.name ?? "the host"} />
+        <EarlierActivityEntry url={detail.url} host={model.provider?.name ?? null} />
       ) : null}
       {items.map((item) => (
         <CommentEntry key={item.id} item={item} actions={READ_ONLY_ACTIONS} />
@@ -250,6 +259,7 @@ export function TimelineSkeleton() {
 }
 
 export function TimelineNotice(props: { readonly message: string; readonly onRetry: () => void }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   return (
     <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
       {props.message}
@@ -258,7 +268,7 @@ export function TimelineNotice(props: { readonly message: string; readonly onRet
         onClick={props.onRetry}
         className="rounded-[4px] text-foreground/80 underline decoration-border underline-offset-2 outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
-        Retry
+        {t("timeline.retry")}
       </button>
     </p>
   );

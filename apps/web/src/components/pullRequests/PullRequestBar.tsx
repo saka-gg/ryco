@@ -1,3 +1,5 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
+import { useTranslation } from "~/i18n";
 import {
   CopyIcon,
   ExternalLinkIcon,
@@ -85,9 +87,10 @@ const ICON_BUTTON_CLASS =
 
 /** The list toggle (`\`): the docked list when hidden, else the drawer. */
 export function ListToggleButton() {
+  const t = useTranslation(pullRequestsMessages);
   const { layout } = usePullRequestsPage();
   return (
-    <BarIconButton label="Pull requests" shortcut="\" onClick={layout.toggleList}>
+    <BarIconButton label={t("page.pullRequests")} shortcut="\" onClick={layout.toggleList}>
       <PanelLeftIcon className="size-3.5" />
     </BarIconButton>
   );
@@ -140,6 +143,7 @@ export function PullRequestBar(props: {
    */
   readonly titleRollFrom?: TitleRollFrom | null | undefined;
 }) {
+  const t = useTranslation(pullRequestsMessages);
   const { layout, nav, readerKey, model, surface } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const tab = nav.tab;
@@ -198,17 +202,17 @@ export function PullRequestBar(props: {
       label,
       icon: <Icon className="size-3.5" />,
       ariaLabel: label,
-      title: count === undefined ? label : `${label} · ${count}`,
+      title: count === undefined ? label : t("bar.tabWithCount", { label, count }),
       count: dense ? undefined : count,
       hasPanel: hasPanel(id),
     });
     return [
-      tabFor("conversation", "Conversation", MessageSquareTextIcon, counts.conversation),
-      tabFor("files", "Files", FileDiffIcon, counts.files),
-      tabFor("checks", "Checks", ListChecksIcon, undefined),
-      tabFor("commits", "Commits", GitCommitHorizontalIcon, counts.commits),
+      tabFor("conversation", t("bar.tab.conversation"), MessageSquareTextIcon, counts.conversation),
+      tabFor("files", t("bar.tab.files"), FileDiffIcon, counts.files),
+      tabFor("checks", t("bar.tab.checks"), ListChecksIcon, undefined),
+      tabFor("commits", t("bar.tab.commits"), GitCommitHorizontalIcon, counts.commits),
     ];
-  }, [counts, dense, tab, visitedTabs]);
+  }, [counts, dense, t, tab, visitedTabs]);
 
   usePullRequestsShortcut("1", () => nav.setTab("conversation"));
   usePullRequestsShortcut("2", () => nav.setTab("files"));
@@ -216,7 +220,7 @@ export function PullRequestBar(props: {
   usePullRequestsShortcut("4", () => nav.setTab("commits"));
   usePullRequestsShortcut("o", () => {
     if (!url) return false;
-    openExternalLink(url, "Unable to open pull request");
+    openExternalLink(url, t("page.openFailed"));
   });
 
   return (
@@ -229,7 +233,7 @@ export function PullRequestBar(props: {
     >
       {onPage && !layout.listVisible ? <ListToggleButton /> : null}
       <SlidingTabs
-        aria-label="Pull request sections"
+        aria-label={t("bar.sections")}
         variant="underline"
         tabs={tabs}
         activeId={tab}
@@ -268,15 +272,15 @@ export function PullRequestBar(props: {
         {foldSecondary || !agent.supported ? null : <AgentMenu agent={agent} />}
         {url && !foldSecondary ? (
           <BarIconButton
-            label={`Open on ${hostName}`}
+            label={t("bar.openOnHost", { host: hostName })}
             shortcut="O"
-            onClick={() => openExternalLink(url, "Unable to open pull request")}
+            onClick={() => openExternalLink(url, t("page.openFailed"))}
           >
             <ExternalLinkIcon className="size-3.5" />
           </BarIconButton>
         ) : null}
         {openOnPage && !foldFacts ? (
-          <BarIconButton label="Open in Pull requests" onClick={openOnPage}>
+          <BarIconButton label={t("bar.openInPullRequests")} onClick={openOnPage}>
             <PanelsTopLeftIcon className="size-3.5" />
           </BarIconButton>
         ) : null}
@@ -339,6 +343,7 @@ function useAgentPromptItems(): {
   readonly items: ReadonlyArray<AgentPromptItem>;
   readonly start: (item: AgentPromptItem) => void;
 } {
+  const t = useTranslation(pullRequestsMessages);
   const handoff = usePullRequestAgentHandoff();
   const selection = usePullRequestSelection();
   const title = selection.detail.data?.title ?? selection.summary?.title ?? `#${selection.number}`;
@@ -346,22 +351,22 @@ function useAgentPromptItems(): {
     () => [
       {
         kind: "ask",
-        label: "Ask about this pull request",
+        label: t("agent.ask"),
         prompt: `About pull request #${selection.number} (${title}): `,
         shortcut: "A",
       },
       {
         kind: "summarize",
-        label: "Summarize",
+        label: t("agent.summarize"),
         prompt: `Summarize pull request #${selection.number} (${title}) for a reviewer.`,
       },
       {
         kind: "review",
-        label: "Review with an agent",
+        label: t("agent.review"),
         prompt: `Review pull request #${selection.number} (${title}). Point out bugs and risky changes with file and line references.`,
       },
     ],
-    [selection.number, title],
+    [selection.number, t, title],
   );
   const start = (item: AgentPromptItem) =>
     void handoff.start({ kind: item.kind, prompt: item.prompt });
@@ -384,6 +389,7 @@ function useAgentPromptItems(): {
 }
 
 function AgentMenu(props: { readonly agent: ReturnType<typeof useAgentPromptItems> }) {
+  const t = useTranslation(pullRequestsMessages);
   const { agent } = props;
   return (
     <Menu>
@@ -394,7 +400,7 @@ function AgentMenu(props: { readonly agent: ReturnType<typeof useAgentPromptItem
               render={
                 <button
                   type="button"
-                  aria-label="Ask an agent"
+                  aria-label={t("agent.menu")}
                   className={ICON_BUTTON_CLASS}
                   disabled={!agent.available}
                 >
@@ -405,7 +411,7 @@ function AgentMenu(props: { readonly agent: ReturnType<typeof useAgentPromptItem
           }
         />
         <TooltipPopup side="bottom" sideOffset={4}>
-          {agent.available ? "Ask an agent" : (agent.unavailableReason ?? "Agents are unavailable")}
+          {agent.available ? t("agent.menu") : (agent.unavailableReason ?? t("agent.unavailable"))}
         </TooltipPopup>
       </Tooltip>
       <MenuPopup align="end" className="min-w-56">
@@ -430,6 +436,7 @@ function OverflowMenu(props: {
   readonly foldedExternalUrl: string | null;
   readonly hostName: string;
 }) {
+  const t = useTranslation(pullRequestsMessages);
   const { nav, readerKey, model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const detail = selection.detail.data;
@@ -446,10 +453,8 @@ function OverflowMenu(props: {
   const requestTitleEdit = usePullRequestReaderStore((state) => state.requestTitleEdit);
   const [confirmClose, setConfirmClose] = useState(false);
   const { copyToClipboard } = useCopyToClipboard<string>({
-    onCopy: (what) =>
-      toastManager.add(
-        stackedThreadToast({ type: "success", title: `Copied ${what}`, timeout: 1600 }),
-      ),
+    onCopy: (title) =>
+      toastManager.add(stackedThreadToast({ type: "success", title, timeout: 1600 })),
   });
   const url = detail?.url ?? selection.summary?.url ?? null;
   const headRefName = detail?.headRefName ?? selection.summary?.headRefName ?? null;
@@ -486,7 +491,7 @@ function OverflowMenu(props: {
       <Menu>
         <MenuTrigger
           render={
-            <button type="button" aria-label="More actions" className={ICON_BUTTON_CLASS}>
+            <button type="button" aria-label={t("bar.moreActions")} className={ICON_BUTTON_CLASS}>
               <MoreHorizontalIcon className="size-3.5" />
             </button>
           }
@@ -496,7 +501,7 @@ function OverflowMenu(props: {
             <>
               <MenuItem onClick={props.foldedOpenOnPage}>
                 <PanelsTopLeftIcon aria-hidden />
-                Open in Pull requests
+                {t("bar.openInPullRequests")}
               </MenuItem>
               <MenuSeparator />
             </>
@@ -517,24 +522,25 @@ function OverflowMenu(props: {
             <MenuItem
               onClick={() =>
                 props.foldedExternalUrl &&
-                openExternalLink(props.foldedExternalUrl, "Unable to open pull request")
+                openExternalLink(props.foldedExternalUrl, t("page.openFailed"))
               }
             >
               <ExternalLinkIcon aria-hidden />
-              Open on {props.hostName}
+              {t("bar.openOnHost", { host: props.hostName })}
+              {/* oxlint-disable-next-line ryco/no-untranslated-text -- a keyboard key */}
               <MenuShortcut>O</MenuShortcut>
             </MenuItem>
           ) : null}
           {url ? (
-            <MenuItem onClick={() => copyToClipboard(url, "link")}>
+            <MenuItem onClick={() => copyToClipboard(url, t("bar.copiedLink"))}>
               <CopyIcon aria-hidden />
-              Copy link
+              {t("bar.copyLink")}
             </MenuItem>
           ) : null}
           {headRefName ? (
-            <MenuItem onClick={() => copyToClipboard(headRefName, "branch name")}>
+            <MenuItem onClick={() => copyToClipboard(headRefName, t("bar.copiedBranchName"))}>
               <GitBranchIcon aria-hidden />
-              Copy branch name
+              {t("bar.copyBranchName")}
             </MenuItem>
           ) : null}
           {handoff.supported ? (
@@ -543,7 +549,7 @@ function OverflowMenu(props: {
               onClick={() => void handoff.openWorktreeThread()}
             >
               <FolderGit2Icon aria-hidden />
-              Check out in a worktree
+              {t("bar.checkOutWorktree")}
             </MenuItem>
           ) : null}
           {showLifecycle ? (
@@ -552,7 +558,8 @@ function OverflowMenu(props: {
               {canEditTitle ? (
                 <MenuItem onClick={() => editTitle()}>
                   <PencilIcon aria-hidden />
-                  Edit title
+                  {t("bar.editTitle")}
+                  {/* oxlint-disable-next-line ryco/no-untranslated-text -- a keyboard key */}
                   <MenuShortcut>E</MenuShortcut>
                 </MenuItem>
               ) : null}
@@ -562,7 +569,7 @@ function OverflowMenu(props: {
                   onClick={() =>
                     void run(
                       { kind: "set-draft", draft: !isDraft },
-                      isDraft ? "Could not mark ready for review" : "Could not convert to draft",
+                      isDraft ? t("bar.markReadyFailed") : t("bar.convertToDraftFailed"),
                     )
                   }
                 >
@@ -571,21 +578,21 @@ function OverflowMenu(props: {
                   ) : (
                     <GitPullRequestDraftIcon aria-hidden />
                   )}
-                  {isDraft ? "Mark ready for review" : "Convert to draft"}
+                  {isDraft ? t("bar.markReady") : t("bar.convertToDraft")}
                 </MenuItem>
               ) : null}
               {state === "open" && canClose ? (
                 <MenuItem variant="destructive" onClick={() => setConfirmClose(true)}>
                   <GitPullRequestClosedIcon aria-hidden />
-                  Close pull request
+                  {t("bar.closePullRequest")}
                 </MenuItem>
               ) : state === "closed" && canReopen ? (
                 <MenuItem
                   disabled={update.isPending}
-                  onClick={() => void run({ kind: "reopen" }, "Could not reopen the pull request")}
+                  onClick={() => void run({ kind: "reopen" }, t("bar.reopenFailed"))}
                 >
                   <GitPullRequestIcon aria-hidden />
-                  Reopen pull request
+                  {t("bar.reopenPullRequest")}
                 </MenuItem>
               ) : null}
             </>
@@ -595,7 +602,7 @@ function OverflowMenu(props: {
               <MenuSeparator />
               <MenuItem onClick={props.onShowShortcuts}>
                 <KeyboardIcon aria-hidden />
-                Keyboard shortcuts
+                {t("bar.keyboardShortcuts")}
                 <MenuShortcut>?</MenuShortcut>
               </MenuItem>
             </>
@@ -608,24 +615,24 @@ function OverflowMenu(props: {
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Close #{selection.number} without merging?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The pull request stays on the host and can be reopened later. Its branch is kept.
-            </AlertDialogDescription>
+            <AlertDialogTitle>
+              {t("bar.closeConfirm.title", { number: String(selection.number) })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t("bar.closeConfirm.description")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="outline" />} disabled={update.isPending}>
-              Cancel
+              {t("bar.closeConfirm.cancel")}
             </AlertDialogClose>
             <Button
               variant="destructive"
               disabled={update.isPending}
               onClick={async () => {
-                await run({ kind: "close" }, "Could not close the pull request");
+                await run({ kind: "close" }, t("bar.closeFailed"));
                 setConfirmClose(false);
               }}
             >
-              Close pull request
+              {t("bar.closePullRequest")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>

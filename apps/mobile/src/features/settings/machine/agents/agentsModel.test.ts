@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -22,6 +24,8 @@ import type {
   PluginsSectionState,
 } from "./machineAgentsController";
 
+const t = i18n.translator(i18n.getSnapshot(), mobileMachineMessages);
+
 const workspace = workspaceFixture();
 
 function mcpState(overrides: Partial<McpSectionState> = {}): McpSectionState {
@@ -43,7 +47,7 @@ function mcpState(overrides: Partial<McpSectionState> = {}): McpSectionState {
 
 describe("MCP servers section", () => {
   it("lets the owner toggle, edit and remove a user server", () => {
-    const view = buildMcpSectionView({ state: mcpState(), editable: true });
+    const view = buildMcpSectionView({ state: mcpState(), editable: true }, t);
     expect(view.notice).toBeNull();
     expect(view.canAdd).toBe(true);
     expect(view.canReload).toBe(true);
@@ -55,7 +59,7 @@ describe("MCP servers section", () => {
   });
 
   it("shows a viewer the servers with no controls", () => {
-    const view = buildMcpSectionView({ state: mcpState(), editable: false });
+    const view = buildMcpSectionView({ state: mcpState(), editable: false }, t);
     expect(view.canAdd).toBe(false);
     expect(view.canReload).toBe(false);
     expect(view.servers[0]?.toggle).toBeNull();
@@ -66,16 +70,19 @@ describe("MCP servers section", () => {
     const limited = workspaceFixture({
       capabilities: { ...ALL_CAPABILITIES, enableDisable: "unavailable", remove: "unavailable" },
     });
-    const view = buildMcpSectionView({
-      state: mcpState({
-        workspaces: [limited],
-        servers: serversFixture(limited, [
-          serverFixture(),
-          serverFixture({ name: "corp" as never, source: "managed" }),
-        ]),
-      }),
-      editable: true,
-    });
+    const view = buildMcpSectionView(
+      {
+        state: mcpState({
+          workspaces: [limited],
+          servers: serversFixture(limited, [
+            serverFixture(),
+            serverFixture({ name: "corp" as never, source: "managed" }),
+          ]),
+        }),
+        editable: true,
+      },
+      t,
+    );
     expect(view.servers[0]?.toggle).toBeNull();
     expect(view.servers[0]?.actions.map((action) => action.id)).toEqual(["edit"]);
     expect(view.servers[1]?.actions).toEqual([]);
@@ -83,12 +90,15 @@ describe("MCP servers section", () => {
   });
 
   it("offers a picker only with more than one agent configuration", () => {
-    expect(buildMcpSectionView({ state: mcpState(), editable: true }).picker).toBeNull();
+    expect(buildMcpSectionView({ state: mcpState(), editable: true }, t).picker).toBeNull();
     const claude = workspaceFixture({ id: "claude:home" as never, driver: "claudeAgent" as never });
-    const view = buildMcpSectionView({
-      state: mcpState({ workspaces: [workspace, claude] }),
-      editable: true,
-    });
+    const view = buildMcpSectionView(
+      {
+        state: mcpState({ workspaces: [workspace, claude] }),
+        editable: true,
+      },
+      t,
+    );
     expect(view.picker?.value).toBe("Codex");
     expect(view.picker?.options.map((option) => [option.title, option.selected])).toEqual([
       ["Codex · user scope", true],
@@ -98,31 +108,36 @@ describe("MCP servers section", () => {
 
   it("explains loading, failure, emptiness and unmanaged providers", () => {
     expect(
-      buildMcpSectionView({ state: mcpState({ phase: "loading", workspaces: [] }), editable: true })
-        .notice,
+      buildMcpSectionView(
+        { state: mcpState({ phase: "loading", workspaces: [] }), editable: true },
+        t,
+      ).notice,
     ).toBe("Loading MCP servers…");
     expect(
-      buildMcpSectionView({ state: mcpState({ phase: "error", error: "boom" }), editable: true })
+      buildMcpSectionView({ state: mcpState({ phase: "error", error: "boom" }), editable: true }, t)
         .notice,
     ).toBe("boom");
     expect(
-      buildMcpSectionView({ state: mcpState({ phase: "unavailable" }), editable: true }).notice,
+      buildMcpSectionView({ state: mcpState({ phase: "unavailable" }), editable: true }, t).notice,
     ).toMatch(/does not offer/);
-    const empty = buildMcpSectionView({
-      state: mcpState({
-        servers: serversFixture(workspace, []),
-        providers: [
-          providerFixture(),
-          providerFixture({
-            instanceId: "cursor" as never,
-            driver: "cursor" as never,
-            status: "external",
-            workspaceId: undefined,
-          }),
-        ],
-      }),
-      editable: true,
-    });
+    const empty = buildMcpSectionView(
+      {
+        state: mcpState({
+          servers: serversFixture(workspace, []),
+          providers: [
+            providerFixture(),
+            providerFixture({
+              instanceId: "cursor" as never,
+              driver: "cursor" as never,
+              status: "external",
+              workspaceId: undefined,
+            }),
+          ],
+        }),
+        editable: true,
+      },
+      t,
+    );
     expect(empty.empty).toMatch(/No MCP servers yet/);
     expect(empty.unmanaged).toBe("Not managed here: Cursor (External config).");
   });
@@ -150,7 +165,7 @@ function pluginsState(overrides: Partial<PluginsSectionState> = {}): PluginsSect
 
 describe("Plugins section", () => {
   it("lists targets and offers an install where one is missing", () => {
-    const [row] = buildPluginsSectionView({ state: pluginsState(), editable: true }).rows;
+    const [row] = buildPluginsSectionView({ state: pluginsState(), editable: true }, t).rows;
     expect(row?.value).toBe("1 installed");
     expect(row?.targets.map((target) => target.text)).toEqual([
       "System: Not installed",
@@ -166,15 +181,18 @@ describe("Plugins section", () => {
   });
 
   it("offers a viewer only the docs", () => {
-    const [row] = buildPluginsSectionView({ state: pluginsState(), editable: false }).rows;
+    const [row] = buildPluginsSectionView({ state: pluginsState(), editable: false }, t).rows;
     expect(row?.actions.map((action) => action.id)).toEqual(["docs"]);
   });
 
   it("marks the plugin being installed", () => {
-    const [row] = buildPluginsSectionView({
-      state: pluginsState({ installingKey: "rtk:global:global" }),
-      editable: true,
-    }).rows;
+    const [row] = buildPluginsSectionView(
+      {
+        state: pluginsState({ installingKey: "rtk:global:global" }),
+        editable: true,
+      },
+      t,
+    ).rows;
     expect(row?.installing).toBe(true);
     expect(row?.value).toBe("Installing…");
   });
@@ -196,9 +214,10 @@ function agentControlState(
 describe("Agent Control section", () => {
   it("installs where nothing is, removes a connected one and repairs a broken one", () => {
     const actionsFor = (state: AgentControlSectionState) =>
-      buildAgentControlSectionView({ state, mcp: mcpState(), editable: true }).rows[0]?.actions.map(
-        (action) => action.id,
-      );
+      buildAgentControlSectionView(
+        { state, mcp: mcpState(), editable: true },
+        t,
+      ).rows[0]?.actions.map((action) => action.id);
     expect(actionsFor(agentControlState())).toEqual(["connect"]);
     expect(
       actionsFor(agentControlState({ installations: { installations: [installationFixture()] } })),
@@ -215,11 +234,14 @@ describe("Agent Control section", () => {
   });
 
   it("names the automatic providers and blocks installs without a local topology", () => {
-    const view = buildAgentControlSectionView({
-      state: agentControlState({ topology: { available: false, reason: "Not loopback." } }),
-      mcp: mcpState(),
-      editable: true,
-    });
+    const view = buildAgentControlSectionView(
+      {
+        state: agentControlState({ topology: { available: false, reason: "Not loopback." } }),
+        mcp: mcpState(),
+        editable: true,
+      },
+      t,
+    );
     expect(view.automatic).toBe("Sessions Ryco starts with Codex get Agent Control automatically.");
     expect(view.notice).toBe("Not loopback.");
     expect(view.rows[0]?.actions).toEqual([]);
@@ -227,20 +249,25 @@ describe("Agent Control section", () => {
 
   it("gives a viewer no actions and says when nothing can take it", () => {
     expect(
-      buildAgentControlSectionView({ state: agentControlState(), mcp: mcpState(), editable: false })
-        .rows[0]?.actions,
+      buildAgentControlSectionView(
+        { state: agentControlState(), mcp: mcpState(), editable: false },
+        t,
+      ).rows[0]?.actions,
     ).toEqual([]);
-    const none = buildAgentControlSectionView({
-      state: agentControlState(),
-      mcp: mcpState({
-        workspaces: [
-          workspaceFixture({
-            capabilities: { ...ALL_CAPABILITIES, externalAgentControl: "unavailable" },
-          }),
-        ],
-      }),
-      editable: true,
-    });
+    const none = buildAgentControlSectionView(
+      {
+        state: agentControlState(),
+        mcp: mcpState({
+          workspaces: [
+            workspaceFixture({
+              capabilities: { ...ALL_CAPABILITIES, externalAgentControl: "unavailable" },
+            }),
+          ],
+        }),
+        editable: true,
+      },
+      t,
+    );
     expect(none.rows).toEqual([]);
     expect(none.notice).toMatch(/No installed agent/);
   });

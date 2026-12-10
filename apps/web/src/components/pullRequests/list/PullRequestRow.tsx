@@ -1,3 +1,4 @@
+import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import type { ChangeRequest, SourceControlLabel } from "@ryco/contracts";
 import {
   stackFootParts,
@@ -10,6 +11,7 @@ import {
 } from "@ryco/client-runtime/state/pull-request-review";
 import { CopyIcon, ExternalLinkIcon, FolderGit2Icon } from "lucide-react";
 import { memo } from "react";
+import { useTranslation, type Translator } from "~/i18n";
 
 import { openExternalLink } from "../../../lib/openExternalLink";
 import { cn } from "../../../lib/utils";
@@ -73,8 +75,8 @@ export interface PullRequestRowProps {
   readonly spine: PullRequestRowSpine | null;
   /** The viewer's login; "wide" rows name other authors. */
   readonly viewerLogin: string | null;
-  /** The host's name, for "Open on GitHub". */
-  readonly providerName: string;
+  /** The host's name, for "Open on GitHub"; null when unknown ("Open in the browser"). */
+  readonly providerName: string | null;
   readonly onSelect: (rowKey: string) => void;
   readonly onCopyLink: (url: string) => void;
   /** Check this row's pull request out into a worktree; absent when unavailable. */
@@ -84,6 +86,7 @@ export interface PullRequestRowProps {
 }
 
 export const PullRequestRow = memo(function PullRequestRow(props: PullRequestRowProps) {
+  const t = useTranslation(pullRequestsMessages);
   const { entry, readiness, spine } = props;
   const rowKey = props.rowKey ?? String(entry.number);
   const overall = summarizeChangeRequestChecks(entry.checkRollup).overall;
@@ -118,6 +121,7 @@ export const PullRequestRow = memo(function PullRequestRow(props: PullRequestRow
             entry,
             props.reviewer ? null : readiness.label,
             props.repositoryLabel,
+            t,
           )}
           data-stack-edge={spine?.edge}
           className={cn(
@@ -161,7 +165,7 @@ export const PullRequestRow = memo(function PullRequestRow(props: PullRequestRow
                 <DiffStat additions={entry.additions} deletions={entry.deletions} />
                 {entry.changedFiles !== undefined ? (
                   <span className="shrink-0 tabular-nums">
-                    {entry.changedFiles} {entry.changedFiles === 1 ? "file" : "files"}
+                    {t("row.files", { count: entry.changedFiles })}
                   </span>
                 ) : null}
               </>
@@ -189,11 +193,13 @@ export const PullRequestRow = memo(function PullRequestRow(props: PullRequestRow
       <ContextMenuPopup className="min-w-48">
         <MenuItem onClick={() => props.onCopyLink(entry.url)}>
           <CopyIcon aria-hidden />
-          Copy link
+          {t("row.copyLink")}
         </MenuItem>
-        <MenuItem onClick={() => openExternalLink(entry.url, "Unable to open pull request")}>
+        <MenuItem onClick={() => openExternalLink(entry.url, t("page.openFailed"))}>
           <ExternalLinkIcon aria-hidden />
-          Open on {props.providerName}
+          {props.providerName !== null
+            ? t("row.openOnHost", { host: props.providerName })
+            : t("row.openOnWeb")}
         </MenuItem>
         {props.canCheckout === false ? null : (
           <MenuItem
@@ -201,7 +207,7 @@ export const PullRequestRow = memo(function PullRequestRow(props: PullRequestRow
             onClick={() => props.onCheckoutWorktree?.(entry)}
           >
             <FolderGit2Icon aria-hidden />
-            Check out in worktree
+            {t("row.checkOutWorktree")}
           </MenuItem>
         )}
       </ContextMenuPopup>
@@ -213,6 +219,7 @@ function rowAccessibleName(
   entry: ChangeRequest,
   readinessLabel: string | null,
   repositoryLabel: string | undefined,
+  t: Translator<typeof pullRequestsMessages.source>,
 ): string {
   const parts = [
     entry.title,
@@ -220,7 +227,10 @@ function rowAccessibleName(
   ];
   const state = changeRequestStateLabel(entry);
   if ((entry.state !== "open" || entry.isDraft) && state !== readinessLabel) parts.push(state);
-  parts.push(readinessLabel ?? `by ${entry.author ?? "unknown"}`);
+  parts.push(
+    readinessLabel ??
+      (entry.author != null ? t("row.by", { author: entry.author }) : t("row.byUnknown")),
+  );
   const overall = summarizeChangeRequestChecks(entry.checkRollup).overall;
   if (overall !== "none") parts.push(CHECKS_OVERALL_LABEL[overall].toLowerCase());
   return parts.join(", ");

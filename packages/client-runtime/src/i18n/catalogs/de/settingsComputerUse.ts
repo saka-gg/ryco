@@ -1,0 +1,232 @@
+/**
+ * German for Einstellungen → Computer-Nutzung eines Geräts. Machine-translated; needs review by a
+ * fluent reader (`review: "machine"` in SUPPORTED_LOCALES until then).
+ */
+import type { TranslationCatalog } from "../../messages.ts";
+import type { settingsComputerUseMessages } from "../en/settingsComputerUse.ts";
+
+export default {
+  "use.copyFailed": "Kopieren fehlgeschlagen. Markiere den Text und kopiere ihn von Hand.",
+  "use.loadFailed": "Die Einstellungen für die Computer-Nutzung konnten nicht geladen werden.",
+  "use.requestFailed": "Die Anfrage zur Computer-Nutzung ist fehlgeschlagen.",
+  "use.title": "Browser- und App-Steuerung",
+  "use.description":
+    "Lass Agents in Apps auf diesem Computer arbeiten, während du weiterarbeitest. Ein eigener Ryco-Cursor zeigt ihre Aktionen. Native Tools brauchen Agent Control und eine neue Anbieter-Sitzung.",
+  "use.enable": "Auf diesem Computer aktivieren",
+  "use.enabledDescription":
+    "Jederzeit mit ⌘/Strg + Umschalt + Escape stoppen. Ein gestoppter Turn muss neu gestartet werden.",
+  "use.disabledDescription":
+    "Aus. Agents können Apps und Browser nicht über Ryco einsehen oder bedienen.",
+  "use.enableLabel": "Computer-Nutzung auf diesem Computer aktivieren",
+  "use.activity.working": "Arbeitet in {target} · {mode}",
+  "use.activity.waiting": "Wartet auf einen Agent",
+  "use.activity.description": "Aktuelle Aktivität auf diesem Computer.",
+  "use.stopAll": "Alle stoppen",
+  "use.permissions.title": "Systemberechtigungen",
+  "use.permissions.development":
+    "Entwicklungs-Build: Erteile {app} die Berechtigungen in den macOS-Einstellungen. Bleibt die Bildschirmaufnahme danach verweigert, starte diesen Build neu.",
+  "use.permissions.description":
+    "Klicke auf eine Berechtigung, um sie anzufordern. Der Zugriff wird erneut geprüft, wenn du aus den Systemeinstellungen zurückkommst.",
+  "use.permissions.check": "Berechtigungen prüfen",
+  "use.permissions.accessibility": "Bedienungshilfen",
+  "use.permissions.screenRecording": "Bildschirmaufnahme",
+  "use.foreground.title": "Anfragen zur Übernahme im Vordergrund erlauben",
+  "use.foreground.description":
+    "Fragen, bevor Maus und Tastatur übernommen werden, wenn die Steuerung im Hintergrund nicht verfügbar ist.",
+  "browser.title": "Browser-Nutzung",
+  "browser.description":
+    "Ryco Browser hat ein eigenes Profil. Kopple Chrome, Brave oder Edge, um deine vorhandenen Tabs und Anmeldungen zu nutzen.",
+  "browser.descriptionDisabled":
+    "Aktiviere oben die Browser- und App-Steuerung, um Ryco Browser einzurichten oder Chrome, Brave und Edge zu koppeln.",
+  "browser.showExtensionFolder": "Ordner der Browser-Erweiterung anzeigen",
+  "browser.builtIn": "Integriert",
+  "browser.connected": "Verbunden",
+  "browser.notConnected": "Nicht verbunden",
+  "browser.pair": "Koppeln",
+  "browser.enableLabel": "Steuerung von {browser} aktivieren",
+  "browser.connect.title": "Browser verbinden",
+  "browser.connect.step1":
+    "Öffne die Erweiterungen, aktiviere den Entwicklermodus und wähle dann „Entpackte Erweiterung laden“.",
+  "browser.connect.step2":
+    "Wähle den unten angezeigten Ordner der Ryco-Erweiterung. Unter macOS fügst du seinen Pfad mit ⌘ + Umschalt + G in der Ordnerauswahl ein.",
+  "browser.connect.step3":
+    "Öffne Ryco Browser Control in der Symbolleiste des Browsers und füge die Kopplungskonfiguration ein.",
+  "browser.connect.openExtensions": "Browser-Erweiterungen öffnen",
+  "browser.connect.showFolder": "Erweiterungsordner anzeigen",
+  "browser.connect.copyConfig": "Kopplungskonfiguration kopieren",
+  "browser.connect.hideConfig": "Konfiguration ausblenden",
+  "browser.connect.folderPath": "Pfad des Erweiterungsordners",
+  "browser.connect.copyFolderPath": "Ordnerpfad kopieren",
+  "browser.connect.configLabel": "Kopplungskonfiguration des Browsers",
+  "browser.connect.copied": "Kopiert.",
+  "browser.connect.replaceNote":
+    "Die Kopplung ersetzt die vorherige Verbindung. Kopple nach einem Neustart von Ryco erneut.",
+  "apps.title": "App-Zugriff",
+  "apps.description":
+    "Apps fragen bei der ersten Nutzung. Blockierte Apps können weder eingesehen noch gesteuert werden. Eine Änderung des Zugriffs stoppt die laufende Arbeit.",
+  "apps.findLabel": "Installierte Apps suchen",
+  "apps.findPlaceholder": "Installierte Apps suchen …",
+  "apps.find": "Apps suchen",
+  "apps.accessLabel": "Zugriff auf {app}",
+  "apps.access.ask": "Fragen",
+  "apps.access.allow": "Immer erlauben",
+  "apps.access.block": "Blockieren",
+  "beta.serverNotConnected":
+    "Der Ryco-Server dieses Macs ist nicht verbunden. Verbinde ihn erneut und versuch es dann noch einmal.",
+  "beta.setupFailed": "Die Einrichtung des Computers ist fehlgeschlagen.",
+  "beta.title": "Computer-Nutzung",
+  "beta.description":
+    "Lass Agents aus jedem Chat heraus die Apps deines Macs und einen Browser nutzen.",
+  "beta.badge": "Beta",
+  "beta.everyChat.title": "In jedem Chat nutzen",
+  "beta.everyChat.on":
+    "Agents können den Computer in jedem Chat nutzen. Apps fragen einmal, bevor ein Agent sie nutzt.",
+  "beta.everyChat.off": "Aus. Starte eine einzelne Aufgabe mit {command}.",
+  "beta.everyChat.alsoAgentControl": "Beim Einschalten wird auch Agent Control eingeschaltet.",
+  "beta.everyChat.label": "Computer-Nutzung in jedem Chat verwenden",
+  "beta.setupUnfinished": "Die Einrichtung ist nicht abgeschlossen",
+  "beta.off": "Die Computer-Nutzung ist aus",
+  "beta.offDescriptionAgentControl":
+    "Fragt macOS nach zwei Berechtigungen und schaltet Agent Control ein, das Agents die privaten Tools von Ryco gibt.",
+  "beta.offDescription":
+    "Fragt macOS nach zwei Berechtigungen. Ryco prüft jede, wenn du zurückkommst.",
+  "beta.continueSetup": "Einrichtung fortsetzen",
+  "beta.turnOn": "Computer-Nutzung einschalten",
+  "beta.helper.title": "Die Computer-Nutzung läuft jetzt als {app}",
+  "beta.helper.setUp": "Einrichten",
+  "beta.helper.body":
+    "Sie ist eine eigene App in den Systemeinstellungen. Erlaube sie einmal; Ryco kannst du aus diesen Listen entfernen.",
+  "beta.agentControl.enableFailed": "Konnte nicht eingeschaltet werden.",
+  "beta.agentControl.turnOn": "Agent Control einschalten",
+  "beta.agentControl.off": "Agent Control ist aus, daher können Agents den Computer nicht nutzen.",
+  "beta.permissions.title": "Mac-Berechtigungen",
+  "beta.permissions.description":
+    "Für {app} erteilt unter Systemeinstellungen → Datenschutz & Sicherheit.",
+  "beta.permission.accessibility.label": "Bedienungshilfen",
+  "beta.permission.accessibility.detail": "Apps anklicken, darin tippen und sie lesen.",
+  "beta.permission.screenRecording.label": "Bildschirmaufnahme",
+  "beta.permission.screenRecording.detail": "App-Fenster sehen.",
+  "beta.permission.inputMonitoring.label": "Eingabeüberwachung",
+  "beta.permission.inputMonitoring.detail":
+    "Optional. Damit stoppt die Escape-Taste einen Agent, und eine Übernahme im Vordergrund wird möglich.",
+  "beta.permissions.turnOnLabel": "{permission} einschalten",
+  "beta.permissions.fixLabel": "{permission} beheben",
+  "beta.permissions.turnOn": "Einschalten",
+  "beta.permissions.fix": "Beheben",
+  "beta.permissions.noInputMonitoring":
+    "Ohne Eingabeüberwachung bleiben Agents im Hintergrund. Stoppe sie mit „Stopp“ im Chat oder in der Menüleiste.",
+  "beta.stale.title": "macOS listet eventuell noch eine ältere Version von {app}",
+  "beta.stale.restart": "Beenden & neu öffnen",
+  "beta.stale.body":
+    "Wähle in den Systemeinstellungen bei jeder fehlenden Berechtigung {app} aus, entferne es mit −, füge es erneut hinzu und beende und öffne Ryco dann neu.",
+  "beta.apps.title": "Immer erlaubte Apps",
+  "beta.apps.description":
+    "Agents nutzen diese Apps ohne Nachfrage. Andere Apps fragen beim ersten Mal.",
+  "beta.apps.removeLabel": "{app} entfernen",
+  "beta.apps.remove": "Entfernen",
+  "beta.apps.empty": "Noch keine.",
+  "beta.preview.auto": "Vorschau automatisch anzeigen",
+  "beta.preview.autoDescription":
+    "Öffnet eine reine Ansichtsvorschau, während ein Agent arbeitet. Sie wird nie dem Modellkontext hinzugefügt.",
+  "beta.preview.size": "Vorschaugröße",
+  "beta.preview.sizeDescription":
+    "Wie viel Platz die Live-Vorschau neben der Unterhaltung einnimmt.",
+  "beta.preview.compact": "Kompakt",
+  "beta.preview.large": "Groß",
+  "beta.cursor.title": "Farbe des Agent-Cursors",
+  "beta.cursor.description":
+    "Die Farbe des eigenen Cursors des Agents, damit du seine Aktionen von deinen unterscheiden kannst.",
+  "beta.cursor.default": "Standard-Cursor",
+  "beta.history.title": "Letzte Aktionen",
+  "beta.history.description":
+    "Begrenzter lokaler Aktivitätsverlauf. Eingegebene Werte und Inhalte der Zwischenablage werden ausgelassen.",
+  "beta.history.truncated": "Ältere Aktivität wird teilweise nicht mehr aufbewahrt.",
+  "beta.history.olderFailed": "Ältere Aktionen konnten nicht geladen werden.",
+  "beta.history.older": "Ältere Aktionen",
+  "beta.history.loadFailed": "Die letzten Aktionen konnten nicht geladen werden.",
+  "beta.history.refresh": "Aktualisieren",
+  "beta.history.load": "Letzte Aktionen laden",
+  "beta.history.empty": "Keine Aktionen aufgezeichnet.",
+  "beta.stopHint.escape":
+    "Escape unterbricht die aktuelle Aktion. „Stopp“ im Chat oder in der Menüleiste beendet die Aufgabe. Deine eigene Eingabe pausiert die Arbeit im Vordergrund.",
+  "beta.stopHint.default": "„Stopp“ im Chat oder in der Menüleiste beendet die Aufgabe.",
+  "capture.conflict.projectScript": "ein Projektskript",
+  "capture.conflict.command": "„{title}“",
+  "capture.pressShortcut": "Tastenkürzel drücken …",
+  "capture.cancel": "Abbrechen",
+  "capture.checkFailed": "Die Fensteraufnahme konnte nicht geprüft werden.",
+  "capture.unavailable": "Dieses Tastenkürzel ist nicht verfügbar.",
+  "capture.permission.screenRecording": "Bildschirmaufnahme",
+  "capture.permission.inputMonitoring": "Eingabeüberwachung",
+  "capture.conflict.armed":
+    "{chord} führt in Ryco auch {command} aus, und das Aufnahme-Tastenkürzel übernimmt es. Wähle ein anderes Tastenkürzel.",
+  "capture.conflict.pending":
+    "{chord} führt in Ryco auch {command} aus, was das Aufnahme-Tastenkürzel übernehmen würde, sobald es funktioniert. Wähle ein anderes Tastenkürzel.",
+  "capture.conflict.recorded":
+    "{chord} führt in Ryco bereits {command} aus. Wähle ein anderes Tastenkürzel.",
+  "capture.grantsHint":
+    "Das Tastenkürzel funktioniert, sobald die Berechtigungen unten erlaubt sind.",
+  "capture.title": "Fensteraufnahme",
+  "capture.shortcut": "Aufnahme-Tastenkürzel",
+  "capture.shortcutDescription":
+    "Drücke es in einer beliebigen App, um das vorderste Fenster an den geöffneten Chat anzuhängen. Das Anhang-Menü kann jedes Fenster auch ohne es aufnehmen.",
+  "capture.mode.off": "Aus",
+  "capture.mode.bothOptionKeys": "Beide ⌥-Wahltasten",
+  "capture.mode.custom": "Eigenes Tastenkürzel",
+  "capture.change": "Ändern",
+  "capture.permissions.title": "Mac-Berechtigungen",
+  "capture.permissions.description":
+    "Mit der Bildschirmaufnahme kann {app} Fenster aufnehmen. Das Wahltasten-Kürzel braucht zusätzlich die Eingabeüberwachung. Gefragt wird erst, wenn du es einrichtest.",
+  "capture.permissions.setUp": "Einrichten",
+  "translucency.window.title": "Durchscheinendes Fenster",
+  "translucency.window.reducedBySystem":
+    "Pausiert, solange „Transparenz reduzieren“ in den Bedienungshilfen von macOS aktiv ist.",
+  "translucency.window.description":
+    "Lässt den Schreibtisch unscharf durch das App-Fenster scheinen.",
+  "translucency.window.resetName": "durchscheinendes Fenster",
+  "translucency.sidebar.title": "Nur Seitenleiste",
+  "translucency.sidebar.description":
+    "Hält den Inhalt deckend und lässt den Schreibtisch nur durch die Seitenleiste scheinen.",
+  "translucency.sidebar.label": "Nur die Seitenleiste durchscheinend",
+  "translucency.opacity.title": "Glasdeckkraft",
+  "translucency.opacity.description":
+    "Wie stark die eigene Farbe des Fensters den Schreibtisch überdeckt.",
+  "translucency.opacity.label": "Deckkraft des durchscheinenden Fensters",
+  "translucency.opacity.resetName": "Glasdeckkraft",
+  "translucency.blur.title": "Schreibtisch-Unschärfe",
+  "translucency.blur.unavailable":
+    "macOS hat hier eine eigene Unschärfe abgelehnt, daher nutzt das Fenster das Systemmaterial.",
+  "translucency.blur.description": "Wie stark der Schreibtisch hinter dem Fenster verschwimmt.",
+  "translucency.blur.label": "Unschärfe des durchscheinenden Fensters",
+  "translucency.blur.resetName": "Schreibtisch-Unschärfe",
+  "permission.status.granted": "Erteilt",
+  "permission.status.restricted": "Eingeschränkt",
+  "permission.status.notGranted": "Nicht erteilt",
+  "permission.status.notRequired": "Nicht nötig",
+  "permission.status.checkFailed": "Prüfung fehlgeschlagen",
+  "permission.status.notChecked": "Nicht geprüft",
+  "keepAwake.mode.off": "Aus",
+  "keepAwake.mode.reachable": "Solange erreichbar",
+  "keepAwake.mode.reachable-or-working": "Solange erreichbar oder Agents arbeiten",
+  "keepAwake.loading": "Wird geladen …",
+  "keepAwake.device.mac": "diesen Mac",
+  "keepAwake.device.computer": "diesen Computer",
+  "keepAwake.deviceSubject.mac": "Dieser Mac",
+  "keepAwake.deviceSubject.computer": "Dieser Computer",
+  "keepAwake.title.mac": "Diesen Mac am Netzteil wach halten",
+  "keepAwake.title.computer": "Diesen Computer am Netzteil wach halten",
+  "keepAwake.changeFailed": "Diese Einstellung konnte nicht geändert werden.",
+  "keepAwake.state.off":
+    "{device} darf im Leerlauf in den Ruhezustand gehen. Laufende Chats pausieren, und Geräte, die ihn erreichen, verlieren den Zugriff, bis er aufwacht.",
+  "keepAwake.state.waitingOrWorking":
+    "Schaltet sich ein, während Agents arbeiten oder sobald andere Geräte {device} über den Hub, das Netzwerk oder Tailscale erreichen können.",
+  "keepAwake.state.waiting":
+    "Schaltet sich ein, sobald andere Geräte {device} über den Hub, das Netzwerk oder Tailscale erreichen können.",
+  "keepAwake.state.onBattery":
+    "Im Akkubetrieb pausiert. Ryco hält {device} wieder wach, sobald er am Netzteil hängt.",
+  "keepAwake.state.reachable":
+    "Ryco hält {device} wach, damit andere Geräte ihn erreichen können. Der Bildschirm kann trotzdem ausgehen.",
+  "keepAwake.state.working":
+    "Ryco hält {device} wach, während Agents arbeiten. Der Bildschirm kann trotzdem ausgehen.",
+  "keepAwake.state.pluggedIn": "Ryco hält {device} wach, solange er am Netzteil hängt.",
+} as const satisfies TranslationCatalog<typeof settingsComputerUseMessages.source>;

@@ -1,6 +1,6 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import type { SourceControlWorkflowStep } from "@ryco/contracts";
 import {
-  CHECK_STATE_LABEL,
   checkStateOverall,
   formatWorkflowDuration,
   type ChangeRequestCheckState,
@@ -9,6 +9,7 @@ import { DateTime, Option } from "effect";
 import { ExternalLinkIcon, MoreHorizontalIcon, RotateCwIcon, SparklesIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useId, useMemo, useState } from "react";
 
+import { type Translator, useTranslation } from "~/i18n";
 import { landingFlashClass } from "../../../hooks/useLandingFlash";
 import { openExternalLink } from "../../../lib/openExternalLink";
 import { cn } from "../../../lib/utils";
@@ -65,20 +66,24 @@ function StateGlyph(props: {
   readonly state: ChangeRequestCheckState;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const overall = checkStateOverall(props.state);
   // Keyed by the state shown, so a change remounts it and the new mark pops.
   return (
     <CheckStateGlyph
       key={overall}
       overall={overall}
-      label={CHECK_STATE_LABEL[props.state]}
+      label={t(`checkState.${props.state}`)}
       className={props.className}
     />
   );
 }
 
-function rerunFailureToast(error: unknown) {
-  const failure = describeChecksRerunFailure(error);
+function rerunFailureToast(
+  error: unknown,
+  t: Translator<typeof pullRequestsChangesMessages.source>,
+) {
+  const failure = describeChecksRerunFailure(error, t);
   toastManager.add(
     stackedThreadToast({ type: "error", title: failure.title, description: failure.description }),
   );
@@ -90,6 +95,7 @@ export const WorkflowSection = memo(function WorkflowSection(props: {
   readonly workflow: ChecksWorkflowEntry;
   readonly rerunnable: boolean;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { workflow } = props;
   const tab = useChecksTab();
   const run = workflow.run;
@@ -155,16 +161,16 @@ export const WorkflowSection = memo(function WorkflowSection(props: {
         toastManager.add(
           stackedThreadToast({
             type: "success",
-            title: checksRerunStartedTitle({ jobName: job.name }),
+            title: checksRerunStartedTitle({ jobName: job.name }, t),
             timeout: 2400,
           }),
         );
       } catch (error) {
         markRequested([job], false);
-        rerunFailureToast(error);
+        rerunFailureToast(error, t);
       }
     },
-    [markRequested, mutateAsync],
+    [markRequested, mutateAsync, t],
   );
 
   const runFinished = run !== null && isCompletedStatus(run.status);
@@ -189,7 +195,7 @@ export const WorkflowSection = memo(function WorkflowSection(props: {
         ) : null}
         <span className="flex-1" />
         {run ? (
-          <RowMenu label={`${workflow.name} actions`}>
+          <RowMenu label={t("runs.actions", { name: workflow.name })}>
             {props.rerunnable && tab.canRerun ? (
               <MenuItem
                 onClick={() =>
@@ -198,21 +204,23 @@ export const WorkflowSection = memo(function WorkflowSection(props: {
                       toastManager.add(
                         stackedThreadToast({
                           type: "success",
-                          title: checksRerunStartedTitle({ failedJobs: failedJobs.length }),
+                          title: checksRerunStartedTitle({ failedJobs: failedJobs.length }, t),
                           timeout: 2400,
                         }),
                       ),
-                    rerunFailureToast,
+                    (error: unknown) => rerunFailureToast(error, t),
                   )
                 }
               >
                 <RotateCwIcon aria-hidden />
-                Re-run failed jobs
+                {t("runs.rerunFailed")}
               </MenuItem>
             ) : null}
-            <MenuItem onClick={() => openExternalLink(run.url, "Couldn't open the workflow run")}>
+            <MenuItem onClick={() => openExternalLink(run.url, t("runs.openRunFailed"))}>
               <ExternalLinkIcon aria-hidden />
-              Open on {tab.providerName}
+              {tab.providerName === null
+                ? t("runs.openInBrowser")
+                : t("runs.openOn", { host: tab.providerName })}
             </MenuItem>
           </RowMenu>
         ) : null}
@@ -242,11 +250,12 @@ function epochMillisOrNull(value: Option.Option<DateTime.Utc>): number | null {
 }
 
 function RunningFor(props: { readonly startedAtMs: number | null }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const now = useInboxClock();
   const elapsed = props.startedAtMs === null ? null : Math.max(0, now - props.startedAtMs);
   return (
     <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-      {elapsed === null ? "Running" : formatWorkflowDuration(elapsed)}
+      {elapsed === null ? t("checkState.running") : formatWorkflowDuration(elapsed)}
     </span>
   );
 }
@@ -281,6 +290,7 @@ const JobRow = memo(function JobRow(props: {
   readonly canRerun: boolean;
   readonly onRerun: (job: ChecksJobEntry) => void;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { workflow, job } = props;
   const tab = useChecksTab();
   const regionId = useId();
@@ -388,29 +398,31 @@ const JobRow = memo(function JobRow(props: {
                     )}
                   >
                     <SparklesIcon className="size-3" />
-                    Fix with agent
+                    {t("runs.fixWithAgent")}
                   </Button>
                 }
               />
               <TooltipPopup side="top" sideOffset={4}>
-                Open an agent thread on the branch with this log
+                {t("runs.fixWithAgentHint")}
               </TooltipPopup>
             </Tooltip>
           ) : null}
           {job.required ? <RequiredTag /> : null}
           <JobDuration job={job} state={durationState} />
           {job.url || (actionsJob && tab.canRerun) ? (
-            <RowMenu label={`${job.name} actions`}>
+            <RowMenu label={t("runs.actions", { name: job.name })}>
               {tab.canRerun && actionsJob ? (
                 <MenuItem disabled={!props.canRerun} onClick={() => props.onRerun(job)}>
                   <RotateCwIcon aria-hidden />
-                  Re-run job
+                  {t("runs.rerunJob")}
                 </MenuItem>
               ) : null}
               {job.url ? (
-                <MenuItem onClick={() => openExternalLink(job.url!, "Couldn't open the job")}>
+                <MenuItem onClick={() => openExternalLink(job.url!, t("runs.openJobFailed"))}>
                   <ExternalLinkIcon aria-hidden />
-                  Open on {tab.providerName}
+                  {tab.providerName === null
+                    ? t("runs.openInBrowser")
+                    : t("runs.openOn", { host: tab.providerName })}
                 </MenuItem>
               ) : null}
             </RowMenu>
@@ -424,7 +436,7 @@ const JobRow = memo(function JobRow(props: {
           {/* Steps paint still: only job rows pop when their state changes. */}
           <InboxMotionContext.Provider value={null}>
             {actionsJob ? (
-              <ol className="pb-2 pl-6" aria-label={`${job.name} steps`}>
+              <ol className="pb-2 pl-6" aria-label={t("runs.steps", { name: job.name })}>
                 {actionsJob.steps.map((step) => (
                   <StepRow
                     key={step.number}
@@ -464,6 +476,7 @@ function JobDuration(props: {
   readonly job: ChecksJobEntry;
   readonly state: ChangeRequestCheckState;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { job, state } = props;
   if (state === "running" && job.startedAtMs !== null) {
     return (
@@ -474,7 +487,7 @@ function JobDuration(props: {
   }
   const text =
     state === "pending" || state === "running" || state === "unknown" || state === "skipped"
-      ? CHECK_STATE_LABEL[state]
+      ? t(`checkState.${state}`)
       : formatWorkflowDuration(job.durationMs);
   return <span className={DURATION_CLASS}>{text}</span>;
 }
@@ -488,6 +501,7 @@ function StepRow(props: {
   readonly onToggle: (open: boolean) => void;
   readonly log: React.ReactNode;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { step } = props;
   const regionId = useId();
   const state = workflowItemState(step);
@@ -496,7 +510,7 @@ function StepRow(props: {
   const failed = isFailedState(state);
   const duration =
     state === "running"
-      ? CHECK_STATE_LABEL.running
+      ? t("checkState.running")
       : state === "pending"
         ? ""
         : formatWorkflowDuration(Option.getOrNull(step.durationMs));
@@ -558,6 +572,7 @@ function StepLog(props: {
   readonly sections: ReturnType<typeof splitJobLog> | null;
   readonly url: string | null;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const tab = useChecksTab();
   const { query, sections } = props;
   const lines = useMemo(
@@ -572,23 +587,25 @@ function StepLog(props: {
   if (query.error && !query.data) {
     return (
       <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-        Couldn't load the log.
+        {t("log.loadFailed")}
         <button
           type="button"
           onClick={props.onRetry}
           className="rounded-[4px] font-medium text-foreground/80 outline-hidden hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Retry
+          {t("log.retry")}
         </button>
         {props.url ? (
           <>
             <span aria-hidden>·</span>
             <button
               type="button"
-              onClick={() => openExternalLink(props.url!, "Couldn't open the job")}
+              onClick={() => openExternalLink(props.url!, t("runs.openJobFailed"))}
               className="rounded-[4px] font-medium text-foreground/80 outline-hidden hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             >
-              Open on {tab.providerName}
+              {tab.providerName === null
+                ? t("runs.openInBrowser")
+                : t("runs.openOn", { host: tab.providerName })}
             </button>
           </>
         ) : null}
@@ -599,7 +616,7 @@ function StepLog(props: {
     return (
       <div
         aria-busy
-        aria-label="Loading log"
+        aria-label={t("log.loading")}
         className="space-y-2 rounded-md border border-border/70 px-3 py-3"
       >
         <Skeleton className="h-2.5 w-2/5" />
@@ -609,7 +626,7 @@ function StepLog(props: {
     );
   }
   if (lines === null || lines.length === 0) {
-    return <p className="text-xs text-muted-foreground">No output for this step.</p>;
+    return <p className="text-xs text-muted-foreground">{t("log.noStepOutput")}</p>;
   }
   return (
     <JobLogBlock

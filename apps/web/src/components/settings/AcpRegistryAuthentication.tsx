@@ -1,3 +1,4 @@
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import { useEffect, useRef, useState } from "react";
 import {
   type AcpAgentSource,
@@ -6,6 +7,7 @@ import {
   WS_METHODS,
 } from "@ryco/contracts";
 import { readEnvironmentApi } from "../../environmentApi";
+import { useTranslation } from "../../i18n";
 import { ensureLocalApi } from "../../localApi";
 import { useSettingsTarget } from "../../settingsTarget";
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
@@ -20,6 +22,7 @@ function AcpRegistryAuthenticationContent({
   readonly instanceId: ProviderInstanceId;
   readonly source: AcpAgentSource;
 }) {
+  const t = useTranslation(settingsProvidersMessages);
   const target = useSettingsTarget();
   const capability = useHostedRpcCapability(
     WS_METHODS.serverAuthenticateAcpRegistry,
@@ -52,29 +55,24 @@ function AcpRegistryAuthenticationContent({
     setError(null);
     try {
       if (methodId === undefined) {
-        if (!server.getAcpRegistryAuthMethods)
-          throw new Error("This node does not support ACP authentication discovery.");
+        if (!server.getAcpRegistryAuthMethods) throw new Error(t("acpAuth.discoveryUnsupported"));
         const result = await server.getAcpRegistryAuthMethods({ instanceId });
         if (generation.current === current) {
           setMethods(result);
-          if (result.length === 0)
-            setMessage(
-              "This agent does not advertise authentication methods. Configure credentials using its documented setup or the sensitive environment variables above.",
-            );
+          if (result.length === 0) setMessage(t("acpAuth.noMethods"));
         }
       } else {
         const method = methods?.find((entry) => entry.id === methodId);
         if (!method || method.type === "env_var" || method.type === "terminal") return;
-        if (!server.authenticateAcpRegistry)
-          throw new Error("This node does not support ACP authentication.");
+        if (!server.authenticateAcpRegistry) throw new Error(t("acpAuth.unsupported"));
         const result = await server.authenticateAcpRegistry({ instanceId, methodId });
         if (generation.current === current) {
-          if (!result.authenticated) throw new Error("The agent did not complete authentication.");
-          setMessage("Authentication completed. Start a session to verify access.");
+          if (!result.authenticated) throw new Error(t("acpAuth.incomplete"));
+          setMessage(t("acpAuth.completed"));
         }
       }
     } catch (cause) {
-      if (generation.current === current) setError(errorMessage(cause, "Authentication failed."));
+      if (generation.current === current) setError(errorMessage(cause, t("acpAuth.failed")));
     } finally {
       if (generation.current === current) setBusy(false);
     }
@@ -83,16 +81,13 @@ function AcpRegistryAuthenticationContent({
   return (
     <div className="grid gap-3">
       <div className="space-y-1">
-        <p className="text-xs font-medium">Authentication</p>
+        <p className="text-xs font-medium">{t("acpAuth.title")}</p>
         <p className="text-xs text-muted-foreground">
-          {source === "local"
-            ? "Check starts the configured command to discover its sign-in methods."
-            : "Check starts the installed agent to discover its sign-in methods."}{" "}
-          Sign-in runs on this node and may require interaction on the host.
+          {source === "local" ? t("acpAuth.descriptionLocal") : t("acpAuth.descriptionRegistry")}
         </p>
       </div>
       <Button size="xs" variant="outline" disabled={!allowed || busy} onClick={() => void run()}>
-        {busy ? "Working…" : "Check authentication methods"}
+        {busy ? t("acpAuth.working") : t("acpAuth.check")}
       </Button>
       {methods?.map((method) => (
         <div key={method.id} className="flex items-center gap-3">
@@ -103,24 +98,20 @@ function AcpRegistryAuthenticationContent({
             ) : null}
             {method.type === "env_var" ? (
               <div className="mt-1 space-y-1 text-xs text-muted-foreground">
-                <p>
-                  Configure these variables in this instance’s Environment variables section above.
-                  Keep credential values marked Sensitive, then start a new session.
-                </p>
+                <p>{t("acpAuth.envVars")}</p>
                 {method.variables?.map((variable) => (
                   <p key={variable.name}>
                     <code>{variable.name}</code>
                     {variable.label ? ` — ${variable.label}` : ""}
-                    {variable.optional ? " (optional)" : " (required)"}
-                    {variable.secret ? " · Sensitive" : ""}
+                    {variable.optional
+                      ? ` (${t("acpAuth.optional")})`
+                      : ` (${t("acpAuth.required")})`}
+                    {variable.secret ? ` · ${t("acpAuth.sensitive")}` : ""}
                   </p>
                 ))}
               </div>
             ) : method.type === "terminal" ? (
-              <p className="mt-1 text-xs text-muted-foreground">
-                Complete this agent’s sign-in setup in a terminal on the host node, then start a new
-                session.
-              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{t("acpAuth.terminal")}</p>
             ) : null}
           </div>
           {method.type !== "env_var" && method.type !== "terminal" ? (
@@ -130,7 +121,7 @@ function AcpRegistryAuthenticationContent({
               disabled={!allowed || busy}
               onClick={() => void run(method.id)}
             >
-              Sign in
+              {t("acpAuth.signIn")}
             </Button>
           ) : null}
         </div>
@@ -147,8 +138,7 @@ function AcpRegistryAuthenticationContent({
       ) : null}
       {!allowed ? (
         <p className="text-xs text-muted-foreground">
-          {hostedCapabilityCopy(capability, target?.nodeLabel) ??
-            "Node management access and a current connection are required to authenticate."}
+          {hostedCapabilityCopy(capability, target?.nodeLabel) ?? t("acpAuth.blocked")}
         </p>
       ) : null}
     </div>

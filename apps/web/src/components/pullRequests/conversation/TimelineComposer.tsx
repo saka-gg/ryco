@@ -1,3 +1,4 @@
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import { cn } from "../../../lib/utils";
@@ -19,6 +20,7 @@ import {
   handleComposerKeys,
   SubmitKeyHint,
 } from "./MarkdownEditor";
+import { useTranslation } from "~/i18n";
 import { errorMessage } from "~/lib/errorMessage";
 
 export interface TimelineComposerHandle {
@@ -46,6 +48,7 @@ export function TimelineComposer(props: {
   readonly canClose: boolean;
   readonly ref?: Ref<TimelineComposerHandle> | undefined;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const selection = usePullRequestSelection();
   const addComment = useAddChangeRequestCommentMutation({
     environmentId: selection.mutationTarget.environmentId,
@@ -114,10 +117,7 @@ export function TimelineComposer(props: {
       if (close) await update.mutateAsync({ kind: "close" });
     } catch (submitError) {
       setError(
-        errorMessage(
-          submitError,
-          close ? "Could not close the pull request." : "Could not post the comment.",
-        ),
+        errorMessage(submitError, close ? t("composer.closeFailed") : t("composer.postFailed")),
       );
     } finally {
       setPending(null);
@@ -135,8 +135,8 @@ export function TimelineComposer(props: {
     >
       <textarea
         ref={textareaRef}
-        aria-label="Comment"
-        placeholder="Leave a comment"
+        aria-label={t("composer.label")}
+        placeholder={t("composer.placeholder")}
         value={draft}
         disabled={pending !== null}
         onChange={(event) => setDraft(event.target.value)}
@@ -162,7 +162,7 @@ export function TimelineComposer(props: {
               {error ? (
                 <span className="text-destructive">{error}</span>
               ) : (
-                <span className="text-muted-foreground/80">Markdown is supported</span>
+                <span className="text-muted-foreground/80">{t("composer.markdown")}</span>
               )}
             </div>
             {props.canClose && hasSubmittableCommentDraft(draft) ? (
@@ -173,7 +173,7 @@ export function TimelineComposer(props: {
                 onClick={() => void submit(true)}
               >
                 {pending === "close" ? <Spinner className="size-3" /> : null}
-                Close with comment
+                {t("composer.closeWithComment")}
               </Button>
             ) : null}
             <Button
@@ -183,7 +183,7 @@ export function TimelineComposer(props: {
               onClick={() => void submit(false)}
             >
               {pending === "comment" ? <Spinner className="size-3" /> : null}
-              Comment
+              {t("composer.comment")}
               <SubmitKeyHint />
             </Button>
           </div>

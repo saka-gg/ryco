@@ -1,9 +1,11 @@
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import { CheckIcon, CopyIcon, SparklesIcon } from "lucide-react";
 import { memo } from "react";
 
 import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
 import { cn } from "../../../lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
+import { useTranslation } from "~/i18n";
 
 const ACTION_CLASS =
   "inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
@@ -21,6 +23,7 @@ export const SuggestionBlock = memo(function SuggestionBlock(props: {
   readonly applyUnavailableReason?: string | undefined;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { copyToClipboard, isCopied } = useCopyToClipboard<void>({ timeout: 1600 });
   return (
     <div
@@ -28,15 +31,15 @@ export const SuggestionBlock = memo(function SuggestionBlock(props: {
       className={cn("overflow-hidden rounded-md border border-border/60", props.className)}
     >
       <div className="flex h-7 items-center gap-0.5 border-b border-border/60 pr-1 pl-2.5">
-        <span className="flex-1 text-[11px] text-muted-foreground">Suggested change</span>
+        <span className="flex-1 text-[11px] text-muted-foreground">{t("suggestion.title")}</span>
         <button
           type="button"
           className={ACTION_CLASS}
-          aria-label={isCopied ? "Copied suggestion" : "Copy suggestion"}
+          aria-label={isCopied ? t("suggestion.copied") : t("suggestion.copy")}
           onClick={() => copyToClipboard(props.lines.join("\n"), undefined)}
         >
           {isCopied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
-          {isCopied ? "Copied" : "Copy"}
+          {isCopied ? t("suggestion.copiedShort") : t("suggestion.copyShort")}
         </button>
         {props.onApply || props.applyUnavailableReason ? (
           <Tooltip>
@@ -49,14 +52,12 @@ export const SuggestionBlock = memo(function SuggestionBlock(props: {
                   onClick={props.onApply}
                 >
                   <SparklesIcon className="size-3" />
-                  Apply with agent
+                  {t("suggestion.apply")}
                 </button>
               }
             />
             <TooltipPopup side="top" sideOffset={4}>
-              {props.onApply
-                ? "Open an agent thread on the pull request's branch to apply this"
-                : props.applyUnavailableReason}
+              {props.onApply ? t("suggestion.applyHint") : props.applyUnavailableReason}
             </TooltipPopup>
           </Tooltip>
         ) : null}
@@ -76,6 +77,7 @@ export const SuggestionBlock = memo(function SuggestionBlock(props: {
 });
 
 function SuggestionLine(props: { readonly kind: "add" | "del"; readonly text: string }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   return (
     <div
       className={cn(
@@ -94,7 +96,9 @@ function SuggestionLine(props: { readonly kind: "add" | "del"; readonly text: st
       >
         {props.kind === "add" ? "+" : "−"}
       </span>
-      <span className="sr-only">{props.kind === "add" ? "Added: " : "Removed: "}</span>
+      <span className="sr-only">
+        {props.kind === "add" ? t("suggestion.added") : t("suggestion.removed")}
+      </span>
       <span className="whitespace-pre text-foreground/90">{props.text || " "}</span>
     </div>
   );

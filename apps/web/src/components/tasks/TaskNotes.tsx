@@ -1,3 +1,5 @@
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
+import { useTranslation } from "~/i18n";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { TASK_NOTES_MAX_LENGTH } from "./tasksUi";
@@ -21,6 +23,7 @@ export function TaskNotes(props: {
   readonly open: boolean;
   readonly onNotesChange: (taskId: string, notes: string) => void;
 }) {
+  const t = useTranslation(tasksMessages);
   const { taskId, notes, open } = props;
   const [value, setValue] = useState(notes);
   const pendingRef = useRef<string | null>(null);
@@ -63,8 +66,8 @@ export function TaskNotes(props: {
       rows={1}
       maxLength={TASK_NOTES_MAX_LENGTH}
       value={value}
-      placeholder="Notes, context, what done looks like…"
-      aria-label="Notes"
+      placeholder={t("notes.placeholder")}
+      aria-label={t("notes.label")}
       onFocus={() => {
         focusedRef.current = true;
       }}

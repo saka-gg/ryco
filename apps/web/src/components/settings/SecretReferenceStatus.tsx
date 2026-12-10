@@ -2,17 +2,18 @@ import type {
   SecretReferenceStatus as SecretReferenceStatusValue,
   SecretVariableResolution,
 } from "@ryco/contracts";
+import type { Translator } from "@ryco/client-runtime/i18n";
+import { settingsSecurityMessages } from "@ryco/client-runtime/i18n/messages/settingsSecurity";
 import {
-  invalidSecretReferenceMessage,
   malformedSecretReferenceProvider,
   parseSecretReference,
-  secretProviderLabel,
-  secretReferenceStateLabel,
+  secretReferenceExample,
 } from "@ryco/shared/secretReferences";
 import { KeyRoundIcon, LoaderIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { readEnvironmentApi } from "../../environmentApi";
+import { useTranslation } from "../../i18n";
 import { errorMessage } from "../../lib/errorMessage";
 import { ensureLocalApi } from "../../localApi";
 import { useServerConfig } from "../../rpc/serverState";
@@ -23,15 +24,14 @@ import { Button } from "../ui/button";
 /** How long a typed reference rests before it is checked: one read per finished reference. */
 const CHECK_AFTER_TYPING_MS = 800;
 
-/** Help text for a field that accepts a secret reference. */
-export const SECRET_REFERENCE_HINT =
-  "Or a reference the node reads when it needs the value: op://vault/item/field (1Password), keychain://service/account or wincred://target (Windows Credential Manager).";
+type SecurityTranslator = Translator<typeof settingsSecurityMessages.source>;
 
 /** Asks the settings' node whether `value` resolves; the answer never holds the secret. */
 function checkReference(
   target: SettingsTarget | null,
   value: string,
   refresh: boolean,
+  t: SecurityTranslator,
   handlers: {
     readonly isCurrent: () => boolean;
     readonly setChecking: (checking: boolean) => void;
@@ -43,7 +43,7 @@ function checkReference(
     ? readEnvironmentApi(target.environmentId)?.server
     : ensureLocalApi().server;
   if (!server?.checkSecretReferences) {
-    handlers.setError("This node is not connected.");
+    handlers.setError(t("secretReference.notConnected"));
     return;
   }
   handlers.setChecking(true);
@@ -56,7 +56,7 @@ function checkReference(
       },
       (cause: unknown) => {
         if (handlers.isCurrent()) {
-          handlers.setError(errorMessage(cause, "Could not check the reference."));
+          handlers.setError(errorMessage(cause, t("secretReference.checkFailed")));
         }
       },
     )
@@ -73,6 +73,7 @@ function checkReference(
  * opened.
  */
 export function SecretReferenceStatus(props: { readonly value: string; readonly id?: string }) {
+  const t = useTranslation(settingsSecurityMessages);
   const target = useSettingsTarget();
   const primaryConfig = useServerConfig();
   const config = target?.serverConfig ?? primaryConfig;
@@ -90,7 +91,7 @@ export function SecretReferenceStatus(props: { readonly value: string; readonly 
   }, [trimmed]);
 
   const check = (value: string, refresh: boolean) =>
-    checkReference(target, value, refresh, {
+    checkReference(target, value, refresh, t, {
       isCurrent: () => latest.current === value,
       setChecking,
       setStatus,
@@ -103,7 +104,7 @@ export function SecretReferenceStatus(props: { readonly value: string; readonly 
     if (referenceValue === null || !supported || referenceValue === initialValue.current) return;
     const timer = setTimeout(
       () =>
-        checkReference(target, referenceValue, false, {
+        checkReference(target, referenceValue, false, t, {
           isCurrent: () => latest.current === referenceValue,
           setChecking,
           setStatus,
@@ -112,12 +113,15 @@ export function SecretReferenceStatus(props: { readonly value: string; readonly 
       CHECK_AFTER_TYPING_MS,
     );
     return () => clearTimeout(timer);
-  }, [referenceValue, supported, target]);
+  }, [referenceValue, supported, target, t]);
 
   if (malformed !== null) {
     return (
       <p id={props.id} className="text-xs text-destructive-foreground">
-        {invalidSecretReferenceMessage(malformed)}
+        {t("secretReference.invalid", {
+          provider: t(`secretReference.provider.${malformed}`),
+          example: secretReferenceExample(malformed),
+        })}
       </p>
     );
   }
@@ -125,8 +129,7 @@ export function SecretReferenceStatus(props: { readonly value: string; readonly 
   if (!supported) {
     return (
       <p id={props.id} className="text-xs text-warning">
-        This node predates secret references and would use this text as the value. Update Ryco on it
-        first.
+        {t("secretReference.unsupported")}
       </p>
     );
   }
@@ -136,7 +139,11 @@ export function SecretReferenceStatus(props: { readonly value: string; readonly 
     <div id={props.id} className="grid gap-1 text-xs text-muted-foreground">
       <div className="flex flex-wrap items-center gap-2">
         <KeyRoundIcon className="size-3.5" aria-hidden />
-        <span>Read from {secretProviderLabel(reference.provider)} on this node</span>
+        <span>
+          {t("secretReference.readFrom", {
+            provider: t(`secretReference.provider.${reference.provider}`),
+          })}
+        </span>
         {state ? (
           <Badge
             size="sm"
@@ -148,7 +155,7 @@ export function SecretReferenceStatus(props: { readonly value: string; readonly 
                   : "error"
             }
           >
-            {secretReferenceStateLabel(state.state)}
+            {t(`secretReference.state.${state.state}`)}
           </Badge>
         ) : null}
         <Button
@@ -158,7 +165,11 @@ export function SecretReferenceStatus(props: { readonly value: string; readonly 
           disabled={checking}
           onClick={() => check(reference.reference, true)}
         >
-          {checking ? "Checking…" : state ? "Check again" : "Check"}
+          {checking
+            ? t("secretReference.checking")
+            : state
+              ? t("secretReference.checkAgain")
+              : t("secretReference.check")}
         </Button>
       </div>
       {state?.message ? <p className="text-warning">{state.message}</p> : null}
@@ -178,6 +189,7 @@ export function SecretResolutionNotice(props: {
   readonly resolution: SecretVariableResolution | undefined;
   readonly onResolved?: () => void;
 }) {
+  const t = useTranslation(settingsSecurityMessages);
   const target = useSettingsTarget();
   const [status, setStatus] = useState<SecretReferenceStatusValue | null>(null);
   const [checking, setChecking] = useState(false);
@@ -193,10 +205,12 @@ export function SecretResolutionNotice(props: {
   if (!resolution) return null;
 
   const provider = parseSecretReference(resolution.reference)?.provider;
-  const label = provider ? secretProviderLabel(provider) : "its secret provider";
+  const label = provider
+    ? t(`secretReference.provider.${provider}`)
+    : t("secretReference.resolution.unknownProvider");
   const failed = resolution.state === "failed";
   const retry = () =>
-    checkReference(target, resolution.reference, failed, {
+    checkReference(target, resolution.reference, failed, t, {
       isCurrent: () => latest.current === resolution.reference,
       setChecking,
       setError,
@@ -206,25 +220,30 @@ export function SecretResolutionNotice(props: {
       },
     });
   const resolvedNow = status?.state === "resolved";
+  const variable = resolution.variable;
   return (
     <span className="flex basis-full flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
       {failed ? (
         <Badge size="sm" variant={resolution.failure === "timeout" ? "warning" : "error"}>
-          {secretReferenceStateLabel(resolution.failure ?? "unavailable")}
+          {t(`secretReference.state.${resolution.failure ?? "unavailable"}`)}
         </Badge>
       ) : (
         <LoaderIcon className="size-3 animate-spin" aria-hidden />
       )}
       <span>
         {resolvedNow
-          ? `${resolution.variable} resolves now.`
+          ? t("secretReference.resolution.resolved", { variable })
           : failed
-            ? `${resolution.variable} did not resolve.`
-            : `Waiting for ${label} on the node to read ${resolution.variable}.`}
+            ? t("secretReference.resolution.failed", { variable })
+            : t("secretReference.resolution.waiting", { provider: label, variable })}
       </span>
       {resolvedNow ? null : (
         <Button type="button" size="xs" variant="ghost" disabled={checking} onClick={retry}>
-          {checking ? "Checking…" : failed ? "Retry" : "Check"}
+          {checking
+            ? t("secretReference.checking")
+            : failed
+              ? t("secretReference.retry")
+              : t("secretReference.check")}
         </Button>
       )}
       {status && !resolvedNow && status.message ? (

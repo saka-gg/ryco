@@ -14,6 +14,7 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 
 import type { HostedAccountSession } from "@ryco/client-runtime/authorization";
+import { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
 
 import {
   accountIdentity,
@@ -28,7 +29,8 @@ import {
   usernameIssue,
 } from "../../hostedHub/accountProfile";
 import { useHostedHubStore } from "../../hostedHub/state";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { type Translator, useTranslation } from "../../i18n";
+import { type LocaleFormatters, useLocaleFormatters } from "../../i18n/formatters";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import {
   AlertDialog,
@@ -47,11 +49,7 @@ import { Spinner } from "../ui/spinner";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useRelativeTimeTick } from "../../hooks/useRelativeTimeTick";
 
-const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
-
-function roleLabel(role: string): string {
-  return `${role.charAt(0).toUpperCase()}${role.slice(1)}`;
-}
+type AccountTranslator = Translator<typeof settingsAccountMessages.source>;
 
 /* ------------------------------------------------------------------ profile */
 
@@ -62,6 +60,8 @@ function roleLabel(role: string): string {
  * username instead.
  */
 export function ProfileSection() {
+  const t = useTranslation(settingsAccountMessages);
+  const formatters = useLocaleFormatters();
   const account = useHostedHubStore((state) => state.account);
   const profile = useAccountProfileStore((state) => state.profile);
   const status = useAccountProfileStore((state) => state.profileStatus);
@@ -80,7 +80,11 @@ export function ProfileSection() {
   const joined = profile?.createdAt ?? account?.createdAt ?? null;
 
   return (
-    <SettingsSection title="Profile" icon={<AtSignIcon aria-hidden className="size-3.5" />}>
+    <SettingsSection
+      id="account-profile"
+      title={t("profile.title")}
+      icon={<AtSignIcon aria-hidden className="size-3.5" />}
+    >
       <div className="flex items-center gap-4 px-4 py-4 sm:px-5">
         <span
           aria-hidden
@@ -91,9 +95,9 @@ export function ProfileSection() {
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold text-base">{identity.handle}</p>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
-            {account ? <Badge variant="outline">{roleLabel(account.role)}</Badge> : null}
+            {account ? <Badge variant="outline">{t(`profile.role.${account.role}`)}</Badge> : null}
             {joined === null ? null : (
-              <span>Member since {dateFormatter.format(new Date(joined))}</span>
+              <span>{t("profile.memberSince", { date: formatters.date(joined, "date") })}</span>
             )}
           </p>
         </div>
@@ -103,48 +107,45 @@ export function ProfileSection() {
         <div className="border-border/60 border-t px-4 py-3.5 sm:px-5">
           <Alert variant="info">
             <AtSignIcon aria-hidden />
-            <AlertTitle>Choose your username</AlertTitle>
-            <AlertDescription>
-              This account was created before usernames. Pick one to sign in with and to be known by
-              on this Hub.
-            </AlertDescription>
+            <AlertTitle>{t("profile.chooseUsername.title")}</AlertTitle>
+            <AlertDescription>{t("profile.chooseUsername.description")}</AlertDescription>
           </Alert>
         </div>
       ) : null}
 
       {status === "unsupported" ? null : (
         <SettingsRow
-          title="Username"
+          title={t("profile.username")}
           description={
             lockedUntil === null
-              ? "Lowercase letters, numbers and underscores. You sign in with it and other people on this Hub see it."
-              : `You can change it again on ${dateFormatter.format(new Date(lockedUntil))}.`
+              ? t("profile.usernameDescription")
+              : t("profile.usernameLocked", { date: formatters.date(lockedUntil, "date") })
           }
           status={
             profile === null
               ? status === "error"
-                ? "Could not load your profile."
-                : "Loading…"
+                ? t("profile.loadFailed")
+                : t("hub.loading")
               : identity.needsUsername
-                ? "Not chosen yet"
+                ? t("profile.notChosen")
                 : null
           }
           control={
             editing || profile === null ? (
               status === "error" ? (
                 <Button size="xs" variant="outline" onClick={() => void refreshAccountProfile()}>
-                  Retry
+                  {t("panel.retry")}
                 </Button>
               ) : null
             ) : (
               <Button
                 size="xs"
                 variant={identity.needsUsername ? "default" : "outline"}
-                aria-label={identity.needsUsername ? undefined : "Change username"}
+                aria-label={identity.needsUsername ? undefined : t("profile.changeUsernameLabel")}
                 disabled={lockedUntil !== null}
                 onClick={() => setEditing(true)}
               >
-                {identity.needsUsername ? "Choose username" : "Change"}
+                {identity.needsUsername ? t("profile.chooseUsername.action") : t("profile.change")}
               </Button>
             )
           }
@@ -168,6 +169,7 @@ function UsernameForm({
   readonly initial: string;
   readonly onDone: () => void;
 }) {
+  const t = useTranslation(settingsAccountMessages);
   const [value, setValue] = useState(initial);
   const [touched, setTouched] = useState(false);
   const [pending, setPending] = useState(false);
@@ -195,7 +197,7 @@ function UsernameForm({
   return (
     <form className="pt-3 pb-3.5" onSubmit={(event) => void submit(event)}>
       <Label htmlFor="account-username" className="sr-only">
-        New username
+        {t("profile.newUsername")}
       </Label>
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative min-w-0 flex-1">
@@ -226,10 +228,10 @@ function UsernameForm({
         <div className="flex shrink-0 gap-2">
           <Button type="submit" size="sm" disabled={pending}>
             {pending ? <Spinner className="size-3.5" /> : null}
-            Save
+            {t("profile.save")}
           </Button>
           <Button type="button" size="sm" variant="outline" disabled={pending} onClick={onDone}>
-            Cancel
+            {t("dialog.cancel")}
           </Button>
         </div>
       </div>
@@ -238,7 +240,7 @@ function UsernameForm({
         role={error ? "alert" : undefined}
         className={`pt-2 text-xs ${error ? "text-destructive-foreground" : "text-muted-foreground"}`}
       >
-        {error ?? "After a change you keep the new name for at least 14 days."}
+        {error ?? t("profile.usernameHint")}
       </p>
     </form>
   );
@@ -246,29 +248,41 @@ function UsernameForm({
 
 /* ----------------------------------------------------------------- sessions */
 
-const METHOD_LABELS: Readonly<Record<string, string>> = {
-  passkey: "passkey",
-  password: "password",
-  recovery_code: "recovery code",
-  email_recovery: "email link",
-  external_identity: "GitHub",
-  github: "GitHub",
-};
+/** The sign-in methods a session names; any other method is left unnamed. */
+const SESSION_METHODS = [
+  "passkey",
+  "password",
+  "recovery_code",
+  "email_recovery",
+  "external_identity",
+  "github",
+] as const;
+type SessionMethod = (typeof SESSION_METHODS)[number];
 
-function sessionTitle(session: HostedAccountSession): string {
-  if (session.clientLabel) return session.clientLabel;
-  return session.kind === "native" ? "Ryco app" : "Web browser";
+function isSessionMethod(method: string): method is SessionMethod {
+  return (SESSION_METHODS as ReadonlyArray<string>).includes(method);
 }
 
-function sessionDetail(session: HostedAccountSession, nowMs: number): string {
-  const method = session.method === null ? null : (METHOD_LABELS[session.method] ?? null);
+function sessionTitle(session: HostedAccountSession, t: AccountTranslator): string {
+  if (session.clientLabel) return session.clientLabel;
+  return session.kind === "native" ? t("sessions.nativeApp") : t("sessions.webBrowser");
+}
+
+function sessionDetail(
+  session: HostedAccountSession,
+  nowMs: number,
+  t: AccountTranslator,
+  formatters: LocaleFormatters,
+): string {
+  const method = session.method !== null && isSessionMethod(session.method) ? session.method : null;
+  const signedIn = formatters.date(session.createdAt, "date");
   const parts = [
     session.current
-      ? "Active now"
-      : `Active ${formatRelativeTimeLabel(new Date(session.lastSeenAt).toISOString(), nowMs)}`,
-    `Signed in ${dateFormatter.format(new Date(session.createdAt))}${
-      method === null ? "" : ` with ${method}`
-    }`,
+      ? t("sessions.activeNow")
+      : t("sessions.active", { time: formatters.relativeTime(session.lastSeenAt, nowMs) }),
+    method === null
+      ? t("sessions.signedIn", { date: signedIn })
+      : t("sessions.signedInWith", { date: signedIn, method: t(`sessions.method.${method}`) }),
   ];
   return parts.join(" · ");
 }
@@ -280,6 +294,8 @@ function sessionDetail(session: HostedAccountSession, nowMs: number): string {
  * account menu already does and says.
  */
 export function SessionsSection() {
+  const t = useTranslation(settingsAccountMessages);
+  const formatters = useLocaleFormatters();
   const sessions = useAccountProfileStore((state) => state.sessions);
   const status = useAccountProfileStore((state) => state.sessionsStatus);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -315,7 +331,8 @@ export function SessionsSection() {
 
   return (
     <SettingsSection
-      title="Where you're signed in"
+      id="account-sessions"
+      title={t("sessions.title")}
       icon={<MonitorSmartphoneIcon aria-hidden className="size-3.5" />}
       headerAction={
         others.length > 0 ? (
@@ -325,7 +342,7 @@ export function SessionsSection() {
             disabled={endingOthers || pendingId !== null}
             onClick={() => setConfirmOthers(true)}
           >
-            Sign out everywhere else
+            {t("sessions.signOutOthers")}
           </Button>
         ) : null
       }
@@ -340,11 +357,11 @@ export function SessionsSection() {
       ) : null}
       {sessions.length === 0 ? (
         <SettingsRow
-          title={status === "error" ? "Could not load your sessions" : "Loading sessions…"}
+          title={status === "error" ? t("sessions.loadFailed") : t("sessions.loading")}
           control={
             status === "error" ? (
               <Button size="xs" variant="outline" onClick={() => void refreshAccountSessions()}>
-                Retry
+                {t("panel.retry")}
               </Button>
             ) : null
           }
@@ -358,17 +375,19 @@ export function SessionsSection() {
               title={
                 <span className="flex min-w-0 items-center gap-2">
                   <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate">{sessionTitle(session)}</span>
-                  {session.current ? <Badge variant="success">This device</Badge> : null}
+                  <span className="truncate">{sessionTitle(session, t)}</span>
+                  {session.current ? (
+                    <Badge variant="success">{t("trust.thisDevice")}</Badge>
+                  ) : null}
                 </span>
               }
-              description={sessionDetail(session, nowMs)}
+              description={sessionDetail(session, nowMs, t, formatters)}
               control={
                 session.current ? null : (
                   <Button
                     size="xs"
                     variant="outline"
-                    aria-label={`Sign out ${sessionTitle(session)}`}
+                    aria-label={t("sessions.signOutLabel", { name: sessionTitle(session, t) })}
                     disabled={pendingId !== null || endingOthers}
                     onClick={() => void end(session)}
                   >
@@ -377,7 +396,7 @@ export function SessionsSection() {
                     ) : (
                       <LogOutIcon aria-hidden />
                     )}
-                    Sign out
+                    {t("sessions.signOut")}
                   </Button>
                 )
               }
@@ -394,19 +413,18 @@ export function SessionsSection() {
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Sign out everywhere else?</AlertDialogTitle>
+            <AlertDialogTitle>{t("sessions.signOutOthersDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {others.length === 1
-                ? "The other session ends right away."
-                : `${others.length} other sessions end right away.`}{" "}
-              This browser stays signed in. Those devices have to sign in again.
+              {t("sessions.signOutOthersDialog.description", { count: others.length })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("dialog.cancel")}
+            </AlertDialogClose>
             <Button disabled={endingOthers} onClick={() => void endOthers()}>
               {endingOthers ? <Spinner className="size-3.5" /> : null}
-              Sign out the others
+              {t("sessions.signOutOthersDialog.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>

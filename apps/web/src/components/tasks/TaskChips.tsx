@@ -1,8 +1,8 @@
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
+import { useTranslation } from "~/i18n";
 import {
   describeTaskLink,
-  TASK_ELSEWHERE_COPY,
   taskLinkKey,
-  taskLinkLabelIn,
   taskThreadLinkTarget,
 } from "@ryco/client-runtime/state/tasks";
 import { XIcon } from "lucide-react";
@@ -11,6 +11,7 @@ import { useWsConnectionStatusForEnvironment } from "../../rpc/wsConnectionState
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { TaskDuePopover } from "./TaskDuePopover";
+import { taskElsewhereText, taskLinkText } from "./taskLinkText";
 import { TaskFileAddChip, TaskFileChips } from "./TaskFileChips";
 import { TaskLinkIcon } from "./TaskLinkIcon";
 import { TaskLinkPopover } from "./TaskLinkPopover";
@@ -80,6 +81,7 @@ function TaskProjectChip(props: {
   readonly projects: ReadonlyArray<TaskProjectOption>;
   readonly onProjectChange: TasksViewHandlers["onProjectChange"];
 }) {
+  const t = useTranslation(tasksMessages);
   const { task, project, projects } = props;
   if (task.projectLocked) {
     return (
@@ -90,13 +92,15 @@ function TaskProjectChip(props: {
               type="button"
               className={TASK_CHIP_CLASS}
               aria-disabled="true"
-              aria-label={project ? `Project: ${project.name}` : "No project"}
+              aria-label={
+                project ? t("chips.project", { project: project.name }) : t("chips.noProject")
+              }
             >
               <ProjectChipContent project={project} />
             </button>
           }
         />
-        <TooltipPopup side="top">The project is fixed once the task has chats</TooltipPopup>
+        <TooltipPopup side="top">{t("chips.projectFixed")}</TooltipPopup>
       </Tooltip>
     );
   }
@@ -105,7 +109,7 @@ function TaskProjectChip(props: {
       <MenuTrigger
         className={TASK_CHIP_CLASS}
         disabled={projects.length === 0}
-        aria-label={project ? `Project: ${project.name}` : "No project"}
+        aria-label={project ? t("chips.project", { project: project.name }) : t("chips.noProject")}
       >
         <ProjectChipContent project={project} />
       </MenuTrigger>
@@ -152,6 +156,7 @@ function TaskLinkChip(props: {
   readonly index: number;
   readonly handlers: Pick<TasksViewHandlers, "onRemoveLink" | "onOpenChatElsewhere">;
 }) {
+  const t = useTranslation(tasksMessages);
   const { task, link, index, handlers } = props;
   // A chat that moved to another machine opens there, or says where it lives: never a dead link.
   const otherEnvironmentId =
@@ -165,7 +170,7 @@ function TaskLinkChip(props: {
       : null;
   const label = (
     <>
-      {taskLinkLabelIn(link, task.chats)}
+      {taskLinkText(t, link, task.chats)}
       {"title" in link && link.title ? (
         <span className="text-(--task-faint)"> {link.title}</span>
       ) : null}
@@ -177,9 +182,7 @@ function TaskLinkChip(props: {
       data-removable=""
       title={
         elsewhere !== null
-          ? elsewhere.connected
-            ? TASK_ELSEWHERE_COPY.open(elsewhere.machineLabel)
-            : TASK_ELSEWHERE_COPY.offline(elsewhere.machineLabel)
+          ? taskElsewhereText(t, link, elsewhere)
           : "title" in link
             ? link.title
             : undefined
@@ -206,7 +209,7 @@ function TaskLinkChip(props: {
       <button
         type="button"
         className={TASK_CHIP_REMOVE_CLASS}
-        aria-label={`Unlink ${describeTaskLink(link)}`}
+        aria-label={t("chips.unlink", { link: describeTaskLink(link) })}
         onClick={() => handlers.onRemoveLink(task.id, index)}
       >
         <XIcon className="size-3" aria-hidden />

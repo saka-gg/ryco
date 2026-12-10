@@ -98,12 +98,8 @@ describe("automaticUpdatesDesktopNote", () => {
     }) as unknown as ServerConfig;
 
   it("says what the desktop app does with its own updates on each platform", () => {
-    expect(automaticUpdatesDesktopNote(desktop("install-on-quit"))).toBe(
-      "This desktop app also downloads its own updates in the background and installs one when you quit it. It never restarts by itself.",
-    );
-    expect(automaticUpdatesDesktopNote(desktop("restart"))).toBe(
-      "This desktop app also downloads its own updates in the background. One installs only when you choose Restart.",
-    );
+    expect(automaticUpdatesDesktopNote(desktop("install-on-quit"))).toBe("install-on-quit");
+    expect(automaticUpdatesDesktopNote(desktop("restart"))).toBe("restart");
   });
 
   it("says nothing for CLI nodes, older desktop apps and unknown nodes", () => {

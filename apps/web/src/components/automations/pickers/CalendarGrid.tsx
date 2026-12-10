@@ -2,15 +2,17 @@ import { addDays, addMonths, dayStart } from "@ryco/shared/automationSchedule";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 
+import { useLocaleFormatters } from "~/i18n/formatters";
 import { cn } from "~/lib/utils";
 
 import {
-  WEEK_COLUMNS,
+  dateLocale,
   dayAriaLabel,
   monthGridDays,
   monthLastDay,
   monthStart,
   monthTitle,
+  weekColumns,
   sameDateInMonth,
 } from "./calendarDays";
 import { onAnimationSettled, pickerEase, pickerMotionOn } from "./pickerMotion";
@@ -50,6 +52,7 @@ interface Slide {
  * sideways (not under reduced motion, nor on key repeat).
  */
 export function CalendarGrid(props: CalendarGridProps) {
+  const locale = dateLocale(useLocaleFormatters());
   const titleId = useId();
   const lo = props.min != null ? dayStart(props.min) : Number.NEGATIVE_INFINITY;
   const hi = props.max != null ? dayStart(props.max) : Number.POSITIVE_INFINITY;
@@ -244,7 +247,7 @@ export function CalendarGrid(props: CalendarGridProps) {
               aria-current={isToday ? "date" : undefined}
               aria-label={
                 interactive
-                  ? dayAriaLabel(day, { today: isToday, unavailable, lateNote })
+                  ? dayAriaLabel(day, { today: isToday, unavailable, lateNote, locale })
                   : undefined
               }
               data-out={new Date(day).getMonth() !== month ? "" : undefined}
@@ -274,10 +277,10 @@ export function CalendarGrid(props: CalendarGridProps) {
           aria-live="polite"
           className="pk-cal-title relative h-5 flex-1 overflow-hidden text-[13px] font-semibold tracking-[-0.005em]"
         >
-          <span ref={titleRef}>{monthTitle(view)}</span>
+          <span ref={titleRef}>{monthTitle(view, locale)}</span>
           {slide ? (
             <span key={slide.id} ref={ghostTitleRef} aria-hidden>
-              {monthTitle(slide.fromView)}
+              {monthTitle(slide.fromView, locale)}
             </span>
           ) : null}
         </div>
@@ -312,7 +315,7 @@ export function CalendarGrid(props: CalendarGridProps) {
             props.compact ? "grid-cols-[repeat(7,32px)]" : "grid-cols-[repeat(7,36px)]",
           )}
         >
-          {WEEK_COLUMNS.map((column) => (
+          {weekColumns(locale).map((column) => (
             <span key={column.long} role="columnheader" aria-label={column.long}>
               <abbr title={column.long} className="no-underline">
                 {column.short}

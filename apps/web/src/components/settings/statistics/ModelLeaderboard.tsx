@@ -1,17 +1,16 @@
 import { chartColor } from "~/components/ui/chart";
-import {
-  formatEstimatedUsd,
-  formatModelLabel,
-  formatProviderLabel,
-  formatTokens,
-} from "~/lib/statisticsFormat";
+import { formatModelLabel } from "~/lib/statisticsFormat";
 
 import type { ModelAggregate } from "./selectors";
+import { useStatisticsFormat } from "./useStatisticsFormat";
 
 export function ModelLeaderboard({ models }: { models: ReadonlyArray<ModelAggregate> }) {
+  const format = useStatisticsFormat();
   if (models.length === 0) {
     return (
-      <div className="px-4 py-8 text-center text-muted-foreground text-xs">No model usage yet.</div>
+      <div className="px-4 py-8 text-center text-muted-foreground text-xs">
+        {format.t("chart.noModels")}
+      </div>
     );
   }
   const max = models.reduce((acc, entry) => Math.max(acc, entry.totalTokens), 0) || 1;
@@ -34,7 +33,7 @@ export function ModelLeaderboard({ models }: { models: ReadonlyArray<ModelAggreg
                   {formatModelLabel(entry.model)}
                 </span>
                 <span className="shrink-0 font-medium text-foreground text-xs tabular-nums">
-                  {formatTokens(entry.totalTokens)}
+                  {format.tokens(entry.totalTokens)}
                 </span>
               </div>
               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -44,9 +43,11 @@ export function ModelLeaderboard({ models }: { models: ReadonlyArray<ModelAggreg
                 />
               </div>
               <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
-                <span className="truncate">{formatProviderLabel(entry.provider)}</span>
+                <span className="truncate">{format.provider(entry.provider)}</span>
                 <span className="shrink-0 tabular-nums">
-                  {entry.costUsd === null ? "—" : `~${formatEstimatedUsd(entry.costUsd)}`}
+                  {entry.costUsd === null
+                    ? "—"
+                    : format.t("format.approximate", { value: format.estimatedUsd(entry.costUsd) })}
                 </span>
               </div>
             </div>

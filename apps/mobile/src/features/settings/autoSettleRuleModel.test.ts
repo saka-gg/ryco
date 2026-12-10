@@ -6,6 +6,10 @@ import {
   buildAutoSettleRuleModel,
   changeAutoSettleRuleModel,
 } from "./autoSettleRuleModel";
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { settingsInboxMessages } from "@ryco/client-runtime/i18n/messages/settingsInbox";
+
+const t = sourceTranslator(settingsInboxMessages);
 
 const STUDIO = EnvironmentId.make("studio");
 const LAPTOP = EnvironmentId.make("laptop");
@@ -70,7 +74,7 @@ describe("buildAutoSettleRuleModel", () => {
     );
     expect(writeNode).toHaveBeenCalledWith(STUDIO, 3);
     expect(writeDevice).not.toHaveBeenCalled();
-    expect(autoSettleRuleModelNote(built)).toBe(
+    expect(autoSettleRuleModelNote(built, t)).toBe(
       "Set on Studio, so every device lists its tasks the same way.",
     );
   });
@@ -89,7 +93,7 @@ describe("buildAutoSettleRuleModel", () => {
       changeAutoSettleRuleModel(built, 30, { writeNode, writeDevice: vi.fn() }),
     ).resolves.toBeNull();
     expect(writeNode).not.toHaveBeenCalled();
-    expect(autoSettleRuleModelNote(built)).toMatch(/Only its owner can change it/);
+    expect(autoSettleRuleModelNote(built, t)).toMatch(/Only its owner can change it/);
   });
 
   it("falls back to this device's rule, naming the older nodes that follow it", async () => {
@@ -105,7 +109,7 @@ describe("buildAutoSettleRuleModel", () => {
     expect(built.editing).toBeNull();
     expect(built.value).toBe(14);
     expect(built.deviceRuleNodeLabels).toEqual(["Old box"]);
-    expect(autoSettleRuleModelNote(built)).toBe(
+    expect(autoSettleRuleModelNote(built, t)).toBe(
       "Old box does not keep this rule yet, so it applies on this device only.",
     );
     const writeDevice = vi.fn();

@@ -1,8 +1,11 @@
 import type { AcpAgentSource } from "@ryco/contracts/acp-registry";
 import type { EnvironmentId, ProviderInstanceId } from "@ryco/contracts";
 import { useEffect, useRef, useState } from "react";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 
 import { useEnvironmentApi } from "../../../connection/useEnvironmentApi";
+import { useTranslation } from "../../../i18n";
 import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
 import { acpAuthMethodRow, type AcpAuthMethodRow } from "./providerInstancesModel";
@@ -24,9 +27,6 @@ function errorMessage(cause: unknown, fallback: string): string {
   return cause instanceof Error && cause.message ? cause.message : fallback;
 }
 
-const NO_METHODS =
-  "This agent advertises no sign-in methods. Set its credentials with its own setup, or as sensitive environment variables.";
-
 /**
  * Signs an ACP agent in on its machine, after the web's ACP authentication: Check starts the agent
  * to list its sign-in methods; an agent-run one starts from here, others say what to set up. The
@@ -39,6 +39,8 @@ export function AcpAgentAuthenticationRows(props: {
   readonly allowed: boolean;
   readonly readOnlyReason: string | null;
 }) {
+  const t = useTranslation(mobileMachineMessages);
+  const tProviders = useTranslation(settingsProvidersMessages);
   const api = useEnvironmentApi(props.environmentId);
   const [methods, setMethods] = useState<ReadonlyArray<AcpAuthMethodRow> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,11 +64,12 @@ export function AcpAgentAuthenticationRows(props: {
       .methods({ instanceId: props.instanceId })
       .then((result) => {
         if (generation.current !== current) return;
-        setMethods(result.map(acpAuthMethodRow));
-        if (result.length === 0) setMessage(NO_METHODS);
+        setMethods(result.map((method) => acpAuthMethodRow(method, t)));
+        if (result.length === 0) setMessage(t("acp.auth.noMethods"));
       })
       .catch((cause: unknown) => {
-        if (generation.current === current) setMessage(errorMessage(cause, "The check failed."));
+        if (generation.current === current)
+          setMessage(errorMessage(cause, t("acp.auth.checkFailed")));
       })
       .finally(() => {
         if (generation.current === current) setBusy(false);
@@ -83,14 +86,11 @@ export function AcpAgentAuthenticationRows(props: {
       .authenticate({ instanceId: props.instanceId, methodId: method.id })
       .then((result) => {
         if (generation.current !== current) return;
-        setMessage(
-          result.authenticated
-            ? "Signed in. Start a chat to check access."
-            : "The agent did not finish signing in.",
-        );
+        setMessage(result.authenticated ? t("acp.auth.signedIn") : t("acp.auth.notFinished"));
       })
       .catch((cause: unknown) => {
-        if (generation.current === current) setMessage(errorMessage(cause, "Sign-in failed."));
+        if (generation.current === current)
+          setMessage(errorMessage(cause, t("acp.auth.signInFailed")));
       })
       .finally(() => {
         if (generation.current === current) setBusy(false);
@@ -100,18 +100,18 @@ export function AcpAgentAuthenticationRows(props: {
   const unsupported = authApi(api) === null;
   const disabled = !props.allowed || busy || unsupported;
   const checkDetail = unsupported
-    ? "Connect to the machine to check how this agent signs in."
+    ? t("acp.auth.connect")
     : props.allowed
       ? props.source === "local"
-        ? "Starts the command on the machine to list its sign-in methods."
-        : "Starts the agent on the machine to list its sign-in methods."
+        ? t("acp.auth.checkLocal")
+        : t("acp.auth.checkRegistry")
       : (props.readOnlyReason ?? undefined);
   return (
-    <SettingsSection title="Sign-in" {...(message !== null ? { footer: message } : {})}>
+    <SettingsSection title={t("acp.auth.title")} {...(message !== null ? { footer: message } : {})}>
       <SettingsRow
         first
         icon={{ ios: "person.badge.key", android: "key" }}
-        label={busy ? "Working…" : "Check sign-in methods"}
+        label={busy ? tProviders("acpAuth.working") : t("acp.auth.check")}
         detail={checkDetail}
         disabled={disabled}
         onPress={check}
@@ -121,7 +121,7 @@ export function AcpAgentAuthenticationRows(props: {
           key={method.id}
           label={method.label}
           detail={method.detail}
-          value={method.runnable ? "Sign in" : undefined}
+          value={method.runnable ? tProviders("acpAuth.signIn") : undefined}
           disabled={method.runnable && disabled}
           {...(method.runnable ? { onPress: () => signIn(method) } : {})}
         />

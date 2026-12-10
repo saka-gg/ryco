@@ -170,12 +170,16 @@ import {
 import { WorkspaceSearchDialog } from "./workspaceSearch/WorkspaceSearchDialog";
 import { ProjectFavicon } from "./ProjectFavicon";
 import {
+  buildSettingsSearchIndex,
   describeSettingsSearchEntry,
   filterSettingsSearchEntries,
   readSettingsSearchScope,
   settingsSearchEntryDestination,
 } from "./settings/settingsSearchIndex";
-import { requestSettingsReveal } from "./settings/settingsSearchReveal";
+import { requestSettingsReveal, settingsSearchRevealTarget } from "./settings/settingsSearchReveal";
+import { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
+import { settingsSearchMessages } from "@ryco/client-runtime/i18n/messages/settingsSearch";
+import { useTranslation } from "../i18n";
 import {
   ADD_PROJECT_SETUP_REQUIRED_FALLBACK_HINT,
   ADD_PROJECT_SETUP_REQUIRED_LABEL,
@@ -1380,6 +1384,12 @@ function OpenCommandPaletteDialog() {
   const promptLinkItems = usePromptLinkPaletteItems();
   const presentationTier = usePresentationTier();
   const sharingModeActive = useSharingModeActive();
+  const settingsT = useTranslation(settingsMessages);
+  const settingsSearchT = useTranslation(settingsSearchMessages);
+  const settingsSearchEntries = useMemo(
+    () => buildSettingsSearchIndex(settingsSearchT),
+    [settingsSearchT],
+  );
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> =
     presentationTier === "phone" ? [] : [exportAction, guestShareAction, ...promptLinkItems];
 
@@ -1957,11 +1967,13 @@ function OpenCommandPaletteDialog() {
           entries: filterSettingsSearchEntries(
             deferredQuery,
             readSettingsSearchScope(settingsPageTarget),
+            settingsSearchEntries,
           ),
           describeEntry: (entry) =>
             describeSettingsSearchEntry(
               entry,
               entry.storage === "device" ? settingsPageTarget.target?.nodeLabel : null,
+              settingsT,
             ),
           icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
           runEntry: (entry) => {
@@ -1975,7 +1987,7 @@ function OpenCommandPaletteDialog() {
             // The device only pins where the results were checked: a section keeps showing
             // every device, as a search on the page does.
             useSettingsDialogStore.getState().setDeviceView("all");
-            requestSettingsReveal(entry.targetId ?? entry.title);
+            requestSettingsReveal(settingsSearchRevealTarget(entry));
           },
         });
 

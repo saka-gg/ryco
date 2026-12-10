@@ -1,3 +1,4 @@
+import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import { type KeyboardEvent } from "react";
 import {
   type ProviderInstanceConfig,
@@ -5,6 +6,7 @@ import {
   type ServerProvider,
 } from "@ryco/contracts";
 
+import { useTranslation } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Badge } from "../ui/badge";
@@ -23,10 +25,10 @@ export function ProviderInstanceListItem(props: {
   readonly onSelect: () => void;
   readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
+  const t = useTranslation(settingsProvidersMessages);
   const presentation = deriveProviderInstancePresentation(props);
   const statusStyle = PROVIDER_STATUS_STYLES[presentation.statusKey];
   const FallbackIcon = props.driverOption?.icon;
-  const kindLabel = props.isDefault ? "Default" : "Custom";
 
   return (
     <button
@@ -37,7 +39,11 @@ export function ProviderInstanceListItem(props: {
       data-provider-instance-id={props.instanceId}
       aria-current={props.selected ? "true" : undefined}
       aria-controls={props.editorId}
-      aria-label={`Edit ${presentation.displayName} ${kindLabel.toLowerCase()} provider instance`}
+      aria-label={
+        props.isDefault
+          ? t("listItem.editDefault", { name: presentation.displayName })
+          : t("listItem.editCustom", { name: presentation.displayName })
+      }
       className={cn(
         "group flex w-full min-w-0 cursor-pointer items-start gap-3 rounded-[min(var(--radius-md),0.5rem)] px-2.5 py-2 text-left outline-none transition-colors duration-150",
         "focus-visible:ring-2 focus-visible:ring-ring",
@@ -78,7 +84,7 @@ export function ProviderInstanceListItem(props: {
           </span>
           {props.isDefault ? null : (
             <Badge variant="outline" size="sm" className="shrink-0">
-              {kindLabel}
+              {t("listItem.custom")}
             </Badge>
           )}
         </span>

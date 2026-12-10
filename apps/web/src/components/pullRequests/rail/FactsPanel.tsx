@@ -1,4 +1,7 @@
+import { pullRequestsRailMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsRail";
 import type { ReactNode } from "react";
+
+import { useTranslation } from "~/i18n";
 
 import { cn } from "../../../lib/utils";
 import { AgentsSection, useLinkedAgentThreads } from "./AgentsSection";
@@ -23,12 +26,13 @@ export function FactsPanel(props: {
   readonly className?: string | undefined;
 }) {
   const agents = useLinkedAgentThreads();
+  const t = useTranslation(pullRequestsRailMessages);
 
   if (props.layout === "band") {
     return (
       <div
         data-pr-facts="band"
-        aria-label="Pull request facts"
+        aria-label={t("facts.label")}
         role="complementary"
         className={cn("flex min-w-0 flex-col gap-1.5", props.className)}
       >
@@ -45,7 +49,7 @@ export function FactsPanel(props: {
   return (
     <aside
       data-pr-facts="rail"
-      aria-label="Pull request facts"
+      aria-label={t("facts.label")}
       className={cn(
         "flex min-h-0 w-[264px] shrink-0 flex-col overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
         "*:not-first:border-t *:not-first:border-border/60 *:py-4 *:first:pt-0",

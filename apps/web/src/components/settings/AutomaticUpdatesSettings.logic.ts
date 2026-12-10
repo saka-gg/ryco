@@ -29,17 +29,22 @@ export function automaticUpdatesSwitch(view: Exclude<AutomaticUpdatesView, "hidd
   return { checked, checksOff, canChange: checked || !checksOff };
 }
 
+/** How a desktop app node installs its own updates; the component words it. */
+export type AutomaticUpdatesDesktopNote = "install-on-quit" | "restart";
+
 /**
  * What a desktop app node also does while the setting is on: it updates itself (downloads in
  * the background, then installs at quit or at the person's Restart). `null` on other nodes and
  * on desktop apps too old to say.
  */
-export function automaticUpdatesDesktopNote(config: ServerConfig | null): string | null {
+export function automaticUpdatesDesktopNote(
+  config: ServerConfig | null,
+): AutomaticUpdatesDesktopNote | null {
   switch (config?.environment?.capabilities?.desktopAppUpdates) {
     case "install-on-quit":
-      return "This desktop app also downloads its own updates in the background and installs one when you quit it. It never restarts by itself.";
+      return "install-on-quit";
     case "restart":
-      return "This desktop app also downloads its own updates in the background. One installs only when you choose Restart.";
+      return "restart";
     default:
       return null;
   }

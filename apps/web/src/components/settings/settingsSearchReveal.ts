@@ -1,8 +1,26 @@
 import { create } from "zustand";
 
+import type { SettingsSearchEntry } from "./settingsSearchIndex";
+
 /** A settings row to scroll to and focus once its section shows. */
 export interface SettingsSearchTarget {
+  /** An element id, a `data-settings-section` name, or a heading's text. */
   readonly targetId: string;
+  /**
+   * The same row's English text, for a search result shown in another language whose row has
+   * no id and still shows English.
+   */
+  readonly alsoMatches?: string;
+}
+
+/** Where picking a search result scrolls: its row's id, else its title in either language. */
+export function settingsSearchRevealTarget(
+  entry: Pick<SettingsSearchEntry, "targetId" | "title" | "sourceTitle">,
+): SettingsSearchTarget {
+  if (entry.targetId) return { targetId: entry.targetId };
+  return entry.sourceTitle && entry.sourceTitle !== entry.title
+    ? { targetId: entry.title, alsoMatches: entry.sourceTitle }
+    : { targetId: entry.title };
 }
 
 /**
@@ -24,8 +42,10 @@ export const useSettingsSearchRevealStore = create<{
   readonly request: SettingsSearchTarget | null;
 }>(() => ({ request: null }));
 
-export function requestSettingsReveal(targetId: string): void {
-  useSettingsSearchRevealStore.setState({ request: { targetId } });
+export function requestSettingsReveal(target: string | SettingsSearchTarget): void {
+  useSettingsSearchRevealStore.setState({
+    request: typeof target === "string" ? { targetId: target } : target,
+  });
 }
 
 /** The page took `request`: drop it, unless a newer request replaced it. */

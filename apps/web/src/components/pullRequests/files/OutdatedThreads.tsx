@@ -1,6 +1,8 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import type { ChangeRequestReviewThread } from "@ryco/contracts";
 import { memo } from "react";
 
+import { useTranslation } from "~/i18n";
 import { SectionLabel } from "../primitives";
 import { ReviewThread } from "../threads/ReviewThread";
 
@@ -12,13 +14,12 @@ import { ReviewThread } from "../threads/ReviewThread";
 export const OutdatedThreads = memo(function OutdatedThreads(props: {
   readonly threads: ReadonlyArray<ChangeRequestReviewThread>;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   if (props.threads.length === 0) return null;
   const count = props.threads.length;
   return (
     <div data-outdated-threads className="space-y-2 border-t border-border/60 px-3 pt-3 pb-4">
-      <SectionLabel>
-        {count} outdated {count === 1 ? "conversation" : "conversations"}
-      </SectionLabel>
+      <SectionLabel>{t("outdated.count", { count })}</SectionLabel>
       {props.threads.map((thread) => (
         <ReviewThread key={thread.id} variant="inline" thread={thread} />
       ))}
