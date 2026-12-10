@@ -172,6 +172,80 @@ describe("Diagnostics", () => {
     );
   });
 
+  // Real-looking log lines: only the secret value goes, the rest of the line stays readable.
+  it.each([
+    [
+      "a line that merely mentions a session",
+      "2026-06-14T12:00:00.000Z INFO Provider session started for thread thread-1 in /Users/me/worktrees/fix-session-restore",
+      "2026-06-14T12:00:00.000Z INFO Provider session started for thread thread-1 in /Users/me/worktrees/fix-session-restore",
+    ],
+    [
+      "a session id assignment",
+      'level=WARN message="resume failed" sessionId=abc123 threadId=thread-1',
+      'level=WARN message="resume failed" sessionId=[redacted] threadId=thread-1',
+    ],
+    [
+      "a bearer authorization header",
+      "relay request failed: Authorization: Bearer abcdefghijklmnop",
+      "relay request failed: Authorization: [redacted]",
+    ],
+    [
+      "a bearer token in prose",
+      "upstream rejected Bearer abcdefghijklmnop with 401",
+      "upstream rejected Bearer [redacted] with 401",
+    ],
+    [
+      "a JSON token field",
+      '{"type":"session.exited","token":"tok_9f8e7d6c5b4a","threadId":"thread-1"}',
+      '{"type":"session.exited","token":"[redacted]","threadId":"thread-1"}',
+    ],
+    [
+      "a password assignment",
+      "login failed for user=alice password=hunter2 retry=3",
+      "login failed for user=alice password=[redacted] retry=3",
+    ],
+    ["a cookie header", "Cookie: ryco_session=abc123; theme=dark", "Cookie: [redacted]"],
+    [
+      "a URL with a signed query parameter",
+      "fetch https://example.com/hook?token=abc123&page=2 failed with 500",
+      "fetch https://example.com/hook?token=[redacted]&page=2 failed with 500",
+    ],
+    [
+      "a URL with credentials",
+      "clone of https://alice:hunter2@git.example.com/repo.git failed",
+      "clone of https://git.example.com/repo.git failed",
+    ],
+    [
+      "a credential named in prose without an assignment",
+      "refresh token a1b2c3d4e5f6g7h8 expired",
+      "refresh token [redacted] expired",
+    ],
+    [
+      "counts and states of secret-like things",
+      "sessionCount=3 input_tokens=1200 session_status=running",
+      "sessionCount=3 input_tokens=1200 session_status=running",
+    ],
+  ])("redacts only the secret value in %s", (_case, line, expected) => {
+    assert.equal(redactDiagnosticValue(line), expected);
+  });
+
+  it("redacts the values of secret-named attribute keys, not counts or states", () => {
+    assert.deepStrictEqual(
+      redactDiagnosticValue({
+        "thread.sessionId": "abc123",
+        "session.status": "running",
+        "usage.input_tokens": 1200,
+        cookie: "a=b",
+      }),
+      {
+        "thread.sessionId": "[redacted]",
+        "session.status": "running",
+        "usage.input_tokens": 1200,
+        cookie: "[redacted]",
+      },
+    );
+  });
+
   it.effect("summarizes rotated traces and warning logs without exposing credentials", () =>
     Effect.gen(function* () {
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ryco-diag-"));
@@ -202,7 +276,10 @@ describe("Diagnostics", () => {
         assert.equal(snapshot.tracing.summary?.slowSpanCount, 2);
         assert.equal(snapshot.tracing.summary?.parseErrorCount, 1);
         assert.equal(snapshot.tracing.summary?.logLevelCounts.warning, 1);
-        assert.equal(snapshot.tracing.summary?.latestWarningAndErrorLogs[0]?.message, "[redacted]");
+        assert.equal(
+          snapshot.tracing.summary?.latestWarningAndErrorLogs[0]?.message,
+          "authorization=[redacted]",
+        );
         assert.equal(JSON.stringify(snapshot).includes("private-value"), false);
         assert.equal(snapshot.resources.host?.cpuCount, os.cpus().length);
       } finally {
@@ -504,9 +581,7 @@ describe("Diagnostics", () => {
           yield* Effect.logWarning("Failed to refresh PR state", { number: 12 });
           yield* Effect.sleep("20 millis");
           yield* Effect.logWarning("Failed to refresh PR state", { number: 12 });
-          // A fixed stack: a real one names the checkout's absolute path, and a checkout whose
-          // path holds a secret-like word (a worktree named "…-session-…") redacts the whole
-          // line, merging this failure with the redacted one below.
+          // A fixed stack: a real one names the checkout's absolute path, which differs per run.
           const notLoggedIn = new Error("gh: not logged in");
           notLoggedIn.stack = "Error: gh: not logged in\n    at discoverPullRequest (git.ts:1:1)";
           yield* Effect.logWarning(

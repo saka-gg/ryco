@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { redactDiagnosticText } from "./diagnosticRedaction.ts";
+import {
+  isDiagnosticSecretKeyName,
+  redactDiagnosticLine,
+  redactDiagnosticText,
+} from "./diagnosticRedaction.ts";
 
 describe("diagnostic text redaction", () => {
   it("removes embedded credentials while retaining useful error context", () => {
@@ -230,5 +234,47 @@ describe("diagnostic text redaction", () => {
     for (const input of inputs) redactDiagnosticText(input);
     const { user, system } = process.threadCpuUsage(started);
     expect((user + system) / 1_000).toBeLessThan(2_000);
+  });
+});
+
+describe("diagnostic line redaction", () => {
+  it.each([
+    [
+      "Provider session started for thread thread-1",
+      "Provider session started for thread thread-1",
+    ],
+    ["the token expired, please sign in again", "the token expired, please sign in again"],
+    ["sessionId=abc session=running", "sessionId=[redacted] session=[redacted]"],
+    ['{"email":"alice@example.com","state":"ok"}', '{"email":"[redacted]","state":"ok"}'],
+    ["x-signature: 9f8e7d6c5b4a", "x-signature: [redacted]"],
+    ["password is hunter2hunter2", "password is [redacted]"],
+    ["session id 7f3a9c1e2b4d tracked", "session id [redacted] tracked"],
+    [
+      "sessionCount=3 input_tokens=12 sessionStartedAt=2026",
+      "sessionCount=3 input_tokens=12 sessionStartedAt=2026",
+    ],
+  ])("redacts %j to %j", (line, expected) => {
+    expect(redactDiagnosticLine(line)).toBe(expected);
+  });
+
+  it("keeps everything redactDiagnosticText hides hidden", () => {
+    const line =
+      "Bearer very-private-token sk-abcdefghijk url=https://alice:pw@example.com/?ticket=t1";
+    const redacted = redactDiagnosticLine(line);
+    for (const secret of ["very-private-token", "sk-abcdefghijk", "alice", "pw@", "t1"]) {
+      expect(redacted).not.toContain(secret);
+    }
+  });
+
+  it.each([
+    ["password", true],
+    ["thread.sessionId", true],
+    ["authorization", true],
+    ["session", true],
+    ["session.status", false],
+    ["usage.input_tokens", false],
+    ["effect.logLevel", false],
+  ])("treats the key %s as secret: %s", (key, secret) => {
+    expect(isDiagnosticSecretKeyName(key)).toBe(secret);
   });
 });
