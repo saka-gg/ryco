@@ -2,6 +2,7 @@ import { ThreadId, type MessageId } from "@ryco/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { LazySideChatPanel } from "./chat/chatViewLazySurfaces";
+import { preloadSidebarHostPressureWarning } from "./sidebar/SidebarChrome";
 import {
   DEFAULT_VIEWPORT,
   LOCAL_ENVIRONMENT_ID,
@@ -68,6 +69,10 @@ describe("ChatView thread switches release per-thread document listeners (full a
     // it renders on every desktop thread next to the selection toolbar.
     await LazySideChatPanel.preload();
     expect(LazySideChatPanel.isLoaded()).toBe(true);
+    // The sidebar's machine-load warning loads in an idle slot too, and holds two app-lifetime
+    // document listeners (its query registry's and its clock's `visibilitychange`). On a slow
+    // runner the idle slot can come after the baseline below, which then reads 2 short.
+    await preloadSidebarHostPressureWarning();
 
     let snapshot = createSnapshotForTargetUser({
       targetMessageId: "msg-user-listener-switch" as MessageId,

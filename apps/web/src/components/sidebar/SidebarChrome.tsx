@@ -252,6 +252,9 @@ const LazySidebarHostPressureWarning = preloadableLazy(() =>
   import("./SidebarHostPressureWarning").then((module) => module.SidebarHostPressureWarning),
 );
 
+/** Loads the warning's chunk now; once it has, the sidebar mounts the warning on its first render. */
+export const preloadSidebarHostPressureWarning = LazySidebarHostPressureWarning.preload;
+
 function DeferredSidebarHostPressureWarning(props: { readonly environmentId: EnvironmentId }) {
   const ready = useIdleLazyComponentReady(LazySidebarHostPressureWarning, "Machine warning");
   return ready ? <LazySidebarHostPressureWarning environmentId={props.environmentId} /> : null;
