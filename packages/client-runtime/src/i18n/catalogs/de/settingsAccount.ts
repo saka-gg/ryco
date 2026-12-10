@@ -287,4 +287,119 @@ export default {
     "Gib einen aktuellen Code aus deiner Authenticator-App ein. Die ausstehende GitHub-Autorisierung wird wiederverwendet; Ryco öffnet den Browser nicht erneut.",
   "stepUp.codeLabel": "Authenticator-Code",
   "stepUp.confirm": "Bestätigen",
+
+  "stepUp.unresolved":
+    "Der Hub hat diese Änderung jedes Mal abgelehnt. Er beantwortet einen fehlenden Authenticator-Code und andere Ablehnungen gleich. Waren deine Codes aktuell, blockiert also etwas anderes: Melde dich erneut mit einem Passkey an oder versuche es später noch einmal.",
+  "stepUp.action.set-password": "Passwortänderung bestätigen",
+  "stepUp.action.remove-password": "Entfernen des Passworts bestätigen",
+  "stepUp.action.revoke-totp": "Entfernen der Zwei-Faktor-Authentifizierung bestätigen",
+  "stepUp.action.request-email-verification": "E-Mail-Änderung bestätigen",
+  "stepUp.action.add-passkey": "Hinzufügen eines Passkeys bestätigen",
+  "stepUp.action.regenerate-recovery-codes": "Neue Wiederherstellungscodes bestätigen",
+  "stepUp.action.connect-github": "Verbinden mit GitHub bestätigen",
+  "stepUp.action.disconnect-github": "Trennen von GitHub bestätigen",
+  "stepUp.action.delete-account": "Löschen des Kontos bestätigen",
+  "stepUp.prompt.first":
+    "Der Hub verlangt vor dieser Änderung einen Code aus deiner Authenticator-App.",
+  "stepUp.prompt.firstInferred":
+    "Der Hub hat diese Änderung ohne Begründung abgelehnt. Meist verlangt er einen Code aus deiner Authenticator-App.",
+  "stepUp.prompt.retry":
+    "Dieser Code wurde nicht akzeptiert. Codes wechseln alle 30 Sekunden – gib den aktuell angezeigten ein.",
+  "stepUp.prompt.retryInferred":
+    "Das hat nicht funktioniert. Der Hub beantwortet einen falschen Code und andere Ablehnungen gleich, es liegt also vielleicht gar nicht am Code. Du kannst den aktuell angezeigten Code versuchen.",
+  "validation.tooLong": "Verwende höchstens {max} Zeichen.",
+  "posture.none.title": "Passkey hinzufügen",
+  "posture.none.description":
+    "Passkeys sind die schnellste und phishing-sicherste Art, dich anzumelden. Ohne einen bist du auf dein Passwort oder einen Wiederherstellungscode angewiesen.",
+  "posture.none.action": "Passkey hinzufügen",
+  "posture.one.title": "Zweiten Passkey hinzufügen",
+  "posture.one.description":
+    "Mit nur einem bleiben dir nach dem Verlust dieses Geräts nur dein Passwort oder ein Wiederherstellungscode.",
+  "posture.one.action": "Weiteren Passkey hinzufügen",
+  "passkeys.unnamed": "Unbenannter Passkey ({id}…)",
+  "passkeys.backup.synced": "Mit deinem Passwortmanager synchronisiert",
+  "passkeys.backup.eligible": "Synchronisierbar, noch nicht gesichert",
+  "passkeys.backup.deviceOnly": "Nur an dieses Gerät gebunden",
+  "password.issue.empty": "Gib ein Passwort ein.",
+  "password.issue.confirmEmpty": "Gib das Passwort zur Bestätigung erneut ein.",
+  "password.issue.mismatch": "Die beiden Passwörter stimmen nicht überein.",
+  "email.issue.empty": "Gib eine E-Mail-Adresse ein.",
+  "email.issue.invalid": "Gib eine gültige E-Mail-Adresse ein.",
+  "email.code.sessionEnded": "Deine Sitzung ist beendet. Melde dich erneut an.",
+  "email.code.failed": "Der Hub konnte das nicht abschließen. Versuche es gleich noch einmal.",
+  "panel.githubUnavailable": "Die GitHub-Verbindung ist vorübergehend nicht verfügbar.",
+  "panel.signedOut.title": "Nicht angemeldet",
+  "panel.signedOut.description":
+    "Melde dich beim Hub an, um Passkeys, Zwei-Faktor-Authentifizierung und Wiederherstellungscodes zu verwalten.",
+  "panel.error.passkeyNeeded": "Passkey erforderlich",
+  "panel.error.failed": "Das hat nicht funktioniert",
+  "panel.githubIncomplete": "GitHub-Verbindung wurde nicht abgeschlossen",
+  "panel.checking.title": "Kontosicherheit wird geprüft",
+  "panel.checking.description":
+    "Liest, welche Ausweich-Anmeldemethoden auf diesem Hub eingerichtet sind.",
+  "panel.stale.unavailable": "Kontosicherheit nicht verfügbar",
+  "panel.stale.outdated": "Kontosicherheit ist eventuell veraltet",
+  "panel.stale.unavailableDescription":
+    "Ryco konnte den aktuellen Stand von Passwort, Authenticator und E-Mail nicht lesen.",
+  "panel.stale.outdatedDescription":
+    "Diese Einstellungen nutzen den letzten Stand, den Ryco erfolgreich vom Hub gelesen hat.",
+  "panel.retry": "Erneut versuchen",
+  "identity.title": "Verbundene Konten",
+  "identity.github": "GitHub",
+  "identity.githubLogin": "GitHub · @{login}",
+  "identity.connected": "Verbunden: {connected}",
+  "identity.connectedLastUsed": "Verbunden: {connected} · zuletzt verwendet: {lastUsed}",
+  "identity.unknownTime": "unbekannt",
+  "identity.disconnectDescription":
+    "Du kannst dich dann nicht mehr mit GitHub anmelden. Ryco lehnt die Änderung ab, wenn GitHub deine einzige verbleibende Anmeldemethode ist.",
+  "deleteAccount.title": "Konto löschen",
+  "deleteAccount.rowTitle": "Dieses Hub-Konto löschen",
+  "deleteAccount.rowDescription":
+    "Beendet jede Sitzung, entfernt deine Geräte und deinen Zugriff auf Rechner und löscht das Konto. Chats und Projekte auf deinen Rechnern bleiben dort.",
+  "deleteAccount.open": "Konto löschen …",
+  "deleteAccount.dialogTitle": "Dein Hub-Konto löschen?",
+  "deleteAccount.dialogDescription":
+    "Das lässt sich nicht rückgängig machen. Gib zur Bestätigung die E-Mail-Adresse deines Kontos ein oder, falls es keine hat, seinen Benutzernamen.",
+  "deleteAccount.identifierLabel": "E-Mail-Adresse oder Benutzername des Kontos",
+  "deleteAccount.keep": "Konto behalten",
+  "deleteAccount.confirm": "Konto löschen",
+  "passkeys.title": "Passkeys",
+  "passkeys.add": "Passkey hinzufügen",
+  "passkeys.rowTitle": "Passkeys dieses Kontos",
+  "passkeys.rowDescription":
+    "Melde dich mit Fingerabdruck, Gesicht oder Geräte-PIN an. Füge für jedes Gerät, das du nutzt, einen hinzu, und behalte mindestens zwei, damit dich der Verlust eines Geräts nicht aussperrt.",
+  "passkeys.stale":
+    "Diese Liste konnte nicht aktualisiert werden und ist eventuell nicht mehr aktuell.",
+  "passkeys.usableCount": {
+    one: "{count} nutzbarer Passkey",
+    other: "{count} nutzbare Passkeys",
+  },
+  "passkeys.syncedCount": "{count} mit einem Passwortmanager synchronisiert",
+  "passkeys.loading.title": "Passkeys werden geladen …",
+  "passkeys.loading.description": "Liest die hinterlegten Anmeldedaten.",
+  "passkeys.empty.title": "Noch keine Passkeys",
+  "passkeys.empty.description": "Füge einen hinzu, um dich ohne Passwort anzumelden.",
+  "passkeys.revoked": "Widerrufen",
+  "passkeys.revokedDescription":
+    "Widerrufen. Mit diesem Passkey kannst du dich nicht mehr anmelden.",
+  "passkeys.revokedReason":
+    "Widerrufen – {reason}. Mit diesem Passkey kannst du dich nicht mehr anmelden.",
+  "passkeys.backup.unknown": "Der Hub hat nicht gemeldet, ob dieser Passkey gesichert ist.",
+  "passkeys.added": "Hinzugefügt: {time}",
+  "passkeys.lastUsed": "Zuletzt verwendet: {time}",
+  "passkeys.neverUsed": "Nie verwendet",
+  "passkeys.revokeLabel": "{label} widerrufen",
+  "passkeys.revoke": "Widerrufen",
+  "passkeys.addDialog.title": "Passkey hinzufügen",
+  "passkeys.addDialog.description":
+    "Dein Browser fordert dich auf, einen Passkey für dieses Konto zu erstellen. Dabei wird die aktuelle Hub-Sitzung durch eine neue ersetzt.",
+  "passkeys.addDialog.nameLabel": "Name (optional)",
+  "passkeys.addDialog.namePlaceholder": "Arbeitslaptop",
+  "passkeys.addDialog.create": "Passkey erstellen",
+  "passkeys.revokeDialog.title": "Diesen Passkey widerrufen?",
+  "passkeys.revokeDialog.onlyOne": "Das ist der einzige nutzbare Passkey dieses Kontos.",
+  "passkeys.revokeDialog.description":
+    "{label} funktioniert sofort nicht mehr, auf jedem Gerät, auf dem er gespeichert ist. Das lässt sich nicht rückgängig machen – du müsstest das Gerät erneut registrieren.",
+  "passkeys.revokeDialog.keep": "Behalten",
+  "passkeys.revokeDialog.confirm": "Passkey widerrufen",
 } as const satisfies TranslationCatalog<typeof settingsAccountMessages.source>;

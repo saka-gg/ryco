@@ -42,7 +42,10 @@ import {
   type HostedHubPasskey,
   type HostedPendingEmailVerification,
 } from "@ryco/client-runtime/authorization";
+import { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
 
+import { useTranslation } from "../../i18n";
+import { type LocaleFormatters, useLocaleFormatters } from "../../i18n/formatters";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import {
   hostedHubController,
@@ -99,7 +102,7 @@ import {
   stepUpDescription,
   syncedPasskeyCount,
   stepUpTitle,
-  STEP_UP_UNRESOLVED_MESSAGE,
+  stepUpUnresolvedMessage,
   TOTP_CODE_MAX_LENGTH,
   type AccountStepUpAction,
 } from "./AccountSettings.logic";
@@ -112,14 +115,9 @@ import {
 import { AccountE2eeDevices } from "./AccountE2eeDevices";
 import { ProfileSection, SessionsSection } from "./AccountProfileSections";
 
-const timestampFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-function formatEpoch(value: number | null): string | null {
+function formatEpoch(value: number | null, formatters: LocaleFormatters): string | null {
   if (value === null || !Number.isFinite(value)) return null;
-  return timestampFormatter.format(new Date(value));
+  return formatters.date(value, "dateTime");
 }
 
 /**
@@ -360,6 +358,7 @@ function ActionLabel({ busy, children }: { readonly busy: boolean; readonly chil
 export type AccountSettingsGroup = "all" | "profile" | "security" | "devices";
 
 export function AccountSettingsPanel({ group = "all" }: { readonly group?: AccountSettingsGroup }) {
+  const t = useTranslation(settingsAccountMessages);
   const accountStatus = useHostedHubStore((state) => state.accountStatus);
   const shows = (candidate: Exclude<AccountSettingsGroup, "all">) =>
     group === "all" || group === candidate;
@@ -405,9 +404,7 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
       });
     } catch (cause) {
       setExternalIdentityError(
-        cause instanceof HostedHubApiError
-          ? cause.message
-          : "GitHub connection is temporarily unavailable.",
+        cause instanceof HostedHubApiError ? cause.message : t("panel.githubUnavailable"),
       );
       setExternalIdentityPending(false);
     }
@@ -445,10 +442,8 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
       <SettingsPageContainer>
         <Alert variant="warning">
           <TriangleAlertIcon aria-hidden />
-          <AlertTitle>Not signed in</AlertTitle>
-          <AlertDescription>
-            Sign in to the Hub to manage passkeys, two-factor authentication, and recovery codes.
-          </AlertDescription>
+          <AlertTitle>{t("panel.signedOut.title")}</AlertTitle>
+          <AlertDescription>{t("panel.signedOut.description")}</AlertDescription>
         </Alert>
       </SettingsPageContainer>
     );
@@ -458,10 +453,10 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
   // "enter a code", and by then that is the claim this surface has stopped
   // believing.
   const inlineError = action.stepUpUnresolved
-    ? STEP_UP_UNRESOLVED_MESSAGE
+    ? stepUpUnresolvedMessage(t)
     : inlineErrorMessage(errorMessage, errorCode, action.stepUp !== null, errorAction);
   const passkeySessionGate = !action.stepUpUnresolved && isPasskeySessionRequired(errorCode);
-  const posture = accountPosture(passkeys, passkeysStatus);
+  const posture = accountPosture(passkeys, passkeysStatus, t);
 
   // The page descends by strength: passkey, second factor, last-resort
   // recovery, then the weak ways in. Recovery codes sit *above* the fallbacks
@@ -473,7 +468,9 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
       {inlineError ? (
         <Alert variant={passkeySessionGate ? "info" : "error"} aria-live="polite">
           <TriangleAlertIcon aria-hidden />
-          <AlertTitle>{passkeySessionGate ? "Passkey needed" : "That did not work"}</AlertTitle>
+          <AlertTitle>
+            {passkeySessionGate ? t("panel.error.passkeyNeeded") : t("panel.error.failed")}
+          </AlertTitle>
           <AlertDescription>{inlineError}</AlertDescription>
         </Alert>
       ) : null}
@@ -481,7 +478,7 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
       {externalIdentityError ? (
         <Alert variant="warning" aria-live="polite">
           <TriangleAlertIcon aria-hidden />
-          <AlertTitle>GitHub connection did not complete</AlertTitle>
+          <AlertTitle>{t("panel.githubIncomplete")}</AlertTitle>
           <AlertDescription>{externalIdentityError}</AlertDescription>
         </Alert>
       ) : null}
@@ -489,10 +486,8 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
       {security === null && securityStatus !== "stale" ? (
         <Alert variant="info" aria-live="polite">
           <ShieldCheckIcon aria-hidden />
-          <AlertTitle>Checking account security</AlertTitle>
-          <AlertDescription>
-            Reading which fallback sign-in methods are configured on this Hub.
-          </AlertDescription>
+          <AlertTitle>{t("panel.checking.title")}</AlertTitle>
+          <AlertDescription>{t("panel.checking.description")}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -500,14 +495,12 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
         <Alert variant="warning" aria-live="polite">
           <TriangleAlertIcon aria-hidden />
           <AlertTitle>
-            {security === null
-              ? "Account security unavailable"
-              : "Account security may be outdated"}
+            {security === null ? t("panel.stale.unavailable") : t("panel.stale.outdated")}
           </AlertTitle>
           <AlertDescription>
             {security === null
-              ? "Ryco could not read the current password, authenticator, and email state."
-              : "These controls use the last state Ryco successfully read from the Hub."}
+              ? t("panel.stale.unavailableDescription")
+              : t("panel.stale.outdatedDescription")}
           </AlertDescription>
           <AlertAction>
             <Button
@@ -516,7 +509,7 @@ export function AccountSettingsPanel({ group = "all" }: { readonly group?: Accou
               disabled={busy}
               onClick={() => void hostedHubController.refreshAccountSecurity({ force: true })}
             >
-              Retry
+              {t("panel.retry")}
             </Button>
           </AlertAction>
         </Alert>
@@ -653,6 +646,8 @@ function ExternalIdentitySection({
   readonly onConnect: () => void;
   readonly run: RunAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
+  const formatters = useLocaleFormatters();
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const connecting = actionStatus === "connecting-external-identity";
   const disconnecting = actionStatus === "disconnecting-external-identity";
@@ -667,23 +662,28 @@ function ExternalIdentitySection({
 
   return (
     <SettingsSection
-      title="Connected accounts"
+      id="account-connected-accounts"
+      title={t("identity.title")}
       icon={<GitHubIcon aria-hidden className="size-3.5" />}
     >
       <SettingsRow
-        title={identity ? `GitHub · @${identity.login}` : "GitHub"}
-        description={
-          identity
-            ? "Use this GitHub identity to sign in to Ryco. Repository access remains separate."
-            : "Connect GitHub as another way to sign in. Ryco requests no repository access."
+        title={
+          identity ? t("identity.githubLogin", { login: identity.login }) : t("identity.github")
         }
+        description={identity ? t("github.linkedDescription") : t("github.description")}
         status={
           identity
-            ? `Connected ${formatEpoch(identity.connectedAt) ?? "at an unknown time"}${
-                identity.lastUsedAt === null
-                  ? ""
-                  : ` · last used ${formatEpoch(identity.lastUsedAt) ?? "at an unknown time"}`
-              }`
+            ? identity.lastUsedAt === null
+              ? t("identity.connected", {
+                  connected:
+                    formatEpoch(identity.connectedAt, formatters) ?? t("identity.unknownTime"),
+                })
+              : t("identity.connectedLastUsed", {
+                  connected:
+                    formatEpoch(identity.connectedAt, formatters) ?? t("identity.unknownTime"),
+                  lastUsed:
+                    formatEpoch(identity.lastUsedAt, formatters) ?? t("identity.unknownTime"),
+                })
             : null
         }
         control={
@@ -694,11 +694,11 @@ function ExternalIdentitySection({
               disabled={busy}
               onClick={() => setDisconnectOpen(true)}
             >
-              <ActionLabel busy={disconnecting}>Disconnect</ActionLabel>
+              <ActionLabel busy={disconnecting}>{t("github.disconnect")}</ActionLabel>
             </Button>
           ) : (
             <Button size="sm" variant="outline" disabled={busy} onClick={onConnect}>
-              <ActionLabel busy={connecting}>Connect GitHub</ActionLabel>
+              <ActionLabel busy={connecting}>{t("github.connect")}</ActionLabel>
             </Button>
           )
         }
@@ -706,16 +706,15 @@ function ExternalIdentitySection({
       <AlertDialog open={disconnectOpen} onOpenChange={setDisconnectOpen}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Disconnect GitHub?</AlertDialogTitle>
-            <AlertDialogDescription>
-              You will no longer be able to sign in with GitHub. Ryco refuses this change if GitHub
-              is your only remaining sign-in method.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("github.disconnectTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("identity.disconnectDescription")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("dialog.cancel")}
+            </AlertDialogClose>
             <Button disabled={busy} onClick={() => void disconnect()}>
-              <ActionLabel busy={disconnecting}>Disconnect GitHub</ActionLabel>
+              <ActionLabel busy={disconnecting}>{t("github.disconnectConfirm")}</ActionLabel>
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -740,6 +739,7 @@ function DeleteAccountSection({
   readonly actionStatus: string;
   readonly run: RunAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
   const [open, setOpen] = useState(false);
   const [identifier, setIdentifier] = useState("");
   const deleting = actionStatus === "deleting-account";
@@ -757,10 +757,14 @@ function DeleteAccountSection({
   };
 
   return (
-    <SettingsSection title="Delete account" icon={<Trash2Icon aria-hidden className="size-3.5" />}>
+    <SettingsSection
+      id="account-delete"
+      title={t("deleteAccount.title")}
+      icon={<Trash2Icon aria-hidden className="size-3.5" />}
+    >
       <SettingsRow
-        title="Delete this Hub account"
-        description="Ends every session, removes your devices and your access to nodes, and erases the account. Chats and projects on your nodes stay there."
+        title={t("deleteAccount.rowTitle")}
+        description={t("deleteAccount.rowDescription")}
         control={
           <Button
             size="sm"
@@ -768,22 +772,19 @@ function DeleteAccountSection({
             disabled={busy}
             onClick={() => close(true)}
           >
-            <ActionLabel busy={deleting}>Delete account…</ActionLabel>
+            <ActionLabel busy={deleting}>{t("deleteAccount.open")}</ActionLabel>
           </Button>
         }
       />
       <AlertDialog open={open} onOpenChange={close}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete your Hub account?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This can't be undone. Type your account's email, or its username if it has no email,
-              to confirm.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("deleteAccount.dialogTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("deleteAccount.dialogDescription")}</AlertDialogDescription>
           </AlertDialogHeader>
           <div className="px-6 pb-2">
             <Input
-              aria-label="Account email or username"
+              aria-label={t("deleteAccount.identifierLabel")}
               autoComplete="off"
               value={identifier}
               onChange={(event) => setIdentifier(event.target.value)}
@@ -791,14 +792,14 @@ function DeleteAccountSection({
           </div>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="outline" />}>
-              Keep my account
+              {t("deleteAccount.keep")}
             </AlertDialogClose>
             <Button
               variant="destructive"
               disabled={busy || identifier.trim().length === 0}
               onClick={() => void confirm()}
             >
-              <ActionLabel busy={deleting}>Delete account</ActionLabel>
+              <ActionLabel busy={deleting}>{t("deleteAccount.confirm")}</ActionLabel>
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -830,6 +831,8 @@ function PasskeysSection({
   readonly run: RunAccountAction;
   readonly cancel: CancelAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
+  const formatters = useLocaleFormatters();
   const [label, setLabel] = useState("");
   const [pendingRevoke, setPendingRevoke] = useState<HostedHubPasskey | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
@@ -880,70 +883,76 @@ function PasskeysSection({
 
   return (
     <SettingsSection
-      title="Passkeys"
+      id="account-passkeys"
+      title={t("passkeys.title")}
       icon={<KeyRoundIcon aria-hidden className="size-3.5" />}
       headerAction={
         <Button size="xs" variant="outline" disabled={busy} onClick={() => setAddOpen(true)}>
-          Add passkey
+          {t("passkeys.add")}
         </Button>
       }
     >
       <SettingsRow
-        title="Passkeys on this account"
-        description="Sign in with your fingerprint, face or device PIN. Add one for each device you use, and keep at least two so losing a device does not lock you out."
+        title={t("passkeys.rowTitle")}
+        description={t("passkeys.rowDescription")}
         status={
           stale ? (
-            "This list could not be refreshed and may be out of date."
+            t("passkeys.stale")
           ) : (
             <>
               {/* Its own element so the count stays independently addressable
                   and readable, whether or not the sync clause follows it. */}
-              <span>{`${String(active.length)} usable ${active.length === 1 ? "passkey" : "passkeys"}`}</span>
+              <span>{t("passkeys.usableCount", { count: active.length })}</span>
               {/* Only a positive count is reported. `backupState` is nullable
                   and `null` means the Hub did not say, so "0 synced" would be
                   a claim about credentials nobody made. */}
               {synced > 0 ? (
-                <span>{` · ${String(synced)} synced to a password manager`}</span>
+                <span>{` · ${t("passkeys.syncedCount", { count: synced })}`}</span>
               ) : null}
             </>
           )
         }
       />
       {loading && passkeys.length === 0 ? (
-        <SettingsRow title="Loading passkeys…" description="Reading the credentials on file." />
+        <SettingsRow
+          title={t("passkeys.loading.title")}
+          description={t("passkeys.loading.description")}
+        />
       ) : null}
       {!loading && passkeys.length === 0 ? (
         <SettingsRow
-          title="No passkeys yet"
-          description="Add one to sign in without typing a password."
+          title={t("passkeys.empty.title")}
+          description={t("passkeys.empty.description")}
         />
       ) : null}
       {ordered.map((passkey) => {
         const revoked = isPasskeyRevoked(passkey);
-        const backup = passkeyBackupSummary(passkey);
-        const created = formatEpoch(passkey.createdAt);
-        const lastUsed = formatEpoch(passkey.lastUsedAt);
+        const backup = passkeyBackupSummary(passkey, t);
+        const created = formatEpoch(passkey.createdAt, formatters);
+        const lastUsed = formatEpoch(passkey.lastUsedAt, formatters);
         return (
           <SettingsRow
             key={passkey.id}
             title={
               <span className="flex items-center gap-2">
-                {passkeyDisplayLabel(passkey)}
+                {passkeyDisplayLabel(passkey, t)}
                 {revoked ? (
                   <Badge variant="error" size="sm">
-                    Revoked
+                    {t("passkeys.revoked")}
                   </Badge>
                 ) : null}
               </span>
             }
             description={
               revoked
-                ? `Revoked${passkey.revocationReasonCode ? ` — ${passkey.revocationReasonCode}` : ""}. This credential can no longer sign in.`
-                : (backup ?? "The Hub did not report whether this credential is backed up.")
+                ? passkey.revocationReasonCode
+                  ? t("passkeys.revokedReason", { reason: passkey.revocationReasonCode })
+                  : t("passkeys.revokedDescription")
+                : (backup ?? t("passkeys.backup.unknown"))
             }
             status={[
-              created ? `Added ${created}` : null,
-              lastUsed ? `Last used ${lastUsed}` : "Never used",
+              created ? t("passkeys.added", { time: created }) : null,
+              lastUsed ? t("passkeys.lastUsed", { time: lastUsed }) : t("passkeys.neverUsed"),
             ]
               .filter((part): part is string => part !== null)
               .join(" · ")}
@@ -952,13 +961,13 @@ function PasskeysSection({
                 <Button
                   size="xs"
                   variant="destructive-outline"
-                  aria-label={`Revoke ${passkeyDisplayLabel(passkey)}`}
+                  aria-label={t("passkeys.revokeLabel", { label: passkeyDisplayLabel(passkey, t) })}
                   disabled={busy}
                   onClick={() => setPendingRevoke(passkey)}
                 >
                   <ActionLabel busy={revoking && revokingId === passkey.id}>
                     <Trash2Icon aria-hidden />
-                    Revoke
+                    {t("passkeys.revoke")}
                   </ActionLabel>
                 </Button>
               )
@@ -984,19 +993,16 @@ function PasskeysSection({
         <DialogPopup className="max-w-md">
           <form className={DIALOG_FORM_CLASS_NAME} onSubmit={(event) => void submitAdd(event)}>
             <DialogHeader>
-              <DialogTitle>Add a passkey</DialogTitle>
-              <DialogDescription>
-                Your browser will ask you to create a passkey for this account. Adding one replaces
-                the current Hub session with a fresh one.
-              </DialogDescription>
+              <DialogTitle>{t("passkeys.addDialog.title")}</DialogTitle>
+              <DialogDescription>{t("passkeys.addDialog.description")}</DialogDescription>
             </DialogHeader>
             <DialogPanel className="space-y-3">
-              <Label htmlFor="account-passkey-label">Name (optional)</Label>
+              <Label htmlFor="account-passkey-label">{t("passkeys.addDialog.nameLabel")}</Label>
               <Input
                 id="account-passkey-label"
                 value={label}
                 autoComplete="off"
-                placeholder="Work laptop"
+                placeholder={t("passkeys.addDialog.namePlaceholder")}
                 disabled={adding}
                 className={TOUCH_INPUT_CLASS_NAME}
                 onChange={(event) => setLabel(event.target.value)}
@@ -1014,10 +1020,10 @@ function PasskeysSection({
                   closeAdd();
                 }}
               >
-                Cancel
+                {t("dialog.cancel")}
               </Button>
               <Button type="submit" disabled={busy}>
-                <ActionLabel busy={adding}>Create passkey</ActionLabel>
+                <ActionLabel busy={adding}>{t("passkeys.addDialog.create")}</ActionLabel>
               </Button>
             </DialogFooter>
           </form>
@@ -1033,22 +1039,24 @@ function PasskeysSection({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Revoke this passkey?</AlertDialogTitle>
+            <AlertDialogTitle>{t("passkeys.revokeDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
               {/* Stated, never enforced: the Hub is the authority here and
                   answers `conflict` on the last credential. A client-side
                   disable would be a guess whenever the list is stale, and a
                   client must not enforce a server rule it only inferred. */}
-              {active.length === 1 ? "This is the only usable passkey on this account. " : ""}
-              {pendingRevoke ? passkeyDisplayLabel(pendingRevoke) : ""} will stop working
-              immediately, on every device it is stored on. This cannot be undone — you would have
-              to enrol the device again.
+              {active.length === 1 ? `${t("passkeys.revokeDialog.onlyOne")} ` : ""}
+              {t("passkeys.revokeDialog.description", {
+                label: pendingRevoke ? passkeyDisplayLabel(pendingRevoke, t) : "",
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Keep it</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("passkeys.revokeDialog.keep")}
+            </AlertDialogClose>
             <Button variant="destructive" disabled={busy} onClick={() => void confirmRevoke()}>
-              Revoke passkey
+              {t("passkeys.revokeDialog.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
