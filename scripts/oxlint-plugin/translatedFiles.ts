@@ -6,6 +6,8 @@
  */
 export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/AppSidebarLayout.tsx",
+  "apps/web/src/components/settings/AgentControlMcpInstallations.tsx",
+  "apps/web/src/components/settings/AgentToolsSettings.tsx",
   "apps/web/src/components/settings/AppearanceSettings.tsx",
   "apps/web/src/components/settings/AutomaticUpdatesSettings.tsx",
   "apps/web/src/components/settings/ChatBackgroundSetting.tsx",
@@ -15,8 +17,11 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/settings/DesktopConversationCacheRow.tsx",
   "apps/web/src/components/settings/DeviceAutoShowFloatingSetting.tsx",
   "apps/web/src/components/settings/InboxSettings.tsx",
+  "apps/web/src/components/settings/IntegrationsSettings.tsx",
+  "apps/web/src/components/settings/IntegrationsSettingsPanel.tsx",
   "apps/web/src/components/settings/KeybindingsSettings.tsx",
   "apps/web/src/components/settings/LanguageSetting.tsx",
+  "apps/web/src/components/settings/LinearSettings.tsx",
   "apps/web/src/components/settings/McpServersSettings.tsx",
   "apps/web/src/components/settings/NightlyAppSettings.tsx",
   "apps/web/src/components/settings/OpenChatTabsSetting.tsx",

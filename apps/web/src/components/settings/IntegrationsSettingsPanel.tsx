@@ -2,10 +2,12 @@ import { isElectron, isHostedHubMode } from "../../env";
 import { useSettingsTarget } from "../../settingsTarget";
 import { WS_METHODS } from "@ryco/contracts";
 import type { AgentControlSettings } from "@ryco/contracts/settings";
+import { settingsAgentControlMessages } from "@ryco/client-runtime/i18n/messages/settingsAgentControl";
 
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
 import { hostedCapabilityCopy } from "../../hostedHub/switchTarget";
 import { useSettings } from "../../hooks/useSettings";
+import { type Translator, useTranslation } from "../../i18n";
 import { ChevronDownIcon, KeyRoundIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -49,17 +51,18 @@ export async function loadDeviceComputerUseSettings(): Promise<typeof DeviceComp
  * device itself.
  */
 export function DeviceComputerUseSettings() {
+  const t = useTranslation(settingsAgentControlMessages);
   const target = useSettingsTarget();
   const localDevice = isElectron && !isHostedHubMode() && target?.primary === true;
   if (localDevice && window.desktopBridge?.computerUse) return <ComputerUseSection />;
-  const label = target?.nodeLabel ?? "this device";
+  const label = target?.nodeLabel ?? t("computerUse.thisDevice");
   return (
     <SettingsSection
-      title="Device permissions"
+      title={t("computerUse.permissionsTitle")}
       description={
         localDevice || target?.primary
-          ? `Computer use needs the Ryco desktop app on ${label}.`
-          : `To enable screen recording, accessibility, or computer use on ${label}, open the Ryco desktop app on ${label} and use Settings → Devices → ${label} → Computer use. Operating system permissions must be approved on that device.`
+          ? t("computerUse.needsDesktop", { device: label })
+          : t("computerUse.openOnDevice", { device: label })
       }
       bare
     >
@@ -80,18 +83,20 @@ export function AgentControlSettingsPanel() {
 function ComputerUseSection() {
   // Loading renders as an ordinary commit; a failed load mounts the section,
   // which reports the error.
+  const t = useTranslation(settingsAgentControlMessages);
   const ready = useLazyComponentReady(ComputerUseSettings, true);
   if (ready) return <ComputerUseSettings />;
   return (
-    <SettingsSection title="Computer Use">
+    <SettingsSection title={t("computerUse.title")}>
       <SettingsBlock className="text-xs text-muted-foreground">
-        Loading device integrations…
+        {t("computerUse.loading")}
       </SettingsBlock>
     </SettingsSection>
   );
 }
 
 function NodeIntegrationsSettingsPanel() {
+  const t = useTranslation(settingsAgentControlMessages);
   const enabled = useSettings((settings) => settings.agentControl.enabled);
   const target = useSettingsTarget();
   const settingsCapability = useHostedRpcCapability(
@@ -103,17 +108,12 @@ function NodeIntegrationsSettingsPanel() {
 
   return (
     <>
-      <SettingsSection
-        title="Agent Control"
-        description="Private tools for every agent, including visual replies (inline HTML pages). Ryco sessions receive the tools automatically. Connect supported standalone provider profiles with one click. Routine private-session actions run directly; destructive and security-sensitive changes require approval."
-      >
+      <SettingsSection title={t("agentControl.title")} description={t("agentControl.description")}>
         <SharedSettingRow
           settingKey="agentControl"
-          title="Enable Agent Control"
+          title={t("agentControl.enable")}
           description={
-            enabled
-              ? "Ryco-managed sessions receive Agent Control from their next message, including threads that are already open, without changing the provider's global MCP configuration."
-              : "Agent Control is unavailable to Ryco sessions and external clients."
+            enabled ? t("agentControl.enabledDescription") : t("agentControl.disabledDescription")
           }
           status={
             !settingsCapability.allowed && settingsReason ? (
@@ -122,7 +122,7 @@ function NodeIntegrationsSettingsPanel() {
           }
           compareBy={selectEnabled}
           applyField={applyEnabled}
-          formatValue={(value) => (value.enabled ? "On" : "Off")}
+          formatValue={(value) => (value.enabled ? t("common.on") : t("common.off"))}
           render={(control) => (
             <Switch
               checked={control.value.enabled}
@@ -130,7 +130,7 @@ function NodeIntegrationsSettingsPanel() {
               onCheckedChange={(checked) =>
                 control.onChange({ ...control.value, enabled: Boolean(checked) })
               }
-              aria-label={sharedControlLabel("Enable Agent Control", control)}
+              aria-label={sharedControlLabel(t("agentControl.enable"), control)}
             />
           )}
         />
@@ -147,10 +147,10 @@ function NodeIntegrationsSettingsPanel() {
               title={
                 <span className="flex items-center gap-2">
                   <KeyRoundIcon className="size-3.5 text-muted-foreground" />
-                  Advanced manual setup
+                  {t("manual.title")}
                 </span>
               }
-              description="Create a revocable pairing for another MCP client or a profile Ryco cannot detect."
+              description={t("manual.description")}
               control={
                 <Button
                   size="xs"
@@ -158,7 +158,7 @@ function NodeIntegrationsSettingsPanel() {
                   aria-expanded={manualSetupOpen}
                   onClick={() => setManualSetupOpen((open) => !open)}
                 >
-                  {manualSetupOpen ? "Hide" : "Show"}
+                  {manualSetupOpen ? t("manual.hide") : t("manual.show")}
                   <ChevronDownIcon
                     className={cn(
                       "transition-transform duration-(--app-motion-duration-chip)",
@@ -198,17 +198,23 @@ const applyMaxTasks = (current: AgentControlSettings, edited: AgentControlSettin
   delegation: { ...current.delegation, maxTasksPerTree: edited.delegation.maxTasksPerTree },
 });
 
+type AgentControlTranslator = Translator<typeof settingsAgentControlMessages.source>;
+
 const NO_LIMIT = "none";
-const DEPTH_OPTIONS: ReadonlyArray<SettingsSelectOption<string>> = [
-  { value: NO_LIMIT, label: "No limit" },
-  { value: "1", label: "1 level: tasks can't delegate" },
-  { value: "2", label: "2 levels" },
-  { value: "3", label: "3 levels" },
-  { value: "5", label: "5 levels" },
+const depthOptions = (t: AgentControlTranslator): ReadonlyArray<SettingsSelectOption<string>> => [
+  { value: NO_LIMIT, label: t("delegation.noLimit") },
+  { value: "1", label: t("delegation.oneLevel") },
+  ...[2, 3, 5].map((count) => ({
+    value: String(count),
+    label: t("delegation.levels", { count }),
+  })),
 ];
-const TASK_OPTIONS: ReadonlyArray<SettingsSelectOption<string>> = [
-  { value: NO_LIMIT, label: "No limit" },
-  ...[10, 25, 50, 100, 250].map((count) => ({ value: String(count), label: `${count} tasks` })),
+const taskOptions = (t: AgentControlTranslator): ReadonlyArray<SettingsSelectOption<string>> => [
+  { value: NO_LIMIT, label: t("delegation.noLimit") },
+  ...[10, 25, 50, 100, 250].map((count) => ({
+    value: String(count),
+    label: t("delegation.tasks", { count }),
+  })),
 ];
 
 const limitValue = (limit: number | null) => (limit === null ? NO_LIMIT : String(limit));
@@ -234,35 +240,33 @@ function DelegationLimitsSection({
   disabled: boolean;
   disabledReason: string | null | undefined;
 }) {
+  const t = useTranslation(settingsAgentControlMessages);
   const status =
     disabled && disabledReason ? (
       <span className="text-destructive-foreground">{disabledReason}</span>
     ) : undefined;
   return (
-    <SettingsSection
-      title="Delegation limits"
-      description="Stop agents from delegating without end. A chat you start can hand work to tasks, and tasks can hand work on in turn. These limits apply to new requests; tasks already created keep running."
-    >
+    <SettingsSection title={t("delegation.title")} description={t("delegation.description")}>
       <SharedSettingRow
         settingKey="agentControl"
-        title="How deep tasks can go"
-        description="Levels of tasks below the chat that started them. A task at the last level gets no delegation tools."
+        title={t("delegation.depthTitle")}
+        description={t("delegation.depthDescription")}
         status={status}
         compareBy={selectMaxDepth}
         applyField={applyMaxDepth}
         field="maxDepth"
         formatValue={(value) =>
-          value.delegation.maxDepth === null ? "No limit" : `${value.delegation.maxDepth} levels`
+          value.delegation.maxDepth === null
+            ? t("delegation.noLimit")
+            : t("delegation.levels", { count: value.delegation.maxDepth })
         }
         render={(control) => (
           <SettingsSelect
             value={limitValue(control.value.delegation.maxDepth)}
             disabled={disabled || control.disabled}
-            ariaLabel={sharedControlLabel("How deep tasks can go", control)}
-            options={withCurrent(
-              DEPTH_OPTIONS,
-              control.value.delegation.maxDepth,
-              (limit) => `${limit} levels`,
+            ariaLabel={sharedControlLabel(t("delegation.depthTitle"), control)}
+            options={withCurrent(depthOptions(t), control.value.delegation.maxDepth, (limit) =>
+              t("delegation.levels", { count: limit }),
             )}
             onValueChange={(value) =>
               control.onChange({
@@ -275,25 +279,25 @@ function DelegationLimitsSection({
       />
       <SharedSettingRow
         settingKey="agentControl"
-        title="Tasks per chat"
-        description="How many tasks one chat and everything it delegated may create in all, finished and archived ones included."
+        title={t("delegation.tasksTitle")}
+        description={t("delegation.tasksDescription")}
         compareBy={selectMaxTasks}
         applyField={applyMaxTasks}
         field="maxTasksPerTree"
         formatValue={(value) =>
           value.delegation.maxTasksPerTree === null
-            ? "No limit"
-            : `${value.delegation.maxTasksPerTree} tasks`
+            ? t("delegation.noLimit")
+            : t("delegation.tasks", { count: value.delegation.maxTasksPerTree })
         }
         render={(control) => (
           <SettingsSelect
             value={limitValue(control.value.delegation.maxTasksPerTree)}
             disabled={disabled || control.disabled}
-            ariaLabel={sharedControlLabel("Tasks per chat", control)}
+            ariaLabel={sharedControlLabel(t("delegation.tasksTitle"), control)}
             options={withCurrent(
-              TASK_OPTIONS,
+              taskOptions(t),
               control.value.delegation.maxTasksPerTree,
-              (limit) => `${limit} tasks`,
+              (limit) => t("delegation.tasks", { count: limit }),
             )}
             onValueChange={(value) =>
               control.onChange({
