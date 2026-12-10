@@ -64,6 +64,11 @@ export interface Preferences {
   readonly claudeResumeReview?: boolean;
   /** A light haptic tick as an open thread's reply streams in. Unset means on. */
   readonly streamHaptics?: boolean;
+  /**
+   * The interface language: a locale code, or "system" (unset) to follow the device's
+   * languages (`src/i18n`, docs/i18n.md). An open string, so a newer build's code never fails.
+   */
+  readonly language?: string;
 }
 
 export function sanitizePreferences(parsed: Preferences): Preferences {
@@ -88,6 +93,7 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     mutedAlertKinds?: ReadonlyArray<PushAlertKind>;
     claudeResumeReview?: boolean;
     streamHaptics?: boolean;
+    language?: string;
   } = {};
 
   if (typeof parsed.liveActivitiesEnabled === "boolean") {
@@ -144,6 +150,9 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.streamHaptics === "boolean") {
     preferences.streamHaptics = parsed.streamHaptics;
+  }
+  if (typeof parsed.language === "string" && parsed.language.length > 0) {
+    preferences.language = parsed.language;
   }
   if (Array.isArray(parsed.mutedAlertKinds)) {
     const isKind = Schema.is(PushAlertKind);

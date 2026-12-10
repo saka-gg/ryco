@@ -1,9 +1,12 @@
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import { ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../components/AppText";
 import { LoadingScreen } from "../../components/LoadingScreen";
+import { useTranslation } from "../../i18n";
 import { stepBaseFontSize, stepCodeFontSize } from "../../lib/appearancePreferences";
 import { AppIconSettings } from "./AppIconSettings";
+import { LanguageSettings } from "./LanguageSettings";
 import { useAppearancePreferences } from "./appearance/AppearancePreferencesProvider";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -16,6 +19,8 @@ import {
 
 function Stepper(props: {
   readonly label: string;
+  readonly decreaseLabel: string;
+  readonly increaseLabel: string;
   readonly value: number;
   readonly display: string;
   readonly onStep: (direction: -1 | 1) => void;
@@ -29,9 +34,10 @@ function Stepper(props: {
       <Pressable
         onPress={() => props.onStep(-1)}
         accessibilityRole="button"
-        accessibilityLabel={`Decrease ${props.label.toLowerCase()}`}
+        accessibilityLabel={props.decreaseLabel}
         className="h-11 w-11 items-center justify-center rounded-full border border-border active:bg-subtle-strong"
       >
+        {/* oxlint-disable-next-line ryco/no-untranslated-text -- a minus glyph, labelled above */}
         <Text className="text-lg font-ryco-bold text-foreground">−</Text>
       </Pressable>
       <Text className="w-12 text-center font-mono text-sm text-foreground-muted">
@@ -40,9 +46,10 @@ function Stepper(props: {
       <Pressable
         onPress={() => props.onStep(1)}
         accessibilityRole="button"
-        accessibilityLabel={`Increase ${props.label.toLowerCase()}`}
+        accessibilityLabel={props.increaseLabel}
         className="h-11 w-11 items-center justify-center rounded-full border border-border active:bg-subtle-strong"
       >
+        {/* oxlint-disable-next-line ryco/no-untranslated-text -- a plus glyph, labelled above */}
         <Text className="text-lg font-ryco-bold text-foreground">+</Text>
       </Pressable>
     </View>
@@ -50,11 +57,12 @@ function Stepper(props: {
 }
 
 export function SettingsAppearanceRouteScreen() {
+  const t = useTranslation(mobileSettingsMessages);
   const { appearance, isReady, setBaseFontSize, setCodeFontSize, setCodeWordBreak } =
     useAppearancePreferences();
   const preferences = usePreferences();
 
-  if (!isReady) return <LoadingScreen message="Loading appearance…" />;
+  if (!isReady) return <LoadingScreen message={t("appearance.loading")} />;
 
   return (
     <ScrollView
@@ -62,39 +70,44 @@ export function SettingsAppearanceRouteScreen() {
       className="flex-1 bg-screen"
       contentContainerStyle={{ paddingVertical: 12 }}
     >
-      <SettingsSection title="Text">
+      <SettingsSection title={t("appearance.text")}>
         <Stepper
           first
-          label="Base font size"
+          label={t("appearance.baseFont")}
+          decreaseLabel={t("appearance.baseFontDecrease")}
+          increaseLabel={t("appearance.baseFontIncrease")}
           value={appearance.baseFontSize}
-          display={`${appearance.baseFontSize}pt`}
+          display={t("appearance.points", { size: appearance.baseFontSize })}
           onStep={(direction) =>
             setBaseFontSize(stepBaseFontSize(appearance.baseFontSize, direction))
           }
         />
       </SettingsSection>
-      <SettingsSection title="Code">
+      <SettingsSection title={t("appearance.code")}>
         <Stepper
           first
-          label="Code font size"
+          label={t("appearance.codeFont")}
+          decreaseLabel={t("appearance.codeFontDecrease")}
+          increaseLabel={t("appearance.codeFontIncrease")}
           value={appearance.codeFontSize}
-          display={`${appearance.codeFontSize}pt`}
+          display={t("appearance.points", { size: appearance.codeFontSize })}
           onStep={(direction) =>
             setCodeFontSize(stepCodeFontSize(appearance.codeFontSize, direction))
           }
         />
         <SettingsSwitchRow
-          label="Wrap long code lines"
+          label={t("appearance.wrapCode")}
           value={appearance.codeWordBreak}
           onValueChange={setCodeWordBreak}
         />
       </SettingsSection>
+      <LanguageSettings />
       <AppIconSettings />
-      <SettingsSection title="Feel">
+      <SettingsSection title={t("appearance.feel")}>
         <SettingsSwitchRow
           first
-          label="Haptics while a reply streams"
-          detail="A light tick as the agent writes in the task you have open."
+          label={t("appearance.haptics")}
+          detail={t("appearance.hapticsDetail")}
           value={isStreamHapticsEnabled(preferences)}
           onValueChange={(streamHaptics) => updatePreferences({ streamHaptics })}
         />

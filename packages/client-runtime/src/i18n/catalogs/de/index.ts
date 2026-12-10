@@ -3,6 +3,7 @@
  * `LocaleMessages`, so a namespace or key German lacks fails typecheck.
  */
 import type { LocaleMessages } from "../namespaces.ts";
+import mobileSettings from "./mobileSettings.ts";
 import settings from "./settings.ts";
 import settingsAccount from "./settingsAccount.ts";
 import settingsAgentControl from "./settingsAgentControl.ts";
@@ -27,6 +28,7 @@ import settingsUsage from "./settingsUsage.ts";
 import sidebar from "./sidebar.ts";
 
 const messages: LocaleMessages = {
+  mobileSettings,
   settings,
   settingsAccount,
   settingsAgentControl,

@@ -5,6 +5,11 @@
  * `translatedFiles.test.ts` fails on a listed path that no longer exists.
  */
 export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
+  "apps/mobile/src/features/settings/LanguageSettings.tsx",
+  "apps/mobile/src/features/settings/SettingsAppearanceRouteScreen.tsx",
+  "apps/mobile/src/features/settings/SettingsInboxRouteScreen.tsx",
+  "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
+  "apps/mobile/src/features/settings/settingsListModel.ts",
   "apps/web/src/components/AppSidebarLayout.tsx",
   "apps/web/src/components/settings/AgentControlMcpInstallations.tsx",
   "apps/web/src/components/settings/AgentToolsSettings.tsx",

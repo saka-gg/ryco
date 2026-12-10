@@ -3,6 +3,7 @@
  * one namespace it shows (`@ryco/client-runtime/i18n/messages/<id>`), never this list, so each
  * chunk carries only its own English.
  */
+import { mobileSettingsMessages } from "./mobileSettings.ts";
 import { settingsMessages } from "./settings.ts";
 import { settingsAccountMessages } from "./settingsAccount.ts";
 import { settingsAgentControlMessages } from "./settingsAgentControl.ts";
@@ -27,6 +28,7 @@ import { settingsUsageMessages } from "./settingsUsage.ts";
 import { sidebarMessages } from "./sidebar.ts";
 
 export const SOURCE_NAMESPACES = [
+  mobileSettingsMessages,
   settingsMessages,
   settingsAccountMessages,
   settingsAgentControlMessages,
