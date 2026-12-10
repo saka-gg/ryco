@@ -88,6 +88,25 @@ Two node settings under Settings → Usage limits, both on by default, decide wh
 
 Nodes that predate these settings show them disabled; their threads keep waiting for the reset.
 
+### Hiding usage-limit warnings
+
+**Show usage-limit warnings** is a preference of each app, not of the node (`usageLimitWarnings` in
+the client settings; on the iOS app, Settings → Workspace → Usage limits). Web and desktop show it
+in Settings → Usage limits, under the node's rows, marked as this app's. It is on by default. One
+shared rule (`usageLimitNoticePresentation` in `@ryco/client-runtime/state/threads`) decides what a
+chat shows with it off:
+
+- **Warnings are hidden:** the banner of a limit that has already reset ("Usage limit reset"), and
+  a new draft's note that its default account is out of usage (the model picker still shows the
+  model the draft uses).
+- **A stop is still explained.** While a limit holds, the thread is stopped and its queued
+  follow-ups wait for the reset, so the banner stays, compact: its title and reset line, without
+  the Continue, Resume, auto-resume and snooze actions. The node's own settings (auto-resume,
+  switching accounts, snoozing) keep working, and sending a message still resumes the thread.
+
+Ryco has no banner for a limit that is near but not reached; the composer's usage meter shows
+the windows and their pace.
+
 ### Agents
 
 With Agent Control on, agents read the same numbers with `ryco_usage_limits` (see

@@ -2,7 +2,7 @@ import { type ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const preferences = vi.hoisted(() => ({
-  value: {} as { claudeResumeReview?: boolean },
+  value: {} as { claudeResumeReview?: boolean; usageLimitWarnings?: boolean },
   hydrated: true,
   update: vi.fn(),
 }));
@@ -11,6 +11,8 @@ vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({}) }));
 vi.mock("../../state/preferencesStore", () => ({
   isClaudeResumeReviewEnabled: (value: { claudeResumeReview?: boolean }) =>
     value.claudeResumeReview !== false,
+  isUsageLimitWarningsEnabled: (value: { usageLimitWarnings?: boolean }) =>
+    value.usageLimitWarnings !== false,
   updatePreferences: preferences.update,
   useIsPreferencesHydrated: () => preferences.hydrated,
   usePreferences: () => preferences.value,
@@ -65,6 +67,27 @@ describe("the Claude resume review switch", () => {
   it("waits for the saved preferences before offering the switch", () => {
     preferences.hydrated = false;
     expect(findReviewRow()).toBeUndefined();
+    preferences.hydrated = true;
+  });
+});
+
+describe("the usage-limit warnings switch", () => {
+  const findWarningsRow = () => findRow(SettingsWorkspaceRouteScreen(), "Usage-limit warnings");
+
+  it("is on until this device turns it off, and writes the device preference", () => {
+    preferences.hydrated = true;
+    preferences.value = {};
+    expect(findWarningsRow()).toMatchObject({ value: true });
+    preferences.value = { usageLimitWarnings: false };
+    const row = findWarningsRow();
+    expect(row).toMatchObject({ value: false });
+    (row?.onValueChange as (value: boolean) => void)(true);
+    expect(preferences.update).toHaveBeenCalledWith({ usageLimitWarnings: true });
+  });
+
+  it("waits for the saved preferences before offering the switch", () => {
+    preferences.hydrated = false;
+    expect(findWarningsRow()).toBeUndefined();
     preferences.hydrated = true;
   });
 });

@@ -62,6 +62,11 @@ export interface Preferences {
    * again" turns it off. Unset means on.
    */
   readonly claudeResumeReview?: boolean;
+  /**
+   * Usage-limit warnings in chats (`usageLimitNoticePresentation`). Off hides them; a limit that
+   * stops a thread still shows, compactly. Unset means on.
+   */
+  readonly usageLimitWarnings?: boolean;
   /** A light haptic tick as an open thread's reply streams in. Unset means on. */
   readonly streamHaptics?: boolean;
 }
@@ -87,6 +92,7 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     backgroundAlerts?: boolean;
     mutedAlertKinds?: ReadonlyArray<PushAlertKind>;
     claudeResumeReview?: boolean;
+    usageLimitWarnings?: boolean;
     streamHaptics?: boolean;
   } = {};
 
@@ -151,6 +157,9 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.claudeResumeReview === "boolean") {
     preferences.claudeResumeReview = parsed.claudeResumeReview;
+  }
+  if (typeof parsed.usageLimitWarnings === "boolean") {
+    preferences.usageLimitWarnings = parsed.usageLimitWarnings;
   }
   if (Array.isArray(parsed.favorites)) {
     const decode = Schema.decodeUnknownOption(ModelFavorite);
@@ -277,6 +286,11 @@ export function isThreadContentCacheEnabled(preferences: Preferences = state.pre
  */
 export function isClaudeResumeReviewEnabled(preferences: Preferences = state.preferences): boolean {
   return preferences.claudeResumeReview !== false;
+}
+
+/** Whether chats show usage-limit warnings in full. On unless turned off. */
+export function isUsageLimitWarningsEnabled(preferences: Preferences = state.preferences): boolean {
+  return preferences.usageLimitWarnings !== false;
 }
 
 /** Whether an open thread ticks a haptic as its reply streams. On unless turned off. */

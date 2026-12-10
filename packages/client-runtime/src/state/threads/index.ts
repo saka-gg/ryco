@@ -30,6 +30,7 @@ export * from "./sidebarUndoLocalContext.ts";
 export * from "./threadNotifications.ts";
 export * from "./threadNotificationFeed.ts";
 export * from "./usageLimit.ts";
+export * from "./usageLimitNotices.ts";
 export * from "./pullRequestWatch.ts";
 export * from "./pullRequestWatchPasses.ts";
 export * from "./followUpQueue.ts";

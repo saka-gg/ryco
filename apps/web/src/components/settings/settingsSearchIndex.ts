@@ -768,6 +768,13 @@ export const SETTINGS_SEARCH_INDEX: ReadonlyArray<SettingsSearchEntry> = [
     keywords: "limit rate auto-resume snooze quota",
   },
   {
+    section: "usage",
+    storage: "app",
+    title: "Usage-limit warnings",
+    description: "Show or hide usage-limit banners in chats.",
+    keywords: "limit rate warning banner hide quota",
+  },
+  {
     section: "plugins",
     storage: "device",
     title: "Ryco plugins",

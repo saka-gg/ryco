@@ -8,6 +8,8 @@ import {
   deriveUsageLimitBanner,
   deriveUsageLimitHandoffTarget,
   usageLimitBannerDescription,
+  usageLimitBannerNotice,
+  usageLimitNoticePresentation,
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ServerConfig, ThreadUsageLimit } from "@ryco/contracts";
 import { GaugeIcon } from "lucide-react";
@@ -15,7 +17,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { readEnvironmentApi } from "../../environmentApi";
 import { readEnvironmentConnection } from "../../environments/runtime";
-import { isClaudeResumeReviewSkipped } from "../../hooks/useSettings";
+import { isClaudeResumeReviewSkipped, useSettings } from "../../hooks/useSettings";
 import { newCommandId } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { claudeCacheReviewPresentation } from "./ClaudeCacheReview";
@@ -71,6 +73,7 @@ export function useUsageLimitBannerItem(input: {
     setError(null);
   }
   const pending = pendingRun?.action ?? null;
+  const warningsEnabled = useSettings((settings) => settings.usageLimitWarnings);
 
   const model = useMemo(() => {
     if (!thread) return null;
@@ -99,6 +102,21 @@ export function useUsageLimitBannerItem(input: {
 
   if (!model || !thread || environmentId === null) return null;
   const limitId = model.limit.limitId;
+  const presentation = usageLimitNoticePresentation(
+    usageLimitBannerNotice(model.phase),
+    warningsEnabled,
+  );
+  if (presentation === "hidden") return null;
+  if (presentation === "compact") {
+    // Warnings are off: say why the thread stopped and when it can go on, nothing more.
+    return {
+      id: `usage-limit:${limitId}`,
+      variant: "warning",
+      icon: <GaugeIcon />,
+      title: model.title,
+      description: usageLimitBannerDescription(model),
+    };
+  }
 
   const run = async (action: PendingAction, task: () => Promise<unknown>) => {
     const started: PendingRun = { action };

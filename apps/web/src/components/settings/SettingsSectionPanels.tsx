@@ -61,6 +61,7 @@ import { StorageSettings } from "./StorageSettings";
 import { ThreadNotificationSettings } from "./ThreadNotificationSettings";
 import { VoiceSettings } from "./VoiceSettings";
 import { UsageLimitSettings } from "./UsageLimitSettings";
+import { UsageLimitWarningSettings } from "./UsageLimitWarningSettings";
 import { UsagePriceSettings } from "./UsagePriceSettings";
 import { WindowCaptureSettings, preloadWindowCaptureSettings } from "./WindowCaptureSettings";
 import { SettingsDeviceCards, SettingsDeviceFactTiles } from "./SettingsDeviceCards";
@@ -507,13 +508,20 @@ function SectionBody({
       );
     case "usage":
       return (
-        <DevicePart>
-          <UsageLimitSettings />
-          <UsagePriceSettings />
-          <DeviceBound>
-            <StatisticsLinkSection />
-          </DeviceBound>
-        </DevicePart>
+        <>
+          <DevicePart>
+            <UsageLimitSettings />
+          </DevicePart>
+          <AppPart>
+            <UsageLimitWarningSettings />
+          </AppPart>
+          <DevicePart>
+            <UsagePriceSettings />
+            <DeviceBound>
+              <StatisticsLinkSection />
+            </DeviceBound>
+          </DevicePart>
+        </>
       );
     case "plugins":
       return (

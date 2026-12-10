@@ -1,8 +1,12 @@
-import { formatUsageLimitReset } from "@ryco/client-runtime/state/threads";
+import {
+  formatUsageLimitReset,
+  usageLimitNoticePresentation,
+} from "@ryco/client-runtime/state/threads";
 import type { ModelSelection, ProviderInstanceId } from "@ryco/contracts";
 import { GaugeIcon } from "lucide-react";
 
 import type { DraftId } from "../../composerDraftStore";
+import { useSettings } from "../../hooks/useSettings";
 import { useNewThreadUsageFallbackStore } from "../../newThreadUsageFallbackStore";
 import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -22,7 +26,12 @@ export function useNewThreadUsageFallbackBannerItem(input: {
     draftId === null ? undefined : store.byDraftId[draftId],
   );
   const setNotice = useNewThreadUsageFallbackStore((store) => store.set);
+  const warningsEnabled = useSettings((settings) => settings.usageLimitWarnings);
   if (draftId === null || !notice || activeInstanceId !== notice.to.instanceId) return null;
+  // A warning, not a stop: the draft sends on the model its picker shows.
+  if (usageLimitNoticePresentation("new-thread-fallback", warningsEnabled) === "hidden") {
+    return null;
+  }
   const resets = notice.resetAt ? ` It resets ${formatUsageLimitReset(notice.resetAt)}.` : "";
   const instead =
     notice.kind === "account"

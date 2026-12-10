@@ -1,5 +1,6 @@
 import {
   isClaudeResumeReviewEnabled,
+  isUsageLimitWarningsEnabled,
   updatePreferences,
   useIsPreferencesHydrated,
   usePreferences,
@@ -50,6 +51,17 @@ export function SettingsWorkspaceRouteScreen() {
             detail="Before a send resumes a large Claude conversation that sat idle, ask whether to continue with full context or compact it first. Applies to this device."
             value={isClaudeResumeReviewEnabled(preferences)}
             onValueChange={(claudeResumeReview) => updatePreferences({ claudeResumeReview })}
+          />
+        </SettingsSection>
+      ) : null}
+      {preferencesHydrated ? (
+        <SettingsSection title="Usage limits">
+          <SettingsSwitchRow
+            first
+            label="Usage-limit warnings"
+            detail="Show usage-limit banners in chats. When off, a limit that stops a chat still shows as one line with its reset time. Applies to this device."
+            value={isUsageLimitWarningsEnabled(preferences)}
+            onValueChange={(usageLimitWarnings) => updatePreferences({ usageLimitWarnings })}
           />
         </SettingsSection>
       ) : null}
