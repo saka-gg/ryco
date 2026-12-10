@@ -46,7 +46,7 @@ export function SendShortcutSetting() {
       resetAction={
         sendShortcut !== DEFAULT_UNIFIED_SETTINGS.sendShortcut ? (
           <SettingResetButton
-            label={t("send.title")}
+            label={t("send.resetName")}
             onClick={() => updateSettings({ sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut })}
           />
         ) : null
@@ -92,7 +92,7 @@ export function ComposerSettings({
         resetAction={
           followUpBehavior !== DEFAULT_UNIFIED_SETTINGS.followUpBehavior ? (
             <SettingResetButton
-              label={t("followUp.title")}
+              label={t("followUp.resetName")}
               onClick={() =>
                 updateSettings({ followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior })
               }
@@ -126,7 +126,7 @@ export function ComposerSettings({
         resetAction={
           claudeResumeReview !== DEFAULT_UNIFIED_SETTINGS.claudeResumeReview ? (
             <SettingResetButton
-              label={t("resumeReview.title")}
+              label={t("resumeReview.resetName")}
               onClick={() =>
                 updateSettings({
                   claudeResumeReview: DEFAULT_UNIFIED_SETTINGS.claudeResumeReview,
@@ -149,7 +149,7 @@ export function ComposerSettings({
         resetAction={
           !wideComposerControlsAutoCollapse ? (
             <SettingResetButton
-              label={t("wideLabels.title")}
+              label={t("wideLabels.resetName")}
               onClick={() => setWideComposerControlsAutoCollapse(true)}
             />
           ) : null
@@ -168,7 +168,7 @@ export function ComposerSettings({
         resetAction={
           !alwaysUseBuildMode ? (
             <SettingResetButton
-              label={t("buildMode.title")}
+              label={t("buildMode.resetName")}
               onClick={() => setAlwaysUseBuildMode(true)}
             />
           ) : null

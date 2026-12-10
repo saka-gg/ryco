@@ -111,4 +111,6 @@ export const settingsUpdatesMessages = defineMessages("settingsUpdates", {
   "providers.name": "Check providers for updates",
   "providers.description":
     "Check installed provider CLIs for newer versions. Disable if you install providers with Nix or another package manager.",
+  "providers.resetName": "provider update checks",
+  "whatsNew.afterUpdatesResetName": "what's new after updates",
 });

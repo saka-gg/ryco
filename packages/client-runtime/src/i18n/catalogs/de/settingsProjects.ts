@@ -114,4 +114,10 @@ export default {
   "cli.remove": "Entfernen",
   "cli.installAria": "Befehl {name} installieren",
   "cli.removeAria": "Befehl {name} entfernen",
+  "threads.mode.resetName": "neue Threads",
+  "threads.prefix.resetName": "Präfix für Worktree-Branches",
+  "threads.changeTypes.resetName": "Branch-Namen nach Art der Änderung",
+  "threads.continue.resetName": "Fortsetzen nach einem Neustart",
+  "threads.baseDirectory.resetName": "Basisordner für neue Projekte",
+  "editor.resetName": "Standard-Editor",
 } as const satisfies TranslationCatalog<typeof settingsProjectsMessages.source>;

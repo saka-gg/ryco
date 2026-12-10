@@ -41,4 +41,6 @@ export default {
   "logs.elsewhere": "Dieser Pfad liegt auf {device}; öffne ihn von dort.",
   "logs.opening": "Öffnet …",
   "logs.open": "Log-Ordner öffnen",
+  "priority.resetName": "niedrigere CPU-Priorität für Agents",
+  "previews.resetName": "Weiterleitung von Vorschau-Ports",
 } as const satisfies TranslationCatalog<typeof settingsNodeMessages.source>;

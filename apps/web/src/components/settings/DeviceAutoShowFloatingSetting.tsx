@@ -21,7 +21,7 @@ export function DeviceAutoShowFloatingSetting() {
       resetAction={
         enabled !== DEFAULT_UNIFIED_SETTINGS.deviceAutoShowFloating ? (
           <SettingResetButton
-            label={t("floatDevices.title")}
+            label={t("floatDevices.resetName")}
             onClick={() =>
               updateSettings({
                 deviceAutoShowFloating: DEFAULT_UNIFIED_SETTINGS.deviceAutoShowFloating,

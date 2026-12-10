@@ -46,4 +46,7 @@ export const settingsInboxMessages = defineMessages("settingsInbox", {
     one: "{devices} does not keep this rule yet, so it applies on this device only.",
     other: "{devices} do not keep this rule yet, so it applies on this device only.",
   },
+  "autoSettle.resetName": "auto-settle inactive tasks",
+  "confirm.archiveResetName": "archive confirmation",
+  "confirm.unpinResetName": "unpin confirmation",
 });

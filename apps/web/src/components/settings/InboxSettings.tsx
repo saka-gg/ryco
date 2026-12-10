@@ -188,7 +188,7 @@ function NodeAutoSettleSettings() {
         knowsSetting={nodeOwnsAutoSettleRule}
         unknownSettingStatus={t("autoSettle.tooOld")}
         defaultValue={DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS}
-        resetLabel={t("autoSettle.title")}
+        resetLabel={t("autoSettle.resetName")}
         render={(control) => (
           <AutoSettleSelect
             value={control.value}

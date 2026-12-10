@@ -18,7 +18,7 @@ export function OpenChatTabsSetting() {
       resetAction={
         openChatTabs !== DEFAULT_UNIFIED_SETTINGS.openChatTabs ? (
           <SettingResetButton
-            label={t("tabs.title")}
+            label={t("tabs.resetName")}
             onClick={() => updateSettings({ openChatTabs: DEFAULT_UNIFIED_SETTINGS.openChatTabs })}
           />
         ) : null

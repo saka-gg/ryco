@@ -22,7 +22,7 @@ export function PromptSuggestionSettings() {
         knowsSetting={nodeSuggestsPrompts}
         unknownSettingStatus={t("suggestions.unsupportedStatus")}
         defaultValue={DEFAULT_UNIFIED_SETTINGS.promptSuggestions}
-        resetLabel={t("suggestions.name")}
+        resetLabel={t("suggestions.resetName")}
         render={(control) => (
           <Switch
             checked={control.value}

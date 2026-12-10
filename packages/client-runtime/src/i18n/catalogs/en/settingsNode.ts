@@ -37,4 +37,6 @@ export const settingsNodeMessages = defineMessages("settingsNode", {
   "logs.elsewhere": "This path is on {device}; open it from that machine.",
   "logs.opening": "Opening…",
   "logs.open": "Open logs folder",
+  "priority.resetName": "lower agent CPU priority",
+  "previews.resetName": "forward preview ports",
 });

@@ -119,4 +119,6 @@ export default {
   "providers.name": "Anbieter auf Updates prüfen",
   "providers.description":
     "Installierte Anbieter-CLIs auf neuere Versionen prüfen. Schalte das aus, wenn du Anbieter mit Nix oder einem anderen Paketmanager installierst.",
+  "providers.resetName": "Update-Prüfung der Anbieter",
+  "whatsNew.afterUpdatesResetName": "Neuigkeiten nach Updates",
 } as const satisfies TranslationCatalog<typeof settingsUpdatesMessages.source>;

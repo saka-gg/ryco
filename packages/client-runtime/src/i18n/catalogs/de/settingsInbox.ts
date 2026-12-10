@@ -53,4 +53,7 @@ export default {
     one: "{devices} speichert diese Regel noch nicht, daher gilt sie nur auf diesem Gerät.",
     other: "{devices} speichern diese Regel noch nicht, daher gilt sie nur auf diesem Gerät.",
   },
+  "autoSettle.resetName": "automatisches Erledigen inaktiver Aufgaben",
+  "confirm.archiveResetName": "Bestätigung beim Archivieren",
+  "confirm.unpinResetName": "Bestätigung beim Lösen",
 } as const satisfies TranslationCatalog<typeof settingsInboxMessages.source>;

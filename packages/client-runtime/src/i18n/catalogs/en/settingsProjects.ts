@@ -108,4 +108,10 @@ export const settingsProjectsMessages = defineMessages("settingsProjects", {
   "cli.remove": "Remove",
   "cli.installAria": "Install the {name} command",
   "cli.removeAria": "Remove the {name} command",
+  "threads.mode.resetName": "new threads",
+  "threads.prefix.resetName": "worktree branch prefix",
+  "threads.changeTypes.resetName": "change type branch names",
+  "threads.continue.resetName": "continue after restart",
+  "threads.baseDirectory.resetName": "add project base directory",
+  "editor.resetName": "default editor",
 });

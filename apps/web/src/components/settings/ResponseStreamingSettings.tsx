@@ -50,7 +50,7 @@ export function ResponseStreamingSettings() {
         knowsSetting={nodeKeepsStreamingModes}
         unknownSettingStatus={t("streaming.unsupportedStatus")}
         defaultValue={DEFAULT_UNIFIED_SETTINGS.responseStreamingMode}
-        resetLabel={t("streaming.name")}
+        resetLabel={t("streaming.resetName")}
         render={(control) => (
           // An older node reports no mode: it streams its own way, so no mode is claimed.
           <SettingsSelect

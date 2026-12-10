@@ -366,7 +366,7 @@ export function DefaultEditorSetting() {
       resetAction={
         settings.preferredEditor !== DEFAULT_UNIFIED_SETTINGS.preferredEditor ? (
           <SettingResetButton
-            label={t("editor.title")}
+            label={t("editor.resetName")}
             onClick={() =>
               updateSettings({
                 preferredEditor: DEFAULT_UNIFIED_SETTINGS.preferredEditor,
@@ -432,7 +432,7 @@ export function ProviderUpdateCheckSettings() {
         settingKey="enableProviderUpdateChecks"
         description={t("providers.description")}
         defaultValue={DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks}
-        resetLabel={t("providers.name")}
+        resetLabel={t("providers.resetName")}
         render={(control) => (
           <Switch
             checked={control.value}
@@ -474,7 +474,7 @@ export function AgentProcessPrioritySettings() {
           settings.lowerAgentProcessPriority !==
             DEFAULT_UNIFIED_SETTINGS.lowerAgentProcessPriority ? (
             <SettingResetButton
-              label={t("priority.name")}
+              label={t("priority.resetName")}
               onClick={() =>
                 updateSettings({
                   lowerAgentProcessPriority: DEFAULT_UNIFIED_SETTINGS.lowerAgentProcessPriority,
@@ -592,7 +592,7 @@ export function PreviewForwardingSettings() {
           !disabled &&
           settings.previewPortForwarding !== DEFAULT_UNIFIED_SETTINGS.previewPortForwarding ? (
             <SettingResetButton
-              label={t("previews.name")}
+              label={t("previews.resetName")}
               onClick={() =>
                 updateSettings({
                   previewPortForwarding: DEFAULT_UNIFIED_SETTINGS.previewPortForwarding,
@@ -631,7 +631,7 @@ export function ProjectsAndThreadsSettings() {
             settingKey="defaultThreadEnvMode"
             description={t("threads.mode.description")}
             defaultValue={DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode}
-            resetLabel={t("threads.mode.name")}
+            resetLabel={t("threads.mode.resetName")}
             render={(control) => (
               <Select
                 value={control.value}
@@ -668,7 +668,7 @@ export function ProjectsAndThreadsSettings() {
               settingKey="worktreeBranchPrefix"
               description={t("threads.prefix.description")}
               defaultValue={DEFAULT_UNIFIED_SETTINGS.worktreeBranchPrefix}
-              resetLabel={t("threads.prefix.name")}
+              resetLabel={t("threads.prefix.resetName")}
               render={(control) => (
                 <DraftInput
                   className="w-full sm:w-72"
@@ -704,7 +704,7 @@ export function ProjectsAndThreadsSettings() {
           settingKey="worktreeBranchChangeTypes"
           description={t("threads.changeTypes.description")}
           defaultValue={DEFAULT_UNIFIED_SETTINGS.worktreeBranchChangeTypes}
-          resetLabel={t("threads.changeTypes.name")}
+          resetLabel={t("threads.changeTypes.resetName")}
           render={(control) => (
             <Switch
               checked={control.value}
@@ -721,7 +721,7 @@ export function ProjectsAndThreadsSettings() {
           settingKey="continueThreadsAfterRestart"
           description={t("threads.continue.description")}
           defaultValue={DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterRestart}
-          resetLabel={t("threads.continue.name")}
+          resetLabel={t("threads.continue.resetName")}
           render={(control) => (
             <Switch
               checked={control.value}
@@ -737,7 +737,7 @@ export function ProjectsAndThreadsSettings() {
         settingKey="addProjectBaseDirectory"
         description={t("threads.baseDirectory.description")}
         defaultValue={DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory}
-        resetLabel={t("threads.baseDirectory.name")}
+        resetLabel={t("threads.baseDirectory.resetName")}
         render={(control) => (
           <DraftInput
             className="w-full sm:w-72"
@@ -770,7 +770,7 @@ export function ThreadConfirmationSettings() {
         resetAction={
           settings.confirmThreadArchive !== DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive ? (
             <SettingResetButton
-              label={t("confirm.archiveTitle")}
+              label={t("confirm.archiveResetName")}
               onClick={() =>
                 updateSettings({
                   confirmThreadArchive: DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive,
@@ -824,7 +824,7 @@ export function ThreadConfirmationSettings() {
         resetAction={
           settings.confirmThreadUnpin !== DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin ? (
             <SettingResetButton
-              label={t("confirm.unpinTitle")}
+              label={t("confirm.unpinResetName")}
               onClick={() =>
                 updateSettings({
                   confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
@@ -877,7 +877,7 @@ function WhatsNewSettings({ scopeLabel }: { readonly scopeLabel: string }) {
         resetAction={
           showAfterUpdate !== DEFAULT_UNIFIED_SETTINGS.whatsNewAfterUpdate ? (
             <SettingResetButton
-              label={t("whatsNew.afterUpdatesTitle")}
+              label={t("whatsNew.afterUpdatesResetName")}
               onClick={() =>
                 updateSettings({
                   whatsNewAfterUpdate: DEFAULT_UNIFIED_SETTINGS.whatsNewAfterUpdate,

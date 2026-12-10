@@ -37,7 +37,7 @@ export function ThreadTitleSettings() {
         knowsSetting={nodeCapsTitleWords}
         unknownSettingStatus={t("titles.unsupportedStatus")}
         defaultValue={DEFAULT_THREAD_TITLE_MAX_WORDS}
-        resetLabel={t("titles.name")}
+        resetLabel={t("titles.resetName")}
         render={(control) => (
           <SettingsSelect
             value={control.known ? `${control.value}` : ""}
