@@ -1089,7 +1089,11 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // voice's upload buffer and RPCs (7 KB), the issue RPCs and facades (6.4 KB), usage fallback
     // (4.9 KB), port forwarding's route (4.2 KB), prewarm (3.6 KB), MCP App snapshots (3.5 KB),
     // title regeneration's prompt (3.4 KB), PR and CI tools (2.5 KB), and 33 KB of chunk glue.
-    expect(bytes).toBeLessThan(7_548_000);
+    // 7.0035 MB on 2026-12-10 for loading at boot only what a start needs (measured 7.002016 MB,
+    // -544.5 KB): Agent Control's tool catalogue, delegated task control, local history import,
+    // Jira, CLIProxyAPI hubs, chat promotion and context handoffs load through import() with
+    // their first use, and the Hub settings read without the CBOR encoder.
+    expect(bytes).toBeLessThan(7_003_500);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.
