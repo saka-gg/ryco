@@ -210,4 +210,40 @@ export const mobileMachineMessages = defineMessages("mobileMachine", {
   "acp.picker.searchLabel": "Search the ACP registry",
   "acp.picker.connect": "Connect to {machine} to browse the ACP registry.",
   "acp.picker.ownerOnly": "The machine's owner, connected, can install agents.",
+
+  "system.host.target": "SSH destination",
+  "system.host.targetPlaceholder": "me@studio.local or an alias",
+  "system.host.name": "Name",
+  "system.host.namePlaceholder": "Studio (optional)",
+  "system.host.port": "Port",
+  "system.host.identityFile": "Key file",
+  "system.host.identityFilePlaceholder": "/Users/me/.ssh/id_ed25519 (optional)",
+  "system.host.executable": "ryco on the Mac",
+  "system.hosts.title": "Macs over SSH",
+  "system.hosts.footer":
+    "Simulators on another Mac, reached over SSH. This machine runs ryco there; it installs nothing.",
+  "system.hosts.empty": "No Macs added",
+  "system.hosts.add": "Add a Mac",
+  "system.hosts.edit": "Edit",
+  "system.hosts.removeTitle": "Remove {name}?",
+  "system.hosts.removeMessage": "Its simulators stop showing on this machine.",
+  "system.simulators.title": "Simulators",
+  "system.simulators.enabled": "Simulators and emulators",
+  "system.simulators.enabledDetail":
+    "List this machine's iOS Simulators and Android Emulators in Ryco.",
+  "system.simulators.agents": "Agents can use them",
+  "system.simulators.agentsDetail":
+    "Agents may boot, drive and screenshot a simulator after you approve it.",
+  "system.agents.title": "Agents on this machine",
+  "system.agents.lowerPriority": "Lower agent priority",
+  "system.agents.lowerPriorityDetail": "Agent processes yield to the apps you use on this machine.",
+  "system.agents.continue": "Continue after a restart",
+  "system.agents.continueDetail":
+    "Threads that were working when Ryco stopped continue when it starts again.",
+  "system.desktop.title": "On the desktop app",
+  "system.desktop.footer":
+    "These belong to the Ryco desktop app running on this machine and are changed there.",
+  "system.desktop.keepAwake": "Keep awake",
+  "system.desktop.computerUse": "Computer Use",
+  "system.desktop.onDesktop": "On the desktop",
 });

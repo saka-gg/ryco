@@ -5,12 +5,14 @@ import {
   toDraft,
   type Draft,
 } from "@ryco/client-runtime/state/settings/deviceHosts";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 import { DEVICE_SSH_HOST_LIMIT, type DeviceSshHost } from "@ryco/contracts/device";
 import { useState } from "react";
 import { Alert, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { AppText as Text } from "../../../components/AppText";
+import { useTranslation, type Translator } from "../../../i18n";
 import { cn } from "../../../lib/cn";
 import { useThemeColor } from "../../../lib/useThemeColor";
 import { SettingsRow } from "../components/SettingsRow";
@@ -20,17 +22,33 @@ import { useMachineSettings, type MachineSettings } from "./useMachineSettings";
 
 type SettingsMachineSystemRouteScreenProps = StaticScreenProps<{ readonly environmentId: string }>;
 
-const HOST_FIELDS: ReadonlyArray<{
+const hostFields = (
+  t: Translator<typeof mobileMachineMessages.source>,
+): ReadonlyArray<{
   readonly key: keyof Draft;
   readonly label: string;
   readonly placeholder: string;
   readonly numeric?: boolean;
-}> = [
-  { key: "target", label: "SSH destination", placeholder: "me@studio.local or an alias" },
-  { key: "name", label: "Name", placeholder: "Studio (optional)" },
-  { key: "port", label: "Port", placeholder: "22", numeric: true },
-  { key: "identityFile", label: "Key file", placeholder: "/Users/me/.ssh/id_ed25519 (optional)" },
-  { key: "executable", label: "ryco on the Mac", placeholder: "/opt/homebrew/bin/ryco" },
+}> => [
+  {
+    key: "target",
+    label: t("system.host.target"),
+    placeholder: t("system.host.targetPlaceholder"),
+  },
+  { key: "name", label: t("system.host.name"), placeholder: t("system.host.namePlaceholder") },
+  // oxlint-disable-next-line ryco/no-untranslated-text -- the default SSH port
+  { key: "port", label: t("system.host.port"), placeholder: "22", numeric: true },
+  {
+    key: "identityFile",
+    label: t("system.host.identityFile"),
+    placeholder: t("system.host.identityFilePlaceholder"),
+  },
+  {
+    key: "executable",
+    label: t("system.host.executable"),
+    // oxlint-disable-next-line ryco/no-untranslated-text -- an example path, not prose
+    placeholder: "/opt/homebrew/bin/ryco",
+  },
 ];
 
 /** The SSH host editor: a Mac whose simulators this machine reaches over SSH. */
@@ -39,6 +57,7 @@ function HostEditor(props: {
   readonly onCancel: () => void;
   readonly onSave: (host: DeviceSshHost) => Promise<boolean>;
 }) {
+  const t = useTranslation(mobileMachineMessages);
   const [draft, setDraft] = useState(props.initial);
   const [saving, setSaving] = useState(false);
   const placeholder = useThemeColor("--color-placeholder") as string;
@@ -47,7 +66,7 @@ function HostEditor(props: {
   const problem = typeof host === "string" ? host : null;
   return (
     <View className="gap-2 border-t border-border-subtle px-4 py-3">
-      {HOST_FIELDS.map((field) => (
+      {hostFields(t).map((field) => (
         <View key={field.key} className="gap-1">
           <Text className="text-xs text-foreground-muted">{field.label}</Text>
           <TextInput
@@ -72,7 +91,7 @@ function HostEditor(props: {
           onPress={props.onCancel}
           className="h-9 justify-center rounded-full bg-card-alt px-4 active:opacity-70"
         >
-          <Text className="text-[14px] font-ryco-bold text-foreground">Cancel</Text>
+          <Text className="text-[14px] font-ryco-bold text-foreground">{t("machine.cancel")}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -88,7 +107,7 @@ function HostEditor(props: {
           )}
         >
           <Text className="text-[14px] font-ryco-bold text-primary-foreground">
-            {saving ? "Saving…" : "Save"}
+            {saving ? t("machine.saving") : t("machine.save")}
           </Text>
         </Pressable>
       </View>
@@ -100,6 +119,7 @@ function DeviceHosts(props: {
   readonly machine: MachineSettings;
   readonly hosts: ReadonlyArray<DeviceSshHost>;
 }) {
+  const t = useTranslation(mobileMachineMessages);
   const { machine, hosts } = props;
   const [editing, setEditing] = useState<{ readonly index: number | null } | null>(null);
   const off = !machine.editable;
@@ -111,21 +131,24 @@ function DeviceHosts(props: {
   const remove = (index: number) => {
     const host = hosts[index];
     if (!host) return;
-    Alert.alert(`Remove ${host.name}?`, "Its simulators stop showing on this machine.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Remove",
-        style: "destructive",
-        onPress: () => void save(hosts.filter((_, at) => at !== index)),
-      },
-    ]);
+    Alert.alert(
+      t("system.hosts.removeTitle", { name: host.name }),
+      t("system.hosts.removeMessage"),
+      [
+        { text: t("machine.cancel"), style: "cancel" },
+        {
+          text: t("machine.remove"),
+          style: "destructive",
+          onPress: () => void save(hosts.filter((_, at) => at !== index)),
+        },
+      ],
+    );
   };
   return (
-    <SettingsSection
-      title="Macs over SSH"
-      footer="Simulators on another Mac, reached over SSH. This machine runs ryco there; it installs nothing."
-    >
-      {hosts.length === 0 && editing === null ? <SettingsRow first label="No Macs added" /> : null}
+    <SettingsSection title={t("system.hosts.title")} footer={t("system.hosts.footer")}>
+      {hosts.length === 0 && editing === null ? (
+        <SettingsRow first label={t("system.hosts.empty")} />
+      ) : null}
       {hosts.map((host, index) =>
         editing?.index === index ? (
           <HostEditor
@@ -144,9 +167,9 @@ function DeviceHosts(props: {
             disabled={off}
             onPress={() =>
               Alert.alert(host.name, host.target, [
-                { text: "Edit", onPress: () => setEditing({ index }) },
-                { text: "Remove", style: "destructive", onPress: () => remove(index) },
-                { text: "Cancel", style: "cancel" },
+                { text: t("system.hosts.edit"), onPress: () => setEditing({ index }) },
+                { text: t("machine.remove"), style: "destructive", onPress: () => remove(index) },
+                { text: t("machine.cancel"), style: "cancel" },
               ])
             }
           />
@@ -161,7 +184,7 @@ function DeviceHosts(props: {
       ) : (
         <SettingsRow
           icon="plus"
-          label="Add a Mac"
+          label={t("system.hosts.add")}
           disabled={off || hosts.length >= DEVICE_SSH_HOST_LIMIT}
           onPress={() => setEditing({ index: null })}
         />
@@ -176,6 +199,7 @@ function DeviceHosts(props: {
  * machine and are changed there.
  */
 export function SettingsMachineSystemRouteScreen(props: SettingsMachineSystemRouteScreenProps) {
+  const t = useTranslation(mobileMachineMessages);
   const environmentId = EnvironmentId.make(props.route.params.environmentId);
   const machine = useMachineSettings(environmentId);
   const settings = machine.config?.settings ?? null;
@@ -186,8 +210,8 @@ export function SettingsMachineSystemRouteScreen(props: SettingsMachineSystemRou
         <SettingsSection>
           <SettingsRow
             first
-            label={machine.connected ? "Loading settings…" : "Not connected"}
-            detail={machine.connected ? undefined : "Connect this machine to see its settings."}
+            label={machine.connected ? t("machine.loading") : t("machine.notConnected")}
+            detail={machine.connected ? undefined : t("machine.notConnectedDetail")}
           />
         </SettingsSection>
       </ScrollView>
@@ -209,18 +233,18 @@ export function SettingsMachineSystemRouteScreen(props: SettingsMachineSystemRou
         <Text className="px-6 pt-3 text-xs text-danger-foreground">{machine.error}</Text>
       ) : null}
 
-      <SettingsSection title="Simulators">
+      <SettingsSection title={t("system.simulators.title")}>
         <SettingsSwitchRow
           first
-          label="Simulators and emulators"
-          detail="List this machine's iOS Simulators and Android Emulators in Ryco."
+          label={t("system.simulators.enabled")}
+          detail={t("system.simulators.enabledDetail")}
           value={settings.devicesEnabled}
           disabled={off}
           onValueChange={(value) => void machine.write({ devicesEnabled: value })}
         />
         <SettingsSwitchRow
-          label="Agents can use them"
-          detail="Agents may boot, drive and screenshot a simulator after you approve it."
+          label={t("system.simulators.agents")}
+          detail={t("system.simulators.agentsDetail")}
           value={settings.agentDevicesEnabled}
           disabled={off || !settings.devicesEnabled}
           onValueChange={(value) => void machine.write({ agentDevicesEnabled: value })}
@@ -230,30 +254,36 @@ export function SettingsMachineSystemRouteScreen(props: SettingsMachineSystemRou
         <DeviceHosts machine={machine} hosts={settings.deviceHosts} />
       ) : null}
 
-      <SettingsSection title="Agents on this machine">
+      <SettingsSection title={t("system.agents.title")}>
         <SettingsSwitchRow
           first
-          label="Lower agent priority"
-          detail="Agent processes yield to the apps you use on this machine."
+          label={t("system.agents.lowerPriority")}
+          detail={t("system.agents.lowerPriorityDetail")}
           value={settings.lowerAgentProcessPriority}
           disabled={off}
           onValueChange={(value) => void machine.write({ lowerAgentProcessPriority: value })}
         />
         <SettingsSwitchRow
-          label="Continue after a restart"
-          detail="Threads that were working when Ryco stopped continue when it starts again."
+          label={t("system.agents.continue")}
+          detail={t("system.agents.continueDetail")}
           value={settings.continueThreadsAfterRestart}
           disabled={off}
           onValueChange={(value) => void machine.writeShared("continueThreadsAfterRestart", value)}
         />
       </SettingsSection>
 
-      <SettingsSection
-        title="On the desktop app"
-        footer="These belong to the Ryco desktop app running on this machine and are changed there."
-      >
-        <SettingsRow first icon="cup.and.saucer" label="Keep awake" value="On the desktop" />
-        <SettingsRow icon="cursorarrow.rays" label="Computer Use" value="On the desktop" />
+      <SettingsSection title={t("system.desktop.title")} footer={t("system.desktop.footer")}>
+        <SettingsRow
+          first
+          icon="cup.and.saucer"
+          label={t("system.desktop.keepAwake")}
+          value={t("system.desktop.onDesktop")}
+        />
+        <SettingsRow
+          icon="cursorarrow.rays"
+          label={t("system.desktop.computerUse")}
+          value={t("system.desktop.onDesktop")}
+        />
       </SettingsSection>
     </ScrollView>
   );

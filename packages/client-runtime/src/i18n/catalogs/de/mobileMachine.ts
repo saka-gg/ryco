@@ -226,4 +226,41 @@ export default {
   "acp.picker.connect": "Verbinde dich mit {machine}, um die ACP-Registry zu durchsuchen.",
   "acp.picker.ownerOnly":
     "Agents installieren kann der Besitzer des Rechners, solange er verbunden ist.",
+
+  "system.host.target": "SSH-Ziel",
+  "system.host.targetPlaceholder": "ich@studio.local oder ein Alias",
+  "system.host.name": "Name",
+  "system.host.namePlaceholder": "Studio (optional)",
+  "system.host.port": "Port",
+  "system.host.identityFile": "Schlüsseldatei",
+  "system.host.identityFilePlaceholder": "/Users/ich/.ssh/id_ed25519 (optional)",
+  "system.host.executable": "ryco auf dem Mac",
+  "system.hosts.title": "Macs über SSH",
+  "system.hosts.footer":
+    "Simulatoren auf einem anderen Mac, per SSH erreicht. Dieser Rechner führt dort ryco aus und installiert nichts.",
+  "system.hosts.empty": "Keine Macs hinzugefügt",
+  "system.hosts.add": "Mac hinzufügen",
+  "system.hosts.edit": "Bearbeiten",
+  "system.hosts.removeTitle": "{name} entfernen?",
+  "system.hosts.removeMessage": "Seine Simulatoren werden auf diesem Rechner nicht mehr angezeigt.",
+  "system.simulators.title": "Simulatoren",
+  "system.simulators.enabled": "Simulatoren und Emulatoren",
+  "system.simulators.enabledDetail":
+    "Die iOS-Simulatoren und Android-Emulatoren dieses Rechners in Ryco auflisten.",
+  "system.simulators.agents": "Agents dürfen sie nutzen",
+  "system.simulators.agentsDetail":
+    "Agents dürfen einen Simulator starten, bedienen und Screenshots machen, nachdem du es freigegeben hast.",
+  "system.agents.title": "Agents auf diesem Rechner",
+  "system.agents.lowerPriority": "Agents mit niedrigerer Priorität",
+  "system.agents.lowerPriorityDetail":
+    "Agent-Prozesse lassen den Apps den Vortritt, die du auf diesem Rechner nutzt.",
+  "system.agents.continue": "Nach einem Neustart fortsetzen",
+  "system.agents.continueDetail":
+    "Threads, die liefen, als Ryco gestoppt wurde, laufen weiter, sobald es wieder startet.",
+  "system.desktop.title": "In der Desktop-App",
+  "system.desktop.footer":
+    "Diese gehören zur Ryco-Desktop-App auf diesem Rechner und werden dort geändert.",
+  "system.desktop.keepAwake": "Wach halten",
+  "system.desktop.computerUse": "Computer-Nutzung",
+  "system.desktop.onDesktop": "Am Desktop",
 } as const satisfies TranslationCatalog<typeof mobileMachineMessages.source>;
