@@ -859,6 +859,67 @@ it("names the branch a chat moved to and the step it continues with", () => {
   expect(moved.detailSections[0]?.lines).toEqual(["Branch: feature/login", "Run the login tests"]);
 });
 
+it("lists every pull request of a chain merge with its branches and head, as destructive", () => {
+  const chain = buildAgentControlProposalCardModel(
+    makeProposal({
+      plan: {
+        kind: "pullRequestAction",
+        threadId: ThreadId.make("thread-target-5678"),
+        pullRequest: { number: 21, url: null, title: "Part 1" },
+        action: {
+          kind: "mergeChain",
+          method: "squash",
+          deleteBranch: true,
+          pullRequests: [
+            {
+              number: 21,
+              url: "https://github.com/acme/app/pull/21",
+              title: "Part 1",
+              headRefName: "feature-a",
+              baseRefName: "main",
+              expectedHeadSha: "a".repeat(40),
+            },
+            {
+              number: 22,
+              url: null,
+              title: null,
+              headRefName: "feature-b",
+              baseRefName: "feature-a",
+              expectedHeadSha: "b".repeat(40),
+            },
+          ],
+        },
+      },
+      promptSummary: "Merge 2 chained pull requests, bottom first, into main (squash)",
+    }),
+  );
+  expect(chain.actionLabel).toBe("Merge pull request chain");
+  expect(chain.targetLabel).toBe("2 pull requests into main");
+  expect(chain.isDestructive).toBe(true);
+  expect(chain.summary).toBe(
+    "Merge 2 chained pull requests one by one into main by squash, bottom first: #21, #22.",
+  );
+  expect(chain.detailSections.slice(0, 2)).toEqual([
+    {
+      heading: "1. #21 · Part 1",
+      lines: [
+        "Branches: feature-a → main",
+        `Exact head: ${"a".repeat(40)}`,
+        "Link: https://github.com/acme/app/pull/21",
+      ],
+    },
+    {
+      heading: "2. #22",
+      lines: [
+        "Branches: feature-b → feature-a",
+        "Retargeted onto main before #21 merges",
+        `Exact head: ${"b".repeat(40)}`,
+      ],
+    },
+  ]);
+  expect(chain.detailSections[2]?.lines).toContain("Each head branch is deleted after its merge.");
+});
+
 it("shows a stack merge with its exact head and the layers it lands, as destructive", () => {
   const merge = buildAgentControlProposalCardModel(
     makeProposal({

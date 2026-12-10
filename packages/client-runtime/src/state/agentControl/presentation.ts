@@ -1204,6 +1204,48 @@ function pullRequestActionPresentation(plan: AgentControlPullRequestActionPlan):
         ],
       };
     }
+    case "mergeChain": {
+      const count = action.pullRequests.length;
+      // Every pull request lands on the bottom one's base.
+      const base = action.pullRequests[0]!.baseRefName;
+      return {
+        actionLabel: "Merge pull request chain",
+        targetLabel: `${count} pull requests into ${base}`,
+        runtimeLabel: null,
+        summary: `Merge ${count} chained pull requests one by one into ${base} by ${action.method}, bottom first: ${action.pullRequests.map((entry) => `#${entry.number}`).join(", ")}.`,
+        preferSummary: true,
+        keyFacts: [
+          { label: "Method", value: action.method, format: "text" },
+          { label: "Into", value: base, format: "code" },
+        ],
+        detailSections: [
+          ...action.pullRequests.map((entry, index) => ({
+            heading: `${index + 1}. #${entry.number}${entry.title === null ? "" : ` · ${entry.title}`}`,
+            lines: [
+              `Branches: ${entry.headRefName} → ${entry.baseRefName}`,
+              ...(index === 0
+                ? []
+                : [
+                    `Retargeted onto ${base} before #${action.pullRequests[index - 1]!.number} merges`,
+                  ]),
+              `Exact head: ${entry.expectedHeadSha}`,
+              ...(entry.url === null ? [] : [`Link: ${entry.url}`]),
+            ],
+          })),
+          {
+            heading: "How it runs",
+            lines: [
+              `Each pull request merges into ${base} by ${action.method}, bottom first, only when the host says it can merge: it never forces or bypasses branch protection.`,
+              action.deleteBranch
+                ? "Each head branch is deleted after its merge."
+                : "The head branches are kept.",
+              "It stops at the first pull request whose head or base moved, or whose checks, reviews or conflicts block it; the result says which merged.",
+              postedAs,
+            ],
+          },
+        ],
+      };
+    }
   }
 }
 
@@ -1357,6 +1399,7 @@ export function buildAgentControlProposalCardModel(
       // Merging or closing a pull request cannot be taken back from Ryco.
       (proposal.plan.kind === "pullRequestAction" &&
         (proposal.plan.action.kind === "merge" ||
+          proposal.plan.action.kind === "mergeChain" ||
           (proposal.plan.action.kind === "update" && proposal.plan.action.state === "closed"))),
     warningLabel:
       proposal.plan.kind === "deviceOpenUrl"
