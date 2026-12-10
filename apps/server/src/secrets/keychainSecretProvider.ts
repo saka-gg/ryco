@@ -4,7 +4,9 @@
  *   - macOS: `security find-generic-password -s <service> -a <account> -w` (the login keychain;
  *     macOS may ask once to let Ryco's process read the item).
  *   - Linux: libsecret's `secret-tool lookup service <service> account <account>`.
- *   - Windows: Credential Manager is not read yet; such a reference fails as `unavailable`.
+ *   - Windows: not read; Credential Manager has its own form, `wincred://target`
+ *     (`windowsCredentialSecretProvider.ts`), and a `keychain://` reference fails as
+ *     `unavailable` pointing at it.
  *
  * @module secrets/keychainSecretProvider
  */
@@ -129,7 +131,9 @@ export const makeKeychainSecretProvider = (
           fail(
             reference,
             "unavailable",
-            "Keychain references are not supported on this node's operating system yet.",
+            platform === "win32"
+              ? "Windows nodes read Credential Manager instead: write the reference as wincred://target."
+              : "Keychain references are not supported on this node's operating system yet.",
           ),
         );
       }

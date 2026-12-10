@@ -18,6 +18,7 @@ import { AvailableEditors } from "./editor.ts";
 import { ModelCapabilities } from "./model.ts";
 import { NodeBrowserCapability } from "./nodeBrowser.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { SecretVariableResolution } from "./secretReference.ts";
 import { ServerSettings } from "./settings.ts";
 import { TerminalShells } from "./terminal.ts";
 
@@ -316,6 +317,9 @@ export const ServerProvider = Schema.Struct({
   // Human-readable reason populated when `availability === "unavailable"`.
   // Surfaces in the UI alongside the missing-driver affordance.
   unavailableReason: Schema.optional(TrimmedNonEmptyString),
+  // Set while the instance waits for a secret reference in its environment, or after one did
+  // not resolve (docs/secret-references.md). Older clients drop the unknown key on decode.
+  secretResolution: Schema.optionalKey(SecretVariableResolution),
   models: Schema.Array(ServerProviderModel),
   // Sorted by `minVersion` ascending, so the last entry names the update that unlocks them all.
   // Absent when there are none; older clients drop the unknown key on decode.

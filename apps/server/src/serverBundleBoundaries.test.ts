@@ -804,6 +804,11 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       "apps/server/src/linear/linearIssues.ts",
       "apps/server/src/secrets/onePasswordSecretProvider.ts",
       "apps/server/src/secrets/keychainSecretProvider.ts",
+      "apps/server/src/secrets/windowsCredentialSecretProvider.ts",
+      // The resolver itself, and what reads, reports and rebuilds with references.
+      "apps/server/src/secrets/secretResolverCore.ts",
+      "apps/server/src/secrets/environmentSecrets.ts",
+      "apps/server/src/provider/Layers/providerInstanceSecretBuilds.ts",
       "apps/server/src/voice/cloudTranscription.ts",
       "packages/shared/src/voicePcm.ts",
       "apps/server/src/previewTunnel/previewTunnelPump.ts",

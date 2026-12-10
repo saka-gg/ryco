@@ -1,4 +1,7 @@
-import type { SecretReferenceStatus as SecretReferenceStatusValue } from "@ryco/contracts";
+import type {
+  SecretReferenceStatus as SecretReferenceStatusValue,
+  SecretVariableResolution,
+} from "@ryco/contracts";
 import {
   invalidSecretReferenceMessage,
   malformedSecretReferenceProvider,
@@ -6,7 +9,7 @@ import {
   secretProviderLabel,
   secretReferenceStateLabel,
 } from "@ryco/shared/secretReferences";
-import { KeyRoundIcon } from "lucide-react";
+import { KeyRoundIcon, LoaderIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { readEnvironmentApi } from "../../environmentApi";
@@ -22,7 +25,7 @@ const CHECK_AFTER_TYPING_MS = 800;
 
 /** Help text for a field that accepts a secret reference. */
 export const SECRET_REFERENCE_HINT =
-  "Or a reference the node reads when it needs the value: op://vault/item/field (1Password) or keychain://service/account.";
+  "Or a reference the node reads when it needs the value: op://vault/item/field (1Password), keychain://service/account or wincred://target (Windows Credential Manager).";
 
 /** Asks the settings' node whether `value` resolves; the answer never holds the secret. */
 function checkReference(
@@ -161,5 +164,75 @@ export function SecretReferenceStatus(props: { readonly value: string; readonly 
       {state?.message ? <p className="text-warning">{state.message}</p> : null}
       {error ? <p className="text-destructive-foreground">{error}</p> : null}
     </div>
+  );
+}
+
+/**
+ * A reference the node is reading where it is used (a provider instance's environment, a
+ * source-control variable of the node's environment), or could not read. Pending shows that the
+ * node waits, maybe for an unlock prompt; failed offers a retry, which reads the reference again
+ * on the node. Once it resolves, a provider instance is rebuilt by the node on its own;
+ * `onResolved` lets a caller whose status is not pushed (source control) read it again.
+ */
+export function SecretResolutionNotice(props: {
+  readonly resolution: SecretVariableResolution | undefined;
+  readonly onResolved?: () => void;
+}) {
+  const target = useSettingsTarget();
+  const [status, setStatus] = useState<SecretReferenceStatusValue | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const reference = props.resolution?.reference ?? null;
+  const latest = useRef(reference);
+  useEffect(() => {
+    latest.current = reference;
+    setStatus(null);
+    setError(null);
+  }, [reference, props.resolution?.state]);
+  const resolution = props.resolution;
+  if (!resolution) return null;
+
+  const provider = parseSecretReference(resolution.reference)?.provider;
+  const label = provider ? secretProviderLabel(provider) : "its secret provider";
+  const failed = resolution.state === "failed";
+  const retry = () =>
+    checkReference(target, resolution.reference, failed, {
+      isCurrent: () => latest.current === resolution.reference,
+      setChecking,
+      setError,
+      setStatus: (next) => {
+        setStatus(next);
+        if (next?.state === "resolved") props.onResolved?.();
+      },
+    });
+  const resolvedNow = status?.state === "resolved";
+  return (
+    <span className="flex basis-full flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+      {failed ? (
+        <Badge size="sm" variant={resolution.failure === "timeout" ? "warning" : "error"}>
+          {secretReferenceStateLabel(resolution.failure ?? "unavailable")}
+        </Badge>
+      ) : (
+        <LoaderIcon className="size-3 animate-spin" aria-hidden />
+      )}
+      <span>
+        {resolvedNow
+          ? `${resolution.variable} resolves now.`
+          : failed
+            ? `${resolution.variable} did not resolve.`
+            : `Waiting for ${label} on the node to read ${resolution.variable}.`}
+      </span>
+      {resolvedNow ? null : (
+        <Button type="button" size="xs" variant="ghost" disabled={checking} onClick={retry}>
+          {checking ? "Checking…" : failed ? "Retry" : "Check"}
+        </Button>
+      )}
+      {status && !resolvedNow && status.message ? (
+        <span className="text-warning">{status.message}</span>
+      ) : failed && !status && resolution.message ? (
+        <span className="text-warning">{resolution.message}</span>
+      ) : null}
+      {error ? <span className="text-destructive-foreground">{error}</span> : null}
+    </span>
   );
 }

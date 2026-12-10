@@ -11,6 +11,7 @@ import {
   KEYCHAIN_REFERENCE_PATTERN,
   ONE_PASSWORD_REFERENCE_PATTERN,
   SECRET_REFERENCE_MAX_CHARS,
+  WINDOWS_CREDENTIAL_REFERENCE_PATTERN,
   type SecretProviderKind,
   type SecretReferenceState,
 } from "@ryco/contracts/secret-reference";
@@ -22,12 +23,19 @@ export type ParsedSecretReference =
       readonly reference: string;
       readonly service: string;
       readonly account: string;
+    }
+  | {
+      readonly provider: "windowsCredential";
+      readonly reference: string;
+      /** The generic credential's target name, as written. */
+      readonly target: string;
     };
 
 /** The prefixes a reference starts with, for telling a mistyped one from a literal. */
 const REFERENCE_PREFIXES: ReadonlyArray<readonly [string, SecretProviderKind]> = [
   ["op://", "onePassword"],
   ["keychain://", "keychain"],
+  ["wincred://", "windowsCredential"],
 ];
 
 /** The reference `value` holds, or `null` for a literal. */
@@ -45,6 +53,8 @@ export function parseSecretReference(value: string): ParsedSecretReference | nul
       account: decodeKeychainPart(keychain[2]),
     };
   }
+  const target = WINDOWS_CREDENTIAL_REFERENCE_PATTERN.exec(value)?.[1];
+  if (target !== undefined) return { provider: "windowsCredential", reference: value, target };
   return null;
 }
 
@@ -72,6 +82,8 @@ export function secretProviderLabel(provider: SecretProviderKind): string {
       return "1Password";
     case "keychain":
       return "Keychain";
+    case "windowsCredential":
+      return "Windows Credential Manager";
   }
 }
 
@@ -82,6 +94,8 @@ export function secretReferenceExample(provider: SecretProviderKind): string {
       return "op://vault/item/field";
     case "keychain":
       return "keychain://service/account";
+    case "windowsCredential":
+      return "wincred://target";
   }
 }
 

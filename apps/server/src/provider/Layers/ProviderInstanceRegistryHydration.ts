@@ -122,7 +122,7 @@ const logUnlessInterrupted =
 
 const makeHydratedProviderInstanceRegistry = Effect.gen(function* () {
   const serverSettings = yield* ServerSettingsService;
-  const { registry, mutator } = yield* makeProviderInstanceRegistry({
+  const { registry, mutator, secrets } = yield* makeProviderInstanceRegistry({
     drivers: BUILT_IN_DRIVERS,
     configMap: {} as ProviderInstanceConfigMap,
   });
@@ -209,6 +209,19 @@ const makeHydratedProviderInstanceRegistry = Effect.gen(function* () {
       ),
       Effect.forkScoped,
     );
+    // A referenced secret's value changed (noticed by any read: a use, a Check in Settings, an
+    // instance reporting it is signed out, or the resolver's periodic re-read of references
+    // whose provider never prompts). The instances built with the old value are rebuilt once
+    // no turn runs on them.
+    yield* secretResolver.value.rotations.pipe(
+      Stream.runForEach((reference) =>
+        Deferred.await(gateReleased).pipe(
+          Effect.andThen(secrets.rotated(reference)),
+          logUnlessInterrupted("ProviderInstanceRegistry secret rotation rebuild failed"),
+        ),
+      ),
+      Effect.forkScoped,
+    );
   }
 
   yield* Effect.gen(function* () {
@@ -275,9 +288,10 @@ const makeHydratedProviderInstanceRegistry = Effect.gen(function* () {
           return "built" as const;
         }),
       );
-      return outcome === "built"
-        ? yield* registry.getInstance(instanceId)
-        : yield* awaitInitialInstance(instanceId);
+      if (outcome !== "built") return yield* awaitInitialInstance(instanceId);
+      // Its secret references are read in the background; this caller needs this instance.
+      yield* secrets.awaitResolution(instanceId);
+      return yield* registry.getInstance(instanceId);
     });
 
   const hydratedRegistry: ProviderInstanceRegistryShape = {

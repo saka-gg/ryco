@@ -46,7 +46,11 @@ import { AcpRegistryAuthentication } from "./AcpRegistryAuthentication";
 import { AcpRegistrySettings } from "./AcpRegistrySettings";
 import { readAcpAgentConfig } from "@ryco/client-runtime/state/settings/acpAgentConfig";
 import { ProviderSettingsForm } from "./ProviderSettingsForm";
-import { SECRET_REFERENCE_HINT, SecretReferenceStatus } from "./SecretReferenceStatus";
+import {
+  SECRET_REFERENCE_HINT,
+  SecretReferenceStatus,
+  SecretResolutionNotice,
+} from "./SecretReferenceStatus";
 import { isSecretReference, malformedSecretReferenceProvider } from "@ryco/shared/secretReferences";
 import { ProviderModelsSection } from "./ProviderModelsSection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -670,6 +674,7 @@ export function ProviderInstanceCard({
               {titleTailNode}
             </div>
             {authRowNode}
+            <SecretResolutionNotice resolution={liveProvider?.secretResolution} />
             {compatibilityNotice ? (
               <p
                 className={cn(

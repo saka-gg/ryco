@@ -30,6 +30,17 @@ describe("secret references", () => {
     expect(parseSecretReference("keychain://api.example.com/me%2Fwork")?.provider).toBe("keychain");
   });
 
+  it("reads Windows Credential Manager targets as written", () => {
+    for (const target of ["ryco-anthropic", "git:https://github.com", "Ryco API/key one"]) {
+      expect(parseSecretReference(`wincred://${target}`)).toEqual({
+        provider: "windowsCredential",
+        reference: `wincred://${target}`,
+        target,
+      });
+    }
+    expect(Schema.is(SecretReference)("wincred://ryco-anthropic")).toBe(true);
+  });
+
   it("treats anything else as a literal, including values that only contain a reference", () => {
     for (const value of [
       "",
@@ -42,6 +53,10 @@ describe("secret references", () => {
       "op://Work/GitHub/token\nop://Work/Other/token",
       "keychain://service",
       "keychain://-s/account",
+      "wincred://",
+      "wincred://-target",
+      "wincred://target ",
+      "wincred://a\nb",
       "${GITHUB_TOKEN}",
     ]) {
       expect(isSecretReference(value)).toBe(false);
@@ -51,6 +66,7 @@ describe("secret references", () => {
   it("points at a reference that is written wrong", () => {
     expect(malformedSecretReferenceProvider("op://Work")).toBe("onePassword");
     expect(malformedSecretReferenceProvider("keychain://ryco")).toBe("keychain");
+    expect(malformedSecretReferenceProvider("wincred://")).toBe("windowsCredential");
     expect(malformedSecretReferenceProvider("op://Work/GitHub/token")).toBeNull();
     expect(malformedSecretReferenceProvider("sk-live-123")).toBeNull();
   });
