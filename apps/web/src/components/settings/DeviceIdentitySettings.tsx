@@ -1,5 +1,7 @@
+import { settingsDevicesMessages } from "@ryco/client-runtime/i18n/messages/settingsDevices";
 import { DeviceIconPicker } from "./DeviceIconPicker";
 import { useState } from "react";
+import { useTranslation } from "../../i18n";
 import { usePrimaryEnvironmentDescriptor } from "../../environments/primary";
 import { useDesktopWorkspaceState } from "../../platform/desktopWorkspace";
 import { useHostedHubStore, hostedHubController } from "../../hostedHub/state";
@@ -11,6 +13,7 @@ import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 /** The Hub owns custom names; direct and relay connections retain their stable IDs. */
 export function DeviceIdentitySettings() {
+  const t = useTranslation(settingsDevicesMessages);
   const target = useSettingsTarget();
   const primary = usePrimaryEnvironmentDescriptor();
   const workspace = useDesktopWorkspaceState();
@@ -40,15 +43,15 @@ export function DeviceIdentitySettings() {
       await hostedHubApi.renameNode(hostedNode.id, label);
       await hostedHubController.refreshDirectory();
     } else {
-      throw new Error("Connect this device to your Hub to customize its name.");
+      throw new Error(t("identity.renameNeedsHub"));
     }
   };
   return (
-    <SettingsSection title="Device" owner="node">
+    <SettingsSection title={t("identity.title")} owner="node">
       <SettingsRow
-        title="Name"
+        title={t("identity.name")}
         scope={target.nodeLabel}
-        description="Shown to everyone who can reach this device. Renaming keeps its projects, conversations, and connections."
+        description={t("identity.description")}
         control={
           <>
             <span className="min-w-0 truncate text-[13px] text-muted-foreground">
@@ -56,7 +59,7 @@ export function DeviceIdentitySettings() {
             </span>
             {canRename ? (
               <Button size="xs" variant="outline" onClick={() => setRenaming(true)}>
-                Rename
+                {t("identity.rename")}
               </Button>
             ) : null}
           </>
@@ -65,8 +68,8 @@ export function DeviceIdentitySettings() {
           !canRename ? (
             <span>
               {catalogId && (desktopMachine || hostedNode)
-                ? "Only the device owner can change its name."
-                : "Connect to your Hub to customize the device name."}
+                ? t("identity.ownerOnly")
+                : t("identity.needsHub")}
             </span>
           ) : undefined
         }

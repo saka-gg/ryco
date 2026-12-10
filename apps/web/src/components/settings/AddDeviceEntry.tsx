@@ -1,7 +1,9 @@
+import { settingsDevicesMessages } from "@ryco/client-runtime/i18n/messages/settingsDevices";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { isHostedHubMode } from "../../env";
+import { type Translator, useTranslation } from "../../i18n";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { preloadableLazy, useLazyComponentReady } from "../../lib/preloadableLazy";
 import { Button } from "../ui/button";
@@ -19,12 +21,12 @@ const LazyAddDeviceFlow = preloadableLazy(() =>
   import("./ConnectionsSettings").then((module) => module.AddDeviceFlow),
 );
 
-function reportLoadError(error: unknown) {
+function reportLoadError(error: unknown, t: Translator<typeof settingsDevicesMessages.source>) {
   toastManager.add(
     stackedThreadToast({
       type: "error",
-      title: "Could not open Add a device",
-      description: errorMessage(error, "Try again."),
+      title: t("addDevice.loadFailed"),
+      description: errorMessage(error, t("addDevice.loadFailedRetry")),
     }),
   );
 }
@@ -34,12 +36,13 @@ function reportLoadError(error: unknown) {
  * phone experience, and the frozen web phone tier gains nothing new.
  */
 export function AddDeviceButton({ onClick }: { readonly onClick: () => void }) {
+  const t = useTranslation(settingsDevicesMessages);
   const tier = usePresentationTier();
   if (tier === "phone") return null;
   return (
     <Button size="xs" variant="default" onClick={onClick}>
       <PlusIcon className="size-3" />
-      Add a device
+      {t("addDevice.title.default")}
     </Button>
   );
 }
@@ -50,10 +53,11 @@ export function AddDeviceButton({ onClick }: { readonly onClick: () => void }) {
  * next click retries.
  */
 export function AddDeviceDialogHost(props: AddDeviceDialogProps) {
+  const t = useTranslation(settingsDevicesMessages);
   const ready = useLazyComponentReady(LazyAddDeviceDialog, props.open, {
     onLoadError: (error) => {
       props.onOpenChange(false);
-      reportLoadError(error);
+      reportLoadError(error, t);
     },
   });
   return ready && props.opening > 0 ? <LazyAddDeviceDialog {...props} /> : null;
@@ -66,6 +70,7 @@ export function AddDeviceDialogHost(props: AddDeviceDialogProps) {
  * tier. Nothing about this computer's access loads until the first click.
  */
 export function AddDeviceCard({ className }: { readonly className?: string }) {
+  const t = useTranslation(settingsDevicesMessages);
   const tier = usePresentationTier();
   const { role } = useLocalSessionAccess();
   const [opening, setOpening] = useState(0);
@@ -73,7 +78,7 @@ export function AddDeviceCard({ className }: { readonly className?: string }) {
   const ready = useLazyComponentReady(LazyAddDeviceFlow, wanted, {
     onLoadError: (error) => {
       setWanted(false);
-      reportLoadError(error);
+      reportLoadError(error, t);
     },
   });
   if (isHostedHubMode() || tier === "phone" || role !== "owner") return null;
@@ -90,8 +95,10 @@ export function AddDeviceCard({ className }: { readonly className?: string }) {
         className={className}
       >
         <PlusIcon aria-hidden className="size-4" />
-        <span className="text-[13px] font-medium text-foreground">Add a device</span>
-        <span className="text-xs text-muted-foreground">Pair a phone, browser or computer</span>
+        <span className="text-[13px] font-medium text-foreground">
+          {t("addDevice.title.default")}
+        </span>
+        <span className="text-xs text-muted-foreground">{t("addDevice.cardDescription")}</span>
       </button>
       {ready && opening > 0 ? <LazyAddDeviceFlow opening={opening} /> : null}
     </>

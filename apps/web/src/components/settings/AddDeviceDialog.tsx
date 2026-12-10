@@ -3,7 +3,10 @@
 import { RefreshCwIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { settingsDevicesMessages } from "@ryco/client-runtime/i18n/messages/settingsDevices";
+
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { type Translator, useTranslation } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -41,10 +44,14 @@ import { errorMessage } from "~/lib/errorMessage";
 
 type DeviceTab = "phone" | "computer";
 
-const DEVICE_TABS = [
-  { id: "phone", label: "Phone or tablet" },
-  { id: "computer", label: "Computer" },
-] as const;
+type DevicesTranslator = Translator<typeof settingsDevicesMessages.source>;
+
+function deviceTabs(t: DevicesTranslator) {
+  return [
+    { id: "phone", label: t("addDevice.tab.phone") },
+    { id: "computer", label: t("addDevice.tab.computer") },
+  ] as const;
+}
 
 /** T3's share panel: a 168 px code, level M, one module of margin, on a white tile. */
 const QR_SIZE_PX = 168;
@@ -53,11 +60,11 @@ const CARD_CLASS_NAME = "rounded-2xl border border-border/60 bg-muted/30";
 
 type CopyKind = "link" | "code" | "address";
 
-const COPIED_TITLES: Record<CopyKind, string> = {
-  link: "Pairing link copied",
-  code: "Pairing code copied",
-  address: "Address copied",
-};
+const COPIED_TITLE_KEYS = {
+  link: "addDevice.copied.link",
+  code: "addDevice.copied.code",
+  address: "addDevice.copied.address",
+} as const satisfies Record<CopyKind, string>;
 
 function trimTrailingSlash(url: string): string {
   return url.replace(/\/$/u, "");
@@ -88,6 +95,7 @@ function AddDeviceDialogContent({
   defaultEndpointKey,
   onTurnOnNetworkAccess,
 }: AddDeviceDialogProps) {
+  const t = useTranslation(settingsDevicesMessages);
   const nowMs = useRelativeTimeTick(1_000);
   const [tab, setTab] = useState<DeviceTab>("phone");
   const [selectedEndpointId, setSelectedEndpointId] = useState<string | null>(null);
@@ -147,15 +155,15 @@ function AddDeviceDialogContent({
           return;
         case "revoke-failed":
           // The old code is still live, so it stays on screen.
-          setError(errorMessage(result.error, "Could not withdraw the current code."));
+          setError(errorMessage(result.error, t("addDevice.withdrawFailed")));
           return;
         case "mint-failed":
           setShown(null);
-          setError(errorMessage(result.error, "Could not create a pairing code."));
+          setError(errorMessage(result.error, t("addDevice.mintFailed")));
           return;
       }
     },
-    [operations],
+    [operations, t],
   );
 
   // One code per opening, once another device can reach this computer.
@@ -166,12 +174,12 @@ function AddDeviceDialogContent({
   }, [mint, reachable]);
 
   const { copyToClipboard } = useCopyToClipboard<CopyKind>({
-    onCopy: (kind) => toastManager.add({ type: "success", title: COPIED_TITLES[kind] }),
+    onCopy: (kind) => toastManager.add({ type: "success", title: t(COPIED_TITLE_KEYS[kind]) }),
     onError: (cause) =>
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not copy",
+          title: t("addDevice.copyFailed"),
           description: cause.message,
         }),
       ),
@@ -205,16 +213,16 @@ function AddDeviceDialogContent({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{dialogTitle(view)}</DialogTitle>
+        <DialogTitle>{dialogTitle(view, t)}</DialogTitle>
         <DialogDescription>
-          {dialogDescription(view, onTurnOnNetworkAccess !== null)}
+          {dialogDescription(view, onTurnOnNetworkAccess !== null, t)}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel className="space-y-4">
         {view.kind === "unreachable" ? (
           onTurnOnNetworkAccess ? (
             <Button className="w-full" onClick={closeAndTurnOnNetworkAccess}>
-              Turn on network access
+              {t("addDevice.turnOnNetworkAccess")}
             </Button>
           ) : null
         ) : null}
@@ -227,10 +235,10 @@ function AddDeviceDialogContent({
               disabled={busy}
               onClick={() => void mint(shown, null)}
             >
-              Add another device
+              {t("addDevice.addAnother")}
             </Button>
             <Button className="flex-1" onClick={() => onOpenChange(false)}>
-              Done
+              {t("addDevice.done")}
             </Button>
           </div>
         ) : null}
@@ -238,8 +246,8 @@ function AddDeviceDialogContent({
         {codeIsShowable ? (
           <>
             <SlidingTabs
-              aria-label="Device to add"
-              tabs={DEVICE_TABS}
+              aria-label={t("addDevice.tabsLabel")}
+              tabs={deviceTabs(t)}
               activeId={tab}
               onSelect={(id) => setTab(id === "computer" ? "computer" : "phone")}
             />
@@ -247,11 +255,11 @@ function AddDeviceDialogContent({
             {shareableEndpoints.length >= 2 ? (
               <div
                 role="radiogroup"
-                aria-label="Reach this computer via"
+                aria-label={t("addDevice.reachVia")}
                 className="space-y-1.5"
                 onKeyDown={endpointGroup.onKeyDown}
               >
-                <p className="text-[11px] text-muted-foreground/70">Reach this computer via</p>
+                <p className="text-[11px] text-muted-foreground/70">{t("addDevice.reachVia")}</p>
                 {shareableEndpoints.map((endpoint) => {
                   const checked = endpoint.id === selection?.endpoint.id;
                   const hint = endpointShareHint(endpoint);
@@ -302,14 +310,13 @@ function AddDeviceDialogContent({
                             size={QR_SIZE_PX}
                             level="M"
                             marginSize={1}
-                            title="Pairing link — scan to open on another device"
+                            title={t("addDevice.qrTitle")}
                           />
                         </div>
                       ) : (
                         <div className="flex size-[192px] items-center justify-center rounded-xl border border-border/50 p-4">
                           <p className="text-center text-[11px] text-muted-foreground/70">
-                            No QR for this endpoint. Another device scanning a loopback link would
-                            reach itself.
+                            {t("addDevice.noQr")}
                           </p>
                         </div>
                       )
@@ -328,21 +335,23 @@ function AddDeviceDialogContent({
                       disabled={busy}
                       onClick={() => void mint(null, null)}
                     >
-                      Try again
+                      {t("addDevice.tryAgain")}
                     </Button>
                   </div>
                 ) : (
                   <p className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Spinner className="size-4" aria-hidden />
-                    Creating a code…
+                    {t("addDevice.creating")}
                   </p>
                 )}
                 {shown && view.kind !== "code" ? (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-center">
-                    <p className="text-sm font-semibold text-foreground">{deadCodeTitle(view)}</p>
-                    <p className="mb-2 text-xs text-muted-foreground">{deadCodeHint(view)}</p>
+                    <p className="text-sm font-semibold text-foreground">
+                      {deadCodeTitle(view, t)}
+                    </p>
+                    <p className="mb-2 text-xs text-muted-foreground">{deadCodeHint(view, t)}</p>
                     <Button size="sm" disabled={busy} onClick={() => void mint(shown, null)}>
-                      New code
+                      {t("addDevice.newCode")}
                     </Button>
                   </div>
                 ) : null}
@@ -350,7 +359,7 @@ function AddDeviceDialogContent({
               {shown && countdown !== null ? (
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <span className="text-xs text-muted-foreground tabular-nums">
-                    Expires in {countdown}
+                    {t("addDevice.expiresIn", { countdown })}
                   </span>
                   <span className="flex items-center gap-1">
                     {tab === "phone" && qrValue ? (
@@ -359,7 +368,7 @@ function AddDeviceDialogContent({
                         variant="ghost"
                         onClick={() => copyToClipboard(qrValue, "link")}
                       >
-                        Copy link
+                        {t("addDevice.copyLink")}
                       </Button>
                     ) : null}
                     {tab === "computer" && address ? (
@@ -368,7 +377,7 @@ function AddDeviceDialogContent({
                         variant="ghost"
                         onClick={() => copyToClipboard(address, "address")}
                       >
-                        Copy address
+                        {t("addDevice.copyAddress")}
                       </Button>
                     ) : null}
                     <Button
@@ -376,13 +385,13 @@ function AddDeviceDialogContent({
                       variant="ghost"
                       onClick={() => copyToClipboard(shown.code.credential, "code")}
                     >
-                      Copy code
+                      {t("addDevice.copyCode")}
                     </Button>
                     <Button
                       size="icon-xs"
                       variant="ghost"
-                      aria-label="New code"
-                      title="New code"
+                      aria-label={t("addDevice.newCode")}
+                      title={t("addDevice.newCode")}
                       disabled={busy}
                       onClick={() => void mint(shown, shown.code.label)}
                     >
@@ -395,9 +404,7 @@ function AddDeviceDialogContent({
 
             {shown && countdown !== null ? (
               <p className="text-center text-xs leading-relaxed text-muted-foreground">
-                {tab === "phone"
-                  ? "Scan it with the Ryco app, or with the camera to open Ryco in the phone's browser."
-                  : "On the other computer, open Settings → Connections → Add environment and enter this address and code."}
+                {tab === "phone" ? t("addDevice.phoneHint") : t("addDevice.computerHint")}
               </p>
             ) : null}
 
@@ -414,18 +421,18 @@ function AddDeviceDialogContent({
                 aria-expanded={moreOptionsOpen}
                 onClick={() => setMoreOptionsOpen((value) => !value)}
               >
-                More options
+                {t("addDevice.moreOptions")}
               </Button>
               {moreOptionsOpen ? (
                 <div className="flex items-end gap-2">
                   <label className="block min-w-0 flex-1">
                     <span className="mb-1.5 block text-xs font-medium text-foreground">
-                      Device name (optional)
+                      {t("addDevice.nameLabel")}
                     </span>
                     <Input
                       value={label}
                       onChange={(event) => setLabel(event.target.value)}
-                      placeholder="e.g. Living room iPad"
+                      placeholder={t("addDevice.namePlaceholder")}
                       disabled={busy}
                     />
                   </label>
@@ -434,7 +441,7 @@ function AddDeviceDialogContent({
                     disabled={busy || label.trim().length === 0}
                     onClick={() => void mint(shown, label.trim())}
                   >
-                    New code with this name
+                    {t("addDevice.newCodeWithName")}
                   </Button>
                 </div>
               ) : null}
@@ -447,65 +454,76 @@ function AddDeviceDialogContent({
 }
 
 function ComputerCode({ credential, address }: { credential: string; address: string | null }) {
+  const t = useTranslation(settingsDevicesMessages);
   return (
     <div className="flex flex-col items-center gap-3 text-center">
       <span className="text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
-        Pairing code
+        {t("addDevice.pairingCode")}
       </span>
       <span className="font-mono text-2xl font-semibold tracking-[0.12em] whitespace-pre text-foreground">
         {groupPairingCode(credential).join(" ")}
       </span>
       {address ? (
         <span className="text-xs text-muted-foreground">
-          Address <span className="font-mono text-foreground">{address}</span>
+          {t.rich("addDevice.address", {
+            address: (
+              <span key="address" className="font-mono text-foreground">
+                {address}
+              </span>
+            ),
+          })}
         </span>
       ) : null}
     </div>
   );
 }
 
-function dialogTitle(view: AddDeviceView): string {
+function dialogTitle(view: AddDeviceView, t: DevicesTranslator): string {
   switch (view.kind) {
     case "unreachable":
-      return "Only this computer can reach Ryco now";
+      return t("addDevice.title.unreachable");
     case "joined":
-      return `${view.deviceName} is connected`;
+      return t("addDevice.title.joined", { device: view.deviceName });
     default:
-      return "Add a device";
+      return t("addDevice.title.default");
   }
 }
 
-function dialogDescription(view: AddDeviceView, canTurnOnNetworkAccess: boolean): string {
+function dialogDescription(
+  view: AddDeviceView,
+  canTurnOnNetworkAccess: boolean,
+  t: DevicesTranslator,
+): string {
   switch (view.kind) {
     case "unreachable":
       return canTurnOnNetworkAccess
-        ? "Turn on network access or Tailscale HTTPS so a phone or another computer can reach it."
-        : "Pair another device once a network reaches this computer: start Ryco with a non-loopback host, or turn on Tailscale Serve.";
+        ? t("addDevice.description.unreachable")
+        : t("addDevice.description.unreachableFixed");
     case "joined":
-      return "It is paired as a client and listed under Authorized clients.";
+      return t("addDevice.description.joined");
     default:
-      return "Pair a phone or another computer as a client. The code works once and expires in a few minutes.";
+      return t("addDevice.description.default");
   }
 }
 
-function deadCodeTitle(view: AddDeviceView): string {
+function deadCodeTitle(view: AddDeviceView, t: DevicesTranslator): string {
   switch (view.kind) {
     case "used":
-      return "This code was used";
+      return t("addDevice.dead.usedTitle");
     case "withdrawn":
-      return "This code was withdrawn";
+      return t("addDevice.dead.withdrawnTitle");
     default:
-      return "This code expired";
+      return t("addDevice.dead.expiredTitle");
   }
 }
 
-function deadCodeHint(view: AddDeviceView): string {
+function deadCodeHint(view: AddDeviceView, t: DevicesTranslator): string {
   switch (view.kind) {
     case "used":
-      return "Create a new code to connect another device.";
+      return t("addDevice.dead.usedHint");
     case "withdrawn":
-      return "It was revoked before a device used it.";
+      return t("addDevice.dead.withdrawnHint");
     default:
-      return "Create a new code to try again.";
+      return t("addDevice.dead.expiredHint");
   }
 }
