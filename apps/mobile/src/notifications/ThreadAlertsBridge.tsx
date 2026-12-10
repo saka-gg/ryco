@@ -6,6 +6,7 @@ import {
   subscribePreferences,
   usePreferences,
 } from "../state/preferencesStore";
+import { readSharingPrivacy } from "../state/sharingMode";
 import { selectEnvironmentState, useStore } from "../state/threadsRuntime";
 import { readVisibleThread } from "./visibleThread";
 
@@ -116,6 +117,7 @@ export function ThreadAlertsBridge() {
         isBackgroundPushActive: (environmentId, kind) =>
           backgroundRef.current?.getMobileBackgroundAlerts().isConfirmed(environmentId, kind) ??
           false,
+        readSharingPrivacy,
       },
       alertsModule.createExpoThreadAlertsPlatform({
         isEnvironmentLive: (environmentId) =>

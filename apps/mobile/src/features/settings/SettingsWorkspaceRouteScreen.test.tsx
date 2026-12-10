@@ -21,6 +21,7 @@ vi.mock("./components/SettingsRow", () => ({ SettingsRow: "SettingsRow" }));
 vi.mock("./components/SettingsSwitchRow", () => ({ SettingsSwitchRow: "SettingsSwitchRow" }));
 vi.mock("./components/SettingsSection", () => ({ SettingsSection: "SettingsSection" }));
 vi.mock("./NodeStorageSettings", () => ({ NodeStorageSettings: "NodeStorageSettings" }));
+vi.mock("./SharingModeSettings", () => ({ SharingModeSettings: "SharingModeSettings" }));
 vi.mock("./NodeNewTaskDefaults", () => ({ NodeNewTaskDefaults: "NodeNewTaskDefaults" }));
 vi.mock("./updates/NodeUpdatesSettings", () => ({ NodeUpdatesSettings: "NodeUpdatesSettings" }));
 import { SettingsWorkspaceRouteScreen } from "./SettingsWorkspaceRouteScreen";

@@ -7,6 +7,7 @@ import {
 } from "../../state/preferencesStore";
 import { NodeNewTaskDefaults } from "./NodeNewTaskDefaults";
 import { NodeStorageSettings } from "./NodeStorageSettings";
+import { SharingModeSettings } from "./SharingModeSettings";
 import { NodeUpdatesSettings } from "./updates/NodeUpdatesSettings";
 import { useNavigation } from "@react-navigation/native";
 import { ScrollView } from "react-native";
@@ -65,6 +66,7 @@ export function SettingsWorkspaceRouteScreen() {
           />
         </SettingsSection>
       ) : null}
+      {preferencesHydrated ? <SharingModeSettings /> : null}
     </ScrollView>
   );
 }

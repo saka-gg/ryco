@@ -14,6 +14,7 @@ import {
 } from "./homeGrouping";
 import { createHomeSummaryStabilizer } from "./homeDataModel";
 import { usePreferences } from "./preferencesStore";
+import { useThreadsVisibleWhileSharing } from "./sharingMode";
 
 export { buildHomeThreadGroups, resolveHomeGroupingMode } from "./homeGrouping";
 export type { HomeThreadGroup } from "./homeGrouping";
@@ -44,11 +45,15 @@ export function useHomeWorkspaceData(eligibleEnvironmentIds?: ReadonlySet<string
       ReturnType<typeof selectSidebarThreadsAcrossEnvironments>[number]
     >(),
   );
-  const allThreads = useStore(
-    useShallow((state) => {
-      const rows = selectSidebarThreadsAcrossEnvironments(state);
-      return stabilizeThreads(rows);
-    }),
+  // Sharing mode leaves threads with a private tag out of Home, the Inbox, Search, the command
+  // palette and the Live Activity, which all read these rows (docs/sharing-mode.md).
+  const allThreads = useThreadsVisibleWhileSharing(
+    useStore(
+      useShallow((state) => {
+        const rows = selectSidebarThreadsAcrossEnvironments(state);
+        return stabilizeThreads(rows);
+      }),
+    ),
   );
   const projects = useMemo(
     () => filterEligible(allProjects, eligibleEnvironmentIds),
@@ -92,6 +97,8 @@ export function useHomeThreadGroups(): ReadonlyArray<HomeThreadGroup> {
   // changes every render and React infinite-loops. useShallow memoizes per
   // component with a shallow compare (matches apps/web PhoneHome).
   const projects = useStore(useShallow(selectProjectsAcrossEnvironments));
-  const threads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
+  const threads = useThreadsVisibleWhileSharing(
+    useStore(useShallow(selectSidebarThreadsAcrossEnvironments)),
+  );
   return buildHomeThreadGroups({ projects, threads, groupingMode });
 }

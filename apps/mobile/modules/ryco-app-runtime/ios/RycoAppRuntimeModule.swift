@@ -12,8 +12,12 @@ import UIKit
 /// - Relay payload inflation (findings F8) on a background queue instead of the
 ///   JavaScript thread that also draws.
 /// - The home screen icon: which alternate app icon iOS shows.
+/// - Screen capture: whether iOS reports the screen as recorded, mirrored or shared
+///   (`UIScreen.isCaptured`), for sharing mode (docs/sharing-mode.md).
 public final class RycoAppRuntimeModule: Module {
   private static let expiringEvent = "onBackgroundStayExpiring"
+  private static let captureEvent = "onScreenCaptureChanged"
+  private var captureObserver: NSObjectProtocol?
 
   private let lock = NSLock()
   private var stays: [Int: UIBackgroundTaskIdentifier] = [:]
@@ -23,7 +27,33 @@ public final class RycoAppRuntimeModule: Module {
   public func definition() -> ModuleDefinition {
     Name("RycoAppRuntime")
 
-    Events(Self.expiringEvent)
+    Events(Self.expiringEvent, Self.captureEvent)
+
+    // iOS sets `isCaptured` while the screen is recorded (Control Center or ReplayKit), mirrored
+    // with AirPlay or a cable, or shared (FaceTime SharePlay). Screenshots are not captures.
+    OnStartObserving(Self.captureEvent) {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.captureObserver == nil else { return }
+        self.captureObserver = NotificationCenter.default.addObserver(
+          forName: UIScreen.capturedDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+          self?.sendEvent(Self.captureEvent, ["captured": UIScreen.main.isCaptured])
+        }
+      }
+    }
+
+    OnStopObserving(Self.captureEvent) {
+      DispatchQueue.main.async { [weak self] in
+        if let observer = self?.captureObserver {
+          NotificationCenter.default.removeObserver(observer)
+          self?.captureObserver = nil
+        }
+      }
+    }
+
+    AsyncFunction("isScreenCaptured") { () -> Bool in
+      UIScreen.main.isCaptured
+    }.runOnQueue(.main)
 
     // `beginBackgroundTask` and `endBackgroundTask` may be called from any thread.
     Function("beginBackgroundStay") { (name: String) -> Int in
