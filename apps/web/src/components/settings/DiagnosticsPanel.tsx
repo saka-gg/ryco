@@ -1,3 +1,5 @@
+import type { Translator } from "@ryco/client-runtime/i18n";
+import { settingsDiagnosticsMessages } from "@ryco/client-runtime/i18n/messages/settingsDiagnostics";
 import type { DiagnosticsSnapshot, EnvironmentId } from "@ryco/contracts";
 import { ClipboardCheckIcon, ClipboardCopyIcon } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
@@ -22,6 +24,7 @@ import {
   type SavedEnvironmentRuntimeState,
 } from "../../environments/runtime";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useTranslation } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useSettingsTarget } from "../../settingsTarget";
 import { ensureLocalApi } from "../../localApi";
@@ -55,21 +58,17 @@ function StateDot({ className }: { className: string }) {
   );
 }
 
-function pushSequenceSummary(state: PushSequenceEnvironmentState | null): string {
-  if (!state) {
-    return "No push events observed yet.";
-  }
-  const parts = [
-    `last #${state.highestSequence ?? "—"}`,
-    `${state.eventCount} events`,
-    `${state.snapshotCount} snapshots`,
-  ];
-  if (state.gapCount > 0) {
-    parts.push(`${state.gapCount} gap${state.gapCount === 1 ? "" : "s"}`);
-  } else {
-    parts.push("no gaps");
-  }
-  return parts.join(" · ");
+function pushSequenceSummary(
+  t: Translator<typeof settingsDiagnosticsMessages.source>,
+  state: PushSequenceEnvironmentState | null,
+): string {
+  if (!state) return t("push.none");
+  return [
+    t("push.last", { sequence: state.highestSequence ?? "—" }),
+    t("push.events", { count: state.eventCount }),
+    t("push.snapshots", { count: state.snapshotCount }),
+    state.gapCount > 0 ? t("push.gaps", { count: state.gapCount }) : t("push.noGaps"),
+  ].join(" · ");
 }
 
 interface EnvironmentRowProps {
@@ -80,6 +79,7 @@ interface EnvironmentRowProps {
 }
 
 function EnvironmentRow({ environmentId, record, runtime, pushSequence }: EnvironmentRowProps) {
+  const t = useTranslation(settingsDiagnosticsMessages);
   const connectionState = runtime?.connectionState ?? "disconnected";
   const label = record?.label ?? environmentId;
   const gap = hasPushSequenceGap(pushSequence);
@@ -95,12 +95,16 @@ function EnvironmentRow({ environmentId, record, runtime, pushSequence }: Enviro
       description={
         <span className="space-y-0.5">
           <span className="block">
-            WS {connectionState}
-            {runtime?.authState ? ` · auth ${runtime.authState}` : ""}
-            {runtime?.role ? ` · ${runtime.role}` : ""}
+            {[
+              t("environment.ws", { state: connectionState }),
+              runtime?.authState ? t("environment.auth", { state: runtime.authState }) : null,
+              runtime?.role ?? null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
           <span className={cn("block", gap ? "text-warning" : "text-muted-foreground/70")}>
-            {pushSequenceSummary(pushSequence)}
+            {pushSequenceSummary(t, pushSequence)}
           </span>
           {runtime?.lastError ? (
             <span className="block break-all text-destructive">{runtime.lastError}</span>
@@ -116,6 +120,7 @@ export function DiagnosticsSupportSections({
 }: {
   readonly snapshot: DiagnosticsSnapshot | null;
 }) {
+  const t = useTranslation(settingsDiagnosticsMessages);
   const registryById = useSavedEnvironmentRegistryStore((state) => state.byId);
   const runtimeById = useSavedEnvironmentRuntimeStore((state) => state.byId);
   const pushById = usePushSequenceMonitor((state) => state.byEnvironment);
@@ -162,15 +167,15 @@ export function DiagnosticsSupportSections({
     onCopy: () => {
       toastManager.add({
         type: "success",
-        title: "Debug bundle copied",
-        description: "Secrets are redacted before export.",
+        title: t("bundle.copied"),
+        description: t("bundle.copiedDescription"),
       });
     },
     onError: (error) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not copy debug bundle",
+          title: t("bundle.copyFailed"),
           description: error.message,
         }),
       );
@@ -219,8 +224,8 @@ export function DiagnosticsSupportSections({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not open logs folder",
-          description: "No available editors found.",
+          title: t("logs.openFailed"),
+          description: t("logs.noEditors"),
         }),
       );
       return;
@@ -229,27 +234,27 @@ export function DiagnosticsSupportSections({
       ? (readEnvironmentConnection(target.environmentId)?.client.shell.openInEditor({
           cwd: logsDirectoryPath,
           editor,
-        }) ?? Promise.reject(new Error("Selected environment is disconnected.")))
+        }) ?? Promise.reject(new Error(t("logs.disconnected"))))
       : ensureLocalApi().shell.openInEditor(logsDirectoryPath, editor);
     void openLogs
       .catch((error: unknown) => {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not open logs folder",
-            description: errorMessage(error, "Failed to open logs folder."),
+            title: t("logs.openFailed"),
+            description: errorMessage(error, t("logs.openFailedDescription")),
           }),
         );
       })
       .finally(() => {
         setIsOpeningLogs(false);
       });
-  }, [availableEditors, logsDirectoryPath, target]);
+  }, [availableEditors, logsDirectoryPath, t, target]);
 
   return (
     <>
       <SettingsSection
-        title="Diagnostics"
+        title={t("support.title")}
         headerAction={
           <Button size="xs" variant="outline" onClick={handleCopyBundle}>
             {isCopied ? (
@@ -257,17 +262,20 @@ export function DiagnosticsSupportSections({
             ) : (
               <ClipboardCopyIcon className="size-3.5" />
             )}
-            {isCopied ? "Copied" : "Copy debug bundle"}
+            {isCopied ? t("common.copied") : t("bundle.copy")}
           </Button>
         }
       >
         <SettingsRow
-          title="Application"
-          description={`Version ${APP_VERSION} · ${APP_STAGE_LABEL}${isElectron ? " · Desktop" : " · Browser"}`}
+          title={t("support.application")}
+          description={t(isElectron ? "support.versionDesktop" : "support.versionBrowser", {
+            version: APP_VERSION,
+            stage: APP_STAGE_LABEL,
+          })}
         />
         <SettingsRow
-          title="Logs"
-          description={logsDirectoryPath ?? "Resolving logs directory…"}
+          title={t("logs.title")}
+          description={logsDirectoryPath ?? t("logs.resolving")}
           control={
             <Button
               size="xs"
@@ -275,17 +283,17 @@ export function DiagnosticsSupportSections({
               disabled={!logsDirectoryPath || isOpeningLogs}
               onClick={handleOpenLogs}
             >
-              {isOpeningLogs ? "Opening…" : "Open logs folder"}
+              {isOpeningLogs ? t("logs.opening") : t("logs.open")}
             </Button>
           }
         />
       </SettingsSection>
 
-      <SettingsSection title="Environments">
+      <SettingsSection title={t("environments.title")}>
         {environmentIds.length === 0 ? (
           <SettingsRow
-            title="No environments"
-            description="No environment connections are tracked yet."
+            title={t("environments.none")}
+            description={t("environments.noneDescription")}
           />
         ) : (
           environmentIds.map((environmentId) => (
@@ -300,9 +308,9 @@ export function DiagnosticsSupportSections({
         )}
       </SettingsSection>
 
-      <SettingsSection title="Providers">
+      <SettingsSection title={t("providers.title")}>
         {providers.length === 0 ? (
-          <SettingsRow title="No providers" description="No provider instances are configured." />
+          <SettingsRow title={t("providers.none")} description={t("providers.noneDescription")} />
         ) : (
           providers.map((provider) => {
             const detail = provider.unavailableReason ?? provider.message ?? null;
@@ -320,8 +328,13 @@ export function DiagnosticsSupportSections({
                 description={
                   <span className="space-y-0.5">
                     <span className="block">
-                      {provider.status} · auth {provider.auth.status}
-                      {provider.version ? ` · v${provider.version}` : ""}
+                      {t("providers.status", {
+                        status: provider.status,
+                        auth: provider.auth.status,
+                      })}
+                      {provider.version
+                        ? ` · ${t("providers.version", { version: provider.version })}`
+                        : ""}
                     </span>
                     {detail ? (
                       <span className="block break-all text-muted-foreground/70">{detail}</span>

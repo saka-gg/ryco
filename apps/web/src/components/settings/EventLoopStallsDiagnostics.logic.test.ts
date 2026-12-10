@@ -1,11 +1,20 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { localeFormatters } from "@ryco/client-runtime/i18n/format";
+import { settingsDiagnosticsMessages } from "@ryco/client-runtime/i18n/messages/settingsDiagnostics";
 import type { DiagnosticsEventLoopHistory, DiagnosticsEventLoopStall } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { diagnosticsFormat } from "./DiagnosticsSettings.logic";
 import {
   stallHint,
   stallRows,
   summarizeEventLoopHistory,
 } from "./EventLoopStallsDiagnostics.logic";
+
+const format = diagnosticsFormat(
+  i18n.translator(i18n.getSnapshot(), settingsDiagnosticsMessages),
+  localeFormatters({ locale: "en", regionalLocale: "en-US" }),
+);
 
 const NOW = Date.parse("2026-10-23T12:00:00.000Z");
 
@@ -32,14 +41,14 @@ const history = (
 
 describe("summarizeEventLoopHistory", () => {
   it("says when the node's server does not record stalls", () => {
-    expect(summarizeEventLoopHistory(undefined, NOW)).toMatchObject({
+    expect(summarizeEventLoopHistory(format, undefined, NOW)).toMatchObject({
       state: "unsupported",
       headline: "This node's server does not record stalls. Update it to see them here.",
     });
   });
 
   it("reports an empty history with the threshold", () => {
-    expect(summarizeEventLoopHistory(history([]), NOW)).toMatchObject({
+    expect(summarizeEventLoopHistory(format, history([]), NOW)).toMatchObject({
       state: "empty",
       headline: "No stalls of 2 s or more recorded",
     });
@@ -47,6 +56,7 @@ describe("summarizeEventLoopHistory", () => {
 
   it("counts the last day's stalls and names the longest", () => {
     const summary = summarizeEventLoopHistory(
+      format,
       history([stall({ durationMs: 6_200 }), stall({ kind: "threadpool" })], {
         records: 2,
         stalls: 3,
@@ -62,6 +72,7 @@ describe("summarizeEventLoopHistory", () => {
     });
     expect(
       summarizeEventLoopHistory(
+        format,
         history([stall()], { records: 1, stalls: 1, longestMs: 4_000, threadpoolStalls: 0 }),
         NOW,
       ).headline,
@@ -70,6 +81,7 @@ describe("summarizeEventLoopHistory", () => {
 
   it("points at the last stall when none happened in the last day", () => {
     const summary = summarizeEventLoopHistory(
+      format,
       history([stall({ time: new Date(NOW - 3 * 86_400_000).toISOString() })], {
         records: 0,
         stalls: 0,
@@ -88,6 +100,7 @@ describe("summarizeEventLoopHistory", () => {
   it("takes the threadpool count from the server, not from the rows it sent", () => {
     // One first-of-window record plus one summary of 6: seven slow requests, two rows.
     const summary = summarizeEventLoopHistory(
+      format,
       history([stall({ kind: "threadpool" }), stall({ kind: "threadpool", count: 6 })], {
         records: 2,
         stalls: 0,
@@ -102,28 +115,28 @@ describe("summarizeEventLoopHistory", () => {
 
 describe("stallHint", () => {
   it("reads CPU-bound, memory-pressure, kernel and waiting stalls from the evidence", () => {
-    expect(stallHint(stall({ cpuUserMs: 3_500, cpuSystemMs: 100 }))).toBe(
+    expect(stallHint(format, stall({ cpuUserMs: 3_500, cpuSystemMs: 100 }))).toBe(
       "CPU-bound (JavaScript or garbage collection)",
     );
-    expect(stallHint(stall({ cpuUserMs: 3_500, majorPageFaults: 5_000 }))).toBe(
+    expect(stallHint(format, stall({ cpuUserMs: 3_500, majorPageFaults: 5_000 }))).toBe(
       "Memory pressure (page faults)",
     );
     // System time alone may be synchronous file-system calls, not memory pressure.
-    expect(stallHint(stall({ cpuUserMs: 500, cpuSystemMs: 2_100 }))).toBe(
+    expect(stallHint(format, stall({ cpuUserMs: 500, cpuSystemMs: 2_100 }))).toBe(
       "Kernel time (synchronous system calls or page faults)",
     );
-    expect(stallHint(stall({ cpuSystemMs: 2_100, majorPageFaults: 1_500 }))).toBe(
+    expect(stallHint(format, stall({ cpuSystemMs: 2_100, majorPageFaults: 1_500 }))).toBe(
       "Memory pressure (page faults)",
     );
-    expect(stallHint(stall({ cpuUserMs: 200, cpuSystemMs: 100 }))).toBe(
+    expect(stallHint(format, stall({ cpuUserMs: 200, cpuSystemMs: 100 }))).toBe(
       "Waiting (synchronous disk I/O or a lock)",
     );
-    expect(stallHint(stall({ cpuUserMs: 2_000 }))).toBeUndefined();
-    expect(stallHint(stall())).toBeUndefined();
+    expect(stallHint(format, stall({ cpuUserMs: 2_000 }))).toBeUndefined();
+    expect(stallHint(format, stall())).toBeUndefined();
   });
 
   it("explains threadpool stalls", () => {
-    expect(stallHint(stall({ kind: "threadpool-pending" }))).toBe(
+    expect(stallHint(format, stall({ kind: "threadpool-pending" }))).toBe(
       "The libuv threadpool was saturated (file system, DNS or compression work queued)",
     );
   });
@@ -132,6 +145,7 @@ describe("stallHint", () => {
 describe("stallRows", () => {
   it("labels rows, tags startup stalls and summarizes the evidence", () => {
     const [row] = stallRows(
+      format,
       history([
         stall({
           count: 3,
@@ -163,7 +177,7 @@ describe("stallRows", () => {
   });
 
   it("leaves out absent evidence and does not tag later stalls as startup", () => {
-    const [row] = stallRows(history([stall({ kind: "gc-pause", uptimeMs: 600_000 })]), NOW);
+    const [row] = stallRows(format, history([stall({ kind: "gc-pause", uptimeMs: 600_000 })]), NOW);
     expect(row).toMatchObject({
       label: "gc-pause",
       countLabel: undefined,
@@ -176,8 +190,8 @@ describe("stallRows", () => {
 
   it("limits the rows", () => {
     const recent = Array.from({ length: 30 }, () => stall());
-    expect(stallRows(history(recent), NOW)).toHaveLength(20);
-    expect(stallRows(history(recent), NOW, 5)).toHaveLength(5);
-    expect(stallRows(undefined, NOW)).toEqual([]);
+    expect(stallRows(format, history(recent), NOW)).toHaveLength(20);
+    expect(stallRows(format, history(recent), NOW, 5)).toHaveLength(5);
+    expect(stallRows(format, undefined, NOW)).toEqual([]);
   });
 });
