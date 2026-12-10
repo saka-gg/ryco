@@ -1,10 +1,8 @@
 import { pickableProjectGroups } from "@ryco/client-runtime/projectSettings/organization";
 import { nodeMutationLeaseIsCurrent } from "@ryco/client-runtime/authorization/nodeMutationLease";
 import { toastManager } from "../components/ui/toastManager";
-import {
-  resolveNewDraftModelSelection,
-  resolveNodeNewDraftUsageFallback,
-} from "@ryco/client-runtime/state/settings";
+import { resolveNewDraftModelSelection } from "@ryco/client-runtime/state/settings";
+import { providerUsageExhaustion } from "@ryco/shared/providerUsageLimit";
 import { getClientSettingsSnapshot } from "./clientSettingsStore";
 import { readEnvironmentApi } from "../environmentApi";
 import { unreachableNodeMessage, useOfflineEnvironmentIds } from "../environments/nodeReachability";
@@ -46,10 +44,7 @@ import {
   useComposerDraftStore,
 } from "../composerDraftStore";
 import { newDraftId, newProjectId, newThreadId } from "../lib/utils";
-import {
-  newThreadUsageFallbackNotice,
-  useNewThreadUsageFallbackStore,
-} from "../newThreadUsageFallbackStore";
+import { useNewThreadUsageFallbackStore } from "../newThreadUsageFallbackStore";
 import { useChatsAvailability } from "./useChatsAvailability";
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import { deriveLogicalProjectKeyFromSettings, getProjectOrderKey } from "../logicalProject";
@@ -217,6 +212,15 @@ function useNewThreadState() {
           );
         };
         if (input.superseded()) return input.resume();
+        // The usage fallback loads only when some account of this node is out of usage.
+        const usageFallbackModule = config.providers.some(
+          (provider) => providerUsageExhaustion(provider, Date.now()).exhausted,
+        )
+          ? await import("@ryco/client-runtime/state/settings/usageFallback").catch(() => null)
+          : null;
+        if (!stillCurrent())
+          throw new Error("The workspace connection changed. Try creating the draft again.");
+        if (input.superseded()) return input.resume();
         const seed = (preferences: EffectiveProjectPreferences | null) => {
           input.register(config, preferences);
           const store = useComposerDraftStore.getState();
@@ -232,22 +236,29 @@ function useNewThreadState() {
           const stickyApplied = useComposerDraftStore.getState();
           const composerDraft = stickyApplied.getComposerDraft(input.draftId);
           const draftSession = stickyApplied.draftThreadsByThreadKey[input.draftId];
-          const usageFallback = resolveNodeNewDraftUsageFallback({
-            config,
-            selection: initialModel,
-            explicit: input.explicitModelSelection,
-            sticky: store,
-            favorites: getClientSettingsSnapshot().favorites,
-            runtimeMode: composerDraft?.runtimeMode ?? draftSession?.runtimeMode,
-            interactionMode: composerDraft?.interactionMode ?? draftSession?.interactionMode,
-            nowMs: Date.now(),
-          });
-          useNewThreadUsageFallbackStore
-            .getState()
-            .set(
-              input.draftId,
-              usageFallback ? newThreadUsageFallbackNotice(usageFallback, config.providers) : null,
-            );
+          const usageFallback =
+            usageFallbackModule?.resolveNodeNewDraftUsageFallback({
+              config,
+              selection: initialModel,
+              explicit: input.explicitModelSelection,
+              sticky: store,
+              favorites: getClientSettingsSnapshot().favorites,
+              runtimeMode: composerDraft?.runtimeMode ?? draftSession?.runtimeMode,
+              interactionMode: composerDraft?.interactionMode ?? draftSession?.interactionMode,
+              nowMs: Date.now(),
+            }) ?? null;
+          useNewThreadUsageFallbackStore.getState().set(
+            input.draftId,
+            usageFallback && usageFallbackModule
+              ? {
+                  fallback: usageFallback,
+                  copy: usageFallbackModule.describeNewDraftUsageFallback(
+                    usageFallback,
+                    config.providers,
+                  ),
+                }
+              : null,
+          );
           const openingModel =
             usageFallback?.action === "switched" ? usageFallback.to : initialModel;
           if (openingModel) store.setModelSelection(input.draftId, openingModel);

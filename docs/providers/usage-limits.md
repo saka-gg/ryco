@@ -129,8 +129,9 @@ an offer, and an unattended run must not change provider on its own. Agents that
 
 The decision is one function in the shared client runtime (`resolveNewDraftUsageFallback`, with
 `resolveNodeNewDraftUsageFallback` reading the node's settings); its copy is
-`describeNewDraftUsageFallback`. Web and the iOS app use both; the node remains the source of the
-usage and readiness it reads. Nodes advertise the variant with `usageLimitProviderFallback`; on an
+`describeNewDraftUsageFallback`, all in `@ryco/client-runtime/state/settings/usageFallback`. Web
+and the iOS app use both; web loads the module only when one of the node's accounts is out of usage.
+The node remains the source of the usage and readiness it reads. Nodes advertise the variant with `usageLimitProviderFallback`; on an
 older node new threads never fall back to another provider.
 
 Nodes that predate these settings show them disabled; their threads keep waiting for the reset.

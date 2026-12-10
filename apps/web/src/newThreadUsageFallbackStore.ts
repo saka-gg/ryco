@@ -1,9 +1,7 @@
-import type { NewDraftUsageFallback } from "@ryco/client-runtime/state/settings";
-import {
-  describeNewDraftUsageFallback,
-  type NewDraftUsageFallbackCopy,
+import type {
+  NewDraftUsageFallback,
+  NewDraftUsageFallbackCopy,
 } from "@ryco/client-runtime/state/settings/usageFallback";
-import type { ServerProvider } from "@ryco/contracts";
 import { create } from "zustand";
 
 import type { DraftId } from "./composerDraftStore";
@@ -35,10 +33,3 @@ export const useNewThreadUsageFallbackStore = create<NewThreadUsageFallbackStore
       return { byDraftId };
     }),
 }));
-
-export function newThreadUsageFallbackNotice(
-  fallback: NewDraftUsageFallback,
-  providers: ReadonlyArray<ServerProvider>,
-): NewThreadUsageFallbackNotice {
-  return { fallback, copy: describeNewDraftUsageFallback(fallback, providers) };
-}

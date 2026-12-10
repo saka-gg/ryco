@@ -1,10 +1,10 @@
 import {
   initialDraftModelSelection,
   readEffectiveProjectPreferences,
-  resolveNodeNewDraftUsageFallback,
 } from "@ryco/client-runtime/state/settings";
 import {
   describeNewDraftUsageFallback,
+  resolveNodeNewDraftUsageFallback,
   type NewDraftUsageFallbackCopy,
 } from "@ryco/client-runtime/state/settings/usageFallback";
 import { buildTemporaryWorktreeBranchName } from "@ryco/shared/git";

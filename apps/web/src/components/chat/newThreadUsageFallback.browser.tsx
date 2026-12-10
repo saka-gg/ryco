@@ -1,4 +1,7 @@
-import type { NewDraftUsageFallback } from "@ryco/client-runtime/state/settings";
+import {
+  describeNewDraftUsageFallback,
+  type NewDraftUsageFallback,
+} from "@ryco/client-runtime/state/settings/usageFallback";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -9,10 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 
 import { DraftId } from "../../composerDraftStore";
-import {
-  newThreadUsageFallbackNotice,
-  useNewThreadUsageFallbackStore,
-} from "../../newThreadUsageFallbackStore";
+import { useNewThreadUsageFallbackStore } from "../../newThreadUsageFallbackStore";
 import { useNewThreadUsageFallbackBannerItem } from "./newThreadUsageFallback";
 
 const DRAFT = DraftId.make("draft-usage-fallback");
@@ -71,7 +71,7 @@ function Banner(props: {
 function show(fallback: NewDraftUsageFallback) {
   useNewThreadUsageFallbackStore
     .getState()
-    .set(DRAFT, newThreadUsageFallbackNotice(fallback, PROVIDERS));
+    .set(DRAFT, { fallback, copy: describeNewDraftUsageFallback(fallback, PROVIDERS) });
 }
 
 describe("useNewThreadUsageFallbackBannerItem", () => {

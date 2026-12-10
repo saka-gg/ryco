@@ -1,5 +1,5 @@
 import type { NodeSettingsConfig } from "@ryco/client-runtime/state/settings/nodeSettingsTargets";
-import { NEW_THREAD_PROVIDER_FALLBACK_OPTIONS } from "@ryco/client-runtime/state/settings/usageFallback";
+import { NEW_THREAD_PROVIDER_FALLBACK_OPTIONS } from "@ryco/client-runtime/state/settings/usageFallbackOptions";
 import { DEFAULT_UNIFIED_SETTINGS } from "@ryco/contracts/settings";
 
 import { Switch } from "../ui/switch";
