@@ -1,9 +1,11 @@
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "../../../lib/utils";
 import { Button } from "../../ui/button";
 import { Spinner } from "../../ui/spinner";
 import { KeyHint } from "../primitives";
+import { useTranslation } from "~/i18n";
 import { errorMessage } from "~/lib/errorMessage";
 
 /**
@@ -62,6 +64,7 @@ export function MarkdownEditor(props: {
   readonly footerStart?: ReactNode;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsReviewMessages);
   const [value, setValue] = useState(props.initialValue);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +91,7 @@ export function MarkdownEditor(props: {
     try {
       await props.onSubmit(trimmed);
     } catch (submitError) {
-      setError(errorMessage(submitError, "Could not save."));
+      setError(errorMessage(submitError, t("editor.saveFailed")));
       setPending(false);
     }
   };
@@ -122,7 +125,7 @@ export function MarkdownEditor(props: {
           {error ? <span className="text-destructive">{error}</span> : (props.footerStart ?? null)}
         </div>
         <Button size="xs" variant="ghost" disabled={pending} onClick={props.onCancel}>
-          Cancel
+          {t("action.cancel")}
         </Button>
         <Button
           size="xs"
@@ -131,7 +134,7 @@ export function MarkdownEditor(props: {
           onClick={() => void submit()}
         >
           {pending ? <Spinner className="size-3" /> : null}
-          {props.submitLabel ?? "Save"}
+          {props.submitLabel ?? t("editor.save")}
           <SubmitKeyHint />
         </Button>
       </div>

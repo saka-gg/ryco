@@ -30,9 +30,6 @@ export interface DescriptionTaskQueue {
   readonly toggle: (key: string, toggle: TaskToggle, host: DescriptionTaskHost) => void;
 }
 
-export const DESCRIPTION_CHANGED_MESSAGE =
-  "The description changed since it loaded, so the task wasn’t saved. Check it again.";
-
 const IDLE: DescriptionTaskState = { pending: [], error: null };
 
 interface Entry {
@@ -42,8 +39,13 @@ interface Entry {
   readonly listeners: Set<() => void>;
 }
 
+/**
+ * `describeFailure` words a failed read or save; `describeConflict` a toggle the host's
+ * description no longer has, because it changed since it loaded.
+ */
 export function createDescriptionTaskQueue(
   describeFailure: (error: unknown) => string,
+  describeConflict: () => string,
 ): DescriptionTaskQueue {
   const entries = new Map<string, Entry>();
 
@@ -77,7 +79,7 @@ export function createDescriptionTaskQueue(
         }
         publish(entry, {
           pending: entry.state.pending.slice(outcome.settled),
-          error: outcome.rejected > 0 ? DESCRIPTION_CHANGED_MESSAGE : entry.state.error,
+          error: outcome.rejected > 0 ? describeConflict() : entry.state.error,
         });
       }
     } finally {

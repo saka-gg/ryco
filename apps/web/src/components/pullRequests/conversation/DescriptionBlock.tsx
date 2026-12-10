@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import { PencilIcon } from "lucide-react";
 import {
   useCallback,
@@ -23,14 +25,19 @@ import {
 } from "./descriptionTaskQueue";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { applyTaskToggles } from "./markdownTasks";
+import { useTranslation } from "~/i18n";
 import { errorMessage } from "~/lib/errorMessage";
 
 /** Prose in Conversation: 14px/1.6, at most 68ch per line. */
 export const PROSE_CLASS = "pr-prose max-w-[68ch] text-[14px] leading-[1.6]";
 
+/** The translator for the language showing when a save settles (outside React). */
+const translateNow = () => i18n.translator(i18n.getSnapshot(), pullRequestsReviewMessages);
+
 /** One queue per page load, keyed by pull request, so remounts share it. */
-const descriptionTasks = createDescriptionTaskQueue((error) =>
-  errorMessage(error, "Could not update the task."),
+const descriptionTasks = createDescriptionTaskQueue(
+  (error) => errorMessage(error, translateNow()("description.taskFailed")),
+  () => translateNow()("description.changed"),
 );
 
 function taskQueueKey(target: ChangeRequestMutationTarget): string | null {
@@ -62,6 +69,7 @@ function useDescriptionTasks(key: string | null): DescriptionTaskState {
  * elsewhere since the last poll is never overwritten (see `descriptionTaskQueue`).
  */
 export function DescriptionBlock() {
+  const t = useTranslation(pullRequestsReviewMessages);
   const { model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const detail = selection.detail.data;
@@ -122,8 +130,8 @@ export function DescriptionBlock() {
     return (
       <MarkdownEditor
         initialValue={savedBody}
-        label="Pull request description"
-        placeholder="Describe the change"
+        label={t("description.label")}
+        placeholder={t("description.placeholder")}
         allowEmpty
         onCancel={() => setEditing(false)}
         onSubmit={async (next) => {
@@ -135,7 +143,10 @@ export function DescriptionBlock() {
   }
 
   return (
-    <section aria-label="Description" className="group/description relative max-w-[68ch]">
+    <section
+      aria-label={t("description.region")}
+      className="group/description relative max-w-[68ch]"
+    >
       <MarkdownView
         text={body}
         className={PROSE_CLASS}
@@ -149,8 +160,8 @@ export function DescriptionBlock() {
       {canUpdate ? (
         <button
           type="button"
-          aria-label="Edit description"
-          title="Edit description"
+          aria-label={t("description.edit")}
+          title={t("description.edit")}
           onClick={() => setEditing(true)}
           className="absolute top-0 -right-8 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-hidden transition-[opacity,background-color,color] duration-(--app-motion-duration-chip) group-hover/description:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:opacity-100"
         >
