@@ -1,4 +1,5 @@
-import { AUTOMATION_LIMITS, formatDateTime, minutesOf, rel } from "@ryco/shared/automationSchedule";
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
+import { AUTOMATION_LIMITS, formatDateTime, minutesOf } from "@ryco/shared/automationSchedule";
 import {
   type ParsedWhen,
   type WhenExplanation,
@@ -19,7 +20,10 @@ import {
   useState,
 } from "react";
 
+import { useTranslation } from "~/i18n";
 import { cn } from "~/lib/utils";
+
+import { useScheduleWords } from "../scheduleWords";
 
 import { CalendarPanel, type CalendarVia } from "./CalendarPanel";
 import { Crossfade } from "./Crossfade";
@@ -78,7 +82,9 @@ export function WhenField(props: WhenFieldProps) {
   const { value, nowMs } = props;
   const min = props.min === undefined ? nowMs : props.min;
   const max = props.max === undefined ? nowMs + AUTOMATION_LIMITS.horizonMs : props.max;
-  const label = props.label ?? "Date and time";
+  const t = useTranslation(automationsMessages);
+  const scheduleWords = useScheduleWords();
+  const label = props.label ?? t("when.label");
   const defaultTime = value != null ? minutesOf(value) : 540;
 
   const listId = useId();
@@ -147,13 +153,15 @@ export function WhenField(props: WhenFieldProps) {
           </span>
           {fix != null ? (
             <button type="button" className="pk-fix" onClick={() => accept(fix, "fix")}>
-              Use {why.fixLabel}
+              {t("hint.use", { value: why.fixLabel ?? "" })}
             </button>
           ) : null}
         </>
       ),
       announce: reading
-        ? `${reading.label}: ${why.text}${why.fixLabel ? `. Use ${why.fixLabel}?` : ""}`
+        ? why.fixLabel
+          ? t("when.announceWithFix", { reading: reading.label, why: why.text, fix: why.fixLabel })
+          : t("when.announce", { reading: reading.label, why: why.text })
         : null,
     };
   };
@@ -164,14 +172,19 @@ export function WhenField(props: WhenFieldProps) {
         return {
           key: "hint",
           tone: "idle",
-          content: <span>Type a day and a time — “fri 17:30”, “in 2h”</span>,
+          content: <span>{t("when.typeHint")}</span>,
           announce: null,
         };
       const why = value != null ? reason(value) : null;
       if (why) return warnChip(why, null);
       if (value == null)
-        return { key: "none", tone: "idle", content: <span>No time set</span>, announce: null };
-      const words = rel(value, nowMs);
+        return {
+          key: "none",
+          tone: "idle",
+          content: <span>{t("when.noTimeSet")}</span>,
+          announce: null,
+        };
+      const words = scheduleWords.rel(value, nowMs);
       if (justSet)
         return {
           key: `set|${value}`,
@@ -193,7 +206,12 @@ export function WhenField(props: WhenFieldProps) {
     }
     if (!parsed.ok) {
       if (errorShownFor !== text)
-        return { key: "wait", tone: "idle", content: <span>Keep typing…</span>, announce: null };
+        return {
+          key: "wait",
+          tone: "idle",
+          content: <span>{t("when.keepTyping")}</span>,
+          announce: null,
+        };
       return {
         key: `err|${parsed.error}`,
         tone: "warn",
@@ -219,7 +237,7 @@ export function WhenField(props: WhenFieldProps) {
           <kbd>↵</kbd>
         </>
       ),
-      announce: `${parsed.label}, ${parsed.rel}. Enter to set.`,
+      announce: t("when.announceParsed", { reading: parsed.label, rel: parsed.rel }),
     };
   })();
 
@@ -332,6 +350,7 @@ export function WhenField(props: WhenFieldProps) {
           aria-label={label}
           spellCheck={false}
           autoComplete="off"
+          // oxlint-disable-next-line ryco/no-untranslated-text -- sample phrases the English-only parser reads
           placeholder="tomorrow 9, fri 17:30, in 2h"
           value={text}
           onChange={(event) => {
@@ -356,7 +375,7 @@ export function WhenField(props: WhenFieldProps) {
           ref={calButtonRef}
           type="button"
           className="pk-icon-btn"
-          aria-label="Open calendar"
+          aria-label={t("when.openCalendar")}
           aria-haspopup="dialog"
           aria-expanded={calOpen}
           aria-controls={calOpen ? calId : undefined}
@@ -378,7 +397,7 @@ export function WhenField(props: WhenFieldProps) {
         className="pk-inl-list"
         role="listbox"
         id={listId}
-        aria-label="Suggestions"
+        aria-label={t("when.suggestions")}
         hidden={!listShown}
       >
         {items.map((item, index) => {
@@ -399,7 +418,9 @@ export function WhenField(props: WhenFieldProps) {
             >
               <span>
                 {item.nearest ? (
-                  <span className="pk-opt-near">{item.nearest} allowed</span>
+                  <span className="pk-opt-near">
+                    {t("when.nearestAllowed", { nearest: item.nearest })}
+                  </span>
                 ) : (
                   <>
                     <span className="pk-opt-typed">{item.phrase.slice(0, head)}</span>

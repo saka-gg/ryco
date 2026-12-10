@@ -1,13 +1,12 @@
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import {
+  DAY_MS,
   MINUTE_MS,
   UNTIL_PRESETS,
+  WEEK_MS,
   countRuns,
   detectUntilMode,
-  durationWords,
   endFor,
-  formatDate,
-  formatDateTime,
-  formatDay,
   formatTime,
   minutesOf,
   untilLimit,
@@ -18,8 +17,10 @@ import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { useEvent } from "~/hooks/useEvent";
+import { useTranslation } from "~/i18n";
 import { cn } from "~/lib/utils";
 
+import { useScheduleWords } from "../scheduleWords";
 import { CalendarPanel } from "./CalendarPanel";
 import { PickerHint } from "./PickerHint";
 import { PickerRadioRow, type PickerRadioOption } from "./PickerRadioRow";
@@ -33,6 +34,14 @@ type UntilChoice =
 
 const MAX = "max";
 const DATE = "date";
+
+/** The duration chips' names, by duration. */
+const PRESET_KEYS = new Map([
+  [DAY_MS, "until.preset.day"],
+  [WEEK_MS, "until.preset.week"],
+  [2 * WEEK_MS, "until.preset.twoWeeks"],
+  [30 * DAY_MS, "until.preset.thirtyDays"],
+] as const);
 
 /** How an end arrived: a duration chip, Max, a date from the calendar, or the fix. */
 export type UntilVia = "preset" | "max" | "date" | "fix";
@@ -65,6 +74,12 @@ export interface UntilPickerProps {
  * across a clock change.
  */
 export function UntilPicker(props: UntilPickerProps) {
+  const t = useTranslation(automationsMessages);
+  const words = useScheduleWords();
+  const presetLabel = (preset: (typeof UNTIL_PRESETS)[number]) => {
+    const key = PRESET_KEYS.get(preset.ms);
+    return key ? t(key) : preset.label;
+  };
   const { startMs: start, nowMs: now } = props;
   const interval = props.intervalMs ?? null;
   const max = untilLimit(now);
@@ -140,29 +155,29 @@ export function UntilPicker(props: UntilPickerProps) {
       const over = plus(preset.ms) > max;
       return {
         value: String(preset.ms),
-        label: preset.label,
+        label: presetLabel(preset),
         disabled: over,
-        tip: over ? `Past the 90-day limit (${formatDate(max, now)})` : undefined,
+        tip: over ? t("until.pastLimitTip", { date: words.date(max, now) }) : undefined,
       };
     }),
     {
       value: MAX,
-      label: "Max",
-      ariaLabel: "Until the 90-day limit",
-      tip: `Until ${formatDate(max, now)}, the 90-day limit`,
+      label: t("until.max"),
+      ariaLabel: t("until.maxAria"),
+      tip: t("until.maxTip", { date: words.date(max, now) }),
     },
     {
       value: DATE,
       label: (
         <>
           <CalendarIcon className="pk-ic" aria-hidden />
-          <span>{choice.kind === "date" ? formatDate(value, now) : "On a date…"}</span>
+          <span>{choice.kind === "date" ? words.date(value, now) : t("until.onADate")}</span>
         </>
       ),
       ariaLabel:
         choice.kind === "date"
-          ? `On ${formatDate(value, now)}. Opens a calendar`
-          : "On a date. Opens a calendar",
+          ? t("until.onDateAria", { date: words.date(value, now) })
+          : t("until.onADateAria"),
       wrap: (radio: ReactElement) => <PopoverTrigger render={radio} />,
     },
   ];
@@ -184,28 +199,32 @@ export function UntilPicker(props: UntilPickerProps) {
       ? countRuns({ kind: "fixed-interval", startsAt: start, intervalMs: interval, endsAt: value })
       : null;
   const head = atLimit
-    ? `Ends ${formatDate(value, now)} · ${formatTime(value)}`
+    ? t("until.endsAt", { date: words.date(value, now), time: formatTime(value) })
     : endOfDay
-      ? `Through ${formatDay(value, now)}`
-      : `Until ${formatDateTime(value, now)}`;
+      ? t("until.through", { day: words.day(value, now) })
+      : t("until.until", { dateTime: words.dateTime(value, now) });
   const tail: string[] = [];
-  if (atLimit) tail.push("the 90-day limit");
+  if (atLimit) tail.push(t("until.theLimit"));
   // The duration only adds something when a date (not a duration) was picked.
   if (summary === "full" && choice.kind === "date" && value >= start)
-    tail.push(durationWords(value - start));
-  if (summary === "full" && runs != null)
-    tail.push(`${runs.toLocaleString("en-US")} ${runs === 1 ? "run" : "runs"}`);
+    tail.push(words.duration(value - start));
+  if (summary === "full" && runs != null) tail.push(t("until.runs", { count: runs }));
 
   const overLimit = value >= start && value > max + MINUTE_MS;
   const hint: { readonly text: string; readonly tone: "warn" | "muted" } | null =
     value < start
-      ? { text: "Ends before it starts — pick a later end", tone: "warn" }
+      ? { text: t("until.endsBeforeStart"), tone: "warn" }
       : overLimit
-        ? { text: `Past the 90-day limit — the latest is ${formatDate(max, now)}`, tone: "warn" }
+        ? { text: t("until.pastLimit", { date: words.date(max, now) }), tone: "warn" }
         : choice.kind === "clamped" && summary === false
           ? {
               // Without a read-back line, say why no preset is selected (once).
-              text: `${UNTIL_PRESETS.find((preset) => preset.ms === choice.from)?.label ?? "That"} would pass the 90-day limit, so it ends at the limit`,
+              text: (() => {
+                const preset = UNTIL_PRESETS.find((candidate) => candidate.ms === choice.from);
+                return preset
+                  ? t("until.presetClamped", { preset: presetLabel(preset) })
+                  : t("until.clamped");
+              })(),
               tone: "muted",
             }
           : null;
@@ -218,7 +237,7 @@ export function UntilPicker(props: UntilPickerProps) {
     <div className={cn("pk flex min-w-0 flex-col", props.className)}>
       <Popover open={calOpen} onOpenChange={setCalOpen}>
         <PickerRadioRow
-          label={props.label ?? "Ends"}
+          label={props.label ?? t("until.label")}
           options={options}
           value={checked}
           onSelect={onSelect}
@@ -230,7 +249,7 @@ export function UntilPicker(props: UntilPickerProps) {
           sideOffset={6}
           className="rounded-[12px] before:rounded-[11px]"
           viewportClassName="p-0"
-          aria-label="End date"
+          aria-label={t("until.endDate")}
           morph="auto"
           initialFocus={() =>
             panelRef.current?.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]') ?? true
@@ -244,8 +263,8 @@ export function UntilPicker(props: UntilPickerProps) {
             nowMs={now}
             compact
             rangeStart={start}
-            maxNote="beyond the 90-day limit"
-            legend={`From ${formatDate(start, now)}`}
+            maxNote={t("until.beyondLimit")}
+            legend={t("until.from", { date: words.date(start, now) })}
             pickDay={(day) => Math.min(withMinutes(day, 1439), max)}
             commit={(ms) => {
               if (ms < start || ms > max) return false;
@@ -271,7 +290,7 @@ export function UntilPicker(props: UntilPickerProps) {
       <PickerHint
         text={hint?.text ?? null}
         tone={hint?.tone}
-        fixLabel={overLimit ? `Use ${formatDate(max, now)}` : null}
+        fixLabel={overLimit ? t("hint.use", { value: words.date(max, now) }) : null}
         onFix={endAtLimit}
       />
     </div>
