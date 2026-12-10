@@ -273,7 +273,7 @@ describe("checksSummarySegments", () => {
       total: 12,
       required: 4,
     });
-    expect(segments.map((segment) => `${segment.count} ${segment.label}`)).toEqual([
+    expect(segments.map((segment) => `${segment.count} ${segment.key}`)).toEqual([
       "1 failing",
       "8 passed",
       "1 running",

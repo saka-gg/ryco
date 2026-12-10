@@ -1,3 +1,5 @@
+import type { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
+import type { Translator } from "~/i18n";
 import { errorMessage } from "~/lib/errorMessage";
 /**
  * Re-run requests in words: what a toast says when GitHub accepts a re-run,
@@ -14,14 +16,19 @@ export interface ChecksRerunFailure {
   readonly description: string;
 }
 
-function rawMessage(error: unknown): string {
-  const raw = errorMessage(error, "The re-run request failed.");
+type ChangesTranslator = Translator<typeof pullRequestsChangesMessages.source>;
+
+function rawMessage(error: unknown, t: ChangesTranslator): string {
+  const raw = errorMessage(error, t("rerun.requestFailed"));
   // Provider errors arrive as "Source control provider github failed in rerunWorkflow: …".
   return /^Source control provider [^ ]+ failed in [^:]+:\s*(.*)$/u.exec(raw)?.[1] ?? raw;
 }
 
-export function describeChecksRerunFailure(error: unknown): ChecksRerunFailure {
-  const description = rawMessage(error);
+export function describeChecksRerunFailure(
+  error: unknown,
+  t: ChangesTranslator,
+): ChecksRerunFailure {
+  const description = rawMessage(error, t);
   const lower = description.toLowerCase();
   if (
     lower.includes("not accessible") ||
@@ -32,8 +39,8 @@ export function describeChecksRerunFailure(error: unknown): ChecksRerunFailure {
   ) {
     return {
       kind: "permission-denied",
-      title: "GitHub refused the re-run",
-      description: "The token needs Actions write access to this repository.",
+      title: t("rerun.permissionDenied.title"),
+      description: t("rerun.permissionDenied.description"),
     };
   }
   if (
@@ -46,19 +53,21 @@ export function describeChecksRerunFailure(error: unknown): ChecksRerunFailure {
   ) {
     return {
       kind: "not-rerunnable",
-      title: "Can't re-run yet",
-      description: "GitHub re-runs a workflow only after every job in it has finished.",
+      title: t("rerun.notRerunnable.title"),
+      description: t("rerun.notRerunnable.description"),
     };
   }
-  return { kind: "error", title: "Re-run failed", description };
+  return { kind: "error", title: t("rerun.failed"), description };
 }
 
 /** "Re-running Test · web", "Re-running 3 failed jobs". */
-export function checksRerunStartedTitle(input: {
-  readonly jobName?: string | undefined;
-  readonly failedJobs?: number | undefined;
-}): string {
-  if (input.jobName) return `Re-running ${input.jobName}`;
-  const count = input.failedJobs ?? 0;
-  return count === 1 ? "Re-running 1 failed job" : `Re-running ${count} failed jobs`;
+export function checksRerunStartedTitle(
+  input: {
+    readonly jobName?: string | undefined;
+    readonly failedJobs?: number | undefined;
+  },
+  t: ChangesTranslator,
+): string {
+  if (input.jobName) return t("rerun.startedJob", { job: input.jobName });
+  return t("rerun.startedFailedJobs", { count: input.failedJobs ?? 0 });
 }

@@ -1,5 +1,7 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useTranslation } from "~/i18n";
 import { scrollRowIntoView, useLandingFlash } from "../../../hooks/useLandingFlash";
 import { useSettings } from "../../../hooks/useSettings";
 import { resolveSourceControlRefreshDelay } from "../../../rpc/sourceControlRefreshPolicy";
@@ -50,13 +52,14 @@ function isFailedJob(job: ChecksJobEntry): boolean {
 }
 
 export function ChecksTab() {
+  const t = useTranslation(pullRequestsChangesMessages);
   const { model, nav, readerKey, jobRevealToken } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const { environmentId, cwd } = model;
   const { capabilities } = model;
   // Workflow runs (job → step → log) where the host serves them; the rollup alone otherwise.
   const actionsSupported = capabilities.workflowRuns;
-  const providerName = model.provider?.name ?? "the web";
+  const providerName = model.provider?.name ?? t("checks.theWeb");
   const prState = selection.detail.data?.state ?? selection.summary?.state ?? null;
   const actionable = actionsSupported && prState === "open";
   const canRerun = actionable && capabilities.rerunWorkflows;
@@ -165,7 +168,7 @@ export function ChecksTab() {
     setRerunPending(false);
     const failure = results.find((result) => result.status === "rejected");
     if (failure) {
-      const described = describeChecksRerunFailure(failure.reason);
+      const described = describeChecksRerunFailure(failure.reason, t);
       toastManager.add(
         stackedThreadToast({
           type: "error",
@@ -178,7 +181,7 @@ export function ChecksTab() {
     toastManager.add(
       stackedThreadToast({
         type: "success",
-        title: checksRerunStartedTitle({ failedJobs: rerunJobCount }),
+        title: checksRerunStartedTitle({ failedJobs: rerunJobCount }, t),
         timeout: 2400,
       }),
     );
@@ -320,20 +323,20 @@ export function ChecksTab() {
                     <StatusContextList
                       key={section.key}
                       statuses={section.statuses}
-                      title={checks.workflows.length > 0 ? "Other checks" : null}
+                      title={checks.workflows.length > 0 ? t("checks.otherChecks") : null}
                     />
                   ),
                 )}
               </div>
               {actionsSupported && runsQuery.error && runsQuery.data === null ? (
                 <p className="flex flex-wrap items-center gap-x-1.5 pt-4 pl-1 text-xs text-muted-foreground">
-                  Couldn't load workflow runs, so steps and logs are missing.
+                  {t("checks.runsFailed")}
                   <button
                     type="button"
                     onClick={() => invalidateSourceControlWorkflowRuns({ environmentId, cwd })}
                     className="rounded-[4px] font-medium text-foreground/80 outline-hidden hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    Retry
+                    {t("log.retry")}
                   </button>
                 </p>
               ) : null}
@@ -346,8 +349,9 @@ export function ChecksTab() {
 }
 
 function ChecksSkeleton() {
+  const t = useTranslation(pullRequestsChangesMessages);
   return (
-    <div aria-busy aria-label="Loading checks">
+    <div aria-busy aria-label={t("checks.loading")}>
       <div className="flex h-12 items-center gap-3 pr-1 pl-1">
         <Skeleton className="h-3 w-44" />
       </div>
@@ -370,14 +374,15 @@ function ChecksEmpty(props: {
   /** The host's name when its provider reports no checks at all (not "no checks ran"). */
   readonly unsupportedHost: string | null;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   return (
     <div className="flex min-h-12 items-center gap-2.5 pr-1 pl-1 text-[13px] text-muted-foreground">
       <CheckStateGlyph overall="none" />
       {props.unsupportedHost !== null
-        ? `Ryco can't read checks from ${props.unsupportedHost} yet.`
+        ? t("checks.unsupported", { host: props.unsupportedHost })
         : props.error
-          ? "Couldn't load checks for this pull request."
-          : "No checks have reported on the latest commit."}
+          ? t("checks.loadFailed")
+          : t("checks.none")}
     </div>
   );
 }

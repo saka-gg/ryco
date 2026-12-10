@@ -1,9 +1,13 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import type { ChangeRequestTimelineItem } from "@ryco/contracts";
 import { DateTime } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { fixtureActivity, fixtureDetail } from "../testing/pullRequestFixtures";
 import { buildCommitDays, formatCommitDay } from "./commitsModel";
+
+const t = i18n.translator(i18n.getSnapshot(), pullRequestsChangesMessages);
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 
@@ -103,10 +107,10 @@ describe("formatCommitDay", () => {
   const now = new Date(2026, 9, 3, 15, 0).getTime();
 
   it("names today and yesterday, then dates", () => {
-    expect(formatCommitDay(new Date(2026, 9, 3).getTime(), now, formats)).toBe("Today");
-    expect(formatCommitDay(new Date(2026, 9, 2).getTime(), now, formats)).toBe("Yesterday");
-    expect(formatCommitDay(new Date(2026, 8, 29).getTime(), now, formats)).toBe("Tue, Sep 29");
-    expect(formatCommitDay(new Date(2025, 11, 30).getTime(), now, formats)).toBe("Dec 30, 2025");
-    expect(formatCommitDay(null, now, formats)).toBe("Undated");
+    expect(formatCommitDay(new Date(2026, 9, 3).getTime(), now, t, formats)).toBe("Today");
+    expect(formatCommitDay(new Date(2026, 9, 2).getTime(), now, t, formats)).toBe("Yesterday");
+    expect(formatCommitDay(new Date(2026, 8, 29).getTime(), now, t, formats)).toBe("Tue, Sep 29");
+    expect(formatCommitDay(new Date(2025, 11, 30).getTime(), now, t, formats)).toBe("Dec 30, 2025");
+    expect(formatCommitDay(null, now, t, formats)).toBe("Undated");
   });
 });
