@@ -1,19 +1,40 @@
+import { settingsKeyboardMessages } from "@ryco/client-runtime/i18n/messages/settingsKeyboard";
+
+const ENGLISH = settingsKeyboardMessages.source;
+
 export interface WhenPreset {
-  readonly id: string;
+  /** Keys the preset's label in `settingsKeyboard` (`when.<id>`). */
+  readonly id: WhenPresetId;
+  /** English; the settings page shows `when.<id>` translated. */
   readonly label: string;
   readonly value: string | undefined;
 }
 
+export type WhenPresetId =
+  | "always"
+  | "terminalFocus"
+  | "notTerminalFocus"
+  | "terminalOpen"
+  | "notTerminalOpen"
+  | "modelPickerOpen"
+  | "commandPaletteOpen"
+  | "composerFocus"
+  | "notComposerFocus";
+
 export const WHEN_PRESETS: ReadonlyArray<WhenPreset> = [
-  { id: "always", label: "Always", value: undefined },
-  { id: "terminalFocus", label: "Terminal focused", value: "terminalFocus" },
-  { id: "notTerminalFocus", label: "Not in terminal", value: "!terminalFocus" },
-  { id: "terminalOpen", label: "Terminal open", value: "terminalOpen" },
-  { id: "notTerminalOpen", label: "Terminal not open", value: "!terminalOpen" },
-  { id: "modelPickerOpen", label: "Model picker open", value: "modelPickerOpen" },
-  { id: "commandPaletteOpen", label: "Command palette open", value: "commandPaletteOpen" },
-  { id: "composerFocus", label: "Composer focused", value: "composerFocus" },
-  { id: "notComposerFocus", label: "Not in composer", value: "!composerFocus" },
+  { id: "always", label: ENGLISH["when.always"], value: undefined },
+  { id: "terminalFocus", label: ENGLISH["when.terminalFocus"], value: "terminalFocus" },
+  { id: "notTerminalFocus", label: ENGLISH["when.notTerminalFocus"], value: "!terminalFocus" },
+  { id: "terminalOpen", label: ENGLISH["when.terminalOpen"], value: "terminalOpen" },
+  { id: "notTerminalOpen", label: ENGLISH["when.notTerminalOpen"], value: "!terminalOpen" },
+  { id: "modelPickerOpen", label: ENGLISH["when.modelPickerOpen"], value: "modelPickerOpen" },
+  {
+    id: "commandPaletteOpen",
+    label: ENGLISH["when.commandPaletteOpen"],
+    value: "commandPaletteOpen",
+  },
+  { id: "composerFocus", label: ENGLISH["when.composerFocus"], value: "composerFocus" },
+  { id: "notComposerFocus", label: ENGLISH["when.notComposerFocus"], value: "!composerFocus" },
 ];
 
 const PRESET_VALUE_INDEX = new Map<string | undefined, WhenPreset>(
