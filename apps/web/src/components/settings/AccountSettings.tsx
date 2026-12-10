@@ -1314,7 +1314,7 @@ function PasswordSection({
 
   return (
     <SettingsSection
-      id="account-password"
+      id="account-password-section"
       title={t("password.title")}
       icon={<LockKeyholeIcon aria-hidden className="size-3.5" />}
     >

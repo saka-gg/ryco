@@ -1867,7 +1867,7 @@ describe("AccountSettingsPanel", () => {
     );
     const passkeys = order.indexOf("account-passkeys");
     expect(passkeys, "the passkeys section is missing").toBeGreaterThanOrEqual(0);
-    expect(order.indexOf("account-password")).toBeGreaterThan(passkeys);
+    expect(order.indexOf("account-password-section")).toBeGreaterThan(passkeys);
     expect(order.indexOf("account-recovery-codes")).toBeGreaterThan(passkeys);
     await expect
       .element(page.getByText(/password where a passkey is not available/i))
