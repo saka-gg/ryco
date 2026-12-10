@@ -161,7 +161,7 @@ export default {
     other: "{count} Versuche wegen voller Warteliste abgelehnt.",
   },
   "role.viewer": "Betrachter",
-  "role.operator": "Operator",
+  "role.operator": "Bediener",
   "role.owner": "Besitzer",
   "safetyNumber.title": "Vergleichsnummer",
   "safetyNumber.caption":
@@ -323,7 +323,7 @@ export default {
   "approval.ceiling.viewer":
     "Dieses Gerät verbindet sich als Betrachter, also wird es mit dieser Obergrenze freigegeben: Es kann höchstens lesen, was da ist. Eine kleinere Obergrenze würde das Gerät ablehnen statt es einzuschränken – soll dieses Konto auf diesem Gerät nicht so viel dürfen, widerrufe den Schlüssel stattdessen.",
   "approval.ceiling.operator":
-    "Dieses Gerät verbindet sich als Operator, also wird es mit dieser Obergrenze freigegeben: Es kann höchstens Dateien bearbeiten und Terminals ausführen. Eine kleinere Obergrenze würde das Gerät ablehnen statt es einzuschränken – soll dieses Konto auf diesem Gerät nicht so viel dürfen, widerrufe den Schlüssel stattdessen.",
+    "Dieses Gerät verbindet sich als Bediener, also wird es mit dieser Obergrenze freigegeben: Es kann höchstens Dateien bearbeiten und Terminals ausführen. Eine kleinere Obergrenze würde das Gerät ablehnen statt es einzuschränken – soll dieses Konto auf diesem Gerät nicht so viel dürfen, widerrufe den Schlüssel stattdessen.",
   "approval.ceiling.owner":
     "Dieses Gerät verbindet sich als Besitzer, also wird es mit dieser Obergrenze freigegeben: Es kann höchstens zusätzlich Zugangsdaten und Server-Regeln ändern. Eine kleinere Obergrenze würde das Gerät ablehnen statt es einzuschränken – soll dieses Konto auf diesem Gerät nicht so viel dürfen, widerrufe den Schlüssel stattdessen.",
   "approval.capability":
