@@ -10,11 +10,8 @@ import {
   GUEST_SHARE_ENDED_RETENTION_MS,
   makeGuestShareRepository,
 } from "./GuestShareRepository.ts";
-import {
-  GuestShareService,
-  GuestShareServiceLive,
-  makeGuestShareService,
-} from "./GuestShareService.ts";
+import { GuestShareService, GuestShareServiceLive } from "./GuestShareService.ts";
+import { makeGuestShareService } from "./GuestShareServiceImpl.ts";
 import { hashGuestToken } from "./guestShareTokens.ts";
 
 const THREAD = ThreadId.make("thread-shared");
@@ -133,6 +130,7 @@ it.live("revokes a thread's links when the thread is archived", () =>
     Effect.gen(function* () {
       const events = yield* PubSub.unbounded<OrchestrationEvent>();
       const engine = Layer.mock(OrchestrationEngineService)({
+        bootSequence: 0,
         streamDomainEvents: Stream.fromPubSub(events),
       });
       const sql = yield* SqlClient.SqlClient;

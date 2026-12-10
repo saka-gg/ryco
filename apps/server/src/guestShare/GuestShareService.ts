@@ -1,52 +1,27 @@
 /**
  * The node's one guest-sharing authority: every guest capability and every
- * owner decision goes through it (`docs/guest-sharing.md`). It wraps the
- * synchronous `GuestShareStore`, writes what changed to the database, and
- * publishes, per thread, that its links, guests or proposals changed, so owner
- * views refresh and live guest streams re-check their access at once
- * (revocation closes them).
+ * owner decision goes through it (`docs/guest-sharing.md`).
  *
- * Nothing of it loads at boot: the store, its database rows and the
- * repository load through `import()` on the first call
- * (`guestShareRuntime.ts`); the cleanup of ended links first runs well after
- * boot; and a thread archived, trashed or deleted before anyone shared revokes
- * its links in the database alone. A node nobody shares from never evaluates
- * the store (serverBundleBoundaries.test.ts).
+ * This module is what boot holds: the tag, and a layer whose service loads
+ * its implementation (`GuestShareServiceImpl.ts`) with the first call. The
+ * layer also revokes a thread's links when the thread is archived, trashed or
+ * deleted, and deletes ended links on a schedule whose first run is well after
+ * boot. A node nobody shares from never evaluates the store
+ * (serverBundleBoundaries.test.ts).
  *
  * @module guestShare/GuestShareService
  */
 import type { ThreadId } from "@ryco/contracts";
 import type { GuestOwnProposal, GuestShareThreadState } from "@ryco/contracts/guest-share";
-import {
-  Context,
-  Data,
-  Duration,
-  Effect,
-  Layer,
-  PubSub,
-  Schedule,
-  type Scope,
-  Semaphore,
-  Stream,
-} from "effect";
+import { Context, Duration, Effect, Layer, Schedule, type Scope, Stream } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
 
+import { onFirstUse } from "../onFirstUse.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
-import type {
-  GuestPrincipal,
-  GuestRefusal,
-  GuestShareStoreOptions,
-  makeGuestShareStore,
-} from "./GuestShareStore.ts";
-import type { GuestShareRuntime } from "./guestShareRuntime.ts";
+import type { GuestShareNotSaved } from "./GuestShareServiceImpl.ts";
+import type { GuestPrincipal, GuestRefusal, makeGuestShareStore } from "./GuestShareStore.ts";
 
 type Store = ReturnType<typeof makeGuestShareStore>;
-
-/** A change took effect on this node but could not be written: it would not survive a restart. */
-export class GuestShareNotSaved extends Data.TaggedError("GuestShareNotSaved")<{
-  readonly cause: SqlError;
-}> {}
 
 export interface GuestShareServiceShape {
   readonly create: (
@@ -85,181 +60,53 @@ export interface GuestShareServiceShape {
   readonly threadOfShare: (shareId: string) => Effect.Effect<ThreadId | null>;
   /** Threads whose sharing changed, from subscription on, while `scope` lasts. */
   readonly subscribeChanges: Effect.Effect<Stream.Stream<ThreadId>, never, Scope.Scope>;
+  /** Deletes links that ended more than a day ago, with their guests. */
+  readonly cleanup: Effect.Effect<void>;
 }
 
 export class GuestShareService extends Context.Service<GuestShareService, GuestShareServiceShape>()(
   "ryco/guestShare/GuestShareService",
 ) {}
 
-export interface GuestShareServiceOptions extends GuestShareStoreOptions {
-  /** The node's database; without one links live in memory only (tests). */
-  readonly sql?: SqlClient.SqlClient;
-}
-
-/** How often expired links are announced to owners' views and old tombstones dropped. */
-const SWEEP_INTERVAL = Duration.minutes(1);
 /** The database cleanup of ended links: first well after boot, then hourly. */
 const CLEANUP_FIRST_DELAY = Duration.minutes(10);
 const CLEANUP_INTERVAL = Duration.hours(1);
 
-const loadRuntime = () => import("./guestShareRuntime.ts");
-const loadRepository = () => import("./GuestShareRepository.ts");
-
-export const makeGuestShareService = (options: GuestShareServiceOptions = {}) =>
-  Effect.gen(function* () {
-    const { sql } = options;
-    const now = options.now ?? Date.now;
-    let runtime: GuestShareRuntime | null = null;
-    const opening = yield* Semaphore.make(1);
-    const open = Effect.gen(function* () {
-      if (runtime !== null) return runtime;
-      const module = yield* Effect.promise(loadRuntime);
-      const opened = yield* module.openGuestShareRuntime(options, sql);
-      runtime = opened;
-      return opened;
-    });
-    /** The store, opened with the first call; a failed open is retried by the next. */
-    const ready: Effect.Effect<GuestShareRuntime> = Effect.suspend(() =>
-      runtime !== null ? Effect.succeed(runtime) : opening.withPermits(1)(open),
-    ).pipe(Effect.orDie);
-    /** Runs `use` against the store once; then its write. */
-    const apply = <A>(use: (store: Store) => A) =>
-      ready.pipe(Effect.map((opened) => [use(opened.store), opened.flush] as const));
-    /** Runs `use` against the store, then writes what it changed. */
-    const withStore = <A>(use: (store: Store) => A) =>
-      apply(use).pipe(
-        Effect.flatMap(([result, flush]) =>
-          flush.pipe(
-            Effect.mapError((cause) => new GuestShareNotSaved({ cause })),
-            Effect.as(result),
-          ),
-        ),
-      );
-    /** As `withStore`, where a failed write only leaves the change for the next one. */
-    const withStoreQuietly = <A>(use: (store: Store) => A) =>
-      apply(use).pipe(
-        Effect.flatMap(([result, flush]) =>
-          flush.pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("guest sharing could not save a change", { cause }),
-            ),
-            Effect.as(result),
-          ),
-        ),
-      );
-    const changes = yield* PubSub.unbounded<ThreadId>();
-    const publish = (threadId: ThreadId | null) =>
-      threadId === null ? Effect.void : PubSub.publish(changes, threadId).pipe(Effect.asVoid);
-
-    yield* Effect.sync(() => runtime?.store.sweep() ?? []).pipe(
-      Effect.flatMap((threads) => Effect.forEach(threads, publish, { discard: true })),
-      Effect.repeat(Schedule.spaced(SWEEP_INTERVAL)),
-      Effect.forkScoped,
-    );
-
-    if (sql !== undefined) {
-      yield* Effect.promise(loadRepository).pipe(
-        Effect.flatMap((module) =>
-          module
-            .makeGuestShareRepository(sql)
-            .deleteEndedBefore(now() - module.GUEST_SHARE_ENDED_RETENTION_MS),
-        ),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("guest link cleanup failed", { cause }).pipe(Effect.as(0)),
-        ),
-        Effect.repeat(Schedule.spaced(CLEANUP_INTERVAL)),
-        Effect.delay(CLEANUP_FIRST_DELAY),
-        Effect.forkScoped,
-      );
-    }
-
-    return GuestShareService.of({
-      create: (threadId, ttlMs, createdBy) =>
-        Effect.gen(function* () {
-          const opened = yield* ready;
-          const result = opened.store.create(threadId, ttlMs, { createdBy });
-          if (!result.ok) return result;
-          yield* opened.flush.pipe(
-            Effect.tapError(() => Effect.sync(() => opened.store.forget(result.share.shareId))),
-            Effect.mapError((cause) => new GuestShareNotSaved({ cause })),
-          );
-          yield* publish(threadId);
-          return result;
-        }),
-      revoke: (shareId) =>
-        withStore((store) => store.revoke(shareId)).pipe(
-          Effect.tap(publish),
-          Effect.map((threadId) => threadId !== null),
-        ),
-      revokeThread: (threadId) =>
-        Effect.gen(function* () {
-          // Under the open lock, so a store opening meanwhile reads the revoked rows.
-          const inDatabase = yield* opening.withPermits(1)(
-            Effect.gen(function* () {
-              if (runtime !== null || sql === undefined) return null;
-              const module = yield* Effect.promise(loadRepository);
-              return yield* module
-                .makeGuestShareRepository(sql)
-                .revokeThread(threadId, now())
-                .pipe(Effect.mapError((cause) => new GuestShareNotSaved({ cause })));
-            }),
-          );
-          if (inDatabase !== null) return inDatabase;
-          const count = yield* withStore((store) => store.revokeThread(threadId));
-          if (count > 0) yield* publish(threadId);
-          return count;
-        }),
-      join: (token, name) =>
-        withStoreQuietly((store) => store.join(token, name)).pipe(
-          Effect.tap((result) => (result.ok ? publish(result.principal.threadId) : Effect.void)),
-        ),
-      authenticate: (guestToken) => withStoreQuietly((store) => store.authenticate(guestToken)),
-      check: (principal) => ready.pipe(Effect.map((opened) => opened.store.check(principal))),
-      propose: (principal, text) =>
-        ready.pipe(
-          Effect.map((opened) => opened.store.propose(principal, text)),
-          Effect.tap((result) => (result.ok ? publish(principal.threadId) : Effect.void)),
-        ),
-      decide: (shareId, proposalId, decision) =>
-        ready.pipe(
-          Effect.map((opened) => opened.store.decide(shareId, proposalId, decision)),
-          Effect.tap((result) => (result.ok ? publish(result.threadId) : Effect.void)),
-        ),
-      undoDecision: (threadId, undo) => Effect.sync(undo).pipe(Effect.andThen(publish(threadId))),
-      removeGuest: (shareId, guestId) =>
-        withStore((store) => store.removeGuest(shareId, guestId)).pipe(
-          Effect.tap(publish),
-          Effect.map((threadId) => threadId !== null),
-        ),
-      holdConnection: (principal) =>
-        Effect.acquireRelease(
-          withStoreQuietly((store) => store.connect(principal)).pipe(
-            Effect.andThen(publish(principal.threadId)),
-          ),
-          () =>
-            withStoreQuietly((store) => store.disconnect(principal)).pipe(
-              Effect.andThen(publish(principal.threadId)),
-            ),
-        ),
-      ownProposals: (principal) =>
-        ready.pipe(Effect.map((opened) => opened.store.ownProposals(principal))),
-      threadState: (threadId) =>
-        ready.pipe(Effect.map((opened) => opened.store.threadState(threadId))),
-      threadOfShare: (shareId) =>
-        ready.pipe(Effect.map((opened) => opened.store.threadOfShare(shareId))),
-      subscribeChanges: PubSub.subscribe(changes).pipe(Effect.map(Stream.fromSubscription)),
-    });
-  });
-
-/**
- * The service on the node's database, revoking a thread's links when the thread is archived,
- * trashed or deleted (open guest streams end with it).
- */
+/** The service on the node's database, loaded on first use. */
 export const GuestShareServiceLive = Layer.effect(
   GuestShareService,
   Effect.gen(function* () {
-    const service = yield* makeGuestShareService({ sql: yield* SqlClient.SqlClient });
+    const sql = yield* SqlClient.SqlClient;
     const engine = yield* OrchestrationEngineService;
+    const scope = yield* Effect.context<Scope.Scope>();
+    const loaded = yield* onFirstUse(
+      Effect.promise(() => import("./GuestShareServiceImpl.ts")).pipe(
+        Effect.flatMap((module) => module.makeGuestShareService({ sql })),
+        Effect.provideContext(scope),
+      ),
+    );
+    const use = <A, E, R>(run: (service: GuestShareServiceShape) => Effect.Effect<A, E, R>) =>
+      Effect.flatMap(loaded, run);
+    const service = GuestShareService.of({
+      create: (threadId, ttlMs, createdBy) => use((s) => s.create(threadId, ttlMs, createdBy)),
+      revoke: (shareId) => use((s) => s.revoke(shareId)),
+      revokeThread: (threadId) => use((s) => s.revokeThread(threadId)),
+      join: (token, name) => use((s) => s.join(token, name)),
+      authenticate: (guestToken) => use((s) => s.authenticate(guestToken)),
+      check: (principal) => use((s) => s.check(principal)),
+      propose: (principal, text) => use((s) => s.propose(principal, text)),
+      decide: (shareId, proposalId, decision) =>
+        use((s) => s.decide(shareId, proposalId, decision)),
+      undoDecision: (threadId, undo) => use((s) => s.undoDecision(threadId, undo)),
+      removeGuest: (shareId, guestId) => use((s) => s.removeGuest(shareId, guestId)),
+      holdConnection: (principal) => use((s) => s.holdConnection(principal)),
+      ownProposals: (principal) => use((s) => s.ownProposals(principal)),
+      threadState: (threadId) => use((s) => s.threadState(threadId)),
+      threadOfShare: (shareId) => use((s) => s.threadOfShare(shareId)),
+      subscribeChanges: use((s) => s.subscribeChanges),
+      cleanup: use((s) => s.cleanup),
+    });
+    // A removed thread's links end with it (open guest streams close).
     yield* Stream.runForEach(engine.streamDomainEvents, (event) =>
       event.type === "thread.archived" ||
       event.type === "thread.trashed" ||
@@ -273,6 +120,11 @@ export const GuestShareServiceLive = Layer.effect(
           )
         : Effect.void,
     ).pipe(Effect.forkScoped);
+    yield* service.cleanup.pipe(
+      Effect.repeat(Schedule.spaced(CLEANUP_INTERVAL)),
+      Effect.delay(CLEANUP_FIRST_DELAY),
+      Effect.forkScoped,
+    );
     return service;
   }),
 );

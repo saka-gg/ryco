@@ -4,16 +4,13 @@ import type { AuthRpcError } from "@ryco/contracts";
 import { GUEST_SHARE_WS_METHODS, type GuestShareRpcError } from "@ryco/contracts/guest-share";
 import { Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 
-import {
-  GuestShareService,
-  type GuestShareServiceShape,
-  makeGuestShareService,
-} from "../guestShare/GuestShareService.ts";
+import { GuestShareService, type GuestShareServiceShape } from "../guestShare/GuestShareService.ts";
+import { makeGuestShareService } from "../guestShare/GuestShareServiceImpl.ts";
 import type { GuestPrincipal } from "../guestShare/GuestShareStore.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { ServerRuntimeStartup } from "../serverRuntimeStartup.ts";
-import { approvedGuestMessageText, makeGuestShareHandlers } from "./guestShareRpc.ts";
+import { approvedGuestMessageText, makeGuestShareHandlers } from "./guestShareRpcHandlers.ts";
 import type { RpcPrincipal } from "./RpcPrincipal.ts";
 
 const THREAD = ThreadId.make("thread-shared");

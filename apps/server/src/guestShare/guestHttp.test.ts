@@ -16,11 +16,8 @@ import {
   type ProjectionSnapshotQueryShape,
 } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { guestRoutesLayer } from "./guestRoutes.ts";
-import {
-  GuestShareService,
-  type GuestShareServiceShape,
-  makeGuestShareService,
-} from "./GuestShareService.ts";
+import { GuestShareService, type GuestShareServiceShape } from "./GuestShareService.ts";
+import { makeGuestShareService } from "./GuestShareServiceImpl.ts";
 
 const THREAD = ThreadId.make("thread-shared");
 const CANARY = "CANARY-http-91c2";
