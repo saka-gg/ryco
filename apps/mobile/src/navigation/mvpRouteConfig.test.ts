@@ -99,6 +99,7 @@ describe("MVP route config", () => {
         "ThreadTerminal",
         "ThreadDevice",
         "ThreadPromoteChat",
+        "ThreadContinueElsewhere",
       ].toSorted(),
     );
     // Deferred routes must be absent from the tree.

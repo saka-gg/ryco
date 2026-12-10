@@ -26,6 +26,7 @@ export type ThreadHeaderMenuActionId =
   | "fork"
   | "rename"
   | "turn-into-project"
+  | "continue-elsewhere"
   | "add-task"
   | "copy-reference"
   | "copy-task-id"
@@ -91,6 +92,11 @@ export interface ThreadHeaderMenuInput {
   readonly addTaskAvailable: boolean;
   /** The thread is a chat without a project, which can become one ("Turn into project"). */
   readonly promoteChatAvailable?: boolean;
+  /**
+   * "Continue on another computer…" is offered (the thread is loaded), disabled with the reason
+   * while the thread can't move (`continueElsewhereBlockedReason`).
+   */
+  readonly continueElsewhere?: { readonly title: string; readonly blockedReason: string | null };
   /**
    * No turn runs but the provider session is still up (`listThreadLifecycleActions`): Stop
    * session ends it and keeps the conversation.
@@ -173,6 +179,16 @@ export function buildThreadHeaderMenu(
   // Rarer actions, behind "More" at the end of the menu.
   const more: ThreadHeaderMenuAction[] = [];
   if (input.findAvailable) more.push({ id: "artifacts", title: "Artifacts", icon: "square.stack" });
+  if (input.continueElsewhere) {
+    const blocked = input.continueElsewhere.blockedReason;
+    more.push({
+      id: "continue-elsewhere",
+      title: input.continueElsewhere.title,
+      icon: "desktopcomputer",
+      ...(blocked !== null ? { subtitle: blocked } : {}),
+      disabled: busy || blocked !== null,
+    });
+  }
   if (input.addTaskAvailable) {
     more.push({ id: "add-task", title: "Add to Tasks", icon: "checklist" });
   }

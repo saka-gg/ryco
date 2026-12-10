@@ -412,6 +412,13 @@ export const ThreadDeviceRouteScreen = lazyScreen(
       require("../features/devices/ThreadDeviceRouteScreen") as typeof import("../features/devices/ThreadDeviceRouteScreen")
     ).ThreadDeviceRouteScreen,
 );
+export const ContinueElsewhereRouteScreen = lazyScreen(
+  "ContinueElsewhereRouteScreen",
+  () =>
+    (
+      require("../features/continueElsewhere/ContinueElsewhereRouteScreen") as typeof import("../features/continueElsewhere/ContinueElsewhereRouteScreen")
+    ).ContinueElsewhereRouteScreen,
+);
 export const PromoteChatRouteScreen = lazyScreen(
   "PromoteChatRouteScreen",
   () =>

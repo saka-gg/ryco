@@ -447,6 +447,19 @@ export const MVP_ROOT_ROUTES = {
     android: { presentation: "fullScreenModal", headerShown: false },
   },
   /** "Turn into project": a chat without a project moves to its own folder and becomes one. */
+  /** "Continue on another computer": move the thread, with its work, to another machine. */
+  ThreadContinueElsewhere: {
+    linking: `${THREAD}/continue-elsewhere`,
+    overlay: true,
+    headerPreset: "sheet-solid",
+    headerAction: "close",
+    ios: {
+      presentation: "formSheet",
+      sheetAllowedDetents: [0.94],
+      sheetGrabberVisible: true,
+    },
+    android: { presentation: "card" },
+  },
   ThreadPromoteChat: {
     linking: `${THREAD}/turn-into-project`,
     overlay: true,
