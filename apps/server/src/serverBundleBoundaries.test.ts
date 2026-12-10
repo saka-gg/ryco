@@ -1093,7 +1093,10 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // -544.5 KB): Agent Control's tool catalogue, delegated task control, local history import,
     // Jira, CLIProxyAPI hubs, chat promotion and context handoffs load through import() with
     // their first use, and the Hub settings read without the CBOR encoder.
-    expect(bytes).toBeLessThan(7_003_500);
+    // 7.0045 MB later on 2026-12-10 (measured 7.003142 MB, +1.1 KB): the RPC contracts split
+    // into domain groups the web client loads on first use (`@ryco/contracts/node-rpc`); the
+    // server still serves them all, so it carries the same schemas in one more module.
+    expect(bytes).toBeLessThan(7_004_500);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.
