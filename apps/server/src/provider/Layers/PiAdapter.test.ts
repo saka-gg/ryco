@@ -1,8 +1,3 @@
-import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import * as os from "node:os";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -20,47 +15,11 @@ import * as Layer from "effect/Layer";
 
 import { ServerConfig } from "../../config.ts";
 import { parsePiResumeCursor } from "../pi/piSession.ts";
+import { loggedCommands, makeMockPi, type MockPi } from "../../test/PiRpcMock.ts";
 import { recordProviderRuntimeEvents } from "../../test/ProviderRuntimeEventLog.ts";
 import { makePiAdapter } from "./PiAdapter.ts";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const mockPath = path.join(__dirname, "../../../scripts/pi-rpc-mock.ts");
 const INSTANCE = ProviderInstanceId.make("pi");
-
-interface MockPi {
-  readonly binaryPath: string;
-  readonly logPath: string;
-  readonly sessionDir: string;
-}
-
-async function makeMockPi(env: Record<string, string> = {}): Promise<MockPi> {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "ryco-pi-mock-"));
-  const logPath = path.join(dir, "commands.jsonl");
-  const sessionDir = path.join(dir, "sessions");
-  const exports = Object.entries({
-    RYCO_PI_MOCK_LOG: logPath,
-    RYCO_PI_MOCK_SESSION_DIR: sessionDir,
-    ...env,
-  })
-    .map(([key, value]) => `export ${key}=${JSON.stringify(value)}`)
-    .join("\n");
-  const binaryPath = path.join(dir, "pi");
-  await writeFile(
-    binaryPath,
-    `#!/bin/sh\n${exports}\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(mockPath)} "$@"\n`,
-    "utf8",
-  );
-  await chmod(binaryPath, 0o755);
-  return { binaryPath, logPath, sessionDir };
-}
-
-async function loggedCommands(mock: MockPi): Promise<ReadonlyArray<Record<string, unknown>>> {
-  const raw = await readFile(mock.logPath, "utf8").catch(() => "");
-  return raw
-    .split("\n")
-    .filter((line) => line.trim().length > 0)
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
-}
 
 const testLayer = ServerConfig.layerTest(process.cwd(), { prefix: "ryco-pi-adapter-test-" }).pipe(
   Layer.provideMerge(NodeServices.layer),

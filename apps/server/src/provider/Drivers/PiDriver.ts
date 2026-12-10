@@ -1,11 +1,13 @@
 import { PiSettings, ProviderDriverKind } from "@ryco/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 
+import { AgentControlSessionRegistry } from "../../agentControl/Services/AgentControlSessionRegistry.ts";
 import { ServerConfig } from "../../config.ts";
 import { makePiTextGeneration } from "../../textGeneration/PiTextGeneration.ts";
 import { AgentProcessPriority } from "../agentProcessPriority.ts";
@@ -54,6 +56,7 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv> = {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const eventLoggers = yield* ProviderEventLoggers;
       const processPriority = yield* AgentProcessPriority;
+      const agentControl = yield* Effect.serviceOption(AgentControlSessionRegistry);
       const processEnv = mergeProviderInstanceEnvironment(environment);
       const continuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER_KIND,
@@ -80,6 +83,7 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv> = {
         instanceId,
         processPriority,
         nativeEventLogger: eventLoggers.native,
+        ...(Option.isSome(agentControl) ? { agentControl: agentControl.value } : {}),
       });
       const textGeneration = yield* makePiTextGeneration(effectiveConfig, processEnv, {
         processPriority,

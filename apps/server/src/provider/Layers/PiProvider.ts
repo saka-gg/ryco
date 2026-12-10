@@ -34,8 +34,8 @@ import { openPiOneShot } from "../pi/piOneShot.ts";
 export const PI_PRESENTATION = {
   displayName: "Pi",
   badgeLabel: "Early Access",
-  // Pi has no plan or ask mode.
-  showInteractionModeToggle: false,
+  // Plan mode comes from Ryco's own Pi extension (`piExtension.ts`); Pi has no ask mode.
+  showInteractionModeToggle: true,
   supportsAskMode: false,
   supportsTurnSteering: true,
 } as const;

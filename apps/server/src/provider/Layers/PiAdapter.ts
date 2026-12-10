@@ -5,7 +5,9 @@
  * ends it (`turnSubmission: "completion"`, like the ACP adapter). Mid-turn messages go to Pi's
  * steering queue (`steer`); rollback forks the session file at the first dropped turn's user
  * entry; resume reopens the session file. Tool approvals come from Ryco's own Pi extension
- * (`piExtension.ts`) as `confirm` dialogs; other extension dialogs are questions.
+ * (`piExtension.ts`) as `confirm` dialogs; other extension dialogs are questions. The same
+ * extension carries plan mode (`/ryco-interaction-mode`, `ryco_propose_plan`) and registers the
+ * session's MCP servers, whose values it gets from Ryco over stdin (`piSessionTools.ts`).
  *
  * @module PiAdapter
  */
@@ -35,8 +37,10 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
@@ -47,6 +51,17 @@ import {
   isPersistableChatAttachment,
   resolveAttachmentPath,
 } from "../../attachmentStore.ts";
+import {
+  type AgentControlProviderBridge,
+  type AgentControlRuntimeLease,
+  AGENT_CONTROL_INTERNAL_SERVER_NAME,
+  installAgentControlNativeHttp,
+} from "../../agentControl/ProviderInjection.ts";
+import {
+  redactSessionMcpSecrets,
+  sessionMcpSecretValues,
+  sessionMcpServers,
+} from "../../agentTools/providerSessionTools.ts";
 import { ServerConfig } from "../../config.ts";
 import { failStartedTurnOnError } from "../acp/AcpAdapterSupport.ts";
 import type { AgentProcessPriorityShape } from "../agentProcessPriority.ts";
@@ -68,7 +83,8 @@ import {
 } from "../providerSlashCommands.ts";
 import { requireRuntimeSessionId, stampRuntimeEvent } from "../runtimeSession.ts";
 import type { ProviderAdapterShape } from "../Services/ProviderAdapter.ts";
-import { writePiExtension } from "../pi/piExtension.ts";
+import { piMcpConfigFiles } from "../pi/piConfigPaths.ts";
+import { PI_INTERACTION_MODE_COMMAND, PI_PLAN_TOOL, writePiExtension } from "../pi/piExtension.ts";
 import {
   parsePiExtensionUiRequest,
   piApprovalResponse,
@@ -102,6 +118,13 @@ import {
   piSessionEnv,
   type PiResumeCursor,
 } from "../pi/piSession.ts";
+import {
+  type PiRegisteredMcpServer,
+  piConfiguredMcpServerNames,
+  piMcpServerShadowed,
+  piSessionMcpServers,
+  piSessionToolsResponse,
+} from "../pi/piSessionTools.ts";
 import type { EventNdjsonLogger } from "./EventNdjsonLogger.ts";
 
 const PROVIDER = ProviderDriverKind.make("pi");
@@ -127,7 +150,11 @@ export interface PiAdapterOptions {
   readonly instanceId?: ProviderInstanceId;
   readonly processPriority?: AgentProcessPriorityShape | undefined;
   readonly nativeEventLogger?: EventNdjsonLogger | undefined;
+  /** Agent Control for the session, as an MCP server Ryco's extension registers. */
+  readonly agentControl?: AgentControlProviderBridge | undefined;
 }
+
+type PiInteractionMode = "default" | "plan";
 
 type RunOutcome =
   | { readonly _tag: "settled"; readonly aborted: boolean }
@@ -178,6 +205,18 @@ interface PiSessionContext {
   contextWindow: number | undefined;
   thinkingLevel: PiThinkingLevel | undefined;
   eventsFiber: Fiber.Fiber<void, never> | undefined;
+  /** What the extension registers on every `session_start`; holds secret values, never logged. */
+  readonly mcpServers: ReadonlyArray<PiRegisteredMcpServer>;
+  /** Values to scrub from what Pi reports back (its notices, the native log). */
+  readonly secrets: ReadonlyArray<string>;
+  readonly agentControl: AgentControlRuntimeLease | undefined;
+  /** The interaction mode the extension holds; a new extension instance starts in default. */
+  interactionMode: PiInteractionMode;
+  /** Whether the session offers Ryco's own `/ryco-interaction-mode` (Ryco's extension loaded). */
+  interactionModeCommand: boolean;
+  /** `ryco_propose_plan` calls of the running turn by tool call id, and the turn's plan. */
+  readonly planCalls: Map<string, string>;
+  turnPlan: string | undefined;
   stopped: boolean;
   /** Why the process ended on its own; undefined while it runs or after Ryco stopped it. */
   exitDetail: string | undefined;
@@ -278,7 +317,11 @@ export function makePiAdapter(options: PiAdapterOptions) {
       events: ReadonlyArray<ProviderRuntimeEvent>,
     ) => Effect.forEach(events, (event) => publish(runtimeSessionId, event), { discard: true });
 
-    const logNative = (threadId: ThreadId, record: PiRecord) =>
+    const logNative = (
+      threadId: ThreadId,
+      record: PiRecord,
+      secrets: ReadonlyArray<string> = [],
+    ) =>
       options.nativeEventLogger === undefined
         ? Effect.void
         : Effect.gen(function* () {
@@ -293,7 +336,7 @@ export function makePiAdapter(options: PiAdapterOptions) {
                   createdAt: observedAt,
                   method: typeof record.type === "string" ? record.type : "unknown",
                   threadId,
-                  payload: record,
+                  payload: secrets.length > 0 ? redactSessionMcpSecrets(record, secrets) : record,
                 },
               },
               threadId,
@@ -394,6 +437,16 @@ export function makePiAdapter(options: PiAdapterOptions) {
         switch (ui._tag) {
           case "ignored":
             return;
+          case "sessionTools":
+            // Ryco's extension asks on every `session_start`: the start and each rollback fork.
+            yield* Effect.ignore(
+              ctx.rpc.send(
+                ctx.mcpServers.length > 0
+                  ? piSessionToolsResponse(ui.id, ctx.mcpServers)
+                  : piCancelResponse(ui.id),
+              ),
+            );
+            return;
           case "notice":
             yield* publish(ctx.runtimeSessionId, {
               type: ui.level === "warning" ? "runtime.warning" : "runtime.notice",
@@ -401,7 +454,7 @@ export function makePiAdapter(options: PiAdapterOptions) {
               provider: PROVIDER,
               threadId: ctx.threadId,
               ...(turnId !== undefined ? { turnId } : {}),
-              payload: { message: ui.message },
+              payload: { message: String(redactSessionMcpSecrets(ui.message, ctx.secrets)) },
             });
             return;
           case "approval": {
@@ -449,7 +502,7 @@ export function makePiAdapter(options: PiAdapterOptions) {
 
     const handleRecord = (ctx: PiSessionContext, record: PiRecord) =>
       Effect.gen(function* () {
-        if (record.type !== "message_update") yield* logNative(ctx.threadId, record);
+        if (record.type !== "message_update") yield* logNative(ctx.threadId, record, ctx.secrets);
         if (record.type === "extension_ui_request") {
           const ui = parsePiExtensionUiRequest(record);
           if (ui !== undefined) yield* handleUiRequest(ctx, ui);
@@ -462,6 +515,23 @@ export function makePiAdapter(options: PiAdapterOptions) {
               _tag: "settled",
               aborted: record.aborted === true,
             });
+          }
+          return;
+        }
+        // The plan tool's call is the plan card (`turn.proposed.completed`), not a tool item.
+        if (
+          (record.type === "tool_execution_start" || record.type === "tool_execution_end") &&
+          record.toolName === PI_PLAN_TOOL
+        ) {
+          const toolCallId = nonEmpty(record.toolCallId);
+          if (toolCallId === undefined) return;
+          if (record.type === "tool_execution_start") {
+            const plan = isRecord(record.args) ? nonEmpty(record.args.plan) : undefined;
+            if (plan !== undefined) ctx.planCalls.set(toolCallId, plan);
+          } else {
+            const plan = ctx.planCalls.get(toolCallId);
+            ctx.planCalls.delete(toolCallId);
+            if (plan !== undefined && record.isError !== true) ctx.turnPlan = plan;
           }
           return;
         }
@@ -504,8 +574,15 @@ export function makePiAdapter(options: PiAdapterOptions) {
         });
       });
 
-    const appendSystemPrompt = (customSystemPrompt: string | undefined) =>
-      [ASSISTANT_ATTACHMENT_INSTRUCTIONS, formatProjectCustomSystemPrompt(customSystemPrompt)]
+    const appendSystemPrompt = (
+      customSystemPrompt: string | undefined,
+      hostContext: string | undefined,
+    ) =>
+      [
+        ASSISTANT_ATTACHMENT_INSTRUCTIONS,
+        hostContext,
+        formatProjectCustomSystemPrompt(customSystemPrompt),
+      ]
         .map((part) => part?.trim())
         .filter((part): part is string => part !== undefined && part.length > 0)
         .join("\n\n");
@@ -535,28 +612,90 @@ export function makePiAdapter(options: PiAdapterOptions) {
         }
       });
 
+    /**
+     * Sets the extension's interaction mode with Ryco's own command before a turn. Pi runs an
+     * extension command itself (`handled`); anything else means the command did not reach the
+     * extension, so the turn is not sent.
+     */
+    const applyInteractionMode = (ctx: PiSessionContext, mode: PiInteractionMode) =>
+      Effect.gen(function* () {
+        if (mode === ctx.interactionMode) return;
+        if (!ctx.interactionModeCommand) {
+          if (mode === "default") return;
+          return yield* new ProviderAdapterValidationError({
+            provider: PROVIDER,
+            operation: "prompt",
+            issue:
+              "Plan mode needs Ryco's Pi extension, which this Pi session did not load. Stop the session and send the message again.",
+          });
+        }
+        const answer = yield* request(
+          ctx,
+          { type: "prompt", message: `/${PI_INTERACTION_MODE_COMMAND} ${mode}` },
+          PROMPT_ACCEPT_TIMEOUT_MS,
+        );
+        const disposition = isRecord(answer) ? answer.disposition : undefined;
+        if (disposition !== "handled") {
+          if (disposition === "started") yield* Effect.ignore(request(ctx, { type: "abort" }));
+          return yield* new ProviderAdapterRequestError({
+            provider: PROVIDER,
+            method: "prompt",
+            detail: `Pi did not switch to ${mode === "plan" ? "plan" : "default"} mode, so the message was not sent.`,
+          });
+        }
+        ctx.interactionMode = mode;
+      });
+
     const displayModel = (ctx: PiSessionContext) =>
       ctx.model === undefined ? undefined : piModelSlug(ctx.model);
 
-    const readCommands = (ctx: PiSessionContext) =>
+    const readCommands = (ctx: PiSessionContext, extensionPath: string) =>
       request(ctx, { type: "get_commands" }).pipe(
         Effect.map((data) => {
           const commands = isRecord(data) && Array.isArray(data.commands) ? data.commands : [];
+          const named = commands.flatMap((command) => {
+            const name = isRecord(command) ? nonEmpty(command.name) : undefined;
+            return name === undefined || !isRecord(command) ? [] : [{ name, command }];
+          });
+          // Exactly one, from Ryco's own extension file: a same-named command elsewhere gets a
+          // numeric suffix in Pi, and the bare name would reach the model as a prompt.
+          const modeCommands = named.filter(({ name }) => name === PI_INTERACTION_MODE_COMMAND);
+          const sourceInfo = modeCommands[0]?.command.sourceInfo;
+          ctx.interactionModeCommand =
+            modeCommands.length === 1 &&
+            isRecord(sourceInfo) &&
+            typeof sourceInfo.path === "string" &&
+            path.basename(sourceInfo.path) === path.basename(extensionPath);
           recentCommands.record(
             ctx.cwd,
             normalizeProviderSlashCommands([
               ...RYCO_HANDLED_COMMANDS,
-              ...commands.flatMap((command) => {
-                const name = isRecord(command) ? nonEmpty(command.name) : undefined;
-                return name === undefined || !isRecord(command)
+              ...named.flatMap(({ name, command }) =>
+                name === PI_INTERACTION_MODE_COMMAND ||
+                name.startsWith(`${PI_INTERACTION_MODE_COMMAND}:`)
                   ? []
-                  : [{ name, description: nonEmpty(command.description) }];
-              }),
+                  : [{ name, description: nonEmpty(command.description) }],
+              ),
             ]),
           );
         }),
         Effect.ignore,
       );
+
+    /** Server names Pi's own `mcp.json` files define; an unreadable file defines none. */
+    const readConfiguredMcpServerNames = (cwd: string) =>
+      Effect.forEach(piMcpConfigFiles(options.environment, cwd), (file) =>
+        fileSystem.readFileString(file).pipe(
+          Effect.map((text) => {
+            try {
+              return piConfiguredMcpServerNames(JSON.parse(text));
+            } catch {
+              return [];
+            }
+          }),
+          Effect.orElseSucceed((): ReadonlyArray<string> => []),
+        ),
+      ).pipe(Effect.map((names) => names.flat()));
 
     const startSession: PiAdapterShape["startSession"] = (input) =>
       withThreadLock(
@@ -633,15 +772,60 @@ export function makePiAdapter(options: PiAdapterOptions) {
             transferred ? Effect.void : Scope.close(sessionScope, Exit.void),
           );
 
+          // A `ryco` server in Pi's mcp.json would win over Ryco's, so none is issued then.
+          const configuredMcpServers = yield* readConfiguredMcpServerNames(cwd);
+          const agentControlShadowed = piMcpServerShadowed(
+            AGENT_CONTROL_INTERNAL_SERVER_NAME,
+            configuredMcpServers,
+          );
+          const agentControl = agentControlShadowed
+            ? undefined
+            : Option.getOrUndefined(
+                yield* installAgentControlNativeHttp(options.agentControl, {
+                  threadId: input.threadId,
+                  providerInstanceId: boundInstanceId,
+                  runtimeSessionId,
+                  injectionMode: "pi-http",
+                }),
+              );
+          if (agentControl !== undefined) yield* agentControl.addScopeFinalizer(sessionScope);
+          const { servers: mcpServers, leftOut } = piSessionMcpServers({
+            threadServers: sessionMcpServers(input.agentTools, [
+              AGENT_CONTROL_INTERNAL_SERVER_NAME,
+            ]),
+            ...(agentControl !== undefined
+              ? {
+                  agentControl: {
+                    name: AGENT_CONTROL_INTERNAL_SERVER_NAME,
+                    config: {
+                      url: agentControl.mcpServer.url,
+                      headers: { ...agentControl.mcpServer.headers },
+                      description: "Ryco Agent Control: threads, projects and settings of Ryco.",
+                    },
+                  },
+                }
+              : {}),
+            configured: configuredMcpServers,
+          });
+          const secrets = [
+            ...sessionMcpSecretValues(input.agentTools),
+            ...(agentControl !== undefined ? [Redacted.value(agentControl.credential)] : []),
+          ].toSorted((left, right) => right.length - left.length);
+
           const rpc = yield* makePiRpcConnection({
             command: options.binaryPath,
             args: piSessionArgs({
               extensionPath,
               sessionFile: resumable ? cursor.sessionFile : undefined,
-              appendSystemPrompt: appendSystemPrompt(input.customSystemPrompt),
+              appendSystemPrompt: appendSystemPrompt(
+                input.customSystemPrompt,
+                agentControl?.hostContext,
+              ),
             }),
             cwd,
-            env: piSessionEnv(options.environment, input.runtimeMode),
+            env: piSessionEnv(options.environment, input.runtimeMode, {
+              sessionTools: mcpServers.length > 0,
+            }),
             threadId: input.threadId,
             processPriority: options.processPriority,
           }).pipe(
@@ -700,6 +884,13 @@ export function makePiAdapter(options: PiAdapterOptions) {
             contextWindow: undefined,
             thinkingLevel: undefined,
             eventsFiber: undefined,
+            mcpServers,
+            secrets,
+            agentControl,
+            interactionMode: "default",
+            interactionModeCommand: false,
+            planCalls: new Map(),
+            turnPlan: undefined,
             stopped: false,
             exitDetail: undefined,
           };
@@ -756,7 +947,7 @@ export function makePiAdapter(options: PiAdapterOptions) {
             ctx.contextWindow = catalog.windows.get(piModelSlug(ctx.model));
           }
           yield* applyModelSelection(ctx, input.modelSelection);
-          yield* readCommands(ctx);
+          yield* readCommands(ctx, extensionPath);
           yield* refreshCursor(ctx);
           const model = displayModel(ctx);
           if (model !== undefined) ctx.session = { ...ctx.session, model };
@@ -764,6 +955,30 @@ export function makePiAdapter(options: PiAdapterOptions) {
           sessions.set(input.threadId, ctx);
           transferred = true;
 
+          for (const server of leftOut) {
+            yield* publish(runtimeSessionId, {
+              type: "runtime.warning",
+              ...stamp(),
+              provider: PROVIDER,
+              threadId: input.threadId,
+              payload: {
+                message: `The MCP server ${server.name} was left out of this Pi session.`,
+                detail: server.reason,
+              },
+            });
+          }
+          if (agentControlShadowed && options.agentControl !== undefined) {
+            yield* publish(runtimeSessionId, {
+              type: "runtime.warning",
+              ...stamp(),
+              provider: PROVIDER,
+              threadId: input.threadId,
+              payload: {
+                message:
+                  "Ryco's Agent Control tools are off in this Pi session: Pi's mcp.json defines a server named ryco, which Pi would use instead.",
+              },
+            });
+          }
           if (cursor !== undefined && !resumable) {
             yield* publish(runtimeSessionId, {
               type: "runtime.warning",
@@ -879,11 +1094,19 @@ export function makePiAdapter(options: PiAdapterOptions) {
             }
             const prompt = compact ? undefined : yield* buildPrompt(input, "prompt");
             yield* applyModelSelection(ctx, input.modelSelection);
+            if (!compact) {
+              yield* applyInteractionMode(
+                ctx,
+                input.interactionMode === "plan" ? "plan" : "default",
+              );
+            }
             const entriesBefore = compact ? [] : yield* forkEntryIds(ctx);
             const turnId = TurnId.make(crypto.randomUUID());
             const outcome = yield* Deferred.make<RunOutcome>();
             ctx.activeTurn = { turnId, kind: compact ? "compact" : "prompt", outcome };
             ctx.mapper.resetStop();
+            ctx.planCalls.clear();
+            ctx.turnPlan = undefined;
             const model = displayModel(ctx);
             ctx.session = {
               ...ctx.session,
@@ -902,6 +1125,7 @@ export function makePiAdapter(options: PiAdapterOptions) {
                 ...(ctx.thinkingLevel !== undefined ? { effort: ctx.thinkingLevel } : {}),
               },
             });
+            if (ctx.agentControl !== undefined) yield* ctx.agentControl.bindTurn(turnId);
             return { ctx, turnId, outcome, prompt, entriesBefore };
           }),
         );
@@ -921,6 +1145,20 @@ export function makePiAdapter(options: PiAdapterOptions) {
               }
               ctx.turnIds.push(turnId);
               yield* refreshCursor(ctx);
+              const plan = ctx.turnPlan;
+              ctx.turnPlan = undefined;
+              ctx.planCalls.clear();
+              if (plan !== undefined) {
+                yield* publish(ctx.runtimeSessionId, {
+                  type: "turn.proposed.completed",
+                  ...stamp(),
+                  provider: PROVIDER,
+                  threadId: input.threadId,
+                  turnId,
+                  payload: { planMarkdown: plan },
+                });
+              }
+              if (ctx.agentControl !== undefined) yield* ctx.agentControl.retireTurn(turnId);
               yield* publish(ctx.runtimeSessionId, {
                 type: "turn.completed",
                 ...stamp(),
@@ -1184,6 +1422,9 @@ export function makePiAdapter(options: PiAdapterOptions) {
               });
             }
             ctx.entryTurns = [...target.keptTurns];
+            // The fork reloads the extensions: the new instance starts in default mode and asks
+            // for the session's MCP servers again.
+            ctx.interactionMode = "default";
             yield* readSessionIdentity(ctx);
           }
           const kept = ctx.turnIds.filter((turnId) => !dropped.has(turnId));

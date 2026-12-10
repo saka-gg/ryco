@@ -172,4 +172,11 @@ describe("agentToolsSupportForDriver", () => {
       skills: "session",
     });
   });
+
+  it("gives Devin the thread's servers per ACP session but no skill switch", () => {
+    expect(agentToolsSupportForDriver("devin")).toMatchObject({
+      mcpServers: "session",
+      skills: "unsupported",
+    });
+  });
 });
