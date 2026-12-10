@@ -118,4 +118,25 @@ export const settingsUsageMessages = defineMessages("settingsUsage", {
   "heatmap.files": { one: "{day}: {value} file changed", other: "{day}: {value} files changed" },
   "heatmap.less": "Less",
   "heatmap.more": "More",
+  "limits.section": "Usage limits",
+  "limits.unsupported":
+    "This node does not support usage-limit recovery. Update the node to change this setting.",
+  "limits.fallbackUnsupported":
+    "This node does not support switching accounts at a usage limit. Update the node to change this setting.",
+  "limits.handOff.description":
+    "When a usage limit stops a thread, continue it right away on another account of the same provider that has usage left (another Claude or Codex instance, for example), with the conversation handed over as context. The thread never moves to a different provider. The timeline marks the switch, and later turns use the new account's allowance.",
+  "limits.handOff.name": "switch accounts when a thread hits a limit",
+  "limits.handOff.label": "Switch accounts when a thread hits a limit",
+  "limits.avoid.description":
+    "When the account of a new thread's default model is out of usage, open the thread on the same model on another account, or else on another provider with usage left. The composer says what changed and offers the default back.",
+  "limits.avoid.name": "new threads skip accounts out of usage",
+  "limits.avoid.label": "New threads skip accounts out of usage",
+  "limits.autoResume.description":
+    "When a provider usage limit stops a thread, send 'Continue where you left off.' at the reported reset time. Limits apply to the whole provider account, and every resumed thread re-reads its conversation (on long Claude threads this rebuilds the prompt cache at full input cost). Each thread can cancel its scheduled resume.",
+  "limits.autoResume.name": "auto-resume limited threads",
+  "limits.autoResume.label": "Auto-resume limited threads",
+  "limits.snooze.description":
+    "Snooze usage-limit stops until the reported reset time. Combine with auto-resume to continue when they wake.",
+  "limits.snooze.name": "snooze limited threads",
+  "limits.snooze.label": "Snooze limited threads",
 });

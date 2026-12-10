@@ -126,4 +126,25 @@ export default {
   },
   "heatmap.less": "Weniger",
   "heatmap.more": "Mehr",
+  "limits.section": "Nutzungslimits",
+  "limits.unsupported":
+    "Dieses Gerät kann Threads nach einem Nutzungslimit nicht fortsetzen. Aktualisiere es, um diese Einstellung zu ändern.",
+  "limits.fallbackUnsupported":
+    "Dieses Gerät kann bei einem Nutzungslimit nicht das Konto wechseln. Aktualisiere es, um diese Einstellung zu ändern.",
+  "limits.handOff.description":
+    "Stoppt ein Nutzungslimit einen Thread, läuft er sofort auf einem anderen Konto desselben Anbieters weiter, das noch Nutzung übrig hat (etwa einer anderen Claude- oder Codex-Instanz); die Unterhaltung wird als Kontext übergeben. Der Thread wechselt nie zu einem anderen Anbieter. Der Verlauf markiert den Wechsel, und spätere Turns zählen auf das Kontingent des neuen Kontos.",
+  "limits.handOff.name": "Kontowechsel bei einem Limit",
+  "limits.handOff.label": "Konto wechseln, wenn ein Thread ein Limit erreicht",
+  "limits.avoid.description":
+    "Hat das Konto des Standardmodells keine Nutzung mehr, öffnet sich ein neuer Thread mit demselben Modell auf einem anderen Konto oder sonst bei einem anderen Anbieter mit verbleibender Nutzung. Das Eingabefeld sagt, was sich geändert hat, und bietet den Standard wieder an.",
+  "limits.avoid.name": "Konten ohne Nutzung für neue Threads überspringen",
+  "limits.avoid.label": "Neue Threads überspringen Konten ohne Nutzung",
+  "limits.autoResume.description":
+    "Stoppt ein Nutzungslimit des Anbieters einen Thread, wird zur gemeldeten Rücksetzzeit „Continue where you left off.“ gesendet. Limits gelten für das ganze Anbieterkonto, und jeder fortgesetzte Thread liest seine Unterhaltung neu ein (bei langen Claude-Threads baut das den Prompt-Cache zum vollen Eingabepreis neu auf). Jeder Thread kann seine geplante Fortsetzung abbrechen.",
+  "limits.autoResume.name": "automatisches Fortsetzen begrenzter Threads",
+  "limits.autoResume.label": "Begrenzte Threads automatisch fortsetzen",
+  "limits.snooze.description":
+    "Durch ein Nutzungslimit gestoppte Threads bis zur gemeldeten Rücksetzzeit zurückstellen. Zusammen mit dem automatischen Fortsetzen laufen sie weiter, sobald sie wieder auftauchen.",
+  "limits.snooze.name": "Zurückstellen begrenzter Threads",
+  "limits.snooze.label": "Begrenzte Threads zurückstellen",
 } as const satisfies TranslationCatalog<typeof settingsUsageMessages.source>;

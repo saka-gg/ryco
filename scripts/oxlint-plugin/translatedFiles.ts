@@ -94,6 +94,7 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/settings/ThreadTitleSettings.tsx",
   "apps/web/src/components/settings/TimeFormatSetting.tsx",
   "apps/web/src/components/settings/UpdatesSettings.tsx",
+  "apps/web/src/components/settings/UsageLimitSettings.tsx",
   "apps/web/src/components/settings/UsagePriceSettings.tsx",
   "apps/web/src/components/settings/VoiceSettings.tsx",
   "apps/web/src/components/settings/WindowCaptureSettings.tsx",
