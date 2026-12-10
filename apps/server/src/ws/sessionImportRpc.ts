@@ -1,6 +1,6 @@
 import { SessionImportError, WS_METHODS } from "@ryco/contracts";
 import { Effect, Option } from "effect";
-import type { SessionImportShape } from "../imports/SessionImport.ts";
+import type { SessionImportShape } from "../imports/SessionImportTag.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
 export const makeSessionImportHandlers = (ctx: WsRpcContext) => {
   const service = (): Effect.Effect<SessionImportShape, SessionImportError> =>

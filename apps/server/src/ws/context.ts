@@ -18,7 +18,7 @@ import { StorageService } from "../storage/StorageService.ts";
 import { storagePathBlocker } from "../storage/lifecycle.ts";
 import { WorkspaceLifecycle } from "../workspace/WorkspaceLifecycle.ts";
 import { WorkspaceChangeSummary } from "../workspace/WorkspaceChangeSummary.ts";
-import { SessionImport } from "../imports/SessionImport.ts";
+import { SessionImport } from "../imports/SessionImportTag.ts";
 import { ThreadFork } from "../threadFork/Services/ThreadFork.ts";
 import { ThreadTitleRegeneration } from "../orchestration/Services/ThreadTitleRegeneration.ts";
 import { AutomationCentre } from "../agentControl/Services/AutomationCentre.ts";

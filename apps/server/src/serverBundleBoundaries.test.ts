@@ -848,6 +848,19 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     expect(boot).toContain("apps/server/src/agentControl/delegatedTaskState.ts");
   });
 
+  it("loads the local history import on first use", () => {
+    // Boot holds the tag and SessionImportDeferred.ts; the import, its history readers, fork
+    // checks and isolated Codex app server load through import() with the first import call.
+    const lazy =
+      /^apps\/server\/src\/(?:imports\/(?:SessionImport|sourceHistory|forkReconciliation|claudeNativeFork)|provider\/codexIsolatedAppServer)\.ts$/u;
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot.filter((file) => lazy.test(file))).toEqual([]);
+    expect(boot).toContain("apps/server/src/imports/SessionImportDeferred.ts");
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/imports/SessionImport.ts",
+    );
+  });
+
   it("loads webhook hooks' queries, pipeline, endpoint handler, view and Hub sync after boot", () => {
     // Boot holds the hook store's facade, the route and the run path; the rest loads with the
     // first hook operation, request, owner read or Hub connect.
@@ -1066,6 +1079,8 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       expect(source).not.toMatch(
         /^\/\/#region \.\.\/\.\.\/packages\/client-runtime\/src\/state\/session\//mu,
       );
+      // Loaded with the first local history import call (SessionImportDeferred.ts).
+      expect(source).not.toMatch(/^\/\/#region src\/imports\/SessionImport\.ts$/mu);
       // Loaded with the first usage summary (UsageServiceDeferred.ts).
       expect(source).not.toMatch(/^\/\/#region src\/usage\/UsageService\.ts$/mu);
       // Loaded with the first ACP Registry search or install.

@@ -14,7 +14,7 @@ import { CheckoutMergeProverLive } from "./sourceControl/checkoutMergeProof.ts";
 import { WorkspaceChangeSummaryLive } from "./workspace/WorkspaceChangeSummary.ts";
 import { ChatFoldersLive } from "./project/chatFolders.ts";
 import { ProviderProtectedPathsLive } from "./storage/providerProtection.ts";
-import { SessionImportLive } from "./imports/SessionImport.ts";
+import { SessionImportDeferredLive } from "./imports/SessionImportDeferred.ts";
 import { ThreadForkLive } from "./threadFork/Layers/ThreadFork.ts";
 import { ThreadTitleRegenerationDeferredLive } from "./orchestration/Layers/ThreadTitleRegenerationDeferred.ts";
 import { ThreadForkRepositoryLive } from "./persistence/Layers/ThreadForks.ts";
@@ -716,7 +716,7 @@ const RuntimeServicesLive = Layer.mergeAll(
     Layer.provide(EventLogCompactionDeferredLive),
     Layer.provide(EventLogCompactionUsageReaderLive),
   ),
-  SessionImportLive,
+  SessionImportDeferredLive,
   // Chat forks: recovery of unfinished forks once commands are admitted. The ledger is provided
   // beneath the services (below), so startup's orphan-chat sweep sees the chats forks still need.
   ThreadForkLive.pipe(Layer.provideMerge(ServerRuntimeStartupLive)),
