@@ -894,6 +894,16 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     );
   });
 
+  it("loads chat promotion with its first preview, or at a start that has a move to settle", () => {
+    // Startup checks the relocation journal and the RPC handlers hold only the dependencies; the
+    // promotion and its recovery load through import() (chatProjectRpc.ts, serverRuntimeStartup.ts).
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot).not.toContain("apps/server/src/project/chatPromotion.ts");
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/project/chatPromotion.ts",
+    );
+  });
+
   it("loads webhook hooks' queries, pipeline, endpoint handler, view and Hub sync after boot", () => {
     // Boot holds the hook store's facade, the route and the run path; the rest loads with the
     // first hook operation, request, owner read or Hub connect.
@@ -1120,6 +1130,8 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       expect(source).not.toMatch(/^\/\/#region .*\/node_modules\/cborg\//mu);
       // Loaded with the first CLIProxyAPI hub read (CliProxyServiceDeferred.ts).
       expect(source).not.toMatch(/^\/\/#region src\/cliProxy\/CliProxyService\.ts$/mu);
+      // Loaded with the first chat promotion, or a start that has one to settle.
+      expect(source).not.toMatch(/^\/\/#region src\/project\/chatPromotion\.ts$/mu);
       // Loaded with the first usage summary (UsageServiceDeferred.ts).
       expect(source).not.toMatch(/^\/\/#region src\/usage\/UsageService\.ts$/mu);
       // Loaded with the first ACP Registry search or install.

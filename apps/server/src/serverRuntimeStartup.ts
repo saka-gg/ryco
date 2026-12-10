@@ -64,7 +64,6 @@ import { ProjectionProjectRepository } from "./persistence/Services/ProjectionPr
 import { ProjectRelocationRepository } from "./persistence/Services/ProjectRelocations.ts";
 import { ThreadForkRepository } from "./persistence/Services/ThreadForks.ts";
 import { ChatFolders } from "./project/chatFolders.ts";
-import { recoverProjectRelocations } from "./project/chatPromotion.ts";
 import { removeOrphanChatProjects } from "./project/orphanChatProjects.ts";
 import {
   CHAT_FOLDER_CLEANUP_INTERVAL,
@@ -1024,13 +1023,23 @@ export const makeServerRuntimeStartup = Effect.gen(function* () {
       // Settle chat promotions an earlier process left mid-move, before anything reads project
       // roots. Never blocks startup: failures are logged and retried on the next start.
       const orchestrationEngine = yield* OrchestrationEngineService;
+      // The recovery (with the promotion's folder copy) loads only when a move was left behind.
       yield* runStartupPhase(
         "project-relocations.recover",
-        recoverProjectRelocations({
-          relocations: projectRelocations.value,
-          projects: projectionProjects.value,
-          dispatch: orchestrationEngine.dispatch,
-        }).pipe(
+        projectRelocations.value.listUnresolved().pipe(
+          Effect.flatMap((unresolved) =>
+            unresolved.length === 0
+              ? Effect.void
+              : Effect.promise(() => import("./project/chatPromotion.ts")).pipe(
+                  Effect.flatMap(({ recoverProjectRelocations }) =>
+                    recoverProjectRelocations({
+                      relocations: projectRelocations.value,
+                      projects: projectionProjects.value,
+                      dispatch: orchestrationEngine.dispatch,
+                    }),
+                  ),
+                ),
+          ),
           Effect.timeout(PROJECT_RELOCATION_RECOVERY_TIMEOUT),
           Effect.ignoreCause({ log: true }),
         ),
