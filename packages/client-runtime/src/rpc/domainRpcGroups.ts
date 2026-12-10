@@ -11,7 +11,19 @@ export const AGENT_CONTROL_RPC_GROUP = lazyRpcGroup(() =>
   import("@ryco/contracts/agent-control-rpc").then((module) => module.WsAgentControlRpcGroup),
 );
 
-const DOMAIN_RPC_GROUPS = [AGENT_CONTROL_RPC_GROUP];
+export const NODE_SETTINGS_RPC_GROUP = lazyRpcGroup(() =>
+  import("@ryco/contracts/node-settings-rpc").then((module) => module.WsNodeSettingsRpcGroup),
+);
+
+export const WORK_TRACKING_RPC_GROUP = lazyRpcGroup(() =>
+  import("@ryco/contracts/work-tracking-rpc").then((module) => module.WsWorkTrackingRpcGroup),
+);
+
+const DOMAIN_RPC_GROUPS = [
+  AGENT_CONTROL_RPC_GROUP,
+  NODE_SETTINGS_RPC_GROUP,
+  WORK_TRACKING_RPC_GROUP,
+];
 
 /**
  * Loads every domain group's module, settling when all have (a failed load is

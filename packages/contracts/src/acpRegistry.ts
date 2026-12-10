@@ -1,6 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { ProviderInstanceId } from "./providerInstance.ts";
+
 /** Registry identities are data, never executable paths or package-manager arguments. */
 export const AcpRegistryAgentId = Schema.String.check(
   Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/),
@@ -74,3 +76,34 @@ export const AcpRegistrySearchInput = Schema.Struct({
   query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
 });
 export const AcpRegistrySearchResult = Schema.Struct({ agents: Schema.Array(AcpRegistryAgent) });
+
+export class AcpRegistryOperationError extends Schema.TaggedError<AcpRegistryOperationError>()(
+  "AcpRegistryOperationError",
+  { message: Schema.String },
+) {}
+export const AcpRegistryAuthMethod = Schema.Struct({
+  type: Schema.optionalKey(Schema.Literals(["agent", "env_var", "terminal"])),
+  variables: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        label: Schema.optionalKey(Schema.String),
+        optional: Schema.Boolean,
+        secret: Schema.Boolean,
+      }),
+    ),
+  ),
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+});
+export type AcpRegistryAuthMethod = typeof AcpRegistryAuthMethod.Type;
+export const AcpRegistryAuthInput = Schema.Struct({ instanceId: ProviderInstanceId });
+export type AcpRegistryAuthInput = typeof AcpRegistryAuthInput.Type;
+export const AcpRegistryAuthenticateInput = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  methodId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+});
+export type AcpRegistryAuthenticateInput = typeof AcpRegistryAuthenticateInput.Type;
+export const AcpRegistryAuthenticationResult = Schema.Struct({ authenticated: Schema.Boolean });
+export type AcpRegistryAuthenticationResult = typeof AcpRegistryAuthenticationResult.Type;

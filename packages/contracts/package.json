@@ -450,6 +450,16 @@
       "types": "./src/cliProxy.ts",
       "import": "./src/cliProxy.ts",
       "require": "./src/cliProxy.ts"
+    },
+    "./node-settings-rpc": {
+      "types": "./src/nodeSettingsRpc.ts",
+      "import": "./src/nodeSettingsRpc.ts",
+      "require": "./src/nodeSettingsRpc.ts"
+    },
+    "./work-tracking-rpc": {
+      "types": "./src/workTrackingRpc.ts",
+      "import": "./src/workTrackingRpc.ts",
+      "require": "./src/workTrackingRpc.ts"
     }
   },
   "scripts": {

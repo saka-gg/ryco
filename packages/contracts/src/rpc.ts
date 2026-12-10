@@ -13,7 +13,6 @@ import {
   LocalTaskRemoveFileInput,
   LocalTaskChange,
 } from "./localTasks.ts";
-import { NotesCommand, NotesError, NotesListInput, NotesSnapshot } from "./notes.ts";
 import {
   VoiceCancelUploadInput,
   VoiceError,
@@ -24,28 +23,7 @@ import {
   VoiceUploadChunkInput,
   VoiceUploadChunkResult,
 } from "./voice.ts";
-import { DailyRecapRequest, DailyRecapSnapshot, DailyRecapReadError } from "./dailyRecap.ts";
 import { EffectiveProjectPreferences } from "./settings.ts";
-import {
-  StorageScanInput,
-  StoragePreviewInput,
-  StorageExecuteInput,
-  StorageRemoveDatabaseBackupInput,
-  DatabaseCompactionStatus,
-  DatabaseCompactionStatusInput,
-  StartDatabaseCompactionResult,
-  StorageRemoveDatabaseBackupResult,
-  StorageSnapshot,
-  StorageCleanupPreview,
-  StorageCleanupResult,
-  StorageError,
-} from "./storage.ts";
-import {
-  CodexResetCreditAccount,
-  CodexResetCreditInput,
-  CodexResetCreditOutcome,
-  CodexResetCreditError,
-} from "./codexResetCredits.ts";
 import {
   SessionImportDiscoverInput,
   SessionImportPage,
@@ -95,13 +73,6 @@ import {
   UserActionRequestError,
 } from "./userActionRequest.ts";
 import {
-  ProviderSignInError,
-  ProviderSignInInput,
-  ProviderSignInRespondInput,
-  ProviderSignInState,
-  ProviderSignInWireEvent,
-} from "./providerSignIn.ts";
-import {
   WorktreeSetupCancelInput,
   WorktreeSetupCancelResult,
   WorktreeSetupSnapshot,
@@ -126,17 +97,6 @@ import {
   ProviderSessionPrewarmReleaseInput,
   ProviderSessionPrewarmReleaseResult,
 } from "./provider.ts";
-import {
-  AcpRegistrySearchInput,
-  AcpRegistrySearchResult,
-  AcpRegistryInstallInput,
-  AcpRegistryInstallation,
-} from "./acpRegistry.ts";
-import {
-  ResourceTelemetrySnapshot,
-  ResourceTelemetryHistoryInput,
-  ResourceTelemetryHistory,
-} from "./resourceTelemetry.ts";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
@@ -157,38 +117,8 @@ import {
   PushUnregisterDeviceInput,
   PushUnregisterDeviceResult,
 } from "./push.ts";
-import {
-  DiagnosticsError,
-  DiagnosticsHostResources,
-  DiagnosticsSnapshot,
-  DiagnosticsSignalProcessInput,
-  DiagnosticsSignalProcessResult,
-} from "./diagnostics.ts";
-import { StatisticsRequest, StatisticsSnapshot } from "./statistics.ts";
-import { UsageReadError, UsageSummary, UsageSummaryRequest } from "./usage.ts";
-import {
-  CliProxyHubError,
-  CliProxyReadHubsInput,
-  CliProxyReadHubsResult,
-  CliProxyTestHubInput,
-  CliProxyTestHubResult,
-} from "./cliProxy.ts";
+import { DiagnosticsHostResources } from "./diagnostics.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
-import {
-  AtlassianConnectionError,
-  AtlassianConnectionSummary,
-  AtlassianDisconnectInput,
-  AtlassianGetProjectLinkInput,
-  AtlassianListResourcesInput,
-  AtlassianProjectLink,
-  AtlassianRefreshInput,
-  AtlassianResourceSummary,
-  AtlassianSaveManualBitbucketTokenInput,
-  AtlassianSaveManualJiraTokenInput,
-  AtlassianSaveProjectLinkInput,
-  AtlassianStartOAuthInput,
-  AtlassianStartOAuthResult,
-} from "./atlassian.ts";
 import { ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
   NODE_BROWSER_WS_METHODS,
@@ -254,26 +184,6 @@ import {
   TextGenerationError,
 } from "./git.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
-import {
-  McpListServersInput,
-  McpListServersResult,
-  McpListWorkspacesResult,
-  McpOauthLoginInput,
-  McpOauthLoginResult,
-  McpServerEnabledInput,
-  McpServerRemoveInput,
-  McpServerUpsertInput,
-  McpServersReloadInput,
-  McpSettingsError,
-} from "./mcp.ts";
-import {
-  OpinionatedPluginCheckInput,
-  OpinionatedPluginError,
-  OpinionatedPluginInstallInput,
-  OpinionatedPluginInstallResult,
-  OpinionatedPluginListResult,
-  OpinionatedPluginStatusResult,
-} from "./opinionatedPlugins.ts";
 import {
   ClientOrchestrationCommand,
   CONTEXT_HANDOFF_WS_METHODS,
@@ -367,7 +277,6 @@ import {
   ServerConfigStreamWireEvent,
   ServerSubscribeConfigInput,
   ServerConfig,
-  ServerLocalDiagnosticsMetrics,
   ServerProviderUpdateError,
   ServerProviderUpdateInput,
   ServerLifecycleStreamEvent,
@@ -455,34 +364,7 @@ import {
   SourceControlListInvolvedChangeRequestsInput,
 } from "./changeRequestReview.ts";
 import { VcsError } from "./vcs.ts";
-import {
-  WorkItemAddCommentInput,
-  WorkItemEditCommentInput,
-  WorkItemDetail,
-  WorkItemGetInput,
-  WorkItemListInput,
-  WorkItemListProjectsInput,
-  WorkItemListTransitionsInput,
-  WorkItemProject,
-  WorkItemProviderKind,
-  WorkItemProviderError,
-  WorkItemSearchInput,
-  WorkItemSummary,
-  WorkItemTransition,
-  WorkItemTransitionInput,
-  WorkItemUpdateInput,
-} from "./workItems.ts";
-import {
-  IssueDetail,
-  IssuesAddCommentInput,
-  IssuesGetInput,
-  IssuesListInput,
-  IssuesListResult,
-  IssueTrackerError,
-  LinearConnectionError,
-  LinearConnectionSummary,
-  LinearSaveApiKeyInput,
-} from "./issueTracker.ts";
+import { WorkItemProviderKind } from "./workItems.ts";
 import {
   CreateWorktreeIntent,
   DismissWorktreePullRequestInput,
@@ -492,21 +374,6 @@ import {
   WorktreeId,
   WorktreePullRequestLink,
 } from "./worktree.ts";
-import {
-  LifecycleSuggestions,
-  TrashListResult,
-  WorkspaceChangesSummaryInput,
-  WorkspaceChangesSummaryResult,
-  WorkspaceDiskUsageInput,
-  WorkspaceDiskUsageResult,
-  WorkspaceLifecycleApplyInput,
-  WorkspaceLifecycleError,
-  WorkspaceLifecycleListInput,
-  WorkspaceLifecyclePreview,
-  WorkspaceLifecycleRequest,
-  WorkspaceLifecycleResult,
-  WorkspaceLifecycleSummary,
-} from "./workspaceLifecycle.ts";
 
 export const WS_METHODS = {
   storageScan: "storage.scan",
@@ -966,94 +833,6 @@ export const WsServerGetAdvertisedEndpointsRpc = Rpc.make(WS_METHODS.serverGetAd
   error: AuthRpcError,
 });
 
-export const WsServerGetDiagnosticsMetricsRpc = Rpc.make(WS_METHODS.serverGetDiagnosticsMetrics, {
-  payload: Schema.Struct({}),
-  success: ServerLocalDiagnosticsMetrics,
-  error: AuthRpcError,
-});
-
-export class AcpRegistryOperationError extends Schema.TaggedError<AcpRegistryOperationError>()(
-  "AcpRegistryOperationError",
-  { message: Schema.String },
-) {}
-export const AcpRegistryAuthMethod = Schema.Struct({
-  type: Schema.optionalKey(Schema.Literals(["agent", "env_var", "terminal"])),
-  variables: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        name: Schema.String,
-        label: Schema.optionalKey(Schema.String),
-        optional: Schema.Boolean,
-        secret: Schema.Boolean,
-      }),
-    ),
-  ),
-  id: Schema.String,
-  name: Schema.String,
-  description: Schema.optionalKey(Schema.String),
-});
-export type AcpRegistryAuthMethod = typeof AcpRegistryAuthMethod.Type;
-export const AcpRegistryAuthInput = Schema.Struct({ instanceId: ProviderInstanceId });
-export type AcpRegistryAuthInput = typeof AcpRegistryAuthInput.Type;
-export const AcpRegistryAuthenticateInput = Schema.Struct({
-  instanceId: ProviderInstanceId,
-  methodId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
-});
-export type AcpRegistryAuthenticateInput = typeof AcpRegistryAuthenticateInput.Type;
-export const AcpRegistryAuthenticationResult = Schema.Struct({ authenticated: Schema.Boolean });
-export type AcpRegistryAuthenticationResult = typeof AcpRegistryAuthenticationResult.Type;
-export const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry, {
-  payload: AcpRegistrySearchInput,
-  success: AcpRegistrySearchResult,
-  error: Schema.Union([AcpRegistryOperationError, AuthRpcError]),
-});
-export const WsServerInstallAcpRegistryRpc = Rpc.make(WS_METHODS.serverInstallAcpRegistry, {
-  payload: AcpRegistryInstallInput,
-  success: AcpRegistryInstallation,
-  error: Schema.Union([AcpRegistryOperationError, AuthRpcError]),
-});
-export const WsServerGetAcpRegistryAuthMethodsRpc = Rpc.make(
-  WS_METHODS.serverGetAcpRegistryAuthMethods,
-  {
-    payload: AcpRegistryAuthInput,
-    success: Schema.Array(AcpRegistryAuthMethod),
-    error: Schema.Union([AcpRegistryOperationError, AuthRpcError]),
-  },
-);
-export const WsServerAuthenticateAcpRegistryRpc = Rpc.make(
-  WS_METHODS.serverAuthenticateAcpRegistry,
-  {
-    payload: AcpRegistryAuthenticateInput,
-    success: AcpRegistryAuthenticationResult,
-    error: Schema.Union([AcpRegistryOperationError, AuthRpcError]),
-  },
-);
-
-export const WsServerReadCodexResetCreditsRpc = Rpc.make(WS_METHODS.serverReadCodexResetCredits, {
-  payload: Schema.Struct({ instanceId: ProviderInstanceId }),
-  success: CodexResetCreditAccount,
-  error: Schema.Union([CodexResetCreditError, AuthRpcError]),
-});
-export const WsServerConsumeCodexResetCreditRpc = Rpc.make(
-  WS_METHODS.serverConsumeCodexResetCredit,
-  {
-    payload: CodexResetCreditInput,
-    success: Schema.Struct({ outcome: CodexResetCreditOutcome }),
-    error: Schema.Union([CodexResetCreditError, AuthRpcError]),
-  },
-);
-
-export const WsServerReadCliProxyHubsRpc = Rpc.make(WS_METHODS.serverReadCliProxyHubs, {
-  payload: CliProxyReadHubsInput,
-  success: CliProxyReadHubsResult,
-  error: Schema.Union([CliProxyHubError, AuthRpcError]),
-});
-export const WsServerTestCliProxyHubRpc = Rpc.make(WS_METHODS.serverTestCliProxyHub, {
-  payload: CliProxyTestHubInput,
-  success: CliProxyTestHubResult,
-  error: Schema.Union([CliProxyHubError, AuthRpcError]),
-});
-
 export const WsServerListLocalTasksRpc = Rpc.make(WS_METHODS.serverListLocalTasks, {
   payload: LocalTaskListInput,
   success: LocalTaskListResult,
@@ -1122,24 +901,6 @@ export const WsServerSubscribeLocalTaskChangesRpc = Rpc.make(
   },
 );
 
-export const WsNotesListRpc = Rpc.make(WS_METHODS.notesList, {
-  payload: NotesListInput,
-  success: NotesSnapshot,
-  error: Schema.Union([NotesError, AuthRpcError]),
-});
-
-export const WsNotesCommandRpc = Rpc.make(WS_METHODS.notesCommand, {
-  payload: NotesCommand,
-  success: NotesSnapshot,
-  error: Schema.Union([NotesError, AuthRpcError]),
-});
-
-export const WsServerGetDailyRecapRpc = Rpc.make(WS_METHODS.serverGetDailyRecap, {
-  payload: DailyRecapRequest,
-  success: DailyRecapSnapshot,
-  error: Schema.Union([DailyRecapReadError, AuthRpcError]),
-});
-
 export const WsProviderPrewarmSessionRpc = Rpc.make(WS_METHODS.providerPrewarmSession, {
   payload: ProviderSessionPrewarmInput,
   success: ProviderSessionPrewarmResult,
@@ -1180,26 +941,6 @@ export const WsServerRefreshProvidersRpc = Rpc.make(WS_METHODS.serverRefreshProv
   }),
   success: ServerProviderUpdatedPayload,
   error: AuthRpcError,
-});
-
-/** Follows an instance's sign-in: its state, and a terminal flow's output. Owners only. */
-export const WsProviderSignInSubscribeRpc = Rpc.make(WS_METHODS.providerSignInSubscribe, {
-  payload: ProviderSignInInput,
-  success: ProviderSignInWireEvent,
-  error: Schema.Union([ProviderSignInError, AuthRpcError]),
-  stream: true,
-});
-
-/** Starts a sign-in, or answers the running one's state; one flow per instance. */
-export const WsProviderSignInStartRpc = Rpc.make(WS_METHODS.providerSignInStart, {
-  payload: ProviderSignInInput,
-  success: ProviderSignInState,
-  error: Schema.Union([ProviderSignInError, AuthRpcError]),
-});
-
-export const WsProviderSignInRespondRpc = Rpc.make(WS_METHODS.providerSignInRespond, {
-  payload: ProviderSignInRespondInput,
-  error: Schema.Union([ProviderSignInError, AuthRpcError]),
 });
 
 export const WsServerUpdateProviderRpc = Rpc.make(WS_METHODS.serverUpdateProvider, {
@@ -1273,53 +1014,11 @@ export const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSetting
   error: Schema.Union([ServerSettingsError, AuthRpcError]),
 });
 
-export const WsServerGetDiagnosticsSnapshotRpc = Rpc.make(WS_METHODS.serverGetDiagnosticsSnapshot, {
-  payload: Schema.Struct({}),
-  success: DiagnosticsSnapshot,
-  error: Schema.Union([DiagnosticsError, AuthRpcError]),
-});
-
 /** A cheap sample of the node's machine (CPU, memory, disk) with pressure levels. */
 export const WsServerGetHostResourcesRpc = Rpc.make(WS_METHODS.serverGetHostResources, {
   payload: Schema.Struct({}),
   success: DiagnosticsHostResources,
   error: AuthRpcError,
-});
-
-export const WsServerGetResourceTelemetryHistoryRpc = Rpc.make(
-  WS_METHODS.serverGetResourceTelemetryHistory,
-  {
-    payload: ResourceTelemetryHistoryInput,
-    success: ResourceTelemetryHistory,
-    error: Schema.Union([DiagnosticsError, AuthRpcError]),
-  },
-);
-
-export const WsServerRetryResourceTelemetryRpc = Rpc.make(WS_METHODS.serverRetryResourceTelemetry, {
-  payload: Schema.Struct({}),
-  success: ResourceTelemetrySnapshot,
-  error: Schema.Union([DiagnosticsError, AuthRpcError]),
-});
-
-export const WsServerSignalDiagnosticProcessRpc = Rpc.make(
-  WS_METHODS.serverSignalDiagnosticProcess,
-  {
-    payload: DiagnosticsSignalProcessInput,
-    success: DiagnosticsSignalProcessResult,
-    error: Schema.Union([DiagnosticsError, AuthRpcError]),
-  },
-);
-
-export const WsServerGetStatisticsRpc = Rpc.make(WS_METHODS.serverGetStatistics, {
-  payload: StatisticsRequest,
-  success: StatisticsSnapshot,
-  error: AuthRpcError,
-});
-
-export const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
-  payload: UsageSummaryRequest,
-  success: UsageSummary,
-  error: Schema.Union([UsageReadError, AuthRpcError]),
 });
 
 export const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -1333,72 +1032,6 @@ export const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscov
   }),
   success: SourceControlDiscoveryResult,
   error: AuthRpcError,
-});
-
-export const WsServerListOpinionatedPluginsRpc = Rpc.make(WS_METHODS.serverListOpinionatedPlugins, {
-  payload: Schema.Struct({}),
-  success: OpinionatedPluginListResult,
-  error: Schema.Union([OpinionatedPluginError, AuthRpcError]),
-});
-
-export const WsServerCheckOpinionatedPluginsRpc = Rpc.make(
-  WS_METHODS.serverCheckOpinionatedPlugins,
-  {
-    payload: OpinionatedPluginCheckInput,
-    success: OpinionatedPluginStatusResult,
-    error: Schema.Union([OpinionatedPluginError, AuthRpcError]),
-  },
-);
-
-export const WsServerInstallOpinionatedPluginRpc = Rpc.make(
-  WS_METHODS.serverInstallOpinionatedPlugin,
-  {
-    payload: OpinionatedPluginInstallInput,
-    success: OpinionatedPluginInstallResult,
-    error: Schema.Union([OpinionatedPluginError, AuthRpcError]),
-  },
-);
-
-export const WsMcpListWorkspacesRpc = Rpc.make(WS_METHODS.mcpListWorkspaces, {
-  payload: Schema.Struct({}),
-  success: McpListWorkspacesResult,
-  error: Schema.Union([McpSettingsError, AuthRpcError]),
-});
-
-export const WsMcpListServersRpc = Rpc.make(WS_METHODS.mcpListServers, {
-  payload: McpListServersInput,
-  success: McpListServersResult,
-  error: Schema.Union([McpSettingsError, AuthRpcError]),
-});
-
-export const WsMcpUpsertServerRpc = Rpc.make(WS_METHODS.mcpUpsertServer, {
-  payload: McpServerUpsertInput,
-  success: McpListServersResult,
-  error: Schema.Union([McpSettingsError, AuthRpcError]),
-});
-
-export const WsMcpSetServerEnabledRpc = Rpc.make(WS_METHODS.mcpSetServerEnabled, {
-  payload: McpServerEnabledInput,
-  success: McpListServersResult,
-  error: Schema.Union([McpSettingsError, AuthRpcError]),
-});
-
-export const WsMcpRemoveServerRpc = Rpc.make(WS_METHODS.mcpRemoveServer, {
-  payload: McpServerRemoveInput,
-  success: McpListServersResult,
-  error: Schema.Union([McpSettingsError, AuthRpcError]),
-});
-
-export const WsMcpReloadServersRpc = Rpc.make(WS_METHODS.mcpReloadServers, {
-  payload: McpServersReloadInput,
-  success: McpListServersResult,
-  error: Schema.Union([McpSettingsError, AuthRpcError]),
-});
-
-export const WsMcpStartOauthLoginRpc = Rpc.make(WS_METHODS.mcpStartOauthLogin, {
-  payload: McpOauthLoginInput,
-  success: McpOauthLoginResult,
-  error: Schema.Union([McpSettingsError, AuthRpcError]),
 });
 
 export const WsSourceControlLookupRepositoryRpc = Rpc.make(
@@ -1831,153 +1464,6 @@ export const WsTextGenerationGenerateBranchNameRpc = Rpc.make(
   },
 );
 
-export const WsAtlassianListConnectionsRpc = Rpc.make(WS_METHODS.atlassianListConnections, {
-  payload: Schema.Struct({}),
-  success: Schema.Array(AtlassianConnectionSummary),
-  error: Schema.Union([AtlassianConnectionError, AuthRpcError]),
-});
-
-export const WsAtlassianStartOAuthRpc = Rpc.make(WS_METHODS.atlassianStartOAuth, {
-  payload: AtlassianStartOAuthInput,
-  success: AtlassianStartOAuthResult,
-  error: Schema.Union([AtlassianConnectionError, AuthRpcError]),
-});
-
-export const WsAtlassianDisconnectRpc = Rpc.make(WS_METHODS.atlassianDisconnect, {
-  payload: AtlassianDisconnectInput,
-  success: EmptyRpcResult,
-  error: Schema.Union([AtlassianConnectionError, AuthRpcError]),
-});
-
-export const WsAtlassianRefreshRpc = Rpc.make(WS_METHODS.atlassianRefresh, {
-  payload: AtlassianRefreshInput,
-  success: AtlassianConnectionSummary,
-  error: Schema.Union([AtlassianConnectionError, AuthRpcError]),
-});
-
-export const WsAtlassianListResourcesRpc = Rpc.make(WS_METHODS.atlassianListResources, {
-  payload: AtlassianListResourcesInput,
-  success: Schema.Array(AtlassianResourceSummary),
-  error: Schema.Union([AtlassianConnectionError, AuthRpcError]),
-});
-
-export const WsAtlassianGetProjectLinkRpc = Rpc.make(WS_METHODS.atlassianGetProjectLink, {
-  payload: AtlassianGetProjectLinkInput,
-  success: Schema.NullOr(AtlassianProjectLink),
-  error: Schema.Union([AtlassianConnectionError, AuthRpcError]),
-});
-
-export const WsAtlassianSaveProjectLinkRpc = Rpc.make(WS_METHODS.atlassianSaveProjectLink, {
-  payload: AtlassianSaveProjectLinkInput,
-  success: AtlassianProjectLink,
-  error: Schema.Union([AtlassianConnectionError, AuthRpcError]),
-});
-
-export const WsAtlassianSaveManualBitbucketTokenRpc = Rpc.make(
-  WS_METHODS.atlassianSaveManualBitbucketToken,
-  {
-    payload: AtlassianSaveManualBitbucketTokenInput,
-    success: AtlassianConnectionSummary,
-    error: Schema.Union([AtlassianConnectionError, AuthRpcError]),
-  },
-);
-
-export const WsAtlassianSaveManualJiraTokenRpc = Rpc.make(WS_METHODS.atlassianSaveManualJiraToken, {
-  payload: AtlassianSaveManualJiraTokenInput,
-  success: AtlassianConnectionSummary,
-  error: Schema.Union([AtlassianConnectionError, AuthRpcError]),
-});
-
-export const WsIssuesListRpc = Rpc.make(WS_METHODS.issuesList, {
-  payload: IssuesListInput,
-  success: IssuesListResult,
-  error: Schema.Union([IssueTrackerError, AuthRpcError]),
-});
-
-export const WsIssuesGetRpc = Rpc.make(WS_METHODS.issuesGet, {
-  payload: IssuesGetInput,
-  success: IssueDetail,
-  error: Schema.Union([IssueTrackerError, AuthRpcError]),
-});
-
-export const WsIssuesAddCommentRpc = Rpc.make(WS_METHODS.issuesAddComment, {
-  payload: IssuesAddCommentInput,
-  success: IssueDetail,
-  error: Schema.Union([IssueTrackerError, AuthRpcError]),
-});
-
-export const WsLinearGetConnectionRpc = Rpc.make(WS_METHODS.linearGetConnection, {
-  payload: Schema.Struct({}),
-  success: LinearConnectionSummary,
-  error: Schema.Union([LinearConnectionError, AuthRpcError]),
-});
-
-export const WsLinearSaveApiKeyRpc = Rpc.make(WS_METHODS.linearSaveApiKey, {
-  payload: LinearSaveApiKeyInput,
-  success: LinearConnectionSummary,
-  error: Schema.Union([LinearConnectionError, AuthRpcError]),
-});
-
-export const WsLinearRemoveApiKeyRpc = Rpc.make(WS_METHODS.linearRemoveApiKey, {
-  payload: Schema.Struct({}),
-  success: LinearConnectionSummary,
-  error: Schema.Union([LinearConnectionError, AuthRpcError]),
-});
-
-export const WsWorkItemsListRpc = Rpc.make(WS_METHODS.workItemsList, {
-  payload: WorkItemListInput,
-  success: Schema.Array(WorkItemSummary),
-  error: WorkItemProviderError,
-});
-
-export const WsWorkItemsListProjectsRpc = Rpc.make(WS_METHODS.workItemsListProjects, {
-  payload: WorkItemListProjectsInput,
-  success: Schema.Array(WorkItemProject),
-  error: WorkItemProviderError,
-});
-
-export const WsWorkItemsSearchRpc = Rpc.make(WS_METHODS.workItemsSearch, {
-  payload: WorkItemSearchInput,
-  success: Schema.Array(WorkItemSummary),
-  error: WorkItemProviderError,
-});
-
-export const WsWorkItemsGetRpc = Rpc.make(WS_METHODS.workItemsGet, {
-  payload: WorkItemGetInput,
-  success: WorkItemDetail,
-  error: WorkItemProviderError,
-});
-
-export const WsWorkItemsAddCommentRpc = Rpc.make(WS_METHODS.workItemsAddComment, {
-  payload: WorkItemAddCommentInput,
-  success: WorkItemDetail,
-  error: Schema.Union([WorkItemProviderError, AuthRpcError]),
-});
-
-export const WsWorkItemsEditCommentRpc = Rpc.make(WS_METHODS.workItemsEditComment, {
-  payload: WorkItemEditCommentInput,
-  success: WorkItemDetail,
-  error: Schema.Union([WorkItemProviderError, AuthRpcError]),
-});
-
-export const WsWorkItemsUpdateRpc = Rpc.make(WS_METHODS.workItemsUpdate, {
-  payload: WorkItemUpdateInput,
-  success: WorkItemDetail,
-  error: Schema.Union([WorkItemProviderError, AuthRpcError]),
-});
-
-export const WsWorkItemsListTransitionsRpc = Rpc.make(WS_METHODS.workItemsListTransitions, {
-  payload: WorkItemListTransitionsInput,
-  success: Schema.Array(WorkItemTransition),
-  error: WorkItemProviderError,
-});
-
-export const WsWorkItemsTransitionRpc = Rpc.make(WS_METHODS.workItemsTransition, {
-  payload: WorkItemTransitionInput,
-  success: WorkItemDetail,
-  error: Schema.Union([WorkItemProviderError, AuthRpcError]),
-});
-
 export const WsProjectsSearchEntriesRpc = Rpc.make(WS_METHODS.projectsSearchEntries, {
   payload: ProjectSearchEntriesInput,
   success: ProjectSearchEntriesResult,
@@ -2206,45 +1692,6 @@ export const WsGitPreparePullRequestThreadRpc = Rpc.make(WS_METHODS.gitPreparePu
   error: Schema.Union([GitManagerServiceError, AuthRpcError]),
 });
 
-export const WsStorageScanRpc = Rpc.make(WS_METHODS.storageScan, {
-  payload: StorageScanInput,
-  success: StorageSnapshot,
-  error: Schema.Union([StorageError, AuthRpcError]),
-});
-export const WsStoragePreviewRpc = Rpc.make(WS_METHODS.storagePreview, {
-  payload: StoragePreviewInput,
-  success: StorageCleanupPreview,
-  error: Schema.Union([StorageError, AuthRpcError]),
-});
-export const WsStorageExecuteRpc = Rpc.make(WS_METHODS.storageExecute, {
-  payload: StorageExecuteInput,
-  success: StorageCleanupResult,
-  error: Schema.Union([StorageError, AuthRpcError]),
-});
-
-export const WsStorageRemoveDatabaseBackupRpc = Rpc.make(WS_METHODS.storageRemoveDatabaseBackup, {
-  payload: StorageRemoveDatabaseBackupInput,
-  success: StorageRemoveDatabaseBackupResult,
-  error: Schema.Union([StorageError, AuthRpcError]),
-});
-
-export const WsStorageDatabaseCompactionStatusRpc = Rpc.make(
-  WS_METHODS.storageDatabaseCompactionStatus,
-  {
-    payload: DatabaseCompactionStatusInput,
-    success: DatabaseCompactionStatus,
-    error: Schema.Union([StorageError, AuthRpcError]),
-  },
-);
-export const WsStorageStartDatabaseCompactionRpc = Rpc.make(
-  WS_METHODS.storageStartDatabaseCompaction,
-  {
-    payload: DatabaseCompactionStatusInput,
-    success: StartDatabaseCompactionResult,
-    error: Schema.Union([StorageError, AuthRpcError]),
-  },
-);
-
 export const WsGitCreateWorktreeForProjectRpc = Rpc.make(WS_METHODS.gitCreateWorktreeForProject, {
   payload: GitCreateWorktreeForProjectInput,
   success: GitCreateWorktreeForProjectOutput,
@@ -2273,48 +1720,6 @@ export const WsGitDeleteWorktreeRpc = Rpc.make(WS_METHODS.gitDeleteWorktree, {
   payload: GitDeleteWorktreeInput,
   success: EmptyRpcResult,
   error: Schema.Union([GitManagerServiceError, AuthRpcError]),
-});
-
-export const WsLifecycleListWorkspacesRpc = Rpc.make(WS_METHODS.lifecycleListWorkspaces, {
-  payload: WorkspaceLifecycleListInput,
-  success: Schema.Array(WorkspaceLifecycleSummary),
-  error: Schema.Union([WorkspaceLifecycleError, AuthRpcError]),
-});
-
-export const WsLifecyclePreviewWorkspaceRpc = Rpc.make(WS_METHODS.lifecyclePreviewWorkspace, {
-  payload: WorkspaceLifecycleRequest,
-  success: WorkspaceLifecyclePreview,
-  error: Schema.Union([WorkspaceLifecycleError, AuthRpcError]),
-});
-
-export const WsLifecycleApplyWorkspaceRpc = Rpc.make(WS_METHODS.lifecycleApplyWorkspace, {
-  payload: WorkspaceLifecycleApplyInput,
-  success: WorkspaceLifecycleResult,
-  error: Schema.Union([WorkspaceLifecycleError, AuthRpcError]),
-});
-
-export const WsLifecycleSuggestionsRpc = Rpc.make(WS_METHODS.lifecycleSuggestions, {
-  payload: Schema.Struct({}),
-  success: LifecycleSuggestions,
-  error: Schema.Union([WorkspaceLifecycleError, AuthRpcError]),
-});
-
-export const WsLifecycleListTrashRpc = Rpc.make(WS_METHODS.lifecycleListTrash, {
-  payload: Schema.Struct({}),
-  success: TrashListResult,
-  error: Schema.Union([WorkspaceLifecycleError, AuthRpcError]),
-});
-
-export const WsLifecycleDiskUsageRpc = Rpc.make(WS_METHODS.lifecycleDiskUsage, {
-  payload: WorkspaceDiskUsageInput,
-  success: WorkspaceDiskUsageResult,
-  error: Schema.Union([WorkspaceLifecycleError, AuthRpcError]),
-});
-
-export const WsLifecycleSummarizeChangesRpc = Rpc.make(WS_METHODS.lifecycleSummarizeChanges, {
-  payload: WorkspaceChangesSummaryInput,
-  success: WorkspaceChangesSummaryResult,
-  error: Schema.Union([WorkspaceLifecycleError, AuthRpcError]),
 });
 
 export const WsThreadsSetManualBucketRpc = Rpc.make(WS_METHODS.threadsSetManualBucket, {
@@ -2821,17 +2226,6 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsPushRegisterDeviceRpc
   | typeof WsPushUnregisterDeviceRpc
   | typeof WsPushSetPresenceRpc
-  | typeof WsServerGetDiagnosticsMetricsRpc
-  | typeof WsServerGetStatisticsRpc
-  | typeof WsServerGetUsageSummaryRpc
-  | typeof WsServerSearchAcpRegistryRpc
-  | typeof WsServerInstallAcpRegistryRpc
-  | typeof WsServerGetAcpRegistryAuthMethodsRpc
-  | typeof WsServerAuthenticateAcpRegistryRpc
-  | typeof WsServerReadCodexResetCreditsRpc
-  | typeof WsServerConsumeCodexResetCreditRpc
-  | typeof WsServerReadCliProxyHubsRpc
-  | typeof WsServerTestCliProxyHubRpc
   | typeof WsServerListLocalTasksRpc
   | typeof WsServerGetLocalTaskRpc
   | typeof WsServerCreateLocalTaskRpc
@@ -2842,13 +2236,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsServerAddLocalTaskFileRpc
   | typeof WsServerRemoveLocalTaskFileRpc
   | typeof WsServerSubscribeLocalTaskChangesRpc
-  | typeof WsNotesListRpc
-  | typeof WsNotesCommandRpc
-  | typeof WsServerGetDailyRecapRpc
   | typeof WsServerRefreshProvidersRpc
-  | typeof WsProviderSignInSubscribeRpc
-  | typeof WsProviderSignInStartRpc
-  | typeof WsProviderSignInRespondRpc
   | typeof WsProviderPrewarmSessionRpc
   | typeof WsProviderReleasePrewarmedSessionRpc
   | typeof WsProviderReadProjectCommandsRpc
@@ -2864,22 +2252,8 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsServerGetProjectPreferencesRpc
   | typeof WsServerGetSettingsRpc
   | typeof WsServerUpdateSettingsRpc
-  | typeof WsServerGetDiagnosticsSnapshotRpc
   | typeof WsServerGetHostResourcesRpc
-  | typeof WsServerSignalDiagnosticProcessRpc
-  | typeof WsServerGetResourceTelemetryHistoryRpc
-  | typeof WsServerRetryResourceTelemetryRpc
   | typeof WsServerDiscoverSourceControlRpc
-  | typeof WsServerListOpinionatedPluginsRpc
-  | typeof WsServerCheckOpinionatedPluginsRpc
-  | typeof WsServerInstallOpinionatedPluginRpc
-  | typeof WsMcpListWorkspacesRpc
-  | typeof WsMcpListServersRpc
-  | typeof WsMcpUpsertServerRpc
-  | typeof WsMcpSetServerEnabledRpc
-  | typeof WsMcpRemoveServerRpc
-  | typeof WsMcpReloadServersRpc
-  | typeof WsMcpStartOauthLoginRpc
   | typeof WsSourceControlLookupRepositoryRpc
   | typeof WsSourceControlSearchRepositoriesRpc
   | typeof WsSourceControlCloneRepositoryRpc
@@ -2926,30 +2300,6 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsVoiceCancelUploadRpc
   | typeof WsTextGenerationGenerateIssueContentRpc
   | typeof WsTextGenerationGenerateBranchNameRpc
-  | typeof WsAtlassianListConnectionsRpc
-  | typeof WsAtlassianStartOAuthRpc
-  | typeof WsAtlassianDisconnectRpc
-  | typeof WsAtlassianRefreshRpc
-  | typeof WsAtlassianListResourcesRpc
-  | typeof WsAtlassianGetProjectLinkRpc
-  | typeof WsAtlassianSaveProjectLinkRpc
-  | typeof WsAtlassianSaveManualBitbucketTokenRpc
-  | typeof WsAtlassianSaveManualJiraTokenRpc
-  | typeof WsWorkItemsListProjectsRpc
-  | typeof WsWorkItemsListRpc
-  | typeof WsWorkItemsSearchRpc
-  | typeof WsWorkItemsGetRpc
-  | typeof WsWorkItemsAddCommentRpc
-  | typeof WsWorkItemsEditCommentRpc
-  | typeof WsWorkItemsUpdateRpc
-  | typeof WsWorkItemsListTransitionsRpc
-  | typeof WsWorkItemsTransitionRpc
-  | typeof WsIssuesListRpc
-  | typeof WsIssuesGetRpc
-  | typeof WsIssuesAddCommentRpc
-  | typeof WsLinearGetConnectionRpc
-  | typeof WsLinearSaveApiKeyRpc
-  | typeof WsLinearRemoveApiKeyRpc
   | typeof WsProjectsListEntriesRpc
   | typeof WsProjectsSearchEntriesRpc
   | typeof WsProjectsSearchContentRpc
@@ -2972,24 +2322,11 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsGitCancelStackedActionRpc
   | typeof WsGitResolvePullRequestRpc
   | typeof WsGitPreparePullRequestThreadRpc
-  | typeof WsStorageScanRpc
-  | typeof WsStoragePreviewRpc
-  | typeof WsStorageExecuteRpc
-  | typeof WsStorageRemoveDatabaseBackupRpc
-  | typeof WsStorageDatabaseCompactionStatusRpc
-  | typeof WsStorageStartDatabaseCompactionRpc
   | typeof WsGitCreateWorktreeForProjectRpc
   | typeof WsGitFindWorktreeForOriginRpc
   | typeof WsGitArchiveWorktreeRpc
   | typeof WsGitRestoreWorktreeRpc
   | typeof WsGitDeleteWorktreeRpc
-  | typeof WsLifecycleListWorkspacesRpc
-  | typeof WsLifecyclePreviewWorkspaceRpc
-  | typeof WsLifecycleApplyWorkspaceRpc
-  | typeof WsLifecycleSuggestionsRpc
-  | typeof WsLifecycleListTrashRpc
-  | typeof WsLifecycleDiskUsageRpc
-  | typeof WsLifecycleSummarizeChangesRpc
   | typeof WsThreadsSetManualBucketRpc
   | typeof WsThreadsForkRpc
   | typeof WsThreadsRegenerateTitleRpc
@@ -3069,17 +2406,6 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsPushRegisterDeviceRpc,
   WsPushUnregisterDeviceRpc,
   WsPushSetPresenceRpc,
-  WsServerGetDiagnosticsMetricsRpc,
-  WsServerGetStatisticsRpc,
-  WsServerGetUsageSummaryRpc,
-  WsServerSearchAcpRegistryRpc,
-  WsServerInstallAcpRegistryRpc,
-  WsServerGetAcpRegistryAuthMethodsRpc,
-  WsServerAuthenticateAcpRegistryRpc,
-  WsServerReadCodexResetCreditsRpc,
-  WsServerConsumeCodexResetCreditRpc,
-  WsServerReadCliProxyHubsRpc,
-  WsServerTestCliProxyHubRpc,
   WsServerListLocalTasksRpc,
   WsServerGetLocalTaskRpc,
   WsServerCreateLocalTaskRpc,
@@ -3090,13 +2416,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsServerAddLocalTaskFileRpc,
   WsServerRemoveLocalTaskFileRpc,
   WsServerSubscribeLocalTaskChangesRpc,
-  WsNotesListRpc,
-  WsNotesCommandRpc,
-  WsServerGetDailyRecapRpc,
   WsServerRefreshProvidersRpc,
-  WsProviderSignInSubscribeRpc,
-  WsProviderSignInStartRpc,
-  WsProviderSignInRespondRpc,
   WsProviderPrewarmSessionRpc,
   WsProviderReleasePrewarmedSessionRpc,
   WsProviderReadProjectCommandsRpc,
@@ -3112,22 +2432,8 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsServerGetProjectPreferencesRpc,
   WsServerGetSettingsRpc,
   WsServerUpdateSettingsRpc,
-  WsServerGetDiagnosticsSnapshotRpc,
   WsServerGetHostResourcesRpc,
-  WsServerSignalDiagnosticProcessRpc,
-  WsServerGetResourceTelemetryHistoryRpc,
-  WsServerRetryResourceTelemetryRpc,
   WsServerDiscoverSourceControlRpc,
-  WsServerListOpinionatedPluginsRpc,
-  WsServerCheckOpinionatedPluginsRpc,
-  WsServerInstallOpinionatedPluginRpc,
-  WsMcpListWorkspacesRpc,
-  WsMcpListServersRpc,
-  WsMcpUpsertServerRpc,
-  WsMcpSetServerEnabledRpc,
-  WsMcpRemoveServerRpc,
-  WsMcpReloadServersRpc,
-  WsMcpStartOauthLoginRpc,
   WsSourceControlLookupRepositoryRpc,
   WsSourceControlSearchRepositoriesRpc,
   WsSourceControlCloneRepositoryRpc,
@@ -3174,30 +2480,6 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsVoiceCancelUploadRpc,
   WsTextGenerationGenerateIssueContentRpc,
   WsTextGenerationGenerateBranchNameRpc,
-  WsAtlassianListConnectionsRpc,
-  WsAtlassianStartOAuthRpc,
-  WsAtlassianDisconnectRpc,
-  WsAtlassianRefreshRpc,
-  WsAtlassianListResourcesRpc,
-  WsAtlassianGetProjectLinkRpc,
-  WsAtlassianSaveProjectLinkRpc,
-  WsAtlassianSaveManualBitbucketTokenRpc,
-  WsAtlassianSaveManualJiraTokenRpc,
-  WsWorkItemsListProjectsRpc,
-  WsWorkItemsListRpc,
-  WsWorkItemsSearchRpc,
-  WsWorkItemsGetRpc,
-  WsWorkItemsAddCommentRpc,
-  WsWorkItemsEditCommentRpc,
-  WsWorkItemsUpdateRpc,
-  WsWorkItemsListTransitionsRpc,
-  WsWorkItemsTransitionRpc,
-  WsIssuesListRpc,
-  WsIssuesGetRpc,
-  WsIssuesAddCommentRpc,
-  WsLinearGetConnectionRpc,
-  WsLinearSaveApiKeyRpc,
-  WsLinearRemoveApiKeyRpc,
   WsProjectsListEntriesRpc,
   WsProjectsSearchEntriesRpc,
   WsProjectsSearchContentRpc,
@@ -3220,24 +2502,11 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsGitCancelStackedActionRpc,
   WsGitResolvePullRequestRpc,
   WsGitPreparePullRequestThreadRpc,
-  WsStorageScanRpc,
-  WsStoragePreviewRpc,
-  WsStorageExecuteRpc,
-  WsStorageRemoveDatabaseBackupRpc,
-  WsStorageDatabaseCompactionStatusRpc,
-  WsStorageStartDatabaseCompactionRpc,
   WsGitCreateWorktreeForProjectRpc,
   WsGitFindWorktreeForOriginRpc,
   WsGitArchiveWorktreeRpc,
   WsGitRestoreWorktreeRpc,
   WsGitDeleteWorktreeRpc,
-  WsLifecycleListWorkspacesRpc,
-  WsLifecyclePreviewWorkspaceRpc,
-  WsLifecycleApplyWorkspaceRpc,
-  WsLifecycleSuggestionsRpc,
-  WsLifecycleListTrashRpc,
-  WsLifecycleDiskUsageRpc,
-  WsLifecycleSummarizeChangesRpc,
   WsThreadsSetManualBucketRpc,
   WsThreadsForkRpc,
   WsThreadsRegenerateTitleRpc,

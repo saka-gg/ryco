@@ -38,6 +38,11 @@ const baseRemoteStatus: VcsStatusRemoteResult = {
   pr: null,
 };
 
+/** A fake transport whose first-use domain groups (`domainRpcGroups.ts`) share its wire. */
+function withDomainGroups<T extends object>(transport: T): T & { withClient: () => T } {
+  return Object.assign(transport, { withClient: () => transport });
+}
+
 describe("wsRpcClient", () => {
   it("bounds guarded terminal RPC waits without replaying the write", async () => {
     vi.useFakeTimers();
@@ -130,7 +135,7 @@ describe("wsRpcClient", () => {
         ),
       ),
     };
-    const client = createWsRpcClient(transport as unknown as WsTransport);
+    const client = createWsRpcClient(withDomainGroups(transport) as unknown as WsTransport);
     await expect(client.notes.list({ projectId: "project" as never })).resolves.toEqual(snapshot);
     expect(listWireMethod).toHaveBeenCalledWith({ projectId: "project" });
     const command = {
@@ -151,7 +156,7 @@ describe("wsRpcClient", () => {
         Effect.runPromise(invoke({ [WS_METHODS.serverGetDailyRecap]: recapWireMethod })),
       ),
     };
-    const client = createWsRpcClient(transport as unknown as WsTransport);
+    const client = createWsRpcClient(withDomainGroups(transport) as unknown as WsTransport);
     const input = { date: "2026-10-23", timeZone: "Europe/Berlin" };
     const controller = new AbortController();
     await client.server.getDailyRecap(input, { signal: controller.signal });
@@ -247,7 +252,7 @@ it("turns an old node's request decoding defect into an update instruction, with
         invoke({ [WS_METHODS.serverGetConfig]: config, [WS_METHODS.serverGetUsageSummary]: usage }),
       ),
   };
-  const client = createWsRpcClient(transport as unknown as WsTransport);
+  const client = createWsRpcClient(withDomainGroups(transport) as unknown as WsTransport);
   await expect(
     client.server.getUsageSummary({ contractVersion: 2, endDate: "2026-08-10", timeZone: "UTC" }),
   ).rejects.toThrow("Update Ryco");
@@ -266,7 +271,7 @@ it("turns response version decoding failures into an update instruction without 
         }),
       ),
   };
-  const client = createWsRpcClient(transport as unknown as WsTransport);
+  const client = createWsRpcClient(withDomainGroups(transport) as unknown as WsTransport);
   await expect(
     client.server.getUsageSummary({ contractVersion: 2, endDate: "2026-08-10", timeZone: "UTC" }),
   ).rejects.toThrow("Update Ryco");
@@ -566,7 +571,7 @@ it("routes provider sign-in through the shared transport, re-subscribing like an
       Effect.runPromise(invoke(wire)),
     subscribe,
   } as unknown as WsTransport;
-  const client = createWsRpcClient(transport);
+  const client = createWsRpcClient(withDomainGroups(transport));
   const instanceId = "codex" as Parameters<typeof client.providerSignIn.start>[0]["instanceId"];
   const listener = vi.fn();
   const onResubscribe = vi.fn();

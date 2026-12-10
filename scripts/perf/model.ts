@@ -437,6 +437,16 @@ const DOMAIN_RPC_SOURCES: readonly ForbiddenBundleSource[] = [
     reason: "Agent Control and automation RPCs and schemas (their first call loads them)",
   },
   {
+    pattern:
+      /^packages\/contracts\/src\/(?:nodeSettingsRpc|acpRegistry|dailyRecap|mcp|opinionatedPlugins|providerSignIn|statistics)\.ts$/u,
+    reason:
+      "node settings, diagnostics and provider sign-in RPCs and schemas (their first call loads them)",
+  },
+  {
+    pattern: /^packages\/contracts\/src\/(?:workTrackingRpc|atlassian|issueTracker|notes)\.ts$/u,
+    reason: "notes, issue tracker and work item RPCs and schemas (their first call loads them)",
+  },
+  {
     pattern: /^packages\/contracts\/src\/nodeRpc\.ts$/u,
     reason: "the whole node RPC API (servers and tests only)",
   },

@@ -53,6 +53,8 @@ export * from "./project.ts";
 export * from "./filesystem.ts";
 export * from "./device.ts";
 export * from "./rpc.ts";
+export * from "./workTrackingRpc.ts";
+export * from "./nodeSettingsRpc.ts";
 export * from "./worktree.ts";
 export * from "./worktreeSetup.ts";
 

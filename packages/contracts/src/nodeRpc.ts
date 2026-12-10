@@ -18,6 +18,8 @@
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { WsAgentControlRpcGroup } from "./agentControlRpc.ts";
+import { WsNodeSettingsRpcGroup } from "./nodeSettingsRpc.ts";
+import { WsWorkTrackingRpcGroup } from "./workTrackingRpc.ts";
 import { WsGuestShareRpcGroup } from "./guestShare.ts";
 import { WsProjectCopyRpcGroup } from "./projectCopyRpc.ts";
 import { WsHostedRpcGroup, WsRpcGroup } from "./rpc.ts";
@@ -25,7 +27,9 @@ import { WsHostedRpcGroup, WsRpcGroup } from "./rpc.ts";
 /** The domain groups clients load on first use; the node serves them with the core group. */
 type DomainRpcs =
   | RpcGroup.Rpcs<typeof WsProjectCopyRpcGroup>
-  | RpcGroup.Rpcs<typeof WsAgentControlRpcGroup>;
+  | RpcGroup.Rpcs<typeof WsAgentControlRpcGroup>
+  | RpcGroup.Rpcs<typeof WsNodeSettingsRpcGroup>
+  | RpcGroup.Rpcs<typeof WsWorkTrackingRpcGroup>;
 
 /**
  * The application group: what a node's application handlers serve (every group
@@ -33,7 +37,12 @@ type DomainRpcs =
  */
 export const WsApplicationRpcGroup: RpcGroup.RpcGroup<
   RpcGroup.Rpcs<typeof WsRpcGroup> | DomainRpcs
-> = WsRpcGroup.merge(WsProjectCopyRpcGroup, WsAgentControlRpcGroup);
+> = WsRpcGroup.merge(
+  WsProjectCopyRpcGroup,
+  WsAgentControlRpcGroup,
+  WsNodeSettingsRpcGroup,
+  WsWorkTrackingRpcGroup,
+);
 
 /**
  * Everything a current node serves on its main socket and its relay channels:
@@ -42,4 +51,10 @@ export const WsApplicationRpcGroup: RpcGroup.RpcGroup<
  */
 export const WsNodeRpcGroup: RpcGroup.RpcGroup<
   RpcGroup.Rpcs<typeof WsHostedRpcGroup> | DomainRpcs | RpcGroup.Rpcs<typeof WsGuestShareRpcGroup>
-> = WsHostedRpcGroup.merge(WsProjectCopyRpcGroup, WsAgentControlRpcGroup, WsGuestShareRpcGroup);
+> = WsHostedRpcGroup.merge(
+  WsProjectCopyRpcGroup,
+  WsAgentControlRpcGroup,
+  WsNodeSettingsRpcGroup,
+  WsWorkTrackingRpcGroup,
+  WsGuestShareRpcGroup,
+);

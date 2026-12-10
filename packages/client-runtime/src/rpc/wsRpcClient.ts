@@ -40,7 +40,11 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
 import type { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
-import { AGENT_CONTROL_RPC_GROUP } from "./domainRpcGroups.ts";
+import {
+  AGENT_CONTROL_RPC_GROUP,
+  NODE_SETTINGS_RPC_GROUP,
+  WORK_TRACKING_RPC_GROUP,
+} from "./domainRpcGroups.ts";
 import { lazyRpcGroupView, type RpcGroupClient } from "./lazyRpcGroup.ts";
 import { readClientVisibility, subscribeClientVisibility } from "./clientVisibility.ts";
 import { createTerminalOutputScope } from "./terminalOutputScope.ts";
@@ -997,6 +1001,8 @@ export function createWsRpcClient(
 ): WsRpcClient {
   const projectCopy = lazyProjectCopyRpc(transport);
   const agentControlRpc = lazyRpcGroupView(transport, AGENT_CONTROL_RPC_GROUP);
+  const workTrackingRpc = lazyRpcGroupView(transport, WORK_TRACKING_RPC_GROUP);
+  const nodeSettingsRpc = lazyRpcGroupView(transport, NODE_SETTINGS_RPC_GROUP);
   const terminalOutput = createTerminalOutputScope({
     environmentId: () => transport.environmentId(),
     detach: (ref) => transport.request((client) => client[WS_METHODS.terminalDetachOutput](ref)),
@@ -1243,52 +1249,57 @@ export function createWsRpcClient(
     },
     atlassian: {
       listConnections: () =>
-        transport.request((client) => client[WS_METHODS.atlassianListConnections]({})),
+        workTrackingRpc.request((client) => client[WS_METHODS.atlassianListConnections]({})),
       startOAuth: (input) =>
-        transport.request((client) => client[WS_METHODS.atlassianStartOAuth](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.atlassianStartOAuth](input)),
       disconnect: (input) =>
-        transport.request((client) => client[WS_METHODS.atlassianDisconnect](input)),
-      refresh: (input) => transport.request((client) => client[WS_METHODS.atlassianRefresh](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.atlassianDisconnect](input)),
+      refresh: (input) =>
+        workTrackingRpc.request((client) => client[WS_METHODS.atlassianRefresh](input)),
       listResources: (input) =>
-        transport.request((client) => client[WS_METHODS.atlassianListResources](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.atlassianListResources](input)),
       getProjectLink: (input) =>
-        transport.request((client) => client[WS_METHODS.atlassianGetProjectLink](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.atlassianGetProjectLink](input)),
       saveProjectLink: (input) =>
-        transport.request((client) => client[WS_METHODS.atlassianSaveProjectLink](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.atlassianSaveProjectLink](input)),
       saveManualBitbucketToken: (input) =>
-        transport.request((client) => client[WS_METHODS.atlassianSaveManualBitbucketToken](input)),
+        workTrackingRpc.request((client) =>
+          client[WS_METHODS.atlassianSaveManualBitbucketToken](input),
+        ),
       saveManualJiraToken: (input) =>
-        transport.request((client) => client[WS_METHODS.atlassianSaveManualJiraToken](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.atlassianSaveManualJiraToken](input)),
     },
     workItems: {
       listProjects: (input) =>
-        transport.request((client) => client[WS_METHODS.workItemsListProjects](input)),
-      list: (input) => transport.request((client) => client[WS_METHODS.workItemsList](input)),
-      search: (input) => transport.request((client) => client[WS_METHODS.workItemsSearch](input)),
-      get: (input) => transport.request((client) => client[WS_METHODS.workItemsGet](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.workItemsListProjects](input)),
+      list: (input) => workTrackingRpc.request((client) => client[WS_METHODS.workItemsList](input)),
+      search: (input) =>
+        workTrackingRpc.request((client) => client[WS_METHODS.workItemsSearch](input)),
+      get: (input) => workTrackingRpc.request((client) => client[WS_METHODS.workItemsGet](input)),
       addComment: (input) =>
-        transport.request((client) => client[WS_METHODS.workItemsAddComment](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.workItemsAddComment](input)),
       editComment: (input) =>
-        transport.request((client) => client[WS_METHODS.workItemsEditComment](input)),
-      update: (input) => transport.request((client) => client[WS_METHODS.workItemsUpdate](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.workItemsEditComment](input)),
+      update: (input) =>
+        workTrackingRpc.request((client) => client[WS_METHODS.workItemsUpdate](input)),
       listTransitions: (input) =>
-        transport.request((client) => client[WS_METHODS.workItemsListTransitions](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.workItemsListTransitions](input)),
       transition: (input) =>
-        transport.request((client) => client[WS_METHODS.workItemsTransition](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.workItemsTransition](input)),
     },
     issues: {
-      list: (input) => transport.request((client) => client[WS_METHODS.issuesList](input)),
-      get: (input) => transport.request((client) => client[WS_METHODS.issuesGet](input)),
+      list: (input) => workTrackingRpc.request((client) => client[WS_METHODS.issuesList](input)),
+      get: (input) => workTrackingRpc.request((client) => client[WS_METHODS.issuesGet](input)),
       addComment: (input) =>
-        transport.request((client) => client[WS_METHODS.issuesAddComment](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.issuesAddComment](input)),
     },
     linear: {
       getConnection: (input) =>
-        transport.request((client) => client[WS_METHODS.linearGetConnection](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.linearGetConnection](input)),
       saveApiKey: (input) =>
-        transport.request((client) => client[WS_METHODS.linearSaveApiKey](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.linearSaveApiKey](input)),
       removeApiKey: (input) =>
-        transport.request((client) => client[WS_METHODS.linearRemoveApiKey](input)),
+        workTrackingRpc.request((client) => client[WS_METHODS.linearRemoveApiKey](input)),
     },
     chatAttachments: {
       readChunk: (input) =>
@@ -1387,30 +1398,36 @@ export function createWsRpcClient(
     },
     lifecycle: {
       listWorkspaces: (input) =>
-        transport.request((client) => client[WS_METHODS.lifecycleListWorkspaces](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.lifecycleListWorkspaces](input)),
       previewWorkspace: (input) =>
-        transport.request((client) => client[WS_METHODS.lifecyclePreviewWorkspace](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.lifecyclePreviewWorkspace](input)),
       applyWorkspace: (input) =>
-        transport.request((client) => client[WS_METHODS.lifecycleApplyWorkspace](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.lifecycleApplyWorkspace](input)),
       suggestions: (input) =>
-        transport.request((client) => client[WS_METHODS.lifecycleSuggestions](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.lifecycleSuggestions](input)),
       listTrash: (input) =>
-        transport.request((client) => client[WS_METHODS.lifecycleListTrash](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.lifecycleListTrash](input)),
       diskUsage: (input) =>
-        transport.request((client) => client[WS_METHODS.lifecycleDiskUsage](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.lifecycleDiskUsage](input)),
       summarizeChanges: (input) =>
-        transport.request((client) => client[WS_METHODS.lifecycleSummarizeChanges](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.lifecycleSummarizeChanges](input)),
     },
     storage: {
-      scan: (input) => transport.request((client) => client[WS_METHODS.storageScan](input)),
-      preview: (input) => transport.request((client) => client[WS_METHODS.storagePreview](input)),
-      execute: (input) => transport.request((client) => client[WS_METHODS.storageExecute](input)),
+      scan: (input) => nodeSettingsRpc.request((client) => client[WS_METHODS.storageScan](input)),
+      preview: (input) =>
+        nodeSettingsRpc.request((client) => client[WS_METHODS.storagePreview](input)),
+      execute: (input) =>
+        nodeSettingsRpc.request((client) => client[WS_METHODS.storageExecute](input)),
       removeDatabaseBackup: (input) =>
-        transport.request((client) => client[WS_METHODS.storageRemoveDatabaseBackup](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.storageRemoveDatabaseBackup](input)),
       databaseCompactionStatus: (input) =>
-        transport.request((client) => client[WS_METHODS.storageDatabaseCompactionStatus](input)),
+        nodeSettingsRpc.request((client) =>
+          client[WS_METHODS.storageDatabaseCompactionStatus](input),
+        ),
       startDatabaseCompaction: (input) =>
-        transport.request((client) => client[WS_METHODS.storageStartDatabaseCompaction](input)),
+        nodeSettingsRpc.request((client) =>
+          client[WS_METHODS.storageStartDatabaseCompaction](input),
+        ),
     },
     worktrees: {
       setManualPosition: (input) =>
@@ -1452,14 +1469,14 @@ export function createWsRpcClient(
       issueLinkedDirectAccess: (input) =>
         transport.request((client) => client[WS_METHODS.authIssueLinkedDirectAccess](input)),
       getDiagnosticsMetrics: () =>
-        transport.request((client) => client[WS_METHODS.serverGetDiagnosticsMetrics]({})),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.serverGetDiagnosticsMetrics]({})),
       getStatistics: (input) =>
-        transport.request((client) => client[WS_METHODS.serverGetStatistics](input ?? {})),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.serverGetStatistics](input ?? {})),
       getUsageSummary: async (input, options) => {
         assertUsageContractVersion(input.contractVersion);
         const signal = options?.signal;
         try {
-          return await transport.request(
+          return await nodeSettingsRpc.request(
             (client) => client[WS_METHODS.serverGetUsageSummary](input),
             signal === undefined ? undefined : { signal },
           );
@@ -1472,13 +1489,15 @@ export function createWsRpcClient(
         }
       },
       readCodexResetCredits: (input) =>
-        transport.request((client) => client[WS_METHODS.serverReadCodexResetCredits](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.serverReadCodexResetCredits](input)),
       consumeCodexResetCredit: (input) =>
-        transport.request((client) => client[WS_METHODS.serverConsumeCodexResetCredit](input)),
+        nodeSettingsRpc.request((client) =>
+          client[WS_METHODS.serverConsumeCodexResetCredit](input),
+        ),
       readCliProxyHubs: (input) =>
-        transport.request((client) => client[WS_METHODS.serverReadCliProxyHubs](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.serverReadCliProxyHubs](input)),
       testCliProxyHub: (input) =>
-        transport.request((client) => client[WS_METHODS.serverTestCliProxyHub](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.serverTestCliProxyHub](input)),
       listLocalTasks: (input) =>
         transport.request((client) => client[WS_METHODS.serverListLocalTasks](input)),
       getLocalTask: (input) =>
@@ -1504,7 +1523,7 @@ export function createWsRpcClient(
           { ...options, tag: WS_METHODS.serverSubscribeLocalTaskChanges },
         ),
       getDailyRecap: (input, options) =>
-        transport.request((client) => client[WS_METHODS.serverGetDailyRecap](input), options),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.serverGetDailyRecap](input), options),
       prewarmProviderSession: (input) =>
         transport.request((client) => client[WS_METHODS.providerPrewarmSession](input)),
       releasePrewarmedProviderSession: (input) =>
@@ -1515,13 +1534,17 @@ export function createWsRpcClient(
       refreshProviders: (input) =>
         transport.request((client) => client[WS_METHODS.serverRefreshProviders](input ?? {})),
       searchAcpRegistry: (input) =>
-        transport.request((client) => client[WS_METHODS.serverSearchAcpRegistry](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.serverSearchAcpRegistry](input)),
       installAcpRegistry: (input) =>
-        transport.request((client) => client[WS_METHODS.serverInstallAcpRegistry](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.serverInstallAcpRegistry](input)),
       getAcpRegistryAuthMethods: (input) =>
-        transport.request((client) => client[WS_METHODS.serverGetAcpRegistryAuthMethods](input)),
+        nodeSettingsRpc.request((client) =>
+          client[WS_METHODS.serverGetAcpRegistryAuthMethods](input),
+        ),
       authenticateAcpRegistry: (input) =>
-        transport.request((client) => client[WS_METHODS.serverAuthenticateAcpRegistry](input)),
+        nodeSettingsRpc.request((client) =>
+          client[WS_METHODS.serverAuthenticateAcpRegistry](input),
+        ),
       updateProvider: (input) =>
         transport.request((client) => client[WS_METHODS.serverUpdateProvider](input)),
       noteClientInteraction: () =>
@@ -1544,25 +1567,31 @@ export function createWsRpcClient(
       updateSettings: (patch) =>
         transport.request((client) => client[WS_METHODS.serverUpdateSettings]({ patch })),
       getResourceTelemetryHistory: (input) =>
-        transport.request((client) => client[WS_METHODS.serverGetResourceTelemetryHistory](input)),
+        nodeSettingsRpc.request((client) =>
+          client[WS_METHODS.serverGetResourceTelemetryHistory](input),
+        ),
       retryResourceTelemetry: () =>
-        transport.request((client) => client[WS_METHODS.serverRetryResourceTelemetry]({})),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.serverRetryResourceTelemetry]({})),
       signalDiagnosticProcess: (input) =>
-        transport.request((client) => client[WS_METHODS.serverSignalDiagnosticProcess](input)),
+        nodeSettingsRpc.request((client) =>
+          client[WS_METHODS.serverSignalDiagnosticProcess](input),
+        ),
       getDiagnosticsSnapshot: () =>
-        transport.request((client) => client[WS_METHODS.serverGetDiagnosticsSnapshot]({})),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.serverGetDiagnosticsSnapshot]({})),
       getHostResources: () =>
         transport.request((client) => client[WS_METHODS.serverGetHostResources]({})),
       discoverSourceControl: (input) =>
         transport.request((client) => client[WS_METHODS.serverDiscoverSourceControl](input ?? {})),
       listOpinionatedPlugins: () =>
-        transport.request((client) => client[WS_METHODS.serverListOpinionatedPlugins]({})),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.serverListOpinionatedPlugins]({})),
       checkOpinionatedPlugins: (input) =>
-        transport.request((client) =>
+        nodeSettingsRpc.request((client) =>
           client[WS_METHODS.serverCheckOpinionatedPlugins](input ?? {}),
         ),
       installOpinionatedPlugin: (input) =>
-        transport.request((client) => client[WS_METHODS.serverInstallOpinionatedPlugin](input)),
+        nodeSettingsRpc.request((client) =>
+          client[WS_METHODS.serverInstallOpinionatedPlugin](input),
+        ),
       subscribeConfig: (listener, options) => {
         let disposed = false;
         let unsubscribeCurrent: () => void = () => undefined;
@@ -1659,34 +1688,35 @@ export function createWsRpcClient(
       : {}),
     providerSignIn: {
       subscribe: (input, listener, options) =>
-        transport.subscribe(
+        nodeSettingsRpc.subscribe(
           (client) => client[WS_METHODS.providerSignInSubscribe](input),
           listener,
           { ...options, tag: WS_METHODS.providerSignInSubscribe },
         ),
       start: (input) =>
-        transport.request((client) => client[WS_METHODS.providerSignInStart](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.providerSignInStart](input)),
       respond: (input) =>
-        transport.request((client) => client[WS_METHODS.providerSignInRespond](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.providerSignInRespond](input)),
     },
     keybindings: {
       replaceCustom: (input) =>
         transport.request((client) => client[WS_METHODS.keybindingsReplaceCustom](input)),
     },
     mcp: {
-      listWorkspaces: () => transport.request((client) => client[WS_METHODS.mcpListWorkspaces]({})),
+      listWorkspaces: () =>
+        nodeSettingsRpc.request((client) => client[WS_METHODS.mcpListWorkspaces]({})),
       listServers: (input) =>
-        transport.request((client) => client[WS_METHODS.mcpListServers](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.mcpListServers](input)),
       upsertServer: (input) =>
-        transport.request((client) => client[WS_METHODS.mcpUpsertServer](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.mcpUpsertServer](input)),
       setServerEnabled: (input) =>
-        transport.request((client) => client[WS_METHODS.mcpSetServerEnabled](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.mcpSetServerEnabled](input)),
       removeServer: (input) =>
-        transport.request((client) => client[WS_METHODS.mcpRemoveServer](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.mcpRemoveServer](input)),
       reloadServers: (input) =>
-        transport.request((client) => client[WS_METHODS.mcpReloadServers](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.mcpReloadServers](input)),
       startOauthLogin: (input) =>
-        transport.request((client) => client[WS_METHODS.mcpStartOauthLogin](input)),
+        nodeSettingsRpc.request((client) => client[WS_METHODS.mcpStartOauthLogin](input)),
     },
     orchestration: {
       dispatchCommand: (input) =>
@@ -1792,8 +1822,9 @@ export function createWsRpcClient(
         agentControlRpc.request((client) => client[AGENT_CONTROL_WS_METHODS.automationHook](input)),
     },
     notes: {
-      list: (input) => transport.request((client) => client[WS_METHODS.notesList](input)),
-      command: (input) => transport.request((client) => client[WS_METHODS.notesCommand](input)),
+      list: (input) => workTrackingRpc.request((client) => client[WS_METHODS.notesList](input)),
+      command: (input) =>
+        workTrackingRpc.request((client) => client[WS_METHODS.notesCommand](input)),
     },
     push: {
       registerDevice: (input) =>

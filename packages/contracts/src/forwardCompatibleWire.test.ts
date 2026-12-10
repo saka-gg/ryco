@@ -16,7 +16,6 @@ import { WsNodeRpcGroup } from "./nodeRpc.ts";
 import {
   WsGitResumeStackedActionRpc,
   WsGitRunStackedActionRpc,
-  WsProviderSignInSubscribeRpc,
   WsNodeBrowserSubscribeRpc,
   WsOrchestrationSubscribeShellRpc,
   WsOrchestrationSubscribeThreadRpc,
@@ -33,6 +32,7 @@ import {
   WsSubscribeVcsStatusRpc,
   WsSubscribeWorktreeSetupRpc,
 } from "./rpc.ts";
+import { WsProviderSignInSubscribeRpc } from "./nodeSettingsRpc.ts";
 import { WsProjectsSubscribeImportRpc } from "./projectCopyRpc.ts";
 import { WsGuestShareSubscribeRpc } from "./guestShare.ts";
 import { NodeBrowserEvent, NodeBrowserWireEvent } from "./nodeBrowser.ts";
