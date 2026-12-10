@@ -449,4 +449,16 @@ What travels, and what stays with the original:
 
 Limits: the thread must belong to a project with Git on both machines, with exactly one copy of the
 project on the other machine; a chat without a project cannot move. A checkout with merge conflicts
-cannot move. The native mobile app does not offer it yet.
+cannot move.
+
+In the native mobile app the entry sits behind **More** in the thread's ⋯ menu, disabled with the
+same reasons, and opens a sheet with the same machines, notes and checks. The phone runs the very
+same move, retry and carry-over; it switches to the moved thread as soon as it exists there, and the
+rest of the move goes on behind it, shown in the app's top notice and ending in an alert when
+something could not move (or, for a two-step move whose files failed, back on the original). The
+phone keeps its unsent text in the open thread only, so that text follows the move to the new
+thread; its pin moves too. It has no **Files still arriving** composer banner yet: the other machine
+refuses a send until the files are there. A Task's link to a chat on another machine opens that chat
+there while the app is connected to that machine, and otherwise says where it lives; the moved
+thread's divider names the Tasks it belongs to on the machine it came from, with **Open task** while
+the app is connected there.
