@@ -193,6 +193,11 @@ For environment-variable setup:
    ```
 3. Restart Ryco and verify the connection in **Source Control settings**
 
+Any of the `RYCO_BITBUCKET_*` tokens (and the email) may be a [secret reference](secret-references.md)
+instead of the value, for example `RYCO_BITBUCKET_API_TOKEN="op://Work/Bitbucket/token"`. Ryco
+reads it when a request needs it; Settings shows it as pending while it is read and offers a
+retry when it does not resolve.
+
 For in-app setup, open **Settings → Git & pull requests → Atlassian Workflow** and save a Bitbucket token.
 
 ### For Jira Cloud
@@ -246,6 +251,11 @@ export RYCO_FORGEJO_CLI_KEYS_FILE="/path/to/keys.json"
    export RYCO_FORGEJO_TOKEN="your-token"
    ```
 3. Restart Ryco and verify the connection in **Source Control settings**.
+
+`RYCO_FORGEJO_TOKEN`, and each `token` in `RYCO_FORGEJO_INSTANCES`, may be a
+[secret reference](secret-references.md) such as `op://Work/Codeberg/token`,
+`keychain://codeberg/token` or `wincred://codeberg-token`. Ryco reads it when a request needs it;
+Settings shows it as pending while it is read and offers a retry when it does not resolve.
 
 #### Option C: Configure multiple Forgejo instances
 
