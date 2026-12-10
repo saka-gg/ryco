@@ -1,3 +1,4 @@
+import { statisticsMessages } from "@ryco/client-runtime/i18n/messages/statistics";
 import {
   USAGE_PROVIDERS,
   USAGE_PROVIDER_COLORS,
@@ -32,22 +33,16 @@ import {
 import { requestSettingsReveal } from "~/components/settings/settingsSearchReveal";
 import { Button } from "~/components/ui/button";
 import { notifySurfaceLoadFailure } from "~/components/ui/surfaceLoadFailure";
+import { useTranslation } from "~/i18n";
 import { preloadableLazy, useLazyComponentReady } from "~/lib/preloadableLazy";
 import { cn } from "~/lib/utils";
 import { useSettingsDialogStore } from "~/settingsDialogStore";
-import {
-  formatCost,
-  formatDayLabel,
-  formatInteger,
-  formatModelLabel,
-  formatProviderLabel,
-  formatTimestamp,
-  formatTokens,
-} from "~/lib/statisticsFormat";
+import { formatModelLabel } from "~/lib/statisticsFormat";
 
 import { Panel, StatePanel, StatSkeleton } from "../../settings/statistics/parts";
 import { EnvironmentSelect } from "../EnvironmentSelect";
 import type { StatisticsSearch } from "../statisticsSearch";
+import { useStatisticsPageFormat } from "../useStatisticsPageFormat";
 import { useUsageSummary } from "../useUsageSummary";
 import { CostByTypeBar } from "./CostByTypeBar";
 import {
@@ -73,6 +68,8 @@ export function UsageView({
   readonly search: StatisticsSearch;
   readonly onSearchChange: (next: StatisticsSearch) => void;
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const result = useUsageSummary({
     range: search.range,
     environmentIds: search.environmentIds,
@@ -119,15 +116,19 @@ export function UsageView({
     return (
       <StatePanel
         icon={failed.length > 0 ? AlertCircleIcon : DatabaseIcon}
-        title={failed.length > 0 ? "Couldn’t load usage" : "No usage environments are connected"}
+        title={failed.length > 0 ? t("usage.loadFailed") : t("usage.noEnvironments")}
         description={
           failed.length > 0
-            ? `Usage failed for ${failed.map((environment) => environment.label).join(", ")}. ${failed[0]?.message ?? "Retry after checking the environment connection."}`
-            : "Connect an environment with supported provider histories, then refresh this view."
+            ? `${t("usage.failedFor", {
+                environments: format.formatters.list(
+                  failed.map((environment) => environment.label),
+                ),
+              })} ${failed[0]?.message ?? t("usage.retryHint")}`
+            : t("usage.noEnvironmentsDescription")
         }
         action={
           <Button size="sm" variant="outline" onClick={result.refresh}>
-            <RefreshCwIcon /> Refresh
+            <RefreshCwIcon /> {t("common.refresh")}
           </Button>
         }
       />
@@ -159,23 +160,20 @@ export function UsageView({
             search={search}
             onSearchChange={onSearchChange}
             environments={result.availableEnvironments}
-            ariaLabel="Usage environment"
+            ariaLabel={t("usage.environmentLabel")}
           />
           <ProviderControl search={search} onSearchChange={onSearchChange} />
         </div>
         <Button size="sm" variant="outline" onClick={result.refresh} disabled={result.refreshing}>
           <RefreshCwIcon className={result.refreshing ? "animate-spin" : undefined} />
-          {result.refreshing ? "Refreshing" : "Refresh"}
+          {result.refreshing ? t("common.refreshing") : t("common.refresh")}
         </Button>
       </div>
 
-      <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
-        Provider-recorded usage from supported local histories on the selected machines. This
-        includes sessions run outside Ryco and is intentionally not attributed to projects.
-      </p>
+      <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{t("usage.intro")}</p>
       {pendingLabels.length > 0 ? (
         <p className="-mt-5 text-xs text-muted-foreground" aria-live="polite">
-          Updating {pendingLabels.join(", ")}…
+          {t("usage.updating", { environments: format.formatters.list(pendingLabels) })}
         </p>
       ) : null}
 
@@ -183,11 +181,11 @@ export function UsageView({
       {derived.buckets.length === 0 ? (
         <StatePanel
           icon={Layers3Icon}
-          title={foundTranscriptSource ? "No usage in this range" : "No transcript sources found"}
+          title={foundTranscriptSource ? t("usage.emptyRange") : t("usage.noSources")}
           description={
             foundTranscriptSource
-              ? "The transcript sources were found, but no provider-recorded usage matched these filters."
-              : "No supported provider history was found on the selected environments. See source coverage below."
+              ? t("usage.emptyRangeDescription")
+              : t("usage.noSourcesDescription")
           }
         />
       ) : (
@@ -196,28 +194,29 @@ export function UsageView({
             <div className="flex min-h-80 flex-col justify-between border-b border-border/70 p-6 lg:border-r lg:border-b-0 lg:p-8">
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                  <CircleDollarSignIcon className="size-3.5" /> Raw API-equivalent cost
+                  <CircleDollarSignIcon className="size-3.5" /> {t("usage.rawCost")}
                 </div>
                 <div className="mt-5 text-4xl font-semibold tracking-[-0.045em] tabular-nums sm:text-5xl">
-                  {formatCost(totals.estimatedCostUsd)}
+                  {format.cost(totals.estimatedCostUsd)}
                 </div>
                 <p className="mt-3 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                  Estimate based on published API rates and recorded billing speed. Subscription,
-                  credits, batch, negotiated, and provider billing may differ.
+                  {t("usage.rawCostNote")}
                 </p>
               </div>
               <div className="space-y-4 border-t border-border/65 pt-5">
                 <SummaryLine
-                  label="Priced coverage"
-                  value={`${Math.round(pricedShare * 100)}% of tokens`}
+                  label={t("usage.pricedCoverage")}
+                  value={t("tokenCost.row.share", {
+                    share: format.formatters.percent(Math.round(pricedShare * 100) / 100),
+                  })}
                 />
                 <SummaryLine
-                  label="Estimated cache savings"
-                  value={formatCost(totals.estimatedCacheSavingsUsd)}
+                  label={t("usage.cacheSavings")}
+                  value={format.cost(totals.estimatedCacheSavingsUsd)}
                 />
                 <SummaryLine
-                  label="Provider-recorded tokens"
-                  value={formatInteger(totals.totalTokens)}
+                  label={t("usage.providerTokens")}
+                  value={format.integer(totals.totalTokens)}
                 />
                 {costByType === null ? null : (
                   <CostByTypeBar totals={costByType} className="border-t border-border/65 pt-4" />
@@ -228,8 +227,10 @@ export function UsageView({
             <div className="flex min-w-0 flex-col p-4 sm:p-6">
               <div className="mb-2 flex items-center justify-between gap-3 px-1">
                 <div>
-                  <h2 className="text-sm font-semibold">Usage over time</h2>
-                  <p className="text-xs text-muted-foreground">Daily values in {merged.timeZone}</p>
+                  <h2 className="text-sm font-semibold">{t("usage.overTime")}</h2>
+                  <p className="text-xs text-muted-foreground">
+                    {t("usage.dailyValuesIn", { timeZone: merged.timeZone })}
+                  </p>
                 </div>
                 <MetricToggle search={search} onSearchChange={onSearchChange} />
               </div>
@@ -247,23 +248,29 @@ export function UsageView({
           </section>
 
           <div className="grid grid-cols-2 border-y border-border/65 md:grid-cols-5">
-            <MetricRail label="Total tokens" value={formatTokens(totals.totalTokens)} />
-            <MetricRail label="Sessions" value={formatInteger(totals.distinctSessionCount)} />
-            <MetricRail label="Responses" value={formatInteger(totals.responseCount)} />
-            <MetricRail label="Cache read" value={`${Math.round(cacheShare * 100)}%`} />
+            <MetricRail label={t("usage.totalTokens")} value={format.tokens(totals.totalTokens)} />
             <MetricRail
-              label="Reasoning"
+              label={t("usage.sessions")}
+              value={format.integer(totals.distinctSessionCount)}
+            />
+            <MetricRail label={t("usage.responses")} value={format.integer(totals.responseCount)} />
+            <MetricRail
+              label={t("usage.cacheRead")}
+              value={format.formatters.percent(Math.round(cacheShare * 100) / 100)}
+            />
+            <MetricRail
+              label={t("usage.reasoning")}
               value={
                 totals.reasoningTokens === null
-                  ? "Unavailable"
-                  : formatTokens(totals.reasoningTokens)
+                  ? t("format.unavailable")
+                  : format.tokens(totals.reasoningTokens)
               }
-              detail="included in output"
+              detail={t("usage.reasoningDetail")}
             />
           </div>
 
           <Panel
-            title="Breakdown"
+            title={t("usage.breakdown")}
             icon={Layers3Icon}
             action={<BreakdownToggle search={search} onSearchChange={onSearchChange} />}
             bodyClassName="overflow-hidden"
@@ -309,6 +316,7 @@ export function UsageView({
 }
 
 function RangeControl({ search, onSearchChange }: SearchControlProps) {
+  const t = useTranslation(statisticsMessages);
   return (
     <div className="inline-flex rounded-lg border bg-card p-0.5">
       {(["7d", "30d", "90d", "all"] as const).map((range) => (
@@ -323,7 +331,7 @@ function RangeControl({ search, onSearchChange }: SearchControlProps) {
               : "text-muted-foreground hover:text-foreground",
           )}
         >
-          {range === "all" ? "All" : range.toUpperCase()}
+          {t(`usage.range.${range}`)}
         </button>
       ))}
     </div>
@@ -376,6 +384,7 @@ function ProviderControl({ search, onSearchChange }: SearchControlProps) {
 }
 
 function MetricToggle({ search, onSearchChange }: SearchControlProps) {
+  const t = useTranslation(statisticsMessages);
   return (
     <div className="inline-flex rounded-md bg-muted p-0.5">
       {(["cost", "tokens"] as const).map((metric) => (
@@ -390,7 +399,7 @@ function MetricToggle({ search, onSearchChange }: SearchControlProps) {
               : "text-muted-foreground",
           )}
         >
-          {metric}
+          {t(`usage.metric.${metric}`)}
         </button>
       ))}
     </div>
@@ -398,6 +407,7 @@ function MetricToggle({ search, onSearchChange }: SearchControlProps) {
 }
 
 function BreakdownToggle({ search, onSearchChange }: SearchControlProps) {
+  const t = useTranslation(statisticsMessages);
   return (
     <div className="inline-flex items-center gap-1 text-[11px]">
       {(["model", "day"] as const).map((dimension) => (
@@ -412,7 +422,7 @@ function BreakdownToggle({ search, onSearchChange }: SearchControlProps) {
               : "text-muted-foreground",
           )}
         >
-          {dimension}
+          {t(`usage.dimension.${dimension}`)}
         </button>
       ))}
     </div>
@@ -429,6 +439,8 @@ function BreakdownRow({
   readonly dimension: StatisticsSearch["usageBreakdown"];
   readonly onOpenModel: (target: UsageModelKey) => void;
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const id = useId();
   const layout = "grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-5 px-4 py-3.5 sm:px-5";
   // Spans, not paragraphs: a model row is a button, which takes phrasing content only.
@@ -436,24 +448,26 @@ function BreakdownRow({
     <>
       <span className="block min-w-0">
         <span id={`${id}-label`} className="block truncate text-sm font-medium">
-          {dimension === "model" ? formatModelLabel(row.label) : formatDayLabel(row.label)}
+          {dimension === "model" ? formatModelLabel(row.label) : format.dayLabel(row.label)}
         </span>
         <span id={`${id}-source`} className="mt-0.5 block text-[11px] text-muted-foreground">
-          {row.provider ? formatProviderLabel(row.provider) : `${row.responses} responses`}
+          {row.provider
+            ? format.provider(row.provider)
+            : t("usage.row.responses", { count: row.responses })}
         </span>
       </span>
       <span id={`${id}-tokens`} className="block text-right">
-        <span className="block text-sm font-medium tabular-nums">{formatTokens(row.tokens)}</span>
-        <span className="block text-[11px] text-muted-foreground">tokens</span>
+        <span className="block text-sm font-medium tabular-nums">{format.tokens(row.tokens)}</span>
+        <span className="block text-[11px] text-muted-foreground">{t("tokenCost.row.tokens")}</span>
       </span>
       <span id={`${id}-cost`} className="block w-24 text-right">
-        <span className="block text-sm font-medium tabular-nums">{formatCost(row.costUsd)}</span>
+        <span className="block text-sm font-medium tabular-nums">{format.cost(row.costUsd)}</span>
         <span className="block text-[11px] text-muted-foreground">
           {row.unpricedTokens > 0
-            ? `${formatTokens(row.unpricedTokens)} unpriced`
+            ? t("tokenCost.row.unpriced", { tokens: format.tokens(row.unpricedTokens) })
             : row.customPricedTokens > 0
-              ? "custom price"
-              : "estimated"}
+              ? t("usage.row.customPrice")
+              : t("tokenCost.row.estimated")}
         </span>
       </span>
     </>
@@ -489,21 +503,23 @@ function UsageAreaChart({
   readonly data: ReturnType<typeof buildUsageDaySeries>;
   readonly metric: UsageChartMetric;
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const dates = useMemo(() => data.map((point) => point.date), [data]);
   const series = useMemo(
     () =>
       USAGE_PROVIDERS.map((provider) => ({
         key: provider,
-        label: formatProviderLabel(provider),
+        label: format.provider(provider),
         color: USAGE_PROVIDER_COLORS[provider],
         values: data.map((point) => point[`${provider}${metric === "cost" ? "Cost" : "Tokens"}`]),
       })),
-    [data, metric],
+    [data, format, metric],
   );
   return (
     <UsageMetricChart
       className="min-h-[300px] flex-1"
-      label="Usage over time"
+      label={t("usage.overTime")}
       dates={dates}
       series={series}
       metric={metric}
@@ -563,6 +579,8 @@ function Coverage({
   readonly summary: MergedUsageSummary;
   readonly unpriced: readonly UnpricedUsageModel[];
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const included = summary.sources.filter((source) => source.included);
   const issues = included.filter((source) => source.status !== "complete");
   const failedEnvironments = summary.environments.filter(
@@ -576,14 +594,14 @@ function Coverage({
   );
   const pricingState =
     pricingStates.length === 0
-      ? "Unavailable"
+      ? t("usage.pricing.unavailable")
       : pricingStates.every((state) => state === "live")
-        ? "Live"
+        ? t("usage.pricing.live")
         : pricingStates.every((state) => state === "cached")
-          ? "Cached"
+          ? t("usage.pricing.cached")
           : pricingStates.every((state) => state === "unavailable")
-            ? "Unavailable"
-            : "Mixed";
+            ? t("usage.pricing.unavailable")
+            : t("usage.pricing.mixed");
   const pricingFetch = summary.environments
     .flatMap((environment) => {
       const fetchedAt = environment.summary?.pricing.fetchedAt;
@@ -598,64 +616,71 @@ function Coverage({
     mappedModelCount += environment.summary?.pricing.mappedModelCount ?? 0;
   }
   const customPricing = [
-    customPriceCount > 0 ? plural(customPriceCount, "custom price") : null,
-    mappedModelCount > 0 ? plural(mappedModelCount, "mapped model") : null,
+    customPriceCount > 0 ? t("usage.pricing.customPrices", { count: customPriceCount }) : null,
+    mappedModelCount > 0 ? t("usage.pricing.mappedModels", { count: mappedModelCount }) : null,
   ].filter((part) => part !== null);
   const latestScan = included
     .map((source) => source.scanFinishedAt)
     .toSorted()
     .at(-1);
   return (
-    <Panel title="Coverage & estimates" icon={BrainCircuitIcon} bodyClassName="p-5">
+    <Panel title={t("usage.coverage.title")} icon={BrainCircuitIcon} bodyClassName="p-5">
       {failedEnvironments.length > 0 ? (
         <div className="mb-5 flex gap-2 rounded-lg border border-warning/30 bg-warning/8 px-3 py-2.5 text-xs text-muted-foreground">
           <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
           <span>
-            No usage was included from{" "}
-            {failedEnvironments.map((environment) => environment.label).join(", ")}.
+            {t("usage.coverage.notIncluded", {
+              environments: format.formatters.list(
+                failedEnvironments.map((environment) => environment.label),
+              ),
+            })}
           </span>
         </div>
       ) : null}
       <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
         <CoverageItem
           icon={DatabaseIcon}
-          label="Transcript sources"
-          value={`${included.length} included`}
+          label={t("usage.coverage.sources")}
+          value={t("usage.coverage.included", { count: included.length })}
           detail={
             summary.duplicateSourceCount > 0
-              ? `${summary.duplicateSourceCount} duplicate source excluded`
-              : "No physical duplicates detected"
+              ? t("usage.coverage.duplicates", { count: summary.duplicateSourceCount })
+              : t("usage.coverage.noDuplicates")
           }
         />
         <CoverageItem
           icon={SparklesIcon}
-          label="Last scan"
-          value={latestScan ? formatTimestamp(latestScan) : "Not scanned"}
-          detail={`${included.reduce((sum, source) => sum + source.reusedCacheFileCount, 0)} cached files reused`}
+          label={t("usage.coverage.lastScan")}
+          value={latestScan ? format.timestamp(latestScan) : t("usage.coverage.notScanned")}
+          detail={t("usage.coverage.reusedFiles", {
+            count: included.reduce((sum, source) => sum + source.reusedCacheFileCount, 0),
+          })}
         />
         <CoverageItem
           icon={CircleDollarSignIcon}
-          label="Pricing"
+          label={t("usage.pricing.title")}
           value={pricingState}
           detail={[
             pricingFetch
-              ? `Rates fetched ${formatTimestamp(pricingFetch)}`
-              : "Token totals remain available without rates",
+              ? t("usage.pricing.fetched", { time: format.timestamp(pricingFetch) })
+              : t("usage.pricing.withoutRates"),
             ...customPricing,
           ].join(" · ")}
         />
         <CoverageItem
           icon={AlertCircleIcon}
-          label="Coverage state"
+          label={t("usage.coverage.state")}
           value={
             issues.length === 0
-              ? "Complete"
-              : `${issues.length} source notice${issues.length === 1 ? "" : "s"}`
+              ? t("usage.coverage.complete")
+              : t("usage.coverage.notices", { count: issues.length })
           }
           detail={
             summary.environmentOnlyDeduplicationWarning
-              ? "Some sources could only be scoped per environment"
-              : `${included.reduce((sum, source) => sum + source.malformedLineCount, 0)} malformed lines skipped`
+              ? t("usage.coverage.perEnvironment")
+              : t("usage.coverage.malformedLines", {
+                  count: included.reduce((sum, source) => sum + source.malformedLineCount, 0),
+                })
           }
         />
       </div>
@@ -667,16 +692,15 @@ function Coverage({
           key={`${source.environmentId}:${source.sourceId}`}
           className="mt-3 text-xs text-muted-foreground"
         >
-          {formatProviderLabel(source.provider)} · {source.environmentLabel}:{" "}
-          {source.message ?? source.diagnosticCode ?? source.status}
+          {t("usage.coverage.issue", {
+            provider: format.provider(source.provider),
+            environment: source.environmentLabel,
+            message: source.message ?? source.diagnosticCode ?? source.status,
+          })}
         </p>
       ))}
     </Panel>
   );
-}
-
-function plural(count: number, noun: string): string {
-  return `${formatInteger(count)} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 const UNPRICED_MODEL_LIMIT = 8;
@@ -688,18 +712,19 @@ function UnpricedModels({
   readonly unpriced: readonly UnpricedUsageModel[];
   readonly environments: MergedUsageSummary["environments"];
 }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const labels = new Map(
     environments.map((environment) => [environment.environmentId, environment.label]),
   );
   const hidden = unpriced.length - UNPRICED_MODEL_LIMIT;
   return (
     <div className="mt-5 border-t border-border/60 pt-4">
-      <p className="text-xs font-medium">Unpriced models</p>
+      <p className="text-xs font-medium">{t("usage.unpriced.title")}</p>
       <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-        No published rate covers these model IDs. Set a price for them, or map them to a priced
-        model, on the machine that recorded them.
+        {t("usage.unpriced.description")}
       </p>
-      <ul aria-label="Unpriced models" className="mt-2 divide-y divide-border/60">
+      <ul aria-label={t("usage.unpriced.title")} className="mt-2 divide-y divide-border/60">
         {unpriced.slice(0, UNPRICED_MODEL_LIMIT).map((entry) => (
           <li
             key={`${entry.provider}:${entry.model}`}
@@ -708,24 +733,31 @@ function UnpricedModels({
             <span className="min-w-0">
               <span className="font-mono break-all">{entry.model}</span>
               <span className="text-muted-foreground">
-                {" "}
-                · {formatProviderLabel(entry.provider)} · {formatTokens(entry.unpricedTokens)}{" "}
-                tokens
+                {t("usage.unpriced.rowDetail", {
+                  provider: format.provider(entry.provider),
+                  tokens: format.tokens(entry.unpricedTokens),
+                })}
               </span>
             </span>
             <span className="flex flex-wrap gap-1.5">
               {entry.environmentIds.map((environmentId) => {
-                const label = labels.get(environmentId) ?? "this machine";
+                const label = labels.get(environmentId) ?? t("usage.unpriced.thisMachine");
                 const several = entry.environmentIds.length > 1;
                 return (
                   <Button
                     key={environmentId}
                     size="xs"
                     variant="outline"
-                    aria-label={`Set prices for ${entry.model}${several ? ` on ${label}` : ""}`}
+                    aria-label={
+                      several
+                        ? t("usage.unpriced.setPricesForOn", { model: entry.model, machine: label })
+                        : t("usage.unpriced.setPricesFor", { model: entry.model })
+                    }
                     onClick={() => setModelPrices(environmentId, entry.model)}
                   >
-                    {several ? `Set prices on ${label}` : "Set prices"}
+                    {several
+                      ? t("usage.unpriced.setPricesOn", { machine: label })
+                      : t("usage.unpriced.setPrices")}
                   </Button>
                 );
               })}
@@ -735,7 +767,7 @@ function UnpricedModels({
       </ul>
       {hidden > 0 ? (
         <p className="mt-1 text-[11px] text-muted-foreground">
-          {plural(hidden, "more unpriced model")}
+          {t("usage.unpriced.more", { count: hidden })}
         </p>
       ) : null}
     </div>
@@ -768,6 +800,8 @@ function CoverageItem({
 }
 
 function ImportedCursorUsage({ rows }: { readonly rows: readonly UsageImportedMetric[] }) {
+  const t = useTranslation(statisticsMessages);
+  const format = useStatisticsPageFormat();
   const [page, setPage] = useState(0);
   const totals = sumUsageImports(rows);
   const pages = Math.ceil(rows.length / 20),
@@ -776,17 +810,20 @@ function ImportedCursorUsage({ rows }: { readonly rows: readonly UsageImportedMe
     (left, right) => right.date.localeCompare(left.date) || left.metric.localeCompare(right.metric),
   );
   return (
-    <Panel title="Cursor exported events and billed cost">
-      <p className="text-sm text-muted-foreground">
-        Saved Cursor Admin API exports. Billed costs include Cursor fees and remain separate from
-        model cost. Exported events without token fields do not contribute token totals.
-      </p>
+    <Panel title={t("usage.cursor.title")}>
+      <p className="text-sm text-muted-foreground">{t("usage.cursor.description")}</p>
       <p className="mt-3 text-sm">
         {totals.requests === null
-          ? "Requests unavailable"
-          : `${formatInteger(totals.requests)} exported events`}
+          ? t("usage.cursor.requestsUnavailable")
+          : t("usage.cursor.exportedEvents", { count: totals.requests })}
         {totals.costs
-          .map((cost) => ` · ${cost.value.toLocaleString()} ${cost.currency} billed cost`)
+          .map(
+            (cost) =>
+              ` · ${t("usage.cursor.billedCost", {
+                amount: format.formatters.number(cost.value),
+                currency: cost.currency,
+              })}`,
+          )
           .join("")}
       </p>
       <div className="mt-4 divide-y">
@@ -796,13 +833,13 @@ function ImportedCursorUsage({ rows }: { readonly rows: readonly UsageImportedMe
             className="flex flex-wrap items-center justify-between gap-3 py-2 text-xs"
           >
             <span>
-              {formatDayLabel(row.date)}
+              {format.dayLabel(row.date)}
               {row.model ? ` · ${formatModelLabel(row.model)}` : ""}
             </span>
             <span>
               {row.metric === "requests"
-                ? `${formatInteger(row.value)} events`
-                : `${row.value.toLocaleString()} ${row.currency}`}
+                ? t("usage.cursor.events", { count: row.value })
+                : `${format.formatters.number(row.value)} ${row.currency}`}
             </span>
           </div>
         ))}
@@ -810,13 +847,13 @@ function ImportedCursorUsage({ rows }: { readonly rows: readonly UsageImportedMe
       {pages > 1 ? (
         <div className="mt-3 flex items-center gap-3">
           <Button size="sm" disabled={current === 0} onClick={() => setPage(current - 1)}>
-            Previous
+            {t("usage.cursor.previous")}
           </Button>
           <span className="text-xs">
             {current + 1} / {pages}
           </span>
           <Button size="sm" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>
-            Next
+            {t("usage.cursor.next")}
           </Button>
         </div>
       ) : null}
