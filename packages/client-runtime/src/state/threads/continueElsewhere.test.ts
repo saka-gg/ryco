@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  type LocalTaskLink,
   type MessageId,
   type ProjectId,
   ProviderInstanceId,
@@ -32,6 +33,8 @@ import {
   type ContinueElsewhereOutcome,
   type ContinueElsewhereProgress,
   type ContinueElsewhereRetry,
+  continueElsewhereExportCheck,
+  listContinueElsewhereLinkedTasks,
   listContinueElsewhereTargets,
   startContinueElsewhere,
 } from "./continueElsewhere.ts";
@@ -58,6 +61,7 @@ class FakeNode {
   readonly aborted: string[] = [];
   readonly disposed: string[] = [];
   hasConflicts = false;
+  skipped: ProjectExportResult["skipped"] = [];
   readonly artifacts: Partial<Record<ProjectExportArtifactKind, string>> = {
     "commits-bundle": "bundle bytes",
     "changes-patch": "patch bytes",
@@ -124,7 +128,7 @@ class FakeNode {
               64,
             ),
           })),
-          skipped: [],
+          skipped: this.skipped,
           expiresAt: "2026-12-09T12:00:00.000Z",
         } satisfies ProjectExportResult;
       },
@@ -268,6 +272,9 @@ function move(
     ) => Promise<ContinueElsewhereArrival>;
     readonly discardOnTarget?: (threadId: ThreadId) => Promise<void>;
     readonly onCreated?: (result: ThreadForkResult) => void;
+    readonly linkedTasks?: () => Promise<
+      ReadonlyArray<{ readonly taskId: string; readonly title: string }>
+    >;
   } = {},
 ) {
   const machines = options.machines ?? setup();
@@ -310,6 +317,7 @@ function move(
     forkCarriedArrive: options.forkCarriedArrive,
     discardOnTarget: options.discardOnTarget,
     onCreated: options.onCreated,
+    linkedTasks: options.linkedTasks,
   });
   return { ...machines, run, sent, recorded, progress };
 }
@@ -704,12 +712,245 @@ describe("startContinueElsewhere", () => {
     expect(contexts).toEqual([true, false]);
   });
 
+  it("carries a prompt that got no reply as a follow-up waiting for Retry, ahead of the queue", async () => {
+    const image = {
+      type: "image" as const,
+      id: "thread-on-laptop-img9",
+      name: "bug.png",
+      mimeType: "image/png",
+      sizeBytes: 12,
+    };
+    const unanswered: CarriedForkSourceRead = {
+      ...read,
+      thread: {
+        ...read.thread,
+        followUpQueue: {
+          entries: [
+            {
+              messageId: "queued-docs" as MessageId,
+              text: "Then update the docs",
+              modelSelection: read.thread.modelSelection,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              attachments: [],
+              createdAt: at(20),
+              updatedAt: at(20),
+              revision: 1,
+              status: "queued",
+              author: "user",
+            },
+          ],
+          hold: null,
+        },
+      },
+      messages: [
+        ...read.messages,
+        {
+          id: "m3" as MessageId,
+          role: "user",
+          text: "Now also fix the logout flow",
+          turnId: "t2" as TurnId,
+          createdAt: at(10),
+          streaming: false,
+          attachments: [image],
+        },
+      ],
+    };
+    const m = move({ read: unanswered });
+    expect(await m.run.done).toMatchObject({ status: "moved" });
+    const history = m.sent[0]!.history;
+    // The conversation still ends at the reply; the prompt is not a message there.
+    expect(history.messages.map((message) => message.text)).toEqual([
+      "Fix the login flow",
+      "Fixed it in login.ts",
+    ]);
+    expect(history.state?.followUpQueue?.entries.map((entry) => entry.text)).toEqual([
+      "Now also fix the logout flow",
+      "Then update the docs",
+    ]);
+    expect(history.state?.followUpQueue?.entries[0]).toMatchObject({
+      model: { driver: "codex", model: "gpt-fixture" },
+      attachments: [image],
+      createdAt: at(10),
+      failure: {
+        reason: "start-failed",
+        detail: CONTINUE_ELSEWHERE_COPY.unansweredPrompt("Laptop"),
+      },
+    });
+    // Its file travels with the move like any queued follow-up's.
+    expect(m.source.exports[0]?.include.threadAttachments?.attachmentIds).toEqual([image.id]);
+  });
+
+  it("refuses a move whose unanswered prompts and queue are more than a move carries", async () => {
+    const prompts = Array.from({ length: 21 }, (_, index) => ({
+      id: `p${index}` as MessageId,
+      role: "user" as const,
+      text: `prompt ${index}`,
+      turnId: `tp${index}` as TurnId,
+      createdAt: at(10 + index),
+      streaming: false,
+    }));
+    const m = move({ read: { ...read, messages: [...read.messages, ...prompts] } });
+    expect(await m.run.done).toMatchObject({
+      status: "failed",
+      message: CONTINUE_ELSEWHERE_COPY.blocked.tooManyFollowUps(20),
+      retry: null,
+    });
+    expect(m.source.exports).toEqual([]);
+    expect(m.sent).toEqual([]);
+  });
+
+  it("names the source's Tasks on the moved thread when the target takes them", async () => {
+    const m = move({
+      linkedTasks: async () => [
+        { taskId: "task-login", title: "Login bugs" },
+        { taskId: "bad id!", title: "Never sent" },
+      ],
+    });
+    expect(await m.run.done).toMatchObject({ status: "moved" });
+    expect(m.sent[0]!.history.source.tasks).toEqual([
+      { taskId: "task-login", title: "Login bugs" },
+    ]);
+
+    // A failing read moves the thread without them.
+    const failing = move({
+      linkedTasks: async () => {
+        throw new Error("offline");
+      },
+    });
+    expect(await failing.run.done).toMatchObject({ status: "moved" });
+    expect(failing.sent[0]!.history.source).not.toHaveProperty("tasks");
+  });
+
+  it("refuses an export that left changed Git LFS files out, before the target gets anything", async () => {
+    const machines = setup();
+    machines.source.skipped = [{ kind: "changes-patch", reason: "lfs: assets/logo.psd" }];
+    const m = move({ machines });
+    expect(await m.run.done).toMatchObject({
+      status: "failed",
+      message: CONTINUE_ELSEWHERE_COPY.blocked.lfsUncommitted("assets/logo.psd"),
+      retry: null,
+    });
+    expect(m.sent).toEqual([]);
+    expect(m.recorded).toEqual([]);
+  });
+
   it("can be cancelled before the request goes out", async () => {
     const m = move();
     m.run.cancel();
     expect(await m.run.done).toEqual({ status: "cancelled" });
     expect(m.sent).toEqual([]);
     expect(m.recorded).toEqual([]);
+  });
+});
+
+describe("continueElsewhereExportCheck", () => {
+  const inspection = (
+    lfsChanges?: NonNullable<
+      Parameters<typeof continueElsewhereExportCheck>[0]["inspection"]
+    >["lfsChanges"],
+  ) => ({
+    estimates: [{ kind: "changes-patch" as const, estimatedBytes: 1_000, skippedReason: null }],
+    ...(lfsChanges === undefined ? {} : { lfsChanges }),
+  });
+
+  it("stops a checkout with changed Git LFS files, naming them, before the Hub's cap", () => {
+    expect(
+      continueElsewhereExportCheck({
+        relayed: false,
+        inspection: inspection({
+          uncommittedPaths: ["a.psd", "b.psd", "c.psd", "d.psd", "e.psd", "f.psd"],
+          uncommittedCount: 8,
+          unpushedPaths: [],
+          unpushedCount: 0,
+        }),
+        attachmentBytes: 0,
+      }),
+    ).toBe(
+      CONTINUE_ELSEWHERE_COPY.blocked.lfsUncommitted(
+        "a.psd, b.psd, c.psd, d.psd, e.psd and 3 more",
+      ),
+    );
+    expect(
+      continueElsewhereExportCheck({
+        relayed: true,
+        inspection: inspection({
+          uncommittedPaths: [],
+          uncommittedCount: 0,
+          unpushedPaths: ["model.bin"],
+          unpushedCount: 1,
+        }),
+        attachmentBytes: 0,
+      }),
+    ).toBe(CONTINUE_ELSEWHERE_COPY.blocked.lfsUnpushed("model.bin"));
+  });
+
+  it("passes a checkout without LFS changes, or a source that predates the check", () => {
+    expect(
+      continueElsewhereExportCheck({ relayed: true, inspection: inspection(), attachmentBytes: 0 }),
+    ).toBeNull();
+    expect(
+      continueElsewhereExportCheck({ relayed: false, inspection: null, attachmentBytes: 0 }),
+    ).toBeNull();
+    // The Hub's cap still applies.
+    expect(
+      continueElsewhereExportCheck({
+        relayed: true,
+        inspection: inspection(),
+        attachmentBytes: 30 * 1024 * 1024,
+      }),
+    ).not.toBeNull();
+  });
+});
+
+describe("listContinueElsewhereLinkedTasks", () => {
+  it("finds the Tasks that link or started the thread, newest first, across pages", async () => {
+    const task = (
+      taskId: string,
+      updatedAt: string,
+      fields: {
+        readonly links?: ReadonlyArray<LocalTaskLink>;
+        readonly delegations?: ReadonlyArray<{ readonly threadId: ThreadId }>;
+      },
+    ) => ({
+      taskId,
+      title: `Task ${taskId}`,
+      updatedAt,
+      links: fields.links ?? [],
+      delegations: fields.delegations ?? [],
+    });
+    const pages = [
+      {
+        tasks: [
+          task("linked", at(1), { links: [{ kind: "thread", threadId }] }),
+          task("other", at(2), {
+            links: [{ kind: "thread", threadId: ThreadId.make("another-thread") }],
+          }),
+          // A link to a chat on another machine with the same id is not this thread.
+          task("foreign", at(3), {
+            links: [{ kind: "thread", threadId, environmentId: TARGET }],
+          }),
+        ],
+        nextCursor: "page-2",
+      },
+      {
+        tasks: [task("started", at(4), { delegations: [{ threadId }] })],
+        nextCursor: null,
+      },
+    ];
+    const asked: Array<string | undefined> = [];
+    const tasks = await listContinueElsewhereLinkedTasks({
+      listTasks: async (input) => {
+        asked.push(input.afterId);
+        return pages[asked.length - 1]!;
+      },
+      threadId,
+    });
+    expect(tasks).toEqual([
+      { taskId: "started", title: "Task started" },
+      { taskId: "linked", title: "Task linked" },
+    ]);
+    expect(asked).toEqual([undefined, "page-2"]);
   });
 });
 

@@ -147,6 +147,10 @@ export const FORK_ORIGIN_COPY = {
   handoffReasons: HANDOFF_REASON_COPY,
   unchangedFiles: "Files weren't copied or rewound.",
   newChat: "New chat with an empty folder. Files from the original chat weren't copied.",
+  /** A moved thread's Task stays on the machine it came from (`ThreadForkOrigin.tasks`). */
+  task: (title: string, machine: string) => `Task “${title}” lives on ${machine}.`,
+  openTask: "Open task",
+  taskOffline: (machine: string) => `Connect to ${machine} to open it.`,
 } as const;
 
 /** Whether the divider reads as a move between machines (`Moved from A to B`). */
