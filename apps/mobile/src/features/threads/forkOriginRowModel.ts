@@ -7,7 +7,21 @@ import {
   type ForkOriginTimelineEntry,
 } from "@ryco/client-runtime/state/session";
 import type { ThreadAvailability } from "@ryco/client-runtime/state/threads";
-import type { MessageId, ThreadId } from "@ryco/contracts";
+import type { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
+
+/**
+ * A Task of the machine a moved thread came from (`ThreadForkOrigin.tasks`). The Task stays
+ * there: it opens on that machine while the phone is connected to it, else the line says so.
+ */
+export interface ForkOriginTaskLine {
+  readonly taskId: string;
+  /** `Task “…” lives on Laptop.` */
+  readonly text: string;
+  /** The Task to open (the `TaskDetail` route); null while the phone can't reach its machine. */
+  readonly open: { readonly environmentId: EnvironmentId; readonly taskId: string } | null;
+  /** Why it can't open now; null when it can. */
+  readonly offline: string | null;
+}
 
 /** The fork-origin divider as the native timeline shows it; every line is shared copy. */
 export interface ForkOriginRowModel {
@@ -21,6 +35,8 @@ export interface ForkOriginRowModel {
   readonly providerLine: string;
   readonly checkoutLine: string;
   readonly notices: ReadonlyArray<string>;
+  /** A moved thread's Tasks on its source machine, one line each; empty for anything else. */
+  readonly tasks: ReadonlyArray<ForkOriginTaskLine>;
   readonly accessibilityLabel: string;
 }
 
@@ -33,8 +49,23 @@ export function buildForkOriginRowModel(input: {
   readonly marker: ForkOriginTimelineEntry;
   /** Whether the source is on the node (`selectThreadAvailabilityByRef`). */
   readonly source: ThreadAvailability;
+  /** The phone is connected to the machine a moved thread came from (its Tasks open there). */
+  readonly originConnected?: boolean;
 }): ForkOriginRowModel {
   const { marker, source } = input;
+  const { origin } = marker;
+  const originConnected = input.originConnected === true;
+  const tasks: ReadonlyArray<ForkOriginTaskLine> =
+    origin === undefined
+      ? []
+      : (origin.tasks ?? []).map((task) => ({
+          taskId: task.taskId,
+          text: FORK_ORIGIN_COPY.task(task.title, origin.machineLabel),
+          open: originConnected
+            ? { environmentId: origin.sourceEnvironmentId, taskId: task.taskId }
+            : null,
+          offline: originConnected ? null : FORK_ORIGIN_COPY.taskOffline(origin.machineLabel),
+        }));
   const accessibilityLabel = forkOriginAccessibleLabel(marker);
   // A thread moved from another machine: its original is on that machine (archived there), so
   // this row neither links to it nor calls it gone.
@@ -49,6 +80,7 @@ export function buildForkOriginRowModel(input: {
     providerLine: forkOriginProviderLine(marker),
     checkoutLine: forkOriginCheckoutLine(marker),
     notices: marker.notices,
+    tasks,
     accessibilityLabel: missing
       ? `${accessibilityLabel}. ${FORK_ORIGIN_COPY.sourceUnavailable.replace(/\.+$/, "")}`
       : accessibilityLabel,
