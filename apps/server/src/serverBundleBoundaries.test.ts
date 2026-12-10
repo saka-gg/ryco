@@ -786,7 +786,7 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     ]);
   });
 
-  it("loads guest sharing, issue trackers, Linear, secret readers, cloud dictation, port forwarding's pump, title regeneration, the machine-load sampler and per-thread MCP resolution on first use", () => {
+  it("loads guest sharing, issue trackers, Linear, MCP app calls, secret readers, cloud dictation, port forwarding's pump, title regeneration, the machine-load sampler and per-thread MCP resolution on first use", () => {
     // Boot holds each feature's tag or facade, its RPC handlers and routes; the implementation
     // loads through import() with the first request (guestRoutes.ts, *Deferred.ts,
     // HostResourcesService.ts, SecretResolver.ts, voiceRpc.ts, previewTunnelRoute.ts,
@@ -802,6 +802,7 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       "apps/server/src/issueTracker/issueTrackerMapping.ts",
       "apps/server/src/linear/LinearService.ts",
       "apps/server/src/linear/linearIssues.ts",
+      "apps/server/src/mcpApps/McpAppCalls.ts",
       "apps/server/src/secrets/onePasswordSecretProvider.ts",
       "apps/server/src/secrets/keychainSecretProvider.ts",
       "apps/server/src/voice/cloudTranscription.ts",
@@ -817,6 +818,7 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     expect(boot).toContain("apps/server/src/guestShare/guestRoutes.ts");
     expect(boot).toContain("apps/server/src/issueTracker/IssueTrackerServiceDeferred.ts");
     expect(boot).toContain("apps/server/src/linear/LinearServiceDeferred.ts");
+    expect(boot).toContain("apps/server/src/mcpApps/McpAppCallsDeferred.ts");
     const reachable = staticGraph("src/cliMain.ts", { dynamic: true }).files;
     expect(lazy.filter((file) => !reachable.includes(file))).toEqual([]);
   });
