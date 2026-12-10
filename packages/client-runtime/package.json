@@ -402,6 +402,10 @@
       "types": "./src/state/threads/continueElsewhere.ts",
       "import": "./src/state/threads/continueElsewhere.ts"
     },
+    "./state/threads/continueElsewhereView": {
+      "types": "./src/state/threads/continueElsewhereView.ts",
+      "import": "./src/state/threads/continueElsewhereView.ts"
+    },
     "./state/threads/interThreadMessage": {
       "types": "./src/state/threads/interThreadMessage.ts",
       "import": "./src/state/threads/interThreadMessage.ts"
