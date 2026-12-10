@@ -75,6 +75,7 @@ export function providerSessionsReceiveAgentControl(driver: ProviderDriverKind |
     case "cursor":
     case "devin":
     case "copilot":
+    case "pi":
       return true;
     default:
       return false;
