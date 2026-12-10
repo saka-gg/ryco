@@ -4,12 +4,16 @@
  * undecided, the run waiting for approval (its one countdown, its one
  * Approve, a draining line), and a run being started.
  */
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { diffScheduleDefinitions, type ScheduleRow } from "@ryco/client-runtime/state/agentControl";
 import type { ServerProvider } from "@ryco/contracts";
-import { formatTime, when } from "@ryco/shared/automationSchedule";
+import { formatTime } from "@ryco/shared/automationSchedule";
 import { ChevronRightIcon } from "lucide-react";
 
+import { useTranslation } from "~/i18n";
+
 import { runtimeModeConfig } from "../../chat/sessionPolicyPresentation";
+import { useScheduleWords } from "../scheduleWords";
 import { Countdown, DrainLine } from "./Ticking";
 import { DialogButton, type ScheduleDialogActions } from "./dialogControls";
 import type { DialogRow } from "@ryco/client-runtime/state/automations/dialogModel";
@@ -17,7 +21,6 @@ import {
   PROPOSAL_HEAD,
   approveProposalLabel,
   lapsedWords,
-  plural,
   proposalNote,
   rejectProposalLabel,
   runStatusLabel,
@@ -37,6 +40,7 @@ const runtimeModeLabel = (mode: keyof typeof runtimeModeConfig) => runtimeModeCo
 export function ProposalBlock(
   props: BlockProps & { readonly providers: readonly ServerProvider[] },
 ) {
+  const t = useTranslation(automationsMessages);
   const { item, nowMs, actions } = props;
   const proposal = item.row.proposal;
   if (!proposal) return null;
@@ -52,7 +56,7 @@ export function ProposalBlock(
   const note = proposalNote(proposal, item.row.automation, nowMs);
   const aside =
     Number.isFinite(proposal.expiresAtMs) && proposal.expiresAtMs > nowMs
-      ? `Expires ${formatTime(proposal.expiresAtMs)}`
+      ? t("blocks.expires", { time: formatTime(proposal.expiresAtMs) })
       : "";
   return (
     <section className="ad-blk ad-blk-prop" aria-label={head}>
@@ -71,7 +75,7 @@ export function ProposalBlock(
                   <>
                     <s>{change.before}</s>
                     <ChevronRightIcon className="ad-diff-arrow" aria-hidden="true" />
-                    <span className="sr-only">changes to</span>
+                    <span className="sr-only">{t("blocks.changesTo")}</span>
                   </>
                 ) : null}
                 <span>{change.after}</span>
@@ -105,12 +109,13 @@ export function ProposalBlock(
 
 /** A proposal that expired undecided: say so, offer to propose it again. */
 export function LapsedBlock(props: BlockProps) {
+  const t = useTranslation(automationsMessages);
   const { item, actions } = props;
   const lapsed = item.row.lapsed;
   if (!lapsed) return null;
   const words = lapsedWords(lapsed.kind);
   return (
-    <section className="ad-blk ad-blk-lapsed" aria-label="Proposal expired">
+    <section className="ad-blk ad-blk-lapsed" aria-label={t("blocks.proposalExpired")}>
       <div className="ad-blk-h">
         <span className="ad-glyph" data-g="lapsed" aria-hidden="true" />
         <b>{words.title}</b>
@@ -123,7 +128,7 @@ export function LapsedBlock(props: BlockProps) {
           dataAct="repropose"
           onAction={(event) => actions.repropose(item, event.currentTarget)}
         >
-          Propose again
+          {t("blocks.proposeAgain")}
         </DialogButton>
         <DialogButton
           tone="quiet"
@@ -142,27 +147,33 @@ export function LapsedBlock(props: BlockProps) {
  * owns the one countdown and the one Approve. Neutral until the last 2 min.
  */
 export function DueRunBlock(props: BlockProps) {
+  const t = useTranslation(automationsMessages);
+  const words = useScheduleWords();
   const { item, nowMs, actions } = props;
   const due = item.row.dueRun;
   if (!due) return null;
   const expires = formatTime(due.expiresAtMs);
   return (
-    <section className="ad-blk ad-blk-due" aria-label="Run waiting for approval">
+    <section className="ad-blk ad-blk-due" aria-label={t("blocks.runWaiting")}>
       <div className="ad-blk-h">
         <span className="ad-glyph" data-g="awaiting-approval" aria-hidden="true" />
-        <b>Run for {when(due.scheduledForMs, nowMs)}</b>
-        <span className="ad-blk-aside tnum" role="timer" aria-label={`Expires ${expires}`}>
-          Expires {expires} · <Countdown className="ad-blk-cd" expiresAtMs={due.expiresAtMs} />
+        <b>{t("blocks.runFor", { when: words.when(due.scheduledForMs, nowMs) })}</b>
+        <span
+          className="ad-blk-aside tnum"
+          role="timer"
+          aria-label={t("blocks.expires", { time: expires })}
+        >
+          {t("blocks.expires", { time: expires })} ·{" "}
+          <Countdown className="ad-blk-cd" expiresAtMs={due.expiresAtMs} />
         </span>
       </div>
       <p className="ad-blk-p">
-        {due.coalescedOccurrences ? (
-          <>
-            <b>{plural(due.coalescedOccurrences, "missed run")}</b> → approving starts one run now.
-          </>
-        ) : (
-          "Approving starts one thread now."
-        )}
+        {due.coalescedOccurrences
+          ? t.rich("blocks.missedRuns", {
+              count: due.coalescedOccurrences,
+              b: (chunks) => <b key="b">{chunks}</b>,
+            })
+          : t("blocks.approvingStarts")}
       </p>
       <div className="ad-blk-x">
         <DialogButton
@@ -171,7 +182,7 @@ export function DueRunBlock(props: BlockProps) {
           dataAct="approve-run"
           onAction={() => actions.approveRun(item)}
         >
-          Approve run
+          {t("blocks.approveRun")}
         </DialogButton>
         <DialogButton
           tone="quiet"
@@ -179,7 +190,7 @@ export function DueRunBlock(props: BlockProps) {
           dataAct="reject-run"
           onAction={() => actions.rejectRun(item)}
         >
-          Reject
+          {t("blocks.reject")}
         </DialogButton>
       </div>
       <DrainLine expiresAtMs={due.expiresAtMs} />
@@ -189,6 +200,7 @@ export function DueRunBlock(props: BlockProps) {
 
 /** A run past approval whose thread is being started. */
 export function ActiveRunBlock(props: { readonly row: ScheduleRow; readonly deviceLabel: string }) {
+  const t = useTranslation(automationsMessages);
   const active = props.row.activeRun;
   if (!active) return null;
   const status = active.run.status;
@@ -197,8 +209,9 @@ export function ActiveRunBlock(props: { readonly row: ScheduleRow; readonly devi
       <span className="ad-glyph" data-g="running" aria-hidden="true" />
       <b>{runStatusLabel(status)}</b>
       <span className="ad-muted">
-        {status === "approved" ? "Handing the run to" : "Creating the thread on"}{" "}
-        {props.deviceLabel}.
+        {status === "approved"
+          ? t("blocks.handingTo", { device: props.deviceLabel })
+          : t("blocks.creatingOn", { device: props.deviceLabel })}
       </span>
     </section>
   );

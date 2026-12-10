@@ -3,6 +3,7 @@
  * (when + where), the model line, warnings, the blocks waiting on the user,
  * When, Prompt and the run history. Every fact once.
  */
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import {
   activeScheduleCount,
   runsInWords,
@@ -23,6 +24,8 @@ import {
   PlayIcon,
 } from "lucide-react";
 import { useId } from "react";
+
+import { useTranslation } from "~/i18n";
 
 import { ProviderInstanceIcon } from "../../chat/ProviderInstanceIcon";
 import { runtimeModeConfig } from "../../chat/sessionPolicyPresentation";
@@ -54,24 +57,25 @@ export function ScheduleSentence(props: {
   /** What a heartbeat's chat reads as (`heartbeatChatWords`). */
   readonly chat: string | null;
 }) {
+  const t = useTranslation(automationsMessages);
   const ex = props.definition.execution;
   return (
     <p className="ad-sentence-ro">
-      {props.verb} <b>{phrase(props.definition.schedule, props.nowMs)}</b> in{" "}
+      {props.verb} <b>{phrase(props.definition.schedule, props.nowMs)}</b> {t("sentence.in")}{" "}
       <b>{runsInWords(ex)}</b>
       {ex.target !== undefined && props.chat ? (
         <>
           {" "}
-          called <b>{props.chat}</b>
+          {t("sentence.called")} <b>{props.chat}</b>
         </>
       ) : null}
       {ex.target === undefined && ex.envMode === "worktree" && ex.baseRef ? (
         <>
           {" "}
-          off <b className="ad-ref">{ex.baseRef}</b>
+          {t("sentence.off")} <b className="ad-ref">{ex.baseRef}</b>
         </>
       ) : null}{" "}
-      on <b>{props.deviceLabel}</b>.
+      {t.rich("detail.onDevice", { device: <b key="device">{props.deviceLabel}</b> })}
     </p>
   );
 }
@@ -81,6 +85,7 @@ export function ScheduleModelLine(props: {
   readonly definition: AgentControlAutomationDefinition;
   readonly providers: readonly ServerProvider[];
 }) {
+  const t = useTranslation(automationsMessages);
   const ex = props.definition.execution;
   const provider = props.providers.find(
     (candidate) => candidate.instanceId === ex.modelSelection.instanceId,
@@ -105,7 +110,7 @@ export function ScheduleModelLine(props: {
           <span className="ad-sep" aria-hidden="true">
             ·
           </span>
-          <span>Runs without asking</span>
+          <span>{t("detail.runsWithoutAsking")}</span>
         </>
       ) : null}
     </p>
@@ -126,6 +131,7 @@ export interface ScheduleDetailProps {
 }
 
 export function ScheduleDetail(props: ScheduleDetailProps) {
+  const t = useTranslation(automationsMessages);
   const { item, checkout, nowMs, actions } = props;
   const row = item.row;
   const automation = row.automation;
@@ -159,28 +165,28 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
     <>
       <header className="ad-dh">
         <div className="ad-dh-t">
-          <h3 className="ad-dtitle">{row.title || "Untitled schedule"}</h3>
+          <h3 className="ad-dtitle">{row.title || t("detail.untitled")}</h3>
           {row.state === "paused" ? (
             <span className="ad-chip">
               <PauseIcon aria-hidden="true" />
-              Paused
+              {t("detail.paused")}
             </span>
           ) : row.state === "finished" ? (
-            <span className="ad-chip">Finished</span>
+            <span className="ad-chip">{t("detail.finished")}</span>
           ) : null}
         </div>
         <div className="ad-dh-x">
           {/* A paused schedule whose model is gone gets one edit action, not two. */}
           {row.state !== "lapsed" && !modelGone ? (
             <DialogButton
-              tip="Edit · E"
+              tip={t("detail.editTip")}
               offReason={lockedReason}
               ariaKeyShortcuts="E"
               dataAct="edit"
               onAction={() => actions.edit(item, "title")}
             >
               <FilePenIcon />
-              Edit
+              {t("detail.edit")}
             </DialogButton>
           ) : null}
           {automation && !automation.cancelled ? (
@@ -193,7 +199,7 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
                   onAction={() => actions.pause(item)}
                 >
                   <PauseIcon />
-                  Pause
+                  {t("detail.pause")}
                 </DialogButton>
               ) : paused && modelGone ? (
                 <DialogButton
@@ -202,7 +208,7 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
                   onAction={() => actions.edit(item, "model")}
                 >
                   <FilePenIcon />
-                  Edit model to resume
+                  {t("detail.editModelToResume")}
                 </DialogButton>
               ) : paused && resume?.errors.limit ? (
                 <DialogButton
@@ -212,7 +218,7 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
                   onAction={() => undefined}
                 >
                   <PlayIcon />
-                  Resume
+                  {t("detail.resume")}
                 </DialogButton>
               ) : paused ? (
                 <DialogButton
@@ -221,7 +227,7 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
                   onAction={() => actions.resume(item)}
                 >
                   <PlayIcon />
-                  Resume
+                  {t("detail.resume")}
                 </DialogButton>
               ) : null}
               <MoreActions item={item} lockedReason={lockedReason} actions={actions} />
@@ -234,7 +240,7 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
         definition={def}
         deviceLabel={checkout.deviceLabel}
         nowMs={nowMs}
-        chat={ex.target ? heartbeatChatWords(chats, ex.target.threadId) : null}
+        chat={ex.target ? heartbeatChatWords(chats, ex.target.threadId, t) : null}
       />
       <ScheduleModelLine definition={def} providers={checkout.providers} />
       {validation.errors.model ? (
@@ -248,7 +254,7 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
               data-act="warn-edit"
               onClick={() => actions.edit(item, "model")}
             >
-              Edit model
+              {t("detail.editModel")}
             </button>
           )}
         </p>
@@ -279,18 +285,18 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
         </div>
       ) : null}
       <section className="ad-sec ad-when">
-        <h4 className="ad-sec-h">When</h4>
+        <h4 className="ad-sec-h">{t("detail.when")}</h4>
         <p className="ad-when-p">
           {whenLine.kind === "quiet" ? (
             <span className="ad-muted">{whenLine.text}</span>
           ) : whenLine.kind === "first" ? (
             <>
-              First run <b>{whenLine.at}</b>
+              {t.rich("detail.firstRun", { at: <b key="at">{whenLine.at}</b> })}
               {whenLine.tail ? <span className="ad-muted"> · {whenLine.tail}</span> : null}
             </>
           ) : (
             <>
-              Next run <b>{whenLine.at}</b>{" "}
+              {t.rich("detail.nextRun", { at: <b key="at">{whenLine.at}</b> })}{" "}
               <span className="ad-muted tnum">
                 · <RelativeTime atMs={whenLine.nextRunAt} />
               </span>
@@ -317,16 +323,13 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
           />
         ) : !automation ? (
           <section className="ad-sec ad-hook">
-            <h4 className="ad-sec-h">Webhook</h4>
-            <p className="ad-muted ad-hook-p">
-              Its URL and secret appear once you approve it. Each call then starts one run, with the
-              request body as untrusted input.
-            </p>
+            <h4 className="ad-sec-h">{t("webhook.heading")}</h4>
+            <p className="ad-muted ad-hook-p">{t("detail.webhookPending")}</p>
           </section>
         ) : null
       ) : null}
       <section className="ad-sec">
-        <h4 className="ad-sec-h">Prompt</h4>
+        <h4 className="ad-sec-h">{t("editor.prompt")}</h4>
         <p className="ad-prompt" data-clamped={longPrompt && !props.promptOpen ? "" : undefined}>
           {ex.prompt}
         </p>
@@ -337,7 +340,7 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
             data-act="toggle-prompt"
             onClick={() => actions.togglePrompt(item.key)}
           >
-            {props.promptOpen ? "Show less" : "Show all"}
+            {props.promptOpen ? t("detail.showLess") : t("detail.showAll")}
           </button>
         ) : null}
       </section>
@@ -362,6 +365,7 @@ function MoreActions(props: {
   readonly lockedReason: string | null;
   readonly actions: ScheduleDialogActions;
 }) {
+  const t = useTranslation(automationsMessages);
   const hintId = useId();
   return (
     <Menu>
@@ -372,7 +376,7 @@ function MoreActions(props: {
             <button
               type="button"
               className="ad-icon-btn"
-              aria-label="More actions"
+              aria-label={t("detail.moreActions")}
               data-act="more"
             />
           }
@@ -384,15 +388,15 @@ function MoreActions(props: {
         <MenuItem
           variant="destructive"
           className="ad-mi2"
-          aria-label="Cancel schedule"
+          aria-label={t("detail.cancelSchedule")}
           aria-describedby={hintId}
           onClick={() => props.actions.cancel(props.item)}
         >
           <BanIcon aria-hidden="true" />
           <span className="ad-mi-t">
-            <span className="ad-mi-l">Cancel schedule</span>
+            <span className="ad-mi-l">{t("detail.cancelSchedule")}</span>
             <span className="ad-mi-h" id={hintId}>
-              Proposes ending it for good. History stays.
+              {t("detail.cancelHint")}
             </span>
           </span>
         </MenuItem>

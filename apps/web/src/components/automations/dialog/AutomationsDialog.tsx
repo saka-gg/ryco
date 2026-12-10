@@ -11,6 +11,7 @@ import "../styles/automations.css";
  * `useLapsedScheduleProposals` (each device's Agent Control queue, for
  * proposals that expired undecided), folded into rows by the shared model.
  */
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { definitionWithEnabled, scheduleRetryState } from "@ryco/client-runtime/state/agentControl";
 import type { AgentControlProposalId, AutomationCentreRun } from "@ryco/contracts";
@@ -28,6 +29,7 @@ import {
 } from "react";
 
 import { useEvent } from "../../../hooks/useEvent";
+import { useTranslation } from "../../../i18n";
 import { useLogicalProjectSnapshots } from "../../../hooks/useLogicalProjectSnapshots";
 import type { SidebarProjectSnapshot } from "../../../sidebarProjectGrouping";
 import { buildThreadRouteParams } from "../../../threadRoutes";
@@ -207,17 +209,18 @@ function AutomationsDialogContent(props: ContentProps) {
 }
 
 function NoProjects() {
+  const t = useTranslation(automationsMessages);
   return (
     <div className="ad-root" tabIndex={-1}>
       <header className="ad-head">
-        <DialogTitle className="ad-title">Automations</DialogTitle>
+        <DialogTitle className="ad-title">{t("header.title")}</DialogTitle>
       </header>
       <div className="ad-body" data-empty="">
         <div className="ad-detail">
           <div className="ad-pane">
             <div className="ad-empty">
-              <h3>No projects yet</h3>
-              <p>Add a project, then schedule work in it.</p>
+              <h3>{t("empty.noProjects")}</h3>
+              <p>{t("empty.noProjectsBody")}</p>
             </div>
           </div>
         </div>
@@ -265,6 +268,7 @@ type CommandInput = Parameters<ProjectAutomationsCheckout["command"]>[0];
 function AutomationsDialogBody(
   props: ContentProps & { readonly snapshots: readonly SidebarProjectSnapshot[] },
 ) {
+  const t = useTranslation(automationsMessages);
   const { snapshots, controllerRef } = props;
   const Editor = props.editorComponent;
   const request = useAutomationsDialogStore((state) => state.request);
@@ -322,8 +326,7 @@ function AutomationsDialogBody(
   /** No device's schedules could be read: why, or null. */
   const unreadableReason =
     !loading && checkouts.length > 0 && limit.readableCheckoutKeys.length === 0
-      ? (checkouts.find((checkout) => checkout.error)?.error ??
-        "Connect to a server with the automation centre available.")
+      ? (checkouts.find((checkout) => checkout.error)?.error ?? t("dialog.unreadable"))
       : null;
   /** Why "New schedule" is off besides the limit, or null. */
   const newOffReason = lockedReason ?? unreadableReason;
@@ -640,9 +643,9 @@ function AutomationsDialogBody(
   // keeps the object stable across renders (data changes included).
   const actions: ScheduleDialogActions = {
     edit: editRow,
-    pause: (item) => setEnabled(item, false, "This schedule can't be paused right now."),
-    resume: (item) => setEnabled(item, true, "This schedule can't be resumed right now."),
-    cancel: (item) => cancelSchedule(item, "This schedule can't be cancelled."),
+    pause: (item) => setEnabled(item, false, t("dialog.pauseFailed")),
+    resume: (item) => setEnabled(item, true, t("dialog.resumeFailed")),
+    cancel: (item) => cancelSchedule(item, t("dialog.cancelFailed")),
     approveRun: (item) => decide(item, item.row.dueRun?.proposalId ?? null, true, "run"),
     rejectRun: (item) => decide(item, item.row.dueRun?.proposalId ?? null, false, "run"),
     approveProposal: (item) => decide(item, item.row.proposal?.id ?? null, true, "change"),
@@ -657,7 +660,7 @@ function AutomationsDialogBody(
         );
         return;
       }
-      const failure = "That can't be proposed right now.";
+      const failure = t("dialog.proposeFailed");
       if (lapsed.kind === "cancel") cancelSchedule(item, failure);
       else setEnabled(item, lapsed.kind === "resume", failure);
     },
@@ -886,7 +889,9 @@ function AutomationsDialogBody(
         ref={paneRef}
         className="ad-pane ad-pane-editor"
         role="region"
-        aria-label={isNew ? "New schedule" : `Edit ${sessionTitle(editor)}`}
+        aria-label={
+          isNew ? t("empty.newSchedule") : t("dialog.editTitle", { title: sessionTitle(editor) })
+        }
       >
         <Editor
           source={editor.source}

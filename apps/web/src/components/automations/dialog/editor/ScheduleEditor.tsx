@@ -200,7 +200,7 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
     offersHeartbeat ? checkout?.environmentId : null,
     checkout?.projectId,
   );
-  const chats = useMemo(() => heartbeatChatChoices(projectChats), [projectChats]);
+  const chats = useMemo(() => heartbeatChatChoices(projectChats, t), [projectChats, t]);
   const heartbeat = offersHeartbeat
     ? { chats, choosing: choosingChat && draft.target === null }
     : null;
@@ -243,7 +243,7 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
 
   // ── what it says ───────────────────────────────────────────────────
   const words = sentenceWords(draft, nowMs, {
-    words: draft.target ? heartbeatChatWords(projectChats, draft.target.threadId) : null,
+    words: draft.target ? heartbeatChatWords(projectChats, draft.target.threadId, t) : null,
     choosingChat: heartbeat?.choosing ?? false,
   });
   const validation = validateScheduleDraft(draft, {

@@ -3,6 +3,7 @@
  * (opens the thread or retries), U toggles unread — the keys are handled by
  * the dialog; this renders the stop and its buttons.
  */
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
   AUTOMATION_RUN_STATUS,
@@ -11,12 +12,13 @@ import {
   type ScheduleRow,
 } from "@ryco/client-runtime/state/agentControl";
 import type { AutomationCentreRun } from "@ryco/contracts";
-import { when } from "@ryco/shared/automationSchedule";
 import { ArrowUpRightIcon, RefreshCwIcon } from "lucide-react";
 import { useId } from "react";
 
+import { useTranslation } from "../../../i18n";
 import { cn } from "../../../lib/utils";
 import { selectSidebarThreadSummaryByRef, useStore } from "../../../store";
+import { useScheduleWords } from "../scheduleWords";
 import { DialogButton, type ScheduleDialogActions } from "./dialogControls";
 import type { DialogRow } from "@ryco/client-runtime/state/automations/dialogModel";
 import {
@@ -38,6 +40,7 @@ export function RunHistory(props: {
   readonly lockedReason: string | null;
   readonly actions: ScheduleDialogActions;
 }) {
+  const t = useTranslation(automationsMessages);
   const { item, actions } = props;
   const runs = item.row.history;
   const shown = props.showAll ? runs : runs.slice(0, RUN_HISTORY_PREVIEW);
@@ -54,16 +57,15 @@ export function RunHistory(props: {
   return (
     <section className="ad-sec ad-hist">
       <h4 className="ad-sec-h">
-        Runs{" "}
+        {t("history.heading")}{" "}
         <span className="ad-muted tnum">
-          {runs.length}
-          {unread ? ` · ${unread} unread` : ""}
+          {unread ? t("history.countUnread", { count: runs.length, unread }) : runs.length}
         </span>
         {held ? <span className="ad-hist-why">{held.short}</span> : null}
       </h4>
       {runs.length ? (
         <>
-          <ul className="ad-runs" aria-label="Run history">
+          <ul className="ad-runs" aria-label={t("history.label")}>
             {shown.map((entry) => (
               <RunHistoryItem
                 key={entry.run.runId}
@@ -84,12 +86,14 @@ export function RunHistory(props: {
               data-act="toggle-hist"
               onClick={() => actions.toggleHistory(item.key)}
             >
-              {props.showAll ? "Show fewer" : `Show all ${runs.length}`}
+              {props.showAll
+                ? t("history.showFewer")
+                : t("history.showAll", { count: runs.length })}
             </button>
           ) : null}
         </>
       ) : (
-        <p className="ad-muted ad-none">No runs yet.</p>
+        <p className="ad-muted ad-none">{t("history.none")}</p>
       )}
     </section>
   );
@@ -104,6 +108,8 @@ function RunHistoryItem(props: {
   readonly lockedReason: string | null;
   readonly actions: ScheduleDialogActions;
 }) {
+  const t = useTranslation(automationsMessages);
+  const words = useScheduleWords();
   const { item, entry, actions } = props;
   const { run } = entry;
   const threadId = entry.threadIds[0] ?? null;
@@ -130,7 +136,7 @@ function RunHistoryItem(props: {
         dataAct="open-thread"
         onAction={() => actions.openThread(item, entry)}
       >
-        Open thread
+        {t("history.openThread")}
         <ArrowUpRightIcon />
       </DialogButton>
     );
@@ -140,13 +146,13 @@ function RunHistoryItem(props: {
         tone="quiet"
         size="xs"
         tabIndex={tabIndex}
-        tip="Asks for approval again"
+        tip={t("history.retryTip")}
         offReason={props.lockedReason}
         dataAct="retry"
         onAction={() => actions.retry(item, entry)}
       >
         <RefreshCwIcon />
-        Retry
+        {t("history.retry")}
       </DialogButton>
     );
   else if (why) {
@@ -185,7 +191,7 @@ function RunHistoryItem(props: {
         aria-hidden="true"
       />
       <span className="ad-run-l">{runStatusLabel(run.status)}</span>
-      <span className="ad-run-w tnum">{when(run.scheduledFor, props.nowMs)}</span>
+      <span className="ad-run-w tnum">{words.when(run.scheduledFor, props.nowMs)}</span>
       <span
         id={textId}
         className={cn(
@@ -195,7 +201,7 @@ function RunHistoryItem(props: {
         )}
       >
         {text.missed ? <span className="ad-run-co">{text.missed}</span> : null}
-        {text.retry ? <span className="ad-muted">Retry · </span> : null}
+        {text.retry ? <span className="ad-muted">{t("history.retryPrefix")}</span> : null}
         {text.text}
       </span>
       <span className="ad-run-a">{action}</span>

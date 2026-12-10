@@ -5,6 +5,8 @@
 import { sortThreads, type SidebarThreadOrStub } from "@ryco/client-runtime/state/threads";
 import type { ThreadId } from "@ryco/contracts";
 
+import type { AutomationsTranslator } from "../scheduleWords";
+
 /** A chat a schedule can run into (a heartbeat). */
 export interface HeartbeatChat {
   readonly threadId: ThreadId;
@@ -18,11 +20,12 @@ export interface HeartbeatChat {
  */
 export function heartbeatChatChoices(
   threads: readonly SidebarThreadOrStub[],
+  t: AutomationsTranslator,
 ): readonly HeartbeatChat[] {
   return sortThreads(
     threads.filter((thread) => thread.archivedAt === null),
     "updated_at",
-  ).map((thread) => ({ threadId: thread.id, title: thread.title.trim() || "Untitled chat" }));
+  ).map((thread) => ({ threadId: thread.id, title: thread.title.trim() || t("chat.untitled") }));
 }
 
 /**
@@ -32,11 +35,12 @@ export function heartbeatChatChoices(
 export function heartbeatChatWords(
   threads: readonly SidebarThreadOrStub[],
   threadId: ThreadId,
+  t: AutomationsTranslator,
 ): string {
   const thread = threads.find((candidate) => candidate.id === threadId);
-  if (!thread) return "an unavailable chat";
-  const title = thread.title.trim() || "Untitled chat";
-  return thread.archivedAt === null ? title : `${title} (archived)`;
+  if (!thread) return t("chat.unavailable");
+  const title = thread.title.trim() || t("chat.untitled");
+  return thread.archivedAt === null ? title : t("chat.archived", { title });
 }
 
 /** Whether a chat's title holds what was typed (any case, any order of words). */

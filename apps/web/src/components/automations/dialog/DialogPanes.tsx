@@ -3,9 +3,11 @@
  * devices can't be read, and the bar that keeps a discarded draft one click
  * (or ⌘Z) away until the next edit starts.
  */
+import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import { CalendarClockIcon, CircleAlertIcon, PlusIcon, XIcon } from "lucide-react";
 import { useCallback } from "react";
 
+import { useTranslation } from "../../../i18n";
 import { isMacPlatform } from "../../../lib/utils";
 import { DialogButton } from "./dialogControls";
 import { DIALOG_EASE, dialogMotionOn } from "./paneMotion";
@@ -23,6 +25,7 @@ export function EmptyProjectState(props: {
   readonly withoutProject?: boolean;
   readonly onNew: (origin: HTMLElement) => void;
 }) {
+  const t = useTranslation(automationsMessages);
   return (
     <div className="ad-empty">
       <span className="ad-empty-ic" aria-hidden="true">
@@ -30,19 +33,20 @@ export function EmptyProjectState(props: {
       </span>
       {props.withoutProject ? (
         <>
-          <h3>No schedules without a project</h3>
-          <p>
-            A schedule runs a prompt at the times you pick, in a new chat without a project each
-            time or in one chat you choose. Every run waits for your approval before it starts.
-          </p>
+          <h3>{t("empty.withoutProjectTitle")}</h3>
+          <p>{t("empty.withoutProjectBody")}</p>
         </>
       ) : (
         <>
-          <h3>No schedules in {props.projectName}</h3>
+          <h3>{t("empty.title", { project: props.projectName })}</h3>
           <p>
-            A schedule runs a prompt in{" "}
-            <span className="ad-path">{props.path ?? "this checkout"}</span> at the times you pick.
-            Every run waits for your approval before it starts a thread.
+            {t.rich("empty.body", {
+              path: (
+                <span key="path" className="ad-path">
+                  {props.path ?? t("empty.thisCheckout")}
+                </span>
+              ),
+            })}
           </p>
         </>
       )}
@@ -55,7 +59,7 @@ export function EmptyProjectState(props: {
         onAction={(event) => props.onNew(event.currentTarget)}
       >
         <PlusIcon />
-        New schedule
+        {t("empty.newSchedule")}
       </DialogButton>
     </div>
   );
@@ -63,12 +67,13 @@ export function EmptyProjectState(props: {
 
 /** No device of the project could be read. */
 export function UnavailableState(props: { readonly message: string }) {
+  const t = useTranslation(automationsMessages);
   return (
     <div className="ad-empty" role="status">
       <span className="ad-empty-ic" aria-hidden="true">
         <CircleAlertIcon />
       </span>
-      <h3>Automations are unavailable</h3>
+      <h3>{t("empty.unavailable")}</h3>
       <p>{props.message}</p>
     </div>
   );
@@ -76,6 +81,7 @@ export function UnavailableState(props: { readonly message: string }) {
 
 /** After a discard: recovery stays inside the dialog, reachable by Tab (and ⌘Z). */
 export function UndoBar(props: { readonly onRestore: () => void; readonly onDismiss: () => void }) {
+  const t = useTranslation(automationsMessages);
   const enter = useCallback((node: HTMLDivElement | null) => {
     if (!node || !dialogMotionOn()) return;
     node.animate(
@@ -89,7 +95,7 @@ export function UndoBar(props: { readonly onRestore: () => void; readonly onDism
   const mac = typeof navigator !== "undefined" && isMacPlatform(navigator.platform);
   return (
     <div ref={enter} className="ad-undo" role="status">
-      <span>Draft discarded.</span>
+      <span>{t("undo.discarded")}</span>
       <button
         type="button"
         className="ad-link"
@@ -97,15 +103,16 @@ export function UndoBar(props: { readonly onRestore: () => void; readonly onDism
         aria-keyshortcuts="Meta+Z Control+Z"
         onClick={props.onRestore}
       >
-        Restore
+        {t("undo.restore")}
       </button>
+      {/* oxlint-disable-next-line ryco/no-untranslated-text -- keyboard glyphs */}
       <kbd aria-hidden="true">{mac ? "⌘Z" : "Ctrl Z"}</kbd>
       <span className="ad-sp" />
       <DialogButton
         tone="quiet"
         size="xs"
         icon
-        ariaLabel="Dismiss"
+        ariaLabel={t("undo.dismiss")}
         dataAct="undo-dismiss"
         onAction={props.onDismiss}
       >
