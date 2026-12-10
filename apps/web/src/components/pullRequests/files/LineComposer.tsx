@@ -1,3 +1,4 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import { DiffIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -13,6 +14,7 @@ import {
   type LineCommentTarget,
 } from "./pullRequestFiles.logic";
 import { errorMessage } from "~/lib/errorMessage";
+import { useTranslation } from "~/i18n";
 
 /**
  * A new comment on a line (or a dragged range), opened from the gutter `+` or
@@ -48,6 +50,7 @@ export function LineComposer(props: {
     props.onBodyChange(next);
   };
 
+  const t = useTranslation(pullRequestsChangesMessages);
   const label = lineCommentTargetLabel(props.target);
   const canSubmit = body.trim().length > 0 && !sending;
 
@@ -63,7 +66,7 @@ export function LineComposer(props: {
     try {
       await props.onCommentNow(body.trim());
     } catch (cause) {
-      setError(errorMessage(cause, "Could not send the comment."));
+      setError(errorMessage(cause, t("composer.sendFailed")));
       setSending(false);
     }
   };
@@ -93,8 +96,8 @@ export function LineComposer(props: {
               setBody(next);
               setError(null);
             }}
-            placeholder={`Comment on ${label}`}
-            ariaLabel={`Comment on ${label}`}
+            placeholder={t("composer.commentOn", { target: label })}
+            ariaLabel={t("composer.commentOn", { target: label })}
             onSubmit={addToReview}
             onCancel={props.onCancel}
             error={error}
@@ -111,21 +114,21 @@ export function LineComposer(props: {
                       onClick={suggest}
                     >
                       <DiffIcon className="size-3" />
-                      Suggest
+                      {t("composer.suggest")}
                     </Button>
                   }
                 />
                 <TooltipPopup side="top" sideOffset={4}>
                   {props.suggestionLines
-                    ? "Propose replacement text for these lines"
-                    : "Suggestions apply to added or unchanged lines"}
+                    ? t("composer.suggestHint")
+                    : t("composer.suggestUnavailable")}
                 </TooltipPopup>
               </Tooltip>
             }
             actions={
               <>
                 <Button size="xs" variant="ghost" onClick={props.onCancel} disabled={sending}>
-                  Cancel
+                  {t("composer.cancel")}
                 </Button>
                 <Button
                   size="xs"
@@ -134,10 +137,10 @@ export function LineComposer(props: {
                   onClick={() => void commentNow()}
                 >
                   {sending ? <Spinner className="size-3" /> : null}
-                  Comment now
+                  {t("composer.commentNow")}
                 </Button>
                 <Button size="xs" disabled={!canSubmit} onClick={addToReview}>
-                  {props.reviewStarted ? "Add to review" : "Start a review"}
+                  {props.reviewStarted ? t("composer.addToReview") : t("composer.startReview")}
                   <KeyHint className="border-current/25 text-current/70">
                     {SUBMIT_SHORTCUT_LABEL}
                   </KeyHint>

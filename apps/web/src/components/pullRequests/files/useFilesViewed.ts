@@ -1,6 +1,8 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import type { EnvironmentId } from "@ryco/contracts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { useTranslation } from "~/i18n";
 import { usePullRequestFilesViewed } from "../../projectExplorer/usePullRequestFilesViewed";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import type { FileViewedState } from "./pullRequestFiles.logic";
@@ -34,6 +36,7 @@ export function useFilesViewed(input: {
   readonly headSha: string | null;
   readonly active: boolean;
 }): FilesViewedModel {
+  const t = useTranslation(pullRequestsChangesMessages);
   const viewed = usePullRequestFilesViewed(input);
   const [last, setLast] = useState<{ key: string; data: NonNullable<typeof viewed.data> } | null>(
     null,
@@ -65,7 +68,7 @@ export function useFilesViewed(input: {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: next ? "Could not mark the file viewed" : "Could not unmark the file",
+              title: next ? t("viewed.markFailed") : t("viewed.unmarkFailed"),
               description: error instanceof Error ? error.message : String(error),
             }),
           ),
@@ -73,5 +76,5 @@ export function useFilesViewed(input: {
       },
       loadedToken: data ? `${key}\0${data.headSha ?? ""}` : null,
     };
-  }, [data, input.headSha, key, viewed.pendingPaths]);
+  }, [data, input.headSha, key, t, viewed.pendingPaths]);
 }

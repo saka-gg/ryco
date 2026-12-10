@@ -1,3 +1,4 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import { SearchIcon, XIcon } from "lucide-react";
 import {
   memo,
@@ -17,6 +18,7 @@ import {
   type ReviewFileTreeNode,
 } from "@ryco/client-runtime/state/pull-request-review";
 
+import { useTranslation } from "~/i18n";
 import { cn } from "../../../lib/utils";
 import { KeyHint } from "../primitives";
 import { FileStatusLetter, FileThreadCount, StaleViewedDot, ViewedCheckbox } from "./FileMarks";
@@ -68,6 +70,7 @@ export const FileTreePane = memo(function FileTreePane({
   readonly filterKeyHint?: string | null | undefined;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const [query, setQuery] = useState("");
   const visiblePaths = useMemo(() => filterFilePaths(files.paths, query), [files.paths, query]);
   const rows = useMemo(
@@ -108,8 +111,8 @@ export const FileTreePane = memo(function FileTreePane({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onFilterKeyDown}
-            placeholder="Filter files"
-            aria-label="Filter files"
+            placeholder={t("tree.filter")}
+            aria-label={t("tree.filter")}
             spellCheck={false}
             autoComplete="off"
             className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/70"
@@ -117,7 +120,7 @@ export const FileTreePane = memo(function FileTreePane({
           {query.length > 0 ? (
             <button
               type="button"
-              aria-label="Clear filter"
+              aria-label={t("tree.clearFilter")}
               onClick={() => {
                 setQuery("");
                 filterRef.current?.focus();
@@ -134,7 +137,7 @@ export const FileTreePane = memo(function FileTreePane({
           <ViewedProgress {...viewedProgress(files.paths, viewed.states)} />
         ) : (
           <p className="text-[11px] text-muted-foreground tabular-nums">
-            {files.paths.length} {files.paths.length === 1 ? "file" : "files"}
+            {t("tree.fileCount", { count: files.paths.length })}
           </p>
         )}
       </div>
@@ -146,22 +149,31 @@ export const FileTreePane = memo(function FileTreePane({
         files={files}
         onSelectFile={props.onSelectFile}
         onToggleViewed={props.onToggleViewed}
-        emptyLabel={query.length > 0 ? `No files match “${query}”` : null}
+        emptyLabel={query.length > 0 ? t("tree.noMatch", { query }) : null}
       />
     </div>
   );
 });
 
 function ViewedProgress(props: { readonly viewed: number; readonly total: number }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const ratio = props.total === 0 ? 0 : props.viewed / props.total;
   return (
     <div className="space-y-1.5">
       <p className="text-[11px] text-muted-foreground tabular-nums">
-        <span className="font-medium text-foreground">{props.viewed}</span> of {props.total} viewed
+        {t.rich("tree.viewedProgress", {
+          viewed: props.viewed,
+          total: props.total,
+          strong: (chunks) => (
+            <span key="strong" className="font-medium text-foreground">
+              {chunks}
+            </span>
+          ),
+        })}
       </p>
       <div
         role="progressbar"
-        aria-label="Files viewed"
+        aria-label={t("tree.filesViewed")}
         aria-valuemin={0}
         aria-valuemax={props.total}
         aria-valuenow={props.viewed}
@@ -186,6 +198,7 @@ function TreeRows(props: {
   readonly onToggleViewed: ((path: string, viewed: boolean) => void) | undefined;
   readonly emptyLabel: string | null;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const [plate, setPlate] = useState<{ top: number; height: number } | null>(null);
@@ -233,7 +246,7 @@ function TreeRows(props: {
 
   return (
     <nav
-      aria-label="Changed files"
+      aria-label={t("tree.changedFiles")}
       // A click on a folder row or blank space focuses the tree (the Files tab
       // around it is focusable for find), so arrow and page keys still scroll it.
       tabIndex={-1}

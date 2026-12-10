@@ -1,4 +1,153 @@
-/** Pull requests: the files, checks and commits tabs. */
+/**
+ * Pull requests: the files, checks and commits tabs.
+ *
+ * Line labels ("line 12", "lines 10–12") come from `pullRequestFiles.logic.ts`, which the
+ * thread route also loads, so they keep their English; agent hand-off prompts do too.
+ */
 import { defineMessages } from "../../messages.ts";
 
-export const pullRequestsChangesMessages = defineMessages("pullRequestsChanges", {});
+export const pullRequestsChangesMessages = defineMessages("pullRequestsChanges", {
+  "fileStatus.added": "Added",
+  "fileStatus.deleted": "Deleted",
+  "fileStatus.modified": "Modified",
+  "fileStatus.renamed": "Renamed",
+
+  "tools.diffLayout": "Diff layout",
+  "tools.unified": "Unified",
+  "tools.unifiedDiff": "Unified diff",
+  "tools.split": "Split",
+  "tools.splitDiff": "Split diff",
+  "tools.hideTree": "Hide file tree",
+  "tools.showTree": "Show file tree",
+  "tools.fileTree": "File tree",
+  "tools.showingCommit": "Showing commit {sha}",
+  "tools.showingAll": "Showing all commits",
+  "tools.commitPosition": "{index}/{total}",
+  "tools.allCommits": "All commits",
+  "tools.commits": "Commits",
+  "tools.viewOptionsCommit": "View options, commit {sha}",
+  "tools.viewOptions": "View options",
+  "tools.view": "View",
+  "tools.layout": "Layout",
+
+  "review.button": "Review",
+  "review.labelPending": "Review, {count} pending",
+
+  "submit.title": "Finish your review",
+  "submit.summaryLabel": "Review summary",
+  "submit.summaryPlaceholder": "Leave a summary (optional)",
+  "submit.verdict": "Verdict",
+  "submit.event.comment": "Comment",
+  "submit.event.approve": "Approve",
+  "submit.event.request_changes": "Request changes",
+  "submit.authorOnlyComment":
+    "You opened this pull request, so you can comment but not approve or request changes.",
+  "submit.pendingComments": "Pending comments <num>· {count}</num>",
+  "submit.removeOutdated": "Remove {count} outdated",
+  "submit.outdatedPrefix": "Outdated · ",
+  "submit.removePending": "Remove pending comment on {location}",
+  "submit.alsoSubmits": {
+    one: "Also submits {count} comment from the review you started on {host}.",
+    other: "Also submits {count} comments from the review you started on {host}.",
+  },
+  "submit.discard": "Discard",
+  "submit.discardReview": "Discard review?",
+  "submit.discardComments": {
+    one: "Discard {count} comment?",
+    other: "Discard {count} comments?",
+  },
+  "submit.submit": "Submit review",
+  "submit.approved": "Approved",
+  "submit.changesRequested": "Changes requested",
+  "submit.submitted": "Review submitted",
+  "submit.failed": "Could not submit the review.",
+  "submit.error.no-head": "The pull request head is not known yet. Refresh and try again.",
+  "submit.error.body-required": "Explain what needs to change before requesting changes.",
+  "submit.error.empty": "Add a comment or a summary before submitting.",
+
+  "tree.filter": "Filter files",
+  "tree.clearFilter": "Clear filter",
+  "tree.fileCount": { one: "{count} file", other: "{count} files" },
+  "tree.noMatch": "No files match “{query}”",
+  "tree.viewedProgress": "<strong>{viewed}</strong> of {total} viewed",
+  "tree.filesViewed": "Files viewed",
+  "tree.changedFiles": "Changed files",
+
+  "marks.conversationsUnresolved": {
+    one: "{count} conversation, {unresolved} unresolved",
+    other: "{count} conversations, {unresolved} unresolved",
+  },
+  "marks.conversationsResolved": {
+    one: "{count} resolved conversation",
+    other: "{count} resolved conversations",
+  },
+  "marks.changedSinceViewed": "Changed since you viewed it",
+  "marks.viewedPath": "Viewed {path}",
+  "marks.viewed": "Viewed",
+  "marks.markViewed": "Mark as viewed",
+  "marks.viewedLabel": "Viewed<sr> {path}</sr>",
+
+  "header.collapse": "Collapse {path}",
+  "header.expand": "Expand {path}",
+  "header.renamedFrom": "Renamed from {path}",
+  "header.more": "More for {path}",
+  "header.copyPath": "Copy path",
+  "header.openFailed": "Unable to open the file",
+  "header.viewAtHead": "View at head",
+
+  "composer.sendFailed": "Could not send the comment.",
+  "composer.commentOn": "Comment on {target}",
+  "composer.suggest": "Suggest",
+  "composer.suggestHint": "Propose replacement text for these lines",
+  "composer.suggestUnavailable": "Suggestions apply to added or unchanged lines",
+  "composer.cancel": "Cancel",
+  "composer.commentNow": "Comment now",
+  "composer.addToReview": "Add to review",
+  "composer.startReview": "Start a review",
+
+  "pending.label": "Pending comment",
+  "pending.outdated": "Outdated · written on an earlier commit",
+  "pending.editPlaceholder": "Edit comment",
+  "pending.edit": "Edit pending comment",
+  "pending.delete": "Delete pending comment",
+  "pending.save": "Save",
+
+  "chip.selected": "Selected {target}",
+  "chip.comment": "Comment",
+  "chip.askAgent": "Ask agent",
+
+  "outdated.count": {
+    one: "{count} outdated conversation",
+    other: "{count} outdated conversations",
+  },
+
+  "viewed.markFailed": "Could not mark the file viewed",
+  "viewed.unmarkFailed": "Could not unmark the file",
+
+  "stream.loading": "Loading the diff",
+  "stream.oversized.title": "Diff too large to show",
+  "stream.oversized.detail": "The host won’t produce a diff this size. Review it there instead.",
+  "stream.emptyCommit.title": "This commit changes no files",
+  "stream.empty.title": "No file changes",
+  "stream.empty.detail": "There is nothing to review in this diff.",
+  "stream.error.title": "Couldn’t load the diff",
+  "stream.error.detail": "Something went wrong while loading the diff.",
+  "stream.retry": "Try again",
+  "stream.unavailable.title": "Diff not available here",
+  "stream.unavailable.detail": "Ryco can’t read diffs from {host} yet. Review the changes there.",
+  "stream.openFailed": "Unable to open the diff",
+  "stream.openOnHost": "Open on {host}",
+
+  "files.commentsUnsupported": "Line comments aren’t available for this host",
+  "files.commentsOffForCommit": "Comments are off while viewing a single commit",
+  "files.stillLoading": "The pull request is still loading",
+  "files.stillLoadingSentence": "The pull request is still loading.",
+  "files.cannotReview": "You can’t review this pull request",
+  "files.you": "You",
+  "files.copiedPath": "Copied path",
+  "files.orphaned.title": "{file} changed in a new push",
+  "files.orphaned.description": "Your comment was kept as an outdated pending comment.",
+  "files.commentSent": "Comment sent",
+  "files.treeLabel": "Files",
+  "files.find": "Find in diff",
+});

@@ -1,7 +1,9 @@
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import type { ReviewDraftComment } from "@ryco/client-runtime/state/pull-request-review";
 import { PencilIcon, Trash2Icon } from "lucide-react";
 import { memo, useRef, useState } from "react";
 
+import { useTranslation } from "~/i18n";
 import { cn } from "../../../lib/utils";
 import { Button } from "../../ui/button";
 import { KeyHint } from "../primitives";
@@ -27,6 +29,7 @@ export const PendingDraftCard = memo(function PendingDraftCard(props: {
   readonly onRemove: () => void;
   readonly className?: string | undefined;
 }) {
+  const t = useTranslation(pullRequestsChangesMessages);
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState(props.draft.body);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -43,7 +46,7 @@ export const PendingDraftCard = memo(function PendingDraftCard(props: {
   return (
     <section
       data-review-draft-id={props.draft.id}
-      aria-label="Pending comment"
+      aria-label={t("pending.label")}
       className={cn(
         "max-w-[46rem] overflow-hidden rounded-lg border border-dashed border-border bg-background text-[13px]",
         props.className,
@@ -51,7 +54,7 @@ export const PendingDraftCard = memo(function PendingDraftCard(props: {
     >
       {props.outdated ? (
         <p className="flex h-7 items-center border-b border-border/60 px-3 text-[11px] text-muted-foreground">
-          Outdated · written on an earlier commit
+          {t("pending.outdated")}
         </p>
       ) : null}
       {editing ? (
@@ -62,8 +65,8 @@ export const PendingDraftCard = memo(function PendingDraftCard(props: {
               value={body}
               savedValue={props.draft.body}
               onChange={setBody}
-              placeholder="Edit comment"
-              ariaLabel="Edit pending comment"
+              placeholder={t("pending.editPlaceholder")}
+              ariaLabel={t("pending.edit")}
               onSubmit={save}
               onCancel={() => {
                 setBody(props.draft.body);
@@ -79,10 +82,10 @@ export const PendingDraftCard = memo(function PendingDraftCard(props: {
                       setEditing(false);
                     }}
                   >
-                    Cancel
+                    {t("composer.cancel")}
                   </Button>
                   <Button size="xs" disabled={body.trim().length === 0} onClick={save}>
-                    Save
+                    {t("pending.save")}
                     <KeyHint className="border-current/25 text-current/70">
                       {SUBMIT_SHORTCUT_LABEL}
                     </KeyHint>
@@ -104,7 +107,7 @@ export const PendingDraftCard = memo(function PendingDraftCard(props: {
               {props.outdated ? null : (
                 <button
                   type="button"
-                  aria-label="Edit pending comment"
+                  aria-label={t("pending.edit")}
                   className={ICON_ACTION_CLASS}
                   onClick={() => {
                     setBody(props.draft.body);
@@ -116,7 +119,7 @@ export const PendingDraftCard = memo(function PendingDraftCard(props: {
               )}
               <button
                 type="button"
-                aria-label="Delete pending comment"
+                aria-label={t("pending.delete")}
                 className={ICON_ACTION_CLASS}
                 onClick={props.onRemove}
               >
