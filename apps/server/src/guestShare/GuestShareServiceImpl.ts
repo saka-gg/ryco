@@ -11,7 +11,6 @@
  * @module guestShare/GuestShareServiceImpl
  */
 import type { ThreadId } from "@ryco/contracts";
-import type { GuestOwnProposal, GuestShareThreadState } from "@ryco/contracts/guest-share";
 import { Data, Duration, Effect, PubSub, Schedule, Semaphore, Stream } from "effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
