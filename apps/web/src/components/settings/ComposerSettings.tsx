@@ -11,11 +11,8 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Switch } from "../ui/switch";
 import { SettingsSection, SettingsRow, SettingResetButton } from "./settingsLayout";
 import { SettingsSelect, type SettingsSelectOption } from "./SettingsSelect";
-
-const FOLLOW_UP_BEHAVIOR_LABELS = {
-  queue: "Queue",
-  steer: "Steer",
-} satisfies Record<FollowUpBehavior, string>;
+import { settingsChatMessages } from "@ryco/client-runtime/i18n/messages/settingsChat";
+import { useTranslation, type Translator } from "../../i18n";
 
 const FOLLOW_UP_BEHAVIOR_OPTIONS = [
   "queue",
@@ -26,27 +23,30 @@ function parseFollowUpBehavior(value: string | null): FollowUpBehavior | null {
   return value === "queue" || value === "steer" ? value : null;
 }
 
-function sendShortcutOptions(): ReadonlyArray<SettingsSelectOption<SendShortcut>> {
-  const modEnter = modEnterShortcutLabel();
+function sendShortcutOptions(t: ChatTranslator): ReadonlyArray<SettingsSelectOption<SendShortcut>> {
+  const key = modEnterShortcutLabel();
   return [
-    { value: "enter", label: "Enter" },
-    { value: "mod-enter-multiline", label: `${modEnter} for multiline prompts` },
-    { value: "mod-enter", label: `Always ${modEnter}` },
+    { value: "enter", label: t("send.enter") },
+    { value: "mod-enter-multiline", label: t("send.modEnterMultiline", { key }) },
+    { value: "mod-enter", label: t("send.modEnter", { key }) },
   ];
 }
 
+type ChatTranslator = Translator<typeof settingsChatMessages.source>;
+
 /** When Enter sends: Keyboard on the settings page, the composer group on the phone tier. */
 export function SendShortcutSetting() {
+  const t = useTranslation(settingsChatMessages);
   const sendShortcut = useSettings((settings) => settings.sendShortcut);
   const { updateSettings } = useUpdateSettings();
   return (
     <SettingsRow
-      title="Send shortcut"
-      description="When Enter sends a message and when it adds a new line. Shift+Enter always adds a new line."
+      title={t("send.title")}
+      description={t("send.description")}
       resetAction={
         sendShortcut !== DEFAULT_UNIFIED_SETTINGS.sendShortcut ? (
           <SettingResetButton
-            label="send shortcut"
+            label={t("send.title")}
             onClick={() => updateSettings({ sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut })}
           />
         ) : null
@@ -55,8 +55,8 @@ export function SendShortcutSetting() {
         <SettingsSelect
           value={sendShortcut}
           onValueChange={(value) => updateSettings({ sendShortcut: value })}
-          options={sendShortcutOptions()}
-          ariaLabel="Send shortcut"
+          options={sendShortcutOptions(t)}
+          ariaLabel={t("send.title")}
           width="lg"
         />
       }
@@ -70,6 +70,7 @@ export function ComposerSettings({
   /** The settings page shows the send shortcut under Keyboard. */
   readonly includeSendShortcut?: boolean;
 } = {}) {
+  const t = useTranslation(settingsChatMessages);
   const wideComposerControlsAutoCollapse = useUiStateStore(
     (state) => state.wideComposerControlsAutoCollapse,
   );
@@ -83,15 +84,15 @@ export function ComposerSettings({
   const claudeResumeReview = useSettings((settings) => settings.claudeResumeReview);
   const { updateSettings } = useUpdateSettings();
   return (
-    <SettingsSection title="Composer controls">
+    <SettingsSection title={t("composer.title")}>
       {includeSendShortcut ? <SendShortcutSetting /> : null}
       <SettingsRow
-        title="Messages sent while a turn runs"
-        description={`Queue waits for the turn to finish. Steer adds the message to the running turn when the provider supports it. ${followUpInvertShortcutLabel(sendShortcut)} does the opposite.`}
+        title={t("followUp.title")}
+        description={t("followUp.description", { key: followUpInvertShortcutLabel(sendShortcut) })}
         resetAction={
           followUpBehavior !== DEFAULT_UNIFIED_SETTINGS.followUpBehavior ? (
             <SettingResetButton
-              label="follow-up behaviour"
+              label={t("followUp.title")}
               onClick={() =>
                 updateSettings({ followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior })
               }
@@ -109,14 +110,14 @@ export function ComposerSettings({
             <SelectTrigger
               size="sm"
               className="w-full sm:w-40"
-              aria-label="Messages sent while a turn runs"
+              aria-label={t("followUp.title")}
             >
-              <SelectValue>{FOLLOW_UP_BEHAVIOR_LABELS[followUpBehavior]}</SelectValue>
+              <SelectValue>{t(`followUp.${followUpBehavior}`)}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {FOLLOW_UP_BEHAVIOR_OPTIONS.map((behavior) => (
                 <SelectItem key={behavior} hideIndicator value={behavior}>
-                  {FOLLOW_UP_BEHAVIOR_LABELS[behavior]}
+                  {t(`followUp.${behavior}`)}
                 </SelectItem>
               ))}
             </SelectPopup>
@@ -124,12 +125,12 @@ export function ComposerSettings({
         }
       />
       <SettingsRow
-        title="Review large Claude resumes"
-        description="Before a send resumes a large Claude conversation that sat idle, ask whether to continue with full context or compact it first. Applies to this device."
+        title={t("resumeReview.title")}
+        description={t("resumeReview.description")}
         resetAction={
           claudeResumeReview !== DEFAULT_UNIFIED_SETTINGS.claudeResumeReview ? (
             <SettingResetButton
-              label="Claude resume review"
+              label={t("resumeReview.title")}
               onClick={() =>
                 updateSettings({
                   claudeResumeReview: DEFAULT_UNIFIED_SETTINGS.claudeResumeReview,
@@ -142,17 +143,17 @@ export function ComposerSettings({
           <Switch
             checked={claudeResumeReview}
             onCheckedChange={(checked) => updateSettings({ claudeResumeReview: Boolean(checked) })}
-            aria-label="Review large Claude resumes"
+            aria-label={t("resumeReview.title")}
           />
         }
       />
       <SettingsRow
-        title="Auto-collapse wide composer labels"
-        description="Show long composer mode labels only on hover or focus."
+        title={t("wideLabels.title")}
+        description={t("wideLabels.description")}
         resetAction={
           !wideComposerControlsAutoCollapse ? (
             <SettingResetButton
-              label="wide composer labels"
+              label={t("wideLabels.title")}
               onClick={() => setWideComposerControlsAutoCollapse(true)}
             />
           ) : null
@@ -161,17 +162,17 @@ export function ComposerSettings({
           <Switch
             checked={wideComposerControlsAutoCollapse}
             onCheckedChange={(checked) => setWideComposerControlsAutoCollapse(Boolean(checked))}
-            aria-label="Auto-collapse wide composer labels"
+            aria-label={t("wideLabels.title")}
           />
         }
       />
       <SettingsRow
-        title="Always use Build mode"
-        description="Hide the mode selector in the composer and send every turn in Build mode."
+        title={t("buildMode.title")}
+        description={t("buildMode.description")}
         resetAction={
           !alwaysUseBuildMode ? (
             <SettingResetButton
-              label="always use Build mode"
+              label={t("buildMode.title")}
               onClick={() => setAlwaysUseBuildMode(true)}
             />
           ) : null
@@ -180,7 +181,7 @@ export function ComposerSettings({
           <Switch
             checked={alwaysUseBuildMode}
             onCheckedChange={(checked) => setAlwaysUseBuildMode(Boolean(checked))}
-            aria-label="Always use Build mode"
+            aria-label={t("buildMode.title")}
           />
         }
       />
