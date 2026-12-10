@@ -64,7 +64,7 @@ import {
 } from "./webSocketCompression.ts";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
-import { ContextHandoffInspectionLive } from "./orchestration/Layers/ContextHandoffInspection.ts";
+import { ContextHandoffInspectionDeferredLive } from "./orchestration/Layers/ContextHandoffInspectionDeferred.ts";
 import { DeviceServiceLive } from "./device/Layers/DeviceService.ts";
 import { DeviceToolAccessLive } from "./device/Layers/DeviceToolAccess.ts";
 import { DeviceThreadLifecycleLive } from "./device/Layers/DeviceThreadLifecycle.ts";
@@ -124,8 +124,8 @@ import { RuntimeReceiptBusLive } from "./orchestration/Layers/RuntimeReceiptBus.
 import { ProviderRuntimeIngestionLive } from "./orchestration/Layers/ProviderRuntimeIngestion.ts";
 import { ProviderCommandReactorLive } from "./orchestration/Layers/ProviderCommandReactor.ts";
 import { ProviderSessionPrewarmLive } from "./orchestration/Layers/ProviderSessionPrewarm.ts";
-import { ContextHandoffCoordinatorLive } from "./orchestration/Layers/ContextHandoffCoordinator.ts";
-import { ContextHandoffServiceLive } from "./orchestration/contextHandoff/ContextHandoffService.ts";
+import { ContextHandoffCoordinatorDeferredLive } from "./orchestration/Layers/ContextHandoffCoordinatorDeferred.ts";
+import { ContextHandoffServiceDeferredLive } from "./orchestration/contextHandoff/ContextHandoffServiceDeferred.ts";
 import { CheckpointReactorLive } from "./orchestration/Layers/CheckpointReactor.ts";
 import { ThreadGitMetadataReactorLive } from "./orchestration/Layers/ThreadGitMetadataReactor.ts";
 import { ThreadDeletionReactorLive } from "./orchestration/Layers/ThreadDeletionReactor.ts";
@@ -383,8 +383,8 @@ const ReactorLayerLive = Layer.empty.pipe(
   // Below the command reactor: its liveness sweep asks ingestion for history checks.
   Layer.provideMerge(ProviderRuntimeIngestionLive),
   Layer.provideMerge(ProviderSessionPrewarmLive),
-  Layer.provideMerge(ContextHandoffCoordinatorLive),
-  Layer.provideMerge(ContextHandoffServiceLive),
+  Layer.provideMerge(ContextHandoffCoordinatorDeferredLive),
+  Layer.provideMerge(ContextHandoffServiceDeferredLive),
   Layer.provideMerge(ContextHandoffRepositoryLive),
   Layer.provideMerge(CheckpointReactorLive),
   Layer.provideMerge(ThreadGitMetadataReactorLive),
@@ -743,7 +743,7 @@ const RuntimeServicesLive = Layer.mergeAll(
   // Node browser tabs: one browser for every connection and frame socket, ended with the
   // server. The pinned browser's install is the same one HTML previews use (one memoized layer).
   NodeBrowserLive.pipe(Layer.provide(PreviewBrowserLive)),
-  ContextHandoffInspectionLive,
+  ContextHandoffInspectionDeferredLive,
   AgentControlMcpServerLive.pipe(
     // HTML render tools exist only on the private listener; the external
     // endpoint below never sees this service.

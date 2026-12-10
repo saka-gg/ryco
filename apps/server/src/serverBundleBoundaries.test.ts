@@ -904,6 +904,26 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     );
   });
 
+  it("loads context handoffs with the first handoff turn, inspection or recovery that needs them", () => {
+    // Boot holds the tags and the *Deferred.ts layers; the coordinator, the document builder,
+    // renderer, integrity checks and the inspection load through import().
+    const lazy =
+      /^apps\/server\/src\/orchestration\/(?:Layers\/ContextHandoff(?:Coordinator|Inspection)|contextHandoff\/ContextHandoff(?:Service|Builder|Renderer|Integrity|Artifacts|Markdown|Inspection))\.ts$/u;
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot.filter((file) => lazy.test(file))).toEqual([]);
+    expect(boot).toContain(
+      "apps/server/src/orchestration/Layers/ContextHandoffCoordinatorDeferred.ts",
+    );
+    const reachable = staticGraph("src/cliMain.ts", { dynamic: true }).files;
+    for (const file of [
+      "apps/server/src/orchestration/Layers/ContextHandoffCoordinator.ts",
+      "apps/server/src/orchestration/Layers/ContextHandoffInspection.ts",
+      "apps/server/src/orchestration/contextHandoff/ContextHandoffService.ts",
+    ]) {
+      expect(reachable).toContain(file);
+    }
+  });
+
   it("loads webhook hooks' queries, pipeline, endpoint handler, view and Hub sync after boot", () => {
     // Boot holds the hook store's facade, the route and the run path; the rest loads with the
     // first hook operation, request, owner read or Hub connect.
@@ -1132,6 +1152,10 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       expect(source).not.toMatch(/^\/\/#region src\/cliProxy\/CliProxyService\.ts$/mu);
       // Loaded with the first chat promotion, or a start that has one to settle.
       expect(source).not.toMatch(/^\/\/#region src\/project\/chatPromotion\.ts$/mu);
+      // Loaded with the first context handoff turn, inspection or recovery (*Deferred.ts).
+      expect(source).not.toMatch(
+        /^\/\/#region src\/orchestration\/(?:Layers\/ContextHandoffCoordinator|contextHandoff\/ContextHandoffBuilder)\.ts$/mu,
+      );
       // Loaded with the first usage summary (UsageServiceDeferred.ts).
       expect(source).not.toMatch(/^\/\/#region src\/usage\/UsageService\.ts$/mu);
       // Loaded with the first ACP Registry search or install.

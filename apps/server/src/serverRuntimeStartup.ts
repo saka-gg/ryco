@@ -77,7 +77,7 @@ import { Keybindings } from "./keybindings.ts";
 import { Open } from "./open.ts";
 import { currentCommandReadModel } from "./orchestration/currentCommandReadModel.ts";
 import { findThreadInArray } from "./orchestration/threadIndex.ts";
-import { ContextHandoffService } from "./orchestration/contextHandoff/ContextHandoffService.ts";
+import { ContextHandoffService } from "./orchestration/contextHandoff/ContextHandoffServiceTag.ts";
 import { OrchestrationEngineService } from "./orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "./orchestration/Services/ProjectionSnapshotQuery.ts";
 import { OrchestrationReactor } from "./orchestration/Services/OrchestrationReactor.ts";

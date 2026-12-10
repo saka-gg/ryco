@@ -25,7 +25,7 @@ import {
 import { makeDeviceWsRpcLayer, makeWsRpcLayer } from "./ws/index.ts";
 import { makeGuestShareWsRpcLayer } from "./ws/guestShareRpc.ts";
 import { directConnectionOf, directRpcPrincipal, type RpcPrincipal } from "./ws/RpcPrincipal.ts";
-import { ContextHandoffInspectionLive } from "./orchestration/Layers/ContextHandoffInspection.ts";
+import { ContextHandoffInspectionDeferredLive } from "./orchestration/Layers/ContextHandoffInspectionDeferred.ts";
 import { ContextHandoffRepositoryLive } from "./persistence/Layers/ContextHandoffs.ts";
 import { DIRECT_SOCKET_SILENCE_TIMEOUT_MS, makeSilentSocketWatch } from "./ws/silentSocketWatch.ts";
 
@@ -40,7 +40,7 @@ import { DIRECT_SOCKET_SILENCE_TIMEOUT_MS, makeSilentSocketWatch } from "./ws/si
 export const makeServerWsRpcLayer = (principal: RpcPrincipal) =>
   makeWsRpcLayer(principal).pipe(
     Layer.provide(
-      ContextHandoffInspectionLive.pipe(
+      ContextHandoffInspectionDeferredLive.pipe(
         Layer.provide(ContextHandoffRepositoryLive),
         Layer.provide(SqlitePersistenceLayerLive),
       ),
