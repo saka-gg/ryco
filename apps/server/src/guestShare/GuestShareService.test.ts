@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { type OrchestrationEvent, ThreadId } from "@ryco/contracts";
+import { EventId, type OrchestrationEvent, ThreadId } from "@ryco/contracts";
 import { Effect, Layer, PubSub, Stream } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -137,10 +137,23 @@ it.live("revokes a thread's links when the thread is archived", () =>
       yield* Effect.gen(function* () {
         const node = yield* GuestShareService;
         const link = yield* createLink(node);
-        const archived = {
+        const archived: OrchestrationEvent = {
+          sequence: 1,
+          eventId: EventId.make("event-archived"),
+          aggregateKind: "thread",
+          aggregateId: THREAD,
+          occurredAt: "2026-12-09T10:00:00.000Z",
+          commandId: null,
+          causationEventId: null,
+          correlationId: null,
+          metadata: {},
           type: "thread.archived",
-          payload: { threadId: THREAD },
-        } as unknown as OrchestrationEvent;
+          payload: {
+            threadId: THREAD,
+            archivedAt: "2026-12-09T10:00:00.000Z",
+            updatedAt: "2026-12-09T10:00:00.000Z",
+          },
+        };
         // The reactor subscribes on its own fiber: publish until it has seen the event.
         for (let attempt = 0; attempt < 100; attempt += 1) {
           yield* PubSub.publish(events, archived);

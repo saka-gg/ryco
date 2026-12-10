@@ -151,6 +151,13 @@ export interface GuestPrincipal {
   readonly relayAccess: boolean;
 }
 
+export interface GuestJoinOptions {
+  /** The request came through a relay: only a link with relay access admits it. */
+  readonly relay?: boolean;
+  /** Admit only this link (a relay channel already bound to it). */
+  readonly shareId?: string;
+}
+
 export interface GuestShareCreateOptions {
   readonly createdBy: string;
   readonly relayAccess?: boolean;
@@ -440,6 +447,7 @@ export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
     join: (
       token: string,
       rawName: string,
+      joinOptions: GuestJoinOptions = {},
     ):
       | {
           readonly ok: true;
@@ -453,6 +461,13 @@ export const makeGuestShareStore = (options: GuestShareStoreOptions = {}) => {
       if (share === undefined) return recordFailedJoin(at) ?? refuse("unauthorized");
       const ended = endedReason(share, at);
       if (ended !== null) return recordFailedJoin(at) ?? refuse(ended);
+      // Over a relay only a link made for it, and on a channel already bound, only its link.
+      if (
+        (joinOptions.relay === true && !share.relayAccess) ||
+        (joinOptions.shareId !== undefined && joinOptions.shareId !== share.shareId)
+      ) {
+        return recordFailedJoin(at) ?? refuse("unauthorized");
+      }
       const name = cleanGuestName(rawName, GUEST_NAME_MAX_LENGTH);
       if (name === null) return refuse("invalid_request");
       if (share.guests.size >= GUEST_SHARE_LIMITS.guestsPerShare) return refuse("too_many");

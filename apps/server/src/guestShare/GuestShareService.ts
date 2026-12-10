@@ -19,20 +19,31 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { onFirstUse } from "../onFirstUse.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
 import type { GuestShareNotSaved } from "./GuestShareServiceImpl.ts";
-import type { GuestPrincipal, GuestRefusal, makeGuestShareStore } from "./GuestShareStore.ts";
+import type {
+  GuestJoinOptions,
+  GuestPrincipal,
+  GuestRefusal,
+  makeGuestShareStore,
+} from "./GuestShareStore.ts";
 
 type Store = ReturnType<typeof makeGuestShareStore>;
 
 export interface GuestShareServiceShape {
+  /** `relayAccess`: the link may also be used through a relay (off; no owner control yet). */
   readonly create: (
     threadId: ThreadId,
     ttlMs: number,
     createdBy: string,
+    relayAccess?: boolean,
   ) => Effect.Effect<ReturnType<Store["create"]>, GuestShareNotSaved>;
   readonly revoke: (shareId: string) => Effect.Effect<boolean, GuestShareNotSaved>;
   /** Ends every live link of a thread; how many. */
   readonly revokeThread: (threadId: ThreadId) => Effect.Effect<number, GuestShareNotSaved>;
-  readonly join: (token: string, name: string) => Effect.Effect<ReturnType<Store["join"]>>;
+  readonly join: (
+    token: string,
+    name: string,
+    options?: GuestJoinOptions,
+  ) => Effect.Effect<ReturnType<Store["join"]>>;
   readonly authenticate: (guestToken: string) => Effect.Effect<ReturnType<Store["authenticate"]>>;
   /** Why an authenticated guest has lost access since; null while it holds. */
   readonly check: (principal: GuestPrincipal) => Effect.Effect<ReturnType<Store["check"]>>;
@@ -88,10 +99,11 @@ export const GuestShareServiceLive = Layer.effect(
     const use = <A, E, R>(run: (service: GuestShareServiceShape) => Effect.Effect<A, E, R>) =>
       Effect.flatMap(loaded, run);
     const service = GuestShareService.of({
-      create: (threadId, ttlMs, createdBy) => use((s) => s.create(threadId, ttlMs, createdBy)),
+      create: (threadId, ttlMs, createdBy, relayAccess) =>
+        use((s) => s.create(threadId, ttlMs, createdBy, relayAccess)),
       revoke: (shareId) => use((s) => s.revoke(shareId)),
       revokeThread: (threadId) => use((s) => s.revokeThread(threadId)),
-      join: (token, name) => use((s) => s.join(token, name)),
+      join: (token, name, options) => use((s) => s.join(token, name, options)),
       authenticate: (guestToken) => use((s) => s.authenticate(guestToken)),
       check: (principal) => use((s) => s.check(principal)),
       propose: (principal, text) => use((s) => s.propose(principal, text)),

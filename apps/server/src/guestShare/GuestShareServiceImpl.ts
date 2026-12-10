@@ -104,10 +104,10 @@ export const makeGuestShareService = (options: GuestShareServiceOptions = {}) =>
               ),
               Effect.asVoid,
             ),
-      create: (threadId, ttlMs, createdBy) =>
+      create: (threadId, ttlMs, createdBy, relayAccess = false) =>
         Effect.gen(function* () {
           const opened = yield* ready;
-          const result = opened.store.create(threadId, ttlMs, { createdBy });
+          const result = opened.store.create(threadId, ttlMs, { createdBy, relayAccess });
           if (!result.ok) return result;
           yield* opened.flush.pipe(
             Effect.tapError(() => Effect.sync(() => opened.store.forget(result.share.shareId))),
@@ -137,8 +137,8 @@ export const makeGuestShareService = (options: GuestShareServiceOptions = {}) =>
           if (count > 0) yield* publish(threadId);
           return count;
         }),
-      join: (token, name) =>
-        withStoreQuietly((store) => store.join(token, name)).pipe(
+      join: (token, name, joinOptions) =>
+        withStoreQuietly((store) => store.join(token, name, joinOptions)).pipe(
           Effect.tap((result) => (result.ok ? publish(result.principal.threadId) : Effect.void)),
         ),
       authenticate: (guestToken) => withStoreQuietly((store) => store.authenticate(guestToken)),
