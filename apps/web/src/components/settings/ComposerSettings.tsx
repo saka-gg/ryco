@@ -107,11 +107,7 @@ export function ComposerSettings({
               if (behavior !== null) updateSettings({ followUpBehavior: behavior });
             }}
           >
-            <SelectTrigger
-              size="sm"
-              className="w-full sm:w-40"
-              aria-label={t("followUp.title")}
-            >
+            <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={t("followUp.title")}>
               <SelectValue>{t(`followUp.${followUpBehavior}`)}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>

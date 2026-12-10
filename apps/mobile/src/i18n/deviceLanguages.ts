@@ -24,7 +24,11 @@ function loadLocalization(): ExpoLocalization | null {
 
 export function deviceLanguages(): ReadonlyArray<string> {
   try {
-    return loadLocalization()?.getLocales().map((locale) => locale.languageTag) ?? [];
+    return (
+      loadLocalization()
+        ?.getLocales()
+        .map((locale) => locale.languageTag) ?? []
+    );
   } catch {
     // An unexpected platform reply: no system preference.
     return [];

@@ -22,7 +22,6 @@ const modeOptions = (
 const nodeKeepsStreamingModes = (config: NodeSettingsConfig): boolean =>
   config.environment.capabilities.responseStreamingModes === true;
 
-
 /** Node setting for how assistant text reaches every client while a reply streams. */
 export function ResponseStreamingSettings() {
   const t = useTranslation(settingsChatMessages);
