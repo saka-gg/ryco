@@ -426,4 +426,36 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
     "You will no longer be able to sign in with a password. Make sure you still have a passkey, or recovery codes you have saved.",
   "password.removeDialog.keep": "Keep it",
   "password.removeDialog.confirm": "Remove password",
+  "email.title": "Email",
+  "email.noDelivery.title": "This Hub cannot send email yet",
+  "email.noDelivery.description":
+    "Verification messages are accepted but not delivered until an operator configures mail. Do not rely on email to get back into the account.",
+  "email.address": "Email address",
+  "email.none": "No email address",
+  "email.verified": "Verified",
+  "email.unverified": "Unverified",
+  "email.rowDescription": "Used for sign-in codes, password resets and security notices.",
+  "email.changeLabel": "Change email",
+  "email.add": "Add email",
+  "email.change": "Change",
+  "email.placeholder": "you@example.com",
+  "email.sendCode": "Send code",
+  "email.hint.keepsCurrent":
+    "We mail a six-digit code to this address. Your current address stays in use until you enter the code.",
+  "email.hint.replacesCurrent":
+    "We mail a six-digit code to this address. It replaces your current one right away and counts once you enter the code.",
+  "email.pendingChange":
+    "Change to {address} pending until {expires}. {current} stays in use until you confirm it.",
+  "email.pendingChangeNoCurrent":
+    "Change to {address} pending until {expires}. Your current address stays in use until you confirm it.",
+  "email.status.undelivered":
+    "Request accepted. No message is delivered until this Hub can send mail.",
+  "email.status.expired": "The last verification email is no longer valid. Send a new code.",
+  "email.status.sent":
+    "We sent a code to {address}. Enter it here, or open the link in that email.",
+  "email.status.enterCode": "Enter the code from the verification email, or open the link in it.",
+  "email.codeLabel": "Verification code",
+  "email.verify": "Verify",
+  "email.resend": "Resend code",
+  "email.cancelChange": "Cancel change",
 });

@@ -1482,6 +1482,8 @@ function EmailSection({
   readonly deliveryConfigured: boolean | undefined;
   readonly run: RunAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
+  const formatters = useLocaleFormatters();
   const [editing, setEditing] = useState(false);
   const [email, setEmail] = useState("");
   const [touched, setTouched] = useState(false);
@@ -1492,7 +1494,7 @@ function EmailSection({
   const [codeError, setCodeError] = useState<string | null>(null);
   const requesting = actionStatus === "requesting-email-verification";
   const cancelling = actionStatus === "cancelling-email-verification";
-  const issue = emailIssue(email);
+  const issue = emailIssue(email, t);
   const unverified = configuredEmail != null && !configuredEmail.verified;
   const unverifiedAddress = unverified ? configuredEmail.address : null;
   const pendingChange = pending?.change === true ? pending : null;
@@ -1550,21 +1552,22 @@ function EmailSection({
     if (outcome.status === "committed") {
       setSentTo(null);
     } else {
-      setCodeError(emailCodeRefusalMessage(outcome));
+      setCodeError(emailCodeRefusalMessage(outcome, t));
     }
   };
 
   return (
-    <SettingsSection title="Email" icon={<MailIcon aria-hidden className="size-3.5" />}>
+    <SettingsSection
+      id="account-email"
+      title={t("email.title")}
+      icon={<MailIcon aria-hidden className="size-3.5" />}
+    >
       {deliveryConfigured === false ? (
         <div className="px-4 pt-3.5 sm:px-5">
           <Alert variant="warning">
             <TriangleAlertIcon aria-hidden />
-            <AlertTitle>This Hub cannot send email yet</AlertTitle>
-            <AlertDescription>
-              Verification messages are accepted but not delivered until an operator configures
-              mail. Do not rely on email to get back into the account.
-            </AlertDescription>
+            <AlertTitle>{t("email.noDelivery.title")}</AlertTitle>
+            <AlertDescription>{t("email.noDelivery.description")}</AlertDescription>
           </Alert>
         </div>
       ) : null}
@@ -1573,30 +1576,30 @@ function EmailSection({
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate">
               {configuredEmail === undefined
-                ? "Email address"
+                ? t("email.address")
                 : configuredEmail === null
-                  ? "No email address"
+                  ? t("email.none")
                   : configuredEmail.address}
             </span>
             {configuredEmail ? (
               <Badge variant={configuredEmail.verified ? "success" : "warning"}>
-                {configuredEmail.verified ? "Verified" : "Unverified"}
+                {configuredEmail.verified ? t("email.verified") : t("email.unverified")}
               </Badge>
             ) : null}
           </span>
         }
-        description="Used for sign-in codes, password resets and security notices."
-        status={configuredEmail === undefined ? "Checking current state…" : null}
+        description={t("email.rowDescription")}
+        status={configuredEmail === undefined ? t("security.checking") : null}
         control={
           configuredEmail === undefined || editing ? null : (
             <Button
               size="xs"
               variant="outline"
-              aria-label={configuredEmail === null ? undefined : "Change email"}
+              aria-label={configuredEmail === null ? undefined : t("email.changeLabel")}
               disabled={busy}
               onClick={() => setEditing(true)}
             >
-              {configuredEmail === null ? "Add email" : "Change"}
+              {configuredEmail === null ? t("email.add") : t("email.change")}
             </Button>
           )
         }
@@ -1605,12 +1608,12 @@ function EmailSection({
           <form className="pt-3 pb-3.5" onSubmit={(event) => void submit(event)}>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input
-                aria-label="Email address"
+                aria-label={t("email.address")}
                 type="email"
                 autoFocus
                 value={email}
                 autoComplete="email"
-                placeholder="you@example.com"
+                placeholder={t("email.placeholder")}
                 maxLength={EMAIL_MAX_LENGTH}
                 disabled={requesting}
                 className={TOUCH_INPUT_CLASS_NAME}
@@ -1618,7 +1621,7 @@ function EmailSection({
               />
               <div className="flex shrink-0 gap-2">
                 <Button type="submit" size="sm" disabled={busy}>
-                  <ActionLabel busy={requesting}>Send code</ActionLabel>
+                  <ActionLabel busy={requesting}>{t("email.sendCode")}</ActionLabel>
                 </Button>
                 <Button
                   type="button"
@@ -1631,7 +1634,7 @@ function EmailSection({
                     setTouched(false);
                   }}
                 >
-                  Cancel
+                  {t("dialog.cancel")}
                 </Button>
               </div>
             </div>
@@ -1642,8 +1645,8 @@ function EmailSection({
             ) : (
               <p className="pt-2 text-xs text-muted-foreground">
                 {pendingKnown && configuredEmail?.verified
-                  ? "We mail a six-digit code to this address. Your current address stays in use until you enter the code."
-                  : "We mail a six-digit code to this address. It replaces your current one right away and counts once you enter the code."}
+                  ? t("email.hint.keepsCurrent")
+                  : t("email.hint.replacesCurrent")}
               </p>
             )}
           </form>
@@ -1651,19 +1654,30 @@ function EmailSection({
           <form className="pt-3 pb-3.5" onSubmit={(event) => void confirm(event)}>
             <p role="status" className="text-xs text-muted-foreground">
               {pendingChange
-                ? `Change to ${pendingChange.address} pending until ${formatEpoch(pendingChange.expiresAt)}. ${configuredEmail?.address ?? "Your current address"} stays in use until you confirm it. `
+                ? `${
+                    configuredEmail?.address
+                      ? t("email.pendingChange", {
+                          address: pendingChange.address,
+                          expires: formatEpoch(pendingChange.expiresAt, formatters) ?? "",
+                          current: configuredEmail.address,
+                        })
+                      : t("email.pendingChangeNoCurrent", {
+                          address: pendingChange.address,
+                          expires: formatEpoch(pendingChange.expiresAt, formatters) ?? "",
+                        })
+                  } `
                 : null}
               {deliveryConfigured === false
-                ? "Request accepted. No message is delivered until this Hub can send mail."
+                ? t("email.status.undelivered")
                 : pendingKnown && pending === null
-                  ? "The last verification email is no longer valid. Send a new code."
+                  ? t("email.status.expired")
                   : sentTo
-                    ? `We sent a code to ${sentTo}. Enter it here, or open the link in that email.`
-                    : "Enter the code from the verification email, or open the link in it."}
+                    ? t("email.status.sent", { address: sentTo })
+                    : t("email.status.enterCode")}
             </p>
             <div className="flex flex-col gap-2 pt-2 sm:flex-row">
               <Input
-                aria-label="Verification code"
+                aria-label={t("email.codeLabel")}
                 value={code}
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -1683,7 +1697,7 @@ function EmailSection({
                 className="shrink-0"
                 disabled={busy || confirming || code.length !== EMAIL_CODE_LENGTH}
               >
-                <ActionLabel busy={confirming}>Verify</ActionLabel>
+                <ActionLabel busy={confirming}>{t("email.verify")}</ActionLabel>
               </Button>
               {resendAddress === null ? null : (
                 <Button
@@ -1694,7 +1708,7 @@ function EmailSection({
                   disabled={busy || confirming}
                   onClick={() => void request(resendAddress)}
                 >
-                  <ActionLabel busy={requesting}>Resend code</ActionLabel>
+                  <ActionLabel busy={requesting}>{t("email.resend")}</ActionLabel>
                 </Button>
               )}
               {pendingChange === null ? null : (
@@ -1706,7 +1720,7 @@ function EmailSection({
                   disabled={busy || confirming}
                   onClick={() => void cancelChange()}
                 >
-                  <ActionLabel busy={cancelling}>Cancel change</ActionLabel>
+                  <ActionLabel busy={cancelling}>{t("email.cancelChange")}</ActionLabel>
                 </Button>
               )}
             </div>

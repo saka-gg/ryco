@@ -446,4 +446,39 @@ export default {
     "Du kannst dich dann nicht mehr mit einem Passwort anmelden. Stelle sicher, dass du noch einen Passkey oder gespeicherte Wiederherstellungscodes hast.",
   "password.removeDialog.keep": "Behalten",
   "password.removeDialog.confirm": "Passwort entfernen",
+  "email.title": "E-Mail",
+  "email.noDelivery.title": "Dieser Hub kann noch keine E-Mails senden",
+  "email.noDelivery.description":
+    "Bestätigungsnachrichten werden angenommen, aber erst zugestellt, wenn ein Betreiber den Mailversand einrichtet. Verlass dich nicht auf E-Mail, um wieder in dein Konto zu kommen.",
+  "email.address": "E-Mail-Adresse",
+  "email.none": "Keine E-Mail-Adresse",
+  "email.verified": "Bestätigt",
+  "email.unverified": "Nicht bestätigt",
+  "email.rowDescription":
+    "Wird für Anmeldecodes, das Zurücksetzen des Passworts und Sicherheitshinweise verwendet.",
+  "email.changeLabel": "E-Mail-Adresse ändern",
+  "email.add": "E-Mail-Adresse hinzufügen",
+  "email.change": "Ändern",
+  "email.placeholder": "du@example.com",
+  "email.sendCode": "Code senden",
+  "email.hint.keepsCurrent":
+    "Wir senden einen sechsstelligen Code an diese Adresse. Deine aktuelle Adresse bleibt in Gebrauch, bis du den Code eingibst.",
+  "email.hint.replacesCurrent":
+    "Wir senden einen sechsstelligen Code an diese Adresse. Sie ersetzt deine aktuelle Adresse sofort und gilt, sobald du den Code eingibst.",
+  "email.pendingChange":
+    "Änderung zu {address} ausstehend bis {expires}. {current} bleibt in Gebrauch, bis du sie bestätigst.",
+  "email.pendingChangeNoCurrent":
+    "Änderung zu {address} ausstehend bis {expires}. Deine aktuelle Adresse bleibt in Gebrauch, bis du sie bestätigst.",
+  "email.status.undelivered":
+    "Anfrage angenommen. Es wird keine Nachricht zugestellt, bis dieser Hub E-Mails senden kann.",
+  "email.status.expired":
+    "Die letzte Bestätigungs-E-Mail ist nicht mehr gültig. Sende einen neuen Code.",
+  "email.status.sent":
+    "Wir haben einen Code an {address} gesendet. Gib ihn hier ein oder öffne den Link in dieser E-Mail.",
+  "email.status.enterCode":
+    "Gib den Code aus der Bestätigungs-E-Mail ein oder öffne den Link darin.",
+  "email.codeLabel": "Bestätigungscode",
+  "email.verify": "Bestätigen",
+  "email.resend": "Code erneut senden",
+  "email.cancelChange": "Änderung abbrechen",
 } as const satisfies TranslationCatalog<typeof settingsAccountMessages.source>;
