@@ -7,7 +7,12 @@ import {
   type McpServerFormState,
 } from "@ryco/client-runtime/state/settings/mcpServers";
 
+import type { Translator } from "@ryco/client-runtime/i18n";
+import type { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+
 import type { AgentsMenuAction } from "./agentsModel";
+
+type AgentsTranslator = Translator<typeof mobileMachineMessages.source>;
 
 /**
  * The MCP server editor's write-only secrets: environment values and static headers. The node
@@ -15,17 +20,17 @@ import type { AgentsMenuAction } from "./agentsModel";
  * "Clears on save", and its menu replaces, clears or keeps it. Nothing is ever prefilled.
  */
 
-export const SECRET_KIND_LABEL: Readonly<Record<McpSecretKind, string>> = {
-  env: "Environment value",
-  header: "HTTP header",
-};
+export function secretKindLabel(kind: McpSecretKind, t: AgentsTranslator): string {
+  return kind === "env" ? t("agents.secret.kind.env") : t("agents.secret.kind.header");
+}
 
 export interface McpSecretRowView {
   readonly id: string;
   readonly kind: McpSecretKind;
   readonly key: string;
   readonly kindLabel: string;
-  readonly value: "Set" | "New value" | "Clears on save";
+  /** Set, New value or Clears on save, in the language showing. */
+  readonly value: string;
   readonly actions: ReadonlyArray<AgentsMenuAction>;
 }
 
@@ -36,7 +41,10 @@ export const SECRET_ACTION = {
   drop: "drop",
 } as const;
 
-export function mcpSecretRows(form: McpServerFormState): ReadonlyArray<McpSecretRowView> {
+export function mcpSecretRows(
+  form: McpServerFormState,
+  t: AgentsTranslator,
+): ReadonlyArray<McpSecretRowView> {
   const pending = new Set<string>();
   for (const kind of ["env", "header"] as const) {
     for (const key of mcpFormPendingSecretKeys(form, kind)) pending.add(`${kind}.${key}`);
@@ -46,25 +54,29 @@ export function mcpSecretRows(form: McpServerFormState): ReadonlyArray<McpSecret
     if (!parsed) return [];
     const cleared = form.clearedSecretFields.includes(field);
     const replaced = pending.has(field);
-    const value: McpSecretRowView["value"] = replaced
-      ? "New value"
+    const value = replaced
+      ? t("agents.secret.newValue")
       : cleared
-        ? "Clears on save"
-        : "Set";
+        ? t("agents.secret.clearsOnSave")
+        : t("provider.field.set");
     return [
       {
         id: field,
         kind: parsed.kind,
         key: parsed.key,
-        kindLabel: SECRET_KIND_LABEL[parsed.kind],
+        kindLabel: secretKindLabel(parsed.kind, t),
         value,
         actions: [
-          { id: SECRET_ACTION.replace, title: "Replace…" },
+          { id: SECRET_ACTION.replace, title: t("provider.secret.replace") },
           replaced
-            ? { id: SECRET_ACTION.keep, title: "Keep the stored value" }
+            ? { id: SECRET_ACTION.keep, title: t("agents.secret.keepStored") }
             : cleared
-              ? { id: SECRET_ACTION.keep, title: "Keep" }
-              : { id: SECRET_ACTION.clear, title: "Clear on save", destructive: true },
+              ? { id: SECRET_ACTION.keep, title: t("agents.secret.keep") }
+              : {
+                  id: SECRET_ACTION.clear,
+                  title: t("agents.secret.clearOnSave"),
+                  destructive: true,
+                },
         ],
       } satisfies McpSecretRowView,
     ];
@@ -80,11 +92,11 @@ export function mcpSecretRows(form: McpServerFormState): ReadonlyArray<McpSecret
           id: field,
           kind: parsed.kind,
           key: parsed.key,
-          kindLabel: SECRET_KIND_LABEL[parsed.kind],
-          value: "New value" as const,
+          kindLabel: secretKindLabel(parsed.kind, t),
+          value: t("agents.secret.newValue"),
           actions: [
-            { id: SECRET_ACTION.replace, title: "Replace…" },
-            { id: SECRET_ACTION.drop, title: "Remove", destructive: true },
+            { id: SECRET_ACTION.replace, title: t("provider.secret.replace") },
+            { id: SECRET_ACTION.drop, title: t("machine.remove"), destructive: true },
           ],
         } satisfies McpSecretRowView,
       ];
@@ -119,11 +131,15 @@ export function applyMcpSecretAction(
 }
 
 /** Why a typed key or value cannot be taken, or null when it can. */
-export function mcpSecretEntryProblem(key: string, value: string): string | null {
-  if (key.trim().length === 0) return "Give it a name.";
-  if (/[=\r\n]/.test(key)) return "A name cannot contain = or a line break.";
-  if (value.length === 0) return "Enter a value.";
-  if (/[\r\n]/.test(value)) return "A value cannot contain a line break.";
+export function mcpSecretEntryProblem(
+  key: string,
+  value: string,
+  t: AgentsTranslator,
+): string | null {
+  if (key.trim().length === 0) return t("agents.secret.problem.noName");
+  if (/[=\r\n]/.test(key)) return t("agents.secret.problem.badName");
+  if (value.length === 0) return t("agents.secret.problem.noValue");
+  if (/[\r\n]/.test(value)) return t("agents.secret.problem.badValue");
   return null;
 }
 
