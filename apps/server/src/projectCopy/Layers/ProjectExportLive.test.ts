@@ -1059,6 +1059,44 @@ describe("ProjectExportLive", () => {
     ).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect("names changed LFS files and keeps them out of the staged patch too", () => {
+    const harness = makeHarness();
+    return withFixtureRoot((root) =>
+      Effect.gen(function* () {
+        const { source } = makeRemoteAndClone(root);
+        commitFile(source, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n");
+        git(source, "push", "-q", "origin", "main");
+        const project = harness.addProject(source);
+        const exporter = yield* ProjectExport;
+        // Nothing of LFS changed: no field at all.
+        expect((yield* exporter.inspect({ projectId: project.id })).lfsChanges).toBeUndefined();
+
+        // An unpushed commit that touches an LFS file, a staged one and an ordinary staged file.
+        commitFile(source, "weights.bin", "weights\n");
+        write(path.join(source, "model.bin"), Buffer.alloc(64, 7));
+        write(path.join(source, "kept.txt"), "kept\n");
+        git(source, "add", "model.bin", "kept.txt");
+        const inspection = yield* exporter.inspect({ projectId: project.id });
+        expect(inspection.lfsChanges).toEqual({
+          uncommittedPaths: ["model.bin"],
+          uncommittedCount: 1,
+          unpushedPaths: ["weights.bin"],
+          unpushedCount: 1,
+        });
+
+        const input = startInput(project.id, {
+          include: { workingTreeChanges: true, stagedChanges: true },
+        });
+        const result = yield* exporter.start({ input, channel: "encrypted" });
+        const staged = Buffer.from(
+          yield* readArtifact(input.exportId, artifactOf(result, "staged-patch")),
+        ).toString("utf8");
+        expect(staged).toContain("kept.txt");
+        expect(staged).not.toContain("model.bin");
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
   it.effect(
     "exports a monorepo subfolder project, a registered worktree, and refuses others",
     () => {
