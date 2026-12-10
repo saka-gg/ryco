@@ -1,5 +1,7 @@
 import { DEFAULT_SERVER_SETTINGS, EnvironmentId, type ServerConfig } from "@ryco/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { settingsInboxMessages } from "../../i18n/catalogs/en/settingsInbox.ts";
+import { sourceTranslator } from "../../i18n/runtime.ts";
 
 import {
   autoSettleRuleHandOverKey,
@@ -268,22 +270,24 @@ describe("changeAutoSettleRule", () => {
 });
 
 describe("autoSettleRuleScopeNote", () => {
+  const t = sourceTranslator(settingsInboxMessages);
+
   it("names the node the rule is set on, and says when only its owner can change it", () => {
-    expect(autoSettleRuleScopeNote({ node: { label: "Studio", editable: true } })).toBe(
+    expect(autoSettleRuleScopeNote({ node: { label: "Studio", editable: true } }, t)).toBe(
       "Set on Studio, so every device lists its tasks the same way.",
     );
-    expect(autoSettleRuleScopeNote({ node: { label: "Studio", editable: false } })).toBe(
+    expect(autoSettleRuleScopeNote({ node: { label: "Studio", editable: false } }, t)).toBe(
       "Set on Studio, so every device lists its tasks the same way. Only its owner can change it while connected.",
     );
   });
 
   it("names the older nodes that follow this device's rule, or says nothing", () => {
-    expect(autoSettleRuleScopeNote({ deviceRuleNodeLabels: ["Old box"] })).toBe(
+    expect(autoSettleRuleScopeNote({ deviceRuleNodeLabels: ["Old box"] }, t)).toBe(
       "Old box does not keep this rule yet, so it applies on this device only.",
     );
-    expect(autoSettleRuleScopeNote({ deviceRuleNodeLabels: ["Old box", "Pi"] })).toBe(
+    expect(autoSettleRuleScopeNote({ deviceRuleNodeLabels: ["Old box", "Pi"] }, t)).toBe(
       "Old box, Pi do not keep this rule yet, so it applies on this device only.",
     );
-    expect(autoSettleRuleScopeNote({ deviceRuleNodeLabels: [] })).toBeNull();
+    expect(autoSettleRuleScopeNote({ deviceRuleNodeLabels: [] }, t)).toBeNull();
   });
 });

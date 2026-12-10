@@ -14,6 +14,7 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/settings/ComposerSettings.tsx",
   "apps/web/src/components/settings/DesktopConversationCacheRow.tsx",
   "apps/web/src/components/settings/DeviceAutoShowFloatingSetting.tsx",
+  "apps/web/src/components/settings/InboxSettings.tsx",
   "apps/web/src/components/settings/KeybindingsSettings.tsx",
   "apps/web/src/components/settings/LanguageSetting.tsx",
   "apps/web/src/components/settings/McpServersSettings.tsx",

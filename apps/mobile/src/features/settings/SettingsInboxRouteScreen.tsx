@@ -6,6 +6,8 @@ import {
 } from "@ryco/contracts/settings";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ScrollView } from "react-native";
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { settingsInboxMessages } from "@ryco/client-runtime/i18n/messages/settingsInbox";
 
 import { updateEnvironmentServerSettings } from "../../connection/environmentApi";
 import { getCachedHubNodeRoster, subscribeCachedHubNodeRoster } from "../../hostedHub/nodeRoster";
@@ -143,7 +145,7 @@ export function SettingsInboxRouteScreen() {
       .finally(() => setRuleBusy(false));
   };
 
-  const ruleNote = autoSettleRuleModelNote(ruleModel);
+  const ruleNote = autoSettleRuleModelNote(ruleModel, sourceTranslator(settingsInboxMessages));
   const autoSettleDetail =
     ruleNote === null ? AUTO_SETTLE_DETAIL : `${AUTO_SETTLE_DETAIL} ${ruleNote}`;
   const knownNodeCount = new Set<EnvironmentId>([...nodeLabels.keys(), ...configs.keys()]).size;

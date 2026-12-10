@@ -33,4 +33,24 @@ export default {
   "archived.unarchiveFailed": "Thread konnte nicht wiederhergestellt werden",
   "archived.errorOccurred": "Ein Fehler ist aufgetreten.",
   "archived.dates": "Archiviert {archived} · Erstellt {created}",
+  "autoSettle.housekeeping": "Aufräumen",
+  "autoSettle.title": "Inaktive Aufgaben automatisch erledigen",
+  "autoSettle.description":
+    "Inaktive Aufgaben nach ihrer letzten Nachricht oder ihrem letzten Turn nach „Erledigt“ verschieben. Laufende Arbeit, eingereihte Nachrichten, offene Rückfragen, offene Pull Requests und aktiv gehaltene Aufgaben sind ausgenommen.",
+  "autoSettle.withNote": "{description} {note}",
+  "autoSettle.off": "Aus",
+  "autoSettle.afterDays": { one: "Nach {count} Tag", other: "Nach {count} Tagen" },
+  "autoSettle.thisDevice": "Dieses Gerät",
+  "autoSettle.updateFailed": "Die Regel konnte nicht geändert werden",
+  "autoSettle.unexpectedError": "Ein unerwarteter Fehler ist aufgetreten.",
+  "autoSettle.tooOld":
+    "Dieses Gerät ist zu alt, um die Regel zu speichern; dort gilt die Regel jeder App.",
+  "autoSettle.noteShared":
+    "Auf {device} festgelegt, damit jedes Gerät seine Aufgaben gleich auflistet.",
+  "autoSettle.noteSharedReadOnly":
+    "Auf {device} festgelegt, damit jedes Gerät seine Aufgaben gleich auflistet. Ändern kann sie nur sein Eigentümer, solange er verbunden ist.",
+  "autoSettle.noteDeviceOnly": {
+    one: "{devices} speichert diese Regel noch nicht, daher gilt sie nur auf diesem Gerät.",
+    other: "{devices} speichern diese Regel noch nicht, daher gilt sie nur auf diesem Gerät.",
+  },
 } as const satisfies TranslationCatalog<typeof settingsInboxMessages.source>;

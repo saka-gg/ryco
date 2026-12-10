@@ -5,6 +5,8 @@ import {
 } from "@ryco/client-runtime/state/settings";
 import type { EnvironmentId, ServerConfig } from "@ryco/contracts";
 import type { SidebarAutoSettleAfterDays } from "@ryco/contracts/settings";
+import type { Translator } from "@ryco/client-runtime/i18n";
+import type { settingsInboxMessages } from "@ryco/client-runtime/i18n/messages/settingsInbox";
 
 export interface AutoSettleRuleNodeRow {
   readonly environmentId: EnvironmentId;
@@ -63,11 +65,15 @@ export function buildAutoSettleRuleModel(input: {
 }
 
 /** The sentence that says where the options' rule applies; null with no node to name. */
-export function autoSettleRuleModelNote(model: AutoSettleRuleModel): string | null {
+export function autoSettleRuleModelNote(
+  model: AutoSettleRuleModel,
+  t: Translator<typeof settingsInboxMessages.source>,
+): string | null {
   return autoSettleRuleScopeNote(
     model.editing === null
       ? { deviceRuleNodeLabels: model.deviceRuleNodeLabels }
       : { node: model.editing },
+    t,
   );
 }
 

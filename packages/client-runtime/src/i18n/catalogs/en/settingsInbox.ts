@@ -27,4 +27,23 @@ export const settingsInboxMessages = defineMessages("settingsInbox", {
   "archived.unarchiveFailed": "Failed to unarchive thread",
   "archived.errorOccurred": "An error occurred.",
   "archived.dates": "Archived {archived} · Created {created}",
+  "autoSettle.housekeeping": "Housekeeping",
+  "autoSettle.title": "Auto-settle inactive tasks",
+  "autoSettle.description":
+    "Move inactive tasks to Settled after their last message or turn. Running work, queued messages, pending input, open pull requests, and tasks kept active are protected.",
+  "autoSettle.withNote": "{description} {note}",
+  "autoSettle.off": "Off",
+  "autoSettle.afterDays": { one: "After {count} day", other: "After {count} days" },
+  "autoSettle.thisDevice": "This device",
+  "autoSettle.updateFailed": "Could not update the rule",
+  "autoSettle.unexpectedError": "An unexpected error occurred.",
+  "autoSettle.tooOld":
+    "This device is too old to keep the rule; each app's own rule applies there.",
+  "autoSettle.noteShared": "Set on {device}, so every device lists its tasks the same way.",
+  "autoSettle.noteSharedReadOnly":
+    "Set on {device}, so every device lists its tasks the same way. Only its owner can change it while connected.",
+  "autoSettle.noteDeviceOnly": {
+    one: "{devices} does not keep this rule yet, so it applies on this device only.",
+    other: "{devices} do not keep this rule yet, so it applies on this device only.",
+  },
 });
