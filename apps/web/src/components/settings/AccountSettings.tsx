@@ -1751,6 +1751,7 @@ function RecoveryCodesSection({
   readonly recoveryCodes: ReadonlyArray<string>;
   readonly run: RunAccountAction;
 }) {
+  const t = useTranslation(settingsAccountMessages);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const regenerating = actionStatus === "regenerating-recovery-codes";
   const { copyToClipboard, isCopied } = useCopyToClipboard();
@@ -1775,13 +1776,14 @@ function RecoveryCodesSection({
 
   return (
     <SettingsSection
-      title="Recovery codes"
+      id="account-recovery-codes"
+      title={t("recoveryCodes.title")}
       icon={<RefreshCwIcon aria-hidden className="size-3.5" />}
     >
       <SettingsRow
-        title="One-time recovery codes"
-        description="Single-use codes that get you back in if you lose your passkeys and your authenticator. Store them somewhere safe: anyone holding one can sign in as you."
-        status="Shown once. Generating new codes replaces the old ones."
+        title={t("recoveryCodes.rowTitle")}
+        description={t("recoveryCodes.rowDescription")}
+        status={t("recoveryCodes.status")}
         control={
           <Button
             size="xs"
@@ -1789,7 +1791,7 @@ function RecoveryCodesSection({
             disabled={busy}
             onClick={() => setConfirmOpen(true)}
           >
-            <ActionLabel busy={regenerating}>Generate new codes</ActionLabel>
+            <ActionLabel busy={regenerating}>{t("recoveryCodes.generate")}</ActionLabel>
           </Button>
         }
       />
@@ -1803,17 +1805,17 @@ function RecoveryCodesSection({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Replace your recovery codes?</AlertDialogTitle>
+            <AlertDialogTitle>{t("recoveryCodes.replaceDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              Every code you have already saved stops working immediately. You will get a new set,
-              shown once — if you lose them you will have to generate another set from a session you
-              can still sign in to.
+              {t("recoveryCodes.replaceDialog.description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("dialog.cancel")}
+            </AlertDialogClose>
             <Button variant="destructive" disabled={busy} onClick={() => void confirmRegenerate()}>
-              Replace codes
+              {t("recoveryCodes.replaceDialog.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -1836,21 +1838,19 @@ function RecoveryCodesSection({
       >
         <DialogPopup className="max-w-md" showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>Save your recovery codes</DialogTitle>
+            <DialogTitle>{t("recoveryCodes.saveDialog.title")}</DialogTitle>
             <DialogDescription>
               {/* The count is read from the set, never assumed: the Hub
                   validates 1..256 codes, so copy or a layout that hard-assumes
                   eight or ten is wrong the day an operator changes it. It sits
                   in the sentence rather than in the heading because "Save your
                   1 recovery codes" is what a heading template produces. */}
-              Save all {String(recoveryCodes.length)} codes — they are shown once and cannot be
-              retrieved later. Store them somewhere only you can reach — a password manager, or
-              paper somewhere safe.
+              {t("recoveryCodes.saveDialog.description", { count: recoveryCodes.length })}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <ul
-              aria-label="Recovery codes"
+              aria-label={t("recoveryCodes.title")}
               className="grid gap-2 rounded-xl border border-border bg-background p-4 font-mono text-sm break-all sm:grid-cols-2"
             >
               {recoveryCodes.map((code) => (
@@ -1866,10 +1866,10 @@ function RecoveryCodesSection({
               }
             >
               {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-              {isCopied ? "Copied" : "Copy codes"}
+              {isCopied ? t("recoveryCodes.saveDialog.copied") : t("recoveryCodes.saveDialog.copy")}
             </Button>
             <Button onClick={() => hostedHubController.dismissRecoveryCodes()}>
-              I saved the codes
+              {t("recoveryCodes.saveDialog.acknowledge")}
             </Button>
           </DialogFooter>
         </DialogPopup>
@@ -1897,6 +1897,7 @@ function StepUpDialog({
   readonly onCancel: () => void;
   readonly busy: boolean;
 }) {
+  const t = useTranslation(settingsAccountMessages);
   return (
     <Dialog
       open={pending !== null}
@@ -1916,13 +1917,13 @@ function StepUpDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle>{pending ? stepUpTitle(pending.action) : ""}</DialogTitle>
+            <DialogTitle>{pending ? stepUpTitle(pending.action, t) : ""}</DialogTitle>
             <DialogDescription>
-              {stepUpDescription(attempts, pending?.inferred ?? false)}
+              {stepUpDescription(attempts, pending?.inferred ?? false, t)}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel className="space-y-2">
-            <Label htmlFor="account-step-up-code">Authenticator code</Label>
+            <Label htmlFor="account-step-up-code">{t("stepUp.codeLabel")}</Label>
             <Input
               id="account-step-up-code"
               value={code}
@@ -1936,10 +1937,10 @@ function StepUpDialog({
           </DialogPanel>
           <DialogFooter>
             <Button variant="outline" onClick={onCancel}>
-              Cancel
+              {t("dialog.cancel")}
             </Button>
             <Button type="submit" disabled={busy || !isSubmittableTotpCode(code)}>
-              <ActionLabel busy={busy}>Confirm code</ActionLabel>
+              <ActionLabel busy={busy}>{t("stepUp.confirmCode")}</ActionLabel>
             </Button>
           </DialogFooter>
         </form>

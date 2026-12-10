@@ -481,4 +481,24 @@ export default {
   "email.verify": "Bestätigen",
   "email.resend": "Code erneut senden",
   "email.cancelChange": "Änderung abbrechen",
+  "recoveryCodes.title": "Wiederherstellungscodes",
+  "recoveryCodes.rowTitle": "Einmalige Wiederherstellungscodes",
+  "recoveryCodes.rowDescription":
+    "Einmal verwendbare Codes, mit denen du wieder hineinkommst, wenn du deine Passkeys und deinen Authenticator verlierst. Bewahre sie sicher auf: Wer einen davon hat, kann sich als du anmelden.",
+  "recoveryCodes.status": "Werden einmal angezeigt. Neue Codes ersetzen die alten.",
+  "recoveryCodes.generate": "Neue Codes erzeugen",
+  "recoveryCodes.replaceDialog.title": "Wiederherstellungscodes ersetzen?",
+  "recoveryCodes.replaceDialog.description":
+    "Jeder bereits gespeicherte Code funktioniert sofort nicht mehr. Du bekommst einen neuen Satz, der nur einmal angezeigt wird – verlierst du ihn, musst du einen weiteren Satz in einer Sitzung erzeugen, in der du noch angemeldet bist.",
+  "recoveryCodes.replaceDialog.confirm": "Codes ersetzen",
+  "recoveryCodes.saveDialog.title": "Wiederherstellungscodes speichern",
+  "recoveryCodes.saveDialog.description": {
+    one: "Speichere diesen Code – er wird nur einmal angezeigt und lässt sich später nicht abrufen. Bewahre ihn dort auf, wo nur du hinkommst – in einem Passwortmanager oder auf Papier an einem sicheren Ort.",
+    other:
+      "Speichere alle {count} Codes – sie werden nur einmal angezeigt und lassen sich später nicht abrufen. Bewahre sie dort auf, wo nur du hinkommst – in einem Passwortmanager oder auf Papier an einem sicheren Ort.",
+  },
+  "recoveryCodes.saveDialog.copied": "Kopiert",
+  "recoveryCodes.saveDialog.copy": "Codes kopieren",
+  "recoveryCodes.saveDialog.acknowledge": "Ich habe die Codes gespeichert",
+  "stepUp.confirmCode": "Code bestätigen",
 } as const satisfies TranslationCatalog<typeof settingsAccountMessages.source>;

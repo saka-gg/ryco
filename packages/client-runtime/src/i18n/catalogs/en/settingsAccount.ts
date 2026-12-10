@@ -458,4 +458,24 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
   "email.verify": "Verify",
   "email.resend": "Resend code",
   "email.cancelChange": "Cancel change",
+  "recoveryCodes.title": "Recovery codes",
+  "recoveryCodes.rowTitle": "One-time recovery codes",
+  "recoveryCodes.rowDescription":
+    "Single-use codes that get you back in if you lose your passkeys and your authenticator. Store them somewhere safe: anyone holding one can sign in as you.",
+  "recoveryCodes.status": "Shown once. Generating new codes replaces the old ones.",
+  "recoveryCodes.generate": "Generate new codes",
+  "recoveryCodes.replaceDialog.title": "Replace your recovery codes?",
+  "recoveryCodes.replaceDialog.description":
+    "Every code you have already saved stops working immediately. You will get a new set, shown once — if you lose them you will have to generate another set from a session you can still sign in to.",
+  "recoveryCodes.replaceDialog.confirm": "Replace codes",
+  "recoveryCodes.saveDialog.title": "Save your recovery codes",
+  "recoveryCodes.saveDialog.description": {
+    one: "Save this code — it is shown once and cannot be retrieved later. Store it somewhere only you can reach — a password manager, or paper somewhere safe.",
+    other:
+      "Save all {count} codes — they are shown once and cannot be retrieved later. Store them somewhere only you can reach — a password manager, or paper somewhere safe.",
+  },
+  "recoveryCodes.saveDialog.copied": "Copied",
+  "recoveryCodes.saveDialog.copy": "Copy codes",
+  "recoveryCodes.saveDialog.acknowledge": "I saved the codes",
+  "stepUp.confirmCode": "Confirm code",
 });
