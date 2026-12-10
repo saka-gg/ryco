@@ -967,6 +967,7 @@ function lazyGuestShareRpc(transport: WsTransport): GuestShareRpcMethods {
   return {
     create: (input) => load().then((methods) => methods.create(input)),
     revoke: (input) => load().then((methods) => methods.revoke(input)),
+    revokeAll: (input) => load().then((methods) => methods.revokeAll(input)),
     removeGuest: (input) => load().then((methods) => methods.removeGuest(input)),
     decideMessage: (input) => load().then((methods) => methods.decideMessage(input)),
     subscribe: (input, listener, options) => {

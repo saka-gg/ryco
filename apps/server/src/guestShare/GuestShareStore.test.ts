@@ -1,11 +1,17 @@
 import { ThreadId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { GUEST_SHARE_LIMITS, type GuestPrincipal, makeGuestShareStore } from "./GuestShareStore.ts";
+import {
+  GUEST_SHARE_LIMITS,
+  type GuestPrincipal,
+  hashGuestToken,
+  makeGuestShareStore,
+} from "./GuestShareStore.ts";
 
 const THREAD = ThreadId.make("thread-shared");
 const OTHER_THREAD = ThreadId.make("thread-other");
 const HOUR = 60 * 60_000;
+const OWNER = "direct:owner-pairing";
 
 const setup = () => {
   let now = Date.parse("2026-12-09T10:00:00.000Z");
@@ -25,7 +31,7 @@ const joinGuest = (store: ReturnType<typeof makeGuestShareStore>, token: string,
 };
 
 const created = (store: ReturnType<typeof makeGuestShareStore>, threadId = THREAD, ttl = HOUR) => {
-  const result = store.create(threadId, ttl);
+  const result = store.create(threadId, ttl, { createdBy: OWNER });
   if (!result.ok) throw new Error(`create refused: ${result.reason}`);
   return result;
 };
@@ -78,7 +84,14 @@ describe("guest links", () => {
     expect(store.join(share.token, "Late")).toMatchObject({ ok: false, reason: "expired" });
     expect(store.propose(guest.principal, "hello")).toMatchObject({ ok: false, reason: "expired" });
     expect(store.threadState(THREAD).shares).toEqual([]);
-    // Past expiry the tombstone goes, and the token is simply unknown.
+    // The owner's views hear of the expiry once.
+    expect([...store.sweep()]).toEqual([THREAD]);
+    expect([...store.sweep()]).toEqual([]);
+    // For a day the tombstone tells the guest why; then it goes, and the token is unknown.
+    advance(GUEST_SHARE_LIMITS.endedRetentionMs - 1);
+    store.sweep();
+    expect(store.authenticate(guest.guestToken)).toMatchObject({ ok: false, reason: "expired" });
+    advance(1);
     store.sweep();
     expect(store.authenticate(guest.guestToken)).toMatchObject({
       ok: false,
@@ -144,7 +157,10 @@ describe("guest links", () => {
   it("cap links per thread and guests per link", () => {
     const { store } = setup();
     for (let index = 0; index < GUEST_SHARE_LIMITS.sharesPerThread; index += 1) created(store);
-    expect(store.create(THREAD, HOUR)).toMatchObject({ ok: false, reason: "too_many" });
+    expect(store.create(THREAD, HOUR, { createdBy: OWNER })).toMatchObject({
+      ok: false,
+      reason: "too_many",
+    });
     const share = created(store, OTHER_THREAD);
     for (let index = 0; index < GUEST_SHARE_LIMITS.guestsPerShare; index += 1) {
       joinGuest(store, share.token, `Guest ${index}`);
@@ -288,5 +304,91 @@ describe("guest messages", () => {
     store.propose(other, "theirs");
     expect(store.ownProposals(principal).map((proposal) => proposal.text)).toEqual(["mine"]);
     expect(store.ownProposals(other).map((proposal) => proposal.text)).toEqual(["theirs"]);
+  });
+});
+
+describe("guest link rows", () => {
+  it("are marked changed by every lasting change, and a link's use at most once a minute", () => {
+    const { store, advance } = setup();
+    const share = created(store);
+    expect(store.takeDirty().map((rows) => rows.link.shareId)).toEqual([share.share.shareId]);
+    expect(store.takeDirty()).toEqual([]);
+    const guest = joinGuest(store, share.token);
+    const joined = store.takeDirty();
+    expect(joined).toHaveLength(1);
+    expect(joined[0]!.guests).toMatchObject([{ guestId: guest.principal.guestId, name: "Ada" }]);
+    expect(joined[0]!.link.lastUsedAt).not.toBeNull();
+    // Uses within the interval are kept in memory and shown to the owner, not written each time.
+    advance(1_000);
+    store.authenticate(guest.guestToken);
+    expect(store.takeDirty()).toEqual([]);
+    expect(store.threadState(THREAD).shares[0]!.lastUsedAt).toBe("2026-12-09T10:00:01.000Z");
+    advance(GUEST_SHARE_LIMITS.lastUseWriteIntervalMs);
+    store.authenticate(guest.guestToken);
+    expect(store.takeDirty()[0]!.link.lastUsedAt).toBe(
+      Date.parse("2026-12-09T10:00:01.000Z") + GUEST_SHARE_LIMITS.lastUseWriteIntervalMs,
+    );
+    store.removeGuest(share.share.shareId, guest.principal.guestId);
+    expect(store.takeDirty()[0]!.guests[0]!.removedAt).not.toBeNull();
+    store.revoke(share.share.shareId);
+    expect(store.takeDirty()[0]!.link.revokedAt).not.toBeNull();
+  });
+
+  it("are marked again when writing them failed", () => {
+    const { store } = setup();
+    const share = created(store);
+    const rows = store.takeDirty();
+    store.markDirty(rows.map((row) => row.link.shareId));
+    expect(store.takeDirty().map((row) => row.link.shareId)).toEqual([share.share.shareId]);
+  });
+
+  it("hold digests, never secrets", () => {
+    const { store } = setup();
+    const share = created(store);
+    const guest = joinGuest(store, share.token);
+    const rows = store.takeDirty();
+    expect(rows[0]!.link.tokenHash).toBe(hashGuestToken(share.token));
+    expect(rows[0]!.guests[0]!.tokenHash).toBe(hashGuestToken(guest.guestToken));
+    expect(rows[0]!.link.tokenHash).toMatch(/^[0-9a-f]{64}$/u);
+    const serialized = JSON.stringify(rows);
+    expect(serialized).not.toContain(share.token);
+    expect(serialized).not.toContain(guest.guestToken);
+  });
+
+  it("restore links and guests in a new store, so they outlive a restart", () => {
+    const first = setup();
+    const live = created(first.store);
+    const guest = joinGuest(first.store, live.token);
+    const revoked = created(first.store);
+    first.store.revoke(revoked.share.shareId);
+    const old = created(first.store, OTHER_THREAD, HOUR);
+    const rows = first.store.takeDirty();
+
+    let now = Date.parse("2026-12-09T10:30:00.000Z");
+    const restarted = makeGuestShareStore({ now: () => now });
+    restarted.hydrate(
+      rows.map((row) => row.link),
+      rows.flatMap((row) => row.guests),
+    );
+    expect(restarted.authenticate(guest.guestToken)).toMatchObject({
+      ok: true,
+      principal: { threadId: THREAD, name: "Ada" },
+    });
+    expect(restarted.join(live.token, "Grace").ok).toBe(true);
+    expect(restarted.join(revoked.token, "Eve")).toMatchObject({ ok: false, reason: "revoked" });
+    expect(restarted.threadState(THREAD).shares.map((share) => share.shareId)).toEqual([
+      live.share.shareId,
+    ]);
+    // Loading changes nothing; the join above did.
+    expect(restarted.takeDirty().map((row) => row.link.shareId)).toEqual([live.share.shareId]);
+
+    // A link that ended more than a day before the restart is not loaded.
+    now = Date.parse("2026-12-10T12:00:00.000Z");
+    const later = makeGuestShareStore({ now: () => now });
+    later.hydrate(
+      rows.map((row) => row.link),
+      rows.flatMap((row) => row.guests),
+    );
+    expect(later.join(old.token, "Late")).toMatchObject({ ok: false, reason: "unauthorized" });
   });
 });

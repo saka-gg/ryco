@@ -11,7 +11,6 @@ import { useState } from "react";
 import { getEnvironmentHttpBaseUrl, readEnvironmentConnection } from "~/environments/runtime";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { errorMessage } from "~/lib/errorMessage";
-import { formatExpiresInLabel } from "~/timestampFormat";
 
 import { Button } from "../../ui/button";
 import {
@@ -26,7 +25,11 @@ import {
 import { Input } from "../../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { toastManager } from "../../ui/toast";
-import { GUEST_SHARE_TTL_OPTIONS, guestShareLink } from "./guestShare.logic";
+import {
+  GUEST_SHARE_TTL_OPTIONS,
+  guestShareLink,
+  guestShareLinkDetail,
+} from "./guestShareDialog.logic";
 import type { GuestShareStateResult } from "./useGuestShareState";
 
 /** Runs one owner action, marking it busy and toasting a failure. */
@@ -171,42 +174,64 @@ export function GuestShareDialog(props: {
                   <p className="text-muted-foreground text-sm">No guest links yet.</p>
                 ) : null
               ) : (
-                <ul className="space-y-3">
-                  {shares.map((share) => (
-                    <ShareRow
-                      key={share.shareId}
-                      share={share}
-                      busy={busy}
-                      onRevoke={() =>
-                        run(`revoke:${share.shareId}`, "Could not revoke the link", async () => {
-                          await guestShare().revoke({ shareId: share.shareId });
-                          setCreated((current) =>
-                            current?.shareId === share.shareId ? null : current,
-                          );
-                        })
-                      }
-                      onRemoveGuest={(guestId) =>
-                        run(`guest:${guestId}`, "Could not remove the guest", () =>
-                          guestShare().removeGuest({ shareId: share.shareId, guestId }),
-                        )
-                      }
-                      onDecide={(proposal, decision) =>
-                        run(
-                          `proposal:${proposal.proposalId}`,
-                          decision === "approve"
-                            ? "Could not send the guest's message"
-                            : "Could not reject the guest's message",
-                          () =>
-                            guestShare().decideMessage({
-                              shareId: share.shareId,
-                              proposalId: proposal.proposalId,
-                              decision,
-                            }),
-                        )
-                      }
-                    />
-                  ))}
-                </ul>
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="font-medium text-sm">
+                      {shares.length === 1 ? "1 active link" : `${shares.length} active links`}
+                    </h3>
+                    {shares.length > 1 ? (
+                      <Button
+                        size="xs"
+                        variant="destructive-outline"
+                        disabled={busy !== null}
+                        onClick={() =>
+                          run("revoke-all", "Could not revoke the links", async () => {
+                            await guestShare().revokeAll({ threadId });
+                            setCreated(null);
+                          })
+                        }
+                      >
+                        Revoke all
+                      </Button>
+                    ) : null}
+                  </div>
+                  <ul className="space-y-3">
+                    {shares.map((share) => (
+                      <ShareRow
+                        key={share.shareId}
+                        share={share}
+                        busy={busy}
+                        onRevoke={() =>
+                          run(`revoke:${share.shareId}`, "Could not revoke the link", async () => {
+                            await guestShare().revoke({ shareId: share.shareId });
+                            setCreated((current) =>
+                              current?.shareId === share.shareId ? null : current,
+                            );
+                          })
+                        }
+                        onRemoveGuest={(guestId) =>
+                          run(`guest:${guestId}`, "Could not remove the guest", () =>
+                            guestShare().removeGuest({ shareId: share.shareId, guestId }),
+                          )
+                        }
+                        onDecide={(proposal, decision) =>
+                          run(
+                            `proposal:${proposal.proposalId}`,
+                            decision === "approve"
+                              ? "Could not send the guest's message"
+                              : "Could not reject the guest's message",
+                            () =>
+                              guestShare().decideMessage({
+                                shareId: share.shareId,
+                                proposalId: proposal.proposalId,
+                                decision,
+                              }),
+                          )
+                        }
+                      />
+                    ))}
+                  </ul>
+                </section>
               )}
             </>
           )}
@@ -247,7 +272,7 @@ function CreatedLinkField(props: { readonly link: CreatedLink; readonly loopback
       </div>
       <p className="text-muted-foreground text-xs">
         Copy it now: it is shown only once. Anyone with the link can watch until it expires or you
-        revoke it.
+        revoke it, and it keeps working when the node restarts.
         {props.loopback
           ? " This address works only on this computer; share the node's network address instead."
           : ""}
@@ -269,9 +294,7 @@ function ShareRow(props: {
   return (
     <li className="space-y-2 rounded-xl border border-border/70 p-3">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-muted-foreground text-xs">
-          Link · {formatExpiresInLabel(share.expiresAt)}
-        </span>
+        <span className="text-muted-foreground text-xs">{guestShareLinkDetail(share)}</span>
         <Button
           size="xs"
           variant="destructive-outline"

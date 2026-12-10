@@ -26,9 +26,12 @@ import { GUEST_SHARE_WS_METHODS } from "./guestShareMethods.ts";
 
 // ── Limits ──────────────────────────────────────────────────────────────────
 
-/** Shortest and longest life of a guest link, in minutes. */
+/**
+ * Shortest and longest life of a guest link, in minutes. Every link expires: a link is a bearer
+ * secret, so one that never expired would turn any leak into lasting access.
+ */
 export const GUEST_SHARE_MIN_TTL_MINUTES = 5;
-export const GUEST_SHARE_MAX_TTL_MINUTES = 7 * 24 * 60;
+export const GUEST_SHARE_MAX_TTL_MINUTES = 30 * 24 * 60;
 export const GUEST_SHARE_DEFAULT_TTL_MINUTES = 24 * 60;
 /** Longest guest display name, in UTF-16 code units, after cleaning. */
 export const GUEST_NAME_MAX_LENGTH = 40;
@@ -79,6 +82,8 @@ export const GuestShareView = Schema.Struct({
   threadId: ThreadId,
   createdAt: IsoDateTime,
   expiresAt: IsoDateTime,
+  /** When a guest last joined, opened or used the link; null when nobody has yet. */
+  lastUsedAt: Schema.NullOr(IsoDateTime),
   guests: Schema.Array(GuestShareGuest),
   /** Pending proposals first, then the most recently decided ones. */
   proposals: Schema.Array(GuestShareProposal),
@@ -117,6 +122,12 @@ export type GuestShareSubscribeInput = typeof GuestShareSubscribeInput.Type;
 
 export const GuestShareRevokeInput = Schema.Struct({ shareId: GuestShareId });
 export type GuestShareRevokeInput = typeof GuestShareRevokeInput.Type;
+
+export const GuestShareRevokeAllInput = Schema.Struct({ threadId: ThreadId });
+export type GuestShareRevokeAllInput = typeof GuestShareRevokeAllInput.Type;
+
+export const GuestShareRevokeAllResult = Schema.Struct({ revoked: NonNegativeInt });
+export type GuestShareRevokeAllResult = typeof GuestShareRevokeAllResult.Type;
 
 export const GuestShareRemoveGuestInput = Schema.Struct({
   shareId: GuestShareId,
@@ -160,6 +171,12 @@ export const WsGuestShareRevokeRpc = Rpc.make(GUEST_SHARE_WS_METHODS.revoke, {
   error: Schema.Union([GuestShareRpcError, AuthRpcError]),
 });
 
+export const WsGuestShareRevokeAllRpc = Rpc.make(GUEST_SHARE_WS_METHODS.revokeAll, {
+  payload: GuestShareRevokeAllInput,
+  success: GuestShareRevokeAllResult,
+  error: Schema.Union([GuestShareRpcError, AuthRpcError]),
+});
+
 export const WsGuestShareRemoveGuestRpc = Rpc.make(GUEST_SHARE_WS_METHODS.removeGuest, {
   payload: GuestShareRemoveGuestInput,
   success: GuestShareChangedResult,
@@ -177,6 +194,7 @@ export const WsGuestShareRpcGroup = RpcGroup.make(
   WsGuestShareCreateRpc,
   WsGuestShareSubscribeRpc,
   WsGuestShareRevokeRpc,
+  WsGuestShareRevokeAllRpc,
   WsGuestShareRemoveGuestRpc,
   WsGuestShareDecideMessageRpc,
 );
