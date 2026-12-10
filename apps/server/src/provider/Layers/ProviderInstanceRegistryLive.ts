@@ -30,6 +30,25 @@
  * closing the registry tears every instance down concurrently; closing a
  * single instance (via `reconcile` removing it) leaves the rest untouched.
  *
+ * Secret references (docs/secret-references.md)
+ * ---------------------------------------------
+ * An enabled instance whose environment holds secret references is not built inside
+ * `reconcile`: reconcile publishes it as unavailable with a `pending` `secretResolution` and
+ * reads its references in a background fiber, which builds and publishes the instance once they
+ * resolve, or publishes it `failed` (retried by the next reconcile or when a reference
+ * recovers). An unanswered unlock prompt therefore delays only that instance: reconcile, every
+ * other instance and server startup go on at their normal speed. A newer reconcile that changes
+ * or removes the instance interrupts the read's waiter (the read itself keeps running for any
+ * other user, see `secretResolverCore.ts`).
+ *
+ * Each live instance remembers the keyed hash of every value it was built with. When the
+ * resolver reports a rotated value (`secretsRotated`), the instances built with the old value
+ * are marked stale and rebuilt through `reconcile` as soon as none of their sessions is running
+ * a turn (checked again every {@link STALE_REBUILD_RETRY_MS} while one is): a turn is never cut
+ * off mid-stream, and idle sessions resume on their next turn as after any settings change.
+ * An instance that reports it is signed out reads its references again (at most every
+ * {@link SIGNED_OUT_RECHECK_MS}), which is how a rotated key that revoked the old one is noticed.
+ *
  * @module provider/Layers/ProviderInstanceRegistryLive
  */
 import {
@@ -37,17 +56,20 @@ import {
   ProviderInstanceId,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
+  type ProviderInstanceEnvironment,
   type ProviderDriverKind,
   type ServerProvider,
 } from "@ryco/contracts";
 import { providerInstanceEnvelopeEnabled } from "@ryco/shared/providerInstanceEnablement";
-import { Effect, Equal, Exit, PubSub, Ref, Schema, Scope, Stream } from "effect";
+import { parseSecretReference, secretProviderLabel } from "@ryco/shared/secretReferences";
+import { Effect, Equal, Exit, Fiber, Option, PubSub, Ref, Schema, Scope, Stream } from "effect";
 import * as Semaphore from "effect/Semaphore";
 
-import { SecretResolver } from "../../secrets/SecretResolver.ts";
+import { SecretResolver, type SecretResolverShape } from "../../secrets/SecretResolver.ts";
 import {
   environmentHasSecretReferences,
   resolveProviderInstanceEnvironment,
+  secretReferenceVariables,
 } from "../../secrets/secretSettingValue.ts";
 import { trackStartupPhase } from "../../startupStallMonitor.ts";
 import { buildUnavailableProviderSnapshot } from "../unavailableProviderSnapshot.ts";
@@ -67,7 +89,21 @@ interface LiveEntry {
   readonly instance: ProviderInstance;
   readonly scope: Scope.Closeable;
   readonly entry: ProviderInstanceConfig;
+  /** Reference → keyed hash of the value the instance was built with (secret references only). */
+  readonly secretFingerprints?: ReadonlyMap<string, string | undefined>;
 }
+
+/** A background read of an instance's secret references (see the module docs). */
+interface PendingSecrets {
+  readonly entry: ProviderInstanceConfig;
+  readonly token: object;
+  readonly fiber: Fiber.Fiber<void>;
+}
+
+/** How often a stale instance with a running turn is checked again. */
+export const STALE_REBUILD_RETRY_MS = 15_000;
+/** At most one re-read of an instance's references per this long after it reports signed out. */
+export const SIGNED_OUT_RECHECK_MS = 30 * 60_000;
 
 interface UnavailableEntry {
   readonly snapshot: ServerProvider;
@@ -87,6 +123,13 @@ interface RegistryState {
   readonly entries: Ref.Ref<ReadonlyMap<ProviderInstanceId, LiveEntry>>;
   readonly unavailable: Ref.Ref<ReadonlyMap<ProviderInstanceId, UnavailableEntry>>;
   readonly changes: PubSub.PubSub<void>;
+  // The fields below change only under the reconcile semaphore.
+  readonly pending: Map<ProviderInstanceId, PendingSecrets>;
+  /** Live instances built with a secret value that has since changed. */
+  readonly stale: Set<ProviderInstanceId>;
+  /** The config map the last reconcile applied. */
+  lastConfigMap: ProviderInstanceConfigMap;
+  staleRetryScheduled: boolean;
 }
 
 type BuildEntryResult =
@@ -105,7 +148,7 @@ type ReconcileBuildPlan =
       readonly unavailable: UnavailableEntry;
     }
   | {
-      readonly kind: "build";
+      readonly kind: "build" | "resolveSecrets";
       readonly instanceId: ProviderInstanceId;
       readonly rawInstanceId: string;
       readonly entry: ProviderInstanceConfig;
@@ -203,9 +246,11 @@ const buildEntry = <R>(input: {
   readonly instanceId: ProviderInstanceId;
   readonly rawInstanceId: string;
   readonly entry: ProviderInstanceConfig;
+  /** The environment with its secret references resolved; the entry's own when it has none. */
+  readonly environment: ProviderInstanceEnvironment;
 }): Effect.Effect<BuildEntryResult, never, R> =>
   Effect.gen(function* () {
-    const { driversById, parentScope, instanceId, rawInstanceId, entry } = input;
+    const { driversById, parentScope, instanceId, rawInstanceId, entry, environment } = input;
     const startedAt = Date.now();
     const driver = driversById.get(entry.driver);
     if (!driver) {
@@ -260,45 +305,6 @@ const buildEntry = <R>(input: {
     const typedConfig = decodeResult.success;
     const enabled = providerInstanceEnvelopeEnabled(entry);
 
-    // Secret references in the environment are read now, when the instance is built, and never
-    // stored: the driver gets the values, settings keep the references. A disabled instance
-    // starts nothing and reads none. A reference that does not resolve leaves this one instance
-    // unavailable with the reason, and the next reconcile (or the reference resolving again,
-    // see the hydration layer) builds it again.
-    let environment = entry.environment ?? [];
-    if (enabled && environmentHasSecretReferences(environment)) {
-      const resolver = yield* Effect.serviceOption(SecretResolver);
-      const resolved = yield* resolveProviderInstanceEnvironment(resolver, environment).pipe(
-        Effect.result,
-      );
-      if (resolved._tag === "Failure") {
-        yield* Effect.logWarning("provider instance secret reference did not resolve", {
-          instanceId: rawInstanceId,
-          driver: entry.driver,
-          variable: resolved.failure.variable,
-          state: resolved.failure.cause.state,
-        });
-        yield* Effect.logInfo("provider instance registry entry resolved", {
-          instanceId: rawInstanceId,
-          driver: entry.driver,
-          outcome: "unavailable",
-          reason: "secret-unresolved",
-          durationMs: Date.now() - startedAt,
-        });
-        return {
-          kind: "unavailable" as const,
-          retryable: true,
-          snapshot: buildUnavailableProviderSnapshot({
-            driverKind: entry.driver,
-            instanceId,
-            displayName: entry.displayName,
-            accentColor: entry.accentColor,
-            reason: resolved.failure.message,
-          }),
-        };
-      }
-      environment = resolved.success;
-    }
     // A child of the registry's instances scope: closing the registry closes
     // every surviving instance (in parallel, see `makeProviderInstanceRegistry`).
     // `reconcile` closes it directly on remove/replace, which also detaches it
@@ -361,19 +367,205 @@ const buildEntry = <R>(input: {
     };
   });
 
+/** An instance whose secret references are being read: unavailable until they resolve. */
+const pendingSecretsSnapshot = (
+  instanceId: ProviderInstanceId,
+  entry: ProviderInstanceConfig,
+): ServerProvider => {
+  const [first] = secretReferenceVariables(entry.environment);
+  const provider = first ? parseSecretReference(first.reference)?.provider : undefined;
+  return buildUnavailableProviderSnapshot({
+    driverKind: entry.driver,
+    instanceId,
+    displayName: entry.displayName,
+    accentColor: entry.accentColor,
+    reason: `Reading ${first?.name ?? "its secret references"} from ${provider ? secretProviderLabel(provider) : "its secret provider"}. Answer the unlock prompt on the node if one is open.`,
+    ...(first
+      ? {
+          secretResolution: {
+            variable: first.name,
+            reference: first.reference,
+            state: "pending" as const,
+          },
+        }
+      : {}),
+  });
+};
+
+/** Keeps `map` in settings-author order, as `reconcile` builds it. */
+const inConfigOrder = <A>(
+  map: ReadonlyMap<ProviderInstanceId, A>,
+  configMap: ProviderInstanceConfigMap,
+): ReadonlyMap<ProviderInstanceId, A> => {
+  const ordered = new Map<ProviderInstanceId, A>();
+  for (const raw of Object.keys(configMap)) {
+    const id = ProviderInstanceId.make(raw);
+    const value = map.get(id);
+    if (value !== undefined) ordered.set(id, value);
+  }
+  for (const [id, value] of map) if (!ordered.has(id)) ordered.set(id, value);
+  return ordered;
+};
+
+/** Whether no session of the instance is starting or running a turn. */
+const isIdle = (live: LiveEntry): Effect.Effect<boolean> =>
+  live.instance.adapter.listSessions().pipe(
+    Effect.map(
+      (sessions) =>
+        !sessions.some(
+          (session) => session.status === "running" || session.status === "connecting",
+        ),
+    ),
+    Effect.orElseSucceed(() => false),
+  );
+
 /**
- * Reconcile-only implementation of the mutator. Exposed to the hydration
- * layer; never called directly by the rest of the server.
+ * Reconcile-only implementation of the mutator, plus the secret reference work that runs beside
+ * it (see the module docs). Exposed to the hydration layer; never called directly by the rest
+ * of the server. Every effect here runs under `semaphore` except `awaitSecrets`.
  */
 const makeReconcile = <R>(input: {
   readonly state: RegistryState;
   readonly driversById: ReadonlyMap<ProviderDriverKind, AnyProviderDriver<R>>;
   readonly parentScope: Scope.Scope;
-}): ((configMap: ProviderInstanceConfigMap) => Effect.Effect<void, never, R>) => {
-  const { state, driversById, parentScope } = input;
-  return (configMap: ProviderInstanceConfigMap) =>
+  readonly semaphore: Semaphore.Semaphore;
+  readonly secretResolver: Option.Option<SecretResolverShape>;
+}) => {
+  const { state, driversById, parentScope, semaphore, secretResolver } = input;
+
+  const needsSecrets = (entry: ProviderInstanceConfig) =>
+    providerInstanceEnvelopeEnabled(entry) &&
+    driversById.has(entry.driver) &&
+    environmentHasSecretReferences(entry.environment);
+
+  /** Publishes the outcome of a background build, keeping settings-author order. */
+  const install = (
+    instanceId: ProviderInstanceId,
+    entry: ProviderInstanceConfig,
+    result: BuildEntryResult,
+  ) =>
+    Effect.gen(function* () {
+      const entries = new Map(yield* Ref.get(state.entries));
+      const unavailable = new Map(yield* Ref.get(state.unavailable));
+      if (result.kind === "live") {
+        entries.set(instanceId, result.live);
+        unavailable.delete(instanceId);
+      } else {
+        entries.delete(instanceId);
+        unavailable.set(instanceId, {
+          snapshot: result.snapshot,
+          entry,
+          ...(result.retryable === true ? { retryable: true } : {}),
+        });
+      }
+      yield* Ref.set(state.entries, inConfigOrder(entries, state.lastConfigMap));
+      yield* Ref.set(state.unavailable, inConfigOrder(unavailable, state.lastConfigMap));
+      yield* PubSub.publish(state.changes, undefined);
+    });
+
+  /**
+   * An instance that reports it is signed out reads its references again: a rotated key that
+   * revoked the old one is noticed this way, and the rotation rebuilds the instance.
+   */
+  const signedOutCheckedAt = new Map<ProviderInstanceId, number>();
+  const recheckWhenSignedOut = (live: LiveEntry, references: ReadonlyArray<string>) => {
+    if (Option.isNone(secretResolver)) return Effect.void;
+    const instanceId = live.instance.instanceId;
+    return Effect.forkIn(
+      live.instance.snapshot.streamChanges.pipe(
+        Stream.filter((snapshot) => snapshot.auth.status === "unauthenticated"),
+        Stream.runForEach(() =>
+          Effect.suspend(() => {
+            // Per instance id, so a rebuilt instance does not read (and maybe prompt) again.
+            const at = Date.now();
+            const lastCheckAt = signedOutCheckedAt.get(instanceId) ?? Number.NEGATIVE_INFINITY;
+            if (at - lastCheckAt < SIGNED_OUT_RECHECK_MS) return Effect.void;
+            signedOutCheckedAt.set(instanceId, at);
+            return secretResolver.value.check(references, { refresh: true });
+          }),
+        ),
+      ),
+      live.scope,
+    ).pipe(Effect.asVoid);
+  };
+
+  /** Reads an instance's references in the background, then builds and publishes it. */
+  const resolveThenBuild = (
+    instanceId: ProviderInstanceId,
+    rawInstanceId: string,
+    entry: ProviderInstanceConfig,
+    token: object,
+  ): Effect.Effect<void, never, R> =>
     Effect.gen(function* () {
       const startedAt = Date.now();
+      const environment = entry.environment ?? [];
+      const resolved = yield* resolveProviderInstanceEnvironment(secretResolver, environment).pipe(
+        Effect.result,
+      );
+      const references = secretReferenceVariables(environment).map(
+        (variable) => variable.reference,
+      );
+      const fingerprints = new Map<string, string | undefined>();
+      if (Option.isSome(secretResolver) && resolved._tag === "Success") {
+        for (const reference of references) {
+          fingerprints.set(reference, yield* secretResolver.value.fingerprint(reference));
+        }
+      }
+      yield* semaphore.withPermits(1)(
+        Effect.gen(function* () {
+          // Superseded: a newer reconcile changed or removed the instance.
+          if (state.pending.get(instanceId)?.token !== token) return;
+          state.pending.delete(instanceId);
+          if (resolved._tag === "Failure") {
+            const { variable, cause } = resolved.failure;
+            yield* Effect.logWarning("provider instance secret reference did not resolve", {
+              instanceId: rawInstanceId,
+              driver: entry.driver,
+              variable,
+              state: cause.state,
+              durationMs: Date.now() - startedAt,
+            });
+            return yield* install(instanceId, entry, {
+              kind: "unavailable",
+              retryable: true,
+              snapshot: buildUnavailableProviderSnapshot({
+                driverKind: entry.driver,
+                instanceId,
+                displayName: entry.displayName,
+                accentColor: entry.accentColor,
+                reason: resolved.failure.message,
+                secretResolution: {
+                  variable,
+                  reference: cause.reference,
+                  state: "failed",
+                  failure: cause.state,
+                  message: cause.message,
+                },
+              }),
+            });
+          }
+          const result = yield* buildEntry({
+            driversById,
+            parentScope,
+            instanceId,
+            rawInstanceId,
+            entry,
+            environment: resolved.success,
+          });
+          if (result.kind === "live") {
+            const live = { ...result.live, secretFingerprints: fingerprints };
+            yield* recheckWhenSignedOut(live, references);
+            return yield* install(instanceId, entry, { kind: "live", live });
+          }
+          yield* install(instanceId, entry, result);
+        }),
+      );
+    });
+
+  const reconcile = (configMap: ProviderInstanceConfigMap): Effect.Effect<void, never, R> =>
+    Effect.gen(function* () {
+      const startedAt = Date.now();
+      state.lastConfigMap = configMap;
       const previousEntries = yield* Ref.get(state.entries);
       const previousUnavailable = yield* Ref.get(state.unavailable);
       const nextRaw = Object.entries(configMap);
@@ -383,7 +575,8 @@ const makeReconcile = <R>(input: {
 
       // 1. Close scopes for instances that disappeared or whose config
       //    changed. Do this BEFORE creating replacements so an id never maps
-      //    to two live scopes at once.
+      //    to two live scopes at once. A stale instance (built with a secret
+      //    value that has since changed) is replaced once it is idle.
       const removedIds: Array<ProviderInstanceId> = [];
       const replacedIds = new Set<ProviderInstanceId>();
       for (const [instanceId, live] of previousEntries) {
@@ -394,9 +587,16 @@ const makeReconcile = <R>(input: {
         const nextEntry = configMap[instanceId];
         if (nextEntry !== undefined && !entryEqual(live.entry, nextEntry)) {
           replacedIds.add(instanceId);
+        } else if (state.stale.has(instanceId) && (yield* isIdle(live))) {
+          yield* Effect.logInfo("provider instance rebuilt with a rotated secret", {
+            instanceId,
+          });
+          replacedIds.add(instanceId);
         }
       }
       const closingIds = [...removedIds, ...replacedIds];
+      for (const id of closingIds) state.stale.delete(id);
+      for (const id of state.stale) if (!previousEntries.has(id)) state.stale.delete(id);
       // Unpublish them first: `getInstance` / `listInstances` read `entries`
       // without the reconcile semaphore, and replacements may take seconds to
       // build. A lookup in that window must fail with "instance not found"
@@ -439,11 +639,14 @@ const makeReconcile = <R>(input: {
           }
 
           const existingUnavailable = previousUnavailable.get(instanceId);
+          const pending = state.pending.get(instanceId);
           if (
             existingUnavailable !== undefined &&
-            existingUnavailable.retryable !== true &&
-            entryEqual(existingUnavailable.entry, entry)
+            ((pending !== undefined && entryEqual(pending.entry, entry)) ||
+              (existingUnavailable.retryable !== true &&
+                entryEqual(existingUnavailable.entry, entry)))
           ) {
+            // Unchanged: still unavailable, or its references are still being read.
             return {
               kind: "existingUnavailable" as const,
               instanceId,
@@ -452,13 +655,27 @@ const makeReconcile = <R>(input: {
           }
 
           return {
-            kind: "build" as const,
+            kind: needsSecrets(entry) ? ("resolveSecrets" as const) : ("build" as const),
             instanceId,
             rawInstanceId,
             entry,
           };
         },
       );
+
+      // A read for an instance that changed or went away no longer builds it.
+      const keptPending = new Set(
+        buildPlans.flatMap((plan) =>
+          plan.kind === "existingUnavailable" && state.pending.has(plan.instanceId)
+            ? [plan.instanceId]
+            : [],
+        ),
+      );
+      for (const [id, pending] of state.pending) {
+        if (keptPending.has(id)) continue;
+        state.pending.delete(id);
+        yield* Fiber.interrupt(pending.fiber);
+      }
 
       const buildResults: ReadonlyArray<ReconcileBuildResult> = yield* Effect.forEach(
         buildPlans,
@@ -479,12 +696,33 @@ const makeReconcile = <R>(input: {
             });
           }
 
+          if (plan.kind === "resolveSecrets") {
+            return Effect.gen(function* () {
+              const token = {};
+              const fiber = yield* Effect.forkIn(
+                resolveThenBuild(plan.instanceId, plan.rawInstanceId, plan.entry, token),
+                parentScope,
+              );
+              state.pending.set(plan.instanceId, { entry: plan.entry, token, fiber });
+              return {
+                kind: "built" as const,
+                instanceId: plan.instanceId,
+                entry: plan.entry,
+                result: {
+                  kind: "unavailable" as const,
+                  snapshot: pendingSecretsSnapshot(plan.instanceId, plan.entry),
+                },
+              };
+            });
+          }
+
           return buildEntry({
             driversById,
             parentScope,
             instanceId: plan.instanceId,
             rawInstanceId: plan.rawInstanceId,
             entry: plan.entry,
+            environment: plan.entry.environment ?? [],
           }).pipe(
             Effect.map((result) => ({
               kind: "built" as const,
@@ -569,6 +807,60 @@ const makeReconcile = <R>(input: {
         unavailableChanged,
       });
     });
+
+  /**
+   * Instances built with the old value of `reference` turn stale and are rebuilt with the new
+   * one as soon as they are idle.
+   */
+  const secretsRotated = (reference: string): Effect.Effect<void, never, R> =>
+    Effect.gen(function* () {
+      if (Option.isNone(secretResolver)) return;
+      const current = yield* secretResolver.value.fingerprint(reference);
+      yield* semaphore.withPermits(1)(
+        Effect.gen(function* () {
+          for (const [instanceId, live] of yield* Ref.get(state.entries)) {
+            const fingerprints = live.secretFingerprints;
+            if (fingerprints?.has(reference) !== true || fingerprints.get(reference) === current) {
+              continue;
+            }
+            state.stale.add(instanceId);
+            yield* Effect.logInfo("provider instance secret changed; rebuilding when idle", {
+              instanceId,
+              reference,
+            });
+          }
+        }),
+      );
+      yield* rebuildStale;
+    });
+
+  /** Rebuilds the idle stale instances; checks again later while one is busy. */
+  const rebuildStale: Effect.Effect<void, never, R> = Effect.gen(function* () {
+    if (state.stale.size === 0) return;
+    yield* semaphore.withPermits(1)(Effect.suspend(() => reconcile(state.lastConfigMap)));
+    if (state.stale.size === 0 || state.staleRetryScheduled) return;
+    state.staleRetryScheduled = true;
+    yield* Effect.forkIn(
+      Effect.sleep(STALE_REBUILD_RETRY_MS).pipe(
+        Effect.andThen(
+          Effect.suspend(() => {
+            state.staleRetryScheduled = false;
+            return rebuildStale;
+          }),
+        ),
+      ),
+      parentScope,
+    );
+  });
+
+  /** Waits until a background read of the instance's references has built or failed it. */
+  const awaitSecrets = (instanceId: ProviderInstanceId): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const pending = state.pending.get(instanceId);
+      return pending === undefined ? Effect.void : Fiber.await(pending.fiber).pipe(Effect.asVoid);
+    });
+
+  return { reconcile, secretsRotated, awaitSecrets };
 };
 
 /**
@@ -594,6 +886,13 @@ export const makeProviderInstanceRegistry = <R>(input: {
   {
     readonly registry: ProviderInstanceRegistryShape;
     readonly mutator: ProviderInstanceRegistryMutatorShape;
+    /** Secret reference hooks for the hydration layer (see the module docs). */
+    readonly secrets: {
+      /** A referenced value changed: rebuild the instances built with the old one when idle. */
+      readonly rotated: (reference: string) => Effect.Effect<void>;
+      /** Waits until a background read of the instance's references built or failed it. */
+      readonly awaitResolution: (instanceId: ProviderInstanceId) => Effect.Effect<void>;
+    };
   },
   never,
   R | Scope.Scope
@@ -628,12 +927,26 @@ export const makeProviderInstanceRegistry = <R>(input: {
     // PubSub finalizer so instances still close before `changes` shuts down.
     const instancesScope = yield* Scope.fork(parentScope, "parallel");
 
-    const state: RegistryState = { entries, unavailable, changes };
-    const reconcileWithR = makeReconcile({ state, driversById, parentScope: instancesScope });
+    const state: RegistryState = {
+      entries,
+      unavailable,
+      changes,
+      pending: new Map(),
+      stale: new Set(),
+      lastConfigMap: input.configMap,
+      staleRetryScheduled: false,
+    };
     const reconcileSemaphore = yield* Semaphore.make(1);
+    const core = makeReconcile({
+      state,
+      driversById,
+      parentScope: instancesScope,
+      semaphore: reconcileSemaphore,
+      secretResolver: yield* Effect.serviceOption(SecretResolver),
+    });
     const reconcile: ProviderInstanceRegistryMutatorShape["reconcile"] = (configMap) =>
       reconcileSemaphore
-        .withPermits(1)(reconcileWithR(configMap))
+        .withPermits(1)(core.reconcile(configMap))
         .pipe(Effect.provideContext(driverContext));
 
     // Hydrate the initial configMap synchronously so callers can read
@@ -672,8 +985,13 @@ export const makeProviderInstanceRegistry = <R>(input: {
     };
 
     const mutator: ProviderInstanceRegistryMutatorShape = { reconcile };
+    const secrets = {
+      rotated: (reference: string) =>
+        core.secretsRotated(reference).pipe(Effect.provideContext(driverContext)),
+      awaitResolution: core.awaitSecrets,
+    };
 
-    return { registry, mutator };
+    return { registry, mutator, secrets };
   });
 
 export { defaultInstanceIdForDriver };
