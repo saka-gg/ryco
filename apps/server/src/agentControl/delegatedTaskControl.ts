@@ -39,9 +39,20 @@ import { findThreadInArray } from "../orchestration/threadIndex.ts";
 import type { OrchestrationEngineShape } from "../orchestration/Services/OrchestrationEngine.ts";
 import type { ProjectionSnapshotQueryShape } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { publishCompletionReturns } from "./completionReturnPublish.ts";
+import {
+  cancelledByDelegatingChat,
+  DELEGATED_TASK_CANCEL_DETAIL,
+  noLongerAwaited,
+} from "./delegatedTaskState.ts";
 import { redactAgentControlSecrets } from "./ProviderInjection.ts";
 import type { AgentControlProposalEventsShape } from "./Services/AgentControlProposalEvents.ts";
 import { loadMessagePages, MESSAGE_PAGE_LIMITS } from "./Mcp/threadReads.ts";
+
+export {
+  cancelledByDelegatingChat,
+  DELEGATED_TASK_CANCEL_DETAIL,
+  noLongerAwaited,
+} from "./delegatedTaskState.ts";
 
 export class DelegatedTaskNotOwned {
   readonly _tag = "DelegatedTaskNotOwned";
@@ -59,20 +70,6 @@ const ackDetail = (record: CompletionReturnRecord) =>
     ? `Notice (${record.capture.outcome}) read by the originating chat with ryco_task_status; no automatic message needed.`
     : DELEGATED_TASK_ACK_DETAIL;
 const isNoticeOutcome = Schema.is(AgentControlTaskNoticeOutcome);
-export const DELEGATED_TASK_CANCEL_DETAIL =
-  "Cancelled by the delegating chat with ryco_task_cancel. No result will be returned automatically.";
-/** The return was cancelled with `ryco_task_cancel` (not by the chat's Stop, archive or delete). */
-export const cancelledByDelegatingChat = (
-  record: Pick<CompletionReturnRecord, "status" | "detail">,
-) => record.status === "cancelled" && record.detail === DELEGATED_TASK_CANCEL_DETAIL;
-/**
- * The delegating chat no longer waits for the task's return: cancelled with `ryco_task_cancel`,
- * by the chat's Stop, archive or delete, past its time limit, or settled otherwise. A task in this
- * state whose first message was never sent (a capped request's task waiting for a slot) never
- * starts.
- */
-export const noLongerAwaited = (record: Pick<CompletionReturnRecord, "status">) =>
-  record.status !== "waiting";
 export const DELEGATED_TASK_WAITING_DETAIL =
   "Waiting for a free slot: it starts when an earlier task of its request stops working.";
 

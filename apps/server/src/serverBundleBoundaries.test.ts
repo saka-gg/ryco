@@ -834,6 +834,20 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     );
   });
 
+  it("loads delegated task control and its thread reads with the Agent Control tools", () => {
+    // The delegation slots read a return's state from delegatedTaskState.ts; status, cancel and
+    // the paged thread reads (with the client runtime's session derivations) load with the tools.
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(
+      boot.filter((file) =>
+        /^(?:apps\/server\/src\/agentControl\/(?:delegatedTaskControl|Mcp\/threadReads)|packages\/client-runtime\/src\/state\/session\/)/u.test(
+          file,
+        ),
+      ),
+    ).toEqual([]);
+    expect(boot).toContain("apps/server/src/agentControl/delegatedTaskState.ts");
+  });
+
   it("loads webhook hooks' queries, pipeline, endpoint handler, view and Hub sync after boot", () => {
     // Boot holds the hook store's facade, the route and the run path; the rest loads with the
     // first hook operation, request, owner read or Hub connect.
@@ -1048,6 +1062,10 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       expect(source).not.toMatch(/^\/\/#region src\/cliTrace\/traceSummary\.ts$/mu);
       // Loaded with the first Agent Control tools/list or tools/call (agentControlToolset.ts).
       expect(source).not.toMatch(/^\/\/#region src\/agentControl\/Mcp\/tools\.ts$/mu);
+      expect(source).not.toMatch(/^\/\/#region src\/agentControl\/Mcp\/threadReads\.ts$/mu);
+      expect(source).not.toMatch(
+        /^\/\/#region \.\.\/\.\.\/packages\/client-runtime\/src\/state\/session\//mu,
+      );
       // Loaded with the first usage summary (UsageServiceDeferred.ts).
       expect(source).not.toMatch(/^\/\/#region src\/usage\/UsageService\.ts$/mu);
       // Loaded with the first ACP Registry search or install.
