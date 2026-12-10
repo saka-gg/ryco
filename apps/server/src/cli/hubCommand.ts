@@ -2,7 +2,7 @@
  * `ryco hub`: the outbound Hub connector, through the local Ryco server.
  */
 import { DEFAULT_HOSTED_APP_ORIGIN } from "@ryco/shared/hostedApp";
-import { canonicalizeHubOrigin } from "@ryco/shared/nodeIdentity";
+import { canonicalizeHubOrigin } from "@ryco/shared/hubNodeSettings";
 import {
   HubConnectorStatus,
   HubEnrollmentCeremonyDetail,

@@ -3,7 +3,7 @@
  * names, so a key reads the same as the flag it replaces.
  */
 import { NodeE2eeAdmissionPolicy } from "@ryco/contracts/native-e2ee";
-import { canonicalizeHubOrigin, normalizeHubNodeName } from "@ryco/shared/nodeIdentity";
+import { canonicalizeHubOrigin, normalizeHubNodeName } from "@ryco/shared/hubNodeSettings";
 import { Schema } from "effect";
 
 import type { NodeConfig } from "./nodeConfig.ts";

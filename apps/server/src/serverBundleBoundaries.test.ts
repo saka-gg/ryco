@@ -872,6 +872,15 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     );
   });
 
+  it("reads the Hub settings without the node identity transcripts and their CBOR encoder", () => {
+    // Settings validation uses hubNodeSettings.ts; nodeIdentity.ts (and cborg) load with Hub
+    // enrollment and key work.
+    const graph = staticGraph("src/cliMain.ts");
+    expect(graph.files).not.toContain("packages/shared/src/nodeIdentity.ts");
+    expect(graph.files).toContain("packages/shared/src/hubNodeSettings.ts");
+    expect(graph.externals.filter((specifier) => /^cborg(?:\/|$)/u.test(specifier))).toEqual([]);
+  });
+
   it("loads webhook hooks' queries, pipeline, endpoint handler, view and Hub sync after boot", () => {
     // Boot holds the hook store's facade, the route and the run path; the rest loads with the
     // first hook operation, request, owner read or Hub connect.
@@ -1094,6 +1103,8 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       expect(source).not.toMatch(/^\/\/#region src\/imports\/SessionImport\.ts$/mu);
       // Loaded with the first Jira work item read (JiraWorkItemServiceDeferred.ts).
       expect(source).not.toMatch(/^\/\/#region src\/atlassian\/JiraWorkItemService\.ts$/mu);
+      // Loaded with Hub enrollment, key work and relay E2EE (nodeIdentity.ts and the relay codecs).
+      expect(source).not.toMatch(/^\/\/#region .*\/node_modules\/cborg\//mu);
       // Loaded with the first usage summary (UsageServiceDeferred.ts).
       expect(source).not.toMatch(/^\/\/#region src\/usage\/UsageService\.ts$/mu);
       // Loaded with the first ACP Registry search or install.

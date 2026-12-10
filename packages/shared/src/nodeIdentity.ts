@@ -103,6 +103,8 @@ function copyBytes(value: Uint8Array, expectedLengths: readonly number[]): Uint8
   return Uint8Array.from(value);
 }
 
+// `hubNodeSettings.ts` holds the same Hub origin and node name rules without the CBOR encoder, for
+// the server's settings; `hubNodeSettings.test.ts` keeps the two equal.
 export function canonicalizeHubOrigin(value: string): string {
   if (typeof value !== "string" || value.length === 0 || value.length > 512) invalid();
   let url: URL;

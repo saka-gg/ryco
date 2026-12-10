@@ -485,6 +485,10 @@
       "types": "./src/nodeIdentity.ts",
       "import": "./src/nodeIdentity.ts"
     },
+    "./hubNodeSettings": {
+      "types": "./src/hubNodeSettings.ts",
+      "import": "./src/hubNodeSettings.ts"
+    },
     "./directRouteIdentity": {
       "types": "./src/directRouteIdentity.ts",
       "import": "./src/directRouteIdentity.ts"
