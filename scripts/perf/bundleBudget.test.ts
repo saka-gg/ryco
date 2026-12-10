@@ -276,6 +276,48 @@ describe("bundle budgets", () => {
     );
   });
 
+  it("measures a first screen that loads several chunks at once", () => {
+    withDist(
+      {
+        "main-AAAAAAAA.js": {
+          code: 'import"./shared-BBBBBBBB.js";import("./Shell-CCCCCCCC.js");import("./Route-DDDDDDDD.js");',
+          sources: ["../../src/main.tsx"],
+        },
+        "shared-BBBBBBBB.js": { code: "export const s = 1;" },
+        "Shell-CCCCCCCC.js": { code: 'import"./shared-BBBBBBBB.js";' },
+        "Route-DDDDDDDD.js": { code: 'import"./shared-BBBBBBBB.js";import"./route2-EEEEEEEE.js";' },
+        "route2-EEEEEEEE.js": { code: "export const r = 1;" },
+      },
+      (distDir) => {
+        const budget = (withChunks: readonly string[], maxFiles: number) =>
+          checkBundleBudgets(distDir, {
+            bootChunk: "main",
+            closures: [
+              {
+                name: "first screen",
+                chunk: "Route",
+                withChunks,
+                beyondBoot: false,
+                maxGzipBytes: null,
+                maxFiles,
+                forbiddenSources: [],
+              },
+            ],
+          });
+        const report = budget(["main", "Shell"], 5);
+        assert.deepStrictEqual(report.violations, []);
+        // Each shared file counts once.
+        assert.equal(report.closures[0]?.size?.files, 5);
+        assert.match(formatBundleBudgetReport(report), /first screen \(with main, Shell\)/u);
+        assert.match(budget(["main", "Shell"], 4).violations[0]!.message, /5 JS files/u);
+        assert.match(
+          budget(["main", "Gone"], 5).violations[0]!.message,
+          /No 'Gone-\*\.js' chunk was emitted to measure with it/u,
+        );
+      },
+    );
+  });
+
   it("keeps the WebAssembly engine out of the diff highlight worker", () => {
     const [workerRule] = DEFAULT_BUNDLE_BUDGET_POLICY.chunks ?? [];
     assert.isDefined(workerRule);
