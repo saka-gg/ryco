@@ -156,4 +156,9 @@ export default {
     "Durch ein Nutzungslimit gestoppte Threads bis zur gemeldeten Rücksetzzeit zurückstellen. Zusammen mit dem automatischen Fortsetzen laufen sie weiter, sobald sie wieder auftauchen.",
   "limits.snooze.name": "Zurückstellen begrenzter Threads",
   "limits.snooze.label": "Begrenzte Threads zurückstellen",
+  "warnings.section": "Warnungen zum Nutzungslimit",
+  "warnings.title": "Warnungen zum Nutzungslimit anzeigen",
+  "warnings.description":
+    "Banner zu Nutzungslimits in Chats anzeigen: ein zurückgesetztes Limit und ein neuer Thread, der auf einem anderen Konto oder bei einem anderen Anbieter geöffnet wurde, weil sein Standard keine Nutzung mehr hat. Wenn aus, erscheint ein Limit, das einen Thread stoppt, weiterhin als eine Zeile mit seiner Rücksetzzeit, und das Angebot eines anderen Anbieters für einen neuen Thread bleibt sichtbar.",
+  "warnings.name": "Warnungen zum Nutzungslimit",
 } as const satisfies TranslationCatalog<typeof settingsUsageMessages.source>;

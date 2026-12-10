@@ -107,6 +107,10 @@ export const mobileSettingsMessages = defineMessages("mobileSettings", {
   "workspace.projectAndWorktree": "Project and worktree",
   "workspace.currentContext": "Current context",
   "workspace.sending": "Sending",
+  "workspace.usageLimits": "Usage limits",
+  "workspace.usageLimitWarnings": "Usage-limit warnings",
+  "workspace.usageLimitWarningsDetail":
+    "Show usage-limit banners in chats. When off, a limit that stops a chat still shows as one line with its reset time, and an offer of another provider for a new chat still shows. Applies to this device.",
   "storage.loading": "Loading settings…",
   "storage.title": "Stored on this device",
   "storage.groupByRepository": "Group by repository",

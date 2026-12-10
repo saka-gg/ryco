@@ -148,4 +148,9 @@ export const settingsUsageMessages = defineMessages("settingsUsage", {
     "Snooze usage-limit stops until the reported reset time. Combine with auto-resume to continue when they wake.",
   "limits.snooze.name": "snooze limited threads",
   "limits.snooze.label": "Snooze limited threads",
+  "warnings.section": "Usage-limit warnings",
+  "warnings.title": "Show usage-limit warnings",
+  "warnings.description":
+    "Show usage-limit banners in chats: a limit that has reset, and a new thread that opened on another account or provider because its default is out of usage. When off, a limit that stops a thread still shows as one line with its reset time, and an offer of another provider for a new thread still shows.",
+  "warnings.name": "usage-limit warnings",
 });

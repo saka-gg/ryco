@@ -113,6 +113,10 @@ export default {
   "workspace.projectAndWorktree": "Projekt und Worktree",
   "workspace.currentContext": "Aktueller Kontext",
   "workspace.sending": "Senden",
+  "workspace.usageLimits": "Nutzungslimits",
+  "workspace.usageLimitWarnings": "Warnungen zum Nutzungslimit",
+  "workspace.usageLimitWarningsDetail":
+    "Banner zu Nutzungslimits in Chats anzeigen. Wenn aus, erscheint ein Limit, das einen Chat stoppt, weiterhin als eine Zeile mit seiner Rücksetzzeit, und das Angebot eines anderen Anbieters für einen neuen Chat bleibt sichtbar. Gilt für dieses Gerät.",
   "storage.loading": "Einstellungen werden geladen …",
   "storage.title": "Auf diesem Gerät gespeichert",
   "storage.groupByRepository": "Nach Repository gruppieren",

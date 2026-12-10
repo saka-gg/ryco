@@ -65,11 +65,11 @@ export function SettingsWorkspaceRouteScreen() {
         </SettingsSection>
       ) : null}
       {preferencesHydrated ? (
-        <SettingsSection title="Usage limits">
+        <SettingsSection title={t("workspace.usageLimits")}>
           <SettingsSwitchRow
             first
-            label="Usage-limit warnings"
-            detail="Show usage-limit banners in chats. When off, a limit that stops a chat still shows as one line with its reset time. Applies to this device."
+            label={t("workspace.usageLimitWarnings")}
+            detail={t("workspace.usageLimitWarningsDetail")}
             value={isUsageLimitWarningsEnabled(preferences)}
             onValueChange={(usageLimitWarnings) => updatePreferences({ usageLimitWarnings })}
           />
