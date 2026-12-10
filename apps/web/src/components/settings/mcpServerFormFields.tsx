@@ -17,6 +17,14 @@ export function TextareaHelp({ children }: { readonly children: ReactNode }) {
   return <p className="text-[11px] leading-relaxed text-muted-foreground/70">{children}</p>;
 }
 
+/** Transport names are protocol names, the same in every language. */
+const TRANSPORT_OPTIONS = [
+  // oxlint-disable-next-line ryco/no-untranslated-text -- protocol name
+  { value: "stdio" as const, label: "Stdio", icon: TerminalIcon },
+  // oxlint-disable-next-line ryco/no-untranslated-text -- protocol name
+  { value: "http" as const, label: "HTTP", icon: Globe2Icon },
+] as const;
+
 export function TransportToggle({
   value,
   onChange,
@@ -26,10 +34,7 @@ export function TransportToggle({
 }) {
   return (
     <div className="grid grid-cols-2 rounded-[min(var(--radius-lg),0.625rem)] bg-muted/70 p-0.5">
-      {[
-        { value: "stdio" as const, label: "Stdio", icon: TerminalIcon },
-        { value: "http" as const, label: "HTTP", icon: Globe2Icon },
-      ].map((option) => {
+      {TRANSPORT_OPTIONS.map((option) => {
         const Icon = option.icon;
         const active = value === option.value;
         return (
