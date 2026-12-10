@@ -120,4 +120,43 @@ export default {
   "threads.continue.resetName": "Fortsetzen nach einem Neustart",
   "threads.baseDirectory.resetName": "Basisordner für neue Projekte",
   "editor.resetName": "Standard-Editor",
+
+  "workspaces.description":
+    "Der Haupt-Checkout und seine Worktrees. Die Karte zeigt sie auf allen Geräten, mit ihren Threads und den Automationen, die dort laufen.",
+  "workspaces.newWorktree": "Neuer Worktree",
+  "workspaces.none": "Noch keine Worktrees",
+  "workspaces.count": { one: "{count} Worktree", other: "{count} Worktrees" },
+  "workspaces.archivedCount": { one: "{count} archiviert", other: "{count} archiviert" },
+  "workspaces.needsCare": {
+    one: "{count} braucht Aufmerksamkeit",
+    other: "{count} brauchen Aufmerksamkeit",
+  },
+  "workspaces.emptyDescription":
+    "Mit Worktrees arbeiten Threads gleichzeitig an mehreren Branches, ohne den Haupt-Checkout anzufassen.",
+  "workspaces.openMap": "Karte öffnen",
+  "workspaces.archiveFailed": "„{title}“ konnte nicht archiviert werden",
+  "workspaces.suggestions.intro": "Vorgeschlagene Bereinigung – nichts ändert sich, bis du wählst.",
+  "workspaces.suggestions.allArchived": {
+    one: "{count} Unterhaltung archiviert, {time}",
+    other: "Alle {count} Unterhaltungen archiviert, {time}",
+  },
+  "workspaces.suggestions.delete": "Löschen …",
+  "workspaces.suggestions.inactiveSince": "Inaktiv seit {time}",
+  "workspaces.suggestions.archive": "Archivieren",
+  "workspaces.disk.label": "Auf der Festplatte",
+  "workspaces.disk.labelSize": "Auf der Festplatte · {size}",
+  "workspaces.disk.measuring": "Wird gemessen …",
+  "workspaces.disk.listLabel": "Speicherbedarf nach Workspace",
+  "workspaces.disk.mainCheckout": "Haupt-Checkout",
+  "workspaces.disk.workspace": "Workspace",
+  "workspaces.disk.archived": "Archiviert",
+  "workspaces.disk.unavailable": "Nicht verfügbar",
+  "workspaces.disk.note":
+    "Der Haupt-Checkout enthält die Git-Daten des Repositorys; Worktrees zählen nur ihre eigenen Dateien.",
+  "workspaces.disk.measured": "Gemessen {time}.",
+  "workspaces.disk.measureAgain": "Erneut messen",
+  "workspaces.followDevice.title": "Der Geräteeinstellung folgen",
+  "workspaces.followDevice.description":
+    "Die Werte dieses Projekts verwerfen und wieder die des Geräts verwenden.",
+  "workspaces.followDevice.action": "Geräteeinstellung verwenden",
 } as const satisfies TranslationCatalog<typeof settingsProjectsMessages.source>;

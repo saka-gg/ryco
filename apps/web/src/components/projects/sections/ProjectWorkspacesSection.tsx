@@ -57,7 +57,6 @@ import {
   type WorkspaceInspection,
 } from "./useProjectWorkspaceInspection";
 import { errorMessage } from "~/lib/errorMessage";
-import { formatCount } from "@ryco/shared/String";
 import { settingsProjectsMessages } from "@ryco/client-runtime/i18n/messages/settingsProjects";
 import { useTranslation } from "../../../i18n";
 
@@ -72,6 +71,7 @@ function WorkspaceSuggestions(props: {
   readonly onArchived: () => void;
 }) {
   const { member, inspection } = props;
+  const t = useTranslation(settingsProjectsMessages);
   const { archiveThread } = useThreadActions();
   const pinnedThreadKeys = useUiStateStore((state) => state.pinnedThreadKeys);
   const suggestions = useMemo(() => {
@@ -113,8 +113,8 @@ function WorkspaceSuggestions(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: `Failed to archive "${title}"`,
-          description: errorMessage(error, "An error occurred."),
+          title: t("workspaces.archiveFailed", { title }),
+          description: errorMessage(error, t("cleanup.errorOccurred")),
         }),
       );
     }
@@ -122,9 +122,9 @@ function WorkspaceSuggestions(props: {
 
   return (
     <SettingsBlock flush className="border-t border-border/60">
-      <div role="list" aria-label="Cleanup suggestions" className="flex flex-col">
+      <div role="list" aria-label={t("cleanup.title")} className="flex flex-col">
         <p className={cn("pt-3 pb-1 text-xs text-muted-foreground", SETTINGS_INSET_CLASS)}>
-          Suggested cleanup — nothing changes until you choose.
+          {t("workspaces.suggestions.intro")}
         </p>
         {suggestions.checkouts.map((checkout) => (
           <div
@@ -135,9 +135,10 @@ function WorkspaceSuggestions(props: {
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] font-medium">{checkout.title}</p>
               <p className="text-[11px] text-muted-foreground">
-                All {checkout.conversations} conversation
-                {checkout.conversations === 1 ? "" : "s"} archived{" "}
-                {formatRelativeTimeLabel(checkout.archivedSince)}
+                {t("workspaces.suggestions.allArchived", {
+                  count: checkout.conversations,
+                  time: formatRelativeTimeLabel(checkout.archivedSince),
+                })}
               </p>
             </div>
             <Button
@@ -146,7 +147,7 @@ function WorkspaceSuggestions(props: {
               disabled={!props.canMutate}
               onClick={() => props.onReviewDelete(checkout.worktreeId)}
             >
-              Delete…
+              {t("workspaces.suggestions.delete")}
             </Button>
           </div>
         ))}
@@ -159,7 +160,9 @@ function WorkspaceSuggestions(props: {
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] font-medium">{thread.title}</p>
               <p className="text-[11px] text-muted-foreground">
-                Inactive since {formatRelativeTimeLabel(thread.lastActivityAt)}
+                {t("workspaces.suggestions.inactiveSince", {
+                  time: formatRelativeTimeLabel(thread.lastActivityAt),
+                })}
               </p>
             </div>
             <Button
@@ -168,7 +171,7 @@ function WorkspaceSuggestions(props: {
               disabled={!props.canMutate}
               onClick={() => void archive(thread.threadId, thread.title)}
             >
-              Archive
+              {t("workspaces.suggestions.archive")}
             </Button>
           </div>
         ))}
@@ -228,6 +231,7 @@ function DiskUsageBreakdown(props: {
   }>;
   readonly inspection: WorkspaceInspection;
 }) {
+  const t = useTranslation(settingsProjectsMessages);
   const { reading, remeasure } = useCheckoutDiskUsage(props.member);
   const [open, setOpen] = useState(false);
   if (reading.status === "unavailable") return null;
@@ -241,8 +245,11 @@ function DiskUsageBreakdown(props: {
       return {
         usage,
         name: usage.main
-          ? "Main checkout"
-          : (worktree?.title ?? worktree?.branch ?? summary?.title ?? "Workspace"),
+          ? t("workspaces.disk.mainCheckout")
+          : (worktree?.title ??
+            worktree?.branch ??
+            summary?.title ??
+            t("workspaces.disk.workspace")),
         archived: Boolean(worktree?.archivedAt ?? summary?.archivedAt),
       };
     })
@@ -258,12 +265,14 @@ function DiskUsageBreakdown(props: {
       onToggle={() => setOpen((value) => !value)}
       label={
         <span title={total?.partial ? LOWER_BOUND_NOTE : undefined}>
-          On disk{total ? ` · ${formatDiskSize(total)}` : ""}
+          {total
+            ? t("workspaces.disk.labelSize", { size: formatDiskSize(total) })
+            : t("workspaces.disk.label")}
         </span>
       }
-      hint={measuring ? "Measuring…" : null}
+      hint={measuring ? t("workspaces.disk.measuring") : null}
     >
-      <div role="list" aria-label="Disk usage by workspace" className="flex flex-col">
+      <div role="list" aria-label={t("workspaces.disk.listLabel")} className="flex flex-col">
         {rows.map(({ usage, name, archived }) => {
           const size = diskSizeOf(usage);
           return (
@@ -284,13 +293,15 @@ function DiskUsageBreakdown(props: {
                 {name}
               </span>
               {archived ? (
-                <span className="shrink-0 text-[11px] text-muted-foreground">Archived</span>
+                <span className="shrink-0 text-[11px] text-muted-foreground">
+                  {t("workspaces.disk.archived")}
+                </span>
               ) : null}
               <span
                 className="shrink-0 text-xs text-muted-foreground tabular-nums"
                 title={size?.partial ? LOWER_BOUND_NOTE : undefined}
               >
-                {size ? formatDiskSize(size) : "Unavailable"}
+                {size ? formatDiskSize(size) : t("workspaces.disk.unavailable")}
               </span>
             </div>
           );
@@ -303,13 +314,14 @@ function DiskUsageBreakdown(props: {
         )}
       >
         <p className="min-w-0 flex-1 text-[11px] text-muted-foreground">
-          The main checkout includes the repository&apos;s Git data; worktrees count their own
-          files.
-          {oldest ? ` Measured ${formatRelativeTimeLabel(oldest)}.` : ""}
+          {t("workspaces.disk.note")}
+          {oldest
+            ? ` ${t("workspaces.disk.measured", { time: formatRelativeTimeLabel(oldest) })}`
+            : ""}
         </p>
         <Button size="xs" variant="outline" disabled={measuring} onClick={remeasure}>
           <RefreshCwIcon className={cn("size-3", measuring && "animate-spin")} />
-          {measuring ? "Measuring…" : "Measure again"}
+          {measuring ? t("workspaces.disk.measuring") : t("workspaces.disk.measureAgain")}
         </Button>
       </div>
     </Disclosure>
@@ -383,8 +395,8 @@ function CleanupSuggestionSettings(props: { readonly member: SidebarProjectGroup
       })}
       {overridden ? (
         <SettingsRow
-          title="Follow the device setting"
-          description="Drop this project's values and use the device's again."
+          title={t("workspaces.followDevice.title")}
+          description={t("workspaces.followDevice.description")}
           control={
             <Button
               size="sm"
@@ -392,7 +404,7 @@ function CleanupSuggestionSettings(props: { readonly member: SidebarProjectGroup
               disabled={busy}
               onClick={() => void editor.save(null)}
             >
-              Use device setting
+              {t("workspaces.followDevice.action")}
             </Button>
           }
         />
@@ -412,6 +424,7 @@ export function ProjectWorkspacesSection({ member, canEdit, canManageNode }: Pro
   // (it bails on a ternary inside a logical test). Oxc can, but its render
   // reads have not been audited for purity yet. Remove after that audit.
   "use no memo";
+  const t = useTranslation(settingsProjectsMessages);
   const { nav } = useProjectsPage();
   const ref = useMemo(() => scopeProjectRef(member.environmentId, member.id), [member]);
   const threads = useStore(useShallow((state) => selectSidebarThreadsForProjectRef(state, ref)));
@@ -465,7 +478,7 @@ export function ProjectWorkspacesSection({ member, canEdit, canManageNode }: Pro
   return (
     <ProjectSection
       section="workspaces"
-      description="The main checkout and its worktrees. The map shows them across every device, with their threads and the automations that run there."
+      description={t("workspaces.description")}
       action={
         <Button
           size="sm"
@@ -474,26 +487,25 @@ export function ProjectWorkspacesSection({ member, canEdit, canManageNode }: Pro
           onClick={() => void handleNewThread(ref, { envMode: "worktree", worktreePath: null })}
         >
           <GitBranchIcon className="size-3.5" />
-          New worktree
+          {t("workspaces.newWorktree")}
         </Button>
       }
     >
       <SettingsRow
-        title={live === 0 ? "No worktrees yet" : formatCount(live, "worktree")}
+        title={live === 0 ? t("workspaces.none") : t("workspaces.count", { count: live })}
         description={
           [
-            archived ? `${archived} archived` : null,
-            needsCare ? `${needsCare} need${needsCare === 1 ? "s" : ""} care` : null,
+            archived ? t("workspaces.archivedCount", { count: archived }) : null,
+            needsCare ? t("workspaces.needsCare", { count: needsCare }) : null,
             inspection.status === "error" ? inspection.message : null,
           ]
             .filter(Boolean)
-            .join(" · ") ||
-          "Worktrees let threads work on several branches at once without touching the main checkout."
+            .join(" · ") || t("workspaces.emptyDescription")
         }
         control={
           <Button size="sm" variant="ghost" onClick={() => nav.setView("map")}>
             <MapIcon className="size-3.5" />
-            Open map
+            {t("workspaces.openMap")}
           </Button>
         }
       />
