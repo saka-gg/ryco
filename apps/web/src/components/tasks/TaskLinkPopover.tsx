@@ -1,3 +1,5 @@
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
+import { useTranslation } from "~/i18n";
 import {
   hasTaskLink,
   describeTaskLink,
@@ -38,6 +40,7 @@ export function TaskLinkPopover(props: {
   readonly project: TaskProjectOption | null;
   readonly handlers: Pick<TasksViewHandlers, "onAddLink" | "getChatOptions">;
 }) {
+  const t = useTranslation(tasksMessages);
   const { task, project, handlers } = props;
   const [open, setOpen] = useState(false);
   const pickerState = useSourcePickerState(project ? "branches" : "chats");
@@ -46,7 +49,10 @@ export function TaskLinkPopover(props: {
   const add = (link: LocalTaskLink) => {
     setOpen(false);
     if (hasTaskLink(task.links, link)) {
-      toastManager.add({ type: "info", title: `${describeTaskLink(link)} is already linked` });
+      toastManager.add({
+        type: "info",
+        title: t("links.alreadyLinked", { link: describeTaskLink(link) }),
+      });
       return;
     }
     handlers.onAddLink(task.id, link);
@@ -54,7 +60,7 @@ export function TaskLinkPopover(props: {
   const pick = (source: NewThreadSource) => {
     const link = taskLinkFromSource(source);
     if (link) add(link);
-    else toastManager.add({ type: "error", title: "That can’t be linked to a task" });
+    else toastManager.add({ type: "error", title: t("links.unlinkable") });
   };
 
   return (
@@ -70,17 +76,17 @@ export function TaskLinkPopover(props: {
         data-ghost=""
         disabled={full}
         aria-disabled={full || undefined}
-        title={full ? `A task holds up to ${LOCAL_TASK_MAX_LINKS} links` : undefined}
+        title={full ? t("links.max", { count: LOCAL_TASK_MAX_LINKS }) : undefined}
       >
         <LinkIcon className="size-3 shrink-0" aria-hidden />
-        Link
+        {t("links.link")}
       </PopoverTrigger>
       <PopoverPopup
         side="bottom"
         align="start"
         className="tsk-pop w-[30rem] overflow-hidden rounded-[10px] p-0"
         viewportClassName="p-0 [--viewport-inline-padding:0px]"
-        aria-label="Link"
+        aria-label={t("links.link")}
       >
         <SourcePickerPanel
           state={pickerState}
@@ -97,7 +103,7 @@ export function TaskLinkPopover(props: {
           extraTabs={[
             {
               id: "chats",
-              label: "Chats",
+              label: t("links.tab.chats"),
               render: () => (
                 <LinkChatList
                   task={task}
@@ -108,7 +114,7 @@ export function TaskLinkPopover(props: {
             },
             {
               id: "url",
-              label: "URL",
+              label: t("links.tab.url"),
               render: () => <LinkPasteField links={task.links} onAdd={add} />,
             },
           ]}
@@ -124,6 +130,7 @@ function LinkChatList(props: {
   readonly getChatOptions: (taskId: string) => ReadonlyArray<TaskChatOption>;
   readonly onAdd: (threadId: ThreadId) => void;
 }) {
+  const t = useTranslation(tasksMessages);
   const { task, getChatOptions } = props;
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -171,8 +178,8 @@ function LinkChatList(props: {
           <Input
             autoFocus
             value={query}
-            placeholder="Search chats..."
-            aria-label="Search chats"
+            placeholder={t("links.searchPlaceholder")}
+            aria-label={t("links.search")}
             role="combobox"
             aria-expanded
             aria-controls={listId}
@@ -190,12 +197,12 @@ function LinkChatList(props: {
       <div
         id={listId}
         role="listbox"
-        aria-label="Chats"
+        aria-label={t("links.tab.chats")}
         className="min-h-0 flex-1 overflow-y-auto p-1"
       >
         {filtered.length === 0 ? (
           <p className="m-0 px-[8px] py-[7px] text-sm text-muted-foreground">
-            {options.length === 0 ? "No other chats in this project" : "No chats match"}
+            {options.length === 0 ? t("links.noChats") : t("links.noMatch")}
           </p>
         ) : (
           filtered.map((option, index) => (
@@ -228,6 +235,7 @@ function LinkPasteField(props: {
   readonly links: ReadonlyArray<LocalTaskLink>;
   readonly onAdd: (link: LocalTaskLink) => void;
 }) {
+  const t = useTranslation(tasksMessages);
   const [text, setText] = useState("");
   const link = parseTaskLinkPaste(text);
   const duplicate = link !== null && hasTaskLink(props.links, link);
@@ -246,8 +254,8 @@ function LinkPasteField(props: {
         <Input
           autoFocus
           value={text}
-          placeholder="https://… or ABC-123"
-          aria-label="Link URL"
+          placeholder={t("links.urlPlaceholder")}
+          aria-label={t("links.urlLabel")}
           spellCheck={false}
           autoComplete="off"
           className="h-8 pl-7 text-sm"

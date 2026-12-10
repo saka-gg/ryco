@@ -1,3 +1,5 @@
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
+import { useTranslation } from "~/i18n";
 import {
   taskLinkKey,
   dueLabel,
@@ -44,6 +46,7 @@ export function TaskRowMeta(props: {
   readonly project: TaskProjectOption | null;
   readonly now: number;
 }) {
+  const t = useTranslation(tasksMessages);
   const { task, project, now } = props;
   const due = task.dueAt !== null && !task.done ? dueLabel(task.dueAt, now) : null;
   return (
@@ -59,7 +62,7 @@ export function TaskRowMeta(props: {
         <span className={META_ITEM_CLASS}>
           <PaperclipIcon className="size-3.5 shrink-0" aria-hidden />
           {task.files.length}
-          <span className="sr-only">{task.files.length === 1 ? " file" : " files"}</span>
+          <span className="sr-only"> {t("meta.files", { count: task.files.length })}</span>
         </span>
       ) : null}
       {due !== null && task.dueAt !== null ? (

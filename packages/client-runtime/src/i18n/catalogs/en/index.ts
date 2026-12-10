@@ -27,6 +27,7 @@ import { settingsSourceControlMessages } from "./settingsSourceControl.ts";
 import { settingsUpdatesMessages } from "./settingsUpdates.ts";
 import { settingsUsageMessages } from "./settingsUsage.ts";
 import { sidebarMessages } from "./sidebar.ts";
+import { tasksMessages } from "./tasks.ts";
 
 export const SOURCE_NAMESPACES = [
   mobileSettingsMessages,
@@ -53,4 +54,5 @@ export const SOURCE_NAMESPACES = [
   settingsUpdatesMessages,
   settingsUsageMessages,
   sidebarMessages,
+  tasksMessages,
 ] as const;

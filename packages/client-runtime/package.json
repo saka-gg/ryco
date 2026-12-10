@@ -780,6 +780,10 @@
     "./i18n/messages/sidebar": {
       "types": "./src/i18n/catalogs/en/sidebar.ts",
       "import": "./src/i18n/catalogs/en/sidebar.ts"
+    },
+    "./i18n/messages/tasks": {
+      "types": "./src/i18n/catalogs/en/tasks.ts",
+      "import": "./src/i18n/catalogs/en/tasks.ts"
     }
   },
   "scripts": {

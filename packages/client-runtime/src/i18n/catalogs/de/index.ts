@@ -27,6 +27,7 @@ import settingsSourceControl from "./settingsSourceControl.ts";
 import settingsUpdates from "./settingsUpdates.ts";
 import settingsUsage from "./settingsUsage.ts";
 import sidebar from "./sidebar.ts";
+import tasks from "./tasks.ts";
 
 const messages: LocaleMessages = {
   mobileSettings,
@@ -53,6 +54,7 @@ const messages: LocaleMessages = {
   settingsUpdates,
   settingsUsage,
   sidebar,
+  tasks,
 };
 
 export default messages;

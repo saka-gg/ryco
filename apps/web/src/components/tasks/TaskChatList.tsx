@@ -1,8 +1,10 @@
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
+import { useTranslation } from "~/i18n";
 import type { ThreadId } from "@ryco/contracts";
 import { ArrowUpRightIcon, GitBranchIcon, LinkIcon, MessageSquareIcon } from "lucide-react";
 
 import { PROVIDER_ICON_BY_PROVIDER } from "../chat/providerIconUtils";
-import { TASK_STATUS_WORDS, TaskStatus } from "./TaskStatus";
+import { TaskStatus } from "./TaskStatus";
 import type { TaskChatView } from "./tasksViewModel";
 
 /**
@@ -15,6 +17,7 @@ export function TaskChatList(props: {
   readonly chats: ReadonlyArray<TaskChatView>;
   readonly onOpenChat: (taskId: string, threadId: ThreadId) => void;
 }) {
+  const t = useTranslation(tasksMessages);
   const { taskId, chats, onOpenChat } = props;
   return (
     <div className="flex flex-col gap-[2px]">
@@ -33,11 +36,11 @@ export function TaskChatList(props: {
             <ProviderIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
             <span className="shrink-0">{chat.modelLabel}</span>
             <TaskStatus status={chat.status} dotOnly className="ml-[2px]" />
-            <span className="shrink-0 text-muted-foreground">{TASK_STATUS_WORDS[chat.status]}</span>
+            <span className="shrink-0 text-muted-foreground">{t(`chatStatus.${chat.status}`)}</span>
             {chat.linked ? (
               <span className="inline-flex shrink-0 items-center gap-[3px] text-(--task-faint)">
                 <LinkIcon className="size-3" aria-hidden />
-                linked
+                {t("chats.linked")}
               </span>
             ) : null}
             {chat.branch ? (
@@ -47,7 +50,7 @@ export function TaskChatList(props: {
               </span>
             ) : null}
             <span className="tsk-chat-open ml-auto inline-flex shrink-0 items-center gap-[2px] text-[12px] text-(--task-faint)">
-              Open
+              {t("chats.open")}
               <ArrowUpRightIcon className="size-3" aria-hidden />
             </span>
           </button>

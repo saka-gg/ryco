@@ -1,3 +1,5 @@
+import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
+import { useTranslation } from "~/i18n";
 import "./tasks.css";
 
 import type { ProjectId } from "@ryco/contracts";
@@ -32,6 +34,7 @@ export function TasksView(props: {
   readonly model: TasksViewModel;
   readonly handlers: TasksViewHandlers;
 }) {
+  const t = useTranslation(tasksMessages);
   const { model, handlers } = props;
   const doneListId = useId();
   const latestRef = useRef({ model, handlers });
@@ -142,17 +145,19 @@ export function TasksView(props: {
   return (
     <div className="tsk @container/tasks relative text-[13px] text-foreground">
       <header className="mt-[4px] mb-[14px] flex items-baseline gap-[10px]">
-        <h1 className="m-0 text-[20px] font-semibold tracking-[-0.02em]">Tasks</h1>
+        <h1 className="m-0 text-[20px] font-semibold tracking-[-0.02em]">{t("view.title")}</h1>
         {model.loading ? null : (
-          <span className="shrink-0 text-[13px] text-(--task-faint)">{lists.open.length} open</span>
+          <span className="shrink-0 text-[13px] text-(--task-faint)">
+            {t("view.openCount", { count: lists.open.length })}
+          </span>
         )}
         <div
           role="group"
-          aria-label="Filter by project"
+          aria-label={t("view.filter")}
           className="ml-auto flex min-w-0 flex-wrap justify-end gap-[2px]"
         >
           <FilterButton
-            label="All"
+            label={t("view.filterAll")}
             pressed={model.filterProjectId === null}
             onClick={() => handlers.onFilterChange(null)}
           />
@@ -191,7 +196,7 @@ export function TasksView(props: {
             onClick={handlers.onToggleShowDone}
           >
             <ChevronRightIcon className="size-3 shrink-0" aria-hidden />
-            <span>Completed · {lists.done.length}</span>
+            <span>{t("view.completed", { count: lists.done.length })}</span>
           </button>
           <div
             id={doneListId}
@@ -242,17 +247,17 @@ function TaskListPlaceholder() {
 
 /** No open tasks (in the project filtered to): what the page is for, in two lines. */
 function TaskListEmpty(props: { readonly filtered: boolean }) {
+  const t = useTranslation(tasksMessages);
   return (
     <div className="flex flex-col items-center gap-[6px] px-[10px] pt-[36px] pb-[12px] text-center">
       <span className="mb-[4px] grid size-[34px] place-items-center rounded-[10px] bg-muted text-muted-foreground">
         <ListTodoIcon className="size-4" aria-hidden />
       </span>
       <p className="m-0 text-[13px] font-medium text-foreground">
-        {props.filtered ? "Nothing open in this project" : "Nothing open"}
+        {props.filtered ? t("view.emptyFiltered") : t("view.empty")}
       </p>
       <p className="m-0 max-w-[340px] text-[12.5px] leading-[1.5] text-(--task-faint)">
-        Write down a problem or an idea above. Open it to add notes, links and files, then start a
-        chat from it.
+        {t("view.emptyDescription")}
       </p>
     </div>
   );
