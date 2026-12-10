@@ -119,6 +119,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    */
   threadForkCarriedArriving: Schema.optionalKey(Schema.Boolean),
   /**
+   * `threads.forkCarried` takes `history.source.tasks` (the source machine's Tasks a moved
+   * thread belongs to) and shows them on the moved thread's divider. Absent on older servers,
+   * which refuse the key, so clients leave it out for them.
+   */
+  threadForkCarriedTasks: Schema.optionalKey(Schema.Boolean),
+  /**
    * `thread.conversation.revert` (rewind the conversation and keep the files); absent on
    * older servers, which offer only the revert that restores files.
    */
