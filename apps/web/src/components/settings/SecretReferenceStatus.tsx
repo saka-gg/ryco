@@ -23,9 +23,6 @@ const CHECK_AFTER_TYPING_MS = 800;
 
 type SecurityTranslator = Translator<typeof settingsSecurityMessages.source>;
 
-/** Help text for a field that accepts a secret reference, in English (`secretReference.hint`). */
-export const SECRET_REFERENCE_HINT = settingsSecurityMessages.source["secretReference.hint"];
-
 /** Asks the settings' node whether `value` resolves; the answer never holds the secret. */
 function checkReference(
   target: SettingsTarget | null,

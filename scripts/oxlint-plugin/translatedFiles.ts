@@ -68,6 +68,7 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/settings/ProjectPreferenceSettings.tsx",
   "apps/web/src/components/settings/PromptSuggestionSettings.tsx",
   "apps/web/src/components/settings/ProviderDeviceTable.tsx",
+  "apps/web/src/components/settings/ProviderInstanceCard.tsx",
   "apps/web/src/components/settings/ProviderInstanceListItem.tsx",
   "apps/web/src/components/settings/ProviderModelsSection.tsx",
   "apps/web/src/components/settings/ProviderSettingsForm.tsx",
