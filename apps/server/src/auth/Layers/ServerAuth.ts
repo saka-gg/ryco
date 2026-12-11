@@ -324,6 +324,7 @@ export const makeServerAuth = Effect.gen(function* () {
             sessionMethod: session.method,
             ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
             ...(session.link ? { linkedRole: session.link.role } : {}),
+            ...(session.nodeLink ? { linkedRole: session.nodeLink.role } : {}),
           }) satisfies AuthSessionState,
       ),
       // A missing or rejected credential is an answer; a credential that could

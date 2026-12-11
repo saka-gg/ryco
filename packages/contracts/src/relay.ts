@@ -1,3 +1,4 @@
+import { RelayNodeLinkChannelContext } from "./nodeLinkRelay.ts";
 import * as Schema from "effect/Schema";
 
 import {
@@ -275,8 +276,12 @@ const minorVersionSupportsAuthorizedChannel = (input: {
   readonly capability?: RelayCapability | undefined;
   readonly effectiveRole?: RelayEffectiveRole | undefined;
   readonly accountGrantContext?: RelayAccountGrantContext | undefined;
+  readonly nodeLink?: RelayNodeLinkChannelContext | undefined;
 }) => {
   const hasCapability = input.capability !== undefined;
+  if (input.nodeLink !== undefined && input.protocolMinor < RELAY_ACCOUNT_GRANT_MINOR) {
+    return "linked-node channel context requires protocol minor version 3 or newer";
+  }
   const hasEffectiveRole = input.effectiveRole !== undefined;
   if (input.accountGrantContext !== undefined && input.protocolMinor < RELAY_ACCOUNT_GRANT_MINOR) {
     return "account grant context requires protocol minor version 3 or newer";
@@ -353,6 +358,11 @@ export const RelayChannelOpenFrame = Schema.Struct({
   capability: Schema.optionalKey(RelayCapability),
   effectiveRole: Schema.optionalKey(RelayEffectiveRole),
   accountGrantContext: Schema.optionalKey(RelayAccountGrantContext),
+  /**
+   * A linked-node channel (`nodeLinkRelay.ts`): another node acting over a link. Sent only to
+   * nodes that advertised `NODE_LINK_RELAY_FEATURE`.
+   */
+  nodeLink: Schema.optionalKey(RelayNodeLinkChannelContext),
 }).check(Schema.makeFilter(minorVersionSupportsAuthorizedChannel));
 export type RelayChannelOpenFrame = typeof RelayChannelOpenFrame.Type;
 

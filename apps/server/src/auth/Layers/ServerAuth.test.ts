@@ -23,6 +23,9 @@ import { ServerAuthPolicyLive } from "./ServerAuthPolicy.ts";
 import { ServerSecretStoreLive } from "./ServerSecretStore.ts";
 import { makeSessionCredentialService } from "./SessionCredentialService.ts";
 import { directRpcPrincipal, rpcPrincipalOwnerKey } from "../../ws/RpcPrincipal.ts";
+import { EnvironmentId } from "@ryco/contracts";
+import { NodeLinkId, nodeLinkSessionSubject } from "@ryco/contracts/node-links";
+import { NodeLinkStore, NodeLinkStoreLive } from "../../nodeLinks/NodeLinkStore.ts";
 
 const makeServerConfigLayer = (overrides?: Partial<ServerConfigShape>) =>
   Layer.effect(
@@ -44,6 +47,17 @@ const makeServerAuthLayer = (overrides?: Partial<ServerConfigShape>) =>
     Layer.provide(ServerSecretStoreLive),
     Layer.provide(makeServerConfigLayer(overrides)),
   );
+
+/** `ServerAuthLive` with the node's links, as the server builds it. */
+const makeLinkedServerAuthLayer = () => {
+  const config = makeServerConfigLayer();
+  return ServerAuthLive.pipe(
+    Layer.provideMerge(NodeLinkStoreLive),
+    Layer.provide(SqlitePersistenceMemory),
+    Layer.provide(ServerSecretStoreLive),
+    Layer.provide(config),
+  );
+};
 
 /** `ServerAuthLive` over a session store whose reads fail while `failing` is set. */
 const makeFaultyServerAuthLayer = (store: { failing: boolean }) =>
@@ -215,6 +229,82 @@ it.layer(NodeServices.layer)("ServerAuthLive", (it) => {
       const asCookie = yield* issueLinked();
       const refused = yield* Effect.flip(
         serverAuth.exchangeBootstrapCredential(asCookie.credential, requestMetadata),
+      );
+      expect(refused.status).toBe(401);
+    }).pipe(Effect.provide(makeServerAuthLayer())),
+  );
+
+  it.effect("acts with a node link's role while the link stands, and not after", () =>
+    Effect.gen(function* () {
+      const serverAuth = yield* ServerAuth;
+      const bootstrap = yield* BootstrapCredentialService;
+      const links = yield* NodeLinkStore;
+      const linkId = NodeLinkId.make("link_cccccccccccccccccccc");
+      yield* links.putInbound({
+        linkId,
+        peerEnvironmentId: EnvironmentId.make("env-laptop"),
+        peerLabel: "Laptop",
+        role: "operator",
+        createdAt: "2026-12-12T10:00:00.000Z",
+      });
+      const issued = yield* bootstrap.issueOneTimeToken({
+        role: "client",
+        subject: nodeLinkSessionSubject(linkId),
+        label: "Linked node: Laptop",
+      });
+      const bearer = yield* serverAuth.exchangeBootstrapCredentialForBearerSession(
+        issued.credential,
+        { deviceType: "bot" },
+      );
+      const session = yield* serverAuth.authenticateHttpRequest(
+        makeBearerRequest(bearer.sessionToken),
+      );
+      expect(session.nodeLink).toMatchObject({ linkId, role: "operator", peerLabel: "Laptop" });
+      expect(directRpcPrincipal(session)).toMatchObject({
+        transport: "direct",
+        role: "operator",
+        canManageLocalAccess: false,
+      });
+      const websocket = yield* serverAuth.issueWebSocketToken(session);
+      const socketSession = yield* serverAuth.authenticateWebSocketUpgrade(
+        makeWebSocketRequest(websocket.token),
+      );
+      expect(directRpcPrincipal(socketSession).role).toBe("operator");
+
+      // A link narrowed to viewer narrows the session at its next authentication.
+      yield* links.updateInbound(linkId, (link) => ({ ...link, role: "viewer" }));
+      const narrowed = yield* serverAuth.authenticateHttpRequest(
+        makeBearerRequest(bearer.sessionToken),
+      );
+      expect(directRpcPrincipal(narrowed).role).toBe("viewer");
+
+      // Once the link is removed, the session no longer authenticates on either path.
+      yield* links.removeInbound(linkId);
+      const http = yield* Effect.flip(
+        serverAuth.authenticateHttpRequest(makeBearerRequest(bearer.sessionToken)),
+      );
+      expect(http.status).toBe(401);
+      const socket = yield* Effect.flip(
+        serverAuth.authenticateWebSocketUpgrade(makeWebSocketRequest(websocket.token)),
+      );
+      expect(socket.status).toBe(401);
+    }).pipe(Effect.provide(makeLinkedServerAuthLayer())),
+  );
+
+  it.effect("refuses a node link's session where the node keeps no links", () =>
+    Effect.gen(function* () {
+      const serverAuth = yield* ServerAuth;
+      const bootstrap = yield* BootstrapCredentialService;
+      const issued = yield* bootstrap.issueOneTimeToken({
+        role: "client",
+        subject: nodeLinkSessionSubject(NodeLinkId.make("link_dddddddddddddddddddd")),
+      });
+      const bearer = yield* serverAuth.exchangeBootstrapCredentialForBearerSession(
+        issued.credential,
+        { deviceType: "bot" },
+      );
+      const refused = yield* Effect.flip(
+        serverAuth.authenticateHttpRequest(makeBearerRequest(bearer.sessionToken)),
       );
       expect(refused.status).toBe(401);
     }).pipe(Effect.provide(makeServerAuthLayer())),

@@ -301,6 +301,11 @@
       "import": "./src/projectCopyRpc.ts",
       "require": "./src/projectCopyRpc.ts"
     },
+    "./node-link-relay": {
+      "types": "./src/nodeLinkRelay.ts",
+      "import": "./src/nodeLinkRelay.ts",
+      "require": "./src/nodeLinkRelay.ts"
+    },
     "./node-links": {
       "types": "./src/nodeLinks.ts",
       "import": "./src/nodeLinks.ts",
