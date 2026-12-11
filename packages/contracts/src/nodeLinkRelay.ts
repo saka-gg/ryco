@@ -35,6 +35,14 @@ const HubEnvironmentId = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+$/u),
 );
 
+/**
+ * `POST` registers a link and answers the {@link HubNodeLink}. The caller must be an owner of the
+ * space that holds both nodes, and neither node may be revoked. Registering a link between two
+ * nodes that already have one in that direction replaces it; registering the same `linkId` again
+ * answers the existing link. `GET` lists the space's active links; `DELETE /:linkId` revokes one,
+ * closing its open channels at once. Refusals answer 4xx with `{ error }`, one of
+ * {@link HubNodeLinkRefusal}.
+ */
 export const HubNodeLinkCreateInput = Schema.Struct({
   linkId: NodeLinkId,
   sourceEnvironmentId: HubEnvironmentId,
@@ -55,6 +63,24 @@ export type HubNodeLink = typeof HubNodeLink.Type;
 export const HubNodeLinkList = Schema.Struct({ links: Schema.Array(HubNodeLink) });
 export type HubNodeLinkList = typeof HubNodeLinkList.Type;
 
+export const HubNodeLinkRevokeResult = Schema.Struct({ revoked: Schema.Boolean });
+export type HubNodeLinkRevokeResult = typeof HubNodeLinkRevokeResult.Type;
+
+export const HubNodeLinkRefusal = Schema.Literals([
+  /** No node of the caller's space has that environment id. */
+  "node-unknown",
+  "node-revoked",
+  "space-mismatch",
+  /** Source and target are the same node. */
+  "self",
+  /** The caller is not an owner of the space. */
+  "not-owner",
+  /** The `linkId` names another pair of nodes. */
+  "link-conflict",
+  "not-found",
+]);
+export type HubNodeLinkRefusal = typeof HubNodeLinkRefusal.Type;
+
 // --- Acting node → Hub: `POST /api/node/relay/link-tickets` ------------------------------------
 
 export const NODE_LINK_RELAY_TICKET_PATH = "/api/node/relay/link-tickets";
@@ -65,26 +91,44 @@ export const NodeLinkRelayTicketInput = Schema.Struct({
 });
 export type NodeLinkRelayTicketInput = typeof NodeLinkRelayTicketInput.Type;
 
-export const NodeLinkRelayTicketResult = Schema.Struct({
+/** Why the Hub refused a ticket; the acting node shows it on the link. */
+export const NodeLinkRelayTicketRefusal = Schema.Literals([
+  /** The Hub has no such link: the owner never registered it there. */
+  "link-unknown",
+  /** The link, or one of its nodes, was revoked. */
+  "link-revoked",
+  /** The proof's node is not the link's acting node. */
+  "not-link-source",
+  /** The target has no relay connection now. Retryable. */
+  "target-offline",
+  /** The target's connection did not advertise {@link NODE_LINK_RELAY_FEATURE}. Retryable. */
+  "target-unsupported",
+  /** The two nodes are no longer in one space. */
+  "space-mismatch",
+  /** Whoever registered the link is no longer an owner of the space. */
+  "owner-missing",
+]);
+export type NodeLinkRelayTicketRefusal = typeof NodeLinkRelayTicketRefusal.Type;
+
+export const NodeLinkRelayTicketIssued = Schema.Struct({
+  outcome: Schema.Literal("issued"),
   /** Single use, bound to the acting node's current key; redeem on the linked-node route. */
   relayTicket: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(512)),
   expiresAt: Schema.String,
   targetNodeId: RelayNodeId,
   role: NodeLinkRole,
 });
-export type NodeLinkRelayTicketResult = typeof NodeLinkRelayTicketResult.Type;
+export type NodeLinkRelayTicketIssued = typeof NodeLinkRelayTicketIssued.Type;
 
-/** Why the Hub refused a ticket; the acting node shows it on the link. */
-export const NodeLinkRelayTicketRefusal = Schema.Literals([
-  "link-unknown",
-  "link-revoked",
-  "not-link-source",
-  "target-offline",
-  "target-unsupported",
-  "space-mismatch",
-  "owner-missing",
+/**
+ * The Hub's answer to an authenticated node's ticket request (HTTP 200). A request whose proof
+ * the Hub does not accept gets 401, and one over the rate 429, as on the other node-proof routes.
+ */
+export const NodeLinkRelayTicketResult = Schema.Union([
+  NodeLinkRelayTicketIssued,
+  Schema.Struct({ outcome: Schema.Literal("refused"), reason: NodeLinkRelayTicketRefusal }),
 ]);
-export type NodeLinkRelayTicketRefusal = typeof NodeLinkRelayTicketRefusal.Type;
+export type NodeLinkRelayTicketResult = typeof NodeLinkRelayTicketResult.Type;
 
 // --- Acting node → Hub: the linked-node relay route ---------------------------------------------
 
@@ -104,3 +148,11 @@ export const RelayNodeLinkChannelContext = Schema.Struct({
   sourceNodeId: RelayNodeId,
 });
 export type RelayNodeLinkChannelContext = typeof RelayNodeLinkChannelContext.Type;
+
+/**
+ * The account id a linked-node channel's end-to-end encryption names (§8.3 element 10 and the
+ * client prekey certificate): the link, not a Hub account. The target expects exactly this value
+ * for the link `channel.open` named, so the handshake binds the link id too; the Hub never sees
+ * it, as it travels inside the encrypted handshake.
+ */
+export const nodeLinkE2eeAccountId = (linkId: NodeLinkId): string => `node-link:${linkId}`;

@@ -19,6 +19,8 @@ import {
   NodeLinkList,
   NodeLinkOutbound,
   NodeLinkPrepareInboundInput,
+  NodeLinkPrepareOutboundInput,
+  NodeLinkPrepareOutboundResult,
   NodeLinkRemoveInput,
   NodeLinkRemoveResult,
   NodeLinkRpcError,
@@ -30,6 +32,11 @@ const errors = Schema.Union([NodeLinkRpcError, AuthRpcError]);
 export const WsNodeLinksListRpc = Rpc.make(NODE_LINK_WS_METHODS.list, {
   payload: Schema.Struct({}),
   success: NodeLinkList,
+  error: errors,
+});
+export const WsNodeLinksPrepareOutboundRpc = Rpc.make(NODE_LINK_WS_METHODS.prepareOutbound, {
+  payload: NodeLinkPrepareOutboundInput,
+  success: NodeLinkPrepareOutboundResult,
   error: errors,
 });
 export const WsNodeLinksPrepareInboundRpc = Rpc.make(NODE_LINK_WS_METHODS.prepareInbound, {
@@ -55,6 +62,7 @@ export const WsNodeLinksRemoveRpc = Rpc.make(NODE_LINK_WS_METHODS.remove, {
 
 export const WsNodeLinksRpcGroup = RpcGroup.make(
   WsNodeLinksListRpc,
+  WsNodeLinksPrepareOutboundRpc,
   WsNodeLinksPrepareInboundRpc,
   WsNodeLinksAddOutboundRpc,
   WsNodeLinksUpdateOutboundRpc,

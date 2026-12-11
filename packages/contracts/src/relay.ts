@@ -1,6 +1,6 @@
-import { RelayNodeLinkChannelContext } from "./nodeLinkRelay.ts";
 import * as Schema from "effect/Schema";
 
+import { RelayNodeLinkChannelContext } from "./nodeLinkRelay.ts";
 import {
   RELAY_ACCOUNT_GRANT_MINOR,
   RELAY_AUTHENTICATION_DEADLINE_MS,

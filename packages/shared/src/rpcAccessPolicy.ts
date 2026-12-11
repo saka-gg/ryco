@@ -34,6 +34,7 @@ export const RPC_ACCESS_POLICY = {
   // (the list names the machines). A link's own session is at most an operator, so a linked
   // node can never create or widen links.
   [NODE_LINK_WS_METHODS.list]: "owner",
+  [NODE_LINK_WS_METHODS.prepareOutbound]: "owner",
   [NODE_LINK_WS_METHODS.prepareInbound]: "owner",
   [NODE_LINK_WS_METHODS.addOutbound]: "owner",
   [NODE_LINK_WS_METHODS.updateOutbound]: "owner",
@@ -418,6 +419,7 @@ export type RpcDeliveryEffect = "read" | "receipted" | "mutation";
 export const RPC_DELIVERY_EFFECT_POLICY = {
   [NODE_LINK_WS_METHODS.list]: "read",
   // Each mints a credential or redeems one: never replayed.
+  [NODE_LINK_WS_METHODS.prepareOutbound]: "mutation",
   [NODE_LINK_WS_METHODS.prepareInbound]: "mutation",
   [NODE_LINK_WS_METHODS.addOutbound]: "mutation",
   [NODE_LINK_WS_METHODS.updateOutbound]: "mutation",

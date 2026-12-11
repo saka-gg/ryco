@@ -17,9 +17,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { RelayNodeId } from "./relayNodeId.ts";
 
 export const NODE_LINK_WS_METHODS = {
   list: "nodeLinks.list",
+  prepareOutbound: "nodeLinks.prepareOutbound",
   prepareInbound: "nodeLinks.prepareInbound",
   addOutbound: "nodeLinks.addOutbound",
   updateOutbound: "nodeLinks.updateOutbound",
@@ -59,12 +61,53 @@ const WsUrl = TrimmedNonEmptyString.check(
   Schema.isPattern(/^wss?:\/\//u),
 );
 
+/**
+ * How an outbound link reaches its target: `direct` over an address of the target (a session the
+ * link holds there), `hub` through the Hub's relay (`nodeLinkRelay.ts`).
+ */
+export const NodeLinkTransport = Schema.Literals(["direct", "hub"]);
+export type NodeLinkTransport = typeof NodeLinkTransport.Type;
+
+/**
+ * The acting node's link key: the public half of a P-256 key the acting node keeps for one link,
+ * as the uncompressed point (65 bytes) in unpadded base64url. Through the Hub, the target admits
+ * past viewer only a channel whose end-to-end encryption authenticated this key.
+ */
+export const NodeLinkKey = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{87}$/u)).pipe(
+  Schema.brand("NodeLinkKey"),
+);
+export type NodeLinkKey = typeof NodeLinkKey.Type;
+
+/**
+ * What the acting node pins of the target for links through the Hub: the target's Hub, its node
+ * id there, and the identity it proves in every channel's end-to-end encryption (its node
+ * identity key fingerprint and continuity id, `docs/relay-e2ee-protocol.md` §13.1). Trust never
+ * comes from the Hub: a channel whose node does not prove this identity is closed.
+ */
+export const NodeLinkHubPin = Schema.Struct({
+  hubOrigin: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(512),
+    Schema.isPattern(/^https?:\/\/[^/?#]+$/u),
+  ),
+  nodeId: RelayNodeId,
+  /** Unpadded base64url of the 32-byte `ryco.node-key.v1` fingerprint. */
+  identityFingerprint: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  continuityId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+});
+export type NodeLinkHubPin = typeof NodeLinkHubPin.Type;
+
 /** An address of the target the acting node may try, most private first. */
 export const NodeLinkEndpoint = Schema.Struct({
   httpBaseUrl: HttpUrl,
   wsBaseUrl: WsUrl,
 });
 export type NodeLinkEndpoint = typeof NodeLinkEndpoint.Type;
+
+/** How a link may reach its target, in the order it tries them. */
+export const NodeLinkTransports = Schema.Array(NodeLinkTransport).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(2),
+);
 
 /** The acting node's side of a link. */
 export const NodeLinkOutbound = Schema.Struct({
@@ -73,8 +116,15 @@ export const NodeLinkOutbound = Schema.Struct({
   peerLabel: NodeLabel,
   role: NodeLinkRole,
   agentWrites: NodeLinkAgentWrites,
-  /** The address the link last connected through; absent before it connected. */
+  /**
+   * How the link may reach the target, in the order it tries them. Absent from nodes older than
+   * links through the Hub: such a link goes directly only.
+   */
+  transports: Schema.optionalKey(NodeLinkTransports),
+  /** The address the link last connected through directly; absent before it did. */
   endpoint: Schema.optionalKey(NodeLinkEndpoint),
+  /** The transport of the last connection that worked. */
+  connectedVia: Schema.optionalKey(NodeLinkTransport),
   createdAt: IsoDateTime,
   lastConnectedAt: Schema.optionalKey(IsoDateTime),
   /** Why the last connection failed, in words; cleared by the next success. */
@@ -88,6 +138,12 @@ export const NodeLinkInbound = Schema.Struct({
   peerEnvironmentId: EnvironmentId,
   peerLabel: NodeLabel,
   role: NodeLinkRole,
+  /**
+   * The acting node's link key, pinned when the link was made. Through the Hub, a channel for
+   * this link must authenticate it end to end, or it is refused; without one, such a channel
+   * acts at viewer at most.
+   */
+  peerLinkKey: Schema.optionalKey(NodeLinkKey),
   createdAt: IsoDateTime,
   /** Set once the acting node redeemed the invite. */
   redeemedAt: Schema.optionalKey(IsoDateTime),
@@ -107,6 +163,8 @@ export const NodeLinkPrepareInboundInput = Schema.Struct({
   peerEnvironmentId: EnvironmentId,
   peerLabel: NodeLabel,
   role: NodeLinkRole,
+  /** The acting node's link key (`nodeLinks.prepareOutbound`), pinned on this node. */
+  peerLinkKey: Schema.optionalKey(NodeLinkKey),
 });
 export type NodeLinkPrepareInboundInput = typeof NodeLinkPrepareInboundInput.Type;
 
@@ -121,9 +179,25 @@ export const NodeLinkInvite = Schema.Struct({
   role: NodeLinkRole,
   credential: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
   endpoints: Schema.Array(NodeLinkEndpoint).check(Schema.isMaxLength(16)),
+  /** Present when the target is enrolled with a Hub: what the acting node pins to use it. */
+  hub: Schema.optionalKey(NodeLinkHubPin),
   expiresAt: IsoDateTime,
 });
 export type NodeLinkInvite = typeof NodeLinkInvite.Type;
+
+/**
+ * The first step on the acting node, before the target is asked for an invite: the acting node
+ * makes the link's key and answers its public half, which the app hands to the target
+ * (`NodeLinkPrepareInboundInput.peerLinkKey`).
+ */
+export const NodeLinkPrepareOutboundInput = Schema.Struct({ linkId: NodeLinkId });
+export type NodeLinkPrepareOutboundInput = typeof NodeLinkPrepareOutboundInput.Type;
+
+export const NodeLinkPrepareOutboundResult = Schema.Struct({
+  linkId: NodeLinkId,
+  linkKey: NodeLinkKey,
+});
+export type NodeLinkPrepareOutboundResult = typeof NodeLinkPrepareOutboundResult.Type;
 
 export const NodeLinkAddOutboundInput = Schema.Struct({
   invite: NodeLinkInvite,
