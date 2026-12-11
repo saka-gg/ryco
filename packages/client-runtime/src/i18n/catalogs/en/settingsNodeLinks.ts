@@ -1,0 +1,79 @@
+/**
+ * Settings → All devices → Linked nodes: each node's links in both directions and the "Link
+ * nodes" dialog. Its own namespace because the section is its own lazily loaded chunk.
+ *
+ * Roles and unavailable reasons are keyed by the contract's ids (`role.operator`,
+ * `unavailable.update`).
+ */
+import { defineMessages } from "../../messages.ts";
+
+export const settingsNodeLinksMessages = defineMessages("settingsNodeLinks", {
+  "section.title": "Linked nodes",
+  "section.description":
+    "An agent on a linked node can list, read and start threads on the other node, with the role that node grants it.",
+  "section.link": "Link nodes…",
+  "section.empty": "No links yet. Link two nodes so an agent on one can work on the other.",
+  "section.noNodes": "Linking needs two nodes you own that run a current version of Ryco.",
+  "node.loading": "Loading links…",
+  "node.loadFailed": "Couldn't load links: {message}",
+  "node.retry": "Retry",
+  "node.none": "No links.",
+  "unavailable.offline": "{node} is offline",
+  "unavailable.owner": "You need owner access to {node}",
+  "unavailable.update": "Update Ryco on {node} to link it",
+  "unavailable.unknown-version": "Waiting for {node} to connect",
+  "role.viewer": "Viewer",
+  "role.operator": "Operator",
+  "role.viewerDescription": "Reads projects and threads",
+  "role.operatorDescription": "Also starts, steers and stops threads",
+  "link.detail": "{role} · {state}",
+  "outbound.title": "{node} can act on {peer}",
+  "inbound.title": "{peer} can act on {node}",
+  "outbound.ask": "Agents ask first",
+  "outbound.askLabel": "Agents on {node} ask before acting on {peer}",
+  "outbound.lastConnected": "Last connected {time}",
+  "outbound.neverConnected": "Not connected yet",
+  "outbound.lastError": "Last error: {message}",
+  "inbound.redeemed": "Linked {time}",
+  "inbound.pending": "Waiting for {peer} to finish linking",
+  "remove.action": "Remove",
+  "remove.removing": "Removing…",
+  "remove.outboundTitle": "Stop {node} acting on {peer}?",
+  "remove.outboundDescription":
+    "Agents on {node} lose access to {peer} at once. A link the other way stays until you remove it too.",
+  "remove.inboundTitle": "Revoke {peer}'s access to {node}?",
+  "remove.inboundDescription":
+    "Agents on {peer} are refused on {node} at once. A link the other way stays until you remove it too.",
+  "remove.cancel": "Cancel",
+  "remove.failed": "Couldn't remove the link: {message}",
+  "update.failed": "Couldn't change the setting: {message}",
+  "dialog.title": "Link nodes",
+  "dialog.description":
+    "An agent on one node can then work on the other: list, read and start threads there.",
+  "dialog.first": "First node",
+  "dialog.second": "Second node",
+  "dialog.pickedFirst": "Picked as the first node",
+  "dialog.direction": "{node} can act on {peer}",
+  "dialog.role": "Role on {peer}",
+  "dialog.ask": "Agents ask before acting",
+  "dialog.askDescription":
+    "Off: agents on {node} start and steer threads on {peer} without asking.",
+  "dialog.bothDirections": "Both directions",
+  "dialog.bothDirectionsDescription":
+    "Also let {second} act on {first}. Either node can remove its direction later.",
+  "dialog.cancel": "Cancel",
+  "dialog.close": "Close",
+  "dialog.submit": "Link",
+  "dialog.submitting": "Linking…",
+  "dialog.tryAgain": "Try again",
+  "dialog.connecting": "Connecting to {node}…",
+  "dialog.connectFailed": "Couldn't connect to {node}: {message}",
+  "step.waiting": "Waiting",
+  "step.preparing": "Asking {peer} for an invite…",
+  "step.redeeming": "{node} is connecting to {peer}…",
+  "step.linked": "Linked",
+  "step.failed": "Failed: {message}",
+  "outcome.linked": "The nodes are linked.",
+  "outcome.partial": "One direction is linked. The other failed; fix what it says and link again.",
+  "outcome.failed": "The nodes could not be linked.",
+});

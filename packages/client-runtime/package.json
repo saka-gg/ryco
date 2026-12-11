@@ -310,6 +310,10 @@
       "types": "./src/state/nodes/index.ts",
       "import": "./src/state/nodes/index.ts"
     },
+    "./nodeLinks": {
+      "types": "./src/nodeLinks/linkNodes.ts",
+      "import": "./src/nodeLinks/linkNodes.ts"
+    },
     "./projectCopy": {
       "types": "./src/projectCopy/index.ts",
       "import": "./src/projectCopy/index.ts"
@@ -780,6 +784,10 @@
     "./i18n/messages/settingsNode": {
       "types": "./src/i18n/catalogs/en/settingsNode.ts",
       "import": "./src/i18n/catalogs/en/settingsNode.ts"
+    },
+    "./i18n/messages/settingsNodeLinks": {
+      "types": "./src/i18n/catalogs/en/settingsNodeLinks.ts",
+      "import": "./src/i18n/catalogs/en/settingsNodeLinks.ts"
     },
     "./i18n/messages/settingsNotifications": {
       "types": "./src/i18n/catalogs/en/settingsNotifications.ts",

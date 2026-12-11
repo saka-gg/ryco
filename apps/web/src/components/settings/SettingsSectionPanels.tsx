@@ -239,6 +239,9 @@ const LazyDeviceComputerUseSettings = preloadableLazy(() =>
 const LazyConnectionsSettings = preloadableLazy<
   NonNullable<ComponentProps<typeof ConnectionsModule.ConnectionsSettings>>
 >(() => import("./ConnectionsSettings").then((module) => module.ConnectionsSettings));
+const LazyLinkedNodesSettings = preloadableLazy(() =>
+  import("./LinkedNodesSettings").then((module) => module.LinkedNodesSettings),
+);
 const LazyUpdatesSettings = preloadableLazy(() =>
   import("./UpdatesSettings").then((module) => module.UpdatesSettings),
 );
@@ -273,7 +276,7 @@ const SECTION_CHUNKS: Readonly<Record<SettingsPageSectionId, ReadonlyArray<Prelo
   usage: [],
   plugins: [LazyOpinionatedPluginsSettingsPanel, LazyMcpServersSettings],
   "agent-control": [LazyAgentControlSettingsPanel],
-  devices: [LazyConnectionsSettings],
+  devices: [LazyConnectionsSettings, LazyLinkedNodesSettings],
   device: [LazyConnectionsSettings, LazyNodeSecuritySettings, LazyDeviceComputerUseSettings],
   updates: [LazyUpdatesSettings],
   data: [LazySettingsFileRows],
@@ -556,6 +559,10 @@ function SectionBody({
               <LazyConnectionsSettings part="devices" />
             </AppPart>
           )}
+          {/* Which of these devices may act on each other; hosted owners link nodes too. */}
+          <AppPart>
+            <LazyLinkedNodesSettings />
+          </AppPart>
         </>
       );
     case "updates":

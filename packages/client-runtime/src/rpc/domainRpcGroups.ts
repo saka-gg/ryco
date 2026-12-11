@@ -23,6 +23,14 @@ export const MCP_APP_RPC_GROUP = lazyRpcGroup(() =>
   import("@ryco/contracts/mcp-app-rpc").then((module) => module.WsMcpAppRpcGroup),
 );
 
+/**
+ * Linked nodes' owner RPCs. Only Settings calls them, so the idle prewarm leaves
+ * them out: their schemas load with the first call.
+ */
+export const NODE_LINKS_RPC_GROUP = lazyRpcGroup(() =>
+  import("@ryco/contracts/node-links-rpc").then((module) => module.WsNodeLinksRpcGroup),
+);
+
 const DOMAIN_RPC_GROUPS = [
   AGENT_CONTROL_RPC_GROUP,
   NODE_SETTINGS_RPC_GROUP,

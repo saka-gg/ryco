@@ -24,7 +24,7 @@ import {
 } from "./cli/flags.ts";
 import { hubCommand } from "./cli/hubCommand.ts";
 import { projectCommand } from "./cli/projectCommand.ts";
-import { remoteCommand, threadCommand, updateCommand } from "./cli/remoteCommand.ts";
+import { linkCommand, remoteCommand, threadCommand, updateCommand } from "./cli/remoteCommand.ts";
 import { quietly } from "./cli/runtime.ts";
 import { runServerCommand, serveCommand, startCommand } from "./cli/serverCommand.ts";
 import {
@@ -137,6 +137,7 @@ export const cli = Command.make("ryco", { ...sharedServerCommandFlags }).pipe(
     configCommand,
     serviceCommand,
     remoteCommand,
+    linkCommand,
     threadCommand,
     updateCommand,
     makeDbCommand({
