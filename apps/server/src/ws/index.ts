@@ -3,6 +3,7 @@ import { makeNotesHandlers } from "./notesRpc.ts";
 import { makeIssueTrackerHandlers } from "./issueTrackerRpc.ts";
 import { makeMcpAppHandlers } from "./mcpAppRpc.ts";
 import { makeNodeUpdateHandlers } from "./nodeUpdateRpc.ts";
+import { makeNodeLinksHandlers } from "./nodeLinksRpc.ts";
 import { makeClientInteractionHandlers } from "./clientInteractionRpc.ts";
 import { makeProviderSignInHandlers } from "./providerSignInRpc.ts";
 import { makeNodeBrowserHandlers } from "./nodeBrowserRpc.ts";
@@ -82,6 +83,7 @@ type WsRpcHandlerMap = ReturnType<typeof makeAgentControlHandlers> &
   ReturnType<typeof makeIssueTrackerHandlers> &
   ReturnType<typeof makeMcpAppHandlers> &
   ReturnType<typeof makeNodeUpdateHandlers> &
+  ReturnType<typeof makeNodeLinksHandlers> &
   ReturnType<typeof makeClientInteractionHandlers> &
   ReturnType<typeof makeGitHandlers> &
   ReturnType<typeof makeTerminalHandlers> &
@@ -133,6 +135,7 @@ const makeWsRpcHandlers = (
       ...makeNotesHandlers(ctx),
       ...makeIssueTrackerHandlers(ctx),
       ...makeMcpAppHandlers(ctx),
+      ...makeNodeLinksHandlers(ctx),
       ...makeNodeUpdateHandlers(ctx),
       ...makeClientInteractionHandlers(ctx),
       ...makePushHandlers(ctx),

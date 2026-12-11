@@ -19,6 +19,7 @@ import type * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { WsAgentControlRpcGroup } from "./agentControlRpc.ts";
 import { WsMcpAppRpcGroup } from "./mcpAppRpc.ts";
+import { WsNodeLinksRpcGroup } from "./nodeLinksRpc.ts";
 import { WsNodeSettingsRpcGroup } from "./nodeSettingsRpc.ts";
 import { WsWorkTrackingRpcGroup } from "./workTrackingRpc.ts";
 import { WsGuestShareRpcGroup } from "./guestShare.ts";
@@ -31,7 +32,8 @@ type DomainRpcs =
   | RpcGroup.Rpcs<typeof WsAgentControlRpcGroup>
   | RpcGroup.Rpcs<typeof WsNodeSettingsRpcGroup>
   | RpcGroup.Rpcs<typeof WsWorkTrackingRpcGroup>
-  | RpcGroup.Rpcs<typeof WsMcpAppRpcGroup>;
+  | RpcGroup.Rpcs<typeof WsMcpAppRpcGroup>
+  | RpcGroup.Rpcs<typeof WsNodeLinksRpcGroup>;
 
 /**
  * The application group: what a node's application handlers serve (every group
@@ -45,6 +47,7 @@ export const WsApplicationRpcGroup: RpcGroup.RpcGroup<
   WsNodeSettingsRpcGroup,
   WsWorkTrackingRpcGroup,
   WsMcpAppRpcGroup,
+  WsNodeLinksRpcGroup,
 );
 
 /**
@@ -60,5 +63,6 @@ export const WsNodeRpcGroup: RpcGroup.RpcGroup<
   WsNodeSettingsRpcGroup,
   WsWorkTrackingRpcGroup,
   WsMcpAppRpcGroup,
+  WsNodeLinksRpcGroup,
   WsGuestShareRpcGroup,
 );

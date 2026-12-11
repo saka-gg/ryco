@@ -301,6 +301,16 @@
       "import": "./src/projectCopyRpc.ts",
       "require": "./src/projectCopyRpc.ts"
     },
+    "./node-links": {
+      "types": "./src/nodeLinks.ts",
+      "import": "./src/nodeLinks.ts",
+      "require": "./src/nodeLinks.ts"
+    },
+    "./node-links-rpc": {
+      "types": "./src/nodeLinksRpc.ts",
+      "import": "./src/nodeLinksRpc.ts",
+      "require": "./src/nodeLinksRpc.ts"
+    },
     "./node-rpc": {
       "types": "./src/nodeRpc.ts",
       "import": "./src/nodeRpc.ts",

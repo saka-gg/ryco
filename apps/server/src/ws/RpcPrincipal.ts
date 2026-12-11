@@ -114,6 +114,11 @@ export interface RpcPrincipal {
    * by (see {@link rpcPrincipalOwnerKey}).
    */
   readonly linkedDeviceFingerprintHex?: string;
+  /**
+   * Another node acting over a link (`docs/linked-nodes.md`); its role is the link's, and it
+   * never manages local access.
+   */
+  readonly nodeLink?: { readonly linkId: string; readonly peerLabel: string };
   /** Relay channels only; see {@link RelayChannelAuthority}. */
   readonly relayAuthority?: () => RelayChannelAuthority;
   /** How requests reach the node; absent when unknown, which nothing reads as encrypted. */
@@ -126,27 +131,37 @@ export interface RpcPrincipal {
  * more devices. Every other direct session is an owner or a viewer.
  */
 export const directRpcPrincipal = (session: AuthenticatedSession): RpcPrincipal =>
-  session.link === undefined
+  session.nodeLink !== undefined
     ? {
         transport: "direct",
-        role: session.role === "owner" ? "owner" : "viewer",
-        scopeId: session.sessionId,
-        directSessionId: session.sessionId,
-        directChainId: session.chainId,
-        canManageLocalAccess: session.role === "owner",
-      }
-    : {
-        transport: "direct",
-        role: session.link.role,
+        role: session.nodeLink.role,
         scopeId: session.sessionId,
         directSessionId: session.sessionId,
         directChainId: session.chainId,
         canManageLocalAccess: false,
-        linkedDeviceFingerprintHex: Buffer.from(
-          session.link.clientFingerprint,
-          "base64url",
-        ).toString("hex"),
-      };
+        nodeLink: { linkId: session.nodeLink.linkId, peerLabel: session.nodeLink.peerLabel },
+      }
+    : session.link === undefined
+      ? {
+          transport: "direct",
+          role: session.role === "owner" ? "owner" : "viewer",
+          scopeId: session.sessionId,
+          directSessionId: session.sessionId,
+          directChainId: session.chainId,
+          canManageLocalAccess: session.role === "owner",
+        }
+      : {
+          transport: "direct",
+          role: session.link.role,
+          scopeId: session.sessionId,
+          directSessionId: session.sessionId,
+          directChainId: session.chainId,
+          canManageLocalAccess: false,
+          linkedDeviceFingerprintHex: Buffer.from(
+            session.link.clientFingerprint,
+            "base64url",
+          ).toString("hex"),
+        };
 
 export const relayRpcPrincipal = (
   effectiveRole: RelayEffectiveRole,
@@ -196,11 +211,13 @@ export function rpcPrincipalOwnerKey(principal: RpcPrincipal): string {
 
 /** Where a turn sent over this connection comes from; undefined when the peer is unknown. */
 export const turnOriginOfPrincipal = (principal: RpcPrincipal): TurnOrigin | undefined =>
-  principal.transport === "relay"
-    ? { connection: "relay" }
-    : principal.peer === undefined
-      ? undefined
-      : { connection: principal.peer };
+  principal.nodeLink !== undefined
+    ? { connection: "remote", linkedNodeLabel: principal.nodeLink.peerLabel.slice(0, 120) }
+    : principal.transport === "relay"
+      ? { connection: "relay" }
+      : principal.peer === undefined
+        ? undefined
+        : { connection: principal.peer };
 
 const headerText = (value: string | ReadonlyArray<string> | undefined): string | undefined =>
   typeof value === "string" ? value : value === undefined ? undefined : value.join(", ");

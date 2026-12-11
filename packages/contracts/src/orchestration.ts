@@ -2600,6 +2600,11 @@ export type RestartContinuationGuard = typeof RestartContinuationGuard.Type;
  */
 export const TurnOrigin = Schema.Struct({
   connection: Schema.Literals(["local", "remote", "relay"]),
+  /**
+   * Set when another node sent the turn over a link (`docs/linked-nodes.md`): the name the user
+   * gave that node. Older clients ignore it and show a remote turn.
+   */
+  linkedNodeLabel: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
 });
 export type TurnOrigin = typeof TurnOrigin.Type;
 

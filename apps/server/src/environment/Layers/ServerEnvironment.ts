@@ -167,6 +167,7 @@ export const makeServerEnvironment = Effect.fn("makeServerEnvironment")(function
       // transfers, imports, and the Agent Control copy additions (see the capability's doc).
       projectCopy: true,
       projectCopyFolders: true,
+      nodeLinks: true,
       settingsSharingVersion: SETTINGS_SHARING_VERSION,
       fileAttachments: { maxUploadBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES },
     },
