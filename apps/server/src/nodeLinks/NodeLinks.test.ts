@@ -133,19 +133,19 @@ it.layer(linksLayer.pipe(Layer.provideMerge(NodeServices.layer)))("NodeLinks", (
     }),
   );
 
-  it.effect("replaces an older link from the same node and ends its sessions", () =>
+  it.effect("keeps an older link from the same node working until the new one is redeemed", () =>
     Effect.gen(function* () {
       const links = yield* NodeLinks;
       yield* prepare(OTHER_LINK, "viewer");
       yield* issueLinkSession(OTHER_LINK);
-      assert.include(yield* activeSubjects, nodeLinkSessionSubject(OTHER_LINK));
       yield* prepare(LINK);
-      assert.deepStrictEqual(
+      assert.sameMembers(
         (yield* links.list).inbound.map((link) => link.linkId),
-        [LINK],
+        [LINK, OTHER_LINK],
       );
-      assert.notInclude(yield* activeSubjects, nodeLinkSessionSubject(OTHER_LINK));
+      assert.include(yield* activeSubjects, nodeLinkSessionSubject(OTHER_LINK));
       yield* links.removeInbound(LINK);
+      yield* links.removeInbound(OTHER_LINK);
     }),
   );
 

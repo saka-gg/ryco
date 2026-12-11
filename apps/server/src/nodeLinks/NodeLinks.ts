@@ -214,12 +214,8 @@ export const makeNodeLinks = Effect.gen(function* () {
           `This node already has ${NODE_LINK_MAX_PER_DIRECTION} incoming links; remove one first.`,
         );
       }
-      // A node links to another at most once per direction: a new link replaces the old one.
-      for (const link of others.filter(
-        (entry) => entry.peerEnvironmentId === input.peerEnvironmentId,
-      )) {
-        yield* removeInbound(link.linkId);
-      }
+      // An older link from the same node keeps working until this one is redeemed, which
+      // supersedes it (`ServerAuth`): a relink that fails half-way leaves the old link intact.
       yield* revokeLinkSessions(input.linkId);
       const inbound: NodeLinkInbound = {
         linkId: input.linkId,

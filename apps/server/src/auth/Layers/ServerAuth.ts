@@ -30,7 +30,11 @@ import {
   type VerifiedSession,
 } from "../Services/SessionCredentialService.ts";
 import { AuthControlPlaneLive, AuthCoreLive } from "./AuthControlPlane.ts";
-import { nodeLinkIdOfSubject, isNodeLinkSessionSubject } from "@ryco/contracts/node-links";
+import {
+  isNodeLinkSessionSubject,
+  nodeLinkIdOfSubject,
+  nodeLinkSessionSubject,
+} from "@ryco/contracts/node-links";
 import { NodeLinkStore } from "../../nodeLinks/NodeLinkStore.ts";
 
 type BootstrapExchangeResult = {
@@ -345,10 +349,10 @@ export const makeServerAuth = Effect.gen(function* () {
   ) =>
     bootstrapCredentials.consume(credential).pipe(
       Effect.mapError(toBootstrapExchangeAuthError),
-      // A Hub-linked grant belongs to a native device's bearer store; it never
-      // becomes a browser cookie.
+      // A Hub-linked grant belongs to a native device's bearer store, and a node link's to the
+      // acting node's; neither ever becomes a browser cookie.
       Effect.filterOrFail(
-        (grant) => grant.link === undefined,
+        (grant) => grant.link === undefined && !isNodeLinkSessionSubject(grant.subject),
         () => new AuthError({ message: "Invalid bootstrap credential.", status: 401 }),
       ),
       Effect.flatMap((grant) =>
@@ -386,10 +390,49 @@ export const makeServerAuth = Effect.gen(function* () {
       ),
     );
 
+  /**
+   * A link's invite is redeemed: it needs its inbound link still standing. Once redeemed, it
+   * supersedes older links from the same node (their sessions end), so relinking a node never
+   * leaves two links, and a relink that fails before this point leaves the old one working.
+   */
+  const checkNodeLinkGrant = (subject: string) => {
+    if (!isNodeLinkSessionSubject(subject)) return Effect.void;
+    const linkId = nodeLinkIdOfSubject(subject);
+    const refused = new AuthError({ message: "This node link was removed.", status: 401 });
+    if (linkId === null || Option.isNone(nodeLinks)) return Effect.fail(refused);
+    return nodeLinks.value
+      .getInbound(linkId)
+      .pipe(Effect.flatMap((inbound) => (inbound === null ? Effect.fail(refused) : Effect.void)));
+  };
+
+  const noteNodeLinkRedeemed = (subject: string) =>
+    Effect.gen(function* () {
+      const linkId = nodeLinkIdOfSubject(subject);
+      if (linkId === null || Option.isNone(nodeLinks)) return;
+      const store = nodeLinks.value;
+      const redeemedAt = DateTime.formatIso(yield* DateTime.now);
+      const redeemed = yield* store.updateInbound(linkId, (link) => ({ ...link, redeemedAt }));
+      if (redeemed === null) return;
+      const superseded = (yield* store.listInbound).filter(
+        (link) => link.linkId !== linkId && link.peerEnvironmentId === redeemed.peerEnvironmentId,
+      );
+      if (superseded.length === 0) return;
+      const subjects = new Set(superseded.map((link) => nodeLinkSessionSubject(link.linkId)));
+      for (const link of superseded) yield* store.removeInbound(link.linkId);
+      const active = yield* sessions.listActive();
+      for (const session of active.filter((entry) => subjects.has(entry.subject))) {
+        yield* sessions.revoke(session.sessionId);
+      }
+    }).pipe(
+      // The link works either way; an old one left behind is removed by hand.
+      Effect.catch((cause) => Effect.logWarning("node-links.supersede-failed", { cause })),
+    );
+
   const exchangeBootstrapCredentialForBearerSession: ServerAuthShape["exchangeBootstrapCredentialForBearerSession"] =
     (credential, requestMetadata) =>
       bootstrapCredentials.consume(credential).pipe(
         Effect.mapError(toBootstrapExchangeAuthError),
+        Effect.tap((grant) => checkNodeLinkGrant(grant.subject)),
         Effect.flatMap((grant) =>
           sessions
             .issue({
@@ -409,6 +452,11 @@ export const makeServerAuth = Effect.gen(function* () {
                     message: "Failed to issue authenticated session.",
                     cause,
                   }),
+              ),
+              Effect.tap(() =>
+                isNodeLinkSessionSubject(grant.subject)
+                  ? noteNodeLinkRedeemed(grant.subject)
+                  : Effect.void,
               ),
             ),
         ),

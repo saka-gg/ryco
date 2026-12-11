@@ -291,7 +291,58 @@ it.layer(NodeServices.layer)("ServerAuthLive", (it) => {
     }).pipe(Effect.provide(makeLinkedServerAuthLayer())),
   );
 
-  it.effect("refuses a node link's session where the node keeps no links", () =>
+  it.effect("redeeming a node link supersedes the older link from the same node", () =>
+    Effect.gen(function* () {
+      const serverAuth = yield* ServerAuth;
+      const bootstrap = yield* BootstrapCredentialService;
+      const links = yield* NodeLinkStore;
+      const laptop = EnvironmentId.make("env-laptop");
+      const inbound = (linkId: NodeLinkId) =>
+        links.putInbound({
+          linkId,
+          peerEnvironmentId: laptop,
+          peerLabel: "Laptop",
+          role: "operator",
+          createdAt: "2026-12-12T10:00:00.000Z",
+        });
+      const redeem = (linkId: NodeLinkId) =>
+        bootstrap
+          .issueOneTimeToken({ role: "client", subject: nodeLinkSessionSubject(linkId) })
+          .pipe(
+            Effect.flatMap((issued) =>
+              serverAuth.exchangeBootstrapCredentialForBearerSession(issued.credential, {
+                deviceType: "bot",
+              }),
+            ),
+          );
+      const oldLink = NodeLinkId.make("link_eeeeeeeeeeeeeeeeeeee");
+      const newLink = NodeLinkId.make("link_ffffffffffffffffffff");
+      yield* inbound(oldLink);
+      const oldBearer = yield* redeem(oldLink);
+      yield* inbound(newLink);
+      // Prepared but not redeemed: the old link still works.
+      yield* serverAuth.authenticateHttpRequest(makeBearerRequest(oldBearer.sessionToken));
+      const newBearer = yield* redeem(newLink);
+      expect((yield* links.getInbound(newLink))?.redeemedAt).toBeDefined();
+      expect(yield* links.getInbound(oldLink)).toBeNull();
+      const refused = yield* Effect.flip(
+        serverAuth.authenticateHttpRequest(makeBearerRequest(oldBearer.sessionToken)),
+      );
+      expect(refused.status).toBe(401);
+      yield* serverAuth.authenticateHttpRequest(makeBearerRequest(newBearer.sessionToken));
+      // A link's invite never becomes a browser cookie.
+      const asCookie = yield* bootstrap.issueOneTimeToken({
+        role: "client",
+        subject: nodeLinkSessionSubject(newLink),
+      });
+      const cookie = yield* Effect.flip(
+        serverAuth.exchangeBootstrapCredential(asCookie.credential, requestMetadata),
+      );
+      expect(cookie.status).toBe(401);
+    }).pipe(Effect.provide(makeLinkedServerAuthLayer())),
+  );
+
+  it.effect("refuses a node link's invite where the node keeps no links", () =>
     Effect.gen(function* () {
       const serverAuth = yield* ServerAuth;
       const bootstrap = yield* BootstrapCredentialService;
@@ -299,12 +350,10 @@ it.layer(NodeServices.layer)("ServerAuthLive", (it) => {
         role: "client",
         subject: nodeLinkSessionSubject(NodeLinkId.make("link_dddddddddddddddddddd")),
       });
-      const bearer = yield* serverAuth.exchangeBootstrapCredentialForBearerSession(
-        issued.credential,
-        { deviceType: "bot" },
-      );
       const refused = yield* Effect.flip(
-        serverAuth.authenticateHttpRequest(makeBearerRequest(bearer.sessionToken)),
+        serverAuth.exchangeBootstrapCredentialForBearerSession(issued.credential, {
+          deviceType: "bot",
+        }),
       );
       expect(refused.status).toBe(401);
     }).pipe(Effect.provide(makeServerAuthLayer())),
