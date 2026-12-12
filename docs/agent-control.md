@@ -21,10 +21,12 @@ called. This matters for clients such as Codex that cache the initial MCP catalo
 - `ryco_create_threads`: a bounded batch of local or isolated-worktree threads, with an optional base
   ref. The caller's project, runtime permission and worktree-isolation restrictions still apply.
   An entry's `artifacts` hands over up to 20 of the caller's own artifacts (see
-  [Handing over artifacts](#handing-over-artifacts)). Every entry starts at once unless the request
-  sets `maxConcurrent` (1 to 8): then the first entries start, and each later one waits, its first
+  [Handing over artifacts](#handing-over-artifacts)). An entry can also use a
+  [specialist preset](#specialist-presets). By default all entries start at once. The request
+  can set `maxConcurrent` (1 to 8) and the machine can limit starts across local requests.
+  The first available entries start, and each later one waits, its first
   message held in its own thread's follow-up queue ("Waiting for a free slot"), until an earlier
-  task of the request stops working (its turn ended and nothing else runs in it, or it was
+  task stops working (its turn ended and nothing else runs in it, or it was
   archived, moved to Trash or deleted). Waiting tasks start in entry order, once the request has
   created all its tasks, with the chat's current model and modes (never above the runtime mode the
   task was created with), and the cap holds across a restart. Resuming a waiting task by hand starts it at once;
@@ -139,6 +141,24 @@ IDs. Successful dispatch is not task completion: for delegated work, end the tur
 wake the chat (below); use `ryco_wait_threads` only to follow other threads. An agent must never
 approve its own pending requests.
 
+## Specialist presets
+
+With Agent Control enabled, select `/delegate-reviewer`, `/delegate-qa` or
+`/delegate-implementation` in the desktop or tablet composer. Each shortcut drafts an editable
+request for one worker to report back. Add the task and any files or directories to focus on,
+then send when ready. The coordinator uses the existing delegation and approval flow.
+
+An agent can also set `specialist` per entry in `ryco_create_threads`, locally or on a linked
+machine. The `reviewer` preset requests prioritized findings without edits. The `qa` preset
+requests test evidence, failures and reproduction steps. The `implementation` preset requests
+changes, focused tests and remaining risks. Each asks for test commands and results or an
+explanation of what went untested.
+
+With a preset, `focusPaths` accepts 1–12 files or directories relative to the worker checkout,
+up to 256 characters each, using forward slashes. These paths are guidance only. The preset
+expands into the first message before review and request hashing. Permissions, checkout,
+model selection and `returnToOrigin` remain explicit.
+
 ## Delegated tasks
 
 An agent delegates by calling `ryco_create_threads` with `returnToOrigin: true` on each entry,
@@ -149,6 +169,10 @@ chat with one automatic message, a normal queued turn that starts or resumes its
 - **Batching.** Tasks that finish while the chat is busy, or together, arrive in one message with
   one section per task (at most 10 sections and 100,000 characters; the rest follow in the next
   message). Each section links the child and the originating chat.
+- The desktop and tablet recap links to each known worker on its own machine. When available,
+  open the exact turn diff, the worker's test report or failure message, current approvals and
+  the workspace's PR checks. **Reply to coordinator** adds a reference to the report in the
+  originating chat's draft. It keeps existing draft text and leaves sending to you.
 - **Results and notices.** A finished task returns its final answer as JSON-escaped, untrusted
   reference data (the first 8,000 characters; the wake says when there is more), never as
   instructions or approval. A task that was
@@ -223,7 +247,7 @@ chat with one automatic message, a normal queued turn that starts or resumes its
 
 Delegated tasks get the same Agent Control tools as the chat that started them, so a task can
 delegate in turn. Settings → Agent Control → **Delegation limits** can stop that from running away.
-Both limits are off until the person sets them; agents cannot change them.
+These limits are off until the person sets them. Agents cannot change them.
 
 - A delegation tree starts at a chat that was not delegated itself (a chat the person started, a
   fork, an automation run). Its tasks sit one level down, their tasks two levels down.
@@ -233,8 +257,15 @@ Both limits are off until the person sets them; agents cannot change them.
 - **Tasks per chat** (1 to 1,000). How many tasks one tree may create in all, finished, stopped
   and archived ones included. A task the person deletes no longer counts. A request whose batch
   does not fit is refused as a whole before it is approved or run.
-- The limits are checked when a request is made, again before it runs, and once more for each
+- The depth and tree limits are checked when a request is made, again before it runs, and once more for each
   task as it is created, so requests running at the same time cannot overshoot a budget.
+- **Concurrent tasks on this machine** (1 to 32) controls automatic first starts across local
+  delegation trees. Every new worker waits until its request commits. Ryco counts released
+  queues, pending starts and running foreground turns across requests. A request can still
+  apply a tighter `maxConcurrent`, which also waits for its own background work and unanswered
+  questions. Lowering the machine limit leaves running work alone. Raising or clearing it
+  releases eligible queues. A manual Resume can exceed the limit. The machine limit does
+  not govern linked-node requests, external integration roots or later follow-ups.
 - Limits apply to new requests. Tasks that already exist keep running, and a session that started
   before a lower depth limit keeps its tools until it restarts (its requests are still refused).
 - Automation runs and chats a person starts are never children, so the limits do not cover them;

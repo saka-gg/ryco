@@ -51,6 +51,12 @@ thread carries now); press a tag to hide it. iOS: Settings → Workspace → Sha
 per tag. The list is this device's (`privateThreadTags` in the client settings on web and
 desktop, the app's preferences on iOS), so each device chooses its own.
 
+Separate desktop thread windows share the manual switch and the list of private tags.
+After a successful tag edit, other windows receive an empty notification and read the
+saved tags from the desktop app. A failed read leaves the current tag list in place.
+If the browser's notification channel is unavailable, reload the window to read changes.
+Each window still keeps its own open tabs and split panes.
+
 ## Implementation
 
 One rule decides for every app: `@ryco/client-runtime/state/threads` `sharingPrivacy.ts`

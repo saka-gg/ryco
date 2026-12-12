@@ -25,3 +25,39 @@ RYCO_SNAPSHOT_BENCH=1 bun run --cwd apps/mobile test -- src/persistence/snapshot
 The provider probes talk to the real CLI the way Ryco's drivers do, so a failure after a CLI
 update usually means the driver needs the same change. The Cursor and Grok probes use your
 signed-in account; creating a session sends no prompt.
+
+## Work tracking across clients and machines
+
+Run these tests with Node 24, Git and Bun on a Unix host.
+
+```sh
+RYCO_TEST_WORK_TRACKING_E2E=1 bun run --cwd scripts test:e2e:cross-node -- workTracking.e2e.ts
+```
+
+The first test starts an isolated local Ryco node and opens independent WebSocket
+connections. It exercises issue notifications, concurrent task creation, group
+edits, assignees, revision conflicts, reconnect and deletion. It also checks
+[review draft handoff](review-draft-handoff.md) across the two connections,
+including competing saves and copy removal.
+
+The second runs two Ryco processes with matching project, issue and task IDs.
+It uses the board's task writer to save an assignment on the first machine.
+A third connection edits the task on the second machine before the board can
+save it. The stale edit must report a conflict. Both machines must keep their
+own changes.
+
+Each node gets its own temporary home, repository and forge command. These
+tests run independently of the Docker project transfer suite.
+
+## Concurrent browser storage
+
+Run with the web package's Playwright Chromium installed. Five independent tabs
+race to save review drafts and stash prompts, then compete to restore each prompt.
+Each tab must see the same drafts and queue, and each prompt can be taken once.
+The test repeats ten rounds each on HTTPS and plain HTTP to exercise Web Locks
+and the IndexedDB fallback. Both origins use intercepted requests in a temporary
+browser profile. No running server or user account is needed.
+
+```sh
+RYCO_TEST_BROWSER_STORAGE=1 bun run --cwd apps/web test -- src/browserStorageConcurrency.test.ts
+```

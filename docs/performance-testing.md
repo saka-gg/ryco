@@ -17,6 +17,60 @@ bun run perf:smoke
 
 The generated JSON is written below `.perf-results/`, which Git ignores.
 
+## Browser cache and traffic
+
+Use `bun run perf:smoke --browser-cache warm` to open the route once, close that tab,
+and measure a new tab in the same isolated browser context. Pairing is done once.
+The default `cold` run starts in an empty context with the HTTP cache disabled.
+Warm runs include the effect of a primed server, browser storage and HTTP caches.
+Service workers stay blocked in both modes. Keep the fixture and mode the same in
+each comparison. Process-tree measurements include the primer.
+
+Use `bun run perf:smoke --clients 2` to leave the first tab connected to the same node
+while measuring the second tab. Both tabs must reach the authenticated shell. They
+share a browser session and a warm cache. This measures a second subscription on the
+same node. Testing two independent devices or accounts needs separate sessions.
+Only the measured tab contributes browser traffic and timing metrics. Compare runs
+with matching tab counts and cache modes.
+
+Each phase reports browser HTTP cache hits, incoming `webSocketBytes` and outgoing
+`webSocketSentBytes`, with frame counts in both directions. These are decoded payload
+sizes. Headers and transport compression are outside this measurement. The aggregate
+metrics include medians and p95s for bootstrap, visible idle, hidden idle and reconnect.
+Each sample also records `rpcRequestsBySource` for direct, single-request JSON text
+frames up to 65,536 characters. It counts browser RPCs, including joins that the node
+can serve from cache. These counts do not measure actual forge HTTP calls. Large,
+binary and encrypted frames contribute to traffic totals without being classified.
+
+## Long conversations
+
+To measure the desktop conversation list, use the Chromium benchmark.
+
+```sh
+VITE_RYCO_PERF_PROFILE=1 bun run --cwd apps/web test:browser -- \
+  src/components/chat/MessagesTimeline.longChat.perf.browser.tsx
+```
+
+The test opens a 150-turn conversation, switches to another thread and back, and scrolls up
+120 times by 240 CSS pixels. It reports seven samples and their medians. Reveal time ends when
+a row is visible. The test also measures a list of fixed-height rows without the message renderer.
+
+The virtual list updates its height estimates as it discovers new content. This can change the
+scroll offset even if a visible row tracks the wheel exactly. Read the measurements together.
+
+- `wheelDriftPx`, `wheelJumps` and `maxJumpPx` compare row displacement with the change in
+  `scrollTop`. They preserve the original sampling rule for comparison with earlier runs.
+- `wheelObservedSteps` estimates how many wheel steps the visible rows moved. Check the result
+  against the 120 inputs. A large reply can cover the entire screen, so the probe also follows
+  such a row when there is no visible row boundary.
+- `wheelOffStepFrames` counts frames where the same row moved more than one pixel away from
+  a whole number of steps in the intended direction. `maxWheelStepErrorPx` is the largest
+  deviation. This allows multiple inputs to land in one frame. It can miss an extra whole
+  step, and it cannot compare positions across a frame where the tracked row disappeared.
+
+These are measurements of fixed wheel inputs in a desktop browser. They leave frame latency,
+trackpad momentum and native touch scrolling to separate device tests.
+
 ## Active source-control scenario
 
 Run the credential-free source-control workload after building the production server and web app:
@@ -28,14 +82,17 @@ bun run perf:source-control
 This profile creates a temporary Git repository and bare local remote, registers the repository in
 a fresh Ryco home, then drives the production UI in Chromium. The repository keeps a synthetic
 GitHub-shaped fetch URL for provider detection while a repository-scoped SSH transport and push URL
-route Git entirely to the harness-owned bare repository. No network credential or private
-repository identifier is used or written to the report.
+route Git entirely to the harness-owned bare repository. A fixture-local `gh` answers
+the node's repository and PR discovery calls. The subprocess uses a disposable home,
+ignores inherited Git overrides and starts without GitHub tokens. This profile turns off
+provider update checks in its fresh temporary home so notifications cannot cover the review
+tabs. A supplied fixture home keeps its own settings.
 
 The browser performs a real push to trigger post-push workflow discovery. Deterministic
 source-control RPC responses then let the harness verify and measure:
 
 - the 10-second discovery request stream;
-- Overview and Project Explorer sharing cached PR detail and workflow queries;
+- the PR reader reusing detail and workflow reads after navigating to Projects and back;
 - the 30-second active-check cadence;
 - zero timer-driven source-control requests while hidden;
 - zero timer-driven requests after checks settle;
