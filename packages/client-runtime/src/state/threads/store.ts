@@ -164,7 +164,9 @@ export interface EnvironmentState {
   // rows must be presented as last-known state, never as live.
   // ---------------------------------------------------------------------------
   hydratedFromCacheAt?: number | undefined;
-  /** A disconnected live shell/body remains authoritative over Hub display snapshots. */
+  /** Node sequence for comparing display rows only. Never used to resume a connection. */
+  displayShellSequence?: number | undefined;
+  /** A disconnected live body remains authoritative over Hub display snapshots. */
   retainedLiveSnapshot?: boolean | undefined;
   /** Bodies hydrated from display caches may refresh; live detail snapshots always win. */
   cachedMessageThreadIds?: Record<ThreadId, true> | undefined;
@@ -2530,6 +2532,7 @@ function syncEnvironmentShellSnapshot(
       nextThreadIds,
     ),
     bootstrapComplete: true,
+    displayShellSequence: snapshot.snapshotSequence,
     // A live snapshot supersedes any cache-hydrated rows; the environment is
     // no longer presenting last-known state.
     hydratedFromCacheAt: undefined,
@@ -4288,16 +4291,12 @@ function applyShellEventInBatch(
   const runtime = getThreadsRuntimeConfiguration();
   const perfEnabled = runtime.observability.performanceEnabled();
   const startedAt = perfEnabled ? runtime.clock.now() : 0;
-  const nextState = commitEnvironmentState(
-    state,
-    environmentId,
-    applyEnvironmentShellEvent(
-      getStoredEnvironmentState(state, environmentId),
-      event,
-      environmentId,
-      owned,
-    ),
-  );
+  const previous = getStoredEnvironmentState(state, environmentId);
+  const updated = applyEnvironmentShellEvent(previous, event, environmentId, owned);
+  // A changed shell owns its new top-level object. Do not publish a new state
+  // solely to advance a display watermark for an unchanged row.
+  if (updated !== previous) updated.displayShellSequence = event.sequence;
+  const nextState = commitEnvironmentState(state, environmentId, updated);
   if (perfEnabled) {
     runtime.observability.recordPerformance("web.store.orchestration.shell.apply", event, {
       durationMs: runtime.clock.now() - startedAt,
@@ -4407,6 +4406,58 @@ export function projectThreadReadCacheShell(
       };
     }),
   };
+}
+
+/**
+ * A Hub upload can advance the sidebar after a node switch or a dropped
+ * connection. Only the node's sequence orders it against the retained shell:
+ * neither the upload clock nor the time we disconnected does. The publisher
+ * bounds its thread list by size, so absence is not evidence of deletion.
+ * Preserve all bodies and local work, and never publish live session state.
+ */
+export function hydrateThreadReadCache(
+  state: AppState,
+  snapshot: OrchestrationShellSnapshot,
+  environmentId: EnvironmentId,
+  capturedAt: number,
+  contents: ReadonlyMap<ThreadId, import("./readCache.ts").CachedThreadContent>,
+): AppState {
+  const previous = state.environmentStateById[environmentId];
+  if (previous?.bootstrapComplete) return state;
+  const cached = projectThreadReadCacheShell(snapshot, environmentId, capturedAt, contents);
+  if (
+    previous?.retainedLiveSnapshot &&
+    previous.displayShellSequence !== undefined &&
+    snapshot.snapshotSequence > previous.displayShellSequence
+  ) {
+    let next: EnvironmentState = {
+      ...previous,
+      ...buildProjectState(cached.projects),
+      ...buildWorktreeState(cached.worktrees),
+      displayShellSequence: snapshot.snapshotSequence,
+    };
+    const owned: BatchOwnedContainers = new WeakSet();
+    for (const { shell, summary } of cached.threads) {
+      if (isArchivedThreadStub(shell) || isArchivedThreadStub(summary)) continue;
+      const held = previous.threadShellById[shell.id];
+      if (held?.updatedAt && shell.updatedAt && held.updatedAt > shell.updatedAt) continue;
+      next = writeThreadShellState(
+        next,
+        {
+          shell,
+          summary,
+          session: null,
+          turnState: {
+            latestTurn: summary.latestTurn,
+            pendingSourceProposedPlan: summary.latestTurn?.sourceProposedPlan,
+          },
+        },
+        owned,
+      );
+    }
+    state = commitEnvironmentState(state, environmentId, next);
+  }
+  return hydrateEnvironmentStateFromCache(state, cached, environmentId, { replaceCached: true });
 }
 
 /**

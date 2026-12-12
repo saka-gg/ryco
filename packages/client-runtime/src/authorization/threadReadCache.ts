@@ -34,7 +34,7 @@ export interface HostedThreadReadCachePorts {
   readonly subscribeInvalidation?: (listener: () => void) => () => void;
   readonly isSubscriptionOnline?: () => boolean;
   /** A retained live projection became eligible for display-only cache fill. */
-  readonly subscribeProjection?: (listener: () => void) => () => void;
+  readonly subscribeProjection?: (listener: (nodeId: string) => void) => () => void;
   readonly subscribeVisibility?: (listener: () => void) => () => void;
   /**
    * With `held`, a conditional read: `null` means the Hub still stores that
@@ -135,7 +135,7 @@ export function startHostedThreadReadCache(ports: HostedThreadReadCachePorts): (
   let activeShellRequests = 0;
   let invalidationVersion = 0;
   let threadInvalidated = false;
-  let projectionInvalidated = false;
+  const demotedNodes = new Set<string>();
   const shells = new Map<string, ThreadReadCacheShellResponse>();
   const details = new Map<string, Map<ThreadId, ThreadReadCacheThreadResponse>>();
   const requests = new Map<string, AbortController>();
@@ -462,6 +462,7 @@ export function startHostedThreadReadCache(ports: HostedThreadReadCachePorts): (
     reconcilePrefetch(state, nextAccountKey);
     if (nextAccountKey !== accountKey) {
       abort();
+      demotedNodes.clear();
       shells.clear();
       details.clear();
       accountKey = nextAccountKey;
@@ -485,10 +486,13 @@ export function startHostedThreadReadCache(ports: HostedThreadReadCachePorts): (
     if (eligible.length > 0) adoptPrefetch(eligible);
     else startPrefetch(state);
     if (!ports.isVisible()) return;
-    if (projectionInvalidated) {
-      projectionInvalidated = false;
-      const node = eligible.find((candidate) => candidate.id === ports.readRoute().nodeId);
-      if (node) apply(node);
+    // A shell may have arrived just before its live connection was dropped.
+    // The next conditional read will return "unchanged". Offer the held shell
+    // to the node that was demoted, even if navigation already left it.
+    if (demotedNodes.size > 0) {
+      const demoted = eligible.filter((node) => demotedNodes.has(node.id));
+      demotedNodes.clear();
+      for (const node of demoted) apply(node);
     }
     if (
       nextShellRefresh === 0 ||
@@ -515,8 +519,8 @@ export function startHostedThreadReadCache(ports: HostedThreadReadCachePorts): (
       refreshThread();
     }
   };
-  const unsubscribeProjection = ports.subscribeProjection?.(() => {
-    projectionInvalidated = true;
+  const unsubscribeProjection = ports.subscribeProjection?.((nodeId) => {
+    demotedNodes.add(nodeId);
     reconcile();
   });
   const unsubscribeState = ports.subscribeState(reconcile);

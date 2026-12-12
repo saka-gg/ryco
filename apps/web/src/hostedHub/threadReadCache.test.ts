@@ -1,4 +1,11 @@
-import { EnvironmentId, MessageId, ProjectId, ThreadId, ProviderInstanceId } from "@ryco/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+  ProviderInstanceId,
+  TurnId,
+} from "@ryco/contracts";
 import type {
   ThreadReadCacheShellResponse,
   ThreadReadCacheThreadResponse,
@@ -6,7 +13,7 @@ import type {
 import type { HostedHubNode } from "@ryco/client-runtime/authorization";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { selectThreadByRef, useStore } from "../store";
+import { selectThreadByRef, selectSidebarThreadsAcrossEnvironments, useStore } from "../store";
 import { hostedHubStore } from "./state";
 import { startHostedThreadReadCache } from "./threadReadCache";
 import type { RoutedHostedNode } from "./nodeRoutes";
@@ -201,6 +208,124 @@ describe("hosted cloud thread read cache", () => {
     expect(test.onSnapshot.mock.calls.at(-1)?.[0].threads).toHaveLength(1);
   });
 
+  it("shows another client’s new thread and completed turn after moving away from a live node", async () => {
+    const test = harness();
+    test.route({ nodeId: null, malformed: false, logicalPathname: "/" });
+    const row = shell.snapshot.threads[0]!;
+    const running = {
+      turnId: TurnId.make("turn-1"),
+      state: "running" as const,
+      requestedAt: date,
+      startedAt: date,
+      completedAt: null,
+      assistantMessageId: null,
+    };
+    const otherId = ThreadId.make("other");
+    const omittedId = ThreadId.make("omitted");
+    useStore.getState().syncServerShellSnapshot(
+      {
+        ...shell.snapshot,
+        threads: [
+          { ...row, latestTurn: running },
+          { ...row, id: omittedId },
+        ],
+      },
+      environmentId,
+    );
+    test.start();
+    await settle();
+    useStore.getState().demoteEnvironmentStateToCachedSnapshot(environmentId, 500);
+    test.readShell.mockResolvedValue({
+      ...shell,
+      revision: 3,
+      storedAt: 200,
+      snapshot: {
+        ...shell.snapshot,
+        snapshotSequence: 3,
+        threads: [
+          { ...row, latestTurn: { ...running, state: "completed", completedAt: date } },
+          {
+            ...row,
+            id: otherId,
+            title: "From another device",
+            latestTurn: running,
+            backgroundLiveness: "working",
+          },
+        ],
+      },
+    });
+    test.tick(30_000);
+    await settle();
+    const state = useStore.getState();
+    const rows = selectSidebarThreadsAcrossEnvironments(state);
+    expect(rows.find((item) => item.id === threadId)).toMatchObject({
+      latestTurn: { state: "completed" },
+    });
+    expect(rows.find((item) => item.id === otherId)).toMatchObject({
+      title: "From another device",
+      latestTurn: { state: "running" },
+      session: null,
+      backgroundLiveness: null,
+    });
+    // The Hub bounds its upload. An omitted row is still known locally.
+    expect(rows.some((item) => item.id === omittedId)).toBe(true);
+    expect(state.environmentStateById[environmentId]).toMatchObject({
+      bootstrapComplete: false,
+      retainedLiveSnapshot: true,
+    });
+    expect(test.onSnapshot).toHaveBeenCalledOnce();
+  });
+
+  it("applies a newer Hub revision buffered before a non-routed node disconnected", async () => {
+    const test = harness();
+    test.route({ nodeId: null, malformed: false, logicalPathname: "/" });
+    useStore.getState().syncServerShellSnapshot({ ...shell.snapshot, threads: [] }, environmentId);
+    test.readShell.mockResolvedValue({
+      ...shell,
+      revision: 3,
+      snapshot: { ...shell.snapshot, snapshotSequence: 3 },
+    });
+    test.start();
+    await settle();
+    expect(selectSidebarThreadsAcrossEnvironments(useStore.getState())).toHaveLength(0);
+    useStore.getState().demoteEnvironmentStateToCachedSnapshot(environmentId, 500);
+    expect(selectSidebarThreadsAcrossEnvironments(useStore.getState())).toMatchObject([
+      { id: threadId },
+    ]);
+    expect(test.readShell).toHaveBeenCalledOnce();
+  });
+
+  it("uses the last live event to reject delayed uploads even when their storage time is newer", async () => {
+    const test = harness();
+    const row = shell.snapshot.threads[0]!;
+    useStore.getState().syncServerShellSnapshot(shell.snapshot, environmentId);
+    useStore.getState().applyShellEvent(
+      {
+        kind: "thread-upserted",
+        sequence: 4,
+        thread: { ...row, title: "Latest from the node" },
+      },
+      environmentId,
+    );
+    useStore.getState().demoteEnvironmentStateToCachedSnapshot(environmentId, 100);
+    test.readShell.mockResolvedValue({
+      ...shell,
+      revision: 3,
+      storedAt: 900,
+      snapshot: {
+        ...shell.snapshot,
+        snapshotSequence: 3,
+        threads: [row, { ...row, id: ThreadId.make("removed") }],
+      },
+    });
+    test.start();
+    await settle();
+    expect(selectSidebarThreadsAcrossEnvironments(useStore.getState())).toMatchObject([
+      { title: "Latest from the node" },
+    ]);
+    expect(test.onSnapshot).not.toHaveBeenCalled();
+  });
+
   it("fills an unopened body after live Inbox demotion without replacing the newer local shell", async () => {
     const test = harness();
     test.route({ nodeId: node.id, malformed: false, logicalPathname: "/" });
@@ -333,6 +458,13 @@ describe("hosted cloud thread read cache", () => {
         },
         environmentId,
       );
+      // Even if a newer shell becomes eligible upon disconnection, the
+      // cloud preview cannot overwrite a body received from the live node.
+      test.readShell.mockResolvedValue({
+        ...shell,
+        revision: 3,
+        snapshot: { ...shell.snapshot, snapshotSequence: 3 },
+      });
       test.start();
       await settle();
       useStore.getState().demoteEnvironmentStateToCachedSnapshot(environmentId, 500);
