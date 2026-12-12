@@ -11,7 +11,9 @@ import { RelayNodeId } from "@ryco/contracts/relay";
 import type { RelayE2eeHost } from "@ryco/client-runtime/relay";
 import { makeRelayE2eeInitiator } from "@ryco/client-runtime/relay/e2ee";
 import { decodeRelayFrame, encodeRelayFrame } from "@ryco/shared/relayCodec";
-import { Effect, Exit } from "effect";
+import { T_HANDSHAKE } from "@ryco/shared/relayE2eeConstants";
+import { Deferred, Effect, Exit } from "effect";
+import { RpcClient } from "effect/rpc";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { authorizeRpcPrincipal } from "../auth/wsAuthorization.ts";
@@ -281,7 +283,14 @@ describe("a linked-node channel's end-to-end encryption", () => {
   });
 });
 
-it("opens a linked node channel through the full relay client on protocol 1.3", async () => {
+async function openLinkedChannel(
+  options: {
+    ticketStatus?: number;
+    stallHandshake?: boolean;
+    expired?: boolean;
+    onClose?: () => void;
+  } = {},
+) {
   const acting = generateNodeLinkKey();
   const inbound = inboundLink({ peerLinkKey: acting.publicKey });
   const node = await nodeHarness({
@@ -323,7 +332,7 @@ it("opens a linked node channel through the full relay client on protocol 1.3", 
     bufferedAmount: 0,
     readyState: 1,
     addEventListener: (type, fn) => events.addEventListener(type, fn),
-    close: () => undefined,
+    close: options.onClose ?? (() => undefined),
     send: (bytes) => {
       const decoded = decodeRelayFrame(bytes);
       if (!decoded.ok) throw new Error(decoded.error.code);
@@ -342,12 +351,20 @@ it("opens a linked node channel through the full relay client on protocol 1.3", 
           deliver({ type: "channel.accept", ...version, channelId: CHANNEL_ID });
           flush();
         });
-      if (frame.type === "data") void node.deliver(frame.payload).then(flush);
+      if (frame.type === "data") {
+        if (options.stallHandshake) {
+          queueMicrotask(() => vi.advanceTimersByTime(T_HANDSHAKE));
+          return;
+        }
+        void node.deliver(frame.payload).then(flush);
+      }
     },
   };
   const clock = vi.spyOn(Date, "now").mockReturnValue(NOW);
   try {
-    await Effect.runPromise(
+    const connected = Deferred.makeUnsafe<void>();
+    const disconnected = Deferred.makeUnsafe<void>();
+    return await Effect.runPromise(
       Effect.scoped(
         connectNodeLinkThroughHub({
           linkId: LINK,
@@ -374,24 +391,73 @@ it("opens a linked node channel through the full relay client on protocol 1.3", 
           },
           fetch: Object.assign(
             async () =>
-              Response.json({
-                outcome: "issued",
-                relayTicket: Buffer.alloc(32, 1).toString("base64url"),
-                expiresAt: new Date(NOW + 30_000).toISOString(),
-                targetNodeId: nodeId,
-                role: "operator",
-              }),
+              options.ticketStatus !== undefined
+                ? Response.json({}, { status: options.ticketStatus })
+                : Response.json({
+                    outcome: "issued",
+                    relayTicket: Buffer.alloc(32, 1).toString("base64url"),
+                    expiresAt: new Date(NOW + (options.expired ? -1 : 30_000)).toISOString(),
+                    targetNodeId: nodeId,
+                    role: "operator",
+                  }),
             { preconnect: () => undefined },
           ),
           createSocket: () => {
             queueMicrotask(() => events.dispatchEvent(new Event("open")));
             return socket;
           },
-        }).pipe(Effect.tap(() => Effect.sync(() => expect(node.session().mode()).toBe("e2ee")))),
+        }).pipe(
+          // The link pool waits for the real RPC reader and reopens after its disconnect.
+          Effect.provideService(RpcClient.ConnectionHooks, {
+            onConnect: Deferred.succeed(connected, undefined).pipe(Effect.asVoid),
+            onDisconnect: Deferred.succeed(disconnected, undefined).pipe(Effect.asVoid),
+          }),
+          Effect.andThen(Deferred.await(connected)),
+          Effect.andThen(
+            Effect.sync(() => {
+              expect(node.session().mode()).toBe("e2ee");
+              events.dispatchEvent(new Event("close"));
+            }),
+          ),
+          Effect.andThen(Deferred.await(disconnected)),
+          Effect.match({ onFailure: (failure) => failure, onSuccess: () => "connected" as const }),
+        ),
       ),
     );
   } finally {
     clock.mockRestore();
     await node.closeFromPeer();
   }
+}
+
+it("opens a linked node channel through the full relay client on protocol 1.3", async () => {
+  expect(await openLinkedChannel()).toBe("connected");
+});
+
+it("closes the socket if the ticket expired before the relay engine started", async () => {
+  const onClose = vi.fn();
+  expect(await openLinkedChannel({ expired: true, onClose })).toMatchObject({
+    reason: "unreachable",
+  });
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("reports a local handshake timeout without recommending relinking", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    expect(await openLinkedChannel({ stallHandshake: true })).toMatchObject({
+      reason: "unreachable",
+      message: expect.stringContaining("timed out"),
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  [408, "unreachable"],
+  [503, "unreachable"],
+  [403, "rejected"],
+] as const)("classifies a Hub ticket response of %i as %s", async (ticketStatus, reason) => {
+  expect(await openLinkedChannel({ ticketStatus })).toMatchObject({ reason });
 });

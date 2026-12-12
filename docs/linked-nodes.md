@@ -58,7 +58,9 @@ the link this way when both nodes support it:
    fingerprint and its continuity id.
 3. The acting node adds the link (`nodeLinks.addOutbound`). It records the target's Hub identity,
    and the link tries its direct addresses first and the Hub second. When no direct address
-   answers, the link goes through the Hub alone.
+   answers at setup, the link goes through the Hub alone. If a link with both transports
+   later falls back to the Hub, it prefers that route for five minutes. It tries direct
+   immediately if the Hub becomes unavailable.
 4. The app registers the link with the Hub (`createNodeLink` in the Hub API), from the acting
    node's Hub environment to the target's, with the link's role. The Hub then issues relay tickets
    for that pair of nodes only. The hosted app registers it with the browser's Hub session. The
@@ -71,6 +73,9 @@ E2EE protocol ([relay-e2ee-protocol.md](relay-e2ee-protocol.md)): the acting nod
 key, and checks that the target is the node it pinned. The target admits the channel only when its
 inbound link pinned that exact key, for that link; the Hub only routes the encrypted bytes. The
 channel acts with the lower of the link's role and the role the Hub states for it.
+
+If a connection drops, the next request opens a fresh one. Ryco never automatically repeats a
+call that might already have reached the other node.
 
 Removing the link on the target closes its Hub channels at once. Revoking the link on the Hub stops
 new channels, and closes open ones.

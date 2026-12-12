@@ -165,11 +165,12 @@ export const connectCliRemote = (
 ): Effect.Effect<CliRemoteRpcClient, CliRemoteError, Scope.Scope> =>
   Effect.gen(function* () {
     const socketUrl = yield* Effect.tryPromise({
-      try: () =>
+      try: (signal) =>
         remoteApi(remote.httpBaseUrl).resolveRemoteWebSocketConnectionUrl({
           wsBaseUrl: remote.wsBaseUrl,
           httpBaseUrl: remote.httpBaseUrl,
           bearerToken: remote.token,
+          signal,
         }),
       catch: (cause) =>
         new CliRemoteError({
