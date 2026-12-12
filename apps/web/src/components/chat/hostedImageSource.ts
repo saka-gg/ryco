@@ -14,6 +14,7 @@
  */
 import type {
   ChatAttachmentPreviewSize,
+  EnvironmentApi,
   EnvironmentId,
   MessageId,
   ThreadId,
@@ -51,6 +52,16 @@ interface Kept {
   readonly environmentId: EnvironmentId;
 }
 
+interface PendingImage {
+  readonly environmentId: EnvironmentId;
+  readonly reader: NonNullable<EnvironmentApi["attachments"]>["readChunk"];
+  readonly controller: AbortController;
+  readonly result: Promise<HostedImageSource | undefined>;
+  consumers: number;
+}
+
+const pending = new Map<string, PendingImage>();
+
 // In use order, oldest first.
 const kept = new Map<string, Kept>();
 let keptBytes = 0;
@@ -70,6 +81,8 @@ function drop(key: string) {
 
 /** Forget every image read: for tests, and once no machine is left. */
 export function clearHostedImageSources(): void {
+  for (const read of pending.values()) read.controller.abort();
+  pending.clear();
   for (const key of Array.from(kept.keys())) drop(key);
   unsubscribe?.();
   unsubscribe = undefined;
@@ -79,6 +92,12 @@ function watchMachines() {
   if (unsubscribe) return;
   unsubscribe = useStore.subscribe((state, previous) => {
     if (state.environmentStateById === previous.environmentStateById) return;
+    for (const [key, read] of pending) {
+      if (!(read.environmentId in state.environmentStateById)) {
+        read.controller.abort();
+        pending.delete(key);
+      }
+    }
     for (const [key, entry] of Array.from(kept)) {
       if (!(entry.environmentId in state.environmentStateById)) drop(key);
     }
@@ -92,6 +111,8 @@ function keyOf(reference: HostedImageReference, size: ChatAttachmentPreviewSize 
     reference.threadId,
     reference.messageId,
     reference.attachmentId,
+    reference.sizeBytes,
+    reference.mimeType,
     size,
   ]);
 }
@@ -144,6 +165,48 @@ export async function loadHostedImage(
   const { original, previewSize } = request;
   const known = peekHostedImage(reference, previewSize);
   if (known && (known.original || !original)) return known;
+  if (signal.aborted) return undefined;
+  // The thread and its Artifacts panel can mount the same image together.
+  // Share one read and URL, but never across a change of authorized reader.
+  const reader = readEnvironmentApi(reference.environmentId)?.attachments?.readChunk;
+  if (!reader) throw new Error("Attachment connection unavailable.");
+  const key = keyOf(reference, original ? 0 : previewSize);
+  let read = pending.get(key);
+  if (!read || read.reader !== reader) {
+    read?.controller.abort();
+    const controller = new AbortController();
+    const result = readHostedImage(reference, original, previewSize, controller.signal).finally(
+      () => {
+        if (pending.get(key)?.controller === controller) pending.delete(key);
+      },
+    );
+    read = { environmentId: reference.environmentId, reader, controller, result, consumers: 0 };
+    pending.set(key, read);
+    watchMachines();
+  }
+  const shared = read;
+  shared.consumers++;
+  const release = () => {
+    if (--shared.consumers === 0 && pending.get(key) === shared) {
+      pending.delete(key);
+      shared.controller.abort();
+    }
+  };
+  signal.addEventListener("abort", release, { once: true });
+  try {
+    const source = await shared.result;
+    return signal.aborted ? undefined : source;
+  } finally {
+    signal.removeEventListener("abort", release);
+  }
+}
+
+async function readHostedImage(
+  reference: HostedImageReference,
+  original: boolean,
+  previewSize: ChatAttachmentPreviewSize,
+  signal: AbortSignal,
+): Promise<HostedImageSource | undefined> {
   const common = {
     reference: {
       threadId: reference.threadId,
@@ -169,6 +232,10 @@ export async function loadHostedImage(
     isOriginal = !preview.preview;
   }
   if (signal.aborted) return undefined;
+  // Different preview sizes can both return the same original. Never revoke
+  // a URL another component has just received.
+  const known = peekHostedImage(reference, previewSize);
+  if (known && (known.original || !isOriginal)) return known;
   const policy = attachmentUrlPolicy({ mimeType: reference.mimeType, image: true });
   const blob = new Blob([bytes], { type: policy.type });
   const url =

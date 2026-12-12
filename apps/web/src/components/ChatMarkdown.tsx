@@ -18,6 +18,7 @@ import type { EnvironmentId, ServerProviderSkill } from "@ryco/contracts";
 import { isQuoteCitationHref, parseQuoteCitationHref } from "@ryco/shared/quoteCitations";
 import {
   Children,
+  Suspense,
   type ComponentPropsWithoutRef,
   type MouseEvent as ReactMouseEvent,
   isValidElement,
@@ -93,7 +94,7 @@ import { readLocalApi } from "../localApi";
 import { useWorkspaceFileOpener } from "../workspaceFileNavigation";
 import { cn } from "../lib/utils";
 import { usePerfMark } from "../perf/tabSwitchInstrumentation";
-import { readEnvironmentApi } from "../environmentApi";
+import { preloadableLazy } from "../lib/preloadableLazy";
 import {
   isSafeRemoteMarkdownImageSource,
   resolveMarkdownWorkspaceImagePath,
@@ -155,63 +156,10 @@ function parseMarkdownBlock(
   });
 }
 
-const WorkspaceMarkdownImage = memo(function WorkspaceMarkdownImage(props: {
-  environmentId: EnvironmentId;
-  cwd: string;
-  relativePath: string;
-  alt: string;
-  title?: string;
-}) {
-  const [source, setSource] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    setSource(null);
-    setFailed(false);
-    const api = readEnvironmentApi(props.environmentId);
-    if (!api) {
-      setFailed(true);
-      return () => {
-        active = false;
-      };
-    }
-
-    void api.projects
-      .readFileBinary({ cwd: props.cwd, relativePath: props.relativePath })
-      .then((result) => {
-        if (!active) return;
-        setSource(`data:${result.mimeType};base64,${result.dataBase64}`);
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [props.cwd, props.environmentId, props.relativePath]);
-
-  if (failed) {
-    return (
-      <span className="text-xs text-muted-foreground">[{props.alt || "Image unavailable"}]</span>
-    );
-  }
-  if (!source) {
-    return <span className="text-xs text-muted-foreground">[Loading image…]</span>;
-  }
-  return (
-    <img
-      src={source}
-      alt={props.alt}
-      title={props.title}
-      loading="lazy"
-      decoding="async"
-      draggable={false}
-      className="max-h-[32rem] max-w-full rounded-lg border border-border/60 object-contain"
-    />
-  );
-});
+// Keep the chunked file reader off the path to a thread without workspace images.
+const WorkspaceMarkdownImage = preloadableLazy(() =>
+  import("./WorkspaceMarkdownImage").then((module) => module.default),
+);
 
 /** Copy buttons show their copied state briefly; a failed copy changes nothing. */
 const MARKDOWN_COPY_OPTIONS = { timeout: 1200, onError: () => undefined };
@@ -1120,13 +1068,17 @@ const RenderedChatMarkdown = memo(function RenderedChatMarkdown({
         const relativePath = resolveMarkdownWorkspaceImagePath(src, cwd, documentFolder);
         if (relativePath && cwd && environmentId) {
           return (
-            <WorkspaceMarkdownImage
-              environmentId={environmentId}
-              cwd={cwd}
-              relativePath={relativePath}
-              alt={alt ?? ""}
-              {...(title ? { title } : {})}
-            />
+            <Suspense
+              fallback={<span className="text-xs text-muted-foreground">[Loading image…]</span>}
+            >
+              <WorkspaceMarkdownImage
+                environmentId={environmentId}
+                cwd={cwd}
+                relativePath={relativePath}
+                alt={alt ?? ""}
+                {...(title ? { title } : {})}
+              />
+            </Suspense>
           );
         }
         if (!isSafeRemoteMarkdownImageSource(src)) {

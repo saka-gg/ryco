@@ -1,5 +1,6 @@
 import type { ChatAttachmentPreviewSize } from "@ryco/contracts";
 import { useEffect, useState } from "react";
+import { useWsConnectionStatusForEnvironment } from "../../rpc/wsConnectionState";
 import type { ChatImageAttachment } from "../../types";
 import {
   loadHostedImage,
@@ -31,6 +32,9 @@ export default function HostedImageAttachment(props: {
     failed?: boolean;
   }>(() => ({ source: peekHostedImage(props.reference, previewSize) }));
   const shown = state.source;
+  // A thread can appear before its node reconnects. Retry the pending preview
+  // on that node's next socket, leaving a loaded image or another node alone.
+  const { connectedAt } = useWsConnectionStatusForEnvironment(environmentId);
   useEffect(() => {
     if (shown) return;
     const controller = new AbortController();
@@ -43,7 +47,18 @@ export default function HostedImageAttachment(props: {
       () => undefined,
     );
     return () => controller.abort();
-  }, [shown, environmentId, threadId, messageId, attachmentId, sizeBytes, mimeType, previewSize]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- retry after this node reconnects
+  }, [
+    connectedAt,
+    shown,
+    environmentId,
+    threadId,
+    messageId,
+    attachmentId,
+    sizeBytes,
+    mimeType,
+    previewSize,
+  ]);
 
   const loadOriginal = async () => {
     if (shown?.original) return shown.url;
