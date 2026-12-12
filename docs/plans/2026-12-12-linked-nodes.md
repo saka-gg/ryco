@@ -115,39 +115,30 @@ These tools take an optional `node` (environment id or label, resolved like
 
 ## Hub transport
 
-Public Ryco (contracts land first; the Hub pins them):
+As built (see [linked-nodes.md](../linked-nodes.md#through-the-hub) and
+[hub-connector.md](../hub-connector.md#linked-node-channels)):
 
-- Contract for a node-proof ticket request (`NodeHubProof`, like `nodeProofPost.ts`) and the ticket
-  answer.
-- Relay 1.4: `channel.open` may carry `clientPrincipal: { kind: "node", nodeId }`. A node that
-  doesn't understand it refuses channels that carry it.
-- Node A: a relay client on the server built from `HostedRelayEngine` with an injected Node
-  WebSocket, opening one channel per peer on a new `/v1/relay/node-client` route.
-- E2EE: A is the Noise initiator with suite `0x01` (IK). A's link key is approved on B when the
-  link is created (a §13.6 client-key record bound to the link), and B's key is pinned on A. Trust
-  never comes from the Hub; the Hub only routes. A link without that record is refused when B
-  requires native E2EE.
-
-ryco-hub:
-
-- Additive migration: `node_links(space_id, link_id, source_node_id, target_node_id, role,
-  created_by_account_id, created_at, revoked_at)`.
-- Owner routes to create, list and revoke links (session-authenticated, CSRF).
-- `POST /api/node/relay/tickets`: node-proof authenticated; checks the same space, both nodes not
-  revoked, the link active and the creator still an owner; issues a 60 s single-use ticket bound to
-  the source node's current key.
-- `/v1/relay/node-client` upgrade without ambient credentials; the channel and connection types get
-  a principal union (account session | node), and revocation fans out on link revoke, node revoke
-  and key rotation.
-- Pin bump to the public commit with the contracts.
+- Contracts (`nodeLinkRelay.ts`): the owner-side link registration, a node-proof request for a
+  linked-node relay ticket at `/api/node/relay/link-tickets`, and its answer (a ticket, or a
+  stable refusal reason).
+- Relay 1.3: `channel.open` may carry `nodeLink: { linkId, sourceNodeId }`, sent only to a node
+  that listed the `node-link-channels` feature.
+- Node A: a relay client on the server built from `HostedRelayEngine`, opening one channel per
+  link on the `/v1/relay/node-link` route, tried after the link's direct addresses.
+- E2EE: A is the Noise initiator with suite `0x01` (IK), with a P-256 key it made for the link.
+  B pins that key on its inbound link when the link is made and admits only a channel that
+  authenticated it, for that link; A pins B's Hub identity. Trust never comes from the Hub, which
+  only routes. A link without a pinned key never goes through the Hub.
+- The Hub registers links between nodes of one space, issues single-use tickets only for a
+  registered, active link whose creator is still an owner, and closes the link's channels when it
+  is revoked.
 
 ## Delivery
 
-1. Public PR 1: link model, direct transport, link management UI and CLI, node-aware tools,
-   cross-node returns, docs.
-2. Public PR 2: Hub contracts (ticket, relay 1.4 principal), node relay client, B-side mapping and
-   E2EE link keys.
-3. ryco-hub PR: node links, ticket route, node-client route, revocation, pin bump to PR 2.
+1. Link model, direct transport, link management UI and CLI, node-aware tools, cross-node
+   returns, docs.
+2. Hub contracts, the node's relay client, the target's channel admission and link keys.
+3. The Hub side, pinned to the public commit with those contracts.
 
 ## Out of scope
 
