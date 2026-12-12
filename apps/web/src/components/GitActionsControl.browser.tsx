@@ -212,6 +212,7 @@ vi.mock("~/composerDraftStore", async () => {
     markPromotedDraftThreadsByRef: vi.fn(),
     finalizePromotedDraftThreadByRef: vi.fn(),
     finalizePromotedDraftThreadsByRef: vi.fn(),
+    clearDeletedThreadDraftByRef: vi.fn(),
   };
 });
 

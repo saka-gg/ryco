@@ -16,6 +16,12 @@ export interface HostedThreadReadCacheRoute {
 }
 
 const SHELL_REFRESH_MS = 30_000;
+/**
+ * While the Hub's notifications are online they drive the re-reads; this is the backstop for one
+ * that was lost (or a feed that is half open but reports online), so a machine's thread list never
+ * stays stale until the route changes.
+ */
+const SHELL_REFRESH_ONLINE_MS = 120_000;
 const THREAD_REFRESH_MS = 15_000;
 const MAX_SHELL_REQUESTS = 3;
 
@@ -486,7 +492,9 @@ export function startHostedThreadReadCache(ports: HostedThreadReadCachePorts): (
     }
     if (
       nextShellRefresh === 0 ||
-      (!ports.isSubscriptionOnline?.() && nextShellRefresh <= ports.now())
+      nextShellRefresh +
+        (ports.isSubscriptionOnline?.() ? SHELL_REFRESH_ONLINE_MS - SHELL_REFRESH_MS : 0) <=
+        ports.now()
     )
       refreshShells();
     const nextRouteKey = JSON.stringify(ports.readRoute());

@@ -166,7 +166,7 @@ describe("shared hosted thread read cache", () => {
     }
   });
 
-  it("refreshes immediately from Hub notifications, coalesces changes during a read, and polls only as fallback", async () => {
+  it("refreshes immediately from Hub notifications, coalesces changes during a read, and polls slowly as a backstop", async () => {
     const environmentId = EnvironmentId.make("environment-a");
     const node = {
       id: "node-a",
@@ -231,6 +231,11 @@ describe("shared hosted thread read cache", () => {
       tick();
       await settle();
       expect(readShell).toHaveBeenCalledTimes(1);
+      // Online, a lost notification is caught by a slower re-read two minutes after the last.
+      now += 60_000;
+      tick();
+      await settle();
+      expect(readShell).toHaveBeenCalledTimes(2);
 
       let finishRead = () => {};
       readShell.mockImplementationOnce(
@@ -241,22 +246,22 @@ describe("shared hosted thread read cache", () => {
       );
       revision = 2;
       invalidate();
-      expect(readShell).toHaveBeenCalledTimes(2);
+      expect(readShell).toHaveBeenCalledTimes(3);
       for (let i = 0; i < 10; i++) invalidate();
-      expect(readShell).toHaveBeenCalledTimes(2);
+      expect(readShell).toHaveBeenCalledTimes(3);
       finishRead();
       await settle();
-      expect(readShell).toHaveBeenCalledTimes(3);
+      expect(readShell).toHaveBeenCalledTimes(4);
       expect(applySnapshot.mock.calls.at(-1)?.[1].revision).toBe(2);
       online = false;
       now += 60_000;
       tick();
       await settle();
-      expect(readShell).toHaveBeenCalledTimes(4);
+      expect(readShell).toHaveBeenCalledTimes(5);
       stop();
       invalidate();
       await settle();
-      expect(readShell).toHaveBeenCalledTimes(4);
+      expect(readShell).toHaveBeenCalledTimes(5);
       expect(unsubscribe).toHaveBeenCalledOnce();
     } finally {
       stop();

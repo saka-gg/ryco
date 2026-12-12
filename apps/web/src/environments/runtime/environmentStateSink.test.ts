@@ -41,6 +41,7 @@ vi.mock("~/store", () => ({
   selectThreadShellsAcrossEnvironments: () => threadShells,
 }));
 vi.mock("~/composerDraftStore", () => ({
+  clearDeletedThreadDraftByRef: vi.fn(),
   markPromotedDraftThreadByRef,
   markPromotedDraftThreadsByRef,
   useComposerDraftStore: {

@@ -60,6 +60,7 @@ import {
   TurnDispatchMode,
   WorktreeId,
 } from "@ryco/contracts";
+import { isSameFilesystemPath } from "@ryco/shared/projectPaths";
 import { pullRequestWatchShellAt } from "@ryco/shared/pullRequestWatchSummary";
 import { loadFollowUpQueueProjection } from "../../persistence/followUpQueueProjectionLoader.ts";
 import { loadCommandWatchProjection } from "../../persistence/commandWatchProjectionLoader.ts";
@@ -445,6 +446,13 @@ const ProjectionCountsRowSchema = Schema.Struct({
 const WorkspaceRootLookupInput = Schema.Struct({
   workspaceRoot: Schema.String,
 });
+
+/**
+ * A drive (`D:\x`, `D:/x`) or UNC (`\\host\share`, `//host/share` as `git` writes it) path.
+ * Only stored Windows roots are candidates, so a POSIX `//x` never matches through this.
+ */
+const isWindowsWorkspaceRoot = (workspaceRoot: string): boolean =>
+  /^[a-zA-Z]:[\\/]|^[\\/]{2}/.test(workspaceRoot.trim());
 const ProjectIdLookupInput = Schema.Struct({
   projectId: ProjectId,
 });
@@ -1881,6 +1889,18 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           AND deleted_at IS NULL
         ORDER BY created_at ASC, project_id ASC
         LIMIT 1
+      `,
+  });
+
+  const listActiveWindowsWorkspaceRoots = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: WorkspaceRootLookupInput,
+    execute: () =>
+      sql`
+        SELECT DISTINCT workspace_root AS "workspaceRoot"
+        FROM projection_projects
+        WHERE deleted_at IS NULL
+          AND (substr(workspace_root, 2, 1) = ':' OR substr(workspace_root, 1, 2) = '\\\\')
       `,
   });
 
@@ -4160,6 +4180,23 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
   const getActiveProjectByWorkspaceRoot: ProjectionSnapshotQueryShape["getActiveProjectByWorkspaceRoot"] =
     (workspaceRoot) =>
       getActiveProjectRowByWorkspaceRoot({ workspaceRoot }).pipe(
+        // Windows names one folder in any letter case and with either separator: `git` answers
+        // `D:/x` for the root an owner typed as `D:\x`. An exact miss on a Windows path is
+        // matched the way `isSameFilesystemPath` compares, then read by the stored root.
+        Effect.flatMap((exact) =>
+          Option.isSome(exact) || !isWindowsWorkspaceRoot(workspaceRoot)
+            ? Effect.succeed(exact)
+            : listActiveWindowsWorkspaceRoots().pipe(
+                Effect.flatMap((roots) => {
+                  const stored = roots.find((row) =>
+                    isSameFilesystemPath(row.workspaceRoot, workspaceRoot),
+                  );
+                  return stored === undefined
+                    ? Effect.succeed(exact)
+                    : getActiveProjectRowByWorkspaceRoot(stored);
+                }),
+              ),
+        ),
         Effect.mapError(
           toPersistenceSqlOrDecodeError(
             "ProjectionSnapshotQuery.getActiveProjectByWorkspaceRoot:query",

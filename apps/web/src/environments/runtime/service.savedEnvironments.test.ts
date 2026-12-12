@@ -80,6 +80,7 @@ vi.mock("../../rpc/wsTransport", () => ({
 }));
 
 vi.mock("~/composerDraftStore", () => ({
+  clearDeletedThreadDraftByRef: vi.fn(),
   markPromotedDraftThreadByRef: vi.fn(),
   markPromotedDraftThreadsByRef: vi.fn(),
   useComposerDraftStore: {

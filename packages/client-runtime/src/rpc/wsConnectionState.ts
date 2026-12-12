@@ -15,6 +15,43 @@ export const WS_RECONNECT_MAX_RETRIES = 7;
 export const WS_RECONNECT_MAX_ATTEMPTS = WS_RECONNECT_MAX_RETRIES + 1;
 /** Ceiling for a connection that never gives up — a saved remote environment. */
 export const WS_PERSISTENT_RECONNECT_MAX_DELAY_MS = 60_000;
+/**
+ * A connection that stayed open this long before it closed was healthy: the
+ * backoff starts over. Two keepalive rounds (`RPC_KEEPALIVE_INTERVAL`, 8 s), so
+ * a server that accepts and then drops the socket still backs off.
+ */
+export const WS_RECONNECT_STABLE_AFTER_MS = 16_000;
+
+/** The reconnect count of one socket's life, see {@link wsReconnectRetries}. */
+export interface WsReconnectRetries {
+  /** Retries since the last connection that stayed up. */
+  readonly current: () => number;
+  /** Counts a retry and answers its index (0 for the first since a stable connection). */
+  readonly next: () => number;
+  readonly opened: () => void;
+  readonly closed: () => void;
+}
+
+/**
+ * Counts reconnect retries since the last connection that stayed open for
+ * {@link WS_RECONNECT_STABLE_AFTER_MS}. A socket that dropped after an hour
+ * retries after a second again, not after the ceiling its earlier drops built.
+ */
+export function wsReconnectRetries(now: () => number = Date.now): WsReconnectRetries {
+  let count = 0;
+  let openedAt: number | null = null;
+  return {
+    current: () => count,
+    next: () => count++,
+    opened: () => {
+      openedAt = now();
+    },
+    closed: () => {
+      if (openedAt !== null && now() - openedAt >= WS_RECONNECT_STABLE_AFTER_MS) count = 0;
+      openedAt = null;
+    },
+  };
+}
 
 export interface WsConnectionStatus {
   readonly attemptCount: number;

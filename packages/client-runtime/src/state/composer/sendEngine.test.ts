@@ -16,7 +16,7 @@ import {
 } from "@ryco/contracts";
 import { createModelSelection } from "@ryco/shared/model";
 import { createQuoteCitation, serializeQuoteCitation } from "@ryco/shared/quoteCitations";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
   ModelSwitchBackgroundWorkError,
@@ -34,6 +34,10 @@ import {
   retargetChatProjectBootstrap,
   type SendTurnBootstrap,
 } from "./sendEngine.ts";
+import {
+  claimBootstrapRollbackDeletion,
+  resetThreadBootstrapSendsForTest,
+} from "./threadBootstrapSends.ts";
 
 describe("send engine — bootstrap", () => {
   it.each([null, "feature/custom"])(
@@ -123,6 +127,7 @@ interface DispatchHarness {
 
 function makeDispatchHarness(
   overrides: Partial<Parameters<typeof commitSendTurnDispatch>[0]> = {},
+  options: { readonly rejectTurnStart?: Error } = {},
 ): DispatchHarness {
   const calls: string[] = [];
   const commands: Array<{ type: string; [key: string]: unknown }> = [];
@@ -134,6 +139,9 @@ function makeDispatchHarness(
       dispatchCommand: async (command: { type: string; [key: string]: unknown }) => {
         calls.push(`dispatch:${command.type}`);
         commands.push(command);
+        if (command.type === "thread.turn.start" && options.rejectTurnStart) {
+          throw options.rejectTurnStart;
+        }
         return { sequence: commandCounter };
       },
     },
@@ -706,5 +714,58 @@ describe("send engine — model switch blocked by background work", () => {
     expect(describeModelSwitchBlockedByBackgroundWork({ taskIds: ["a", "b"] })).toContain(
       "2 background tasks are still running",
     );
+  });
+});
+
+describe("send engine — thread-creating first sends", () => {
+  const createThreadBootstrap: SendTurnBootstrap = {
+    createThread: {
+      projectId: ProjectId.make("project-1"),
+      title: "Session title",
+      modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-5"),
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      tokenMode: "balanced",
+      branch: null,
+      worktreePath: null,
+      createdAt: "2026-07-23T00:00:00.000Z",
+    },
+  };
+  const turnFailed = () => new OrchestrationDispatchCommandError({ message: "Turn failed." });
+
+  afterEach(() => {
+    resetThreadBootstrapSendsForTest();
+  });
+
+  it("marks the node's deletion after a rejected first send as that send's rollback", async () => {
+    const harness = makeDispatchHarness(
+      { isServerThread: false, bootstrap: createThreadBootstrap },
+      { rejectTurnStart: turnFailed() },
+    );
+    await expect(commitSendTurnDispatch(harness.input)).rejects.toThrow("Turn failed.");
+
+    expect(claimBootstrapRollbackDeletion(harness.input.threadId)).toBe(true);
+    // Its rollback deletes the thread once.
+    expect(claimBootstrapRollbackDeletion(harness.input.threadId)).toBe(false);
+  });
+
+  it("leaves nothing to roll back after the node confirmed the first send", async () => {
+    const harness = makeDispatchHarness({
+      isServerThread: false,
+      bootstrap: createThreadBootstrap,
+    });
+    await commitSendTurnDispatch(harness.input);
+
+    expect(claimBootstrapRollbackDeletion(harness.input.threadId)).toBe(false);
+  });
+
+  it("does not track a send that creates no thread", async () => {
+    const harness = makeDispatchHarness(
+      { bootstrap: { runSetupScript: true } },
+      { rejectTurnStart: turnFailed() },
+    );
+    await expect(commitSendTurnDispatch(harness.input)).rejects.toThrow("Turn failed.");
+
+    expect(claimBootstrapRollbackDeletion(harness.input.threadId)).toBe(false);
   });
 });
