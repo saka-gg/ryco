@@ -52,3 +52,4 @@ export const markPromotedDraftThreadsByRef = composerDraftStore.markPromotedDraf
 export const finalizePromotedDraftThreadByRef = composerDraftStore.finalizePromotedDraftThreadByRef;
 export const finalizePromotedDraftThreadsByRef =
   composerDraftStore.finalizePromotedDraftThreadsByRef;
+export const clearDeletedThreadDraftByRef = composerDraftStore.clearDeletedThreadDraftByRef;

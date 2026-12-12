@@ -7,7 +7,11 @@ import { collectActiveTerminalThreadIds } from "@ryco/client-runtime/state/termi
 import type { EnvironmentId } from "@ryco/contracts";
 
 import { evictCheckpointDiffsForThread } from "../rpc/checkpointDiffAtoms";
-import { markPromotedDraftThreadByRef, useComposerDraftStore } from "../state/composerDraftStore";
+import {
+  clearDeletedThreadDraftByRef,
+  markPromotedDraftThreadByRef,
+  useComposerDraftStore,
+} from "../state/composerDraftStore";
 import { terminalHistoryMirrors } from "../features/terminal/terminalHistoryMirrors";
 import { useTerminalStateStore } from "../state/terminalStateStore";
 import { isArchivedThreadStub } from "@ryco/client-runtime/state/threads";
@@ -139,7 +143,7 @@ export function createMobileEnvironmentStateSink(
         case "thread-removed": {
           if (threadRef) {
             input.supervisor?.().disposeThreadDetailSubscription(environmentId, event.threadId);
-            useComposerDraftStore.getState().clearDraftThread(threadRef);
+            clearDeletedThreadDraftByRef(threadRef);
             useTerminalStateStore.getState().removeTerminalState(threadRef);
             evictCheckpointDiffsForThread(event.threadId);
           }
@@ -171,7 +175,7 @@ export function createMobileEnvironmentStateSink(
     reconcileSnapshotDerivedState: () => reconcileMobileTerminalState(),
     syncProjects: () => undefined,
     syncThreads: () => undefined,
-    clearThreadDraft: (ref) => useComposerDraftStore.getState().clearDraftThread(ref),
+    clearThreadDraft: clearDeletedThreadDraftByRef,
     clearProjectDraftThread: (ref) =>
       useComposerDraftStore.getState().clearProjectDraftThreadId(ref),
     clearTerminalState: (ref) => useTerminalStateStore.getState().removeTerminalState(ref),

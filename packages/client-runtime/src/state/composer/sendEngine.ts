@@ -48,6 +48,7 @@ import {
   materializeInlineTerminalContextPrompt,
   type TerminalContextSelection,
 } from "./terminalContext.ts";
+import { trackThreadBootstrapSend } from "./threadBootstrapSends.ts";
 import { extractThreadReferences } from "./threadMentions.ts";
 
 export interface SendTurnBootstrapInput {
@@ -513,10 +514,16 @@ async function commitSendTurnDispatchOnce(sendInput: CommitSendTurnDispatchInput
   // the send stays "preparing" until the node answers.
   input.beginLocalDispatch({ preparingWorktree: Boolean(input.bootstrap?.prepareWorktree) });
   input.onBeforeTurnStart?.();
-  const startTurn = (bootstrap: SendTurnBootstrap, commandId: CommandId) =>
-    startTurnPastBackgroundWork(input, (retry) =>
-      dispatchTurnStart(input, reviewed?.guard, bootstrap, commandId, retry),
-    );
+  const startTurn = (bootstrap: SendTurnBootstrap, commandId: CommandId) => {
+    const send = () =>
+      startTurnPastBackgroundWork(input, (retry) =>
+        dispatchTurnStart(input, reviewed?.guard, bootstrap, commandId, retry),
+      );
+    // A send that creates its thread stays unconfirmed until the node answers:
+    // the node deletes that thread again when the send fails, and the draft
+    // that sent must outlive that rollback (see `threadBootstrapSends.ts`).
+    return bootstrap?.createThread ? trackThreadBootstrapSend(input.threadId, send) : send();
+  };
   try {
     await startTurn(
       input.bootstrap,

@@ -59,6 +59,11 @@ export interface EnvironmentStateSink {
   readonly reconcileSnapshotDerivedState: () => void;
   readonly syncProjects: (environmentId: EnvironmentId) => void;
   readonly syncThreads: (environmentId: EnvironmentId) => void;
+  /**
+   * A thread was deleted: drops the draft that promoted to it, except one
+   * whose own failed first send the deletion rolls back (the draft bundle's
+   * `clearDeletedThreadDraftByRef`).
+   */
   readonly clearThreadDraft: (ref: ScopedThreadRef) => void;
   readonly clearProjectDraftThread: (ref: ScopedProjectRef) => void;
   readonly clearTerminalState: (ref: ScopedThreadRef) => void;

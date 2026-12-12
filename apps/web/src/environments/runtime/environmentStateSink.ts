@@ -7,6 +7,7 @@ import { isArchivedThreadStub } from "@ryco/client-runtime/state/threads";
 import { isEnvironmentShellLive } from "@ryco/client-runtime/state/threads/threadBodyResidency";
 
 import {
+  clearDeletedThreadDraftByRef,
   markPromotedDraftThreadByRef,
   markPromotedDraftThreadsByRef,
   useComposerDraftStore,
@@ -109,7 +110,7 @@ export function createWebEnvironmentStateSink(input: {
         case "thread-removed":
           if (threadRef) {
             input.supervisor?.().disposeThreadDetailSubscription(environmentId, event.threadId);
-            useComposerDraftStore.getState().clearDraftThread(threadRef);
+            clearDeletedThreadDraftByRef(threadRef);
             useUiStateStore.getState().clearThreadUi(scopedThreadKey(threadRef));
             useTerminalStateStore.getState().removeTerminalState(threadRef);
             evictCheckpointDiffsForThread(event.threadId);
@@ -146,7 +147,7 @@ export function createWebEnvironmentStateSink(input: {
     syncProjects: syncProjectUiFromStore,
     syncThreads: syncThreadUiFromStore,
     clearThreadDraft: (ref) => {
-      useComposerDraftStore.getState().clearDraftThread(ref);
+      clearDeletedThreadDraftByRef(ref);
       useUiStateStore.getState().clearThreadUi(scopedThreadKey(ref));
     },
     clearProjectDraftThread: (ref) =>

@@ -53,6 +53,10 @@ import {
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { getDefaultServerModel } from "./providerModels.ts";
+import {
+  claimBootstrapRollbackDeletion,
+  forgetThreadBootstrapSend,
+} from "./threadBootstrapSends.ts";
 import type { UnifiedSettings } from "@ryco/contracts/settings";
 import { resolveAppModelSelection, resolveAppModelSelectionForInstance } from "./modelSelection.ts";
 import {
@@ -374,6 +378,11 @@ export interface ComposerDraftStoreState<TImage extends ComposerDraftImage = Com
   ) => void;
   /** Marks a draft session as being promoted to a real server thread. */
   markDraftThreadPromoting: (threadRef: ComposerThreadTarget, promotedTo?: ScopedThreadRef) => void;
+  /**
+   * Returns a promoting draft session to a plain draft: the thread it was
+   * promoting to is gone before it ever started (see `clearDeletedThreadDraftByRef`).
+   */
+  cancelDraftThreadPromotion: (threadRef: ComposerThreadTarget) => void;
   /** Removes draft-session metadata after promotion is complete. */
   finalizePromotedDraftThread: (threadRef: ComposerThreadTarget) => void;
   clearDraftThread: (threadRef: ComposerThreadTarget) => void;
@@ -1569,6 +1578,24 @@ export function createComposerDraftStore<TImage extends ComposerDraftImage>(
               };
             });
           },
+          cancelDraftThreadPromotion: (threadRef) => {
+            const threadKey = resolveComposerDraftKey(get(), threadRef);
+            if (!threadKey) {
+              return;
+            }
+            set((state) => {
+              const existing = state.draftThreadsByThreadKey[threadKey];
+              if (!existing || !isDraftThreadPromoting(existing)) {
+                return state;
+              }
+              return {
+                draftThreadsByThreadKey: {
+                  ...state.draftThreadsByThreadKey,
+                  [threadKey]: { ...existing, promotedTo: null },
+                },
+              };
+            });
+          },
           finalizePromotedDraftThread: (threadRef) => {
             const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
             if (threadKey.length === 0) {
@@ -2709,6 +2736,33 @@ export function createComposerDraftStore<TImage extends ComposerDraftImage>(
         draftStore.finalizePromotedDraftThread(DraftId.make(draftId));
       }
     }
+    // The thread started: a later deletion of it is the user's, not a rollback.
+    forgetThreadBootstrapSend(threadRef.threadId);
+  }
+
+  /**
+   * The server deleted (or the shell removed) a thread: drop the draft that
+   * promoted to it, unless the deletion rolls back that draft's own first
+   * send. A first send that fails after the node created its thread makes the
+   * node delete that thread again; the draft then returns to a plain draft
+   * (visible, sendable again) where the failed send restores its prompt and
+   * shows its error. Every other deletion clears the draft as before.
+   */
+  function clearDeletedThreadDraftByRef(threadRef: ScopedThreadRef): void {
+    const rollsBackFirstSend = claimBootstrapRollbackDeletion(threadRef.threadId);
+    const draftStore = useComposerDraftStore.getState();
+    const draftIds = Object.entries(draftStore.draftThreadsByThreadKey).flatMap(
+      ([draftId, draftThread]) =>
+        draftThread.environmentId === threadRef.environmentId &&
+        draftThread.threadId === threadRef.threadId
+          ? [DraftId.make(draftId)]
+          : [],
+    );
+    if (rollsBackFirstSend && draftIds.length > 0) {
+      for (const draftId of draftIds) draftStore.cancelDraftThreadPromotion(draftId);
+      return;
+    }
+    draftStore.clearDraftThread(threadRef);
   }
 
   function finalizePromotedDraftThreadsByRef(serverThreadRefs: Iterable<ScopedThreadRef>): void {
@@ -2725,6 +2779,7 @@ export function createComposerDraftStore<TImage extends ComposerDraftImage>(
     markPromotedDraftThreadsByRef,
     finalizePromotedDraftThreadByRef,
     finalizePromotedDraftThreadsByRef,
+    clearDeletedThreadDraftByRef,
   };
 }
 
