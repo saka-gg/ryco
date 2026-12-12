@@ -170,18 +170,26 @@ function readNodeReachability(): ReadonlyMap<EnvironmentId, NodeReachability> {
   });
 }
 
-/**
- * Why nothing can be started on `environmentId`, which has no connection: in
- * the node's own name, instead of the environment id nobody recognizes.
- */
-export function unreachableNodeMessage(
+/** The reason alone, so a successful fallback never asks the user to retry. */
+export function unreachableNodeReason(
   environmentId: EnvironmentId,
   nodes: ReadonlyMap<EnvironmentId, NodeReachability> = readNodeReachability(),
 ): string {
   const node = nodes.get(environmentId);
-  if (!node) return "This device is not connected. Reconnect to it and try again.";
-  if (node.presence === "offline") {
-    return `${node.label} is offline. Start the thread on another device, or try again once it is back online.`;
-  }
-  return `${node.label} is not connected yet. Try again in a moment.`;
+  if (!node) return "This device is not connected.";
+  return node.presence === "offline"
+    ? `${node.label} is offline.`
+    : `${node.label} is not connected yet.`;
+}
+
+export function unreachableNodeMessage(
+  environmentId: EnvironmentId,
+  nodes: ReadonlyMap<EnvironmentId, NodeReachability> = readNodeReachability(),
+): string {
+  const reason = unreachableNodeReason(environmentId, nodes);
+  const node = nodes.get(environmentId);
+  if (!node) return `${reason} Reconnect to it and try again.`;
+  return node.presence === "offline"
+    ? `${reason} Start the thread on another device, or try again once it is back online.`
+    : `${reason} Try again in a moment.`;
 }

@@ -69,6 +69,7 @@ describe("chatThreadActions", () => {
 
     expect(didStart).toBe(true);
     expect(handleNewThread).toHaveBeenCalledWith(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), {
+      localFallback: "default",
       branch: "feature/refactor",
       worktreePath: "/tmp/worktree",
       envMode: "worktree",
@@ -87,7 +88,9 @@ describe("chatThreadActions", () => {
     );
 
     expect(didStart).toBe(true);
-    expect(handleNewThread).toHaveBeenCalledWith(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), {});
+    expect(handleNewThread).toHaveBeenCalledWith(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), {
+      localFallback: "default",
+    });
   });
 
   it("inherits the project's defaults when the contextual action has no active thread", async () => {
@@ -98,7 +101,9 @@ describe("chatThreadActions", () => {
         handleNewThread,
       }),
     );
-    expect(handleNewThread).toHaveBeenCalledWith(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), {});
+    expect(handleNewThread).toHaveBeenCalledWith(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), {
+      localFallback: "default",
+    });
   });
 
   it("does not start a thread when there is no project context", async () => {
@@ -129,7 +134,7 @@ describe("chatThreadActions", () => {
     );
 
     expect(didStart).toBe(true);
-    expect(handleNewChat).toHaveBeenCalledWith(ENVIRONMENT_ID);
+    expect(handleNewChat).toHaveBeenCalledWith(ENVIRONMENT_ID, { localFallback: true });
     expect(handleNewThread).not.toHaveBeenCalled();
   });
 
@@ -186,7 +191,7 @@ describe("chatThreadActions", () => {
     // Neither the offline project nor its branch and worktree carry over.
     expect(handleNewThread).toHaveBeenCalledWith(
       scopeProjectRef(ENVIRONMENT_ID, FALLBACK_PROJECT_ID),
-      {},
+      { localFallback: "default" },
     );
   });
 });

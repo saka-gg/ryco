@@ -5,8 +5,12 @@ import { resolveNewDraftModelSelection } from "@ryco/client-runtime/state/settin
 import { providerUsageExhaustion } from "@ryco/shared/providerUsageLimit";
 import { getClientSettingsSnapshot } from "./clientSettingsStore";
 import { readEnvironmentApi } from "../environmentApi";
-import { unreachableNodeMessage, useOfflineEnvironmentIds } from "../environments/nodeReachability";
-import { isHostedHubMode } from "../env";
+import {
+  unreachableNodeMessage,
+  unreachableNodeReason,
+  useOfflineEnvironmentIds,
+} from "../environments/nodeReachability";
+import { isElectron, isHostedHubMode } from "../env";
 import { preloadRouteChunk } from "../lib/routeChunkPreload";
 import {
   readNewDraftDefaults,
@@ -15,7 +19,7 @@ import {
 } from "./newDraftDefaults";
 import { resolveNodeConfigSource } from "./nodeConfigSource";
 import { useDeviceName } from "../deviceName";
-import { scopedProjectKey } from "@ryco/client-runtime/scoped";
+import { scopedProjectKey, scopeProjectRef } from "@ryco/client-runtime/scoped";
 import {
   DEFAULT_AGENT_TOKEN_MODE,
   DEFAULT_RUNTIME_MODE,
@@ -45,7 +49,7 @@ import {
 } from "../composerDraftStore";
 import { newDraftId, newProjectId, newThreadId } from "../lib/utils";
 import { useNewThreadUsageFallbackStore } from "../newThreadUsageFallbackStore";
-import { useChatsAvailability } from "./useChatsAvailability";
+import { readEnvironmentServerConfig, useChatsAvailability } from "./useChatsAvailability";
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import { deriveLogicalProjectKeyFromSettings, getProjectOrderKey } from "../logicalProject";
 import { selectProjectsAcrossEnvironments, useStore } from "../store";
@@ -66,7 +70,7 @@ import {
 } from "../hostedHub/hostedConnectionCoordinator";
 import { hostedWebConnectionScopes } from "../hostedHub/hostedConnectionScopes";
 import { useHostedHubStore } from "../hostedHub/state";
-import { usePrimaryEnvironmentId } from "../environments/primary";
+import { readPrimaryEnvironmentDescriptor, usePrimaryEnvironmentId } from "../environments/primary";
 import { errorMessage } from "~/lib/errorMessage";
 
 /**
@@ -91,7 +95,41 @@ function samePreferences(
   return right !== null && JSON.stringify(left) === JSON.stringify(right);
 }
 
+function orderedDraftProjects(
+  projects: ReturnType<typeof selectProjectsAcrossEnvironments>,
+  projectOrder: string[],
+) {
+  return pickableProjectGroups(
+    orderItemsByPreferredIds({
+      items: excludeChatProjects(projects),
+      preferredIds: projectOrder,
+      getId: getProjectOrderKey,
+    }),
+    (project) => [project],
+  );
+}
+
+// Desktop directory presence can say "online" even without a connection.
+// Check the API at click time, before reusing a draft or seeding its defaults.
+function localFallbackFor(environmentId: EnvironmentId): EnvironmentId | null {
+  if (!isElectron || isHostedHubMode() || readEnvironmentApi(environmentId)) return null;
+  const local = readPrimaryEnvironmentDescriptor()?.environmentId;
+  return local && local !== environmentId && readEnvironmentApi(local) ? local : null;
+}
+
+function warnLocalFallback(environmentId: EnvironmentId, projectName?: string) {
+  toastManager.add({
+    type: "warning",
+    title: unreachableNodeReason(environmentId),
+    description: projectName
+      ? `Opening a draft in ${projectName} on this device instead.`
+      : "Opening a chat on this device instead.",
+  });
+}
+
 export interface NewThreadOptions {
+  /** Only a general New thread action may choose a different project. */
+  localFallback?: "same-project" | "default";
   modelSelection?: ModelSelection;
   branch?: string | null;
   worktreePath?: string | null;
@@ -315,7 +353,7 @@ function useNewThreadState() {
     [router],
   );
 
-  const handleNewThread = useCallback(
+  const openProjectDraft = useCallback(
     (projectRef: ScopedProjectRef, options?: NewThreadOptions): Promise<void> => {
       // Retries recurse through this local: a self-referencing named function
       // expression makes the React Compiler skip the whole hook, which then
@@ -531,7 +569,7 @@ function useNewThreadState() {
    * client-generated project id that the first send asks the server to create.
    */
   const handleNewChat = useCallback(
-    (environmentId: EnvironmentId): Promise<void> => {
+    (environmentId: EnvironmentId, options?: { localFallback?: boolean }): Promise<void> => {
       const openNewChat = (environmentId: EnvironmentId): Promise<void> => {
         const leaseWait = pendingHostedLease(environmentId);
         if (leaseWait) {
@@ -584,9 +622,51 @@ function useNewThreadState() {
           failureTitle: "Could not start a chat",
         });
       };
+      const local = options?.localFallback && localFallbackFor(environmentId);
+      if (local && resolveChatsAvailability(readEnvironmentServerConfig(local)).available) {
+        warnLocalFallback(environmentId);
+        return openNewChat(local);
+      }
       return openNewChat(environmentId);
     },
     [createAndOpenDraft, getCurrentRouteTarget, pendingHostedLease, router],
+  );
+
+  const handleNewThread = useCallback(
+    (ref: ScopedProjectRef, options?: NewThreadOptions): Promise<void> => {
+      const local =
+        options?.localFallback && !options.freshDraft && localFallbackFor(ref.environmentId);
+      if (!local) return openProjectDraft(ref, options);
+
+      const requested = projects.find(
+        (project) => project.environmentId === ref.environmentId && project.id === ref.projectId,
+      );
+      const key =
+        requested && deriveLogicalProjectKeyFromSettings(requested, projectGroupingSettings);
+      const candidates = orderedDraftProjects(
+        projects.filter((project) => project.environmentId === local),
+        useUiStateStore.getState().projectOrder,
+      );
+      const target =
+        candidates.find(
+          (project) =>
+            deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings) === key,
+        ) ?? (options.localFallback === "default" ? candidates[0] : undefined);
+      if (target) {
+        warnLocalFallback(ref.environmentId, target.name);
+        // Branches, worktrees and model selections belong to the unavailable node.
+        return openProjectDraft(scopeProjectRef(local, target.id));
+      }
+      if (
+        options.localFallback === "default" &&
+        resolveChatsAvailability(readEnvironmentServerConfig(local)).available
+      ) {
+        warnLocalFallback(ref.environmentId);
+        return handleNewChat(local);
+      }
+      return openProjectDraft(ref, options);
+    },
+    [handleNewChat, openProjectDraft, projectGroupingSettings, projects],
   );
 
   /**
@@ -718,14 +798,7 @@ export function useHandleNewThread() {
   const orderedProjects = useMemo(() => {
     // A chat or an archived project is never the default target of "new thread";
     // a pinned one leads.
-    const ordered = pickableProjectGroups(
-      orderItemsByPreferredIds({
-        items: excludeChatProjects(projects),
-        preferredIds: projectOrder,
-        getId: getProjectOrderKey,
-      }),
-      (project) => [project],
-    );
+    const ordered = orderedDraftProjects(projects, projectOrder);
     // A node that is offline cannot take a draft: the default is a project on
     // a node that can, unless every node is offline.
     const reachable = ordered.filter(
