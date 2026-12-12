@@ -41,6 +41,7 @@ import {
   Clock,
   Data,
   DateTime,
+  Deferred,
   Duration,
   Effect,
   Exit,
@@ -51,6 +52,7 @@ import {
   Scope,
 } from "effect";
 import * as Semaphore from "effect/Semaphore";
+import { RpcClient } from "effect/rpc";
 
 import { linkedDirectAccessEndpoints } from "../auth/linkedDirectAccess.ts";
 import { BootstrapCredentialService } from "../auth/Services/BootstrapCredentialService.ts";
@@ -80,6 +82,8 @@ import {
 export const NODE_LINK_IDLE_CLOSE_AFTER = Duration.minutes(1);
 /** How long one address may take to answer before the next is tried. */
 const ENDPOINT_TIMEOUT = Duration.seconds(8);
+/** After direct addresses failed, prefer a working relay briefly. */
+const DIRECT_RECHECK_AFTER = Duration.minutes(5);
 
 const linkError = (reason: NodeLinkRpcError["reason"], message: string) =>
   new NodeLinkRpcError({ reason, message });
@@ -151,6 +155,9 @@ const isBrokenSocket = (cause: Cause.Cause<unknown>): boolean => {
   );
 };
 
+/** The socket protocol reports open and disconnect through the connection hooks. */
+type Dial<E> = Effect.Effect<NodeLinkRpcClient, E, Scope.Scope | RpcClient.ConnectionHooks>;
+
 /** How a link connects to its target and renews its session there; tests replace them. */
 export interface NodeLinkConnectors {
   /** A new session token for `token` at `endpoint`. */
@@ -158,20 +165,17 @@ export interface NodeLinkConnectors {
     endpoint: NodeLinkEndpoint,
     token: string,
   ) => Effect.Effect<string, { readonly message: string }>;
-  readonly direct: (
-    endpoint: CliRemoteEndpoint,
-  ) => Effect.Effect<NodeLinkRpcClient, Error, Scope.Scope>;
-  readonly hub: (
-    input: NodeLinkHubConnectInput,
-  ) => Effect.Effect<NodeLinkRpcClient, NodeLinkRpcError, Scope.Scope>;
+  readonly direct: (endpoint: CliRemoteEndpoint) => Dial<Error>;
+  readonly hub: (input: NodeLinkHubConnectInput) => Dial<NodeLinkRpcError>;
 }
 
 const defaultConnectors: NodeLinkConnectors = {
   rotate: (endpoint, token) =>
-    tryPromise(async () =>
+    tryPromise(async (signal) =>
       (await remoteApi(endpoint.httpBaseUrl)).rotateRemoteBearerSession({
         httpBaseUrl: endpoint.httpBaseUrl,
         bearerToken: token,
+        signal,
       }),
     ).pipe(Effect.map((renewed) => renewed.sessionToken)),
   direct: (endpoint) =>
@@ -184,8 +188,44 @@ const defaultConnectors: NodeLinkConnectors = {
     ),
 };
 
+interface LinkSocket {
+  readonly client: NodeLinkRpcClient;
+  readonly disconnected: () => boolean;
+}
+
+/**
+ * Both transports use a one-shot RPC socket. Constructing the client starts its reader
+ * asynchronously, before the socket is necessarily open. Wait for the reader so a failed
+ * direct upgrade can still fall back to the Hub before handing any call to the client.
+ * The transport knows it disconnected even if no RPC was in flight or the caller mapped
+ * the RPC error to its own type. Keep that fact on this socket alone.
+ */
+const openSocket = <E>(dial: Dial<E>) =>
+  Effect.gen(function* () {
+    const ready = yield* Deferred.make<boolean>();
+    let disconnected = false;
+    const client = yield* dial.pipe(
+      Effect.provideService(RpcClient.ConnectionHooks, {
+        onConnect: Deferred.succeed(ready, true).pipe(Effect.asVoid),
+        onDisconnect: Effect.sync(() => {
+          disconnected = true;
+        }).pipe(Effect.andThen(Deferred.succeed(ready, false)), Effect.asVoid),
+      }),
+    );
+    const opened = yield* Deferred.await(ready).pipe(
+      Effect.timeoutOrElse({
+        duration: ENDPOINT_TIMEOUT,
+        orElse: () => Effect.fail(linkError("unreachable", "The socket did not open in time.")),
+      }),
+    );
+    if (!opened || disconnected) {
+      return yield* linkError("unreachable", "The connection closed before it was ready.");
+    }
+    return { client, disconnected: () => disconnected } satisfies LinkSocket;
+  });
+
 type HubAttempt =
-  | { readonly ok: true; readonly client: NodeLinkRpcClient; readonly scope: Scope.Closeable }
+  | { readonly ok: true; readonly socket: LinkSocket; readonly scope: Scope.Closeable }
   | {
       readonly ok: false;
       readonly problem: string;
@@ -199,8 +239,7 @@ const hubProblem = (problem: string, reason: "unreachable" | "rejected"): HubAtt
   reason,
 });
 
-interface PooledConnection {
-  readonly client: NodeLinkRpcClient;
+interface PooledConnection extends LinkSocket {
   /** Unique per connection: how the pool tells one connection of a link from the next. */
   readonly scope: Scope.Closeable;
   readonly users: number;
@@ -375,9 +414,10 @@ export const makeNodeLinksWith = (
       Effect.gen(function* () {
         const problems: Array<string> = [];
         for (const endpoint of candidates) {
-          const descriptor = yield* tryPromise(async () =>
+          const descriptor = yield* tryPromise(async (signal) =>
             (await remoteApi(endpoint.httpBaseUrl)).fetchRemoteEnvironmentDescriptor({
               httpBaseUrl: endpoint.httpBaseUrl,
+              signal,
             }),
           ).pipe(
             Effect.catch((cause) => {
@@ -546,6 +586,7 @@ export const makeNodeLinksWith = (
     // A link that could not be reached is not tried again before its backoff ends: callers that
     // ask for it meanwhile (the completion-return scan) fail at once instead of waiting.
     const backoffs = new Map<NodeLinkId, LinkBackoff>();
+    const retryDirectAt = new Map<NodeLinkId, number>();
 
     const closeConnection = (connection: PooledConnection) =>
       Scope.close(connection.scope, Exit.void);
@@ -570,7 +611,15 @@ export const makeNodeLinksWith = (
         if (connection.users <= 0) return [[connection], { ...current, live }] as const;
         const draining = new Set(current.draining).add(connection);
         return [[], { live, draining }] as const;
-      }).pipe(Effect.flatMap(closeAll), Effect.andThen(Effect.sync(() => backoffs.delete(linkId))));
+      }).pipe(
+        Effect.flatMap(closeAll),
+        Effect.andThen(
+          Effect.sync(() => {
+            backoffs.delete(linkId);
+            retryDirectAt.delete(linkId);
+          }),
+        ),
+      );
 
     const removeOutbound: NodeLinksShape["removeOutbound"] = (linkId) =>
       withOpening(
@@ -719,8 +768,8 @@ export const makeNodeLinksWith = (
           );
         }
         const scope = yield* Scope.make();
-        return yield* connectors
-          .hub({
+        return yield* openSocket(
+          connectors.hub({
             linkId: link.linkId,
             peerLabel: link.peerLabel,
             pin,
@@ -736,22 +785,18 @@ export const makeNodeLinksWith = (
                   )
                   .pipe(Effect.ignore),
               ),
-          })
-          .pipe(
-            Scope.provide(scope),
-            Effect.map((client) => ({ ok: true, client, scope }) as HubAttempt),
-            Effect.catch((error: NodeLinkRpcError) =>
-              Scope.close(scope, Exit.void).pipe(
-                Effect.as(
-                  hubProblem(
-                    error.message,
-                    error.reason === "rejected" ? "rejected" : "unreachable",
-                  ),
-                ),
-              ),
+          }),
+        ).pipe(
+          Scope.provide(scope),
+          Effect.map((socket) => ({ ok: true, socket, scope }) as HubAttempt),
+          Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+          Effect.catch((error: NodeLinkRpcError) =>
+            Effect.succeed(
+              hubProblem(error.message, error.reason === "rejected" ? "rejected" : "unreachable"),
             ),
-            Effect.ensuring(Effect.sync(() => privateKey.fill(0))),
-          );
+          ),
+          Effect.ensuring(Effect.sync(() => privateKey.fill(0))),
+        );
       });
 
     const openConnection = (linkId: NodeLinkId) =>
@@ -782,6 +827,26 @@ export const makeNodeLinksWith = (
               })
               .pipe(Effect.ignore);
           });
+        const hasHub = link.transports.includes("hub");
+        const preferHub =
+          hasHub && (retryDirectAt.get(linkId) ?? 0) > (yield* Clock.currentTimeMillis);
+        let hubRefused = false;
+        const tryHub = Effect.gen(function* () {
+          const viaHub = yield* connectThroughHub(link);
+          if (viaHub.ok) {
+            yield* connected("hub", null);
+            return { ...viaHub.socket, scope: viaHub.scope };
+          }
+          problems.push(viaHub.problem);
+          hubRefused = viaHub.reason === "rejected";
+          return null;
+        });
+        // A laptop can stay off the LAN across many idle pool closes. Don't spend another
+        // full timeout per address each time. If the relay fails, still try direct immediately.
+        if (preferHub) {
+          const opened = yield* tryHub;
+          if (opened !== null) return opened;
+        }
         for (const endpoint of candidates) {
           const token = yield* currentToken(link, endpoint).pipe(
             Effect.catch((error) => {
@@ -791,30 +856,34 @@ export const makeNodeLinksWith = (
           );
           if (token === null) continue;
           const scope = yield* Scope.make();
-          const client = yield* connectors.direct({ ...endpoint, token }).pipe(
+          const socket = yield* openSocket(connectors.direct({ ...endpoint, token })).pipe(
             Scope.provide(scope),
             Effect.timeoutOrElse({
               duration: ENDPOINT_TIMEOUT,
               orElse: () => Effect.fail(new NodeLinkRequestError({ message: "timed out" })),
             }),
+            Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
             Effect.catch((cause) => {
               problems.push(`${endpoint.httpBaseUrl}: ${describeCause(cause)}`);
-              return Scope.close(scope, Exit.void).pipe(Effect.as(null));
+              return Effect.succeed(null);
             }),
           );
-          if (client === null) continue;
+          if (socket === null) continue;
+          retryDirectAt.delete(linkId);
           yield* connected("direct", endpoint);
-          return { client, scope };
+          return { ...socket, scope };
         }
-        let hubRefused = false;
-        if (link.transports.includes("hub")) {
-          const viaHub = yield* connectThroughHub(link);
-          if (viaHub.ok) {
-            yield* connected("hub", null);
-            return { client: viaHub.client, scope: viaHub.scope };
+        if (hasHub && !preferHub) {
+          const opened = yield* tryHub;
+          if (opened !== null) {
+            if (candidates.length > 0) {
+              retryDirectAt.set(
+                linkId,
+                (yield* Clock.currentTimeMillis) + Duration.toMillis(DIRECT_RECHECK_AFTER),
+              );
+            }
+            return opened;
           }
-          problems.push(viaHub.problem);
-          hubRefused = viaHub.reason === "rejected";
         }
         // Refused only when nothing else may work: a direct address may come back.
         // The Hub's reason already names the target.
@@ -849,7 +918,10 @@ export const makeNodeLinksWith = (
         opening.withPermits(1)(
           Effect.gen(function* () {
             const pooled = yield* useLive(linkId, yield* Clock.currentTimeMillis);
-            if (pooled !== null) return pooled;
+            if (pooled !== null) {
+              if (!pooled.disconnected()) return pooled;
+              yield* release(linkId, pooled, true);
+            }
             const backoff = backoffs.get(linkId);
             if (backoff !== undefined && (yield* Clock.currentTimeMillis) < backoff.untilMs) {
               return yield* linkError(backoff.reason, backoff.message);
@@ -933,8 +1005,11 @@ export const makeNodeLinksWith = (
         acquire(linkId),
         (connection) => use(connection.client),
         (connection, exit) =>
-          // A socket that broke fails its calls with an RPC client error: retire the connection.
-          release(linkId, connection, Exit.isFailure(exit) && isBrokenSocket(exit.cause)),
+          release(
+            linkId,
+            connection,
+            connection.disconnected() || (Exit.isFailure(exit) && isBrokenSocket(exit.cause)),
+          ),
       );
 
     const reapIdle = Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>

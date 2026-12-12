@@ -115,6 +115,12 @@ const requestTicket = (input: NodeLinkHubConnectInput) =>
     Effect.flatMap((answer): Effect.Effect<IssuedTicket, NodeLinkRpcError> => {
       const through = `Cannot reach ${input.peerLabel} through the Hub`;
       if (!answer.ok) {
+        // A temporary outage must not put a Hub-only link on the long refusal backoff.
+        if (answer.status === 408 || answer.status >= 500) {
+          return Effect.fail(
+            linkError("unreachable", `${through}: the Hub is unavailable (${answer.status}).`),
+          );
+        }
         return Effect.fail(
           answer.status === 0
             ? linkError("unreachable", `${through}: the Hub did not answer.`)
@@ -354,12 +360,25 @@ export const connectNodeLinkThroughHub = (
     const url = relayWebSocketUrl(input.access.hubOrigin, NODE_LINK_RELAY_ROUTE);
     const adapter = new NodeLinkRelayWebSocket();
     let lastFailure: HostedRelayFailure | null = null;
+    let handshakeTimedOut = false;
+    const closedError = () =>
+      linkError(
+        "unreachable",
+        handshakeTimedOut
+          ? `Cannot reach ${input.peerLabel} through the Hub: the encrypted connection timed out. Try again shortly.`
+          : failureMessage(input.peerLabel, lastFailure),
+      );
     let onSettled: ((outcome: "open" | "closed") => void) | null = null;
+    // Until the engine exists it cannot close a partially constructed attempt (e.g. if
+    // the ticket expired while this process was asleep).
+    let openingSocket: NodeLinkRelaySocket | undefined;
+    let wipeOpeningKey: (() => void) | undefined;
 
     const engine = yield* Effect.acquireRelease(
       Effect.try({
         try: () => {
           const socket = (input.createSocket ?? ((target) => new WebSocket(target)))(url);
+          openingSocket = socket;
           socket.binaryType = "arraybuffer";
           const e2ee = nodeLinkE2eeAttempt({
             linkId: input.linkId,
@@ -369,6 +388,7 @@ export const connectNodeLinkThroughHub = (
             now: Date.now(),
             onPinUpdated: input.onPinUpdated,
           });
+          wipeOpeningKey = e2ee.wipe;
           let created: HostedRelayEngine | null = null;
           const engine = new HostedRelayEngine({
             ticket: ticket.relayTicket,
@@ -403,19 +423,39 @@ export const connectNodeLinkThroughHub = (
                 onSettled?.("closed");
               },
             },
-            e2ee: (host) => makeRelayE2eeInitiator({ host, attempt: e2ee.attempt }),
+            e2ee: (host) =>
+              makeRelayE2eeInitiator({
+                host,
+                attempt: {
+                  ...e2ee.attempt,
+                  // Only the local deadline is distinguishable. A peer refusal still has
+                  // the same generic message, and neither case retries the handshake.
+                  onDiagnostic: ({ row }) => {
+                    handshakeTimedOut = row === "P19" || row === "P20";
+                  },
+                },
+              }),
           });
           created = engine;
           adapter.bind(engine);
+          openingSocket = undefined;
+          wipeOpeningKey = undefined;
           return engine;
         },
-        catch: (cause) =>
-          linkError(
+        catch: (cause) => {
+          wipeOpeningKey?.();
+          try {
+            openingSocket?.close();
+          } catch {
+            // The socket may have closed on its own.
+          }
+          return linkError(
             "unreachable",
             `Cannot reach ${input.peerLabel} through the Hub: ${
               cause instanceof Error ? cause.message : String(cause)
             }`,
-          ),
+          );
+        },
       }),
       (engine) => Effect.sync(() => engine.close(1000, "closed")),
     );
@@ -424,18 +464,10 @@ export const connectNodeLinkThroughHub = (
     // only then); the role it opened with is the Hub's for the link, and the target caps it.
     yield* Effect.callback<void, NodeLinkRpcError>((resume) => {
       if (adapter.readyState === 1) return resume(Effect.void);
-      if (adapter.readyState >= 2) {
-        return resume(
-          Effect.fail(linkError("unreachable", failureMessage(input.peerLabel, lastFailure))),
-        );
-      }
+      if (adapter.readyState >= 2) return resume(Effect.fail(closedError()));
       onSettled = (outcome) => {
         onSettled = null;
-        resume(
-          outcome === "open"
-            ? Effect.void
-            : Effect.fail(linkError("unreachable", failureMessage(input.peerLabel, lastFailure))),
-        );
+        resume(outcome === "open" ? Effect.void : Effect.fail(closedError()));
       };
       return Effect.sync(() => {
         onSettled = null;
