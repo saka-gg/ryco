@@ -61,7 +61,10 @@ the link this way when both nodes support it:
    answers, the link goes through the Hub alone.
 4. The app registers the link with the Hub (`createNodeLink` in the Hub API), from the acting
    node's Hub environment to the target's, with the link's role. The Hub then issues relay tickets
-   for that pair of nodes only.
+   for that pair of nodes only. The hosted app registers it with the browser's Hub session. The
+   Desktop app registers it from its main process, with Desktop's own Hub session
+   (`createHubNodeLink` on the desktop bridge), because the window never holds that session.
+   Either way, the owner must be signed in to the Hub.
 
 Through the Hub, the acting node opens a relay channel that is end-to-end encrypted with the relay
 E2EE protocol ([relay-e2ee-protocol.md](relay-e2ee-protocol.md)): the acting node proves its link

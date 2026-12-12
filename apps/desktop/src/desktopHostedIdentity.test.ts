@@ -957,6 +957,77 @@ describe("Desktop hosted identity coordinator", () => {
   });
 });
 
+describe("Desktop's Hub registration of a linked node", () => {
+  const link = {
+    linkId: "link-0123456789abcdef",
+    sourceEnvironmentId: "hub-laptop",
+    targetEnvironmentId: "hub-mini",
+    role: "operator",
+  };
+  const registered = { ...link, createdAt: "2026-12-12T00:00:00.000Z" };
+
+  it("registers with the Hub by Desktop's own session", async () => {
+    const createNodeLink = vi.fn().mockResolvedValue(registered);
+    const identity = coordinator({ api: { hasSessionMaterial: true, createNodeLink } });
+
+    await expect(identity.createNodeLink(link)).resolves.toEqual({
+      outcome: "registered",
+      link: registered,
+    });
+    expect(createNodeLink).toHaveBeenCalledWith(link);
+  });
+
+  it("refuses input that does not decode, without calling the Hub", async () => {
+    const createNodeLink = vi.fn();
+    const identity = coordinator({ api: { hasSessionMaterial: true, createNodeLink } });
+
+    for (const rawInput of [
+      undefined,
+      "link",
+      { ...link, linkId: "short" },
+      { ...link, role: "owner" },
+      { ...link, sourceEnvironmentId: "../admin" },
+      { ...link, extra: true },
+    ]) {
+      await expect(identity.createNodeLink(rawInput)).resolves.toEqual({
+        outcome: "refused",
+        reason: "invalid-request",
+      });
+    }
+    expect(createNodeLink).not.toHaveBeenCalled();
+  });
+
+  it("answers signed-out without a Hub session", async () => {
+    const createNodeLink = vi.fn();
+    const identity = coordinator({ api: { hasSessionMaterial: false, createNodeLink } });
+
+    await expect(identity.createNodeLink(link)).resolves.toEqual({
+      outcome: "refused",
+      reason: "signed-out",
+    });
+    expect(createNodeLink).not.toHaveBeenCalled();
+  });
+
+  it("answers the Hub's refusal by its code, and nothing else of a failure", async () => {
+    const refusing = (cause: unknown) =>
+      coordinator({
+        api: { hasSessionMaterial: true, createNodeLink: vi.fn().mockRejectedValue(cause) },
+      }).createNodeLink(link);
+
+    await expect(
+      refusing(new HostedHubApiError("not-owner", 403, undefined, undefined, "not-owner")),
+    ).resolves.toEqual({ outcome: "refused", reason: "not-owner" });
+    await expect(refusing(new HostedHubApiError("session_invalid", 401))).resolves.toEqual({
+      outcome: "refused",
+      reason: "signed-out",
+    });
+    await expect(refusing(new Error("socket hang up at 10.0.0.1"))).resolves.toEqual({
+      outcome: "refused",
+      reason: "unavailable",
+    });
+  });
+});
+
 describe("the account session socket's upgrade (H3)", () => {
   it("names the origin-pinned session URL and signs no other URL", async () => {
     const identity = coordinator({ api: {} });

@@ -81,6 +81,29 @@ export const HubNodeLinkRefusal = Schema.Literals([
 ]);
 export type HubNodeLinkRefusal = typeof HubNodeLinkRefusal.Type;
 
+// --- Desktop renderer → Desktop main: register with Desktop's own Hub session -----------------
+
+/**
+ * Why Desktop main did not register a link for the renderer (`DesktopBridge.createHubNodeLink`):
+ * the Hub's own refusal ({@link HubNodeLinkRefusal}), `signed-out` when Desktop holds no Hub
+ * session, `invalid-request` when the input did not decode, and `unavailable` for anything else
+ * (the Hub did not answer, or answered something Desktop does not name).
+ */
+export const DesktopHubNodeLinkRefusal = Schema.Literals([
+  ...HubNodeLinkRefusal.literals,
+  "signed-out",
+  "invalid-request",
+  "unavailable",
+]);
+export type DesktopHubNodeLinkRefusal = typeof DesktopHubNodeLinkRefusal.Type;
+
+/** Desktop main's answer to a link registration; it never throws across the preload. */
+export const DesktopHubNodeLinkResult = Schema.Union([
+  Schema.Struct({ outcome: Schema.Literal("registered"), link: HubNodeLink }),
+  Schema.Struct({ outcome: Schema.Literal("refused"), reason: DesktopHubNodeLinkRefusal }),
+]);
+export type DesktopHubNodeLinkResult = typeof DesktopHubNodeLinkResult.Type;
+
 // --- Acting node → Hub: `POST /api/node/relay/link-tickets` ------------------------------------
 
 export const NODE_LINK_RELAY_TICKET_PATH = "/api/node/relay/link-tickets";

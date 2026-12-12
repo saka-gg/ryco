@@ -12,7 +12,12 @@ import {
 } from "@ryco/client-runtime/nodeLinks";
 import type { NodeCatalogEntry } from "@ryco/client-runtime/state/nodes";
 import type { EnvironmentId } from "@ryco/contracts";
-import type { HubNodeLinkCreateInput } from "@ryco/contracts/node-link-relay";
+import type {
+  DesktopHubNodeLinkRefusal,
+  DesktopHubNodeLinkResult,
+  HubNodeLinkCreateInput,
+  HubNodeLinkRefusal,
+} from "@ryco/contracts/node-link-relay";
 import type {
   NodeLinkEndpoint,
   NodeLinkOutbound,
@@ -177,16 +182,79 @@ export function peerLabelOf(
 /** Registers a direction that goes through the Hub with the Hub (`HostedHubApi.createNodeLink`). */
 export type HubLinkRegistrar = (link: HubNodeLinkCreateInput) => Promise<unknown>;
 
+/** Desktop main's registration by Desktop's own Hub session (`DesktopBridge.createHubNodeLink`). */
+export type DesktopHubNodeLinkCall = (
+  link: HubNodeLinkCreateInput,
+) => Promise<DesktopHubNodeLinkResult>;
+
+const HUB_NODE_LINK_REFUSAL_MESSAGES: Record<HubNodeLinkRefusal, string> = {
+  "node-unknown": "The Hub does not know one of these devices.",
+  "node-revoked": "One of these devices was removed from the Hub.",
+  "space-mismatch": "These devices are not in the same Hub space.",
+  self: "A device can't be linked to itself.",
+  "not-owner": "Only an owner of the Hub space can link its devices.",
+  "link-conflict": "The Hub has this link for another pair of devices.",
+  "not-found": "The Hub did not find the link.",
+};
+
+const DESKTOP_HUB_NODE_LINK_REFUSAL_MESSAGES: Record<DesktopHubNodeLinkRefusal, string> = {
+  ...HUB_NODE_LINK_REFUSAL_MESSAGES,
+  "signed-out": "This app is not signed in to the Hub.",
+  "invalid-request": "The Hub registration was malformed.",
+  unavailable: "The Hub did not register the link. Try again later.",
+};
+
+function isHubNodeLinkRefusal(code: unknown): code is HubNodeLinkRefusal {
+  return typeof code === "string" && Object.hasOwn(HUB_NODE_LINK_REFUSAL_MESSAGES, code);
+}
+
+/** A refusal in words, for the dialog's Hub note (`linkNodes` shows the rejection's message). */
+export function desktopHubNodeLinkRefusalMessage(reason: DesktopHubNodeLinkRefusal): string {
+  return DESKTOP_HUB_NODE_LINK_REFUSAL_MESSAGES[reason];
+}
+
 /**
- * The `registerWithHub` to link with: the Hub API's, when this app holds a signed-in Hub session
- * it can call the Hub with (hosted, signed in). Otherwise undefined, so links are direct only.
+ * A hosted registration's failure as `linkNodes` should show it: the Hub's refusal
+ * (`HostedHubApiError.wireCode`) in the same words Desktop's get; any other failure as it is.
+ */
+export function hubNodeLinkFailure(error: unknown): unknown {
+  const code =
+    typeof error === "object" && error !== null && "wireCode" in error ? error.wireCode : null;
+  return isHubNodeLinkRefusal(code) ? new Error(HUB_NODE_LINK_REFUSAL_MESSAGES[code]) : error;
+}
+
+/** Desktop's registration as a {@link HubLinkRegistrar}: a refusal rejects with its message. */
+function desktopHubLinkRegistrar(createHubNodeLink: DesktopHubNodeLinkCall): HubLinkRegistrar {
+  return async (link) => {
+    const result = await createHubNodeLink(link);
+    if (result.outcome === "registered") return result.link;
+    throw new Error(desktopHubNodeLinkRefusalMessage(result.reason));
+  };
+}
+
+/**
+ * The `registerWithHub` to link with, when this app can call the Hub as its signed-in owner:
+ * hosted, the Hub API's by the browser's session; on Desktop, main's by Desktop's own session
+ * (the renderer never holds it), when this Desktop build offers it. Otherwise undefined, so
+ * links are direct only.
  */
 export function hubLinkRegistrar(input: {
   readonly hosted: boolean;
   readonly signedIn: boolean;
   readonly createNodeLink: HubLinkRegistrar;
+  /** Desktop: whether main is signed in to a Hub, and its registration call, if any. */
+  readonly desktop?:
+    | {
+        readonly signedIn: boolean;
+        readonly createHubNodeLink: DesktopHubNodeLinkCall | undefined;
+      }
+    | null
+    | undefined;
 }): HubLinkRegistrar | undefined {
-  return input.hosted && input.signedIn ? input.createNodeLink : undefined;
+  if (input.hosted) return input.signedIn ? input.createNodeLink : undefined;
+  const desktop = input.desktop;
+  if (desktop?.signedIn !== true || desktop.createHubNodeLink === undefined) return undefined;
+  return desktopHubLinkRegistrar(desktop.createHubNodeLink);
 }
 
 /**

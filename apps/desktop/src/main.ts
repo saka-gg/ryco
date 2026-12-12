@@ -67,6 +67,7 @@ import {
   type DesktopUpdateState,
   type DesktopWorkspaceTransportActivation,
 } from "@ryco/contracts";
+import type { DesktopHubNodeLinkResult } from "@ryco/contracts/node-link-relay";
 import type { AppUpdater, UpdateDownloadedEvent } from "electron-updater";
 
 import {
@@ -323,6 +324,7 @@ import {
   CONNECT_HOSTED_GITHUB_CHANNEL,
   DISCONNECT_HOSTED_GITHUB_CHANNEL,
   CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL,
+  CREATE_HUB_NODE_LINK_CHANNEL,
   DESKTOP_COMPUTER_USE_IPC,
 } from "./desktopIpcChannels.ts";
 
@@ -4624,6 +4626,18 @@ function registerIpcHandlers(): void {
   ipcMain.handle(CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL, async () => {
     desktopHostedIdentityCoordinator?.cancelGitHubConnection();
   });
+  ipcMain.removeHandler(CREATE_HUB_NODE_LINK_CHANNEL);
+  ipcMain.handle(
+    CREATE_HUB_NODE_LINK_CHANNEL,
+    async (_event, rawInput: unknown): Promise<DesktopHubNodeLinkResult> => {
+      // No coordinator yet means no Hub session was ever restored on this launch.
+      const coordinator = desktopHostedIdentityCoordinator;
+      if (coordinator === null) return { outcome: "refused", reason: "signed-out" };
+      return coordinator
+        .createNodeLink(rawInput)
+        .catch((): DesktopHubNodeLinkResult => ({ outcome: "refused", reason: "unavailable" }));
+    },
+  );
 
   const withDesktopWorkspace = async <A>(
     operation: (

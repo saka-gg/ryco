@@ -1,14 +1,22 @@
 import type { LinkDirectionOutcome } from "@ryco/client-runtime/nodeLinks";
 import type { NodeCatalogEntry } from "@ryco/client-runtime/state/nodes";
 import { EnvironmentId } from "@ryco/contracts";
+import type {
+  DesktopHubNodeLinkRefusal,
+  DesktopHubNodeLinkResult,
+  HubNodeLink,
+  HubNodeLinkCreateInput,
+} from "@ryco/contracts/node-link-relay";
 import { NodeLinkId, type NodeLinkOutbound } from "@ryco/contracts/node-links";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildLinkableNodes,
+  desktopHubNodeLinkRefusalMessage,
   extraEndpointsForLink,
   hubEnvironmentIdOf,
   hubLinkRegistrar,
+  hubNodeLinkFailure,
   hubRegistrationNote,
   linkTransportsOf,
   NO_HUB,
@@ -154,6 +162,79 @@ describe("hubLinkRegistrar", () => {
     expect(hubLinkRegistrar({ hosted: true, signedIn: true, createNodeLink })).toBe(createNodeLink);
     expect(hubLinkRegistrar({ hosted: true, signedIn: false, createNodeLink })).toBeUndefined();
     expect(hubLinkRegistrar({ hosted: false, signedIn: true, createNodeLink })).toBeUndefined();
+  });
+
+  const link: HubNodeLinkCreateInput = {
+    linkId: NodeLinkId.make("link-0123456789abcdef"),
+    sourceEnvironmentId: "hub-laptop",
+    targetEnvironmentId: "hub-mini",
+    role: "operator",
+  };
+  const registered: HubNodeLink = { ...link, createdAt: "2026-12-12T00:00:00.000Z" };
+
+  it("registers through Desktop main only while Desktop is signed in and offers the call", async () => {
+    const calls: Array<HubNodeLinkCreateInput> = [];
+    const createHubNodeLink = async (
+      input: HubNodeLinkCreateInput,
+    ): Promise<DesktopHubNodeLinkResult> => {
+      calls.push(input);
+      return { outcome: "registered", link: registered };
+    };
+    const register = (desktop: Parameters<typeof hubLinkRegistrar>[0]["desktop"]) =>
+      hubLinkRegistrar({ hosted: false, signedIn: false, createNodeLink, desktop });
+
+    expect(register({ signedIn: false, createHubNodeLink })).toBeUndefined();
+    expect(register({ signedIn: true, createHubNodeLink: undefined })).toBeUndefined();
+    expect(register(null)).toBeUndefined();
+    // Hosted never goes through a desktop bridge.
+    expect(
+      hubLinkRegistrar({
+        hosted: true,
+        signedIn: false,
+        createNodeLink,
+        desktop: { signedIn: true, createHubNodeLink },
+      }),
+    ).toBeUndefined();
+
+    const registrar = register({ signedIn: true, createHubNodeLink });
+    await expect(registrar?.(link)).resolves.toEqual(registered);
+    expect(calls).toEqual([link]);
+  });
+
+  it("rejects a Desktop refusal with a message the link dialog shows", async () => {
+    const refusing =
+      (reason: DesktopHubNodeLinkRefusal) => async (): Promise<DesktopHubNodeLinkResult> => ({
+        outcome: "refused",
+        reason,
+      });
+    const registrar = (reason: DesktopHubNodeLinkRefusal) =>
+      hubLinkRegistrar({
+        hosted: false,
+        signedIn: false,
+        createNodeLink,
+        desktop: { signedIn: true, createHubNodeLink: refusing(reason) },
+      });
+
+    await expect(registrar("not-owner")?.(link)).rejects.toThrow(
+      desktopHubNodeLinkRefusalMessage("not-owner"),
+    );
+    await expect(registrar("signed-out")?.(link)).rejects.toThrow(
+      "This app is not signed in to the Hub.",
+    );
+  });
+});
+
+describe("hubNodeLinkFailure", () => {
+  it("words the Hub's refusal and passes any other failure through", () => {
+    const refused = Object.assign(new Error("Hub is temporarily unavailable."), {
+      wireCode: "not-owner",
+    });
+    expect(hubNodeLinkFailure(refused)).toEqual(
+      new Error(desktopHubNodeLinkRefusalMessage("not-owner")),
+    );
+    const other = Object.assign(new Error("offline"), { wireCode: "unavailable" });
+    expect(hubNodeLinkFailure(other)).toBe(other);
+    expect(hubNodeLinkFailure("plain")).toBe("plain");
   });
 });
 

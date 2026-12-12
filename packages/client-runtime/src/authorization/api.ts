@@ -864,12 +864,13 @@ function totpProvisioningUriValue(value: unknown): string | null {
 }
 
 /**
- * The Hub's error codes are short snake_case tokens. Anything else is not a code
- * this client knows how to act on, and an unbounded string from a malformed or
- * hostile response has no business becoming an error `code` that a surface may
- * switch on or render.
+ * The Hub's error codes are short snake_case tokens, or kebab-case ones on the
+ * newer routes (`HubNodeLinkRefusal`). Anything else is not a code this client
+ * knows how to act on, and an unbounded string from a malformed or hostile
+ * response has no business becoming an error `code` that a surface may switch
+ * on or render.
  */
-const ERROR_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+const ERROR_CODE_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 
 function errorCodeValue(value: unknown): string {
   return typeof value === "string" && ERROR_CODE_PATTERN.test(value) ? value : "unavailable";

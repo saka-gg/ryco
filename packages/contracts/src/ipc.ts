@@ -103,6 +103,7 @@ import type {
 } from "./rpc.ts";
 import type { ExternalIdentitySummary } from "./hostedIdentity.ts";
 import type { RelayEffectiveRole } from "./relay.ts";
+import type { DesktopHubNodeLinkResult, HubNodeLinkCreateInput } from "./nodeLinkRelay.ts";
 import type {
   ThreadForkCarriedArriveResult,
   ThreadForkInput,
@@ -1286,6 +1287,12 @@ export interface DesktopBridge {
     readonly totpCode?: string;
   }) => Promise<DesktopHostedIdentityActionResult>;
   cancelHostedGitHubConnection?: () => Promise<void>;
+  /**
+   * Registers a linked node with the Hub by Desktop's own Hub session, which only main holds
+   * (`docs/linked-nodes.md`, "Through the Hub"). Answers `refused` with `signed-out` when Desktop
+   * is not signed in to a Hub. Absent from older desktop builds.
+   */
+  createHubNodeLink?: (input: HubNodeLinkCreateInput) => Promise<DesktopHubNodeLinkResult>;
   /**
    * Secret-free native workspace client projection and scoped operations. Only
    * the state read carries snapshot bodies; the replies to commands are

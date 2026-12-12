@@ -3,6 +3,7 @@ import type { EnvironmentId } from "@ryco/contracts";
 
 import {
   hubLinkRegistrar,
+  hubNodeLinkFailure,
   NO_HUB,
   type HubLinkRegistrar,
   type NodeHubFacts,
@@ -52,15 +53,25 @@ export function readNodeHubFacts(): NodeHubFacts {
 
 /**
  * The `registerWithHub` a link is made with now: the hosted Hub API's while this browser is
- * signed in to the Hub. Desktop keeps its Hub session in main, which offers no link
- * registration, so links made there are direct only.
+ * signed in to the Hub; on Desktop, main's (`createHubNodeLink`) while Desktop is signed in to
+ * its Hub, which the workspace state main pushes says (`status: "ready"`).
  */
 export function readHubLinkRegistrar(): HubLinkRegistrar | undefined {
   const hosted = isHostedHubMode();
+  const desktopBridge = !hosted && isElectron ? globalThis.window?.desktopBridge : undefined;
   return hubLinkRegistrar({
     hosted,
     signedIn: hosted && hostedHubStore.getState().accountStatus === "authenticated",
-    createNodeLink: (link) => hostedHubApi.createNodeLink(link),
+    createNodeLink: (link) =>
+      hostedHubApi.createNodeLink(link).catch((error: unknown) => {
+        throw hubNodeLinkFailure(error);
+      }),
+    desktop: desktopBridge
+      ? {
+          signedIn: readDesktopWorkspaceState().status === "ready",
+          createHubNodeLink: desktopBridge.createHubNodeLink,
+        }
+      : null,
   });
 }
 

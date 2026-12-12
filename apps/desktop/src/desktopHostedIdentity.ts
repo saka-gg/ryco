@@ -1,5 +1,8 @@
 import * as Crypto from "node:crypto";
 
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
 import type {
   DesktopHostedIdentityActionResult,
   DesktopHostedIdentityState,
@@ -28,6 +31,12 @@ import type {
 import { createDpopProofSigner } from "@ryco/client-runtime/relay";
 import type { HostedRelayTicket } from "@ryco/client-runtime/authorization";
 import { HUB_SESSION_PATH } from "@ryco/contracts/hub-session";
+import {
+  HubNodeLinkCreateInput,
+  HubNodeLinkRefusal,
+  type DesktopHubNodeLinkRefusal,
+  type DesktopHubNodeLinkResult,
+} from "@ryco/contracts/node-link-relay";
 
 import {
   DesktopAutomaticNodeClaimError,
@@ -599,6 +608,24 @@ export class DesktopHostedIdentityCoordinator {
     this.#api.cancelExternalIdentityConnection("github");
   }
 
+  /**
+   * Registers a linked node with the Hub by this installation's own session, for the renderer
+   * (`DesktopBridge.createHubNodeLink`; `docs/linked-nodes.md`, "Through the Hub"). The input
+   * crosses the preload, so it is decoded here, and every failure answers as a bounded refusal:
+   * nothing the Hub call threw reaches the renderer.
+   */
+  async createNodeLink(rawInput: unknown): Promise<DesktopHubNodeLinkResult> {
+    const input = decodeHubNodeLinkCreateInput(rawInput, { onExcessProperty: "error" });
+    if (Option.isNone(input)) return { outcome: "refused", reason: "invalid-request" };
+    await this.#idle();
+    if (!this.#api.hasSessionMaterial) return { outcome: "refused", reason: "signed-out" };
+    try {
+      return { outcome: "registered", link: await this.#api.createNodeLink(input.value) };
+    } catch (cause) {
+      return { outcome: "refused", reason: desktopHubNodeLinkRefusal(cause) };
+    }
+  }
+
   #serialize(interactive: boolean): Promise<DesktopHostedIdentityStatus> {
     const current = this.#operation;
     if (current !== undefined) {
@@ -702,6 +729,17 @@ export class DesktopHostedIdentityCoordinator {
       return undefined;
     }
   }
+}
+
+const decodeHubNodeLinkCreateInput = Schema.decodeUnknownOption(HubNodeLinkCreateInput);
+const isHubNodeLinkRefusal = Schema.is(HubNodeLinkRefusal);
+
+/** The Hub's refusal code as Desktop names it; anything else is `unavailable`. */
+function desktopHubNodeLinkRefusal(cause: unknown): DesktopHubNodeLinkRefusal {
+  if (!(cause instanceof HostedHubApiError)) return "unavailable";
+  if (isHubNodeLinkRefusal(cause.wireCode)) return cause.wireCode;
+  if (cause.code === "session_invalid" || cause.code === "unauthorized") return "signed-out";
+  return "unavailable";
 }
 
 function desktopGitHubActionOutcome(cause: unknown): DesktopHostedIdentityActionResult["outcome"] {
