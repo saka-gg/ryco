@@ -52,6 +52,12 @@ export function findGitLabDiffEntry(
  */
 export function buildGitLabUnifiedDiff(entries: ReadonlyArray<GitLabDiffEntry>): string {
   const out: string[] = [];
+  // An omitted file still has a header, so counting files cannot establish
+  // completeness. A patch preamble is visible in raw views, works with
+  // existing diff parsers and excludes the partial result from offline saves.
+  if (entries.some((entry) => entry.too_large || entry.collapsed)) {
+    out.push("# GitLab omitted changes from this comparison.");
+  }
   for (const entry of entries) {
     const oldPath = entry.old_path || entry.new_path;
     const newPath = entry.new_path || entry.old_path;

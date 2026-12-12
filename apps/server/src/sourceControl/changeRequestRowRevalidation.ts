@@ -69,12 +69,15 @@ export function reportedChangeRequestState(detail: SourceControlChangeRequestDet
 
 export type ReportedChangeRequestState = NonNullable<ReturnType<typeof reportedChangeRequestState>>;
 
-/** What a row compares: every fingerprint part, or null when the host gave no revision. */
+/** A base branch advance must refresh the patch, without forcing a full read of every sidebar row. */
 export function changeRequestRowToken(
   fingerprint: ChangeRequestWatchFingerprint | null,
+  compareBase = false,
 ): string | null {
   if (fingerprint === null || fingerprint.revision === undefined) return null;
-  return [fingerprint.status, fingerprint.remarks, fingerprint.revision].join("\n");
+  const parts = [fingerprint.status, fingerprint.remarks, fingerprint.revision];
+  if (compareBase && fingerprint.comparison !== undefined) parts.push(fingerprint.comparison);
+  return parts.join("\n");
 }
 
 const rereadAfterMs = (detail: SourceControlChangeRequestDetail, overrideMs?: number) =>
@@ -111,6 +114,9 @@ export function makeChangeRequestRowRevalidation() {
     /** One row of `cwd`: reference and content mode. */
     readonly key: string;
     readonly changes: RepositoryChanges;
+    /** Whether this read still owns its repository cache entry. */
+    readonly isCurrent?: () => boolean;
+    readonly compareBase?: boolean;
     readonly load: Effect.Effect<SourceControlChangeRequestDetail, E, R>;
     /**
      * Read in full at least this often (the default: 30 min, 5 min for a stack). Focused
@@ -150,7 +156,7 @@ export function makeChangeRequestRowRevalidation() {
                 ),
               )
               .pipe(
-                Effect.map(changeRequestRowToken),
+                Effect.map((fingerprint) => changeRequestRowToken(fingerprint, input.compareBase)),
                 // Any failure (a rate limit included) reads in full, which keeps the cache's
                 // last good value and pause rules.
                 Effect.orElseSucceed(() => null),
@@ -166,7 +172,7 @@ export function makeChangeRequestRowRevalidation() {
         return previous.detail;
       }
       const detail = yield* input.load;
-      remember(key, { detail, token, readAtMs, mutations });
+      if (input.isCurrent?.() !== false) remember(key, { detail, token, readAtMs, mutations });
       return detail;
     });
 
@@ -197,9 +203,14 @@ export function makeChangeRequestRowRevalidation() {
       >;
     }) => {
       // The detail carries the state its links need: no forge read of their own.
-      const load = input.load.pipe(
-        Effect.tap((detail) => input.refreshLinked(reportedChangeRequestState(detail))),
-      );
+      const load = (isCurrent?: () => boolean) =>
+        input.load.pipe(
+          Effect.tap((detail) =>
+            isCurrent?.() === false
+              ? Effect.void
+              : input.refreshLinked(reportedChangeRequestState(detail)),
+          ),
+        );
       const key = JSON.stringify([
         "changeRequestDetail",
         ...(input.row ? [] : ["focused"]),
@@ -210,16 +221,18 @@ export function makeChangeRequestRowRevalidation() {
       return input.cachedRepositoryList({
         cwd: input.cwd,
         key,
-        load,
+        load: load(),
         ttlMs: input.row ? input.rowTtlMs : CHANGE_REQUEST_FOCUSED_DETAIL_CACHE_TTL_MS,
         ...(input.row ? { lastGood: input.fullContent !== true } : {}),
-        ...(fresh ? { maxAgeMs: 0 } : {}),
-        revalidate: (changes) =>
+        ...(fresh ? { fresh: true } : {}),
+        revalidate: (changes, isCurrent) =>
           read({
             cwd: input.cwd,
             key,
             changes,
-            load,
+            isCurrent,
+            compareBase: !input.row || input.fullContent === true,
+            load: load(isCurrent),
             provider: input.provider,
             ...(input.row ? {} : { rereadAfterMs: CHANGE_REQUEST_FOCUSED_REREAD_MS }),
             ...(fresh ? { force: true } : {}),

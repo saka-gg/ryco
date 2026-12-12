@@ -244,6 +244,36 @@ describe("makeGitHubCredentials", () => {
     }),
   );
 
+  it.effect("checks gh for a switched login before sharing without extending API cache life", () =>
+    Effect.gen(function* () {
+      let current = "ghp_first";
+      const fake = fakeProcess(() => Effect.sync(() => output(`${current}\n`)));
+      const credentials = yield* makeGitHubCredentials({
+        process: fake.process,
+        env: {},
+        runtime: NODE_RUNTIME,
+      });
+      assert.strictEqual(tokenOf(yield* credentials.get("github.com")), "ghp_first");
+      current = "ghp_second";
+      assert.strictEqual(
+        tokenOf(yield* credentials.get("github.com", "verify-join")),
+        "ghp_second",
+      );
+      assert.strictEqual(tokenOf(yield* credentials.get("github.com")), "ghp_first");
+      assert.lengthOf(fake.runs, 2);
+      const fromEnvironment = yield* makeGitHubCredentials({
+        process: fake.process,
+        env: { GH_TOKEN: "ghp_env" },
+        runtime: NODE_RUNTIME,
+      });
+      assert.strictEqual(
+        tokenOf(yield* fromEnvironment.get("github.com", "verify-join")),
+        "ghp_env",
+      );
+      assert.lengthOf(fake.runs, 2);
+    }),
+  );
+
   it.effect("serves a token for minutes, then re-reads it in the background without waiting", () =>
     Effect.gen(function* () {
       let current = "ghp_first";

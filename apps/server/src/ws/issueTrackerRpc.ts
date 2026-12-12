@@ -2,6 +2,7 @@ import { Effect, Option } from "effect";
 import { IssueTrackerError, LinearConnectionError, WS_METHODS } from "@ryco/contracts";
 import type { IssueTrackerServiceShape } from "../issueTracker/IssueTrackerServiceTag.ts";
 import type { LinearServiceShape } from "../linear/LinearServiceTag.ts";
+import { issueChangeFeed, publishTrackerIssue } from "./issueChanges.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
 
 export function makeIssueTrackerHandlers(ctx: WsRpcContext) {
@@ -32,6 +33,11 @@ export function makeIssueTrackerHandlers(ctx: WsRpcContext) {
     },
   );
   return defineWsHandlers({
+    [WS_METHODS.issuesSubscribeChanges]: ({ scope }) =>
+      ctx.ownerStream(
+        WS_METHODS.issuesSubscribeChanges,
+        issueChangeFeed(ctx.sourceControlRegistry, ctx).subscribe(scope),
+      ),
     [WS_METHODS.issuesList]: (input) =>
       ctx.ownerEffect(
         WS_METHODS.issuesList,
@@ -45,7 +51,15 @@ export function makeIssueTrackerHandlers(ctx: WsRpcContext) {
     [WS_METHODS.issuesAddComment]: (input) =>
       ctx.ownerEffect(
         WS_METHODS.issuesAddComment,
-        issues.pipe(Effect.flatMap((service) => service.addComment(input))),
+        issues.pipe(
+          Effect.flatMap((service) => service.addComment(input)),
+          Effect.tap((result) =>
+            publishTrackerIssue(ctx, {
+              projectId: input.projectId,
+              ref: { tracker: result.tracker, key: result.key },
+            }),
+          ),
+        ),
       ),
     [WS_METHODS.linearGetConnection]: () =>
       ctx.ownerEffect(

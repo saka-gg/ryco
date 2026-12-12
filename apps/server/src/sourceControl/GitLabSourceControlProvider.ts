@@ -127,9 +127,12 @@ export const make = Effect.fn("makeGitLabSourceControlProvider")(function* () {
         const raw = yield* gitlab.getMergeRequestDetail({
           cwd: input.cwd,
           reference: input.reference,
+          ...(input.identityOnly ? { identityOnly: true } : {}),
         });
         const detail = toChangeRequestDetail(raw, { fullContent: input.fullContent ?? false });
         if (!raw.facts) return detail;
+        if (input.identityOnly)
+          return { ...detail, ...GitLabMergeRequestPage.gitLabReviewComparison(raw.facts) };
         const readiness = yield* GitLabMergeRequestPage.fetchGitLabDetailReadiness(
           callIn(input.cwd),
           raw.facts,
@@ -246,6 +249,7 @@ export const make = Effect.fn("makeGitLabSourceControlProvider")(function* () {
       gitlab
         .searchIssues({
           cwd: input.cwd,
+          ...(input.state !== undefined ? { state: input.state } : {}),
           query: input.query,
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
         })
@@ -257,6 +261,7 @@ export const make = Effect.fn("makeGitLabSourceControlProvider")(function* () {
       gitlab
         .searchMergeRequests({
           cwd: input.cwd,
+          ...(input.state !== undefined ? { state: input.state } : {}),
           query: input.query,
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
         })

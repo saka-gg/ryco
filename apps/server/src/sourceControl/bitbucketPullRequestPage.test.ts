@@ -208,6 +208,7 @@ describe("Bitbucket viewer", () => {
   it("derives permissions from the account and repository permission", () => {
     expect(assemble().viewer).toEqual({
       login: "Jessica Yeh",
+      id: Fixtures.viewer.uuid,
       isAuthor: false,
       canUpdate: true,
       canMerge: true,
@@ -216,6 +217,21 @@ describe("Bitbucket viewer", () => {
       canEnableAutoMerge: false,
       canDisableAutoMerge: false,
     });
+  });
+
+  it("keeps the display label separate from the verified review account", () => {
+    const sameName = { display_name: "Jessica Yeh" };
+    const account = (fields: Pick<typeof viewer, "uuid" | "account_id">) =>
+      assemble({ viewer: { ...sameName, ...fields } }).viewer;
+    expect(account({ uuid: ` ${Fixtures.otherUser.uuid.toUpperCase()} ` })).toMatchObject({
+      login: sameName.display_name,
+      id: Fixtures.otherUser.uuid,
+    });
+    expect(account({ uuid: " ", account_id: " 557058:other " })).toMatchObject({
+      login: sameName.display_name,
+      id: "557058:other",
+    });
+    expect(account({})).not.toHaveProperty("id");
   });
 
   it("is conservative without a readable permission", () => {

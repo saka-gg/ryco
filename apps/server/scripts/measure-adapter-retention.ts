@@ -238,10 +238,11 @@ const measureCopilot = Effect.gen(function* () {
     (event) => event.type === "item.completed" && event.payload.itemType === "dynamic_tool_call",
     rounds,
   );
-  const sentinelSeen = events.expect(isDelta("sentinel-mid"));
   for (let round = 0; round < rounds; round += 1) sendCopilotRound(copilot, results, round);
-  copilot.send("assistant.message_delta", { messageId: "m-1", deltaContent: "sentinel-mid" });
+  // Keep the final, untracked event out of the concurrent SDK callback batch.
   yield* toolsCompleted;
+  const sentinelSeen = events.expect(isDelta("sentinel-mid"));
+  copilot.send("assistant.message_delta", { messageId: "m-1", deltaContent: "sentinel-mid" });
   yield* sentinelSeen;
   const midTurn = yield* Effect.promise(heapUsed);
   const reachableMidTurn = { toolResults: yield* Effect.promise(results.reachable) };

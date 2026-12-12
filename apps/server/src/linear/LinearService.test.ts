@@ -1,5 +1,5 @@
 import { assert, it, vi } from "@effect/vitest";
-import { DateTime, Effect, Layer, Option } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { ServerSecretStore } from "../auth/Services/ServerSecretStore.ts";
@@ -24,13 +24,16 @@ function requestBody(request: HttpClientRequest.HttpClientRequest): {
 function makeLayer(input: {
   readonly storedKey: string | null;
   readonly response: (request: HttpClientRequest.HttpClientRequest) => Response;
+  readonly waitForResponse?: Effect.Effect<void>;
 }) {
   const secrets = new Map<string, Uint8Array>();
   if (input.storedKey !== null) {
     secrets.set(LINEAR_API_KEY_SECRET_NAME, textEncoder.encode(input.storedKey));
   }
   const execute = vi.fn((request: HttpClientRequest.HttpClientRequest) =>
-    Effect.succeed(HttpClientResponse.fromWeb(request, input.response(request))),
+    (input.waitForResponse ?? Effect.void).pipe(
+      Effect.map(() => HttpClientResponse.fromWeb(request, input.response(request))),
+    ),
   );
   const layer = LinearServiceLive.pipe(
     Layer.provide(
@@ -154,6 +157,51 @@ it.effect("reports a stored key that stopped working instead of failing the read
     const summary = yield* linear.getConnection;
     assert.isFalse(summary.connected);
     assert.strictEqual(summary.error, "Linear rejected the API key.");
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("joins identical issue reads under the same Linear credential and query only", () => {
+  const started = Deferred.makeUnsafe<void>();
+  const release = Deferred.makeUnsafe<void>();
+  const { execute, layer, secrets } = makeLayer({
+    storedKey: "lin_api_first",
+    waitForResponse: Deferred.succeed(started, undefined).pipe(
+      Effect.andThen(Deferred.await(release)),
+    ),
+    response: (request) =>
+      Response.json({
+        data: {
+          issues: {
+            nodes: [
+              {
+                ...issueNode,
+                title: request.headers.authorization === "lin_api_first" ? "first" : "second",
+              },
+            ],
+          },
+        },
+      }),
+  });
+  return Effect.gen(function* () {
+    const linear = yield* LinearService;
+    const input = { state: "open" as const, query: "bug", limit: 50 };
+    const read = linear.listIssues(input);
+    const first = yield* Effect.forkChild(read);
+    yield* Deferred.await(started);
+    const joined = yield* Effect.forkChild(read, { startImmediately: true });
+    const filtered = yield* Effect.forkChild(linear.listIssues({ ...input, state: "all" }), {
+      startImmediately: true,
+    });
+    secrets.set(LINEAR_API_KEY_SECRET_NAME, textEncoder.encode("lin_api_second"));
+    const rotated = yield* Effect.forkChild(read, { startImmediately: true });
+    yield* Deferred.succeed(release, undefined);
+    assert.equal((yield* Fiber.join(first))[0]?.title, "first");
+    assert.equal((yield* Fiber.join(joined))[0]?.title, "first");
+    assert.equal((yield* Fiber.join(filtered))[0]?.title, "first");
+    assert.equal((yield* Fiber.join(rotated))[0]?.title, "second");
+    assert.equal(execute.mock.calls.length, 3);
+    yield* read;
+    assert.equal(execute.mock.calls.length, 4);
   }).pipe(Effect.provide(layer));
 });
 

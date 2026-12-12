@@ -299,6 +299,11 @@ function parseDate(value: string | null | undefined): DateTime.Utc | null {
 
 export const bitbucketLogin = bitbucketUserDisplayName;
 
+/** A display name can be shared by two reviewers, so it cannot identify a private draft. */
+function stableAccountId(account: BitbucketAccount): string | null {
+  return trimmed(account.uuid)?.toLowerCase() ?? trimmed(account.account_id);
+}
+
 export function bitbucketActor(
   account: BitbucketAccount | null | undefined,
 ): ChangeRequestActor | null {
@@ -653,12 +658,7 @@ function isClosedState(state: string | null | undefined): boolean {
 }
 
 function accountKey(account: BitbucketAccount): string | null {
-  return (
-    trimmed(account.uuid)?.toLowerCase() ??
-    trimmed(account.account_id) ??
-    bitbucketLogin(account)?.toLowerCase() ??
-    null
-  );
+  return stableAccountId(account) ?? bitbucketLogin(account)?.toLowerCase() ?? null;
 }
 
 /**
@@ -870,11 +870,13 @@ export function bitbucketViewerCapabilities(input: {
 }): ChangeRequestViewerCapabilities | null {
   const login = bitbucketLogin(input.viewer);
   if (!login) return null;
+  const id = stableAccountId(input.viewer);
   const isAuthor = sameBitbucketAccount(input.viewer, input.pullRequest.author);
   const canWrite = bitbucketPermissionAllowsWrite(input.permission);
   const isOpen = (input.pullRequest.state?.trim().toUpperCase() ?? "OPEN") === "OPEN";
   return {
     login,
+    ...(id ? { id } : {}),
     isAuthor,
     canUpdate: isAuthor || canWrite,
     canMerge: canWrite && isOpen,

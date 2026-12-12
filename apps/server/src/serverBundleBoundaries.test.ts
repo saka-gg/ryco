@@ -805,6 +805,7 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       "apps/server/src/guestShare/guestRequests.ts",
       "apps/server/src/issueTracker/IssueTrackerService.ts",
       "apps/server/src/issueTracker/issueTrackerMapping.ts",
+      "apps/server/src/tasks/LocalTaskServiceRuntime.ts",
       "apps/server/src/linear/LinearService.ts",
       "apps/server/src/linear/linearIssues.ts",
       "apps/server/src/mcpApps/McpAppCalls.ts",
@@ -828,6 +829,8 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     expect(boot).toContain("apps/server/src/guestShare/guestRoutes.ts");
     expect(boot).toContain("apps/server/src/guestShare/GuestShareService.ts");
     expect(boot).toContain("apps/server/src/issueTracker/IssueTrackerServiceDeferred.ts");
+    // Startup settlement of interrupted task starts belongs to the eager facade.
+    expect(boot).toContain("apps/server/src/tasks/LocalTaskService.ts");
     expect(boot).toContain("apps/server/src/linear/LinearServiceDeferred.ts");
     expect(boot).toContain("apps/server/src/mcpApps/McpAppCallsDeferred.ts");
     const reachable = staticGraph("src/cliMain.ts", { dynamic: true }).files;
@@ -1181,6 +1184,7 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
         /^\/\/#region src\/projectCopy\/(?:Layers\/ProjectImportsLive|Layers\/ProjectExportLive|exportGit)\.ts$/mu,
       );
       expect(source).not.toMatch(/^\/\/#region src\/agentControl\/projectCopyRuns\.ts$/mu);
+      expect(source).not.toMatch(/^\/\/#region src\/tasks\/LocalTaskServiceRuntime\.ts$/mu);
       // Loaded the first time a person sets a delegation limit.
       expect(source).not.toMatch(/^\/\/#region src\/agentControl\/delegationLimitCheck\.ts$/mu);
       expect(source).not.toMatch(/^\/\/#region src\/persistence\/delegationTreeQueries\.ts$/mu);

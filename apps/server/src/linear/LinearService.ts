@@ -17,6 +17,7 @@ import {
 import { Effect, Layer, Option, Ref, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
+import { credentialReadKey, makeSharedReads } from "../sharedReads.ts";
 import { ServerSecretStore } from "../auth/Services/ServerSecretStore.ts";
 import { LinearService, type LinearServiceShape } from "./LinearServiceTag.ts";
 import {
@@ -240,18 +241,26 @@ export const make = Effect.fn("makeLinearService")(function* () {
     Effect.orElseSucceed(() => false),
   );
 
+  // Every request resolves the current key before joining an identical API read.
+  const reads = makeSharedReads();
   const listIssues: LinearServiceShape["listIssues"] = (input) =>
     Effect.gen(function* () {
       const apiKey = yield* requireKey("linear.listIssues");
       const filter = buildLinearIssueFilter(input);
-      const data = yield* graphql(apiKey, LinearIssuesData, LINEAR_ISSUES_QUERY, {
+      const variables = {
         first: sanitizeLinearLimit(input.limit),
         ...(filter ? { filter } : {}),
-      }).pipe(
-        Effect.mapError((failure) =>
-          trackerError("linear.listIssues", failure.detail, failure.cause),
-        ),
-      );
+      };
+      const data = yield* reads
+        .read(
+          credentialReadKey(apiKey, "list", variables),
+          graphql(apiKey, LinearIssuesData, LINEAR_ISSUES_QUERY, variables),
+        )
+        .pipe(
+          Effect.mapError((failure) =>
+            trackerError("linear.listIssues", failure.detail, failure.cause),
+          ),
+        );
       return data.issues.nodes.flatMap((node) => {
         const summary = mapLinearIssueSummary(node);
         return summary ? [summary] : [];
@@ -279,7 +288,10 @@ export const make = Effect.fn("makeLinearService")(function* () {
   const getIssue: LinearServiceShape["getIssue"] = (key) =>
     Effect.gen(function* () {
       const apiKey = yield* requireKey("linear.getIssue");
-      const node = yield* getIssueNode("linear.getIssue", apiKey, key);
+      const node = yield* reads.read(
+        credentialReadKey(apiKey, "detail", key),
+        getIssueNode("linear.getIssue", apiKey, key),
+      );
       return yield* toDetail("linear.getIssue", node);
     }).pipe(Effect.withSpan("LinearService.getIssue"));
 
@@ -293,7 +305,10 @@ export const make = Effect.fn("makeLinearService")(function* () {
         LinearCommentCreateData,
         LINEAR_COMMENT_CREATE_MUTATION,
         { input: { issueId: node.id, body: input.body } },
-      ).pipe(Effect.mapError((failure) => trackerError(operation, failure.detail, failure.cause)));
+      ).pipe(
+        Effect.ensuring(reads.clear),
+        Effect.mapError((failure) => trackerError(operation, failure.detail, failure.cause)),
+      );
       if (!created.commentCreate.success) {
         return yield* trackerError(operation, "Linear did not add the comment.");
       }

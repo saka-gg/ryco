@@ -497,7 +497,7 @@ describe("AzureDevOpsCli.layer", () => {
     Effect.gen(function* () {
       mockRun.mockReturnValueOnce(Effect.succeed(processOutput("[]")));
       const az = yield* AzureDevOpsCli.AzureDevOpsCli;
-      yield* az.searchPullRequests({ cwd: "/repo", query: "fix" });
+      yield* az.searchPullRequests({ cwd: "/repo", query: "fix", state: "merged" });
       const call = mockRun.mock.calls[mockRun.mock.calls.length - 1]?.[0];
       expect(call?.args).toContain("repos");
       expect(call?.args).toContain("pr");
@@ -506,6 +506,7 @@ describe("AzureDevOpsCli.layer", () => {
         (a) => typeof a === "string" && a.includes("contains(title"),
       );
       expect(queryArg).toContain("'fix'");
+      expect(call?.args).toContain("completed");
     }).pipe(Effect.provide(layer)),
   );
 
@@ -513,13 +514,14 @@ describe("AzureDevOpsCli.layer", () => {
     Effect.gen(function* () {
       mockRun.mockReturnValueOnce(Effect.succeed(processOutput("[]")));
       const az = yield* AzureDevOpsCli.AzureDevOpsCli;
-      yield* az.searchWorkItems({ cwd: "/repo", query: "memory leak" });
+      yield* az.searchWorkItems({ cwd: "/repo", query: "memory leak", state: "closed" });
       const call = mockRun.mock.calls[mockRun.mock.calls.length - 1]?.[0];
       const wiql = (call?.args ?? []).find(
         (a) => typeof a === "string" && a.toUpperCase().includes("SELECT"),
       );
       expect(typeof wiql === "string" && wiql.toLowerCase()).toContain("contains");
       expect(typeof wiql === "string" && wiql).toContain("memory leak");
+      expect(wiql).toContain("[System.State] IN");
     }).pipe(Effect.provide(layer)),
   );
 

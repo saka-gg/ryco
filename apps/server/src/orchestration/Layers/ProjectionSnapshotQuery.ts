@@ -96,7 +96,10 @@ import {
   threadActivitiesByKind,
 } from "../../persistence/threadActivityKindReads.ts";
 import { pruneStaleContextWindowActivities } from "../contextWindowActivities.ts";
-import { previewActivityPayload } from "../activityPayloadPreview.ts";
+import {
+  previewActivityPayload,
+  TOOL_ACTIVITY_PREVIEW_MAX_BYTES,
+} from "../activityPayloadPreview.ts";
 import {
   COMMAND_MODEL_OMITTED_PLAN_MARKDOWN,
   COMMAND_READ_MODEL_ACTIVITY_KINDS,
@@ -253,10 +256,16 @@ const ProjectionThreadActivityDbRowSchema = ProjectionThreadActivity.mapFields(
     sequence: Schema.NullOr(NonNegativeInt),
   }),
 );
-/** A window activity row plus its stored payload size, read without parsing it. */
+/** Large payloads are deferred. A stored JSON null is distinguished by its byte count. */
 const ProjectionThreadActivityWindowDbRowSchema = ProjectionThreadActivityDbRowSchema.mapFields(
-  Struct.assign({ payloadBytes: NonNegativeInt }),
+  Struct.assign({
+    payload: Schema.NullOr(ProjectionThreadActivityDbRowSchema.fields.payload),
+    payloadBytes: NonNegativeInt,
+  }),
 );
+/** Bound one worker response for preview inputs, except when a single row is larger. */
+const ACTIVITY_PREVIEW_READ_BATCH_BYTES = 2 * 1024 * 1024;
+const ACTIVITY_INLINE_BYTES = TOOL_ACTIVITY_PREVIEW_MAX_BYTES;
 /**
  * Payload budget for the activities of one thread window snapshot. Tool output
  * and diffs make activities 80-95 % of a window; without a byte bound 150 of
@@ -2786,21 +2795,20 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     `,
   });
 
+  // octet_length reads a TEXT column's stored byte count from its record header. Unlike
+  // length(CAST(... AS BLOB)), it need not materialize each tool output just to size it.
+  const activityWindowColumns = sql`
+    activity_id AS "activityId", thread_id AS "threadId", turn_id AS "turnId",
+    tone, kind, summary,
+    CASE WHEN octet_length(payload_json) <= ${ACTIVITY_INLINE_BYTES} THEN payload_json END AS "payload",
+    octet_length(payload_json) AS "payloadBytes",
+    sequence, created_at AS "createdAt"
+  `;
   const listNewestThreadActivityRows = SqlSchema.findAll({
     Request: BoundedThreadHistoryQueryInput,
     Result: ProjectionThreadActivityWindowDbRowSchema,
     execute: ({ threadId, limit }) => sql`
-      SELECT
-        activity_id AS "activityId",
-        thread_id AS "threadId",
-        turn_id AS "turnId",
-        tone,
-        kind,
-        summary,
-        payload_json AS "payload",
-        length(CAST(payload_json AS BLOB)) AS "payloadBytes",
-        sequence,
-        created_at AS "createdAt"
+      SELECT ${activityWindowColumns}
       FROM projection_thread_activities
       WHERE thread_id = ${threadId}
       ORDER BY
@@ -2858,17 +2866,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     execute: ({ threadId, beforeSequence, beforeCreatedAt, beforeId, limit }) => {
       const beforeSequenceBucket = beforeSequence === null ? 0 : 1;
       return sql`
-        SELECT
-          activity_id AS "activityId",
-          thread_id AS "threadId",
-          turn_id AS "turnId",
-          tone,
-          kind,
-          summary,
-          payload_json AS "payload",
-          length(CAST(payload_json AS BLOB)) AS "payloadBytes",
-          sequence,
-          created_at AS "createdAt"
+        SELECT ${activityWindowColumns}
         FROM projection_thread_activities
         WHERE thread_id = ${threadId}
           AND (
@@ -2899,6 +2897,87 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
       `;
     },
   });
+
+  const readActivityPayloads = SqlSchema.findAll({
+    Request: Schema.Struct({ threadId: ThreadId, ids: Schema.Array(EventId) }),
+    Result: Schema.Struct({
+      activityId: EventId,
+      activityPayload: ProjectionThreadActivityDbRowSchema.fields.payload,
+    }),
+    // A lookup by primary key for each selected id. The thread predicate is also checked
+    // and a missing result fails decoding rather than crossing a thread boundary.
+    execute: ({ threadId, ids }) => sql`
+      SELECT ids.value AS "activityId", (
+        SELECT a.payload_json FROM projection_thread_activities a
+        WHERE a.activity_id = ids.value AND a.thread_id = ${threadId}
+      ) AS "activityPayload"
+      FROM json_each(${JSON.stringify(ids)}) AS ids
+    `,
+  });
+
+  /**
+   * Within the same snapshot as the header query, fill only the rows that can reach the
+   * caller. Full reads know the exact byte cut in advance. Previews must count the actual
+   * reduced JSON, so fold them in bounded batches and stop at the first one that won't fit.
+   * The extra row for hasMoreBefore never needs its large payload.
+   */
+  const fillActivityWindow = (
+    headers: ReadonlyArray<ProjectionActivityWindowRow>,
+    limit: number,
+    mode: OrchestrationActivityPayloadMode | undefined,
+  ) =>
+    Effect.gen(function* () {
+      // The usual small window needs one query, no extra payload map and no previews.
+      if (headers.every((row) => row.payloadBytes <= ACTIVITY_INLINE_BYTES)) {
+        return takeNewestRowsWithinByteBudget(
+          headers,
+          limit,
+          THREAD_WINDOW_ACTIVITY_MAX_PAYLOAD_BYTES,
+        );
+      }
+      const candidates =
+        mode === "preview"
+          ? headers.slice(0, limit)
+          : takeNewestRowsWithinByteBudget(headers, limit, THREAD_WINDOW_ACTIVITY_MAX_PAYLOAD_BYTES)
+              .rows;
+      const rows: SentActivityRow[] = [];
+      let bytes = 0;
+      for (let start = 0; start < candidates.length;) {
+        const ids: EventId[] = [];
+        let end = start;
+        let batchBytes = 0;
+        for (; end < candidates.length; end++) {
+          const row = candidates[end]!;
+          if (row.payloadBytes <= ACTIVITY_INLINE_BYTES) continue;
+          if (ids.length > 0 && batchBytes + row.payloadBytes > ACTIVITY_PREVIEW_READ_BATCH_BYTES)
+            break;
+          ids.push(row.activityId);
+          batchBytes += row.payloadBytes;
+        }
+        const batch = candidates.slice(start, end);
+        if (ids.length > 0) {
+          const loaded = yield* readActivityPayloads({ threadId: batch[0]!.threadId, ids });
+          const byId = new Map(loaded.map((row) => [row.activityId, row.activityPayload]));
+          for (const [index, row] of batch.entries()) {
+            if (row.payloadBytes > ACTIVITY_INLINE_BYTES) {
+              batch[index] = { ...row, payload: byId.get(row.activityId) };
+            }
+          }
+        }
+        for (const row of toSentActivityRows(batch, mode)) {
+          if (
+            rows.length > 0 &&
+            bytes + row.payloadBytes > THREAD_WINDOW_ACTIVITY_MAX_PAYLOAD_BYTES
+          ) {
+            return { rows, hasMoreBefore: true };
+          }
+          rows.push(row);
+          bytes += row.payloadBytes;
+        }
+        start = end;
+      }
+      return { rows, hasMoreBefore: headers.length > rows.length };
+    });
 
   const listNewestCheckpointRows = SqlSchema.findAll({
     Request: BoundedThreadHistoryQueryInput,
@@ -4652,7 +4731,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         threadRow,
         rawMessageRows,
         rawProposedPlanRows,
-        rawActivityRows,
+        boundedActivities,
         backgroundEvidenceRows,
         rawCheckpointRows,
         latestTurnRow,
@@ -4700,6 +4779,9 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                 threadId: input.threadId,
                 limit: limits.activities + 1,
               }).pipe(
+                Effect.flatMap((rows) =>
+                  fillActivityWindow(rows, limits.activities, input.activityPayloads),
+                ),
                 Effect.mapError(
                   toPersistenceSqlOrDecodeError(
                     "ProjectionSnapshotQuery.getThreadWindow:listActivities:query",
@@ -4783,11 +4865,6 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
       );
       const messageRows = boundedMessages.rows.toReversed();
       const proposedPlanRows = rawProposedPlanRows.slice(0, limits.proposedPlans).toReversed();
-      const boundedActivities = takeNewestRowsWithinByteBudget(
-        toSentActivityRows(rawActivityRows, input.activityPayloads),
-        limits.activities,
-        THREAD_WINDOW_ACTIVITY_MAX_PAYLOAD_BYTES,
-      );
       const activityRows = boundedActivities.rows.toReversed();
       const checkpointRows = rawCheckpointRows.slice(0, limits.checkpoints).toReversed();
       const thread = yield* decodeThreadFromProjectionRows({
@@ -5166,7 +5243,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
 
       if (input.collection === "activities") {
         const order = decodedCursor.order as ActivityCursorOrder;
-        const [threadRow, stateRows, rawRows, boundary] = yield* runTransaction(
+        const [threadRow, stateRows, bounded, boundary] = yield* runTransaction(
           Effect.all([
             threadEffect,
             stateEffect,
@@ -5177,6 +5254,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
               beforeSequence: order.sequence,
               limit: limit + 1,
             }).pipe(
+              Effect.flatMap((rows) => fillActivityWindow(rows, limit, input.activityPayloads)),
               Effect.mapError(
                 toPersistenceSqlOrDecodeError(
                   "ProjectionSnapshotQuery.getThreadHistoryPage:listActivities:query",
@@ -5203,13 +5281,6 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         );
         yield* ensureThread(threadRow);
         yield* ensureBoundary(boundary);
-        // Byte-bounded like the window: 150 heavy tool outputs would pass the relay's message
-        // cap. A page cut short by bytes still reports more, so paging continues from its edge.
-        const bounded = takeNewestRowsWithinByteBudget(
-          toSentActivityRows(rawRows, input.activityPayloads),
-          limit,
-          THREAD_WINDOW_ACTIVITY_MAX_PAYLOAD_BYTES,
-        );
         const rows = bounded.rows.toReversed();
         return {
           collection: "activities",

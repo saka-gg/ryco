@@ -83,17 +83,22 @@ describe("Copilot adapter retention", () => {
       });
 
       copilot.send("assistant.turn_start", { turnId: "turn-1" });
-      // Each SDK event is handled in its own fiber, so wait for every tracked event's runtime event
-      // (each delta, each tool completion), plus an untracked sentinel delta sent last.
+      // SDK callbacks run in separate fibers. A sentinel dispatched with the
+      // batch can overtake a tracked event and leave that event last in the
+      // stream consumer. Drain the entire batch before sending the sentinel.
       const toolsCompleted = events.expect(isToolCompleted, ROUNDS);
-      const deltasSeen = events.expect(isDelta, ROUNDS + 1);
+      const deltasSeen = events.expect(isDelta, ROUNDS);
       for (let round = 0; round < ROUNDS; round += 1) sendToolRound(copilot, probe, round);
+      yield* toolsCompleted;
+      yield* deltasSeen;
+      const sentinelSeen = events.expect(
+        (event) => event.type === "content.delta" && event.payload.delta === "sentinel",
+      );
       copilot.send("assistant.message_delta", {
         messageId: "copilot-retention-message",
         deltaContent: "sentinel",
       });
-      yield* toolsCompleted;
-      yield* deltasSeen;
+      yield* sentinelSeen;
       assert.equal(probe.tracked, 2 * ROUNDS);
       assert.equal(yield* Effect.promise(probe.reachable), 0, "reachable mid-turn");
 

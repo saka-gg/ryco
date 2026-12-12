@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Clock, Effect, FileSystem, Option } from "effect";
+import { Clock, Deferred, Effect, Fiber, FileSystem, Option } from "effect";
+import { HttpClientResponse } from "effect/http";
 
 import * as ForgejoApi from "./ForgejoApi.ts";
 import * as ForgejoSourceControlProvider from "./ForgejoSourceControlProvider.ts";
@@ -354,6 +355,38 @@ it.effect("getPullRequestDetail returns body, comments, commits, and files", () 
     ]);
   }).pipe(Effect.provide(layer));
 });
+
+it.effect(
+  "joins matching Forgejo issue searches only while their response is still loading",
+  () => {
+    const { execute, layer } = makeLayer({ response: () => Response.json([]) });
+    return Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      execute.mockImplementationOnce((request) =>
+        Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+          Effect.map(() => HttpClientResponse.fromWeb(request, Response.json([]))),
+        ),
+      );
+      const forgejo = yield* ForgejoApi.ForgejoApi;
+      const input = { cwd: "/repo", query: "bug", state: "open" as const, limit: 25 };
+      const read = forgejo.searchIssues(input);
+      const first = yield* Effect.forkChild(read);
+      yield* Deferred.await(started);
+      const joined = yield* Effect.forkChild(read, { startImmediately: true });
+      yield* forgejo.searchIssues({ ...input, state: "closed" });
+      yield* forgejo.searchIssues({ ...input, limit: 5 });
+      yield* forgejo.searchIssues({ ...input, query: "fix" });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(first);
+      yield* Fiber.join(joined);
+      assert.equal(execute.mock.calls.length, 4);
+      yield* read;
+      assert.equal(execute.mock.calls.length, 5);
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect("getPullRequestDiff reads Forgejo diff text", () => {
   const { layer } = makeLayer({

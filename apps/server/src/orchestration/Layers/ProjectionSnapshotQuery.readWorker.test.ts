@@ -167,6 +167,68 @@ it.effect("reads thread windows on the read worker, matching the main connection
   ),
 );
 
+it.effect("previews deferred batches identically on the worker and the main snapshot", () =>
+  withFileDatabase(
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const query = yield* ProjectionSnapshotQuery;
+      const insert = (index: number, kind: string, value: unknown) =>
+        sql`INSERT INTO projection_thread_activities
+          (activity_id, thread_id, turn_id, tone, kind, summary, payload_json, sequence, created_at)
+          VALUES (${"activity-" + index}, 'thread-1', NULL, 'info', ${kind}, 'Worker', ${JSON.stringify(value)}, ${index}, ${NOW})`;
+      // These two outputs span batches. A surrogate pair straddles the preview cut.
+      const head = "x".repeat(2047);
+      const output = head + "🔎" + "中".repeat(360_000);
+      const changed = [{ path: "src/ü.ts", additions: 2, deletions: 1 }];
+      const question = { requestId: "question-1", question: "Why? ".repeat(4_000) };
+      yield* insert(1, "tool.completed", { output, changed, exitCode: 0 });
+      yield* insert(2, "request.opened", question);
+      yield* insert(3, "tool.completed", { output, changed, exitCode: 1 });
+      const input = {
+        threadId: ThreadId.make("thread-1"),
+        limits: { messages: 1, proposedPlans: 1, activities: 3, checkpoints: 1 },
+      };
+      const full = yield* query.getThreadWindow!(input);
+      // The newest activity always opens, even if it alone exceeds the normal byte limit.
+      assert.lengthOf(full.thread.activities, 1);
+      assert.deepEqual(full.thread.activities[0]!.payload, { output, changed, exitCode: 1 });
+      assert.isTrue(full.history.activities.hasMoreBefore);
+      const previews = query.getThreadWindow!({ ...input, activityPayloads: "preview" });
+      const worker = yield* previews;
+      assert.deepEqual(worker, yield* sql.withTransaction(previews));
+      assert.isFalse(worker.history.activities.hasMoreBefore);
+      const activities = worker.thread.activities;
+      assert.deepEqual(
+        activities.map((row) => row.id),
+        ["activity-1", "activity-2", "activity-3"],
+      );
+      // Questions are structured state. Their preview threshold is higher than tool output.
+      assert.deepEqual(activities[1]!.payload, question);
+      assert.isUndefined(activities[1]!.payloadPreview);
+      for (const [index, exitCode] of [
+        [0, 0],
+        [2, 1],
+      ] as const) {
+        assert.deepEqual(activities[index]!.payload, { output: head + "…", changed, exitCode });
+        assert.equal(
+          activities[index]!.payloadPreview?.fullBytes,
+          Buffer.byteLength(JSON.stringify({ output, changed, exitCode })),
+        );
+      }
+      const older = yield* query.getThreadHistoryPage!({
+        threadId: input.threadId,
+        collection: "activities",
+        mode: { kind: "before", cursor: full.history.activities.oldestCursor! },
+        limit: 3,
+        activityPayloads: "preview",
+      });
+      if (older.collection !== "activities") return assert.fail("Expected activities");
+      assert.deepEqual(older.items, activities.slice(0, 2));
+    }),
+  ),
+);
+
 it.effect("reports a missing thread from the read worker like the main connection", () =>
   withFileDatabase(
     Effect.gen(function* () {

@@ -43,6 +43,7 @@ import { isSecretReference } from "@ryco/shared/secretReferences";
 import { detectSourceControlProviderFromRemoteUrl } from "@ryco/shared/sourceControl";
 import { decodeJsonResult } from "@ryco/shared/schemaJson";
 
+import { makeSharedForgeHttpReads, type ForgeResponseFormat } from "./sharedForgeHttpReads.ts";
 import { ForgejoApiError, forgejoErrorMessage, isForgejoApiError } from "./forgejoApiError.ts";
 import { forgeHttpFailureFields } from "./forgeHttpRateLimit.ts";
 import * as ForgejoIssues from "./forgejoIssues.ts";
@@ -50,6 +51,7 @@ import * as ForgejoPullRequests from "./forgejoPullRequests.ts";
 import type { ForgejoPageHttp, ForgejoRequestSpec } from "./ForgejoPullRequestPageApi.ts";
 import * as SourceControlProvider from "./SourceControlProvider.ts";
 import { SecretResolver } from "../secrets/SecretResolver.ts";
+import { credentialReadKey } from "../sharedReads.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 
@@ -104,6 +106,8 @@ export interface ForgejoInstanceConfig {
   readonly token: Option.Option<string>;
   /** The variable `token` came from. */
   readonly tokenVariable: string;
+  /** Operation-local digest when the configured reference may rotate between requests. */
+  readonly credentialScope?: string;
 }
 
 interface ForgejoCliCredential {
@@ -188,12 +192,14 @@ export interface ForgejoApiShape {
   readonly searchIssues: (input: {
     readonly cwd: string;
     readonly context?: SourceControlProvider.SourceControlProviderContext;
+    readonly state?: "open" | "closed" | "all";
     readonly query: string;
     readonly limit?: number;
   }) => Effect.Effect<ReadonlyArray<ForgejoIssues.NormalizedForgejoIssueRecord>, ForgejoApiError>;
   readonly searchPullRequests: (input: {
     readonly cwd: string;
     readonly context?: SourceControlProvider.SourceControlProviderContext;
+    readonly state?: "open" | "closed" | "merged" | "all";
     readonly query: string;
     readonly limit?: number;
   }) => Effect.Effect<
@@ -209,8 +215,9 @@ export interface ForgejoApiShape {
     readonly cwd: string;
     readonly context?: SourceControlProvider.SourceControlProviderContext;
     readonly reference: string;
-    /** Refuse when the head moved while the diff loaded. */
+    /** Refuse when either requested revision moved while the diff loaded. */
     readonly expectedHeadSha?: string | undefined;
+    readonly expectedBaseSha?: string | undefined;
     /** One commit of the pull request instead of the whole change. */
     readonly commitSha?: string | undefined;
   }) => Effect.Effect<string, ForgejoApiError>;
@@ -700,37 +707,44 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
   const tokenReferences = instances.map(tokenReference).filter((reference) => reference !== null);
   // Loaded only when a configured token is a secret reference.
   const environmentSecrets = Effect.promise(() => import("../secrets/environmentSecrets.ts"));
+  const resolvedSecret = (operation: string, reference: readonly [string, string]) =>
+    environmentSecrets.pipe(
+      Effect.flatMap((module) => module.resolveEnvironmentSecret(secretResolver, ...reference)),
+      Effect.mapError((cause) => new ForgejoApiError({ operation, detail: cause.message })),
+    );
 
-  /** Sends `request` with the instance's token, when it has one. */
-  const send = (
+  /** Adds the instance's token to `request`, when it has one. */
+  const authorize = (
     operation: string,
     instance: ForgejoInstanceConfig,
     request: HttpClientRequest.HttpClientRequest,
-  ): Effect.Effect<HttpClientResponse.HttpClientResponse, ForgejoApiError> => {
+  ): Effect.Effect<HttpClientRequest.HttpClientRequest, ForgejoApiError> => {
     const token = tokenForInstance(instance);
-    if (Option.isNone(token)) return execute(operation, request);
+    if (Option.isNone(token)) return Effect.succeed(request);
     // `fj`'s tokens are literals; a configured one may be a secret reference (op://…).
     const reference = tokenReference(instance);
     const value =
-      reference === null
-        ? Effect.succeed(token.value)
-        : environmentSecrets.pipe(
-            Effect.flatMap((module) =>
-              module.resolveEnvironmentSecret(secretResolver, ...reference),
-            ),
-            Effect.mapError((cause) => new ForgejoApiError({ operation, detail: cause.message })),
-          );
+      reference === null ? Effect.succeed(token.value) : resolvedSecret(operation, reference);
     return value.pipe(
-      Effect.flatMap((resolved) =>
-        execute(
-          operation,
+      Effect.flatMap((resolved) => {
+        if (
+          instance.credentialScope &&
+          instance.credentialScope !== credentialReadKey(resolved, instance.baseUrl)
+        )
+          return Effect.fail(
+            new ForgejoApiError({
+              operation,
+              detail: "The Forgejo credential changed. Refresh the pull request before continuing.",
+            }),
+          );
+        return Effect.succeed(
           request.pipe(HttpClientRequest.setHeader("Authorization", `token ${resolved}`)),
-        ),
-      ),
+        );
+      }),
     );
   };
-  const execute = (operation: string, request: HttpClientRequest.HttpClientRequest) =>
-    httpClient.execute(request).pipe(Effect.mapError((cause) => requestError(operation, cause)));
+
+  const reads = makeSharedForgeHttpReads(httpClient, requestError);
 
   /** The configured tokens that are secret references being read or that did not resolve. */
   const secretReferenceStatus =
@@ -766,8 +780,11 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
     request: HttpClientRequest.HttpClientRequest,
     schema: S,
   ): Effect.Effect<S["Type"], ForgejoApiError, S["DecodingServices"]> =>
-    send(operation, instance, request.pipe(HttpClientRequest.acceptJson)).pipe(
-      Effect.flatMap((response) => decodeResponse(operation, schema, response)),
+    reads.send(
+      operation,
+      authorize(operation, instance, request.pipe(HttpClientRequest.acceptJson)),
+      "json",
+      (response) => decodeResponse(operation, schema, response),
     );
 
   const executeText = (
@@ -775,14 +792,12 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
     instance: ForgejoInstanceConfig,
     request: HttpClientRequest.HttpClientRequest,
   ): Effect.Effect<string, ForgejoApiError> =>
-    send(operation, instance, request).pipe(
-      Effect.flatMap((response) =>
-        HttpClientResponse.matchStatus({
-          "2xx": (success) =>
-            success.text.pipe(Effect.mapError((cause) => requestError(operation, cause))),
-          orElse: (failed) => responseError(operation, failed),
-        })(response),
-      ),
+    reads.send(operation, authorize(operation, instance, request), "text", (response) =>
+      HttpClientResponse.matchStatus({
+        "2xx": (success) =>
+          success.text.pipe(Effect.mapError((cause) => requestError(operation, cause))),
+        orElse: (failed) => responseError(operation, failed),
+      })(response),
     );
 
   // ── Pull request page transport ────────────────────────────────────
@@ -811,18 +826,21 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
     onSuccess: (
       response: HttpClientResponse.HttpClientResponse,
     ) => Effect.Effect<A, ForgejoApiError>,
+    format: ForgeResponseFormat = "raw",
   ): Effect.Effect<A, ForgejoApiError> =>
-    send(
+    reads.send(
       operation,
-      repository.instance,
-      pageRequest(repository, spec).pipe(HttpClientRequest.acceptJson),
-    ).pipe(
-      Effect.flatMap((response) =>
+      authorize(
+        operation,
+        repository.instance,
+        pageRequest(repository, spec).pipe(HttpClientRequest.acceptJson),
+      ),
+      format,
+      (response) =>
         HttpClientResponse.matchStatus({
           "2xx": onSuccess,
           orElse: (failed) => responseError(operation, failed),
         })(response),
-      ),
     );
 
   /** The response body up to `maxBytes`; stops reading (and drops the connection) past it. */
@@ -861,17 +879,18 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
       return { bytes, truncated };
     });
 
-  /** Logins are stable for a token, so each instance's is read once. */
+  /** Only literal configuration and the startup fj snapshot are stable for this service's lifetime. */
   const viewerLogins = new Map<string, string>();
   const viewerLogin = (instance: ForgejoInstanceConfig) => {
     if (Option.isNone(tokenForInstance(instance))) return Effect.succeed<string | null>(null);
-    const cached = viewerLogins.get(instance.baseUrl);
+    const stable = tokenReference(instance) === null;
+    const cached = stable ? viewerLogins.get(instance.baseUrl) : undefined;
     if (cached) return Effect.succeed<string | null>(cached);
     return currentUser(instance).pipe(
       Effect.map((user) => {
         const login = (user.login ?? user.username ?? "").trim();
         if (login.length === 0) return null;
-        viewerLogins.set(instance.baseUrl, login);
+        if (stable) viewerLogins.set(instance.baseUrl, login);
         return login;
       }),
     );
@@ -914,8 +933,12 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
     send: (operation, repository, spec) =>
       executePage(operation, repository, spec, () => Effect.void),
     bytes: (operation, repository, spec, maxBytes) =>
-      executePage(operation, repository, spec, (response) =>
-        readBoundedBody(operation, response, maxBytes),
+      executePage(
+        operation,
+        repository,
+        spec,
+        (response) => readBoundedBody(operation, response, maxBytes),
+        maxBytes,
       ),
     viewerLogin: (repository) => viewerLogin(repository.instance),
   };
@@ -1081,6 +1104,27 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
       ForgejoCurrentUserSchema,
     );
 
+  // A page operation can span a viewer lookup, several reads and a write. Bind
+  // them to one resolved credential without holding its value in the locator.
+  const resolvePageRepository = (request: {
+    readonly cwd: string;
+    readonly context?: SourceControlProvider.SourceControlProviderContext | undefined;
+  }) =>
+    Effect.gen(function* () {
+      const repository = yield* resolveRepository({
+        cwd: request.cwd,
+        ...(request.context ? { context: request.context } : {}),
+      });
+      const { instance } = repository;
+      const reference = tokenReference(instance);
+      if (!reference) return repository;
+      const token = yield* resolvedSecret("resolveRepository", reference);
+      return {
+        ...repository,
+        instance: { ...instance, credentialScope: credentialReadKey(token, instance.baseUrl) },
+      };
+    });
+
   // The pull request page reads and writes (diffs, activity, reviews, merges) load on first
   // use, so a server that never opens a Forgejo pull request never loads them.
   const page = yield* Effect.cached(
@@ -1088,11 +1132,7 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
       Effect.map((module) =>
         module.makeForgejoPullRequestPageApi({
           http: pageHttp,
-          resolveRepository: (request) =>
-            resolveRepository({
-              cwd: request.cwd,
-              ...(request.context ? { context: request.context } : {}),
-            }),
+          resolveRepository: resolvePageRepository,
         }),
       ),
     ),
@@ -1153,7 +1193,7 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
       // with merge readiness on open rows unless the caller opted out.
       const expectedHead = SourceControlProvider.sourceBranch(input);
       const pageList = expectedHead.length === 0;
-      return resolveRepository(input).pipe(
+      return resolvePageRepository(input).pipe(
         Effect.flatMap((repository) =>
           executeJson(
             "listPullRequests",
@@ -1181,8 +1221,8 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
               !pageList
                 ? Effect.succeed(list)
                 : input.readiness === false
-                  ? page.pipe(Effect.flatMap((api) => api.rememberRows(input, list)))
-                  : page.pipe(Effect.flatMap((api) => api.withRowReadiness(input, list))),
+                  ? page.pipe(Effect.flatMap((api) => api.rememberRows(repository, list)))
+                  : page.pipe(Effect.flatMap((api) => api.withRowReadiness(repository, list))),
             ),
           ),
         ),
@@ -1426,7 +1466,7 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
             repo.instance,
             HttpClientRequest.get(apiUrl(repo.instance, `${repositoryPath(repo)}/issues`), {
               urlParams: {
-                state: "all",
+                state: input.state ?? "all",
                 type: "issues",
                 q: input.query,
                 sort: "recentupdate",
@@ -1466,10 +1506,7 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
       ),
     getPullRequestDetail: (input) => {
       const referenceId = normalizeChangeRequestId(input.reference);
-      return resolveRepository({
-        cwd: input.cwd,
-        ...(input.context ? { context: input.context } : {}),
-      }).pipe(
+      return resolvePageRepository(input).pipe(
         Effect.flatMap((repo) => {
           const prPath = `${repositoryPath(repo)}/pulls/${encodeURIComponent(referenceId)}`;
           const issuePath = `${repositoryPath(repo)}/issues/${encodeURIComponent(referenceId)}`;
@@ -1532,14 +1569,17 @@ export const make = Effect.fn("makeForgejoApi")(function* () {
           ).pipe(
             Effect.map(ForgejoPullRequests.normalizeForgejoPullRequestDetail),
             Effect.flatMap((detail) =>
-              page.pipe(Effect.flatMap((api) => api.withDetailReadiness(input, detail))),
+              page.pipe(Effect.flatMap((api) => api.withDetailReadiness(repo, detail))),
             ),
           );
         }),
       );
     },
     getPullRequestDiff: (input) =>
-      page.pipe(Effect.flatMap((api) => api.getPullRequestDiff(input))),
+      reads.withComparison(
+        input,
+        page.pipe(Effect.flatMap((api) => api.getPullRequestDiff(input))),
+      ),
     listInvolvedPullRequests: (input) =>
       page.pipe(
         Effect.flatMap((api) =>

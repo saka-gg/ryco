@@ -174,6 +174,8 @@ export interface ChangeRequestWatchFingerprint {
   readonly status: string;
   readonly remarks: string;
   readonly revision?: string;
+  /** Base branch and commit of a focused review. Independent of activity and watch status. */
+  readonly comparison?: string;
 }
 
 /** One page of a search across every repository on a host (see `searchInvolvedChangeRequests`). */
@@ -289,12 +291,16 @@ export interface SourceControlProviderShape {
   readonly searchIssues: (input: {
     readonly cwd: string;
     readonly context?: SourceControlProviderContext;
+    readonly state?: "open" | "closed" | "all";
     readonly query: string;
     readonly limit?: number;
   }) => Effect.Effect<ReadonlyArray<SourceControlIssueSummary>, SourceControlProviderError>;
   readonly searchChangeRequests: (input: {
     readonly cwd: string;
     readonly context?: SourceControlProviderContext;
+    /** An explicit refresh must not join an earlier automatic search. */
+    readonly fresh?: boolean;
+    readonly state?: "open" | "closed" | "merged" | "all";
     readonly query: string;
     readonly limit?: number;
   }) => Effect.Effect<ReadonlyArray<ChangeRequest>, SourceControlProviderError>;
@@ -303,6 +309,8 @@ export interface SourceControlProviderShape {
     readonly context?: SourceControlProviderContext;
     readonly reference: string;
     readonly fullContent?: boolean;
+    /** A fresh identity/revision check can skip stack, merge and checks enrichment. */
+    readonly identityOnly?: boolean;
   }) => Effect.Effect<SourceControlChangeRequestDetail, SourceControlProviderError>;
   readonly addChangeRequestComment: (input: {
     readonly cwd: string;
@@ -327,7 +335,10 @@ export interface SourceControlProviderShape {
     },
   ) => Effect.Effect<SourceControlSetChangeRequestFileViewedResult, SourceControlProviderError>;
   readonly getChangeRequestDiff: (input: {
+    /** A provider must reject an unverified or changed comparison whenever
+     * the caller pins either revision, including a change during the read. */
     readonly expectedHeadSha?: string | undefined;
+    readonly expectedBaseSha?: string | undefined;
     /** Scope to one commit of the change request; providers that cannot must fail. */
     readonly commitSha?: string | undefined;
     readonly cwd: string;

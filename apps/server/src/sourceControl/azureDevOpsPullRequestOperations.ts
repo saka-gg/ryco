@@ -5,7 +5,7 @@
  * Mapping lives in `azureDevOpsPullRequestPage.ts`; this module only fetches,
  * sequences and guards.
  */
-import { Clock, type DateTime, Effect, Result, Schema } from "effect";
+import { type DateTime, Effect, Result, Schema } from "effect";
 import {
   CHANGE_REQUEST_FILE_CONTENTS_MAX_BYTES,
   type ChangeRequestActivity,
@@ -76,7 +76,6 @@ import {
   toAzureDevOpsViewerCapabilities,
   type AzureDevOpsPolicyEvaluation,
   type AzureDevOpsThread,
-  type AzureDevOpsViewerIdentity,
   type AzureDevOpsViewerPermissions,
 } from "./azureDevOpsPullRequestPage.ts";
 import {
@@ -88,10 +87,11 @@ import {
   type NormalizedAzureDevOpsPullRequestRecord,
 } from "./azureDevOpsPullRequests.ts";
 import { forgeFailureFields } from "./forgeHttpRateLimit.ts";
+import { ProcessLaneRef } from "../processGovernor.ts";
+import { credentialReadKey, makeSharedReads } from "../sharedReads.ts";
 import { INTERNAL_PATCH_DIFF_ARGS } from "../vcs/GitVcsDriver.ts";
 
 export const AZURE_DEVOPS_DIFF_MAX_BYTES = 8 * 1024 * 1024;
-const VIEWER_CACHE_TTL_MS = 10 * 60 * 1000;
 const ZERO_OBJECT_ID = "0".repeat(40);
 
 export const AZURE_DEVOPS_HEAD_CHANGED_DETAIL =
@@ -99,6 +99,7 @@ export const AZURE_DEVOPS_HEAD_CHANGED_DETAIL =
 
 /** Everything the page detail needs beyond the list record. */
 export interface AzureDevOpsPullRequestDetail extends NormalizedAzureDevOpsPullRequestRecord {
+  readonly baseSha?: string;
   readonly body: string;
   readonly comments: ReadonlyArray<{
     readonly id: string;
@@ -197,6 +198,11 @@ function headOf(pullRequest: AzureDevOpsPullRequest): string | null {
   return pullRequest.lastMergeSourceCommit?.commitId?.trim() || null;
 }
 
+function comparisonBase(pullRequest: AzureDevOpsPullRequest): string | null {
+  const sha = pullRequest.lastMergeTargetCommit?.commitId?.trim();
+  return sha && (sha.length === 40 || sha.length === 64) && isGitObjectId(sha) ? sha : null;
+}
+
 const ThreadCollection = azureDevOpsCollection(AzureDevOpsThreadSchema);
 const IterationCollection = azureDevOpsCollection(AzureDevOpsIterationSchema);
 const CommitCollection = azureDevOpsCollection(
@@ -259,11 +265,6 @@ export type AzureDevOpsPullRequestOperations = ReturnType<
 >;
 
 export function makeAzureDevOpsPullRequestOperations(azure: AzureDevOpsCliShape) {
-  const viewerCache = new Map<
-    string,
-    { readonly viewer: AzureDevOpsViewerIdentity | null; readonly expiresAt: number }
-  >();
-
   const executeJson = (cwd: string, operation: string, args: ReadonlyArray<string>) =>
     azure.execute({ cwd, args: [...args, "--only-show-errors", "--output", "json"] }).pipe(
       Effect.map((output) => output.stdout.trim()),
@@ -368,13 +369,11 @@ export function makeAzureDevOpsPullRequestOperations(azure: AzureDevOpsCliShape)
       ),
     );
 
-  /** The signed-in identity: connection data, else the profile; cached per checkout. */
+  // Credentials can change without a checkout change. The viewer controls access to
+  // unpublished drafts, so resolve it alongside the current permissions on every read.
   const resolveViewer = (cwd: string) =>
     Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis;
-      const cached = viewerCache.get(cwd);
-      if (cached && cached.expiresAt > now) return cached.viewer;
-      const fromConnection = azure
+      const viewer = yield* azure
         .invoke({
           cwd,
           operation: "getConnectionData",
@@ -386,8 +385,10 @@ export function makeAzureDevOpsPullRequestOperations(azure: AzureDevOpsCliShape)
         .pipe(
           Effect.flatMap(decodeWith("getConnectionData", AzureDevOpsConnectionDataSchema)),
           Effect.map(azureDevOpsViewerFromConnectionData),
+          Effect.orElseSucceed(() => null),
         );
-      const fromProfile = azure
+      if (viewer) return viewer;
+      return yield* azure
         .invoke({
           cwd,
           operation: "getProfile",
@@ -398,18 +399,12 @@ export function makeAzureDevOpsPullRequestOperations(azure: AzureDevOpsCliShape)
         .pipe(
           Effect.flatMap(decodeWith("getProfile", AzureDevOpsProfileSchema)),
           Effect.map(azureDevOpsViewerFromProfile),
+          Effect.catch((error) =>
+            Effect.logWarning("Azure DevOps: could not resolve the signed-in identity.", {
+              detail: error.detail,
+            }).pipe(Effect.as(null)),
+          ),
         );
-      const viewer = yield* fromConnection.pipe(
-        Effect.flatMap((found) => (found ? Effect.succeed(found) : fromProfile)),
-        Effect.catch(() => fromProfile),
-        Effect.catch((error) =>
-          Effect.logWarning("Azure DevOps: could not resolve the signed-in identity.", {
-            detail: error.detail,
-          }).pipe(Effect.as(null)),
-        ),
-      );
-      viewerCache.set(cwd, { viewer, expiresAt: now + VIEWER_CACHE_TTL_MS });
-      return viewer;
     });
 
   /** Repository-level Git permissions of the caller (Security - Has Permissions). */
@@ -533,6 +528,9 @@ export function makeAzureDevOpsPullRequestOperations(azure: AzureDevOpsCliShape)
       }
     });
 
+  // Authorization and commit membership stay per caller. Only the local Git
+  // process over immutable objects is shared, after both commits are present.
+  const patches = makeSharedReads();
   // The page parses `a/` / `b/` headers, so the user's diff config must not apply.
   const gitDiff = (cwd: string, operation: string, args: ReadonlyArray<string>) =>
     azure
@@ -679,21 +677,55 @@ export function makeAzureDevOpsPullRequestOperations(azure: AzureDevOpsCliShape)
     readonly reference: string;
     readonly remoteName: string;
     readonly expectedHeadSha?: string | undefined;
+    readonly expectedBaseSha?: string | undefined;
     readonly commitSha?: string | undefined;
   }) =>
     Effect.gen(function* () {
       const operation = "getChangeRequestDiff";
       const pullRequest = yield* readPullRequest(input.cwd, input.reference);
-      if (input.expectedHeadSha) {
-        yield* verifyHead(operation, pullRequest, input.expectedHeadSha).pipe(
-          Effect.mapError(() =>
-            cliError(
-              operation,
-              "Pull request changed while loading the diff. Refresh and try again.",
+      const verify = (pr: AzureDevOpsPullRequest) =>
+        (input.expectedHeadSha &&
+          headOf(pr)?.toLowerCase() !== input.expectedHeadSha.toLowerCase()) ||
+        (input.expectedBaseSha &&
+          comparisonBase(pr)?.toLowerCase() !== input.expectedBaseSha.toLowerCase()) ||
+        pr.pullRequestId !== pullRequest.pullRequestId ||
+        pr.repository?.id !== pullRequest.repository?.id
+          ? Effect.fail(
+              cliError(
+                operation,
+                "Pull request changed while loading the diff. Refresh and try again.",
+              ),
+            )
+          : Effect.void;
+      yield* verify(pullRequest);
+      const head = headOf(pullRequest);
+      const target = pullRequest.lastMergeTargetCommit?.commitId?.trim();
+      const lane = yield* ProcessLaneRef;
+      const patch = (args: ReadonlyArray<string>) =>
+        patches
+          .read(
+            credentialReadKey(
+              "",
+              input.cwd,
+              input.remoteName,
+              pullRequest.repository?.id,
+              pullRequest.pullRequestId,
+              lane,
+              target,
+              head,
+              args,
             ),
-          ),
-        );
-      }
+            Effect.suspend(() => gitDiff(input.cwd, operation, args)),
+          )
+          .pipe(
+            // Git reads immutable commits. For a pinned comparison, also ensure
+            // each client still sees that pair after fetching and diffing.
+            Effect.tap(() =>
+              input.expectedBaseSha
+                ? readPullRequest(input.cwd, input.reference).pipe(Effect.flatMap(verify))
+                : Effect.void,
+            ),
+          );
       const commitSha = input.commitSha?.trim();
       if (commitSha) {
         const scope = yield* scopeOf(operation, pullRequest);
@@ -711,10 +743,8 @@ export function makeAzureDevOpsPullRequestOperations(azure: AzureDevOpsCliShape)
           shas: [sha],
           pullRequest,
         });
-        return yield* gitDiff(input.cwd, operation, [`${sha}^1`, sha]);
+        return yield* patch([`${sha}^1`, sha]);
       }
-      const head = headOf(pullRequest);
-      const target = pullRequest.lastMergeTargetCommit?.commitId?.trim();
       if (!head || !target) {
         return yield* cliError(
           operation,
@@ -728,7 +758,7 @@ export function makeAzureDevOpsPullRequestOperations(azure: AzureDevOpsCliShape)
         shas: [target, head],
         pullRequest,
       });
-      return yield* gitDiff(input.cwd, operation, [`${target}...${head}`]);
+      return yield* patch([`${target}...${head}`]);
     });
 
   const getFileContents = (input: {
@@ -1463,6 +1493,7 @@ function toDetail(input: {
 }): AzureDevOpsPullRequestDetail {
   const pullRequest = input.pullRequest;
   const record = normalizeAzureDevOpsPullRequestRecord(pullRequest);
+  const baseSha = comparisonBase(pullRequest);
   const reviewers = pullRequest.reviewers ?? [];
   const closedAt =
     pullRequest.closedDate && pullRequest.closedDate._tag === "Some"
@@ -1477,6 +1508,7 @@ function toDetail(input: {
   const reviewerStates = azureDevOpsReviewerStates(reviewers);
   return {
     ...record,
+    ...(baseSha ? { baseSha } : {}),
     body: pullRequest.description ?? "",
     comments: flattenAzureDevOpsThreadComments(input.threads),
     commits: input.commits

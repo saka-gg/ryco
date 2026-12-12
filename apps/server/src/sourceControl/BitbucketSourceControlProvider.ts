@@ -105,6 +105,7 @@ function toChangeRequestDetail(
     ...(raw.participants.length > 0 ? { participants: raw.participants } : {}),
     ...(typeof raw.tasksCount === "number" ? { tasksCount: raw.tasksCount } : {}),
     ...(raw.headSha !== undefined ? { headSha: raw.headSha } : {}),
+    ...(raw.baseSha !== undefined ? { baseSha: raw.baseSha } : {}),
     ...(raw.commits !== undefined ? { commits: raw.commits } : {}),
     ...(raw.reviewerStates !== undefined ? { reviewerStates: raw.reviewerStates } : {}),
     ...(raw.reviewDecision !== undefined ? { reviewDecision: raw.reviewDecision } : {}),
@@ -258,6 +259,7 @@ export const make = Effect.fn("makeBitbucketSourceControlProvider")(function* ()
         .searchIssues({
           cwd: input.cwd,
           ...(input.context ? { context: input.context } : {}),
+          ...(input.state !== undefined ? { state: input.state } : {}),
           query: input.query,
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
         })
@@ -270,6 +272,7 @@ export const make = Effect.fn("makeBitbucketSourceControlProvider")(function* ()
         .searchPullRequests({
           cwd: input.cwd,
           ...(input.context ? { context: input.context } : {}),
+          ...(input.state !== undefined ? { state: input.state } : {}),
           query: input.query,
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
         })
@@ -318,6 +321,9 @@ export const make = Effect.fn("makeBitbucketSourceControlProvider")(function* ()
           reference: input.reference,
           ...(input.expectedHeadSha !== undefined
             ? { expectedHeadSha: input.expectedHeadSha }
+            : {}),
+          ...(input.expectedBaseSha !== undefined
+            ? { expectedBaseSha: input.expectedBaseSha }
             : {}),
           ...(input.commitSha !== undefined ? { commitSha: input.commitSha } : {}),
         })

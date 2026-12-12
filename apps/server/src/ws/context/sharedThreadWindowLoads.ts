@@ -17,19 +17,15 @@
  *
  * @module sharedThreadWindowLoads
  */
-import { Deferred, Effect, Exit, Fiber } from "effect";
+import { Effect } from "effect";
 
-interface Entry<A, E> {
-  readonly result: Deferred.Deferred<A, E>;
-  waiters: number;
-  fiber: Fiber.Fiber<void> | undefined;
-}
+import { makeSharedReads } from "../../sharedReads.ts";
 
-const tables = new WeakMap<object, Map<string, Entry<unknown, unknown>>>();
+const tables = new WeakMap<object, ReturnType<typeof makeSharedReads>>();
 
 /** Loads started per owner (tests and diagnostics). */
-const loadCounts = new WeakMap<object, number>();
-export const sharedThreadWindowLoadCount = (owner: object): number => loadCounts.get(owner) ?? 0;
+export const sharedThreadWindowLoadCount = (owner: object): number =>
+  tables.get(owner)?.started ?? 0;
 
 /**
  * Runs `load`, or joins the in-flight load of `owner` (the projection query
@@ -43,45 +39,8 @@ export const loadSharedThreadWindow = <A, E>(
   Effect.suspend(() => {
     let table = tables.get(owner);
     if (table === undefined) {
-      table = new Map();
+      table = makeSharedReads({ capacity: Infinity, maxKeyLength: Infinity });
       tables.set(owner, table);
     }
-    const owningTable = table;
-    let entry = table.get(key) as Entry<A, E> | undefined;
-    const startsLoad = entry === undefined;
-    if (entry === undefined) {
-      entry = { result: Deferred.makeUnsafe<A, E>(), waiters: 0, fiber: undefined };
-      table.set(key, entry as Entry<unknown, unknown>);
-      loadCounts.set(owner, (loadCounts.get(owner) ?? 0) + 1);
-    }
-    const current = entry;
-    current.waiters += 1;
-    const settle = (exit: Exit.Exit<A, E>) =>
-      Effect.sync(() => {
-        if (owningTable.get(key) === current) owningTable.delete(key);
-        Deferred.doneUnsafe(current.result, exit);
-      });
-    const leave = Effect.suspend(() => {
-      current.waiters -= 1;
-      if (current.waiters > 0 || Deferred.isDoneUnsafe(current.result)) return Effect.void;
-      // Nobody waits for this load any more: stop it, so the next request starts afresh.
-      if (owningTable.get(key) === current) owningTable.delete(key);
-      const fiber = current.fiber;
-      current.fiber = undefined;
-      return fiber === undefined ? Effect.void : Fiber.interrupt(fiber);
-    });
-    const start = startsLoad
-      ? load.pipe(
-          Effect.exit,
-          Effect.flatMap(settle),
-          Effect.forkDetach,
-          Effect.map((fiber) => {
-            current.fiber = fiber;
-          }),
-        )
-      : Effect.void;
-    return start.pipe(
-      Effect.andThen(Deferred.await(current.result)),
-      Effect.onExit(() => leave),
-    );
+    return table.read(key, load);
   });

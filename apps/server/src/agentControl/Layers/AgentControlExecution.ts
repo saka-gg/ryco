@@ -1507,7 +1507,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             },
           });
 
-          // Entries past the request's cap wait for a free slot; without a cap all start at once.
+          // A request can cap itself independently of the machine's limit on delegation.
           const maxConcurrent =
             proposal.plan.kind === "createThreads" ? proposal.plan.maxConcurrent : undefined;
           // Provenance only (spec D4/D5): never authority; automation runs are not children.
@@ -1568,6 +1568,11 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
           const worktreeSettings = Option.isSome(settingsService)
             ? yield* settingsService.value.getSettings
             : DEFAULT_SERVER_SETTINGS;
+          const limits = worktreeSettings.agentControl.delegation;
+          // Queue even the first worker when the node has a budget. A single slot runtime
+          // admits the starts across concurrent requests, only after each operation commits.
+          const nodeBudgeted =
+            delegatedParentThreadId !== null && limits.maxConcurrentTasks != null;
 
           // Entire batch preflight completes before any thread command is dispatched.
           for (const [index, entry] of entries.entries()) {
@@ -1637,8 +1642,13 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
                     parentThreadId: delegatedParentThreadId,
                     // Checked again by the decider, which serializes every create, so concurrent
                     // requests cannot overshoot a budget the validator saw room in.
-                    ...(hasDelegationLimits(worktreeSettings.agentControl.delegation)
-                      ? { delegationLimits: worktreeSettings.agentControl.delegation }
+                    ...(hasDelegationLimits(limits)
+                      ? {
+                          delegationLimits: {
+                            maxDepth: limits.maxDepth,
+                            maxTasksPerTree: limits.maxTasksPerTree,
+                          },
+                        }
                       : {}),
                   },
               (state) => ({
@@ -1688,6 +1698,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
               // or a lost start receipt must retain the initial message binding.
               yield* completionReturns.value.insert({
                 childThreadId: threadId,
+                ...(nodeBudgeted ? { nodeBudgeted: true } : {}),
                 initialMessageId: messageIdFor(operation.operationId, `create-${index}`),
                 parentThreadId: origin.threadId,
                 parentTurnId: origin.turnId,
@@ -1756,11 +1767,15 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
               ...(threadReferences.length > 0 ? { threadReferences } : {}),
               createdAt,
             };
-            // Past the request's cap the same first message (same id, so a completion return
-            // still binds to it) waits, held, in the child's own follow-up queue, at the child's
-            // own modes; the slot runtime releases it when an earlier task stops working.
+            // A held first message retains the same id, modes, attachments and receipt. Only
+            // a node-budgeted operation can have "turn-queued:0" (request caps start at one).
+            const slot = nodeBudgeted
+              ? "machine"
+              : maxConcurrent !== undefined && index >= maxConcurrent
+                ? maxConcurrent
+                : null;
             const sendFirstMessage = (attachments: ReadonlyArray<ChatAttachment>) =>
-              maxConcurrent !== undefined && index >= maxConcurrent
+              slot !== null
                 ? dispatch(`turn-queued:${index}`, {
                     queued: {
                       type: "thread.queue.add",
@@ -1778,7 +1793,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
                         tokenMode,
                         ...(threadReferences.length > 0 ? { threadReferences } : {}),
                       },
-                      hold: delegationSlotHold(proposal.proposalId, maxConcurrent),
+                      hold: delegationSlotHold(proposal.proposalId, slot),
                       createdAt,
                     },
                   })

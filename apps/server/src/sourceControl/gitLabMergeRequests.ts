@@ -368,6 +368,8 @@ export interface GitLabMergeRequestFacts {
   readonly authorUsername: string | null;
   /** `diff_refs.head_sha`, else `sha`. */
   readonly headSha: string | null;
+  /** Source tip reported separately while GitLab prepares the latest diff. */
+  readonly sourceSha: string | null;
   readonly diffRefs: GitLabDiffRefs | null;
   /** `user.can_merge` for the authenticated user. */
   readonly canMerge: boolean | null;
@@ -490,6 +492,7 @@ export function gitLabMergeRequestFacts(raw: RawGitLabMergeRequestDetail): GitLa
     authorId: typeof raw.author?.id === "number" ? raw.author.id : null,
     authorUsername: trimOrNull(raw.author?.username),
     headSha: diffRefs?.head_sha ?? trimOrNull(raw.sha),
+    sourceSha: trimOrNull(raw.sha),
     diffRefs,
     canMerge: typeof raw.user?.can_merge === "boolean" ? raw.user.can_merge : null,
     discussionLocked: raw.discussion_locked === true,

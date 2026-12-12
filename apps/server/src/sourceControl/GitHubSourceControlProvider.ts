@@ -39,6 +39,7 @@ import * as GitHubRequiredChecks from "./gitHubRequiredChecks.ts";
 import { sourceControlProviderErrorFrom } from "./forgeFailure.ts";
 import * as SourceControlProvider from "./SourceControlProvider.ts";
 import { changeRequestHostName } from "./pullRequestIndex.ts";
+import { withSharedForgeReads } from "./sharedForgeReads.ts";
 import { withSourceControlBodyFile } from "./sourceControlBodyFile.ts";
 export { githubDiscovery as discovery } from "./SourceControlProviderDiscoveryCatalog.ts";
 
@@ -77,6 +78,7 @@ function toChangeRequest(
       ? { headRepositoryOwnerLogin: summary.headRepositoryOwnerLogin }
       : {}),
     ...(summary.headSha ? { headSha: summary.headSha } : {}),
+    ...(summary.baseSha ? { baseSha: summary.baseSha } : {}),
     ...(summary.mergeability ? { mergeability: summary.mergeability } : {}),
     ...(summary.checkRollup ? { checkRollup: summary.checkRollup } : {}),
     ...(stackSummary ? { stackSummary } : {}),
@@ -676,6 +678,7 @@ export const make = Effect.fn("makeGitHubSourceControlProvider")(function* () {
           .getPullRequestDetail({ cwd: input.cwd, reference: input.reference })
           .pipe(Effect.mapError((error) => providerError("getChangeRequestDetail", error)));
         const detail = toChangeRequestDetail(raw, { fullContent: input.fullContent ?? false });
+        if (input.identityOnly) return detail;
         const identity = parseGitHubRepositoryIdentityFromUrl(raw.url);
         if (!identity) return { ...detail, stackMetadataIncomplete: true };
 
@@ -744,7 +747,7 @@ export const make = Effect.fn("makeGitHubSourceControlProvider")(function* () {
         };
       });
 
-  return SourceControlProvider.SourceControlProvider.of({
+  const provider = SourceControlProvider.SourceControlProvider.of({
     kind: "github",
     listChangeRequests,
     getChangeRequest: (input) =>
@@ -851,6 +854,7 @@ export const make = Effect.fn("makeGitHubSourceControlProvider")(function* () {
       github
         .searchIssues({
           cwd: input.cwd,
+          ...(input.state !== undefined ? { state: input.state } : {}),
           query: input.query,
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
         })
@@ -862,6 +866,7 @@ export const make = Effect.fn("makeGitHubSourceControlProvider")(function* () {
       github
         .searchPullRequests({
           cwd: input.cwd,
+          ...(input.state !== undefined ? { state: input.state } : {}),
           query: input.query,
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
         })
@@ -1366,6 +1371,7 @@ export const make = Effect.fn("makeGitHubSourceControlProvider")(function* () {
         } satisfies SourceControlWorkflowRerunResult;
       }).pipe(Effect.mapError((cause) => providerError("rerunWorkflow", cause))),
   });
+  return withSharedForgeReads(provider, github.credentialFingerprint);
 });
 
 export const layer = Layer.effect(SourceControlProvider.SourceControlProvider, make());

@@ -115,6 +115,8 @@ export type CompletionReturnStallNotice = typeof CompletionReturnStallNotice.Typ
 export const CompletionReturnRecord = Schema.Struct({
   ...AgentControlCompletionReturn.fields,
   proposalId: AgentControlProposalId,
+  /** This worker was queued under a machine limit. Keep Stop semantics if the limit changes. */
+  nodeBudgeted: Schema.optionalKey(Schema.Boolean),
   projectId: ProjectId,
   parentRuntimeSessionId: RuntimeSessionId,
   parentProviderInstanceId: ProviderInstanceId,

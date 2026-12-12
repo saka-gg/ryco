@@ -929,34 +929,52 @@ it.effect("stops waiting for a task that never started 7 days after its creation
 );
 
 /** A capped request's task whose first message still waits in its queue for a slot. */
-const setupWaitingCappedTask = Effect.gen(function* () {
-  const h = yield* setup({}, { maxConcurrent: 1 });
-  yield* h.sql`DELETE FROM projection_thread_messages WHERE message_id = 'child-initial'`;
-  h.setChild({ ...shell("child", "child-turn", "child-runtime"), latestUserMessageAt: null });
-  // The delegating turn started; the person may stop it before the request is approved.
-  yield* h.appendEvent({
-    stream: "parent",
-    type: "thread.turn-start-requested",
-    commandId: "web:send",
-    payload: { messageId: "parent-initial" },
-  });
-  const stop = (occurredAt?: string) =>
-    h.appendEvent({
+const setupWaitingTask = (machine: boolean) =>
+  Effect.gen(function* () {
+    const h = machine
+      ? yield* setup({ nodeBudgeted: true })
+      : yield* setup({}, { maxConcurrent: 1 });
+    yield* h.sql`DELETE FROM projection_thread_messages WHERE message_id = 'child-initial'`;
+    h.setChild({ ...shell("child", "child-turn", "child-runtime"), latestUserMessageAt: null });
+    // The delegating turn started; the person may stop it before the request is approved.
+    yield* h.appendEvent({
       stream: "parent",
-      type: "thread.turn-interrupt-requested",
-      commandId: "web:stop",
-      ...(occurredAt === undefined ? {} : { occurredAt }),
-      payload: { turnId: "parent-turn" },
+      type: "thread.turn-start-requested",
+      commandId: "web:send",
+      payload: { messageId: "parent-initial" },
     });
-  // Approved: the request creates its tasks.
-  const approve = h.appendEvent({
-    stream: "child",
-    type: "thread.created",
-    commandId: "agent-control:create",
-    actor: "server",
+    const stop = (occurredAt?: string) =>
+      h.appendEvent({
+        stream: "parent",
+        type: "thread.turn-interrupt-requested",
+        commandId: "web:stop",
+        ...(occurredAt === undefined ? {} : { occurredAt }),
+        payload: { turnId: "parent-turn" },
+      });
+    // Approved: the request creates its tasks.
+    const approve = h.appendEvent({
+      stream: "child",
+      type: "thread.created",
+      commandId: "agent-control:create",
+      actor: "server",
+    });
+    return { ...h, stop, approve };
   });
-  return { ...h, stop, approve };
-});
+const setupWaitingCappedTask = setupWaitingTask(false);
+
+it.effect("a machine-budgeted task also distinguishes Stops before and after approval", () =>
+  Effect.gen(function* () {
+    const h = yield* setupWaitingTask(true);
+    yield* h.stop();
+    yield* h.approve;
+    yield* h.tick(3);
+    assert.equal((yield* h.read()).status, "waiting");
+    yield* h.stop();
+    yield* h.tick(6);
+    assert.equal((yield* h.read()).status, "cancelled");
+    assert.equal(h.sent.length, 0);
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("never starts a task still waiting for its slot once the person stopped the chat", () =>
   Effect.gen(function* () {
@@ -1140,7 +1158,13 @@ it.effect("T9 caps a wake by text size and by section count", () =>
     yield* h.tick(3);
     assert.equal(h.sent.length, 2);
     const sections = yield* Effect.forEach(["child", "child-2", "child-3"], (id) =>
-      h.read(id).pipe(Effect.map((record) => renderCompletionReturn(record, hostile))),
+      h
+        .read(id)
+        .pipe(
+          Effect.map((record) =>
+            renderCompletionReturn(record, hostile, { replyId: MessageId.make(`${id}-answer`) }),
+          ),
+        ),
     );
     assert.isAbove(renderDelegationWake(sections).length, MAX_WAKE_TEXT_CHARS);
     assert.equal(h.sent[0]!.message.text, renderDelegationWake(sections.slice(0, 2)));

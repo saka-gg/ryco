@@ -12,6 +12,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { sanitizeBranchFragment, WORKTREE_BRANCH_PREFIX } from "@ryco/shared/git";
 import { detectSourceControlProviderFromRemoteUrl } from "@ryco/shared/sourceControl";
 
+import { makeSharedForgeHttpReads } from "./sharedForgeHttpReads.ts";
 import { BitbucketApiError, isBitbucketApiError } from "./bitbucketApiError.ts";
 import { forgeHttpFailureFields } from "./forgeHttpRateLimit.ts";
 import * as BitbucketIssues from "./bitbucketIssues.ts";
@@ -219,6 +220,7 @@ export interface BitbucketApiShape {
   readonly searchIssues: (input: {
     readonly cwd: string;
     readonly context?: SourceControlProvider.SourceControlProviderContext;
+    readonly state?: "open" | "closed" | "all";
     readonly query: string;
     readonly limit?: number;
   }) => Effect.Effect<
@@ -228,6 +230,7 @@ export interface BitbucketApiShape {
   readonly searchPullRequests: (input: {
     readonly cwd: string;
     readonly context?: SourceControlProvider.SourceControlProviderContext;
+    readonly state?: "open" | "closed" | "merged" | "all";
     readonly query: string;
     readonly limit?: number;
   }) => Effect.Effect<
@@ -248,6 +251,8 @@ export interface BitbucketApiShape {
     readonly reference: string;
     /** Fail when the head is not (or no longer) this commit. */
     readonly expectedHeadSha?: string | undefined;
+    /** Pin the destination commit as well when the PR reports a full hash. */
+    readonly expectedBaseSha?: string | undefined;
     /** One commit of the pull request against its first parent. */
     readonly commitSha?: string | undefined;
   }) => Effect.Effect<string, BitbucketApiError>;
@@ -335,6 +340,22 @@ function bitbucketStateFilter(states: ReadonlyArray<string>): string {
   return states.length === 1
     ? `state = "${states[0]}"`
     : `(${states.map((state) => `state = "${state}"`).join(" OR ")})`;
+}
+
+function bitbucketSearchParams(
+  input: { readonly query: string; readonly limit?: number },
+  states: ReadonlyArray<string>,
+): Record<string, string | ReadonlyArray<string>> {
+  const title = JSON.stringify(input.query);
+  return {
+    q: bitbucketQueryString([
+      `title ~ ${title}`,
+      ...(states.length > 0 ? [bitbucketStateFilter(states)] : []),
+    ]),
+    ...(states.length > 0 ? { state: states } : {}),
+    pagelen: String(Math.max(1, Math.min(input.limit ?? 20, 50))),
+    sort: "-updated_on",
+  };
 }
 
 function parseBitbucketRepositorySlug(value: string): BitbucketRepositoryLocator | null {
@@ -831,19 +852,20 @@ export const make = Effect.fn("makeBitbucketApi")(function* () {
       orElse: (failed) => responseError(operation, failed),
     })(response);
 
+  const reads = makeSharedForgeHttpReads(httpClient, requestError);
+  const authorize = (operation: string, request: HttpClientRequest.HttpClientRequest) =>
+    resolveCredential(operation).pipe(Effect.map((credential) => applyAuth(request, credential)));
+
   const executeJson = <S extends Schema.Top>(
     operation: string,
     request: HttpClientRequest.HttpClientRequest,
     schema: S,
   ): Effect.Effect<S["Type"], BitbucketApiError, S["DecodingServices"]> =>
-    resolveCredential(operation).pipe(
-      Effect.flatMap((credential) =>
-        httpClient.execute(applyAuth(request.pipe(HttpClientRequest.acceptJson), credential)),
-      ),
-      Effect.mapError((cause) =>
-        isBitbucketApiError(cause) ? cause : requestError(operation, cause),
-      ),
-      Effect.flatMap((response) => decodeResponse(operation, schema, response)),
+    reads.send(
+      operation,
+      authorize(operation, request.pipe(HttpClientRequest.acceptJson)),
+      "json",
+      (response) => decodeResponse(operation, schema, response),
     );
 
   const executeJsonWithCredential = <S extends Schema.Top>(
@@ -861,30 +883,19 @@ export const make = Effect.fn("makeBitbucketApi")(function* () {
     operation: string,
     request: HttpClientRequest.HttpClientRequest,
   ): Effect.Effect<string, BitbucketApiError> =>
-    resolveCredential(operation).pipe(
-      Effect.flatMap((credential) => httpClient.execute(applyAuth(request, credential))),
-      Effect.mapError((cause) =>
-        isBitbucketApiError(cause) ? cause : requestError(operation, cause),
-      ),
-      Effect.flatMap((response) =>
-        HttpClientResponse.matchStatus({
-          "2xx": (success) =>
-            success.text.pipe(Effect.mapError((cause) => requestError(operation, cause))),
-          orElse: (failed) => responseError(operation, failed),
-        })(response),
-      ),
+    reads.send(operation, authorize(operation, request), "text", (response) =>
+      HttpClientResponse.matchStatus({
+        "2xx": (success) =>
+          success.text.pipe(Effect.mapError((cause) => requestError(operation, cause))),
+        orElse: (failed) => responseError(operation, failed),
+      })(response),
     );
 
   const executeResponse = (
     operation: string,
     request: HttpClientRequest.HttpClientRequest,
   ): Effect.Effect<HttpClientResponse.HttpClientResponse, BitbucketApiError> =>
-    resolveCredential(operation).pipe(
-      Effect.flatMap((credential) => httpClient.execute(applyAuth(request, credential))),
-      Effect.mapError((cause) =>
-        isBitbucketApiError(cause) ? cause : requestError(operation, cause),
-      ),
-    );
+    reads.send(operation, authorize(operation, request), "raw", Effect.succeed);
 
   const apiBase = (() => {
     try {
@@ -1460,12 +1471,10 @@ export const make = Effect.fn("makeBitbucketApi")(function* () {
         ...(input.context ? { context: input.context } : {}),
       }).pipe(
         Effect.flatMap((repo) => {
-          const escaped = input.query.replace(/"/g, '\\"');
-          const query: Record<string, string | ReadonlyArray<string>> = {
-            q: `title ~ "${escaped}"`,
-            pagelen: String(Math.max(1, Math.min(input.limit ?? 20, 50))),
-            sort: "-updated_on",
-          };
+          const query = bitbucketSearchParams(
+            input,
+            input.state ? toBitbucketIssueStates(input.state) : [],
+          );
           const path = `/repositories/${encodeURIComponent(repo.workspace)}/${encodeURIComponent(repo.repoSlug)}/issues`;
           return executeJson(
             "searchIssues",
@@ -1487,12 +1496,10 @@ export const make = Effect.fn("makeBitbucketApi")(function* () {
         ...(input.context ? { context: input.context } : {}),
       }).pipe(
         Effect.flatMap((repo) => {
-          const escaped = input.query.replace(/"/g, '\\"');
-          const query: Record<string, string | ReadonlyArray<string>> = {
-            q: `title ~ "${escaped}"`,
-            pagelen: String(Math.max(1, Math.min(input.limit ?? 20, 50))),
-            sort: "-updated_on",
-          };
+          const query = bitbucketSearchParams(
+            input,
+            input.state ? toBitbucketStates(input.state) : [],
+          );
           const path = `/repositories/${encodeURIComponent(repo.workspace)}/${encodeURIComponent(repo.repoSlug)}/pullrequests`;
           return executeJson(
             "searchPullRequests",
@@ -1553,7 +1560,7 @@ export const make = Effect.fn("makeBitbucketApi")(function* () {
         }),
       );
     },
-    getPullRequestDiff: (input) => page.getPullRequestDiff(input),
+    getPullRequestDiff: (input) => reads.withComparison(input, page.getPullRequestDiff(input)),
     getPullRequestState: (input) =>
       getRawPullRequest(input).pipe(
         Effect.map((raw) => {

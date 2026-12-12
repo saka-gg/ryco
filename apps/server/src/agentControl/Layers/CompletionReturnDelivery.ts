@@ -453,7 +453,7 @@ export const makeCompletionReturnDelivery = Effect.gen(function* () {
    */
   const userStopped = (row: CompletionReturnRecord, afterSequence: number, cache: StopCache) =>
     Effect.gen(function* () {
-      if (yield* cappedRequest(cache, row.proposalId))
+      if (row.nodeBudgeted || (yield* cappedRequest(cache, row.proposalId)))
         return yield* repository.userStoppedAfterApproval(row, afterSequence);
       return yield* repository.cohortUserStop({
         threadId: row.parentThreadId,
@@ -1108,7 +1108,10 @@ export const makeCompletionReturnDelivery = Effect.gen(function* () {
         record,
         "result",
         settled.state,
-        renderCompletionReturn(record, output.text, { backgroundEnded: backgroundBusy }),
+        renderCompletionReturn(record, output.text, {
+          backgroundEnded: backgroundBusy,
+          replyId: output.messageId,
+        }),
         ctx,
         yield* returnableArtifacts(record),
       );
@@ -1172,6 +1175,7 @@ export const makeCompletionReturnDelivery = Effect.gen(function* () {
             value.state,
             renderCompletionReturn(bound, value.text, {
               linkedTurn: { state: value.state, turnId: value.turnId },
+              replyId: value.replyId,
             }),
             ctx,
           );

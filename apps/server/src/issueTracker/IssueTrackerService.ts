@@ -19,6 +19,7 @@ import {
   type ProjectId,
   type RepositoryIssueTrackerKind,
 } from "@ryco/contracts";
+import { mergeIssueLists } from "@ryco/shared/issueLists";
 import { Effect, Layer, Option } from "effect";
 
 import { JiraWorkItemService } from "../atlassian/JiraWorkItemServiceTag.ts";
@@ -34,7 +35,6 @@ import {
   mapWorkItemDetail,
   mapWorkItemSummary,
   matchesStateFilter,
-  mergeIssueLists,
   parseRepositoryIssueNumber,
   repositoryStateFilter,
   repositoryTrackerKind,
@@ -111,6 +111,8 @@ export const make = Effect.fn("makeIssueTrackerService")(function* () {
     limit: number,
   ): Effect.Effect<SourceRead | null> =>
     Effect.gen(function* () {
+      // Jira and Linear can finish without waiting for git to resolve the remote.
+      if (input.trackers && !input.trackers.some(isRepositoryTracker)) return null;
       const repository = yield* resolveRepository(project);
       if (!repository) return null;
       const { tracker, handle } = repository;
@@ -126,7 +128,7 @@ export const make = Effect.fn("makeIssueTrackerService")(function* () {
       }
       const rows = yield* (
         query
-          ? handle.provider.searchIssues({ cwd, ...context, query, limit })
+          ? handle.provider.searchIssues({ cwd, ...context, query, state, limit })
           : handle.provider.listIssues({ cwd, ...context, state, limit })
       ).pipe(Effect.result);
       if (rows._tag === "Failure") {
@@ -151,7 +153,7 @@ export const make = Effect.fn("makeIssueTrackerService")(function* () {
         .pipe(Effect.orElseSucceed(() => Option.none()));
       if (Option.isNone(link) || !link.value.jiraConnectionId) {
         // Only an explicit ask reports Jira as missing; otherwise a project without it shows nothing.
-        return input.trackers?.includes("jira")
+        return !input.configuredOnly && input.trackers?.includes("jira")
           ? unconfigured("jira", "Jira", "Link this project to Jira in its settings.")
           : null;
       }
@@ -190,7 +192,7 @@ export const make = Effect.fn("makeIssueTrackerService")(function* () {
     Effect.gen(function* () {
       if (input.trackers && !input.trackers.includes("linear")) return null;
       if (!(yield* linear.isConfigured)) {
-        return input.trackers?.includes("linear")
+        return !input.configuredOnly && input.trackers?.includes("linear")
           ? unconfigured("linear", "Linear", "Add a Linear API key in Settings → Source control.")
           : null;
       }

@@ -157,6 +157,7 @@ export interface GitManagerShape {
   readonly indexedChangeRequests: (input: {
     readonly cwd: string;
     readonly scope: PullRequestIndexScope;
+    readonly fresh?: boolean;
   }) => Effect.Effect<ReadonlyArray<ChangeRequest> | null, SourceControlProviderError>;
   /**
    * A forge list read for `cwd`'s repository through the short-lived repository list cache
@@ -167,6 +168,8 @@ export interface GitManagerShape {
     readonly cwd: string;
     readonly key: string;
     readonly load: Effect.Effect<A, E, R>;
+    /** Supersede ordinary reads, joining only a concurrent refresh or an active rate limit. */
+    readonly fresh?: boolean;
     /** Shorter lifetime for reads that go stale faster than lists (details). */
     readonly ttlMs?: number;
     /** A finished read older than this is read again (0: an explicit refresh); in-flight ones are joined. */
@@ -182,7 +185,10 @@ export interface GitManagerShape {
      * poll's says nothing changed), change request mutations (`invalidateRepositoryLists`)
      * that only a full read will do.
      */
-    readonly revalidate?: (changes: RepositoryChanges) => Effect.Effect<A, E, R>;
+    readonly revalidate?: (
+      changes: RepositoryChanges,
+      isCurrent: () => boolean,
+    ) => Effect.Effect<A, E, R>;
   }) => Effect.Effect<A, E, R>;
   /**
    * A forge read for the involvement list across repositories
@@ -1466,6 +1472,7 @@ export const makeGitManager = Effect.fn("makeGitManager")(function* (
                 scope: input.scope,
                 cwd: input.cwd,
                 provider: target.provider,
+                ...(input.fresh ? { fresh: true } : {}),
               })
               .pipe(Effect.map((listing) => listing.items)),
       ),
@@ -1515,6 +1522,7 @@ export const makeGitManager = Effect.fn("makeGitManager")(function* (
               repository: target.repository,
               key: input.key,
               load: input.load,
+              ...(input.fresh ? { fresh: true } : {}),
               ...(input.ttlMs !== undefined ? { ttlMs: input.ttlMs } : {}),
               ...(input.maxAgeMs !== undefined ? { maxAgeMs: input.maxAgeMs } : {}),
               ...(input.lastGood !== undefined ? { lastGood: input.lastGood } : {}),

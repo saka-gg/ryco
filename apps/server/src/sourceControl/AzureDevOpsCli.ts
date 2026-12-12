@@ -129,12 +129,14 @@ export interface AzureDevOpsCliShape {
 
   readonly searchWorkItems: (input: {
     readonly cwd: string;
+    readonly state?: "open" | "closed" | "all";
     readonly query: string;
     readonly limit?: number;
   }) => Effect.Effect<ReadonlyArray<NormalizedAzureDevOpsWorkItemRecord>, AzureDevOpsCliError>;
 
   readonly searchPullRequests: (input: {
     readonly cwd: string;
+    readonly state?: "open" | "closed" | "merged" | "all";
     readonly query: string;
     readonly limit?: number;
   }) => Effect.Effect<
@@ -313,6 +315,14 @@ function normalizeWorkItemId(reference: string): string {
   const trimmed = reference.trim().replace(/^#/, "");
   const urlMatch = /(?:_workitems\/edit|workItems)\/(\d+)(?:\D.*)?$/i.exec(trimmed);
   return urlMatch?.[1] ?? trimmed;
+}
+
+function workItemStateClause(state: "open" | "closed" | "all"): string {
+  return state === "open"
+    ? " AND [System.State] NOT IN ('Closed', 'Resolved', 'Done', 'Completed', 'Removed', 'Cancelled', 'Rejected')"
+    : state === "closed"
+      ? " AND [System.State] IN ('Closed', 'Resolved', 'Done', 'Completed', 'Removed', 'Cancelled', 'Rejected')"
+      : "";
 }
 
 function toAzureStatus(state: "open" | "closed" | "merged" | "all"): string {
@@ -674,13 +684,7 @@ export const make = Effect.fn("makeAzureDevOpsCli")(function* () {
         ],
       }).pipe(Effect.asVoid),
     listWorkItems: (input) => {
-      const stateClause =
-        input.state === "open"
-          ? " AND [System.State] NOT IN ('Closed', 'Resolved', 'Done', 'Completed', 'Removed', 'Cancelled', 'Rejected')"
-          : input.state === "closed"
-            ? " AND [System.State] IN ('Closed', 'Resolved', 'Done', 'Completed', 'Removed', 'Cancelled', 'Rejected')"
-            : "";
-      const wiql = `SELECT [System.Id], [System.Title], [System.State], [System.Tags], [System.ChangedDate], [System.CreatedBy] FROM workItems WHERE [System.TeamProject] = @project${stateClause} ORDER BY [System.ChangedDate] DESC`;
+      const wiql = `SELECT [System.Id], [System.Title], [System.State], [System.Tags], [System.ChangedDate], [System.CreatedBy] FROM workItems WHERE [System.TeamProject] = @project${workItemStateClause(input.state)} ORDER BY [System.ChangedDate] DESC`;
       return executeJson({
         cwd: input.cwd,
         args: ["boards", "query", "--wiql", wiql, "--top", String(input.limit ?? 50)],
@@ -731,7 +735,7 @@ export const make = Effect.fn("makeAzureDevOpsCli")(function* () {
     },
     searchWorkItems: (input) => {
       const escapedQuery = input.query.replace(/'/g, "''");
-      const wiql = `SELECT [System.Id], [System.Title], [System.State], [System.Tags], [System.ChangedDate], [System.CreatedBy] FROM workItems WHERE [System.TeamProject] = @project AND [System.Title] CONTAINS '${escapedQuery}' ORDER BY [System.ChangedDate] DESC`;
+      const wiql = `SELECT [System.Id], [System.Title], [System.State], [System.Tags], [System.ChangedDate], [System.CreatedBy] FROM workItems WHERE [System.TeamProject] = @project${workItemStateClause(input.state ?? "all")} AND [System.Title] CONTAINS '${escapedQuery}' ORDER BY [System.ChangedDate] DESC`;
       return executeJson({
         cwd: input.cwd,
         args: ["boards", "query", "--wiql", wiql, "--top", String(input.limit ?? 20)],
@@ -768,7 +772,7 @@ export const make = Effect.fn("makeAzureDevOpsCli")(function* () {
           "--detect",
           "true",
           "--status",
-          "all",
+          toAzureStatus(input.state ?? "all"),
           "--top",
           String((input.limit ?? 20) * 4),
           "--query",

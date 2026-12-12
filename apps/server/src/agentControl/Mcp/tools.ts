@@ -39,6 +39,9 @@ import {
   AGENT_CONTROL_MCP_WAIT_TIMEOUT_MS_MAX,
   AGENT_CONTROL_CAPABILITIES,
   AGENT_CONTROL_CREATE_THREADS_MAX_CONCURRENT,
+  AGENT_CONTROL_FOCUS_PATHS_MAX,
+  AGENT_CONTROL_FOCUS_PATH_MAX_CHARS,
+  AgentControlSpecialist,
   AgentControlMcpCapabilitiesResult,
   AgentControlAutomationId,
   AgentControlProposalId,
@@ -153,6 +156,7 @@ import { readControlRequestReceipt, waitForControlRequestReceipt } from "./propo
 import { decodeToolArgs } from "./toolFailure.ts";
 import { modelSelectionSchema } from "./modelSelectionToolSchema.ts";
 import {
+  createThreadEntries,
   interruptThreadPlan,
   planWorkspaceLifecycle,
   pullRequestWatchPlan,
@@ -664,6 +668,24 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
               projectId: { type: "string", maxLength: 256 },
               title: { type: "string", minLength: 1, maxLength: 200 },
               prompt: { type: "string", minLength: 1, maxLength: 120000 },
+              specialist: {
+                type: "string",
+                enum: AgentControlSpecialist.literals,
+                description:
+                  "Optional first-message guidance. Choose reviewer for findings, qa for test evidence, or implementation for edits. This leaves permissions and returnToOrigin unchanged.",
+              },
+              focusPaths: {
+                type: "array",
+                minItems: 1,
+                maxItems: AGENT_CONTROL_FOCUS_PATHS_MAX,
+                items: {
+                  type: "string",
+                  minLength: 1,
+                  maxLength: AGENT_CONTROL_FOCUS_PATH_MAX_CHARS,
+                },
+                description:
+                  "Suggested files or directories for the specialist, relative to its checkout with / separators. Guidance only, with no access restrictions.",
+              },
               modelSelection: modelSelectionSchema,
               runtimeMode: {
                 type: "string",
@@ -1583,7 +1605,7 @@ export const makeAgentControlMcpTools = (deps: AgentControlMcpToolDeps): AgentCo
         requestId: input.requestId,
         plan: {
           kind: "createThreads",
-          entries: input.entries,
+          entries: yield* createThreadEntries(input),
           ...(input.maxConcurrent === undefined ? {} : { maxConcurrent: input.maxConcurrent }),
         },
       });

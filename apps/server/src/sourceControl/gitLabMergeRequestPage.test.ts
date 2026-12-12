@@ -172,6 +172,80 @@ describe("fetchGitLabChangeRequestActivity", () => {
 });
 
 describe("fetchGitLabChangeRequestDiff", () => {
+  const target = "a".repeat(40);
+  const comparison = {
+    ...GITLAB_MERGE_REQUEST,
+    diff_refs: { ...GITLAB_MERGE_REQUEST.diff_refs, start_sha: target },
+  };
+  it.effect("pins the target tip separately from the merge base with only two metadata reads", () =>
+    Effect.gen(function* () {
+      const gitlab = fakeGitLab({
+        [`GET ${MR}`]: comparison,
+        [`GET ${MR}/diffs`]: GITLAB_MERGE_REQUEST_DIFFS,
+      });
+      yield* fetchGitLabChangeRequestDiff(gitlab.call, {
+        reference: "133",
+        expectedHeadSha: GITLAB_HEAD_SHA,
+        expectedBaseSha: target,
+      });
+      assert.strictEqual(gitlab.find("GET", MR).length, 2);
+      assert.strictEqual(gitlab.find("GET", `${MR}/diffs`).length, 1);
+      const error = yield* fetchGitLabChangeRequestDiff(gitlab.call, {
+        reference: "133",
+        expectedBaseSha: comparison.diff_refs.base_sha,
+      }).pipe(Effect.flip);
+      assert.strictEqual(error.status, 409);
+      assert.strictEqual(gitlab.find("GET", `${MR}/diffs`).length, 1);
+    }),
+  );
+  it.effect("withholds the comparison when diff refs are incomplete, malformed or stale", () =>
+    Effect.gen(function* () {
+      for (const mr of [
+        { ...comparison, sha: null },
+        { ...comparison, sha: "b".repeat(40) },
+        { ...comparison, diff_refs: null },
+        { ...comparison, diff_refs: { ...comparison.diff_refs, start_sha: null } },
+        { ...comparison, diff_refs: { ...comparison.diff_refs, start_sha: "not-a-sha" } },
+        { ...comparison, diff_refs: { ...comparison.diff_refs, head_sha: null } },
+      ]) {
+        const gitlab = fakeGitLab({ [`GET ${MR}`]: mr });
+        const facts = gitLabMergeRequestFacts(
+          Schema.decodeUnknownSync(GitLabMergeRequestDetailSchema)(mr),
+        );
+        const detail = yield* fetchGitLabDetailReadiness(fakeGitLab({}).call, facts, "133");
+        assert.isUndefined(detail.baseSha);
+        const error = yield* fetchGitLabChangeRequestDiff(gitlab.call, {
+          reference: "133",
+          expectedBaseSha: target,
+        }).pipe(Effect.flip);
+        assert.strictEqual(error.status, 409);
+        assert.strictEqual(gitlab.find("GET", `${MR}/diffs`).length, 0);
+      }
+    }),
+  );
+  it.effect("discards a patch if either tip moves or its identity disappears during the read", () =>
+    Effect.gen(function* () {
+      for (const after of [
+        { ...comparison, diff_refs: { ...comparison.diff_refs, start_sha: "b".repeat(40) } },
+        { ...comparison, sha: "c".repeat(40) },
+        { ...comparison, diff_refs: null },
+      ]) {
+        let reads = 0;
+        const gitlab = fakeGitLab({
+          [`GET ${MR}`]: () => (++reads === 1 ? comparison : after),
+          [`GET ${MR}/diffs`]: GITLAB_MERGE_REQUEST_DIFFS,
+        });
+        const error = yield* fetchGitLabChangeRequestDiff(gitlab.call, {
+          reference: "133",
+          expectedBaseSha: target,
+          expectedHeadSha: GITLAB_HEAD_SHA,
+        }).pipe(Effect.flip);
+        assert.strictEqual(error.status, 409);
+        assert.strictEqual(reads, 2);
+        assert.strictEqual(gitlab.find("GET", `${MR}/diffs`).length, 1);
+      }
+    }),
+  );
   it.effect("rebuilds the merge request diff and checks the head before and after", () =>
     Effect.gen(function* () {
       const gitlab = fakeGitLab({
@@ -820,6 +894,7 @@ describe("fetchGitLabDetailReadiness", () => {
       const readiness = yield* fetchGitLabDetailReadiness(gitlab.call, facts, "133");
       expect(readiness).toMatchObject({
         headSha: GITLAB_HEAD_SHA,
+        baseSha: GITLAB_MERGE_REQUEST.diff_refs.start_sha,
         reviewDecision: "approved",
         mergeStateStatus: "clean",
         mergeCapabilities: { merge: true, squash: true, rebase: false },

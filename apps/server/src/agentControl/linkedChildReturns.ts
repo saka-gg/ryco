@@ -43,6 +43,7 @@ export type LinkedChildObservation =
       readonly state: "completed" | "error";
       readonly turnId: TurnId;
       readonly text: string;
+      readonly replyId: MessageId | null;
     };
 
 /**
@@ -157,7 +158,7 @@ const readReplacedTurn = (
       const reply = selectTurnReplyMessage(page.items, turnId);
       if (reply?.streaming === true) return Option.none();
       const text = reply === undefined ? "" : yield* wholeText(client, threadId, reply);
-      return Option.some({ state, turnId, text });
+      return Option.some({ state, turnId, text, replyId: reply?.id ?? null });
     }
     const replyId = checkpoint?.assistantMessageId ?? null;
     const text =
@@ -167,7 +168,7 @@ const readReplacedTurn = (
             threadId,
             messageId: replyId,
           }).pipe(Effect.map((whole) => whole.text));
-    return Option.some({ state, turnId, text });
+    return Option.some({ state, turnId, text, replyId });
   });
 
 /** Reads the task on the linked node and judges it; a settled turn comes with its reply. */
@@ -212,5 +213,6 @@ export const observeLinkedChild = (
       state: judged.state,
       turnId: judged.turnId,
       text,
+      replyId: reply?.id ?? null,
     } satisfies LinkedChildObservation;
   });

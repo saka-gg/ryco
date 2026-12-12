@@ -12,7 +12,11 @@ import type { RepositoryChanges } from "./repositoryListCache.ts";
 import type { ChangeRequestWatchFingerprint } from "./SourceControlProvider.ts";
 
 /** A row whose host the test moves; counts full reads and fingerprint asks. */
-function row(options?: { readonly stacked?: boolean; readonly fingerprints?: boolean }) {
+function row(options?: {
+  readonly stacked?: boolean;
+  readonly fingerprints?: boolean;
+  readonly compareBase?: boolean;
+}) {
   const state = {
     version: 1,
     fingerprint: {
@@ -29,6 +33,7 @@ function row(options?: { readonly stacked?: boolean; readonly fingerprints?: boo
   const read = rows.read({
     cwd: "/repo",
     key: "42",
+    compareBase: options?.compareBase === true,
     get changes() {
       return state.changes;
     },
@@ -74,6 +79,21 @@ function row(options?: { readonly stacked?: boolean; readonly fingerprints?: boo
 }
 
 describe("changeRequestRowRevalidation", () => {
+  it.effect("base drift revalidates the open review but does not refresh every list row", () =>
+    Effect.gen(function* () {
+      for (const compareBase of [true, false]) {
+        const { state, version } = row({ compareBase });
+        state.fingerprint = { ...state.fingerprint!, comparison: "base-a" };
+        yield* version;
+        yield* version;
+        state.version = 2;
+        state.fingerprint = { ...state.fingerprint!, comparison: "base-b" };
+        expect(yield* version).toBe(compareBase ? 2 : 1);
+        expect(state.loads).toBe(compareBase ? 3 : 2);
+      }
+    }),
+  );
+
   it.effect("reads a row in full only when its fingerprint moved", () =>
     Effect.gen(function* () {
       const { state, version } = row();

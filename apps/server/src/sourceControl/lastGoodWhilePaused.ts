@@ -21,6 +21,32 @@ import { readSourceControlFailure } from "@ryco/shared/sourceControlFailure";
 import { ProcessLaneRef } from "../processGovernor.ts";
 import { isForgeRequestRefusedWhilePaused } from "./forgeRequestPaused.ts";
 
+/**
+ * Detach reads at the point of invalidation, even while checking a forge's
+ * pause. That asynchronous answer may release the exact holds it saw, never
+ * a subsequent read (or another hold) that has since taken their place.
+ */
+export function invalidateRepositoryEntries<A extends { readonly repository: string }>(
+  entries: Map<string, A>,
+  repository: string,
+  isHeld: (entry: A) => boolean,
+  keepHeldWhile?: Effect.Effect<boolean>,
+) {
+  return Effect.suspend(() => {
+    const held: Array<[string, A]> = [];
+    for (const [key, entry] of entries) {
+      if (entry.repository !== repository) continue;
+      if (keepHeldWhile && isHeld(entry)) held.push([key, entry]);
+      else entries.delete(key);
+    }
+    if (!keepHeldWhile || held.length === 0) return Effect.void;
+    return Effect.map(keepHeldWhile, (keep) => {
+      if (!keep)
+        for (const [key, entry] of held) if (entries.get(key) === entry) entries.delete(key);
+    });
+  });
+}
+
 /** Data older than GitHub's primary rate-limit window is not served. */
 export const LAST_GOOD_MAX_AGE_MS = 60 * 60_000;
 /** How long a rate-limited answer that named no time is held. */

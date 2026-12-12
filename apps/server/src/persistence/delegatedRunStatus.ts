@@ -68,62 +68,98 @@ export interface DelegatedRun {
   readonly turnBound: boolean;
 }
 
-export const readDelegatedRun = (
-  sql: SqlClient.SqlClient,
-  input: {
-    readonly threadId: string;
-    readonly messageId: string;
-    readonly commandId?: string;
-    readonly dispatched?: boolean;
-  },
-): Effect.Effect<DelegatedRun, SqlError> =>
-  Effect.gen(function* () {
-    const unbound = (state: DelegatedRunState): DelegatedRun => ({ state, turnBound: false });
-    if (input.commandId !== undefined) {
-      const receipts = yield* sql<{
-        status: string;
-      }>`SELECT status FROM orchestration_command_receipts WHERE command_id = ${input.commandId}`;
-      if (receipts[0]?.status === "rejected") return unbound("rejected");
-    }
-    const threads = yield* sql<{
-      deleted_at: string | null;
-      pending_approval_count: number;
-      pending_user_input_count: number;
-    }>`
-      SELECT deleted_at, pending_approval_count, pending_user_input_count FROM projection_threads WHERE thread_id = ${input.threadId}`;
-    const thread = threads[0];
-    if (!thread) return unbound(input.dispatched ? "unavailable" : "starting");
-    if (thread.deleted_at !== null) return unbound("unavailable");
-    if (yield* hasTurnStartFailure(sql, input)) return unbound("failed");
-    const turns = yield* sql<{
-      state: string;
-      turn_id: string | null;
-      active_turn_id: string | null;
-    }>`
-      SELECT turns.state, turns.turn_id, sessions.active_turn_id
-      FROM projection_turns turns LEFT JOIN projection_thread_sessions sessions ON sessions.thread_id = turns.thread_id
-      WHERE turns.thread_id = ${input.threadId} AND turns.pending_message_id = ${input.messageId}
-      ORDER BY turns.row_id DESC LIMIT 1`;
-    const turn = turns[0];
-    // A start a Stop cancelled loses its pending row (the cancel activity removes it).
-    if (!turn) {
-      return unbound((yield* hasTurnStartCancelled(sql, input)) ? "interrupted" : "starting");
-    }
-    const bound = (state: DelegatedRunState): DelegatedRun => ({
-      state,
-      turnBound: turn.turn_id !== null,
-    });
-    if (turn.state === "error") return bound("failed");
-    if (turn.state === "interrupted") return bound("interrupted");
-    const active = turn.turn_id !== null && turn.active_turn_id === turn.turn_id;
-    if (active && (thread.pending_approval_count > 0 || thread.pending_user_input_count > 0))
-      return bound("needs-you");
-    if (active || turn.state === "running") return bound("running");
-    if (turn.state === "completed") return bound("completed");
-    if (turn.state !== "pending") return bound("failed");
-    // A start a Stop cancelled before the cancel activity removed pending rows.
-    return bound((yield* hasTurnStartCancelled(sql, input)) ? "interrupted" : "starting");
+interface RunReference {
+  readonly threadId: string;
+  readonly messageId: string;
+  readonly commandId?: string;
+  readonly dispatched?: boolean;
+}
+
+interface RunRow {
+  receipt: string | null;
+  thread_id: string | null;
+  deleted_at: string | null;
+  pending_approval_count: number | null;
+  pending_user_input_count: number | null;
+  start_failed: number;
+  start_cancelled: number;
+  state: string | null;
+  turn_id: string | null;
+  active_turn_id: string | null;
+}
+
+function classifyRun(row: RunRow, input: RunReference): DelegatedRun {
+  const unbound = (state: DelegatedRunState): DelegatedRun => ({ state, turnBound: false });
+  if (row.receipt === "rejected") return unbound("rejected");
+  if (row.thread_id === null) return unbound(input.dispatched ? "unavailable" : "starting");
+  if (row.deleted_at !== null) return unbound("unavailable");
+  if (row.start_failed) return unbound("failed");
+  const bound = (state: DelegatedRunState): DelegatedRun => ({
+    state,
+    turnBound: row.turn_id !== null,
   });
+  if (row.state === "error") return bound("failed");
+  if (row.state === "interrupted") return bound("interrupted");
+  const active = row.turn_id !== null && row.active_turn_id === row.turn_id;
+  if (active && ((row.pending_approval_count ?? 0) > 0 || (row.pending_user_input_count ?? 0) > 0))
+    return bound("needs-you");
+  if (active || row.state === "running") return bound("running");
+  if (row.state === "completed") return bound("completed");
+  if (row.state !== null && row.state !== "pending") return bound("failed");
+  return bound(row.start_cancelled ? "interrupted" : "starting");
+}
+
+/**
+ * One statement per bounded slice, in input order including duplicate references.
+ * Keep the exact pending message lookup on projection_turns_user_message, and
+ * the failure predicate on local_task_start_failures. A cancelled start can
+ * still have its pending row or already have lost it.
+ */
+export const readDelegatedRuns = (
+  sql: SqlClient.SqlClient,
+  inputs: ReadonlyArray<RunReference>,
+): Effect.Effect<DelegatedRun[], SqlError> =>
+  Effect.gen(function* () {
+    const results: DelegatedRun[] = [];
+    const size = 200;
+    for (let offset = 0; offset < inputs.length; offset += size) {
+      const chunk = inputs.slice(offset, offset + size);
+      const rows = yield* sql<RunRow>`
+        WITH requested AS (
+          SELECT key AS ordinal, json_extract(value, '$.threadId') AS tid,
+            json_extract(value, '$.messageId') AS mid, json_extract(value, '$.commandId') AS cid
+          FROM json_each(${JSON.stringify(chunk)})
+        )
+        SELECT r.status AS receipt, t.thread_id, t.deleted_at, t.pending_approval_count,
+          t.pending_user_input_count, turn.state, turn.turn_id, session.active_turn_id,
+          EXISTS (SELECT 1 FROM projection_thread_activities a
+            WHERE a.thread_id = q.tid AND a.kind = 'provider.turn.start.failed'
+              AND json_valid(a.payload_json) AND json_extract(a.payload_json, '$.messageId') = q.mid
+          ) AS start_failed,
+          CASE WHEN turn.state IS NULL OR turn.state = 'pending' THEN EXISTS (
+            SELECT 1 FROM projection_thread_activities a
+            WHERE a.thread_id = q.tid AND a.kind = 'provider.turn.start.cancelled'
+              AND json_valid(a.payload_json) AND json_extract(a.payload_json, '$.messageId') = q.mid
+          ) ELSE 0 END AS start_cancelled
+        FROM requested q
+        LEFT JOIN orchestration_command_receipts r ON r.command_id = q.cid
+        LEFT JOIN projection_threads t ON t.thread_id = q.tid
+        LEFT JOIN projection_thread_sessions session ON session.thread_id = q.tid
+        LEFT JOIN projection_turns turn ON turn.row_id = (
+          SELECT row_id FROM projection_turns
+          WHERE thread_id = q.tid AND pending_message_id = q.mid
+          ORDER BY row_id DESC LIMIT 1
+        )
+        ORDER BY q.ordinal`;
+      if (rows.length !== chunk.length)
+        return yield* Effect.die(new Error("Delegated run lookup lost its input order."));
+      for (const [i, row] of rows.entries()) results.push(classifyRun(row, chunk[i]!));
+    }
+    return results;
+  });
+
+export const readDelegatedRun = (sql: SqlClient.SqlClient, input: RunReference) =>
+  readDelegatedRuns(sql, [input]).pipe(Effect.map((runs) => runs[0]!));
 
 export const readDelegatedRunState = (
   sql: SqlClient.SqlClient,

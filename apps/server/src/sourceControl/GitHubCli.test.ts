@@ -419,6 +419,37 @@ describe("GitHubCli.layer", () => {
   });
 
   describe("searchIssues", () => {
+    it.effect("passes state to advanced issue and pull request searches before limiting", () =>
+      Effect.gen(function* () {
+        mockRun.mockReturnValueOnce(Effect.succeed(processOutput("[]")));
+        mockRun.mockReturnValueOnce(Effect.succeed(processOutput("[]")));
+        const gh = yield* GitHubCli.GitHubCli;
+        const input = { cwd: "/tmp", query: "author:alice", limit: 5 };
+        yield* gh.searchIssues({ ...input, state: "closed" });
+        yield* gh.searchPullRequests({ ...input, state: "merged" });
+        expect(mockRun.mock.calls[0]?.[0].args.slice(0, 8)).toEqual([
+          "issue",
+          "list",
+          "--state",
+          "closed",
+          "--search",
+          "author:alice",
+          "--limit",
+          "5",
+        ]);
+        expect(mockRun.mock.calls[1]?.[0].args.slice(0, 8)).toEqual([
+          "pr",
+          "list",
+          "--state",
+          "merged",
+          "--search",
+          "author:alice",
+          "--limit",
+          "5",
+        ]);
+      }).pipe(Effect.provide(layer)),
+    );
+
     it.effect("invokes gh issue list --search with correct args", () =>
       Effect.gen(function* () {
         mockRun.mockReturnValueOnce(
@@ -712,6 +743,54 @@ describe("GitHubCli.layer", () => {
           },
         }),
       );
+
+    it.effect("searches scoped issues using comment counts and rejects out-of-scope rows", () =>
+      Effect.gen(function* () {
+        const node = {
+          repository: { nameWithOwner: "Owner/Repo" },
+          number: 101,
+          title: "Bug fix",
+          state: "CLOSED",
+          url: "https://github.com/owner/repo/issues/101",
+          comments: { totalCount: 123 },
+        };
+        mockRun.mockReturnValueOnce(Effect.succeed(repositoryView));
+        mockRun.mockReturnValueOnce(
+          Effect.succeed(
+            processOutput(
+              JSON.stringify({
+                data: {
+                  search: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      node,
+                      { ...node, number: 102, state: "OPEN" },
+                      { ...node, number: 103, repository: { nameWithOwner: "other/repo" } },
+                    ],
+                  },
+                },
+              }),
+            ),
+          ),
+        );
+        const gh = yield* GitHubCli.GitHubCli;
+        const issues = yield* gh.searchIssues({
+          cwd: "/tmp",
+          query: "bug fix",
+          state: "closed",
+          limit: 50,
+        });
+        expect(issues.map((row) => [row.number, row.commentsCount])).toEqual([[101, 123]]);
+        const [call] = graphQlCalls();
+        expect(variablesOf(call!)).toEqual({
+          first: 50,
+          after: null,
+          q: "bug fix state:closed repo:owner/repo type:issue",
+        });
+        expect(queryOf(call!)).toContain("comments { totalCount }");
+        expect(queryOf(call!)).not.toContain("body");
+      }).pipe(Effect.provide(layer)),
+    );
 
     it.effect("lists issues in one GraphQL request with comment counts, not bodies", () =>
       Effect.gen(function* () {
@@ -1385,6 +1464,45 @@ describe("pull request viewed files", () => {
         .pipe(Effect.flip);
       expect(error.detail).toContain("changed while updating");
       expect(mockRun.mock.calls[2]?.[0].args.join(" ")).toContain("unmarkFileAsViewed");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("never exposes a truncated process output as a whole pull request patch", () =>
+    Effect.gen(function* () {
+      respond(identity);
+      mockRun.mockReturnValueOnce(
+        Effect.succeed({ ...processOutput("diff --git a/a b/a"), stdoutTruncated: true }),
+      );
+      const gh = yield* GitHubCli.GitHubCli;
+      const error = yield* gh
+        .getPullRequestDiff({
+          cwd: "/repo",
+          reference: "42",
+          expectedHeadSha: "head",
+        })
+        .pipe(Effect.flip);
+      expect(error.detail).toContain("too large to display");
+      expect(mockRun.mock.calls[1]?.[0].maxOutputBytes).toBe(8 * 1024 * 1024);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("discards a retargeted diff even if the head is unchanged", () =>
+    Effect.gen(function* () {
+      respond({ ...identity, baseRefOid: "base" });
+      mockRun.mockReturnValueOnce(Effect.succeed(processOutput("diff contents")));
+      respond({ ...identity, baseRefOid: "other" });
+      const gh = yield* GitHubCli.GitHubCli;
+      const error = yield* gh
+        .getPullRequestDiff({
+          cwd: "/repo",
+          reference: "42",
+          expectedHeadSha: "head",
+          expectedBaseSha: "base",
+        })
+        .pipe(Effect.flip);
+      expect(error.detail).toContain("changed while loading the diff");
+      expect(mockRun.mock.calls[0]?.[0].args.join(" ")).toContain("baseRefOid");
+      expect(mockRun.mock.calls[2]?.[0].args.join(" ")).toContain("baseRefOid");
     }).pipe(Effect.provide(layer)),
   );
 

@@ -1064,6 +1064,31 @@ const detailWithChecks = {
   ],
 } satisfies GitHubCli.GitHubPullRequestDetail;
 
+it.effect("checks review identity without stack, merge or required-check lookups", () =>
+  Effect.gen(function* () {
+    let lookups = 0;
+    const unexpected = () => {
+      lookups++;
+      return Effect.die("unexpected enrichment");
+    };
+    const provider = yield* makeProvider({
+      getPullRequestDetail: () => Effect.succeed(detailWithChecks),
+      getPullRequestStack: unexpected,
+      getRepositoryMergeCapabilities: unexpected,
+      getPullRequestRequiredChecks: unexpected,
+    });
+    const detail = yield* provider.getChangeRequestDetail({
+      cwd: "/repo",
+      reference: "42",
+      identityOnly: true,
+    });
+    assert.equal(detail.number, 42);
+    assert.equal(detail.headSha, detailWithChecks.headSha);
+    assert.equal(detail.url, detailWithChecks.url);
+    assert.equal(lookups, 0);
+  }),
+);
+
 it.effect("marks the detail's required checks on the head commit", () =>
   Effect.gen(function* () {
     let requiredInput:

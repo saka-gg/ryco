@@ -306,6 +306,7 @@ describe("BitbucketSourceControlProvider pull requests page", () => {
     participants: [],
     linkedWorkItemKeys: [],
     headSha: "728c8bad1813e6a1f2b9a7a3c4d5e6f708192a3b",
+    baseSha: "6a2c16e4a152f7b2c562d480ed7f3f134a76a089",
     commits: [
       {
         oid: "728c8bad1813e6a1f2b9a7a3c4d5e6f708192a3b",
@@ -322,11 +323,12 @@ describe("BitbucketSourceControlProvider pull requests page", () => {
     deleteBranchOnMerge: true,
   };
 
-  it.effect("maps the detail's readiness and head into the contract", () =>
+  it.effect("maps the detail's readiness and both comparison revisions into the contract", () =>
     Effect.gen(function* () {
       const provider = yield* makeProvider({ getPullRequestDetail: () => Effect.succeed(detail) });
       const result = yield* provider.getChangeRequestDetail({ cwd: "/repo", reference: "5695" });
       assert.strictEqual(result.headSha, detail.headSha);
+      assert.strictEqual(result.baseSha, detail.baseSha);
       assert.strictEqual(result.isDraft, false);
       assert.deepStrictEqual(result.commits, detail.commits);
       assert.deepStrictEqual(result.reviewerStates, detail.reviewerStates);
@@ -338,7 +340,7 @@ describe("BitbucketSourceControlProvider pull requests page", () => {
     }),
   );
 
-  it.effect("forwards involvement, query, commit scope, head guard and drafts", () =>
+  it.effect("forwards involvement, query, commit scope, revision guards and drafts", () =>
     Effect.gen(function* () {
       const seen: Array<unknown> = [];
       const provider = yield* makeProvider({
@@ -367,6 +369,7 @@ describe("BitbucketSourceControlProvider pull requests page", () => {
         reference: "5695",
         commitSha: "abc1234",
         expectedHeadSha: "def5678",
+        expectedBaseSha: detail.baseSha,
       });
       yield* provider.createChangeRequest({
         cwd: "/repo",
@@ -378,7 +381,13 @@ describe("BitbucketSourceControlProvider pull requests page", () => {
       });
       assert.deepStrictEqual(seen, [
         { cwd: "/repo", headSelector: "", state: "open", involvement: "authored", query: "fix" },
-        { cwd: "/repo", reference: "5695", expectedHeadSha: "def5678", commitSha: "abc1234" },
+        {
+          cwd: "/repo",
+          reference: "5695",
+          expectedHeadSha: "def5678",
+          expectedBaseSha: detail.baseSha,
+          commitSha: "abc1234",
+        },
         true,
       ]);
     }),

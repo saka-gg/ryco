@@ -52,6 +52,7 @@ export interface NormalizedGitHubPullRequestRecord {
   readonly headRepositoryNameWithOwner?: string | null;
   readonly headRepositoryOwnerLogin?: string | null;
   readonly headSha?: string;
+  readonly baseSha?: string;
   readonly mergeability?: SourceControlChangeRequestMergeability;
   readonly checkRollup?: ReadonlyArray<NormalizedGitHubCheckRollupItem>;
   readonly createdAt?: DateTime.Utc;
@@ -91,6 +92,7 @@ const GitHubPullRequestSchema = Schema.Struct({
   baseRefName: TrimmedNonEmptyString,
   headRefName: TrimmedNonEmptyString,
   headRefOid: Schema.optional(Schema.NullOr(Schema.String)),
+  baseRefOid: Schema.optional(Schema.NullOr(Schema.String)),
   mergeable: Schema.optional(Schema.NullOr(Schema.String)),
   state: Schema.optional(Schema.NullOr(Schema.String)),
   mergedAt: Schema.optional(Schema.NullOr(Schema.String)),
@@ -350,6 +352,7 @@ function normalizeGitHubPullRequestRecord(
         ? raw.comments.length
         : null;
   const headSha = trimOrNull(raw.headRefOid);
+  const baseSha = trimOrNull(raw.baseRefOid);
   const mergeability = normalizeMergeability(raw.mergeable);
   const createdAt = Option.getOrNull(optionFromIsoDateTime(raw.createdAt));
   const mergedAt = Option.getOrNull(optionFromIsoDateTime(raw.mergedAt));
@@ -377,6 +380,7 @@ function normalizeGitHubPullRequestRecord(
     ...(headRepositoryNameWithOwner ? { headRepositoryNameWithOwner } : {}),
     ...(headRepositoryOwnerLogin ? { headRepositoryOwnerLogin } : {}),
     ...(headSha ? { headSha } : {}),
+    ...(baseSha ? { baseSha } : {}),
     ...(mergeability ? { mergeability } : {}),
     ...(createdAt ? { createdAt } : {}),
     ...(mergedAt ? { mergedAt } : {}),

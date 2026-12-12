@@ -172,7 +172,7 @@ export function gitHubFetchIgnoresProxy(
 
 export interface GitHubCredentialsShape {
   /** Never fails: `Unavailable` means "use gh for this call". */
-  readonly get: (host: string) => Effect.Effect<GitHubCredentialLookup>;
+  readonly get: (host: string, mode?: "verify-join") => Effect.Effect<GitHubCredentialLookup>;
   /** Forgets the host's gh token (after GitHub refused it). */
   readonly invalidate: (host: string) => Effect.Effect<void>;
 }
@@ -301,7 +301,7 @@ export const makeGitHubCredentials = Effect.fn("makeGitHubCredentials")(function
         }
       : unavailable("no-credential");
 
-  const get: GitHubCredentialsShape["get"] = (rawHost) =>
+  const get: GitHubCredentialsShape["get"] = (rawHost, mode) =>
     Effect.gen(function* () {
       const host = normalizeGitHubHost(rawHost);
       if (host === null) return unavailable("invalid-host");
@@ -319,6 +319,10 @@ export const makeGitHubCredentials = Effect.fn("makeGitHubCredentials")(function
       if (fromEnv === "env-token-other-host") return unavailable("env-token-other-host");
       if (fromEnv !== null) return environmentCredential(host, fromEnv);
 
+      // gh commands use the CLI's active login, which can change during the
+      // direct API token's refresh window. Before joining an overlapping read
+      // verify that login without replacing or extending the API cache.
+      if (mode === "verify-join") return (yield* fromGh(host)).lookup;
       const resolved = yield* Cache.get(cache, host);
       if (resolved.lookup._tag === "Available" && !refreshing.has(host)) {
         const nowMs = yield* Clock.currentTimeMillis;

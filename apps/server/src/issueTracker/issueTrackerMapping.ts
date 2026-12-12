@@ -5,34 +5,18 @@
  */
 import {
   ISSUE_LIST_MAX_LIMIT,
-  RepositoryIssueTrackerKind,
   type IssueDetail,
   type IssueSummary,
-  type IssueTrackerKind,
   type RepositoryIssueTrackerKind as RepositoryIssueTrackerKindType,
   type SourceControlIssueDetail,
   type SourceControlIssueSummary,
-  type SourceControlProviderKind,
   type WorkItemDetail,
   type WorkItemStateFilter,
   type WorkItemSummary,
 } from "@ryco/contracts";
-import { DateTime, Option, Schema } from "effect";
+import { isRepositoryTracker } from "./repositoryTrackerKind.ts";
 
-const isRepositoryTrackerKind = Schema.is(RepositoryIssueTrackerKind);
-
-/** The tracker a repository's source-control host provides, or null for an unrecognized host. */
-export function repositoryTrackerKind(
-  kind: SourceControlProviderKind,
-): RepositoryIssueTrackerKindType | null {
-  return isRepositoryTrackerKind(kind) ? kind : null;
-}
-
-export function isRepositoryTracker(
-  tracker: IssueTrackerKind,
-): tracker is RepositoryIssueTrackerKindType {
-  return isRepositoryTrackerKind(tracker);
-}
+export { isRepositoryTracker, repositoryTrackerKind } from "./repositoryTrackerKind.ts";
 
 /** A repository issue number from `"123"` or `"#123"`, or null. */
 export function parseRepositoryIssueNumber(key: string): number | null {
@@ -60,7 +44,7 @@ export function repositoryStateFilter(
   }
 }
 
-/** Whether a row belongs in a list read with `state` (search reads ignore state, so check). */
+/** Whether a row belongs in a list read with `state` (also check providers with coarse state filters). */
 export function matchesStateFilter(summary: IssueSummary, state: WorkItemStateFilter): boolean {
   switch (state) {
     case "all":
@@ -157,23 +141,4 @@ export function mapWorkItemDetail(item: WorkItemDetail): IssueDetail {
     comments: item.comments,
     truncated: item.truncated,
   };
-}
-
-function updatedMillis(summary: IssueSummary): number {
-  return Option.match(summary.updatedAt, {
-    onNone: () => 0,
-    onSome: DateTime.toEpochMillis,
-  });
-}
-
-/** Every tracker's rows as one list: most recently updated first, ties by key. */
-export function mergeIssueLists(lists: ReadonlyArray<ReadonlyArray<IssueSummary>>): IssueSummary[] {
-  return lists
-    .flat()
-    .toSorted(
-      (left, right) =>
-        updatedMillis(right) - updatedMillis(left) ||
-        left.tracker.localeCompare(right.tracker) ||
-        left.key.localeCompare(right.key),
-    );
 }

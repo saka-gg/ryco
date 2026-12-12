@@ -474,31 +474,66 @@ function listCommitShas(call: GitLabCall, operation: string, ref: GitLabMergeReq
   });
 }
 
+// GitLab builds diff_refs asynchronously. Only pair the target tip of that
+// diff version with a matching source tip. The old side of a file still
+// comes from the merge base (base_sha) in fetchGitLabFileContents.
+export function gitLabReviewComparison(facts: GitLabMergeRequestFacts) {
+  const headSha = facts.sourceSha ?? facts.headSha;
+  const refs = facts.diffRefs;
+  const fullSha = (value: string) =>
+    (value.length === 40 || value.length === 64) && isGitSha(value);
+  const verified =
+    refs &&
+    facts.sourceSha &&
+    facts.sourceSha.toLowerCase() === refs.head_sha.toLowerCase() &&
+    fullSha(refs.head_sha) &&
+    fullSha(refs.start_sha);
+  return {
+    ...(headSha ? { headSha } : {}),
+    ...(verified ? { baseSha: refs.start_sha } : {}),
+  };
+}
+
 /**
  * The whole merge request diff (merge base → head, as GitLab shows it) or
- * one of its commits against its parent, as a unified diff. With
- * `expectedHeadSha`, a head that moves before or during the read fails.
+ * one of its commits against its parent. Check both pins in one read per side.
  */
 export function fetchGitLabChangeRequestDiff(
   call: GitLabCall,
   input: {
     readonly reference: string;
     readonly expectedHeadSha?: string | undefined;
+    readonly expectedBaseSha?: string | undefined;
     readonly commitSha?: string | undefined;
   },
 ): Effect.Effect<string, GitLabCliError> {
   const operation = "getChangeRequestDiff";
   return Effect.gen(function* () {
     const ref = yield* requireGitLabMergeRequestRef(operation, input.reference);
-    const verifyHead = () =>
-      getGitLabMergeRequestFacts(call, operation, ref).pipe(
-        Effect.flatMap((facts) =>
-          facts.headSha === input.expectedHeadSha
-            ? Effect.void
-            : Effect.fail(gitLabStaleHeadError(operation)),
-        ),
-      );
-    if (input.expectedHeadSha) yield* verifyHead();
+    const pinned = input.expectedHeadSha !== undefined || input.expectedBaseSha !== undefined;
+    const verifyComparison = () =>
+      Effect.gen(function* () {
+        const facts = yield* getGitLabMergeRequestFacts(call, operation, ref);
+        const comparison = gitLabReviewComparison(facts);
+        if (
+          input.expectedHeadSha !== undefined &&
+          (comparison.headSha?.toLowerCase() !== input.expectedHeadSha.toLowerCase() ||
+            facts.headSha?.toLowerCase() !== input.expectedHeadSha.toLowerCase())
+        ) {
+          return yield* gitLabStaleHeadError(operation);
+        }
+        if (
+          input.expectedBaseSha !== undefined &&
+          comparison.baseSha?.toLowerCase() !== input.expectedBaseSha.toLowerCase()
+        ) {
+          return yield* fail(
+            operation,
+            "The merge request's target changed or could not be verified. Refresh the review.",
+            409,
+          );
+        }
+      });
+    if (pinned) yield* verifyComparison();
     const commitSha = input.commitSha?.trim();
     let entries: GitLabPagedItems<GitLabDiffEntry>;
     if (commitSha) {
@@ -530,7 +565,7 @@ export function fetchGitLabChangeRequestDiff(
     if (entries.truncated) {
       return yield* fail(operation, "This diff has too many files to display.");
     }
-    if (input.expectedHeadSha) yield* verifyHead();
+    if (pinned) yield* verifyComparison();
     return buildGitLabUnifiedDiff(entries.items);
   });
 }
@@ -1221,6 +1256,7 @@ export type GitLabDetailReadiness = Pick<
   | "mergedBy"
   | "changedFiles"
   | "headSha"
+  | "baseSha"
 >;
 
 function toDetailCommit(
@@ -1397,7 +1433,7 @@ export function fetchGitLabDetailReadiness(
           )
         : null;
     return {
-      ...(facts.headSha ? { headSha: facts.headSha } : {}),
+      ...gitLabReviewComparison(facts),
       ...(reviewerStates !== null ? { reviewerStates } : {}),
       ...(reviewDecision !== undefined ? { reviewDecision } : {}),
       ...(mergeStateStatus ? { mergeStateStatus } : {}),

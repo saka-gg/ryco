@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { Clock, DateTime, Effect, FileSystem, Option } from "effect";
+import { Clock, DateTime, Deferred, Effect, Fiber, FileSystem, Option } from "effect";
+import { HttpClientResponse } from "effect/http";
 import { AtlassianConnectionId } from "@ryco/contracts";
 
 import * as BitbucketApi from "./BitbucketApi.ts";
@@ -835,6 +836,31 @@ it.effect("getIssue returns body and comments via two REST calls", () => {
   }).pipe(Effect.provide(layer));
 });
 
+it.effect("scopes both search endpoints to the requested states before paging", () => {
+  const { execute, layer } = makeLayer({ response: () => Response.json({ values: [] }) });
+  return Effect.gen(function* () {
+    const bitbucket = yield* BitbucketApi.BitbucketApi;
+    yield* bitbucket.searchIssues({ cwd: "/repo", query: 'parser "bug"', state: "open", limit: 3 });
+    yield* bitbucket.searchPullRequests({
+      cwd: "/repo",
+      query: "parser",
+      state: "merged",
+      limit: 3,
+    });
+    const issues = execute.mock.calls[0]?.[0].urlParams.params;
+    assert.deepStrictEqual(issues?.[0], [
+      "q",
+      'title ~ "parser \\"bug\\"" AND (state = "new" OR state = "open" OR state = "submitted")',
+    ]);
+    assert.deepStrictEqual(execute.mock.calls[1]?.[0].urlParams.params, [
+      ["q", 'title ~ "parser" AND state = "MERGED"'],
+      ["state", "MERGED"],
+      ["pagelen", "3"],
+      ["sort", "-updated_on"],
+    ]);
+  }).pipe(Effect.provide(layer));
+});
+
 it.effect("searchIssues forwards BBQL to /issues endpoint", () => {
   const { execute, layer } = makeLayer({
     response: () =>
@@ -987,6 +1013,48 @@ it.effect(
       assert.deepStrictEqual(detail.reviewerStates, [
         { login: "Reviewer", kind: "user", state: "approved" },
       ]);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "shares a Bitbucket patch only for concurrent reads using the same resolved credential",
+  () => {
+    const connection = storedBitbucketConnection({
+      connectionId: "bitbucket",
+      email: "user@example.com",
+    });
+    const name = manualBitbucketTokenSecretName(connection.connectionId);
+    const secrets = new Map([[name, new TextEncoder().encode("first")]]);
+    const { execute, layer } = makeLayer({
+      atlassianConnections: [connection],
+      secrets,
+      response: () => new Response("fresh"),
+    });
+    return Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      execute.mockImplementationOnce((request) =>
+        Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+          Effect.map(() => HttpClientResponse.fromWeb(request, new Response("first"))),
+        ),
+      );
+      const bitbucket = yield* BitbucketApi.BitbucketApi;
+      const read = bitbucket.getPullRequestDiff({ cwd: "/repo", reference: "12" });
+      const first = yield* Effect.forkChild(read);
+      yield* Deferred.await(started);
+      const joined = yield* Effect.forkChild(read, { startImmediately: true });
+      secrets.set(name, new TextEncoder().encode("second"));
+      assert.equal(yield* read, "fresh");
+      yield* Deferred.succeed(release, undefined);
+      assert.equal(yield* Fiber.join(first), "first");
+      assert.equal(yield* Fiber.join(joined), "first");
+      assert.equal(execute.mock.calls.length, 2);
+      assert.equal(
+        execute.mock.calls[1]?.[0].headers.authorization,
+        basicAuthorization("user@example.com", "second"),
+      );
     }).pipe(Effect.provide(layer));
   },
 );

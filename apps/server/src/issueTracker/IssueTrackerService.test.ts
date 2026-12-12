@@ -153,6 +153,7 @@ function makeLayer(input: {
   const provider = makeProvider(input.repository ?? {});
   const jiraList = vi.fn(input.jiraList ?? (() => Effect.succeed([jiraItem])));
   const linearList = vi.fn(input.linearList ?? (() => Effect.succeed([linearIssue])));
+  const resolveRepository = vi.fn();
   const layer = IssueTrackerServiceLive.pipe(
     Layer.provide(
       Layer.mock(ProjectionSnapshotQuery)({
@@ -163,8 +164,9 @@ function makeLayer(input: {
     Layer.provide(
       Layer.mock(SourceControlProviderRegistry)({
         detectProviderFromRemoteUrl: () => null,
-        resolveHandle: () =>
-          input.repository === null
+        resolveHandle: () => {
+          resolveRepository();
+          return input.repository === null
             ? Effect.fail(
                 new SourceControlProviderError({
                   provider: "unknown",
@@ -172,7 +174,8 @@ function makeLayer(input: {
                   detail: "no remote",
                 }),
               )
-            : Effect.succeed({ provider, context: null }),
+            : Effect.succeed({ provider, context: null });
+        },
       }),
     ),
     Layer.provide(
@@ -195,7 +198,7 @@ function makeLayer(input: {
       }),
     ),
   );
-  return { layer, jiraList, linearList };
+  return { layer, jiraList, linearList, resolveRepository };
 }
 
 it.effect("merges every tracker's rows newest first and labels each source", () => {
@@ -278,7 +281,7 @@ it.effect("keeps the other trackers' rows when one fails", () => {
 
 it.effect("reads only the asked-for trackers and reports one that is not set up", () => {
   const listIssues = vi.fn(() => Effect.succeed([]));
-  const { layer, linearList } = makeLayer({
+  const { layer, linearList, resolveRepository } = makeLayer({
     repository: { listIssues },
     linearConfigured: false,
   });
@@ -292,6 +295,14 @@ it.effect("reads only the asked-for trackers and reports one that is not set up"
         ["linear", "unconfigured"],
       ],
     );
+    const implicit = yield* issues.list({
+      projectId,
+      state: "open",
+      trackers: ["jira", "linear"],
+      configuredOnly: true,
+    });
+    assert.deepStrictEqual(implicit, { issues: [], sources: [] });
+    assert.strictEqual(resolveRepository.mock.calls.length, 0);
     assert.strictEqual(listIssues.mock.calls.length, 0);
     assert.strictEqual(linearList.mock.calls.length, 0);
   }).pipe(Effect.provide(layer));
@@ -313,7 +324,7 @@ it.effect("searches a repository and keeps only rows in the asked-for state", ()
       ["4"],
     );
     assert.deepStrictEqual(searchIssues.mock.calls, [
-      [{ cwd: "/repo/engine", query: "carry", limit: 10 }],
+      [{ cwd: "/repo/engine", query: "carry", state: "closed", limit: 10 }],
     ] as unknown);
   }).pipe(Effect.provide(layer));
 });

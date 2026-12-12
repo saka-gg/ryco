@@ -194,21 +194,40 @@ export function buildGitHubInvolvedPullRequestSearchQuery(
 }`;
 }
 
+const ISSUE_ROW_FIELDS = `number title url state updatedAt
+        author { __typename login }
+        labels(first: 100) { nodes { name color description } }
+        assignees(first: 100) { nodes { login } }
+        comments { totalCount }`;
+
 export const GITHUB_ISSUE_LIST_QUERY = `query($owner: String!, $name: String!, $first: Int!, $after: String, $states: [IssueState!]) {
   repository(owner: $owner, name: $name) {
     hasIssuesEnabled
     issues(states: $states, first: $first, after: $after, orderBy: { field: CREATED_AT, direction: DESC }) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        number title url state updatedAt
-        author { __typename login }
-        labels(first: 100) { nodes { name color description } }
-        assignees(first: 100) { nodes { login } }
-        comments { totalCount }
+        ${ISSUE_ROW_FIELDS}
       }
     }
   }
 }`;
+
+export const GITHUB_ISSUE_SEARCH_QUERY = `query($q: String!, $first: Int!, $after: String) {
+  search(query: $q, type: ISSUE, first: $first, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on Issue {
+        repository { nameWithOwner }
+        ${ISSUE_ROW_FIELDS}
+      }
+    }
+  }
+}`;
+
+/** Keep qualifiers, boolean expressions and quoted searches on gh's advanced-search parser. */
+export function isPlainGitHubIssueSearch(query: string): boolean {
+  return query.trim().length > 0 && !/[:()"\\]|\b(?:AND|OR|NOT)\b/u.test(query);
+}
 
 export function gitHubIssueListStates(
   state: "open" | "closed" | "all",
@@ -548,6 +567,7 @@ function flattenIssueNode(node: unknown): NormalizedGitHubIssueRecord | null {
 export function decodeGitHubIssueListPageJson(
   raw: string,
   repository: GitHubListRepository,
+  searchState?: "open" | "closed" | "all",
 ): Result.Result<GitHubListPage<NormalizedGitHubIssueRecord>, string> {
   const decoded = decodeResponse(raw);
   if (Result.isFailure(decoded)) return Result.fail(decoded.failure);
@@ -557,6 +577,19 @@ export function decodeGitHubIssueListPageJson(
   );
   if (messages.length > 0) {
     return Result.fail(`GitHub GraphQL returned errors: ${messages.join("; ")}`);
+  }
+  if (searchState !== undefined) {
+    const search = decoded.success.data?.search;
+    if (!search) return Result.fail("GitHub returned no issue search results connection.");
+    const slug = `${repository.owner}/${repository.name}`.toLowerCase();
+    const issues = search.nodes.flatMap((node) => {
+      if (!isRecord(node) || !isRecord(node.repository)) return [];
+      const name = node.repository.nameWithOwner;
+      if (typeof name !== "string" || name.toLowerCase() !== slug) return [];
+      const issue = flattenIssueNode(node);
+      return issue && (searchState === "all" || issue.state === searchState) ? [issue] : [];
+    });
+    return Result.succeed(pageOf(search, issues));
   }
   const found = decoded.success.data?.repository;
   if (!found) return Result.fail("GitHub returned no repository for the issue list.");
