@@ -98,13 +98,24 @@ export function readSidebarUndoContext(target: ScopedThreadRef) {
   const generation = connection?.shellSnapshotReadiness.read();
   const api = readEnvironmentApi(target.environmentId);
   const local = readSidebarUndoLocalContext(target);
-  if (!connection || !generation || !api || !local) return null;
+  if (!connection || !generation || !api || !local || !connection.sessionReadiness.read())
+    return null;
   const runtime = getSavedEnvironmentRuntimeState(target.environmentId);
+  if (
+    connection.kind === "saved" &&
+    connection.knownEnvironment.source !== "hub-hosted" &&
+    runtime.role === "client"
+  )
+    return null;
   const primary = readPrimaryEnvironmentDescriptor();
+  // An unselected Hub node has its own live config. The selected node's
+  // directory descriptor can be a placeholder until that config arrives.
   const supported =
-    (primary?.environmentId === target.environmentId
-      ? primary.capabilities
-      : runtime.descriptor?.capabilities
+    (
+      connection.config.read()?.environment.capabilities ??
+      (primary?.environmentId === target.environmentId
+        ? primary.capabilities
+        : runtime.descriptor?.capabilities)
     )?.threadSidebarUndo === true;
   if (isHostedHubMode()) {
     const machine = readHostedWorkspaceState().machines.find(

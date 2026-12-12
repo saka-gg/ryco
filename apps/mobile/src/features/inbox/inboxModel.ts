@@ -106,10 +106,8 @@ export interface InboxThreadRow {
    */
   readonly changeRequest: ChangeRequestBadge | null;
   /**
-   * Wave 4: a quiet neutral marker, surfaced only for `viewer` — the one role
-   * that changes what the user may do here. Owner and operator render nothing;
-   * a badge on every row would be provenance turned into noise. The word
-   * matches HubNodeSection's `ROLE_LABELS`.
+   * A viewer has read-only access, including a standalone direct client.
+   * Owner and operator render no badge.
    */
   readonly roleLabel: "Viewer" | null;
   /**
@@ -281,9 +279,11 @@ export function toThreadInboxEnvironment(environment: InboxEnvironment): ThreadI
     threadSnoozeSupported: environment.threadSnoozeSupported ?? false,
     threadTriageSupported: environment.threadTriageSupported ?? false,
     autoSettleAfterDays: environment.autoSettleAfterDays,
-    connected: environment.connectionState === "connected",
-    mutationReady: environment.mutationReady ?? false,
-    shellCurrent: environment.shellCurrent ?? false,
+    connected:
+      environment.connectionState === "connected" || environment.connectionState === "read-only",
+    mutationReady:
+      environment.connectionState === "connected" && environment.mutationReady === true,
+    shellCurrent: environment.stale !== true && environment.shellCurrent === true,
   };
 }
 
@@ -389,7 +389,7 @@ export function buildInboxSections(input: BuildInboxInput): ReadonlyArray<InboxS
               : statusLabel(state),
       updatedAt: entry.lifecycle.effectiveSettlementTimestamp ?? timestamp(thread),
       changeRequest: buildChangeRequestBadge(entry.worktree),
-      roleLabel: environment?.role === "viewer" ? "Viewer" : null,
+      roleLabel: environment?.role === "viewer" || environment?.role === "client" ? "Viewer" : null,
       followUpQueue: followUpQueueBadgeOf(thread.followUpQueueSummary),
       providerDriver,
       providerLabel: providerDisplayLabel(providerDriver),

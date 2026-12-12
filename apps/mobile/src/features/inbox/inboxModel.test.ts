@@ -520,15 +520,17 @@ describe("inbox row provenance", () => {
   );
 
   it("surfaces the role only when it changes what the user may do", () => {
-    expect(
-      rowsFor({
-        environmentId: NODE_A,
-        label: "Work Mac",
-        connectionState: "read-only",
-        role: "viewer",
-      })[0]?.roleLabel,
-    ).toBe("Viewer");
-    for (const role of ["operator", "owner", "client"] as const) {
+    for (const role of ["viewer", "client"] as const) {
+      expect(
+        rowsFor({
+          environmentId: NODE_A,
+          label: "Work Mac",
+          connectionState: "read-only",
+          role,
+        })[0]?.roleLabel,
+      ).toBe("Viewer");
+    }
+    for (const role of ["operator", "owner"] as const) {
       expect(
         rowsFor({
           environmentId: NODE_A,

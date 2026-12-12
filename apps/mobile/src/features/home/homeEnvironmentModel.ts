@@ -22,7 +22,7 @@ export interface DirectHomeEnvironmentInput {
   /** The capabilities in the descriptor the node sent, once it sent one. */
   readonly descriptorCapabilities?: Pick<
     ExecutionEnvironmentCapabilities,
-    "threadSettlement" | "threadSnooze"
+    "threadSettlement" | "threadSnooze" | "threadTriage"
   > | null;
   readonly shellCurrent?: boolean;
   readonly apiAvailable?: boolean;
@@ -73,7 +73,11 @@ export interface CachedHubNodeHomeEnvironmentInput {
 }
 
 function directState(input: DirectHomeEnvironmentInput): InboxEnvironment["connectionState"] {
-  if (input.connectionState === "connected") return "connected";
+  if (input.connectionState === "connected") {
+    // A standalone client pairing has viewer access. Hub-linked routes use hostedState
+    // with the effective role of the current attempt, including operator.
+    return input.role === "client" ? "read-only" : "connected";
+  }
   // A machine out of reach stays offline while the backoff tries it again.
   if (input.connectionState === "connecting" && !isSavedEnvironmentOutOfReach(input.failureKind)) {
     return "reconnecting";
@@ -199,9 +203,7 @@ export function buildHomeEnvironments(input: {
   ): Pick<InboxEnvironment, "stale" | "staleDetail"> =>
     cachedIds.has(environmentId) ? { stale: true, staleDetail: detail } : {};
 
-  // Role and trust are ADDITIVE: neither feeds `connectionState`, whose
-  // derivation (including the viewer -> "read-only" mapping) is unchanged. A row
-  // that carried no role before carries none now — absent, not a default.
+  // Keep the reported role for display. An unknown role stays absent.
   const roleFields = (
     role: NonNullable<InboxEnvironment["role"]> | null,
   ): Pick<InboxEnvironment, "role"> => (role === null ? {} : { role });
@@ -214,10 +216,11 @@ export function buildHomeEnvironments(input: {
   const shellSettlementRules = input.shellSettlementRules ?? new Map();
   const environments = new Map<EnvironmentId, InboxEnvironment>();
   for (const direct of input.direct) {
+    const connectionState = directState(direct);
     environments.set(direct.environmentId, {
       environmentId: direct.environmentId,
       label: direct.label,
-      connectionState: directState(direct),
+      connectionState,
       ...capabilityFields(
         resolveEnvironmentThreadCapabilities(direct.environmentId, {
           reported,
@@ -225,7 +228,7 @@ export function buildHomeEnvironments(input: {
           descriptor: direct.descriptorCapabilities,
         }),
       ),
-      mutationReady: direct.connectionState === "connected" && (direct.apiAvailable ?? false),
+      mutationReady: connectionState === "connected" && (direct.apiAvailable ?? false),
       shellCurrent: direct.shellCurrent ?? false,
       ...roleFields(direct.role),
       ...trustFields(direct.environmentId),

@@ -177,6 +177,48 @@ afterEach(async () => {
 });
 
 describe("Settle on an idle workspace device", () => {
+  it.each(["connected", "idle"] as const)(
+    "keeps the %s device until acknowledgement even if the inbox closes",
+    async (connectionState) => {
+      let acknowledge: (ok: boolean) => void = () => undefined;
+      lifecycle.single.mockImplementationOnce(
+        () => new Promise<boolean>((resolve) => (acknowledge = resolve)),
+      );
+      const remote = thread("n1", 1);
+      const machine = { ...MACHINE, environmentId: NOT_READY };
+      const input = await mountInbox({
+        threads: [remote],
+        environments: [
+          {
+            ...machine,
+            connectionState,
+            canRequestConnection: true,
+            mutationReady: connectionState === "connected",
+            shellCurrent: connectionState === "connected",
+          },
+        ],
+      });
+      await page.getByRole("button", { name: /settle Task n1/i }).click();
+      if (connectionState === "idle") {
+        await mounted!.rerender(
+          <div style={{ width: 320 }}>
+            <InboxSidebar {...input} environments={[machine]} />
+          </div>,
+        );
+      }
+      await vi.waitFor(() =>
+        expect(lifecycle.single).toHaveBeenCalledExactlyOnceWith(ref("n1"), true),
+      );
+      expect(lifecycle.retain).toHaveBeenCalledExactlyOnceWith(NOT_READY);
+      await mounted!.unmount();
+      mounted = null;
+      expect(lifecycle.release).not.toHaveBeenCalled();
+      acknowledge(true);
+      await vi.waitFor(() => expect(lifecycle.release).toHaveBeenCalledOnce());
+      expect(lifecycle.single).toHaveBeenCalledOnce();
+    },
+  );
+
   it.each(["ready", "working", "revoked", "left", "already-settled"] as const)(
     "waits for the owning shell and releases demand (%s)",
     async (result) => {

@@ -314,7 +314,7 @@ describe("buildSavedInboxSidebarEnvironment", () => {
     });
   });
 
-  it("is mutation-ready only while connected with a known role", () => {
+  it("is mutation-ready only while connected as an owner", () => {
     expect(
       buildSavedInboxSidebarEnvironment({
         environmentId: ENV_A,
@@ -324,6 +324,21 @@ describe("buildSavedInboxSidebarEnvironment", () => {
         capabilities: SUPPORTED,
       }),
     ).toMatchObject({ connectionState: "connected", stale: false, mutationReady: true });
+    const viewer = buildSavedInboxSidebarEnvironment({
+      environmentId: ENV_A,
+      label: "Studio Mac",
+      runtime: runtime({ role: "client" }),
+      hydratedFromCache: false,
+      capabilities: SUPPORTED,
+    });
+    expect(build({ threads: [thread("saved")], environments: [viewer] })[0]?.rows[0]).toMatchObject(
+      {
+        roleLabel: "Viewer",
+        mutationEnabled: false,
+        settlementActionEnabled: false,
+        connectForSettlement: false,
+      },
+    );
   });
 });
 

@@ -8,6 +8,7 @@ import type { ScopedThreadRef } from "@ryco/contracts";
 import { ORCHESTRATION_WS_METHODS } from "@ryco/contracts/orchestration";
 import { Alert } from "react-native";
 import { readEnvironmentApi } from "../connection/environmentApi";
+import { nodeRoleAllows } from "../connection/nodeRoleAccess";
 import { createMobileConnectionRegistry } from "../runtime/bootstrap";
 import { getMobileHostedConnectionCoordinator } from "../connection/hostedConnectionCoordinator";
 import { readEnvironmentServerConfig } from "./environmentServerConfigs";
@@ -38,7 +39,8 @@ export function readMobileSidebarUndoContext(target: ScopedThreadRef) {
   const generation = connection?.shellSnapshotReadiness.read();
   const api = readEnvironmentApi(target.environmentId);
   const local = readMobileSidebarUndoLocalContext(target);
-  if (!connection || !generation || !api || !local) return null;
+  if (!connection || !generation || !api || !local || !connection.sessionReadiness.read())
+    return null;
   if (connection.knownEnvironment.source === "hub-hosted") {
     const record = getMobileHostedConnectionCoordinator().read(target.environmentId);
     const capability = resolveHostedRpcCapability({
@@ -50,6 +52,10 @@ export function readMobileSidebarUndoContext(target: ScopedThreadRef) {
       method: ORCHESTRATION_WS_METHODS.dispatchCommand,
     });
     if (!capability.allowed) return null;
+  } else {
+    const role = registry.catalog.getRuntime(target.environmentId).role;
+    if (role !== null && !nodeRoleAllows(role, ORCHESTRATION_WS_METHODS.dispatchCommand))
+      return null;
   }
   return {
     generation,
