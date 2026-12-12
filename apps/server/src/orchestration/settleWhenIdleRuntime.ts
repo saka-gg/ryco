@@ -52,7 +52,7 @@ export interface SettleWhenIdleDeps {
   readonly bootId: string;
 }
 
-/** What a settle was sent for: the same filing in the same state is never sent twice. */
+/** A filing in the same state always uses the same command receipt. */
 const settleKey = (shell: OrchestrationThreadShell) =>
   JSON.stringify([
     shell.settleWhenIdleAt,
@@ -67,7 +67,10 @@ export const makeSettleWhenIdle = (deps: SettleWhenIdleDeps) => {
   /** Threads a filing is known for; rebuilt from the read model on every sweep. */
   const filed = new Set<ThreadId>();
   const dirty = new Set<ThreadId>();
-  const sent = new Map<ThreadId, string>();
+  const sent = new Map<
+    ThreadId,
+    { readonly key: string; readonly command: SettleWhenIdleCommand; retryable: boolean }
+  >();
   let serial = 0;
   let nextSweepAtMs = 0;
 
@@ -102,9 +105,10 @@ export const makeSettleWhenIdle = (deps: SettleWhenIdleDeps) => {
     }
   };
 
-  const evaluate = (threadId: ThreadId, nowMs: number) =>
+  const evaluate = (threadId: ThreadId, nowMs: number, sweeping: boolean) =>
     Effect.gen(function* () {
       const shell = yield* deps.readShell(threadId);
+      if (!filed.has(threadId)) return;
       if (
         Option.isNone(shell) ||
         shell.value.settleWhenIdleAt == null ||
@@ -115,33 +119,47 @@ export const makeSettleWhenIdle = (deps: SettleWhenIdleDeps) => {
       }
       if (!deps.isIdle(shell.value, nowMs)) return;
       const key = settleKey(shell.value);
-      if (sent.get(threadId) === key) return;
-      sent.set(threadId, key);
-      serial += 1;
-      yield* deps
-        .dispatch({
+      const previous = sent.get(threadId);
+      let command: SettleWhenIdleCommand;
+      if (previous?.key === key) {
+        // Events can arrive in bursts. Only the scheduled sweep may retry, with the
+        // original receipt id in case the transaction committed before the failure.
+        if (!sweeping || !previous.retryable) return;
+        command = previous.command;
+      } else {
+        serial += 1;
+        command = {
           type: "thread.settle-when-idle",
           commandId: `server:settle-when-idle:${threadId}:${deps.bootId}:${serial}` as CommandId,
           threadId,
           createdAt: new Date(nowMs).toISOString(),
-        })
-        .pipe(
-          // A refusal means the thread is busy again; its next change brings another pass.
-          Effect.catchCause((cause) =>
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.failCause(cause)
-              : Effect.logDebug("settle when idle refused", {
-                  threadId,
-                  cause: Cause.pretty(cause),
-                }),
-          ),
-        );
+        };
+      }
+      const attempt = { key, command, retryable: false };
+      sent.set(threadId, attempt);
+      yield* deps.dispatch(command).pipe(
+        Effect.catchCause((cause) => {
+          if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
+          const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+          // A rejected command is final for this state. Only storage and admission
+          // failures can leave a valid settlement without a receipt.
+          attempt.retryable =
+            error?._tag === "PersistenceSqlError" ||
+            error?._tag === "OrchestrationCommandAdmissionError";
+          return Effect.logDebug("settle when idle dispatch failed", {
+            threadId,
+            retryable: attempt.retryable,
+            cause: Cause.pretty(cause),
+          });
+        }),
+      );
     });
 
   /** One pass. Returns how long to wait before the next one when no event arrives. */
   const step = (nowMs: number) =>
     Effect.gen(function* () {
-      if (nowMs >= nextSweepAtMs) {
+      const sweeping = nowMs >= nextSweepAtMs;
+      if (sweeping) {
         nextSweepAtMs = nowMs + SETTLE_WHEN_IDLE_SWEEP_MS;
         const model = yield* deps.readModel.pipe(Effect.option);
         if (Option.isSome(model)) {
@@ -159,7 +177,7 @@ export const makeSettleWhenIdle = (deps: SettleWhenIdleDeps) => {
       dirty.clear();
       for (const threadId of threadIds) {
         // One thread's failure never starves the others.
-        yield* evaluate(threadId, nowMs).pipe(
+        yield* evaluate(threadId, nowMs, sweeping).pipe(
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.failCause(cause)

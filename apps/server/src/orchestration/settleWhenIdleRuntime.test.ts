@@ -7,6 +7,13 @@ import type {
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
+import { PersistenceDecodeError, PersistenceSqlError } from "../persistence/Errors.ts";
+import {
+  OrchestrationCommandAdmissionError,
+  OrchestrationCommandInvariantError,
+  OrchestrationCommandPreviouslyRejectedError,
+  type OrchestrationDispatchError,
+} from "./Errors.ts";
 import { settleWhenIdleReady } from "./Layers/SettleWhenIdle.ts";
 import {
   makeSettleWhenIdle,
@@ -77,7 +84,10 @@ describe("settleWhenIdleReady", () => {
 });
 
 describe("settle when idle runtime", () => {
-  function harness(initial: OrchestrationThreadShell) {
+  function harness(
+    initial: OrchestrationThreadShell,
+    failures: ReadonlyArray<OrchestrationDispatchError> = [],
+  ) {
     let current = initial;
     const sent: Array<SettleWhenIdleCommand> = [];
     const runtime = makeSettleWhenIdle({
@@ -89,7 +99,12 @@ describe("settle when idle runtime", () => {
       ),
       readShell: () => Effect.sync(() => Option.some(current)),
       isIdle: settleWhenIdleReady,
-      dispatch: (command) => Effect.sync(() => sent.push(command)),
+      dispatch: (command) =>
+        Effect.suspend(() => {
+          const failure = failures[sent.length];
+          sent.push(command);
+          return failure ? Effect.fail(failure) : Effect.void;
+        }),
       bootId: "boot",
     });
     return {
@@ -120,6 +135,56 @@ describe("settle when idle runtime", () => {
     runtime.observe(event("thread.activity-appended"));
     await Effect.runPromise(runtime.step(NOW + 2_000));
     await Effect.runPromise(runtime.step(NOW + SETTLE_WHEN_IDLE_SWEEP_MS + 1));
+    expect(sent).toHaveLength(1);
+  });
+
+  const busy = new PersistenceSqlError({ operation: "transaction", detail: "database busy" });
+
+  it.each([busy, new OrchestrationCommandAdmissionError({ detail: "checkout is moving" })])(
+    "retries $_tag only on sweeps with the original command, then stops",
+    async (failure) => {
+      const { runtime, sent } = harness(shell(), [failure, failure]);
+      await Effect.runPromise(runtime.step(NOW));
+      runtime.observe(event("thread.activity-appended"));
+      await Effect.runPromise(runtime.step(NOW + 1));
+      expect(sent).toHaveLength(1);
+      await Effect.runPromise(runtime.step(NOW + SETTLE_WHEN_IDLE_SWEEP_MS));
+      expect(sent).toHaveLength(2);
+      await Effect.runPromise(runtime.step(NOW + 2 * SETTLE_WHEN_IDLE_SWEEP_MS));
+      await Effect.runPromise(runtime.step(NOW + 3 * SETTLE_WHEN_IDLE_SWEEP_MS));
+      expect(sent).toEqual([sent[0], sent[0], sent[0]]);
+    },
+  );
+
+  it.each([
+    new OrchestrationCommandInvariantError({
+      commandType: "thread.settle-when-idle",
+      detail: "busy",
+    }),
+    new OrchestrationCommandPreviouslyRejectedError({ commandId: "previous", detail: "busy" }),
+    new PersistenceDecodeError({ operation: "receipt", issue: "invalid" }),
+  ])("does not resend after $_tag until the filing changes", async (failure) => {
+    const { runtime, sent, set } = harness(shell(), [busy, failure]);
+    await Effect.runPromise(runtime.step(NOW));
+    await Effect.runPromise(runtime.step(NOW + SETTLE_WHEN_IDLE_SWEEP_MS));
+    await Effect.runPromise(runtime.step(NOW + 2 * SETTLE_WHEN_IDLE_SWEEP_MS));
+    expect(sent).toHaveLength(2);
+    set(shell({ settleWhenIdleAt: new Date(NOW).toISOString() }));
+    runtime.observe(event("thread.settle-deferred"));
+    await Effect.runPromise(runtime.step(NOW + 2 * SETTLE_WHEN_IDLE_SWEEP_MS + 1));
+    expect(sent).toHaveLength(3);
+    expect(sent[2]?.commandId).not.toBe(sent[0]?.commandId);
+  });
+
+  it("rechecks idle eligibility and forgets a cancelled filing before retrying", async () => {
+    const { runtime, sent, set } = harness(shell(), [busy]);
+    await Effect.runPromise(runtime.step(NOW));
+    set(shell({ hasPendingApprovals: true }));
+    await Effect.runPromise(runtime.step(NOW + SETTLE_WHEN_IDLE_SWEEP_MS));
+    expect(sent).toHaveLength(1);
+    set(shell({ settleWhenIdleAt: null }));
+    runtime.observe(event("thread.unsettled"));
+    expect(await Effect.runPromise(runtime.step(NOW + 2 * SETTLE_WHEN_IDLE_SWEEP_MS))).toBeNull();
     expect(sent).toHaveLength(1);
   });
 
