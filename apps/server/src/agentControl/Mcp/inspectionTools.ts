@@ -8,6 +8,7 @@ import {
   AgentControlReadThreadFileInput,
 } from "@ryco/contracts";
 import { Effect, Option, Schema } from "effect";
+import { linkedNodeSchemaProperty } from "../linkedNodes.ts";
 import type {
   AgentControlMcpToolDeps,
   AgentControlMcpTools,
@@ -68,6 +69,7 @@ export const INSPECTION_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpToolDescr
     inputSchema: {
       type: "object",
       properties: {
+        node: linkedNodeSchemaProperty,
         threadId: { type: "string" },
         relativePath: { type: "string", maxLength: 4096 },
       },
@@ -89,10 +91,11 @@ export const INSPECTION_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpToolDescr
   {
     name: "ryco_inspect_thread",
     description:
-      "Inspect a thread's right-panel content: info (model, goal, worktree and pending-input state), agents (native subagents and their messages), activities (tool results), plans, review checkpoints, or retained terminal output. History is bounded; pass nextCursor for older history. Agent coverage reports when earlier lifecycle events are omitted.",
+      "Inspect a thread's right-panel content: info (model, goal, worktree and pending-input state), agents (native subagents and their messages), activities (tool results), plans, review checkpoints, or retained terminal output. History is bounded; pass nextCursor for older history. Agent coverage reports when earlier lifecycle events are omitted. On a linked node (node), info, activities and plans are available.",
     inputSchema: {
       type: "object",
       properties: {
+        node: linkedNodeSchemaProperty,
         threadId: { type: "string" },
         section: {
           type: "string",
@@ -112,6 +115,7 @@ export const INSPECTION_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpToolDescr
     inputSchema: {
       type: "object",
       properties: {
+        node: linkedNodeSchemaProperty,
         threadIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 8 },
         timeoutMs: { type: "integer", minimum: 0, maximum: 45000 },
       },

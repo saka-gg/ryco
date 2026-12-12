@@ -73,6 +73,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { McpServerName, McpWorkspaceId } from "./mcp.ts";
 import { ThreadEnvMode } from "./settings.ts";
 import { WorktreeId } from "./worktree.ts";
+import { NodeLinkAgentWrites, NodeLinkId } from "./nodeLinks.ts";
 import {
   DeviceBootSource,
   DeviceBundleId,
@@ -272,8 +273,13 @@ export const AGENT_CONTROL_CAPABILITIES = {
   importProject: AgentControlCapability.make("projects.import"),
   /** Copy a project or repository to another node, run by the approving client. */
   copyProjectToNode: AgentControlCapability.make("projects.copy"),
-  /** Read the node directory owner clients publish. */
+  /** Read the node directory owner clients publish, and threads on linked nodes. */
   readNodes: AgentControlCapability.make("nodes.read"),
+  /**
+   * Create, message and interrupt threads on a linked node, over the link the owner created
+   * (each write also needs its own thread grant). `ask` links wait for the user's approval.
+   */
+  controlNodes: AgentControlCapability.make("nodes.control"),
   externalListProjects: AgentControlCapability.make("external.projects.list"),
   externalCreateTask: AgentControlCapability.make("external.tasks.create"),
   externalReadTask: AgentControlCapability.make("external.tasks.read"),
@@ -503,9 +509,24 @@ export const AgentControlCreateThreadEntry = Schema.Struct({
 }).pipe(rejectExcessProperties);
 export type AgentControlCreateThreadEntry = typeof AgentControlCreateThreadEntry.Type;
 
+/**
+ * The linked node a thread plan acts on, resolved by the node from its own outbound link when the
+ * plan was built (`docs/plans/2026-12-12-linked-nodes.md`). `agentWrites` is the link's setting
+ * then: `auto` plans are routine, `ask` plans wait for the user. Absent: this node.
+ */
+export const AgentControlLinkedNodeTarget = Schema.Struct({
+  environmentId: EnvironmentId.check(Schema.isMaxLength(128)),
+  linkId: NodeLinkId,
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  agentWrites: NodeLinkAgentWrites,
+}).pipe(rejectExcessProperties);
+export type AgentControlLinkedNodeTarget = typeof AgentControlLinkedNodeTarget.Type;
+
 /** One exact immutable batch — never a generic spawning loop. */
 export const AgentControlCreateThreadsPlan = Schema.Struct({
   kind: Schema.Literal("createThreads"),
+  /** Creates the threads on this linked node instead of here. */
+  node: Schema.optional(AgentControlLinkedNodeTarget),
   entries: Schema.Array(AgentControlCreateThreadEntry).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(AGENT_CONTROL_CREATE_THREADS_MAX_ENTRIES),
@@ -528,6 +549,8 @@ export type AgentControlSendMessageDelivery = typeof AgentControlSendMessageDeli
 
 export const AgentControlSendMessagePlan = Schema.Struct({
   kind: Schema.Literal("sendMessage"),
+  /** The thread is on this linked node. */
+  node: Schema.optional(AgentControlLinkedNodeTarget),
   threadId: ThreadId,
   text: AgentControlPrompt,
   delivery: AgentControlSendMessageDelivery,
@@ -536,6 +559,8 @@ export type AgentControlSendMessagePlan = typeof AgentControlSendMessagePlan.Typ
 
 export const AgentControlInterruptThreadPlan = Schema.Struct({
   kind: Schema.Literal("interruptThread"),
+  /** The thread is on this linked node. */
+  node: Schema.optional(AgentControlLinkedNodeTarget),
   threadId: ThreadId,
   /** When present, only this exact turn may be interrupted. */
   turnId: Schema.optional(TurnId),

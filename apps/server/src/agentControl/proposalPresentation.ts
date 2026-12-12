@@ -52,6 +52,10 @@ const projectSetupRiskTags = (plan: {
       ]),
 ];
 
+/** Where a thread plan acts, named on the card: nothing for this node. */
+const onLinkedNode = (node: { readonly label: string } | undefined): string =>
+  node === undefined ? "" : ` on ${node.label}`;
+
 export const agentControlRiskTagsForPlan = (
   plan: AgentControlActionPlan,
 ): Array<AgentControlRiskTag> => {
@@ -79,12 +83,17 @@ export const agentControlRiskTagsForPlan = (
       if (plan.entries.some((entry) => entry.runtimeMode === "full-access")) {
         tags.push(AGENT_CONTROL_RISK_TAGS.elevatedRuntimeMode);
       }
+      if (plan.node !== undefined) tags.push(AGENT_CONTROL_RISK_TAGS.crossNode);
       return tags;
     }
     case "sendMessage":
-      return [AGENT_CONTROL_RISK_TAGS.startsProviderTurn];
+      return plan.node === undefined
+        ? [AGENT_CONTROL_RISK_TAGS.startsProviderTurn]
+        : [AGENT_CONTROL_RISK_TAGS.startsProviderTurn, AGENT_CONTROL_RISK_TAGS.crossNode];
     case "interruptThread":
-      return [AGENT_CONTROL_RISK_TAGS.interruptsThread];
+      return plan.node === undefined
+        ? [AGENT_CONTROL_RISK_TAGS.interruptsThread]
+        : [AGENT_CONTROL_RISK_TAGS.interruptsThread, AGENT_CONTROL_RISK_TAGS.crossNode];
     case "updateThread":
       return [AGENT_CONTROL_RISK_TAGS.modifiesThreadMetadata];
     case "workspaceLifecycle":
@@ -176,15 +185,16 @@ export const agentControlPromptSummaryForPlan = (plan: AgentControlActionPlan): 
     case "createThreads": {
       const tasks = plan.entries.filter((entry) => entry.localTaskId !== undefined).length;
       const threads = `Create ${plan.entries.length} thread${plan.entries.length === 1 ? "" : "s"}`;
-      const created = tasks === 0 ? threads : `${threads}, ${tasks} started from a task`;
-      return plan.maxConcurrent === undefined
+      const located = plan.node === undefined ? threads : `${threads} on ${plan.node.label}`;
+      const created = tasks === 0 ? located : `${located}, ${tasks} started from a task`;
+      return plan.maxConcurrent === undefined || plan.node !== undefined
         ? created
         : `${created}. At most ${plan.maxConcurrent} run at once`;
     }
     case "sendMessage":
-      return `Send a message to thread ${plan.threadId}`;
+      return `Send a message to thread ${plan.threadId}${onLinkedNode(plan.node)}`;
     case "interruptThread":
-      return `Interrupt thread ${plan.threadId}`;
+      return `Interrupt thread ${plan.threadId}${onLinkedNode(plan.node)}`;
     case "updateThread":
       return `Update thread ${plan.threadId}`;
     case "workspaceLifecycle":

@@ -15,6 +15,8 @@
  *
  * @module agentControl/Mcp/projectCopyTools
  */
+import type { NodeLinkOutbound } from "@ryco/contracts/node-links";
+import type { NodeLinksShape } from "../../nodeLinks/NodeLinks.ts";
 import { createHash } from "node:crypto";
 import path from "node:path";
 
@@ -225,7 +227,7 @@ const followUpThreadProperty = (modelNote: string) =>
 const descriptors = {
   listNodes: {
     name: TOOLS.listNodes,
-    description: `List the devices (nodes) running Ryco that the user's Ryco apps know: environmentId, label (the name the user calls it, e.g. "Mac mini"), platformOs, online, projectCopySupport (yes/no/unknown), isThisNode and lastPublishedAt, and when known: transport (how the user's app reaches it: "direct", or "relay" through the Ryco Hub, where one copy sends at most ${PROJECT_COPY_RELAY_MAX_ARTIFACT_BYTES / (1024 * 1024)} MB of unpushed commits, changes or files), defaultProjectDirectory (its normal code directory) and thisProject (whether this chat's repository is already a project there: {present:true, path} or {present:false}; absent when not known). Use it to pick the target of ryco_propose_project_copy, and do not copy to a node where thisProject.present is true unless the user asks for a second copy. ${EMPTY_NODE_DIRECTORY_HINT.replace("No other nodes are known here. ", "When a node is missing: ")}`,
+    description: `List the devices (nodes) running Ryco that the user's Ryco apps know: environmentId, label (the name the user calls it, e.g. "Mac mini"), platformOs, online, projectCopySupport (yes/no/unknown), isThisNode and lastPublishedAt, and when known: transport (how the user's app reaches it: "direct", or "relay" through the Ryco Hub, where one copy sends at most ${PROJECT_COPY_RELAY_MAX_ARTIFACT_BYTES / (1024 * 1024)} MB of unpushed commits, changes or files), defaultProjectDirectory (its normal code directory) and thisProject (whether this chat's repository is already a project there: {present:true, path} or {present:false}; absent when not known). Linked nodes carry linked: {role, agentWrites, reachable}: pass one's environmentId or label as node to ryco_list_threads, ryco_read_thread, ryco_create_threads, ryco_send_message and the other thread tools to act there (agentWrites ask: each change waits for the user). Use it to pick the target of ryco_propose_project_copy, and do not copy to a node where thisProject.present is true unless the user asks for a second copy. ${EMPTY_NODE_DIRECTORY_HINT.replace("No other nodes are known here. ", "When a node is missing: ")}`,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   suggestDestination: {
@@ -440,12 +442,27 @@ export interface ProjectCopyToolDeps extends Pick<
   >;
   /** Strips credentials from agent-given URLs before they enter a plan. */
   readonly gitNetwork?: Pick<GitNetworkShape, "sanitizeRemoteUrl">;
+  /** This node's links: `ryco_list_nodes` shows each node's (`linked`), also unpublished ones. */
+  readonly nodeLinks?: Pick<NodeLinksShape, "list">;
   /** The shared submit and replay of `./tools.ts`, passed in by the loader. */
   readonly mutations: {
     readonly submit: typeof submitAgentControlMutation;
     readonly replay: typeof replayedAgentControlMutation;
   };
 }
+
+/**
+ * A node's link from this node, as `ryco_list_nodes` shows it: what the link lets an agent here
+ * do there (`node` on the thread tools), and how its connection last went.
+ */
+const linkedNodeView = (link: NodeLinkOutbound) => ({
+  role: link.role,
+  agentWrites: link.agentWrites,
+  reachable: {
+    lastConnectedAt: link.lastConnectedAt ?? null,
+    ...(link.lastError === undefined ? {} : { lastError: link.lastError.slice(0, 300) }),
+  },
+});
 
 /** Private, provider-session tools only. Same wrapper pattern as the local task tools. */
 export function withProjectCopyTools(
@@ -586,18 +603,39 @@ export function withProjectCopyTools(
   const listNodes = (session: AgentControlSessionRecord, args: unknown) =>
     Effect.gen(function* () {
       yield* decodeToolArgs(AgentControlMcpListNodesInput, args);
-      const directory = yield* listDirectory();
+      const outbound = deps.nodeLinks === undefined ? [] : (yield* deps.nodeLinks.list).outbound;
+      // A linked node is listed even when no app published it to the directory.
+      const directory =
+        outbound.length === 0
+          ? yield* listDirectory()
+          : yield* listDirectory().pipe(Effect.orElseSucceed(() => ({ nodes: [] })));
       const repositoryKey = yield* callerRepositoryKey(session);
-      const nodes = directory.nodes.map((node) => ({
-        environmentId: node.environmentId,
-        label: node.label,
-        platformOs: node.platformOs,
-        online: node.online,
-        projectCopySupport: node.projectCopySupport,
-        isThisNode: node.isThisNode,
-        lastPublishedAt: node.lastPublishedAt,
-        ...listedNodeExtras(node, repositoryKey),
-      }));
+      const linkOf = (environmentId: string) =>
+        outbound.find((link) => link.peerEnvironmentId === environmentId);
+      const nodes: Array<Record<string, unknown> & { readonly isThisNode: boolean }> =
+        directory.nodes.map((node) => {
+          const link = linkOf(node.environmentId);
+          return {
+            environmentId: node.environmentId,
+            label: node.label,
+            platformOs: node.platformOs,
+            online: node.online,
+            projectCopySupport: node.projectCopySupport,
+            isThisNode: node.isThisNode,
+            lastPublishedAt: node.lastPublishedAt,
+            ...listedNodeExtras(node, repositoryKey),
+            ...(link === undefined ? {} : { linked: linkedNodeView(link) }),
+          };
+        });
+      for (const link of outbound) {
+        if (directory.nodes.some((node) => node.environmentId === link.peerEnvironmentId)) continue;
+        nodes.push({
+          environmentId: link.peerEnvironmentId,
+          label: link.peerLabel,
+          isThisNode: false,
+          linked: linkedNodeView(link),
+        });
+      }
       return nodes.some((node) => !node.isThisNode)
         ? { nodes }
         : { nodes, hint: EMPTY_NODE_DIRECTORY_HINT };

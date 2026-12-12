@@ -167,12 +167,77 @@ export const makeDelegatedTaskControl = (deps: DelegatedTaskControlDeps) => {
       return page;
     });
 
+  /**
+   * A task on a linked node: its thread is not on this node, so what the row recorded stands in
+   * for it (the worker reads it over the link, `linkedChildReturns.ts`). Its result is the
+   * captured section, whose summary the wake carries as well.
+   */
+  const describeLinked = (record: CompletionReturnRecord, acknowledged: boolean) =>
+    Effect.gen(function* () {
+      const capture = record.capture;
+      const outcome = capture?.outcome;
+      const state: AgentControlTaskRunState =
+        record.status === "waiting"
+          ? record.childTurnId === null
+            ? "starting"
+            : "running"
+          : outcome === "completed"
+            ? "completed"
+            : outcome === "error" || outcome === "start-failed"
+              ? "failed"
+              : outcome === "interrupted" || outcome === "stopped" || outcome === "advanced"
+                ? "interrupted"
+                : record.status === "cancelled"
+                  ? "interrupted"
+                  : "unavailable";
+      const result =
+        capture?.kind === "result" && (outcome === "completed" || outcome === "error")
+          ? (yield* loadMessagePages).pageTaskResult({
+              state: outcome,
+              text: capture.section,
+              whole: null,
+              redact,
+              continuation: undefined,
+              limits: MESSAGE_PAGE_LIMITS,
+            })
+          : null;
+      return {
+        taskId: record.childThreadId,
+        proposalId: record.proposalId,
+        title: null,
+        return: { status: record.status, detail: record.detail, updatedAt: record.updatedAt },
+        run: {
+          state,
+          sessionStatus: null,
+          hasPendingApprovals: false,
+          hasPendingUserInput: false,
+          backgroundLiveness: null,
+          advanced: outcome === "advanced",
+        },
+        result,
+        notice:
+          capture?.kind === "notice" && isNoticeOutcome(capture.outcome)
+            ? {
+                outcome: capture.outcome,
+                text: capture.section.slice(0, AGENT_CONTROL_TASK_NOTICE_MAX_CHARS),
+              }
+            : null,
+        acknowledged,
+      } satisfies AgentControlTaskStatusEntry;
+    });
+
   const describe = (
     record: CompletionReturnRecord,
     acknowledged: boolean,
     read: { readonly whole: boolean; readonly continuation?: ResultContinuation | undefined },
   ) =>
     Effect.gen(function* () {
+      if (record.linkedNode !== undefined) {
+        if (read.continuation !== undefined) {
+          return yield* Effect.fail(new DelegatedTaskResultChanged());
+        }
+        return yield* describeLinked(record, acknowledged);
+      }
       const shell = yield* deps.projections.getThreadShellById(record.childThreadId);
       const child = Option.getOrNull(shell);
       const settled = record.settled;

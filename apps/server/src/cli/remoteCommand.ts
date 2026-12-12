@@ -497,7 +497,21 @@ export const remoteCommand = Command.make("remote").pipe(
 // Loads only for `ryco link`, never on the `serve` path.
 const loadLinkCli = Effect.promise(() => import("../cliRemote/links.ts"));
 
-class LinkCliError extends Data.TaggedError("LinkCliError")<{ readonly message: string }> {}
+export class LinkCliError extends Data.TaggedError("LinkCliError")<{ readonly message: string }> {}
+
+/** One error type for `ryco link`: the commands only print a failure's message. */
+const asLinkCliError = (error: unknown): LinkCliError =>
+  error instanceof LinkCliError
+    ? error
+    : new LinkCliError({
+        message:
+          typeof error === "object" && error !== null && "message" in error
+            ? String(error.message)
+            : String(error),
+      });
+
+const linkHandler = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.mapError(asLinkCliError), Effect.asVoid);
 
 /** This node, as a short-lived owner session, with its own id and name. */
 const connectHere = (flags: { readonly baseDir: Option.Option<string>; readonly json: boolean }) =>
@@ -558,42 +572,44 @@ const linkAddCommand = Command.make("add", {
     "Link this node with a paired remote (`ryco remote add`, as its owner), so the agents on each can work on the other.",
   ),
   Command.withHandler((flags) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const remote = yield* loadRemote(flags.baseDir, flags.remote);
-        if (remote.role !== "owner") {
-          return yield* new LinkCliError({
-            message: `"${remote.name}" is paired as a ${remote.role}; linking needs its owner. Pair again with a link from \`ryco auth pairing create --role owner\` there.`,
+    linkHandler(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const remote = yield* loadRemote(flags.baseDir, flags.remote);
+          if (remote.role !== "owner") {
+            return yield* new LinkCliError({
+              message: `"${remote.name}" is paired as a ${remote.role}; linking needs its owner. Pair again with a link from \`ryco auth pairing create --role owner\` there.`,
+            });
+          }
+          const here = yield* connectHere({ baseDir: flags.baseDir, json: false });
+          const { connectCliRemote } = yield* loadCliRemote;
+          const remoteClient = yield* connectCliRemote(remote);
+          const linkCli = yield* loadLinkCli;
+          const result = yield* Effect.promise(() =>
+            linkCli.runLinkAdd({
+              here,
+              remote: {
+                environmentId: remote.environmentId as typeof here.environmentId,
+                label: remote.label,
+                client: remoteClient,
+                endpoint: { httpBaseUrl: remote.httpBaseUrl, wsBaseUrl: remote.wsBaseUrl },
+              },
+              roleOnRemote: flags.role,
+              roleHere: flags.roleHere,
+              agentWrites: flags.agentsAuto ? "auto" : "ask",
+              twoWay: !flags.oneWay,
+            }),
+          );
+          const formatted = linkCli.formatLinkResult(result, {
+            [here.environmentId]: here.label,
+            [remote.environmentId]: remote.label,
           });
-        }
-        const here = yield* connectHere({ baseDir: flags.baseDir, json: false });
-        const { connectCliRemote } = yield* loadCliRemote;
-        const remoteClient = yield* connectCliRemote(remote);
-        const linkCli = yield* loadLinkCli;
-        const result = yield* Effect.promise(() =>
-          linkCli.runLinkAdd({
-            here,
-            remote: {
-              environmentId: remote.environmentId as typeof here.environmentId,
-              label: remote.label,
-              client: remoteClient,
-              endpoint: { httpBaseUrl: remote.httpBaseUrl, wsBaseUrl: remote.wsBaseUrl },
-            },
-            roleOnRemote: flags.role,
-            roleHere: flags.roleHere,
-            agentWrites: flags.agentsAuto ? "auto" : "ask",
-            twoWay: !flags.oneWay,
-          }),
-        );
-        const formatted = linkCli.formatLinkResult(result, {
-          [here.environmentId]: here.label,
-          [remote.environmentId]: remote.label,
-        });
-        yield* Console.log(`${formatted.text}\n`);
-        if (!formatted.ok) {
-          return yield* new LinkCliError({ message: "Not every direction was linked." });
-        }
-      }),
+          yield* Console.log(`${formatted.text}\n`);
+          if (!formatted.ok) {
+            return yield* new LinkCliError({ message: "Not every direction was linked." });
+          }
+        }),
+      ),
     ),
   ),
 );
@@ -603,17 +619,19 @@ const linkListCommand = Command.make("list", { baseDir: baseDirFlag, json: jsonF
     "List this node's links: the nodes it acts on and the nodes acting on it.",
   ),
   Command.withHandler((flags) =>
-    quietly(
-      flags.json,
-      Effect.scoped(
-        Effect.gen(function* () {
-          const here = yield* connectHere(flags);
-          const linkCli = yield* loadLinkCli;
-          const list = yield* Effect.promise(() => linkCli.nodeLinksApiOf(here.client).list());
-          yield* Console.log(
-            flags.json ? JSON.stringify(list) : `${linkCli.formatLinkList(list, here.label)}\n`,
-          );
-        }),
+    linkHandler(
+      quietly(
+        flags.json,
+        Effect.scoped(
+          Effect.gen(function* () {
+            const here = yield* connectHere(flags);
+            const linkCli = yield* loadLinkCli;
+            const list = yield* Effect.promise(() => linkCli.nodeLinksApiOf(here.client).list());
+            yield* Console.log(
+              flags.json ? JSON.stringify(list) : `${linkCli.formatLinkList(list, here.label)}\n`,
+            );
+          }),
+        ),
       ),
     ),
   ),
@@ -635,37 +653,39 @@ const linkRemoveCommand = Command.make("remove", {
     "Remove this node's links with another node. The other node keeps its side until it is removed there too.",
   ),
   Command.withHandler((flags) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const here = yield* connectHere({ baseDir: flags.baseDir, json: false });
-        const linkCli = yield* loadLinkCli;
-        const api = linkCli.nodeLinksApiOf(here.client);
-        const named = linkCli.linksNaming(yield* Effect.promise(() => api.list()), flags.node);
-        const removals = [
-          ...(flags.direction === "inbound" ? [] : named.outbound).map((link) => ({
-            linkId: link.linkId,
-            direction: "outbound" as const,
-            line: `${here.label} → ${link.peerLabel}`,
-          })),
-          ...(flags.direction === "outbound" ? [] : named.inbound).map((link) => ({
-            linkId: link.linkId,
-            direction: "inbound" as const,
-            line: `${link.peerLabel} → ${here.label}`,
-          })),
-        ];
-        if (removals.length === 0) {
-          return yield* new LinkCliError({
-            message: `No link with "${flags.node}". See \`ryco link list\`.`,
-          });
-        }
-        for (const removal of removals) {
-          yield* Effect.promise(() =>
-            api.remove({ linkId: removal.linkId, direction: removal.direction }),
-          );
-          yield* Console.log(`Removed ${removal.line}`);
-        }
-        yield* Console.log("");
-      }),
+    linkHandler(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const here = yield* connectHere({ baseDir: flags.baseDir, json: false });
+          const linkCli = yield* loadLinkCli;
+          const api = linkCli.nodeLinksApiOf(here.client);
+          const named = linkCli.linksNaming(yield* Effect.promise(() => api.list()), flags.node);
+          const removals = [
+            ...(flags.direction === "inbound" ? [] : named.outbound).map((link) => ({
+              linkId: link.linkId,
+              direction: "outbound" as const,
+              line: `${here.label} → ${link.peerLabel}`,
+            })),
+            ...(flags.direction === "outbound" ? [] : named.inbound).map((link) => ({
+              linkId: link.linkId,
+              direction: "inbound" as const,
+              line: `${link.peerLabel} → ${here.label}`,
+            })),
+          ];
+          if (removals.length === 0) {
+            return yield* new LinkCliError({
+              message: `No link with "${flags.node}". See \`ryco link list\`.`,
+            });
+          }
+          for (const removal of removals) {
+            yield* Effect.promise(() =>
+              api.remove({ linkId: removal.linkId, direction: removal.direction }),
+            );
+            yield* Console.log(`Removed ${removal.line}`);
+          }
+          yield* Console.log("");
+        }),
+      ),
     ),
   ),
 );

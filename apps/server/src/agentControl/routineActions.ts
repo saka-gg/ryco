@@ -1,11 +1,16 @@
 import type { AgentControlActionPlan, AgentControlPrincipal } from "@ryco/contracts";
 
+import { isRoutineLinkedNodeWrite, linkedNodeOfPlan } from "./linkedNodes.ts";
+
 /** Only the private, validated provider-session path can use routine authorization. */
 export const isRoutineAgentControlAction = (
   principal: AgentControlPrincipal,
   plan: AgentControlActionPlan,
 ): boolean => {
   if (principal.kind !== "provider-session") return false;
+  // On a linked node, the owner's per-link setting decides: `auto` runs like here, `ask` asks.
+  const node = linkedNodeOfPlan(plan);
+  if (node !== undefined) return isRoutineLinkedNodeWrite(principal, node);
   switch (plan.kind) {
     case "changeSettings":
       // Turning provider update checks on while the owner's automatic updates are on would let

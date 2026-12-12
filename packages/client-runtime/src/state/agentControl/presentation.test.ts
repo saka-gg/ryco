@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
+import { NodeLinkId } from "@ryco/contracts/node-links";
 import * as Schema from "effect/Schema";
 import {
   AgentControlActionPlan,
   AgentControlProposalId,
   AgentControlRequestId,
   AgentControlRiskTag,
+  EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -125,6 +127,37 @@ describe("buildAgentControlProposalCardModel", () => {
       }),
     );
     expect(steerModel.actionLabel).toBe("Steer thread");
+  });
+
+  it("names the linked node a thread plan acts on", () => {
+    const node = {
+      environmentId: EnvironmentId.make("env-mini"),
+      linkId: NodeLinkId.make("link-abcdefghijklmnop"),
+      label: "Mac mini",
+      agentWrites: "ask" as const,
+    };
+    const send = buildAgentControlProposalCardModel(
+      makeProposal({
+        plan: {
+          kind: "sendMessage",
+          node,
+          threadId: ThreadId.make("thread-target-5678"),
+          text: "Continue.",
+          delivery: "queue",
+        },
+      }),
+      // A thread on another node is not this node's: its title is never looked up here.
+      () => "Local title",
+    );
+    expect(send.targetLabel).toBe("thread thread-t… on Mac mini");
+    expect(send.detailSections[0]?.lines).toContain("Node: Mac mini");
+
+    const interrupt = buildAgentControlProposalCardModel(
+      makeProposal({
+        plan: { kind: "interruptThread", node, threadId: ThreadId.make("thread-target-5678") },
+      }),
+    );
+    expect(interrupt.targetLabel).toBe("thread thread-t… on Mac mini");
   });
 
   it("describes interrupt and update plans", () => {

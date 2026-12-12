@@ -1,3 +1,4 @@
+import { linkedNodeSchemaProperty } from "../linkedNodes.ts";
 import { AgentControlWorkspaces } from "../workspaceLifecycle.ts";
 import { computeAgentControlPlanDigest } from "../planDigest.ts";
 import {
@@ -73,7 +74,6 @@ import {
   AgentControlMcpCreateThreadsInput,
   AgentControlMcpContextResult,
   AgentControlMcpListProjectsInput,
-  AgentControlMcpListProjectsResult,
   AgentControlMcpListThreadsInput,
   AgentControlMcpInterruptThreadInput,
   AgentControlMcpMutationResult,
@@ -102,7 +102,7 @@ import {
   type ServerSettings,
   type ServerSettingsError,
 } from "@ryco/contracts";
-import { automationScopeOfProject, projectKindOf } from "@ryco/shared/projectKind";
+import { automationScopeOfProject } from "@ryco/shared/projectKind";
 import { Clock, Effect, Option, Schema } from "effect";
 
 import {
@@ -146,7 +146,7 @@ import {
   clampLimit,
   failTool,
   listThreadsPage,
-  paginate,
+  projectsPage,
   readThreadPage,
 } from "./threadReads.ts";
 import { readControlRequestReceipt, waitForControlRequestReceipt } from "./proposalReads.ts";
@@ -252,6 +252,7 @@ const projectScriptsSchema = {
 } as const;
 
 const cursorSchemaProperty = { type: "string", maxLength: 1_024 } as const;
+
 /**
  * A UI tree as JSON, measured as it travels (escaped inside the result's
  * JSON, in UTF-8), with room left in the 512 KiB response cap
@@ -568,6 +569,7 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
     inputSchema: {
       type: "object",
       properties: {
+        node: linkedNodeSchemaProperty,
         limit: limitSchemaProperty(AGENT_CONTROL_MCP_LIST_LIMIT_MAX),
         cursor: cursorSchemaProperty,
       },
@@ -581,6 +583,7 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
     inputSchema: {
       type: "object",
       properties: {
+        node: linkedNodeSchemaProperty,
         projectId: { type: "string", maxLength: 256 },
         includeArchived: { type: "boolean" },
         limit: limitSchemaProperty(AGENT_CONTROL_MCP_LIST_LIMIT_MAX),
@@ -596,6 +599,7 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
     inputSchema: {
       type: "object",
       properties: {
+        node: linkedNodeSchemaProperty,
         threadId: { type: "string", maxLength: 256 },
         messageLimit: limitSchemaProperty(AGENT_CONTROL_MCP_MESSAGE_LIMIT_MAX),
         cursor: cursorSchemaProperty,
@@ -644,10 +648,11 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
   {
     name: AGENT_CONTROL_MCP_TOOLS.createThreads,
     description:
-      "Create a bounded batch of Ryco threads, including isolated worktrees. Routine requests execute asynchronously. Keep requestId stable on retries; wait for the returned receipt to obtain created thread IDs. A completed receipt means dispatch, not task completion. Opt in per entry with returnToOrigin to have Ryco wake this chat with the task's result, or a failure/stop notice, when it reaches a terminal state; results of tasks finishing together arrive in one automatic message, even after a restart or after this chat moved on, with copies of the pages and files the task published attached. Hand this thread's artifacts (ids from ryco_list_artifacts) to a new thread with an entry's artifacts: it gets copies attached to its first message. Set maxConcurrent to run at most that many at once: the first entries start, each later one waits in its thread's follow-up queue and starts, in order, when an earlier one stops working. Confirm creation with ryco_wait_for_control_request, then end your turn instead of polling. Inspect completionReturns with ryco_read_control_request. No self-approval or exactly-once provider delivery is implied.",
+      "Create a bounded batch of Ryco threads, including isolated worktrees. Routine requests execute asynchronously. Keep requestId stable on retries; wait for the returned receipt to obtain created thread IDs. A completed receipt means dispatch, not task completion. Opt in per entry with returnToOrigin to have Ryco wake this chat with the task's result, or a failure/stop notice, when it reaches a terminal state; results of tasks finishing together arrive in one automatic message, even after a restart or after this chat moved on, with copies of the pages and files the task published attached. Hand this thread's artifacts (ids from ryco_list_artifacts) to a new thread with an entry's artifacts: it gets copies attached to its first message. Set maxConcurrent to run at most that many at once: the first entries start, each later one waits in its thread's follow-up queue and starts, in order, when an earlier one stops working. Confirm creation with ryco_wait_for_control_request, then end your turn instead of polling. Inspect completionReturns with ryco_read_control_request. No self-approval or exactly-once provider delivery is implied. With node, the threads start on that linked node (in its projects; artifacts and Tasks stay here): each request waits for the user unless the owner set that link's agent writes to auto.",
     inputSchema: {
       type: "object",
       properties: {
+        node: linkedNodeSchemaProperty,
         requestId: { type: "string", maxLength: 128 },
         entries: {
           type: "array",
@@ -706,10 +711,11 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
   {
     name: AGENT_CONTROL_MCP_TOOLS.sendMessage,
     description:
-      "Queue or steer a message to a Ryco thread through the durable operation queue. A queued message joins the thread's follow-up queue, visible and editable in the chat, and is sent when the thread is idle, after follow-ups queued before it; the request completes once it is queued. Use a stable requestId for retries and read or wait for the returned receipt.",
+      "Queue or steer a message to a Ryco thread through the durable operation queue. A queued message joins the thread's follow-up queue, visible and editable in the chat, and is sent when the thread is idle, after follow-ups queued before it; the request completes once it is queued. Use a stable requestId for retries and read or wait for the returned receipt. With node, the thread is on that linked node.",
     inputSchema: {
       type: "object",
       properties: {
+        node: linkedNodeSchemaProperty,
         requestId: { type: "string", maxLength: 128 },
         threadId: { type: "string", maxLength: 256 },
         text: { type: "string", minLength: 1, maxLength: 120000 },
@@ -726,6 +732,7 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
     inputSchema: {
       type: "object",
       properties: {
+        node: linkedNodeSchemaProperty,
         requestId: { type: "string", maxLength: 128 },
         threadId: { type: "string", maxLength: 256 },
         turnId: { type: "string", maxLength: 256 },
@@ -2462,32 +2469,10 @@ export const makeAgentControlMcpTools = (deps: AgentControlMcpToolDeps): AgentCo
   const listProjects = (_session: AgentControlSessionRecord, args: unknown) =>
     Effect.gen(function* () {
       const input = yield* decodeToolArgs(AgentControlMcpListProjectsInput, args);
-      const limit = clampLimit(
-        input.limit,
-        AGENT_CONTROL_MCP_LIST_LIMIT_DEFAULT,
-        AGENT_CONTROL_MCP_LIST_LIMIT_MAX,
-      );
       const projects = yield* readProjectShells(deps.projections).pipe(
         Effect.mapError(() => new ToolFailure("Project list read failed.")),
       );
-      const page = paginate({
-        kind: "projects",
-        rows: projects,
-        order: (project) => ({ createdAt: project.createdAt, id: project.id }),
-        limit,
-        cursor: input.cursor,
-      });
-      if (page === null) return yield* failTool("Invalid cursor.");
-      return Schema.encodeSync(AgentControlMcpListProjectsResult)({
-        projects: page.items.map((project) => ({
-          projectId: project.id,
-          kind: projectKindOf(project),
-          title: project.title,
-          createdAt: project.createdAt,
-          updatedAt: project.updatedAt,
-        })),
-        nextCursor: page.nextCursor,
-      });
+      return yield* projectsPage(projects, input);
     });
 
   const listThreads = (_session: AgentControlSessionRecord, args: unknown) =>

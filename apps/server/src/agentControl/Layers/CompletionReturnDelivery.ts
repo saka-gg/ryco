@@ -69,6 +69,9 @@ import {
 } from "../completionReturnMessages.ts";
 import { publishCompletionReturns } from "../completionReturnPublish.ts";
 import { copyArtifactsToThread } from "../artifactHandoff.ts";
+import { NodeLinks } from "../../nodeLinks/NodeLinks.ts";
+import { describeLinkedNodeFailure } from "../linkedNodeReads.ts";
+import { LINKED_CHILD_CHECK_INTERVAL_MS, observeLinkedChild } from "../linkedChildReturns.ts";
 
 export { renderCompletionReturn } from "../completionReturnMessages.ts";
 
@@ -202,6 +205,8 @@ export const makeCompletionReturnDelivery = Effect.gen(function* () {
   const config = yield* Effect.serviceOption(ServerConfig);
   const policy = yield* AgentControlPolicy;
   const providers = yield* ProviderService;
+  // Tasks on linked nodes are read over their link (`linkedChildReturns.ts`).
+  const nodeLinks = yield* Effect.serviceOption(NodeLinks);
   // Idle, usage limit, revert and the cold-start budget: shared with every other server wake.
   const fence = yield* ServerWakeFence;
   const lock = yield* Semaphore.make(1);
@@ -249,11 +254,12 @@ export const makeCompletionReturnDelivery = Effect.gen(function* () {
     record: CompletionReturnRecord,
     fields: Partial<CompletionReturnRecord>,
     now: string,
+    recheckMs = 2000,
   ): CompletionReturnRecord => ({
     ...record,
     ...fields,
     updatedAt: now,
-    nextCheckAt: new Date(Date.parse(now) + 2000).toISOString(),
+    nextCheckAt: new Date(Date.parse(now) + recheckMs).toISOString(),
   });
   const visibleChange = (previous: CompletionReturnRecord, next: CompletionReturnRecord) =>
     previous.status !== next.status || previous.detail !== next.detail;
@@ -261,9 +267,10 @@ export const makeCompletionReturnDelivery = Effect.gen(function* () {
     record: CompletionReturnRecord,
     fields: Partial<CompletionReturnRecord>,
     now: string,
+    recheckMs?: number,
   ) =>
     Effect.gen(function* () {
-      const next = patch(record, fields, now);
+      const next = patch(record, fields, now, recheckMs);
       if (next.status !== "waiting") {
         waitingStopCheckedThrough.delete(next.childThreadId);
         waitingOnYouSince.delete(next.childThreadId);
@@ -1108,6 +1115,67 @@ export const makeCompletionReturnDelivery = Effect.gen(function* () {
       );
     });
 
+  /**
+   * A task on a linked node: read over its link, judged like a local task, captured with the
+   * same result or notice. Unreachable, it is read again later; the time limit still applies.
+   */
+  const advanceLinked = (
+    record: CompletionReturnRecord,
+    linked: NonNullable<CompletionReturnRecord["linkedNode"]>,
+    ctx: ScanContext,
+  ) =>
+    Effect.gen(function* () {
+      const later = (fields: Partial<CompletionReturnRecord>) =>
+        save(record, fields, ctx.now, LINKED_CHILD_CHECK_INTERVAL_MS).pipe(Effect.asVoid);
+      if (Option.isNone(nodeLinks)) {
+        return yield* later({ detail: "Linked nodes are unavailable on this node." });
+      }
+      const link = yield* nodeLinks.value.outboundFor(linked.environmentId);
+      // The link was removed or replaced: nothing can follow the task any more.
+      if (link === null || link.linkId !== linked.linkId)
+        return yield* notice(record, "stopped", ctx);
+      const observed = yield* Effect.result(
+        nodeLinks.value.withPeer(linked.linkId, (client) => observeLinkedChild(client, record)),
+      );
+      if (observed._tag === "Failure") {
+        return yield* later({
+          detail:
+            `${linked.label} could not be read (${describeLinkedNodeFailure(observed.failure)}); trying again.`.slice(
+              0,
+              500,
+            ),
+        });
+      }
+      const value = observed.success;
+      switch (value.kind) {
+        case "pending":
+          return yield* later({
+            detail: `Waiting for the task on ${linked.label} to finish.`.slice(0, 500),
+            ...(value.turnId !== null && record.childTurnId === null
+              ? { childTurnId: value.turnId }
+              : {}),
+          });
+        case "archived":
+        case "advanced":
+        case "start-failed":
+          return yield* notice(record, value.kind, ctx);
+        case "interrupted":
+          return yield* notice({ ...record, childTurnId: value.turnId }, "interrupted", ctx);
+        case "settled": {
+          const bound = { ...record, childTurnId: value.turnId };
+          return yield* capture(
+            bound,
+            "result",
+            value.state,
+            renderCompletionReturn(bound, value.text, {
+              linkedTurn: { state: value.state, turnId: value.turnId },
+            }),
+            ctx,
+          );
+        }
+      }
+    });
+
   const advanceWaiting = (waiting: CompletionReturnRecord, ctx: ScanContext) =>
     Effect.gen(function* () {
       const now = ctx.now;
@@ -1127,6 +1195,8 @@ export const makeCompletionReturnDelivery = Effect.gen(function* () {
       if (Option.isNone(proposal) || FAILED_PROPOSAL_STATUSES.has(proposal.value.status))
         return yield* notice(record, "request-failed", ctx);
       if (proposal.value.status !== "completed") return yield* hold(record, now);
+      if (record.linkedNode !== undefined)
+        return yield* advanceLinked(record, record.linkedNode, ctx);
       // A task still waiting for its slot never starts once the person stopped the delegating
       // chat after approving the request (`userStopped`, as for its result). Each check reads
       // only the parent's events since the last one: waiting rows are looked at every few

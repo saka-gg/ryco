@@ -32,7 +32,6 @@ import {
   type NodeLinkUpdateOutboundInput,
   nodeLinkSessionSubject,
 } from "@ryco/contracts/node-links";
-import { createRemoteEnvironmentApi } from "@ryco/client-runtime/connection";
 import {
   Cause,
   Context,
@@ -52,7 +51,7 @@ import * as Semaphore from "effect/Semaphore";
 import { linkedDirectAccessEndpoints } from "../auth/linkedDirectAccess.ts";
 import { BootstrapCredentialService } from "../auth/Services/BootstrapCredentialService.ts";
 import { SessionCredentialService } from "../auth/Services/SessionCredentialService.ts";
-import { connectCliRemote, type CliRemoteRpcClient } from "../cliRemote/remotes.ts";
+import type { CliRemoteRpcClient } from "../cliRemote/remotes.ts";
 import { ServerEnvironment } from "../environment/Services/ServerEnvironment.ts";
 import { AdvertisedEndpointRegistry } from "../remote/Services/AdvertisedEndpointRegistry.ts";
 import {
@@ -127,8 +126,13 @@ const uniqueEndpoints = (endpoints: Iterable<NodeLinkEndpoint>): Array<NodeLinkE
   return kept;
 };
 
-const remoteApi = (baseOrigin: string) =>
-  createRemoteEnvironmentApi(
+/*
+ * The remote client (client-runtime's connection module and the RPC client) loads with the
+ * first link call, never on the `serve` path: most nodes have no links.
+ */
+const remoteApi = async (baseOrigin: string) => {
+  const { createRemoteEnvironmentApi } = await import("@ryco/client-runtime/connection");
+  return createRemoteEnvironmentApi(
     {
       fetch: (url, init) =>
         globalThis.fetch(
@@ -138,6 +142,9 @@ const remoteApi = (baseOrigin: string) =>
     },
     baseOrigin,
   );
+};
+
+const loadRemotes = Effect.promise(() => import("../cliRemote/remotes.ts"));
 
 /** A request to another node that failed or did not answer in time. */
 class NodeLinkRequestError extends Data.TaggedError("NodeLinkRequestError")<{
@@ -266,8 +273,8 @@ export const makeNodeLinks = Effect.gen(function* () {
     Effect.gen(function* () {
       const problems: Array<string> = [];
       for (const endpoint of candidates) {
-        const descriptor = yield* tryPromise(() =>
-          remoteApi(endpoint.httpBaseUrl).fetchRemoteEnvironmentDescriptor({
+        const descriptor = yield* tryPromise(async () =>
+          (await remoteApi(endpoint.httpBaseUrl)).fetchRemoteEnvironmentDescriptor({
             httpBaseUrl: endpoint.httpBaseUrl,
           }),
         ).pipe(
@@ -310,8 +317,8 @@ export const makeNodeLinks = Effect.gen(function* () {
       }
       const candidates = uniqueEndpoints([...invite.endpoints, ...(input.extraEndpoints ?? [])]);
       const endpoint = yield* findEndpoint(invite, candidates);
-      const session = yield* tryPromise(() =>
-        remoteApi(endpoint.httpBaseUrl).bootstrapRemoteBearerSession({
+      const session = yield* tryPromise(async () =>
+        (await remoteApi(endpoint.httpBaseUrl)).bootstrapRemoteBearerSession({
           httpBaseUrl: endpoint.httpBaseUrl,
           credential: invite.credential,
         }),
@@ -412,8 +419,8 @@ export const makeNodeLinks = Effect.gen(function* () {
         !Number.isFinite(renewedAtMs) ||
         Date.now() - renewedAtMs > Duration.toMillis(NODE_LINK_SESSION_RENEW_AFTER);
       if (!due) return token;
-      const renewed = yield* tryPromise(() =>
-        remoteApi(endpoint.httpBaseUrl).rotateRemoteBearerSession({
+      const renewed = yield* tryPromise(async () =>
+        (await remoteApi(endpoint.httpBaseUrl)).rotateRemoteBearerSession({
           httpBaseUrl: endpoint.httpBaseUrl,
           bearerToken: token,
         }),
@@ -449,6 +456,7 @@ export const makeNodeLinks = Effect.gen(function* () {
         );
         if (token === null) continue;
         const scope = yield* Scope.make();
+        const { connectCliRemote } = yield* loadRemotes;
         const client = yield* connectCliRemote({ ...endpoint, token }).pipe(
           Scope.provide(scope),
           Effect.timeoutOrElse({

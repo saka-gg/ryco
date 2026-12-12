@@ -46,9 +46,9 @@ const environmentLayer = Layer.succeed(ServerEnvironment, {
   getDescriptor: Effect.succeed({
     environmentId: SELF,
     label: "Mac mini",
-    platform: { os: "darwin", arch: "arm64" },
+    platform: { os: "darwin" as const, arch: "arm64" as const },
     serverVersion: "0.0.0-test",
-    capabilities: { repositoryIdentity: true, nodeLinks: true },
+    capabilities: { repositoryIdentity: true, threadSettlement: true, nodeLinks: true },
   }),
 });
 

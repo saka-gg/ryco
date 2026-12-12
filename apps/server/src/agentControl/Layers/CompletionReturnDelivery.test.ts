@@ -10,6 +10,7 @@ import {
   AgentControlProposal,
   AgentControlProposalId,
   CommandId,
+  EnvironmentId,
   MessageId,
   OrchestrationThreadShell,
   RuntimeSessionId,
@@ -23,6 +24,7 @@ import {
   type ClientOrchestrationCommand,
   type OrchestrationMessage,
 } from "@ryco/contracts";
+import { NodeLinkId } from "@ryco/contracts/node-links";
 import {
   createFileAttachmentId,
   parseThreadSegmentFromAttachmentId,
@@ -47,6 +49,11 @@ import { SqlitePersistenceMemory } from "../../persistence/Layers/Sqlite.ts";
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { OrchestrationCommandApplication } from "../../orchestration/Services/OrchestrationCommandApplication.ts";
 import { makeCheckpointRevertActivity } from "../../orchestration/checkpointRevertPolicy.ts";
+import {
+  NodeLinks,
+  type NodeLinkRpcClient,
+  type NodeLinksShape,
+} from "../../nodeLinks/NodeLinks.ts";
 import { AgentControlPolicy } from "../Services/AgentControlPolicy.ts";
 import { AgentControlProposalEventsLive } from "./AgentControlProposalEvents.ts";
 import { completionFixture, completionFixtureTime as now } from "../completionReturnTestSupport.ts";
@@ -185,6 +192,8 @@ const setup = (
     readonly fence?: ServerWakeFenceShape;
     /** The request's cap (`maxConcurrent`): its tasks past the cap wait for a slot. */
     readonly maxConcurrent?: number;
+    /** This node's links, for tasks that run on a linked node. */
+    readonly nodeLinks?: Pick<NodeLinksShape, "outboundFor" | "withPeer">;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -304,6 +313,9 @@ const setup = (
             : Effect.die("unexpected internal command"),
       } as never),
       Effect.provideService(AgentControlPolicy, { isEnabled: Effect.sync(() => enabled) } as never),
+      options.nodeLinks === undefined
+        ? (effect) => effect
+        : Effect.provideService(NodeLinks, options.nodeLinks as NodeLinksShape),
       options.baseDir === undefined
         ? (effect) => effect
         : Effect.provide(
@@ -2647,6 +2659,115 @@ describe("stall notices", () => {
       yield* h.tick(210);
       // The task's result still returns: the Stop ended the notice's turn only.
       assert.equal((yield* h.read()).status, "delivered");
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("a task on a linked node", () => {
+  const linkedNode = {
+    linkId: NodeLinkId.make("link-0123456789abcdef"),
+    environmentId: EnvironmentId.make("env-mac-mini"),
+    label: "Mac mini",
+  };
+  // The task's thread on the Mac mini, read over the link; this node's own copy never counts.
+  const linked = () => {
+    const state = {
+      linked: true,
+      failing: false,
+      remote: withSession(
+        shell("child", "remote-turn", "remote-runtime", {
+          latestTurn: { ...shell("child", "remote-turn", null).latestTurn!, state: "running" },
+        }),
+        { status: "running", activeTurnId: TurnId.make("remote-turn") },
+      ),
+    };
+    const client = {
+      "orchestration.getThreadShells": () =>
+        state.failing
+          ? Effect.fail(new Error("link down"))
+          : Effect.succeed({
+              snapshotSequence: 1,
+              threads: [state.remote],
+              remainingThreadIds: [],
+            }),
+      "orchestration.getThreadWindow": () =>
+        Effect.succeed({
+          thread: {
+            messages: [
+              {
+                id: "remote-answer",
+                role: "assistant",
+                text: "Linked result: all tests pass.",
+                turnId: "remote-turn",
+                streaming: false,
+                attachments: [],
+              },
+            ],
+          },
+        }),
+    };
+    // Only the reads a waiting task's check makes.
+    const peer = client as unknown as NodeLinkRpcClient;
+    const nodeLinks: Pick<NodeLinksShape, "outboundFor" | "withPeer"> = {
+      outboundFor: (environmentId) =>
+        Effect.succeed(
+          state.linked && environmentId === linkedNode.environmentId
+            ? {
+                linkId: linkedNode.linkId,
+                peerEnvironmentId: linkedNode.environmentId,
+                peerLabel: linkedNode.label,
+                role: "operator",
+                agentWrites: "ask",
+                createdAt: now,
+              }
+            : null,
+        ),
+      withPeer: (_linkId, use) => use(peer),
+    };
+    return { state, nodeLinks };
+  };
+
+  it.effect("reads the task over the link and wakes the parent with its result and node", () =>
+    Effect.gen(function* () {
+      const { state, nodeLinks } = linked();
+      const h = yield* setup({ linkedNode }, { nodeLinks });
+      yield* h.tick(0);
+      let row = yield* h.read();
+      assert.equal(row.status, "waiting");
+      assert.equal(row.childTurnId, TurnId.make("remote-turn"));
+      assert.include(row.detail, "Mac mini");
+      assert.equal(h.sent.length, 0);
+
+      // A failed read holds the row and tries again; it is not the task's end.
+      state.failing = true;
+      yield* h.tick(6);
+      row = yield* h.read();
+      assert.equal(row.status, "waiting");
+      assert.include(row.detail, "could not be read");
+
+      state.failing = false;
+      state.remote = shell("child", "remote-turn", "remote-runtime");
+      yield* h.tick(12);
+      yield* h.tick(13);
+      assert.equal((yield* h.read()).status, "delivered");
+      assert.equal(h.sent.length, 1);
+      const text = h.sent[0]!.message.text;
+      assert.include(text, "Linked result: all tests pass.");
+      assert.include(text, 'Node: "Mac mini" (env-mac-mini)');
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("stops with a notice once the link is removed", () =>
+    Effect.gen(function* () {
+      const { state, nodeLinks } = linked();
+      const h = yield* setup({ linkedNode }, { nodeLinks });
+      state.linked = false;
+      yield* h.tick(0);
+      assert.equal((yield* h.read()).status, "delivered");
+      assert.equal(h.sent.length, 1);
+      const text = h.sent[0]!.message.text;
+      assert.include(text, "Delegated task notice (stopped).");
+      assert.include(text, 'Node: "Mac mini"');
     }).pipe(Effect.provide(layer)),
   );
 });

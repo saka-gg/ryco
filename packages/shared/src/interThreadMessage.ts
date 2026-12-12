@@ -75,7 +75,7 @@ export interface DelegationReturnSection {
 const SECTION_SPLIT = /\n\n\[\d+\/\d+\]\n/;
 const SECTION_HEAD = /^Delegated (initial-run result|result|task notice) \(([a-z-]+)[,)]/m;
 const CHILD_LINE = /^Child: \[[^\]]*\]\(\/ryco\/thread\/([^)\s]+)\)$/m;
-const NOTICE_LEAD_LINE = /^(?:Child|Origin|Initial message): /;
+const NOTICE_LEAD_LINE = /^(?:Child|Node|Origin|Initial message): /;
 
 function decodeThreadId(encoded: string): string | null {
   try {

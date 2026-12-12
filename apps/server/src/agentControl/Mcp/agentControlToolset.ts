@@ -21,6 +21,11 @@ import { AgentControlNodeDirectory } from "../Services/AgentControlNodeDirectory
 import { GitNetwork } from "../../projectCopy/Services/GitNetwork.ts";
 import { NodePaths } from "../../projectCopy/Services/NodePaths.ts";
 import { withLazyAgentControlTools } from "./lazyTools.ts";
+import { NodeLinks } from "../../nodeLinks/NodeLinks.ts";
+import { isLinkedNodeCall, withoutLinkedNodeArgument } from "../linkedNodes.ts";
+import type { LinkedNodeToolCall } from "./linkedNodeTools.ts";
+import type { AgentControlSessionRecord } from "../Services/AgentControlSessionRegistry.ts";
+import type { AgentControlMcpTools } from "./tools.ts";
 import { PullRequestWatchService } from "../../sourceControl/PullRequestWatchService.ts";
 import { toMcpFollowUpQueue } from "./threadTranscript.ts";
 import { findThreadInArray } from "../../orchestration/threadIndex.ts";
@@ -88,6 +93,44 @@ import { AgentControlProposalService } from "../Services/AgentControlProposalSer
 import { AgentControlProjectPlans } from "../Services/AgentControlProjectPlans.ts";
 import { AgentControlSessionRegistry } from "../Services/AgentControlSessionRegistry.ts";
 
+/**
+ * Routes calls that name a linked node (`node`) to `linkedNodeTools.ts`, loaded on the first
+ * such call; every other call reaches `base` unchanged. Sessions that may not act on linked
+ * nodes (or a node without links) see the tools without `node`, and a call that names one
+ * anyway is refused, never run here.
+ */
+const withLinkedNodeCalls = (
+  base: AgentControlMcpTools,
+  options: {
+    readonly mayActOnNodes: (session: AgentControlSessionRecord) => boolean;
+    readonly load: (() => Promise<LinkedNodeToolCall>) | null;
+  },
+): AgentControlMcpTools => {
+  let loading: Promise<LinkedNodeToolCall> | null = null;
+  const load = options.load;
+  return {
+    ...base,
+    descriptorsFor: (session) =>
+      options.mayActOnNodes(session)
+        ? base.descriptorsFor(session)
+        : Effect.map(base.descriptorsFor(session), (descriptors) =>
+            descriptors.map(withoutLinkedNodeArgument),
+          ),
+    callTool: (session, name, args) => {
+      if (!isLinkedNodeCall(name, args)) return base.callTool(session, name, args);
+      if (load === null) {
+        return Effect.succeed({
+          content: [{ type: "text" as const, text: "Linked nodes are unavailable on this node." }],
+          isError: true,
+        });
+      }
+      return Effect.promise(() => (loading ??= load())).pipe(
+        Effect.flatMap((call) => call(session, name, args)),
+      );
+    },
+  };
+};
+
 /** The catalogue the listener serves, built with the services of the listener's layer. */
 export const makeAgentControlToolset = Effect.gen(function* () {
   const registry = yield* AgentControlSessionRegistry;
@@ -119,6 +162,7 @@ export const makeAgentControlToolset = Effect.gen(function* () {
   const nodeDirectory = yield* Effect.serviceOption(AgentControlNodeDirectory);
   const nodePaths = yield* Effect.serviceOption(NodePaths);
   const gitNetwork = yield* Effect.serviceOption(GitNetwork);
+  const nodeLinks = yield* Effect.serviceOption(NodeLinks);
   const cliProxy = yield* Effect.serviceOption(CliProxyService);
   const commandWatches = yield* Effect.serviceOption(CommandWatchService);
   const pullRequestWatch = yield* Effect.serviceOption(PullRequestWatchService);
@@ -491,10 +535,36 @@ export const makeAgentControlToolset = Effect.gen(function* () {
           ...(Option.isSome(nodeDirectory) ? { nodeDirectory: nodeDirectory.value } : {}),
           ...(Option.isSome(nodePaths) ? { nodePaths: nodePaths.value } : {}),
           ...(Option.isSome(gitNetwork) ? { gitNetwork: gitNetwork.value } : {}),
+          ...(Option.isSome(nodeLinks) ? { nodeLinks: nodeLinks.value } : {}),
           mutations: { submit: submitAgentControlMutation, replay: replayedAgentControlMutation },
         }),
       ),
   });
-  const tools = withCompleteAgentControlCatalog(projectCopyTools);
+  // The same tools on a linked node (`node`): their module loads on the first call that names
+  // one. A call without `node` goes to the tools above unchanged.
+  const linkedNodeTools = withLinkedNodeCalls(projectCopyTools, {
+    mayActOnNodes: (session) =>
+      Option.isSome(nodeLinks) &&
+      session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.readNodes),
+    load: Option.isNone(nodeLinks)
+      ? null
+      : () =>
+          import("../Mcp/linkedNodeTools.ts").then((module) =>
+            module.makeLinkedNodeToolCall({
+              policy,
+              registry,
+              nodeLinks: nodeLinks.value,
+              submit: (input) =>
+                submitAgentControlMutation(
+                  {
+                    proposals,
+                    ...(Option.isSome(validator) ? { validator: validator.value } : {}),
+                  },
+                  input,
+                ),
+            }),
+          ),
+  });
+  const tools = withCompleteAgentControlCatalog(linkedNodeTools);
   return tools;
 });

@@ -85,6 +85,9 @@ import {
 } from "../../persistence/Layers/AgentControlCompletionReturns.ts";
 
 import { agentControlSettingsChangeProblem } from "../settingsControl.ts";
+import { isLinkedNodePlan } from "../linkedNodes.ts";
+import { makeLinkedNodeValidation } from "../linkedNodeValidation.ts";
+import { NodeLinks, type NodeLinksShape } from "../../nodeLinks/NodeLinks.ts";
 
 const fail = (
   reason: ConstructorParameters<typeof AgentControlPlanValidationError>[0]["reason"],
@@ -143,6 +146,8 @@ const providerForSelection = (
 };
 
 const targetThreadIds = (plan: AgentControlActionPlan): ReadonlyArray<string> => {
+  // A linked node's thread is read over the link, never from this node's snapshot.
+  if (isLinkedNodePlan(plan)) return [];
   switch (plan.kind) {
     case "sendMessage":
     case "interruptThread":
@@ -733,7 +738,10 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
     readonly callerThreadId: ThreadId;
     readonly newTasks: number;
   }) => Effect.Effect<string | null, AgentControlPlanValidationError>;
+  /** Thread plans on linked nodes: the outbound links and their connections. */
+  readonly nodeLinks?: Pick<NodeLinksShape, "outboundFor" | "withPeer">;
 }): AgentControlActionValidatorShape => {
+  const validateLinkedNode = makeLinkedNodeValidation(deps.nodeLinks);
   const validateAutomation = <A, E>(effect: Effect.Effect<A, E>) =>
     effect.pipe(
       Effect.mapError((error) =>
@@ -1122,6 +1130,26 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
       }
 
       const originEnvMode = agentControlThreadEnvMode(caller);
+      const principal = {
+        kind: "provider-session",
+        threadId: input.session.threadId,
+        providerInstanceId: input.session.providerInstanceId,
+        runtimeSessionId: input.session.runtimeSessionId,
+        turnId: input.authority.turnId,
+        originProjectId: caller.projectId,
+        originRuntimeMode: caller.runtimeMode,
+        originEnvMode,
+      } satisfies AgentControlProviderSessionPrincipal;
+      if (isLinkedNodePlan(input.plan)) {
+        // The target is another node's: no project scope of this node, no target snapshot of
+        // this node, no delegation limits (they count this node's tasks).
+        yield* validateLinkedNode(
+          input.plan,
+          { runtimeMode: caller.runtimeMode, envMode: originEnvMode },
+          "submission",
+        );
+        return { ...principal, targetSnapshots: [] };
+      }
       if (input.plan.kind === "automationRun") {
         return yield* fail("invalid-plan", "Scheduled run proposals are server-owned.");
       }
@@ -1272,22 +1300,18 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
         );
       }
 
-      return {
-        kind: "provider-session",
-        threadId: input.session.threadId,
-        providerInstanceId: input.session.providerInstanceId,
-        runtimeSessionId: input.session.runtimeSessionId,
-        turnId: input.authority.turnId,
-        originProjectId: caller.projectId,
-        originRuntimeMode: caller.runtimeMode,
-        originEnvMode,
-        targetSnapshots,
-      } satisfies AgentControlProviderSessionPrincipal;
+      return { ...principal, targetSnapshots };
     });
 
   const validateExternalSubmission: AgentControlActionValidatorShape["validateExternalSubmission"] =
     (input) =>
       Effect.gen(function* () {
+        if (isLinkedNodePlan(input.plan)) {
+          return yield* fail(
+            "privilege-escalation",
+            "External integrations cannot act on linked nodes.",
+          );
+        }
         // Checked first, so neither kind ever falls through to another kind's checks.
         if (isAgentControlProjectCopyPlan(input.plan)) {
           return yield* fail(
@@ -1551,6 +1575,12 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
     options,
   ) =>
     Effect.gen(function* () {
+      if (isLinkedNodePlan(proposal.plan) && proposal.principal.kind !== "provider-session") {
+        return yield* fail(
+          "privilege-escalation",
+          "Only an agent thread on this node can act on a linked node.",
+        );
+      }
       if (
         isAgentControlProjectCopyPlan(proposal.plan) &&
         proposal.principal.kind !== "provider-session"
@@ -1602,6 +1632,13 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
         const origin = snapshot.threads.find((thread) => thread.id === principal.threadId);
         if (!origin || origin.projectId !== originProjectId) {
           return yield* fail("caller-stale", "The originating thread is unavailable.");
+        }
+        if (isLinkedNodePlan(proposal.plan)) {
+          return yield* validateLinkedNode(
+            proposal.plan,
+            { runtimeMode: originRuntimeMode, envMode: originEnvMode },
+            "execution",
+          );
         }
         yield* validateLocalTaskStarts(proposal.plan);
         yield* validateHandoffArtifacts(proposal.plan, principal.threadId);
@@ -1971,6 +2008,7 @@ const makeAgentControlActionValidator = Effect.gen(function* () {
   const settings = yield* Effect.serviceOption(ServerSettingsService);
   const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const chatFolders = yield* Effect.serviceOption(ChatFolders);
+  const nodeLinks = yield* Effect.serviceOption(NodeLinks);
   return makeAgentControlActionValidatorFromDeps({
     projections,
     getProviders: providerRegistry.getProviders,
@@ -1984,6 +2022,7 @@ const makeAgentControlActionValidator = Effect.gen(function* () {
     ...(Option.isSome(gitNetwork) ? { gitNetwork: gitNetwork.value } : {}),
     ...(Option.isSome(nodeDirectory) ? { nodeDirectory: nodeDirectory.value } : {}),
     ...(Option.isSome(chatFolders) ? { chats: chatFolders.value.capability } : {}),
+    ...(Option.isSome(nodeLinks) ? { nodeLinks: nodeLinks.value } : {}),
     ...(Option.isSome(serverEnvironment)
       ? { thisEnvironmentId: serverEnvironment.value.getEnvironmentId }
       : {}),

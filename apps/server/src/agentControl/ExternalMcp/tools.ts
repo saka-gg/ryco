@@ -331,7 +331,12 @@ const internalInputSchema = (name: string): Readonly<Record<string, unknown>> =>
     (candidate) => candidate.name === name,
   );
   if (descriptor === undefined) throw new Error(`Missing Agent Control descriptor: ${name}`);
-  return descriptor.inputSchema;
+  // `node` (a linked node to act on) is the private sessions' only: an integration acts here.
+  const { node: _node, ...properties } = (descriptor.inputSchema.properties ?? {}) as Record<
+    string,
+    unknown
+  >;
+  return { ...descriptor.inputSchema, properties };
 };
 
 /**
@@ -573,8 +578,12 @@ export const makeExternalMcpTools = (deps: {
       const capability = toolCapability(descriptor.name);
       return capability === null || integration.capabilities.includes(capability);
     });
+  // The shared decoders accept the private sessions' `node`; an integration never acts on a
+  // linked node, so a call that names one is refused rather than run here.
   const decode = <S extends Schema.Top>(schema: S, args: unknown) =>
-    Schema.decodeUnknownEffect(schema)(args ?? {});
+    typeof args === "object" && args !== null && "node" in args
+      ? Effect.fail(new ToolFailure("node is not available to external integrations."))
+      : Schema.decodeUnknownEffect(schema)(args ?? {});
 
   const toAutomationSummary = (automation: AgentControlAutomation, fullPrompt = false) => {
     const prompt = automation.definition.execution.prompt;
