@@ -219,7 +219,7 @@ describe("ChatView follows the transcript's end on send (full app)", () => {
   });
 
   it("follows the end for a send made at the end", async () => {
-    const { mounted, snapshot, distanceFromEnd } = await mountScrollableThread();
+    const { mounted, snapshot, scroller, distanceFromEnd } = await mountScrollableThread();
     const dispatch = recordDispatch(snapshot);
     let pill: ReturnType<typeof watchScrollToBottomPill> | null = null;
     try {
@@ -237,8 +237,44 @@ describe("ChatView follows the transcript's end on send (full app)", () => {
       expect(dispatch.turnStarts()).toHaveLength(1);
       expect(composerPrompt()).toBe("");
       expect(pill.seen()).toBe(false);
+      // The completed pin must release the pill for subsequent navigation.
+      await scrollAwayFromEnd(scroller);
     } finally {
       pill?.stop();
+      __resetEnvironmentApiOverridesForTests();
+      await mounted.cleanup();
+    }
+  });
+
+  it("lets a reader cancel a queued end pin before the sent row settles", async () => {
+    const { mounted, snapshot, scroller } = await mountScrollableThread();
+    const dispatch = recordDispatch(snapshot);
+    let frame: number | undefined;
+    let wheeled = false;
+    let unsubscribe: (() => void) | undefined;
+    try {
+      await scrollAwayFromEnd(scroller);
+      const send = await prepareSend();
+      unsubscribe = useComposerDraftStore.subscribe(() => {
+        if (composerPrompt() !== "" || frame !== undefined) return;
+        // The send has cleared the composer. Wheel on the next frame, while
+        // the timeline is measuring the appended row for its end pin.
+        frame = requestAnimationFrame(() => {
+          scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -240, bubbles: true }));
+          scroller.scrollTop = 0;
+          wheeled = true;
+        });
+      });
+      send.click();
+      await vi.waitFor(() => expect(wheeled).toBe(true));
+      await waitForLayout();
+      await sleep(SETTLE_MS);
+      expect(dispatch.turnStarts()).toHaveLength(1);
+      expect(scroller.scrollTop).toBeLessThan(100);
+      expect(findScrollToBottomButton()).not.toBeNull();
+    } finally {
+      unsubscribe?.();
+      if (frame !== undefined) cancelAnimationFrame(frame);
       __resetEnvironmentApiOverridesForTests();
       await mounted.cleanup();
     }

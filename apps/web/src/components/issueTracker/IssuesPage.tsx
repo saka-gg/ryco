@@ -46,6 +46,7 @@ import { getProjectOrderKey } from "~/logicalProject";
 import { useIssueDetail, useIssueList } from "~/rpc/useIssues";
 import { useSettingsDialogStore } from "~/settingsDialogStore";
 import { selectEnvironmentState, useStore } from "~/store";
+import { buildTaskCardLocation } from "~/tasksRoute";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 import type { Project } from "~/types";
@@ -215,6 +216,7 @@ function IssuesPageContent(props: {
 
   const list = useIssueList({
     environmentId,
+    cwd: project?.cwd ?? null,
     projectId,
     trackers: search.tracker ? [search.tracker] : [],
     state: stateFilter,
@@ -357,12 +359,24 @@ function IssuesPageContent(props: {
             {list.isFetching ? <Spinner className="size-3.5" /> : <RefreshCwIcon />}
           </Button>
         </div>
-        <SourceNotices sources={sources} environmentId={environmentId} />
+        <SourceNotices
+          sources={sources}
+          environmentId={environmentId}
+          onRetry={list.retryTracker}
+        />
+        {list.data && list.isError ? (
+          <p role="status" className="px-3 py-1 text-xs text-warning">
+            Some issues could not be refreshed. {errorMessage(list.error, "Try refreshing again.")}
+            <Button size="xs" variant="outline" onClick={list.retryFailed}>
+              Retry failed reads
+            </Button>
+          </p>
+        ) : null}
         <ScrollArea className="min-h-0 flex-1">
           <IssueRows
             rows={rows}
             selectedKey={selectedKey}
-            loading={list.data === null && (list.isLoading || list.isFetching)}
+            loading={!issues?.length && (list.isLoading || list.isFetching)}
             error={
               list.data === null && list.isError
                 ? errorMessage(list.error, "Couldn’t read the issues.")
@@ -447,6 +461,7 @@ function FilterSelect(props: {
 
 /** Trackers that could not answer: not set up (Jira, Linear) or failing. */
 function SourceNotices(props: {
+  readonly onRetry: (tracker: IssueTrackerKind) => void;
   readonly sources: ReadonlyArray<IssueTrackerSource>;
   readonly environmentId: EnvironmentId;
 }) {
@@ -468,6 +483,16 @@ function SourceNotices(props: {
             {source.detail ??
               (source.status === "unconfigured" ? "not set up" : "couldn’t be read")}
           </span>
+          {source.status === "error" ? (
+            <Button
+              size="xs"
+              variant="outline"
+              aria-label={`Retry ${source.label}`}
+              onClick={() => props.onRetry(source.tracker)}
+            >
+              Retry
+            </Button>
+          ) : null}
           {source.status === "unconfigured" ? (
             <Button
               size="xs"
@@ -593,7 +618,9 @@ function IssueDetailPane(props: {
 
   const linkedChatIds = new Set(
     linkedTasks.flatMap((task) =>
-      task.links.flatMap((link) => (link.kind === "thread" ? [link.threadId] : [])),
+      task.links.flatMap((link) =>
+        link.kind === "thread" && !link.environmentId ? [link.threadId] : [],
+      ),
     ),
   );
   const chatOptions = (threadIds ?? [])
@@ -610,10 +637,10 @@ function IssueDetailPane(props: {
     )
     .slice(0, CHAT_OPTION_LIMIT);
 
-  const openChat = (threadId: ThreadId) =>
+  const openChat = (owner: EnvironmentId, threadId: ThreadId) =>
     void router.navigate({
       to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
+      params: buildThreadRouteParams(scopeThreadRef(owner, threadId)),
     });
 
   const actions = issue ? (
@@ -646,7 +673,7 @@ function IssueDetailPane(props: {
               <MenuItem
                 key={summary.id}
                 onClick={() =>
-                  linkChatToIssue({ environmentId, project, issue, threadId: summary.id })
+                  void linkChatToIssue({ environmentId, project, issue, threadId: summary.id })
                 }
               >
                 <span className="truncate">{summary.title.trim() || "Untitled chat"}</span>
@@ -659,7 +686,7 @@ function IssueDetailPane(props: {
         <Button
           size="xs"
           variant="outline"
-          onClick={() => addIssueToTasks({ environmentId, project, issue })}
+          onClick={() => void addIssueToTasks({ environmentId, project, issue })}
         >
           <ClipboardListIcon /> Add to Tasks
         </Button>
@@ -671,16 +698,14 @@ function IssueDetailPane(props: {
     linkedTasks.length > 0 ? (
       <div className="space-y-1.5 rounded-md border border-border/60 px-3 py-2 text-xs">
         {linkedTasks.map((task) => {
-          const chats = task.links.flatMap((link) =>
-            link.kind === "thread" ? [link.threadId] : [],
-          );
+          const chats = task.links.filter((link) => link.kind === "thread");
           return (
             <div key={task.taskId} className="space-y-1">
               <button
                 type="button"
                 className="flex min-w-0 items-center gap-1.5 font-medium hover:underline"
                 onClick={() =>
-                  void router.navigate({ to: "/tasks", search: { project: project.id } })
+                  void router.navigate(buildTaskCardLocation(environmentId, task.taskId))
                 }
               >
                 <ClipboardListIcon className="size-3.5 shrink-0" />
@@ -688,14 +713,16 @@ function IssueDetailPane(props: {
               </button>
               {chats.length > 0 ? (
                 <ul className="space-y-0.5 pl-5">
-                  {chats.map((threadId) => (
-                    <li key={threadId}>
+                  {chats.map(({ threadId, environmentId: owner, machineLabel }) => (
+                    <li key={JSON.stringify([owner ?? environmentId, threadId])}>
                       <button
                         type="button"
                         className="truncate text-muted-foreground hover:text-foreground hover:underline"
-                        onClick={() => openChat(threadId)}
+                        onClick={() => openChat(owner ?? environmentId, threadId)}
                       >
-                        {fullThreadEntry(summaries[threadId])?.title.trim() || "Chat"}
+                        {owner
+                          ? `Chat on ${machineLabel ?? "another machine"}`
+                          : fullThreadEntry(summaries[threadId])?.title.trim() || "Chat"}
                       </button>
                     </li>
                   ))}

@@ -14,6 +14,7 @@ import type {
   ChangeRequestUpdateCommentResult,
   ChangeRequestUpdateResult,
   EnvironmentId,
+  IssueRef,
   SourceControlAddChangeRequestCommentInput,
   SourceControlAddChangeRequestCommentResult,
   SourceControlAddChangeRequestCommentReactionResult,
@@ -425,6 +426,15 @@ type EnabledSourceControlChangeRequestListInput = KeyedQueryEnabledInput<
   "environmentId" | "cwd"
 >;
 
+// A one-shot preference on the actual controller, never a cache-key flag:
+// automatic polling after a manual refresh should reuse the normal cache.
+const freshListings = new WeakSet<KeyedQueryControllerBase>();
+function consumeFreshListing(input: EnabledSourceControlChangeRequestListInput): boolean {
+  const key = changeRequestListBinding.targetKey(input);
+  const controller = key === null ? undefined : controllers.get(key);
+  return controller !== undefined && freshListings.delete(controller);
+}
+
 export const changeRequestListBinding = sliceToRequestedLimit(
   defineQuery<
     SourceControlChangeRequestListInput,
@@ -443,6 +453,7 @@ export const changeRequestListBinding = sliceToRequestedLimit(
       sourceControlClient(input.environmentId).listChangeRequests({
         cwd: input.cwd,
         state: input.state,
+        ...(consumeFreshListing(input) ? { fresh: true } : {}),
         limit: SOURCE_CONTROL_LIST_SUPERSET_LIMIT,
         ...(input.involvement !== undefined ? { involvement: input.involvement } : {}),
         ...(input.view !== undefined ? { view: input.view } : {}),
@@ -455,6 +466,7 @@ export const changeRequestListBinding = sliceToRequestedLimit(
 // ---------------------------------------------------------------------------
 
 export interface SourceControlIssueSearchInput {
+  readonly state?: SourceControlIssueListInput["state"];
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly query: string;
@@ -481,13 +493,14 @@ export const issueSearchBinding = defineQuery<
     input.cwd !== null &&
     input.query.length > 0,
   buildKey: (input) =>
-    `${input.environmentId}${KEY_SEP}${input.cwd}${KEY_SEP}${input.query}${KEY_SEP}${input.limit ?? ""}`,
+    `${input.environmentId}${KEY_SEP}${input.cwd}${KEY_SEP}${input.state ?? ""}${KEY_SEP}${input.query}${KEY_SEP}${input.limit ?? ""}`,
   resolveEnvironmentId: (input) => input.environmentId,
   resolveCwd: (input) => input.cwd,
   run: (input) =>
     sourceControlClient(input.environmentId).searchIssues({
       cwd: input.cwd,
       query: input.query,
+      ...(input.state !== undefined ? { state: input.state } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
     }),
 });
@@ -497,6 +510,7 @@ export const issueSearchBinding = defineQuery<
 // ---------------------------------------------------------------------------
 
 export interface SourceControlChangeRequestSearchInput {
+  readonly state?: SourceControlChangeRequestListInput["state"];
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly query: string;
@@ -523,13 +537,14 @@ export const changeRequestSearchBinding = defineQuery<
     input.cwd !== null &&
     input.query.length > 0,
   buildKey: (input) =>
-    `${input.environmentId}${KEY_SEP}${input.cwd}${KEY_SEP}${input.query}${KEY_SEP}${input.limit ?? ""}`,
+    `${input.environmentId}${KEY_SEP}${input.cwd}${KEY_SEP}${input.state ?? ""}${KEY_SEP}${input.query}${KEY_SEP}${input.limit ?? ""}`,
   resolveEnvironmentId: (input) => input.environmentId,
   resolveCwd: (input) => input.cwd,
   run: (input) =>
     sourceControlClient(input.environmentId).searchChangeRequests({
       cwd: input.cwd,
       query: input.query,
+      ...(input.state !== undefined ? { state: input.state } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
     }),
 });
@@ -949,6 +964,8 @@ export interface SourceControlChangeRequestDiffInput {
   readonly reference: string | null;
   readonly enabled?: boolean;
   readonly headSha?: string | null;
+  readonly baseSha?: string | null;
+  readonly baseRefName?: string | null;
   /** Scope the diff to one commit of the change request. Part of the cache key. */
   readonly commitSha?: string | null;
 }
@@ -972,7 +989,7 @@ export const changeRequestDiffBinding = defineQuery<
     input.cwd !== null &&
     input.reference !== null,
   buildKey: (input) =>
-    `${input.environmentId}${KEY_SEP}${input.cwd}${KEY_SEP}${input.reference}${KEY_SEP}${input.headSha ?? ""}${KEY_SEP}${input.commitSha ?? ""}`,
+    `${input.environmentId}${KEY_SEP}${input.cwd}${KEY_SEP}${input.reference}${KEY_SEP}${input.headSha ?? ""}${KEY_SEP}${input.baseSha ?? ""}${KEY_SEP}${input.baseRefName ?? ""}${KEY_SEP}${input.commitSha ?? ""}`,
   resolveEnvironmentId: (input) => input.environmentId,
   resolveCwd: (input) => input.cwd,
   run: (input) =>
@@ -980,6 +997,7 @@ export const changeRequestDiffBinding = defineQuery<
       cwd: input.cwd,
       reference: input.reference,
       ...(input.headSha ? { expectedHeadSha: input.headSha } : {}),
+      ...(input.baseSha ? { expectedBaseSha: input.baseSha } : {}),
       ...(input.commitSha ? { commitSha: input.commitSha } : {}),
     }),
 });
@@ -1311,12 +1329,14 @@ function createImperativeCache(config: {
   }
 
   function invalidate(filter: {
+    readonly kind?: "issueDetail" | "changeRequestDetail";
     readonly environmentId: EnvironmentId | null;
     readonly cwd: string | null;
   }): void {
     for (const [cacheKey, slot] of slots) {
       if (filter.environmentId !== null && slot.environmentId !== filter.environmentId) continue;
       if (filter.cwd !== null && slot.cwd !== filter.cwd) continue;
+      if (filter.kind && !cacheKey.startsWith(filter.kind + KEY_SEP)) continue;
       remove(cacheKey);
     }
   }
@@ -1665,6 +1685,59 @@ export function invalidateSourceControlIssueLists(filter: SourceControlInvalidat
   invalidateFamilies(filter, [ISSUE_LIST_FAMILY, ISSUE_SEARCH_FAMILY]);
 }
 
+/** A repository hint only touches issue rows and the changed detail. */
+export function refreshChangedRepositoryIssue(
+  environmentId: EnvironmentId,
+  scope: { readonly cwd: string },
+  ref: IssueRef | null,
+): void {
+  const target = { environmentId, cwd: scope.cwd };
+  invalidateSourceControlIssueLists(target);
+  if (!ref) {
+    invalidateFamilies(target, [ISSUE_DETAIL_FAMILY]);
+    detailCache.invalidate({ ...target, kind: "issueDetail" });
+    return;
+  }
+  const exact = { ...target, reference: ref.key };
+  invalidateKeys(issueDetailInputs(exact).map((input) => issueDetailBinding.targetKey(input)));
+  dropImperativeDetail("issueDetail", exact);
+}
+
+/** Refresh only this checkout's change request rows and searches. */
+export function invalidateSourceControlChangeRequestLists(
+  filter: SourceControlInvalidationFilter,
+): void {
+  invalidateFamilies(filter, [CHANGE_REQUEST_LIST_FAMILY, CHANGE_REQUEST_SEARCH_FAMILY]);
+}
+
+/**
+ * A deliberate refresh in one repository. Cancel older reads before asking
+ * the server to bypass its list cache. Never touch issues, patches, file
+ * contents, logs, or another checkout's review.
+ */
+export function refreshPullRequestCheckout(input: ChangeRequestMutationTarget): void {
+  const { environmentId, cwd } = input;
+  if (!environmentId || !cwd) return;
+  for (const key of sourceControlRegistry.controllerKeys({
+    environmentId,
+    family: CHANGE_REQUEST_LIST_FAMILY,
+  })) {
+    const controller = controllers.get(key);
+    if (controller?.cwd === cwd && controller.subscriberCount > 0) freshListings.add(controller);
+  }
+  invalidateSourceControlChangeRequestLists(input);
+  const target = resolveTarget(input);
+  if (!target) return;
+  dropImperativeDetail("changeRequestDetail", target);
+  invalidateKeys([
+    ...changeRequestDetailInputs(target).map((query) =>
+      changeRequestDetailBinding.targetKey(query),
+    ),
+    changeRequestActivityBinding.targetKey(target),
+  ]);
+  invalidateSourceControlWorkflowRuns(input);
+}
+
 /** Workflow runs and their job lists for a checkout (never job logs). */
 export function invalidateSourceControlWorkflowRuns(filter: SourceControlInvalidationFilter): void {
   invalidateFamilies(filter, [WORKFLOW_RUNS_FAMILY, WORKFLOW_JOBS_FAMILY]);
@@ -1815,7 +1888,7 @@ function refreshAfterChangeRequestMutation(
     ...(scope.activity ? [changeRequestActivityBinding.targetKey(target)] : []),
   ]);
   if (scope.lists) {
-    invalidateFamilies(target, [CHANGE_REQUEST_LIST_FAMILY, CHANGE_REQUEST_SEARCH_FAMILY]);
+    invalidateSourceControlChangeRequestLists(target);
     invalidateInvolvedChangeRequests(target.environmentId);
   }
 }

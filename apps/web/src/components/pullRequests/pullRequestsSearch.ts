@@ -1,5 +1,6 @@
 import type {
   PullRequestListFilters,
+  ReviewRevision,
   PullRequestsOnlyFilter,
   PullRequestsSort,
   PullRequestsStateFilter,
@@ -26,7 +27,7 @@ export const PULL_REQUESTS_TABS: readonly PullRequestsTab[] = [
   "commits",
 ];
 
-export interface PullRequestsSearch extends PullRequestListFilters {
+export interface PullRequestsSearch extends PullRequestListFilters, ReviewRevision {
   /**
    * `all`: the list spans every repository and node; `env`/`project` then name the
    * checkout the selected row opens through. Absent: one repository's list.
@@ -89,6 +90,19 @@ function optionalSha(value: unknown): string | undefined {
   return sha !== undefined && /^[0-9a-f]{7,64}$/iu.test(sha) ? sha.toLowerCase() : undefined;
 }
 
+/** An ordinary URL tolerates normalization. A pinned link must not lose a
+ * supplied constraint, silently trim a path, or accept an ambiguous number. */
+function malformed(value: unknown, parsed: string | number | undefined): boolean {
+  if (value === undefined) return false;
+  if (parsed === undefined) return true;
+  if (typeof value !== "string") return !Number.isSafeInteger(value);
+  return (
+    value.trim() !== value ||
+    /\p{Cc}/u.test(value) ||
+    (typeof parsed === "number" && value !== String(parsed))
+  );
+}
+
 export function parsePullRequestsSearch(raw: Record<string, unknown>): PullRequestsSearch {
   const scope = oneOf<PullRequestsScope>(raw["scope"], SCOPES);
   const env = optionalString(raw["env"]);
@@ -100,12 +114,37 @@ export function parsePullRequestsSearch(raw: Record<string, unknown>): PullReque
   const only = oneOf<PullRequestsOnlyFilter>(raw["only"], ONLY);
   const label = stringArray(raw["label"]);
   const sort = oneOf<PullRequestsSort>(raw["sort"], SORTS);
+  let reviewHead = pr === undefined ? undefined : optionalSha(raw["reviewHead"]);
+  const reviewBase = pr === undefined ? undefined : optionalSha(raw["reviewBase"]);
+  const reviewTarget = pr === undefined ? undefined : optionalString(raw["reviewTarget"]);
   const commit = pr === undefined ? undefined : optionalSha(raw["commit"]);
   const file = pr === undefined ? undefined : optionalString(raw["file"], 1024);
   const line = file === undefined ? undefined : optionalPositiveInt(raw["line"]);
   const side = line === undefined ? undefined : oneOf<PullRequestsDiffSide>(raw["side"], SIDES);
   const thread = pr === undefined ? undefined : optionalString(raw["thread"], 256);
   const job = pr === undefined ? undefined : optionalString(raw["job"], 128);
+  if (
+    pr !== undefined &&
+    (raw["reviewHead"] !== undefined ||
+      raw["reviewBase"] !== undefined ||
+      raw["reviewTarget"] !== undefined) &&
+    (!reviewHead ||
+      malformed(raw["pr"], pr) ||
+      malformed(raw["env"], env) ||
+      malformed(raw["project"], project) ||
+      malformed(raw["reviewHead"], reviewHead) ||
+      malformed(raw["reviewBase"], reviewBase) ||
+      malformed(raw["reviewTarget"], reviewTarget) ||
+      malformed(raw["tab"], tab) ||
+      malformed(raw["commit"], commit) ||
+      malformed(raw["file"], file) ||
+      malformed(raw["line"], line) ||
+      malformed(raw["side"], side))
+  ) {
+    // Keep an impossible SHA through router rewrites and tab changes. The
+    // revision gate rejects it until the reader explicitly leaves this link.
+    reviewHead = "invalid";
+  }
   return {
     ...(scope === undefined ? {} : { scope }),
     ...(env === undefined ? {} : { env }),
@@ -118,6 +157,9 @@ export function parsePullRequestsSearch(raw: Record<string, unknown>): PullReque
     ...(only === undefined ? {} : { only }),
     ...(label === undefined ? {} : { label }),
     ...(sort === undefined || sort === "readiness" ? {} : { sort }),
+    ...(reviewHead === undefined ? {} : { reviewHead }),
+    ...(reviewBase === undefined ? {} : { reviewBase }),
+    ...(reviewTarget === undefined ? {} : { reviewTarget }),
     ...(commit === undefined ? {} : { commit }),
     ...(file === undefined ? {} : { file }),
     ...(line === undefined ? {} : { line }),
@@ -138,6 +180,9 @@ export function selectPullRequestSearch(
   tab?: PullRequestsTab,
 ): PullRequestsSearch {
   const {
+    reviewHead: _head,
+    reviewBase: _base,
+    reviewTarget: _target,
     commit: _c,
     file: _f,
     line: _l,

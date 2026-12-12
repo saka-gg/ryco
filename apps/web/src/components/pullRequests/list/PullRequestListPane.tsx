@@ -1,3 +1,4 @@
+import { OfflineReviews } from "../offline/OfflineReviews";
 import { useEffect, useRef } from "react";
 
 import { useHandOffFocusOnUnmount } from "../pullRequestsFocus";
@@ -72,6 +73,7 @@ export function PullRequestListPane(props: { readonly variant: PullRequestListVa
         onFocusSearch={focusSearch}
         header={
           <>
+            <OfflineReviews />
             <ActiveFilterChips />
             <CrossRepositoryNotes />
           </>

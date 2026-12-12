@@ -34,6 +34,7 @@ const THREAD_SIDEBAR_MIN_WIDTH = (isElectron ? 15 : 13) * 16;
 const THREAD_MAIN_CONTENT_MIN_WIDTH = 40 * 16;
 
 function readPersistedThreadSidebarOpen(): boolean {
+  if (globalThis.window?.desktopBridge?.threadWindow) return false;
   try {
     return getLocalStorageItem(THREAD_SIDEBAR_OPEN_STORAGE_KEY, Schema.Boolean) ?? true;
   } catch {
@@ -293,6 +294,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
   const isDesktopTier = presentationTier === "desktop";
   const handleSidebarOpenChange = useCallback((open: boolean) => {
     setSidebarOpen(open);
+    if (globalThis.window?.desktopBridge?.threadWindow) return;
     try {
       setLocalStorageItem(THREAD_SIDEBAR_OPEN_STORAGE_KEY, open, Schema.Boolean);
     } catch {

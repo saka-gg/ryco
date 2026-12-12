@@ -9,6 +9,8 @@
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
   delegationReturnsHeadline,
+  canReplyToDelegation,
+  delegationReturnTarget,
   delegationReturnTone,
   delegationReturnVerb,
   INTER_THREAD_COPY,
@@ -18,7 +20,17 @@ import {
   type InterThreadMessage,
   type InterThreadRelation,
 } from "@ryco/client-runtime/state/threads/interThreadMessage";
-import type { EnvironmentId, ThreadId } from "@ryco/contracts";
+import {
+  MessageId,
+  TurnId,
+  WorktreeId,
+  type EnvironmentId,
+  type ScopedThreadRef,
+  type ThreadId,
+} from "@ryco/contracts";
+import { fullThreadEntry } from "@ryco/client-runtime/state/threads";
+import { buildOpenDiffSearch } from "../../diffRouteSearch";
+import { buildPullRequestLocation } from "../../pullRequestsRoute";
 import { useRouter } from "@tanstack/react-router";
 import {
   CircleCheckIcon,
@@ -75,13 +87,15 @@ interface KnownThread {
 
 /** Title and lineage of each thread this client knows, in order; undefined for the rest. */
 function useKnownThreads(
-  environmentId: EnvironmentId,
-  threadIds: ReadonlyArray<ThreadId | null>,
+  targets: ReadonlyArray<ScopedThreadRef | null>,
 ): ReadonlyArray<KnownThread | undefined> {
   return useStore(
     useShallow((state) => {
-      const shells = state.environmentStateById[environmentId]?.threadShellById;
-      return threadIds.map((id) => (id === null ? undefined : shells?.[id]));
+      return targets.map((ref) =>
+        ref === null
+          ? undefined
+          : state.environmentStateById[ref.environmentId]?.threadShellById[ref.threadId],
+      );
     }),
   );
 }
@@ -125,14 +139,26 @@ function ThreadLink(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly className?: string;
+  readonly diffTurnId?: string | undefined;
+  readonly messageId?: string | undefined;
   readonly children: ReactNode;
 }) {
   const router = useRouter({ warn: false });
   const ref = scopeThreadRef(props.environmentId, props.threadId);
+  const search = props.diffTurnId
+    ? buildOpenDiffSearch({}, { diffTurnId: TurnId.make(props.diffTurnId) })
+    : props.messageId
+      ? { messageId: MessageId.make(props.messageId) }
+      : undefined;
+  const query = props.diffTurnId
+    ? "?diff=1&diffTurnId=" + encodeURIComponent(props.diffTurnId)
+    : props.messageId
+      ? "?messageId=" + encodeURIComponent(props.messageId)
+      : "";
   return (
     <a
       className={cn(LINK, props.className)}
-      href={buildThreadRouteHref(ref)}
+      href={buildThreadRouteHref(ref) + query}
       onClick={(event) => {
         if (!router || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) {
           return;
@@ -141,6 +167,7 @@ function ThreadLink(props: {
         void router.navigate({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(ref),
+          ...(search ? { search } : {}),
         });
       }}
     >
@@ -168,19 +195,110 @@ function ClampedBody(props: { readonly text: string; readonly open: boolean }) {
   );
 }
 
+/** The node supplies turn and reply identifiers. The shell supplies current approvals
+ * and the worktree's linked PR. No worker-authored text determines a destination. */
+function ReturnedTaskLinks({
+  target,
+  section,
+}: {
+  readonly target: ScopedThreadRef;
+  readonly section: DelegationReturnSection;
+}) {
+  const { environmentId, threadId } = target;
+  const router = useRouter({ warn: false });
+  const summary = useStore((state) =>
+    fullThreadEntry(state.environmentStateById[environmentId]?.sidebarThreadSummaryById[threadId]),
+  );
+  const worktree = useStore((state) =>
+    summary?.worktreeId
+      ? state.environmentStateById[environmentId]?.worktreeById?.[
+          WorktreeId.make(summary.worktreeId)
+        ]
+      : undefined,
+  );
+  const number = summary && worktree?.projectId === summary.projectId ? worktree.prNumber : null;
+  const review =
+    number && summary
+      ? buildPullRequestLocation({
+          environmentId,
+          projectId: summary.projectId,
+          number,
+          tab: "checks",
+        })
+      : null;
+  return (
+    <>
+      {section.childTurnId ? (
+        <ThreadLink
+          environmentId={environmentId}
+          threadId={threadId}
+          diffTurnId={section.childTurnId}
+        >
+          Diff
+        </ThreadLink>
+      ) : null}
+      {section.childReplyId ? (
+        <ThreadLink
+          environmentId={environmentId}
+          threadId={threadId}
+          messageId={section.childReplyId}
+        >
+          {section.state === "error"
+            ? "Failure details"
+            : /^[ \t*#-]*Tests run\b/im.test(section.text)
+              ? "Test report"
+              : "Full report"}
+        </ThreadLink>
+      ) : null}
+      {review ? (
+        <a
+          className={LINK}
+          href={
+            review.to +
+            "?" +
+            new URLSearchParams(
+              Object.entries(review.search).map(([key, value]) => [key, String(value)]),
+            )
+          }
+          onClick={(event) => {
+            if (!router || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
+              return;
+            event.preventDefault();
+            void router.navigate(review);
+          }}
+        >
+          PR #{number} checks
+        </a>
+      ) : null}
+      {summary?.hasPendingApprovals || summary?.hasPendingUserInput ? (
+        <ThreadLink environmentId={environmentId} threadId={threadId}>
+          {summary.hasPendingApprovals ? "Approval needed" : "Answer needed"}
+        </ThreadLink>
+      ) : null}
+    </>
+  );
+}
+
+export type DelegationReplyHandler = (coordinator: ScopedThreadRef, reportTime: string) => void;
+
 export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: {
   readonly message: { readonly id: string; readonly text: string; readonly createdAt: string };
   readonly inter: InterThreadMessage;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId | undefined;
+  readonly onReplyToDelegation?: DelegationReplyHandler | undefined;
 }) {
   const { message, inter, environmentId, threadId } = props;
   const sections = inter.kind === "delegation-result" ? inter.sections : [];
-  const senderIds: ReadonlyArray<ThreadId | null> =
+  const senderTargets =
     inter.kind === "agent-message"
-      ? [inter.senderThreadId]
-      : sections.map((section) => section.childThreadId as ThreadId | null);
-  const [current, ...senders] = useKnownThreads(environmentId, [threadId ?? null, ...senderIds]);
+      ? [inter.senderThreadId ? scopeThreadRef(environmentId, inter.senderThreadId) : null]
+      : sections.map((section) => delegationReturnTarget(environmentId, section));
+  const [current, ...senders] = useKnownThreads([
+    threadId ? scopeThreadRef(environmentId, threadId) : null,
+    ...senderTargets,
+  ]);
+  const reply = canReplyToDelegation(threadId, sections) ? props.onReplyToDelegation : undefined;
   const [open, setOpen] = useState(false);
   const [clampRef, overflows] = useClampOverflow(open);
 
@@ -267,19 +385,19 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
           <div className="flex min-w-0 flex-col gap-2.5">
             {sections.map((section, index) => (
               <ReturnedTask
-                key={section.childThreadId ?? `${section.state}:${section.text}`}
+                key={JSON.stringify([section.linkedEnvironmentId, section.childThreadId, index])}
                 section={section}
                 known={senders[index]}
                 open={open}
-                environmentId={environmentId}
+                target={senderTargets[index] ?? null}
               />
             ))}
           </div>
         ) : (
           <ClampedBody text={bodyText} open={open} />
         )}
-        {overflows || (!listed && senderKnown) ? (
-          <div className="flex gap-3.5">
+        {overflows || (!listed && senderKnown) || reply ? (
+          <div className="flex flex-wrap gap-x-3.5 gap-y-1">
             {overflows ? (
               <button
                 type="button"
@@ -290,10 +408,24 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
                 {open ? "Show less" : "Show all"}
               </button>
             ) : null}
-            {!listed && senderKnown ? (
-              <ThreadLink environmentId={environmentId} threadId={senderId!}>
-                Open {senderName}
-              </ThreadLink>
+            {!listed && senderKnown && senderTargets[0] ? (
+              <>
+                <ThreadLink environmentId={senderTargets[0].environmentId} threadId={senderId!}>
+                  Open {senderName}
+                </ThreadLink>
+                {sections[0] ? (
+                  <ReturnedTaskLinks target={senderTargets[0]} section={sections[0]} />
+                ) : null}
+              </>
+            ) : null}
+            {reply && threadId ? (
+              <button
+                type="button"
+                className={cn(LINK, "ml-auto")}
+                onClick={() => reply(scopeThreadRef(environmentId, threadId), message.createdAt)}
+              >
+                Reply to coordinator
+              </button>
             ) : null}
           </div>
         ) : null}
@@ -307,9 +439,9 @@ function ReturnedTask(props: {
   readonly section: DelegationReturnSection;
   readonly known: KnownThread | undefined;
   readonly open: boolean;
-  readonly environmentId: EnvironmentId;
+  readonly target: ScopedThreadRef | null;
 }) {
-  const { section, known, open, environmentId } = props;
+  const { section, known, open, target } = props;
   const tone = delegationReturnTone(section);
   const Icon = RETURN_ICON[tone];
   const childId = section.childThreadId as ThreadId | null;
@@ -321,10 +453,13 @@ function ReturnedTask(props: {
         {childId !== null && known ? <ThreadMonogram threadId={childId} title={title} /> : null}
         <b className="min-w-0 max-w-full truncate font-semibold text-foreground">{title}</b>
         <span>{delegationReturnVerb(section)}</span>
-        {childId !== null && known ? (
-          <ThreadLink environmentId={environmentId} threadId={childId} className="ml-auto">
-            Open
-          </ThreadLink>
+        {target && known ? (
+          <div className="ml-auto flex flex-wrap gap-x-2.5 gap-y-1">
+            <ThreadLink environmentId={target.environmentId} threadId={target.threadId}>
+              Open
+            </ThreadLink>
+            <ReturnedTaskLinks target={target} section={section} />
+          </div>
         ) : null}
       </div>
       <ClampedBody text={section.text || INTER_THREAD_COPY.noSummary} open={open} />

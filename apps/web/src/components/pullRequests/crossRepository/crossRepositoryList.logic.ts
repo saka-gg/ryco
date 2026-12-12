@@ -118,6 +118,7 @@ function pickCheckout(
   row: CrossRepositoryRowBase,
   candidates: ReadonlyArray<ProjectCheckoutOption> | undefined,
   readable: ReadonlySet<EnvironmentId>,
+  viewers: ReadonlyMap<EnvironmentId, ReadonlyMap<string, string>> | undefined,
 ): ProjectCheckoutOption | null {
   if (!candidates || candidates.length === 0) return null;
   const ordered = candidates.toSorted(representativeFirst);
@@ -125,7 +126,13 @@ function pickCheckout(
     const onReporter = ordered.find((option) => option.environmentId === environmentId);
     if (onReporter) return onReporter;
   }
-  return ordered.find((option) => readable.has(option.environmentId)) ?? ordered[0] ?? null;
+  const host = crossRepositoryKeyHost(row.repositoryKey);
+  const matching = ordered.filter((option) => {
+    const login = host === null ? undefined : viewers?.get(option.environmentId)?.get(host);
+    if (!login) return row.viewerLogin === null && !row.accountSplit;
+    return login === row.viewerLogin?.toLowerCase();
+  });
+  return matching.find((option) => readable.has(option.environmentId)) ?? matching[0] ?? null;
 }
 
 function sameRowBase(row: CrossRepositoryRow, base: CrossRepositoryRowBase): boolean {
@@ -150,6 +157,7 @@ export function attachCrossRepositoryCheckouts(input: {
   readonly readable: ReadonlySet<EnvironmentId>;
   /** Each node's SSH host aliases (`crossRepositoryHostAliases` of the answers). */
   readonly hostAliases?: CrossRepositoryHostAliases | undefined;
+  readonly viewers?: ReadonlyMap<EnvironmentId, ReadonlyMap<string, string>> | undefined;
   readonly previous?: ReadonlyMap<string, CrossRepositoryRow> | undefined;
 }): ReadonlyMap<string, CrossRepositoryRow> {
   const byRepository = new Map<string, ProjectCheckoutOption[]>();
@@ -166,6 +174,7 @@ export function attachCrossRepositoryCheckouts(input: {
       base,
       byRepository.get(comparableKey(base.repositoryKey)),
       input.readable,
+      input.viewers,
     );
     const kept = input.previous?.get(rowKey);
     rows.set(
@@ -239,14 +248,19 @@ export function applyCrossRepositoryOverlays(
   overlays: Iterable<CrossRepositoryOverlay>,
   nowMs: number,
 ): ReadonlyMap<string, CrossRepositoryRowBase> {
-  const byComparableKey = new Map<string, string>();
-  for (const rowKey of rows.keys()) byComparableKey.set(comparableKey(rowKey), rowKey);
-  let next: Map<string, CrossRepositoryRowBase> | null = null;
+  const byComparableKey = new Map<string, CrossRepositoryOverlay>();
   for (const overlay of overlays) {
     if (nowMs - overlay.recordedAtMs >= CROSS_REPOSITORY_OVERLAY_TTL_MS) continue;
-    const rowKey = byComparableKey.get(comparableKey(overlay.rowKey));
-    const row = rowKey === undefined ? undefined : (next ?? rows).get(rowKey);
-    if (rowKey === undefined || row === undefined) continue;
+    byComparableKey.set(comparableKey(overlay.rowKey), overlay);
+  }
+  if (byComparableKey.size === 0) return rows;
+  let next: Map<string, CrossRepositoryRowBase> | null = null;
+  for (const [rowKey, row] of rows) {
+    // These are PR-wide fields. Keep viewer state and involvements on each account's row.
+    const overlay = byComparableKey.get(
+      comparableKey(crossRepositoryRowKey(row.repositoryKey, row.number)),
+    );
+    if (!overlay) continue;
     const rowUpdatedMs = updatedMillis(row);
     if (overlay.updatedAtMs !== null && rowUpdatedMs !== null && rowUpdatedMs > overlay.updatedAtMs)
       continue;
@@ -315,6 +329,8 @@ export function deriveCrossRepositoryList(input: {
   const byKey = new Map<string, CrossRepositoryRow>();
   const labels = new Map<string, SourceControlLabel>();
   const shown: CrossRepositoryRow[] = [];
+  const link = search.q ? changeRequestRepositoryKey(search.q.trim()) : null;
+  const wanted = link === null ? null : comparableKey(link);
   let hiddenCount = 0;
   for (const [rowKey, row] of input.rows) {
     const opens = row.checkout !== null || input.showOtherRepositories === true;
@@ -323,7 +339,12 @@ export function deriveCrossRepositoryList(input: {
       for (const label of row.labels ?? []) labels.set(label.name, label);
     }
     // A mutation overlay can move a row out of the state the nodes were asked for.
-    if ((state !== "all" && row.state !== state) || !matches(row)) continue;
+    if (
+      (state !== "all" && row.state !== state) ||
+      !matches(row) ||
+      (wanted !== null && comparableKey(row.repositoryKey) !== wanted)
+    )
+      continue;
     if (opens) shown.push(row);
     else hiddenCount += 1;
   }
@@ -354,26 +375,34 @@ export function resolveCrossRepositorySelectedKey(input: {
 }): string | null {
   const { search } = input;
   if (search.pr === undefined || search.project === undefined) return null;
-  const checkout = input.checkouts.find(
+  const candidates = input.checkouts.filter(
     (option) =>
       option.projectId === search.project &&
       (search.env === undefined || option.environmentId === search.env),
   );
-  if (!checkout) return null;
+  const checkout = candidates[0];
+  if (!checkout || candidates.length > 1) return null;
   const repositoryKey = checkoutComparableKey(checkout, input.hostAliases);
+  let matched: string | null = null;
   for (const row of input.rows.values()) {
     if (row.number !== search.pr) continue;
     if (row.checkout?.key === checkout.key) return row.rowKey;
-    if (repositoryKey !== null && comparableKey(row.repositoryKey) === repositoryKey) {
-      return row.rowKey;
+    if (
+      repositoryKey !== null &&
+      comparableKey(row.repositoryKey) === repositoryKey &&
+      ((!row.accountSplit && row.viewerLogin === null) ||
+        row.reportedBy.includes(checkout.environmentId))
+    ) {
+      matched = row.rowKey;
     }
   }
-  return null;
+  return matched;
 }
 
 /**
  * The row a pasted link or `#123` names: the link's repository and number, or the only
- * row with that number. Null when the list does not hold it.
+ * row with that number. Ambiguity stays distinct from a missing row so the
+ * search field never falls through to another account's default checkout.
  */
 export function findCrossRepositoryRowForReference(
   rows: Iterable<CrossRepositoryRow>,
@@ -384,13 +413,16 @@ export function findCrossRepositoryRowForReference(
         readonly number: number;
         readonly url: string;
       },
-): CrossRepositoryRow | null {
+): { readonly row: CrossRepositoryRow | null; readonly ambiguous: boolean } {
   const candidates = [...rows].filter((row) => row.number === target.number);
-  if (target.kind === "number") return candidates.length === 1 ? (candidates[0] ?? null) : null;
-  const repositoryKey = changeRequestRepositoryKey(target.url);
-  if (repositoryKey === null) return null;
-  const wanted = comparableKey(repositoryKey);
-  return candidates.find((row) => comparableKey(row.repositoryKey) === wanted) ?? null;
+  const repositoryKey = target.kind === "url" ? changeRequestRepositoryKey(target.url) : null;
+  const wanted = repositoryKey === null ? null : comparableKey(repositoryKey);
+  const matching =
+    target.kind === "number"
+      ? candidates
+      : candidates.filter((row) => comparableKey(row.repositoryKey) === wanted);
+  const ambiguous = matching.length > 1 || matching[0]?.accountSplit === true;
+  return { row: ambiguous ? null : (matching[0] ?? null), ambiguous };
 }
 
 // ── Notes ──────────────────────────────────────────────────────────────

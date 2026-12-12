@@ -587,10 +587,22 @@ describe("ChatMarkdown", () => {
       await expect.element(page.getByRole("status")).toMatchTextContent("Preparing files…");
       const manifest =
         '```ryco-attachments\n{"files":[{"path":"output/result.png"}]}\n```\n\nReady';
-      await screen.rerender(
-        <ChatMarkdown cwd="/repo/project" text={prefix + manifest} isStreaming />,
-      );
-      await vi.waitFor(() => expect(document.body.textContent).toContain("Ready"));
+      // A smooth reveal advances on animation frames. Observe all its commits
+      // for leaks, including on a throttled display, until the visible suffix.
+      const root = document.querySelector<HTMLElement>(".chat-markdown")!;
+      const visible: string[] = [];
+      const observer = new MutationObserver(() => visible.push(root.textContent ?? ""));
+      observer.observe(root, { childList: true, subtree: true, characterData: true });
+      try {
+        await screen.rerender(
+          <ChatMarkdown cwd="/repo/project" text={prefix + manifest} isStreaming />,
+        );
+        await expect.element(page.getByText("Ready", { exact: true })).toBeVisible();
+        expect(visible.length).toBeGreaterThan(0);
+        for (const text of visible) expect(text).not.toContain("output/result.png");
+      } finally {
+        observer.disconnect();
+      }
       expect(document.body.textContent).not.toContain("output/result.png");
       // The attachment projection removes manifests on completion. Its final
       // replacement must bypass the deferred stream and any cached prefix.

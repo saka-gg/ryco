@@ -567,6 +567,9 @@ export function useChatOverviewModel(input: ChatOverviewModelInput): ChatOvervie
     [gitStatusQuery.data, changedFiles, overviewPullRequestNumber],
   );
 
+  // Git status streams its local half first; a resubscribe marks it pending.
+  const remoteStatusKnown =
+    gitStatusQuery.data !== null && !gitStatusQuery.isPending && !gitStatusQuery.remotePending;
   const overviewChanges = useMemo<OverviewChanges | undefined>(() => {
     const data = gitStatusQuery.data;
     // Don't gate on git status: turn diff summaries alone should keep the
@@ -581,10 +584,11 @@ export function useChatOverviewModel(input: ChatOverviewModelInput): ChatOvervie
       refName: data?.refName ?? null,
       aheadCount: data?.aheadCount ?? 0,
       behindCount: data?.behindCount ?? 0,
-      hasUpstream: data?.hasUpstream,
+      hasUpstream: remoteStatusKnown ? data?.hasUpstream : undefined,
+      upstreamRef: remoteStatusKnown ? data?.upstreamRef : undefined,
       aheadOfDefaultCount: data?.aheadOfDefaultCount,
     };
-  }, [gitStatusQuery.data, changedFiles]);
+  }, [gitStatusQuery.data, changedFiles, remoteStatusKnown]);
 
   const handleRefreshPullRequest = useCallback(() => {
     invalidateSourceControl({ environmentId, cwd: gitCwd });
@@ -605,9 +609,6 @@ export function useChatOverviewModel(input: ChatOverviewModelInput): ChatOvervie
     [overviewPullRequestLinks, overviewPullRequestNumber, presentationTier],
   );
 
-  // Git status streams its local half first; a resubscribe marks it pending.
-  const remoteStatusKnown =
-    gitStatusQuery.data !== null && !gitStatusQuery.isPending && !gitStatusQuery.remotePending;
   const readiness = useMemo<OverviewDataReadiness>(
     () => ({
       remoteStatus: remoteStatusKnown,

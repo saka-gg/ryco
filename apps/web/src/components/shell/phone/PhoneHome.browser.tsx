@@ -47,6 +47,7 @@ vi.mock("../../../lib/gitStatusState", () => ({
 
 import { __resetContextMenuSheetForTests } from "../../../contextMenuSheetState";
 import { setCoarsePointerEmulation } from "../../../../test/browserPointer";
+import { waitForFocusGuard } from "../../../../test/browserWait";
 import {
   __resetEnvironmentApiOverridesForTests,
   __setEnvironmentApiOverrideForTests,
@@ -765,6 +766,7 @@ describe("PhoneHome", () => {
     // Focus is trapped: tabbing cycles within the sheet.
     for (let index = 0; index < 12; index += 1) {
       await userEvent.keyboard("{Tab}");
+      await waitForFocusGuard();
       expect(sheet.contains(document.activeElement)).toBe(true);
     }
 

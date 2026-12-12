@@ -23,6 +23,23 @@ export interface DiffHunkAnchor {
 
 type HunkSource = Pick<FileDiffMetadata, "hunks" | "unifiedLineCount" | "splitLineCount">;
 
+/** The first row in a patch where a reader can inspect a real change. */
+export function firstChangedRow(
+  hunk: HunkSource["hunks"][number],
+): Pick<DiffHunkAnchor, "line" | "side"> | null {
+  const change = hunk.hunkContent.find((block) => block.type === "change");
+  if (!change || change.type !== "change") return null;
+  return change.deletions > 0
+    ? {
+        side: "deletions",
+        line: hunk.deletionStart + (change.deletionLineIndex - hunk.deletionLineIndex),
+      }
+    : {
+        side: "additions",
+        line: hunk.additionStart + (change.additionLineIndex - hunk.additionLineIndex),
+      };
+}
+
 /** Every hunk of the listed files, in reading order. Folded files are skipped. */
 export function buildDiffHunkAnchors(
   files: ReadonlyArray<{ readonly fileIndex: number; readonly fileDiff: HunkSource }>,
@@ -34,17 +51,13 @@ export function buildDiffHunkAnchors(
     if (isFolded(fileIndex)) continue;
     const rows = diffStyle === "split" ? fileDiff.splitLineCount : fileDiff.unifiedLineCount;
     fileDiff.hunks.forEach((hunk, hunkIndex) => {
-      const change = hunk.hunkContent.find((block) => block.type === "change");
-      if (!change || change.type !== "change") return;
-      const removes = change.deletions > 0;
+      const anchor = firstChangedRow(hunk);
+      if (!anchor) return;
       const start = diffStyle === "split" ? hunk.splitLineStart : hunk.unifiedLineStart;
       anchors.push({
         fileIndex,
         hunkIndex,
-        side: removes ? "deletions" : "additions",
-        line: removes
-          ? hunk.deletionStart + (change.deletionLineIndex - hunk.deletionLineIndex)
-          : hunk.additionStart + (change.additionLineIndex - hunk.additionLineIndex),
+        ...anchor,
         kind:
           hunk.additionLines > 0 && hunk.deletionLines > 0
             ? "modified"

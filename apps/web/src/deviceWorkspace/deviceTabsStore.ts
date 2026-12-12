@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import { appLocalStorage } from "../hooks/useLocalStorage";
+import { windowLayoutStorage } from "../hooks/useLocalStorage";
 import {
   activateDeviceTab,
   chooseTabDevice,
@@ -41,7 +41,7 @@ function isTab(value: unknown): value is DeviceTab {
 
 function restore(): ByThreadKey {
   try {
-    const raw = appLocalStorage.getItem(STORAGE_KEY);
+    const raw = windowLayoutStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null) return {};
@@ -65,7 +65,7 @@ function restore(): ByThreadKey {
 
 function persist(byThreadKey: ByThreadKey): void {
   try {
-    appLocalStorage.setItem(STORAGE_KEY, JSON.stringify(byThreadKey));
+    windowLayoutStorage.setItem(STORAGE_KEY, JSON.stringify(byThreadKey));
   } catch {
     /* storage unavailable: the tabs still work for this window */
   }

@@ -1,5 +1,6 @@
 import {
   type ChangeRequest,
+  type AgentControlSpecialist,
   type ProjectEntry,
   type ProviderDriverKind,
   type ServerProviderSkill,
@@ -34,7 +35,8 @@ export type ComposerCommandItem =
   | {
       id: string;
       type: "slash-command";
-      command: ComposerSlashCommand;
+      command: ComposerSlashCommand | `delegate-${AgentControlSpecialist}`;
+      draftText?: string;
       label: string;
       description: string;
     }

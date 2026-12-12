@@ -127,8 +127,9 @@ export interface OverviewChanges {
   refName: string | null;
   aheadCount: number;
   behindCount: number;
-  /** Whether the branch tracks an upstream; false for a never-pushed branch. */
+  /** Undefined until the remote half has answered. A branch without an upstream may still have been pushed. */
   hasUpstream?: boolean | undefined;
+  upstreamRef?: string | null | undefined;
   /** Commits ahead of the default branch — what a first push would publish. */
   aheadOfDefaultCount?: number | undefined;
 }

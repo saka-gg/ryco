@@ -17,15 +17,6 @@ export {
   JujutsuIcon,
 } from "./icons/SourceControlIcons";
 export {
-  AntigravityIcon,
-  KiroIcon,
-  TraeIcon,
-  VisualStudioCode,
-  VisualStudioCodeInsiders,
-  VSCodium,
-  Zed,
-} from "./icons/EditorIcons";
-export {
   ACPRegistryIcon,
   ClaudeAI,
   CursorIcon,

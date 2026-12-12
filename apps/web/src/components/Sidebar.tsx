@@ -109,8 +109,8 @@ import {
   shouldAutoAnimateSidebarThreadLists,
   shouldClearThreadSelectionOnMouseDown,
   shouldPrewarmSidebarThreads,
-  useThreadJumpHintVisibility,
 } from "./Sidebar.logic";
+import { useThreadJumpHintVisibility } from "./sidebar/hooks/useThreadJumpHintVisibility";
 import { SidebarProjectsContent, PROJECT_ROOT_DROP_ID } from "./sidebar/SidebarProjectList";
 import { SidebarProjectItem } from "./sidebar/SidebarProjectItem";
 import { SidebarChatList } from "./sidebar/SidebarChatList";

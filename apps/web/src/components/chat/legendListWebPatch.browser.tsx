@@ -361,6 +361,58 @@ describe("LegendList web entry patch: initial end scroll arrival", () => {
       await mounted.unmount();
     }
   });
+
+  it.each(["interrupted", "silent", "slow"] as const)(
+    "bounds an animated scroll when native completion is %s",
+    async (scenario) => {
+      const rows = makeRows("animated", 1, 50, true);
+      const mounted = await mountList({ rows, getEstimatedItemSize: (row) => row.height }, 30);
+      try {
+        await frames(3);
+        const list = mounted.listRef.current;
+        if (!list) throw new Error("list unmounted");
+        const node = scrollNodeOf(mounted.listRef);
+        expect("onscrollend" in node).toBe(true);
+        expect(node.scrollTop).toBeGreaterThan(1_000);
+        // Drive the browser event sequence explicitly so even a fast browser
+        // exercises frame gaps longer than LegendList's 80 ms idle fallback.
+        const scroll = vi.spyOn(node, "scrollTo").mockImplementation(() => {});
+        vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+        const finished = vi.fn();
+        void list.scrollToOffset({ offset: 0, animated: true }).then(finished);
+        expect(scroll).toHaveBeenCalledWith({ behavior: "smooth", top: 0 });
+
+        if (scenario === "silent") {
+          // No native event at all, as can happen with a no-op scroll.
+          await vi.advanceTimersByTimeAsync(1_500);
+        } else {
+          const position = vi.spyOn(node, "scrollTop", "get");
+          position.mockReturnValue(980);
+          node.dispatchEvent(new Event("scroll"));
+          await vi.advanceTimersByTimeAsync(150);
+          expect(finished).not.toHaveBeenCalled();
+          if (scenario === "interrupted") {
+            node.dispatchEvent(new Event("scrollend"));
+            await vi.advanceTimersByTimeAsync(100);
+          } else {
+            // Progress past 1.5 s earns one extension. Even a missing
+            // scrollend with ongoing progress still has a hard deadline.
+            for (let frame = 2; frame <= 20; frame += 1) {
+              position.mockReturnValue(1_000 - frame * 40);
+              node.dispatchEvent(new Event("scroll"));
+              expect(finished).not.toHaveBeenCalled();
+              await vi.advanceTimersByTimeAsync(150);
+            }
+          }
+        }
+        expect(finished).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+        await mounted.unmount();
+      }
+    },
+  );
 });
 
 describe("LegendList web entry patch: getEstimatedItemSize", () => {

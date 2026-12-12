@@ -46,10 +46,16 @@ export const useSharingModeStore = create<SharingModeState>(() => ({
 }));
 
 if (typeof window !== "undefined") {
-  // Another window of this app turned it on or off.
+  // An old "off" notification can arrive after another window has
+  // re-enabled privacy. A stale event must never uncover a private pane.
   window.addEventListener("storage", (event) => {
-    if (event.key !== STORAGE_KEY) return;
-    setManual(event.newValue === "on", { persist: false });
+    if (event.key !== STORAGE_KEY || (event.storageArea && event.storageArea !== appLocalStorage))
+      return;
+    try {
+      setManual(appLocalStorage.getItem(STORAGE_KEY) === "on", { persist: false });
+    } catch {
+      if (event.newValue === "on") setManual(true, { persist: false });
+    }
   });
 }
 

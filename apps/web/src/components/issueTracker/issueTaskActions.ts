@@ -24,6 +24,7 @@ import {
   type ThreadId,
 } from "@ryco/contracts";
 
+import { readEnvironmentServerConfig } from "~/hooks/useChatsAvailability";
 import type { Project } from "~/types";
 
 import { toastManager } from "../ui/toast";
@@ -60,35 +61,45 @@ export function openTasksForIssue(
  * `project` that links it, titled with its key and carrying (for Jira and
  * Linear) its description into the first message.
  */
-function ensureIssueTask(input: {
+async function ensureIssueTask(input: {
   readonly environmentId: EnvironmentId;
   readonly project: Project;
   readonly issue: IssueSummary | IssueDetail;
-}): LocalTaskView | null {
+}): Promise<LocalTaskView | null> {
   const { environmentId, project, issue } = input;
   const link = issueTaskLink(issue);
-  if (!link) {
+  if (
+    !link ||
+    (link.kind !== "issue" && link.kind !== "workItem") ||
+    !issueTaskMatch(issue, project.id)
+  ) {
     toastManager.add({ type: "error", title: `${issue.displayKey} can’t be linked to a task` });
     return null;
   }
-  const existing = openTasksForIssue(environmentId, project, issue)[0];
+  const existing = openTasksForIssue(environmentId, project, issue).find(
+    (task) => task.projectId === project.id,
+  );
   const readView = (taskId: string) =>
     selectTaskView(useLocalTasksStore.getState(), environmentId, taskId) ?? null;
   if (existing) return readView(existing.taskId);
   const writer = localTaskWriterFor(environmentId);
   const taskId = newLocalTaskId();
-  // The task shows at once (the writer reports a failed creation itself); its link goes out
-  // right behind the creation.
-  void writer.create({
+  const atomic =
+    readEnvironmentServerConfig(environmentId)?.environment.capabilities.localTaskIssueCreation ===
+    true;
+  const created = await writer.create({
     taskId,
     title: issueTaskTitle(issue),
     notes: "body" in issue ? issueTaskNotes(issue) : "",
     priority: "normal",
     dueAt: null,
     projectId: project.id,
+    ...(atomic ? { ensureIssue: link } : {}),
   });
-  writer.update(taskId, { links: [link] });
-  return readView(taskId);
+  if (!created) return null;
+  // Older nodes do not understand ensureIssue. Keep their two-step protocol.
+  if (!atomic) writer.update(created.taskId, { links: [link] });
+  return readView(created.taskId);
 }
 
 /** Starts a chat on the issue: opens its task's draft, with the issue as context. */
@@ -100,7 +111,7 @@ export async function startChatFromIssue(input: {
   readonly describeThread: (threadId: ThreadId) => string | null;
   readonly open: OpenTaskDraft;
 }): Promise<void> {
-  const task = ensureIssueTask(input);
+  const task = await ensureIssueTask(input);
   if (!task) return;
   await openTaskDraft({
     environmentId: input.environmentId,
@@ -127,13 +138,13 @@ function addLink(environmentId: EnvironmentId, task: LocalTaskView, link: LocalT
 }
 
 /** Links an existing chat to the issue, through the issue's task. */
-export function linkChatToIssue(input: {
+export async function linkChatToIssue(input: {
   readonly environmentId: EnvironmentId;
   readonly project: Project;
   readonly issue: IssueSummary | IssueDetail;
   readonly threadId: ThreadId;
-}): void {
-  const task = ensureIssueTask(input);
+}): Promise<void> {
+  const task = await ensureIssueTask(input);
   if (!task) return;
   if (addLink(input.environmentId, task, { kind: "thread", threadId: input.threadId })) {
     toastManager.add({ type: "success", title: `Chat linked to ${input.issue.displayKey}` });
@@ -141,17 +152,17 @@ export function linkChatToIssue(input: {
 }
 
 /** Adds the issue to Tasks without starting anything. */
-export function addIssueToTasks(input: {
+export async function addIssueToTasks(input: {
   readonly environmentId: EnvironmentId;
   readonly project: Project;
   readonly issue: IssueSummary | IssueDetail;
-}): void {
+}): Promise<void> {
   const existing = openTasksForIssue(input.environmentId, input.project, input.issue)[0];
   if (existing) {
     toastManager.add({ type: "info", title: `${input.issue.displayKey} is already a task` });
     return;
   }
-  const task = ensureIssueTask(input);
+  const task = await ensureIssueTask(input);
   if (task)
     toastManager.add({ type: "success", title: `${input.issue.displayKey} added to Tasks` });
 }

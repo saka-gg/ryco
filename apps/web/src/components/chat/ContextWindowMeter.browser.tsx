@@ -4,14 +4,14 @@ import {
   AuthRpcError,
   EnvironmentId,
   ProviderInstanceId,
-  type ClaudeCacheObservation,
+  RuntimeSessionId,
   type CliProxyAccount,
   type CliProxyHubSnapshot,
   type CliProxyReadHubsResult,
   type EnvironmentApi,
   type ServerProviderRateLimits,
 } from "@ryco/contracts";
-import { Profiler } from "react";
+import { act, Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import type { ReactNode } from "react";
@@ -25,6 +25,7 @@ import { deriveContextWindowUsage } from "../../lib/contextWindow";
 import { syncDocumentPresentationTier } from "../../lib/presentationTier";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { expireCliProxyHubsForTests, resetCliProxyHubsForTests } from "../usage/cliProxyHubsQuery";
+import { ContextWindowDetails } from "./ContextWindowDetails";
 import { type ContextWindowAccount, ContextWindowMeter } from "./ContextWindowMeter";
 
 /** The popup reads the hubs through the app's atom registry, as under the app root. */
@@ -171,6 +172,7 @@ describe("ContextWindowMeter account details", () => {
 
   afterEach(async () => {
     await mounted?.unmount();
+    vi.useRealTimers();
     mounted = null;
     stopTierSync?.();
     stopTierSync = null;
@@ -180,43 +182,50 @@ describe("ContextWindowMeter account details", () => {
     document.body.innerHTML = "";
   });
 
-  it("re-renders an open popup when a relative label changes, not every second", async () => {
-    // A cache read that turns from "3m ago" into "4m ago" about 2.5 s after the popup opens,
-    // and a reset whose label holds for another 30 s.
+  it("re-renders the popup body only when a relative label changes", async () => {
+    // Profile the body that owns the label clock. The surrounding popover
+    // also commits when positioning and entrance animations finish.
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+    // The cache read crosses a minute in 2.5 s. The reset label holds for 30 s.
     const observedAt = new Date(Date.now() - 240_000 + 2_500).toISOString();
     let commits = 0;
     mounted = await render(
-      <Profiler id="meter" onRender={() => (commits += 1)}>
-        <ContextWindowMeter
+      <Profiler id="details" onRender={() => (commits += 1)}>
+        <ContextWindowDetails
           usage={deriveContextWindowUsage([], "200k")}
+          usedPercentage={null}
+          normalizedPercentage={0}
+          compacting={false}
+          onCompactNow={vi.fn()}
           rateLimits={{ primary: { usedPercent: 3, resetsAt: Date.now() / 1000 + 7_230 } }}
-          claudeCache={
-            {
-              source: "assistant-usage",
-              observedAt,
-              messageId: "message-1",
-              cacheReadInputTokens: 1_000,
-              cacheWriteInputTokens: 100,
-              directInputTokens: 10,
-            } as unknown as ClaudeCacheObservation
-          }
+          claudeCache={{
+            source: "assistant-usage",
+            observedAt,
+            runtimeSessionId: RuntimeSessionId.make("session-1"),
+            providerInstanceId: instanceId,
+            model: "claude",
+            messageId: "message-1",
+            cacheReadInputTokens: 1_000,
+            cacheWriteInputTokens: 100,
+            directInputTokens: 10,
+          }}
           available
           account={account({ checkCliProxyRoute: false })}
         />
       </Profiler>,
     );
-    await open();
-    await expect.element(page.getByText("Last request 3m ago", { exact: false })).toBeVisible();
-
-    // A second-by-second tick would commit here; the labels have not changed yet.
+    expect(page.getByText("Last request 3m ago", { exact: false }).element()).toBeVisible();
     const settled = commits;
-
-    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    // A one-second clock would already have committed twice.
+    await act(() => vi.advanceTimersByTimeAsync(2_499));
     expect(commits).toBe(settled);
-
-    // It re-renders once the label does.
-    await expect.element(page.getByText("Last request 4m ago", { exact: false })).toBeVisible();
-    expect(commits - settled).toBeLessThanOrEqual(2);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(page.getByText("Last request 4m ago", { exact: false }).element()).toBeVisible();
+    expect(commits).toBe(settled + 1);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(commits).toBe(settled + 1);
   });
 
   it("names the instance and its login with the email blurred", async () => {

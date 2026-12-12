@@ -12,19 +12,22 @@ vi.mock("~/rpc/useSourceControl", async (importOriginal) => {
   return createSourceControlRpcMock(await importOriginal());
 });
 
-import type {
-  PullRequestSelectionMotion,
-  PullRequestsRepositoryStatus,
+import { changeRequestDetailBinding } from "../../rpc/sourceControlAtoms";
+import {
+  type PullRequestSelectionMotion,
+  type PullRequestsRepositoryStatus,
+  usePullRequestsPage,
 } from "./PullRequestsPageContext";
 import { PullRequestReader } from "./PullRequestReader";
 import { PullRequestsPageBody } from "./PullRequestsPageBody";
 import { usePullRequestsLayoutStore } from "./pullRequestsLayoutStore";
-import type { PullRequestsSearch } from "./pullRequestsSearch";
+import { parsePullRequestsSearch, type PullRequestsSearch } from "./pullRequestsSearch";
 import {
   FIXTURE_NOW_MS,
   PullRequestsTestProvider,
   fixtureChangeRequests,
   fixtureDetail,
+  pullRequestFixtureStore,
   pullRequestsTestNavLog,
   resetPullRequestsTestState,
 } from "./testing/PullRequestsTestProvider";
@@ -236,7 +239,147 @@ describe("PullRequestsPageBody — bar", () => {
   });
 });
 
+function ReviewHistoryButton() {
+  const { nav } = usePullRequestsPage();
+  const linked = nav.search.reviewHead !== undefined;
+  return (
+    <button
+      type="button"
+      onClick={() => nav.setSearch({ reviewHead: linked ? undefined : fixtureDetail(703).headSha })}
+    >
+      {linked ? "Leave link" : "Return to link"}
+    </button>
+  );
+}
+
 describe("PullRequestReader", () => {
+  it("rechecks a link on history reentry while the same PR remains mounted", async () => {
+    const data = fixtureDetail(703);
+    const settled = { data, isLoading: false, isFetching: false, error: null };
+    let finish!: (value: typeof settled) => void;
+    const pending = new Promise<typeof settled>((resolve) => {
+      finish = resolve;
+    });
+    const refresh = vi
+      .spyOn(changeRequestDetailBinding, "refreshAsync")
+      .mockResolvedValueOnce(settled)
+      .mockReturnValueOnce(pending);
+    try {
+      const screen = await render(
+        <PullRequestsTestProvider
+          selected={703}
+          search={{ reviewHead: data.headSha, tab: "checks" }}
+        >
+          <ReviewHistoryButton />
+          <PullRequestReader />
+        </PullRequestsTestProvider>,
+      );
+      await expect.element(screen.getByRole("tab", { name: /Checks/u })).toBeVisible();
+      await screen.getByRole("button", { name: "Leave link" }).click();
+      await screen.getByRole("button", { name: "Return to link" }).click();
+      await expect.element(screen.getByText("Checking the shared revision…")).toBeVisible();
+      expect(screen.getByRole("tab", { name: /Checks/u }).query()).toBeNull();
+      finish({ ...settled, data: { ...data, number: 704 } });
+      await expect
+        .element(screen.getByText("Ryco could not verify this review position"))
+        .toBeVisible();
+      expect(screen.getByRole("tab", { name: /Checks/u }).query()).toBeNull();
+    } finally {
+      refresh.mockRestore();
+    }
+  });
+
+  it("keeps a malformed pinned link blocked even with a matching fresh head", async () => {
+    const data = fixtureDetail(703);
+    const refresh = vi.spyOn(changeRequestDetailBinding, "refreshAsync").mockResolvedValue({
+      data,
+      isFetching: false,
+      isLoading: false,
+      error: null,
+    });
+    try {
+      const screen = await renderPage({
+        width: 1280,
+        search: parsePullRequestsSearch({
+          pr: 703,
+          reviewHead: data.headSha,
+          reviewBase: ["abcdef1", "abcdef2"],
+          tab: "checks",
+        }),
+      });
+      await expect.element(screen.getByText("This review position is out of date")).toBeVisible();
+      expect(screen.getByRole("tab", { name: /Checks/u }).query()).toBeNull();
+      await screen.getByRole("button", { name: "Open current review" }).click();
+      await expect.element(screen.getByRole("tab", { name: /Checks/u })).toBeVisible();
+    } finally {
+      refresh.mockRestore();
+    }
+  });
+
+  it("waits for the checkout, then stops using a shared position when its target changes", async () => {
+    const data = fixtureDetail(703);
+    const settled = { data, isFetching: false, isLoading: false, error: null };
+    let resolveRead!: (value: typeof settled) => void;
+    const pending = new Promise<typeof settled>((resolve) => {
+      resolveRead = resolve;
+    });
+    const refresh = vi.spyOn(changeRequestDetailBinding, "refreshAsync").mockReturnValue(pending);
+    try {
+      const screen = await renderPage({
+        width: 1280,
+        selected: 703,
+        search: {
+          reviewHead: data.headSha!,
+          reviewTarget: data.baseRefName,
+          tab: "checks",
+        },
+      });
+      await expect.element(screen.getByText("Checking the shared revision…")).toBeVisible();
+      expect(screen.getByRole("tab", { name: /Checks/u }).query()).toBeNull();
+      resolveRead(settled);
+      await expect.element(screen.getByRole("tab", { name: /Checks/u })).toBeVisible();
+      expect(refresh).toHaveBeenCalledOnce();
+      pullRequestFixtureStore.updateDetail(703, (detail) => ({ ...detail, baseRefName: "other" }));
+      await expect.element(screen.getByText("This review position is out of date")).toBeVisible();
+      expect(screen.getByRole("tab", { name: /Checks/u }).query()).toBeNull();
+      await screen.getByRole("button", { name: "Open current review" }).click();
+      await expect.element(screen.getByRole("tab", { name: /Checks/u })).toBeVisible();
+    } finally {
+      refresh.mockRestore();
+    }
+  });
+
+  it("keeps a failed revision check separate from an already cached review", async () => {
+    const data = fixtureDetail(703);
+    const refresh = vi
+      .spyOn(changeRequestDetailBinding, "refreshAsync")
+      .mockResolvedValueOnce({
+        data,
+        isFetching: false,
+        isLoading: false,
+        error: new Error("offline"),
+      })
+      .mockResolvedValue({ data, isFetching: false, isLoading: false, error: null });
+    try {
+      const screen = await renderPage({
+        width: 1280,
+        selected: 703,
+        search: { reviewHead: data.headSha! },
+      });
+      await expect
+        .element(screen.getByText("Ryco could not verify this review position"))
+        .toBeVisible();
+      await screen.getByRole("button", { name: "Try again" }).click();
+      await expect.element(screen.getByRole("tab", { name: /Conversation/u })).toBeVisible();
+      await screen.getByRole("button", { name: "More actions" }).click();
+      await expect.element(page.getByText("Copy review position for mobile")).toBeVisible();
+      // This test origin is local, so no portable web address is advertised.
+      expect(page.getByText("Copy review position for web").query()).toBeNull();
+    } finally {
+      refresh.mockRestore();
+    }
+  });
+
   it("pushes the body only and rolls the bar title from the layer that was left", async () => {
     await page.viewport(1280, 800);
     const from = { number: 703, title: fixtureDetail(703).title };

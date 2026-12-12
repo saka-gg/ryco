@@ -15,7 +15,7 @@ import {
 } from "./RootAppShell.logic";
 import { ContextMenuActionSheetHost } from "./shell/phone/ContextMenuActionSheetHost";
 import { SshPasswordPromptDialog } from "./desktop/SshPasswordPromptDialog";
-import { WorkspaceReviewDialog } from "./worktrees/WorkspaceReviewDialog";
+import { useWorkspaceReviewDialog } from "../workspaceLifecycle";
 import { useAutomationsDialogStore } from "./automations/automationsDialogStore";
 import { useSessionImportDialogStore } from "./sessionImport/sessionImportDialogStore";
 import { usePromoteChatDialogStore } from "./chat/promoteChatDialogStore";
@@ -124,6 +124,7 @@ function connectionRecoveryOwner(status: ShellGateStatus): ConnectionRecoveryOwn
 }
 
 export function RootAppShell({ authGateState }: RootAppShellProps) {
+  const auxiliary = !!globalThis.window?.desktopBridge?.threadWindow;
   const primaryEnvironmentAuthenticated =
     authGateState.status === "authenticated" || authGateState.status === "hosted-hub";
   const recoveryOwner = connectionRecoveryOwner(authGateState.status);
@@ -138,8 +139,8 @@ export function RootAppShell({ authGateState }: RootAppShellProps) {
   const localTracingAllowed = authGateState.status === "authenticated";
   // Project copies: Agent Control's node directory and the copies a previous
   // session left unfinished. Both load their code on demand.
-  useNodeDirectoryPublisher(chatAvailable);
-  useResumeProjectCopies(chatAvailable);
+  useNodeDirectoryPublisher(chatAvailable && !auxiliary);
+  useResumeProjectCopies(chatAvailable && !auxiliary);
   // The presentation-tier seam lives inside `AppSidebarLayout`: the provider
   // and the route subtree stay mounted identically for both tiers (a tier
   // flip must not remount the workspace); only the sidebar chrome forks.
@@ -156,7 +157,7 @@ export function RootAppShell({ authGateState }: RootAppShellProps) {
     <ToastProvider>
       <AnchoredToastProvider>
         {localTracingAllowed ? <AuthenticatedTracingBootstrap /> : null}
-        {authGateState.status === "authenticated" ? <OnboardingCoordinator /> : null}
+        {!auxiliary && authGateState.status === "authenticated" ? <OnboardingCoordinator /> : null}
         {primaryEnvironmentAuthenticated ||
         hostedCachedRunsOwner(authGateState.status, "serverStateBootstrap") ? (
           <ServerStateBootstrap />
@@ -168,26 +169,30 @@ export function RootAppShell({ authGateState }: RootAppShellProps) {
         <ChatWidthDocumentSync />
         <ContextMenuActionSheetHost />
         <SshPasswordPromptDialog />
-        <WorkspaceReviewDialog />
+        <WorkspaceReviewDialogMount />
         {chatAvailable ? <AutomationsDialogMount /> : null}
         {chatAvailable ? <PromoteChatDialogMount /> : null}
         {chatAvailable ? <ForkThreadDialogMount /> : null}
         {chatAvailable ? <ContinueElsewhereDialogMount /> : null}
         {chatAvailable ? <ProjectNodesDialogsMount /> : null}
         {chatAvailable ? <SessionImportDialogMount /> : null}
-        {chatAvailable ? <MissedAutomationRunsNotice /> : null}
-        <WhatsNewLaunchCheck />
+        {chatAvailable && !auxiliary ? <MissedAutomationRunsNotice /> : null}
+        {!auxiliary && <WhatsNewLaunchCheck />}
         <WhatsNewDialogMount />
-        {ownsThreadAlerts ? <ThreadAlertsBootstrap /> : null}
+        {ownsThreadAlerts && !auxiliary ? <ThreadAlertsBootstrap /> : null}
         {authGateState.status === "hosted-static" ? <HostedStaticEnvironmentBootstrap /> : null}
         {primaryEnvironmentAuthenticated ? (
           <EventRouter hosted={authGateState.status === "hosted-hub"} />
         ) : null}
-        {primaryEnvironmentAuthenticated ? <RoleAwareProviderUpdateLaunchNotification /> : null}
-        {isElectron ? <DeferredDesktopUpdateNotices /> : null}
-        {isElectron && primaryEnvironmentAuthenticated ? <DeferredRunningThreadKeepAlive /> : null}
+        {!auxiliary && primaryEnvironmentAuthenticated ? (
+          <RoleAwareProviderUpdateLaunchNotification />
+        ) : null}
+        {isElectron && !auxiliary ? <DeferredDesktopUpdateNotices /> : null}
+        {isElectron && primaryEnvironmentAuthenticated && !auxiliary ? (
+          <DeferredRunningThreadKeepAlive />
+        ) : null}
         {recoveryOwner ? <WebSocketConnectionCoordinator recoveryOwner={recoveryOwner} /> : null}
-        <ShellIdlePreloads authGateStatus={authGateState.status} />
+        {!auxiliary && <ShellIdlePreloads authGateStatus={authGateState.status} />}
         {appShell}
       </AnchoredToastProvider>
     </ToastProvider>
@@ -217,6 +222,16 @@ function useMountedOnceWanted(component: PreloadableModule, wanted: boolean): bo
   if (wanted && !hasBeenWanted) setHasBeenWanted(true);
   const ready = useLazyComponentReady(component, hasBeenWanted);
   return hasBeenWanted && ready;
+}
+
+const WorkspaceReviewDialog = preloadableLazy(() =>
+  import("./worktrees/WorkspaceReviewDialog").then((module) => module.WorkspaceReviewDialog),
+);
+
+function WorkspaceReviewDialogMount() {
+  const wanted = useWorkspaceReviewDialog((state) => state.target !== null);
+  if (!useMountedOnceWanted(WorkspaceReviewDialog, wanted)) return null;
+  return <WorkspaceReviewDialog />;
 }
 
 const AutomationsDialog = preloadableLazy(() =>
@@ -466,6 +481,12 @@ function EnvironmentConnectionManagerBootstrap() {
   useEffect(() => {
     const stopEnvironmentConnections = startEnvironmentConnectionService();
     const stopDesktopWorkspace = startDesktopWorkspaceBridge();
+    if (globalThis.window?.desktopBridge?.threadWindow) {
+      return () => {
+        stopDesktopWorkspace();
+        stopEnvironmentConnections();
+      };
+    }
     // Follows the update state of the nodes those connections reach; it opens none. Loaded
     // off the shell's critical path, like the update pill that shows it.
     let disposed = false;

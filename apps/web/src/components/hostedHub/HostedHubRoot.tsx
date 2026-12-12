@@ -749,7 +749,7 @@ function HubInlineChoice({
       <Button
         variant="link"
         size="sm"
-        className="h-auto min-h-8 whitespace-normal px-1 font-medium text-foreground underline-offset-4 hover:underline phone:min-h-11"
+        className="h-auto min-h-8 max-w-full whitespace-normal px-1 font-medium text-foreground underline-offset-4 hover:underline phone:min-h-11"
         onClick={onClick}
       >
         {label}
@@ -994,13 +994,17 @@ export function HostedAuthenticationSurface({
   // primary stack is pinned to the bottom of the viewport, so anything after it
   // in the DOM would sit below the pinned group — out of view at rest and out
   // of step with focus order — and they go above it instead.
+  // Keep the usual large-button density at each width. A scaled label
+  // needs room for a second line without widening the surrounding page.
+  const signInButtonClass =
+    "h-auto min-h-10 max-w-full whitespace-normal sm:h-auto sm:min-h-9 phone:min-h-11";
   const signInPrimaryActions =
     registrationMode || fallbackMode ? null : (
       <div className={`phone:mt-auto ${PHONE_ANCHORED_ACTIONS_CLASS_NAME}`}>
         <div className="flex flex-col gap-2.5">
           <Button
             size="lg"
-            className="phone:min-h-11"
+            className={signInButtonClass}
             disabled={status === "authenticating" || status === "signing-out"}
             onClick={() => void hostedHubController.signIn()}
           >
@@ -1024,7 +1028,7 @@ export function HostedAuthenticationSurface({
             <Button
               variant="outline"
               size="lg"
-              className="phone:min-h-11"
+              className={signInButtonClass}
               disabled={externalAuthorizationPending || status === "signing-out"}
               onClick={() => void startGitHubSignIn()}
             >
@@ -1046,7 +1050,7 @@ export function HostedAuthenticationSurface({
           <Button
             variant="ghost"
             size="sm"
-            className="h-auto min-h-8 whitespace-normal text-muted-foreground hover:text-foreground phone:min-h-11"
+            className="h-auto min-h-8 max-w-full whitespace-normal text-muted-foreground hover:text-foreground phone:min-h-11"
             onClick={() => setFallbackMode("password")}
           >
             Other ways to sign in

@@ -71,6 +71,7 @@ import { useStore } from "../../store";
 import { createFakeHistoryWindow, type FakeHistoryWindow } from "../../../test/fakeHistoryWindow";
 import { SidebarProvider } from "../ui/sidebar";
 import { TasksPage } from "./TasksPage";
+import type { TasksSearch } from "./tasksSearch";
 
 const account = {
   id: "acct_aaaaaaaaaaaaaaaaaaaaaa",
@@ -193,11 +194,14 @@ let mounted: Awaited<ReturnType<typeof render>> | null = null;
 let fakeWindow: FakeHistoryWindow | null = null;
 let stopOrchestrator: (() => void) | null = null;
 
-async function mount() {
+async function mount(
+  search: TasksSearch = {},
+  onSearchChange: (next: TasksSearch) => void = () => undefined,
+) {
   mounted = await render(
     <AppAtomRegistryProvider>
       <SidebarProvider>
-        <TasksPage search={{}} onSearchChange={() => undefined} />
+        <TasksPage search={search} onSearchChange={onSearchChange} />
       </SidebarProvider>
     </AppAtomRegistryProvider>,
   );
@@ -274,6 +278,31 @@ describe("hosted tasks follow the selection cursor", () => {
     expect(laptopNode.server.listLocalTasks).toHaveBeenCalled();
     expect(hostedWebConnectionScopes.list()).toEqual([interactiveDemand(laptop)]);
     await expect.element(page.getByText("Choose a device")).not.toBeInTheDocument();
+  });
+
+  it("switches aggregate views by URL without selecting or waking the current node", async () => {
+    await page.viewport(1_280, 720);
+    const change = vi.fn();
+    const selectNode = selectingNode();
+    await selectNode(studio.id);
+    selectNode.mockClear();
+    const studioNode = fakeNodeApi([task("cold", "Not connected")]);
+    __setEnvironmentApiOverrideForTests(studio.environmentId, studioNode.api);
+    await mount({ view: "board" }, change);
+    await expect
+      .element(page.getByRole("heading", { name: "Tasks across machines" }))
+      .toBeVisible();
+    const tabs = page.getByRole("group", { name: "Task views" });
+    await expect
+      .element(tabs.getByRole("button", { name: "Board" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await tabs.getByRole("button", { name: "Thread groups" }).click();
+    expect(change).toHaveBeenLastCalledWith({ view: "groups" });
+    await tabs.getByRole("button", { name: "Checklist" }).click();
+    expect(change).toHaveBeenLastCalledWith({});
+    expect(selectNode).not.toHaveBeenCalled();
+    expect(studioNode.server.listLocalTasks).not.toHaveBeenCalled();
+    expect(hostedWebConnectionScopes.list()).toEqual([]);
   });
 
   it("holds the demand of the node an older tasks address named while the page shows it", async () => {

@@ -1,7 +1,11 @@
 import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import type { ChangeRequestReviewEvent } from "@ryco/contracts";
+import { reviewTransferRevision } from "@ryco/shared/reviewDraftTransfer";
 import {
   buildSubmitReviewInput,
+  reviewDraftAccess,
+  selectReviewDraft,
+  EMPTY_REVIEW_DRAFT,
   isReviewDraftCommentOutdated,
   resolveReviewEvents,
   type ReviewDraft,
@@ -11,7 +15,12 @@ import { ArrowUpRightIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { cn } from "../../../lib/utils";
-import { usePullRequestReviewDraftStore } from "../../../pullRequestReviewDraftStore";
+import {
+  dismissReviewDraftConflict,
+  useReviewDraftConflicts,
+  useReviewDraftStorageFailed,
+  usePullRequestReviewDraftStore,
+} from "../../../pullRequestReviewDraftStore";
 import { useSubmitChangeRequestReviewMutation } from "../../../rpc/useSourceControl";
 import { Button } from "../../ui/button";
 import { rovingRadioGroup } from "../../ui/roving-radio-group";
@@ -26,6 +35,12 @@ import {
 import { SUBMIT_SHORTCUT_LABEL } from "../threads/ReplyComposer";
 import { commentSnippet } from "../threads/reviewThread.logic";
 import { lineCommentTargetLabel } from "./pullRequestFiles.logic";
+import {
+  DraftTransferPanel,
+  requestDraftTransfer,
+  useReviewDraftTarget,
+  useDraftTransferSupported,
+} from "./DraftTransferPanel";
 import { errorMessage } from "~/lib/errorMessage";
 import { useTranslation } from "~/i18n";
 
@@ -64,7 +79,20 @@ export function ReviewSubmitPopover(props: {
   const { nav, model } = usePullRequestsPage();
   const selection = usePullRequestSelection();
   const hostName = usePullRequestHostName();
-  const { draftKey, draft } = props;
+  const { draftKey } = props;
+  const draftTarget = useReviewDraftTarget();
+  const current = !!draftTarget && draftTarget.headSha === selection.activity.data?.headSha;
+  const transferTarget = useDraftTransferSupported() && current ? draftTarget : null;
+  const access = usePullRequestReviewDraftStore((state) =>
+    reviewDraftAccess(state, draftKey, draftTarget),
+  );
+  const draft = access === "hidden" ? EMPTY_REVIEW_DRAFT : props.draft;
+  const storageFailed = useReviewDraftStorageFailed();
+  const conflict = useReviewDraftConflicts((draftsByKey) =>
+    reviewDraftAccess({ draftsByKey }, draftKey, draftTarget) === "ready"
+      ? draftsByKey[draftKey]
+      : undefined,
+  );
   const viewer = selection.activity.data?.viewer ?? null;
   // A review the viewer started on the host only counts where the host reports it.
   const hostPending = model.capabilities.submitReview.pendingReview
@@ -87,14 +115,19 @@ export function ReviewSubmitPopover(props: {
   const clearSubmitted = usePullRequestReviewDraftStore((state) => state.clearSubmitted);
   const submit = useSubmitChangeRequestReviewMutation(selection.mutationTarget);
   const [error, setError] = useState<string | null>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [discardTarget, setDiscardTarget] = useState<{
+    readonly draftKey: string;
+    readonly draft: ReviewDraft;
+  } | null>(null);
+  // An edit or a loaded machine copy needs its own confirmation.
+  const confirmDiscard = discardTarget?.draftKey === draftKey && discardTarget.draft === draft;
   const summaryRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (!confirmDiscard) return;
-    const timer = window.setTimeout(() => setConfirmDiscard(false), CONFIRM_WINDOW_MS);
+    if (!discardTarget) return;
+    const timer = window.setTimeout(() => setDiscardTarget(null), CONFIRM_WINDOW_MS);
     return () => window.clearTimeout(timer);
-  }, [confirmDiscard]);
+  }, [discardTarget]);
 
   const outdated = draft.comments.filter((comment) =>
     isReviewDraftCommentOutdated(comment, headSha),
@@ -105,10 +138,16 @@ export function ReviewSubmitPopover(props: {
     (hostPending?.commentsCount ?? 0) > 0;
 
   const onSubmit = async () => {
-    if (submit.isPending || !model.cwd) return;
+    if (submit.isPending || !model.cwd || access !== "ready" || !current) return;
+    if (selectReviewDraft(usePullRequestReviewDraftStore.getState(), draftKey) !== draft) {
+      setError(t("transfer.changed"));
+      return;
+    }
     setError(null);
     const built = buildSubmitReviewInput(draft, {
       cwd: model.cwd,
+      transferTarget,
+      draftTarget,
       reference: selection.reference,
       headSha,
       event,
@@ -121,11 +160,16 @@ export function ReviewSubmitPopover(props: {
     const { cwd: _cwd, reference: _reference, ...payload } = built.input;
     try {
       await submit.mutateAsync(payload);
-      clearSubmitted(draftKey, {
-        commentIds: built.commentIds,
-        summary: built.summary,
-        event: built.event,
-      });
+      clearSubmitted(
+        draftKey,
+        {
+          commentIds: built.commentIds,
+          comments: draft.comments,
+          summary: built.summary,
+          event: built.event,
+        },
+        draftTarget,
+      );
       toastManager.add(
         stackedThreadToast({
           type: "success",
@@ -158,7 +202,7 @@ export function ReviewSubmitPopover(props: {
       disabled: option.disabled || submit.isPending,
     })),
     value: event,
-    onChange: (next) => setEvent(draftKey, next),
+    onChange: (next) => setEvent(draftKey, next, draftTarget),
   });
 
   const jumpTo = (comment: ReviewDraftComment) => {
@@ -170,16 +214,81 @@ export function ReviewSubmitPopover(props: {
     );
   };
 
+  if (!draftTarget || access === "hidden")
+    return (
+      <p role="status" className="max-w-sm p-4 text-sm">
+        {t("transfer.hidden")}
+      </p>
+    );
   return (
-    <div className="flex w-[min(24rem,calc(100vw-2rem))] flex-col">
+    <div className="flex max-h-[min(90dvh,var(--available-height,90dvh))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-y-auto">
       <div className="space-y-3 px-4 pt-4 pb-3">
         <p className="text-[13px] font-medium text-foreground">{t("submit.title")}</p>
+        {!current && (
+          <p role="status" className="text-xs">
+            {t("transfer.stale")}
+          </p>
+        )}
+        {access === "legacy" && current && (
+          <div className="space-y-2 text-xs">
+            <p>{t("transfer.legacy")}</p>
+            <p>
+              {draftTarget.viewer} · #{draftTarget.number} · {draftTarget.headSha.slice(0, 7)}
+            </p>
+            <Button
+              size="xs"
+              onClick={() => {
+                const state = usePullRequestReviewDraftStore.getState();
+                if (selectReviewDraft(state, draftKey) === draft)
+                  state.adopt(draftKey, draftTarget);
+              }}
+            >
+              {t("transfer.adopt")}
+            </Button>
+          </div>
+        )}
+        {access === "ready" && transferTarget && model.environmentId && !submit.isPending && (
+          <DraftTransferPanel
+            key={JSON.stringify([draftKey, reviewTransferRevision(transferTarget)])}
+            draftKey={draftKey}
+            target={transferTarget}
+            request={requestDraftTransfer(model.environmentId)}
+          />
+        )}
+        {storageFailed && (
+          <p role="alert" className="text-xs text-destructive">
+            {t("submit.storageFailed")}
+          </p>
+        )}
+        {conflict && current && access === "ready" && (
+          <details className="space-y-2 rounded-md border p-2 text-xs">
+            <summary className="cursor-pointer">{t("submit.conflict")}</summary>
+            <div className="max-h-40 space-y-2 overflow-auto whitespace-pre-wrap break-words select-text">
+              <p>{conflict.summary}</p>
+              {conflict.comments.map((comment) => (
+                <p key={comment.id}>
+                  <strong>{draftLocation(comment)}</strong>
+                  <br />
+                  {comment.body}
+                </p>
+              ))}
+            </div>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => dismissReviewDraftConflict(draftKey)}
+            >
+              {t("submit.dismissConflict")}
+            </Button>
+          </details>
+        )}
         <textarea
           ref={summaryRef}
           aria-label={t("submit.summaryLabel")}
           placeholder={t("submit.summaryPlaceholder")}
           value={draft.summary}
-          onChange={(change) => setSummary(draftKey, change.target.value)}
+          onChange={(change) => setSummary(draftKey, change.target.value, draftTarget)}
+          readOnly={access !== "ready"}
           onKeyDown={onSummaryKeyDown}
           disabled={submit.isPending}
           className="block field-sizing-content max-h-48 min-h-20 w-full resize-none rounded-lg border border-border/70 bg-transparent px-3 py-2.5 text-[13px] leading-[1.55] text-foreground outline-none transition-colors duration-(--app-motion-duration-chip) placeholder:text-muted-foreground/70 focus:border-ring/50"
@@ -236,6 +345,7 @@ export function ReviewSubmitPopover(props: {
                   removeComments(
                     draftKey,
                     outdated.map((comment) => comment.id),
+                    draftTarget,
                   )
                 }
                 className="rounded text-[11px] text-muted-foreground underline-offset-2 outline-hidden hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
@@ -275,7 +385,7 @@ export function ReviewSubmitPopover(props: {
                     <button
                       type="button"
                       aria-label={t("submit.removePending", { location: draftLocation(comment) })}
-                      onClick={() => removeComment(draftKey, comment.id)}
+                      onClick={() => removeComment(draftKey, comment.id, draftTarget)}
                       className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-hidden transition-[opacity,color,background-color] duration-(--app-motion-duration-chip) group-focus-within/pending:opacity-100 group-hover/pending:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <XIcon className="size-3" />
@@ -293,18 +403,25 @@ export function ReviewSubmitPopover(props: {
         </div>
       ) : null}
       <div className="flex min-h-12 items-center gap-2 border-t border-border/60 px-3 py-2">
-        {draft.comments.length > 0 || draft.summary.length > 0 ? (
+        {draft.comments.length > 0 || draft.summary.length > 0 || draft.event !== null ? (
           <Button
             size="xs"
             variant="ghost"
             disabled={submit.isPending}
             onClick={() => {
               if (!confirmDiscard) {
-                setConfirmDiscard(true);
+                setDiscardTarget({ draftKey, draft });
+                return;
+              }
+              if (
+                selectReviewDraft(usePullRequestReviewDraftStore.getState(), draftKey) !== draft
+              ) {
+                setDiscardTarget(null);
+                setError(t("transfer.changed"));
                 return;
               }
               clear(draftKey);
-              setConfirmDiscard(false);
+              setDiscardTarget(null);
               props.onClose();
             }}
             className={cn(
@@ -325,7 +442,13 @@ export function ReviewSubmitPopover(props: {
         </div>
         <Button
           size="sm"
-          disabled={submit.isPending || (!hasAnything && event !== "approve") || !headSha}
+          disabled={
+            !current ||
+            access !== "ready" ||
+            submit.isPending ||
+            (!hasAnything && event !== "approve") ||
+            !headSha
+          }
           onClick={() => void onSubmit()}
         >
           {submit.isPending ? <Spinner className="size-3.5" /> : null}

@@ -124,7 +124,7 @@ import { usePhoneThreadSurfaceReady } from "../shell/phone/usePhoneThreadSurface
 import { ContextHandoffMarkerRow } from "./ContextHandoffMarkerRow";
 import { ForkOriginMarkerRow } from "./ForkOriginMarkerRow";
 import { ModelSwitchMarkerRow } from "./ModelSwitchMarkerRow";
-import { InterThreadMessageRow } from "./InterThreadMessageRow";
+import { InterThreadMessageRow, type DelegationReplyHandler } from "./InterThreadMessageRow";
 import { UserInputExchangeRow } from "./UserInputExchangeRow";
 import { THREAD_FORK_COPY } from "@ryco/client-runtime/state/threads";
 import {
@@ -391,6 +391,7 @@ interface MessagesTimelineProps {
   isLoadingOlder?: boolean;
   loadOlderError?: string | null;
   onLoadOlder?: () => void;
+  onReplyToDelegation?: DelegationReplyHandler;
   onInspectContextHandoff?: (
     marker: ContextHandoffTimelineEntry,
     trigger: HTMLButtonElement,
@@ -462,6 +463,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   loadOlderError = null,
   onLoadOlder,
   onInspectContextHandoff,
+  onReplyToDelegation,
   onForkFromMessage,
   providerDriverKind = null,
   worktreeSetup = null,
@@ -1065,10 +1067,12 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         onOpenMessageActions,
         providerDriverKind,
         ...(onInspectContextHandoff ? { onInspectContextHandoff } : {}),
+        ...(onReplyToDelegation ? { onReplyToDelegation } : {}),
         ...(offerFork ? { onForkFromMessage } : {}),
       }),
     [
       offerFork,
+      onReplyToDelegation,
       onForkFromMessage,
       providerDriverKind,
       timestampFormat,
@@ -1664,6 +1668,7 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
           inter={interThread}
           environmentId={ctx.activeThreadEnvironmentId}
           threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
+          onReplyToDelegation={ctx.onReplyToDelegation}
         />
       ) : null}
 

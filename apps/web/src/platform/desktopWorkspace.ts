@@ -18,13 +18,6 @@ import {
 } from "@ryco/client-runtime/state/workspace";
 import { useSyncExternalStore } from "react";
 
-import {
-  connectPrimaryEnvironment,
-  connectDesktopWorkspaceEnvironment,
-  disconnectPrimaryEnvironment,
-  disconnectSavedEnvironment,
-  readEnvironmentConnection,
-} from "../environments/runtime";
 import { readPrimaryEnvironmentDescriptor } from "../environments/primary";
 import { useStore } from "../store";
 import { useUiStateStore } from "../uiStateStore";
@@ -34,7 +27,6 @@ import {
   workspaceMetadataToCachedShellSnapshot,
 } from "../workspaceMetadataProjection";
 import { reconcileDesktopWorkspaceCacheHydration } from "./desktopWorkspaceCacheHydration";
-import { renewDesktopMachineDirectAccess } from "./desktopHubLinkedDirectAccess";
 import type { DesktopThreadContentPublisher } from "./desktopThreadContentPublisher";
 
 const SIGNED_OUT: DesktopWorkspaceStateProjection = {
@@ -365,111 +357,6 @@ function adopt(state: DesktopWorkspaceStatePush): void {
   requestCachedThreadContentForHydratedEnvironments();
 }
 
-async function applyConnectionCommand(
-  command: DesktopWorkspaceConnectionCommand,
-  isCurrent: () => boolean,
-): Promise<void> {
-  const primaryEnvironmentId = readPrimaryEnvironmentDescriptor()?.environmentId ?? null;
-  const usesDirectLocalConnection =
-    primaryEnvironmentId !== null &&
-    current.localEnvironmentId === command.environmentId &&
-    primaryEnvironmentId !== command.environmentId;
-  if (usesDirectLocalConnection) {
-    if (command.action === "connect") {
-      if (command.delayMs > 0) {
-        await new Promise<void>((resolve) => globalThis.setTimeout(resolve, command.delayMs));
-      }
-      if (!isCurrent()) return;
-      try {
-        const connection = connectPrimaryEnvironment();
-        if (!connection) throw new Error("Primary environment is unavailable.");
-        await connection.ensureBootstrapped();
-        if (!isCurrent()) return;
-        await globalThis.window?.desktopBridge
-          ?.reportDesktopWorkspaceConnection?.({
-            environmentId: command.environmentId,
-            connected: true,
-          })
-          .catch(() => undefined);
-      } catch (error) {
-        if (!isCurrent()) return;
-        await globalThis.window?.desktopBridge
-          ?.reportDesktopWorkspaceConnection?.({
-            environmentId: command.environmentId,
-            connected: false,
-          })
-          .catch(() => undefined);
-        throw error;
-      }
-      return;
-    }
-    await globalThis.window?.desktopBridge
-      ?.reportDesktopWorkspaceConnection?.({
-        environmentId: command.environmentId,
-        connected: false,
-      })
-      .catch(() => undefined);
-    return;
-  }
-
-  if (command.action === "connect") {
-    if (command.delayMs > 0) {
-      await new Promise<void>((resolve) => globalThis.setTimeout(resolve, command.delayMs));
-    }
-    if (!isCurrent()) return;
-    let connection = readEnvironmentConnection(command.environmentId);
-    try {
-      if (!connection) {
-        const machine = current.machines.find(
-          (candidate) => candidate.environmentId === command.environmentId,
-        );
-        if (!machine?.canConnect) throw new Error("Desktop workspace machine is unavailable.");
-        connection = await connectDesktopWorkspaceEnvironment({
-          environmentId: machine.environmentId,
-          label: machine.label,
-        });
-      } else {
-        await connection.ensureBootstrapped();
-      }
-      if (!isCurrent()) return;
-      await globalThis.window?.desktopBridge
-        ?.reportDesktopWorkspaceConnection?.({
-          environmentId: command.environmentId,
-          connected: connection.shellSnapshotReadiness.read() !== null,
-        })
-        .catch(() => undefined);
-      const machine = current.machines.find(
-        (candidate) => candidate.environmentId === command.environmentId,
-      );
-      if (machine) renewDesktopMachineDirectAccess(machine);
-    } catch (error) {
-      if (!isCurrent()) return;
-      await globalThis.window?.desktopBridge
-        ?.reportDesktopWorkspaceConnection?.({
-          environmentId: command.environmentId,
-          connected: false,
-        })
-        .catch(() => undefined);
-      throw error;
-    }
-    return;
-  }
-  const connection = readEnvironmentConnection(command.environmentId);
-  if (!connection) return;
-  if (connection.kind === "primary") {
-    await disconnectPrimaryEnvironment();
-  } else {
-    await disconnectSavedEnvironment(command.environmentId);
-  }
-  if (!isCurrent()) return;
-  await globalThis.window?.desktopBridge
-    ?.reportDesktopWorkspaceConnection?.({
-      environmentId: command.environmentId,
-      connected: false,
-    })
-    .catch(() => undefined);
-}
-
 /** Whether two metadata values (plain data from the projection) hold the same content. */
 function sameMetadata(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;
@@ -538,7 +425,37 @@ export const METADATA_PUBLISH_INTERVAL_MS = 2_000;
 export function startDesktopWorkspaceBridge(): () => void {
   const bridge = globalThis.window?.desktopBridge;
   if (!bridge?.getDesktopWorkspaceState) return () => undefined;
+  if (bridge.threadWindow) {
+    // The main document is still the sole cache writer and warm-set planner.
+    // Other windows follow only their explicitly opened machine.
+    const { threadWindow, getDesktopWorkspaceState, onDesktopWorkspaceState } = bridge;
+    let cancelled = false;
+    let stop: (() => void) | undefined;
+    void import("./desktopWorkspaceConnections")
+      .then(({ startThreadWindowWorkspace }) => {
+        if (!cancelled)
+          stop = startThreadWindowWorkspace(
+            threadWindow.environmentId,
+            adopt,
+            getDesktopWorkspaceState,
+            onDesktopWorkspaceState,
+          );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }
   let disposed = false;
+  // Begin loading alongside the initial IPC read. Once loaded, apply commands
+  // synchronously up to their first await, including a same-tick release.
+  let execute: typeof import("./desktopWorkspaceConnections").applyConnectionCommand | undefined;
+  const connections = import("./desktopWorkspaceConnections").then((module) => {
+    execute = module.applyConnectionCommand;
+    return execute;
+  });
+  void connections.catch(() => undefined);
   let publishTimer: ReturnType<typeof setTimeout> | null = null;
   let publicationAccountId = current.accountId;
   const commands = new Map<EnvironmentId, DesktopWorkspaceConnectionCommand>();
@@ -699,7 +616,12 @@ export function startDesktopWorkspaceBridge(): () => void {
     const isCurrent = () => !disposed && commands.get(command.environmentId) === command;
     const apply = () => {
       if (!isCurrent()) return;
-      void applyConnectionCommand(command, isCurrent)
+      const applied = execute
+        ? execute(command, isCurrent, readDesktopWorkspaceState)
+        : connections.then((run) =>
+            isCurrent() ? run(command, isCurrent, readDesktopWorkspaceState) : undefined,
+          );
+      void applied
         .catch(() => undefined)
         .finally(() => {
           if (isCurrent()) commands.delete(command.environmentId);

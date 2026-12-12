@@ -10,6 +10,7 @@ import {
 
 /** The heading's `↑2 ↓1` / "in sync" meta (the lab's `.abx`), shared with the Ship preview. */
 export function SyncMeta({ changes }: { changes: OverviewChanges }) {
+  if (!changes.hasUpstream) return null;
   const parts = [
     changes.aheadCount > 0 ? `↑${changes.aheadCount}` : null,
     changes.behindCount > 0 ? `↓${changes.behindCount}` : null,
@@ -23,24 +24,33 @@ export function SyncMeta({ changes }: { changes: OverviewChanges }) {
 
 /** Sync and upstream rows, shared by the preview and the card. */
 function BranchSyncRows({ changes }: { changes: OverviewChanges }) {
+  if (changes.hasUpstream === undefined) {
+    return (
+      <CrownKeyValueRow label="Upstream">
+        <span className="text-muted-foreground">Awaiting status</span>
+      </CrownKeyValueRow>
+    );
+  }
   return (
     <>
-      <CrownKeyValueRow label="Sync">
-        {changes.aheadCount > 0 || changes.behindCount > 0 ? (
-          <AheadBehind ahead={changes.aheadCount} behind={changes.behindCount} />
-        ) : (
-          <span className="text-muted-foreground">In sync</span>
-        )}
-      </CrownKeyValueRow>
-      {changes.hasUpstream !== undefined ? (
-        <CrownKeyValueRow label="Upstream">
-          {changes.hasUpstream ? (
-            "Tracking origin"
+      {changes.hasUpstream && (
+        <CrownKeyValueRow label="Sync">
+          {changes.aheadCount > 0 || changes.behindCount > 0 ? (
+            <AheadBehind ahead={changes.aheadCount} behind={changes.behindCount} />
           ) : (
-            <span className="text-muted-foreground">Not pushed yet</span>
+            <span className="text-muted-foreground">In sync</span>
           )}
         </CrownKeyValueRow>
-      ) : null}
+      )}
+      <CrownKeyValueRow label="Upstream">
+        {changes.hasUpstream ? (
+          <span className="min-w-0 truncate" title={changes.upstreamRef ?? undefined}>
+            {changes.upstreamRef ?? "Tracking"}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">Not configured</span>
+        )}
+      </CrownKeyValueRow>
     </>
   );
 }

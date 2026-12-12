@@ -5,6 +5,8 @@ import { parseOptInSourcemapEnv, readEnv } from "@ryco/shared/runtimeEnv";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type UserConfig } from "vite-plus";
+import workspace from "../../package.json" with { type: "json" };
+import { patchFingerprint } from "./src/viteBuild/patchFingerprint";
 import pkg from "./package.json" with { type: "json" };
 import { ciTestReporting } from "../../vitest.reporting.ts";
 import { createHostedPwaBuildPlugin } from "./src/pwa/buildArtifacts";
@@ -23,6 +25,10 @@ import {
 import { createPrecompressedAssetsPlugin } from "./src/viteBuild/precompressAssets";
 import { REACT_COMPILER_EXCLUDE, REACT_COMPILER_INCLUDE } from "./src/viteBuild/reactCompilerScope";
 
+const dependencyPatches = patchFingerprint(
+  fileURLToPath(new URL("../../", import.meta.url)),
+  workspace.patchedDependencies,
+);
 const resolveWebModule = (module: string) => fileURLToPath(new URL(`./${module}`, import.meta.url));
 const port = Number(process.env.PORT ?? 5733);
 const host = process.env.HOST?.trim() || "localhost";
@@ -118,6 +124,12 @@ export function createWebViteConfig(
         : []),
     ],
     optimizeDeps: {
+      // The optimizer hashes its Rolldown options. An unused optimizer-only
+      // constant refreshes stale prebundles without changing application code
+      // or creating one persistent cache directory per patch revision.
+      rolldownOptions: {
+        transform: { define: { __RYCO_DEPENDENCY_PATCHES__: JSON.stringify(dependencyPatches) } },
+      },
       include: [
         "@pierre/diffs",
         "@pierre/diffs/react",

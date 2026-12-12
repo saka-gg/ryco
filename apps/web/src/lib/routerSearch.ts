@@ -26,6 +26,14 @@ export function parseRouterSearch(searchStr: string): Record<string, unknown> {
   const search: Record<string, unknown> = defaultParseSearch(searchStr);
   const raw = new URLSearchParams(searchStr.startsWith("?") ? searchStr.slice(1) : searchStr);
   for (const key of PROMPT_LINK_SEARCH_KEYS) {
+    // Review links also use pr. Leave repeated numbers ambiguous so the
+    // reader cannot accidentally open the first of two different PRs.
+    if (
+      key === "pr" &&
+      Array.isArray(search[key]) &&
+      (raw.has("reviewHead") || raw.has("reviewBase") || raw.has("reviewTarget"))
+    )
+      continue;
     const value = raw.get(key);
     if (value !== null) search[key] = value;
   }

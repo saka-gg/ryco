@@ -3,7 +3,7 @@ import {
   type TerminalStateStore,
 } from "@ryco/client-runtime/state/terminal";
 
-import { isHostedHubMode } from "./env";
+import { windowLayoutStorage } from "./hooks/useLocalStorage";
 import { resolveStorage } from "./lib/storage";
 import {
   isWebPerfProfileEnabled,
@@ -13,9 +13,7 @@ import {
 
 export * from "@ryco/client-runtime/state/terminal";
 
-const webTerminalStorage = resolveStorage(
-  typeof window !== "undefined" && !isHostedHubMode() ? window.localStorage : undefined,
-);
+const webTerminalStorage = resolveStorage(windowLayoutStorage);
 
 export const useTerminalStateStore: TerminalStateStore = createTerminalStateStore({
   storage: {

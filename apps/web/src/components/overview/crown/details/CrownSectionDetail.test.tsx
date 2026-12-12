@@ -75,8 +75,8 @@ describe("CrownSectionDetail", () => {
         sourceControlActions: <div data-testid="git-actions">Commit</div>,
       }),
     });
-    const order = ["branch-control", "Sync", "Upstream", "Tracking origin", "git-actions"].map(
-      (needle) => markup.indexOf(needle),
+    const order = ["branch-control", "Sync", "Upstream", "Tracking", "git-actions"].map((needle) =>
+      markup.indexOf(needle),
     );
     expect(order.every((index) => index >= 0)).toBe(true);
     expect(order).toEqual([...order].toSorted((a, b) => a - b));
@@ -91,9 +91,9 @@ describe("CrownSectionDetail", () => {
         },
       }),
     });
-    expect(unpushed).toContain("Not pushed yet");
-    expect(unpushed).toContain("In sync");
-    expect(headingOf(unpushed)).toBe("Branch in sync");
+    expect(unpushed).toContain("Not configured");
+    expect(unpushed).not.toContain("In sync");
+    expect(headingOf(unpushed)).toBe("Branch");
   });
 
   it("previews the branch without the picker or git controls, pointing at the card", () => {
@@ -107,8 +107,8 @@ describe("CrownSectionDetail", () => {
     expect(markup).not.toContain("branch-control");
     expect(markup).not.toContain("git-actions");
     expect(markup).not.toContain("<button");
-    const order = ["feature/crown", "Sync", "Tracking origin", "Click to open the branch"].map(
-      (needle) => markup.indexOf(needle),
+    const order = ["feature/crown", "Sync", "Tracking", "Click to open the branch"].map((needle) =>
+      markup.indexOf(needle),
     );
     expect(order.every((index) => index >= 0)).toBe(true);
     expect(order).toEqual([...order].toSorted((a, b) => a - b));

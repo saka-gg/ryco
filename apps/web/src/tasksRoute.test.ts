@@ -1,8 +1,17 @@
-import { ProjectId } from "@ryco/contracts";
+import { EnvironmentId, ProjectId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseTasksSearch } from "./components/tasks/tasksSearch";
-import { buildTasksPageLocation, TASKS_ROUTE_PATH } from "./tasksRoute";
+import { buildTaskCardLocation, buildTasksPageLocation, TASKS_ROUTE_PATH } from "./tasksRoute";
+
+it("keeps the task owner on links from an issue or thread group through route validation", () => {
+  const taskId = "shared-id";
+  for (const owner of ["notebook", "studio"]) {
+    const location = buildTaskCardLocation(EnvironmentId.make(owner), taskId);
+    expect(location.to).toBe(TASKS_ROUTE_PATH);
+    expect(parseTasksSearch(location.search)).toEqual({ view: "board", env: owner, task: taskId });
+  }
+});
 
 describe("buildTasksPageLocation", () => {
   it("opens every task without a project", () => {
@@ -22,6 +31,18 @@ describe("buildTasksPageLocation", () => {
 });
 
 describe("parseTasksSearch", () => {
+  it("recognizes the board and groups, without carrying list ids across machines", () => {
+    expect(parseTasksSearch({ view: "board", project: "a", task: "b" })).toEqual({ view: "board" });
+    expect(parseTasksSearch({ view: "board", env: "owner", task: " b " })).toEqual({
+      view: "board",
+      env: "owner",
+      task: "b",
+    });
+    expect(parseTasksSearch({ view: "board", env: "", task: "b" })).toEqual({ view: "board" });
+    expect(parseTasksSearch({ view: "groups" })).toEqual({ view: "groups" });
+    expect(parseTasksSearch({ view: "unknown", project: "a" })).toEqual({ project: "a" });
+  });
+
   it("keeps a project id and drops everything else", () => {
     expect(parseTasksSearch({ project: " p-ryco ", tab: "x" })).toEqual({ project: "p-ryco" });
   });

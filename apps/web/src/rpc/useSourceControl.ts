@@ -41,6 +41,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { readEnvironmentApi } from "~/environmentApi";
 import { requireEnvironmentConnection } from "~/environments/runtime";
+import { useIssueChanges } from "./useIssueChanges";
 import { useHostedRpcCapability } from "~/hostedHub/capabilities";
 import { useEnvironmentServerConfigSelector } from "~/hooks/useChatsAvailability";
 import { usePresentationTier } from "~/hooks/usePresentationTier";
@@ -56,6 +57,7 @@ import {
   issueDetailBinding,
   issueLabelsBinding,
   issueListBinding,
+  refreshChangedRepositoryIssue,
   issueSearchBinding,
   addChangeRequestComment,
   addIssueComment,
@@ -109,6 +111,8 @@ export {
   fetchSourceControlChangeRequestDetail,
   fetchSourceControlIssueDetail,
   invalidateSourceControl,
+  invalidateSourceControlIssueLists,
+  invalidateSourceControlChangeRequestLists,
   invalidateSourceControlWorkflowRuns,
   loadChangeRequestFileContents,
   retrySourceControlWorkflowJobLog,
@@ -180,9 +184,21 @@ function useWatchedQuery<TInput, TData>(
   return useAtomValue(binding.atomFor(input));
 }
 
+function useRepositoryIssueChanges(
+  input: SourceControlIssueListInput | SourceControlIssueDetailInput,
+) {
+  const { environmentId, cwd, enabled } = input;
+  const scope = useMemo(
+    () => (cwd && enabled !== false ? { kind: "repository" as const, cwd } : null),
+    [enabled, cwd],
+  );
+  useIssueChanges(environmentId, scope, refreshChangedRepositoryIssue);
+}
+
 export function useSourceControlIssueList(
   input: SourceControlIssueListInput,
 ): SourceControlQueryState<ReadonlyArray<SourceControlIssueSummary>> {
+  useRepositoryIssueChanges(input);
   return useWatchedQuery(issueListBinding, input);
 }
 
@@ -226,6 +242,7 @@ export function useSourceControlIssueAssignees(
 export function useSourceControlIssueDetail(
   input: SourceControlIssueDetailInput,
 ): SourceControlQueryState<SourceControlIssueDetail> {
+  useRepositoryIssueChanges(input);
   return useWatchedQuery(issueDetailBinding, input);
 }
 

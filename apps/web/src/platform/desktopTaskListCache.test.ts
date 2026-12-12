@@ -16,7 +16,7 @@ const workspace = vi.hoisted(() => {
   const stateListeners = new Set<() => void>();
   const state = {
     enabled: null as boolean | null,
-    workspace: { localEnvironmentId: null as string | null } as object,
+    workspace: { localEnvironmentId: null as string | null, machines: [] } as object,
   };
   return {
     state,
@@ -26,8 +26,12 @@ const workspace = vi.hoisted(() => {
       state.enabled = enabled;
       for (const listener of settingListeners) listener();
     },
-    changeWorkspace(next: { localEnvironmentId: string | null }) {
-      state.workspace = { ...next };
+    changeWorkspace(next: {
+      localEnvironmentId?: string | null;
+      accountId?: string;
+      machines?: Array<{ environmentId: string; effectiveRole: string }>;
+    }) {
+      state.workspace = { ...state.workspace, ...next };
       for (const listener of stateListeners) listener();
     },
   };
@@ -83,7 +87,7 @@ beforeEach(async () => {
   workspace.settingListeners.clear();
   workspace.stateListeners.clear();
   workspace.state.enabled = null;
-  workspace.state.workspace = { localEnvironmentId: null };
+  workspace.state.workspace = { localEnvironmentId: null, machines: [] };
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: {
@@ -188,6 +192,68 @@ describe("Desktop saved task lists", () => {
     answer(stored);
     await pending;
     expect(shown().readAt).toBeNull();
+  });
+
+  it.each(["off and on", "released", "removed", "owner revoked", "account changed"])(
+    "drops a late reply when %s",
+    async (change) => {
+      const known = { environmentId, effectiveRole: "owner" };
+      workspace.changeWorkspace({ machines: [known] });
+      let resolve: (value: unknown) => void = () => undefined;
+      read = vi.fn(
+        () =>
+          new Promise<unknown>((done) => {
+            resolve = done;
+          }),
+      );
+      useLocalTasksStore.getState().setLoading(environmentId);
+      const pending = hydrateDesktopTaskList(environmentId);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledOnce();
+      if (change === "off and on") {
+        await setDesktopThreadContentCacheEnabled(false);
+        await setDesktopThreadContentCacheEnabled(true);
+      } else if (change === "released") useLocalTasksStore.getState().clear(environmentId);
+      else if (change === "owner revoked")
+        workspace.changeWorkspace({ machines: [{ environmentId, effectiveRole: "viewer" }] });
+      else {
+        workspace.changeWorkspace(change === "removed" ? { machines: [] } : { accountId: "new" });
+      }
+      resolve({ version: 1, readAt: 1, tasks: [task("stale")] });
+      await pending;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledOnce();
+      expect(shown().readAt).toBeNull();
+      expect(publish).not.toHaveBeenCalled();
+    },
+  );
+
+  it("removes only saved rows when caching is disabled after a partial refresh", async () => {
+    stored = { version: 1, readAt: 4, tasks: [task("z")] };
+    await hydrateDesktopTaskList(environmentId);
+    useLocalTasksStore
+      .getState()
+      .applyList(environmentId, [task("a")], { since: 0, readAt: 9, coveredThrough: "a" });
+    expect(shown().order).toEqual(["a", "z"]);
+    await setDesktopThreadContentCacheEnabled(false);
+    expect(shown().order).toEqual(["a"]);
+    expect(shown().readAt).toBe(9);
+    expect(shown().saved).toBeNull();
+    expect(shown().truncated).toBe(true);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("promotes a real read with the same timestamp as its saved copy", async () => {
+    stored = { version: 1, readAt: 5, tasks: [task("a", "older")] };
+    await hydrateDesktopTaskList(environmentId);
+    useLocalTasksStore
+      .getState()
+      .applyList(environmentId, [task("a", "live")], { since: 0, readAt: 5 });
+    expect(isDesktopTaskListCopy(environmentId)).toBe(false);
+    await vi.advanceTimersByTimeAsync(DESKTOP_TASK_LIST_WRITE_DELAY_MS);
+    expect(publish).toHaveBeenCalledOnce();
+    await setDesktopThreadContentCacheEnabled(false);
+    expect(shown().tasks.a?.title).toBe("live");
   });
 
   it("ignores an unreadable copy", async () => {

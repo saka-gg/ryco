@@ -3,7 +3,9 @@ import * as Record from "effect/Record";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { isHostedHubMode } from "../env";
 
-const isomorphicLocalStorage: Storage = (() => {
+/** Privacy, user settings and recovery records are shared by every desktop window.
+ * Hosted builds and server-side code keep these values in memory. */
+export const appLocalStorage: Storage = (() => {
   if (typeof window !== "undefined" && !isHostedHubMode()) return window.localStorage;
   const store = new Map<string, string>();
   return {
@@ -18,12 +20,12 @@ const isomorphicLocalStorage: Storage = (() => {
   };
 })();
 
-/**
- * The storage `getLocalStorageItem` and `setLocalStorageItem` use: the
- * window's localStorage, shared by every window of this origin, or this
- * window's memory (hosted Hub builds, and no window at all).
- */
-export const appLocalStorage: Storage = isomorphicLocalStorage;
+/** Only layout such as chat tabs and panes belongs to the individual thread
+ * window. Its session storage survives a reload without altering the main layout. */
+export const windowLayoutStorage: Storage =
+  !isHostedHubMode() && globalThis.window?.desktopBridge?.threadWindow
+    ? window.sessionStorage
+    : appLocalStorage;
 
 const decode = <T, E>(schema: Schema.Codec<T, E>, value: string) =>
   Schema.decodeSync(Schema.fromJsonString(schema))(value);
@@ -31,18 +33,27 @@ const decode = <T, E>(schema: Schema.Codec<T, E>, value: string) =>
 const encode = <T, E>(schema: Schema.Codec<T, E>, value: T) =>
   Schema.encodeSync(Schema.fromJsonString(schema))(value);
 
-export const getLocalStorageItem = <T, E>(key: string, schema: Schema.Codec<T, E>): T | null => {
-  const item = isomorphicLocalStorage.getItem(key);
+export const getLocalStorageItem = <T, E>(
+  key: string,
+  schema: Schema.Codec<T, E>,
+  storage = appLocalStorage,
+): T | null => {
+  const item = storage.getItem(key);
   return item ? decode(schema, item) : null;
 };
 
-export const setLocalStorageItem = <T, E>(key: string, value: T, schema: Schema.Codec<T, E>) => {
+export const setLocalStorageItem = <T, E>(
+  key: string,
+  value: T,
+  schema: Schema.Codec<T, E>,
+  storage = appLocalStorage,
+) => {
   const valueToSet = encode(schema, value);
-  isomorphicLocalStorage.setItem(key, valueToSet);
+  storage.setItem(key, valueToSet);
 };
 
-export const removeLocalStorageItem = (key: string) => {
-  isomorphicLocalStorage.removeItem(key);
+export const removeLocalStorageItem = (key: string, storage = appLocalStorage) => {
+  storage.removeItem(key);
 };
 
 const LOCAL_STORAGE_CHANGE_EVENT = "ryco:local_storage_change";

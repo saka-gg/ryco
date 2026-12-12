@@ -44,6 +44,28 @@ describe("hosted PWA build artifacts", () => {
     { fileName: "assets/lazy-dependency-YzAb5678.js" },
   ] as const;
 
+  it("precaches the static offline reader without pulling in the live PR reader", () => {
+    const reader = "assets/reader-AbCd1234.js";
+    const live = "assets/live-EfGh5678.js";
+    const precache = resolveHostedPwaPrecache({
+      base: "/",
+      offlineDocument,
+      entries: [
+        { ...entries[0], dynamicImports: [reader, live] },
+        {
+          fileName: reader,
+          facadeModuleId: "/web/src/components/pullRequests/offline/SavedReviewLibrary.tsx",
+        },
+        {
+          fileName: live,
+          facadeModuleId: "/web/src/components/pullRequests/offline/OfflineReviewActions.tsx",
+        },
+      ],
+    });
+    expect(precache.urls).toContain("/" + reader);
+    expect(precache.urls).not.toContain("/" + live);
+  });
+
   it("allows only fingerprinted immutable shell assets plus the offline document", () => {
     const precache = resolveHostedPwaPrecache({ base: "/", entries, offlineDocument });
     // Installed up front: the entry's static closure and the boot document.

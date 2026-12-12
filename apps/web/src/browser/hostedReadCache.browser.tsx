@@ -1,3 +1,13 @@
+import {
+  reviewShelfName,
+  writeReviewCatalog,
+  subscribeReviewCopies,
+} from "../hostedHub/reviewCachePolicy";
+import { browserReviewStore } from "../components/pullRequests/offline/reviewStorage";
+import {
+  createOfflineReview,
+  OFFLINE_REVIEW_MAX_AGE_MS,
+} from "@ryco/client-runtime/state/pull-request-review/offlineReview";
 import { EnvironmentId, MessageId, ProjectId, ThreadId, TurnId, WS_METHODS } from "@ryco/contracts";
 import type { ChatMessage } from "@ryco/client-runtime/state/threads";
 import type { WorkspaceMetadataSnapshot } from "@ryco/client-runtime/state/workspace";
@@ -31,6 +41,7 @@ import { getHostedReadVault } from "../persistence/hostedReadVault";
 import {
   bootstrapWithHostedReadCache,
   canShowHostedReadPreview,
+  hostedReviewAccount,
   readHostedReadCache,
   setHostedReadCacheEnabled,
   setHostedReadCacheSaveTimingForTests,
@@ -196,6 +207,110 @@ const stableRecord = (record: unknown) => {
 
 describe("hosted conversation cold start", () => {
   afterEach(() => setHostedReadCacheSaveTimingForTests(null));
+  it("expires saved patches and removes them on losing code access or forgetting the browser", async () => {
+    hostedHubController.resetForTests();
+    setHostedReadCacheSaveTimingForTests({ throttleMs: 20, idleTimeoutMs: 50 });
+    await setHostedReadCacheEnabled(true);
+    const { environmentId, node } = seedCachedWorkspace("r", []);
+    const vault = getHostedReadVault();
+    try {
+      await bootstrapAuthenticatedFixture("patch-account", node);
+      await settleHostedReadCacheSavesForTests();
+      expect(hostedReviewAccount(environmentId)).toBeTruthy();
+      const owner = hostedReviewAccount(environmentId)!;
+      const shelf = browserReviewStore(environmentId, node.label)!;
+      const name = reviewShelfName(environmentId, node.id);
+      const review = createOfflineReview(
+        {
+          environmentId,
+          projectId: "project-r",
+          cwd: "/r",
+          provider: "github",
+          number: 7,
+          viewer: "fixture-login",
+          url: "https://github.invalid/repo/pull/7",
+          baseRefName: "main",
+          headSha: "4".repeat(40),
+          baseSha: "a".repeat(40),
+        },
+        "Patch fixture",
+        "diff --git a/a b/a\n+secret-review-sentinel",
+      )!;
+      await vault.write(owner, name, [
+        { ...review, savedAt: Date.now() - OFFLINE_REVIEW_MAX_AGE_MS },
+      ]);
+      expect(await shelf.read()).toEqual([]);
+      expect(await vault.read(owner, name)).toBeNull();
+      const save = { action: "save", review } as const;
+      expect(await shelf.edit(save)).toBe(true);
+      expect(await shelf.read()).toEqual([review]);
+      expect(JSON.stringify(localStorage)).not.toContain("secret-review-sentinel");
+      const next = { ...review, savedAt: Date.now(), headSha: "b".repeat(40) };
+      expect(await shelf.edit({ action: "save", review: next })).toBe(true);
+      expect(await shelf.edit({ action: "remove", review })).toBe(false);
+      expect(await shelf.read()).toEqual([next]);
+      // Another tab revokes while this one still has a stale authorized directory.
+      const granted = readHostedReadCache().nodes;
+      const moved = vi.fn();
+      const stop = subscribeReviewCopies(moved);
+      try {
+        const [revoked, lateSave] = await Promise.all([
+          writeReviewCatalog(
+            owner,
+            granted.map((n) => ({ ...n, reviews: false })),
+            () => true,
+          ),
+          shelf.edit({ action: "save", review: next }),
+        ]);
+        expect(revoked).toBe(true);
+        expect(lateSave).toBe(false);
+        expect(moved).toHaveBeenCalledOnce();
+        expect(await shelf.read()).toEqual([]);
+        expect(await vault.read(owner, name)).toBeNull();
+        await writeReviewCatalog(owner, granted, () => true);
+        let valid = true;
+        const beforeReconnect = shelf.edit(save, () => valid);
+        valid = false;
+        expect(await beforeReconnect).toBe(false);
+        expect(await shelf.read()).toEqual([]);
+        expect(await shelf.edit(save)).toBe(true);
+      } finally {
+        stop();
+      }
+      hostedHubStore.setState({ nodes: [{ ...node, effectiveRole: "viewer" }] });
+      expect(browserReviewStore(environmentId, node.label)).toBeNull();
+      expect(await shelf.read()).toEqual([]);
+      expect(await shelf.edit(save)).toBe(false);
+      await settleHostedReadCacheSavesForTests();
+      expect(await vault.read(owner, name)).toBeNull();
+      hostedHubStore.setState({ nodes: [node] });
+      await settleHostedReadCacheSavesForTests();
+      expect(hostedReviewAccount(environmentId)).toBeTruthy();
+      const newShelf = browserReviewStore(environmentId, node.label)!;
+      expect(await newShelf.edit(save)).toBe(true);
+      // A replacement may reuse an environment ID, but never its saved source.
+      const replacement = { ...node, id: "node_" + "q".repeat(22) };
+      hostedHubStore.setState({ nodes: [replacement] });
+      expect(await newShelf.read()).toEqual([]);
+      await settleHostedReadCacheSavesForTests();
+      expect(hostedReviewAccount(environmentId)).toBeTruthy();
+      const replacementShelf = browserReviewStore(environmentId, node.label)!;
+      expect(replacementShelf.key).not.toBe(newShelf.key);
+      expect(await replacementShelf.read()).toEqual([]);
+      expect(await newShelf.edit(save)).toBe(false);
+      expect(await vault.read(owner, name)).toBeNull();
+      expect(await replacementShelf.edit(save)).toBe(true);
+      await setHostedReadCacheEnabled(false);
+      expect(await replacementShelf.edit(save)).toBe(false);
+      expect(await replacementShelf.read()).toEqual([]);
+      expect(await vault.read(owner, reviewShelfName(environmentId, replacement.id))).toBeNull();
+    } finally {
+      hostedHubStore.setState({ accountStatus: "signing-out" });
+      await setHostedReadCacheEnabled(false);
+      hostedHubController.resetForTests();
+    }
+  });
+
   it("purges the remembered account when fresh authentication wins the disk-read race", async () => {
     hostedHubController.resetForTests();
     await setHostedReadCacheEnabled(true);

@@ -79,6 +79,17 @@ function dialogPopup(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-slot="dialog-popup"]');
 }
 
+async function editBuild() {
+  const trigger = page.getByRole("button", { name: "Script actions" });
+  await trigger.click();
+  await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
+  // The menu renders in a portal. Wait for the edit control to mount before
+  // activating it directly, since headless Linux may not report hover.
+  const edit = page.getByRole("button", { name: "Edit Build" });
+  await expect.element(edit).toBeInTheDocument();
+  (edit.element() as HTMLElement).click();
+}
+
 describe("ProjectScriptsControl action dialog load failure", () => {
   let stopTierSync: (() => void) | null = null;
 
@@ -141,8 +152,7 @@ describe("ProjectScriptsControl action dialog load failure", () => {
     const failed = await render(control(THREAD_A, [BUILD_SCRIPT]));
     let retry: () => void;
     try {
-      await page.getByRole("button", { name: "Script actions" }).click();
-      (page.getByRole("button", { name: "Edit Build" }).element() as HTMLElement).click();
+      await editBuild();
       await vi.waitFor(() => expect(chunks.notify).toHaveBeenCalledOnce());
       retry = chunks.notify.mock.calls[0]![2];
     } finally {
@@ -172,10 +182,7 @@ describe("ProjectScriptsControl action dialog load failure", () => {
     const mounted = await render(control(THREAD_A, [BUILD_SCRIPT], onUpdateScript));
 
     try {
-      await page.getByRole("button", { name: "Script actions" }).click();
-      // Hover or keyboard focus reveals the edit button; CI's headless Linux
-      // reports no hover, so activate it directly.
-      (page.getByRole("button", { name: "Edit Build" }).element() as HTMLElement).click();
+      await editBuild();
 
       // The open is dropped, nothing threw to an error boundary, and the toast
       // belongs to the thread the action was opened for.
@@ -197,8 +204,7 @@ describe("ProjectScriptsControl action dialog load failure", () => {
       chunks.hold = new Promise<void>((resolve) => {
         releaseChunk = resolve;
       });
-      await page.getByRole("button", { name: "Script actions" }).click();
-      (page.getByRole("button", { name: "Edit Build" }).element() as HTMLElement).click();
+      await editBuild();
       await mounted.rerender(control(THREAD_B, [LINT_SCRIPT]));
       const loads = chunks.loaded.length;
       releaseChunk();

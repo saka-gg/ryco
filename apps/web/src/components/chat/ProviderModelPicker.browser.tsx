@@ -807,7 +807,7 @@ describe("ProviderModelPicker", () => {
       ],
     });
     try {
-      await page.getByRole("button").click();
+      await page.getByRole("button", { name: "GPT-5 Codex", exact: true }).click();
       await page.getByRole("button", { name: "Favorites", exact: true }).click();
       await vi.waitFor(() => expect(document.querySelectorAll('[role="option"]').length).toBe(2));
       await page.getByRole("option").filter({ hasText: "low" }).click();
@@ -819,7 +819,9 @@ describe("ProviderModelPicker", () => {
           { id: "fastMode", value: true },
         ],
       );
-      await page.getByRole("button").click();
+      // The portal is still mounted while its close animation finishes.
+      await expect.poll(() => document.querySelectorAll('[role="option"]').length).toBe(0);
+      await page.getByRole("button", { name: "GPT-5 Codex", exact: true }).click();
       await page
         .getByRole("option")
         .filter({ hasText: "high" })
@@ -836,7 +838,7 @@ describe("ProviderModelPicker", () => {
     await __resetLocalApiForTests();
     const reloaded = await mountPicker({ model: "gpt-5-codex", lockedProvider: null });
     try {
-      await page.getByRole("button").click();
+      await page.getByRole("button", { name: "GPT-5 Codex", exact: true }).click();
       await page.getByRole("button", { name: "Favorites", exact: true }).click();
       await vi.waitFor(() => {
         expect(document.querySelectorAll('[role="option"]').length).toBe(1);

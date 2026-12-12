@@ -1,6 +1,7 @@
 import { scopeProjectRef, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
   hasTaskLink,
+  visibleTaskThread,
   LOCAL_TASKS_FOCUS_REFRESH_MS,
   LOCAL_TASKS_READ_ERROR,
   listTaskChats,
@@ -18,7 +19,11 @@ import {
   taskDraftPlacement,
   taskStartHint,
 } from "@ryco/client-runtime/state/tasks";
-import { fullThreadEntry, type SidebarThreadOrStub } from "@ryco/client-runtime/state/threads";
+import {
+  fullThreadEntry,
+  type SharingPrivacy,
+  type SidebarThreadOrStub,
+} from "@ryco/client-runtime/state/threads";
 import {
   LOCAL_TASK_MAX_LINKS,
   ProjectId,
@@ -38,7 +43,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { isHostedHubMode } from "~/env";
+import { useSharingPrivacy } from "~/sharingMode";
 import { useTranslation } from "~/i18n";
+import { preloadableLazy, useLazyComponentReady } from "~/lib/preloadableLazy";
 import { useEnvironmentServerConfigSelector } from "~/hooks/useChatsAvailability";
 import { useNewTaskChat } from "~/hooks/useNewTaskChat";
 import { useLocalDayNow } from "~/hooks/useLocalDayNow";
@@ -83,51 +90,54 @@ import { newLocalTaskId } from "./localTaskIds";
 import { localTaskWriterFor, taskThreadSummaryReader, useLocalTasksSync } from "./useLocalTasks";
 import { tasksAvailable, useTasksEnvironment } from "./useTasksEnvironment";
 
-/**
- * The Tasks page: the node's tasks as one checklist. This is the wiring
- * between the presentational `TasksView` and the data: the retained task
- * sync and its writer (`useLocalTasks`), the live thread store for each
- * chat's status, the node's projects, file uploads and the start flow.
- */
-export function TasksPage(props: {
+const TaskBoard = preloadableLazy(() => import("./TaskBoard").then(({ TaskBoard }) => TaskBoard));
+const ThreadGroups = preloadableLazy(() =>
+  import("./ThreadGroups").then(({ ThreadGroups }) => ThreadGroups),
+);
+
+interface TasksPageProps {
   readonly search: TasksSearch;
   readonly onSearchChange: (next: TasksSearch) => void;
-}) {
+}
+
+export function TasksPage(props: TasksPageProps) {
+  const view = props.search.view ?? "list";
+  const boardReady = useLazyComponentReady(TaskBoard, view === "board");
+  return (
+    <TasksPageLayout view={view} onSearchChange={props.onSearchChange}>
+      {view === "board" ? boardReady && <TaskBoard {...props} /> : <SelectedNodeTasks {...props} />}
+    </TasksPageLayout>
+  );
+}
+
+/** Only the checklist and groups request a connection to the selected node. */
+function SelectedNodeTasks(props: TasksPageProps) {
   const t = useTranslation(tasksMessages);
   const tasks = useTasksEnvironment();
-  // Hosted, the tasks are the node's under the selection cursor, and the
-  // address names no node, so the page holds that node's demand while it
-  // shows its tasks.
   useHostedNodePageDemand(tasks.environmentId);
   if (tasks.denied) {
     return (
-      <TasksPageLayout
-        state={
-          <StatePanel
-            icon={LockIcon}
-            title={t("page.deniedTitle")}
-            description={tasks.reason ?? t("page.deniedDescription")}
-          />
-        }
+      <StatePanel
+        icon={LockIcon}
+        title={t("page.deniedTitle")}
+        description={tasks.reason ?? t("page.deniedDescription")}
       />
     );
   }
-  if (tasks.environmentId === null && isHostedHubMode()) {
-    return <TasksPageLayout state={<HostedChooseNodePanel />} />;
-  }
-  // Hub authorization not known yet, or the node's config (which tells whether
-  // it has tasks) still on its way with the connection. Once allowed, a relay
-  // reconnect keeps the tasks on screen.
-  if (!tasks.allowed || tasks.environmentId === null || tasks.supported === null)
-    return <TasksPageLayout />;
-  if (!tasksAvailable(tasks)) return <TasksPageLayout state={<UnsupportedPanel />} />;
-  return (
-    <TasksPageContent
-      environmentId={tasks.environmentId}
-      search={props.search}
-      onSearchChange={props.onSearchChange}
-    />
+  if (tasks.environmentId === null && isHostedHubMode()) return <HostedChooseNodePanel />;
+  if (!tasks.allowed || tasks.environmentId === null || tasks.supported === null) return null;
+  if (!tasksAvailable(tasks)) return <UnsupportedPanel />;
+  return props.search.view === "groups" ? (
+    <TaskThreadGroups environmentId={tasks.environmentId} />
+  ) : (
+    <TasksPageContent {...props} environmentId={tasks.environmentId} />
   );
+}
+
+function TaskThreadGroups({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  useLocalTasksSync(environmentId, true);
+  const ready = useLazyComponentReady(ThreadGroups, true);
+  return ready ? <ThreadGroups environmentId={environmentId} /> : null;
 }
 
 function UnsupportedPanel() {
@@ -148,6 +158,8 @@ const CHAT_OPTION_LIMIT = 50;
 
 /** What every task's view is built from, besides the task itself. */
 interface TaskViewContext {
+  readonly environmentId: EnvironmentId;
+  readonly privacy: SharingPrivacy;
   readonly summaries: Readonly<Record<string, SidebarThreadOrStub | undefined>>;
   readonly projectById: ReadonlyMap<ProjectId, Project>;
   readonly providers: ReadonlyArray<ServerProvider> | null;
@@ -220,6 +232,8 @@ function buildTaskView(task: LocalTaskView, context: TaskViewContext): TaskView 
   const hasDraft = context.draftKeys.has(taskDraftKey(task.taskId, task.projectId));
   const deps = [
     hasDraft,
+    context.environmentId,
+    context.privacy,
     context.uploads[task.taskId],
     project,
     context.providers,
@@ -229,8 +243,13 @@ function buildTaskView(task: LocalTaskView, context: TaskViewContext): TaskView 
   const cached = taskViewCache.get(task);
   if (cached && sameDeps(cached.deps, deps)) return cached.view;
 
-  const getSummary = (threadId: ThreadId) => fullThreadEntry(context.summaries[threadId]);
-  const chats: TaskChatView[] = listTaskChats(task, getSummary).flatMap((chat) => {
+  const getSummary = (threadId: ThreadId) => {
+    const row = fullThreadEntry(context.summaries[threadId]);
+    return visibleTaskThread(scopeThreadRef(context.environmentId, threadId), row, context.privacy)
+      ? row
+      : undefined;
+  };
+  const chats: TaskChatView[] = listTaskChats(task, getSummary, context.privacy).flatMap((chat) => {
     if (!isListedChat(chat, context.summaries)) return [];
     const summary = getSummary(chat.threadId);
     return [
@@ -251,7 +270,7 @@ function buildTaskView(task: LocalTaskView, context: TaskViewContext): TaskView 
       },
     ];
   });
-  const aggregate = taskLiveStatus(task, getSummary);
+  const aggregate = taskLiveStatus(task, getSummary, context.privacy);
   // The row says "Failed to start" only when a start itself failed; chats that
   // ran and then stopped on an error read "Error", as in the sidebar.
   const status: TaskStatusWord | null =
@@ -426,9 +445,12 @@ function TasksPageContent(props: {
   const everyOpenId = selectTaskIds(slice, environmentId, { done: false, projectId: null });
   const everyDoneId = selectTaskIds(slice, environmentId, { done: true, projectId: null });
 
+  const privacy = useSharingPrivacy();
   const context = useMemo<TaskViewContext>(
     () => ({
       summaries,
+      privacy,
+      environmentId,
       projectById,
       providers,
       uploads,
@@ -436,7 +458,17 @@ function TasksPageContent(props: {
       draftKeys,
       chatFallback: t("chat.fallbackLabel"),
     }),
-    [draftKeys, projectById, providers, sourceWorktrees, summaries, uploads, t],
+    [
+      draftKeys,
+      environmentId,
+      privacy,
+      projectById,
+      providers,
+      sourceWorktrees,
+      summaries,
+      uploads,
+      t,
+    ],
   );
   const openTasks = useMemo(
     () => buildTaskViews(openIds, slice, environmentId, context),
@@ -502,12 +534,16 @@ function TasksPageContent(props: {
       task?.projectId ? (latestRef.current.context.projectById.get(task.projectId) ?? null) : null;
     const readSummary = (threadId: ThreadId) =>
       taskThreadSummaryReader(useStore.getState(), environmentId)(threadId);
-    const readThreadTitle = (threadId: ThreadId) =>
-      fullThreadEntry(
+    const readThreadTitle = (threadId: ThreadId) => {
+      const row = fullThreadEntry(
         selectEnvironmentState(useStore.getState(), environmentId).sidebarThreadSummaryById[
           threadId
         ],
-      )?.title ?? null;
+      );
+      return visibleTaskThread(scopeThreadRef(environmentId, threadId), row, privacy)
+        ? row.title
+        : null;
+    };
     const chatCount = (taskId: string) => {
       const task = readTask(taskId);
       const summaries = selectEnvironmentState(
@@ -515,7 +551,8 @@ function TasksPageContent(props: {
         environmentId,
       ).sidebarThreadSummaryById;
       return task
-        ? listTaskChats(task, readSummary).filter((chat) => isListedChat(chat, summaries)).length
+        ? listTaskChats(task, readSummary, privacy).filter((chat) => isListedChat(chat, summaries))
+            .length
         : 0;
     };
     const setLinks = (
@@ -661,7 +698,8 @@ function TasksPageContent(props: {
           : environment.threadIds;
         const toOption = (threadId: ThreadId): TaskChatOption | null => {
           const summary = fullThreadEntry(environment.sidebarThreadSummaryById[threadId]);
-          if (!summary) return null;
+          if (!visibleTaskThread(scopeThreadRef(environmentId, threadId), summary, privacy))
+            return null;
           return {
             threadId,
             title: summary.title.trim() || t("chat.untitled"),
@@ -674,7 +712,9 @@ function TasksPageContent(props: {
         const recent = ids
           .flatMap((threadId) => {
             const summary = fullThreadEntry(environment.sidebarThreadSummaryById[threadId]);
-            return summary && summary.archivedAt === null ? [summary] : [];
+            return visibleTaskThread(scopeThreadRef(environmentId, threadId), summary, privacy)
+              ? [summary]
+              : [];
           })
           .toSorted((left, right) =>
             (right.latestUserMessageAt ?? right.createdAt).localeCompare(
@@ -688,26 +728,16 @@ function TasksPageContent(props: {
         return [...new Set([...recent, ...linked])].flatMap((threadId) => toOption(threadId) ?? []);
       },
     };
-  }, [environmentId, writer, t]);
+  }, [environmentId, privacy, writer, t]);
 
   if (tasksState.status === "error" && tasksState.readAt === null) {
-    return (
-      <TasksPageLayout
-        state={
-          tasksState.error?.kind === "unsupported" ? (
-            <UnsupportedPanel />
-          ) : (
-            <LoadErrorPanel environmentId={environmentId} state={tasksState} />
-          )
-        }
-      />
+    return tasksState.error?.kind === "unsupported" ? (
+      <UnsupportedPanel />
+    ) : (
+      <LoadErrorPanel environmentId={environmentId} state={tasksState} />
     );
   }
-  return (
-    <TasksPageLayout>
-      <TasksView model={model} handlers={handlers} />
-    </TasksPageLayout>
-  );
+  return <TasksView model={model} handlers={handlers} />;
 }
 
 function LoadErrorPanel(props: {

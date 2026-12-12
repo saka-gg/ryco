@@ -270,7 +270,7 @@ describe("ChatView Composer (full app)", () => {
       });
       expect(localStorage.getItem(PROMPT_STASH_STORAGE_KEY)).toContain("Stashed text");
 
-      usePromptStashStore.getState().stashEntry(
+      await usePromptStashStore.getState().stashEntry(
         createPromptStashEntry({
           id: "newer-picker-entry",
           prompt: "Other stash",
@@ -374,10 +374,10 @@ describe("ChatView Composer (full app)", () => {
         expect(document.querySelector('[data-prompt-stash-picker="true"]')).toBeNull();
       });
 
-      usePromptStashStore
+      await usePromptStashStore
         .getState()
         .stashEntry(createPromptStashEntry({ id: "keyboard-keep", prompt: "Keep" }));
-      usePromptStashStore
+      await usePromptStashStore
         .getState()
         .stashEntry(createPromptStashEntry({ id: "keyboard-delete", prompt: "Delete" }));
       const keyboardDeleteBadge = await waitForElement(
@@ -558,6 +558,50 @@ describe("ChatView Composer (full app)", () => {
     }
   });
 
+  it("preserves edits and new attachments while another window holds the stash lock", async () => {
+    const draftStore = useComposerDraftStore.getState();
+    draftStore.setPrompt(THREAD_REF, "Snapshot");
+    const mounted = await mountChatView({
+      viewport: DEFAULT_VIEWPORT,
+      snapshot: createSnapshotForTargetUser({
+        targetMessageId: "msg-user-stash-locked" as MessageId,
+        targetText: "stash locked target",
+      }),
+      configureFixture: enableComposerStashShortcut,
+    });
+    try {
+      await waitForComposerStashBinding("s");
+      await navigator.locks.request(PROMPT_STASH_STORAGE_KEY, async () => {
+        dispatchComposerStashShortcut();
+        dispatchComposerStashShortcut();
+        await vi.waitFor(async () => {
+          const { pending } = await navigator.locks.query();
+          expect(pending?.filter((lock) => lock.name === PROMPT_STASH_STORAGE_KEY)).toHaveLength(1);
+        });
+        expect(usePromptStashStore.getState().entries).toEqual([]);
+        draftStore.setPrompt(THREAD_REF, "Snapshot continued");
+        draftStore.addImage(
+          THREAD_REF,
+          createBrowserComposerImage({
+            id: "new-image",
+            name: "new.png",
+          }),
+        );
+      });
+      await vi.waitFor(() => {
+        expect(usePromptStashStore.getState().entries.map((entry) => entry.prompt)).toEqual([
+          "Snapshot",
+        ]);
+        expect(draftStore.getComposerDraft(THREAD_REF)?.prompt).toBe("Snapshot continued");
+        expect(draftStore.getComposerDraft(THREAD_REF)?.images.map((image) => image.id)).toEqual([
+          "new-image",
+        ]);
+      });
+    } finally {
+      await mounted.cleanup();
+    }
+  });
+
   it("keeps newer typing during image finalization and enforces restore dedupe and attachment caps", async () => {
     let resolveImageBytes!: (value: ArrayBuffer) => void;
     const delayedImageBytes = new Promise<ArrayBuffer>((resolve) => {
@@ -638,7 +682,7 @@ describe("ChatView Composer (full app)", () => {
       ];
       useComposerDraftStore.getState().addImages(THREAD_REF, currentImages);
       useComposerDraftStore.getState().setPrompt(THREAD_REF, "Current cap text");
-      usePromptStashStore.getState().stashEntry(
+      await usePromptStashStore.getState().stashEntry(
         createPromptStashEntry({
           id: "cap-entry",
           prompt: "Saved cap text",
@@ -724,15 +768,34 @@ describe("ChatView Composer (full app)", () => {
         "Unable to find the composer editor.",
       );
       const surface = editor.closest<HTMLElement>("[data-chat-composer-compact]")!;
+      // Startup can briefly focus the editor. A frame at 26 px can also be
+      // the start of an expansion, so check the mode and the CSS transition.
+      const expectCompact = () =>
+        vi.waitFor(() => {
+          expect(surface.dataset.chatComposerCompact).toBe("true");
+          expect(
+            editor
+              .getAnimations()
+              .some(
+                (animation) =>
+                  animation instanceof CSSTransition &&
+                  animation.transitionProperty.endsWith("height") &&
+                  animation.playState === "running",
+              ),
+          ).toBe(false);
+          expect(editor.getBoundingClientRect().height).toBeCloseTo(26, 0);
+        });
+      await waitForLayout();
       (document.activeElement as HTMLElement | null)?.blur();
-      await vi.waitFor(() => expect(editor.getBoundingClientRect().height).toBeCloseTo(26, 0));
+      await expectCompact();
 
       // Hover alone never expands it; only focusing the editor does.
       surface.dispatchEvent(
         new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }),
       );
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(editor.getBoundingClientRect().height).toBeCloseTo(26, 0);
+      await waitForLayout();
+      expect(surface.dataset.chatComposerCompact).toBe("true");
+      await expectCompact();
 
       editor.focus();
       await vi.waitFor(() => expect(editor.getBoundingClientRect().height).toBeGreaterThan(60));
@@ -744,7 +807,7 @@ describe("ChatView Composer (full app)", () => {
       );
       const scrollContainer = findScrollableAncestor(timelineRow)!;
       scrollContainer.dispatchEvent(new WheelEvent("wheel", { deltaY: -240, bubbles: true }));
-      await vi.waitFor(() => expect(editor.getBoundingClientRect().height).toBeCloseTo(26, 0));
+      await expectCompact();
       expect(document.activeElement).toBe(editor);
       expect(editor.textContent).toContain("Keep this draft");
 

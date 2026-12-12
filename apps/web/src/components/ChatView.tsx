@@ -36,6 +36,8 @@ import {
 } from "@ryco/shared/retiredFeatures";
 import { usePaneEffect, usePaneFocus, usePaneFocusRef, usePaneThreadRef } from "./chat/PaneFocus";
 import { startSelectionChat } from "../lib/selectionChat";
+import { appendDelegationReply } from "@ryco/client-runtime/state/threads/interThreadMessage";
+import type { DelegationReplyHandler } from "./chat/InterThreadMessageRow";
 import { TranscriptSelectionActions } from "./chat/TranscriptSelectionActions";
 import {
   appendQuoteCitation,
@@ -342,6 +344,7 @@ import {
 } from "./chat/forkThreadDialogStore";
 import {
   deriveRevertTurnCountByUserMessageId,
+  isTimelineScrolledToEnd,
   type TimelineForkRequest,
   pinTimelineToEnd,
 } from "./chat/MessagesTimeline.logic";
@@ -4121,47 +4124,36 @@ export default function ChatView(props: ChatViewProps) {
   // laying out would otherwise leave the transcript short of its end, behind
   // the scroll-to-bottom pill (see `pinTimelineToEnd`).
   const timelineEndPinRef = useRef(0);
-  const scrollToEnd = useCallback((animated = false) => {
-    setTimelineLiveFollowEnabled(true);
-    const list = legendListRef.current;
-    if (!list) return;
-    const pin = ++timelineEndPinRef.current;
-    void pinTimelineToEnd(
-      {
-        scrollToEnd: (options) => list.scrollToEnd?.(options),
-        readScrollMetrics: () => {
-          const node = list.getScrollableNode?.();
-          return node instanceof HTMLElement ? node : null;
+  const pendingSendPinRef = useRef<symbol | null>(null);
+  const scrollToEnd = useCallback(
+    (animated = false) => {
+      setTimelineLiveFollowEnabled(true);
+      const list = legendListRef.current;
+      if (!list) return Promise.resolve();
+      const pin = ++timelineEndPinRef.current;
+      return pinTimelineToEnd(
+        {
+          scrollToEnd: (options) => list.scrollToEnd?.(options),
+          readScrollMetrics: () => {
+            const node = list.getScrollableNode?.();
+            return node instanceof HTMLElement ? node : null;
+          },
         },
-      },
-      {
-        animated,
-        shouldContinue: () =>
-          pin === timelineEndPinRef.current &&
-          legendListRef.current === list &&
-          timelineLiveFollowEnabledRef.current,
-      },
-    );
-  }, []);
+        {
+          animated,
+          shouldContinue: () =>
+            pin === timelineEndPinRef.current &&
+            legendListRef.current === list &&
+            timelineLiveFollowEnabledRef.current,
+        },
+      );
+    },
+    [setTimelineLiveFollowEnabled],
+  );
 
-  // A send does not wait for the list to reach its end, so its row can land
-  // while the transcript is away from the end or still moving there: pin the
-  // end once the row has rendered and measured.
-  const scrollToEndAfterOptimistic = useCallback(() => {
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        scrollToEnd(false);
-      });
-    });
-  }, [scrollToEnd]);
-
-  const stopTimelineLiveFollow = useCallback(() => {
-    setTimelineLiveFollowEnabled(false);
-    readComposer()?.collapseForReading();
-  }, [readComposer]);
   const resumeTimelineLiveFollow = useCallback(() => {
     setTimelineLiveFollowEnabled(true);
-  }, []);
+  }, [setTimelineLiveFollowEnabled]);
 
   // Debounce *showing* the scroll-to-bottom pill so it doesn't flash during
   // thread switches.  LegendList fires scroll events with isAtEnd=false while
@@ -4169,16 +4161,48 @@ export default function ChatView(props: ChatViewProps) {
   const showScrollDebouncer = useRef(
     new Debouncer(() => setShowScrollToBottom(true), { wait: 150 }),
   );
-  const onIsAtEndChange = useCallback((isAtEnd: boolean) => {
-    if (isAtEndRef.current === isAtEnd) return;
-    isAtEndRef.current = isAtEnd;
-    if (isAtEnd) {
-      showScrollDebouncer.current.cancel();
-      setShowScrollToBottom(false);
-    } else {
-      showScrollDebouncer.current.maybeExecute();
-    }
-  }, []);
+  const onIsAtEndChange = useCallback(
+    (isAtEnd: boolean) => {
+      // A row measurement can report the pre-send position while the send's
+      // end pin is queued. On slow frames even the pill debounce can fire then.
+      if (pendingSendPinRef.current !== null) return;
+      if (isAtEndRef.current === isAtEnd) return;
+      isAtEndRef.current = isAtEnd;
+      if (isAtEnd) {
+        showScrollDebouncer.current.cancel();
+        setShowScrollToBottom(false);
+      } else {
+        showScrollDebouncer.current.maybeExecute();
+      }
+    },
+    [setShowScrollToBottom],
+  );
+  const releaseSendPin = useCallback(() => {
+    if (pendingSendPinRef.current === null) return;
+    pendingSendPinRef.current = null;
+    const node = legendListRef.current?.getScrollableNode?.();
+    if (node instanceof HTMLElement) onIsAtEndChange(isTimelineScrolledToEnd(node));
+  }, [onIsAtEndChange]);
+  // Keep the composer clear independent of scrolling. Wait for the new row
+  // to render and measure, then check the live position when the pin settles.
+  const scrollToEndAfterOptimistic = useCallback(() => {
+    const send = Symbol();
+    pendingSendPinRef.current = send;
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (pendingSendPinRef.current !== send) return;
+        void scrollToEnd(false).then(() => {
+          if (pendingSendPinRef.current === send) releaseSendPin();
+        });
+      });
+    });
+  }, [releaseSendPin, scrollToEnd]);
+  const stopTimelineLiveFollow = useCallback(() => {
+    timelineEndPinRef.current += 1;
+    releaseSendPin();
+    setTimelineLiveFollowEnabled(false);
+    readComposer()?.collapseForReading();
+  }, [readComposer, releaseSendPin, setTimelineLiveFollowEnabled]);
   // A send follows the transcript's end; its optimistic message does not wait
   // for the list to get there.
   const armTimelineEndFollow = useCallback(() => {
@@ -4186,15 +4210,20 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineLiveFollowEnabled(true);
     showScrollDebouncer.current.cancel();
     setShowScrollToBottom(false);
-  }, []);
+  }, [setShowScrollToBottom, setTimelineLiveFollowEnabled]);
 
   // Set before the composer can measure itself: a composer that resizes pins
   // the end while `isAtEndRef` says the transcript is there. A timeline
   // mounted in the same commit has reported already, and its report stands.
   const reportedThreadOpeningRef = useRef<typeof threadOpening | null>(null);
   useLayoutEffect(() => {
-    if (reportedThreadOpeningRef.current === threadOpening) return;
-    isAtEndRef.current = threadOpening.readingAnchor === null;
+    if (reportedThreadOpeningRef.current !== threadOpening) {
+      isAtEndRef.current = threadOpening.readingAnchor === null;
+    }
+    return () => {
+      pendingSendPinRef.current = null;
+      timelineEndPinRef.current += 1;
+    };
   }, [threadOpening]);
   const onReadingPositionResolved = useCallback(
     (outcome: ReadingPositionOutcome) => {
@@ -4212,7 +4241,7 @@ export default function ChatView(props: ChatViewProps) {
       isAtEndRef.current = outcome === "released";
       setShowScrollToBottom(outcome === "restored");
     },
-    [scrollToEnd, threadOpening],
+    [scrollToEnd, setShowScrollToBottom, threadOpening],
   );
 
   useEffect(() => {
@@ -7555,6 +7584,30 @@ export default function ChatView(props: ChatViewProps) {
     repinEndAfterHeaderResize,
   );
 
+  // Reply only into this pane's coordinator. No child-authored text is
+  // promoted into the user's draft and the user still reviews and sends it.
+  const replyToDelegation = useCallback<DelegationReplyHandler>(
+    (coordinator, reportTime) => {
+      const composer = readComposer();
+      if (!composer || !paneFocusedRef.current || scopedThreadKey(coordinator) !== routeThreadKey)
+        return;
+      const prompt = appendDelegationReply(composer.getSendContext().prompt, reportTime);
+      promptRef.current = prompt;
+      setComposerDraftPrompt(composerDraftTarget, prompt);
+      composer.resetCursorState({ prompt, cursor: prompt.length, detectTrigger: false });
+      scheduleComposerFocus();
+    },
+    [
+      composerDraftTarget,
+      paneFocusedRef,
+      promptRef,
+      readComposer,
+      routeThreadKey,
+      scheduleComposerFocus,
+      setComposerDraftPrompt,
+    ],
+  );
+
   // Empty state: no active thread. An archived thread listed as a stub exists:
   // its full shell and window are loading (this view retains them).
   if (!activeThread) {
@@ -7906,6 +7959,13 @@ export default function ChatView(props: ChatViewProps) {
                   onLoadOlder={handleLoadOlderMessages}
                   {...(presentationTier !== "phone"
                     ? { onInspectContextHandoff: openContextHandoffInspection }
+                    : {})}
+                  {...(!isPhoneTier &&
+                  isServerThread &&
+                  !isSendBusy &&
+                  pendingUserInputs.length === 0 &&
+                  !activePendingApproval
+                    ? { onReplyToDelegation: replyToDelegation }
                     : {})}
                   {...(offerThreadFork ? { onForkFromMessage } : {})}
                   providerDriverKind={selectedProvider}

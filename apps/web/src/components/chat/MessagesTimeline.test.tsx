@@ -705,6 +705,10 @@ describe("MessagesTimeline", () => {
       text: string;
       attachments: Array<typeof htmlRenderAttachment>;
     }) {
+      // Static markup never runs the effect that starts the page renderer.
+      // Prime its module alongside the decoded attachment for the warm path.
+      const { LazyHtmlRenderFramePage } = await import("./HtmlRenderFrame");
+      await LazyHtmlRenderFramePage.preload();
       const { __rememberHtmlRenderSourceForTests } = await import("./useHtmlRenderSource");
       __rememberHtmlRenderSourceForTests(
         {

@@ -7,6 +7,7 @@ import {
   ListFilterIcon,
   LoaderCircleIcon,
   PlusIcon,
+  RefreshCwIcon,
   SearchIcon,
   XIcon,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import {
 } from "@ryco/client-runtime/state/pull-request-review";
 
 import { useTranslation } from "~/i18n";
+import { refreshPullRequestCheckout } from "../../../rpc/sourceControlAtoms";
 import { isElectron } from "../../../env";
 import { useHostedRpcCapability } from "../../../hostedHub/capabilities";
 import { cn } from "../../../lib/utils";
@@ -95,7 +97,8 @@ export function ListHeader(props: {
   /** ArrowDown in the field: move focus into the rows. */
   readonly onFocusRows: () => void;
 }) {
-  const { layout, repositories, crossRepository } = usePullRequestsPage();
+  const { layout, repositories, repository, model, crossRepository } = usePullRequestsPage();
+  const t = useTranslation(pullRequestsMessages);
   const leadingInset = usePullRequestsLeadingInsetClass(
     props.variant !== "drawer" && layout.leadingRegion === "list",
     "pl-2.5",
@@ -117,6 +120,27 @@ export function ListHeader(props: {
         onSubmit={props.onSubmit}
         onFocusRows={props.onFocusRows}
       />
+      {repository && !crossRepository && (
+        <button
+          type="button"
+          className={cn(ICON_BUTTON_CLASS, "[-webkit-app-region:no-drag]")}
+          aria-label={t("list.refresh")}
+          title={t("list.refresh")}
+          aria-busy={model.list.isFetching}
+          onClick={() =>
+            refreshPullRequestCheckout({
+              environmentId: repository.environmentId,
+              cwd: repository.cwd,
+              reference: model.selection?.reference ?? null,
+            })
+          }
+        >
+          <RefreshCwIcon
+            aria-hidden
+            className={cn("size-3.5", model.list.isFetching && "motion-safe:animate-spin")}
+          />
+        </button>
+      )}
       <FilterMenu />
       <NewPullRequestButton />
     </header>

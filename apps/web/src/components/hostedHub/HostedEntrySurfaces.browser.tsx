@@ -551,9 +551,6 @@ describe("hosted entry surfaces", () => {
     // control into view and then reports it compliant. Measured on this
     // fixture: "Refresh nodes" reads right=339.0 at scrollLeft=0 and
     // right=320.0 after `scrollIntoView` moved `main` to scrollLeft=19.
-    //
-    // Falsifiability: this exact assertion, on this exact fixture, fails at
-    // 200% text — see the pinned pre-existing residual in the test below.
     for (const surface of ["sign-in", "recovery-codes", "node-directory"] as const) {
       await usePhoneViewport(320, 568);
       await renderSurface(surface);
@@ -572,14 +569,14 @@ describe("hosted entry surfaces", () => {
     }
   });
 
-  it("contains the surfaces this branch reshaped at 200% text scaling at 320px", async () => {
+  it("contains every entry surface at 200% text scaling at 320px", async () => {
     // At 320px with a 32px root every `rem`-derived length doubles, so the
     // track's `px-4` resolves to 32px per side and the content box is 256px.
     // Measured on this fixture, at a 32px root, before and after this fix:
     //
     //   node-directory  483 -> 320   (contained)
     //   recovery-codes  320 -> 320   (contained throughout)
-    //   sign-in         351 -> 333   (residual pinned below)
+    //   sign-in         351 -> 320   (button labels wrap)
     //
     // The 483 was ONE box, and it was not the node rows: reverting the row
     // changes alone still measures 320 here, because each row is
@@ -591,7 +588,7 @@ describe("hosted entry surfaces", () => {
     // any font scale above ~150%. It wraps now.
     await usePhoneViewport(320, 568);
     document.documentElement.style.fontSize = "32px";
-    for (const surface of ["recovery-codes", "node-directory"] as const) {
+    for (const surface of ["sign-in", "recovery-codes", "node-directory"] as const) {
       await renderSurface(surface);
 
       const scroller = surfaceScroller();
@@ -683,29 +680,23 @@ describe("hosted entry surfaces", () => {
     ).toBeLessThanOrEqual(row!.getBoundingClientRect().right + 0.5);
   });
 
-  it.fails("PRE-EXISTING: sign-in's button labels outgrow their boxes at 200% text scaling", async () => {
-    // Pinned, not fixed, and narrower than what it replaces: the two surfaces
-    // this branch reshaped are contained now (asserted above), and sign-in is
-    // back to the 333 it measured before this branch — the "New to this Hub?"
-    // disclosure label that had pushed it to 351 wraps now.
-    //
-    // What is left is not this surface's to fix. `buttonVariants` bakes
-    // `whitespace-nowrap` and a fixed `h-*` into every button in the design
-    // system, so at a 32px root "Sign in with passkey" needs a 300px inline
-    // run inside a 254px box and paints past it. Letting button labels wrap
-    // is a design-system change with its own review and its own regression
-    // surface on every screen; making it from here would be editing a shared
-    // primitive under cover of an entry-surface fix.
-    //
-    // Exactly one assertion lives in this test so `it.fails` cannot pass for
-    // some unrelated reason; fixing the primitive makes this test fail until
-    // the annotation is removed.
+  it("keeps sign-in labels inside their buttons at 200% text scaling", async () => {
     await usePhoneViewport(320, 568);
     document.documentElement.style.fontSize = "32px";
     await renderSurface("sign-in");
 
     const scroller = surfaceScroller();
     expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
+    for (const label of [
+      "Sign in with passkey",
+      "Other ways to sign in",
+      "Redeem invitation",
+      "Set up first owner",
+    ]) {
+      const button = control(label);
+      expect(button.scrollWidth, label).toBeLessThanOrEqual(button.clientWidth);
+      expect(button.scrollHeight, label).toBeLessThanOrEqual(button.clientHeight);
+    }
   });
 
   it("puts the desktop directory in the Hub shell with its account controls in the Hub bar", async () => {

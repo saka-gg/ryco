@@ -448,6 +448,9 @@ describe("acceptance matrix — hosted entry surfaces and connection controls", 
     // 200% browser text scaling. Controls must stay visible and the page
     // free of document-level horizontal overflow.
     await page.viewport(390, 844);
+    // Chromium can report the new viewport before the media query change
+    // removes the desktop Hub bar. Measure both surfaces in the requested tier.
+    await waitForTierAttribute("phone");
     const previousFontSize = document.documentElement.style.fontSize;
     document.documentElement.style.fontSize = "32px";
     try {

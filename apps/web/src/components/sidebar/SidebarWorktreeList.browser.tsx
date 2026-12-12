@@ -353,7 +353,7 @@ describe("SidebarWorktreeList", () => {
       .toBeInTheDocument();
   });
 
-  it("keeps a badge's Enter and Space from toggling its workspace row", async () => {
+  it("keeps a badge's activation and arrow keys from toggling its workspace row", async () => {
     await render(
       <SidebarWorktreeList
         attachThreadListAutoAnimateRef={() => undefined}
@@ -375,7 +375,7 @@ describe("SidebarWorktreeList", () => {
     const row = badge.closest<HTMLElement>('[role="button"][aria-expanded]');
     expect(row?.getAttribute("aria-expanded")).toBe("false");
     // One key at a time, letting React commit, so a toggle cannot hide behind another.
-    for (const key of ["Enter", " "]) {
+    for (const key of ["Enter", " ", "ArrowRight", "ArrowLeft"]) {
       badge.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(row?.getAttribute("aria-expanded")).toBe("false");
@@ -423,6 +423,9 @@ describe("SidebarWorktreeList", () => {
     // Keys inside the (portaled) popover never reach the workspace row.
     const row = badge.element().closest<HTMLElement>('[role="button"][aria-expanded]');
     expect(row?.getAttribute("aria-expanded")).toBe("false");
+    await expect
+      .element(page.getByRole("button", { name: "#677 Projects map follow-up, Open" }))
+      .toHaveFocus();
     await userEvent.keyboard("{ArrowRight}");
     await userEvent.keyboard("{ArrowDown}");
     await expect

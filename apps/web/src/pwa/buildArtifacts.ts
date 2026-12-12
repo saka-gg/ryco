@@ -53,6 +53,8 @@ export const HOSTED_PWA_PRECACHE_MODULES = [
   APP_ENTRY_MODULE,
   "src/hostedHub/state.ts",
   "src/hostedHub/readCache.ts",
+  // Read-only UI code. The worker never sees the encrypted, node-owned patches.
+  "src/components/pullRequests/offline/SavedReviewLibrary.tsx",
   "src/hostedHub/e2eeRuntime.ts",
   "src/components/PreviewFileNavigationGuard.tsx",
   "src/hostedHub/hostedWorkspaceOwners.ts",

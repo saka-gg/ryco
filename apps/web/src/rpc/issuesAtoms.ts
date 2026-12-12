@@ -8,15 +8,18 @@ import type {
   ProjectId,
   WorkItemStateFilter,
 } from "@ryco/contracts";
+import { RepositoryIssueTrackerKind, WS_METHODS } from "@ryco/contracts";
 import {
   createKeyedQueryRegistry,
   defineKeyedQueryByKey,
   KEY_SEP,
   type KeyedQueryByKey,
+  type KeyedQueryControllerBase,
   type KeyedQueryEnabledInput,
 } from "@ryco/client-runtime/rpc";
 
-import { requireEnvironmentConnection } from "~/environments/runtime";
+import { readEnvironmentConnection, requireEnvironmentConnection } from "~/environments/runtime";
+import { readHostedRpcCapability } from "~/hostedHub/capabilities";
 import {
   isPastStaleTime,
   KEYED_QUERY_STATE_BUILDERS,
@@ -52,14 +55,30 @@ function linearClient(environmentId: EnvironmentId) {
   return requireEnvironmentConnection(environmentId).client.linear;
 }
 
-export interface IssueListInput {
+interface IssueScope {
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
+  readonly cwd?: string | null;
+  readonly enabled?: boolean;
+}
+
+const repositories = new Set<IssueTrackerKind>(RepositoryIssueTrackerKind.literals);
+
+/** Project IDs can survive a checkout move. Jira and Linear have no checkout dependency. */
+function repositoryRoot(input: IssueListInput | IssueDetailInput): string | null {
+  const readsRepository =
+    "ref" in input
+      ? input.ref && repositories.has(input.ref.tracker)
+      : input.trackers.length === 0 || input.trackers.some((tracker) => repositories.has(tracker));
+  return readsRepository ? (input.cwd ?? null) : null;
+}
+
+export interface IssueListInput extends IssueScope {
   /** Only these trackers; every tracker the project has when empty. */
   readonly trackers: ReadonlyArray<IssueTrackerKind>;
+  readonly configuredOnly?: boolean;
   readonly state: WorkItemStateFilter;
   readonly query: string;
-  readonly enabled?: boolean;
 }
 
 type EnabledIssueListInput = KeyedQueryEnabledInput<IssueListInput, "environmentId" | "projectId">;
@@ -75,17 +94,24 @@ export const issueListQuery = defineKeyedQueryByKey(
       [
         input.environmentId,
         input.projectId,
+        repositoryRoot(input),
         input.trackers.toSorted().join(","),
+        input.configuredOnly ? "configured" : "explicit",
         input.state,
         input.query.trim(),
       ].join(KEY_SEP),
     resolveEnvironmentId: (input: EnabledIssueListInput) => input.environmentId,
-    createControllerFields: (input: EnabledIssueListInput) => ({ projectId: input.projectId }),
+    createControllerFields: (input: EnabledIssueListInput) => ({
+      projectId: input.projectId,
+      cwd: repositoryRoot(input),
+      trackers: input.trackers,
+    }),
     run: (input: EnabledIssueListInput) => {
       const query = input.query.trim();
       return issuesClient(input.environmentId).list({
         projectId: input.projectId,
         state: input.state,
+        ...(input.configuredOnly ? { configuredOnly: true } : {}),
         ...(input.trackers.length > 0 ? { trackers: [...input.trackers] } : {}),
         ...(query.length > 0 ? { query } : {}),
       });
@@ -94,11 +120,8 @@ export const issueListQuery = defineKeyedQueryByKey(
   isPastStaleTime,
 ) as IssueQuery<IssueListInput, IssuesListResult>;
 
-export interface IssueDetailInput {
-  readonly environmentId: EnvironmentId | null;
-  readonly projectId: ProjectId | null;
+export interface IssueDetailInput extends IssueScope {
   readonly ref: IssueRef | null;
-  readonly enabled?: boolean;
 }
 
 type EnabledIssueDetailInput = KeyedQueryEnabledInput<
@@ -117,11 +140,19 @@ export const issueDetailQuery = defineKeyedQueryByKey(
       input.projectId !== null &&
       input.ref !== null,
     buildKey: (input: IssueDetailInput) =>
-      [input.environmentId, input.projectId, input.ref?.tracker ?? "", input.ref?.key ?? ""].join(
-        KEY_SEP,
-      ),
+      [
+        input.environmentId,
+        input.projectId,
+        repositoryRoot(input),
+        input.ref?.tracker,
+        input.ref?.key,
+      ].join(KEY_SEP),
     resolveEnvironmentId: (input: EnabledIssueDetailInput) => input.environmentId,
-    createControllerFields: (input: EnabledIssueDetailInput) => ({ projectId: input.projectId }),
+    createControllerFields: (input: EnabledIssueDetailInput) => ({
+      projectId: input.projectId,
+      cwd: repositoryRoot(input),
+      ref: input.ref,
+    }),
     run: (input: EnabledIssueDetailInput) =>
       issuesClient(input.environmentId).get({ projectId: input.projectId, ref: input.ref }),
   },
@@ -151,20 +182,115 @@ export const linearConnectionQuery = defineKeyedQueryByKey(
   isPastStaleTime,
 ) as IssueQuery<LinearConnectionInput, LinearConnectionSummary>;
 
-/** Drops the environment's issue reads (all, or one project's) and reruns the watched ones. */
+type Controller = KeyedQueryControllerBase &
+  Record<string, unknown> & {
+    readonly projectId?: ProjectId | null;
+    readonly cwd?: string | null;
+    readonly trackers?: ReadonlyArray<IssueTrackerKind>;
+    readonly ref?: IssueRef;
+  };
+
+function stale(controller: Controller): void {
+  controller.hasData = false;
+  controller.lastFetchedAt = 0;
+  issuesRegistry.cancel(controller);
+  if (controller.subscriberCount > 0) void runController(controller);
+}
+
+function includesTracker(controller: Controller, tracker: IssueTrackerKind): boolean {
+  if (controller.ref) return controller.ref.tracker === tracker;
+  if (controller.trackers)
+    return controller.trackers.length === 0 || controller.trackers.includes(tracker);
+  return tracker === "linear";
+}
+
+function matchesIssue(
+  controller: Controller,
+  cwd: string | null | undefined,
+  ref: IssueRef | null,
+) {
+  if ((!ref || repositories.has(ref.tracker)) && cwd && controller.cwd && cwd !== controller.cwd)
+    return false;
+  return (
+    !ref ||
+    (includesTracker(controller, ref.tracker) &&
+      (!controller.ref || controller.ref.key === ref.key))
+  );
+}
+
+/** Credential changes also refresh the connection. Project writes never do. */
 export function invalidateIssues(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId?: ProjectId | null;
+  readonly tracker?: IssueTrackerKind;
 }): void {
   for (const controller of controllers.values()) {
     if (controller.environmentId !== input.environmentId) continue;
-    const projectId = (controller as { readonly projectId?: ProjectId | null }).projectId ?? null;
-    if (input.projectId && projectId !== null && projectId !== input.projectId) continue;
-    controller.hasData = false;
-    controller.lastFetchedAt = 0;
-    issuesRegistry.cancel(controller);
-    if (controller.subscriberCount > 0) void runController(controller);
+    if (input.projectId && controller.projectId !== input.projectId) continue;
+    if (input.tracker && !includesTracker(controller, input.tracker)) continue;
+    stale(controller);
   }
+}
+
+/** Remote writes only stale lists for their tracker and the exact issue detail. */
+export function refreshChangedIssue(
+  environmentId: EnvironmentId,
+  scope: { readonly projectId: ProjectId; readonly cwd?: string | null },
+  ref: IssueRef | null,
+) {
+  for (const entry of controllers.values()) {
+    const controller: Controller = entry;
+    if (controller.environmentId !== environmentId || controller.projectId !== scope.projectId)
+      continue;
+    if (!matchesIssue(controller, scope.cwd, ref)) continue;
+    stale(controller);
+  }
+}
+
+/** Linear belongs to the node. Repository and Jira reads are scoped to a project. */
+export async function addTrackerComment(
+  input: EnabledIssueDetailInput,
+  body: string,
+): Promise<IssueDetail | null> {
+  const { environmentId, projectId, ref } = input;
+  const key = issueDetailQuery.keyOf(input);
+  const target = key === null ? undefined : controllers.get(key);
+  const token = target?.fetchToken;
+  const client = issuesClient(environmentId);
+  const detail = await client.addComment({ projectId, ref, body });
+  // The write succeeded. Don't hand its contents to a different session or
+  // start follow-up reads if the current one can no longer read the issue.
+  if (
+    readEnvironmentConnection(environmentId)?.client.issues !== client ||
+    !readHostedRpcCapability(WS_METHODS.issuesGet, environmentId).allowed
+  )
+    return null;
+  for (const entry of controllers.values()) {
+    const controller: Controller = entry;
+    if (controller.environmentId !== environmentId || !controller.projectId) continue;
+    if (ref.tracker !== "linear" && controller.projectId !== projectId) continue;
+    if (!matchesIssue(controller, input.cwd, ref)) continue;
+    // Never install a delayed response over a newer comment, a different
+    // connection, or a detail recreated after the original subscription left.
+    if (
+      controller === target &&
+      controller.fetchToken === token &&
+      detail.tracker === ref.tracker &&
+      detail.key === ref.key
+    ) {
+      issuesRegistry.cancel(controller);
+      issuesRegistry.markLocalWrite(controller);
+      controller.hasData = true;
+      controller.lastFetchedAt = Date.now();
+      issuesRegistry.setQueryState(
+        controller.compositeKey,
+        KEYED_QUERY_STATE_BUILDERS.buildSuccessState(detail),
+      );
+    } else {
+      stale(controller);
+    }
+  }
+  return detail;
 }
 
 export function resetIssuesAtomsForTests(): void {

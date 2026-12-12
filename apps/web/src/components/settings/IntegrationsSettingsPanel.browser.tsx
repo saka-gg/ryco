@@ -259,7 +259,7 @@ describe("AgentControlSettingsPanel", () => {
     harness.delegation = { maxDepth: null, maxTasksPerTree: 50 };
     const network = renderAgentControl();
 
-    // Three rows of one setting, each with its own element id; "Open" reveals the first.
+    // Each row of one setting has its own element id. "Open" reveals the first.
     await expect.element(page.getByLabelText("How deep tasks can go")).toBeVisible();
     const ids = Array.from(document.querySelectorAll('[id^="shared-setting-agentControl"]')).map(
       (element) => element.id,
@@ -268,6 +268,7 @@ describe("AgentControlSettingsPanel", () => {
       "shared-setting-agentControl",
       "shared-setting-agentControl-maxDepth",
       "shared-setting-agentControl-maxTasksPerTree",
+      "shared-setting-agentControl-maxConcurrentTasks",
     ]);
 
     await page.getByLabelText("How deep tasks can go").click();
@@ -282,6 +283,17 @@ describe("AgentControlSettingsPanel", () => {
     await expect
       .poll(() => network.settings("local").agentControl)
       .toEqual({ enabled: true, delegation: { maxDepth: 1, maxTasksPerTree: 250 } });
+
+    await page.getByLabelText("Concurrent tasks on this machine").click();
+    await page.getByRole("option", { name: "2 tasks", exact: true }).click();
+    await expect
+      .poll(() => network.settings("local").agentControl.delegation)
+      .toEqual({ maxDepth: 1, maxTasksPerTree: 250, maxConcurrentTasks: 2 });
+    await page.getByLabelText("Concurrent tasks on this machine").click();
+    await page.getByRole("option", { name: "No limit" }).click();
+    await expect
+      .poll(() => network.settings("local").agentControl.delegation.maxConcurrentTasks)
+      .toBeNull();
   });
 
   it("hides the delegation limits while Agent Control is off", async () => {

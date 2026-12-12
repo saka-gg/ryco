@@ -29,7 +29,7 @@ export async function linkDesktopMachine(
   /** False once the links were forgotten meanwhile: nothing is saved then. */
   stillWanted: () => boolean = () => true,
 ): Promise<DesktopHubLinkOutcome> {
-  const connection = await connectDesktopWorkspaceEnvironment(machine);
+  const connection = await connectDesktopWorkspaceEnvironment(machine, stillWanted);
   const access = await connection.client.server.issueLinkedDirectAccess({
     deviceLabel: DEVICE_LABEL,
   });

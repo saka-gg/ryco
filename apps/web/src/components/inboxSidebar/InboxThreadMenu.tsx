@@ -79,6 +79,7 @@ const ACTION_PRESENTATION: Record<
   ActionPresentation
 > = {
   "open-in-split": { icon: Columns2Icon, group: "organize" },
+  "open-in-window": { icon: SquareArrowOutUpRightIcon, group: "organize" },
   pin: { icon: PinIcon, group: "organize" },
   unpin: { icon: PinOffIcon, group: "organize" },
   rename: { icon: PencilIcon, group: "organize" },
@@ -130,6 +131,7 @@ function actionPresentation(id: ThreadMenuActionId): ActionPresentation {
 /** Actions that change server state; disabled when this connection cannot mutate. */
 const READ_ONLY_ACTIONS: ReadonlySet<ThreadMenuActionId> = new Set([
   "open-in-split",
+  "open-in-window",
   "pin",
   "unpin",
   "mark-unread",

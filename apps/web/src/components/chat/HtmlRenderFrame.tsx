@@ -4,20 +4,18 @@ import {
   htmlRenderFrameHeight,
   type HtmlRenderMetadata,
 } from "@ryco/shared/htmlRender";
-import { Maximize2Icon } from "lucide-react";
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
-
-import { usePresentationTier } from "~/hooks/usePresentationTier";
+import { preloadableLazy, useLazyComponentReady } from "~/lib/preloadableLazy";
 import { LRUCache } from "~/lib/lruCache";
 import { cn } from "~/lib/utils";
 import type { ChatFileAttachment } from "../../types";
-import { Button } from "../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { preloadHtmlRenderDialog, useHtmlRenderOpener } from "./HtmlRenderDialog";
-import { HtmlRenderDocument } from "./HtmlRenderDocument";
-import { useHtmlRenderMessageSend } from "./htmlRenderMessages";
 import { HtmlRenderSourceStatus } from "./HtmlRenderView";
-import { useHtmlRenderSource } from "./useHtmlRenderSource";
+
+// The page decoder and frame bridge are needed only when an inline page is
+// actually in view. Keep the measured box synchronous, including on first use.
+export const LazyHtmlRenderFramePage = preloadableLazy(() =>
+  import("./HtmlRenderFramePage").then((module) => module.HtmlRenderFramePage),
+);
 
 // The height a page last reported at a width, so a row that scrolls back into
 // view reserves the page's own height instead of the server's estimate.
@@ -26,13 +24,7 @@ const reportedHeights = new LRUCache<{ readonly width: number; readonly height: 
   Number.POSITIVE_INFINITY,
 );
 
-/**
- * An agent's HTML render inline in the thread: the page itself on the thread's
- * own background, at the server's measured height for this width until the
- * page reports its own. Loading, deferral and failure hold the same box, so
- * nothing below it moves.
- */
-export const HtmlRenderFrame = memo(function HtmlRenderFrame(props: {
+export interface HtmlRenderFrameProps {
   readonly environmentId: EnvironmentId | undefined;
   readonly threadId: ThreadId | undefined;
   readonly messageId: MessageId | undefined;
@@ -44,7 +36,15 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame(props: {
    * default, so a surface that shows other pages never lets them send.
    */
   readonly canSendMessages?: boolean;
-}) {
+}
+
+/**
+ * An agent's HTML render inline in the thread: the page itself on the thread's
+ * own background, at the server's measured height for this width until the
+ * page reports its own. Loading, deferral and failure hold the same box, so
+ * nothing below it moves.
+ */
+export const HtmlRenderFrame = memo(function HtmlRenderFrame(props: HtmlRenderFrameProps) {
   const { attachment, htmlRender } = props;
   const { title } = htmlRender;
   const heightKey = `${props.environmentId}:${props.messageId}:${attachment.id}`;
@@ -84,31 +84,15 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame(props: {
       : undefined);
   const height = htmlRenderFrameHeight(htmlRender, width, contentHeight);
 
-  const source = useHtmlRenderSource({
-    environmentId: props.environmentId,
-    threadId: props.threadId,
-    messageId: props.messageId,
-    attachment,
+  const [retry, setRetry] = useState<(() => void) | null>(null);
+  const ready = useLazyComponentReady(LazyHtmlRenderFramePage, true, {
+    onLoadError: (_, tryAgain) => setRetry(() => tryAgain),
   });
-  const [pointerInside, setPointerInside] = useState(false);
-  // The frozen phone tier gets no expand affordance; where the turn replied,
-  // the reply's page card still opens the page full size.
-  const canExpand = usePresentationTier() !== "phone";
-  const canSendMessages = props.canSendMessages === true;
-  const onSendMessage = useHtmlRenderMessageSend({
-    environmentId: props.environmentId,
-    threadId: props.threadId,
-    title,
-    enabled: canSendMessages,
-  });
-  const { open, dialog } = useHtmlRenderOpener();
-  const html = source.html;
-
   return (
     <div
       ref={boxRef}
       data-html-render-frame=""
-      aria-busy={source.loading || undefined}
+      aria-busy={(!ready && !retry) || undefined}
       // Where a send confirmation returns focus: the page's container, not the page.
       tabIndex={-1}
       className={cn(
@@ -120,62 +104,24 @@ export const HtmlRenderFrame = memo(function HtmlRenderFrame(props: {
       )}
       style={{ height }}
     >
-      {html !== undefined ? (
-        <>
-          <HtmlRenderDocument
-            html={html}
-            title={title}
-            className="block size-full"
-            onContentHeight={onContentHeight}
-            onPointerInside={setPointerInside}
-            onSendMessage={onSendMessage}
-          />
-          {canExpand && (
-            <div
-              className={cn(
-                "absolute end-2 top-2 opacity-0 transition-opacity duration-(--app-motion-duration-chip) focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100",
-                pointerInside && "opacity-100",
-              )}
-            >
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      aria-label="Open full size"
-                      size="icon-xs"
-                      variant="ghost"
-                      // A plate of its own, so it reads over any page.
-                      className="border-border bg-background/85 text-foreground/75 shadow-sm/10 backdrop-blur-sm hover:bg-background hover:text-foreground"
-                      // The full-size view is its own chunk: fetch it as the reader reaches for it.
-                      onPointerEnter={preloadHtmlRenderDialog}
-                      onFocus={preloadHtmlRenderDialog}
-                      onClick={() =>
-                        open({
-                          target: {
-                            environmentId: props.environmentId,
-                            threadId: props.threadId,
-                            messageId: props.messageId,
-                            attachment,
-                            htmlRender,
-                            canSendMessages,
-                          },
-                          origin: () => boxRef.current,
-                        })
-                      }
-                    />
-                  }
-                >
-                  <Maximize2Icon className="size-3.5" />
-                </TooltipTrigger>
-                <TooltipPopup side="left">Open full size</TooltipPopup>
-              </Tooltip>
-            </div>
-          )}
-        </>
+      {ready ? (
+        <LazyHtmlRenderFramePage {...props} boxRef={boxRef} onContentHeight={onContentHeight} />
       ) : (
-        <HtmlRenderSourceStatus source={source} title={title} sizeBytes={attachment.sizeBytes} />
+        <HtmlRenderSourceStatus
+          title={title}
+          sizeBytes={attachment.sizeBytes}
+          source={{
+            html: undefined,
+            loading: retry === null,
+            failed: retry !== null,
+            deferred: false,
+            retry: () => {
+              setRetry(null);
+              retry?.();
+            },
+          }}
+        />
       )}
-      {dialog}
     </div>
   );
 });

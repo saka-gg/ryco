@@ -230,32 +230,57 @@ async function waitForReveal(
   throw new Error("transcript never became visible");
 }
 
-// A row on screen should move by exactly the scroll delta each frame; anything else is a jump.
+// Measuring a new row above the viewport can adjust scrollTop while the visible
+// row follows the wheel perfectly. Keep the historical scrollTop deltas and
+// independently compare screen movement with this probe's fixed wheel input.
 function startDriftMeter(node: HTMLElement) {
-  const drift = { frames: 0, jumps: 0, jumpPx: 0, maxJumpPx: 0 };
+  const drift = {
+    frames: 0,
+    jumps: 0,
+    jumpPx: 0,
+    maxJumpPx: 0,
+    observedSteps: 0,
+    offStepFrames: 0,
+    maxStepErrorPx: 0,
+  };
   let stopped = false;
   let previous: { element: HTMLElement; top: number; scrollTop: number } | null = null;
   const pick = () => {
     const viewTop = node.getBoundingClientRect().top;
     let best: HTMLElement | null = null;
     let bestTop = Infinity;
+    let spanning = null;
     for (const element of node.querySelectorAll<HTMLElement>("[data-timeline-root]")) {
-      const top = element.getBoundingClientRect().top - viewTop;
+      const box = element.getBoundingClientRect();
+      const top = box.top - viewTop;
       if (top >= 0 && top < node.clientHeight && top < bestTop) {
         best = element;
         bestTop = top;
+      } else if (top < 0 && box.bottom - viewTop >= node.clientHeight) {
+        // One large assistant reply can cover the entire viewport.
+        spanning = { element, top, scrollTop: node.scrollTop };
       }
     }
-    return best ? { element: best, top: bestTop, scrollTop: node.scrollTop } : null;
+    return best ? { element: best, top: bestTop, scrollTop: node.scrollTop } : spanning;
   };
   const tick = () => {
     if (stopped) return;
     drift.frames += 1;
     if (previous?.element.isConnected) {
       const top = previous.element.getBoundingClientRect().top - node.getBoundingClientRect().top;
+      // Frames can contain zero or several coalesced wheel ticks. Report the
+      // number observed too, so no movement cannot masquerade as smoothness.
+      const movement = top - previous.top;
+      const steps = Math.max(0, Math.round(movement / -WHEEL_DELTA_Y));
+      const error = Math.abs(movement + steps * WHEEL_DELTA_Y);
+      drift.observedSteps += steps;
+      if (error > 1) drift.offStepFrames += 1;
+      drift.maxStepErrorPx = Math.max(drift.maxStepErrorPx, error);
+
       const expected = previous.top + (previous.scrollTop - node.scrollTop);
       const jump = Math.abs(top - expected);
-      if (jump > 1) {
+      // Preserve the original sample population for comparisons across builds.
+      if (previous.top >= 0 && jump > 1) {
         drift.jumps += 1;
         drift.jumpPx += jump;
         drift.maxJumpPx = Math.max(drift.maxJumpPx, jump);
@@ -271,6 +296,7 @@ function startDriftMeter(node: HTMLElement) {
       ...drift,
       jumpPx: Math.round(drift.jumpPx),
       maxJumpPx: Math.round(drift.maxJumpPx),
+      maxStepErrorPx: Math.round(drift.maxStepErrorPx * 10) / 10,
     };
   };
 }
@@ -422,6 +448,9 @@ describe.runIf(import.meta.env.VITE_RYCO_PERF_PROFILE === "1")("MessagesTimeline
           wheelDriftPx: drift.jumpPx,
           maxJumpPx: drift.maxJumpPx,
           wheelJumps: drift.jumps,
+          wheelObservedSteps: drift.observedSteps,
+          wheelOffStepFrames: drift.offStepFrames,
+          maxWheelStepErrorPx: drift.maxStepErrorPx,
         };
         samples.push(sample);
         console.log("[long-chat-perf]", JSON.stringify(sample));
@@ -438,6 +467,9 @@ describe.runIf(import.meta.env.VITE_RYCO_PERF_PROFILE === "1")("MessagesTimeline
           "wheelDriftPx",
           "maxJumpPx",
           "wheelJumps",
+          "wheelObservedSteps",
+          "wheelOffStepFrames",
+          "maxWheelStepErrorPx",
         ].map((name) => [name, median(samples.map((sample) => sample[name]!))]),
       );
       console.log("[long-chat-perf] medians", JSON.stringify(medians));
@@ -454,6 +486,7 @@ describe.runIf(import.meta.env.VITE_RYCO_PERF_PROFILE === "1")("MessagesTimeline
         }),
       );
       expect(samples).toHaveLength(ITERATIONS);
+      expect(samples.every((sample) => sample.wheelObservedSteps! > 0)).toBe(true);
     },
     10 * 60_000,
   );

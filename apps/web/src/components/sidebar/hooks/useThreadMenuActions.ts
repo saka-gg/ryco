@@ -417,6 +417,8 @@ export function useThreadMenuActions(params: {
         offerTags:
           getPresentationTier() !== "phone" && environmentSupportsThreadTags(thread.environmentId),
         splitAvailable: Boolean(availablePaneSplit(panes.root, panes.activeRef, threadRef)),
+        windowAvailable:
+          getPresentationTier() !== "phone" && !!globalThis.window?.desktopBridge?.openThreadWindow,
         projectActions: openProjectSettings
           ? {
               memberProject: memberProjectByScopedKey.has(
@@ -521,6 +523,20 @@ export function useThreadMenuActions(params: {
 
       if (actionId === "open-in-split") {
         useChatPanesStore.getState().open(threadRef);
+        return;
+      }
+
+      if (actionId === "open-in-window") {
+        const open = globalThis.window?.desktopBridge?.openThreadWindow;
+        if (draftId || !open || getPresentationTier() === "phone") return;
+        try {
+          if (await open(threadRef)) return;
+        } catch {
+          // A replaced renderer or a closing app can reject an in-flight call.
+        }
+        toastManager.add(
+          stackedThreadToast({ type: "error", title: "Couldn't open the thread window" }),
+        );
         return;
       }
 

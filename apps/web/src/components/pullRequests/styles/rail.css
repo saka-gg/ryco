@@ -67,6 +67,9 @@
   }
 
   .pr-swap-out {
+    /* The faded status can stack above the fully opaque action once the
+       transition ends. It is a label, never a click target. */
+    pointer-events: none;
     transition-delay: var(--app-motion-duration-chip, 120ms);
   }
 

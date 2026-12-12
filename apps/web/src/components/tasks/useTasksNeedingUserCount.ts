@@ -4,11 +4,16 @@ import {
   useLocalTasksStore,
   type LocalTaskView,
 } from "@ryco/client-runtime/state/tasks";
-import { fullThreadEntry, type AppState } from "@ryco/client-runtime/state/threads";
+import {
+  fullThreadEntry,
+  type AppState,
+  type SharingPrivacy,
+} from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId } from "@ryco/contracts";
 import { localTaskThreadId } from "@ryco/shared/localTasks";
 import { useMemo } from "react";
 
+import { useSharingPrivacy } from "~/sharingMode";
 import { selectEnvironmentState, useStore } from "~/store";
 
 import { useLocalTasksSync } from "./useLocalTasks";
@@ -32,6 +37,7 @@ function hasChats(task: LocalTaskView): boolean {
 function createNeedingUserCounter(
   tasks: ReadonlyArray<LocalTaskView>,
   environmentId: EnvironmentId | null,
+  privacy: SharingPrivacy,
 ): (state: AppState) => number {
   let summaries: unknown = null;
   let count = 0;
@@ -40,7 +46,11 @@ function createNeedingUserCounter(
     const current = selectEnvironmentState(state, environmentId).sidebarThreadSummaryById;
     if (current !== summaries) {
       summaries = current;
-      count = countTasksNeedingUser(tasks, (threadId) => fullThreadEntry(current[threadId]));
+      count = countTasksNeedingUser(
+        tasks,
+        (threadId) => fullThreadEntry(current[threadId]),
+        privacy,
+      );
     }
     return count;
   };
@@ -53,6 +63,7 @@ function createNeedingUserCounter(
  */
 export function useTasksNeedingUserCount(): number {
   const tasks = useTasksEnvironment();
+  const privacy = useSharingPrivacy();
   const environmentId = tasksAvailable(tasks) ? tasks.environmentId : null;
   useLocalTasksSync(environmentId, environmentId !== null);
   const openTasks = useLocalTasksStore((state) =>
@@ -61,8 +72,8 @@ export function useTasksNeedingUserCount(): number {
   // Only tasks with a chat can need the user.
   const withChats = useMemo(() => openTasks.filter(hasChats), [openTasks]);
   const counter = useMemo(
-    () => createNeedingUserCounter(withChats, environmentId),
-    [environmentId, withChats],
+    () => createNeedingUserCounter(withChats, environmentId, privacy),
+    [environmentId, withChats, privacy],
   );
   return useStore(counter);
 }

@@ -318,6 +318,15 @@ describe("pinTimelineToEnd", () => {
     expect(list.scrollToEnd).toHaveBeenCalledTimes(1);
   });
 
+  it("releases the pin when the list rejects its outstanding scroll", async () => {
+    const list = createGrowingList([120]);
+    list.scrollToEnd.mockRejectedValueOnce(new Error("Detached"));
+    await expect(
+      pinTimelineToEnd(list.target, { animated: false, shouldContinue: () => true }),
+    ).resolves.toBeUndefined();
+    expect(list.scrollToEnd).toHaveBeenCalledTimes(1);
+  });
+
   it("stops once the list is gone", async () => {
     const scrollToEnd = vi.fn();
 

@@ -551,7 +551,8 @@ export function hydratePersistedProjectState(parsed: PersistedUiState): void {
 }
 
 export function persistState(state: UiState): void {
-  if (typeof window === "undefined") {
+  // The main shell owns durable sidebar order, pins and project preferences.
+  if (typeof window === "undefined" || window.desktopBridge?.threadWindow) {
     return;
   }
   try {
