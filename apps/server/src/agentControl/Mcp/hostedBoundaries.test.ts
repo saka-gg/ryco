@@ -63,6 +63,7 @@ describe("pre-auth server environment descriptor", () => {
       "liveThreadModelSelection",
       "localTasks",
       "nodeAutoSettlement",
+      "nodeDirectoryIdentity",
       "nodeLinks",
       "nodeSelfUpdate",
       "projectContentSearch",
