@@ -12,6 +12,8 @@ import { ServerConfig } from "../config.ts";
 import { ServerEnvironment } from "../environment/Services/ServerEnvironment.ts";
 import { SqlitePersistenceMemory } from "../persistence/Layers/Sqlite.ts";
 import { AdvertisedEndpointRegistry } from "../remote/Services/AdvertisedEndpointRegistry.ts";
+import { NodeLinkHubLive } from "./NodeLinkHub.ts";
+import { NodeLinkKeyStoreMemory } from "./NodeLinkKeyStore.ts";
 import { NodeLinkStore, NodeLinkStoreLive } from "./NodeLinkStore.ts";
 import { NodeLinks, NodeLinksLive } from "./NodeLinks.ts";
 
@@ -67,6 +69,8 @@ const linksLayer = (() => {
   );
   return NodeLinksLive.pipe(
     Layer.provideMerge(NodeLinkStoreLive),
+    Layer.provideMerge(NodeLinkKeyStoreMemory),
+    Layer.provideMerge(NodeLinkHubLive),
     Layer.provideMerge(AuthCoreLive),
     Layer.provide(Layer.mergeAll(environmentLayer, endpointsLayer)),
     Layer.provideMerge(storage),
@@ -192,6 +196,7 @@ it.layer(linksLayer.pipe(Layer.provideMerge(NodeServices.layer)))("NodeLinks", (
           peerLabel: "Laptop",
           role: "operator",
           agentWrites: "auto",
+          transports: ["direct"],
           createdAt: "2026-12-12T10:00:00.000Z",
           endpoints: [{ httpBaseUrl: "http://100.64.0.3:3773", wsBaseUrl: "ws://100.64.0.3:3773" }],
           sessionRenewedAt: "2026-12-12T10:00:00.000Z",

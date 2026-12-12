@@ -28,6 +28,8 @@ export function makeNodeLinksHandlers(ctx: WsRpcContext) {
   return defineWsHandlers({
     [NODE_LINK_WS_METHODS.list]: (_input) =>
       owner(NODE_LINK_WS_METHODS.list, (links) => links.list),
+    [NODE_LINK_WS_METHODS.prepareOutbound]: (input) =>
+      owner(NODE_LINK_WS_METHODS.prepareOutbound, (links) => links.prepareOutbound(input)),
     [NODE_LINK_WS_METHODS.prepareInbound]: (input) =>
       owner(NODE_LINK_WS_METHODS.prepareInbound, (links) => links.prepareInbound(input)),
     [NODE_LINK_WS_METHODS.addOutbound]: (input) =>

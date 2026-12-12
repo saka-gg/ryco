@@ -81,4 +81,7 @@ export const makeNodeLinkHub = (): NodeLinkHubShape => {
   };
 };
 
-export const NodeLinkHubLive = Layer.effect(NodeLinkHub, Effect.sync(makeNodeLinkHub));
+export const NodeLinkHubLive: Layer.Layer<NodeLinkHub> = Layer.effect(
+  NodeLinkHub,
+  Effect.sync(makeNodeLinkHub),
+);

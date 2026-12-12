@@ -31,6 +31,7 @@ export const nodeLinksApiOf = (client: CliRemoteRpcClient): NodeLinksApi => {
   };
   return {
     list: () => run(client[NODE_LINK_WS_METHODS.list]({})),
+    prepareOutbound: (input) => run(client[NODE_LINK_WS_METHODS.prepareOutbound](input)),
     prepareInbound: (input) => run(client[NODE_LINK_WS_METHODS.prepareInbound](input)),
     addOutbound: (input) => run(client[NODE_LINK_WS_METHODS.addOutbound](input)),
     updateOutbound: (input) => run(client[NODE_LINK_WS_METHODS.updateOutbound](input)),

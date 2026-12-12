@@ -4,7 +4,8 @@
  *
  * The file holds no credential. An outbound link's session token lives in the
  * server secret store under `node-link-<linkId>`, written before the record
- * that refers to it and removed after it.
+ * that refers to it and removed after it; a link that only goes through the
+ * Hub has none. Its link key lives in the protected store (`NodeLinkKeyStore`).
  *
  * The file is read once, when the store is built. An unreadable file starts
  * empty with a warning (links then have to be made again); a record that no
@@ -16,9 +17,11 @@ import { IsoDateTime } from "@ryco/contracts";
 import {
   NODE_LINK_MAX_PER_DIRECTION,
   NodeLinkEndpoint,
+  NodeLinkHubPin,
   type NodeLinkId,
   NodeLinkInbound,
   NodeLinkOutbound,
+  NodeLinkTransports,
 } from "@ryco/contracts/node-links";
 import { Context, Effect, FileSystem, Layer, Option, Path, Ref, Schema } from "effect";
 import * as Semaphore from "effect/Semaphore";
@@ -31,11 +34,17 @@ export const NODE_LINK_STORE_FILE_NAME = "node-links.json";
 
 const secretName = (linkId: NodeLinkId) => `node-link-${linkId}`;
 
-/** An outbound link as stored: its view, every address to try, and when its session renewed. */
+/**
+ * An outbound link as stored: its view, every address to try, when its session renewed, and,
+ * for a link through the Hub, the target as this node pinned it.
+ */
 export const StoredOutboundLink = Schema.Struct({
   ...NodeLinkOutbound.fields,
+  /** Always stored: links saved before it existed load as direct only. */
+  transports: NodeLinkTransports,
   endpoints: Schema.Array(NodeLinkEndpoint),
   sessionRenewedAt: IsoDateTime,
+  hub: Schema.optionalKey(NodeLinkHubPin),
 });
 export type StoredOutboundLink = typeof StoredOutboundLink.Type;
 
@@ -45,7 +54,14 @@ const PersistedNodeLinks = Schema.Struct({
   inbound: Schema.Array(Schema.Unknown),
 });
 const decodeFile = Schema.decodeUnknownEffect(Schema.fromJsonString(PersistedNodeLinks));
-const decodeOutbound = Schema.decodeUnknownOption(StoredOutboundLink);
+const decodeStoredOutbound = Schema.decodeUnknownOption(StoredOutboundLink);
+/** Links saved before links had transports only ever went directly. */
+const decodeOutbound = (record: unknown) =>
+  decodeStoredOutbound(
+    typeof record === "object" && record !== null && !("transports" in record)
+      ? { ...record, transports: ["direct"] }
+      : record,
+  );
 const decodeInbound = Schema.decodeUnknownOption(NodeLinkInbound);
 
 export class NodeLinkStoreError extends Schema.TaggedError<NodeLinkStoreError>()(
@@ -56,6 +72,9 @@ export class NodeLinkStoreError extends Schema.TaggedError<NodeLinkStoreError>()
 interface State {
   readonly outbound: ReadonlyArray<StoredOutboundLink>;
   readonly inbound: ReadonlyArray<NodeLinkInbound>;
+  /** Records in the file this node cannot read: written back as they are. */
+  readonly keptOutbound: ReadonlyArray<unknown>;
+  readonly keptInbound: ReadonlyArray<unknown>;
 }
 
 export interface NodeLinkStoreShape {
@@ -63,10 +82,13 @@ export interface NodeLinkStoreShape {
   readonly listInbound: Effect.Effect<ReadonlyArray<NodeLinkInbound>>;
   readonly getOutbound: (linkId: NodeLinkId) => Effect.Effect<StoredOutboundLink | null>;
   readonly getInbound: (linkId: NodeLinkId) => Effect.Effect<NodeLinkInbound | null>;
-  /** Writes the session token first, then the record; replaces a record with the same id. */
+  /**
+   * Writes the session token first, then the record; replaces a record with the same id. A
+   * null token (a link only through the Hub) removes any token kept for that id.
+   */
   readonly putOutbound: (
     link: StoredOutboundLink,
-    sessionToken: string,
+    sessionToken: string | null,
   ) => Effect.Effect<void, NodeLinkStoreError>;
   /** Changes a stored outbound link's record; null when there is none. */
   readonly updateOutbound: (
@@ -100,32 +122,83 @@ const storeError = (detail: string) => (cause: unknown) =>
   });
 
 const encodeState = (state: State): string =>
-  `${JSON.stringify({ version: 1, outbound: state.outbound, inbound: state.inbound }, null, 2)}\n`;
+  `${JSON.stringify(
+    {
+      version: 1,
+      outbound: [...state.outbound, ...state.keptOutbound],
+      inbound: [...state.inbound, ...state.keptInbound],
+    },
+    null,
+    2,
+  )}\n`;
 
+const EMPTY_STATE: State = { outbound: [], inbound: [], keptOutbound: [], keptInbound: [] };
+
+/** The file as loaded, and why it may not be written when it may not. */
+interface Loaded {
+  readonly state: State;
+  readonly refuseWrites: string | null;
+}
+
+/**
+ * Loads the file. Records this node cannot read (from a newer node, or damaged) are kept as they
+ * are and written back, never dropped. A file this node cannot read at all is moved aside to
+ * `node-links.json.corrupt-<time>`, so the next write cannot overwrite the links in it; when it
+ * cannot even be moved, every write is refused until someone looks at it.
+ */
 const loadState = (filePath: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    if (!(yield* fs.exists(filePath))) return { outbound: [], inbound: [] } satisfies State;
-    const raw = yield* fs.readFileString(filePath);
-    const decoded = yield* decodeFile(raw);
-    const outbound = decoded.outbound.flatMap((record) => Option.toArray(decodeOutbound(record)));
-    const inbound = decoded.inbound.flatMap((record) => Option.toArray(decodeInbound(record)));
-    const dropped =
-      decoded.outbound.length - outbound.length + decoded.inbound.length - inbound.length;
-    if (dropped > 0) {
-      yield* Effect.logWarning("node-links.records-dropped", { path: filePath, dropped });
-    }
-    return {
-      outbound: outbound.slice(0, NODE_LINK_MAX_PER_DIRECTION),
-      inbound: inbound.slice(0, NODE_LINK_MAX_PER_DIRECTION),
-    } satisfies State;
-  }).pipe(
-    Effect.catch((cause) =>
-      Effect.logWarning("node-links.unreadable", { path: filePath, cause }).pipe(
-        Effect.as({ outbound: [], inbound: [] } satisfies State),
-      ),
-    ),
-  );
+    if (!(yield* fs.exists(filePath))) return { state: EMPTY_STATE, refuseWrites: null };
+    return yield* Effect.gen(function* () {
+      const raw = yield* fs.readFileString(filePath);
+      const decoded = yield* decodeFile(raw);
+      const outbound: Array<StoredOutboundLink> = [];
+      const keptOutbound: Array<unknown> = [];
+      for (const record of decoded.outbound) {
+        const link = Option.getOrNull(decodeOutbound(record));
+        if (link !== null && outbound.length < NODE_LINK_MAX_PER_DIRECTION) outbound.push(link);
+        else keptOutbound.push(record);
+      }
+      const inbound: Array<NodeLinkInbound> = [];
+      const keptInbound: Array<unknown> = [];
+      for (const record of decoded.inbound) {
+        const link = Option.getOrNull(decodeInbound(record));
+        if (link !== null && inbound.length < NODE_LINK_MAX_PER_DIRECTION) inbound.push(link);
+        else keptInbound.push(record);
+      }
+      const kept = keptOutbound.length + keptInbound.length;
+      if (kept > 0) {
+        yield* Effect.logWarning("node-links.records-unread", { path: filePath, kept });
+      }
+      return {
+        state: { outbound, inbound, keptOutbound, keptInbound },
+        refuseWrites: null,
+      } satisfies Loaded;
+    }).pipe(
+      Effect.catch((cause) => {
+        const aside = `${filePath}.corrupt-${new Date().toISOString().replaceAll(":", "-")}`;
+        return fs.rename(filePath, aside).pipe(
+          Effect.andThen(
+            Effect.logError("node-links.unreadable-moved-aside", { path: filePath, aside, cause }),
+          ),
+          Effect.as({ state: EMPTY_STATE, refuseWrites: null } satisfies Loaded),
+          Effect.catch((renameCause) =>
+            Effect.logError("node-links.unreadable", {
+              path: filePath,
+              cause,
+              renameCause,
+            }).pipe(
+              Effect.as({
+                state: EMPTY_STATE,
+                refuseWrites: `${filePath} could not be read or moved aside; fix or remove it, then restart`,
+              } satisfies Loaded),
+            ),
+          ),
+        );
+      }),
+    );
+  });
 
 export const makeNodeLinkStore = Effect.gen(function* () {
   const config = yield* ServerConfig;
@@ -133,18 +206,21 @@ export const makeNodeLinkStore = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const secrets = yield* ServerSecretStore;
   const filePath = path.join(config.stateDir, NODE_LINK_STORE_FILE_NAME);
-  const state = yield* Ref.make<State>(
-    yield* loadState(filePath).pipe(Effect.provideService(FileSystem.FileSystem, fs)),
-  );
+  const loaded = yield* loadState(filePath).pipe(Effect.provideService(FileSystem.FileSystem, fs));
+  const state = yield* Ref.make<State>(loaded.state);
   const writes = yield* Semaphore.make(1);
 
   const persist = (next: State) =>
-    writeFileStringAtomically({ filePath, contents: encodeState(next), mode: 0o600 }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(Path.Path, path),
-      Effect.mapError(storeError("Could not save node links")),
-      Effect.andThen(Ref.set(state, next)),
-    );
+    loaded.refuseWrites !== null
+      ? Effect.fail(
+          new NodeLinkStoreError({ detail: `Node links are read-only: ${loaded.refuseWrites}` }),
+        )
+      : writeFileStringAtomically({ filePath, contents: encodeState(next), mode: 0o600 }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+          Effect.mapError(storeError("Could not save node links")),
+          Effect.andThen(Ref.set(state, next)),
+        );
 
   /** Read, change and save under the write lock; the change returns the next state. */
   const modify = <A>(change: (current: State) => readonly [A, State | null]) =>
@@ -176,7 +252,12 @@ export const makeNodeLinkStore = Effect.gen(function* () {
         Effect.map((current) => current.inbound.find((link) => link.linkId === linkId) ?? null),
       ),
     putOutbound: (link, token) =>
-      writeOutboundToken(link.linkId, token).pipe(
+      (token === null
+        ? secrets
+            .remove(secretName(link.linkId))
+            .pipe(Effect.mapError(storeError("Could not remove the link's session")))
+        : writeOutboundToken(link.linkId, token)
+      ).pipe(
         Effect.andThen(
           modify((current) => {
             const others = current.outbound.filter((entry) => entry.linkId !== link.linkId);

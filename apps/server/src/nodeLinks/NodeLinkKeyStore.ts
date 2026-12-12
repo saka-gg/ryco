@@ -147,17 +147,36 @@ export const makeNodeLinkKeyStore = (open: () => Promise<ProtectedSecretStore>) 
     });
   });
 
-export const NodeLinkKeyStoreLive = Layer.effect(
+export const NodeLinkKeyStoreLive: Layer.Layer<NodeLinkKeyStore, never, ServerConfig> =
+  Layer.effect(
+    NodeLinkKeyStore,
+    Effect.gen(function* () {
+      const config = yield* ServerConfig;
+      return yield* makeNodeLinkKeyStore(() =>
+        makeProtectedSecretStore({
+          service: NODE_LINK_KEY_SECRET_SERVICE,
+          fileRoot: join(config.secretsDir, "node-links"),
+          // The same rule as the node's Hub identity: a plain file only when the operator said so.
+          allowFileFallback: config.hubConnector?.allowFileSecretStore ?? false,
+        }),
+      );
+    }),
+  );
+
+/** Link keys in memory only, for tests and for nodes that keep no links through the Hub. */
+export const NodeLinkKeyStoreMemory: Layer.Layer<NodeLinkKeyStore> = Layer.effect(
   NodeLinkKeyStore,
-  Effect.gen(function* () {
-    const config = yield* ServerConfig;
-    return yield* makeNodeLinkKeyStore(() =>
-      makeProtectedSecretStore({
-        service: NODE_LINK_KEY_SECRET_SERVICE,
-        fileRoot: join(config.secretsDir, "node-links"),
-        // The same rule as the node's Hub identity: a plain file only when the operator said so.
-        allowFileFallback: config.hubConnector?.allowFileSecretStore ?? false,
-      }),
-    );
+  Effect.suspend(() => {
+    const secrets = new Map<string, Uint8Array>();
+    return makeNodeLinkKeyStore(async () => ({
+      backend: "permissioned-file",
+      get: async (name) => secrets.get(name) ?? null,
+      create: async (name, value) => {
+        secrets.set(name, Uint8Array.from(value));
+      },
+      remove: async (name) => {
+        secrets.delete(name);
+      },
+    }));
   }),
 );

@@ -17,6 +17,7 @@ const list: NodeLinkList = {
       peerLabel: "Mac mini",
       role: "operator",
       agentWrites: "ask",
+      transports: ["direct"],
       createdAt: "2026-12-12T10:00:00.000Z",
       lastConnectedAt: "2026-12-12T10:05:00.000Z",
     },
