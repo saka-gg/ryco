@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type RefObject,
+  type ReactNode,
 } from "react";
 import {
   buildReviewFileTree,
@@ -57,6 +58,7 @@ export const FileTreePane = memo(function FileTreePane({
   ...props
 }: {
   readonly files: FileTreeFiles;
+  readonly children?: ReactNode;
   readonly currentPath: string | null;
   /** Viewed state and its checkboxes; without it the tree shows the file count. */
   readonly viewed?: FilesViewedModel | undefined;
@@ -141,6 +143,7 @@ export const FileTreePane = memo(function FileTreePane({
           </p>
         )}
       </div>
+      {props.children}
       <TreeRows
         rows={rows}
         currentPath={props.currentPath}

@@ -24,6 +24,10 @@ const kvEntries = vi.hoisted(() => new Map<string, string>());
 vi.mock("expo-sqlite/kv-store", () => ({
   default: {
     getItem: async (key: string) => kvEntries.get(key) ?? null,
+    getAllKeys: async () => [...kvEntries.keys()],
+    multiRemove: async (keys: string[]) => {
+      for (const key of keys) kvEntries.delete(key);
+    },
     setItem: async (key: string, value: string) => void kvEntries.set(key, value),
     removeItem: async (key: string) => void kvEntries.delete(key),
   },
@@ -58,7 +62,7 @@ import {
   decodeStoredThreadBody,
   ENVIRONMENT_SNAPSHOT_SCHEMA_VERSION,
 } from "./environmentSnapshotCodec";
-import { resetPreferencesStoreForTests } from "../state/preferencesStore";
+import { resetPreferencesStoreForTests, updatePreferences } from "../state/preferencesStore";
 import {
   clearEnvironmentSnapshotCache,
   createSnapshotPersistenceRuntime,
@@ -74,7 +78,7 @@ import {
 import { hasSavedThreadBody, requestSavedThreadBody } from "./savedThreadBodies";
 import { payloadByteLength, payloadHash, type SnapshotDb } from "./snapshotDb";
 import { createTestSnapshotDb } from "./snapshotDb.testSupport";
-import { onTaskCachePurge } from "../features/tasks/taskCacheKeys";
+import { onTaskCachePurge, TASK_CACHE_KEY_PREFIX } from "../features/tasks/taskCacheKeys";
 
 function wireSnapshot(projectId: string): OrchestrationShellSnapshot {
   return {
@@ -671,6 +675,34 @@ describe("environment snapshot persistence", () => {
     runtime.dispose();
   });
 
+  it("drops saved source patches on a role downgrade without clearing viewer-eligible content", async () => {
+    const { db } = await createTestSnapshotDb();
+    const environmentId = env("offline-review-role");
+    const node = hubNode({ nodeId: "machine", environmentId });
+    const direct = hubNode({ nodeId: "paired", environmentId: env("direct") });
+    const hosted = createFakeHostedStore({ directoryStatus: "ready", nodes: [node, direct] });
+    const purge = vi.fn(async () => {});
+    await seedMachine(db, environmentId, { threads: ["t1"] });
+    const runtime = createSnapshotPersistenceRuntime({
+      db,
+      store: useStore,
+      now: () => 200,
+      hasDirectEnvironment: (id) => id === direct.environmentId,
+      purgeOfflineReviews: purge,
+    });
+    runtime.installHostedRosterMirror(hosted);
+    expect(purge).not.toHaveBeenCalled();
+    const nodes: HostedHubNode[] = [
+      { ...node, effectiveRole: "viewer" },
+      { ...direct, effectiveRole: "viewer" },
+    ];
+    hosted.patch({ nodes });
+    hosted.patch({ nodes });
+    expect(purge).toHaveBeenCalledExactlyOnceWith(environmentId);
+    expect(await hasStoredMachine(db, environmentId)).toBe(true);
+    runtime.dispose();
+  });
+
   it("purges a node's cached content when the directory reports it revoked", async () => {
     const { db } = await createTestSnapshotDb();
     const environmentId = env("persist-revoked");
@@ -785,6 +817,7 @@ describe("environment snapshot persistence", () => {
 
   it("evicts the least recently written machines beyond the count cap", async () => {
     const { db } = await createTestSnapshotDb();
+    const purge = vi.fn(async () => {});
     let clock = 1_000;
     const runtime = createSnapshotPersistenceRuntime({
       db,
@@ -792,6 +825,7 @@ describe("environment snapshot persistence", () => {
       now: () => (clock += 1_000),
       hasDirectEnvironment: () => true,
       caps: { maxEntries: 2, maxBytes: 10_000_000 },
+      purgeOfflineReviews: purge,
     });
     for (const suffix of ["one", "two", "three"]) {
       const environmentId = env(`persist-evict-${suffix}`);
@@ -804,6 +838,7 @@ describe("environment snapshot persistence", () => {
       "persist-evict-two",
     ]);
     expect(await storedThreadIds(db, env("persist-evict-one"))).toEqual([]);
+    expect(purge).toHaveBeenCalledExactlyOnceWith(env("persist-evict-one"));
     runtime.dispose();
   });
 
@@ -1122,7 +1157,7 @@ describe("environment snapshot persistence", () => {
     await seedMachine(db, environmentId, { threads: ["t1"] });
     // A Hub machine whose roster entry was never saved, already live.
     useStore.getState().syncServerShellSnapshot(wireSnapshot("live"), environmentId);
-    const purgedTasks: string[] = [];
+    const purgedTasks: Array<string | null> = [];
     const stop = onTaskCachePurge((id) => purgedTasks.push(id));
     const runtime = createSnapshotPersistenceRuntime({
       db,
@@ -1642,10 +1677,12 @@ describe("environment snapshot persistence", () => {
       runtime.dispose();
     });
 
-    it("removes bodies together with the threads on revocation and sign-out", async () => {
+    it("removes task copies and bodies together with the threads on revocation and sign-out", async () => {
       for (const scenario of ["revocation", "sign-out"] as const) {
         const { db } = await createTestSnapshotDb();
         const environmentId = env(`persist-content-${scenario}`);
+        kvEntries.set(TASK_CACHE_KEY_PREFIX + environmentId, "remove");
+        kvEntries.set(TASK_CACHE_KEY_PREFIX + "direct", "keep");
         const node = hubNode({ nodeId: `node-${scenario}`, environmentId });
         setCachedHubNodeRoster([rosterRecord(node, 100)]);
         goLive(environmentId, { "thread-1": ["node conversation"] });
@@ -1673,6 +1710,9 @@ describe("environment snapshot persistence", () => {
         await vi.advanceTimersByTimeAsync(10);
 
         expect(await hasStoredMachine(db, environmentId)).toBe(false);
+        expect(kvEntries.has(TASK_CACHE_KEY_PREFIX + environmentId)).toBe(false);
+        expect(kvEntries.get(TASK_CACHE_KEY_PREFIX + "direct")).toBe("keep");
+        kvEntries.delete(TASK_CACHE_KEY_PREFIX + "direct");
         expect(await db.listThreadBodyKeys()).toEqual([]);
         expect(hasSavedThreadBody(environmentId, "thread-1" as ThreadId)).toBe(false);
         expect(useStore.getState().environmentStateById[environmentId]).toBeUndefined();
@@ -1917,6 +1957,32 @@ describe("the app singleton", () => {
     await vi.waitFor(async () => expect(await test.db.listThreadBodyKeys()).toEqual([]));
     expect(messageTexts(environmentId, "thread-1")).toEqual([]);
   });
+
+  it.each(["launch", "toggle", "rapid off/on"])(
+    "removes all task copies on opt-out at %s before Tasks opens",
+    async (step) => {
+      const id = env("persist-tasks-off");
+      await storeConversation(id);
+      kvEntries.set("ryco.tasks.cache.v1.index", JSON.stringify([id]));
+      kvEntries.set("ryco.tasks.cache.v1:" + id, "saved");
+      kvEntries.set("ryco.tasks.cache.v1:missing-from-index", "orphan");
+      kvEntries.set("ryco.tasks.unrelated", "keep");
+      if (step === "launch")
+        kvEntries.set("ryco.preferences", JSON.stringify({ rememberThreadContent: false }));
+      await start();
+      if (step !== "launch") {
+        expect(kvEntries.has("ryco.tasks.cache.v1:" + id)).toBe(true);
+        updatePreferences({ rememberThreadContent: false });
+        if (step === "rapid off/on") updatePreferences({ rememberThreadContent: true });
+      }
+      await vi.waitFor(() => {
+        expect(
+          [...kvEntries.keys()].filter((key) => key.startsWith("ryco.tasks.cache.v1")),
+        ).toEqual([]);
+      });
+      expect(kvEntries.get("ryco.tasks.unrelated")).toBe("keep");
+    },
+  );
 
   it("clearing a live machine's cache drops the saved bodies it shows", async () => {
     const environmentId = env("persist-singleton-clear-live");

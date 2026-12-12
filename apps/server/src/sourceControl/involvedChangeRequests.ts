@@ -392,6 +392,24 @@ export const listInvolvedChangeRequests = (
       plans.flatMap((plan) => involvements.map((involvement) => laned(readFor(plan, involvement)))),
     );
 
+    // One source reports a single viewer for its host. The separately
+    // cached involvement pages can straddle a login switch. Two SSH aliases
+    // may also have resolved to the same host with different accounts.
+    // Never attribute another account's rows to whichever page came first.
+    const viewers = new Map<string, Set<string | null>>();
+    const resolvedHosts = plans.map((plan, planIndex) => {
+      if (plan.scope !== "host") return [];
+      return involvements.flatMap((_, involvementIndex) => {
+        const outcome = outcomes[planIndex * involvements.length + involvementIndex]!;
+        if (outcome.kind !== "ok") return [];
+        const host = (outcome.page.host.trim() || plan.name).toLowerCase();
+        const logins = viewers.get(host) ?? new Set<string | null>();
+        logins.add(outcome.page.viewerLogin?.trim().toLowerCase() || null);
+        viewers.set(host, logins);
+        return [host];
+      });
+    });
+
     const merged = new Map<string, MergedEntry>();
     const sources = plans.map((plan, planIndex): SourceControlInvolvedChangeRequestsSource => {
       const summary: SourceSummary = {
@@ -402,6 +420,13 @@ export const listInvolvedChangeRequests = (
         message: null,
         loading: false,
       };
+      const resolved = resolvedHosts[planIndex]!;
+      if (resolved.some((host) => host !== resolved[0] || viewers.get(host)!.size > 1)) {
+        summary.name = resolved[0] ?? plan.name;
+        summary.message =
+          "Searches returned different hosts or accounts. Check the active account and refresh.";
+        return toSource(plan, summary);
+      }
       involvements.forEach((involvement, involvementIndex) => {
         const outcome = outcomes[planIndex * involvements.length + involvementIndex]!;
         if (outcome.kind === "failed") {

@@ -21,6 +21,7 @@ import {
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
+import { credentialReadKey, makeSharedReads } from "../sharedReads.ts";
 import { ServerSecretStore } from "../auth/Services/ServerSecretStore.ts";
 import { SecretResolver } from "../secrets/SecretResolver.ts";
 import { resolveSecretSettingValue } from "../secrets/secretSettingValue.ts";
@@ -1005,6 +1006,17 @@ export const make = Effect.fn("makeJiraWorkItemService")(function* () {
       );
   };
 
+  // Resolve the project and check its allowed keys on every request before joining.
+  const reads = makeSharedReads();
+  const readKey = (context: JiraProjectContext, ...request: ReadonlyArray<unknown>) =>
+    credentialReadKey(
+      context.token,
+      context.siteUrl,
+      context.email,
+      context.projectKeys,
+      ...request,
+    );
+
   const searchIssues = Effect.fn("JiraWorkItemService.searchIssues")(function* (
     input: WorkItemListInput | WorkItemSearchInput,
   ) {
@@ -1012,19 +1024,19 @@ export const make = Effect.fn("makeJiraWorkItemService")(function* () {
     yield* requireProjectKeys(context, "workItems.search");
     const jql = buildJql({
       projectKeys: context.projectKeys,
-      state: "state" in input ? input.state : "all",
+      state: input.state ?? "all",
       query: "query" in input ? input.query : undefined,
     });
-    const result = yield* request("workItems.search", JiraSearchSchema, {
-      ...context,
-      path: "/rest/api/3/search/jql",
-      method: "POST",
-      body: {
-        jql,
-        maxResults: sanitizeLimit(input.limit, 50),
-        fields: ISSUE_FIELDS,
-      },
-    });
+    const maxResults = sanitizeLimit(input.limit, 50);
+    const result = yield* reads.read(
+      readKey(context, "search", input.projectId, jql, maxResults),
+      request("workItems.search", JiraSearchSchema, {
+        ...context,
+        path: "/rest/api/3/search/jql",
+        method: "POST",
+        body: { jql, maxResults, fields: ISSUE_FIELDS },
+      }),
+    );
     return result.issues.map((issue) => mapIssueSummary(context.siteUrl, issue));
   });
 
@@ -1088,10 +1100,10 @@ export const make = Effect.fn("makeJiraWorkItemService")(function* () {
     return mergeAssigneeOptions(editableFields, assignableUsers);
   });
 
-  const getDetail = Effect.fn("JiraWorkItemService.getDetail")(function* (input: WorkItemGetInput) {
-    const context = yield* resolveProject(input);
-    yield* requireProjectKeys(context, "workItems.get");
-    yield* requireAllowedIssueKey(context, input.key, "workItems.get");
+  const loadDetail = Effect.fn("JiraWorkItemService.loadDetail")(function* (
+    input: WorkItemGetInput,
+    context: JiraProjectContext,
+  ) {
     const emptyComments: Schema.Schema.Type<typeof JiraCommentListSchema> = { comments: [] };
     const emptyTransitions: ReadonlyArray<WorkItemTransition> = [];
     const noEditMeta: Schema.Schema.Type<typeof JiraEditMetaSchema> | null = null;
@@ -1168,6 +1180,16 @@ export const make = Effect.fn("makeJiraWorkItemService")(function* () {
     } satisfies WorkItemDetail;
   });
 
+  const getDetail = Effect.fn("JiraWorkItemService.getDetail")(function* (input: WorkItemGetInput) {
+    const context = yield* resolveProject(input);
+    yield* requireProjectKeys(context, "workItems.get");
+    yield* requireAllowedIssueKey(context, input.key, "workItems.get");
+    return yield* reads.read(
+      readKey(context, "detail", input.projectId, input.key, input.fullContent),
+      loadDetail(input, context),
+    );
+  });
+
   const requestVoid = (
     operation: string,
     context: {
@@ -1199,6 +1221,7 @@ export const make = Effect.fn("makeJiraWorkItemService")(function* () {
             orElse: (failed) => responseError(operation, failed),
           })(response),
         ),
+        Effect.ensuring(reads.clear),
       );
   };
 

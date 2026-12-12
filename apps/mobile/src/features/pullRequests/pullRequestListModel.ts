@@ -264,10 +264,6 @@ export function pullRequestCheckCounts(
   };
 }
 
-function checkCounts(entry: ChangeRequest): PullRequestCheckCounts | null {
-  return pullRequestCheckCounts(summarizeChangeRequestChecks(entry.checkRollup));
-}
-
 function toRow(
   entry: ChangeRequest,
   context: {
@@ -289,6 +285,7 @@ function toRow(
       : formatPullRequestDiffStat(entry.additions ?? 0, entry.deletions ?? 0) || null;
   const labels = entry.labels ?? [];
   const reviewDecision = entry.reviewDecision ?? null;
+  const checks = context.checkRollup ? summarizeChangeRequestChecks(entry.checkRollup) : null;
   return {
     key: String(entry.number),
     number: entry.number,
@@ -298,12 +295,12 @@ function toRow(
     author: own ? null : (entry.author ?? null),
     readinessLabel: readiness.label,
     readinessTone: readiness.tone,
-    checks: context.checkRollup ? summarizeChangeRequestChecks(entry.checkRollup).overall : "none",
+    checks: checks?.overall ?? "none",
     updatedAtMs: epochMillis(entry.updatedAt),
     diffStat,
     additions: entry.additions ?? null,
     deletions: entry.deletions ?? null,
-    checkCounts: context.checkRollup ? checkCounts(entry) : null,
+    checkCounts: checks ? pullRequestCheckCounts(checks) : null,
     review: reviewDecision === null ? null : (REVIEW[reviewDecision] ?? null),
     labels: labels.slice(0, ROW_LABELS),
     moreLabels: Math.max(0, labels.length - ROW_LABELS),
@@ -389,7 +386,7 @@ function listItems(
       });
     }
     for (const item of buildPullRequestListItems(section.entries, {
-      isLandable: landable,
+      isLandable: (entry) => section.rows.get(entry.number)?.landable ?? landable(entry),
       allRows,
     })) {
       if (item.kind === "row") {

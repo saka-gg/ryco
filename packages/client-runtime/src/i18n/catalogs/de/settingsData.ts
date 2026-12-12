@@ -331,6 +331,6 @@ export default {
 
   "cache.title": "Aktuelle Unterhaltungen auf diesem Gerät behalten",
   "cache.description":
-    "Aktuelle Unterhaltungen öffnen nach einem Neustart sofort. Sie sind auf diesem Gerät verschlüsselt und werden gelöscht, wenn du dich abmeldest oder dies ausschaltest.",
+    "Öffne aktuelle Unterhaltungen und Aufgaben direkt nach einem Neustart. Du kannst einzelne PR-Patches bis zu sieben Tage speichern. Beim Abmelden oder Ausschalten werden diese verschlüsselten Kopien gelöscht.",
   "cache.changeFailed": "Diese Einstellung konnte nicht geändert werden.",
 } as const satisfies TranslationCatalog<typeof settingsDataMessages.source>;

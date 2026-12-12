@@ -11,6 +11,7 @@ import type { ModelPickerModel } from "./modelPickerModel";
 import type { SessionPolicyModel } from "./sessionPolicyModel";
 import { composerShrinkHeld } from "./composerShrinkModel";
 import {
+  composerCanSend,
   composerPlaceholder,
   composerPrimaryAction,
   isComposerFooterCompact,
@@ -96,6 +97,8 @@ export function ThreadComposer(props: {
   readonly onReattachFile?: (attachmentId: string) => void;
   readonly attachmentError?: string | null;
   readonly sendBlock?: string | null;
+  /** Files for a moved thread are on the way. The editor stays usable. */
+  readonly filesArrivalNotice?: string | null;
   readonly fileUploadRecords?: ReadonlyMap<string, ChatFileUploadRecord>;
   readonly disabled?: boolean;
   /** Replaces the "Message" placeholder, e.g. while a send would redirect a waiting approval. */
@@ -175,11 +178,14 @@ export function ThreadComposer(props: {
   );
 
   const visibleAttachmentError = props.attachmentError ?? props.sendBlock;
-  const canSend =
-    (text.trim().length > 0 || props.attachments.length > 0) &&
-    !sending &&
-    !props.disabled &&
-    !props.sendBlock;
+  const hasContent = text.trim().length > 0 || props.attachments.length > 0;
+  const canSend = composerCanSend({
+    hasContent,
+    sending,
+    disabled: props.disabled,
+    filesArrivalNotice: props.filesArrivalNotice,
+    sendBlock: props.sendBlock,
+  });
 
   const modelMenuRef = useRef<AnchoredMenuHandle>(null);
   // Dictation and the command menu share the draft's caret: speech lands where it is.
@@ -290,7 +296,6 @@ export function ThreadComposer(props: {
     };
   });
 
-  const hasContent = text.trim().length > 0 || props.attachments.length > 0;
   const running = props.running === true;
   const primaryAction = composerPrimaryAction({
     hasContent,
@@ -318,6 +323,14 @@ export function ThreadComposer(props: {
         onLayout={(event) => measuredHeight?.set(event.nativeEvent.layout.height)}
         style={[{ transformOrigin: "bottom right" }, foldStyle]}
       >
+        {props.filesArrivalNotice ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            className="px-3 pb-1.5 text-xs font-ryco-medium text-foreground-muted"
+          >
+            {props.filesArrivalNotice}
+          </Text>
+        ) : null}
         {visibleAttachmentError ? (
           <Text className="px-3 pb-1.5 text-xs font-ryco-medium text-danger-foreground">
             {visibleAttachmentError}

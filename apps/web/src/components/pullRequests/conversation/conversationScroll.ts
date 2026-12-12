@@ -92,7 +92,6 @@ export function useConversationScrollMemory(input: {
   const setScrollTop = usePullRequestReaderStore((state) => state.setScrollTop);
   const pendingRef = useRef<number | null>(null);
   const initializedRef = useRef(false);
-  const lastTopRef = useRef(0);
 
   useLayoutEffect(() => {
     if (!initializedRef.current) {
@@ -109,17 +108,15 @@ export function useConversationScrollMemory(input: {
     if (settled || Math.abs(root.scrollTop - target) < 1) pendingRef.current = null;
   }, [readerKey, scrollRef, settled, skip]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = scrollRef.current;
     if (!root || !readerKey) return;
     let timer: number | undefined;
     const onScroll = () => {
-      lastTopRef.current = root.scrollTop;
+      if (pendingRef.current !== null) return;
+      const top = root.scrollTop;
       window.clearTimeout(timer);
-      timer = window.setTimeout(
-        () => setScrollTop(readerKey, "conversation", lastTopRef.current),
-        150,
-      );
+      timer = window.setTimeout(() => setScrollTop(readerKey, "conversation", top), 150);
     };
     const release = () => {
       pendingRef.current = null;
@@ -134,7 +131,10 @@ export function useConversationScrollMemory(input: {
       root.removeEventListener("wheel", release);
       root.removeEventListener("touchstart", release);
       root.removeEventListener("keydown", release);
-      setScrollTop(readerKey, "conversation", lastTopRef.current);
+      // Leaving before the next animation frame can beat the last scroll
+      // event. Read the pane before React detaches it. A partially loaded
+      // timeline may have clamped a still-pending restore to a smaller value.
+      setScrollTop(readerKey, "conversation", pendingRef.current ?? root.scrollTop);
     };
   }, [readerKey, scrollRef, setScrollTop]);
 }

@@ -214,6 +214,8 @@ export interface NormalizedBitbucketPullRequestDetail extends NormalizedBitbucke
   // Pull requests page enrichment (see `bitbucketPullRequestPage.ts`); absent when a read failed.
   /** Full head hash (pull request payloads abbreviate it). */
   readonly headSha?: string;
+  /** Full destination commit, when the PR response identifies it unambiguously. */
+  readonly baseSha?: string;
   readonly commits?: ReadonlyArray<SourceControlChangeRequestCommit>;
   readonly reviewerStates?: ReadonlyArray<SourceControlChangeRequestReviewer>;
   readonly reviewDecision?: SourceControlChangeRequestReviewDecision | null;

@@ -6,6 +6,7 @@
 // Layer: Web UI. Rows come from `ProjectSwitcher.logic.ts`; moving the draft goes through the
 //        composer draft store, or the hosted draft-target controller for another Hub node.
 
+import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { scopeProjectRef } from "@ryco/client-runtime/scoped";
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
 import { CheckIcon, CopyIcon, PlusIcon, type LucideIcon } from "lucide-react";
@@ -58,7 +59,13 @@ import {
   preloadCopyProject,
   preloadProjectNodesDialogs,
 } from "./projectNodes/projectNodesDialogStore";
-import { ComboboxEmpty, ComboboxItem, ComboboxList, moveComboboxHighlight } from "./ui/combobox";
+import {
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxListVirtualized,
+  moveComboboxHighlight,
+} from "./ui/combobox";
 import { useHostedWorkspaceStatus, useProjectSelectorProjects } from "./useProjectSelectorProjects";
 
 const NO_EXPANSION_TOGGLES: ReadonlyMap<string, boolean> = new Map();
@@ -74,6 +81,7 @@ export interface ProjectSelectorList {
   readonly items: ReadonlyArray<string>;
   /** The draft's own row (`projectSelectorValue`). */
   readonly value: string | null;
+  readonly onHighlight?: (index: number, keyboard: boolean) => void;
 }
 
 /**
@@ -196,12 +204,32 @@ export function ProjectSelectorBody(props: ProjectSelectorBodyProps) {
   // The checkout rows' node column fits the longest node name shown (up to a cap).
   const listRef = useRef<HTMLDivElement | null>(null);
   useNodeLabelColumn(listRef, rows);
+  const virtual = rows.length > 40;
+  const virtualListRef = useRef<LegendListRef | null>(null);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const onHighlight = useCallback((index: number, keyboard: boolean) => {
+    // Keep the active descendant mounted even if the user scrolls past it.
+    setHighlightedIndex(index);
+    if (keyboard && index >= 0) {
+      virtualListRef.current?.scrollIndexIntoView({ index, animated: false });
+    }
+  }, []);
+  const keepHighlighted = useMemo(
+    () => ({
+      indices: highlightedIndex >= 0 && highlightedIndex < rows.length ? [highlightedIndex] : [],
+    }),
+    [highlightedIndex, rows.length],
+  );
+  useLayoutEffect(() => {
+    virtualListRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [nodeFilter, query]);
   useLayoutEffect(() => {
     onListChange({
       items: rows.map((row) => row.item),
       value: projectSelectorValue(rows, isChatDraft),
+      ...(virtual ? { onHighlight } : {}),
     });
-  }, [isChatDraft, onListChange, rows]);
+  }, [isChatDraft, onHighlight, onListChange, rows, virtual]);
   // Closed, the combobox lists nothing. The next open builds its rows afresh,
   // so a selected index kept from these rows would put that open's first
   // highlight on another row.
@@ -350,6 +378,17 @@ export function ProjectSelectorBody(props: ProjectSelectorBodyProps) {
   // Copying needs a real project and somewhere to copy it to.
   const showCopy = !isChatDraft && props.copyName !== null && nodes.length > 1;
   const highlightText = parsedQuery.text;
+  const renderRow = (row: ProjectSelectorRow, index: number) => (
+    <SelectorRow
+      key={row.item}
+      row={row}
+      index={index}
+      highlightText={highlightText}
+      icons={props.icons}
+      onSelect={selectItem}
+      onToggleExpanded={toggleExpanded}
+    />
+  );
 
   return (
     <>
@@ -391,19 +430,36 @@ export function ProjectSelectorBody(props: ProjectSelectorBodyProps) {
           onAddProject={footerActions ? openAddProjectFromSelector : null}
         />
       </ComboboxEmpty>
-      <ComboboxList ref={listRef} className="max-h-[300px] not-empty:p-1">
-        {rows.map((row, index) => (
-          <SelectorRow
-            key={row.item}
-            row={row}
-            index={index}
-            highlightText={highlightText}
-            icons={props.icons}
-            onSelect={selectItem}
-            onToggleExpanded={toggleExpanded}
+      {virtual ? (
+        <ComboboxListVirtualized ref={listRef}>
+          {/* Size the checkout column even when those rows are outside the window. */}
+          <div
+            aria-hidden
+            className="invisible absolute h-0 overflow-hidden whitespace-nowrap text-[12px]"
+          >
+            {nodes.map((node) => (
+              <span key={node.environmentId} {...NODE_LABEL_CELL}>
+                {node.label}
+              </span>
+            ))}
+          </div>
+          <LegendList<ProjectSelectorRow>
+            ref={virtualListRef}
+            data={rows}
+            keyExtractor={(row) => row.item}
+            renderItem={({ item, index }) => renderRow(item, index)}
+            alwaysRender={keepHighlighted}
+            estimatedItemSize={50}
+            getEstimatedItemSize={(row) => (row.kind === "checkout" ? 30 : 50)}
+            drawDistance={300}
+            style={{ height: 300 }}
           />
-        ))}
-      </ComboboxList>
+        </ComboboxListVirtualized>
+      ) : (
+        <ComboboxList ref={listRef} className="max-h-[300px] not-empty:p-1">
+          {rows.map(renderRow)}
+        </ComboboxList>
+      )}
       {footerActions ? (
         <div className="flex gap-0.5 border-t p-1">
           <FooterAction icon={PlusIcon} label="Add project…" onClick={openAddProjectFromSelector} />

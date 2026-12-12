@@ -36,8 +36,8 @@ export const DESKTOP_TASK_LIST_WRITE_DELAY_MS = 2_000;
 const timers = new Map<EnvironmentId, ReturnType<typeof setTimeout>>();
 /** The task map each machine's copy was last written from (or filled from). */
 const writtenFrom = new Map<EnvironmentId, LocalTasksEnvironmentState["tasks"]>();
-/** The read time of the copy each machine's list was filled from, until a live read replaces it. */
-const hydratedAt = new Map<EnvironmentId, number>();
+/** Deleting an entry also revokes permission for its in-flight read to paint. */
+const reads = new Map<EnvironmentId, Promise<void>>();
 let installed = false;
 /**
  * The shared task store, taken from the task surfaces' chunk at install. A
@@ -94,7 +94,9 @@ function write(environmentId: EnvironmentId): void {
     !publish ||
     readDesktopThreadContentCacheEnabled() !== true ||
     state === undefined ||
-    state.readAt === null
+    state.readAt === null ||
+    state.saved ||
+    state.status !== "ready"
   )
     return;
   writtenFrom.set(environmentId, state.tasks);
@@ -117,8 +119,29 @@ function schedule(environmentId: EnvironmentId): void {
 
 /** Whether the machine's tasks on screen are this device's copy rather than a read in this session. */
 export function isDesktopTaskListCopy(environmentId: EnvironmentId): boolean {
-  const at = hydratedAt.get(environmentId);
-  return at !== undefined && environmentOf(environmentId)?.readAt === at;
+  return !!environmentOf(environmentId)?.saved;
+}
+
+function forget(environmentId: EnvironmentId) {
+  reads.delete(environmentId);
+  askedUnder.delete(environmentId);
+  writtenFrom.delete(environmentId);
+  const pending = timers.get(environmentId);
+  if (pending !== undefined) clearTimeout(pending);
+  timers.delete(environmentId);
+  tasksStore?.getState().clearSaved(environmentId);
+}
+
+function forgetAll() {
+  const environments = Object.keys(tasksStore?.getState().byEnvironment ?? {}) as EnvironmentId[];
+  for (const id of new Set([
+    ...environments,
+    ...reads.keys(),
+    ...askedUnder.keys(),
+    ...timers.keys(),
+    ...writtenFrom.keys(),
+  ]))
+    forget(id);
 }
 
 /**
@@ -132,6 +155,9 @@ export async function installDesktopTaskListCache(store?: TasksStore): Promise<v
   tasksStore = store ?? (await import("../components/tasks/useLocalTasks")).useLocalTasksStore;
   const tasks = tasksStore;
   const unsubscribeTasks = tasks.subscribe((state, previous) => {
+    for (const id of Object.keys(previous.byEnvironment)) {
+      if (!(id in state.byEnvironment)) forget(id as EnvironmentId);
+    }
     if (readDesktopThreadContentCacheEnabled() !== true) return;
     for (const [id, environment] of Object.entries(state.byEnvironment)) {
       if (environment === previous.byEnvironment[id]) continue;
@@ -140,26 +166,37 @@ export async function installDesktopTaskListCache(store?: TasksStore): Promise<v
         hydrateOnce(id as EnvironmentId);
         continue;
       }
-      if (environment.readAt === null || environment.status !== "ready") continue;
+      if (environment.saved || environment.status !== "ready") continue;
       const environmentId = id as EnvironmentId;
       if (writtenFrom.get(environmentId) === environment.tasks) continue;
-      // The list painted from the copy is not written back.
-      if (hydratedAt.get(environmentId) === environment.readAt) continue;
       schedule(environmentId);
     }
   });
   const unsubscribeSetting = subscribeDesktopThreadContentCacheEnabled(() => {
     if (readDesktopThreadContentCacheEnabled() !== false) return;
-    // Main deleted every copy; what is shown from one goes with it, a live list stays.
-    for (const timer of timers.values()) clearTimeout(timer);
-    timers.clear();
-    writtenFrom.clear();
-    for (const environmentId of hydratedAt.keys()) {
-      if (isDesktopTaskListCopy(environmentId)) tasks.getState().clear(environmentId);
-    }
-    hydratedAt.clear();
+    // A rapid off / on cycle also discards pending reads and writes.
+    forgetAll();
   });
-  const unsubscribeWorkspace = subscribeDesktopWorkspaceState(retryWaitingMachines);
+  let previous = readDesktopWorkspaceState();
+  const unsubscribeWorkspace = subscribeDesktopWorkspaceState(() => {
+    const next = readDesktopWorkspaceState();
+    const accountChanged = previous.accountId !== next.accountId;
+    if (accountChanged || previous.localEnvironmentId !== next.localEnvironmentId) {
+      forgetAll();
+    } else if (previous.machines !== next.machines) {
+      const current = new Map(next.machines.map((machine) => [machine.environmentId, machine]));
+      for (const machine of previous.machines) {
+        const updated = current.get(machine.environmentId);
+        if (!updated || (machine.effectiveRole === "owner" && updated.effectiveRole !== "owner")) {
+          forget(machine.environmentId);
+          // A retained surface can outlive its grant by one render. Do not retry under that grant.
+          askedUnder.set(machine.environmentId, next);
+        }
+      }
+    }
+    previous = next;
+    if (!accountChanged) retryWaitingMachines();
+  });
   uninstall.push(unsubscribeTasks, unsubscribeSetting, unsubscribeWorkspace);
   // Machines whose tasks were asked for before this module loaded.
   retryWaitingMachines();
@@ -182,7 +219,7 @@ function hydrateOnce(environmentId: EnvironmentId): void {
 function retryWaitingMachines(): void {
   for (const [id, environment] of Object.entries(tasksStore?.getState().byEnvironment ?? {})) {
     const environmentId = id as EnvironmentId;
-    if (environment.readAt === null && !hydratedAt.has(environmentId)) hydrateOnce(environmentId);
+    if (environment.readAt === null) hydrateOnce(environmentId);
   }
 }
 
@@ -190,23 +227,32 @@ function retryWaitingMachines(): void {
  * Shows a machine's saved copy while nothing was read from it in this session
  * (before its first read lands, or while it is offline). A live read wins.
  */
-export async function hydrateDesktopTaskList(environmentId: EnvironmentId): Promise<void> {
+export function hydrateDesktopTaskList(environmentId: EnvironmentId): Promise<void> {
+  const pending = reads.get(environmentId);
+  if (pending) return pending;
   const read = bridge()?.getDesktopTaskList;
-  if (!read) return;
   const store = tasksStore;
-  if (store === null || (environmentOf(environmentId)?.readAt ?? null) !== null) return;
-  if (!(await whenSettingKnown())) return;
-  const saved = decodeSavedTaskList(await read(machineIdFor(environmentId)).catch(() => null));
-  // Turned off while main answered: the copy it sent is already deleted.
-  if (saved === null || readDesktopThreadContentCacheEnabled() !== true) return;
-  // Recorded first: the store tells its subscribers while the copy is applied.
-  hydratedAt.set(environmentId, saved.readAt);
-  if (!applySavedTaskList(store, environmentId, saved)) {
-    hydratedAt.delete(environmentId);
-    return;
-  }
-  const shown = environmentOf(environmentId);
-  if (shown !== undefined) writtenFrom.set(environmentId, shown.tasks);
+  if (!read || !store || (environmentOf(environmentId)?.readAt ?? null) !== null)
+    return Promise.resolve();
+  const promise: Promise<void> = whenSettingKnown()
+    .then(async (enabled) => {
+      if (!enabled || reads.get(environmentId) !== promise) return;
+      const target = machineIdFor(environmentId);
+      const raw = await read(target).catch(() => null);
+      if (
+        reads.get(environmentId) !== promise ||
+        readDesktopThreadContentCacheEnabled() !== true ||
+        target !== machineIdFor(environmentId)
+      )
+        return;
+      const saved = decodeSavedTaskList(raw);
+      if (saved !== null) applySavedTaskList(store, environmentId, saved);
+    })
+    .finally(() => {
+      if (reads.get(environmentId) === promise) reads.delete(environmentId);
+    });
+  reads.set(environmentId, promise);
+  return promise;
 }
 
 /** Forgets the module's state (tests). */
@@ -214,7 +260,7 @@ export function resetDesktopTaskListCacheForTests(): void {
   for (const timer of timers.values()) clearTimeout(timer);
   timers.clear();
   writtenFrom.clear();
-  hydratedAt.clear();
+  reads.clear();
   askedUnder.clear();
   for (const stop of uninstall.splice(0)) stop();
   installed = false;

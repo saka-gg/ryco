@@ -9,6 +9,7 @@ import {
 
 export type ThreadMenuActionId =
   | "open-in-split"
+  | "open-in-window"
   | "pin"
   | "unpin"
   | "rename"
@@ -74,6 +75,7 @@ export interface ThreadMenuInventoryInput {
   readonly isDraft: boolean;
   readonly isPinned: boolean;
   readonly splitAvailable: boolean;
+  readonly windowAvailable?: boolean;
   /** "Tags…": the thread's node supports tags and the presenter is not the frozen phone tier. */
   readonly offerTags?: boolean;
   /** Full project section (sidebar and Inbox) versus the plain "Copy Path" fallback. */
@@ -130,6 +132,7 @@ export function buildThreadMenuInventory(input: ThreadMenuInventoryInput): Threa
   if (input.isDraft) return [{ id: "discard-draft", label: "Discard draft", destructive: true }];
   const items: ThreadMenuActionItem[] = [];
   if (input.splitAvailable) items.push({ id: "open-in-split", label: "Open in split view" });
+  if (input.windowAvailable) items.push({ id: "open-in-window", label: "Open in new window" });
   const chat = input.chat ?? null;
   items.push(
     input.isPinned ? { id: "unpin", label: "Unpin thread" } : { id: "pin", label: "Pin thread" },

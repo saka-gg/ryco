@@ -267,7 +267,12 @@ export function ChatThreadRouteView({
       return;
     }
 
-    if (!routeInPanes && !routeThreadExists && environmentHasAnyThreads) {
+    if (
+      !routeInPanes &&
+      !routeThreadExists &&
+      environmentHasAnyThreads &&
+      !globalThis.window?.desktopBridge?.threadWindow
+    ) {
       if (fallbackThreadRef) {
         void navigate({
           to: "/$environmentId/$threadId",
@@ -295,7 +300,13 @@ export function ChatThreadRouteView({
     routeEnvironmentId ? isSavedEnvironmentSwitchedOff(state.byId[routeEnvironmentId]) : false,
   );
   useEffect(() => {
-    if (!routeEnvironmentSwitchedOff || routeInPanes || draftThreadExists) return;
+    if (
+      !routeEnvironmentSwitchedOff ||
+      routeInPanes ||
+      draftThreadExists ||
+      globalThis.window?.desktopBridge?.threadWindow
+    )
+      return;
     void navigate({ to: "/", replace: true });
   }, [draftThreadExists, navigate, routeEnvironmentSwitchedOff, routeInPanes]);
 
@@ -316,6 +327,26 @@ export function ChatThreadRouteView({
   });
 
   if (!threadRef || !canRenderRouteThread) {
+    if (globalThis.window?.desktopBridge?.threadWindow) {
+      return (
+        <SidebarInset className="items-center justify-center gap-3 p-6 text-center">
+          <p role="status" className="text-sm text-muted-foreground">
+            {bootstrapComplete
+              ? "This thread is no longer available."
+              : routeEnvironmentSwitchedOff
+                ? "This machine is switched off."
+                : "Waiting for this thread’s machine…"}
+          </p>
+          <button
+            type="button"
+            className="text-sm underline underline-offset-4"
+            onClick={() => window.location.reload()}
+          >
+            Reconnect
+          </button>
+        </SidebarInset>
+      );
+    }
     return null;
   }
 

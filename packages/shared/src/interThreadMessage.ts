@@ -64,6 +64,12 @@ export function isDelegationResultMessageId(id: string): boolean {
 export interface DelegationReturnSection {
   /** The delegated chat; null when its line is missing. */
   readonly childThreadId: string | null;
+  /** Node-authored routing metadata. Older messages may omit any of these. */
+  readonly originThreadId?: string;
+  readonly childTurnId?: string;
+  readonly childReplyId?: string;
+  /** An unreadable node line never falls back to this machine. */
+  readonly linkedEnvironmentId?: string | null;
   /** `result`: the task's own output. `notice`: a node-written note, no output. */
   readonly kind: "result" | "notice";
   /** `completed` and `error` for results; the notice's outcome (`interrupted`, `expired`…). */
@@ -75,9 +81,15 @@ export interface DelegationReturnSection {
 const SECTION_SPLIT = /\n\n\[\d+\/\d+\]\n/;
 const SECTION_HEAD = /^Delegated (initial-run result|result|task notice) \(([a-z-]+)[,)]/m;
 const CHILD_LINE = /^Child: \[[^\]]*\]\(\/ryco\/thread\/([^)\s]+)\)$/m;
+const ORIGIN_LINE = /^Origin: \[[^\]]*\]\(\/ryco\/thread\/([^)\s]+)\)$/m;
+const CHILD_TURN_LINE = /^Child turn: (\S{1,256})$/m;
+const CHILD_REPLY_LINE = /^Child reply: (\S{1,2304})$/m;
+// The label is JSON encoded and may itself contain parentheses.
+const NODE_LINE = /^Node: ([^\n]*)$/m;
+const NODE_ID = / \(([^()\s]{1,128})\); read the task with node "([^"]+)"\.$/;
 const NOTICE_LEAD_LINE = /^(?:Child|Node|Origin|Initial message): /;
 
-function decodeThreadId(encoded: string): string | null {
+function decodeId(encoded: string): string | null {
   try {
     return decodeURIComponent(encoded);
   } catch {
@@ -106,13 +118,28 @@ function resultText(section: string): string {
 export function parseDelegationReturnSections(text: string): DelegationReturnSection[] {
   const sections: DelegationReturnSection[] = [];
   for (const section of text.split(SECTION_SPLIT).slice(1)) {
-    const head = SECTION_HEAD.exec(section);
+    // JSON.stringify may leave U+2028 / U+2029 unescaped in a worker's output.
+    // These are line boundaries to multiline regexes. Only parse the node's header.
+    const body = section.indexOf("\n{");
+    const header = body === -1 ? section : section.slice(0, body);
+    const head = SECTION_HEAD.exec(header);
     if (head === null) continue;
-    const childLine = CHILD_LINE.exec(section);
-    const childThreadId = childLine === null ? null : decodeThreadId(childLine[1]!);
+    const childLine = CHILD_LINE.exec(header);
+    const childThreadId = childLine === null ? null : decodeId(childLine[1]!);
+    const originLine = ORIGIN_LINE.exec(header);
+    const originThreadId = originLine === null ? null : decodeId(originLine[1]!);
+    const childTurnId = CHILD_TURN_LINE.exec(header)?.[1];
+    const reply = CHILD_REPLY_LINE.exec(header);
+    const childReplyId = reply === null ? null : decodeId(reply[1]!);
+    const nodeLine = NODE_LINE.exec(header);
+    const node = nodeLine === null ? null : NODE_ID.exec(nodeLine[1]!);
     const kind = head[1] === "task notice" ? "notice" : "result";
     sections.push({
       childThreadId,
+      ...(originThreadId ? { originThreadId } : {}),
+      ...(childTurnId && childTurnId !== "unavailable" ? { childTurnId } : {}),
+      ...(childReplyId ? { childReplyId } : {}),
+      ...(nodeLine ? { linkedEnvironmentId: node && node[1] === node[2] ? node[1]! : null } : {}),
       kind,
       state: head[2]!,
       text:

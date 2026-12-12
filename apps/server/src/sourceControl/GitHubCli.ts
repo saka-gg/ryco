@@ -100,8 +100,8 @@ const LIST_REPOSITORY_FAILURE_TTL = Duration.seconds(5);
 /** After a failed background re-resolution, the stale value is kept and retried after this. */
 const LIST_REPOSITORY_REFRESH_RETRY_MS = 60_000;
 const STACKLESS_HOST_TTL_MS = 10 * 60_000;
-/** Ceiling for a single-commit diff; larger diffs fail clearly instead of truncating mid-hunk. */
-const COMMIT_DIFF_MAX_BYTES = 8 * 1024 * 1024;
+/** One ceiling for PR and commit diffs. Never show a prefix as a complete review. */
+const DIFF_MAX_BYTES = 8 * 1024 * 1024;
 const FILE_CONTENTS_TIMEOUT_MS = 60_000;
 const GITHUB_API_VERSION = "2026-03-10";
 const ASYNC_MERGE_POLL_LIMIT = 300;
@@ -174,6 +174,7 @@ export const GITHUB_PULL_REQUEST_SUMMARY_LIST_JSON_FIELDS = [
 ] as const;
 
 export const GITHUB_PULL_REQUEST_DETAIL_JSON_FIELDS = [
+  "baseRefOid",
   ...GITHUB_PULL_REQUEST_CORE_JSON_FIELDS,
   "updatedAt",
   "createdAt",
@@ -243,6 +244,7 @@ export interface GitHubPullRequestSummary {
   readonly headRepositoryNameWithOwner?: string | null;
   readonly headRepositoryOwnerLogin?: string | null;
   readonly headSha?: string;
+  readonly baseSha?: string;
   readonly mergeability?: SourceControlChangeRequestMergeability;
   readonly checkRollup?: ReadonlyArray<GitHubPullRequests.NormalizedGitHubCheckRollupItem>;
   readonly updatedAt?: Option.Option<DateTime.Utc>;
@@ -351,6 +353,7 @@ export type GitHubPullRequestWorkflowContext =
   GitHubActions.NormalizedGitHubPullRequestWorkflowContext;
 
 export interface GitHubCliShape {
+  readonly credentialFingerprint: GitHubApi.GitHubApiShape["credentialFingerprint"];
   readonly execute: (input: {
     readonly cwd: string;
     readonly args: ReadonlyArray<string>;
@@ -599,12 +602,14 @@ export interface GitHubCliShape {
 
   readonly searchIssues: (input: {
     readonly cwd: string;
+    readonly state?: "open" | "closed" | "all";
     readonly query: string;
     readonly limit?: number;
   }) => Effect.Effect<ReadonlyArray<NormalizedGitHubIssueRecord>, GitHubCliError>;
 
   readonly searchPullRequests: (input: {
     readonly cwd: string;
+    readonly state?: "open" | "closed" | "merged" | "all";
     readonly query: string;
     readonly limit?: number;
   }) => Effect.Effect<ReadonlyArray<GitHubPullRequestSummary>, GitHubCliError>;
@@ -624,6 +629,7 @@ export interface GitHubCliShape {
     readonly cwd: string;
     readonly reference: string;
     readonly expectedHeadSha?: string | undefined;
+    readonly expectedBaseSha?: string | undefined;
     /** Scope the diff to one commit of the pull request. */
     readonly commitSha?: string | undefined;
   }) => Effect.Effect<string, GitHubCliError>;
@@ -1838,6 +1844,7 @@ export const make = Effect.fn("makeGitHubCli")(function* () {
     });
 
   const viewedIdentitySchema = Schema.Struct({
+    baseRefOid: Schema.optional(Schema.NullOr(Schema.String)),
     id: TrimmedNonEmptyString,
     headRefOid: TrimmedNonEmptyString,
     url: TrimmedNonEmptyString,
@@ -1861,10 +1868,19 @@ export const make = Effect.fn("makeGitHubCli")(function* () {
       }),
     }),
   });
-  const resolveViewedIdentity = (input: SourceControlGetChangeRequestFilesViewedInput) =>
+  const resolveViewedIdentity = (
+    input: SourceControlGetChangeRequestFilesViewedInput,
+    includeBase = false,
+  ) =>
     execute({
       cwd: input.cwd,
-      args: ["pr", "view", input.reference, "--json", "id,headRefOid,url"],
+      args: [
+        "pr",
+        "view",
+        input.reference,
+        "--json",
+        includeBase ? "id,headRefOid,baseRefOid,url" : "id,headRefOid,url",
+      ],
     }).pipe(
       Effect.flatMap((result) =>
         decodeGitHubJson(
@@ -3137,6 +3153,16 @@ export const make = Effect.fn("makeGitHubCli")(function* () {
       } satisfies ChangeRequestFileContents;
     });
 
+  const completeDiff = (output: VcsProcess.VcsProcessOutput, scope: "commit" | "pull request") =>
+    output.stdoutTruncated
+      ? Effect.fail(
+          new GitHubCliError({
+            operation: "getPullRequestDiff",
+            detail: `This ${scope}'s diff is too large to display.`,
+          }),
+        )
+      : Effect.succeed(output.stdout);
+
   /**
    * A single commit's diff, but only for commits that belong to the pull
    * request (GitHub's PR commit list, capped by GitHub at 250), so a commit
@@ -3194,18 +3220,13 @@ export const make = Effect.fn("makeGitHubCli")(function* () {
           `repos/${target.nameWithOwner}/commits/${commitSha}`,
         ],
         timeoutMs: 60_000,
-        maxOutputBytes: COMMIT_DIFF_MAX_BYTES,
+        maxOutputBytes: DIFF_MAX_BYTES,
       });
-      if (output.stdoutTruncated) {
-        return yield* new GitHubCliError({
-          operation,
-          detail: "This commit's diff is too large to display.",
-        });
-      }
-      return output.stdout;
+      return yield* completeDiff(output, "commit");
     });
 
   return GitHubCli.of({
+    credentialFingerprint: directApi.credentialFingerprint,
     execute,
     getPullRequestStack,
     getPullRequestStackSummaries,
@@ -3377,12 +3398,38 @@ export const make = Effect.fn("makeGitHubCli")(function* () {
           ),
         ),
       ),
-    searchIssues: (input) =>
-      execute({
+    searchIssues: (input) => {
+      const { state, cwd } = input;
+      if (state !== undefined && GitHubRepositoryLists.isPlainGitHubIssueSearch(input.query)) {
+        return Effect.gen(function* () {
+          const repository = yield* listRepository(cwd);
+          const q = [
+            input.query.trim(),
+            state === "all" ? "" : `state:${state}`,
+            `repo:${repository.owner}/${repository.name}`,
+            "type:issue",
+          ]
+            .filter(Boolean)
+            .join(" ");
+          return yield* readListPages({
+            cwd,
+            host: repository.host,
+            operation: "searchIssues",
+            query: GitHubRepositoryLists.GITHUB_ISSUE_SEARCH_QUERY,
+            limit: listLimit(input.limit, 20),
+            acceptPartialData: false,
+            variables: ({ first, after }) => ({ q, first, after }),
+            decode: (raw) =>
+              GitHubRepositoryLists.decodeGitHubIssueListPageJson(raw, repository, state),
+          });
+        });
+      }
+      return execute({
         cwd: input.cwd,
         args: [
           "issue",
           "list",
+          ...(input.state !== undefined ? ["--state", input.state] : []),
           "--search",
           input.query,
           "--limit",
@@ -3409,13 +3456,15 @@ export const make = Effect.fn("makeGitHubCli")(function* () {
                 ),
               ),
         ),
-      ),
+      );
+    },
     searchPullRequests: (input) =>
       executePrJson({
         cwd: input.cwd,
         argsBeforeJson: [
           "pr",
           "list",
+          ...(input.state !== undefined ? ["--state", input.state] : []),
           "--search",
           input.query,
           "--limit",
@@ -3471,10 +3520,11 @@ export const make = Effect.fn("makeGitHubCli")(function* () {
     setPullRequestFileViewed,
     getPullRequestDiff: (input) =>
       Effect.gen(function* () {
-        const verifyHead = () =>
-          resolveViewedIdentity(input).pipe(
+        const verifyComparison = () =>
+          resolveViewedIdentity(input, !!input.expectedBaseSha).pipe(
             Effect.flatMap((identity) =>
-              identity.headRefOid === input.expectedHeadSha
+              (!input.expectedHeadSha || identity.headRefOid === input.expectedHeadSha) &&
+              (!input.expectedBaseSha || identity.baseRefOid === input.expectedBaseSha)
                 ? Effect.void
                 : Effect.fail(
                     new GitHubCliError({
@@ -3484,15 +3534,19 @@ export const make = Effect.fn("makeGitHubCli")(function* () {
                   ),
             ),
           );
-        if (input.expectedHeadSha) yield* verifyHead();
+        if (input.expectedHeadSha || input.expectedBaseSha) yield* verifyComparison();
         const diff = input.commitSha?.trim()
           ? yield* getPullRequestCommitDiff({
               cwd: input.cwd,
               reference: input.reference,
               commitSha: input.commitSha.trim(),
             })
-          : (yield* execute({ cwd: input.cwd, args: ["pr", "diff", input.reference] })).stdout;
-        if (input.expectedHeadSha) yield* verifyHead();
+          : yield* execute({
+              cwd: input.cwd,
+              args: ["pr", "diff", input.reference],
+              maxOutputBytes: DIFF_MAX_BYTES,
+            }).pipe(Effect.flatMap((output) => completeDiff(output, "pull request")));
+        if (input.expectedHeadSha || input.expectedBaseSha) yield* verifyComparison();
         return diff;
       }),
     createIssue: (input) =>

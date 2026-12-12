@@ -74,12 +74,34 @@ describe("remembered browser encrypted storage", () => {
   it("bounds retained records and rejects oversized payloads", async () => {
     const vault = create();
     const owner = (await vault.account("bounded", true))!;
+    await vault.write(owner, "catalog", { nodes: [] });
     for (let i = 0; i < 70; i++) await vault.write(owner, `thread-${i}`, { text: `${i}` });
+    expect(await vault.read(owner, "catalog")).toEqual({ nodes: [] });
     expect(await vault.read(owner, "thread-0")).toBeNull();
     expect(await vault.read(owner, "thread-69")).toEqual({ text: "69" });
     await vault.write(owner, "large", "x".repeat(2 * 1024 * 1024));
     expect(await vault.read(owner, "large")).toBeNull();
     await vault.purge(owner.id);
+  });
+  it("can still discover saved patches after a new shelf pushes the vault over its byte limit", async () => {
+    const name = `read-cache-test-${crypto.randomUUID()}`;
+    const vault = create(name);
+    const owner = (await vault.account("bounded", true))!;
+    const catalog = { nodes: [{ environmentId: "env-5", nodeId: "node", reviews: true }] };
+    const shelf = JSON.stringify(["review-shelf-v1", "env-5", "node"]);
+    await vault.write(owner, "catalog", catalog);
+    const data = "x".repeat(2 * 1024 * 1024 - 512);
+    for (let i = 0; i < 6; i++) await vault.write(owner, `env-${i}`, data);
+    expect(await vault.read(owner, "env-0")).toBe(data);
+    const patch = "diff --git a/file b/file\n+" + "a".repeat(8192);
+    await vault.write(owner, shelf, [{ patch }]);
+    const reopened = create(name);
+    const account = (await reopened.account(owner.id, false))!;
+    expect(await reopened.read(account, "catalog")).toEqual(catalog);
+    expect(await reopened.read(account, shelf)).toEqual([{ patch }]);
+    expect(await reopened.read(account, "env-0")).toBeNull();
+    expect(await reopened.read(account, "env-5")).toBe(data);
+    await reopened.purge(account.id);
   });
   it("opens again after a failed first open instead of staying unavailable", async () => {
     const name = `read-cache-test-${crypto.randomUUID()}`;

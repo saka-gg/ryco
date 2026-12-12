@@ -1,6 +1,6 @@
 /**
- * Delegation slots: starts the next waiting task of a capped `ryco_create_threads` request
- * (`maxConcurrent`) when an earlier one stops working. Loaded by `AgentControlDelegationSlotsLive`
+ * Delegation slots: admits waiting tasks under both a request's `maxConcurrent` and the machine's
+ * optional budget for automatic local delegation. Loaded by `AgentControlDelegationSlotsLive`
  * once the first queue holds a slot.
  *
  * A task past its request's cap waits with its first message in its own follow-up queue, held
@@ -123,6 +123,10 @@ export const delegationGivenUpCommandId = (proposalId: string, threadId: ThreadI
 export interface DelegationSlotDeps {
   /** The command read model as the engine holds it now (`currentCommandReadModel`). */
   readonly readModel: Effect.Effect<OrchestrationReadModel, ProjectionRepositoryError>;
+  /** Current machine-wide limit, null when disabled. */
+  readonly nodeLimit: Effect.Effect<number | null>;
+  readonly nodeLimitChanges?: Stream.Stream<number | null>;
+  readonly occupiesNodeSlot: (thread: OrchestrationThread, nowMs: number) => boolean;
   /** `findThreadInArray`. */
   readonly findThread: (
     threads: OrchestrationReadModel["threads"],
@@ -191,17 +195,24 @@ export function waitingRequestIds(
   threads: OrchestrationReadModel["threads"],
   causePrefix: string,
 ): ReadonlyArray<AgentControlProposalId> {
-  const ids = new Set<AgentControlProposalId>();
+  const ids = new Map<AgentControlProposalId, string>();
   for (const thread of threads) {
     // An archived or deleted task waits for nothing until it is back (both wake a pass).
     if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
     for (const key of thread.followUpQueue?.hold?.causeKeys ?? []) {
       if (key.startsWith(causePrefix) && key.length > causePrefix.length) {
-        ids.add(key.slice(causePrefix.length) as AgentControlProposalId);
+        const id = key.slice(causePrefix.length) as AgentControlProposalId;
+        const first = ids.get(id);
+        if (first === undefined || thread.createdAt < first) ids.set(id, thread.createdAt);
       }
     }
   }
-  return [...ids].toSorted();
+  // Under a machine budget an older waiting request gets its turn before newer requests.
+  return [...ids.keys()].toSorted((a, b) => {
+    const first = ids.get(a)!;
+    const second = ids.get(b)!;
+    return first < second ? -1 : first > second ? 1 : a.localeCompare(b);
+  });
 }
 
 /** How many more of the request's tasks may start now: fewer than `max` work. */
@@ -246,7 +257,8 @@ export const makeDelegationSlots = (deps: DelegationSlotDeps) =>
      * Each request's cap (a plan never changes, so one read per request and process); null for a
      * request that releases nothing: not capped, or its operation failed or was cancelled.
      */
-    const caps = new Map<AgentControlProposalId, number | null>();
+    type Cap = { readonly request: number | undefined; readonly local: boolean };
+    const caps = new Map<AgentControlProposalId, Cap | null>();
     /**
      * Tasks whose goal will continue their finished turn → that turn, and when a pass first found
      * the task idle after it: the goal's grace starts no earlier (`goalContinuationRuntime`).
@@ -267,8 +279,13 @@ export const makeDelegationSlots = (deps: DelegationSlotDeps) =>
         const known = caps.get(proposalId);
         if (known !== undefined) return known;
         const proposal = yield* deps.getProposal(proposalId);
-        const plan = Option.isSome(proposal) ? proposal.value.plan : null;
-        const cap = plan?.kind === "createThreads" ? (plan.maxConcurrent ?? null) : null;
+        const cap =
+          Option.isSome(proposal) && proposal.value.plan.kind === "createThreads"
+            ? {
+                request: proposal.value.plan.maxConcurrent,
+                local: proposal.value.principal.kind === "provider-session",
+              }
+            : null;
         if (Option.isSome(proposal)) caps.set(proposalId, cap);
         return cap;
       });
@@ -442,6 +459,7 @@ export const makeDelegationSlots = (deps: DelegationSlotDeps) =>
       threads: OrchestrationReadModel["threads"],
       proposalId: AgentControlProposalId,
       nowMs: number,
+      nodeSlots: { free: number } | null = null,
     ) =>
       Effect.gen(function* () {
         const cap = yield* capOf(proposalId);
@@ -454,6 +472,15 @@ export const makeDelegationSlots = (deps: DelegationSlotDeps) =>
         // cancelled request never starts its waiting tasks, which its rollback deletes or archives.
         if (status !== "completed") {
           if (status === "failed" || status === "cancelled") caps.set(proposalId, null);
+          return false;
+        }
+        // Even after the person disables the machine limit, its queues must drain. A plan with
+        // no request cap can only have slot holds if the node queued even its first task.
+        if (
+          cap.request === undefined &&
+          (!cap.local || !operation.value.state.completedSteps.includes("turn-queued:0"))
+        ) {
+          caps.set(proposalId, null);
           return false;
         }
         const causeKey = `${deps.causePrefix}${proposalId}`;
@@ -475,10 +502,11 @@ export const makeDelegationSlots = (deps: DelegationSlotDeps) =>
           }
           yield* giveUp(proposalId, task.threadId, causeKey);
         }
-        let free = freeSlots(tasks, cap);
+        let free = freeSlots(tasks, cap.request ?? tasks.length);
+        const machine = cap.local ? nodeSlots : null;
         let releasedNow = false;
         for (const task of tasks) {
-          if (free === 0) break;
+          if (free === 0 || machine?.free === 0) break;
           if (task.state !== "waiting") continue;
           const next = yield* startable(task.record);
           if (next === "give-up") yield* giveUp(proposalId, task.threadId, causeKey);
@@ -486,6 +514,8 @@ export const makeDelegationSlots = (deps: DelegationSlotDeps) =>
           yield* release(proposalId, task.threadId, causeKey);
           releasedNow = true;
           free -= 1;
+          // A lost receipt may have committed the release. Reserve conservatively for this pass.
+          if (machine !== null) machine.free -= 1;
         }
         // A released task the drain has not sent yet still needs this request's passes: a
         // Stop before it is sent gives it up, though no task of the request waits any more.
@@ -513,12 +543,21 @@ export const makeDelegationSlots = (deps: DelegationSlotDeps) =>
       const nowMs = yield* Clock.currentTimeMillis;
       const waiting = waitingRequestIds(threads, deps.causePrefix);
       const requests = [...new Set([...waiting, ...releasedUnsent])];
+      const limit = waiting.length === 0 ? null : yield* deps.nodeLimit;
+      const nodeSlots = limit === null ? null : { free: limit };
+      if (nodeSlots !== null) {
+        for (const thread of threads) {
+          if (nodeSlots.free === 0) break;
+          if (deps.occupiesNodeSlot(thread, nowMs)) nodeSlots.free -= 1;
+        }
+      }
       // A request with no task left waiting or unsent needs no cap any more.
       for (const proposalId of caps.keys())
         if (!requests.includes(proposalId)) caps.delete(proposalId);
       seen.clear();
       for (const proposalId of requests) {
-        if (yield* passRequest(threads, proposalId, nowMs)) releasedUnsent.add(proposalId);
+        if (yield* passRequest(threads, proposalId, nowMs, nodeSlots))
+          releasedUnsent.add(proposalId);
         else releasedUnsent.delete(proposalId);
       }
       for (const threadId of goalIdleSince.keys())
@@ -541,13 +580,16 @@ export const runDelegationSlots = (deps: DelegationSlotDeps) =>
         isDelegationSlotWakeEvent(event) ? Queue.offer(wake, undefined) : Effect.void,
       ),
     );
-    // A capped request that finished creating its tasks may have slots free already.
+    if (deps.nodeLimitChanges !== undefined) {
+      yield* Effect.forkScoped(
+        Stream.runForEach(deps.nodeLimitChanges, () => Queue.offer(wake, undefined)),
+      );
+    }
+    // Machine-budgeted requests can queue every entry even with no plan cap.
     if (deps.proposalChanges !== undefined) {
       yield* Effect.forkScoped(
         Stream.runForEach(deps.proposalChanges, ({ proposal }) =>
-          proposal.status === "completed" &&
-          proposal.plan.kind === "createThreads" &&
-          proposal.plan.maxConcurrent !== undefined
+          proposal.status === "completed" && proposal.plan.kind === "createThreads"
             ? Queue.offer(wake, undefined)
             : Effect.void,
         ),

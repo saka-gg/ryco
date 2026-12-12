@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
+import { reviewTransferRevision } from "@ryco/shared/reviewDraftTransfer";
 import { Alert, Modal, Pressable, ScrollView, Switch, TextInput, View } from "react-native";
 
 import { AppText as Text } from "../../components/AppText";
@@ -10,6 +12,7 @@ import {
   type PullRequestActionSheet,
 } from "./pullRequestActionsModel";
 import { FilterChip } from "./PullRequestParts";
+import { ReviewDraftTransferPanel } from "./ReviewDraftTransferPanel";
 import { usePullRequestReviewDraft, type PullRequestActionsControl } from "./usePullRequestActions";
 
 // The pull request screen's changes: review, merge and branch update. Layout
@@ -88,6 +91,9 @@ export function ReviewSheet(props: {
   const textColor = useThemeColor("--color-foreground");
   if (review === null) return null;
   const busy = control.pending === "review";
+  const editable = !busy && control.blockedReason === null && draft.access === "ready";
+  const { discardLocal } = draft;
+  const messages = pullRequestsChangesMessages.source;
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
@@ -97,7 +103,7 @@ export function ReviewSheet(props: {
       <SheetHeader
         title="Review"
         actionLabel={busy ? "Sending…" : "Submit"}
-        actionDisabled={busy || control.blockedReason !== null}
+        actionDisabled={!editable}
         onCancel={props.onClose}
         onAction={() => draft.submit(props.onClose)}
       />
@@ -105,6 +111,51 @@ export function ReviewSheet(props: {
         <Text className="text-sm text-foreground-muted">{control.blockedReason}</Text>
       ) : null}
       {control.error ? <ErrorBanner message={control.error} /> : null}
+      {draft.access === "hidden" && !control.blockedReason ? (
+        <Text className="text-sm text-foreground-muted">
+          This device has no verified draft for this reviewer and repository. Check the active
+          account and refresh.
+        </Text>
+      ) : null}
+      {draft.access === "legacy" && control.draftTarget ? (
+        <View className="gap-1">
+          <Text className="text-sm text-foreground-muted">
+            This older draft has no saved account. Check the text before using it as @
+            {control.draftTarget.viewer} on {control.draftTarget.url}.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={draft.adopt}
+            className="min-h-11 justify-center active:opacity-60"
+          >
+            <Text className="text-sm font-ryco-bold text-primary">Use draft for this review</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {control.draftKey && control.transfer && editable && (
+        <ReviewDraftTransferPanel
+          key={JSON.stringify([control.draftKey, reviewTransferRevision(control.transfer.target)])}
+          draftKey={control.draftKey}
+          transfer={control.transfer}
+        />
+      )}
+      {discardLocal && editable && (
+        <Pressable
+          accessibilityRole="button"
+          className="min-h-11 justify-center active:opacity-60"
+          onPress={() =>
+            Alert.alert(messages["transfer.discardLocal"], undefined, [
+              { text: messages["transfer.cancel"], style: "cancel" },
+              { text: messages["transfer.discard"], style: "destructive", onPress: discardLocal },
+            ])
+          }
+        >
+          <Text className="text-sm font-ryco-medium text-danger">
+            {messages["transfer.discard"]}
+          </Text>
+        </Pressable>
+      )}
       <View className="flex-row flex-wrap gap-2">
         {review.options.map((option) => (
           <FilterChip
@@ -112,7 +163,7 @@ export function ReviewSheet(props: {
             label={option.label}
             selected={draft.event === option.event}
             onPress={() => {
-              if (!option.disabled) draft.setEvent(option.event);
+              if (!option.disabled && editable) draft.setEvent(option.event);
             }}
           />
         ))}
@@ -132,7 +183,7 @@ export function ReviewSheet(props: {
       <TextInput
         value={draft.summary}
         onChangeText={draft.setSummary}
-        editable={!busy}
+        editable={editable}
         multiline
         placeholder={draft.event === "approve" ? "Leave a comment (optional)" : "Leave a comment"}
         placeholderTextColor={placeholderColor as string}

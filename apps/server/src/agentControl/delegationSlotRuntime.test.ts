@@ -26,6 +26,7 @@ import {
   delegationSlotHold,
   heldOnlyForDelegationSlot,
   noUserMessageSent,
+  occupiesNodeDelegationSlot,
 } from "../orchestration/delegationSlotHold.ts";
 import type { CompletionReturnRecord } from "../persistence/Layers/AgentControlCompletionReturns.ts";
 import {
@@ -97,9 +98,19 @@ interface Task {
  * message held for the slot. Resumes act like the engine and the decider: a seen command id
  * replays its receipt, only acknowledged causes are released, the last one ends the hold.
  */
-const world = (input: { readonly cap: number | undefined; readonly count: number }) => {
+const world = (input: {
+  readonly cap: number | undefined;
+  readonly count: number;
+  readonly nodeLimit?: number;
+  /** Split the tasks into two independently completed proposals. */
+  readonly splitAt?: number;
+}) => {
+  const secondId = AgentControlProposalId.make("proposal-second");
+  const proposalOf = (index: number) =>
+    index < (input.splitAt ?? input.count) ? proposalId : secondId;
+  const budget = { limit: input.nodeLimit ?? null };
   const tasks: Task[] = Array.from({ length: input.count }, (_, index) => {
-    const waits = input.cap !== undefined && index >= input.cap;
+    const waits = input.nodeLimit !== undefined || (input.cap !== undefined && index >= input.cap);
     return {
       id: taskId(index),
       deletedAt: null,
@@ -110,7 +121,7 @@ const world = (input: { readonly cap: number | undefined; readonly count: number
       queue: waits
         ? {
             entries: [firstMessage(index)],
-            hold: { ...delegationSlotHold(proposalId, input.cap!), heldAt: at },
+            hold: { ...delegationSlotHold(proposalOf(index), input.cap ?? "machine"), heldAt: at },
           }
         : undefined,
     };
@@ -132,6 +143,9 @@ const world = (input: { readonly cap: number | undefined; readonly count: number
 
   const thread = (entry: Task) => ({
     id: entry.id,
+    createdAt: at,
+    lineage: { relationship: "delegated", parentThreadId: PARENT, rootThreadId: PARENT },
+    session: entry.busy ? { status: "running" } : null,
     deletedAt: entry.deletedAt,
     archivedAt: entry.archivedAt,
     followUpQueue: entry.queue,
@@ -139,6 +153,8 @@ const world = (input: { readonly cap: number | undefined; readonly count: number
   });
 
   const deps: DelegationSlotDeps = {
+    nodeLimit: Effect.sync(() => budget.limit),
+    occupiesNodeSlot: occupiesNodeDelegationSlot,
     readModel: Effect.sync(
       () => ({ threads: tasks.map(thread) }) as unknown as OrchestrationReadModel,
     ),
@@ -171,9 +187,11 @@ const world = (input: { readonly cap: number | undefined; readonly count: number
     getProposal: (id) =>
       Effect.sync(() => {
         reads.proposals += 1;
-        return known.proposal && id === proposalId
+        return known.proposal &&
+          (id === proposalId || (input.splitAt !== undefined && id === secondId))
           ? Option.some({
-              proposalId,
+              proposalId: id,
+              principal: { kind: "provider-session" },
               plan: {
                 kind: "createThreads",
                 entries: [],
@@ -185,10 +203,18 @@ const world = (input: { readonly cap: number | undefined; readonly count: number
     getOperation: (id) =>
       Effect.sync(() => {
         reads.operations += 1;
-        return known.proposal && id === proposalId
+        return known.proposal &&
+          (id === proposalId || (input.splitAt !== undefined && id === secondId))
           ? Option.some({
               status: operation.status,
-              state: { resources: { ownedThreadIds: tasks.map((entry) => entry.id) } },
+              state: {
+                completedSteps: input.nodeLimit === undefined ? [] : ["turn-queued:0"],
+                resources: {
+                  ownedThreadIds: tasks
+                    .filter((_, index) => proposalOf(index) === id)
+                    .map((entry) => entry.id),
+                },
+              },
             } as unknown as AgentControlOperation)
           : Option.none();
       }),
@@ -286,6 +312,7 @@ const world = (input: { readonly cap: number | undefined; readonly count: number
       .map((command) => command.threadId as string);
   return {
     tasks,
+    budget,
     task,
     deps,
     dispatched,
@@ -322,6 +349,83 @@ const goalShell = {
 } as unknown as Partial<OrchestrationThreadShell>;
 
 describe("delegation slots", () => {
+  it.effect("shares the node budget across batches and recovers pending starts after restart", () =>
+    Effect.gen(function* () {
+      const w = world({ cap: undefined, count: 4, nodeLimit: 2, splitAt: 1 });
+      const slots = yield* makeDelegationSlots(w.deps);
+      w.operation.status = "running";
+      yield* slots.pass;
+      assert.deepEqual(w.released(), []);
+      w.operation.status = "completed";
+      w.loseReply(true);
+      yield* slots.pass;
+      w.loseReply(false);
+      assert.deepEqual(w.released(), [taskId(0), taskId(1)]);
+      // The first task has no waiting siblings. It still occupies a slot while draining,
+      // and then once bound, even though its request has left the waiting set.
+      const restarted = yield* makeDelegationSlots(w.deps);
+      yield* restarted.pass;
+      w.started(0);
+      w.started(1);
+      yield* restarted.pass;
+      assert.deepEqual(w.released(), [taskId(0), taskId(1)]);
+      w.task(0).busy = false;
+      yield* restarted.pass;
+      assert.deepEqual(w.released(), [taskId(0), taskId(1), taskId(2)]);
+      w.budget.limit = 1;
+      w.task(1).busy = false;
+      yield* restarted.pass;
+      assert.deepEqual(w.released(), [taskId(0), taskId(1), taskId(2)]);
+      w.budget.limit = null;
+      yield* restarted.pass;
+      assert.deepEqual(w.released(), [taskId(0), taskId(1), taskId(2), taskId(3)]);
+    }),
+  );
+
+  it.effect("keeps the request limit and cancellation when the machine has free slots", () =>
+    Effect.gen(function* () {
+      const w = world({ cap: 1, count: 4, nodeLimit: 3, splitAt: 2 });
+      const slots = yield* makeDelegationSlots(w.deps);
+      w.task(2).cancelled = true;
+      yield* slots.pass;
+      assert.deepEqual(w.released(), [taskId(0), taskId(3)]);
+      assert.deepEqual(
+        w.removals.map((entry) => entry.threadId),
+        [taskId(2)],
+      );
+      w.started(0);
+      w.parent.stopped = true;
+      w.task(0).busy = false;
+      yield* slots.pass;
+      assert.deepEqual(w.task(1).queue?.hold?.causeKeys, [givenUpKey]);
+      assert.deepEqual(w.released(), [taskId(0), taskId(3)]);
+    }),
+  );
+
+  it.effect("counts the provider-binding gap but excludes roots, forks and archived chats", () =>
+    Effect.gen(function* () {
+      const w = world({ cap: undefined, count: 1, nodeLimit: 1 });
+      w.started(0);
+      const thread = (yield* w.deps.readModel).threads[0]!;
+      const now = Date.parse(at);
+      const sent = {
+        ...thread,
+        session: null,
+        messages: [{ ...thread.messages[0]!, createdAt: at }],
+      };
+      assert.isTrue(occupiesNodeDelegationSlot(sent, now));
+      assert.isFalse(occupiesNodeDelegationSlot(sent, now + 5 * 60_000));
+      assert.isFalse(occupiesNodeDelegationSlot({ ...thread, lineage: null }, now));
+      assert.isFalse(
+        occupiesNodeDelegationSlot(
+          { ...thread, lineage: { ...thread.lineage!, relationship: "forked" } },
+          now,
+        ),
+      );
+      assert.isFalse(occupiesNodeDelegationSlot({ ...thread, archivedAt: at }, now));
+    }),
+  );
+
   it.effect("a task that stops working releases exactly the next waiting one", () =>
     Effect.gen(function* () {
       const w = world({ cap: 2, count: 4 });

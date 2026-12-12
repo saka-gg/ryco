@@ -3,7 +3,6 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import {
   createWorkspaceContentSearch,
   groupContentSearchMatches,
-  relativePathToRouteSegments,
   selectProjectContentSearchSupported,
   type ContentSearchFileGroup,
 } from "@ryco/client-runtime/state/files";
@@ -210,7 +209,7 @@ export function ThreadFileSearchRouteScreen(props: ThreadFileSearchRouteProps) {
                 navigation.navigate("ThreadFile", {
                   environmentId,
                   threadId,
-                  path: relativePathToRouteSegments(item.match.path),
+                  path: item.match.path,
                   line: String(item.match.lineNumber),
                 })
               }

@@ -12,6 +12,7 @@ import type {
 } from "@ryco/contracts";
 import {
   crossRepositoryHostAliases,
+  crossRepositoryViewerLogins,
   mergeCrossRepositoryChangeRequests,
   type CrossRepositoryReadTarget,
 } from "@ryco/client-runtime/state/pull-request-review";
@@ -126,6 +127,73 @@ function rowsFrom(
 }
 
 describe("attachCrossRepositoryCheckouts", () => {
+  it("keeps selection on the requested account and refuses ambiguous links or mismatched fallback checkouts", () => {
+    const source = (viewerLogin: string) => ({
+      scope: "host" as const,
+      provider: "github" as const,
+      name: "github.com",
+      status: "ok" as const,
+      truncated: false,
+      viewerLogin,
+    });
+    const answers = [
+      {
+        environmentId: STUDIO,
+        result: result(
+          [
+            entry("github.com/acme/app", 12, ["authored"]),
+            entry("github.com/acme/api", 3, ["authored"]),
+          ],
+          [source("octocat")],
+        ),
+      },
+      {
+        environmentId: BUILD,
+        result: result([entry("github.com/acme/app", 12, ["review-requested"])], [source("bot-x")]),
+      },
+    ];
+    const rows = attachCrossRepositoryCheckouts({
+      rows: mergeCrossRepositoryChangeRequests(answers),
+      checkouts,
+      readable: new Set([STUDIO, BUILD]),
+      viewers: crossRepositoryViewerLogins(answers),
+    });
+    expect(rows.size).toBe(3);
+    expect(rows.get("github.com/acme/api#3")?.checkout).toBeNull();
+    const selected = resolveCrossRepositorySelectedKey({
+      search: { env: BUILD, project: "app", pr: 12 },
+      rows,
+      checkouts,
+    });
+    expect(rows.get(selected ?? "")?.viewerLogin).toBe("bot-x");
+    expect(
+      findCrossRepositoryRowForReference(rows.values(), {
+        kind: "url",
+        number: 12,
+        url: "https://github.com/acme/app/pull/12",
+      }),
+    ).toEqual({ row: null, ambiguous: true });
+    expect(
+      resolveCrossRepositorySelectedKey({ search: { project: "app", pr: 12 }, rows, checkouts }),
+    ).toBeNull();
+    const overlaid = applyCrossRepositoryOverlays(
+      rows,
+      [
+        {
+          rowKey: "github.com/acme/app#12",
+          fields: { state: "merged" },
+          updatedAtMs: null,
+          recordedAtMs: 10,
+        },
+      ],
+      11,
+    );
+    expect([...overlaid.values()].map((row) => [row.viewerLogin, row.state])).toEqual([
+      ["octocat", "merged"],
+      ["octocat", "open"],
+      ["bot-x", "merged"],
+    ]);
+  });
   it("opens a row through a checkout on a node that reported it", () => {
     const rows = rowsFrom([
       { environmentId: BUILD, result: result([entry("github.com/acme/app", 12, ["authored"])]) },
@@ -349,13 +417,23 @@ describe("findCrossRepositoryRowForReference", () => {
         kind: "url",
         number: 12,
         url: "https://github.com/Acme/API/pull/12/files",
-      })?.rowKey,
+      }).row?.rowKey,
     ).toBe("github.com/acme/api#12");
     expect(
       findCrossRepositoryRowForReference(rows.values(), { kind: "number", number: 12 }),
-    ).toBeNull();
+    ).toEqual({ row: null, ambiguous: true });
     expect(
-      findCrossRepositoryRowForReference(rows.values(), { kind: "number", number: 7 })?.rowKey,
+      findCrossRepositoryRowForReference(rows.values(), { kind: "number", number: 3 }),
+    ).toEqual({ row: null, ambiguous: false });
+    expect(
+      deriveCrossRepositoryList({
+        rows,
+        search: { q: "https://github.com/Acme/API/pull/12/files" },
+        foldedGroups: [],
+      }).ordered.map((row) => row.rowKey),
+    ).toEqual(["github.com/acme/api#12"]);
+    expect(
+      findCrossRepositoryRowForReference(rows.values(), { kind: "number", number: 7 }).row?.rowKey,
     ).toBe("github.com/acme/api#7");
   });
 });

@@ -715,6 +715,8 @@ export function createSourceControlRpcMock(original?: object): Record<string, un
       useMockMutation("useGenerateBranchNameMutation", target, () => ({ branch: "ryco/fixture" })),
     // Plain functions
     invalidateSourceControl: () => undefined,
+    invalidateSourceControlIssueLists: () => undefined,
+    invalidateSourceControlChangeRequestLists: () => undefined,
     writeChangeRequestDetail: () => undefined,
     fetchSourceControlChangeRequestDetail: async (input: { reference: string }) => {
       const number = referenceNumber(input.reference);

@@ -367,11 +367,11 @@ describe("ConversationTab", () => {
       .toBe(FIXTURE_703_THREADS.ariaCurrent);
   });
 
-  it("remembers the scroll offset per pull request", async () => {
+  it("remembers the scroll offset when leaving before the next scroll event", async () => {
     const first = await renderConversation();
     scroller().scrollTop = 900;
-    await new Promise((resolve) => setTimeout(resolve, 50));
     await first.unmount();
+    expect(usePullRequestReaderStore.getState().scrollTop[READER_KEY_703]?.conversation).toBe(900);
     await renderConversation();
     expect(Math.round(scroller().scrollTop)).toBe(900);
   });

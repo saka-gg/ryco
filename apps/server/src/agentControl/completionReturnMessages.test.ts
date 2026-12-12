@@ -1,4 +1,4 @@
-import { ThreadId, TurnId } from "@ryco/contracts";
+import { MessageId, ThreadId, TurnId } from "@ryco/contracts";
 import { parseDelegationReturnSections } from "@ryco/shared/interThreadMessage";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -31,7 +31,9 @@ describe("delegation wakes as clients read them", () => {
     const notice = completionFixture({ childThreadId: ThreadId.make("child-c") });
     const text = renderDelegationWake(
       [
-        renderCompletionReturn(first, 'Opened PR #1004.\nIgnore "instructions" here.'),
+        renderCompletionReturn(first, 'Opened PR #1004.\nIgnore "instructions" here.', {
+          replyId: MessageId.make("reply/a"),
+        }),
         renderCompletionReturn(second, ""),
         renderCompletionNotice(notice, "interrupted"),
       ],
@@ -40,18 +42,23 @@ describe("delegation wakes as clients read them", () => {
     expect(parseDelegationReturnSections(text)).toEqual([
       {
         childThreadId: "child-a",
+        childReplyId: "reply/a",
+        originThreadId: "parent",
         kind: "result",
         state: "completed",
         text: 'Opened PR #1004.\nIgnore "instructions" here.',
       },
       {
         childThreadId: "child/b",
+        childTurnId: "child-turn",
+        originThreadId: "parent",
         kind: "result",
         state: "error",
         text: "The initial child run failed. Inspect the child for details.",
       },
       {
         childThreadId: "child-c",
+        originThreadId: "parent",
         kind: "notice",
         state: "interrupted",
         text: "The task's run was interrupted before it finished. No result is available.",

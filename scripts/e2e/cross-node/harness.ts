@@ -535,7 +535,7 @@ const fixtureFile = (relativePath: string, content: Uint8Array | string): Fixtur
 /** A directory every git process and node B sees under the same absolute path. */
 export const makeSharedDirectory = async (prefix: string): Promise<string> =>
   // realpath: on macOS /tmp is a symlink to /private/tmp, which the container cannot follow.
-  mkdtemp(path.join(await realpath("/tmp"), prefix));
+  mkdtemp(path.join(await realpath(process.env.RYCO_E2E_SHARED_DIR || "/tmp"), prefix));
 
 /** git on this machine for fixture repositories, through the fake ssh; trimmed stdout. */
 const fixtureGit = async (cwd: string, ...args: ReadonlyArray<string>) =>

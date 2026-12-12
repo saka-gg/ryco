@@ -89,6 +89,36 @@ describe("CrownSectionDetail interactions", () => {
     agentStopRequests.clear();
   });
 
+  it.each([
+    [undefined, "Awaiting status"],
+    [false, "Not configured"],
+    [true, "upstream/stable"],
+  ] as const)(
+    "shows upstream state %s without assuming the remote is origin",
+    async (hasUpstream, expected) => {
+      const { container } = await mountDetail({
+        section: "branch",
+        variant: "card",
+        isGitRepo: true,
+        layout: crownLayoutFixture({
+          changes: {
+            files: [],
+            insertions: 0,
+            deletions: 0,
+            refName: "stable",
+            aheadCount: 0,
+            behindCount: 0,
+            hasUpstream,
+            upstreamRef: hasUpstream ? "upstream/stable" : null,
+          },
+        }),
+      });
+      expect(container.textContent).toContain(expected);
+      expect(container.textContent?.includes("In sync")).toBe(hasUpstream === true);
+      expect(container.textContent).not.toContain("Tracking origin");
+    },
+  );
+
   it("opens the review from the Changes detail", async () => {
     const onOpenReview = vi.fn();
     await mountDetail({

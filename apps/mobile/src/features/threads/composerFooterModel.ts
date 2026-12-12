@@ -38,6 +38,23 @@ export function composerPlaceholder(input: {
 
 export type ComposerPrimaryAction = "send" | "queue" | "stop";
 
+/** Both the button and hardware keyboard use this gate. A transfer only holds Send. */
+export function composerCanSend(input: {
+  readonly hasContent: boolean;
+  readonly sending: boolean;
+  readonly disabled: boolean | undefined;
+  readonly filesArrivalNotice: string | null | undefined;
+  readonly sendBlock: string | null | undefined;
+}): boolean {
+  return (
+    input.hasContent &&
+    !input.sending &&
+    !input.disabled &&
+    !input.filesArrivalNotice &&
+    !input.sendBlock
+  );
+}
+
 /**
  * The card's round button. Desktop keeps Stop up for the whole turn and queues a follow-up with
  * Enter; a phone has no Enter to send with, so typed content turns Stop into the queue button

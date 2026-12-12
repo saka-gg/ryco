@@ -581,6 +581,7 @@ describe("tasks on linked nodes", () => {
         kind: "settled",
         state: "completed",
         turnId: TurnId.make("turn-there"),
+        replyId: MessageId.make("message-reply"),
         text: "All 12 tests pass.",
       });
     }),
@@ -642,6 +643,7 @@ describe("tasks on linked nodes", () => {
       kind: "settled" as const,
       state,
       turnId: TurnId.make("turn-there"),
+      replyId: MessageId.make("message-reply"),
       text: "All 12 tests pass.",
     });
 
@@ -759,6 +761,38 @@ describe("linked node tools", () => {
       const plan = harness.submitted[0]!;
       assert.strictEqual(plan.kind, "createThreads");
       if (plan.kind === "createThreads") assert.deepEqual(plan.node, target());
+    }),
+  );
+
+  it.effect("expands the same specialist prompt before linked submission and retries", () =>
+    Effect.gen(function* () {
+      const harness = tools();
+      const request = {
+        requestId: "linked-qa",
+        node: "mac",
+        entries: [{ ...entry, specialist: "qa", focusPaths: ["src/web"], returnToOrigin: true }],
+      };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const result = yield* harness.call(session(), "ryco_create_threads", request);
+        assert.isUndefined(result.isError, text(result));
+      }
+      const plan = harness.submitted[0]!;
+      assert.deepEqual(harness.submitted[1], plan);
+      assert.strictEqual(plan.kind, "createThreads");
+      if (plan.kind !== "createThreads") return;
+      const worker = plan.entries[0]!;
+      assert.deepEqual(plan.node, target());
+      assert.match(worker.prompt, /^Test the requested behavior/);
+      assert.include(worker.prompt, '["src/web"]');
+      assert.isTrue(worker.returnToOrigin);
+      assert.strictEqual(worker.runtimeMode, entry.runtimeMode);
+      assert.notProperty(worker, "specialist");
+      const forbidden = yield* harness.call(session(), "ryco_create_threads", {
+        ...request,
+        entries: [{ ...entry, specialist: "qa", focusPaths: ["../elsewhere"] }],
+      });
+      assert.isTrue(forbidden.isError);
+      assert.lengthOf(harness.submitted, 2);
     }),
   );
 

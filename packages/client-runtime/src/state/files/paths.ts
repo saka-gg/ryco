@@ -108,9 +108,8 @@ export function workspaceFileParentPath(path: string): string | null {
 }
 
 /**
- * Reads a file path out of route params. Navigation hands back either the
- * `:path*` segment array or a single string, already percent-decoded, so this
- * only rejoins and normalizes.
+ * A nested file path arrives as a decoded string. Older in-app routes can
+ * supply an array of decoded segments. Normalize once without decoding again.
  */
 export function routeFilePathParam(value: string | readonly string[] | undefined): string | null {
   if (value === undefined) return null;

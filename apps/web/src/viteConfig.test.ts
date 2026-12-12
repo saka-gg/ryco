@@ -9,6 +9,9 @@ import { REACT_COMPILER_EXCLUDE, REACT_COMPILER_INCLUDE } from "./viteBuild/reac
 type ViteConfigWithOptimizeDeps = {
   readonly optimizeDeps?: {
     readonly include?: readonly string[];
+    readonly rolldownOptions?: {
+      readonly transform?: { readonly define?: Record<string, string> };
+    };
   };
   readonly define?: Record<string, string>;
   readonly resolve?: {
@@ -102,6 +105,14 @@ async function compileForClientBuild(fixture: string): Promise<string> {
 }
 
 describe("web Vite config", () => {
+  it("keys optimized dependencies by patch contents without exporting the hash to the app", () => {
+    const config = createWebViteConfig() as ViteConfigWithOptimizeDeps;
+    expect(
+      config.optimizeDeps?.rolldownOptions?.transform?.define?.__RYCO_DEPENDENCY_PATCHES__,
+    ).toMatch(/^"[0-9a-f]{64}"$/u);
+    expect(config.define?.__RYCO_DEPENDENCY_PATCHES__).toBeUndefined();
+  });
+
   it("prebundles react-dom/client before browser tests start", () => {
     const config = createWebViteConfig() as ViteConfigWithOptimizeDeps;
 

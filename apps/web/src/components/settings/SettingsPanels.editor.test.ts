@@ -82,19 +82,21 @@ describe("EDITOR_ICONS", () => {
 });
 
 describe("editor icon loading", () => {
-  it("renders an empty svg in the caller's box until a lazily loaded logo arrives", () => {
+  it.each(["idea", "vscode", "zed"] as const)("reserves the box while loading %s", (editor) => {
     const markup = renderToStaticMarkup(
-      createElement(EDITOR_ICONS.idea, { className: "size-4", "aria-hidden": "true" }),
+      createElement(EDITOR_ICONS[editor], { className: "size-4", "aria-hidden": "true" }),
     );
 
     expect(markup).toBe('<svg class="size-4" aria-hidden="true"></svg>');
   });
 
-  it("loads the JetBrains logos on demand instead of with the thread route", async () => {
+  it("loads editor logos on demand instead of with the thread route", async () => {
     const source = await readSource("./SettingsPanels.editor.ts");
 
     expect(source).not.toMatch(/^import [^;]*from "\.\.\/JetBrainsIcons";/mu);
     expect(source).toContain('import("../JetBrainsIcons")');
+    expect(source).toContain('import("../icons/EditorIcons")');
+    expect(await readSource("../Icons.tsx")).not.toContain('from "./icons/EditorIcons"');
   });
 
   it("shows labels without pulling in any editor logo", async () => {

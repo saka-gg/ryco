@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
 import { SourceControlProviderError } from "@ryco/contracts";
 import { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
@@ -104,6 +104,7 @@ function makeRegistry(input: {
           }),
         }),
         Layer.mock(GitHubCli.GitHubCli)({
+          credentialFingerprint: () => Effect.succeed(null),
           getPullRequestStack: () => Effect.succeed(null),
           getPullRequestStackSummaries: () => Effect.succeed(new Map()),
           getRepositoryMergeCapabilities: () =>
@@ -364,6 +365,230 @@ it.effect("explains a checkout without a recognized host when an operation needs
     assert.strictEqual(detailOf(listChangeRequests), expected);
   }),
 );
+
+describe("sharing active GitHub reads across clients", () => {
+  const remotes = [{ name: "origin", url: "git@github.com:acme/repo.git" }];
+  const cwd = "/repo";
+
+  it.effect("joins matching diffs only, and keeps checking the head after a disconnect", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let identity: string | null = "account-A";
+      let calls = 0;
+      const registry = yield* makeRegistry({
+        remotes,
+        githubCli: {
+          credentialFingerprint: () => Effect.succeed(identity),
+          getPullRequestDiff: () =>
+            Effect.gen(function* () {
+              const request = ++calls;
+              if (request === 1) {
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(release);
+                return yield* new GitHubCli.GitHubCliError({
+                  operation: "getPullRequestDiff",
+                  detail: "Pull request changed while loading the diff.",
+                });
+              }
+              return `patch-${request}`;
+            }),
+        },
+      });
+      const first = yield* registry.resolve({ cwd });
+      const second = yield* registry.resolve({ cwd });
+      const input = { cwd, reference: "42", expectedHeadSha: "head" };
+      const read = second.getChangeRequestDiff(input);
+      const phone = yield* Effect.forkChild(first.getChangeRequestDiff(input));
+      yield* Deferred.await(started);
+      const desktop = yield* Effect.forkChild(Effect.flip(read), { startImmediately: true });
+      yield* Fiber.interrupt(phone);
+      // A force-push, comparison change, or a new credential means a separate read.
+      assert.strictEqual(
+        yield* second.getChangeRequestDiff({ ...input, expectedHeadSha: "next" }),
+        "patch-2",
+      );
+      assert.strictEqual(
+        yield* second.getChangeRequestDiff({ ...input, commitSha: "one" }),
+        "patch-3",
+      );
+      assert.strictEqual(
+        yield* second.getChangeRequestDiff({ ...input, reference: "43" }),
+        "patch-4",
+      );
+      assert.strictEqual(yield* second.getChangeRequestDiff({ ...input, cwd: "/fork" }), "patch-5");
+      assert.strictEqual(yield* inBackgroundProcessLane(read), "patch-6");
+      identity = "account-B";
+      assert.strictEqual(yield* read, "patch-7");
+      identity = null;
+      assert.strictEqual(yield* read, "patch-8");
+      identity = "account-A";
+      yield* Deferred.succeed(release, undefined);
+      assert.include((yield* Fiber.join(desktop)).detail, "changed while loading");
+      // A retarget can leave the head unchanged. No completed patch is retained.
+      assert.strictEqual(yield* read, "patch-9");
+      assert.strictEqual(yield* read, "patch-10");
+    }),
+  );
+
+  it.effect(
+    "checks the active gh account only when joining, before sharing either success or failure",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let checks = 0;
+        let calls = 0;
+        const registry = yield* makeRegistry({
+          remotes,
+          githubCli: {
+            credentialFingerprint: (_host, mode) =>
+              Effect.sync(() => {
+                if (mode === "verify-join") {
+                  checks++;
+                  return checks === 1 ? "switched" : null;
+                }
+                return "cached";
+              }),
+            getPullRequestDiff: () =>
+              Effect.gen(function* () {
+                if (++calls === 1) {
+                  yield* Deferred.succeed(started, undefined);
+                  yield* Deferred.await(release);
+                  return "previous account";
+                }
+                return "independent";
+              }),
+          },
+        });
+        const provider = yield* registry.resolve({ cwd });
+        const read = provider.getChangeRequestDiff({ cwd, reference: "42", expectedHeadSha: "a" });
+        const first = yield* Effect.forkChild(read);
+        yield* Deferred.await(started);
+        assert.strictEqual(checks, 0);
+        assert.strictEqual(yield* read, "independent");
+        assert.strictEqual(yield* read, "independent");
+        yield* Deferred.succeed(release, undefined);
+        assert.strictEqual(yield* Fiber.join(first), "previous account");
+        assert.strictEqual(checks, 2);
+        assert.strictEqual(calls, 3);
+      }),
+  );
+
+  it.effect("a PR comment edit detaches matching searches even if the reply was lost", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let reads = 0;
+      let writes = 0;
+      const registry = yield* makeRegistry({
+        remotes,
+        githubCli: {
+          credentialFingerprint: () => Effect.succeed("account"),
+          searchPullRequests: () =>
+            Effect.gen(function* () {
+              if (++reads === 1) {
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(release);
+              }
+              return [];
+            }),
+          updatePullRequestComment: () =>
+            Effect.suspend(() => {
+              writes++;
+              return Effect.fail(
+                new GitHubCli.GitHubCliError({
+                  operation: "updatePullRequestComment",
+                  detail: "no acknowledgment",
+                }),
+              );
+            }),
+        },
+      });
+      const first = yield* registry.resolve({ cwd });
+      const second = yield* registry.resolve({ cwd });
+      const input = { cwd, query: "in:comments outdated", state: "open" as const };
+      const previous = yield* Effect.forkChild(first.searchChangeRequests(input));
+      yield* Deferred.await(started);
+      const edit = second.updateChangeRequestComment!({
+        cwd,
+        reference: "42",
+        commentId: "comment",
+        commentKind: "review-comment",
+        action: "edit",
+        body: "updated",
+      });
+      yield* Effect.flip(edit);
+      assert.strictEqual(writes, 1);
+      const latest = yield* Effect.forkChild(second.searchChangeRequests(input), {
+        startImmediately: true,
+      });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(previous);
+      yield* Fiber.join(latest);
+      assert.strictEqual(reads, 2);
+    }),
+  );
+
+  it.effect(
+    "joins identical Explorer and issue tracker requests, keeping search filters separate",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let calls = 0;
+        const load = () =>
+          Effect.gen(function* () {
+            calls++;
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+            return [];
+          });
+        const registry = yield* makeRegistry({
+          remotes,
+          githubCli: {
+            credentialFingerprint: () => Effect.succeed("account"),
+            searchIssues: load,
+            listIssues: load,
+            searchPullRequests: load,
+          },
+        });
+        const first = yield* registry.resolve({ cwd });
+        const { provider, context } = yield* registry.resolveHandle({ cwd });
+        assert.ok(context);
+        const input = { cwd, query: "bug", state: "open" as const, limit: 50 };
+        const original = yield* Effect.forkChild(first.searchIssues(input));
+        yield* Deferred.await(started);
+        const batch = yield* Effect.forkChild(
+          Effect.all(
+            [
+              provider.searchIssues({ context, ...input }),
+              provider.searchIssues({ ...input, state: "closed" }),
+              provider.searchIssues({ ...input, query: "other" }),
+              provider.searchIssues({ ...input, limit: 10 }),
+              provider.searchIssues({
+                ...input,
+                context: { ...context, remoteUrl: "git@github.com:acme/other.git" },
+              }),
+              provider.searchChangeRequests(input),
+              provider.searchChangeRequests({ ...input, fresh: true }),
+              first.searchChangeRequests({ ...input, fresh: true }),
+              provider.listIssues({ cwd, state: "open", limit: 50 }),
+              first.listIssues({ cwd, state: "open", limit: 50 }),
+            ],
+            { concurrency: "unbounded" },
+          ),
+          { startImmediately: true },
+        );
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(original);
+        yield* Fiber.join(batch);
+        assert.strictEqual(calls, 8);
+        yield* provider.searchIssues(input);
+        assert.strictEqual(calls, 9);
+      }),
+  );
+});
 
 it.effect("dispatches listIssues to the GitHub provider for GitHub remotes", () =>
   Effect.gen(function* () {

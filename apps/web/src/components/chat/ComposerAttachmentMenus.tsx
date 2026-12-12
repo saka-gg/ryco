@@ -21,6 +21,7 @@ import {
   useSourceControlChangeRequestList,
   useSourceControlIssueList,
 } from "~/rpc/useSourceControl";
+import { specialistCommands } from "./specialistCommands";
 import { buildScopedSourceControlComposerItems } from "./composerSourceControlItems";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { type ComposerMenuEmptyState, resolveComposerPathMenuEmptyState } from "./composerPathMenu";
@@ -41,6 +42,7 @@ const EMPTY_PROJECT_ENTRIES: ProjectEntry[] = [];
 
 export interface UseComposerAttachmentMenusParams {
   composerTrigger: ComposerTrigger | null;
+  agentControlEnabled?: boolean;
   environmentId: EnvironmentId;
   gitCwd: string | null;
   selectedProvider: ProviderDriverKind;
@@ -72,6 +74,7 @@ export function useComposerAttachmentMenus(
 ): ComposerAttachmentMenusState {
   const {
     composerTrigger,
+    agentControlEnabled,
     environmentId,
     gitCwd,
     selectedProvider,
@@ -180,6 +183,7 @@ export function useComposerAttachmentMenus(
           label: "/default",
           description: "Switch this thread back to normal build mode",
         },
+        ...specialistCommands(presentationTier !== "phone" && agentControlEnabled === true),
       ] satisfies ReadonlyArray<Extract<ComposerCommandItem, { type: "slash-command" }>>;
       const providerSlashCommandItems = (selectedProviderStatus?.slashCommands ?? []).map(
         (command) => ({
@@ -224,6 +228,7 @@ export function useComposerAttachmentMenus(
     return [];
   }, [
     presentationTier,
+    agentControlEnabled,
     composerTrigger,
     issueListQuery.data,
     changeRequestListQuery.data,

@@ -17,6 +17,7 @@ import {
   WS_METHODS,
 } from "@ryco/contracts";
 
+import { publishJiraIssue } from "./issueChanges.ts";
 import { signalDiagnosticProcess } from "../diagnostics/ProcessDiagnostics.ts";
 import { observeRpcEffect, observeRpcStreamEffect } from "../observability/RpcInstrumentation.ts";
 import {
@@ -272,7 +273,7 @@ export const makeProviderHandlers = (ctx: WsRpcContext) => {
     [WS_METHODS.serverGetHostResources]: (_input) =>
       observeRpcEffect(
         WS_METHODS.serverGetHostResources,
-        ownerEffect(WS_METHODS.serverGetHostResources, hostResources.sample),
+        withAccess("viewer", WS_METHODS.serverGetHostResources, hostResources.sample),
         { "rpc.aggregate": "server" },
       ),
     [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>
@@ -709,19 +710,28 @@ export const makeProviderHandlers = (ctx: WsRpcContext) => {
     [WS_METHODS.workItemsAddComment]: (input) =>
       observeRpcEffect(
         WS_METHODS.workItemsAddComment,
-        ownerEffect(WS_METHODS.workItemsAddComment, workItems.addComment(input)),
+        ownerEffect(
+          WS_METHODS.workItemsAddComment,
+          workItems.addComment(input).pipe(Effect.tap(() => publishJiraIssue(ctx, input))),
+        ),
         { "rpc.aggregate": "work-items" },
       ),
     [WS_METHODS.workItemsEditComment]: (input) =>
       observeRpcEffect(
         WS_METHODS.workItemsEditComment,
-        ownerEffect(WS_METHODS.workItemsEditComment, workItems.editComment(input)),
+        ownerEffect(
+          WS_METHODS.workItemsEditComment,
+          workItems.editComment(input).pipe(Effect.tap(() => publishJiraIssue(ctx, input))),
+        ),
         { "rpc.aggregate": "work-items" },
       ),
     [WS_METHODS.workItemsUpdate]: (input) =>
       observeRpcEffect(
         WS_METHODS.workItemsUpdate,
-        ownerEffect(WS_METHODS.workItemsUpdate, workItems.update(input)),
+        ownerEffect(
+          WS_METHODS.workItemsUpdate,
+          workItems.update(input).pipe(Effect.tap(() => publishJiraIssue(ctx, input))),
+        ),
         { "rpc.aggregate": "work-items" },
       ),
     [WS_METHODS.workItemsListTransitions]: (input) =>
@@ -731,7 +741,10 @@ export const makeProviderHandlers = (ctx: WsRpcContext) => {
     [WS_METHODS.workItemsTransition]: (input) =>
       observeRpcEffect(
         WS_METHODS.workItemsTransition,
-        ownerEffect(WS_METHODS.workItemsTransition, workItems.transition(input)),
+        ownerEffect(
+          WS_METHODS.workItemsTransition,
+          workItems.transition(input).pipe(Effect.tap(() => publishJiraIssue(ctx, input))),
+        ),
         { "rpc.aggregate": "work-items" },
       ),
     [WS_METHODS.subscribeServerConfig]: (input) =>

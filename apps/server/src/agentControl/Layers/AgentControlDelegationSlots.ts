@@ -18,6 +18,7 @@ import {
   cancelledTaskEntryIds,
   delegationSlotCancelCommandId,
   noUserMessageSent,
+  occupiesNodeDelegationSlot,
 } from "../../orchestration/delegationSlotHold.ts";
 import { OrchestrationCommandApplication } from "../../orchestration/Services/OrchestrationCommandApplication.ts";
 import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";
@@ -26,6 +27,7 @@ import { ServerWakeFence } from "../../orchestration/Services/ServerWakeFence.ts
 import { findThreadInArray } from "../../orchestration/threadIndex.ts";
 import { CompletionReturnRepository } from "../../persistence/Layers/AgentControlCompletionReturns.ts";
 import { ServerRuntimeStartup } from "../../serverRuntimeStartup.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 import { cancelledByDelegatingChat, noLongerAwaited } from "../delegatedTaskState.ts";
 import { AgentControlOperationStore } from "../Services/AgentControlOperationStore.ts";
 import { AgentControlProposalEvents } from "../Services/AgentControlProposalEvents.ts";
@@ -51,6 +53,7 @@ export const AgentControlDelegationSlotsLive = Layer.effectDiscard(
     const application = yield* OrchestrationCommandApplication;
     const fence = yield* ServerWakeFence;
     const startup = yield* ServerRuntimeStartup;
+    const settings = yield* ServerSettingsService;
     const proposals = yield* AgentControlProposalStore;
     const operations = yield* AgentControlOperationStore;
     const proposalEvents = yield* AgentControlProposalEvents;
@@ -87,6 +90,16 @@ export const AgentControlDelegationSlotsLive = Layer.effectDiscard(
           // Boot modules go in as values: the runtime imports none (no boot chunk splits).
           runtime.runDelegationSlots({
             readModel,
+            nodeLimit: settings.getSettings.pipe(
+              Effect.map((value) => value.agentControl.delegation.maxConcurrentTasks ?? null),
+              // If the budget cannot be read, retry on the next pass before admitting a child.
+              Effect.orElseSucceed(() => 0),
+            ),
+            nodeLimitChanges: settings.streamChanges.pipe(
+              Stream.map((value) => value.agentControl.delegation.maxConcurrentTasks ?? null),
+              Stream.changes,
+            ),
+            occupiesNodeSlot: occupiesNodeDelegationSlot,
             findThread: findThreadInArray,
             subscribeDomainEvents: engine.subscribeDomainEvents,
             getThreadShellById: projections.getThreadShellById,

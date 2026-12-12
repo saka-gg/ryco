@@ -207,8 +207,9 @@ export interface CrossRepositoryAnswer {
 }
 
 export type CrossRepositoryRowBase = ChangeRequest & {
-  /** `${repositoryKey}#${number}`. */
+  /** Repository and number, qualified by account when multiple accounts reported this PR. */
   readonly rowKey: string;
+  readonly accountSplit: boolean;
   /** `changeRequestRepositoryKey` of the row's URL (`github.com/acme/app`). */
   readonly repositoryKey: string;
   /** `acme/app`. */
@@ -216,7 +217,7 @@ export type CrossRepositoryRowBase = ChangeRequest & {
   readonly involvements: ReadonlySet<ChangeRequestInvolvement>;
   /** Nodes whose answers held this row, in answer order. */
   readonly reportedBy: ReadonlyArray<EnvironmentId>;
-  /** The login the first reporting node's host search answered for; null when unsaid. */
+  /** The login the reporting nodes' host search answered for, null when unsaid. */
   readonly viewerLogin: string | null;
 };
 
@@ -234,6 +235,7 @@ function sameSet<T>(left: ReadonlySet<T>, right: ReadonlySet<T>): boolean {
 
 const ROW_FIELDS = new Set([
   "rowKey",
+  "accountSplit",
   "repositoryKey",
   "repositoryLabel",
   "involvements",
@@ -282,17 +284,32 @@ function hostLogins(
   return logins;
 }
 
+/** A host can be signed in differently on each machine. Only compare within the same host. */
+export function crossRepositoryViewerLogins(
+  answers: ReadonlyArray<CrossRepositoryAnswer>,
+): ReadonlyMap<EnvironmentId, ReadonlyMap<string, string>> {
+  const viewers = new Map<EnvironmentId, Map<string, string>>();
+  for (const { environmentId, result } of answers) {
+    const hosts = viewers.get(environmentId) ?? new Map<string, string>();
+    for (const [host, login] of hostLogins(result.sources)) hosts.set(host, login.toLowerCase());
+    viewers.set(environmentId, hosts);
+  }
+  return viewers;
+}
+
 interface MergingRow {
+  readonly baseKey: string;
   changeRequest: ChangeRequest;
   readonly repositoryKey: string;
   repositoryLabel: string;
   readonly involvements: Set<ChangeRequestInvolvement>;
   readonly reportedBy: EnvironmentId[];
-  viewerLogin: string | null;
+  readonly viewerLogin: string | null;
 }
 
 /**
- * One row per (repository, number) across nodes: involvements unioned, the later
+ * One row per (repository, number, account) across nodes. Keep unverified accounts
+ * local to the reporting machine. For a known account, union involvements, the later
  * `updatedAt` wins the fields, `reportedBy` keeps every node. A row equal to its
  * `previous` one keeps that object, so memoized rows keep their props.
  */
@@ -301,15 +318,25 @@ export function mergeCrossRepositoryChangeRequests(
   previous?: ReadonlyMap<string, CrossRepositoryRowBase>,
 ): ReadonlyMap<string, CrossRepositoryRowBase> {
   const merging = new Map<string, MergingRow>();
+  const split = new Set<string>();
+  const seen = new Set<string>();
   for (const answer of answers) {
     const logins = hostLogins(answer.result.sources);
     for (const entry of answer.result.entries) {
-      const rowKey = crossRepositoryRowKey(entry.repositoryKey, entry.changeRequest.number);
+      const baseKey = crossRepositoryRowKey(entry.repositoryKey, entry.changeRequest.number);
       const host = crossRepositoryKeyHost(entry.repositoryKey);
       const login = host === null ? null : (logins.get(host) ?? null);
-      const existing = merging.get(rowKey);
+      const account =
+        login === null
+          ? `node=${encodeURIComponent(answer.environmentId)}`
+          : `login=${encodeURIComponent(login.toLowerCase())}`;
+      const key = `${baseKey}::${account}`;
+      const existing = merging.get(key);
       if (existing === undefined) {
-        merging.set(rowKey, {
+        if (seen.has(baseKey)) split.add(baseKey);
+        seen.add(baseKey);
+        merging.set(key, {
+          baseKey,
           changeRequest: entry.changeRequest,
           repositoryKey: entry.repositoryKey,
           repositoryLabel: entry.repositoryLabel,
@@ -323,7 +350,6 @@ export function mergeCrossRepositoryChangeRequests(
       if (!existing.reportedBy.includes(answer.environmentId)) {
         existing.reportedBy.push(answer.environmentId);
       }
-      existing.viewerLogin ??= login;
       if (updatedMillis(entry.changeRequest) > updatedMillis(existing.changeRequest)) {
         existing.changeRequest = entry.changeRequest;
         existing.repositoryLabel = entry.repositoryLabel;
@@ -331,10 +357,13 @@ export function mergeCrossRepositoryChangeRequests(
     }
   }
   const rows = new Map<string, CrossRepositoryRowBase>();
-  for (const [rowKey, row] of merging) {
+  for (const [key, row] of merging) {
+    const accountSplit = split.has(row.baseKey);
+    const rowKey = accountSplit ? key : row.baseKey;
     const next: CrossRepositoryRowBase = {
       ...row.changeRequest,
       rowKey,
+      accountSplit,
       repositoryKey: row.repositoryKey,
       repositoryLabel: row.repositoryLabel,
       involvements: row.involvements,
@@ -427,32 +456,58 @@ function resolveLoadingAlias(
 }
 
 /**
- * A node's new answer, keeping the previous answer's rows of every source the new one
- * reports as still `loading` (its read outlived the answer's deadline): those rows stay on
- * screen until the read lands instead of blinking out. A host source loading under an SSH
- * host alias takes the previous answer's resolved name. Everything else is the new answer's.
+ * A scoped read can only remove absent entries after its source fully answered.
+ * Never carry a row between accounts, or label an unverified old row with a new login.
+ * Limit the backlog of absent rows to one answer's worth on repeated partial reads.
+ * Callers must keep the same node, state filter, checkouts and source selection.
  */
-export function keepCrossRepositoryRowsWhileLoading(
+export function keepCrossRepositoryRowsWhileIncomplete(
   previous: SourceControlInvolvedChangeRequestsResult | null,
   answer: SourceControlInvolvedChangeRequestsResult,
 ): SourceControlInvolvedChangeRequestsResult {
-  if (previous === null || !answer.sources.some((source) => source.status === "loading")) {
-    return answer;
-  }
+  if (previous === null || previous.entries.length === 0) return answer;
+  const incomplete = (source: SourceControlInvolvedChangeRequestsSource) =>
+    source.status !== "ok" || source.truncated || (source.skippedRows ?? 0) > 0 || answer.truncated;
+  if (!answer.sources.some(incomplete)) return answer;
   const next: SourceControlInvolvedChangeRequestsResult = {
     ...answer,
-    sources: answer.sources.map((source) => resolveLoadingAlias(source, previous)),
+    sources: answer.sources.map((candidate) => {
+      const source = resolveLoadingAlias(candidate, previous);
+      if (
+        source.status === "ok" ||
+        source.viewerLogin ||
+        answer.entries.some((entry) => sourceHolds(source, entry))
+      )
+        return source;
+      // An unfinished read with no rows has no new account to attribute. Retain the old
+      // login with the old rows until this source reports the account it actually used.
+      const login = previous.sources.find(
+        (old) =>
+          old.scope === source.scope &&
+          old.provider === source.provider &&
+          old.name.toLowerCase() === source.name.toLowerCase(),
+      )?.viewerLogin;
+      return login ? { ...source, viewerLogin: login } : source;
+    }),
   };
-  const loading = next.sources.filter((source) => source.status === "loading");
+  const partial = next.sources.filter(incomplete);
   const present = new Set(
     next.entries.map((entry) =>
       crossRepositoryRowKey(entry.repositoryKey, entry.changeRequest.number),
     ),
   );
-  const kept = previous.entries.filter(
-    (entry) =>
-      !present.has(crossRepositoryRowKey(entry.repositoryKey, entry.changeRequest.number)) &&
-      loading.some((source) => sourceHolds(source, entry)),
-  );
+  const kept: SourceControlInvolvedChangeRequest[] = [];
+  for (const entry of previous.entries) {
+    if (present.has(crossRepositoryRowKey(entry.repositoryKey, entry.changeRequest.number)))
+      continue;
+    const source = partial.find((candidate) => sourceHolds(candidate, entry));
+    if (!source) continue;
+    const previousLogin = previous.sources.find((candidate) =>
+      sourceHolds(candidate, entry),
+    )?.viewerLogin;
+    if (source.viewerLogin?.toLowerCase() !== previousLogin?.toLowerCase()) continue;
+    kept.push(entry);
+    if (kept.length >= 3 * CROSS_REPOSITORY_ROW_LIMIT) break;
+  }
   return kept.length === 0 ? next : { ...next, entries: [...next.entries, ...kept] };
 }

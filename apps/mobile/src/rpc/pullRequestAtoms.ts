@@ -16,12 +16,14 @@
 // while "Keep recent conversations on this device" is on, removed with the
 // environment's snapshot (forgetting the node, Hub sign-out, "Clear device
 // cache"). A saved copy is shown at once when a screen opens, and the live
-// read replaces it; an error the node returns stays visible over it. Diffs
-// and a repository's people and labels are never stored.
+// read replaces it; an error the node returns stays visible over it. Diffs,
+// people and labels are never persisted by these queries. A deliberate save
+// in Files goes to the separate, read-only offline reviewer.
 import type {
   ChangeRequestInvolvement,
   EnvironmentId,
   SourceControlAssigneeCandidate,
+  SourceControlInvolvedChangeRequestsResult,
   SourceControlLabel,
 } from "@ryco/contracts";
 import { ChangeRequestActivity } from "@ryco/contracts/change-request-review";
@@ -30,12 +32,18 @@ import * as Schema from "effect/Schema";
 import { KEY_SEP, type KeyedQueryEnabledInput } from "@ryco/client-runtime/rpc";
 import type {
   ChangeRequestRefreshScope,
+  CrossRepositoryReadTarget,
   PullRequestsStateFilter,
 } from "@ryco/client-runtime/state/pull-request-review";
 
-import { readRpcClient } from "../connection/environmentApi";
+import { readRpcClient, readEnvironmentSession } from "../connection/environmentApi";
 import { cachedPayloadBytes } from "../persistence/cacheSize";
-import { createMobileQueryCache, runWithRetry } from "./mobileQueryCache";
+import {
+  createMobileQueryCache,
+  isCurrentMobileAnswer,
+  runWithRetry,
+  type MobileQuery,
+} from "./mobileQueryCache";
 import { schemaSavedQueryCodec } from "./savedQueryCodec";
 
 // A list or a pull request reopened within this window answers from cache; pull
@@ -55,7 +63,10 @@ export const PULL_REQUEST_REPOSITORY_RETAINED_KEY_LIMIT = 4;
 // A repository's people and labels change rarely; a reconnect reads them again.
 const REPOSITORY_STALE_TIME_MS = 10 * 60_000;
 
-const pullRequestCache = createMobileQueryCache("pull-requests", { storage: "own" });
+const pullRequestCache = createMobileQueryCache("pull-requests", {
+  storage: "own",
+  readSession: (environmentId) => readEnvironmentSession(environmentId),
+});
 
 /** The node is not connected: the screens say so instead of spinning. */
 export class PullRequestNodeOfflineError extends Error {
@@ -72,8 +83,33 @@ const SAVED_ACTIVITY = schemaSavedQueryCodec(ChangeRequestActivity, 1);
 
 function sourceControlClient(environmentId: EnvironmentId) {
   const client = readRpcClient(environmentId);
-  if (client === null) throw new PullRequestNodeOfflineError();
+  if (client === null || readEnvironmentSession(environmentId) === null)
+    throw new PullRequestNodeOfflineError();
   return client.sourceControl;
+}
+
+/**
+ * Manual refresh bypasses the node's shared answer for exactly one read.
+ * The keyed registry starts a new controller run synchronously, or joins an
+ * existing one. Never leave a flag for a later poll, watch or reconnect when
+ * a read was joined or the screen disappeared before the gesture landed.
+ */
+function manualHostRead<TInput>(keyOf: (input: TInput) => string) {
+  const pending = new Set<string>();
+  return {
+    take: (input: TInput) => pending.delete(keyOf(input)),
+    refresh<TData>(query: MobileQuery<TInput, TData>, input: TInput) {
+      const key = query.keyOf(input);
+      if (key === null || query.getSnapshot(key).isFetching) return;
+      const hostKey = keyOf(input);
+      pending.add(hostKey);
+      try {
+        query.refresh(key);
+      } finally {
+        pending.delete(hostKey);
+      }
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -101,6 +137,8 @@ type EnabledPullRequestListInput = KeyedQueryEnabledInput<
   "environmentId" | "cwd"
 >;
 
+const freshList = manualHostRead(listKey);
+
 export const pullRequestListQuery = pullRequestCache.defineQuery<
   PullRequestListInput,
   ReadonlyArray<ChangeRequest>,
@@ -114,16 +152,92 @@ export const pullRequestListQuery = pullRequestCache.defineQuery<
   buildKey: listKey,
   resolveEnvironmentId: (input) => input.environmentId,
   persist: SAVED_LIST,
-  run: (input) =>
-    runWithRetry(() =>
+  run: (input) => {
+    const fresh = freshList.take(input);
+    return runWithRetry(() =>
       sourceControlClient(input.environmentId).listChangeRequests({
         cwd: input.cwd,
         state: input.state,
         limit: input.limit,
         ...(input.involvement ? { involvement: input.involvement } : {}),
+        ...(fresh ? { fresh: true } : {}),
       }),
-    ),
+    );
+  },
 });
+
+export function requestFreshPullRequestList(input: PullRequestListInput): void {
+  freshList.refresh(pullRequestListQuery, input);
+}
+
+// ---------------------------------------------------------------------------
+// All repositories. The search text is local, so typing does not change the read.
+// These cross-checkout answers stay in memory and only serve this socket attempt.
+// ---------------------------------------------------------------------------
+
+export type PullRequestInvolvedInput = Pick<
+  CrossRepositoryReadTarget,
+  "environmentId" | "sources" | "cwds"
+>;
+
+function involvedKey(input: PullRequestInvolvedInput): string {
+  return `${input.environmentId}${KEY_SEP}${JSON.stringify([input.sources, input.cwds])}`;
+}
+
+const freshInvolved = manualHostRead(involvedKey);
+
+export type InvolvedPullRequestPage = SourceControlInvolvedChangeRequestsResult & {
+  /** Device time of the oldest answer still on screen. Never persisted. */
+  readonly oldestReadAt: number;
+  readonly retained: boolean;
+};
+
+export const pullRequestInvolvedQuery: MobileQuery<
+  PullRequestInvolvedInput,
+  InvolvedPullRequestPage
+> = pullRequestCache.defineQuery<PullRequestInvolvedInput, InvolvedPullRequestPage>({
+  label: "involved",
+  staleTime: 60_000,
+  retainedKeyLimit: PULL_REQUEST_LIST_RETAINED_KEY_LIMIT,
+  isEnabled: (input) => input.cwds.length > 0,
+  buildKey: involvedKey,
+  resolveEnvironmentId: (input) => input.environmentId,
+  run: async (input) => {
+    const snapshot = pullRequestInvolvedQuery.getSnapshot(pullRequestInvolvedQuery.keyOf(input));
+    const session = readEnvironmentSession(input.environmentId);
+    const refresh = freshInvolved.take(input);
+    if (!session) throw new PullRequestNodeOfflineError();
+    const previous = session === snapshot.liveSession ? snapshot.data : null;
+    // Teardown imports this module on startup. Load the review rules only for this read.
+    const {
+      CROSS_REPOSITORY_INVOLVEMENTS,
+      CROSS_REPOSITORY_ROW_LIMIT,
+      keepCrossRepositoryRowsWhileIncomplete,
+    } = await import("@ryco/client-runtime/state/pull-request-review");
+    if (session !== readEnvironmentSession(input.environmentId))
+      throw new PullRequestNodeOfflineError();
+    const result = await sourceControlClient(input.environmentId).listInvolvedChangeRequests({
+      cwds: input.cwds,
+      state: "all",
+      involvements: CROSS_REPOSITORY_INVOLVEMENTS,
+      limit: CROSS_REPOSITORY_ROW_LIMIT,
+      ...(input.sources === "hosts" ? { sources: "hosts" as const } : {}),
+      ...(refresh ? { refresh: true } : previous === null ? { interactive: true } : {}),
+    });
+    const page = keepCrossRepositoryRowsWhileIncomplete(previous, result);
+    const retained = page.entries.length > result.entries.length;
+    return {
+      ...page,
+      retained,
+      oldestReadAt: retained && previous ? previous.oldestReadAt : Date.now(),
+    };
+  },
+});
+
+/** Skip the host cache only when someone explicitly requests it. */
+export function refreshInvolvedPullRequests(input: PullRequestInvolvedInput): void {
+  freshInvolved.refresh(pullRequestInvolvedQuery, input);
+}
 
 // ---------------------------------------------------------------------------
 // One pull request: detail, activity, diff
@@ -156,14 +270,11 @@ function pullRequestKey(input: PullRequestInput): string {
   return `${input.environmentId}${KEY_SEP}${input.cwd}${KEY_SEP}${input.number}`;
 }
 
-// Pull requests whose next detail read is a pull to refresh: it asks the node to read the
-// host now instead of answering from a detail other surfaces share or one its fingerprint
-// shows unchanged (older nodes ignore the field and always read in full).
-const freshDetailKeys = new Set<string>();
+const freshDetail = manualHostRead(pullRequestKey);
 
-/** The next read of this pull request's detail is an explicit refresh (pull to refresh). */
+/** Ask the host now instead of reusing a detail other surfaces share. */
 export function requestFreshPullRequestDetail(input: PullRequestInput): void {
-  if (pullRequestEnabled(input)) freshDetailKeys.add(pullRequestKey(input));
+  freshDetail.refresh(pullRequestDetailQuery, input);
 }
 
 export const pullRequestDetailQuery = pullRequestCache.defineQuery<
@@ -179,7 +290,7 @@ export const pullRequestDetailQuery = pullRequestCache.defineQuery<
   resolveEnvironmentId: (input) => input.environmentId,
   persist: SAVED_DETAIL,
   run: (input) => {
-    const fresh = freshDetailKeys.delete(pullRequestKey(input));
+    const fresh = freshDetail.take(input);
     return runWithRetry(() =>
       sourceControlClient(input.environmentId).getChangeRequestDetail({
         cwd: input.cwd,
@@ -212,9 +323,38 @@ export const pullRequestActivityQuery = pullRequestCache.defineQuery<
     ),
 });
 
+/**
+ * A confirmation can outlive its render. Reject it if the displayed revision,
+ * viewer or permissions were replaced, even on the same connection.
+ */
+export function pullRequestReadsStillCurrent(
+  input: PullRequestInput & {
+    readonly detail: SourceControlChangeRequestDetail;
+    readonly activity: ChangeRequestActivity;
+    readonly session: object | null;
+  },
+): boolean {
+  if (!pullRequestEnabled(input)) return false;
+  const session = readEnvironmentSession(input.environmentId);
+  if (input.session !== session) return false;
+  const detail = pullRequestDetailQuery.getSnapshot(pullRequestDetailQuery.keyOf(input));
+  const activity = pullRequestActivityQuery.getSnapshot(pullRequestActivityQuery.keyOf(input));
+  return (
+    detail.data === input.detail &&
+    activity.data === input.activity &&
+    isCurrentMobileAnswer(detail, session) &&
+    isCurrentMobileAnswer(activity, session)
+  );
+}
+
 export interface PullRequestDiffInput extends PullRequestInput {
   /** The head the diff is read at; a new head is a new read. */
   readonly headSha: string | null;
+  /** A retarget can change the patch even when the head stays the same. */
+  readonly baseRefName?: string | null;
+  /** A moving target can change the patch without a retarget. */
+  readonly baseSha?: string | null;
+  readonly commitSha?: string | null;
 }
 
 /** The raw patch; each screen that reads it splits it (`splitPullRequestPatch`). */
@@ -232,7 +372,8 @@ export const pullRequestDiffQuery = pullRequestCache.defineQuery<
   staleTime: DIFF_STALE_TIME_MS,
   retainedKeyLimit: PULL_REQUEST_DIFF_RETAINED_KEY_LIMIT,
   isEnabled: pullRequestEnabled,
-  buildKey: (input) => `${pullRequestKey(input)}${KEY_SEP}${input.headSha ?? "head"}`,
+  buildKey: (input) =>
+    `${pullRequestKey(input)}${KEY_SEP}${JSON.stringify([input.headSha, input.baseRefName, input.baseSha, input.commitSha])}`,
   resolveEnvironmentId: (input) => input.environmentId,
   // A refused (too large) diff is not retried: the host will refuse it again.
   run: (input) =>
@@ -240,8 +381,36 @@ export const pullRequestDiffQuery = pullRequestCache.defineQuery<
       cwd: input.cwd,
       reference: String(input.number),
       ...(input.headSha ? { expectedHeadSha: input.headSha } : {}),
+      ...(input.baseSha ? { expectedBaseSha: input.baseSha } : {}),
+      ...(input.commitSha ? { commitSha: input.commitSha } : {}),
     }),
 });
+
+/**
+ * A guide can still be on screen when the host retargets a PR, a new patch
+ * lands or a session changes. A tap only reads these exact cache entries.
+ * Unlike a review submission it needs no activity read or write permission.
+ */
+export function pullRequestPatchStillCurrent(
+  input: PullRequestDiffInput,
+  shown: {
+    readonly detail: SourceControlChangeRequestDetail;
+    readonly patch: string;
+    readonly session: object | null;
+  },
+): boolean {
+  if (!pullRequestEnabled(input) || shown.detail.number !== input.number) return false;
+  const session = readEnvironmentSession(input.environmentId);
+  if (!session || shown.session !== session) return false;
+  const detail = pullRequestDetailQuery.getSnapshot(pullRequestDetailQuery.keyOf(input));
+  const diff = pullRequestDiffQuery.getSnapshot(pullRequestDiffQuery.keyOf(input));
+  return (
+    detail.data === shown.detail &&
+    diff.data === shown.patch &&
+    isCurrentMobileAnswer(detail, session) &&
+    isCurrentMobileAnswer(diff, session)
+  );
+}
 
 // ---------------------------------------------------------------------------
 // A repository's people and labels (pickers, `@` completion)
@@ -329,7 +498,9 @@ export function refreshPullRequestReads(input: {
   const { environmentId, cwd, scope } = input;
   const number = String(input.number);
   pullRequestCache.refreshMatching(([label, environment, checkout, reference]) => {
-    if (environment !== environmentId || checkout !== cwd) return false;
+    if (environment !== environmentId) return false;
+    if (label === "involved") return scope.checkout || scope.lists;
+    if (checkout !== cwd) return false;
     if (scope.checkout) return true;
     switch (label) {
       case "list":
@@ -369,5 +540,4 @@ export function clearPullRequestCache(environmentId: EnvironmentId): void {
 
 export function resetPullRequestAtomsForTests(): void {
   pullRequestCache.resetForTests();
-  freshDetailKeys.clear();
 }

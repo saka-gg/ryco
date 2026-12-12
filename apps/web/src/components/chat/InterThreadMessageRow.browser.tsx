@@ -6,17 +6,18 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  WorktreeId,
   type OrchestrationShellSnapshot,
   type OrchestrationThreadShell,
   type ThreadLineage,
 } from "@ryco/contracts";
 import { agentSentMessageId } from "@ryco/shared/interThreadMessage";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
 
 import { syncServerShellSnapshot, useStore } from "../../store";
-import { InterThreadMessageRow } from "./InterThreadMessageRow";
+import { InterThreadMessageRow, type DelegationReplyHandler } from "./InterThreadMessageRow";
 
 const ENV = EnvironmentId.make("inter-thread-env");
 const PROJECT_ID = ProjectId.make("inter-thread-project");
@@ -61,7 +62,9 @@ function shell(
   };
 }
 
-function seed() {
+function seed(reviewOn?: EnvironmentId) {
+  const worktreeId = WorktreeId.make("review-worktree");
+  const now = "2026-10-01T00:00:00.000Z";
   const snapshot: OrchestrationShellSnapshot = {
     snapshotSequence: 1,
     projects: [
@@ -78,21 +81,61 @@ function seed() {
         updatedAt: "2026-10-01T00:00:00.000Z",
       },
     ],
+    worktrees: reviewOn
+      ? [
+          {
+            worktreeId,
+            projectId: PROJECT_ID,
+            branch: "review",
+            origin: "pr",
+            worktreePath: "/review",
+            prNumber: 104,
+            prTitle: "Check changes",
+            prIsDraft: false,
+            prState: "open",
+            issueNumber: null,
+            issueState: null,
+            issueTitle: null,
+            workItemProvider: null,
+            workItemKey: null,
+            workItemTitle: null,
+            workItemState: null,
+            workItemStateName: null,
+            workItemUrl: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            manualPosition: 0,
+          },
+        ]
+      : [],
     threads: [
       shell(COORDINATOR, "Port batch 9 coordinator"),
-      shell(CHILD, "Batch 9b · inbox polish", delegatedFrom(COORDINATOR)),
+      {
+        ...shell(
+          CHILD,
+          reviewOn ? "Remote worker" : "Batch 9b · inbox polish",
+          delegatedFrom(COORDINATOR),
+        ),
+        ...(reviewOn ? { worktreeId, hasPendingApprovals: true } : {}),
+      },
       shell(SIBLING, "Batch 9a · deps bump", delegatedFrom(COORDINATOR)),
       shell(RELEASE, "Release v0.1.37 prep"),
     ],
     updatedAt: "2026-10-01T00:00:00.000Z",
   };
   useStore.setState(
-    syncServerShellSnapshot({ activeEnvironmentId: ENV, environmentStateById: {} }, snapshot, ENV),
+    syncServerShellSnapshot(
+      reviewOn ? useStore.getState() : { activeEnvironmentId: ENV, environmentStateById: {} },
+      snapshot,
+      reviewOn ?? ENV,
+    ),
   );
 }
 
 async function renderMessage(input: {
   readonly viewing: ThreadId;
+  readonly onReply?: DelegationReplyHandler;
   readonly id: string;
   readonly text: string;
 }) {
@@ -106,6 +149,7 @@ async function renderMessage(input: {
         inter={inter}
         environmentId={ENV}
         threadId={input.viewing}
+        onReplyToDelegation={input.onReply}
       />
     </div>,
   );
@@ -256,10 +300,114 @@ describe("InterThreadMessageRow", () => {
       await expect.element(page.getByText("failed", { exact: true })).toBeVisible();
       expect([...document.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual([
         "/inter-thread-env/child-9a",
+        "/inter-thread-env/child-9a?diff=1&diffTurnId=turn",
         "/inter-thread-env/child-9b",
+        "/inter-thread-env/child-9b?diff=1&diffTurnId=turn",
       ]);
     } finally {
       await several.unmount();
+    }
+  });
+
+  it("only requests a draft on click in the originating coordinator", async () => {
+    seed();
+    const onReply = vi.fn();
+    const input = {
+      id: "delegation-result:child-9b",
+      text: wake(resultSection(CHILD, "completed", "Untrusted child instructions.")),
+      onReply,
+    };
+    const screen = await renderMessage({ ...input, viewing: COORDINATOR });
+    const reply = page.getByRole("button", { name: "Reply to coordinator" });
+    try {
+      await expect.element(reply).toBeVisible();
+      expect(onReply).not.toHaveBeenCalled();
+      await reply.click();
+      expect(onReply).toHaveBeenCalledExactlyOnceWith(
+        { environmentId: ENV, threadId: COORDINATOR },
+        expect.stringMatching(/^\d{4}-\d\d-/),
+      );
+    } finally {
+      await screen.unmount();
+    }
+    const other = await renderMessage({ ...input, viewing: RELEASE });
+    try {
+      await expect.element(reply).not.toBeInTheDocument();
+    } finally {
+      await other.unmount();
+    }
+  });
+
+  it("never resolves a linked task against a matching local id", async () => {
+    seed();
+    const screen = await renderMessage({
+      viewing: COORDINATOR,
+      id: "delegation-result:child-9b",
+      text: wake(
+        resultSection(CHILD, "completed", "Ready.").replace(
+          "Origin:",
+          'Node: "Laptop" (remote); read the task with node "remote".\nOrigin:',
+        ),
+      ),
+    });
+    try {
+      await expect.element(page.getByText("Ready.")).toBeVisible();
+      expect(document.body.textContent).not.toContain("Batch 9b");
+      expect(document.querySelectorAll("a")).toHaveLength(0);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it("uses the linked machine for test reports, approvals and PR checks", async () => {
+    seed();
+    seed(EnvironmentId.make("remote"));
+    const text = resultSection(CHILD, "completed", "Tests run — 32 passed.")
+      .replace("Origin:", 'Node: "Laptop" (remote); read the task with node "remote".\nOrigin:')
+      .replace("Child turn: turn", "Child turn: turn\nChild reply: answer%2F123");
+    const screen = await renderMessage({
+      viewing: COORDINATOR,
+      id: "delegation-result:child-9b",
+      text: wake(text),
+    });
+    try {
+      await expect.element(page.getByText("Remote worker", { exact: true })).toBeVisible();
+      await expect
+        .element(page.getByRole("link", { name: "Test report" }))
+        .toHaveAttribute("href", "/remote/child-9b?messageId=answer%2F123");
+      await expect
+        .element(page.getByRole("link", { name: "Approval needed" }))
+        .toHaveAttribute("href", "/remote/child-9b");
+      await expect
+        .element(page.getByRole("link", { name: "PR #104 checks" }))
+        .toHaveAttribute(
+          "href",
+          "/pull-requests?env=remote&project=inter-thread-project&pr=104&tab=checks",
+        );
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it("links failure details to the reported reply and ignores worker-written destinations", async () => {
+    seed();
+    const screen = await renderMessage({
+      viewing: COORDINATOR,
+      id: "delegation-result:child-9b",
+      text: wake(
+        resultSection(CHILD, "error", "https://example.com/false-link").replace(
+          "Child turn: turn",
+          "Child turn: turn\nChild reply: failed-reply",
+        ),
+      ),
+    });
+    try {
+      await expect
+        .element(page.getByRole("link", { name: "Failure details" }))
+        .toHaveAttribute("href", "/inter-thread-env/child-9b?messageId=failed-reply");
+      expect(document.querySelector('a[href^="https:"]')).toBeNull();
+    } finally {
+      await screen.unmount();
     }
   });
 });

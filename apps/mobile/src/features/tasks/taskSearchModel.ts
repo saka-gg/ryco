@@ -58,7 +58,7 @@ export function taskSearchResults(
       const due = task.dueAt === null || done ? null : dueLabel(task.dueAt, nowMs);
       const project =
         task.projectId === null ? null : (machine.projectNames.get(task.projectId) ?? null);
-      const place = [showMachine ? machine.label : null, project].filter(
+      const place = [showMachine ? machine.label : null, project, task.assignee ?? null].filter(
         (part): part is string => part !== null,
       );
       const state = done ? "done" : due === null ? null : `due ${due}`;

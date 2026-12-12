@@ -57,6 +57,8 @@ import {
   AgentControlAutomationSchedule,
   AGENT_CONTROL_AUTOMATION_TIMED_SCHEDULES,
   AgentControlCapability,
+  AGENT_CONTROL_CREATE_THREADS_MAX_ENTRIES,
+  AgentControlCreateThreadEntry,
   AgentControlCreateThreadsPlan,
   AgentControlDeviceArtifactPath,
   AgentControlDeviceCoordinate,
@@ -308,10 +310,28 @@ export const AgentControlMcpWaitForControlRequestInput = Schema.Struct({
 export type AgentControlMcpWaitForControlRequestInput =
   typeof AgentControlMcpWaitForControlRequestInput.Type;
 
+/** Shortcuts at the tool boundary. Plans keep exactly the reviewed first message. */
+export const AgentControlSpecialist = Schema.Literals(["reviewer", "qa", "implementation"]);
+export type AgentControlSpecialist = typeof AgentControlSpecialist.Type;
+export const AGENT_CONTROL_FOCUS_PATHS_MAX = 12;
+export const AGENT_CONTROL_FOCUS_PATH_MAX_CHARS = 256;
+const AgentControlMcpCreateThreadEntry = Schema.Struct({
+  ...AgentControlCreateThreadEntry.fields,
+  specialist: Schema.optional(AgentControlSpecialist),
+  focusPaths: Schema.optional(
+    Schema.Array(
+      TrimmedNonEmptyString.check(Schema.isMaxLength(AGENT_CONTROL_FOCUS_PATH_MAX_CHARS)),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(AGENT_CONTROL_FOCUS_PATHS_MAX)),
+  ),
+}).pipe(rejectExcessProperties);
+
 export const AgentControlMcpCreateThreadsInput = Schema.Struct({
   requestId: AgentControlRequestId,
   node,
-  entries: AgentControlCreateThreadsPlan.fields.entries,
+  entries: Schema.Array(AgentControlMcpCreateThreadEntry).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(AGENT_CONTROL_CREATE_THREADS_MAX_ENTRIES),
+  ),
   maxConcurrent: AgentControlCreateThreadsPlan.fields.maxConcurrent,
 }).pipe(rejectExcessProperties);
 export type AgentControlMcpCreateThreadsInput = typeof AgentControlMcpCreateThreadsInput.Type;

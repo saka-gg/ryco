@@ -6,12 +6,13 @@
  * and a live read replaces it. Devices keep it under the same rules and the
  * same setting as their recent conversations, and never in the hosted service
  * worker. Its own subpath, off every first download, and free of runtime
- * imports beyond the task schema, so the Desktop main process reads it too.
+ * imports beyond the task schema and byte counter, so the Desktop main process reads it too.
  *
  * @module savedTaskList
  */
 import type { EnvironmentId, LocalTask } from "@ryco/contracts";
 import { LocalTask as LocalTaskSchema } from "@ryco/contracts/local-tasks";
+import { utf8ByteLength } from "@ryco/shared/byteSize";
 import * as Schema from "effect/Schema";
 
 import type { LocalTasksStoreState } from "./store.ts";
@@ -31,11 +32,7 @@ export interface SavedTaskList {
 
 const isLocalTask = Schema.is(LocalTaskSchema);
 
-/** The copy kept of a machine's tasks, or null when it would be too large. */
-export function boundSavedTaskList(
-  tasks: ReadonlyArray<LocalTask>,
-  readAt: number,
-): SavedTaskList | null {
+function prepareSavedTaskList(tasks: ReadonlyArray<LocalTask>, readAt: number) {
   const open = tasks.filter((task) => task.state !== "done");
   const done = tasks
     .filter((task) => task.state === "done")
@@ -45,7 +42,25 @@ export function boundSavedTaskList(
     readAt,
     tasks: [...open, ...done].slice(0, SAVED_TASK_LIST_MAX_TASKS),
   };
-  return JSON.stringify(saved).length > SAVED_TASK_LIST_MAX_BYTES ? null : saved;
+  const encoded = JSON.stringify(saved);
+  return fitsBudget(encoded) ? { saved, encoded } : null;
+}
+
+function fitsBudget(encoded: string): boolean {
+  // One UTF-16 code unit needs at most three UTF-8 bytes.
+  return (
+    encoded.length * 3 <= SAVED_TASK_LIST_MAX_BYTES ||
+    (encoded.length <= SAVED_TASK_LIST_MAX_BYTES &&
+      utf8ByteLength(encoded) <= SAVED_TASK_LIST_MAX_BYTES)
+  );
+}
+
+/** The copy kept of a machine's tasks, or null when it would be too large. */
+export function boundSavedTaskList(
+  tasks: ReadonlyArray<LocalTask>,
+  readAt: number,
+): SavedTaskList | null {
+  return prepareSavedTaskList(tasks, readAt)?.saved ?? null;
 }
 
 /** A copy as this build reads it (it is untrusted); tasks it cannot read are left out. */
@@ -67,13 +82,12 @@ export function encodeSavedTaskList(
   tasks: ReadonlyArray<LocalTask>,
   readAt: number,
 ): string | null {
-  const saved = boundSavedTaskList(tasks, readAt);
-  return saved === null ? null : JSON.stringify(saved);
+  return prepareSavedTaskList(tasks, readAt)?.encoded ?? null;
 }
 
 /** A copy read back from a string store. */
 export function parseSavedTaskList(raw: string | null): SavedTaskList | null {
-  if (raw === null) return null;
+  if (raw === null || !fitsBudget(raw)) return null;
   try {
     return decodeSavedTaskList(JSON.parse(raw) as unknown);
   } catch {
@@ -95,12 +109,15 @@ export function applySavedTaskList(
   const state = store.getState();
   const current = state.byEnvironment[environmentId];
   if ((current?.readAt ?? null) !== null || saved.tasks.length === 0) return false;
+  // A single-task read or write may have landed while storage was being read.
+  if ((current?.writeEpoch ?? 0) > 0) return false;
   // A machine that refuses this account its tasks, or has none, shows no copy either.
   if (environmentId in state.forbidden || current?.error?.kind === "forbidden") return false;
   if (current?.error?.kind === "unsupported") return false;
   state.applyList(environmentId, saved.tasks, {
-    since: current?.writeEpoch ?? 0,
+    since: 0,
     readAt: saved.readAt,
+    saved: true,
   });
   return true;
 }

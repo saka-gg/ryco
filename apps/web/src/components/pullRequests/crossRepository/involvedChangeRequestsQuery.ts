@@ -11,7 +11,7 @@ import { KEY_SEP } from "@ryco/client-runtime/rpc";
 import {
   CROSS_REPOSITORY_INVOLVEMENTS,
   CROSS_REPOSITORY_ROW_LIMIT,
-  keepCrossRepositoryRowsWhileLoading,
+  keepCrossRepositoryRowsWhileIncomplete,
   type CrossRepositoryReadTarget,
 } from "@ryco/client-runtime/state/pull-request-review";
 import type { SourceControlRefreshMode } from "@ryco/contracts/settings";
@@ -80,7 +80,7 @@ export const involvedChangeRequestsBinding: QueryBinding<
       // Nothing on screen yet: someone is waiting, so the node reads ahead of its background work.
       ...(refresh ? { refresh: true } : previous === null ? { interactive: true } : {}),
     });
-    return keepCrossRepositoryRowsWhileLoading(previous, result);
+    return keepCrossRepositoryRowsWhileIncomplete(previous, result);
   },
 });
 

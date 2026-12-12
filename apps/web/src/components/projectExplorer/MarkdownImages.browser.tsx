@@ -48,6 +48,9 @@ it("expands body images into a preview that pages through the body's images", as
     const dialog = page.getByRole("dialog", { name: "Expanded image preview" });
     await expect.element(dialog).toBeVisible();
     await expect.element(dialog.getByText("Second shot (2/2)")).toBeVisible();
+    // Base UI moves focus after the portal becomes visible. Send the key to
+    // the focused preview, and fail if it never takes focus.
+    await expect.poll(() => dialog.element().contains(document.activeElement)).toBe(true);
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(dialog.getByText("First shot (1/2)")).toBeVisible();
     await userEvent.keyboard("{Escape}");
@@ -80,6 +83,7 @@ it("closes only the preview when it was opened inside another dialog", async () 
 
     await page.getByRole("button", { name: "Expand image: Screenshot" }).click();
     await expect.element(preview).toBeVisible();
+    await expect.poll(() => preview.element().contains(document.activeElement)).toBe(true);
     await userEvent.keyboard("{Escape}");
     await expect.element(preview).not.toBeInTheDocument();
     await expect.element(page.getByRole("dialog", { name: "Pull request" })).toBeVisible();

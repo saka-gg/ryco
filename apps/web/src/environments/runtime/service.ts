@@ -137,7 +137,6 @@ import { webSocket } from "../../platform";
 import { readStreamBatchFallbackDelayMs, scheduleStreamBatchFrame } from "./streamBatchTiming";
 import { directNodeBrowserFrames } from "./nodeBrowserFrames";
 import { previewTunnelSocketUrl } from "./previewTunnel";
-import { DesktopWorkspaceIpcSocketFactory } from "../../platform/desktopWorkspaceSocket";
 /** Desktop-only, and off the boot path: loaded by the first Hub machine connection. */
 const loadDesktopHubLinkedRoutes = () => import("../../platform/desktopHubLinkedRoutes");
 
@@ -214,7 +213,13 @@ function getEnvironmentSupervisor() {
         : getPrimaryKnownEnvironment()?.environmentId
           ? createPrimaryEnvironmentConnection()
           : null,
-    listSavedEnvironmentRecords,
+    listSavedEnvironmentRecords: () => {
+      const target = globalThis.window?.desktopBridge?.threadWindow;
+      const records = listSavedEnvironmentRecords();
+      return target
+        ? records.filter((record) => record.environmentId === target.environmentId)
+        : records;
+    },
     hasSavedEnvironmentRegistryHydrated,
     waitForSavedEnvironmentRegistryHydration,
     subscribeSavedEnvironmentRegistry: useSavedEnvironmentRegistryStore.subscribe,
@@ -1323,21 +1328,35 @@ export function suspendHostedEnvironment(
 }
 
 /** Connect one exact native-verified Hub node through Desktop main's opaque relay transport. */
-export async function connectDesktopWorkspaceEnvironment(input: {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-}): Promise<EnvironmentConnection> {
+export async function connectDesktopWorkspaceEnvironment(
+  input: {
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  },
+  stillWanted: () => boolean,
+): Promise<EnvironmentConnection> {
   const bridge = globalThis.window?.desktopBridge;
   if (!bridge?.prepareDesktopWorkspaceTransport) {
     throw new Error("Desktop workspace transport is unavailable.");
   }
+  // Only the main renderer maintains direct-route credentials. A thread
+  // window uses main's authenticated relay for the machine it was opened on.
+  const auxiliary = bridge.threadWindow;
+  if (auxiliary && input.environmentId !== auxiliary.environmentId)
+    throw new Error("The requested machine is unavailable in this thread window.");
+  // Keep the IPC socket out of browser boot. A release or account change can
+  // arrive as it loads, so check ownership before registering any connection.
+  const { DesktopWorkspaceIpcSocketFactory } =
+    await import("../../platform/desktopWorkspaceSocket");
+  if (!stillWanted()) throw new SavedEnvironmentConnectionCancelledError(input.environmentId);
   // Hub-linked direct access is a route of its Hub machine now, not a second
   // environment: drop what an earlier run kept under the direct id.
-  void loadDesktopHubLinkedRoutes()
-    .then(({ foldHubLinkedDirectAccessOnce }) =>
-      foldHubLinkedDirectAccessOnce(forgetFoldedEnvironment),
-    )
-    .catch(() => undefined);
+  if (!auxiliary)
+    void loadDesktopHubLinkedRoutes()
+      .then(({ foldHubLinkedDirectAccessOnce }) =>
+        foldHubLinkedDirectAccessOnce(forgetFoldedEnvironment),
+      )
+      .catch(() => undefined);
   const existing = getEnvironmentSupervisor().read(input.environmentId);
   if (existing) {
     await existing.ensureBootstrapped();
@@ -1354,14 +1373,20 @@ export async function connectDesktopWorkspaceEnvironment(input: {
       )
       .catch(() => undefined);
   };
-  const socketFactory = new DesktopWorkspaceIpcSocketFactory(input.environmentId, bridge, {
-    resolve: async (signal) =>
-      (await loadDesktopHubLinkedRoutes())
-        .createDesktopHubLinkedRoutes(input.environmentId, {
-          onRefused: () => renewDirectAccess(true),
-        })
-        .resolve(signal),
-  });
+  const socketFactory = new DesktopWorkspaceIpcSocketFactory(
+    input.environmentId,
+    bridge,
+    auxiliary
+      ? undefined
+      : {
+          resolve: async (signal) =>
+            (await loadDesktopHubLinkedRoutes())
+              .createDesktopHubLinkedRoutes(input.environmentId, {
+                onRefused: () => renewDirectAccess(true),
+              })
+              .resolve(signal),
+        },
+  );
   let stopRouteUpgrades: () => void = NOOP;
   let transportDisposed = false;
   const transport = new HostedWsTransport(() => socketFactory.nextUrl(), {
@@ -1410,21 +1435,22 @@ export async function connectDesktopWorkspaceEnvironment(input: {
       ...createEnvironmentConnectionHandlers(null, undefined, { resumeShell: true }),
     }),
   );
-  void loadDesktopHubLinkedRoutes()
-    .then(({ keepDesktopHubRouteUpgraded }) => {
-      if (transportDisposed) return;
-      stopRouteUpgrades = keepDesktopHubRouteUpgraded({
-        hubEnvironmentId: input.environmentId,
-        readActiveRouteKey: () => socketFactory.activeRoute,
-        mayUpgrade: () => socketFactory.mayUpgrade,
-        onRelay: () => renewDirectAccess(false),
-        reconnect: () => {
-          if (getEnvironmentSupervisor().read(input.environmentId) !== connection) return;
-          void connection.reconnect().catch(() => undefined);
-        },
-      });
-    })
-    .catch(() => undefined);
+  if (!auxiliary)
+    void loadDesktopHubLinkedRoutes()
+      .then(({ keepDesktopHubRouteUpgraded }) => {
+        if (transportDisposed) return;
+        stopRouteUpgrades = keepDesktopHubRouteUpgraded({
+          hubEnvironmentId: input.environmentId,
+          readActiveRouteKey: () => socketFactory.activeRoute,
+          mayUpgrade: () => socketFactory.mayUpgrade,
+          onRelay: () => renewDirectAccess(false),
+          reconnect: () => {
+            if (getEnvironmentSupervisor().read(input.environmentId) !== connection) return;
+            void connection.reconnect().catch(() => undefined);
+          },
+        });
+      })
+      .catch(() => undefined);
   try {
     await connection.ensureBootstrapped();
     return connection;

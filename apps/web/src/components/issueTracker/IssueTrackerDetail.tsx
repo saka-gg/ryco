@@ -79,8 +79,7 @@ export const IssueTrackerDetail = memo(function IssueTrackerDetail(props: {
     if (body.length === 0 || addComment.isPending) return;
     addComment.mutate(body, {
       onSuccess: () => {
-        setDraft("");
-        detail.refetch();
+        setDraft((current) => (current.trim() === body ? "" : current));
       },
     });
   };

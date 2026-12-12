@@ -903,8 +903,12 @@ uploads, saved browser-panel sites and comparison selections. Theme and appearan
 selected theme, custom theme definitions, appearance overrides) stay in localStorage: they hold no
 account, node, or conversation data. `apps/web/src/hostedStorageBoundary.test.ts` lists every module
 that may use localStorage directly, with the reason, and fails on any other. The explicitly enabled remembered-browser
-feature stores bounded conversation text, workspace metadata, text drafts, and reading positions in
-encrypted IndexedDB using a separate non-exportable local AES-GCM key. Relay keys and credentials
+feature stores bounded conversation text, workspace metadata, text drafts, reading positions and
+individually saved PR patches in encrypted IndexedDB using a separate non-exportable local AES-GCM key.
+The static shell includes the saved-review reader. Only the application reads the encrypted data.
+The service worker handles no saved patches. A remembered profile can read saved source offline, so
+enable this only on a trusted device. A downgrade to viewer removes that node’s saved source even
+if the user still has access to conversation text. Relay keys and credentials
 are never reused for this storage. Disabling the feature or observing sign-out, expiry, account
 change, or loss of node eligibility deletes the corresponding records and keys. Restoring records
 does not establish a session or role; fresh snapshots reconcile the saved display. See

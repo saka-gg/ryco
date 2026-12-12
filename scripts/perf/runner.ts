@@ -26,6 +26,7 @@ import {
 } from "./serverLifecycle.ts";
 import {
   prepareActiveSourceControlFixture,
+  sourceControlFixtureEnv,
   type ActiveSourceControlFixture,
 } from "./sourceControlFixture.ts";
 
@@ -123,11 +124,15 @@ export async function runCheckoutBenchmark(input: {
             sourceControlFixture = prepareActiveSourceControlFixture({
               repoRoot: input.repoRoot,
               home: iterationHome,
+              freshHome: input.scenario.fixtureHome === null,
               fixtureRoot: path.join(temporaryRoot, `source-control-${iteration}`),
             });
           }
           const port = await reserveLoopbackPort();
           launchedServer = await launchProductionServer({
+            ...(sourceControlFixture
+              ? { environment: sourceControlFixtureEnv(sourceControlFixture.binDir) }
+              : {}),
             repoRoot: input.repoRoot,
             baseDir: iterationHome,
             port,

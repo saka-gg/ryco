@@ -179,12 +179,14 @@ export interface GitLabCliShape {
 
   readonly searchIssues: (input: {
     readonly cwd: string;
+    readonly state?: "open" | "closed" | "all";
     readonly query: string;
     readonly limit?: number;
   }) => Effect.Effect<ReadonlyArray<NormalizedGitLabIssueRecord>, GitLabCliError>;
 
   readonly searchMergeRequests: (input: {
     readonly cwd: string;
+    readonly state?: "open" | "closed" | "merged" | "all";
     readonly query: string;
     readonly limit?: number;
   }) => Effect.Effect<ReadonlyArray<GitLabMergeRequestSummary>, GitLabCliError>;
@@ -192,6 +194,7 @@ export interface GitLabCliShape {
   readonly getMergeRequestDetail: (input: {
     readonly cwd: string;
     readonly reference: string;
+    readonly identityOnly?: boolean;
   }) => Effect.Effect<NormalizedGitLabMergeRequestDetail, GitLabCliError>;
 }
 
@@ -634,8 +637,6 @@ export const make = Effect.fn("makeGitLabCli")(function* () {
         args: ["mr", "checkout", input.reference],
       }).pipe(Effect.asVoid),
     listIssues: (input) => {
-      const stateFlags =
-        input.state === "open" ? [] : input.state === "closed" ? ["--closed"] : ["--all"];
       return runAndDecode({
         operation: "listIssues",
         exec: execute({
@@ -643,7 +644,7 @@ export const make = Effect.fn("makeGitLabCli")(function* () {
           args: [
             "issue",
             "list",
-            ...stateFlags,
+            ...stateArgs(input.state),
             "--per-page",
             String(input.limit ?? 50),
             "--output",
@@ -675,6 +676,7 @@ export const make = Effect.fn("makeGitLabCli")(function* () {
           args: [
             "issue",
             "list",
+            ...stateArgs(input.state ?? "open"),
             "--search",
             input.query,
             "--per-page",
@@ -696,6 +698,7 @@ export const make = Effect.fn("makeGitLabCli")(function* () {
           args: [
             "mr",
             "list",
+            ...stateArgs(input.state ?? "open"),
             "--search",
             input.query,
             "--per-page",
@@ -714,7 +717,14 @@ export const make = Effect.fn("makeGitLabCli")(function* () {
         operation: "getMergeRequestDetail",
         exec: execute({
           cwd: input.cwd,
-          args: ["mr", "view", input.reference, "--comments", "--output", "json"],
+          args: [
+            "mr",
+            "view",
+            input.reference,
+            ...(input.identityOnly ? [] : ["--comments"]),
+            "--output",
+            "json",
+          ],
         }),
         decode: GitLabMergeRequests.decodeGitLabMergeRequestDetailJson,
         formatError: GitLabMergeRequests.formatGitLabJsonDecodeError,

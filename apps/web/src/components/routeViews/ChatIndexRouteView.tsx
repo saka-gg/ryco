@@ -1,16 +1,11 @@
 import { getRouteApi } from "@tanstack/react-router";
-import { LinkIcon, PlusIcon } from "lucide-react";
 import { Suspense } from "react";
 
+import { AppBootLoadingSurface } from "../AppBootLoadingSurface";
 import { NoActiveThreadState } from "../NoActiveThreadState";
-import { Button } from "../ui/button";
-import { useSettingsDialogStore } from "../../settingsDialogStore";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
-import { SidebarInset } from "../ui/sidebar";
 import { useSavedEnvironmentRegistryStore } from "../../environments/runtime";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { preloadableLazy } from "../../lib/preloadableLazy";
-import { APP_DISPLAY_NAME } from "~/branding";
 
 // The frozen phone tier's Home. The route loader preloads it on that tier so
 // it renders on the first pass; the Suspense boundary below only covers a
@@ -19,8 +14,20 @@ const PhoneHome = preloadableLazy(() =>
   import("../shell/phone/PhoneHome").then((module) => module.PhoneHome),
 );
 
-export function preloadPhoneHome(): Promise<void> {
-  return PhoneHome.preload();
+// A first visit to the static client is the only route that needs the
+// connection instructions. Keep them out of every other app's boot.
+const HostedStaticOnboardingState = preloadableLazy(() =>
+  import("./HostedStaticOnboardingState").then((module) => module.HostedStaticOnboardingState),
+);
+
+export function preloadChatIndexSurface(
+  hostedStatic: boolean,
+  phone: boolean,
+): Promise<void> | undefined {
+  if (hostedStatic && Object.keys(useSavedEnvironmentRegistryStore.getState().byId).length === 0) {
+    return HostedStaticOnboardingState.preload();
+  }
+  return phone ? PhoneHome.preload() : undefined;
 }
 
 const chatIndexRouteApi = getRouteApi("/_chat/");
@@ -33,7 +40,11 @@ export function ChatIndexRoute() {
   );
 
   if (authGateState.status === "hosted-static" && savedEnvironmentCount === 0) {
-    return <HostedStaticOnboardingState />;
+    return (
+      <Suspense fallback={<AppBootLoadingSurface />}>
+        <HostedStaticOnboardingState />
+      </Suspense>
+    );
   }
 
   // The phone tier lands on Home (the project-grouped thread list); desktop
@@ -47,44 +58,4 @@ export function ChatIndexRoute() {
   }
 
   return <NoActiveThreadState />;
-}
-
-function HostedStaticOnboardingState() {
-  const openSettings = useSettingsDialogStore((s) => s.openSettings);
-  return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground">
-      <div className="app-content-surface flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <header className="border-b border-border px-3 py-2 sm:px-5 sm:py-3">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-foreground md:text-muted-foreground/60">
-              {APP_DISPLAY_NAME}
-            </span>
-          </div>
-        </header>
-
-        <Empty className="flex-1">
-          <div className="w-full max-w-xl rounded-3xl border border-border/55 bg-card/20 px-8 py-12 shadow-sm/5">
-            <EmptyHeader className="max-w-none">
-              <div className="mx-auto mb-5 flex size-11 items-center justify-center rounded-xl border border-border/70 bg-background/70 text-muted-foreground">
-                <LinkIcon className="size-5" />
-              </div>
-              <EmptyTitle className="text-foreground text-xl">
-                Connect an environment to get started
-              </EmptyTitle>
-              <EmptyDescription className="mt-2 text-sm leading-relaxed text-muted-foreground/78">
-                Open a pairing link from your Ryco desktop app or add a reachable backend manually.
-                Your saved environments stay in this browser.
-              </EmptyDescription>
-              <div className="mt-6 flex justify-center">
-                <Button size="sm" onClick={() => openSettings("devices")}>
-                  <PlusIcon className="size-4" />
-                  Add environment
-                </Button>
-              </div>
-            </EmptyHeader>
-          </div>
-        </Empty>
-      </div>
-    </SidebarInset>
-  );
 }

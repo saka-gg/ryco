@@ -264,10 +264,9 @@ async function resolveRootBeforeLoadContextAsync(pathname: string): Promise<Root
     resolveInitialServerAuthGateState,
   } = await import("../environments/primary");
   const connectsEarly = !isNativeAuthorizationPath(pathname);
-  // The first socket's ws-token round trip overlaps the session check. With a
-  // valid session cookie it saves one round trip; without one it is a 401
-  // that is dropped, and the socket asks again once a session exists.
-  if (connectsEarly) prefetchPrimaryWebSocketToken();
+  // Overlap the session check on shell launches. Pairing has no usable
+  // cookie yet and can re-enter this loader while redeeming the credential.
+  if (rendersRootSurface(pathname)) prefetchPrimaryWebSocketToken();
   const [, authGateState] = await Promise.all([
     ensurePrimaryEnvironmentReady(),
     resolveInitialServerAuthGateState(),

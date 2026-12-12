@@ -225,7 +225,9 @@ export const SHARED_SETTING_DISPLAY: {
     section: "agent-control",
     title: english("agentControl"),
     format: (value, t) =>
-      value.delegation.maxDepth === null && value.delegation.maxTasksPerTree === null
+      value.delegation.maxDepth === null &&
+      value.delegation.maxTasksPerTree === null &&
+      (value.delegation.maxConcurrentTasks ?? null) === null
         ? onOff(value.enabled, t)
         : t("value.customLimits", { state: onOff(value.enabled, t) }),
   },

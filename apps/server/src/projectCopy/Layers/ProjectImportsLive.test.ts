@@ -1111,7 +1111,7 @@ describe("ProjectImportsLive", () => {
         fs.mkdirSync(path.join(source, "docs"));
         fs.writeFileSync(path.join(source, "docs", "a.txt"), "a\n");
         const archive = path.join(tempDir("folder-archive"), "folder.tar.gz");
-        tar.create({ gzip: true, sync: true, file: archive, cwd: source, portable: true }, [
+        tar.createSync({ gzip: true, file: archive, cwd: source, portable: true }, [
           "notes.md",
           "docs",
         ]);

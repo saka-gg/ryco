@@ -2123,11 +2123,15 @@ describe("MessagesTimeline", () => {
               (row) => row.dataset.timelineRowKind,
             );
           expect(rowKinds()).toEqual(["message", "html-render", "message"]);
-          const frame = document.querySelector<HTMLIFrameElement>(
-            '[data-timeline-row-kind="html-render"] iframe',
-          )!;
-          expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
-          expect(frame.title).toBe("Quarterly chart");
+          // The row reserves its height immediately. Its sandboxed frame
+          // mounts once the renderer chunk arrives.
+          const box = document.querySelector<HTMLElement>("[data-html-render-frame]")!;
+          expect(box.style.height).toBe("240px");
+          await vi.waitFor(() => {
+            const frame = box.querySelector("iframe");
+            expect(frame?.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
+            expect(frame?.title).toBe("Quarterly chart");
+          });
 
           await page.getByRole("button", { name: "Open full size" }).click();
           await expect.element(page.getByRole("dialog")).toBeVisible();
@@ -2341,6 +2345,9 @@ describe("MessagesTimeline", () => {
         );
         try {
           // The frozen tier has no expand button; the card is its way in.
+          await vi.waitFor(() =>
+            expect(document.querySelector("[data-html-render-frame] iframe")).not.toBeNull(),
+          );
           expect(document.querySelector('[aria-label="Open full size"]')).toBeNull();
           await page.getByRole("button", { name: "Open Quarterly chart" }).click();
           const dialog = page.getByRole("dialog");

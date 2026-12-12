@@ -61,6 +61,36 @@ describe("repositoryListCache", () => {
     }),
   );
 
+  it.effect(
+    "a superseded read answers its callers without replacing a newer last good result",
+    () =>
+      Effect.gen(function* () {
+        let now = 0;
+        const cache = makeRepositoryListCache({ ttlMs: 1_000, nowMs: () => now });
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const { state, load } = switchableLoad();
+        const read = cache.get({ repository: "repo", key: "42", lastGood: true, load });
+        state.next = Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+          Effect.as({ number: 1 }),
+        );
+        const first = yield* Effect.forkChild(read);
+        yield* Deferred.await(started);
+        yield* cache.invalidate("repo");
+        state.next = Effect.succeed({ number: 2 });
+        expect(yield* read).toEqual({ number: 2 });
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* Fiber.join(first)).toEqual({ number: 1 });
+        state.next = Effect.fail(rateLimited(60_000));
+        expect(yield* read).toEqual({ number: 2 });
+        now += 1_000;
+        const paused = yield* inBackgroundProcessLane(read);
+        expect(paused).toEqual({ number: 2 });
+        expect(pausedUntilOf(paused)).toBe(60_000);
+      }),
+  );
+
   it.effect("lets an entry choose a shorter lifetime", () =>
     Effect.gen(function* () {
       let now = 0;
@@ -155,6 +185,8 @@ describe("repositoryListCache", () => {
           // The focused surface gets the typed error, from the held answer.
           const error = yield* Effect.flip(read);
           expect(error.reason).toBe("rate-limited");
+          const refresh = cache.get({ repository: "a", key: "detail", load, fresh: true });
+          expect((yield* Effect.flip(refresh)).reason).toBe("rate-limited");
           const [first, second] = yield* Effect.all([Effect.flip(read), Effect.flip(read)], {
             concurrency: "unbounded",
           });
@@ -198,6 +230,36 @@ describe("repositoryListCache", () => {
         yield* Effect.flip(read);
         expect(state.loads).toBe(5);
       }),
+    );
+
+    it.effect(
+      "invalidates non-held entries before the pause check without dropping replacements",
+      () =>
+        Effect.gen(function* () {
+          const cache = makeRepositoryListCache({ ttlMs: 1000, nowMs: () => 1000 });
+          const { state, load } = switchableLoad();
+          const read = cache.get({ repository: "a", key: "list", load });
+          yield* read;
+          yield* Effect.flip(
+            cache.get({ repository: "a", key: "held", load: Effect.fail(rateLimited(60_000)) }),
+          );
+          const started = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<boolean>();
+          const invalidating = yield* Effect.forkChild(
+            cache.invalidate("a", {
+              keepHeldWhile: Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+              ),
+            }),
+          );
+          yield* Deferred.await(started);
+          state.next = Effect.succeed({ number: 2 });
+          expect(yield* read).toEqual({ number: 2 });
+          yield* Deferred.succeed(release, false);
+          yield* Fiber.join(invalidating);
+          expect(yield* read).toEqual({ number: 2 });
+          expect(state.loads).toBe(2);
+        }),
     );
 
     it.effect("keeps held entries through an invalidation while the pause runs", () =>

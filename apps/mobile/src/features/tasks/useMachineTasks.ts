@@ -1,16 +1,18 @@
 import {
   selectLocalTasksEnvironment,
-  selectTaskIds,
-  selectTaskView,
+  taskViewsOf,
   useLocalTasksStore,
+  taskSummaryReaders,
   type LocalTaskThreadSummaryReader,
   type LocalTaskView,
   type LocalTasksEnvironmentState,
 } from "@ryco/client-runtime/state/tasks";
-import type { EnvironmentId } from "@ryco/contracts";
+import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
+
+export { taskViewsOf } from "@ryco/client-runtime/state/tasks";
 
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import {
@@ -19,6 +21,7 @@ import {
   selectProjectsAcrossEnvironments,
   useStore,
   type Project,
+  type SidebarThreadSummary,
 } from "../../state/threadsRuntime";
 import { machinePickerEnvironmentsAmong } from "../home/machinePickerModel";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
@@ -39,9 +42,21 @@ export function useTaskMachines(): ReadonlyArray<TaskMachine> {
   const reachable = useReachableTaskMachines();
   return useMemo(() => {
     const supported = new Map<EnvironmentId, boolean>();
-    for (const [environmentId, config] of configs)
+    const groupSupport = new Set<EnvironmentId>();
+    const assigneeSupport = new Set<EnvironmentId>();
+    for (const [environmentId, config] of configs) {
       supported.set(environmentId, config.environment.capabilities.localTasks === true);
-    return deriveTaskMachines({ environments, supported, forbidden, reachable });
+      if (config.environment.capabilities.localTaskThreadGroups) groupSupport.add(environmentId);
+      if (config.environment.capabilities.localTaskAssignees) assigneeSupport.add(environmentId);
+    }
+    return deriveTaskMachines({
+      environments,
+      supported,
+      groupSupport,
+      assigneeSupport,
+      forbidden,
+      reachable,
+    });
   }, [configs, environments, forbidden, reachable]);
 }
 
@@ -91,22 +106,6 @@ export function useRetainLocalTasks(
       joined.length === 0 ? [] : (joined.split("\u0000") as EnvironmentId[]);
     return registerTaskConnectionDemand(ids(key), ids(priorityKey));
   }, [demand, key, priorityKey]);
-}
-
-/** Every task of one machine's list as shown (open first, then done), from its store slice. */
-export function taskViewsOf(
-  environmentId: EnvironmentId,
-  environment: LocalTasksEnvironmentState,
-): ReadonlyArray<LocalTaskView> {
-  const slice = { byEnvironment: { [environmentId]: environment } };
-  const views: LocalTaskView[] = [];
-  for (const done of [false, true]) {
-    for (const taskId of selectTaskIds(slice, environmentId, { done, projectId: null })) {
-      const view = selectTaskView(slice, environmentId, taskId);
-      if (view) views.push(view);
-    }
-  }
-  return views;
 }
 
 type ThreadSummaries = ReturnType<typeof selectEnvironmentState>["sidebarThreadSummaryById"];
@@ -161,7 +160,7 @@ export interface MachineTaskSlice {
   readonly environment: LocalTasksEnvironmentState;
   readonly tasks: ReadonlyArray<LocalTaskView>;
   readonly projects: ReadonlyArray<Project>;
-  readonly getSummary: LocalTaskThreadSummaryReader;
+  readonly getSummary: (threadId: ThreadId) => SidebarThreadSummary | undefined;
 }
 
 /**
@@ -181,10 +180,16 @@ export function useTasksAcrossMachines(
       machines.map((machine) => selectLocalTasksEnvironment(state, machine.environmentId)),
     ),
   );
+  const readers = useMemo(
+    () => taskSummaryReaders(machines, environments),
+    [machines, environments],
+  );
   const summaries = useStore(
     useShallow((state) =>
-      machines.map(
-        (machine) => selectEnvironmentState(state, machine.environmentId).sidebarThreadSummaryById,
+      machines.map((machine, index) =>
+        readers[index]!(
+          selectEnvironmentState(state, machine.environmentId).sidebarThreadSummaryById,
+        ),
       ),
     ),
   );

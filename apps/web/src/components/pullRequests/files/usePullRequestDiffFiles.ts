@@ -34,6 +34,8 @@ export interface PullRequestDiffFile {
 export type PullRequestDiffFilesStatus = "loading" | "ready" | "empty" | "oversized" | "error";
 
 export interface PullRequestDiffFiles {
+  /** Original text only for a parsed, settled, whole-PR comparison. */
+  readonly rawPatch?: string;
   readonly status: PullRequestDiffFilesStatus;
   /** Reading order (see `buildReviewFileTree`). */
   readonly files: ReadonlyArray<PullRequestDiffFile>;
@@ -70,6 +72,8 @@ export function usePullRequestDiffFiles(input: {
   readonly reference: string;
   readonly headSha: string | null;
   readonly commitSha: string | null;
+  readonly baseSha?: string | null;
+  readonly baseRefName?: string | null;
   readonly enabled: boolean;
   /**
    * Paths the detail already lists. While the diff loads, the tree shows them
@@ -82,12 +86,21 @@ export function usePullRequestDiffFiles(input: {
     cwd: input.cwd,
     reference: input.reference,
     headSha: input.headSha,
+    baseSha: input.baseSha ?? null,
+    baseRefName: input.baseRefName ?? null,
     commitSha: input.commitSha,
     enabled: input.enabled,
   });
   const provisionalPaths = input.provisionalPaths;
   const [parser] = useState(() => new ActiveDiffParser());
-  const scope = `pr:${input.reference}:${input.commitSha ?? "all"}`;
+  const scope = JSON.stringify([
+    input.environmentId,
+    input.cwd,
+    input.reference,
+    input.commitSha,
+    input.baseSha,
+    input.baseRefName,
+  ]);
 
   // Remember the last diff read for this scope (during render, no effect
   // round-trip) and keep it on screen while another head's read is in flight.
@@ -181,6 +194,9 @@ export function usePullRequestDiffFiles(input: {
     const paths = reviewFileTreePaths(tree);
     const files = paths.flatMap((path) => byPath.get(path) ?? []);
     return {
+      ...(source !== null && !isFetching && !query.error && !input.commitSha
+        ? { rawPatch: source }
+        : {}),
       status: files.length === 0 ? "empty" : "ready",
       files,
       paths,
@@ -190,5 +206,5 @@ export function usePullRequestDiffFiles(input: {
       isFetching,
       headSha: sourceHeadSha,
     };
-  }, [isFetching, patch, provisionalPaths, query.error, source, sourceHeadSha]);
+  }, [input.commitSha, isFetching, patch, provisionalPaths, query.error, source, sourceHeadSha]);
 }

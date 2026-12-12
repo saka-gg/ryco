@@ -54,6 +54,20 @@ describe("work item search", () => {
     expect(filterWorkItems(ITEMS, " ")).toBe(ITEMS);
   });
 
+  it("respects Jira categories and can expand matches from an already loaded page", () => {
+    const input = {
+      items: [...ITEMS, item("APP-3", "Login in progress", { state: "in_progress" })],
+      query: "login",
+      settledQuery: "login",
+    };
+    const plan = planWorkItemSearch({ ...input, state: "open" });
+    expect(plan.local.map((entry) => entry.key)).toEqual(["APP-1", "APP-3"]);
+    expect(plan.canSearchAll).toBe(true);
+    expect(planWorkItemSearch({ ...input, state: "open", searchAll: true }).searchHost).toBe(true);
+    expect(planWorkItemSearch({ ...input, state: "done" }).searchHost).toBe(true);
+    expect(planWorkItemSearch({ ...input, state: "done", query: "todo" }).searchHost).toBe(false);
+  });
+
   it("asks the host only when nothing read matches a settled query", () => {
     expect(
       planWorkItemSearch({ items: ITEMS, query: "login", settledQuery: "login" }).searchHost,

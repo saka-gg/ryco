@@ -12,6 +12,41 @@ export default {
   "fileStatus.modified": "Geändert",
   "fileStatus.renamed": "Umbenannt",
 
+  "offline.title": "Gespeicherte Reviews",
+  "offline.description":
+    "Schreibgeschützte Kopien auf diesem Gerät. Der Branch kann sich seit dem Speichern geändert haben. Die Kopien verfallen nach sieben Tagen.",
+  "offline.access": "Zugriff auf gespeicherte Reviews fehlgeschlagen.",
+  "offline.date": "Gespeichert am {date}",
+  "offline.all": "Alle gespeicherten Reviews",
+  "offline.patch": "Gespeicherter Patch",
+  "offline.search": "Gespeicherte Reviews suchen",
+  "offline.loading": "Gespeicherte Reviews werden geöffnet…",
+  "offline.empty":
+    "Speichere bei bestehender Verbindung einen vollständigen Patch im Tab „Dateien“.",
+  "offline.remove": "Gespeicherte Kopie von „{title}“ entfernen",
+  "offline.verifying": "Review wird geprüft…",
+  "offline.save": "Patch offline speichern",
+  "offline.changed":
+    "Das Review hat sich geändert oder konnte nicht geprüft werden. Aktualisiere es vor dem Speichern.",
+  "offline.limit": "Nur vollständige Patches bis 512 KiB können gespeichert werden.",
+  "offline.saved": "Sieben Tage auf diesem Gerät gespeichert.",
+  "offline.failed":
+    "Review konnte nicht gespeichert werden. Prüfe den Speicherplatz und stelle die Verbindung erneut her.",
+
+  "guide.title": "Review-Leitfaden",
+  "guide.outdated": "Veraltet",
+  "guide.wait": "Warte auf den aktuellen Patch…",
+  "guide.changed":
+    "Der Vergleich hat sich geändert. Erstelle den Leitfaden für die neuen Zeilen erneut.",
+  "guide.rebuild": "Leitfaden neu erstellen",
+  "guide.help":
+    "Nach Dateinamen gruppiert. Wähle eine Datei, um zur ersten geänderten Zeile zu springen.",
+  "guide.sensitive": "Zuerst prüfen",
+  "guide.behavior": "Code und Konfiguration",
+  "guide.tests": "Tests",
+  "guide.mechanical": "Doku, generierte Dateien und Metadaten",
+  "guide.more": "Weitere Dateien anzeigen",
+
   "tools.diffLayout": "Diff-Layout",
   "tools.unified": "Einheitlich",
   "tools.unifiedDiff": "Einheitlicher Diff",
@@ -34,6 +69,55 @@ export default {
   "review.labelPending": "Review, {count} ausstehend",
 
   "submit.title": "Review abschließen",
+  "submit.error.transfer":
+    "Der geladene Entwurf gehört zu einem anderen Konto oder Stand. Aktualisiere das Review oder verwirf den Entwurf vor dem Absenden.",
+  "transfer.open": "Entwurf übertragen",
+  "transfer.hidden":
+    "Der Entwurf bleibt verborgen, bis Konto und Arbeitskopie bestätigt sind. Aktualisiere das Review oder wechsle zum ursprünglichen Konto.",
+  "transfer.legacy":
+    "Dieser ältere Entwurf hat kein bestätigtes Konto. Prüfe den Text und das unten angezeigte Konto, bevor du ihn verwendest.",
+  "transfer.adopt": "Entwurf mit diesem Konto verwenden",
+  "transfer.help":
+    "Teile eine Kopie mit deinen anderen Sitzungen mit Eigentümerrechten auf diesem Rechner. Es wird nichts veröffentlicht. Die Kopie verfällt nach 24 Stunden oder beim Neustart.",
+  "transfer.inspect": "Erneut prüfen",
+  "transfer.save": "Auf Rechner speichern",
+  "transfer.load": "Hier laden",
+  "transfer.remove": "Kopie löschen",
+  "transfer.discard": "Lokal verwerfen",
+  "transfer.confirm": "Bestätigen",
+  "transfer.cancel": "Abbrechen",
+  "transfer.close": "Schließen",
+  "transfer.empty": "Keine Kopie auf diesem Rechner.",
+  "transfer.available": "Entwurf verfügbar.",
+  "transfer.outdated":
+    "Die Kopie gehört zu einem älteren Stand. Lösche oder ersetze sie durch einen neuen Entwurf.",
+  "transfer.saved": "Kopie gespeichert. Weitere Änderungen bleiben auf diesem Gerät.",
+  "transfer.loaded":
+    "Entwurf geladen. Prüfe ihn vor dem Absenden. Die Kopie bleibt auf dem Rechner.",
+  "transfer.removed": "Kopie auf dem Rechner gelöscht. Lokale Entwürfe bleiben erhalten.",
+  "transfer.failed":
+    "Die Übertragung ließ sich nicht verifizieren. Verbinde dich erneut und prüfe die Kopie.",
+  "transfer.changed":
+    "Der lokale Entwurf wurde geändert. Deine Änderungen bleiben erhalten. Prüfe die Kopie erneut.",
+  "transfer.edited": "Kopie gespeichert. Die letzten Änderungen sind noch lokal.",
+  "transfer.busy": "Rechner wird abgefragt…",
+  "transfer.overwrite": "Die Kopie auf dem Rechner durch deinen lokalen Entwurf ersetzen?",
+  "transfer.replace":
+    "Den lokalen Entwurf durch die Kopie vom Rechner ersetzen? Deine lokalen Änderungen gehen verloren.",
+  "transfer.delete": "Die Kopie auf diesem Rechner für alle deine Geräte löschen?",
+  "transfer.discardLocal":
+    "Den Entwurf auf diesem Gerät mit allen ausstehenden Kommentaren verwerfen?",
+  "transfer.discarded": "Lokaler Entwurf verworfen.",
+  "submit.storageFailed":
+    "Dieses Fenster konnte die Review-Entwürfe nicht speichern. Kopiere deine Änderungen vor dem Neuladen oder Schließen.",
+  "submit.conflict":
+    "Ein anderes Fenster hat die Rezension zuerst gespeichert. Meinen ungespeicherten Text anzeigen",
+  "submit.dismissConflict": "Ungespeicherten Text ausblenden",
+  "transfer.conflict": "Ein anderes Gerät hat die Kopie geändert. Prüfe sie erneut.",
+  "transfer.stale": "Konto oder Stand geändert. Aktualisiere das Review und prüfe deinen Entwurf.",
+  "transfer.too-large": "Entwürfe dürfen höchstens 128 KiB und 100 Kommentare enthalten.",
+  "transfer.invalid": "Prüfe vor dem Speichern die Zusammenfassung und die Kommentarpositionen.",
+  "transfer.full": "Der Rechner enthält bereits 50 Kopien. Lösche zuerst eine davon.",
   "submit.summaryLabel": "Zusammenfassung des Reviews",
   "submit.summaryPlaceholder": "Zusammenfassung schreiben (optional)",
   "submit.verdict": "Bewertung",

@@ -54,6 +54,124 @@ const byKindIndex = new RegExp(`INDEXED BY ${THREAD_ACTIVITY_KIND_INDEX}`);
 const sequenced = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
 
 layer("bounded long-thread reads", (it) => {
+  it.effect(
+    "fetches large activity JSON only for rows in the selected window or history page",
+    () =>
+      Effect.gen(function* () {
+        const query = yield* ProjectionSnapshotQuery;
+        const sql = yield* SqlClient.SqlClient;
+        const threadId = ThreadId.make("payload-window");
+        const now = "2026-10-01T00:00:00.000Z";
+        yield* sql`INSERT INTO projection_threads
+        (thread_id, project_id, title, model_selection_json, runtime_mode, interaction_mode, created_at, updated_at)
+        VALUES (${threadId}, 'payload-project', 'Worker', '{"instanceId":"codex","model":"gpt-5"}', 'full-access', 'default', ${now}, ${now})`;
+        const add = (id: string, sequence: number | null, payload: string) =>
+          sql`INSERT INTO projection_thread_activities
+          (activity_id, thread_id, turn_id, tone, kind, summary, payload_json, sequence, created_at)
+          VALUES (${id}, ${threadId}, NULL, 'tool', 'tool.completed', 'Ran', ${payload}, ${sequence}, ${now})`;
+        // Each is 400 KiB of UTF-8 but only 200 Ki UTF-16 code units. Two fit a full
+        // window. Tied timestamps, tied sequences and legacy null sequences page by id.
+        const payload = JSON.stringify({ output: "💡".repeat(100 * 1024) });
+        for (const [id, sequence] of [
+          ["a-legacy", null],
+          ["b-legacy", null],
+          ["c", 1],
+          ["d", 1],
+          ["e", 2],
+          ["f-⭐", 2],
+        ] as const)
+          yield* add(id, sequence, payload);
+        const bounds = { messages: 1, proposedPlans: 1, activities: 6, checkpoints: 1 };
+        const readSql = / AS "(?:payloadBytes|activityPayload)"/;
+        const snapshot = yield* capturing(
+          readSql,
+          query.getThreadWindow!({ threadId, limits: bounds }),
+        );
+        assert.deepEqual(
+          snapshot.result.thread.activities.map((row) => row.id),
+          ["e", "f-⭐"],
+        );
+        assert.lengthOf(snapshot.statements, 2);
+        const header = snapshot.statements[0]!;
+        const headerRows = yield* sql.unsafe<{ payload: unknown; payloadBytes: number }>(
+          header[0],
+          header[1],
+        );
+        assert.lengthOf(headerRows, 6);
+        assert.isTrue(
+          headerRows.every(
+            (row) => row.payload === null && row.payloadBytes === Buffer.byteLength(payload),
+          ),
+        );
+        const headerPlan = yield* planOf(header);
+        assert.isTrue(
+          headerPlan.some((step) =>
+            step.includes("idx_projection_thread_activities_history_order"),
+          ),
+          JSON.stringify(headerPlan),
+        );
+        const payloadPlan = yield* planOf(snapshot.statements[1]!);
+        assert.isTrue(
+          payloadPlan.some((step) => /SEARCH a USING INDEX \S+ \(activity_id=\?\)/.test(step)),
+          JSON.stringify(payloadPlan),
+        );
+        const selectedBytes = (statement: readonly [string, ReadonlyArray<unknown>]) =>
+          sql
+            .unsafe<{ bytes: number }>(
+              `SELECT sum(octet_length(activityPayload)) AS bytes FROM (${statement[0]})`,
+              statement[1],
+            )
+            .pipe(Effect.map((rows) => rows[0]!.bytes));
+        assert.equal(yield* selectedBytes(snapshot.statements[1]!), 2 * Buffer.byteLength(payload));
+
+        let cursor = snapshot.result.history.activities.oldestCursor;
+        for (const ids of [
+          ["c", "d"],
+          ["a-legacy", "b-legacy"],
+        ]) {
+          const page = yield* capturing(
+            readSql,
+            query.getThreadHistoryPage!({
+              threadId,
+              collection: "activities",
+              mode: { kind: "before", cursor: cursor! },
+              limit: 6,
+            }),
+          );
+          assert.lengthOf(page.statements, 2);
+          assert.equal(yield* selectedBytes(page.statements[1]!), 2 * Buffer.byteLength(payload));
+          if (page.result.collection !== "activities") return assert.fail("Expected activities");
+          assert.deepEqual(
+            page.result.items.map((row) => row.id),
+            ids,
+          );
+          cursor = page.result.page.hasMoreBefore ? page.result.page.oldestCursor : null;
+        }
+        assert.isNull(cursor);
+
+        // The lookahead is 400 KiB but never crosses the worker boundary. The actual row
+        // stores JSON null and must remain distinguishable from a deferred payload.
+        yield* add("new", 3, "null");
+        const newest = yield* capturing(
+          readSql,
+          query.getThreadWindow!({
+            threadId,
+            limits: { ...bounds, activities: 1 },
+            activityPayloads: "preview",
+          }),
+        );
+        assert.lengthOf(newest.statements, 1);
+        assert.isNull(newest.result.thread.activities[0]!.payload);
+        assert.isTrue(newest.result.history.activities.hasMoreBefore);
+        // Corruption of a selected large row still uses the normal decode error channel.
+        yield* add("malformed", 4, "x".repeat(32 * 1024));
+        const failure = yield* Effect.flip(query.getThreadWindow!({ threadId, limits: bounds }));
+        assert.equal(failure._tag, "PersistenceDecodeError");
+        yield* sql`DELETE FROM projection_thread_activities WHERE thread_id = ${threadId}`;
+        yield* sql`DELETE FROM projection_threads WHERE thread_id = ${threadId}`;
+      }),
+  );
+
   it.effect("reads one thread's pending requests and task rows through the kind index", () =>
     Effect.gen(function* () {
       const query = yield* ProjectionSnapshotQuery;

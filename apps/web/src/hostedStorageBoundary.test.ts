@@ -19,7 +19,6 @@ const SOURCE_ROOT = import.meta.dirname;
 const RAW_LOCAL_STORAGE_ALLOWED: Readonly<Record<string, string>> = {
   "hooks/useLocalStorage.ts": "The hosted-aware adapter itself: memory in hosted builds.",
   "composerDraftPersistence.ts": "Gated on !isHostedHubMode(): drafts are memory in hosted builds.",
-  "terminalStateStore.ts": "Gated on !isHostedHubMode().",
   "pullRequestReviewDraftStore.ts": "Gated on !isHostedHubMode().",
   "promptStashStore.ts": "Memory only when hosted (`hosted: isHostedHubMode()`).",
   "uiStateStore.ts": "In hosted builds writes only the sidebar mode, no node-owned data.",
@@ -125,6 +124,7 @@ describe("hosted builds keep node-owned values out of localStorage", () => {
     const sessionValues = new Map<string, string>();
     (globalThis as { window?: unknown }).window = {
       localStorage,
+      desktopBridge: { threadWindow: { environmentId: "env", threadId: "thread" } },
       sessionStorage: {
         getItem: (key: string) => sessionValues.get(key) ?? null,
         setItem: (key: string, value: string) => void sessionValues.set(key, value),
@@ -133,8 +133,14 @@ describe("hosted builds keep node-owned values out of localStorage", () => {
     vi.resetModules();
     vi.doMock("./env", () => ({ isHostedHubMode: () => true }));
 
-    const { appLocalStorage } = await import("./hooks/useLocalStorage");
+    const { appLocalStorage, windowLayoutStorage } = await import("./hooks/useLocalStorage");
     const { appKV } = await import("./platform/kv");
+    const { withBrowserStorageLock } = await import("./browserStorageLock");
+    const write = vi.fn();
+    await expect(withBrowserStorageLock(localStorage, "private", write)).rejects.toThrow(
+      "hosted mode",
+    );
+    expect(write).not.toHaveBeenCalled();
     const { readHeldSendRecords, updateHeldSendRecords } = await import("./heldSendRecords");
 
     updateHeldSendRecords(() => [
@@ -152,8 +158,11 @@ describe("hosted builds keep node-owned values out of localStorage", () => {
     ]);
     await appKV.setItem("ryco:comparison:environment-1:/repo", '{"kind":"head"}');
     appLocalStorage.setItem("ryco:browser-sites:environment-1:/repo", '["http://localhost"]');
+    windowLayoutStorage.setItem("layout", "private-thread");
 
     expect(writes).toEqual([]);
+    expect(sessionValues.size).toBe(0);
+    expect(windowLayoutStorage.getItem("layout")).toBe("private-thread");
     // Still usable within the window.
     expect(readHeldSendRecords().map((record) => record.prompt)).toEqual(["the prompt text"]);
     expect(await appKV.getItem("ryco:comparison:environment-1:/repo")).toBe('{"kind":"head"}');

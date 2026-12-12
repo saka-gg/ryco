@@ -51,6 +51,8 @@ const KNOWN_OPTIONS = new Set([
   "cpu-profile",
   "target-path",
   "ready-selector",
+  "browser-cache",
+  "clients",
   "source-control-discovery-timeout-ms",
   "source-control-active-ms",
   "source-control-hidden-ms",
@@ -141,6 +143,8 @@ Options:
                                to primary-shell-painted + 5 s) and summarize
                                main-thread self time by source file.
   --target-path <path>         Route opened after pairing.
+  --browser-cache <mode>       cold (default) or warm (prime in a separate tab).
+  --clients <1|2>              Leave a second tab connected to the node (implies warm).
   --ready-selector <selector>  Visible readiness selector. Default: #root
   --source-control-discovery-timeout-ms <ms>
                                Deadline for the 10s post-push discovery sample.
@@ -255,8 +259,17 @@ export function scenarioFromArgs(parsed: ParsedArgs): PerfScenarioConfig {
   if (profile !== "shell" && profile !== "active-source-control") {
     throw new Error("--profile must be 'shell' or 'active-source-control'.");
   }
+  const clients = positiveInteger(parsed.values, "clients", 1);
+  if (clients !== 1 && clients !== 2) throw new Error("--clients must be 1 or 2.");
+  const browserCache = parsed.values.get("browser-cache") ?? (clients === 2 ? "warm" : "cold");
+  if (browserCache !== "cold" && browserCache !== "warm")
+    throw new Error("--browser-cache must be 'cold' or 'warm'.");
+  if (clients === 2 && browserCache !== "warm")
+    throw new Error("--clients 2 requires --browser-cache warm because both tabs share a context.");
   return {
     profile,
+    browserCache,
+    clients,
     iterations: positiveInteger(parsed.values, "iterations", defaults.iterations),
     idleMs: positiveInteger(parsed.values, "idle-ms", defaults.idleMs),
     hiddenIdleMs: positiveInteger(parsed.values, "hidden-idle-ms", defaults.hiddenIdleMs),

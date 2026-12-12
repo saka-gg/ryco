@@ -9,5 +9,7 @@ export * from "./quickAdd.ts";
 export * from "./retain.ts";
 export * from "./store.ts";
 export * from "./sync.ts";
+export * from "./threadGroups.ts";
+export * from "./threadSummaryReaders.ts";
 export * from "./types.ts";
 export * from "./writes.ts";

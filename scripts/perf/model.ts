@@ -4,6 +4,9 @@ export type PerfScenarioProfile = "shell" | "active-source-control";
 
 export interface PerfScenarioConfig {
   readonly profile: PerfScenarioProfile;
+  readonly browserCache?: "cold" | "warm";
+  /** One measured tab, optionally with its warm primer still subscribed. */
+  readonly clients?: 1 | 2;
   readonly iterations: number;
   readonly idleMs: number;
   readonly hiddenIdleMs: number;
@@ -26,8 +29,14 @@ export interface PhaseNetworkMetrics {
   readonly fetchXhrRequests: number;
   readonly failedRequests: number;
   readonly encodedBytes: number;
+  readonly cacheHits: number;
+  /** Incoming payload, before or after network compression as decoded by Chromium. */
   readonly webSocketFrames: number;
   readonly webSocketBytes: number;
+  readonly webSocketSentFrames: number;
+  readonly webSocketSentBytes: number;
+  /** Classified direct browser RPC requests only. No raw tags or payloads. */
+  readonly rpcRequestsBySource?: Readonly<Record<string, number>>;
 }
 
 export interface ProcessTreeSummary {
@@ -132,6 +141,14 @@ export type PerfMetricKey =
   | "bootstrapRequests"
   | "bootstrapEncodedBytes"
   | "bootstrapWebSocketBytes"
+  | "bootstrapWebSocketSentBytes"
+  | "foregroundIdleWebSocketBytes"
+  | "foregroundIdleWebSocketSentBytes"
+  | "hiddenIdleWebSocketBytes"
+  | "hiddenIdleWebSocketSentBytes"
+  | "reconnectWebSocketBytes"
+  | "reconnectWebSocketSentBytes"
+  | "bootstrapCacheHits"
   | "foregroundIdleRequests"
   | "hiddenIdleRequests"
   | "reconnectMs"
@@ -864,6 +881,9 @@ export const EMPTY_NETWORK_METRICS: PhaseNetworkMetrics = {
   fetchXhrRequests: 0,
   failedRequests: 0,
   encodedBytes: 0,
+  cacheHits: 0,
+  webSocketSentFrames: 0,
+  webSocketSentBytes: 0,
   webSocketFrames: 0,
   webSocketBytes: 0,
 };
@@ -930,6 +950,14 @@ export const PERF_METRIC_KEYS: readonly PerfMetricKey[] = [
   "bootstrapRequests",
   "bootstrapEncodedBytes",
   "bootstrapWebSocketBytes",
+  "bootstrapWebSocketSentBytes",
+  "foregroundIdleWebSocketBytes",
+  "foregroundIdleWebSocketSentBytes",
+  "hiddenIdleWebSocketBytes",
+  "hiddenIdleWebSocketSentBytes",
+  "reconnectWebSocketBytes",
+  "reconnectWebSocketSentBytes",
+  "bootstrapCacheHits",
   "foregroundIdleRequests",
   "hiddenIdleRequests",
   "reconnectMs",
@@ -970,6 +998,22 @@ export function sampleMetric(sample: PerfSample, metric: PerfMetricKey): number 
       return sample.bootstrapNetwork.requests;
     case "bootstrapEncodedBytes":
       return sample.bootstrapNetwork.encodedBytes;
+    case "bootstrapWebSocketSentBytes":
+      return sample.bootstrapNetwork.webSocketSentBytes ?? null;
+    case "foregroundIdleWebSocketBytes":
+      return sample.foregroundIdleNetwork.webSocketBytes ?? null;
+    case "foregroundIdleWebSocketSentBytes":
+      return sample.foregroundIdleNetwork.webSocketSentBytes ?? null;
+    case "hiddenIdleWebSocketBytes":
+      return sample.hiddenIdleNetwork.webSocketBytes ?? null;
+    case "hiddenIdleWebSocketSentBytes":
+      return sample.hiddenIdleNetwork.webSocketSentBytes ?? null;
+    case "reconnectWebSocketBytes":
+      return sample.reconnectNetwork.webSocketBytes ?? null;
+    case "reconnectWebSocketSentBytes":
+      return sample.reconnectNetwork.webSocketSentBytes ?? null;
+    case "bootstrapCacheHits":
+      return sample.bootstrapNetwork.cacheHits ?? null;
     case "bootstrapWebSocketBytes":
       return sample.bootstrapNetwork.webSocketBytes;
     case "foregroundIdleRequests":

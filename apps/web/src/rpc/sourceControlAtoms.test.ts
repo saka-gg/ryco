@@ -55,10 +55,13 @@ vi.mock("~/environments/runtime", () => ({
 
 import {
   changeRequestListBinding,
+  changeRequestSearchBinding,
   changeRequestDetailBinding,
   fetchSourceControlChangeRequestDetail,
   fetchSourceControlIssueDetail,
   invalidateSourceControl,
+  invalidateSourceControlIssueLists,
+  invalidateSourceControlChangeRequestLists,
   issueListBinding,
   issueSearchBinding,
   resetSourceControlAtomsForTests,
@@ -286,6 +289,48 @@ describe("sourceControlAtoms — superset lists", () => {
 });
 
 describe("sourceControlAtoms — issue search gating", () => {
+  it("keeps a late open reply out of the closed cache for the same query", async () => {
+    const late = createDeferred<unknown>();
+    searchIssues.mockReturnValueOnce(late.promise).mockResolvedValueOnce([issue(2)]);
+    const open = { environmentId: ENVIRONMENT_ID, cwd: CWD, query: "bug", state: "open" as const };
+    const closed = { ...open, state: "closed" as const };
+    const releaseOpen = issueSearchBinding.watch(open);
+    await flush();
+    const releaseClosed = issueSearchBinding.watch(closed);
+    await flush();
+    expect(searchIssues).toHaveBeenCalledWith({ cwd: CWD, query: "bug", state: "closed" });
+    late.resolve([issue(1)]);
+    await flush();
+    expect(issueSearchBinding.snapshotFor(closed).data).toEqual([issue(2)]);
+    expect(issueSearchBinding.snapshotFor(open).data).toEqual([issue(1)]);
+    releaseClosed();
+    releaseOpen();
+  });
+
+  it("scopes refresh to the selected kind and keys pull request searches by state", async () => {
+    searchIssues.mockResolvedValue([]);
+    searchChangeRequests.mockResolvedValue([]);
+    const filter = { environmentId: ENVIRONMENT_ID, cwd: CWD };
+    const input = { ...filter, query: "bug", state: "open" as const };
+    const releases = [
+      issueSearchBinding.watch(input),
+      changeRequestSearchBinding.watch(input),
+      changeRequestSearchBinding.watch({ ...input, state: "merged" }),
+    ];
+    await flush();
+    expect(searchChangeRequests).toHaveBeenCalledTimes(2);
+    expect(searchChangeRequests).toHaveBeenCalledWith({ cwd: CWD, query: "bug", state: "merged" });
+    invalidateSourceControlIssueLists(filter);
+    await flush();
+    expect(searchIssues).toHaveBeenCalledTimes(2);
+    expect(searchChangeRequests).toHaveBeenCalledTimes(2);
+    invalidateSourceControlChangeRequestLists(filter);
+    await flush();
+    expect(searchIssues).toHaveBeenCalledTimes(2);
+    expect(searchChangeRequests).toHaveBeenCalledTimes(4);
+    for (const release of releases) release();
+  });
+
   it("only fetches when a non-empty query and enabled flag are present", async () => {
     issueSearchBinding.watch({ environmentId: ENVIRONMENT_ID, cwd: CWD, query: "" });
     issueSearchBinding.watch({

@@ -6,6 +6,7 @@ import {
   refreshLocalTasks,
   type LocalTaskView,
 } from "@ryco/client-runtime/state/tasks";
+import type { SharingPrivacy } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
@@ -20,8 +21,10 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useSharingPrivacy } from "../../state/sharingMode";
 import { useWallClock } from "../../lib/useWallClock";
 import { SymbolView } from "../../components/AppSymbol";
+import { SegmentedControl } from "../../components/SegmentedControl";
 import { HeaderIconButton } from "../../components/HeaderIconButton";
 import { MachinePickerButton } from "../../components/MachinePickerButton";
 import { AppText as Text } from "../../components/AppText";
@@ -38,6 +41,8 @@ import {
 import {
   confirmDeleteTask,
   openTaskChat,
+  openTaskGroupMember,
+  setTaskGroupVisibility,
   openTaskDetail,
   setTaskDone,
   setTaskDue,
@@ -45,10 +50,13 @@ import {
 } from "./taskActions";
 import { openTaskCapture } from "./taskCaptureStore";
 import { TaskRow } from "./TaskRow";
+import { TaskGroupHeader, TaskGroupMember } from "./TaskGroupRows";
+import { buildTaskGroups, taskGroupItems, type TaskGroupItem } from "./taskGroupsModel";
 import {
   buildTaskSections,
   DONE_PREVIEW_COUNT,
   type TaskEntry,
+  type TaskListFilter,
   type TaskRowContext,
   type TaskRowModel,
   type TaskSectionKey,
@@ -65,6 +73,7 @@ import {
   useTaskMachines,
   useTaskPickerEnvironments,
   useTasksAcrossMachines,
+  type MachineTaskSlice,
 } from "./useMachineTasks";
 import { updateTasksTabState, useTasksTabState, useTasksTabStateLoaded } from "./useTasksTabState";
 
@@ -72,6 +81,7 @@ import { updateTasksTabState, useTasksTabState, useTasksTabStateLoaded } from ".
 const CHECK_SETTLE_MS = 420;
 
 type ListItem =
+  | TaskGroupItem
   | {
       readonly kind: "heading";
       readonly key: string;
@@ -154,6 +164,7 @@ function ProjectFilterButton(props: {
 }
 
 function SearchField(props: {
+  readonly groupsOnly: boolean;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly onCancel: () => void;
@@ -169,7 +180,7 @@ function SearchField(props: {
           autoFocus
           value={props.value}
           onChangeText={props.onChange}
-          placeholder="Title, notes, links"
+          placeholder={props.groupsOnly ? "Group or thread name" : "Title, notes, links"}
           placeholderTextColor={placeholder}
           returnKeyType="search"
           autoCorrect={false}
@@ -254,6 +265,52 @@ function dueSwipeMenu(nowMs: number): ThreadSwipeAction["menu"] {
   };
 }
 
+function rowsByDueDate(
+  slices: readonly MachineTaskSlice[],
+  filter: TaskListFilter,
+  showMachine: boolean,
+  nowMs: number,
+  showAllDone: boolean,
+  privacy: SharingPrivacy,
+) {
+  const { environmentId: selectedMachine, projectId: projectFilter } = filter;
+  const taskByKey = new Map<string, LocalTaskView>();
+  const contexts = new Map<string, TaskRowContext>();
+  const entries: TaskEntry[] = [];
+  for (const slice of slices) {
+    const environmentId = slice.machine.environmentId;
+    if (selectedMachine !== null && environmentId !== selectedMachine) continue;
+    contexts.set(environmentId, {
+      environmentId,
+      machineLabel: showMachine ? slice.machine.label : null,
+      offline: !slice.machine.reachable,
+      saved: slice.environment.saved
+        ? {
+            ids: slice.environment.saved.ids,
+            label: `Saved ${new Date(slice.environment.saved.readAt).toLocaleString()}`,
+          }
+        : null,
+      nowMs,
+      projectNames: new Map(
+        projectFilter === null
+          ? slice.projects.map((project) => [project.id as string, project.name] as const)
+          : [],
+      ),
+      getSummary: slice.getSummary,
+      privacy,
+      canStart: slice.projects.length > 0,
+    });
+    for (const task of slice.tasks) {
+      entries.push({ environmentId, task });
+      taskByKey.set(`${environmentId}:${task.taskId}`, task);
+    }
+  }
+  const sections = buildTaskSections(entries, filter, (environmentId) =>
+    contexts.get(environmentId)!,
+  );
+  return { items: listItems(sections, showAllDone), taskByKey };
+}
+
 /**
  * The Tasks tab's root: the tasks of every machine the phone reaches, paired
  * directly or through the Hub (the same tasks as the desktop and web Tasks
@@ -271,9 +328,15 @@ export function TasksTabScreen() {
   const pickerEnvironments = useTaskPickerEnvironments(machines);
   // Hub machines are asked for only while the tab is in front.
   const focused = useIsFocused();
+  const [mode, setMode] = useState<"list" | "groups">("list");
+  const groupsOnly = mode === "groups";
+  const privacy = useSharingPrivacy();
+  const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const filterMachine = resolveTaskMachineFilter(machines, tabState.environmentId);
   const slices = useTasksAcrossMachines(machines, {
-    demand: focused,
+    // A group is a passive view of connected machines and existing saved
+    // tasks. Following a reference must not promote a machine into a live slot.
+    demand: focused && !groupsOnly,
     priority: filterMachine === null ? [] : [filterMachine.environmentId],
   });
   const filterSlice =
@@ -309,41 +372,15 @@ export function TasksTabScreen() {
   }, []);
 
   const showMachine = machines.length > 1 && filterMachine === null;
-  const contexts = new Map<string, TaskRowContext>(
-    slices.map((slice) => [
-      slice.machine.environmentId,
-      {
-        environmentId: slice.machine.environmentId,
-        machineLabel: showMachine ? slice.machine.label : null,
-        offline: !slice.machine.reachable,
-        nowMs,
-        // Filtered to one project, its name on every row says nothing.
-        projectNames: new Map(
-          projectFilter === null
-            ? slice.projects.map((project) => [project.id as string, project.name] as const)
-            : [],
-        ),
-        getSummary: slice.getSummary,
-        canStart: slice.projects.length > 0,
-      },
-    ]),
-  );
-  const entries: TaskEntry[] = slices.flatMap((slice) =>
-    slice.tasks.map((task) => ({ environmentId: slice.machine.environmentId, task })),
-  );
-  const sections = buildTaskSections(
-    entries,
-    {
-      environmentId: filterMachine?.environmentId ?? null,
-      projectId: projectFilter,
-      query: searching ? query : "",
-    },
-    (environmentId) => contexts.get(environmentId)!,
-  );
-  const items = listItems(sections, tabState.showAllDone);
-  const taskByKey = new Map<string, LocalTaskView>(
-    entries.map((entry) => [`${entry.environmentId}:${entry.task.taskId}`, entry.task]),
-  );
+  const selectedMachine = filterMachine?.environmentId ?? null;
+  const search = searching ? query : "";
+  const filter = { environmentId: selectedMachine, projectId: projectFilter, query: search };
+  const { items, taskByKey } = groupsOnly
+    ? {
+        items: taskGroupItems(buildTaskGroups(slices, filter, privacy), expandedGroup),
+        taskByKey: new Map<string, LocalTaskView>(),
+      }
+    : rowsByDueDate(slices, filter, showMachine, nowMs, tabState.showAllDone, privacy);
   const pickerProjects: PickerProject[] = slices.flatMap((slice) =>
     filterMachine !== null && slice.machine.environmentId !== filterMachine.environmentId
       ? []
@@ -356,7 +393,7 @@ export function TasksTabScreen() {
   );
 
   const toggle = (row: TaskRowModel) => {
-    if (row.offline) return;
+    if (row.readOnly) return;
     const shown = settling.get(row.key) ?? row.done;
     const next = !shown;
     setSettling((current) => new Map(current).set(row.key, next));
@@ -399,7 +436,7 @@ export function TasksTabScreen() {
   const refresh = () => {
     setRefreshing(true);
     // Hub machines not connected now are read once more, one at a time.
-    rereadTaskMachines();
+    if (!groupsOnly) rereadTaskMachines();
     void Promise.all(
       slices
         .filter((slice) => slice.machine.connected)
@@ -465,7 +502,7 @@ export function TasksTabScreen() {
           fullSwipeWidth={width - 32}
           threadKey={`task:${row.key}`}
           // An offline machine's task can't change: no swipe actions.
-          enabled={swipeEnabled && !row.offline}
+          enabled={swipeEnabled && !row.readOnly}
           leadingAction={leading}
           primaryAction={remove}
           secondaryAction={due}
@@ -485,6 +522,9 @@ export function TasksTabScreen() {
 
   const visibleSlices = filterSlice === null ? slices : [filterSlice];
   const offlineMachines = visibleSlices.filter((slice) => !slice.machine.reachable);
+  const groupPartial =
+    groupsOnly &&
+    visibleSlices.some((slice) => !slice.machine.groupAccess || slice.environment.truncated);
   const anyConnected = machines.some((machine) => machine.reachable);
   const firstRead = visibleSlices.every((slice) => slice.environment.readAt === null);
   const readError =
@@ -504,6 +544,7 @@ export function TasksTabScreen() {
     <View className="gap-3 pb-1" style={{ paddingTop: insets.top + 6 }}>
       {searching ? (
         <SearchField
+          groupsOnly={groupsOnly}
           value={query}
           onChange={setQuery}
           onCancel={() => {
@@ -558,7 +599,23 @@ export function TasksTabScreen() {
           Tasks
         </Text>
       )}
-      {offlineNotice !== null ? (
+      {machines.length > 0 ? (
+        <SegmentedControl<"list" | "groups">
+          className="mx-4"
+          options={[
+            { value: "list", label: "By due date" },
+            { value: "groups", label: "Thread groups" },
+          ]}
+          value={mode}
+          onChange={setMode}
+        />
+      ) : null}
+      {groupPartial ? (
+        <Text className="px-5 text-xs text-foreground-muted">
+          Some machines or tasks are unavailable. Only connected machines show thread titles.
+        </Text>
+      ) : null}
+      {!groupsOnly && offlineNotice !== null ? (
         <View className="mx-4 flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-2.5">
           <SymbolView name="wifi.slash" size={14} tintColor={mutedIcon} />
           <Text className="min-w-0 flex-1 text-xs text-foreground-muted">{offlineNotice}</Text>
@@ -567,7 +624,7 @@ export function TasksTabScreen() {
       {readError !== null && !firstRead ? (
         <Text className="px-5 text-xs text-danger-foreground">{readError.message}</Text>
       ) : null}
-      {searching ? null : (
+      {searching || groupsOnly ? null : (
         <ScheduledSection
           environmentId={filterMachine?.environmentId ?? null}
           projectId={projectFilter}
@@ -577,7 +634,9 @@ export function TasksTabScreen() {
     </View>
   );
 
-  const loading = firstRead && visibleSlices.some((slice) => slice.machine.reachable);
+  const loading =
+    firstRead &&
+    visibleSlices.some((slice) => (groupsOnly ? slice.machine.connected : slice.machine.reachable));
   const empty =
     machines.length === 0 ? (
       <EmptyState
@@ -597,6 +656,16 @@ export function TasksTabScreen() {
       />
     ) : loading ? (
       <LoadingRows />
+    ) : groupsOnly ? (
+      <EmptyState
+        variant="plain"
+        title={search.trim() ? "No matching groups" : "No thread groups here"}
+        detail={
+          search.trim()
+            ? "Try a different group or thread name."
+            : "Open a task on a connected machine and choose Listed or Pinned under Thread group."
+        }
+      />
     ) : firstRead ? (
       <EmptyState
         variant="plain"
@@ -646,6 +715,32 @@ export function TasksTabScreen() {
                 );
               case "row":
                 return renderRow(item);
+              case "group": {
+                const { group } = item;
+                return (
+                  <TaskGroupHeader
+                    group={group}
+                    expanded={item.expanded}
+                    onToggle={() => setExpandedGroup(item.expanded ? null : group.key)}
+                    onPin={() =>
+                      setTaskGroupVisibility(
+                        group.owner,
+                        group.task,
+                        group.task.threadGroup === "pinned" ? "listed" : "pinned",
+                      )
+                    }
+                    onDetails={() => openTaskDetail(navigation, group.owner, group.task.taskId)}
+                  />
+                );
+              }
+              case "member":
+                return (
+                  <TaskGroupMember
+                    chat={item.chat}
+                    last={item.last}
+                    onOpen={(chat) => openTaskGroupMember(navigation, chat)}
+                  />
+                );
               case "more":
                 return (
                   <Pressable
@@ -679,7 +774,7 @@ export function TasksTabScreen() {
           contentContainerStyle={{ paddingBottom: insets.bottom + 120 }}
         />
       </SwipeableScrollGateProvider>
-      {anyConnected ? (
+      {anyConnected && !groupsOnly ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="New task"

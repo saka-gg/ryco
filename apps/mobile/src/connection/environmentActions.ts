@@ -11,7 +11,10 @@ import { clearProjectExplorerStateForEnvironment } from "../rpc/projectExplorerA
 import { clearProjectFilesStateForEnvironment } from "../rpc/projectFilesAtoms";
 import { clearMobileQueryCachesForEnvironment } from "../rpc/mobileQueryCache";
 import { clearPullRequestStateForEnvironment } from "../rpc/pullRequestAtoms";
-import { purgeEnvironmentSnapshot } from "../persistence/environmentSnapshotPersistence";
+import {
+  purgeEnvironmentSnapshot,
+  purgeSavedReviewCopies,
+} from "../persistence/environmentSnapshotPersistence";
 import type { MobileE2eeTrustStore } from "../platform/e2eeTrustStore";
 import type { MobileConnectionRegistry } from "../runtime/bootstrap";
 
@@ -115,6 +118,7 @@ export function createEnvironmentActions(deps: EnvironmentActionsDeps) {
       bearerSession.sessionToken,
     );
     if (!didPersistToken) throw new Error(MISSING_CREDENTIAL_MESSAGE);
+    if (prior) purgeSavedReviewCopies(environmentId);
     try {
       await registry.catalog.persistRecord(record);
     } catch (error) {

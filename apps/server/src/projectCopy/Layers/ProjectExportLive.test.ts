@@ -998,6 +998,9 @@ describe("ProjectExportLive", () => {
           "fetch",
           "-q",
           "--no-tags",
+          // Match ProjectImportGitLive when init.defaultBranch names one
+          // of the fetched branches in this newly initialized destination.
+          "--update-head-ok",
           bundleFile,
           "+refs/heads/*:refs/heads/*",
           "+refs/tags/*:refs/tags/*",

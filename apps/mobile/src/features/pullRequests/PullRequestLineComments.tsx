@@ -14,6 +14,8 @@ import { ActorLine, PullRequestMarkdown } from "./PullRequestParts";
 export type LineCommentTarget =
   | {
       readonly kind: "new";
+      readonly headSha: string;
+      readonly path: string;
       readonly line: number;
       readonly side: "left" | "right";
       readonly code: string;

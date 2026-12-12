@@ -445,6 +445,7 @@ describe("GitLabSourceControlProvider pull request page", () => {
         }),
       });
       const detail = yield* provider.getChangeRequestDetail({ cwd: "/repo", reference: "133" });
+      assert.strictEqual(detail.baseSha, GITLAB_MERGE_REQUEST.diff_refs.start_sha);
       assert.strictEqual(detail.reviewDecision, "approved");
       assert.strictEqual(detail.mergeStateStatus, "clean");
       assert.deepStrictEqual(detail.mergeCapabilities, {
@@ -455,6 +456,46 @@ describe("GitLabSourceControlProvider pull request page", () => {
       assert.deepStrictEqual(detail.checkRollup, []);
       assert.strictEqual(detail.commits?.length, 2);
     }),
+  );
+
+  it.effect(
+    "forwards the pinned GitLab target and skips enrichment on a draft identity check",
+    () =>
+      Effect.gen(function* () {
+        const target = "b".repeat(40);
+        const mr = {
+          ...GITLAB_MERGE_REQUEST,
+          diff_refs: { ...GITLAB_MERGE_REQUEST.diff_refs, start_sha: target },
+        };
+        const raw = GitLabMergeRequests.decodeGitLabMergeRequestDetailJson(JSON.stringify(mr));
+        if (raw._tag !== "Success") throw new Error("fixture did not decode");
+        const requests: GitLabApiRequest[] = [];
+        const provider = yield* makeProvider({
+          getMergeRequestDetail: (input) => {
+            assert.isTrue(input.identityOnly);
+            return Effect.succeed(raw.success);
+          },
+          api: routeApi({ "GET projects/:fullpath/merge_requests/133": mr }, requests),
+        });
+        const detail = yield* provider.getChangeRequestDetail({
+          cwd: "/repo",
+          reference: "133",
+          identityOnly: true,
+        });
+        assert.strictEqual(detail.baseSha, target);
+        assert.strictEqual(detail.headSha, mr.sha);
+        assert.strictEqual(requests.length, 0);
+        const stale = yield* provider
+          .getChangeRequestDiff({
+            cwd: "/repo",
+            reference: "133",
+            expectedHeadSha: mr.sha,
+            expectedBaseSha: mr.diff_refs.base_sha,
+          })
+          .pipe(Effect.flip);
+        assert.include(stale.detail, "target changed");
+        assert.strictEqual(requests.length, 1);
+      }),
   );
 
   it.effect("opens drafts and maps API failures to provider errors", () =>

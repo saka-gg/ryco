@@ -84,6 +84,71 @@ export function describePullRequestDiffPresentation(
 const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/u;
 
 /**
+ * Scan the same rows the file reader displays. Stop as soon as the guide has a
+ * location, without splitting a whole patch into strings or building a row list.
+ */
+function visitDiffRows(patch: string, visit: (row: PullRequestDiffRow) => boolean): void {
+  let oldLine = 0;
+  let newLine = 0;
+  let inHunk = false;
+  for (let start = 0; start <= patch.length;) {
+    const next = patch.indexOf("\n", start);
+    const end = next < 0 ? patch.length : next;
+    const line = patch.slice(start, end);
+    start = end + 1;
+    const hunk = HUNK_HEADER.exec(line);
+    if (hunk) {
+      inHunk = true;
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+      if (!visit({ kind: "hunk", text: line, oldLine: null, newLine: null })) return;
+      continue;
+    }
+    if (!inHunk) continue;
+    if (line.startsWith("+")) {
+      if (!visit({ kind: "addition", text: line.slice(1), oldLine: null, newLine })) return;
+      newLine += 1;
+    } else if (line.startsWith("-")) {
+      if (!visit({ kind: "deletion", text: line.slice(1), oldLine, newLine: null })) return;
+      oldLine += 1;
+    } else if (line.startsWith("\\")) {
+      if (!visit({ kind: "notice", text: line.slice(1).trim(), oldLine: null, newLine: null }))
+        return;
+    } else {
+      // A context line; an empty one lost its leading space in transit.
+      if (
+        !visit({
+          kind: "context",
+          text: line.slice(line.startsWith(" ") ? 1 : 0),
+          oldLine,
+          newLine,
+        })
+      )
+        return;
+      oldLine += 1;
+      newLine += 1;
+    }
+  }
+}
+
+/** No line is promised for binary files or changes past the reader's excerpt. */
+export function firstVisibleDiffChange(file: PullRequestPatchFile): PullRequestDiffRow | null {
+  const view = describePullRequestDiffPresentation(file);
+  if (view.kind === "binary" || file.additions + file.deletions === 0) return null;
+  let result: PullRequestDiffRow | null = null;
+  let count = 0;
+  visitDiffRows(file.patch, (row) => {
+    count++;
+    if (row.kind === "addition" || row.kind === "deletion") {
+      result = row;
+      return false;
+    }
+    return view.kind !== "excerpt" || count < view.maxRows;
+  });
+  return result;
+}
+
+/**
  * The file's rows, oldest line numbers on the left. Header lines before the
  * first hunk are skipped; `maxRows` cuts the list (the total is still counted).
  */
@@ -95,40 +160,14 @@ export function parsePullRequestDiffRows(
   const rows: PullRequestDiffRow[] = [];
   let totalRows = 0;
   let maxLineLength = 0;
-  let oldLine = 0;
-  let newLine = 0;
-  let inHunk = false;
-  const push = (row: PullRequestDiffRow) => {
+  visitDiffRows(patch, (row) => {
     totalRows += 1;
-    if (rows.length >= maxRows) return;
-    rows.push(row);
-    if (row.text.length > maxLineLength) maxLineLength = row.text.length;
-  };
-  for (const line of patch.split("\n")) {
-    const hunk = HUNK_HEADER.exec(line);
-    if (hunk) {
-      inHunk = true;
-      oldLine = Number(hunk[1]);
-      newLine = Number(hunk[2]);
-      push({ kind: "hunk", text: line, oldLine: null, newLine: null });
-      continue;
+    if (rows.length < maxRows) {
+      rows.push(row);
+      if (row.text.length > maxLineLength) maxLineLength = row.text.length;
     }
-    if (!inHunk) continue;
-    if (line.startsWith("+")) {
-      push({ kind: "addition", text: line.slice(1), oldLine: null, newLine });
-      newLine += 1;
-    } else if (line.startsWith("-")) {
-      push({ kind: "deletion", text: line.slice(1), oldLine, newLine: null });
-      oldLine += 1;
-    } else if (line.startsWith("\\")) {
-      push({ kind: "notice", text: line.slice(1).trim(), oldLine: null, newLine: null });
-    } else {
-      // A context line; an empty one lost its leading space in transit.
-      push({ kind: "context", text: line.slice(line.startsWith(" ") ? 1 : 0), oldLine, newLine });
-      oldLine += 1;
-      newLine += 1;
-    }
-  }
+    return true;
+  });
   return { rows, totalRows, truncated: rows.length < totalRows, maxLineLength };
 }
 

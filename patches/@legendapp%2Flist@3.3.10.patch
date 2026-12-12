@@ -960,7 +960,51 @@ diff --git a/react.js b/react.js
    }
  }
  function listenForScrollEnd(ctx, params) {
-@@ -3071,9 +3083,16 @@
+@@ -1392,7 +1404,8 @@
+   let idleTimeout;
+   let settled = false;
+   const { scheduledWork, scrollingTo: targetToken } = ctx.state;
+-  const maxTimeout = setTimeout(() => finish("max"), SCROLL_END_MAX_MS);
++  let lastScrollAt = -Infinity;
++  let maxTimeout = setTimeout(() => finish("max"), SCROLL_END_MAX_MS);
+   const cleanup = () => {
+     target.removeEventListener("scroll", onScroll2);
+     if (supportsScrollEnd) {
+@@ -1417,13 +1430,31 @@
+     }
+     const currentOffset = readOffset();
+     const isNearTarget = Math.abs(currentOffset - targetOffset) <= SCROLL_END_TARGET_EPSILON;
+-    if (reason === "scrollend" && !isNearTarget) {
+-      return;
++    // A busy Chromium frame can exceed the idle delay during a smooth
++    // scroll. Keep the list's sizes pinned until native arrival or interruption.
++    if (supportsScrollEnd && !isNearTarget) {
++      if (reason === "idle") return;
++      if (reason === "scrollend") {
++        // A superseded scroll can still deliver its last event. A subsequent
++        // scroll cancels this grace period by replacing the idle timer.
++        if (lastScrollAt !== -Infinity) {
++          clearTimeout(idleTimeout);
++          idleTimeout = setTimeout(() => finish("interrupted"), SCROLL_END_IDLE_MS);
++        }
++        return;
++      }
++      // A long jump can outlast the watchdog. Allow one extension only
++      // while progressing, keeping a hard deadline even without scrollend.
++      if (reason === "max" && Date.now() - lastScrollAt < SMOOTH_SCROLL_DURATION_MS) {
++        maxTimeout = setTimeout(() => finish("deadline"), SCROLL_END_MAX_MS);
++        return;
++      }
+     }
+     scheduledWork.cancel("platformScrollCompletion");
+     finishScrollTo(ctx);
+   };
+   const onScroll2 = () => {
++    lastScrollAt = Date.now();
+     if (idleTimeout !== void 0) {
+       clearTimeout(idleTimeout);
+     }
+@@ -3071,9 +3102,16 @@
    const canUseAdjustedCompletion = !scrollingTo.animated || Platform.OS === "ios";
    return {
      clampedTargetOffset,
@@ -978,7 +1022,7 @@ diff --git a/react.js b/react.js
  function checkFinishedScrollFrame(ctx) {
    const scrollingTo = ctx.state.scrollingTo;
    if (!scrollingTo) {
-@@ -3081,12 +3100,62 @@
+@@ -3081,12 +3119,62 @@
    }
    const { state } = ctx;
    const completionState = getResolvedScrollCompletionState(ctx, scrollingTo);
@@ -1042,7 +1086,7 @@ diff --git a/react.js b/react.js
  }
  function scrollToFallbackOffset(ctx, offset) {
    var _a3;
-@@ -7847,6 +7916,7 @@
+@@ -7847,6 +7935,7 @@
      estimatedItemSize = 100,
      estimatedListSize,
      extraData,
@@ -1050,7 +1094,7 @@ diff --git a/react.js b/react.js
      getFixedItemSize,
      getItemType,
      horizontal,
-@@ -8125,6 +8195,7 @@
+@@ -8125,6 +8214,7 @@
      dataVersion,
      drawDistance,
      estimatedItemSize,
@@ -1112,7 +1156,51 @@ diff --git a/react.mjs b/react.mjs
    }
  }
  function listenForScrollEnd(ctx, params) {
-@@ -3050,9 +3062,16 @@
+@@ -1371,7 +1383,8 @@
+   let idleTimeout;
+   let settled = false;
+   const { scheduledWork, scrollingTo: targetToken } = ctx.state;
+-  const maxTimeout = setTimeout(() => finish("max"), SCROLL_END_MAX_MS);
++  let lastScrollAt = -Infinity;
++  let maxTimeout = setTimeout(() => finish("max"), SCROLL_END_MAX_MS);
+   const cleanup = () => {
+     target.removeEventListener("scroll", onScroll2);
+     if (supportsScrollEnd) {
+@@ -1396,13 +1409,31 @@
+     }
+     const currentOffset = readOffset();
+     const isNearTarget = Math.abs(currentOffset - targetOffset) <= SCROLL_END_TARGET_EPSILON;
+-    if (reason === "scrollend" && !isNearTarget) {
+-      return;
++    // A busy Chromium frame can exceed the idle delay during a smooth
++    // scroll. Keep the list's sizes pinned until native arrival or interruption.
++    if (supportsScrollEnd && !isNearTarget) {
++      if (reason === "idle") return;
++      if (reason === "scrollend") {
++        // A superseded scroll can still deliver its last event. A subsequent
++        // scroll cancels this grace period by replacing the idle timer.
++        if (lastScrollAt !== -Infinity) {
++          clearTimeout(idleTimeout);
++          idleTimeout = setTimeout(() => finish("interrupted"), SCROLL_END_IDLE_MS);
++        }
++        return;
++      }
++      // A long jump can outlast the watchdog. Allow one extension only
++      // while progressing, keeping a hard deadline even without scrollend.
++      if (reason === "max" && Date.now() - lastScrollAt < SMOOTH_SCROLL_DURATION_MS) {
++        maxTimeout = setTimeout(() => finish("deadline"), SCROLL_END_MAX_MS);
++        return;
++      }
+     }
+     scheduledWork.cancel("platformScrollCompletion");
+     finishScrollTo(ctx);
+   };
+   const onScroll2 = () => {
++    lastScrollAt = Date.now();
+     if (idleTimeout !== void 0) {
+       clearTimeout(idleTimeout);
+     }
+@@ -3050,9 +3081,16 @@
    const canUseAdjustedCompletion = !scrollingTo.animated || Platform.OS === "ios";
    return {
      clampedTargetOffset,
@@ -1130,7 +1218,7 @@ diff --git a/react.mjs b/react.mjs
  function checkFinishedScrollFrame(ctx) {
    const scrollingTo = ctx.state.scrollingTo;
    if (!scrollingTo) {
-@@ -3060,12 +3079,62 @@
+@@ -3060,12 +3098,62 @@
    }
    const { state } = ctx;
    const completionState = getResolvedScrollCompletionState(ctx, scrollingTo);
@@ -1194,7 +1282,7 @@ diff --git a/react.mjs b/react.mjs
  }
  function scrollToFallbackOffset(ctx, offset) {
    var _a3;
-@@ -7826,6 +7895,7 @@
+@@ -7826,6 +7914,7 @@
      estimatedItemSize = 100,
      estimatedListSize,
      extraData,
@@ -1202,7 +1290,7 @@ diff --git a/react.mjs b/react.mjs
      getFixedItemSize,
      getItemType,
      horizontal,
-@@ -8104,6 +8174,7 @@
+@@ -8104,6 +8193,7 @@
      dataVersion,
      drawDistance,
      estimatedItemSize,

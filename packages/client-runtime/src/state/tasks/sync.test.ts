@@ -29,6 +29,7 @@ import {
   LOCAL_TASKS_UNSUPPORTED_ERROR,
   refreshLocalTasks,
   retainLocalTasks,
+  retainLocalTaskSnapshot,
   type LocalTasksApi,
 } from "./sync.ts";
 import type { LocalTaskThreadSummary } from "./types.ts";
@@ -109,6 +110,31 @@ afterEach(async () => {
   vi.useRealTimers();
   await flushMicrotasks();
   useLocalTasksStore.setState({ byEnvironment: {}, forbidden: {} });
+});
+
+describe("retainLocalTaskSnapshot", () => {
+  it("keeps the last list across disconnects without holding the reader or waking the node", async () => {
+    const releaseOne = retainLocalTaskSnapshot(ENV);
+    expect(isLocalTasksRetained(ENV)).toBe(false);
+    expect(environment().status).toBe("idle");
+    const releaseTwo = retainLocalTaskSnapshot(ENV);
+    const list = vi.fn(async () => page([task("one")]));
+    const stream = streamApi(list);
+    const disconnect = retainLocalTasks(stream.api, ENV);
+    await flushMicrotasks();
+    disconnect();
+    releaseOne();
+    releaseOne();
+    await flushMicrotasks();
+    expect(stream.unsubscribe).toHaveBeenCalledOnce();
+    expect(isLocalTasksRetained(ENV)).toBe(false);
+    expect(taskIds()).toEqual(["one"]);
+    await refreshLocalTasks(ENV);
+    expect(list).toHaveBeenCalledOnce();
+    releaseTwo();
+    await flushMicrotasks();
+    expect(useLocalTasksStore.getState().byEnvironment[ENV]).toBeUndefined();
+  });
 });
 
 describe("retainLocalTasks", () => {

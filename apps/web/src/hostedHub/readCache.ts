@@ -1,3 +1,4 @@
+import { writeReviewCatalog } from "./reviewCachePolicy";
 import { EnvironmentId } from "@ryco/contracts";
 import { parseScopedThreadKey, scopedThreadKey } from "@ryco/client-runtime/scoped";
 import {
@@ -47,6 +48,7 @@ const PREFERENCE_KEY = "ryco:remember-hosted-browser:v1";
 const ACCOUNT_KEY = "ryco:hosted-read-account:v1";
 const RESET_KEY = "ryco:hosted-read-reset:v1";
 interface CachedNode {
+  readonly reviews?: boolean;
   readonly nodeId: string;
   readonly environmentId: EnvironmentId;
   readonly label: string;
@@ -308,7 +310,14 @@ async function restore(): Promise<boolean> {
     return typeof n.nodeId === "string" &&
       typeof n.environmentId === "string" &&
       typeof n.label === "string"
-      ? [{ nodeId: n.nodeId, environmentId: EnvironmentId.make(n.environmentId), label: n.label }]
+      ? [
+          {
+            nodeId: n.nodeId,
+            environmentId: EnvironmentId.make(n.environmentId),
+            label: n.label,
+            reviews: n.reviews === true,
+          },
+        ]
       : [];
   });
   const records = await Promise.all(
@@ -459,7 +468,14 @@ async function reconcile() {
           !(terminalSelection && node.id === state.selectedNode?.id),
       )
       .slice(0, 16)
-      .map((node) => ({ nodeId: node.id, environmentId: node.environmentId, label: node.label }));
+      .map((node) => ({
+        nodeId: node.id,
+        environmentId: node.environmentId,
+        label: node.label,
+        reviews:
+          (node.effectiveRole === "owner" || node.effectiveRole === "operator") &&
+          !(state.selectedNode?.id === node.id && state.effectiveRole === "viewer"),
+      }));
     for (const environmentId of Array.from(environments.keys())) {
       if (!isCurrent()) return;
       if (nodes.some((node) => node.environmentId === environmentId)) continue;
@@ -490,7 +506,7 @@ async function reconcile() {
     if (!isCurrent()) return;
     const catalogKey = JSON.stringify(nodes);
     if (writtenCatalog?.owner !== owner || writtenCatalog.key !== catalogKey) {
-      await getHostedReadVault().write(owner, "catalog", { nodes });
+      if (!(await writeReviewCatalog(owner, nodes, isCurrent))) return;
       if (owner === account) writtenCatalog = { owner, key: catalogKey };
     }
     scheduleSave();
@@ -503,6 +519,7 @@ function sameCatalog(left: ReadonlyArray<CachedNode>, right: ReadonlyArray<Cache
     left.every(
       (node, index) =>
         node.nodeId === right[index]?.nodeId &&
+        node.reviews === right[index]?.reviews &&
         node.environmentId === right[index]?.environmentId &&
         node.label === right[index]?.label,
     )
@@ -694,6 +711,36 @@ export async function setHostedReadCacheEnabled(enabled: boolean): Promise<void>
     invalidatedByAnotherTab = false;
     await queue(reconcile);
   }
+}
+
+/** Use the exact same account and epoch as the remembered conversation cache.
+ * Offline viewing confers no live RPC capability. */
+export function hostedReviewAccount(id: EnvironmentId): ReadVaultAccount | null {
+  if (!account || !snapshot.enabled || !canShowHostedReadPreview()) return null;
+  const node = snapshot.nodes.find((entry) => entry.environmentId === id && entry.reviews);
+  if (!node) return null;
+  const current = hostedHubStore.getState();
+  if (
+    current.selectedNode?.id === node.nodeId &&
+    (current.effectiveRole === "viewer" ||
+      current.selectionStatus === "revoked" ||
+      current.selectionStatus === "authorization-removed" ||
+      current.selectionStatus === "incompatible")
+  )
+    return null;
+  if (
+    current.directoryStatus === "ready" &&
+    !current.nodes.some(
+      (entry) =>
+        entry.environmentId === id &&
+        entry.id === node.nodeId &&
+        entry.revokedAt === null &&
+        !entry.capabilities?.nativeClientRequired &&
+        (entry.effectiveRole === "owner" || entry.effectiveRole === "operator"),
+    )
+  )
+    return null;
+  return account;
 }
 
 export function canShowHostedReadPreview(): boolean {

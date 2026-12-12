@@ -7,6 +7,7 @@ import { VcsProcessExitError, VcsProcessSpawnError } from "@ryco/contracts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { ForgeRequestPausedError, forgeChildAdmission } from "./forgeRateLimit.ts";
 import * as GitLabCli from "./GitLabCli.ts";
+import { GITLAB_MERGE_REQUEST } from "./gitLabMergeRequestPage.fixtures.ts";
 
 const mockedRun = vi.fn<VcsProcess.VcsProcessShape["run"]>();
 const layer = it.layer(
@@ -461,6 +462,58 @@ layer("GitLabCli.layer", (it) => {
           args: ["mr", "view", "99", "--comments", "--output", "json"],
         }),
       );
+    }),
+  );
+
+  it.effect("omits comments for a GitLab draft identity read", () =>
+    Effect.gen(function* () {
+      mockedRun.mockReturnValueOnce(
+        Effect.succeed(processOutput(JSON.stringify(GITLAB_MERGE_REQUEST))),
+      );
+      const glab = yield* GitLabCli.GitLabCli;
+      const detail = yield* glab.getMergeRequestDetail({
+        cwd: "/repo",
+        reference: "133",
+        identityOnly: true,
+      });
+      assert.strictEqual(
+        detail.facts?.diffRefs?.start_sha,
+        GITLAB_MERGE_REQUEST.diff_refs.start_sha,
+      );
+      expect(mockedRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          args: ["mr", "view", "133", "--output", "json"],
+        }),
+      );
+    }),
+  );
+
+  it.effect("adds the requested state to issue and merge request searches", () =>
+    Effect.gen(function* () {
+      mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("[]")));
+      mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("[]")));
+      const glab = yield* GitLabCli.GitLabCli;
+      const input = { cwd: "/repo", query: "bug", limit: 5 };
+      yield* glab.searchIssues({ ...input, state: "all" });
+      yield* glab.searchMergeRequests({ ...input, state: "merged" });
+      expect(mockedRun.mock.calls[0]?.[0].args.slice(0, 7)).toEqual([
+        "issue",
+        "list",
+        "--all",
+        "--search",
+        "bug",
+        "--per-page",
+        "5",
+      ]);
+      expect(mockedRun.mock.calls[1]?.[0].args.slice(0, 7)).toEqual([
+        "mr",
+        "list",
+        "--merged",
+        "--search",
+        "bug",
+        "--per-page",
+        "5",
+      ]);
     }),
   );
 

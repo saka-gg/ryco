@@ -10,6 +10,8 @@ import { EmptyState } from "../../components/EmptyState";
 import { HighlightedText } from "../../components/HighlightedText";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { goBackOrHome } from "../../navigation/goBackOrHome";
+import { CrossRepositorySearch } from "../pullRequests/CrossRepositorySearch";
+import { PullRequestFreshnessNotice } from "../pullRequests/PullRequestFreshnessNotice";
 import {
   buildSearchSections,
   SEARCH_SCOPE_CHIP_LABELS,
@@ -19,9 +21,14 @@ import {
   searchSourcesLive,
   scopesForFilter,
   type SearchResult,
+  type SearchGroup,
   type SearchScopeFilter,
 } from "./searchModel";
-import { AVAILABLE_SEARCH_SCOPES, useSearchSources } from "./searchSources";
+import {
+  AVAILABLE_SEARCH_SCOPES,
+  useSearchSources,
+  usePullRequestSearchGroup,
+} from "./searchSources";
 
 const SEARCH_FIELD_HEIGHT = 40;
 
@@ -40,6 +47,7 @@ export function GlobalSearchRouteScreen() {
   const insets = useSafeAreaInsets();
   const [text, setText] = useState("");
   const [filter, setFilter] = useState<SearchScopeFilter>("everything");
+  const [allRepositories, setAllRepositories] = useState(false);
   const [live, setLive] = useState(false);
   const query = searchQueryOf(text);
   if (searchSourcesLive(live, query) !== live) setLive(true);
@@ -91,13 +99,31 @@ export function GlobalSearchRouteScreen() {
           onSelect={(key) => setFilter(key as SearchScopeFilter)}
         />
       </View>
+      {filter === "pullRequests" ? (
+        <View className="pb-2">
+          <ChipBar
+            accessibilityLabel="PR repositories"
+            items={[
+              { key: "selected", label: "Selected repository", selected: !allRepositories },
+              { key: "all", label: "All repositories", selected: allRepositories },
+            ]}
+            onSelect={(key) => setAllRepositories(key === "all")}
+          />
+        </View>
+      ) : null}
       <ScrollView
         className="flex-1"
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
       >
-        {live ? (
+        {filter === "pullRequests" && allRepositories ? (
+          query === null ? (
+            <SearchPrompt />
+          ) : (
+            <AllRepositoryResults query={query} onFilter={setFilter} />
+          )
+        ) : live ? (
           <GlobalSearchResults query={query} filter={filter} onFilter={setFilter} />
         ) : (
           <SearchPrompt />
@@ -130,6 +156,55 @@ export function GlobalSearchResults(props: {
     query,
     scopes: scopesForFilter(filter, AVAILABLE_SEARCH_SCOPES),
   });
+  const notice =
+    query !== null
+      ? groups.find(
+          (group) =>
+            group.scope === "pullRequests" &&
+            (filter === "pullRequests" || group.results.length > 0),
+        )?.notice
+      : undefined;
+  return (
+    <>
+      {notice ? (
+        <PullRequestFreshnessNotice
+          savedAt={notice.savedAt}
+          message={filter === "everything" ? `Pull requests · ${notice.message}` : notice.message}
+          action={notice.retry ? { label: "Retry", run: notice.retry } : undefined}
+        />
+      ) : null}
+      <SearchSections {...props} groups={groups} partial={!!notice} />
+    </>
+  );
+}
+
+function AllRepositoryResults(props: {
+  readonly query: string;
+  readonly onFilter: (filter: SearchScopeFilter) => void;
+}) {
+  const asGroup = usePullRequestSearchGroup();
+  return (
+    <CrossRepositorySearch query={props.query}>
+      {(answer) => (
+        <SearchSections
+          {...props}
+          filter="pullRequests"
+          groups={[asGroup(answer)]}
+          partial={answer.partial}
+        />
+      )}
+    </CrossRepositorySearch>
+  );
+}
+
+function SearchSections(props: {
+  readonly groups: ReadonlyArray<SearchGroup>;
+  readonly query: string | null;
+  readonly filter: SearchScopeFilter;
+  readonly onFilter: (filter: SearchScopeFilter) => void;
+  readonly partial: boolean;
+}) {
+  const { query, filter, groups } = props;
   const sections = buildSearchSections(groups, filter);
   const empty = searchEmptyState({ query, sections });
   return (
@@ -177,10 +252,14 @@ export function GlobalSearchResults(props: {
         <View className="px-4 pt-16">
           <EmptyState
             variant="plain"
-            title="No results"
-            detail={`Nothing matches “${query}”${
-              filter === "everything" ? "" : ` in ${SEARCH_SCOPE_CHIP_LABELS[filter]}`
-            }.`}
+            title={props.partial ? "No matches in available results" : "No results"}
+            detail={
+              props.partial
+                ? "Some repositories may still have matching pull requests."
+                : `Nothing matches “${query}”${
+                    filter === "everything" ? "" : ` in ${SEARCH_SCOPE_CHIP_LABELS[filter]}`
+                  }.`
+            }
           />
         </View>
       ) : null}

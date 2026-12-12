@@ -146,6 +146,12 @@ export function compareBenchmarks(
   }
 
   const failures = [
+    ...((baseline.scenario.clients ?? 1) !== (candidate.scenario.clients ?? 1)
+      ? ["Client counts differ. Compare runs with the same number of tabs."]
+      : []),
+    ...((baseline.scenario.browserCache ?? "cold") !== (candidate.scenario.browserCache ?? "cold")
+      ? ["Browser cache modes differ. Compare two cold runs or two warm runs."]
+      : []),
     ...comparisons.flatMap((comparison) =>
       comparison.regressed ? [`${comparison.metric}: ${comparison.reason ?? "regressed"}`] : [],
     ),

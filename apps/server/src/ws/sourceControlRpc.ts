@@ -1,3 +1,4 @@
+import { publishRepositoryIssue } from "./issueChanges.ts";
 import { Effect, Option } from "effect";
 import {
   PullRequestWatchError,
@@ -207,10 +208,14 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
    * Resolve the provider for `cwd`, failing fast (before the provider loads)
    * when the host capability matrix says it cannot serve `request`.
    */
-  const resolveCapableProvider = (cwd: string, request: ChangeRequestHostRequest) =>
-    sourceControlRegistry
-      .resolve({ cwd })
-      .pipe(Effect.tap((provider) => requireChangeRequestCapability(provider.kind, request)));
+  const resolveCapableProvider = (
+    cwd: string,
+    request: ChangeRequestHostRequest,
+    verified?: SourceControlProviderShape,
+  ) =>
+    (verified ? Effect.succeed(verified) : sourceControlRegistry.resolve({ cwd })).pipe(
+      Effect.tap((provider) => requireChangeRequestCapability(provider.kind, request)),
+    );
 
   /**
    * Run a list or search read for `cwd`. A checkout without a recognized
@@ -221,17 +226,22 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
    * mutation still fail clearly. Recognized hosts keep the capability check
    * (when `request` is given) and their own errors.
    */
-  const listFromHostingProvider = <A>(input: {
+  const listFromHostingProvider = <A, R = never>(input: {
     readonly cwd: string;
     readonly empty: NoInfer<A>;
+    readonly onEmpty?: (empty: A) => Effect.Effect<void, never, R>;
     readonly request?: ChangeRequestHostRequest;
     readonly list: (
       provider: SourceControlProviderShape,
-    ) => Effect.Effect<A, SourceControlProviderError>;
+    ) => Effect.Effect<A, SourceControlProviderError, R>;
   }) =>
     sourceControlRegistry.resolve({ cwd: input.cwd }).pipe(
       Effect.flatMap((provider) => {
-        if (provider.kind === "unknown") return Effect.succeed(input.empty);
+        if (provider.kind === "unknown") {
+          return input.onEmpty
+            ? Effect.as(input.onEmpty(input.empty), input.empty)
+            : Effect.succeed(input.empty);
+        }
         const capable =
           input.request === undefined
             ? Effect.void
@@ -248,8 +258,9 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
       provider: SourceControlProviderShape,
     ) => ((input: I) => Effect.Effect<A, SourceControlProviderError>) | undefined,
     input: I,
+    verified?: SourceControlProviderShape,
   ) =>
-    resolveCapableProvider(cwd, request).pipe(
+    resolveCapableProvider(cwd, request, verified).pipe(
       Effect.flatMap((provider) => {
         const method = select(provider);
         return method
@@ -300,12 +311,17 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
       readonly cwd: string;
       readonly state: ChangeRequestState | "all";
       readonly limit: number;
+      readonly fresh?: boolean;
     },
   ) =>
     Effect.gen(function* () {
       if (input.state === "open" || input.state === "all") {
         const indexed = yield* gitWorkflow
-          .indexedChangeRequests({ cwd: input.cwd, scope: input.state })
+          .indexedChangeRequests({
+            cwd: input.cwd,
+            scope: input.state,
+            ...(input.fresh ? { fresh: true } : {}),
+          })
           .pipe(
             Effect.catch((error) =>
               error.reason === "rate-limited" ? Effect.fail(error) : Effect.succeed(null),
@@ -440,6 +456,7 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
                 ...(clientMutationId !== undefined ? { clientMutationId } : {}),
               }),
             ),
+            Effect.tap((detail) => publishRepositoryIssue(ctx, cwd, detail)),
             Effect.map((detail) => ({ detail })),
             Effect.tap(() => refreshStateForLinkedReference({ cwd, kind: "issue", reference })),
           ),
@@ -462,6 +479,7 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
                 content,
               }),
             ),
+            Effect.tap((detail) => publishRepositoryIssue(ctx, cwd, detail)),
             Effect.map((detail) => ({ detail })),
             Effect.tap(() => refreshStateForLinkedReference({ cwd, kind: "issue", reference })),
           ),
@@ -470,7 +488,7 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
           "rpc.aggregate": "source-control",
         },
       ),
-    [WS_METHODS.sourceControlSearchIssues]: ({ cwd, query, limit }) =>
+    [WS_METHODS.sourceControlSearchIssues]: ({ cwd, query, state, limit }) =>
       observeRpcEffect(
         WS_METHODS.sourceControlSearchIssues,
         ownerEffect(
@@ -482,6 +500,7 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
               provider.searchIssues({
                 cwd,
                 query,
+                ...(state !== undefined ? { state } : {}),
                 ...(limit !== undefined ? { limit } : {}),
               }),
           }).pipe(
@@ -505,9 +524,18 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
       query,
       involvement,
       view,
+      fresh,
     }) => {
       const trimmedQuery = query?.trim() ?? "";
       const picker = view === "picker";
+      const refreshLinked = (items: ReadonlyArray<ChangeRequest>) =>
+        pausedUntilOf(items) !== null
+          ? Effect.void
+          : refreshLinkedWorktreeSourceControlStates({
+              cwd,
+              reason: "sourceControl.listChangeRequests",
+              knownPullRequests: items,
+            });
       // Involvement is a server-side filtered list; a bare query is the host's search.
       const request: ChangeRequestHostRequest =
         involvement !== undefined
@@ -523,6 +551,7 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
             cwd,
             empty: [],
             request,
+            onEmpty: refreshLinked,
             list: (provider) => {
               const load = Effect.suspend(() => {
                 if (involvement !== undefined) {
@@ -540,6 +569,8 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
                   return provider.searchChangeRequests({
                     cwd,
                     query: trimmedQuery,
+                    state,
+                    ...(fresh ? { fresh: true } : {}),
                     ...(limit !== undefined ? { limit } : {}),
                   });
                 }
@@ -548,6 +579,7 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
                     cwd,
                     state,
                     limit: limit ?? DEFAULT_CHANGE_REQUEST_LIST_LIMIT,
+                    ...(fresh ? { fresh: true } : {}),
                   });
                 }
                 return provider.listChangeRequests({
@@ -567,29 +599,24 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
                   limit ?? null,
                   picker,
                 ]),
-                load,
+                ...(fresh ? { fresh: true } : {}),
+                load: load.pipe(Effect.tap(refreshLinked)),
+                // A superseded response may still reach its caller. Only the current
+                // live listing can update the linked worktrees.
+                revalidate: (_, isCurrent) =>
+                  load.pipe(
+                    Effect.tap((items) => (isCurrent() ? refreshLinked(items) : Effect.void)),
+                  ),
               });
             },
-          }).pipe(
-            Effect.tap((items) =>
-              // Rows served while the forge is paused may be stale: they must not overwrite
-              // link states a live read wrote meanwhile.
-              pausedUntilOf(items) !== null
-                ? Effect.void
-                : refreshLinkedWorktreeSourceControlStates({
-                    cwd,
-                    reason: "sourceControl.listChangeRequests",
-                    knownPullRequests: items,
-                  }),
-            ),
-          ),
+          }),
         ),
         {
           "rpc.aggregate": "source-control",
         },
       );
     },
-    [WS_METHODS.sourceControlSearchChangeRequests]: ({ cwd, query, limit }) =>
+    [WS_METHODS.sourceControlSearchChangeRequests]: ({ cwd, query, state, limit }) =>
       observeRpcEffect(
         WS_METHODS.sourceControlSearchChangeRequests,
         ownerEffect(
@@ -602,6 +629,7 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
               provider.searchChangeRequests({
                 cwd,
                 query,
+                ...(state !== undefined ? { state } : {}),
                 ...(limit !== undefined ? { limit } : {}),
               }),
           }).pipe(
@@ -776,18 +804,7 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
           resolveCapableProvider(input.cwd, {
             operation: "getChangeRequestDiff",
             commitSha: input.commitSha,
-          }).pipe(
-            Effect.flatMap((provider) =>
-              provider.getChangeRequestDiff({
-                cwd: input.cwd,
-                reference: input.reference,
-                ...(input.expectedHeadSha !== undefined
-                  ? { expectedHeadSha: input.expectedHeadSha }
-                  : {}),
-                ...(input.commitSha !== undefined ? { commitSha: input.commitSha } : {}),
-              }),
-            ),
-          ),
+          }).pipe(Effect.flatMap((provider) => provider.getChangeRequestDiff(input))),
         ),
         {
           "rpc.aggregate": "source-control",
@@ -850,21 +867,41 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
         ),
         { "rpc.aggregate": "source-control" },
       ),
-    [WS_METHODS.sourceControlSubmitChangeRequestReview]: (input) =>
+    [WS_METHODS.sourceControlTransferReviewDraft]: (input) =>
+      ownerEffect(
+        WS_METHODS.sourceControlTransferReviewDraft,
+        Effect.promise(() => import("./reviewDraftTransfer.ts")).pipe(
+          Effect.flatMap(({ transferReviewDraft }) => transferReviewDraft(ctx, input)),
+        ),
+      ),
+    [WS_METHODS.sourceControlSubmitChangeRequestReview]: ({ transferTarget, ...input }) =>
       observeRpcEffect(
         WS_METHODS.sourceControlSubmitChangeRequestReview,
         ownerEffect(
           WS_METHODS.sourceControlSubmitChangeRequestReview,
-          callOptionalChangeRequestMethod(
-            input.cwd,
-            {
-              operation: "submitChangeRequestReview",
-              event: input.event,
-              commentCount: input.comments.length,
-            },
-            (provider) => provider.submitChangeRequestReview,
-            input,
-          ).pipe(Effect.tap(() => refreshLinkedChangeRequest(input.cwd, input.reference))),
+          Effect.gen(function* () {
+            // Reuse the provider whose account and checkout were just verified.
+            let verified: SourceControlProviderShape | undefined;
+            if (transferTarget) {
+              const { checkTransferredReview } = yield* Effect.promise(
+                () => import("./reviewDraftTransfer.ts"),
+              );
+              verified = yield* checkTransferredReview(ctx, transferTarget, input);
+            }
+            return yield* callOptionalChangeRequestMethod(
+              input.cwd,
+              {
+                operation: "submitChangeRequestReview",
+                event: input.event,
+                commentCount: input.comments.length,
+              },
+              (provider) => provider.submitChangeRequestReview,
+              // Forgejo supports rotating secret references. Carry the expected
+              // account into the operation that resolves and pins its credential.
+              verified?.kind === "forgejo" && transferTarget ? { ...input, transferTarget } : input,
+              verified,
+            );
+          }).pipe(Effect.tap(() => refreshLinkedChangeRequest(input.cwd, input.reference))),
         ),
         { "rpc.aggregate": "source-control" },
       ),
@@ -1085,6 +1122,7 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
               ...(input.assignees ? { assignees: input.assignees } : {}),
             });
 
+            yield* publishRepositoryIssue(ctx, input.cwd, issue);
             if (!input.worktree?.enabled) {
               return { issue } as {
                 readonly issue: typeof issue;

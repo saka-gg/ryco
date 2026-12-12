@@ -574,6 +574,8 @@ function PullRequestDetailBody(props: {
                 key={`${props.environmentId}:${props.cwd}:${detail.number}`}
                 files={detail.files ?? []}
                 headSha={detail.headSha ?? null}
+                baseSha={detail.baseSha ?? null}
+                baseRefName={detail.baseRefName}
                 environmentId={props.environmentId}
                 cwd={props.cwd}
                 reference={String(detail.number)}

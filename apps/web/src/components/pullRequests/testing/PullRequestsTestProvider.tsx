@@ -58,6 +58,7 @@ import type {
 } from "@ryco/contracts";
 import {
   derivePullRequestsList,
+  crossRepositoryViewerLogins,
   mergeCrossRepositoryChangeRequests,
   PULL_REQUESTS_LIST_LIMIT,
   resolvePullRequestsStateFilter,
@@ -357,6 +358,7 @@ export function buildTestCrossRepositoryRows(
 ): ReadonlyMap<string, CrossRepositoryRow> {
   return attachCrossRepositoryCheckouts({
     rows: mergeCrossRepositoryChangeRequests(answers),
+    viewers: crossRepositoryViewerLogins(answers),
     checkouts: repositories,
     readable: new Set(repositories.map((option) => option.environmentId)),
   });

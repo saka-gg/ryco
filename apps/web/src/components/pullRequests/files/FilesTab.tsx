@@ -1,3 +1,4 @@
+import { OfflineReviews } from "../offline/OfflineReviews";
 import type { SelectedLineRange } from "@pierre/diffs";
 import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import {
@@ -7,11 +8,15 @@ import {
   EMPTY_REVIEW_DRAFT,
   fileAtHeadUrl,
   indexReviewThreads,
-  selectReviewDraft,
+  selectScopedReviewDraft,
+  reviewDraftAccess,
   splitFilePath,
   type DiffAnnotationSide,
   type ReviewDraftComment,
 } from "@ryco/client-runtime/state/pull-request-review";
+import { useReviewDraftTarget } from "./DraftTransferPanel";
+import { reviewTransferSlot } from "@ryco/shared/reviewDraftTransfer";
+import type { ReviewDraftTarget } from "@ryco/contracts";
 import {
   type RefObject,
   useCallback,
@@ -79,6 +84,7 @@ import {
   PullRequestDiffStream,
   type DiffStreamState,
 } from "./PullRequestDiffStream";
+import { ReviewGuide } from "./ReviewGuide";
 import { useFilesViewed } from "./useFilesViewed";
 import { usePullRequestDiffFiles } from "./usePullRequestDiffFiles";
 
@@ -89,6 +95,7 @@ const DIFF_SEARCH_INDEX_OPTIONS: DiffSearchIndexOptions = { includePaths: false 
 
 /** A line composer is tied to the patch it was opened on. */
 interface ComposerState {
+  readonly identity: ReviewDraftTarget;
   readonly path: string;
   readonly target: LineCommentTarget;
   /** Head of the diff it was opened on: the target's line numbers refer to it. */
@@ -238,7 +245,7 @@ function FilesUnavailable() {
 
 function FilesTabContent() {
   const t = useTranslation(pullRequestsChangesMessages);
-  const { nav, layout, model, repository, surface } = usePullRequestsPage();
+  const { nav, layout, model, repository, surface, readerKey } = usePullRequestsPage();
   const capabilities = model.capabilities;
   const selection = usePullRequestSelection();
   const handoff = usePullRequestAgentHandoff();
@@ -258,13 +265,35 @@ function FilesTabContent() {
   );
   // Both reads are keyed by the head: wait for it, so a cold link does not
   // read once without it and again with it (the detail's paths fill the wait).
+  const baseSha = detail?.baseSha ?? null;
+  const baseRefName = detail?.baseRefName ?? selection.summary?.baseRefName ?? null;
+  const guideRevision = useMemo(
+    () =>
+      headSha
+        ? {
+            head: headSha,
+            base: baseSha,
+            target: baseRefName,
+            commit: commitSha,
+          }
+        : null,
+    [headSha, baseSha, baseRefName, commitSha],
+  );
   const files = usePullRequestDiffFiles({
     environmentId: model.environmentId,
     cwd: model.cwd,
     reference: selection.reference,
     headSha,
+    baseSha,
+    baseRefName,
     commitSha,
-    enabled: model.environmentId !== null && model.cwd !== null && headSha !== null,
+    // A summary can supply the head before the detail supplies the base.
+    // Wait for this read, otherwise a cold selection downloads the patch twice.
+    enabled:
+      model.environmentId !== null &&
+      model.cwd !== null &&
+      headSha !== null &&
+      (detail !== null || selection.detail.error !== null),
     provisionalPaths: provisionalPaths,
   });
   // The head the diff on screen was read at; it trails `headSha` while a new head loads.
@@ -307,8 +336,12 @@ function FilesTabContent() {
   }, [threadIndex]);
 
   const draftKey = selection.draftKey;
+  const draftTarget = useReviewDraftTarget();
+  const access = usePullRequestReviewDraftStore((state) =>
+    draftKey ? reviewDraftAccess(state, draftKey, draftTarget) : "hidden",
+  );
   const draft = usePullRequestReviewDraftStore((state) =>
-    draftKey ? selectReviewDraft(state, draftKey) : EMPTY_REVIEW_DRAFT,
+    draftKey ? selectScopedReviewDraft(state, draftKey, draftTarget) : EMPTY_REVIEW_DRAFT,
   );
   const draftsByPath = useMemo(() => {
     const byPath = new Map<string, ReviewDraftComment[]>();
@@ -344,7 +377,11 @@ function FilesTabContent() {
   // The composer and the selection show only on the patch they were made on
   // (the composer never in a commit scope, where commenting is off).
   const liveComposer =
-    composer !== null && commitSha === null && patchKeyOf(composer.path) === composer.renderKey
+    composer !== null &&
+    draftTarget &&
+    reviewTransferSlot(composer.identity) === reviewTransferSlot(draftTarget) &&
+    commitSha === null &&
+    patchKeyOf(composer.path) === composer.renderKey
       ? composer
       : null;
   const liveSelection =
@@ -383,11 +420,13 @@ function FilesTabContent() {
     ? t("files.commentsUnsupported")
     : commitSha
       ? t("files.commentsOffForCommit")
-      : !diffHeadSha || !draftKey
-        ? t("files.stillLoading")
-        : viewer && !viewer.canReview
-          ? t("files.cannotReview")
-          : undefined;
+      : access !== "ready" || !draftTarget
+        ? t("transfer.hidden")
+        : !diffHeadSha || !draftKey
+          ? t("files.stillLoading")
+          : viewer && !viewer.canReview
+            ? t("files.cannotReview")
+            : undefined;
   const reviewStarted = draft.comments.length > 0;
 
   const loadDiffFiles = useMemo(() => {
@@ -471,6 +510,49 @@ function FilesTabContent() {
   const sectionOf = (path: string) => sectionIn(viewportRef.current, path);
   const spy = useDiffFileNavigation(viewportRef, files.paths, active && files.status === "ready");
   const currentPath = spy.path;
+  // The address bar keeps the last deep link while the reader scrolls. A
+  // shared position follows the visible file or an explicit line selection.
+  useLayoutEffect(() => {
+    if (
+      !active ||
+      !readerKey ||
+      !diffHeadSha ||
+      diffHeadSha !== headSha ||
+      files.status !== "ready" ||
+      !currentPath ||
+      files.error
+    )
+      return;
+    const target =
+      liveSelection?.final && liveSelection.path === currentPath
+        ? lineCommentTarget(currentPath, liveSelection.range)
+        : null;
+    const linked = nav.search.file === currentPath ? nav.search : null;
+    const location = {
+      readerKey,
+      head: diffHeadSha,
+      commit: commitSha,
+      file: currentPath,
+      line: target?.line ?? linked?.line,
+      side: target?.side ?? linked?.side,
+    };
+    usePullRequestFilesUiStore.setState({ location });
+    return () => {
+      if (usePullRequestFilesUiStore.getState().location === location)
+        usePullRequestFilesUiStore.setState({ location: null });
+    };
+  }, [
+    active,
+    readerKey,
+    diffHeadSha,
+    headSha,
+    commitSha,
+    currentPath,
+    files.status,
+    files.error,
+    liveSelection,
+    nav.search,
+  ]);
   const scrollToFile = (path: string) => scrollToSection(viewportRef.current, path);
 
   // ── Actions shared by every file (stable through a ref) ─────────────
@@ -529,7 +611,11 @@ function FilesTabContent() {
     focusHeaderRef.current = current.path;
     openComposerAt(null);
     if (body.length === 0 || !draftKey) return;
-    addComment(draftKey, { ...draftAnchorFields(current.target), body, headSha: current.headSha });
+    addComment(
+      draftKey,
+      { ...draftAnchorFields(current.target), body, headSha: current.headSha },
+      current.identity,
+    );
     toastManager.add(
       stackedThreadToast({
         type: "info",
@@ -548,10 +634,11 @@ function FilesTabContent() {
     toggleViewed,
     openComposer: (path, range) => {
       const file = files.byPath.get(path);
-      if (commentingReason !== undefined || !diffHeadSha || !file) return;
+      if (commentingReason !== undefined || !diffHeadSha || !file || !draftTarget) return;
       setOpen(path, true);
       setLineSelection(null);
       openComposerAt({
+        identity: draftTarget,
         path,
         target: lineCommentTarget(path, range),
         headSha: diffHeadSha,
@@ -571,12 +658,17 @@ function FilesTabContent() {
     // A live composer's file has the same patch at the diff's head, so its
     // lines refer to that head.
     addDraft: (target, body) => {
-      if (!draftKey || !diffHeadSha) return;
-      addComment(draftKey, { ...draftAnchorFields(target), body, headSha: diffHeadSha });
+      if (!draftKey || !diffHeadSha || !draftTarget || !liveComposer) return;
+      addComment(
+        draftKey,
+        { ...draftAnchorFields(target), body, headSha: diffHeadSha },
+        draftTarget,
+      );
       closeComposer();
     },
     commentNow: async (target, body) => {
-      if (!diffHeadSha || !model.cwd) throw new Error(t("files.stillLoadingSentence"));
+      if (!diffHeadSha || !model.cwd || !liveComposer || draftTarget?.headSha !== activity?.headSha)
+        throw new Error(t("files.stillLoadingSentence"));
       const built = buildSubmitReviewInput(
         {
           ...EMPTY_REVIEW_DRAFT,
@@ -607,10 +699,10 @@ function FilesTabContent() {
       );
     },
     updateDraft: (draftId, body) => {
-      if (draftKey) updateComment(draftKey, draftId, { body });
+      if (draftKey) updateComment(draftKey, draftId, { body }, draftTarget);
     },
     removeDraft: (draftId) => {
-      if (draftKey) removeComment(draftKey, draftId);
+      if (draftKey) removeComment(draftKey, draftId, draftTarget);
     },
     askAboutLines: (target, lines) => {
       setLineSelection(null);
@@ -991,7 +1083,30 @@ function FilesTabContent() {
       onDismiss={layout.treeDocked ? undefined : dismissOverlay}
       filterRef={filterRef}
       className="h-full"
-    />
+    >
+      {active ? <OfflineReviews files={files} /> : null}
+      <ReviewGuide
+        revision={guideRevision}
+        files={files}
+        onSelect={(stop) => {
+          if (!layout.treeDocked) dismissOverlay();
+          if (
+            search.file === stop.path &&
+            search.line === stop.line &&
+            (search.side ?? "right") === (stop.side ?? "right") &&
+            !search.thread
+          ) {
+            // A repeat jump must still work after scrolling away from a linked line.
+            revealRef.current?.controller.abort();
+            const controller = new AbortController();
+            revealRef.current = { key: revealKey, controller };
+            void reveal(controller.signal);
+            return;
+          }
+          nav.setSearch({ file: stop.path, line: stop.line, side: stop.side, thread: undefined });
+        }}
+      />
+    </FileTreePane>
   );
 
   return (

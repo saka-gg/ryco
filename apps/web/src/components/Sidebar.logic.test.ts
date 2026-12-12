@@ -4,7 +4,6 @@ import { ProviderDriverKind } from "@ryco/contracts";
 import {
   aggregateWorktreeStatus,
   canArchiveSidebarThread,
-  createThreadJumpHintVisibilityController,
   deriveStatusBucket,
   getSidebarThreadIdsToPrewarm,
   getVisibleSidebarThreadIds,
@@ -39,8 +38,11 @@ import {
   sortThreadsWithPinned,
   SIDEBAR_AUTO_ANIMATE_PROJECT_LIMIT,
   SIDEBAR_AUTO_ANIMATE_VISIBLE_THREAD_LIMIT,
-  THREAD_JUMP_HINT_SHOW_DELAY_MS,
 } from "./Sidebar.logic";
+import {
+  createThreadJumpHintVisibilityController,
+  THREAD_JUMP_HINT_SHOW_DELAY_MS,
+} from "./sidebar/hooks/useThreadJumpHintVisibility";
 import {
   EnvironmentId,
   OrchestrationLatestTurn,

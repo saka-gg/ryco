@@ -8,7 +8,16 @@ import { usePullRequestsLayoutStore } from "../pullRequestsLayoutStore";
  * commit-scope menu, and the review popover (opened with `R` from any tab).
  * Memory-only, and reset whenever the selected pull request changes.
  */
+interface ReaderLocation {
+  readonly readerKey: string;
+  readonly head: string;
+  readonly commit: string | null;
+  readonly file: string;
+  readonly line?: number | undefined;
+  readonly side?: "left" | "right" | undefined;
+}
 interface PullRequestFilesUiState {
+  readonly location: ReaderLocation | null;
   readonly treeOverlayOpen: boolean;
   readonly commitMenuOpen: boolean;
   readonly reviewOpen: boolean;
@@ -18,7 +27,12 @@ interface PullRequestFilesUiState {
   reset: () => void;
 }
 
-const INITIAL = { treeOverlayOpen: false, commitMenuOpen: false, reviewOpen: false } as const;
+const INITIAL = {
+  location: null,
+  treeOverlayOpen: false,
+  commitMenuOpen: false,
+  reviewOpen: false,
+} as const;
 
 export const usePullRequestFilesUiStore = create<PullRequestFilesUiState>()((set) => ({
   ...INITIAL,

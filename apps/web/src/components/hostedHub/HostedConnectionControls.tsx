@@ -1,3 +1,4 @@
+import { OfflineReviews } from "../pullRequests/offline/OfflineReviews";
 import type { EnvironmentId } from "@ryco/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -305,12 +306,13 @@ function HostedSavedViewMenu() {
         Saved view · Reconnecting
       </summary>
       <div className="absolute right-0 z-50 mt-2 grid w-64 gap-2 rounded-lg border bg-popover p-3 shadow-md">
+        <OfflineReviews />
         <p>Reading saved text. Sending work waits for a fresh connection.</p>
         <Button variant="ghost" size="sm" onClick={() => void hostedHubController.bootstrap()}>
           Retry connection
         </Button>
         <Button variant="ghost" size="sm" onClick={() => void setHostedReadCacheEnabled(false)}>
-          Forget saved conversations
+          Forget saved conversations and reviews
         </Button>
       </div>
     </details>

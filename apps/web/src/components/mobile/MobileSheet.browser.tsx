@@ -13,6 +13,7 @@ import {
   setCoarsePointerEmulation,
 } from "../../../test/browserPointer";
 import { installVisualViewportStub } from "../../../test/browserVisualViewport";
+import { waitForFocusGuard } from "../../../test/browserWait";
 import { syncDocumentVisualViewportInsets } from "../../lib/visualViewportInsets";
 import {
   APPEARANCE_PREFERENCES_STORAGE_KEY,
@@ -102,6 +103,13 @@ async function waitForSettledPopup(): Promise<HTMLElement> {
   let previousTop = Number.NaN;
   await vi.waitFor(() => {
     const { top } = element.getBoundingClientRect();
+    // Two samples can land before Base UI has started its entrance, or
+    // between paints of the same animation frame on a busy runner.
+    expect(element.hasAttribute("data-starting-style")).toBe(false);
+    expect(top).toBeLessThan(window.innerHeight);
+    expect(element.getAnimations().some((animation) => animation.playState === "running")).toBe(
+      false,
+    );
     const settled = top === previousTop;
     previousTop = top;
     expect(settled, "the sheet is still animating").toBe(true);
@@ -476,6 +484,7 @@ describe("MobileSheet", () => {
 
     for (let index = 0; index < 6; index += 1) {
       await userEvent.keyboard("{Tab}");
+      await waitForFocusGuard();
       expect(popup.contains(document.activeElement)).toBe(true);
     }
 

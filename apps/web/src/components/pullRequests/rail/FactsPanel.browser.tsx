@@ -336,7 +336,17 @@ describe("agent hand-offs", () => {
     const screen = await renderRail(703);
     const checks = screen.getByRole("listitem").filter({ hasText: "Test · web" });
     await userEvent.hover(checks);
-    await userEvent.click(checks.getByRole("button", { name: "Fix" }));
+    // The status shares a grid cell with Fix. Once the animation is over,
+    // a transparent status must not take pointer hits away from the action.
+    const action = checks.getByRole("button", { name: "Fix" });
+    if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+      await expect.element(action).toHaveStyle({ opacity: "1" });
+      const { x, y, width, height } = action.element().getBoundingClientRect();
+      expect(
+        action.element().contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+      ).toBe(true);
+    }
+    await userEvent.click(action);
   }
 
   it("checks the pull request out and opens its thread with the composer prefilled, sending nothing", async () => {

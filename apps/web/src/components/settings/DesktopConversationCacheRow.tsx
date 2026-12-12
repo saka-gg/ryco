@@ -1,3 +1,4 @@
+import { OfflineReviews } from "../pullRequests/offline/OfflineReviews";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DesktopBridge } from "@ryco/contracts";
 import { settingsDataMessages } from "@ryco/client-runtime/i18n/messages/settingsData";
@@ -64,7 +65,12 @@ export function DesktopConversationCacheRow({
     <SettingsRow
       title={t("cache.title")}
       description={t("cache.description")}
-      status={error ? <span className="block text-destructive">{error}</span> : null}
+      status={
+        <>
+          {error ? <span className="block text-destructive">{error}</span> : null}
+          {enabled && <OfflineReviews />}
+        </>
+      }
       control={
         <Switch
           checked={enabled}

@@ -225,6 +225,7 @@ const detailRecord: NormalizedForgejoPullRequestDetail = {
   headRepositoryCloneUrl: "https://codeberg.test/pingdotgg/ryco.git",
   headRepositorySshUrl: "git@codeberg.test:pingdotgg/ryco.git",
   headSha: "4f2a9c1e0b7d63a85e9f10c2d4b6a8e0f1c3d5e7",
+  baseSha: "9b8a7c6d5e4f30211234567890abcdef12345678",
   labels: [{ name: "enhancement", color: "84b6eb" }],
   assignees: ["bob"],
   requestedReviewers: ["erin"],
@@ -267,6 +268,7 @@ describe("pull request page", () => {
       });
       assert.deepInclude(detail, {
         headSha: "4f2a9c1e0b7d63a85e9f10c2d4b6a8e0f1c3d5e7",
+        baseSha: "9b8a7c6d5e4f30211234567890abcdef12345678",
         mergeability: "mergeable",
         mergeStateStatus: "blocked",
         reviewDecision: "approved",
@@ -344,7 +346,7 @@ describe("pull request page", () => {
   );
 
   it.effect(
-    "passes single-commit and head-checked diffs and drafts through the option guards",
+    "passes single-commit and revision-checked diffs and drafts through the option guards",
     () =>
       Effect.gen(function* () {
         let diffInput: Parameters<ForgejoApi.ForgejoApiShape["getPullRequestDiff"]>[0] | null =
@@ -366,6 +368,7 @@ describe("pull request page", () => {
           reference: "42",
           commitSha: "abc1234",
           expectedHeadSha: "def5678",
+          expectedBaseSha: "fed1234",
         });
         yield* provider.createChangeRequest({
           cwd: "/repo",
@@ -379,6 +382,7 @@ describe("pull request page", () => {
           cwd: "/repo",
           reference: "42",
           expectedHeadSha: "def5678",
+          expectedBaseSha: "fed1234",
           commitSha: "abc1234",
         });
         assert.strictEqual(createInput?.["draft"], true);

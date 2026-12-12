@@ -94,6 +94,12 @@ function repositoryPath(repository: BitbucketRepositoryLocator): string {
   return `/repositories/${encodeURIComponent(repository.workspace)}/${encodeURIComponent(repository.repoSlug)}`;
 }
 
+/** A short hash is not sufficient to pin a comparison to a destination branch tip. */
+function fullHash(hash: string | null | undefined): string | null {
+  const value = hash?.trim().toLowerCase();
+  return value && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(value) ? value : null;
+}
+
 function locatorFromFullName(
   fullName: string | null | undefined,
 ): BitbucketRepositoryLocator | null {
@@ -419,6 +425,9 @@ export function makeBitbucketPullRequestPageApi(http: BitbucketPageHttp) {
       repository,
       commits?.values ?? [],
     );
+    // The target branch tip and the merge base used to expand a file are different commits.
+    // Never infer the tip from the PR's source commits or fetch it on every refresh.
+    const baseSha = fullHash(pullRequest.destination.commit?.hash);
     const reviewerStates = Page.bitbucketReviewerStates(pullRequest);
     const isDraft = pullRequest.draft === true;
     const readiness = isOpen
@@ -437,6 +446,7 @@ export function makeBitbucketPullRequestPageApi(http: BitbucketPageHttp) {
       .filter((commit) => commit !== null);
     return {
       ...(headSha ? { headSha } : {}),
+      ...(baseSha ? { baseSha } : {}),
       ...(commits ? { commits: changeRequestCommits } : {}),
       reviewerStates,
       reviewDecision,
@@ -573,27 +583,34 @@ export function makeBitbucketPullRequestPageApi(http: BitbucketPageHttp) {
   const getPullRequestDiff = Effect.fn("BitbucketPage.getPullRequestDiff")(function* (
     input: PullRequestTarget & {
       readonly expectedHeadSha?: string | undefined;
+      readonly expectedBaseSha?: string | undefined;
       readonly commitSha?: string | undefined;
     },
   ) {
     const operation = "getPullRequestDiff";
     const { repository, path } = yield* target(operation, input);
-    const verifyHead = () =>
-      input.expectedHeadSha
-        ? getPullRequest(operation, path).pipe(
-            Effect.flatMap((pullRequest) =>
-              Page.bitbucketCommitsMatch(pullRequest.source.commit?.hash, input.expectedHeadSha)
-                ? Effect.void
-                : Effect.fail(
-                    fail(
-                      operation,
-                      "Pull request changed while loading the diff. Refresh and try again.",
-                    ),
-                  ),
-            ),
-          )
-        : Effect.void;
-    yield* verifyHead();
+    const { expectedHeadSha, expectedBaseSha } = input;
+    const verifyComparison = Effect.gen(function* () {
+      if (expectedHeadSha === undefined && expectedBaseSha === undefined) return null;
+      const pullRequest = yield* getPullRequest(operation, path);
+      const stale = () =>
+        fail(operation, "Pull request changed while loading the diff. Refresh and try again.");
+      if (expectedBaseSha !== undefined) {
+        const base = fullHash(pullRequest.destination.commit?.hash);
+        if (!base || base !== fullHash(expectedBaseSha)) return yield* stale();
+      }
+      if (expectedHeadSha !== undefined) {
+        if (!Page.bitbucketCommitsMatch(pullRequest.source.commit?.hash, expectedHeadSha))
+          return yield* stale();
+        if (expectedBaseSha !== undefined) {
+          // A pinned comparison needs the full head even if the source hash was abbreviated.
+          const head = fullHash(yield* resolveHeadSha(operation, pullRequest, repository, []));
+          if (!head || head !== fullHash(expectedHeadSha)) return yield* stale();
+        }
+      }
+      return pullRequest;
+    });
+    const before = yield* verifyComparison;
     const commitSha = input.commitSha?.trim();
     let diff: string;
     if (commitSha) {
@@ -601,7 +618,10 @@ export function makeBitbucketPullRequestPageApi(http: BitbucketPageHttp) {
         return yield* fail(operation, `Invalid commit: ${commitSha}`);
       }
       const [pullRequest, commits] = yield* Effect.all(
-        [getPullRequest(operation, path), listCommits(operation, path)],
+        [
+          before ? Effect.succeed(before) : getPullRequest(operation, path),
+          listCommits(operation, path),
+        ],
         { concurrency: 2 },
       );
       if (Page.resolveBitbucketCommitHash(commitSha, commits.values) === null) {
@@ -618,7 +638,7 @@ export function makeBitbucketPullRequestPageApi(http: BitbucketPageHttp) {
     } else {
       diff = yield* http.executeText(operation, HttpClientRequest.get(http.apiUrl(`${path}/diff`)));
     }
-    yield* verifyHead();
+    yield* verifyComparison;
     return diff;
   });
 

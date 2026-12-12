@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Option, Result, Schema } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Option, Result, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { expect } from "vite-plus/test";
 
@@ -179,6 +179,7 @@ describe("getActivity", () => {
         assert.strictEqual(activity.headSha, HEAD);
         assert.strictEqual(activity.pendingReview, null);
         assert.deepStrictEqual(activity.viewer, {
+          id: VIEWER_ID,
           login: "fabrikamfiber16@hotmail.com",
           isAuthor: true,
           canUpdate: true,
@@ -220,6 +221,41 @@ describe("getActivity", () => {
       }),
   );
 
+  it.effect("revalidates the reviewer when credentials change in the same checkout", () =>
+    Effect.gen(function* () {
+      let login: "initial" | "changed" | "signed-out" = "initial";
+      const { page, calls } = fakeAzure({
+        invoke: (input) => {
+          if (input.resource === "connectionData" && login !== "initial") return fail("unknown");
+          if (input.resource === "Profiles" && login === "changed") {
+            return {
+              id: "deadf00d-0000-4000-8000-0123456789ab",
+              displayName: "Another reviewer",
+              emailAddress: "another@example.invalid",
+            };
+          }
+          if (input.resource === "Profiles") return fail("unauthorized");
+          return readRoutes(input);
+        },
+      });
+      const request = { cwd: "/repo", reference: "22" };
+      const first = yield* page.getActivity(request);
+      assert.strictEqual(first.viewer?.login, "fabrikamfiber16@hotmail.com");
+      login = "changed";
+      const changed = yield* page.getActivity(request);
+      assert.strictEqual(changed.viewer?.login, "another@example.invalid");
+      assert.strictEqual(changed.viewer?.isAuthor, false);
+      login = "signed-out";
+      const signedOut = yield* page.getActivity(request);
+      assert.strictEqual(signedOut.viewer, null);
+      assert.strictEqual(
+        calls.invokes.filter((call) => call.resource === "connectionData").length,
+        3,
+      );
+      assert.strictEqual(calls.invokes.filter((call) => call.resource === "Profiles").length, 2);
+    }),
+  );
+
   it.effect("falls back to the profile, then loads without a viewer when identity is unknown", () =>
     Effect.gen(function* () {
       const profile = fakeAzure({
@@ -253,6 +289,92 @@ describe("getActivity", () => {
 });
 
 describe("getDiff and file contents (local git)", () => {
+  it.effect("rejects a stale base before git runs or after a pinned comparison loads", () =>
+    Effect.gen(function* () {
+      let base = TARGET;
+      let reads = 0;
+      const { azure, calls } = fakeAzure({
+        git: (args) => {
+          if (args[0] === "cat-file") return {};
+          base = OLD_HEAD;
+          return { stdout: "outdated patch" };
+        },
+      });
+      const page = makeAzureDevOpsPullRequestOperations({
+        ...azure,
+        getRawPullRequest: (input) => {
+          reads++;
+          return azure
+            .getRawPullRequest(input)
+            .pipe(Effect.map((pr) => ({ ...pr, lastMergeTargetCommit: { commitId: base } })));
+        },
+      });
+      const input = { cwd: "/repo", reference: "22", remoteName: "origin" };
+      for (const expectedBaseSha of [OLD_HEAD, TARGET.slice(0, 7)]) {
+        const error = yield* Effect.flip(page.getDiff({ ...input, expectedBaseSha }));
+        assert.match(error.detail, /changed while loading/);
+      }
+      assert.strictEqual(calls.git.length, 0);
+      const changed = yield* Effect.flip(
+        page.getDiff({ ...input, expectedBaseSha: TARGET, expectedHeadSha: HEAD }),
+      );
+      assert.match(changed.detail, /changed while loading/);
+      assert.strictEqual(
+        calls.git.filter((args) => args.includes(`${TARGET}...${HEAD}`)).length,
+        1,
+      );
+      assert.strictEqual(reads, 4);
+    }),
+  );
+  it.effect("shares only the pinned local diff after each caller passes the host check", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { azure } = fakeAzure({});
+      let reads = 0;
+      let patches = 0;
+      let target = TARGET;
+      let allow = true;
+      const page = makeAzureDevOpsPullRequestOperations({
+        ...azure,
+        getRawPullRequest: (input) => {
+          reads++;
+          if (!allow) return Effect.fail(fail("denied"));
+          return azure
+            .getRawPullRequest(input)
+            .pipe(Effect.map((pr) => ({ ...pr, lastMergeTargetCommit: { commitId: target } })));
+        },
+        runGit: ({ args }) => {
+          if (args[0] === "cat-file") return Effect.succeed(output({}));
+          const result = output({ stdout: `patch-${++patches}` });
+          return patches === 1
+            ? Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.as(result),
+              )
+            : Effect.succeed(result);
+        },
+      });
+      const input = { cwd: "/repo", reference: "22", remoteName: "origin", expectedHeadSha: HEAD };
+      const first = yield* Effect.forkChild(page.getDiff(input));
+      yield* Deferred.await(started);
+      const second = yield* Effect.forkChild(page.getDiff(input), { startImmediately: true });
+      assert.strictEqual(reads, 2);
+      yield* Fiber.interrupt(first);
+      allow = false;
+      assert.strictEqual((yield* Effect.flip(page.getDiff(input))).detail, "denied");
+      allow = true;
+      assert.strictEqual(yield* page.getDiff({ ...input, cwd: "/other" }), "patch-2");
+      target = OLD_HEAD;
+      assert.strictEqual(yield* page.getDiff(input), "patch-3");
+      yield* Deferred.succeed(release, undefined);
+      assert.strictEqual(yield* Fiber.join(second), "patch-1");
+      target = TARGET;
+      assert.strictEqual(yield* page.getDiff(input), "patch-4");
+      assert.strictEqual(reads, 6);
+    }),
+  );
+
   it.effect("fetches missing commits by id and diffs merge-base…head", () =>
     Effect.gen(function* () {
       const present = new Set<string>();
@@ -273,6 +395,7 @@ describe("getDiff and file contents (local git)", () => {
         reference: "22",
         remoteName: "upstream",
         expectedHeadSha: HEAD,
+        expectedBaseSha: TARGET,
       });
       assert.strictEqual(diff, "diff --git a/new_feature.cpp b/new_feature.cpp\n");
       assert.deepStrictEqual(
@@ -947,6 +1070,7 @@ describe("lists, detail and pickers", () => {
         rebase: false,
       });
       assert.strictEqual(detail.headSha, HEAD);
+      assert.strictEqual(detail.baseSha, TARGET);
       assert.strictEqual(detail.mergeability, "mergeable");
       assert.deepStrictEqual(withPolicies.calls.executes[0]?.slice(0, 7), [
         "repos",

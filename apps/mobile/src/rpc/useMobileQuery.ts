@@ -10,10 +10,14 @@ import { NavigationContext } from "@react-navigation/native";
 import { use, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { useConnectionRegistry } from "../providers/ConnectionRegistryProvider";
-import type { MobileQuery, MobileQueryState } from "./mobileQueryCache";
+import { isCurrentMobileAnswer, type MobileQuery, type MobileQueryState } from "./mobileQueryCache";
 import { createReconnectRefetchGate } from "./reconnectRefetchGate";
 
 export interface MobileQueryResult<T> extends MobileQueryState<T> {
+  /** True only for a settled read from this connection, in a client-bound cache. */
+  readonly isCurrent: boolean;
+  /** Display data from this attempt may outlive a failed refresh. This is not write authority. */
+  readonly fromCurrentSession: boolean;
   readonly refetch: () => Promise<{ readonly data: T | null }>;
 }
 
@@ -22,7 +26,7 @@ export interface MobileQueryResult<T> extends MobileQueryState<T> {
  * a NEW connection object, which is the signal that whatever the previous client
  * still owed us is dead and the node may have moved on underneath us.
  */
-function useEnvironmentConnection(
+export function useEnvironmentConnection(
   environmentId: EnvironmentId | null,
 ): EnvironmentConnection | null {
   const { driver } = useConnectionRegistry();
@@ -33,6 +37,9 @@ function useEnvironmentConnection(
   return useSyncExternalStore(driver.supervisor.subscribe, readConnection, readConnection);
 }
 
+const noSession = () => null;
+const noSubscription = () => () => undefined;
+
 export function useMobileQuery<TInput, TData>(
   query: MobileQuery<TInput, TData>,
   input: TInput,
@@ -40,10 +47,19 @@ export function useMobileQuery<TInput, TData>(
 ): MobileQueryResult<TData> {
   const cacheKey = query.keyOf(input);
   const connection = useEnvironmentConnection(environmentId);
+  // A reconnect can replace the socket while keeping the same client. Only the
+  // queries whose results enable review actions track individual attempts.
+  const evidence = query.sessionBound ? connection?.shellSnapshotReadiness : undefined;
+  const session = useSyncExternalStore(
+    evidence?.subscribe ?? noSubscription,
+    evidence?.read ?? noSession,
+    noSession,
+  );
+  const identity = query.sessionBound ? session : connection;
   // The screen's own navigation (absent outside a navigator: always on screen).
   // Read in effects and listeners only, so focus changes never re-render.
   const navigation = use(NavigationContext);
-  const [gate] = useState(createReconnectRefetchGate<EnvironmentConnection>);
+  const [gate] = useState(createReconnectRefetchGate<object>);
 
   // The watch is keyed on the cache key alone; `input` is read through a ref so
   // a fresh object per render never re-subscribes.
@@ -54,14 +70,14 @@ export function useMobileQuery<TInput, TData>(
   // After a reconnect the screen on view reads again at once, one further down
   // the stack once it comes back into focus (reconnectRefetchGate.ts).
   useEffect(() => {
-    gate.onConnection(connection, navigation?.isFocused() ?? true, query, cacheKey);
-  }, [gate, query, cacheKey, connection, navigation]);
+    gate.onConnection(identity, navigation?.isFocused() ?? true, query, cacheKey);
+  }, [gate, query, cacheKey, identity, navigation]);
   useEffect(() => {
     if (navigation === undefined) return undefined;
     return navigation.addListener("focus", () => {
-      gate.onFocus(connection !== null, query, cacheKey);
+      gate.onFocus(identity !== null, query, cacheKey);
     });
-  }, [gate, query, cacheKey, connection, navigation]);
+  }, [gate, query, cacheKey, identity, navigation]);
 
   const state = useAtomValue(query.getAtom(cacheKey));
 
@@ -71,11 +87,9 @@ export function useMobileQuery<TInput, TData>(
   }, [query, cacheKey]);
 
   return {
-    data: state.data,
-    isLoading: state.isLoading,
-    isFetching: state.isFetching,
-    error: state.error,
-    savedAt: state.savedAt,
+    ...state,
+    isCurrent: isCurrentMobileAnswer(state, session),
+    fromCurrentSession: session !== null && state.liveSession === session,
     refetch,
   };
 }

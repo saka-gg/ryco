@@ -60,9 +60,8 @@ export class AgentControlActionValidator extends Context.Service<
   AgentControlActionValidatorShape
 >()("ryco/agentControl/Services/AgentControlActionValidator") {}
 
-export const agentControlThreadEnvMode = (
-  thread: OrchestrationThreadShell,
-): "local" | "worktree" => (thread.worktreeId == null ? "local" : "worktree");
+export const agentControlThreadEnvMode = (thread: OrchestrationThreadShell): "local" | "worktree" =>
+  thread.worktreeId == null ? "local" : "worktree";
 
 export const agentControlTargetSnapshotOf = (
   thread: OrchestrationThreadShell,

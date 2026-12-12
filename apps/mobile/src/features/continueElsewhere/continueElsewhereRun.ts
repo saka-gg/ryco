@@ -54,6 +54,7 @@ import { readMobileNodeCatalog } from "../projectCopy/mobileNodeCatalog";
 import { readProjectCopyNotice, setProjectCopyNotice } from "../projectCopy/projectCopyNotice";
 import { handOffComposerText } from "../threads/composerDraftHandoff";
 import { captureThreadForkReadiness } from "../threads/forkActions";
+import { beginLocalThreadArrival } from "../threads/threadFilesArrival";
 
 /**
  * The phone's "Continue on another computer" (docs/thread-forks.md#continue-on-another-computer):
@@ -355,17 +356,20 @@ export function startPhoneContinueElsewhere(input: {
     const switchAbort = new AbortController();
     /** The moved thread this run opened on the other machine, if it did. */
     let openedRef: ScopedThreadRef | null = null;
+    let endArrival: (() => void) | undefined;
     const openMoved = (result: ThreadForkResult) => {
       if (openedRef !== null) return;
       const targetRef = scopeThreadRef(picked.environmentId, result.threadId);
       openedRef = targetRef;
-      // The unsent text goes along before the moved thread's screen opens and takes it.
-      handOffComposerText(key, scopedThreadKey(targetRef));
+      const targetKey = scopedThreadKey(targetRef);
+      if (arriving) endArrival = beginLocalThreadArrival(targetKey, sourceLabel);
       void threadForkShellPorts(picked.environmentId)
         .waitForShell(result, switchAbort.signal)
         .catch(() => false)
         .then(() => {
           if (switchAbort.signal.aborted) return;
+          // Take the draft at the switch, including edits made while waiting for the shell.
+          handOffComposerText(key, targetKey);
           // A slow stream still opens it: the thread screen loads it.
           openThread(navigation, targetRef);
         });
@@ -489,7 +493,7 @@ export function startPhoneContinueElsewhere(input: {
       onCreated: openMoved,
     });
     cancels.set(key, run.cancel);
-    const outcome = await run.done;
+    const outcome = await run.done.finally(() => endArrival?.());
     cancels.delete(key);
     io.dispose();
     clearMoveNotice(key);

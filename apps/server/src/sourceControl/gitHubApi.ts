@@ -131,6 +131,11 @@ export class GitHubApiTimeoutError extends Schema.TaggedError<GitHubApiTimeoutEr
 }
 
 export interface GitHubApiShape {
+  /** The current credential scope for a concurrent read, or null to read independently. */
+  readonly credentialFingerprint: (
+    host: string,
+    mode?: "verify-join",
+  ) => Effect.Effect<string | null>;
   readonly graphql: (input: {
     readonly host: string;
     readonly operation: string;
@@ -823,7 +828,19 @@ export const make = Effect.gen(function* () {
     });
   };
 
-  return GitHubApi.of({ graphql, rest, poolStats });
+  return GitHubApi.of({
+    graphql,
+    rest,
+    poolStats,
+    credentialFingerprint: (host, mode) =>
+      credentials
+        .get(host, mode)
+        .pipe(
+          Effect.map((result) =>
+            result._tag === "Available" ? result.credential.fingerprint : null,
+          ),
+        ),
+  });
 });
 
 /** The numeric `x-ratelimit-*` values and the resource, as span attributes. */
@@ -853,6 +870,7 @@ export const layer: Layer.Layer<GitHubApi, never, HttpClient.HttpClient | VcsPro
 
 /** Always `Unavailable("no-credential")`: every read takes its gh call (the CLI-only client). */
 export const cliOnly: GitHubApiShape = {
+  credentialFingerprint: () => Effect.succeed(null),
   graphql: () => Effect.succeed({ _tag: "Unavailable", reason: "no-credential" }),
   rest: () => Effect.succeed({ _tag: "Unavailable", reason: "no-credential" }),
   poolStats: () => ({

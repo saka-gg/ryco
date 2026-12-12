@@ -230,11 +230,11 @@ export const MVP_ROOT_ROUTES = {
     android: { presentation: "card" },
   },
   /**
-   * One file's diff in a pull request. `:path*` is a segment wildcard like
-   * ThreadFile's; a solid header, because the diff scrolls horizontally too.
+   * A full nested file path like ThreadFile's. A solid header keeps the
+   * horizontally scrolling diff separate.
    */
   ProjectPullRequestFile: {
-    linking: `${PROJECT}/pull-requests/:number/files/:path*`,
+    linking: `${PROJECT}/pull-requests/:number/files/:path(.+)`,
     overlay: false,
     headerPreset: "solid",
     headerAction: "back",
@@ -342,17 +342,16 @@ export const MVP_ROOT_ROUTES = {
     android: { presentation: "card" },
   },
   /**
-   * One file's preview. `:path*` is a SEGMENT WILDCARD: a workspace-relative
-   * path contains slashes, so it cannot ride in a single `:path` param, and
-   * navigation hands the segments back as an already-decoded array the screen
-   * rejoins. `?line=` is read off the same params.
+   * Match one or more characters across segments. React Navigation treats
+   * `:path*` as a single parameter named `path*`. A regex captures the entire
+   * nested path as one decoded string. The line number is a query parameter.
    *
    * A solid header, unlike the browser's glass: the source view scrolls
    * horizontally as well as vertically, and code sliding under a translucent
    * header is unreadable.
    */
   ThreadFile: {
-    linking: `${THREAD}/files/:path*`,
+    linking: `${THREAD}/files/:path(.+)`,
     overlay: false,
     headerPreset: "solid",
     headerAction: "back",
@@ -360,11 +359,11 @@ export const MVP_ROOT_ROUTES = {
     android: { presentation: "card" },
   },
   /**
-   * A plain editor for one workspace file (`projects.writeFile`). `:path*` is a
-   * segment wildcard like ThreadFile's; a solid header holds the Save button.
+   * A plain editor for one workspace file (`projects.writeFile`). Capture
+   * nested paths like ThreadFile. A solid header holds the Save button.
    */
   ThreadFileEdit: {
-    linking: `${THREAD}/edit/:path*`,
+    linking: `${THREAD}/edit/:path(.+)`,
     overlay: false,
     headerPreset: "solid",
     headerAction: "back",

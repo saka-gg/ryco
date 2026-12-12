@@ -22,8 +22,11 @@ export function registerComposerTextReader(threadKey: string, read: () => string
  * target already holds text handed to it. Returns whether text was handed.
  */
 export function handOffComposerText(sourceKey: string, targetKey: string): boolean {
-  const text = readers.get(sourceKey)?.() ?? "";
-  if (text.trim().length === 0 || handedOff.has(targetKey)) return false;
+  if (handedOff.has(targetKey)) return false;
+  // A move can fail after navigation but before the destination mounts. Take
+  // its unclaimed draft back then. Once mounted, the reader has the latest edits.
+  const text = takeHandedOffComposerText(sourceKey) ?? readers.get(sourceKey)?.() ?? "";
+  if (text.trim().length === 0) return false;
   handedOff.set(targetKey, text);
   return true;
 }

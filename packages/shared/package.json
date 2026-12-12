@@ -13,6 +13,8 @@
       "types": "./src/remoteEditorLink.ts",
       "import": "./src/remoteEditorLink.ts"
     },
+    "./issueLists": "./src/issueLists.ts",
+    "./reviewDraftTransfer": "./src/reviewDraftTransfer.ts",
     "./worktreeSubmodules": "./src/worktreeSubmodules.ts",
     "./voicePcm": "./src/voicePcm.ts",
     "./threadGoal": "./src/threadGoal.ts",

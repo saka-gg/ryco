@@ -20,6 +20,8 @@ import type {
 } from "@ryco/contracts";
 
 import { DELEGATION_SLOT_CAUSE_PREFIX } from "@ryco/shared/delegationSlot";
+import { queuedTurnIdleBlocker } from "@ryco/shared/threadSettlement";
+import { latestUserMessage } from "./userMessageOrder.ts";
 
 export {
   DELEGATION_SLOT_CAUSE_PREFIX,
@@ -30,12 +32,15 @@ export {
 /** The hold of a task that waits for a free slot of request `proposalId`. */
 export const delegationSlotHold = (
   proposalId: string,
-  maxConcurrent: number,
+  maxConcurrent: number | "machine",
 ): FollowUpQueueHoldInput => ({
   reason: "paused",
-  detail: `Waiting for a free slot: this request runs at most ${maxConcurrent} task${
-    maxConcurrent === 1 ? "" : "s"
-  } at once.`,
+  detail:
+    maxConcurrent === "machine"
+      ? "Waiting for a delegation slot on this machine."
+      : `Waiting for a free slot: this request runs at most ${maxConcurrent} task${
+          maxConcurrent === 1 ? "" : "s"
+        } at once.`,
   causeKeys: [`${DELEGATION_SLOT_CAUSE_PREFIX}${proposalId}`],
 });
 
@@ -55,6 +60,36 @@ export const delegationSlotCancelCommandId = (proposalId: string, threadId: stri
 /** No user message reached the thread yet: a delegated task whose first message is unsent. */
 export const noUserMessageSent = (thread: Pick<OrchestrationThread, "messages">): boolean =>
   !thread.messages.some((message) => message.role === "user");
+
+/**
+ * The node budget counts foreground work across local delegations. Use the command model's
+ * message anchors and session, avoiding a shell or SQL lookup per historical child. A released
+ * queue occupies its slot through drain and the shared turn-start grace before provider binding.
+ * The stricter per-request fence checks background work and unanswered questions separately.
+ */
+export function occupiesNodeDelegationSlot(thread: OrchestrationThread, nowMs: number): boolean {
+  if (
+    thread.lineage?.relationship !== "delegated" ||
+    thread.deletedAt !== null ||
+    thread.archivedAt !== null
+  )
+    return false;
+  const queue = thread.followUpQueue;
+  if (queue?.hold === null && queue.entries[0]?.status === "queued") return true;
+  return (
+    queuedTurnIdleBlocker({
+      archivedAt: thread.archivedAt,
+      sessionStatus: thread.session?.status ?? null,
+      latestTurnState: thread.latestTurn?.state ?? null,
+      latestTurnRequestedAt: thread.latestTurn?.requestedAt ?? null,
+      latestUserMessageAt: latestUserMessage(thread.messages)?.createdAt ?? null,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      backgroundLiveness: null,
+      nowMs,
+    }) !== null
+  );
+}
 
 /**
  * What cancelling an unsent task takes out of its queue: its first message and the agent's own

@@ -5,6 +5,7 @@ import {
   type TimelineEntry,
   type WorkLogEntry,
 } from "../../session-logic";
+import type { DelegationReplyHandler } from "./InterThreadMessageRow";
 import type { PresentationTier } from "../../lib/presentationTier";
 import { deriveDisplayedUserMessageForTier } from "../../lib/userMessageDisplay";
 import {
@@ -212,7 +213,13 @@ export async function pinTimelineToEnd(
 ): Promise<void> {
   let animated = options.animated;
   for (let pass = 0; pass < TIMELINE_END_PIN_MAX_PASSES; pass += 1) {
-    await target.scrollToEnd({ animated });
+    try {
+      await target.scrollToEnd({ animated });
+    } catch {
+      // The list can disappear mid-scroll. End this pin and let the caller
+      // reconcile the pill with whichever position the scroller reached.
+      return;
+    }
     if (!options.shouldContinue()) return;
     const metrics = target.readScrollMetrics();
     if (metrics === null || isTimelineRestingAtEnd(metrics)) return;
@@ -312,6 +319,7 @@ export interface TimelineStableState {
    * Opens the fork dialog for an eligible reply. Absent where forking is not offered (the
    * frozen phone tier, drafts, nodes without the capability); the button is then not rendered.
    */
+  onReplyToDelegation?: DelegationReplyHandler;
   onForkFromMessage?: (request: TimelineForkRequest, trigger: HTMLButtonElement) => void;
   /** Driver of the thread's provider, for the live turn header's mark. */
   providerDriverKind?: ProviderDriverKind | null;
@@ -362,6 +370,7 @@ export function buildTimelineStableState(input: TimelineStableState): TimelineSt
     ...(input.onInspectContextHandoff
       ? { onInspectContextHandoff: input.onInspectContextHandoff }
       : {}),
+    ...(input.onReplyToDelegation ? { onReplyToDelegation: input.onReplyToDelegation } : {}),
     ...(input.onForkFromMessage ? { onForkFromMessage: input.onForkFromMessage } : {}),
     ...(input.providerDriverKind ? { providerDriverKind: input.providerDriverKind } : {}),
   };

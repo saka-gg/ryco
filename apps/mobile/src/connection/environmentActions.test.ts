@@ -28,8 +28,10 @@ vi.mock("expo-sqlite/kv-store", () => ({
 vi.mock("expo-linking", () => ({ getInitialURL: async () => null }));
 vi.mock("expo-constants", () => ({ default: { expoConfig: { extra: {} } } }));
 const purgeEnvironmentSnapshot = vi.hoisted(() => vi.fn());
+const purgeSavedReviewCopies = vi.hoisted(() => vi.fn());
 vi.mock("../persistence/environmentSnapshotPersistence", () => ({
   purgeEnvironmentSnapshot,
+  purgeSavedReviewCopies,
   markEnvironmentSnapshotDirty: () => undefined,
 }));
 
@@ -228,6 +230,7 @@ describe("environmentActions", () => {
   });
 
   it("a re-pairing whose record write fails keeps the new token", async () => {
+    purgeSavedReviewCopies.mockClear();
     const reg = fakeRegistry({ priorRecord: PRIOR });
     reg.spies.persistRecord.mockRejectedValueOnce(new Error("kv down"));
 
@@ -235,6 +238,7 @@ describe("environmentActions", () => {
       actions(reg).addSavedEnvironment({ label: "My node", pairingUrl: "ryco://x" }),
     ).rejects.toThrow("kv down");
     expect(reg.spies.removeBearerToken).not.toHaveBeenCalled();
+    expect(purgeSavedReviewCopies).toHaveBeenCalledExactlyOnceWith(ENV);
   });
 
   it("removeSavedEnvironment clears the supervisor, catalog, runtime, store, and token", async () => {

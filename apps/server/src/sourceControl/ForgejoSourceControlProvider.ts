@@ -51,6 +51,7 @@ function toChangeRequest(
       ? { headRepositoryOwnerLogin: summary.headRepositoryOwnerLogin }
       : {}),
     ...(summary.headSha ? { headSha: summary.headSha } : {}),
+    ...(summary.baseSha ? { baseSha: summary.baseSha } : {}),
     ...(readiness?.mergeability ? { mergeability: readiness.mergeability } : {}),
     ...(readiness?.checkRollup ? { checkRollup: readiness.checkRollup } : {}),
     ...(summary.createdAt ? { createdAt: summary.createdAt } : {}),
@@ -286,6 +287,7 @@ export const make = Effect.fn("makeForgejoSourceControlProvider")(function* () {
         .searchIssues({
           cwd: input.cwd,
           ...(input.context ? { context: input.context } : {}),
+          ...(input.state !== undefined ? { state: input.state } : {}),
           query: input.query,
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
         })
@@ -298,6 +300,7 @@ export const make = Effect.fn("makeForgejoSourceControlProvider")(function* () {
         .searchPullRequests({
           cwd: input.cwd,
           ...(input.context ? { context: input.context } : {}),
+          ...(input.state !== undefined ? { state: input.state } : {}),
           query: input.query,
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
         })
@@ -324,6 +327,9 @@ export const make = Effect.fn("makeForgejoSourceControlProvider")(function* () {
           reference: input.reference,
           ...(input.expectedHeadSha !== undefined
             ? { expectedHeadSha: input.expectedHeadSha }
+            : {}),
+          ...(input.expectedBaseSha !== undefined
+            ? { expectedBaseSha: input.expectedBaseSha }
             : {}),
           ...(input.commitSha !== undefined ? { commitSha: input.commitSha } : {}),
         })

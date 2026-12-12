@@ -608,6 +608,7 @@ function createGitHubCliWithFakeGh(scenario: FakeGhScenario = {}): {
 
   return {
     service: {
+      credentialFingerprint: () => Effect.succeed(null),
       getPullRequestFilesViewed: () => Effect.die("unused"),
       setPullRequestFileViewed: () => Effect.die("unused"),
       deleteBranch: () => Effect.die("unused"),
@@ -1833,6 +1834,39 @@ it.layer(GitManagerTestLayer)("GitManager", (it) => {
     updatedAt: `2026-03-${String(10 + (input.number % 10)).padStart(2, "0")}T07:00:00Z`,
     isCrossRepository: false,
   });
+
+  it.effect(
+    "an explicit picker refresh replaces both the cached list and its repository index",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTempDir("ryco-git-manager-");
+        yield* initRepo(cwd);
+        yield* runGit(cwd, ["remote", "add", "origin", "https://github.com/acme/app.git"]);
+        const { manager, ghCalls } = yield* makeManager({
+          detectSourceControlFromRemotes: true,
+          ghScenario: {
+            prListSequence: [1, 2].map((number) =>
+              JSON.stringify([
+                indexedPullRequest({ number, headRefName: "feature", state: "OPEN" }),
+              ]),
+            ),
+          },
+        });
+        const read = (fresh = false) =>
+          manager.cachedRepositoryList({
+            cwd,
+            key: "picker",
+            fresh,
+            load: manager.indexedChangeRequests({ cwd, scope: "open", fresh }),
+          });
+        expect((yield* read())?.[0]?.number).toBe(1);
+        expect((yield* read(true))?.[0]?.number).toBe(2);
+        expect((yield* read())?.[0]?.number).toBe(2);
+        const index = yield* manager.indexedChangeRequests({ cwd, scope: "open" });
+        expect(index?.[0]?.number).toBe(2);
+        expect(ghCalls.filter((call) => call.startsWith("pr list "))).toHaveLength(2);
+      }),
+  );
 
   it.effect("answers every checkout of a repository from one lean change request listing", () =>
     Effect.gen(function* () {

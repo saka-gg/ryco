@@ -437,6 +437,7 @@ export function toAzureDevOpsViewerCapabilities(input: {
   const canComplete = input.permissions?.genericContribute ?? false;
   const autoCompleteOn = identityKey(pullRequest.autoCompleteSetBy?.id) !== null;
   return {
+    id: input.viewer.id,
     login: input.viewer.login,
     isAuthor,
     canUpdate: isAuthor || contribute,

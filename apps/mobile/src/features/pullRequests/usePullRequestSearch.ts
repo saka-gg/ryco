@@ -1,46 +1,9 @@
-import type { EnvironmentId, ProjectId } from "@ryco/contracts";
-
-import { pullRequestTabListFilters, type PullRequestListItemModel } from "./pullRequestListModel";
+import { pullRequestTabListFilters } from "./pullRequestListModel";
 import { usePullRequestList, useSourceControlProvider } from "./usePullRequestData";
 import { usePullRequestTabChoice } from "./usePullRequestRepositoryChoices";
+import { pullRequestSearchResults, type PullRequestSearch } from "./pullRequestSearchModel";
 
-/**
- * The PRs scope of the app's global search: pull requests of the repository
- * the PRs tab shows (any state), ranked by the shared list rules for the
- * query. Each result names the route that opens it.
- */
-export interface PullRequestSearchResult {
-  readonly key: string;
-  readonly number: number;
-  readonly title: string;
-  /** "acme/app · merged", with the machine when the repository is on several: "acme/app · Mac mini · merged". */
-  readonly subtitle: string;
-  readonly route: {
-    readonly name: "ProjectPullRequest";
-    readonly params: {
-      readonly environmentId: EnvironmentId;
-      readonly projectId: ProjectId;
-      readonly number: string;
-    };
-  };
-}
-
-export interface PullRequestSearch {
-  readonly results: ReadonlyArray<PullRequestSearchResult>;
-  readonly loading: boolean;
-  /** Why nothing can be searched (no repository, machine offline); null when it can. */
-  readonly unavailable: string | null;
-}
-
-const STATE_WORD: Readonly<Record<string, string>> = {
-  open: "open",
-  draft: "draft",
-  merged: "merged",
-  closed: "closed",
-};
-
-/** At most this many results, like the other scopes of the global search. */
-export const PULL_REQUEST_SEARCH_LIMIT = 20;
+export type { PullRequestSearchResult } from "./pullRequestSearchModel";
 
 export function usePullRequestSearch(query: string): PullRequestSearch {
   const { choice } = usePullRequestTabChoice();
@@ -69,42 +32,11 @@ export function usePullRequestSearch(query: string): PullRequestSearch {
   });
   return {
     results,
+    savedAt: list.savedAt,
     loading: list.screen.status === "loading",
+    ...(choice.connected && !list.refreshing ? { refresh: list.refresh } : {}),
     unavailable: choice.connected
-      ? null
+      ? (list.refreshNotice ?? list.screen.error)
       : `${choice.environmentLabel ?? "The machine with this repository"} is offline.`,
   };
-}
-
-/** The list's rows as search results, in list order, up to the limit. */
-export function pullRequestSearchResults(
-  items: ReadonlyArray<PullRequestListItemModel>,
-  repository: {
-    readonly label: string;
-    readonly environmentId: EnvironmentId;
-    readonly projectId: ProjectId;
-  },
-): ReadonlyArray<PullRequestSearchResult> {
-  const results: PullRequestSearchResult[] = [];
-  for (const item of items) {
-    if (item.kind !== "row") continue;
-    if (results.some((result) => result.number === item.row.number)) continue;
-    const state = item.row.isDraft && item.row.state === "open" ? "draft" : item.row.state;
-    results.push({
-      key: `pr:${repository.environmentId}:${repository.projectId}:${item.row.number}`,
-      number: item.row.number,
-      title: item.row.title,
-      subtitle: `${repository.label} · ${STATE_WORD[state] ?? state}`,
-      route: {
-        name: "ProjectPullRequest",
-        params: {
-          environmentId: repository.environmentId,
-          projectId: repository.projectId,
-          number: String(item.row.number),
-        },
-      },
-    });
-    if (results.length >= PULL_REQUEST_SEARCH_LIMIT) break;
-  }
-  return results;
 }

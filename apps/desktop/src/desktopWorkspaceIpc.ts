@@ -1,3 +1,4 @@
+import { canReadSavedReviews } from "./desktopReviewAccess.ts";
 import type {
   DesktopThreadContentProjectionMap,
   DesktopWorkspaceScopeProjection,
@@ -94,6 +95,7 @@ export function projectDesktopWorkspaceSummary(
       connectionState: machine.connectionState,
       canReadMetadata: machine.canReadMetadata,
       canRename: machine.effectiveRole === "owner" && machine.canReadMetadata,
+      canReadSavedReviews: canReadSavedReviews(machine),
       canConnect: machine.canConnect,
       canMutate: machine.canMutate,
       effectiveRole: machine.canConnect ? machine.effectiveRole : null,
@@ -130,7 +132,15 @@ export function projectDesktopWorkspaceState(
 /** What the handlers need of the Desktop thread content cache. */
 export type DesktopWorkspaceThreadContent = Pick<
   DesktopThreadContentCache,
-  "isEnabled" | "setEnabled" | "load" | "publish" | "publishChanges" | "publishTasks" | "loadTasks"
+  | "isEnabled"
+  | "setEnabled"
+  | "load"
+  | "publish"
+  | "publishChanges"
+  | "publishTasks"
+  | "loadTasks"
+  | "loadReviews"
+  | "editReview"
 >;
 
 /** The most thread ids a change may list; the cache keeps far fewer. */
@@ -145,6 +155,8 @@ const NO_THREAD_CONTENT: DesktopWorkspaceThreadContent = {
   publishChanges: async () => false,
   publishTasks: async () => false,
   loadTasks: async () => null,
+  loadReviews: async () => [],
+  editReview: async () => false,
 };
 
 /**
@@ -160,6 +172,25 @@ function threadContentScope(state: DesktopWorkspaceClientSnapshot, environment: 
       machine.cacheDisposition === "available",
   );
   return eligible ? { accountId: state.accountId, environmentId: environment } : null;
+}
+
+function reviewScope(
+  state: DesktopWorkspaceClientSnapshot,
+  id: EnvironmentId,
+  expectedAccount: unknown,
+  expectedNode: unknown,
+) {
+  const scope = threadContentScope(state, id);
+  const machine = state.catalog.find((entry) => entry.environmentId === id);
+  if (
+    !scope ||
+    scope.accountId !== expectedAccount ||
+    !machine?.nodeId ||
+    machine.nodeId !== expectedNode ||
+    !canReadSavedReviews(machine)
+  )
+    return null;
+  return { ...scope, nodeId: machine.nodeId };
 }
 
 /**
@@ -291,6 +322,20 @@ export function createDesktopWorkspaceIpcHandlers(
       const environment = environmentId(rawEnvironmentId);
       const scope = threadContentScope(client.snapshot(), environment);
       return scope === null ? null : threadContent.loadTasks(scope);
+    },
+    editOfflineReview: async (raw: unknown, account: unknown, nodeId: unknown, change: unknown) => {
+      const id = environmentId(raw);
+      const scope = reviewScope(client.snapshot(), id, account, nodeId);
+      if (!scope) return false;
+      const saved = await threadContent.editReview(scope, change);
+      return saved && !!reviewScope(client.snapshot(), id, account, nodeId);
+    },
+    getOfflineReviews: async (raw: unknown, account: unknown, nodeId: unknown) => {
+      const id = environmentId(raw);
+      const scope = reviewScope(client.snapshot(), id, account, nodeId);
+      if (!scope) return [];
+      const copies = await threadContent.loadReviews(scope);
+      return reviewScope(client.snapshot(), id, account, nodeId) ? copies : [];
     },
     getThreadContentCacheEnabled: async () => threadContent.isEnabled(),
     setThreadContentCacheEnabled: async (raw: unknown) => {

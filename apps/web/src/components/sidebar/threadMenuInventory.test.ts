@@ -29,6 +29,22 @@ const conversationIds = (input: ThreadMenuInventoryInput) =>
     .map((item) => item.id);
 
 describe("thread menu inventory", () => {
+  it("only offers new windows for saved threads on hosts supporting them", () => {
+    expect(conversationIds(base)).not.toContain("open-in-window");
+    expect(conversationIds({ ...base, isDraft: true, windowAvailable: true })).not.toContain(
+      "open-in-window",
+    );
+    expect(
+      buildThreadMenuInventory({ ...base, splitAvailable: true, windowAvailable: true }).slice(
+        0,
+        2,
+      ),
+    ).toEqual([
+      { id: "open-in-split", label: "Open in split view" },
+      { id: "open-in-window", label: "Open in new window" },
+    ]);
+  });
+
   it("gives the Inbox and the sidebar the same conversation lifecycle actions", () => {
     const sidebar = conversationIds(base);
     const inbox = conversationIds({

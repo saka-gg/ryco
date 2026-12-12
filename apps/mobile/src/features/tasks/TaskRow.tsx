@@ -147,9 +147,12 @@ export function PriorityMark(props: { readonly mark: "urgent" | "high" }) {
 /** The row's meta line: the machine (when several show), the project, "Offline", then the due day in its tone. */
 function MetaLine(props: { readonly row: TaskRowModel }) {
   const { row } = props;
-  const place = [row.machineLabel, row.projectName, row.offline ? "Offline" : null].filter(
-    (part): part is string => part !== null,
-  );
+  const place = [
+    row.machineLabel,
+    row.projectName,
+    row.assignee,
+    row.savedLabel ?? (row.offline ? "Offline" : null),
+  ].filter((part): part is string => part !== null);
   const due =
     row.dueLabel === null || row.done
       ? null
@@ -186,7 +189,7 @@ export function TaskRow(props: TaskRowProps) {
   const chatWord = row.chatWord;
   const label = [
     row.title,
-    row.offline ? "offline, read-only" : null,
+    row.readOnly ? "read-only" : null,
     row.priorityMark === "urgent" ? "urgent" : row.priorityMark === "high" ? "high priority" : null,
     row.meta,
     chatWord ? TASK_CHAT_WORDS[chatWord] : null,
@@ -195,12 +198,12 @@ export function TaskRow(props: TaskRowProps) {
     .join(", ");
   return (
     // An offline machine's task shows as last read, greyed, and can't change.
-    <View className={cn("flex-row items-start gap-3 bg-card pl-4", row.offline && "opacity-50")}>
+    <View className={cn("flex-row items-start gap-3 bg-card pl-4", row.readOnly && "opacity-50")}>
       <View className="pt-[13px]">
         <TaskCheckbox
           checked={props.checked}
           title={row.title}
-          disabled={row.offline}
+          disabled={row.readOnly}
           onToggle={() => props.onToggle(row)}
         />
       </View>

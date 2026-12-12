@@ -119,10 +119,16 @@ export function createHostedReadVault(
           .filter((entry) => entry.id !== id)
           .toSorted((a, b) => a.updatedAt - b.updatedAt);
         let size = others.reduce((total, entry) => total + entry.data.byteLength, data.byteLength);
-        while (others.length >= MAX_RECORDS || size > READ_VAULT_MAX_BYTES) {
-          const oldest = others.shift();
-          if (!oldest) break;
+        let count = others.length + 1;
+        // The catalog is only rewritten when the directory changes, so it
+        // often predates every saved conversation and patch. Count it toward
+        // both limits but preserve this account's index for the next restore.
+        const catalog = idFor(account.id, "catalog");
+        for (const oldest of others) {
+          if (count <= MAX_RECORDS && size <= READ_VAULT_MAX_BYTES) break;
+          if (oldest.id === catalog && oldest.epoch === account.epoch) continue;
           size -= oldest.data.byteLength;
+          count--;
           store.delete(oldest.id);
         }
         store.put({

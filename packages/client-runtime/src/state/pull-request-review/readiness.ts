@@ -57,7 +57,11 @@ type RankableChangeRequest = Pick<
 type SearchableChangeRequest = Pick<
   ChangeRequest,
   "number" | "title" | "headRefName" | "baseRefName" | "author" | "labels"
->;
+> & {
+  /** Cross-repository results show their repository and the account that reported them. */
+  readonly repositoryLabel?: string;
+  readonly viewerLogin?: string | null;
+};
 
 export function changeRequestReadinessTier(
   entry: RankableChangeRequest,
@@ -95,9 +99,13 @@ export function compareByMergeReadiness(
   left: RankableChangeRequest,
   right: RankableChangeRequest,
 ): number {
-  const byTier =
-    TIER_RANK[changeRequestReadinessTier(left)] - TIER_RANK[changeRequestReadinessTier(right)];
-  if (byTier !== 0) return byTier;
+  return (
+    TIER_RANK[changeRequestReadinessTier(left)] - TIER_RANK[changeRequestReadinessTier(right)] ||
+    compareWithinTier(left, right)
+  );
+}
+
+function compareWithinTier(left: RankableChangeRequest, right: RankableChangeRequest): number {
   const leftSize = diffSize(left);
   const rightSize = diffSize(right);
   if (leftSize === null && rightSize !== null) return 1;
@@ -108,10 +116,25 @@ export function compareByMergeReadiness(
   return recency(right) - recency(left) || right.number - left.number;
 }
 
+/** A tier can summarize hundreds of check runs. Compute it at most once per
+ * row in this sort and only when two rows tie on search relevance. */
+function readinessComparator() {
+  const tiers = new Map<RankableChangeRequest, number>();
+  const rank = (entry: RankableChangeRequest) => {
+    const known = tiers.get(entry);
+    if (known !== undefined) return known;
+    const tier = TIER_RANK[changeRequestReadinessTier(entry)];
+    tiers.set(entry, tier);
+    return tier;
+  };
+  return (left: RankableChangeRequest, right: RankableChangeRequest) =>
+    rank(left) - rank(right) || compareWithinTier(left, right);
+}
+
 export function rankChangeRequestsByMergeReadiness<T extends RankableChangeRequest>(
   entries: ReadonlyArray<T>,
 ): ReadonlyArray<T> {
-  return entries.toSorted(compareByMergeReadiness);
+  return entries.toSorted(readinessComparator());
 }
 
 export interface RankChangeRequestsOptions<T> {
@@ -147,8 +170,9 @@ export function rankChangeRequests<T extends RankableChangeRequest & SearchableC
     yours: [],
     others: [],
   };
-  const candidates =
-    query.length > 0 ? list.filter((entry) => scoreChangeRequestMatch(entry, query) > 0) : list;
+  // Every group has the same ordering. Keep the results' order after grouping
+  // instead of parsing and scoring the same text on every comparison.
+  const candidates = query.length > 0 ? searchChangeRequests(list, query) : list;
   const isOwn = options?.isOwn ?? ((entry: T) => sameLogin(entry.author, viewerLogin));
   for (const entry of candidates) {
     if (isOwn(entry)) buckets.yours.push(entry);
@@ -156,13 +180,7 @@ export function rankChangeRequests<T extends RankableChangeRequest & SearchableC
     else buckets.others.push(entry);
   }
   const rank = (entries: ReadonlyArray<T>): ReadonlyArray<T> =>
-    query.length > 0
-      ? entries.toSorted(
-          (left, right) =>
-            scoreChangeRequestMatch(right, query) - scoreChangeRequestMatch(left, query) ||
-            compareByMergeReadiness(left, right),
-        )
-      : rankChangeRequestsByMergeReadiness(entries);
+    query.length > 0 ? entries : rankChangeRequestsByMergeReadiness(entries);
   return (["needs-your-review", "yours", "others"] as const)
     .filter((key) => buckets[key].length > 0)
     .map((key) => ({ key, label: GROUP_LABELS[key], entries: rank(buckets[key]) }));
@@ -220,7 +238,10 @@ export function parseChangeRequestSearchQuery(raw: string): ChangeRequestSearchQ
  * somewhere the row shows".
  */
 export function scoreChangeRequestMatch(entry: SearchableChangeRequest, raw: string): number {
-  const query = parseChangeRequestSearchQuery(raw);
+  return scoreParsedMatch(entry, parseChangeRequestSearchQuery(raw));
+}
+
+function scoreParsedMatch(entry: SearchableChangeRequest, query: ChangeRequestSearchQuery): number {
   if (query.number !== null) return entry.number === query.number ? 100 : 0;
   if (query.terms.length === 0) return 1;
   const needle = query.terms.join(" ");
@@ -236,6 +257,8 @@ export function scoreChangeRequestMatch(entry: SearchableChangeRequest, raw: str
     author,
     ...labels,
   ];
+  if (entry.repositoryLabel) haystack.push(entry.repositoryLabel.toLowerCase());
+  if (entry.viewerLogin) haystack.push(`@${entry.viewerLogin.toLowerCase()}`);
   if (!query.terms.every((term) => haystack.some((field) => field.includes(term)))) return 0;
   if (title === needle) return 90;
   if (title.includes(needle)) return 80;
@@ -252,11 +275,11 @@ export function searchChangeRequests<T extends SearchableChangeRequest & Rankabl
   query: string,
 ): ReadonlyArray<T> {
   if (query.trim().length === 0) return list;
+  const parsed = parseChangeRequestSearchQuery(query);
+  const compare = readinessComparator();
   return list
-    .map((entry) => ({ entry, score: scoreChangeRequestMatch(entry, query) }))
+    .map((entry) => ({ entry, score: scoreParsedMatch(entry, parsed) }))
     .filter(({ score }) => score > 0)
-    .toSorted(
-      (left, right) => right.score - left.score || compareByMergeReadiness(left.entry, right.entry),
-    )
+    .toSorted((left, right) => right.score - left.score || compare(left.entry, right.entry))
     .map(({ entry }) => entry);
 }

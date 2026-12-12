@@ -646,6 +646,8 @@ export interface DesktopWorkspaceMachineProjection {
   readonly connectionState: "disconnected" | "connecting" | "connected" | "error";
   /** Hub metadata can be renamed while the device is offline; this grants no runtime access. */
   readonly canRename?: boolean;
+  /** Local read of explicitly saved patches only. Grants no RPC capability. */
+  readonly canReadSavedReviews?: boolean;
   readonly canReadMetadata: boolean;
   readonly canConnect: boolean;
   readonly canMutate: boolean;
@@ -1037,6 +1039,10 @@ export type DesktopSpeechTranscribeResult =
     };
 
 export interface DesktopBridge {
+  /** Available in the main window. The host chooses the application origin and reload target. */
+  openThreadWindow?: (thread: ScopedThreadRef) => Promise<boolean>;
+  /** Only auxiliary documents have this host-supplied launch target. */
+  readonly threadWindow?: ScopedThreadRef;
   /** Dictation on this Mac with Apple Speech. Absent in desktop builds that predate it. */
   speech?: {
     getState(): Promise<DesktopSpeechState>;
@@ -1365,6 +1371,18 @@ export interface DesktopBridge {
   publishDesktopTaskList?: (environmentId: EnvironmentId, list: unknown) => Promise<boolean>;
   /** The kept task list (untrusted until decoded), or null. */
   getDesktopTaskList?: (environmentId: EnvironmentId) => Promise<unknown>;
+  /** Explicit code copies use the signed-in desktop account's protected store. */
+  getDesktopOfflineReviews?: (
+    environmentId: EnvironmentId,
+    account: string,
+    nodeId: string,
+  ) => Promise<unknown>;
+  editDesktopOfflineReview?: (
+    environmentId: EnvironmentId,
+    account: string,
+    nodeId: string,
+    change: unknown,
+  ) => Promise<boolean>;
   getDesktopThreadContentCacheEnabled?: () => Promise<boolean>;
   /** Turning the cache off deletes what it holds. Resolves to the setting now in effect. */
   setDesktopThreadContentCacheEnabled?: (enabled: boolean) => Promise<boolean>;

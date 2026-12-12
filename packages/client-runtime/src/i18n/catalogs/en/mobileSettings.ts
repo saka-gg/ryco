@@ -115,6 +115,8 @@ export const mobileSettingsMessages = defineMessages("mobileSettings", {
   "storage.title": "Stored on this device",
   "storage.groupByRepository": "Group by repository",
   "storage.keepConversations": "Keep recent conversations on this device",
+  "storage.savedPatches":
+    "Also allows saving individual PR patches for up to seven days. Turning this off removes saved patches.",
   "storage.default": "Default",
   "accounts.intro":
     "A sign-in runs on the machine the provider runs on and finishes there, even when you leave this screen.",

@@ -354,7 +354,7 @@ export const ChatComposer = memo(
     );
     const stashEntries = usePromptStashStore((store) => store.entries);
     const stashEntry = usePromptStashStore((store) => store.stashEntry);
-    const takeStashEntry = usePromptStashStore((store) => store.takeEntry);
+
     const finalizeStashEntryImages = usePromptStashStore((store) => store.finalizeEntryImages);
 
     // ------------------------------------------------------------------
@@ -906,6 +906,7 @@ export const ChatComposer = memo(
       composerMenuEmptyState,
     } = useComposerAttachmentMenus({
       composerTrigger,
+      agentControlEnabled: settings.agentControl.enabled,
       environmentId,
       gitCwd,
       selectedProvider,
@@ -1634,6 +1635,16 @@ export const ChatComposer = memo(
           return;
         }
         if (item.type === "slash-command") {
+          if (item.draftText !== undefined) {
+            const applied = applyPromptReplacement(
+              trigger.rangeStart,
+              trigger.rangeEnd,
+              item.draftText,
+              { expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd) },
+            );
+            if (applied) setComposerHighlightedItemId(null);
+            return;
+          }
           if (item.command === "model") {
             const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
               expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
@@ -2228,11 +2239,47 @@ export const ChatComposer = memo(
     // ------------------------------------------------------------------
     // Prompt stash
     // ------------------------------------------------------------------
+    // A restore may wait behind a different window. Do not take its entry
+    // if this pane unmounts, switches threads, or starts answering a question.
+    const stashTargetKey =
+      isMobileViewport || isComposerApprovalLocked || pendingUserInputs.length > 0
+        ? null
+        : promptRecallTargetKey;
+    const stashTargetRef = useRef<string | null>(null);
+    useLayoutEffect(() => {
+      stashTargetRef.current = stashTargetKey;
+      return () => {
+        stashTargetRef.current = null;
+      };
+    }, [stashTargetKey]);
+
+    const takeStashEntry = useCallback(
+      async (id: string) => {
+        try {
+          return await usePromptStashStore
+            .getState()
+            .takeEntry(
+              id,
+              () => stashTargetKey !== null && stashTargetRef.current === stashTargetKey,
+            );
+        } catch {
+          toastManager.add({
+            type: "error",
+            title: "Could not update the stash",
+            description: "Browser storage is busy or unavailable. Try again.",
+            data: { hideCopyButton: true },
+          });
+          return { entry: null, durable: false };
+        }
+      },
+      [stashTargetKey],
+    );
+
     const restoreStashEntry = useCallback(
-      (id: string, options?: { preferMemorySnapshot?: boolean }) => {
+      async (id: string, options?: { preferMemorySnapshot?: boolean }) => {
         // Take first: restore and delete are single-consumer operations even
         // if click and Enter arrive in the same frame.
-        const { entry, durable } = takeStashEntry(id);
+        const { entry, durable } = await takeStashEntry(id);
         if (!entry) return;
 
         const memorySnapshot = stashSnapshotsRef.current.get(id);
@@ -2249,7 +2296,8 @@ export const ChatComposer = memo(
           hydrationUnreadableNames = hydrated.unreadableImageNames;
         }
 
-        const currentImages = [...composerImagesRef.current];
+        const draft = getComposerDraft(composerDraftTarget);
+        const currentImages = draft?.images ?? [];
         const existingIds = new Set(currentImages.map((image) => image.id));
         const existingDedupKeys = new Set(
           currentImages.map((image) => composerDraftImageDedupKey(image)),
@@ -2272,23 +2320,26 @@ export const ChatComposer = memo(
           existingDedupKeys.add(dedupKey);
         }
 
-        const currentPrompt = promptRef.current;
+        const currentPrompt = draft?.prompt ?? "";
         const nextPrompt = mergeStashedPrompt(currentPrompt, entry.prompt);
-        if (nextPrompt !== currentPrompt) {
-          promptRef.current = nextPrompt;
-          setPrompt(nextPrompt);
-          const nextCursor = collapseExpandedComposerCursor(nextPrompt, nextPrompt.length);
-          setComposerCursor(nextCursor);
-          setComposerTrigger(detectComposerTrigger(nextPrompt, nextPrompt.length));
-        }
+        if (nextPrompt !== currentPrompt) setPrompt(nextPrompt);
         if (acceptedImages.length > 0) {
           addComposerDraftImages(composerDraftTarget, acceptedImages);
-          composerImagesRef.current = [...currentImages, ...acceptedImages];
         }
-
-        setIsStashPickerOpen(false);
+        if (stashTargetRef.current === stashTargetKey) {
+          if (nextPrompt !== currentPrompt) {
+            promptRef.current = nextPrompt;
+            const nextCursor = collapseExpandedComposerCursor(nextPrompt, nextPrompt.length);
+            setComposerCursor(nextCursor);
+            setComposerTrigger(detectComposerTrigger(nextPrompt, nextPrompt.length));
+          }
+          if (acceptedImages.length > 0) {
+            composerImagesRef.current = [...currentImages, ...acceptedImages];
+          }
+          setIsStashPickerOpen(false);
+          scheduleComposerFocus();
+        }
         releaseStashSnapshot(id);
-        scheduleComposerFocus();
 
         if (!durable) {
           toastManager.add({
@@ -2347,13 +2398,15 @@ export const ChatComposer = memo(
         releaseStashSnapshot,
         scheduleComposerFocus,
         setPrompt,
+        getComposerDraft,
+        stashTargetKey,
         takeStashEntry,
       ],
     );
 
     const deleteStashEntry = useCallback(
-      (id: string) => {
-        const { entry, durable } = takeStashEntry(id);
+      async (id: string) => {
+        const { entry, durable } = await takeStashEntry(id);
         if (!entry) return;
         releaseStashSnapshot(id);
         if (!durable) {
@@ -2368,15 +2421,14 @@ export const ChatComposer = memo(
       [releaseStashSnapshot, takeStashEntry],
     );
 
-    const stashCurrentPrompt = useCallback(() => {
+    const stashCurrentPrompt = useCallback(async () => {
       // The shortcut is still handled by the capture listener in these
       // states, preventing the browser Save dialog without mutating hidden or
       // pending-answer composer content.
-      if (isMobileViewport || isComposerApprovalLocked || pendingUserInputs.length > 0) {
-        return;
-      }
+      if (stashTargetKey === null) return;
 
-      const stashedPrompt = stripInlineTerminalContextPlaceholders(promptRef.current);
+      const originalPrompt = promptRef.current;
+      const stashedPrompt = stripInlineTerminalContextPlaceholders(originalPrompt);
       const images = [...composerImagesRef.current];
       const promptForEntry = stashedPrompt.trim().length > 0 ? stashedPrompt : "";
       if (promptForEntry.length === 0 && images.length === 0) {
@@ -2414,8 +2466,8 @@ export const ChatComposer = memo(
         unreadableImageNames: [],
         pendingImageCount: images.length,
       };
-      const write = stashEntry(entry);
-      if (!write.written) {
+      const write = await stashEntry(entry).catch(() => null);
+      if (!write?.written) {
         inFlightStashKeysRef.current.delete(snapshotKey);
         toastManager.add(
           stackedThreadToast({
@@ -2433,15 +2485,25 @@ export const ChatComposer = memo(
         releaseStashSnapshot(write.evicted.id);
       }
 
-      clearComposerDraftPromptAndImages(composerDraftTarget);
-      const clearedPrompt = getComposerDraft(composerDraftTarget)?.prompt ?? "";
-      promptRef.current = clearedPrompt;
-      composerImagesRef.current = [];
-      const clearedCursor = collapseExpandedComposerCursor(clearedPrompt, clearedPrompt.length);
-      setComposerCursor(clearedCursor);
-      setComposerTrigger(null);
-      setComposerHighlightedItemId(null);
-      setIsStashPickerOpen(false);
+      // Clear only the exact snapshot the shortcut captured. Typing, image
+      // changes and navigation can all happen while the storage lock is held.
+      const current = getComposerDraft(composerDraftTarget);
+      const clearOriginal =
+        stashTargetRef.current === stashTargetKey &&
+        current?.prompt === originalPrompt &&
+        current.images.length === images.length &&
+        current.images.every((image, index) => image.id === images[index]?.id);
+      if (clearOriginal) {
+        clearComposerDraftPromptAndImages(composerDraftTarget);
+        const clearedPrompt = getComposerDraft(composerDraftTarget)?.prompt ?? "";
+        promptRef.current = clearedPrompt;
+        composerImagesRef.current = [];
+        const clearedCursor = collapseExpandedComposerCursor(clearedPrompt, clearedPrompt.length);
+        setComposerCursor(clearedCursor);
+        setComposerTrigger(null);
+        setComposerHighlightedItemId(null);
+        setIsStashPickerOpen(false);
+      }
 
       toastManager.add({
         type: "success",
@@ -2452,7 +2514,11 @@ export const ChatComposer = memo(
             : undefined,
         actionProps: {
           children: "Undo",
-          onClick: () => restoreStashEntry(entryId, { preferMemorySnapshot: true }),
+          // Undo a copy by deleting it. Only merge back a draft we cleared.
+          onClick: () =>
+            clearOriginal
+              ? restoreStashEntry(entryId, { preferMemorySnapshot: true })
+              : deleteStashEntry(entryId),
         },
         data: { hideCopyButton: true },
       });
@@ -2475,6 +2541,10 @@ export const ChatComposer = memo(
         });
       }
 
+      if (images.length === 0) {
+        releaseStashSnapshot(entryId);
+        return;
+      }
       void (async () => {
         const encodedImages = await Promise.all(
           images.map(async (image) => {
@@ -2518,13 +2588,13 @@ export const ChatComposer = memo(
         const unreadableImageNames = encodedImages.flatMap((result) =>
           result.unreadableName ? [result.unreadableName] : [],
         );
-        const finalized = finalizeStashEntryImages(entryId, {
+        const finalized = await finalizeStashEntryImages(entryId, {
           attachments,
           droppedImageNames: [],
           unreadableImageNames,
-        });
-        if (!finalized.attached) {
-          if (write.durable && !finalized.written && images.length > 0) {
+        }).catch(() => null);
+        if (!finalized?.attached) {
+          if (!finalized?.written) {
             toastManager.add({
               type: "warning",
               title: "Stashed images were not saved",
@@ -2557,7 +2627,7 @@ export const ChatComposer = memo(
             description: imageWarnings.join(" "),
             data: { hideCopyButton: true },
           });
-        } else if (write.durable && !finalized.durable && images.length > 0) {
+        } else if (write.durable && !finalized.durable) {
           toastManager.add({
             type: "warning",
             title: "Stashed images will not survive a reload",
@@ -2574,11 +2644,10 @@ export const ChatComposer = memo(
       composerDraftTarget,
       composerImagesRef,
       fileUploadRecords,
+      deleteStashEntry,
       finalizeStashEntryImages,
       getComposerDraft,
-      isComposerApprovalLocked,
-      isMobileViewport,
-      pendingUserInputs.length,
+      stashTargetKey,
       promptRef,
       releaseStashSnapshot,
       restoreStashEntry,

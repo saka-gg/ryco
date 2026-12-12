@@ -1,7 +1,7 @@
 import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import {
   EMPTY_REVIEW_DRAFT,
-  selectReviewDraft,
+  selectScopedReviewDraft,
 } from "@ryco/client-runtime/state/pull-request-review";
 import { useEffect } from "react";
 
@@ -17,6 +17,7 @@ import { usePullRequestsShortcut } from "../pullRequestsShortcuts";
 import { pendingReviewCount } from "./pullRequestFiles.logic";
 import { usePullRequestFilesUiStore } from "./pullRequestFilesStore";
 import { ReviewSubmitPopover } from "./ReviewSubmitPopover";
+import { useReviewDraftTarget } from "./DraftTransferPanel";
 
 /**
  * The bar's Review button: the single home of the pending review. Its badge
@@ -28,9 +29,10 @@ export function ReviewButton() {
   const t = useTranslation(pullRequestsChangesMessages);
   const selection = usePullRequestSelection();
   const draftKey = selection.draftKey;
+  const draftTarget = useReviewDraftTarget();
   const headSha = selection.headSha;
   const draft = usePullRequestReviewDraftStore((state) =>
-    draftKey ? selectReviewDraft(state, draftKey) : EMPTY_REVIEW_DRAFT,
+    draftKey ? selectScopedReviewDraft(state, draftKey, draftTarget) : EMPTY_REVIEW_DRAFT,
   );
   const markHead = usePullRequestReviewDraftStore((state) => state.markHead);
   const open = usePullRequestFilesUiStore((state) => state.reviewOpen);
@@ -40,8 +42,8 @@ export function ReviewButton() {
 
   // Drafts remember the head they were written on; record where the PR is now.
   useEffect(() => {
-    if (draftKey && headSha) markHead(draftKey, headSha);
-  }, [draftKey, headSha, markHead]);
+    if (draftKey && headSha && draftTarget) markHead(draftKey, headSha, draftTarget);
+  }, [draftKey, headSha, markHead, draftTarget]);
   // A new reader (another pull request) starts with the popover closed.
   useEffect(() => () => usePullRequestFilesUiStore.getState().setReviewOpen(false), []);
 

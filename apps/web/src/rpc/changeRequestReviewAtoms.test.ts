@@ -51,6 +51,7 @@ import {
   fetchSourceControlChangeRequestDetail,
   fetchSourceControlIssueDetail,
   invalidateSourceControl,
+  refreshPullRequestCheckout,
   issueDetailBinding,
   issueListBinding,
   loadChangeRequestFileContents,
@@ -199,6 +200,59 @@ describe("change request query keys", () => {
       involvement: "review-requested",
     });
     for (const release of releases) release();
+  });
+
+  it("supersedes an old repository read, bypasses once and keeps other checkouts and patches warm", async () => {
+    const list = { ...TARGET, state: "open" as const };
+    const other = { ...list, cwd: CWD + "/other" };
+    client.listChangeRequests.mockResolvedValue([]).mockReturnValueOnce(new Promise(() => {}));
+    client.getChangeRequestDiff.mockResolvedValue("patch");
+    const release = [
+      changeRequestListBinding.watch(list),
+      changeRequestListBinding.watch(other),
+      changeRequestDiffBinding.watch({ ...TARGET, headSha: "h" }),
+    ];
+    await flush();
+    refreshPullRequestCheckout(TARGET);
+    await flush();
+    expect(client.listChangeRequests).toHaveBeenCalledTimes(3);
+    expect(client.listChangeRequests).toHaveBeenLastCalledWith({
+      cwd: CWD,
+      state: "open",
+      limit: 100,
+      fresh: true,
+    });
+    expect(client.getChangeRequestDiff).toHaveBeenCalledTimes(1);
+    changeRequestListBinding.refresh(list);
+    await flush();
+    expect(client.listChangeRequests).toHaveBeenLastCalledWith({
+      cwd: CWD,
+      state: "open",
+      limit: 100,
+    });
+    for (const stop of release) stop();
+  });
+
+  it("separates retargets from the cached comparison even when the head has not moved", async () => {
+    client.getChangeRequestDiff.mockResolvedValue("diff");
+    const initial = { ...TARGET, headSha: "head-1", baseSha: "base-1", baseRefName: "main" };
+    const next = { ...initial, baseSha: "base-2" };
+    expect(
+      new Set(
+        [initial, next, { ...initial, baseRefName: "release" }].map((input) =>
+          changeRequestDiffBinding.targetKey(input),
+        ),
+      ).size,
+    ).toBe(3);
+    const release = changeRequestDiffBinding.watch(next);
+    await flush();
+    expect(client.getChangeRequestDiff).toHaveBeenCalledWith({
+      cwd: CWD,
+      reference: "7",
+      expectedHeadSha: "head-1",
+      expectedBaseSha: "base-2",
+    });
+    release();
   });
 
   it("keys the diff by commit and forwards it", async () => {

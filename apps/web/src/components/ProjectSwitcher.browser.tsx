@@ -253,6 +253,8 @@ describe("ProjectSwitcher", () => {
     expect(backgroundOf(hub.element())).toBe(backgroundOf(scratch.element()));
     expect(hub.element().querySelector(".font-semibold")?.textContent).toBe("ryco-hub");
 
+    // The popup can be visible one frame before it transfers keyboard focus.
+    await expect.element(page.getByRole("combobox", { name: "Search projects" })).toHaveFocus();
     // Highlighted, it takes the same tint as any other highlighted row.
     await press("ArrowDown");
     await expect.poll(highlightedText).toBe("ryco2 nodes · ~/Code/ryco");
@@ -512,6 +514,55 @@ describe("ProjectSwitcher", () => {
     await expect.poll(() => document.querySelector('[data-testid="project-selector"]')).toBeNull();
     expect(draftSession()).toMatchObject({ environmentId: LOCAL_ENV, projectId: RYCO_LOCAL });
     expect(useComposerDraftStore.getState().getComposerDraft(DRAFT_ID)?.prompt).toBe(PROMPT);
+  });
+
+  it("windows a 600-project catalog, following the keyboard and narrowing to a single match", async () => {
+    const environments = defaultFixtureEnvironments();
+    const local = environments[LOCAL_ENV]!;
+    environments[LOCAL_ENV] = {
+      ...local,
+      projects: [
+        ...local.projects,
+        ...Array.from({ length: 600 }, (_, index) => {
+          const name = `catalog-${String(index).padStart(3, "0")}`;
+          return fixtureProject({
+            id: ProjectId.make(name),
+            environmentId: LOCAL_ENV,
+            name,
+            cwd: `/Users/me/${name}`,
+          });
+        }),
+      ],
+    };
+    resetProjectsFixtureState();
+    seedProjectsFixtureStore(environments);
+    await renderSelector({ activeProjectId: HUB_LOCAL });
+    await openSelector();
+    const search = page.getByRole("combobox", { name: "Search projects" });
+    await userEvent.fill(search, "catalog");
+    await expect.poll(() => optionTexts().length).toBeGreaterThan(3);
+    expect(optionTexts().length).toBeLessThan(60);
+    await press("ArrowDown", 32);
+    await expect.poll(highlightedText).toMatch(/^catalog-03/);
+    const selected = highlightedText()?.slice(0, 11);
+    await expect
+      .poll(() => {
+        const row = document
+          .querySelector("[data-highlighted][data-selector-item]")
+          ?.getBoundingClientRect();
+        const bounds = document
+          .querySelector('[data-slot="combobox-list"]')
+          ?.getBoundingClientRect();
+        return !!row && !!bounds && row.y >= bounds.y && row.bottom <= bounds.bottom;
+      })
+      .toBe(true);
+    await press("Enter");
+    await expect.poll(() => draftSession()?.projectId).toBe(selected);
+    await openSelector();
+    await userEvent.fill(search, "catalog-579");
+    await expect.poll(() => optionTexts().length).toBe(1);
+    await press("Enter");
+    await expect.poll(() => draftSession()?.projectId).toBe("catalog-579");
   });
 
   it("never starts an open on a row the last open's rows put there", async () => {

@@ -44,6 +44,7 @@ export function SettingsClientStorageRouteScreen() {
             messages before the connection is ready. Turning it off removes what is stored. */}
         <SettingsSwitchRow
           label={t("storage.keepConversations")}
+          detail={t("storage.savedPatches")}
           value={isThreadContentCacheEnabled(preferences)}
           onValueChange={(value) => updatePreferences({ rememberThreadContent: value })}
         />

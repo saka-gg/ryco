@@ -3181,6 +3181,36 @@ it.effect("with maxConcurrent, later entries wait in their own queue, held for a
   }),
 );
 
+it.effect("with a node limit even the first worker waits until its request commits", () =>
+  Effect.gen(function* () {
+    const proposal = proposalFor(cappedPlan());
+    const { viaApply, viaApplyInternal, operation } =
+      yield* runCreateThreadsWithPrincipal(proposal);
+    assert.isFalse(viaApply.some((command) => command.type === "thread.turn.start"));
+    const queued = (viaApplyInternal as ReadonlyArray<{ readonly type: string }>).filter(
+      (command): command is ThreadQueueAddCommand => command.type === "thread.queue.add",
+    );
+    assert.deepEqual(
+      queued.map((command) => command.entry.text),
+      ["Task 0", "Task 1", "Task 2", "Task 3"],
+    );
+    assert.include(operation.state.completedSteps, "turn-queued:0");
+    for (const command of queued) {
+      assert.deepEqual(command.hold, {
+        reason: "paused",
+        detail: "Waiting for a delegation slot on this machine.",
+        causeKeys: [`delegation-slot:${proposal.proposalId}`],
+      });
+    }
+  }).pipe(
+    Effect.provide(
+      ServerSettingsService.layerTest({
+        agentControl: { enabled: true, delegation: { maxConcurrentTasks: 2 } },
+      }),
+    ),
+  ),
+);
+
 it.effect("without maxConcurrent, or a cap above the batch, every entry starts at once", () =>
   Effect.gen(function* () {
     for (const cap of [undefined, 4, 8]) {

@@ -1,17 +1,7 @@
 import { createElement } from "react";
 import { FolderClosedIcon, TerminalIcon } from "lucide-react";
 import { EDITORS, type EditorId } from "@ryco/contracts";
-import {
-  AntigravityIcon,
-  CursorIcon,
-  type Icon,
-  KiroIcon,
-  TraeIcon,
-  VisualStudioCode,
-  VisualStudioCodeInsiders,
-  VSCodium,
-  Zed,
-} from "../Icons";
+import { CursorIcon, type Icon } from "../Icons";
 import { isMacPlatform, isWindowsPlatform } from "../../lib/utils";
 import { preloadableLazy, useLazyComponentReady } from "../../lib/preloadableLazy";
 import {
@@ -49,22 +39,23 @@ function lazyIcon<Module>(load: () => Promise<Module>, pick: (module: Module) =>
   return LazyIcon;
 }
 
+const loadEditorIcons = () => import("../icons/EditorIcons");
 const loadJetBrainsIcons = () => import("../JetBrainsIcons");
 
 export const EDITOR_ICONS = {
   cursor: CursorIcon,
   windsurf: WindsurfIcon,
-  trae: TraeIcon,
-  kiro: KiroIcon,
-  vscode: VisualStudioCode,
-  "vscode-insiders": VisualStudioCodeInsiders,
-  vscodium: VSCodium,
+  trae: lazyIcon(loadEditorIcons, (icons) => icons.TraeIcon),
+  kiro: lazyIcon(loadEditorIcons, (icons) => icons.KiroIcon),
+  vscode: lazyIcon(loadEditorIcons, (icons) => icons.VisualStudioCode),
+  "vscode-insiders": lazyIcon(loadEditorIcons, (icons) => icons.VisualStudioCodeInsiders),
+  vscodium: lazyIcon(loadEditorIcons, (icons) => icons.VSCodium),
   positron: PositronIcon,
-  zed: Zed,
+  zed: lazyIcon(loadEditorIcons, (icons) => icons.Zed),
   "sublime-text": SublimeTextIcon,
   nova: NovaIcon,
   xcode: XcodeIcon,
-  antigravity: AntigravityIcon,
+  antigravity: lazyIcon(loadEditorIcons, (icons) => icons.AntigravityIcon),
   "android-studio": AndroidStudioIcon,
   idea: lazyIcon(loadJetBrainsIcons, (icons) => icons.IntelliJIdeaIcon),
   aqua: lazyIcon(loadJetBrainsIcons, (icons) => icons.AquaIcon),

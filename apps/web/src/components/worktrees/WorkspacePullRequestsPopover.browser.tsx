@@ -215,7 +215,8 @@ describe("WorkspacePullRequestsPopover", () => {
     // A press on the toggle is not an outside press: its click closes.
     await toggle.click();
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(document.body.textContent).not.toContain("Earlier");
+    // The trigger closes immediately. The portal leaves after its exit animation.
+    await vi.waitFor(() => expect(document.body.textContent).not.toContain("Earlier"));
 
     await toggle.click();
     await page.getByRole("button", { name: "Link pull request…" }).click();
@@ -238,7 +239,8 @@ describe("WorkspacePullRequestsPopover", () => {
     const toggle = page.getByRole("button", { name: "Pull requests", exact: true });
     await toggle.click();
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(document.body.textContent).not.toContain("Earlier");
+    // The trigger closes immediately. The portal leaves after its exit animation.
+    await vi.waitFor(() => expect(document.body.textContent).not.toContain("Earlier"));
   });
 
   it("keeps the arrow keys working after the focused row left the list", async () => {

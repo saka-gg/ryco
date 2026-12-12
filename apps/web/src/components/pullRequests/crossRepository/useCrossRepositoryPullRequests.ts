@@ -2,6 +2,7 @@ import type { SavedEnvironmentConnectionState } from "@ryco/client-runtime/conne
 import type { EnvironmentId, ServerConfig } from "@ryco/contracts";
 import {
   crossRepositoryHostAliases,
+  crossRepositoryViewerLogins,
   mergeCrossRepositoryChangeRequests,
   planCrossRepositoryReads,
   resolvePullRequestsStateFilter,
@@ -261,6 +262,7 @@ export function useCrossRepositoryPullRequests(input: {
       checkouts: repositories,
       readable,
       hostAliases,
+      viewers: crossRepositoryViewerLogins(answers),
       previous: memo?.rows,
     });
     setMemo({ answers, overlays, repositories, readable, base, rows });

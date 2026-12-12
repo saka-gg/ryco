@@ -95,7 +95,7 @@ const failed = (decoded: Result.Result<GitHubWatchFingerprintAnswer, string>) =>
   Result.isSuccess(decoded) && decoded.success.kind === "failed";
 
 describe("buildGitHubPullRequestWatchFingerprintsQuery", () => {
-  it("asks only for state, head, counts and the newest updates, an alias per pull request", () => {
+  it("asks only for state, revisions, counts and the newest updates, an alias per pull request", () => {
     const { query, variables } = buildGitHubPullRequestWatchFingerprintsQuery([
       { owner: "acme", name: "web", number: 7 },
       { owner: "acme", name: "api", number: 8 },
@@ -104,6 +104,8 @@ describe("buildGitHubPullRequestWatchFingerprintsQuery", () => {
     expect(query).toContain("w0: repository(owner: $o0, name: $n0)");
     expect(query).toContain("w1: repository(owner: $o1, name: $n1)");
     expect(query).toContain("pullRequest(number: $p1)");
+    expect(query).toContain("baseRefName");
+    expect(query).toContain("baseRefOid");
     // Names travel as variables, never inside the document; numbers as GraphQL Ints.
     expect(query).not.toContain("acme");
     expect(variables).toEqual({ o0: "acme", n0: "web", p0: 7, o1: "acme", n1: "api", p1: 8 });
@@ -128,6 +130,17 @@ describe("decodeGitHubPullRequestWatchFingerprintsJson", () => {
       remarks: "1 2026-10-05T23:40:00Z 0  0",
       revision: "2026-10-05T23:40:00Z ready",
     });
+  });
+
+  it("reports a base advance or retarget without simulating a status or comment change", () => {
+    const initial = { ...pullRequest(), baseRefName: "main", baseRefOid: "base-a" };
+    const { comparison, ...watch } = fingerprintOf(initial);
+    expect(comparison).toBeDefined();
+    for (const change of [{ baseRefName: "release" }, { baseRefOid: "base-b" }]) {
+      const { comparison: next, ...other } = fingerprintOf({ ...initial, ...change });
+      expect(next).not.toBe(comparison);
+      expect(other).toEqual(watch);
+    }
   });
 
   it("moves the revision with the pull request's own updates and drafts, nothing else", () => {

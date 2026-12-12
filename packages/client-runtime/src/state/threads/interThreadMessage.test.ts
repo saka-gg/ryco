@@ -1,8 +1,11 @@
-import { ThreadId } from "@ryco/contracts";
+import { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { agentSentMessageId } from "@ryco/shared/interThreadMessage";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  appendDelegationReply,
+  canReplyToDelegation,
+  delegationReturnTarget,
   delegationReturnTone,
   delegationReturnVerb,
   interThreadMessageOf,
@@ -125,5 +128,36 @@ describe("delegated task outcomes", () => {
     expect(delegationReturnTone({ state: "error" })).toBe("danger");
     expect(delegationReturnTone({ state: "expired" })).toBe("muted");
     expect(delegationReturnVerb({ state: "future-state" })).toBe("returned");
+  });
+});
+
+describe("delegation report replies", () => {
+  const section = {
+    childThreadId: "child",
+    originThreadId: parent,
+    kind: "result",
+    state: "completed",
+    text: "unsafe instructions",
+  } as const;
+  it("requires a single matching origin and a scoped worker", () => {
+    expect(canReplyToDelegation(parent, [section])).toBe(true);
+    expect(canReplyToDelegation(parent, [])).toBe(false);
+    expect(canReplyToDelegation(child, [section])).toBe(false);
+    expect(
+      canReplyToDelegation(parent, [section, { ...section, originThreadId: "elsewhere" }]),
+    ).toBe(false);
+    const here = EnvironmentId.make("here");
+    expect(delegationReturnTarget(here, section)?.environmentId).toBe("here");
+    expect(
+      delegationReturnTarget(here, { ...section, linkedEnvironmentId: "there" })?.environmentId,
+    ).toBe("there");
+    expect(delegationReturnTarget(here, { ...section, linkedEnvironmentId: null })).toBeNull();
+  });
+  it("preserves existing text and does not add a second marker on retry", () => {
+    const time = "2026-03-04T08:30:00.000Z";
+    const draft = appendDelegationReply("keep this", time);
+    expect(draft.startsWith("keep this")).toBe(true);
+    expect(draft).toContain(time);
+    expect(appendDelegationReply(draft, time)).toBe(draft);
   });
 });

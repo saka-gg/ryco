@@ -55,7 +55,7 @@ import {
   linkedNodeTargetOf,
   resolveLinkedNode,
 } from "../linkedNodes.ts";
-import { interruptThreadPlan, sendMessagePlan } from "./controlPlans.ts";
+import { createThreadEntries, interruptThreadPlan, sendMessagePlan } from "./controlPlans.ts";
 import {
   allThreadsVisible,
   inspectThread,
@@ -384,7 +384,7 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
           return yield* submit(link, input.requestId, {
             kind: "createThreads",
             node: linkedNodeTargetOf(link),
-            entries: input.entries,
+            entries: yield* createThreadEntries(input),
           });
         }
         case AGENT_CONTROL_MCP_TOOLS.sendMessage: {

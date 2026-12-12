@@ -47,6 +47,9 @@ export default {
   "delegation.tasksTitle": "Aufgaben pro Chat",
   "delegation.tasksDescription":
     "Wie viele Aufgaben ein Chat und alles, was er delegiert hat, insgesamt erstellen dürfen, abgeschlossene und archivierte eingeschlossen.",
+  "delegation.concurrentTitle": "Gleichzeitige Aufgaben auf diesem Gerät",
+  "delegation.concurrentDescription":
+    "Begrenzt automatische Starts über alle lokalen Chats hinweg, die Arbeit delegieren. Laufende Aufgaben bleiben aktiv. Du kannst Aufgaben auch über das Limit hinaus manuell fortsetzen.",
   "delegation.noLimit": "Kein Limit",
   "delegation.oneLevel": "1 Ebene: Aufgaben können nicht delegieren",
   "delegation.levels": { one: "{count} Ebene", other: "{count} Ebenen" },

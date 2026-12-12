@@ -158,6 +158,29 @@ function refetchFixtures() {
 }
 
 describe("Files tab (real pierre)", () => {
+  it("guides the reader to a changed row and requires regeneration after retarget or push", async () => {
+    const onSearchChange = vi.fn();
+    await renderFiles({}, { onSearchChange });
+    await page.getByRole("button", { name: "Review guide" }).click();
+    const jump = page.getByRole("button", { name: /stackLayers\.logic\.ts L[0-9]+/u });
+    await jump.click();
+    expect(onSearchChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        file: LAYERS,
+        line: expect.any(Number),
+      }),
+    );
+    pullRequestFixtureStore.updateDetail(703, (detail) => ({ ...detail, baseSha: "a".repeat(40) }));
+    const rebuild = page.getByRole("button", { name: "Rebuild guide" });
+    await expect.element(rebuild).toBeVisible();
+    await expect.element(jump).not.toBeInTheDocument();
+    await rebuild.click();
+    await expect.element(jump).toBeVisible();
+    pushNewHead(() => fixtureDiff(703));
+    await expect.element(rebuild).toBeVisible();
+    await expect.element(jump).not.toBeInTheDocument();
+  });
+
   it("renders a review thread under the line it was written on", async () => {
     const anchor = fixtureDiffAnchor(703, LAYERS, "if (target?.entry.isDraft) return");
     await renderFiles({ thread: FIXTURE_703_THREADS.draftWalk });

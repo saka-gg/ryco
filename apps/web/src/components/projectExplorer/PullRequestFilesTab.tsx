@@ -19,6 +19,8 @@ export function PullRequestFilesTab(props: {
   cwd: string | null;
   reference: string;
   headSha: string | null;
+  baseSha?: string | null;
+  baseRefName?: string | null;
   active: boolean;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());

@@ -1,13 +1,16 @@
 import type { ChangeRequest, EnvironmentId } from "@ryco/contracts";
-import { useDebouncedValue } from "@tanstack/react-pacer";
 import { SearchIcon, RotateCwIcon } from "lucide-react";
 import { useCallback, useMemo, type RefObject } from "react";
 import {
-  invalidateSourceControl,
+  invalidateSourceControlChangeRequestLists,
   useSourceControlChangeRequestList,
   useSourceControlChangeRequestSearch,
 } from "~/rpc/useSourceControl";
-import { searchSourceControlSummaries } from "@ryco/shared/sourceControlSearch";
+import {
+  ExplorerSearchScope,
+  useExplorerSearchPlan,
+  useExplorerSearchResults,
+} from "./ExplorerSearch";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "~/lib/utils";
@@ -36,7 +39,6 @@ interface PullRequestsTabProps {
 }
 
 export function PullRequestsTab(props: PullRequestsTabProps) {
-  const [debouncedQuery] = useDebouncedValue(props.query, { wait: 200 });
   const sourceControlRefreshMode = useSettings((settings) => settings.sourceControlRefreshMode);
 
   const resolveListIntervalMs = useCallback(
@@ -62,27 +64,15 @@ export function PullRequestsTab(props: PullRequestsTabProps) {
     resolveListIntervalMs,
   );
 
-  const cachedItems = useMemo(() => listQuery.data ?? [], [listQuery.data]);
-  const filteredItems = useMemo(
-    () => searchSourceControlSummaries(cachedItems, props.query),
-    [cachedItems, props.query],
+  const { plan, input, onSearchAll } = useExplorerSearchPlan(listQuery, props);
+  const serverSearchQuery = useSourceControlChangeRequestSearch(input);
+  const { items, isLoading, error, isFetching, searching, notice } = useExplorerSearchResults(
+    listQuery,
+    serverSearchQuery,
+    plan,
+    props.stateFilter,
   );
 
-  const needsServerSearch = filteredItems.length === 0 && debouncedQuery.trim().length >= 2;
-  const serverSearchQuery = useSourceControlChangeRequestSearch({
-    environmentId: props.environmentId,
-    cwd: props.cwd,
-    query: debouncedQuery,
-    limit: 50,
-    enabled: needsServerSearch,
-  });
-
-  const items = useMemo<ReadonlyArray<ChangeRequest>>(
-    () => (needsServerSearch ? (serverSearchQuery.data ?? []) : filteredItems),
-    [filteredItems, needsServerSearch, serverSearchQuery.data],
-  );
-  const isLoading = listQuery.isLoading || (needsServerSearch && serverSearchQuery.isLoading);
-  const error = listQuery.error ?? (needsServerSearch ? serverSearchQuery.error : null);
   const notificationTargets = useMemo(
     () =>
       items.map((pr) => ({
@@ -103,7 +93,10 @@ export function PullRequestsTab(props: PullRequestsTabProps) {
     if (props.environmentId === null || props.cwd === null) {
       return;
     }
-    invalidateSourceControl({ environmentId: props.environmentId, cwd: props.cwd });
+    invalidateSourceControlChangeRequestLists({
+      environmentId: props.environmentId,
+      cwd: props.cwd,
+    });
   }, [props.environmentId, props.cwd]);
 
   return (
@@ -133,14 +126,15 @@ export function PullRequestsTab(props: PullRequestsTabProps) {
           size="icon"
           variant="ghost"
           onClick={refreshPullRequests}
-          disabled={listQuery.isFetching}
+          disabled={isFetching}
           aria-label="Refresh"
         >
-          <RotateCwIcon className={listQuery.isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
+          <RotateCwIcon className={isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
         </Button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <ExplorerSearchScope onSearchAll={onSearchAll} searching={searching} notice={notice} />
         {error ? (
           <p
             className={cn(
@@ -150,7 +144,8 @@ export function PullRequestsTab(props: PullRequestsTabProps) {
           >
             {errorMessage(error, "Failed to load pull requests.")}
           </p>
-        ) : (
+        ) : null}
+        {error && items.length === 0 ? null : (
           <PullRequestList
             {...(props.density ? { density: props.density } : {})}
             items={items}

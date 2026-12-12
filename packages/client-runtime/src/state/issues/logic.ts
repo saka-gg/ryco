@@ -10,7 +10,7 @@ import type {
 import { truncateUtf8 } from "@ryco/shared/utf8Truncate";
 
 import { taskLinkFromSource } from "../tasks/links.ts";
-import { taskLinkKey } from "../tasks/logic.ts";
+import { taskIssueLinkKey } from "@ryco/shared/localTasks";
 import { ISSUE_TRACKER_LABELS } from "./labels.ts";
 
 export { ISSUE_TRACKER_LABELS };
@@ -85,9 +85,10 @@ export function issueTaskMatch(
   projectId: ProjectId,
 ): IssueTaskMatch | null {
   const link = issueTaskLink(issue);
-  if (!link) return null;
+  const linkKey = link && taskIssueLinkKey(link);
+  if (!linkKey) return null;
   return {
-    linkKey: taskLinkKey(link),
+    linkKey,
     projectId: isWorkItemTracker(issue.tracker) ? null : projectId,
   };
 }
@@ -99,7 +100,7 @@ export function tasksLinkingIssue<
   const found: T[] = [];
   for (const task of tasks) {
     if (match.projectId !== null && task.projectId !== match.projectId) continue;
-    if (task.links.some((link) => taskLinkKey(link) === match.linkKey)) found.push(task);
+    if (task.links.some((link) => taskIssueLinkKey(link) === match.linkKey)) found.push(task);
   }
   return found;
 }

@@ -1,6 +1,6 @@
 import { AtlassianConnectionId, ProjectId } from "@ryco/contracts";
 import { assert, it, vi } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { ServerSecretStore } from "../auth/Services/ServerSecretStore.ts";
@@ -51,9 +51,12 @@ function makeLayer(input: {
   readonly projectLink?: ProjectAtlassianLinkRecord;
   readonly token: string;
   readonly response: (request: HttpClientRequest.HttpClientRequest) => Response;
+  readonly waitForResponse?: Effect.Effect<void>;
 }) {
   const execute = vi.fn((request: HttpClientRequest.HttpClientRequest) =>
-    Effect.succeed(HttpClientResponse.fromWeb(request, input.response(request))),
+    (input.waitForResponse ?? Effect.void).pipe(
+      Effect.map(() => HttpClientResponse.fromWeb(request, input.response(request))),
+    ),
   );
 
   const layer = JiraWorkItemServiceLive.pipe(
@@ -185,6 +188,55 @@ it.effect("lists Jira projects from a saved manual Jira token", () => {
       request.headers.authorization,
       basicAuthorization("jira@example.com", "jira-secret"),
     );
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("shares matching Jira searches only after checking the project and token", () => {
+  const connectionId = AtlassianConnectionId.make("atl-jira-1");
+  const projectId = ProjectId.make("project-jira-1");
+  const started = Deferred.makeUnsafe<void>();
+  const release = Deferred.makeUnsafe<void>();
+  let token = "first";
+  const { execute, layer } = makeLayer({
+    connection: connectedJiraConnection(connectionId),
+    projectLink: projectLink({ connectionId, projectId }),
+    get token() {
+      return token;
+    },
+    waitForResponse: Deferred.succeed(started, undefined).pipe(
+      Effect.andThen(Deferred.await(release)),
+    ),
+    response: () => Response.json({ issues: [] }),
+  });
+  return Effect.gen(function* () {
+    const jira = yield* JiraWorkItemService;
+    const input = { projectId, state: "open" as const, query: "bug", limit: 25 };
+    const read = jira.list(input);
+    const first = yield* Effect.forkChild(read);
+    yield* Deferred.await(started);
+    const joined = yield* Effect.forkChild(jira.search(input), { startImmediately: true });
+    const filtered = yield* Effect.forkChild(jira.list({ ...input, state: "all" }), {
+      startImmediately: true,
+    });
+    token = "second";
+    const rotated = yield* Effect.forkChild(read, { startImmediately: true });
+    const denied = yield* jira
+      .list({ ...input, projectId: ProjectId.make("unlinked") })
+      .pipe(Effect.flip);
+    assert.equal(denied.operation, "workItems.resolveProject");
+    yield* Deferred.succeed(release, undefined);
+    for (const fiber of [first, joined, filtered, rotated])
+      assert.deepEqual(yield* Fiber.join(fiber), []);
+    assert.equal(execute.mock.calls.length, 3);
+    assert.equal(
+      execute.mock.calls.filter(
+        ([request]) =>
+          request.headers.authorization === basicAuthorization("jira@example.com", token),
+      ).length,
+      1,
+    );
+    yield* read;
+    assert.equal(execute.mock.calls.length, 4);
   }).pipe(Effect.provide(layer));
 });
 
@@ -564,6 +616,27 @@ it.effect("builds Jira issue update payloads from edit metadata and refetches de
           ],
         },
       },
+    });
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("adds the requested state to Jira text searches before applying the page limit", () => {
+  const connectionId = AtlassianConnectionId.make("atl-search");
+  const projectId = ProjectId.make("project-search");
+  const { execute, layer } = makeLayer({
+    connection: connectedJiraConnection(connectionId),
+    projectLink: projectLink({ connectionId, projectId }),
+    token: "jira-secret",
+    response: () => Response.json({ issues: [] }),
+  });
+  return Effect.gen(function* () {
+    const service = yield* JiraWorkItemService;
+    yield* service.search({ projectId, state: "done", query: "login", limit: 5 });
+    const request = execute.mock.calls[0]?.[0];
+    assert.ok(request);
+    assert.include(requestJsonBody(request), {
+      maxResults: 5,
+      jql: 'project = "KAN" AND statusCategory = Done AND text ~ "login" ORDER BY updated DESC',
     });
   }).pipe(Effect.provide(layer));
 });

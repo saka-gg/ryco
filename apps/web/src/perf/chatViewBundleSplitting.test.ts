@@ -13,6 +13,19 @@ function staticValueImports(source: string, specifier: string): string[] {
 }
 
 describe("chat route first-frame graph", () => {
+  it("measures inline HTML attachments without eagerly loading the frame bridge", async () => {
+    const frame = await readSource("../components/chat/HtmlRenderFrame.tsx");
+    for (const specifier of [
+      "./HtmlRenderFramePage",
+      "./HtmlRenderDocument",
+      "./useHtmlRenderSource",
+    ]) {
+      expect(staticValueImports(frame, specifier)).toEqual([]);
+    }
+    expect(frame).toContain('import("./HtmlRenderFramePage")');
+    expect(frame).toContain("htmlRenderFrameHeight(");
+  });
+
   it("keeps conditional ChatView surfaces behind on-demand imports", async () => {
     const chatView = await readSource("../components/ChatView.tsx");
     const branchToolbar = await readSource("../components/BranchToolbar.tsx");

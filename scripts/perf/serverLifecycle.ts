@@ -62,11 +62,30 @@ export function prepareIterationHome(input: {
   mkdirSync(input.destination, { recursive: true });
 }
 
+/** A benchmark launched by an agent is a new, isolated loopback node. A service
+ * label inherited from the host would suppress this fixture's pairing URL. */
+export function performanceServerEnv(
+  parent: NodeJS.ProcessEnv,
+  baseDir: string,
+): NodeJS.ProcessEnv {
+  const { RYCO_SERVICE_LABEL: _label, RYCO_THREAD_ID: _thread, ...inherited } = parent;
+  return {
+    ...inherited,
+    RYCO_HOME: baseDir,
+    RYCO_NO_BROWSER: "true",
+    RYCO_TELEMETRY_ENABLED: "false",
+    RYCO_HUB_CONNECTOR_ENABLED: "false",
+    RYCO_PERF_PROFILE: "0",
+    VITE_RYCO_PERF_PROFILE: "0",
+  };
+}
+
 export async function launchProductionServer(input: {
   readonly repoRoot: string;
   readonly baseDir: string;
   readonly port: number;
   readonly timeoutMs?: number;
+  readonly environment?: NodeJS.ProcessEnv;
   readonly onSpawn?: (child: ChildProcess) => void;
 }): Promise<LaunchedServer> {
   const serverBin = path.join(input.repoRoot, "apps/server/dist/bin.mjs");
@@ -90,15 +109,7 @@ export async function launchProductionServer(input: {
     ],
     {
       cwd: input.repoRoot,
-      env: {
-        ...process.env,
-        RYCO_HOME: input.baseDir,
-        RYCO_NO_BROWSER: "true",
-        RYCO_TELEMETRY_ENABLED: "false",
-        RYCO_HUB_CONNECTOR_ENABLED: "false",
-        RYCO_PERF_PROFILE: "0",
-        VITE_RYCO_PERF_PROFILE: "0",
-      },
+      env: performanceServerEnv(input.environment ?? process.env, input.baseDir),
       stdio: ["ignore", "pipe", "pipe"],
       detached: ownsProcessGroup,
     },
@@ -113,6 +124,7 @@ export async function launchProductionServer(input: {
 
   const pairingUrl = await new Promise<string>((resolve, reject) => {
     const timeout = setTimeout(() => {
+      clearInterval(interval);
       reject(new Error(`Timed out waiting for Ryco server readiness.\n${output}`));
     }, input.timeoutMs ?? 45_000);
     const interval = setInterval(() => {

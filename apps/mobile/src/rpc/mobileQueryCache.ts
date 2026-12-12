@@ -28,6 +28,33 @@ export interface MobileQueryState<T> {
   readonly error: Error | null;
   /** When the shown data was saved on this device; null once a live answer replaced it. */
   readonly savedAt: number | null;
+  /** Opaque shell snapshot identity. Never serialized or stored with a saved answer. */
+  readonly liveSession?: object;
+}
+
+/** Carry the accepted socket attempt through the registry without retaining its client. */
+class SessionAnswer {
+  readonly data: unknown;
+  readonly session: object;
+  constructor(data: unknown, session: object) {
+    this.data = data;
+    this.session = session;
+  }
+}
+
+/** Saved data, failed refreshes and older socket attempts confer no authority. */
+export function isCurrentMobileAnswer(
+  state: MobileQueryState<unknown>,
+  session: object | null,
+): boolean {
+  return (
+    session !== null &&
+    state.data !== null &&
+    state.error === null &&
+    !state.isFetching &&
+    state.savedAt === null &&
+    state.liveSession === session
+  );
 }
 
 export interface MobileQueryWriteOptions {
@@ -45,6 +72,8 @@ export interface MobileQuery<TInput, TData> extends KeyedQueryByKey<
   TData,
   MobileQueryState<TData>
 > {
+  /** The query checks the accepted shell identity on this socket attempt. */
+  readonly sessionBound?: boolean;
   /**
    * Writes the entry's data directly. Reads already in flight are fenced so an
    * older answer cannot replace the write. `updater` returning null leaves the
@@ -153,6 +182,8 @@ export interface MobileQueryCacheOptions {
    * its own accounting.
    */
   readonly storage?: "screens" | "own";
+  /** Bind reads that can enable actions to their issuing connection, even across a quick reopen. */
+  readonly readSession?: (environmentId: EnvironmentId) => object | null;
 }
 
 /** Every mobile query cache, for the one teardown and the Storage totals. */
@@ -190,33 +221,40 @@ export function createMobileQueryCache(
   labelPrefix: string,
   options: MobileQueryCacheOptions = {},
 ): MobileQueryCache {
+  const { readSession } = options;
+  const issuingSessions = new WeakMap<object, object | null>();
   const registry = createKeyedQueryRegistry<MobileQueryState<unknown>>({
     labelPrefix,
     initialState: INITIAL_QUERY_STATE,
+    onRunStart: (controller) => {
+      if (readSession) issuingSessions.set(controller, readSession(controller.environmentId));
+    },
     // Data stays visible across a background refetch; only a first load reports
     // isLoading, and an error never blanks a result the user is still reading.
     buildFetchingState: (current) => ({
-      data: current.data,
+      ...current,
       isLoading: current.data === null,
       isFetching: true,
       error: null,
-      savedAt: current.savedAt,
     }),
-    buildSuccessState: (data) => ({
-      data,
+    buildSuccessState: (answer) => ({
+      data: answer instanceof SessionAnswer ? answer.data : answer,
+      ...(answer instanceof SessionAnswer ? { liveSession: answer.session } : {}),
       isLoading: false,
       isFetching: false,
       error: null,
       savedAt: null,
     }),
     buildErrorState: (current, error) => ({
-      data: current.data,
+      ...current,
       isLoading: false,
       isFetching: false,
       error,
-      savedAt: current.savedAt,
     }),
-    onPublish: (controller, data) => saveLiveAnswer(controller, data),
+    onPublish: (controller, answer) =>
+      answer instanceof SessionAnswer
+        ? saveLiveAnswer(controller, answer.data, answer.session)
+        : saveLiveAnswer(controller, answer),
   });
 
   /** Persisted query codecs by query label (labels are unique within a cache). */
@@ -236,11 +274,20 @@ export function createMobileQueryCache(
       readonly environmentId: EnvironmentId;
     },
     data: unknown,
+    session?: object,
   ): void {
     const codec = persistedCodecs.get(controller.family);
     if (codec === undefined || data === null || data === undefined) return;
     const key = savedKey(controller.compositeKey);
     void awaitSavedQueryStore().then((store) => {
+      // Cold-start persistence can attach after a node was forgotten, the
+      // account signed out or a socket was replaced. Do not recreate its rows.
+      if (
+        session &&
+        (registry.controllers.get(controller.compositeKey) !== controller ||
+          readSession?.(controller.environmentId) !== session)
+      )
+        return;
       store?.save(controller.environmentId, key, codec.version, () => codec.encode(data));
     });
   }
@@ -325,15 +372,39 @@ export function createMobileQueryCache(
   function defineQuery<TInput, TData, TEnabled extends TInput = TInput>(
     definition: MobileQueryDefinition<TInput, TData, TEnabled>,
   ): MobileQuery<TInput, TData> {
-    const query = defineKeyedQueryByKey(
+    const query = defineKeyedQueryByKey<
+      TInput,
+      unknown,
+      MobileQueryState<unknown>,
+      Record<string, never>,
+      TEnabled
+    >(
       registry,
       {
         ...definition,
+        run:
+          readSession === undefined
+            ? definition.run
+            : async (input: TEnabled) => {
+                const environmentId = definition.resolveEnvironmentId(input);
+                const session = readSession(environmentId);
+                const answer = await definition.run(input);
+                if (session === null || session !== readSession(environmentId)) {
+                  throw new Error("The connection changed. Refresh to see the latest data.");
+                }
+                return new SessionAnswer(answer, session);
+              },
         createControllerFields: () => ({}),
       },
       (controller) =>
         definition.fetchOnWatch !== false &&
-        (!controller.hasData || Date.now() - controller.lastFetchedAt >= controller.staleTime),
+        (!controller.hasData ||
+          Date.now() - controller.lastFetchedAt >= controller.staleTime ||
+          (readSession !== undefined &&
+            !isCurrentMobileAnswer(
+              registry.getQueryState(controller.compositeKey),
+              readSession(controller.environmentId),
+            ))),
     ) as MobileQuery<TInput, TData>;
 
     const tracker = createRetainedKeyTracker({
@@ -354,6 +425,16 @@ export function createMobileQueryCache(
       if (compositeKey !== null) {
         trackedKeys.add(compositeKey);
         tracker.retain(compositeKey);
+        // A released read might still be running against the old socket. The
+        // newly mounted screen has no previous connection for its gate to see.
+        const controller = registry.controllers.get(compositeKey);
+        if (
+          readSession &&
+          controller?.inFlightPromise &&
+          issuingSessions.get(controller) !== readSession(controller.environmentId)
+        ) {
+          fence(compositeKey);
+        }
       }
       const release = query.watch(input);
       if (compositeKey !== null && persist !== undefined) showSavedAnswer(compositeKey, persist);
@@ -398,16 +479,25 @@ export function createMobileQueryCache(
       if (compositeKey === null) return;
       const controller = registry.controllers.get(compositeKey);
       if (controller === undefined || mirrorFamilies.has(controller.family)) return;
+      // The focused screen may already have replaced this read. A second
+      // observer of the same key must not cancel that replacement on reconnect.
+      if (
+        readSession &&
+        controller.inFlightPromise &&
+        issuingSessions.get(controller) === readSession(controller.environmentId)
+      )
+        return;
       controller.lastFetchedAt = 0;
       const wasReading = controller.inFlightPromise !== null;
       registry.cancel(controller);
-      if (!wasReading) return;
-      // The fenced read never settles this entry: drop its fetching flags.
+      if (!wasReading && readSession === undefined) return;
+      // The fenced read never settles this entry. Keep the content for display.
       const current = registry.getQueryState(compositeKey);
-      registry.setQueryState(compositeKey, { ...current, isLoading: false, isFetching: false });
+      const { liveSession: _previous, ...display } = current;
+      registry.setQueryState(compositeKey, { ...display, isLoading: false, isFetching: false });
     }
 
-    return { ...query, watch, writeData, fence };
+    return { ...query, watch, writeData, fence, sessionBound: readSession !== undefined };
   }
 
   function refreshController(controller: Parameters<typeof registry.cancel>[0]): void {
@@ -420,6 +510,15 @@ export function createMobileQueryCache(
     registry.cancel(controller);
     if (controller.subscriberCount > 0) {
       void registry.runController(controller);
+    } else if (readSession) {
+      const { liveSession: _previous, ...display } = registry.getQueryState(
+        controller.compositeKey,
+      );
+      registry.setQueryState(controller.compositeKey, {
+        ...display,
+        isLoading: false,
+        isFetching: false,
+      });
     }
   }
 

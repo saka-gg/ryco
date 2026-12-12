@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { spawn } from "node:child_process";
 
-import { parsePairingUrl, stopProcess } from "./serverLifecycle.ts";
+import { parsePairingUrl, performanceServerEnv, stopProcess } from "./serverLifecycle.ts";
 
 function isAlive(pid: number): boolean {
   try {
@@ -61,4 +61,19 @@ describe("external server lifecycle output", () => {
     }
     assert.isFalse(isAlive(grandchildPid));
   });
+});
+
+it("launches the benchmark independently of the parent Ryco service", () => {
+  const host = {
+    RYCO_SERVICE_LABEL: "service",
+    RYCO_THREAD_ID: "test",
+    RYCO_HOME: "/host",
+    PATH: "/bin",
+  };
+  const child = performanceServerEnv(host, "/fixture");
+  assert.isUndefined(child.RYCO_SERVICE_LABEL);
+  assert.isUndefined(child.RYCO_THREAD_ID);
+  assert.equal(child.RYCO_HOME, "/fixture");
+  assert.equal(child.PATH, "/bin");
+  assert.equal(host.RYCO_SERVICE_LABEL, "service");
 });

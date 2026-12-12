@@ -23,7 +23,7 @@
  * answer is held until its pause ends, through invalidations while the pause
  * runs, so interactive readers share it instead of asking again.
  */
-import { Cache, Clock, Duration, Effect, Exit, Option } from "effect";
+import { Cache, Clock, Duration, Effect, Equal, Exit, Option } from "effect";
 import type {
   ChangeRequest,
   ChangeRequestState,
@@ -33,6 +33,7 @@ import type {
 import { isForgeRequestRefusedWhilePaused } from "./forgeRequestPaused.ts";
 import {
   heldUntil,
+  invalidateRepositoryEntries,
   type LastGood,
   makeLastGood,
   markServedWhilePaused,
@@ -130,6 +131,8 @@ export interface PullRequestIndex {
   readonly read: (input: {
     readonly repository: string;
     readonly scope: PullRequestIndexScope;
+    /** Supersede just this listing, even when the host still reports the old version. */
+    readonly fresh?: boolean;
     readonly cwd: string;
     readonly provider: SourceControlProviderShape;
   }) => Effect.Effect<PullRequestIndexListing, SourceControlProviderError>;
@@ -179,12 +182,17 @@ const markListing = (listing: PullRequestIndexListing, pausedUntilMs: number) =>
   );
 
 export const makePullRequestIndex = Effect.gen(function* () {
-  // Who to ask for a repository's listing: the latest checkout and provider
-  // that read it. Every checkout of the repository shares the one listing.
-  const lookups = new Map<
-    string,
-    { readonly cwd: string; readonly provider: SourceControlProviderShape }
-  >();
+  // Every checkout of a repository shares a generation. Its identity keys all three
+  // caches, so invalidating or evicting it isolates even a lookup still in flight.
+  // Only the current generation can update state retained across invalidations.
+  interface Lookup {
+    readonly repository: string;
+    cwd: string;
+    provider: SourceControlProviderShape;
+    readonly refreshes: Partial<Record<PullRequestIndexScope, { pending: boolean }>>;
+  }
+  const lookups = new Map<string, Lookup>();
+  const isCurrent = (lookup: Lookup) => lookups.get(lookup.repository) === lookup;
 
   // Last good answers by index key and by branch key without the generation,
   // so they outlive invalidations.
@@ -204,29 +212,44 @@ export const makePullRequestIndex = Effect.gen(function* () {
     }
   >();
 
-  /** Remembers a lookup's outcome: a success as last good, a rate limit as a hold. */
+  // Capacity pressure can evict a running read without evicting its
+  // repository generation (two list scopes, many branches). Its replacement
+  // owns the fallback and hold from then on. Keep markers only while active.
+  const publishing = new Map<string, symbol>();
   const learn = <V extends object>(
-    read: Effect.Effect<V, SourceControlProviderError>,
+    read: (current: () => boolean) => Effect.Effect<V, SourceControlProviderError>,
     lastGood: LastGood<V>,
     lastGoodKey: string,
     holdKey: string,
-    repository: string,
+    lookup: Lookup,
+    currentScope?: () => boolean,
   ) =>
-    read.pipe(
-      Effect.tap((value) =>
-        Effect.map(Clock.currentTimeMillis, (nowMs) =>
-          lastGood.remember(lastGoodKey, value, nowMs),
+    Effect.suspend(() => {
+      const attempt = Symbol();
+      const active = () => isCurrent(lookup) && currentScope?.() !== false;
+      if (active()) publishing.set(holdKey, attempt);
+      const current = () => active() && publishing.get(holdKey) === attempt;
+      return read(current).pipe(
+        Effect.tap((value) =>
+          Effect.map(Clock.currentTimeMillis, (nowMs) => {
+            if (current()) lastGood.remember(lastGoodKey, value, nowMs);
+          }),
         ),
-      ),
-      Effect.tapError((error) =>
-        Effect.map(Clock.currentTimeMillis, (nowMs) => {
-          const untilMs = heldUntil(error, nowMs);
-          if (untilMs === null) return;
-          for (const [key, hold] of holds) if (hold.untilMs <= nowMs) holds.delete(key);
-          holds.set(holdKey, { repository, error, untilMs });
-        }),
-      ),
-    );
+        Effect.tapError((error) =>
+          Effect.map(Clock.currentTimeMillis, (nowMs) => {
+            const untilMs = heldUntil(error, nowMs);
+            if (untilMs === null || !current()) return;
+            for (const [key, hold] of holds) if (hold.untilMs <= nowMs) holds.delete(key);
+            holds.set(holdKey, { repository: lookup.repository, error, untilMs });
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (publishing.get(holdKey) === attempt) publishing.delete(holdKey);
+          }),
+        ),
+      );
+    });
 
   /**
    * A cached read through a pause: a held answer instead of the read, then
@@ -263,10 +286,9 @@ export const makePullRequestIndex = Effect.gen(function* () {
   // The repository's list version, shared by both scopes and concurrent readers; never fails
   // (a host that cannot tell, or a failure, answers null: list again).
   const versions = yield* Cache.makeWith(
-    (repository: string) =>
+    (lookup: Lookup) =>
       Effect.suspend(() => {
-        const lookup = lookups.get(repository);
-        if (!lookup?.provider.getChangeRequestListVersion) return Effect.succeed(null);
+        if (!lookup.provider.getChangeRequestListVersion) return Effect.succeed(null);
         return lookup.provider
           .getChangeRequestListVersion({ cwd: lookup.cwd })
           .pipe(Effect.orElseSucceed(() => null));
@@ -274,47 +296,71 @@ export const makePullRequestIndex = Effect.gen(function* () {
     { capacity: PULL_REQUEST_INDEX_CAPACITY, timeToLive: () => LIST_VERSION_TTL },
   );
 
-  const listIndex = (key: string) =>
+  // A manual refresh supersedes a pending automatic read of the same listing. Keep the
+  // other scope and the branch answers warm. Ordinary reads follow the latest refresh.
+  const listingKey = (lookup: Lookup, scope: PullRequestIndexScope, fresh = false) => {
+    if (fresh && !lookup.refreshes[scope]?.pending) {
+      lookup.refreshes[scope] = Equal.byReference({ pending: true });
+    }
+    return { lookup, scope, refresh: lookup.refreshes[scope] };
+  };
+  const listIndex = ({ lookup, scope, refresh }: ReturnType<typeof listingKey>) =>
     Effect.suspend(() => {
-      const separator = key.indexOf("\u0000");
-      const scope = key.slice(0, separator) as PullRequestIndexScope;
-      const repository = key.slice(separator + 1);
-      const lookup = lookups.get(repository);
-      if (!lookup) return Effect.die(new Error("Change request index read without a checkout."));
-      const read = Effect.gen(function* () {
-        // Read before the list, so the listing is at least as new as the version kept with it.
-        const version = yield* Cache.get(versions, repository);
-        const nowMs = yield* Clock.currentTimeMillis;
-        const previous = listed.get(key);
-        if (
-          version !== null &&
-          previous !== undefined &&
-          previous.version === version &&
-          nowMs - previous.listedAtMs < LISTING_MAX_AGE_MS
-        ) {
-          return previous.listing;
-        }
-        const items = yield* lookup.provider.listChangeRequests({
-          cwd: lookup.cwd,
-          headSelector: "",
-          state: scope satisfies ChangeRequestState | "all",
-          limit: PULL_REQUEST_INDEX_LIMIT,
-          includeStackSummary: false,
-          fields: "summary",
+      const key = indexKey(lookup.repository, scope);
+      const { provider, cwd } = lookup;
+      const force = refresh?.pending === true;
+      const read = (current: () => boolean) =>
+        Effect.gen(function* () {
+          // Read before the list, so the listing is at least as new as the version kept with it.
+          const version = force ? null : yield* Cache.get(versions, lookup);
+          const nowMs = yield* Clock.currentTimeMillis;
+          const previous = listed.get(key);
+          if (
+            version !== null &&
+            previous !== undefined &&
+            previous.version === version &&
+            nowMs - previous.listedAtMs < LISTING_MAX_AGE_MS
+          ) {
+            return previous.listing;
+          }
+          const items = yield* provider.listChangeRequests({
+            cwd,
+            headSelector: "",
+            state: scope satisfies ChangeRequestState | "all",
+            limit: PULL_REQUEST_INDEX_LIMIT,
+            includeStackSummary: false,
+            fields: "summary",
+          });
+          const listing: PullRequestIndexListing = {
+            items,
+            complete: items.length < PULL_REQUEST_INDEX_LIMIT,
+          };
+          if (!current()) return listing;
+          listed.delete(key);
+          listed.set(key, { listing, version, listedAtMs: nowMs });
+          for (const oldest of listed.keys()) {
+            if (listed.size <= PULL_REQUEST_INDEX_CAPACITY) break;
+            listed.delete(oldest);
+          }
+          return listing;
         });
-        const listing: PullRequestIndexListing = {
-          items,
-          complete: items.length < PULL_REQUEST_INDEX_LIMIT,
-        };
-        listed.delete(key);
-        listed.set(key, { listing, version, listedAtMs: nowMs });
-        for (const oldest of listed.keys()) {
-          if (listed.size <= PULL_REQUEST_INDEX_CAPACITY) break;
-          listed.delete(oldest);
-        }
-        return listing;
-      });
-      return learn(read, lastGoodListings, key, `i${key}`, repository);
+      const listing = learn(
+        read,
+        lastGoodListings,
+        key,
+        `i${key}`,
+        lookup,
+        () => lookup.refreshes[scope] === refresh,
+      );
+      return force
+        ? listing.pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                refresh.pending = false;
+              }),
+            ),
+          )
+        : listing;
     });
 
   const cache = yield* Cache.makeWith(listIndex, {
@@ -322,23 +368,8 @@ export const makePullRequestIndex = Effect.gen(function* () {
     timeToLive: (exit) => (Exit.isSuccess(exit) ? PULL_REQUEST_INDEX_TTL : failureTimeToLive(exit)),
   });
 
-  // Invalidation bumps the repository's generation, which every branch key
-  // carries, so a refresh drops all of its branch answers at once; the old
-  // entries age out of the bounded cache.
-  const generations = new Map<string, number>();
-  let nextGeneration = 0;
-  const generationOf = (repository: string) => generations.get(repository) ?? 0;
-  const branchKey = (repository: string, headSelector: string) =>
-    `${generationOf(repository)}\u0000${headSelector}\u0000${repository}`;
-
-  const listBranch = (key: string) =>
+  const listBranch = ({ lookup, headSelector }: { lookup: Lookup; headSelector: string }) =>
     Effect.suspend(() => {
-      const first = key.indexOf("\u0000");
-      const second = key.indexOf("\u0000", first + 1);
-      const headSelector = key.slice(first + 1, second);
-      const repository = key.slice(second + 1);
-      const lookup = lookups.get(repository);
-      if (!lookup) return Effect.die(new Error("Change request branch read without a checkout."));
       const read = lookup.provider.listChangeRequests({
         cwd: lookup.cwd,
         headSelector,
@@ -347,8 +378,8 @@ export const makePullRequestIndex = Effect.gen(function* () {
         includeStackSummary: false,
         fields: "summary",
       });
-      const stableKey = key.slice(first + 1);
-      return learn(read, lastGoodBranches, stableKey, `b${stableKey}`, repository);
+      const stableKey = `${headSelector}\u0000${lookup.repository}`;
+      return learn(() => read, lastGoodBranches, stableKey, `b${stableKey}`, lookup);
     });
 
   const branchCache = yield* Cache.makeWith(listBranch, {
@@ -367,63 +398,70 @@ export const makePullRequestIndex = Effect.gen(function* () {
     readonly cwd: string;
     readonly provider: SourceControlProviderShape;
   }) => {
-    lookups.delete(input.repository);
-    lookups.set(input.repository, { cwd: input.cwd, provider: input.provider });
+    const { repository, cwd, provider } = input;
+    const lookup: Lookup =
+      lookups.get(repository) ?? Equal.byReference({ repository, cwd, provider, refreshes: {} });
+    lookup.cwd = cwd;
+    lookup.provider = provider;
+    lookups.delete(repository);
+    lookups.set(repository, lookup);
     for (const oldest of lookups.keys()) {
       if (lookups.size <= PULL_REQUEST_INDEX_CAPACITY) break;
       lookups.delete(oldest);
     }
+    return lookup;
   };
 
   return {
     read: (input) =>
       Effect.suspend(() => {
-        rememberLookup(input);
+        const lookup = rememberLookup(input);
         const key = indexKey(input.repository, input.scope);
-        return throughPause(Cache.get(cache, key), lastGoodListings, key, `i${key}`);
+        return throughPause(
+          Effect.suspend(() => Cache.get(cache, listingKey(lookup, input.scope, input.fresh))),
+          lastGoodListings,
+          key,
+          `i${key}`,
+        );
       }),
     readBranch: (input) =>
       Effect.suspend(() => {
-        rememberLookup(input);
+        const lookup = rememberLookup(input);
         const stableKey = `${input.headSelector}\u0000${input.repository}`;
         return throughPause(
-          Cache.get(branchCache, branchKey(input.repository, input.headSelector)),
+          Cache.get(branchCache, { lookup, headSelector: input.headSelector }),
           lastGoodBranches,
           stableKey,
           `b${stableKey}`,
         );
       }),
     peek: (repository) =>
-      Effect.forEach(["all", "open"] as const, (scope) =>
-        Cache.getSuccess(cache, indexKey(repository, scope)),
-      ).pipe(
-        Effect.map((listings) =>
-          listings.flatMap((listing) => (listing._tag === "Some" ? [listing.value] : [])),
-        ),
-      ),
+      Effect.gen(function* () {
+        const lookup = lookups.get(repository);
+        if (!lookup) return [];
+        const listings = yield* Effect.forEach(["all", "open"] as const, (scope) => {
+          const key = listingKey(lookup, scope);
+          return Cache.getSuccess(cache, key).pipe(Effect.map((listing) => ({ key, listing })));
+        });
+        if (!isCurrent(lookup)) return [];
+        return listings.flatMap(({ key, listing }) =>
+          key.refresh === lookup.refreshes[key.scope] ? Option.toArray(listing) : [],
+        );
+      }),
     invalidate: (repository, options?) =>
       Effect.gen(function* () {
         // A poll keeps the listings and branch answers; it still releases holds whose pause
         // the forge has ended (below).
         if (options?.periodic !== true) {
-          yield* Cache.invalidate(versions, repository);
-          generations.delete(repository);
-          generations.set(repository, ++nextGeneration);
-          for (const oldest of generations.keys()) {
-            if (generations.size <= BRANCH_CAPACITY) break;
-            generations.delete(oldest);
-          }
-          yield* Cache.invalidate(cache, indexKey(repository, "all"));
-          yield* Cache.invalidate(cache, indexKey(repository, "open"));
+          lookups.delete(repository);
         }
         const nowMs = yield* Clock.currentTimeMillis;
-        const holding = [...holds.values()].some(
-          (hold) => hold.repository === repository && hold.untilMs > nowMs,
+        yield* invalidateRepositoryEntries(
+          holds,
+          repository,
+          (hold) => hold.untilMs > nowMs,
+          options?.keepHeldWhile,
         );
-        if (holding && options?.keepHeldWhile !== undefined && (yield* options.keepHeldWhile)) {
-          return;
-        }
-        for (const [key, hold] of holds) if (hold.repository === repository) holds.delete(key);
       }),
   } satisfies PullRequestIndex;
 });

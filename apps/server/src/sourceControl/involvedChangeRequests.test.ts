@@ -173,7 +173,10 @@ function makeHarness(
       const { load, ...rest } = input;
       cacheCalls.push(rest);
       const remote = checkouts[input.cwd] ?? "";
-      const host = /github\.com/u.test(remote) ? "github.com" : remote;
+      // Like GitManager, keep distinct SSH aliases separate until the
+      // provider identifies the actual host and viewer for each result.
+      const host =
+        (detect?.(remote) ?? detectSourceControlProviderFromRemoteUrl(remote))?.baseUrl ?? remote;
       return cache.get({
         repository: input.scope === "host" ? host : input.cwd,
         key: input.key,
@@ -374,6 +377,60 @@ describe("listInvolvedChangeRequests", () => {
         ["github.com", "github.com-work"],
       ]);
       expect(result.entries.map((entry) => entry.repositoryKey)).toEqual(["github.com/acme/app"]);
+    }),
+  );
+
+  it.effect("keeps a login switch between involvement pages from misattributing rows", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness(
+        { "/work/site": github("site"), "/work/docs": gitlab("docs") },
+        {
+          search: ({ involvement }) =>
+            Effect.succeed({
+              host: "github.com",
+              viewerLogin: involvement === "authored" ? "current" : "former",
+              items: [
+                changeRequest("https://github.com/acme/site/pull/42", "2026-10-27T08:00:00Z"),
+              ],
+              truncated: false,
+              skippedRows: 0,
+            }),
+          list: () =>
+            Effect.succeed([
+              changeRequest(
+                "https://gitlab.com/acme/docs/-/merge_requests/3",
+                "2026-10-27T08:00:00Z",
+              ),
+            ]),
+        },
+      );
+      const result = yield* harness.run({});
+      const host = result.sources.find((source) => source.scope === "host");
+      expect(host?.status).toBe("failed");
+      expect(host?.viewerLogin).toBeUndefined();
+      expect(host?.message).toContain("accounts");
+      expect(result.entries.map((entry) => entry.changeRequest.number)).toEqual([3]);
+    }),
+  );
+
+  it.effect("does not union rows across two logins hidden behind SSH aliases", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness(
+        { "/work/app": "git@github.com-work:acme/app.git", "/work/site": github("site") },
+        {
+          search: ({ cwd }) =>
+            Effect.succeed({
+              host: "github.com",
+              viewerLogin: cwd === "/work/app" ? "work" : "private",
+              items: [changeRequest("https://github.com/acme/app/pull/12", "2026-10-27T08:00:00Z")],
+              truncated: false,
+              skippedRows: 0,
+            }),
+        },
+      );
+      const result = yield* harness.run({ involvements: ["authored"], sources: "hosts" });
+      expect(result.entries).toHaveLength(0);
+      expect(result.sources.map((source) => source.status)).toEqual(["failed", "failed"]);
     }),
   );
 

@@ -49,6 +49,31 @@ const thread = (id: string, overrides: Partial<TaskThreadInfo> = {}): TaskThread
 });
 
 describe("taskChatRows", () => {
+  it("hides fallback branch, error and status for a delegation without a visible chat while sharing", () => {
+    const item = task({
+      delegations: [
+        {
+          commandId: CommandId.make("c1"),
+          threadId: ThreadId.make("private"),
+          messageId: MessageId.make("m1"),
+          sequence: 1,
+          branch: "secret/branch",
+          dispatched: false,
+          status: "failed",
+          error: "Private error",
+          createdAt: "2026-10-11T00:00:00.000Z",
+        },
+      ],
+    });
+    const hidden = () => undefined;
+    expect(
+      taskChatRows(item, hidden, hidden, { active: true, privateTagKeys: new Set(["secret"]) }),
+    ).toEqual([]);
+    expect(taskChatRows(item, hidden, hidden)).toMatchObject([
+      { branch: "secret/branch", error: "Private error", tone: "failed" },
+    ]);
+  });
+
   it("names each chat and says when one is gone", () => {
     const rows = taskChatRows(
       task({

@@ -55,6 +55,11 @@ export interface SearchGroup {
   readonly results: ReadonlyArray<SearchResult>;
   /** The source is still asking (a node search in flight). */
   readonly loading: boolean;
+  readonly notice?: {
+    readonly savedAt: number | null;
+    readonly message: string;
+    readonly retry?: () => void;
+  };
 }
 
 export interface SearchSection {

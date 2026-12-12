@@ -9,6 +9,7 @@ import { isAuthRpcError } from "../../rpc/wsTransport.ts";
 import { createSingleFlightReader, type SingleFlightReader } from "../singleFlightReader.ts";
 import { delegatedThreadStates, tasksWithMovedChats } from "./logic.ts";
 import {
+  EMPTY_LOCAL_TASKS_STATE,
   selectLocalTasksEnvironment,
   selectOpenTaskViews,
   useLocalTasksStore,
@@ -212,6 +213,37 @@ interface RetainedTasks {
 }
 
 const retained = new Map<EnvironmentId, RetainedTasks>();
+const snapshots = new Map<EnvironmentId, number>();
+
+function releaseListIfUnused(environmentId: EnvironmentId): void {
+  if (!retained.has(environmentId) && !snapshots.has(environmentId))
+    useLocalTasksStore.getState().clear(environmentId);
+}
+
+/**
+ * Keeps an authorized machine's last list visible while an aggregate view is
+ * open, including while its live reader is disconnected. Creating its empty
+ * slice lets a platform hydrate a saved copy. No connection or RPC is made.
+ */
+export function retainLocalTaskSnapshot(environmentId: EnvironmentId): () => void {
+  snapshots.set(environmentId, (snapshots.get(environmentId) ?? 0) + 1);
+  useLocalTasksStore.setState((state) => {
+    if (environmentId in state.byEnvironment || environmentId in state.forbidden) return state;
+    return { byEnvironment: { ...state.byEnvironment, [environmentId]: EMPTY_LOCAL_TASKS_STATE } };
+  });
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const remaining = (snapshots.get(environmentId) ?? 1) - 1;
+    if (remaining > 0) snapshots.set(environmentId, remaining);
+    else {
+      snapshots.delete(environmentId);
+      // Hand off to another surface mounting in this commit.
+      void Promise.resolve().then(() => releaseListIfUnused(environmentId));
+    }
+  };
+}
 
 interface ReaderHooks {
   /** A read goes out. */
@@ -604,7 +636,7 @@ export function retainLocalTasks(
       held.threadWatch?.stop();
       held.changes?.stop();
       clearReconnectWait(held);
-      useLocalTasksStore.getState().clear(environmentId);
+      releaseListIfUnused(environmentId);
     });
   };
 }

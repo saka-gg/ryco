@@ -11,6 +11,13 @@ const API = "https://api.test.local/2.0";
 const REPO = "/repositories/atlassian/atlaskit-mk-2";
 const PR = `${REPO}/pullrequests/${Fixtures.PULL_REQUEST_ID}`;
 const target = { cwd: "/repo", reference: String(Fixtures.PULL_REQUEST_ID) } as const;
+const baseSha = Fixtures.DESTINATION_SHA.padEnd(40, "a");
+const pinned = { ...target, expectedHeadSha: Fixtures.HEAD_SHA, expectedBaseSha: baseSha };
+const fullRevisions = {
+  ...Fixtures.pullRequest,
+  source: { ...Fixtures.pullRequest.source, commit: { hash: Fixtures.HEAD_SHA } },
+  destination: { ...Fixtures.pullRequest.destination, commit: { hash: baseSha } },
+};
 
 type Handler = (request: HttpClientRequest.HttpClientRequest) => Response;
 
@@ -76,6 +83,7 @@ describe("Bitbucket pull request activity", () => {
       // The abbreviated head resolves to the full hash through the commit list.
       assert.strictEqual(activity.headSha, Fixtures.HEAD_SHA);
       assert.strictEqual(activity.viewer?.login, "Jessica Yeh");
+      assert.strictEqual(activity.viewer?.id, Fixtures.viewer.uuid);
       assert.strictEqual(activity.viewer?.canMerge, true);
       assert.deepStrictEqual(
         activity.reviewThreads.map((thread) => thread.id),
@@ -155,8 +163,23 @@ describe("Bitbucket pull request activity", () => {
 });
 
 describe("Bitbucket pull request detail", () => {
+  it.effect("uses the full target commit directly from the PR", () => {
+    const { execute, layer } = routed({
+      ...readRoutes,
+      [`GET ${PR}`]: json(fullRevisions),
+      [`GET ${PR}/comments`]: json({ values: [] }),
+    });
+    return Effect.gen(function* () {
+      const bitbucket = yield* BitbucketApi.BitbucketApi;
+      const detail = yield* bitbucket.getPullRequestDetail(target);
+      assert.strictEqual(detail.baseSha, baseSha);
+      assert.strictEqual(detail.headSha, Fixtures.HEAD_SHA);
+      assert.isFalse(calls(execute).some((call) => call.includes("/commit/")));
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("adds the full head, ordered commits, reviewers, readiness and checks", () => {
-    const { layer } = routed({
+    const { execute, layer } = routed({
       ...readRoutes,
       [`GET ${PR}/comments`]: json({ values: [] }),
       [`GET ${PR}/statuses`]: json(Fixtures.statusesPage),
@@ -166,6 +189,8 @@ describe("Bitbucket pull request detail", () => {
       const bitbucket = yield* BitbucketApi.BitbucketApi;
       const detail = yield* bitbucket.getPullRequestDetail(target);
       assert.strictEqual(detail.headSha, Fixtures.HEAD_SHA);
+      assert.isUndefined(detail.baseSha);
+      assert.isFalse(calls(execute).some((call) => call.includes("/commit/")));
       assert.deepStrictEqual(
         detail.commits?.map((commit) => commit.oid),
         [Fixtures.PARENT_SHA, Fixtures.HEAD_SHA],
@@ -189,6 +214,87 @@ describe("Bitbucket pull request detail", () => {
 });
 
 describe("Bitbucket file contents and diffs", () => {
+  it.effect("checks both revision pins in one read on each side of the diff", () => {
+    const { execute, layer } = routed({
+      [`GET ${PR}`]: json(fullRevisions),
+      [`GET ${PR}/diff`]: new Response("patch"),
+    });
+    return Effect.gen(function* () {
+      const api = yield* BitbucketApi.BitbucketApi;
+      assert.strictEqual(yield* api.getPullRequestDiff(pinned), "patch");
+      assert.deepStrictEqual(calls(execute), [`GET ${PR}`, `GET ${PR}/diff`, `GET ${PR}`]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("rejects a stale, missing or abbreviated target before reading the patch", () => {
+    const hashes = [Fixtures.PARENT_SHA, null, Fixtures.DESTINATION_SHA];
+    const { execute, layer } = routed({
+      [`GET ${PR}`]: () =>
+        json({
+          ...fullRevisions,
+          destination: { ...fullRevisions.destination, commit: { hash: hashes.shift() } },
+        }),
+      [`GET ${PR}/diff`]: new Response("patch"),
+    });
+    return Effect.gen(function* () {
+      const api = yield* BitbucketApi.BitbucketApi;
+      for (const input of [{ ...target, expectedBaseSha: baseSha }, pinned, pinned]) {
+        const error = yield* api.getPullRequestDiff(input).pipe(Effect.flip);
+        assert.include(error.detail, "changed while loading the diff");
+      }
+      assert.deepStrictEqual(calls(execute), [`GET ${PR}`, `GET ${PR}`, `GET ${PR}`]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("requires a full matching source when the target is pinned", () => {
+    const short = Fixtures.HEAD_SHA.slice(0, 12);
+    const commits = [null, Fixtures.HEAD_SHA, short.padEnd(40, "1")];
+    const { execute, layer } = routed({
+      [`GET ${PR}`]: json({ ...fullRevisions, source: Fixtures.pullRequest.source }),
+      [`GET ${REPO}/commit/${short}`]: () => {
+        const hash = commits.shift();
+        return hash ? json({ hash }) : json({}, 404);
+      },
+      [`GET ${PR}/diff`]: new Response("patch"),
+    });
+    return Effect.gen(function* () {
+      const api = yield* BitbucketApi.BitbucketApi;
+      const unknown = yield* api.getPullRequestDiff(pinned).pipe(Effect.flip);
+      assert.include(unknown.detail, "changed while loading the diff");
+      assert.isFalse(calls(execute).includes(`GET ${PR}/diff`));
+      const different = yield* api.getPullRequestDiff(pinned).pipe(Effect.flip);
+      assert.include(different.detail, "changed while loading the diff");
+      assert.strictEqual(calls(execute).filter((call) => call === `GET ${PR}/diff`).length, 1);
+    }).pipe(Effect.provide(layer));
+  });
+
+  for (const side of ["source", "destination"] as const) {
+    it.effect(`discards the patch when the ${side} moves during the read`, () => {
+      let moved = false;
+      const { execute, layer } = routed({
+        [`GET ${PR}`]: () =>
+          json(
+            !moved
+              ? fullRevisions
+              : {
+                  ...fullRevisions,
+                  [side]: { ...fullRevisions[side], commit: { hash: Fixtures.PARENT_SHA } },
+                },
+          ),
+        [`GET ${PR}/diff`]: () => {
+          moved = true;
+          return new Response("obsolete patch");
+        },
+      });
+      return Effect.gen(function* () {
+        const api = yield* BitbucketApi.BitbucketApi;
+        const error = yield* api.getPullRequestDiff(pinned).pipe(Effect.flip);
+        assert.include(error.detail, "changed while loading the diff");
+        assert.deepStrictEqual(calls(execute), [`GET ${PR}`, `GET ${PR}/diff`, `GET ${PR}`]);
+      }).pipe(Effect.provide(layer));
+    });
+  }
+
   const fileRoutes = {
     [`GET ${PR}`]: json(Fixtures.pullRequest),
     [`GET ${REPO}/merge-base/${Fixtures.HEAD_SHA}..${Fixtures.DESTINATION_SHA}`]: json(
@@ -278,7 +384,7 @@ describe("Bitbucket file contents and diffs", () => {
       });
       assert.include(diff, "diff --git");
       // The head is verified before and after the read.
-      assert.strictEqual(calls(execute).filter((call) => call === `GET ${PR}`).length, 3);
+      assert.strictEqual(calls(execute).filter((call) => call === `GET ${PR}`).length, 2);
 
       const foreign = yield* bitbucket
         .getPullRequestDiff({ ...target, commitSha: "abcdef1234567" })

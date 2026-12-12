@@ -11,6 +11,13 @@ import type {
 const BYTE_METRICS = new Set<ComparisonMetricKey>([
   "bootstrapEncodedBytes",
   "bootstrapWebSocketBytes",
+  "bootstrapWebSocketSentBytes",
+  "foregroundIdleWebSocketBytes",
+  "foregroundIdleWebSocketSentBytes",
+  "hiddenIdleWebSocketBytes",
+  "hiddenIdleWebSocketSentBytes",
+  "reconnectWebSocketBytes",
+  "reconnectWebSocketSentBytes",
   "heapAfterIdleBytes",
   "peakTreeRssBytes",
   "buildPeakRssBytes",
@@ -35,6 +42,8 @@ function resultSummary(result: BenchmarkResult): string[] {
   return [
     `- Revision: \`${result.revision}\``,
     `- Samples: ${result.samples.length}/${result.scenario.iterations}`,
+    `- Browser cache: ${result.scenario.browserCache ?? "cold"}`,
+    `- Connected tabs: ${result.scenario.clients ?? 1}`,
     `- Platform: ${result.metadata.platform}/${result.metadata.architecture}`,
     `- Bun: ${result.metadata.bunVersion}; Node: ${result.metadata.nodeVersion}`,
     `- CPU: ${result.metadata.cpuModel} (${result.metadata.cpuCount} logical cores)`,

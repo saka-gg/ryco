@@ -4,16 +4,18 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "@effect/vitest";
-import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { DateTime, Deferred, Effect, Fiber, FileSystem, Layer, Option, Schema } from "effect";
 import {
   AuthSessionId,
   GitCommandError,
+  ProjectId,
   SourceControlProviderError,
   ThreadId,
   WorktreeId,
   WS_METHODS,
   type ChangeRequest,
   type OrchestrationCommand,
+  type ReviewDraftTarget,
 } from "@ryco/contracts";
 
 import type { AuthenticatedSession } from "../auth/Services/ServerAuth.ts";
@@ -83,6 +85,7 @@ function makeContext(
   provider: Partial<SourceControlProviderShape>,
   fileSystem?: FileSystem.FileSystem,
   options?: {
+    readonly projectRoot?: () => string;
     /** The repository index's open/recent listing; null when it cannot answer. */
     readonly indexed?: ReadonlyArray<ChangeRequest> | null;
     /** The repository index's listing fails with this instead. */
@@ -98,6 +101,11 @@ function makeContext(
   const listCache = options?.listCache;
   const ctx = {
     ownerEffect,
+    principal: { role: "owner", transport: "direct" },
+    projectionSnapshotQuery: {
+      getProjectShellById: () =>
+        Effect.sync(() => Option.some({ workspaceRoot: options?.projectRoot?.() })),
+    },
     fileSystem,
     gitWorkflow: {
       cachedRepositoryList: <A, E, R>(input: {
@@ -163,6 +171,171 @@ describe("selectCreatedChangeRequest", () => {
 });
 
 describe("pull request page handlers", () => {
+  const reviewProviders = ["github", "gitlab", "azure-devops", "forgejo", "bitbucket"] as const;
+  it.effect.each(reviewProviders)(
+    "shares a %s draft only between verified owners of the same active review",
+    (provider) =>
+      Effect.gen(function* () {
+        const needsId = provider === "azure-devops" || provider === "bitbucket";
+        const target: ReviewDraftTarget = {
+          projectId: ProjectId.make("app"),
+          cwd: "/repo",
+          provider,
+          number: 1,
+          url: "https://github.com/acme/repo/pull/1",
+          headSha: "abc1234",
+          baseSha: "bcd2345",
+          baseRefName: "main",
+          viewer: "octo",
+          ...(needsId ? { viewerId: "reviewer-1" } : {}),
+        };
+        let viewer = target.viewer;
+        let viewerId = target.viewerId;
+        let headSha = target.headSha;
+        let activityHead = target.headSha;
+        let baseSha = target.baseSha;
+        let projectRoot = target.cwd;
+        let changeProject = false;
+        let canReview = true;
+        let paused = false;
+        const posted: unknown[] = [];
+        const { ctx, handlers, refreshes } = makeContext(
+          {
+            kind: provider,
+            getChangeRequestDetail: ({ identityOnly }) => {
+              expect(identityOnly).toBe(true);
+              const detail = {
+                ...changeRequest({ provider, headSha, baseSha: baseSha ?? undefined }),
+                comments: [],
+                body: "",
+                truncated: false,
+              };
+              return Effect.succeed(
+                paused ? markServedWhilePaused(detail, Date.now() + 60_000) : detail,
+              );
+            },
+            getChangeRequestActivity: () =>
+              Effect.sync(() => {
+                if (changeProject) projectRoot = "/other";
+                return {
+                  provider,
+                  number: 1,
+                  headSha: activityHead,
+                  viewer: {
+                    login: viewer,
+                    ...(viewerId ? { id: viewerId } : {}),
+                    canReview,
+                    isAuthor: false,
+                    canMerge: false,
+                    canUpdate: false,
+                    canUpdateBranch: false,
+                    canEnableAutoMerge: false,
+                    canDisableAutoMerge: false,
+                  },
+                  timeline: [],
+                  timelineTruncated: false,
+                  reviewThreads: [],
+                  reviewThreadsTruncated: false,
+                  pendingReview: null,
+                };
+              }),
+            submitChangeRequestReview: (input) =>
+              Effect.sync(() => {
+                posted.push(input);
+                return { reviewId: "review", state: "commented" as const };
+              }),
+          },
+          undefined,
+          { projectRoot: () => projectRoot },
+        );
+        const method = WS_METHODS.sourceControlTransferReviewDraft;
+        const phone = makeSourceControlHandlers({ ...ctx });
+        const draft = { summary: "Private summary", event: "comment" as const, comments: [] };
+        const create = { target, action: { kind: "save" as const, expectedVersion: null, draft } };
+        const [a, b] = yield* Effect.all([handlers[method](create), phone[method](create)], {
+          concurrency: 2,
+        });
+        expect([a.status, b.status].toSorted()).toEqual(["conflict", "ok"]);
+        const inspected = yield* phone[method]({ target, action: { kind: "inspect" } });
+        expect(inspected.draft).toBeUndefined();
+        const version = inspected.copy!.version;
+        const load = () =>
+          phone[method]({ target, action: { kind: "load", expectedVersion: version } });
+        expect((yield* load()).draft).toEqual(draft);
+        if (needsId) {
+          viewerId = "reviewer-2";
+          expect((yield* load()).status).toBe("stale");
+          viewerId = undefined;
+          expect((yield* load()).status).toBe("stale");
+          viewerId = target.viewerId;
+        }
+        viewer = "other";
+        expect((yield* load()).status).toBe("stale");
+        expect(
+          (yield* phone[method]({ target: { ...target, viewer }, action: { kind: "inspect" } }))
+            .copy,
+        ).toBeNull();
+        viewer = target.viewer;
+        canReview = false;
+        expect((yield* load()).status).toBe("stale");
+        canReview = true;
+        paused = true;
+        expect((yield* load()).status).toBe("stale");
+        paused = false;
+        activityHead = "def2345";
+        expect((yield* load()).status).toBe("stale");
+        headSha = activityHead;
+        const next = { ...target, headSha };
+        const obsolete = yield* phone[method]({
+          target: next,
+          action: { kind: "load", expectedVersion: version },
+        });
+        expect(obsolete.status).toBe("stale");
+        expect(obsolete.copy?.current).toBe(false);
+        expect(obsolete.draft).toBeUndefined();
+        const replaced = yield* phone[method]({
+          target: next,
+          action: { kind: "save", expectedVersion: version, draft },
+        });
+        expect(replaced.copy?.current).toBe(true);
+        expect(posted).toEqual([]);
+        expect(refreshes).toEqual([]);
+        const submit = {
+          cwd: target.cwd,
+          reference: "1",
+          expectedHeadSha: headSha,
+          event: "comment" as const,
+          body: draft.summary,
+          comments: [],
+        };
+        const send = () =>
+          phone[WS_METHODS.sourceControlSubmitChangeRequestReview]({
+            ...submit,
+            transferTarget: next,
+          });
+        baseSha = "ccccccc";
+        expect((yield* send().pipe(Effect.flip))._tag).toBe("SourceControlProviderError");
+        baseSha = target.baseSha;
+        viewer = "other";
+        expect((yield* send().pipe(Effect.flip))._tag).toBe("SourceControlProviderError");
+        viewer = target.viewer;
+        changeProject = true;
+        expect((yield* send().pipe(Effect.flip))._tag).toBe("SourceControlProviderError");
+        expect(posted).toEqual([]);
+        changeProject = false;
+        projectRoot = target.cwd;
+        yield* send();
+        expect(posted).toEqual([
+          provider === "forgejo" ? { ...submit, transferTarget: next } : submit,
+        ]);
+        expect(
+          (yield* handlers[method]({
+            target: next,
+            action: { kind: "remove", expectedVersion: replaced.copy!.version },
+          })).status,
+        ).toBe("ok");
+      }).pipe(Effect.provide(handlerLayer)),
+  );
   it.effect("creates a change request from a temp body file and returns it", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -448,6 +621,66 @@ describe("pull request page handlers", () => {
     }),
   );
 
+  it.effect("an explicit list refresh supersedes a pending read and shares the new result", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const refreshing = yield* Deferred.make<void>();
+      const refreshed = yield* Deferred.make<void>();
+      let lists = 0;
+      const { handlers, refreshes } = makeContext(
+        {
+          listChangeRequests: () =>
+            Effect.gen(function* () {
+              const number = ++lists;
+              if (number === 1) {
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(release);
+              } else if (number === 2) {
+                yield* Deferred.succeed(refreshing, undefined);
+                yield* Deferred.await(refreshed);
+              }
+              return [changeRequest({ number })];
+            }),
+        },
+        undefined,
+        { listCache: makeRepositoryListCache() },
+      );
+      const list = (fresh = false, involvement?: "authored" | "review-requested") =>
+        handlers[WS_METHODS.sourceControlListChangeRequests]({
+          cwd: "/repo",
+          state: "open",
+          fresh,
+          ...(involvement ? { involvement } : {}),
+        }).pipe(
+          Effect.provide(handlerLayer),
+          Effect.map((rows) => rows[0]?.number),
+        );
+
+      const old = yield* Effect.forkChild(list());
+      yield* Deferred.await(started);
+      const first = yield* Effect.forkChild(list(true));
+      yield* Deferred.await(refreshing);
+      const joined = yield* Effect.forkChild(list(true));
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(refreshed, undefined);
+      expect(yield* Fiber.join(first)).toBe(2);
+      expect(yield* Fiber.join(joined)).toBe(2);
+      yield* Deferred.succeed(release, undefined);
+      expect(yield* Fiber.join(old)).toBe(1);
+      expect(yield* list()).toBe(2);
+      expect(refreshes).toEqual(["worktrees:sourceControl.listChangeRequests"]);
+
+      // Refreshing one group leaves the other visible groups warm.
+      expect(yield* list(true, "authored")).toBe(3);
+      expect(yield* list(true, "review-requested")).toBe(4);
+      expect(yield* list(true)).toBe(5);
+      expect(yield* list(false, "authored")).toBe(3);
+      expect(yield* list(false, "review-requested")).toBe(4);
+      expect(yield* list()).toBe(5);
+    }),
+  );
+
   it.effect("reads row details in the background lane and shares them briefly", () =>
     Effect.gen(function* () {
       const lanes: Array<ProcessLane> = [];
@@ -488,6 +721,60 @@ describe("pull request page handlers", () => {
       expect(lanes.slice(3)).toEqual(["interactive"]);
       yield* read("42", undefined, true);
       expect(lanes.slice(3)).toEqual(["interactive", "interactive"]);
+    }),
+  );
+
+  it.effect("keeps a refreshed row and its linked state when an older read finishes last", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const listCache = makeRepositoryListCache();
+      let calls = 0;
+      const { handlers, linkedRefreshes } = makeContext(
+        {
+          getChangeRequestDetail: () =>
+            Effect.gen(function* () {
+              const version = ++calls;
+              if (version === 2) {
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(release);
+              }
+              return {
+                ...changeRequest({ number: 42, isDraft: version < 3 }),
+                body: String(version),
+                comments: [],
+                truncated: false,
+              };
+            }),
+          getChangeRequestWatchFingerprint: () =>
+            Effect.succeed({
+              status: "OPEN",
+              remarks: "0",
+              revision: "same",
+            }),
+        },
+        undefined,
+        { listCache },
+      );
+      const read = handlers[WS_METHODS.sourceControlGetChangeRequestDetail]({
+        cwd: "/repo",
+        reference: "42",
+        view: "row",
+      }).pipe(Effect.provide(handlerLayer));
+      const invalidate = listCache.invalidate("repo", { revalidate: "fresh" });
+      yield* read;
+      yield* invalidate;
+      const late = yield* Effect.forkChild(read);
+      yield* Deferred.await(started);
+      yield* invalidate;
+      expect((yield* read).body).toBe("3");
+      yield* Deferred.succeed(release, undefined);
+      expect((yield* Fiber.join(late)).body).toBe("2");
+      yield* invalidate;
+      expect((yield* read).body).toBe("3");
+      expect(calls).toBe(3);
+      expect(linkedRefreshes).toHaveLength(2);
+      expect(linkedRefreshes.at(-1)).toMatchObject({ reported: { isDraft: false } });
     }),
   );
 
@@ -738,6 +1025,31 @@ describe("pull request page handlers", () => {
         now += 30_000;
       }
       expect(details).toBe(4);
+    }),
+  );
+
+  it.effect("passes both pinned revisions to every supported diff reader", () =>
+    Effect.gen(function* () {
+      const input = {
+        cwd: "/repo",
+        reference: "7",
+        expectedBaseSha: "a".repeat(40),
+        expectedHeadSha: "b".repeat(40),
+      };
+      for (const kind of reviewProviders) {
+        const { handlers } = makeContext({
+          kind,
+          getChangeRequestDiff: (request) =>
+            Effect.sync(() => {
+              expect(request).toEqual(input);
+              return "checked";
+            }),
+        });
+        const diff = yield* handlers[WS_METHODS.sourceControlGetChangeRequestDiff](input).pipe(
+          Effect.provide(handlerLayer),
+        );
+        expect(diff).toBe("checked");
+      }
     }),
   );
 
@@ -1402,13 +1714,14 @@ describe("change request template listing", () => {
                 : Effect.succeed("/canonical");
             }),
         } as unknown as WorkspaceAccessPolicyShape;
-        const outcome = yield* makeSourceControlHandlers(ctx)
-          [WS_METHODS.sourceControlListChangeRequestTemplates](input)
-          .pipe(
-            Effect.provideService(WorkspaceAccessPolicy, policy),
-            Effect.provide(handlerLayer),
-            Effect.result,
-          );
+        const handlers = makeSourceControlHandlers(ctx);
+        const outcome = yield* handlers[WS_METHODS.sourceControlListChangeRequestTemplates](
+          input,
+        ).pipe(
+          Effect.provideService(WorkspaceAccessPolicy, policy),
+          Effect.provide(handlerLayer),
+          Effect.result,
+        );
         expect(outcome._tag).toBe(denied === "none" ? "Success" : "Failure");
         expect(pathReads).toBe(denied === "role" ? 0 : denied === "workspace" ? 1 : 3);
         // One `rev-parse --show-toplevel`, only once the path was allowed.

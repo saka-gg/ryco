@@ -67,6 +67,21 @@ Listing accepts `limit` (up to 100) and `afterId`; use returned `nextCursor` to 
 Updates, deletion and file changes require `expectedRevision`, preventing stale writes.
 Refresh and resolve a revision conflict instead of blindly repeating an outdated mutation.
 
+### Optional task capabilities
+
+Check the owning node's capabilities before sending these fields. A client may see different
+versions of Ryco on machines that contribute to the same board.
+
+| Capability               | Field and operation               | Behavior                                                                                                                                                                                                    |
+| ------------------------ | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `localTaskIssueCreation` | `ensureIssue` on create           | Supply an issue or work item link. The node finds an open task for that issue in the project or creates and links one atomically. Open the returned `taskId`, which can differ from the requested ID.       |
+| `localTaskThreadGroups`  | `threadGroup` on create or update | Use `listed`, `pinned` or `off`. Ordered thread links hold membership. Pinning only changes group presentation. Hiding a group keeps its task and chats.                                                    |
+| `localTaskAssignees`     | `assignee` on create or update    | Use a trimmed name of up to 80 characters without control characters. On update, omit the field to leave it unchanged or send `null` to clear it. A name grants no access and never changes a linked issue. |
+
+The board submits each confirmed batch as individual updates to the owning nodes. A failed
+edit leaves other successful edits in place. If a connection drops before acknowledgment,
+reread the task before deciding whether to try again.
+
 ### Links and files
 
 `updateLocalTask` accepts `links`, which replaces the task's whole list (at most 20). A link

@@ -50,6 +50,11 @@ export function readRpcClient(environmentId: EnvironmentId): WsRpcClient | null 
   return readClientForEnvironment(environmentId);
 }
 
+/** Identity of the accepted shell on this socket attempt, including verified resumes. */
+export function readEnvironmentSession(environmentId: EnvironmentId): object | null {
+  return registry().driver.supervisor.read(environmentId)?.shellSnapshotReadiness.read() ?? null;
+}
+
 export function readEnvironmentApi(environmentId: EnvironmentId): EnvironmentApi | undefined {
   return environmentApiOverridesForTests.get(environmentId) ?? lookup.read(environmentId);
 }

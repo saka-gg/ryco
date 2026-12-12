@@ -217,3 +217,24 @@ describe("external performance CLI", () => {
     );
   });
 });
+
+it("defaults to a cold browser and validates warm runs", () => {
+  assert.equal(scenarioFromArgs(parseArgs(["run"])).browserCache, "cold");
+  assert.equal(scenarioFromArgs(parseArgs(["run"])).clients, 1);
+  const pair = scenarioFromArgs(parseArgs(["run", "--clients", "2"]));
+  assert.equal(pair.browserCache, "warm");
+  assert.equal(pair.clients, 2);
+  assert.throws(() => scenarioFromArgs(parseArgs(["run", "--clients", "3"])), /--clients/u);
+  assert.throws(
+    () => scenarioFromArgs(parseArgs(["run", "--clients", "2", "--browser-cache", "cold"])),
+    /--clients 2 requires/u,
+  );
+  assert.equal(
+    scenarioFromArgs(parseArgs(["run", "--browser-cache", "warm"])).browserCache,
+    "warm",
+  );
+  assert.throws(
+    () => scenarioFromArgs(parseArgs(["run", "--browser-cache", "maybe"])),
+    /--browser-cache/u,
+  );
+});

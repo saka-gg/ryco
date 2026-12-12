@@ -642,6 +642,8 @@
       "types": "./src/state/side-chat/index.ts",
       "import": "./src/state/side-chat/index.ts"
     },
+    "./state/pull-request-review/offlineReviewShelf": "./src/state/pull-request-review/offlineReviewShelf.ts",
+    "./state/pull-request-review/offlineReview": "./src/state/pull-request-review/offlineReview.ts",
     "./state/pull-request-review": {
       "types": "./src/state/pull-request-review/index.ts",
       "import": "./src/state/pull-request-review/index.ts"

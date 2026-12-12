@@ -26,6 +26,7 @@ import {
   METADATA_PUBLISH_INTERVAL_MS,
 } from "./desktopWorkspace";
 // Loaded on demand by the bridge; imported here so that load settles within a test's ticks.
+import "./desktopWorkspaceConnections";
 import { THREAD_CONTENT_STREAMING_PUBLISH_INTERVAL_MS } from "./desktopThreadContentPublisher";
 import { selectEnvironmentState, useStore } from "../store";
 import * as runtime from "../environments/runtime";
@@ -118,6 +119,71 @@ afterEach(() => {
   } else {
     Reflect.deleteProperty(globalThis, "window");
   }
+});
+
+describe("desktop thread window workspace", () => {
+  it("uses only the selected machine, ignores a stale reply, and releases on access loss", async () => {
+    vi.useFakeTimers();
+    let answer!: (state: DesktopWorkspaceStateProjection) => void;
+    let notify!: (state: DesktopWorkspaceStatePush) => void;
+    const unsubscribe = vi.fn();
+    const publish = vi.fn();
+    const commands = vi.fn();
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        desktopBridge: {
+          threadWindow: { environmentId, threadId: ThreadId.make("active-thread") },
+          getDesktopWorkspaceState: () =>
+            new Promise<DesktopWorkspaceStateProjection>((resolve) => {
+              answer = resolve;
+            }),
+          onDesktopWorkspaceState: (listener: typeof notify) => {
+            notify = listener;
+            return unsubscribe;
+          },
+          onDesktopWorkspaceConnectionCommand: commands,
+          publishDesktopWorkspaceMetadata: publish,
+        },
+      },
+    });
+    const connect = vi
+      .spyOn(runtime, "connectDesktopWorkspaceEnvironment")
+      .mockResolvedValue(
+        {} as Awaited<ReturnType<typeof runtime.connectDesktopWorkspaceEnvironment>>,
+      );
+    const disconnect = vi.spyOn(runtime, "disconnectSavedEnvironment").mockResolvedValue();
+    const stop = startDesktopWorkspaceBridge();
+    await vi.advanceTimersByTimeAsync(0);
+    const state = workspaceState(true);
+    notify({
+      ...state,
+      machines: [{ ...state.machines[0]!, environmentId: EnvironmentId.make("elsewhere") }],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connect).not.toHaveBeenCalled();
+    notify(state);
+    answer(workspaceState(false));
+    notify(state);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connect).toHaveBeenCalledExactlyOnceWith(
+      { environmentId, label: "Test node" },
+      expect.any(Function),
+    );
+    const stillWanted = connect.mock.calls[0]![1];
+    expect(stillWanted()).toBe(true);
+    expect(disconnect).not.toHaveBeenCalled();
+    notify(workspaceState(false));
+    expect(stillWanted()).toBe(false);
+    expect(disconnect).toHaveBeenCalledExactlyOnceWith(environmentId);
+    expect(commands).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    stop();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    notify(state);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connect).toHaveBeenCalledOnce();
+  });
 });
 
 describe("desktop workspace metadata publication", () => {
@@ -716,7 +782,10 @@ describe("desktop workspace connection demand", () => {
 
     answer(workspaceState(true));
     await vi.advanceTimersByTimeAsync(0);
-    expect(connect).toHaveBeenCalledExactlyOnceWith({ environmentId, label: "Test node" });
+    expect(connect).toHaveBeenCalledExactlyOnceWith(
+      { environmentId, label: "Test node" },
+      expect.any(Function),
+    );
     expect(report).toHaveBeenCalledExactlyOnceWith({ environmentId, connected: false });
     stop();
   });

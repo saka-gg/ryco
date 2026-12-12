@@ -92,6 +92,7 @@ function toChangeRequestDetail(
     : truncateSourceControlDetailContent({ body: raw.body, comments: raw.comments });
   return {
     ...toChangeRequest(raw),
+    ...(raw.baseSha ? { baseSha: raw.baseSha } : {}),
     body: content.body,
     comments: content.comments.map((c) => ({
       id: c.id,
@@ -235,6 +236,7 @@ export const make = Effect.fn("makeAzureDevOpsSourceControlProvider")(function* 
       azure
         .searchWorkItems({
           cwd: input.cwd,
+          ...(input.state !== undefined ? { state: input.state } : {}),
           query: input.query,
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
         })
@@ -246,6 +248,7 @@ export const make = Effect.fn("makeAzureDevOpsSourceControlProvider")(function* 
       azure
         .searchPullRequests({
           cwd: input.cwd,
+          ...(input.state !== undefined ? { state: input.state } : {}),
           query: input.query,
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
         })
@@ -275,6 +278,7 @@ export const make = Effect.fn("makeAzureDevOpsSourceControlProvider")(function* 
           reference: input.reference,
           remoteName: remoteNameOf(input.context),
           ...(input.expectedHeadSha ? { expectedHeadSha: input.expectedHeadSha } : {}),
+          ...(input.expectedBaseSha ? { expectedBaseSha: input.expectedBaseSha } : {}),
           ...(input.commitSha ? { commitSha: input.commitSha } : {}),
         })
         .pipe(Effect.mapError((error) => providerError("getChangeRequestDiff", error))),

@@ -1,18 +1,21 @@
 import { LegendList, type LegendListRenderItemProps } from "@legendapp/list/react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { relativePathToRouteSegments, routeFilePathParam } from "@ryco/client-runtime/state/files";
+import { routeFilePathParam } from "@ryco/client-runtime/state/files";
 import {
   adjacentFilePath,
   EMPTY_REVIEW_DRAFT,
   FILE_STATUS_LABEL,
   isReviewDraftCommentOutdated,
+  reviewDraftAccess,
   reviewDraftKey,
+  selectScopedReviewDraft,
   splitFilePath,
   type ReviewDraftComment,
 } from "@ryco/client-runtime/state/pull-request-review";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { resolveChangeRequestPresentationForKind } from "@ryco/shared/sourceControl";
+import { reviewTransferRevision } from "@ryco/shared/reviewDraftTransfer";
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, useColorScheme, useWindowDimensions, View } from "react-native";
@@ -61,16 +64,31 @@ import {
   type LineCommentTarget,
 } from "./PullRequestLineComments";
 import { usePullRequestReviewDrafts } from "./pullRequestReviewDrafts";
+import { useHomeEnvironments } from "../home/useHomeEnvironments";
+import { currentReviewDraftTarget } from "./pullRequestActionsModel";
+import { PullRequestReadNotice } from "./PullRequestFreshnessNotice";
 import { usePullRequestFilesViewed } from "./usePullRequestFilesViewed";
+import { useReviewedRevision } from "./useReviewedRevision";
+import { ReviewPositionNotice } from "./ReviewPositionNotice";
+import {
+  reviewAnchor,
+  locateReviewAnchor,
+  reviewFilePositionBlock,
+  type ReviewRouteParams,
+} from "./reviewPositionModel";
+import { useCopyWebReviewLink } from "./useCopyWebReviewLink";
+import { useReviewPositionBlock } from "./useReviewPositionBlock";
 
-type PullRequestFileRouteProps = StaticScreenProps<{
-  readonly environmentId: string;
-  readonly projectId: string;
-  readonly number: string;
-  readonly path: string | readonly string[];
-  /** "1" while stepping through the files in review order. */
-  readonly review?: string;
-}>;
+type PullRequestFileRouteProps = StaticScreenProps<
+  ReviewRouteParams & {
+    readonly environmentId: string;
+    readonly projectId: string;
+    readonly number: string;
+    readonly path: string | readonly string[];
+    /** "1" while stepping through the files in review order. */
+    readonly review?: string;
+  }
+>;
 
 function firstParam(value: string | string[] | undefined): string | null {
   if (Array.isArray(value)) return value[0] ?? null;
@@ -135,29 +153,100 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
   // The activity too: its review threads show under their lines.
   const pullRequest = usePullRequest({ environmentId, cwd: checkout.cwd, number, provider });
   const detail = pullRequest.detail.data;
-  const reviewMode = firstParam(props.route.params.review) === "1";
-  const insets = useSafeAreaInsets();
-  const filesViewed = usePullRequestFilesViewed({
+  const { revisionChange, revision, setSeen } = useReviewedRevision(
+    detail,
+    pullRequest.activity.data,
+  );
+  const params = props.route.params;
+  const commit = params.commit;
+  const reviewMode = !commit && firstParam(params.review) === "1";
+  const block = useReviewPositionBlock({
+    params,
+    number,
+    fileRoute: true,
     environmentId,
     cwd: checkout.cwd,
-    number,
-    headSha: detail?.headSha ?? null,
-    active: true,
+    pullRequest,
   });
+  const anchor = reviewAnchor(params);
+  const copyWebLink = useCopyWebReviewLink({
+    environmentId,
+    projectId,
+    number,
+    detail: pullRequest.detail,
+    tab: "files",
+    commit,
+    file: path ?? undefined,
+  });
+  const insets = useSafeAreaInsets();
   const draftKey =
     environmentId !== null && checkout.cwd !== null && number !== null
       ? reviewDraftKey({ environmentId, cwd: checkout.cwd, number })
       : null;
-  const draft = usePullRequestReviewDrafts((state) =>
-    draftKey === null ? EMPTY_REVIEW_DRAFT : (state.draftsByKey[draftKey] ?? EMPTY_REVIEW_DRAFT),
-  );
-  const [commentTarget, setCommentTarget] = useState<LineCommentTarget | null>(null);
   const diff = usePullRequestDiff({
     environmentId,
     cwd: checkout.cwd,
     number,
     detail,
-    enabled: pullRequest.capabilities.diff,
+    enabled: !block && pullRequest.capabilities.diff,
+    commitSha: commit,
+  });
+  const environment = useHomeEnvironments().find(
+    (machine) => machine.environmentId === environmentId,
+  );
+  const draftTarget = currentReviewDraftTarget({
+    projectId,
+    cwd: checkout.cwd,
+    number,
+    detail,
+    activity: pullRequest.activity.data,
+    role: environment?.role,
+    current:
+      !block &&
+      !commit &&
+      !revisionChange &&
+      diff.current &&
+      environment?.mutationReady === true &&
+      pullRequest.freshness.state === "current",
+  });
+  const draft = usePullRequestReviewDrafts((state) =>
+    draftKey === null ? EMPTY_REVIEW_DRAFT : selectScopedReviewDraft(state, draftKey, draftTarget),
+  );
+  const writable = usePullRequestReviewDrafts(
+    (state) =>
+      !!draftKey && !!draftTarget && reviewDraftAccess(state, draftKey, draftTarget) === "ready",
+  );
+  const draftRevision =
+    writable && draftTarget
+      ? JSON.stringify([draftKey, path, reviewTransferRevision(draftTarget)])
+      : null;
+  const [commentTarget, setCommentTarget] = useState<{
+    revision: string;
+    target: LineCommentTarget;
+  } | null>(null);
+  const active =
+    commentTarget?.revision === draftRevision &&
+    (commentTarget.target.kind === "new" || draft.comments.includes(commentTarget.target.comment))
+      ? commentTarget.target
+      : null;
+  if (commentTarget && !active) setCommentTarget(null);
+  const filesViewed = usePullRequestFilesViewed({
+    environmentId,
+    cwd: checkout.cwd,
+    number,
+    headSha: detail?.headSha ?? null,
+    active: !block && !commit && pullRequest.capabilities.viewedFiles,
+    viewer: pullRequest.activity.data?.viewer?.login ?? null,
+    session: pullRequest.activity.liveSession ?? null,
+    baseRefName: detail?.baseRefName ?? null,
+    baseSha: detail?.baseSha ?? null,
+    current:
+      !block &&
+      !commit &&
+      !revisionChange &&
+      pullRequest.freshness.state === "current" &&
+      diff.current,
+    readsStillCurrent: pullRequest.readsStillCurrent,
   });
   const file = path === null ? undefined : diff.files?.find((entry) => entry.path === path);
   // Keyed on the file alone: its object is stable for as long as the patch is.
@@ -166,19 +255,16 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
   const parsed = view?.rows ?? null;
   const sides = view?.sides ?? null;
   const threads = pullRequest.activity.data?.reviewThreads;
-  const items = useMemo(
-    () =>
-      parsed === null || path === null
-        ? null
-        : interleavePullRequestFileComments({
-            path,
-            rows: parsed.rows,
-            drafts: draft.comments,
-            headSha: detail?.headSha ?? null,
-            threads: threads ?? [],
-          }),
-    [detail?.headSha, draft.comments, parsed, path, threads],
-  );
+  const items =
+    parsed === null || path === null
+      ? null
+      : interleavePullRequestFileComments({
+          path,
+          rows: parsed.rows,
+          drafts: commit ? [] : draft.comments,
+          headSha: detail?.headSha ?? null,
+          threads: commit ? [] : (threads ?? []),
+        });
 
   const theme: ReviewDiffTheme = useColorScheme() === "light" ? "light" : "dark";
   const { appearance } = useAppearancePreferences();
@@ -227,6 +313,32 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
     );
   }
 
+  const located = anchor && parsed && items ? locateReviewAnchor(parsed.rows, items, anchor) : null;
+  const fileBlock = reviewFilePositionBlock({
+    block,
+    pinned: !!params.reviewHead,
+    supported: !!checkout.cwd && (provider === null || pullRequest.capabilities.diff),
+    current: diff.current,
+    status: diff.status,
+    hasFile: !!file,
+    missingAnchor: !!anchor && !located,
+  });
+  if (fileBlock)
+    return (
+      <ReviewPositionNotice
+        block={fileBlock}
+        environmentId={environmentId}
+        projectId={projectId}
+        number={number}
+        tab="files"
+        retry={() => {
+          pullRequest.refresh();
+          diff.refresh();
+        }}
+        savedAt={pullRequest.freshness.savedAt}
+      />
+    );
+
   const hostName = resolveChangeRequestPresentationForKind(
     detail?.provider ?? "github",
   ).providerName;
@@ -235,7 +347,11 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
   const previous = adjacentFilePath(paths, path, -1);
   const next = adjacentFilePath(paths, path, 1);
   const openSibling = (sibling: string) =>
-    navigation.setParams({ path: [...relativePathToRouteSegments(sibling)] });
+    navigation.setParams({
+      path: sibling,
+      line: undefined,
+      side: undefined,
+    });
 
   const contentWidth = Math.max(
     windowWidth,
@@ -245,35 +361,59 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
   );
 
   const headSha = detail?.headSha ?? null;
-  const canComment = pullRequest.capabilities.lineComments && headSha !== null && draftKey !== null;
+  const canComment =
+    draftRevision !== null && pullRequest.capabilities.lineComments && headSha !== null;
   const openComment = (row: PullRequestDiffRow) => {
     const anchor = pullRequestDiffRowAnchor(row);
-    if (!canComment || anchor === null) return;
+    if (!canComment || anchor === null || headSha === null) return;
     void Haptics.selectionAsync();
-    setCommentTarget({ kind: "new", line: anchor.line, side: anchor.side, code: row.text });
+    setCommentTarget({
+      revision: draftRevision,
+      target: {
+        kind: "new",
+        path,
+        headSha,
+        line: anchor.line,
+        side: anchor.side,
+        code: row.text,
+      },
+    });
   };
-  const editComment = (comment: ReviewDraftComment) =>
-    setCommentTarget({ kind: "edit", comment, code: null });
+  const editComment = (comment: ReviewDraftComment) => {
+    if (draftRevision)
+      setCommentTarget({ revision: draftRevision, target: { kind: "edit", comment, code: null } });
+  };
+  const sameDraft = () =>
+    !!draftKey &&
+    !!draftTarget &&
+    !!active &&
+    pullRequest.readsStillCurrent() &&
+    diff.patchStillCurrent() &&
+    selectScopedReviewDraft(usePullRequestReviewDrafts.getState(), draftKey, draftTarget) === draft;
   const saveComment = (target: LineCommentTarget, body: string) => {
-    if (draftKey === null || headSha === null) return;
+    if (draftKey === null || active !== target || !sameDraft()) return;
     const store = usePullRequestReviewDrafts.getState();
     if (target.kind === "new") {
-      store.addComment(draftKey, {
-        path,
-        line: target.line,
-        side: target.side,
-        body,
-        headSha,
-      });
+      store.addComment(
+        draftKey,
+        {
+          path: target.path,
+          line: target.line,
+          side: target.side,
+          body,
+          headSha: target.headSha,
+        },
+        draftTarget,
+      );
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } else {
-      store.updateComment(draftKey, target.comment.id, { body });
+      store.updateComment(draftKey, target.comment.id, { body }, draftTarget);
     }
     setCommentTarget(null);
   };
   const deleteComment = (comment: ReviewDraftComment) => {
-    if (draftKey !== null)
-      usePullRequestReviewDrafts.getState().removeComment(draftKey, comment.id);
+    if (draftKey !== null && active?.kind === "edit" && active.comment === comment && sameDraft())
+      usePullRequestReviewDrafts.getState().removeComment(draftKey, comment.id, draftTarget);
     setCommentTarget(null);
   };
 
@@ -297,13 +437,29 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
         ? null
         : pullRequestDiffRowTokens(sides?.sources[index], tokens.old, tokens.new);
     const muted = row.kind === "hunk" || row.kind === "notice";
-    const commentable = canComment && pullRequestDiffRowAnchor(row) !== null;
+    const rowAnchor = pullRequestDiffRowAnchor(row);
+    const commentable = canComment && rowAnchor !== null;
+    const copyable = copyWebLink !== null && diff.current && rowAnchor !== null;
+    const selected = located?.rowIndex === index;
     return (
       <Pressable
-        disabled={!commentable}
-        onPress={() => openComment(row)}
-        accessibilityHint={commentable ? "Comment on this line." : undefined}
-        className={cn("flex-row", ROW_BACKGROUND[row.kind], commentable && "active:opacity-60")}
+        disabled={!commentable && !copyable}
+        onPress={commentable ? () => openComment(row) : undefined}
+        onLongPress={
+          copyable ? () => copyWebLink(selected && anchor ? anchor : rowAnchor) : undefined
+        }
+        accessibilityState={{ selected }}
+        accessibilityHint={[
+          commentable ? "Comment on this line." : "",
+          copyable ? "Long press to copy this line’s web link." : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        className={cn(
+          "flex-row",
+          selected ? "bg-accent-bg" : ROW_BACKGROUND[row.kind],
+          (commentable || copyable) && "active:opacity-60",
+        )}
         style={{ width: contentWidth, minHeight: surface.rowHeight }}
       >
         <Text
@@ -335,7 +491,7 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
           // Clipped rather than ellipsized: a "…" in the middle of code would read as code.
           ellipsizeMode="clip"
           // Selecting would fight the tap that comments on the line.
-          selectable={!commentable}
+          selectable={!commentable && !copyable}
         >
           <RowText text={row.text} tokens={rowTokens} color={foregroundColor} />
         </Text>
@@ -365,10 +521,42 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
 
   return (
     <View className="flex-1 bg-screen">
+      {detail !== null ? (
+        <PullRequestReadNotice
+          freshness={pullRequest.freshness}
+          onRefresh={pullRequest.refresh}
+          revisionChange={commit ? null : revisionChange}
+          onAccept={() => {
+            if (pullRequest.readsStillCurrent()) setSeen(revision);
+          }}
+        />
+      ) : null}
       <View className="gap-1 border-b border-border px-4 py-2.5">
-        <Text className="font-mono text-xs text-foreground" numberOfLines={2} selectable>
-          {path}
-        </Text>
+        <View className="flex-row items-center gap-2">
+          <Text
+            className="min-w-0 flex-1 font-mono text-xs text-foreground"
+            numberOfLines={2}
+            selectable
+          >
+            {path}
+            {anchor ? ` · ${anchor.side === "left" ? "old" : "new"} line ${anchor.line}` : ""}
+          </Text>
+          {copyWebLink && diff.current && file ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Copy Ryco web review link"
+              hitSlop={6}
+              onPress={() => copyWebLink(anchor ?? undefined)}
+            >
+              <Text className="text-xs font-ryco-bold text-primary">Copy web link</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        {commit ? (
+          <Text className="font-mono text-xs text-foreground-muted">
+            Commit {commit.slice(0, 8)} · read only
+          </Text>
+        ) : null}
         <View className="flex-row items-center gap-3">
           {file ? (
             <Text className="text-2xs text-foreground-muted">
@@ -493,6 +681,10 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
                 content-driven, so a percentage would resolve against nothing.
               */}
               <LegendList
+                key={JSON.stringify([path, commit, anchor?.line, anchor?.side])}
+                {...(located
+                  ? { initialScrollIndex: { index: located.itemIndex, viewPosition: 0.3 } }
+                  : {})}
                 data={items ?? []}
                 renderItem={renderItem}
                 keyExtractor={(item) => item.key}
@@ -550,7 +742,7 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
         </View>
       ) : null}
       <LineCommentSheet
-        target={commentTarget}
+        target={active}
         path={path}
         onSave={saveComment}
         onDelete={deleteComment}

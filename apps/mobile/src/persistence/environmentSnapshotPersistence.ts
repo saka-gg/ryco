@@ -14,6 +14,7 @@ import {
   getCachedHubNodeRoster,
   reconcileHubNodeRoster,
   setCachedHubNodeRoster,
+  subscribeCachedHubNodeRoster,
   HUB_NODE_ROSTER_SCHEMA_VERSION,
   decodeStoredHubNodeRoster,
 } from "../hostedHub/nodeRoster";
@@ -38,6 +39,13 @@ import {
   ENVIRONMENT_SNAPSHOT_SCHEMA_VERSION,
 } from "./environmentSnapshotCodec";
 import { purgeEnvironmentDeviceData } from "./environmentDevicePurge";
+import {
+  createOfflineReviewStore,
+  installOfflineReviewStore,
+  offlineReviewStore,
+  mayReadSavedReview,
+  savedReviewAuthority,
+} from "./offlineReviews";
 import { setSavedQueryStore } from "../rpc/savedQueries";
 import {
   createSavedQueryStore,
@@ -160,6 +168,8 @@ export interface SnapshotPersistenceDeps {
    * not purge its store rows or its snapshot.
    */
   readonly hasDirectEnvironment: (environmentId: EnvironmentId) => boolean;
+  /** Source patches, unlike the directory itself, require a review-capable role. */
+  readonly purgeOfflineReviews?: (environmentId: EnvironmentId) => Promise<void>;
   /**
    * A node paired directly that the user switched off. Its stored snapshot is
    * kept for when it is switched on, but not shown while it is off.
@@ -371,14 +381,22 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
   };
   /** Per-environment row fragments, so a capture re-serializes only changed rows. */
   const serializers = new Map<EnvironmentId, EnvironmentRowSerializer>();
-  const removeStoredSnapshot = async (environmentId: EnvironmentId): Promise<void> => {
+  const removeStoredSnapshot = async (
+    environmentId: EnvironmentId,
+    contentRemoval: Promise<void> = Promise.all([
+      purgeTaskCache(environmentId),
+      deps.purgeOfflineReviews?.(environmentId),
+    ]).then(() => undefined),
+  ): Promise<void> => {
     written.delete(environmentId);
     serializers.delete(environmentId);
     bodyKeysTouched.add(environmentId);
     forgetEnvironmentSavedThreadBodies(environmentId);
-    // The machine's task list copy goes with the rest of its cached content.
-    purgeTaskCache(environmentId);
-    await whileRemoving(environmentId, () => deps.db.removeEnvironment(environmentId));
+    // Drop in-memory task and saved review entries too, including on capacity eviction.
+    await Promise.all([
+      contentRemoval,
+      whileRemoving(environmentId, () => deps.db.removeEnvironment(environmentId)),
+    ]);
   };
   let rosterTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
@@ -563,10 +581,13 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
       dirtyTimers.delete(environmentId);
     }
     dirtySince.delete(environmentId);
+    // Cancel a task hydration immediately, without waiting behind a snapshot write.
+    // An explicit purge includes saved reviews through the device purge registry.
+    const taskRemoval = purgeTaskCache(environmentId).catch(warn("could not purge saved tasks"));
     // Marked from the moment it is asked for, also while it waits behind a write.
     await whileRemoving(environmentId, () =>
       Promise.all([
-        serialize(environmentId, () => removeStoredSnapshot(environmentId)),
+        serialize(environmentId, () => removeStoredSnapshot(environmentId, taskRemoval)),
         purgeEnvironmentDeviceData(environmentId),
       ]),
     );
@@ -596,6 +617,10 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
   /** Turning the setting off removes every machine's saved bodies at once. */
   const purgeAllStoredBodies = async (): Promise<void> => {
     replaceSavedThreadBodyKeys([]);
+    // This also runs at launch if storage is off, even if Tasks never opens.
+    const tasks = contentCache
+      ? purgeTaskCache(null).catch(warn("could not purge saved tasks"))
+      : undefined;
     const stats = await deps.db.listEnvironmentCacheStats();
     // A machine being written right now may not be listed yet. Each removal
     // waits for that machine's writes.
@@ -604,13 +629,14 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
       ...writes.keys(),
       ...written.keys(),
     ]);
-    await Promise.all(
-      [...environmentIds].map((environmentId) =>
+    await Promise.all([
+      tasks,
+      ...Array.from(environmentIds, (environmentId) =>
         removeStoredBodies(environmentId as EnvironmentId).catch(
           warn("could not remove stored conversation text"),
         ),
       ),
-    );
+    ]);
   };
 
   // The setting turned on captures what is already live; turned off, it purges.
@@ -733,6 +759,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
 
   const installHostedRosterMirror = (hostedStore: HostedStoreLike): void => {
     let previousAccountStatus = hostedStore.getState().accountStatus;
+    let restricted = new Set<EnvironmentId>();
     const reconcile = () => {
       const state = hostedStore.getState();
       const accountStatus = state.accountStatus;
@@ -751,6 +778,23 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
         state.nodes,
         deps.now(),
       );
+      if (deps.purgeOfflineReviews) {
+        const next = new Set<EnvironmentId>();
+        for (const node of roster) {
+          if (
+            node.revokedAt !== null ||
+            deps.hasDirectEnvironment(node.environmentId) ||
+            mayReadSavedReview(node.effectiveRole)
+          )
+            continue;
+          next.add(node.environmentId);
+          if (!restricted.has(node.environmentId))
+            void deps
+              .purgeOfflineReviews(node.environmentId)
+              .catch(warn("could not purge restricted reviews"));
+        }
+        restricted = next;
+      }
       if (changed) {
         setCachedHubNodeRoster(roster);
         persistRosterDebounced();
@@ -1069,12 +1113,19 @@ export function purgeEnvironmentSnapshot(environmentId: EnvironmentId): void {
     void runtime.purgeEnvironment(environmentId).catch(warn("could not purge snapshot"));
     return;
   }
-  purgeTaskCache(environmentId);
+  void purgeTaskCache(environmentId).catch(warn("could not purge saved tasks"));
   forgetEnvironmentSavedThreadBodies(environmentId);
   void getSharedSnapshotDb()
     .removeEnvironment(environmentId)
     .catch(warn("could not purge snapshot"));
   void purgeEnvironmentDeviceData(environmentId);
+}
+
+/** Re-pairing replaces a credential even when the catalog keeps the same machine id. */
+export function purgeSavedReviewCopies(environmentId: EnvironmentId): void {
+  void offlineReviewStore()
+    ?.purgeMachine(environmentId)
+    .catch(warn("could not purge saved reviews"));
 }
 
 /** The device setting as persistence reads it: off until the preferences have loaded. */
@@ -1096,6 +1147,13 @@ function createPreferencesContentCache(): ThreadContentCacheSetting {
 export async function initializeMobileSnapshotPersistence(deps: {
   readonly kv: Pick<KVService, "getItem" | "setItem" | "removeItem">;
   readonly hasDirectEnvironment: (environmentId: EnvironmentId) => boolean;
+  readonly reviewAccess?: {
+    readonly hubOrigin: () => string | null;
+    readonly paired: (
+      environmentId: EnvironmentId,
+    ) => Parameters<typeof savedReviewAuthority>[0]["paired"];
+    readonly subscribe: (onChange: () => void) => () => void;
+  };
   readonly isEnvironmentSwitchedOff?: (environmentId: EnvironmentId) => boolean;
   readonly subscribeBackground?: (listener: () => void) => () => void;
   readonly readThreadSequence?: (environmentId: EnvironmentId, threadId: ThreadId) => number | null;
@@ -1110,11 +1168,47 @@ export async function initializeMobileSnapshotPersistence(deps: {
     kv: deps.kv,
     store: hostedHubStore,
   });
+  const savedReviews = createOfflineReviewStore({
+    db: getSharedSnapshotDb(),
+    setting: contentCache,
+    now: () => Date.now(),
+    readAuthority: (environmentId) => {
+      if (!deps.reviewAccess) return null;
+      const state = hostedHubStore.getState();
+      const paired = deps.reviewAccess.paired(environmentId as EnvironmentId);
+      const node = state.nodes.find((row) => row.environmentId === environmentId);
+      const cached = getCachedHubNodeRoster().find((row) => row.environmentId === environmentId);
+      const accountId =
+        state.accountStatus === "authenticated" || state.accountStatus === "unavailable"
+          ? (state.account?.id ?? null)
+          : null;
+      return savedReviewAuthority({
+        paired,
+        accountId,
+        hubOrigin: accountId ? deps.reviewAccess.hubOrigin() : null,
+        node:
+          node ??
+          (cached && state.directoryStatus !== "ready" ? { ...cached, id: cached.nodeId } : null),
+      });
+    },
+    subscribeAuthority: (onChange) => {
+      const stopHosted = hostedHubStore.subscribe(onChange);
+      const stopRoster = subscribeCachedHubNodeRoster(onChange);
+      const stopPairing = deps.reviewAccess?.subscribe(onChange);
+      return () => {
+        stopHosted();
+        stopRoster();
+        stopPairing?.();
+      };
+    },
+  });
+  installOfflineReviewStore(savedReviews);
   const runtime = createSnapshotPersistenceRuntime({
     db: getSharedSnapshotDb(),
     store: useStore,
     now: () => Date.now(),
     hasDirectEnvironment: deps.hasDirectEnvironment,
+    purgeOfflineReviews: savedReviews.purgeMachine,
     ...(deps.isEnvironmentSwitchedOff
       ? { isEnvironmentSwitchedOff: deps.isEnvironmentSwitchedOff }
       : {}),
@@ -1131,6 +1225,7 @@ export async function initializeMobileSnapshotPersistence(deps: {
   const savedQueryStore = createSavedQueryStore({
     db: getSharedSnapshotDb(),
     isEnabled: contentCache.isEnabled,
+    onEvictions: savedReviews.forgetEvictions,
     ...(contentCache.ready ? { ready: contentCache.ready } : {}),
     now: () => Date.now(),
   });
@@ -1152,6 +1247,7 @@ export async function initializeMobileSnapshotPersistence(deps: {
 }
 
 export function resetMobileSnapshotPersistenceForTests(): void {
+  installOfflineReviewStore(null);
   setSavedQueryStore(null);
   activeSavedQueryStore?.dispose();
   activeSavedQueryStore = null;
@@ -1203,9 +1299,9 @@ export function readSavedThreadSequence(
 export async function clearEnvironmentSnapshotCache(environmentId: EnvironmentId): Promise<void> {
   if (activeRuntime) await activeRuntime.purgeEnvironment(environmentId);
   else {
-    purgeTaskCache(environmentId);
     forgetEnvironmentSavedThreadBodies(environmentId);
     await Promise.all([
+      purgeTaskCache(environmentId),
       getSharedSnapshotDb().removeEnvironment(environmentId),
       purgeEnvironmentDeviceData(environmentId),
     ]);

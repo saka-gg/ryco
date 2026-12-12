@@ -39,6 +39,8 @@ const PULL_REQUEST_WATCH_FINGERPRINT_SELECTION = `state
       updatedAt
       mergeable
       headRefOid
+      baseRefName
+      baseRefOid
       comments(first: 1, orderBy: { field: UPDATED_AT, direction: DESC }) { totalCount nodes { updatedAt } }
       reviews(last: 100) { totalCount nodes { updatedAt } }
       reviewThreads { totalCount }
@@ -116,6 +118,8 @@ const RawWatchedPullRequest = Schema.Struct({
   updatedAt: OptionalString,
   mergeable: OptionalString,
   headRefOid: Schema.String,
+  baseRefName: OptionalString,
+  baseRefOid: OptionalString,
   comments: Schema.optional(RawUpdatedConnection),
   reviews: Schema.optional(RawUpdatedConnection),
   reviewThreads: Schema.optional(Schema.NullOr(Schema.Struct({ totalCount: OptionalCount }))),
@@ -208,7 +212,8 @@ const stateCounts = (counts: StateCounts) =>
  * and check counts) needs the detail read, and `remarks` (comment, review and
  * thread counts plus the newest updates) also needs the activity read. A row
  * compares those and `revision` (`updatedAt` and the draft flag), which moves
- * with the rest it shows.
+ * with the rest it shows. A focused review also needs `comparison`: changes
+ * to a base branch may not change the pull request's own `updatedAt`.
  */
 export function toPullRequestWatchFingerprint(
   pullRequest: GitHubWatchedPullRequest,
@@ -230,6 +235,9 @@ export function toPullRequestWatchFingerprint(
       pullRequest.reviewThreads?.totalCount ?? 0,
     ].join(" "),
     revision: `${pullRequest.updatedAt ?? ""} ${pullRequest.isDraft === true ? "draft" : "ready"}`,
+    ...(pullRequest.baseRefName || pullRequest.baseRefOid
+      ? { comparison: JSON.stringify([pullRequest.baseRefName, pullRequest.baseRefOid]) }
+      : {}),
   };
 }
 

@@ -158,7 +158,21 @@ export function usePullRequestListSearch(): PullRequestListSearch {
       const cross = crossRef.current;
       if (cross !== null) {
         // All repositories: a row the list holds opens in place.
-        const crossRow = findCrossRepositoryRowForReference(cross.byKey.values(), target);
+        const { row: crossRow, ambiguous } = findCrossRepositoryRowForReference(
+          cross.byKey.values(),
+          target,
+        );
+        if (ambiguous) {
+          // Consume Enter too. The generic search handler opens its first
+          // match, which would silently choose between different accounts.
+          if (timerRef.current !== null) clearTimeout(timerRef.current);
+          timerRef.current = null;
+          const url = target.kind === "url" ? new URL(target.url) : null;
+          const value = url ? `${url.origin}${url.pathname}` : `#${target.number}`;
+          setTextState(value);
+          commit(value);
+          return true;
+        }
         if (crossRow !== null) {
           if (timerRef.current !== null) clearTimeout(timerRef.current);
           timerRef.current = null;
@@ -212,7 +226,7 @@ export function usePullRequestListSearch(): PullRequestListSearch {
           return true;
       }
     },
-    [clear, t],
+    [clear, commit, t],
   );
 
   const openReference = useCallback(

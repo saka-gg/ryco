@@ -77,7 +77,17 @@ interface DesktopWorkspaceRelayConnection {
   readonly close: () => void;
 }
 
+/** A thread window shares the account's relay manager, never another window's frames. */
+export interface ThreadRelayOwner {
+  readonly environmentId: EnvironmentId;
+  /** Bound by main at launch. Local and saved environments have no Hub authority. */
+  readonly access: { readonly accountId: string; readonly nodeId: string } | null;
+  readonly emit: (event: DesktopWorkspaceTransportEvent) => void;
+}
+
 interface PreparedTransport {
+  readonly owner: ThreadRelayOwner | undefined;
+  readonly emit: (event: DesktopWorkspaceTransportEvent) => void;
   readonly environmentId: EnvironmentId;
   readonly pairingOnly: boolean;
   readonly expiresAt: number;
@@ -352,21 +362,25 @@ export class DesktopWorkspaceRelayManager {
     });
   }
 
-  prepare(environmentId: EnvironmentId): string {
-    return this.#prepare(environmentId, false);
+  prepare(environmentId: EnvironmentId, owner?: ThreadRelayOwner): string {
+    if (owner && (!owner.access || owner.environmentId !== environmentId))
+      throw new Error("Machine unavailable.");
+    return this.#prepare(environmentId, false, owner);
   }
 
   prepareVerification(environmentId: EnvironmentId): string {
     return this.#prepare(environmentId, true);
   }
 
-  #prepare(environmentId: EnvironmentId, pairingOnly: boolean): string {
+  #prepare(environmentId: EnvironmentId, pairingOnly: boolean, owner?: ThreadRelayOwner): string {
     this.#prune();
     if (this.#transports.size >= MAX_TRANSPORTS) {
       throw new Error("Desktop workspace transport capacity is unavailable.");
     }
     const transportId = opaqueTransportId();
     this.#transports.set(transportId, {
+      owner,
+      emit: owner?.emit ?? this.#emit,
       environmentId,
       pairingOnly,
       expiresAt: this.#now() + PREPARED_LIFETIME_MS,
@@ -377,11 +391,12 @@ export class DesktopWorkspaceRelayManager {
     return transportId;
   }
 
-  async activate(transportId: string): Promise<void> {
+  async activate(transportId: string, owner?: ThreadRelayOwner): Promise<void> {
     this.#prune();
     const prepared = this.#transports.get(transportId);
     if (
       !prepared ||
+      prepared.owner !== owner ||
       prepared.active !== null ||
       prepared.activating ||
       prepared.expiresAt <= this.#now()
@@ -416,7 +431,12 @@ export class DesktopWorkspaceRelayManager {
         prepared.pairingOnly,
       );
       if (!isCurrent()) return;
-      if (!target || target.environmentId !== prepared.environmentId) {
+      if (
+        !target ||
+        target.environmentId !== prepared.environmentId ||
+        (owner &&
+          (target.accountId !== owner.access?.accountId || target.nodeId !== owner.access.nodeId))
+      ) {
         throw new Error("Desktop workspace target is unavailable.");
       }
       // Obtain the cleanup owner before allocating a native handshake. Capture
@@ -539,10 +559,10 @@ export class DesktopWorkspaceRelayManager {
         },
         events: {
           open: () => {
-            if (isCurrent()) this.#emit({ type: "open", transportId });
+            if (isCurrent()) prepared.emit({ type: "open", transportId });
           },
           message: (data) => {
-            if (isCurrent()) this.#emit({ type: "message", transportId, data });
+            if (isCurrent()) prepared.emit({ type: "message", transportId, data });
           },
           // Publish the classified close as the terminal event. An earlier
           // generic error can make Effect close IPC before its retry policy arrives.
@@ -551,7 +571,7 @@ export class DesktopWorkspaceRelayManager {
             cleanup();
             if (!isCurrent()) return;
             this.#transports.delete(transportId);
-            this.#emit({
+            prepared.emit({
               type: "close",
               transportId,
               code,
@@ -573,7 +593,7 @@ export class DesktopWorkspaceRelayManager {
       cleanup();
       if (!isCurrent()) return;
       this.#transports.delete(transportId);
-      this.#emit({
+      prepared.emit({
         type: "close",
         transportId,
         code: failureCode,
@@ -586,7 +606,7 @@ export class DesktopWorkspaceRelayManager {
   }
 
   #reportLost(prepared: PreparedTransport): void {
-    if (prepared.pairingOnly) return;
+    if (prepared.pairingOnly || prepared.owner) return;
     try {
       this.#onTransportLost(prepared.environmentId);
     } catch {
@@ -594,14 +614,23 @@ export class DesktopWorkspaceRelayManager {
     }
   }
 
-  send(transportId: string, bytes: Uint8Array): void {
-    const transport = this.#transports.get(transportId)?.active;
+  send(transportId: string, bytes: Uint8Array, owner?: ThreadRelayOwner): void {
+    const prepared = this.#transports.get(transportId);
+    const transport = prepared?.owner === owner ? prepared?.active : null;
     if (!transport) throw new Error("Desktop workspace transport is unavailable.");
     transport.send(bytes);
   }
 
-  close(transportId: string): void {
+  close(transportId: string, owner?: ThreadRelayOwner): void {
+    if (this.#transports.get(transportId)?.owner !== owner) return;
     this.#close(transportId, false);
+  }
+
+  /** Document replacement only retires the handles belonging to that document. */
+  closeRenderer(owner?: ThreadRelayOwner): void {
+    for (const [id, prepared] of this.#transports) {
+      if (prepared.owner === owner) this.#close(id, true);
+    }
   }
 
   #close(transportId: string, retryable: boolean): void {
@@ -614,7 +643,7 @@ export class DesktopWorkspaceRelayManager {
       prepared.cleanup();
       // Main can close independently (sign-out, revocation, expiry). The
       // renderer must settle even when this handle never owned a socket.
-      this.#emit({
+      prepared.emit({
         type: "close",
         transportId,
         code: 1000,
@@ -663,7 +692,7 @@ export class DesktopWorkspaceRelayManager {
     const now = this.#now();
     for (const [transportId, transport] of this.#transports) {
       if (transport.active === null && transport.expiresAt <= now) {
-        this.close(transportId);
+        this.#close(transportId, false);
       }
     }
   }

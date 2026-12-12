@@ -15,6 +15,8 @@
 // Synchronous (`sendSync`) reads.
 export const GET_APP_BRANDING_CHANNEL = "desktop:get-app-branding";
 export const GET_LOCAL_ENVIRONMENT_BOOTSTRAP_CHANNEL = "desktop:get-local-environment-bootstrap";
+export const GET_THREAD_WINDOW_CHANNEL = "desktop:get-thread-window";
+export const OPEN_THREAD_WINDOW_CHANNEL = "desktop:open-thread-window";
 
 // Main -> renderer pushes.
 export const MENU_ACTION_CHANNEL = "desktop:menu-action";

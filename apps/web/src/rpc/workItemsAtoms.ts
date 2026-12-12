@@ -1,6 +1,7 @@
 import type {
   AtlassianConnectionId,
   EnvironmentId,
+  IssueRef,
   ProjectId,
   VcsRef,
   WorkItemDetail as WorkItemDetailModel,
@@ -163,6 +164,7 @@ export const workItemListQuery = defineQuery<
 // ---------------------------------------------------------------------------
 
 export interface WorkItemSearchInput {
+  readonly state?: WorkItemStateFilter;
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
   readonly query: string;
@@ -188,13 +190,14 @@ export const workItemSearchQuery = defineQuery<
     input.projectId !== null &&
     input.query.trim().length > 0,
   buildKey: (input) =>
-    `${input.environmentId}${KEY_SEP}${input.projectId}${KEY_SEP}${input.query.trim()}${KEY_SEP}${input.limit ?? ""}`,
+    `${input.environmentId}${KEY_SEP}${input.projectId}${KEY_SEP}${input.state ?? "all"}${KEY_SEP}${input.query.trim()}${KEY_SEP}${input.limit ?? ""}`,
   resolveEnvironmentId: (input) => input.environmentId,
   resolveProjectId: (input) => input.projectId,
   run: (input) =>
     workItemsClient(input.environmentId).search({
       projectId: input.projectId,
       query: input.query.trim(),
+      ...(input.state !== undefined ? { state: input.state } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
     }),
 });
@@ -263,7 +266,8 @@ export function setWorkItemDetailCache(
     }
     const controller = controllers.get(compositeKey);
     if (controller) {
-      controller.fetchToken += 1;
+      workItemsRegistry.cancel(controller);
+      workItemsRegistry.markLocalWrite(controller);
       controller.hasData = true;
       controller.lastFetchedAt = Date.now();
     }
@@ -356,7 +360,21 @@ export function invalidateWorkItemLocalBranches(): void {
 // workItemsQueryKeys.all })`, scoped by environment and (optionally) project.
 // ---------------------------------------------------------------------------
 
+export function refreshChangedWorkItem(
+  environmentId: EnvironmentId,
+  scope: { readonly projectId: ProjectId },
+  ref: IssueRef | null,
+): void {
+  invalidateWorkItems({
+    environmentId,
+    projectId: scope.projectId,
+    ...(ref ? { key: ref.key } : {}),
+  });
+}
+
 export function invalidateWorkItems(input?: {
+  readonly key?: string;
+  readonly listsOnly?: boolean;
   readonly environmentId?: EnvironmentId | null;
   readonly projectId?: ProjectId | null;
 }): void {
@@ -370,6 +388,14 @@ export function invalidateWorkItems(input?: {
     if (projectId !== null && (controller.projectId as ProjectId | null) !== projectId) {
       continue;
     }
+    if (input?.listsOnly && controller.family !== "list" && controller.family !== "search")
+      continue;
+    if (
+      input?.key &&
+      controller.family === "detail" &&
+      controller.compositeKey.split(KEY_SEP)[3] !== input.key
+    )
+      continue;
     controller.hasData = false;
     controller.lastFetchedAt = 0;
     workItemsRegistry.cancel(controller);

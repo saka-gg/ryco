@@ -1,3 +1,4 @@
+import { OfflineReviews } from "../pullRequests/offline/OfflineReviews";
 import { MonitorSmartphoneIcon, PaletteIcon, ShieldCheckIcon, UserRoundIcon } from "lucide-react";
 import type { ComponentProps, ReactElement } from "react";
 
@@ -177,14 +178,15 @@ function RememberBrowserPanel() {
         />
         Remember this browser
       </label>
+      {cache.enabled && <OfflineReviews />}
       <p className="mt-3 text-xs text-muted-foreground">
-        Cloud history stores recent conversation text on the Hub for quick access across devices.
-        This setting adds a separate offline copy in this browser.
+        You can also save individual PR patches, including source code, here for up to seven days.
+        Anyone with access to this browser profile can read saved copies offline. Draft attachments
+        need to be added again. Sending work requires a fresh connection.
       </p>
       <p className="mt-3 text-xs text-muted-foreground">
-        Only text is saved; draft attachments need to be added again. Anyone with access to this
-        browser profile can read the saved copy, including offline. Sending work still requires a
-        fresh connection. Turning this off or signing out removes the browser copy.
+        Turning this off or signing out deletes the local copies. Cloud history on the Hub is a
+        separate setting.
       </p>
     </HubPanel>
   );

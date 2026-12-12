@@ -1,7 +1,11 @@
 import { create } from "zustand";
 import * as Schema from "effect/Schema";
 import type { ScopedThreadRef } from "@ryco/contracts";
-import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
+import {
+  getLocalStorageItem,
+  setLocalStorageItem,
+  windowLayoutStorage,
+} from "./hooks/useLocalStorage";
 import {
   decodePaneLayout,
   movePane,
@@ -15,7 +19,9 @@ import {
 export const CHAT_PANES_STORAGE_KEY = "ryco:chat-panes:v1";
 function restore(): PaneNode | null {
   try {
-    return decodePaneLayout(getLocalStorageItem(CHAT_PANES_STORAGE_KEY, Schema.String));
+    return decodePaneLayout(
+      getLocalStorageItem(CHAT_PANES_STORAGE_KEY, Schema.String, windowLayoutStorage),
+    );
   } catch {
     return null;
   }
@@ -90,6 +96,7 @@ export const useChatPanesStore = create<ChatPanesState>((set, get) => ({
         CHAT_PANES_STORAGE_KEY,
         JSON.stringify({ version: 1, root }),
         Schema.String,
+        windowLayoutStorage,
       );
     } catch {
       /* storage unavailable */

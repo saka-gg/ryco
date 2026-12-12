@@ -69,6 +69,13 @@ describe("web bundle splitting boundaries", () => {
     expect(layoutRoute).not.toContain("useHandleNewThread");
   });
 
+  it("keeps the first-run static client instructions out of ordinary boots", async () => {
+    const body = await readSource("../components/routeViews/ChatIndexRouteView.tsx");
+    expect(body).toContain('import("./HostedStaticOnboardingState")');
+    expect(body).not.toContain("Connect an environment to get started");
+    expect(body).toContain("HostedStaticOnboardingState.preload()");
+  });
+
   it("loads the preview navigation guard after the first render", async () => {
     const rootRoute = await readSource("../routes/__root.tsx");
 

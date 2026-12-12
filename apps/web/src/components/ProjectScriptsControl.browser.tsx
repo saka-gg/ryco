@@ -17,8 +17,6 @@ const BUILD_SCRIPT: ProjectScript = {
   runOnWorktreeCreate: false,
 };
 
-const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
-
 /** The alpha of an element's background colour (`rgba()` or `color()` syntax). */
 function scrimAlpha(element: HTMLElement): number {
   const color = getComputedStyle(element).backgroundColor;
@@ -121,13 +119,17 @@ describe("ProjectScriptsControl action dialog", () => {
 
     await userEvent.keyboard("{Escape}");
 
-    // The fold keeps the popup mounted until the ghost has landed, but the
-    // scrim follows the close itself: the page is already clear mid-fold.
-    await sleep(150);
-    expect(document.querySelector('[data-slot="dialog-popup"]')).not.toBeNull();
-    expect(ghosts()).toHaveLength(1);
-    const viewport = document.querySelector<HTMLElement>('[data-slot="dialog-viewport"]')!;
-    expect(scrimAlpha(viewport)).toBeLessThan(0.08);
+    // Sample all three conditions together. On a busy renderer a timer can
+    // fire before the next paint. The scrim must clear while the fold is live.
+    await vi.waitFor(
+      () => {
+        expect(document.querySelector('[data-slot="dialog-popup"]')).toBe(popup);
+        expect(ghosts()).toHaveLength(1);
+        const viewport = document.querySelector<HTMLElement>('[data-slot="dialog-viewport"]')!;
+        expect(scrimAlpha(viewport)).toBeLessThan(0.08);
+      },
+      { timeout: 2_000, interval: 10 },
+    );
 
     await vi.waitFor(
       () => {

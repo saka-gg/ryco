@@ -29,6 +29,19 @@ export default {
   "bar.moreActions": "Weitere Aktionen",
   "bar.copiedLink": "Link kopiert",
   "bar.copiedBranchName": "Branch-Name kopiert",
+  "position.checking": "Geteilte Version wird geprüft…",
+  "position.changed": "Diese Review-Position ist veraltet",
+  "position.unverified": "Ryco konnte diese Review-Position nicht bestätigen",
+  "position.explain":
+    "Die geteilte Datei oder Zeile kann sich geändert haben. Beim Öffnen des aktuellen Reviews wird die Position zurückgesetzt.",
+  "position.current": "Aktuelles Review öffnen",
+  "position.retry": "Erneut versuchen",
+  "position.back": "Zurück zur Liste",
+  "position.copiedNative": "Review-Link für die Ryco-App kopiert",
+  "position.copiedWeb": "Review-Link für Ryco im Web kopiert",
+  "position.copyNative": "Review-Position für die App kopieren",
+  "position.copyWeb": "Review-Position fürs Web kopieren",
+
   "bar.copyLink": "Link kopieren",
   "bar.copyBranchName": "Branch-Namen kopieren",
   "bar.checkOutWorktree": "In einem Worktree auschecken",
@@ -106,6 +119,7 @@ export default {
   "shortcuts.row.thisList": "Diese Liste",
 
   "list.newChangeRequest": "Neuer {kind}",
+  "list.refresh": "Pull Requests aktualisieren",
   "list.search": "Pull Requests durchsuchen",
   "list.searchPlaceholder": "Suchen oder Link einfügen",
   "list.clearSearch": "Suche leeren",

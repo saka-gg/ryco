@@ -162,6 +162,10 @@ export function ProjectSwitcher({
       items={list.items}
       filteredItems={list.items}
       autoHighlight
+      virtualized={!!list.onHighlight}
+      onItemHighlighted={(_, details) =>
+        list.onHighlight?.(details.index, details.reason === "keyboard")
+      }
       open={open}
       value={list.value}
       onOpenChange={handleOpenChange}

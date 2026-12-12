@@ -421,4 +421,29 @@ describe("derivePullRequestDetailItems", () => {
     expect(items.map((item) => item.kind)).toEqual(["note", "file"]);
     expect(items[0]).toMatchObject({ key: "oversized" });
   });
+
+  it("shows commit details newest first and never passes full PR files off as one commit's patch", () => {
+    const commits = ["0123456", "7654321"].map((oid) => ({
+      oid,
+      shortOid: oid,
+      messageHeadline: oid,
+    }));
+    const items = derivePullRequestDetailItems({
+      ...base,
+      tab: "commits",
+      detail: { ...base.detail, commits },
+    });
+    expect(items.map((item) => item.key)).toEqual(["commit:7654321", "commit:0123456"]);
+    expect(derivePullRequestDetailItems({ ...base, tab: "files", commitSha: "0123456" })).toEqual(
+      [],
+    );
+    expect(
+      derivePullRequestDetailItems({
+        ...base,
+        tab: "files",
+        commitSha: "0123456",
+        diff: { status: "error", error: "Commit unavailable", files: null },
+      }),
+    ).toEqual([{ kind: "note", key: "diff-error", text: "Commit unavailable" }]);
+  });
 });

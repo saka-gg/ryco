@@ -12,7 +12,11 @@ import {
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 
-import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
+import {
+  getLocalStorageItem,
+  setLocalStorageItem,
+  windowLayoutStorage,
+} from "./hooks/useLocalStorage";
 
 /*
  * Which chats are open as tabs in the chat header, in tab order. The active tab is never stored:
@@ -31,7 +35,9 @@ interface OpenChatTabsState {
 
 function restore(): readonly ScopedThreadRef[] {
   try {
-    return decodeOpenChatTabs(getLocalStorageItem(OPEN_CHAT_TABS_STORAGE_KEY, Schema.String));
+    return decodeOpenChatTabs(
+      getLocalStorageItem(OPEN_CHAT_TABS_STORAGE_KEY, Schema.String, windowLayoutStorage),
+    );
   } catch {
     return [];
   }
@@ -39,7 +45,12 @@ function restore(): readonly ScopedThreadRef[] {
 
 function persist(refs: readonly ScopedThreadRef[]): void {
   try {
-    setLocalStorageItem(OPEN_CHAT_TABS_STORAGE_KEY, encodeOpenChatTabs(refs), Schema.String);
+    setLocalStorageItem(
+      OPEN_CHAT_TABS_STORAGE_KEY,
+      encodeOpenChatTabs(refs),
+      Schema.String,
+      windowLayoutStorage,
+    );
   } catch {
     /* storage unavailable: the tabs still work for this window */
   }

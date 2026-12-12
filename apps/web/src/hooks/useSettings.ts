@@ -21,6 +21,7 @@ import {
   UnifiedSettings,
 } from "@ryco/contracts/settings";
 import { ensureLocalApi } from "~/localApi";
+import { isHostedHubMode } from "~/env";
 import { splitUnifiedSettingsPatch } from "@ryco/shared/settingsOwnership";
 import { applyServerSettingsPatch } from "@ryco/shared/serverSettings";
 import {
@@ -48,6 +49,54 @@ import {
 import { errorMessage } from "~/lib/errorMessage";
 
 const CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE = "[CLIENT_SETTINGS]";
+
+// Desktop stores settings in the main process. A change to which tags are
+// private must reach open thread windows as well as future reloads. The hint
+// contains no settings, and can never supply a replacement list itself.
+function privateTagChannel() {
+  if (!globalThis.window?.desktopBridge || isHostedHubMode() || !window.BroadcastChannel) return;
+  try {
+    return new window.BroadcastChannel("ryco:private-thread-tags-changed");
+  } catch {
+    // If the channel is blocked, the next hydration still reads the file.
+    return;
+  }
+}
+
+const tagUpdates = privateTagChannel();
+let tagRevision = 0;
+if (tagUpdates) {
+  tagUpdates.addEventListener("message", async () => {
+    const revision = ++tagRevision;
+    try {
+      await hydrateClientSettings();
+      if (revision !== tagRevision) return;
+      const saved = await ensureLocalApi().persistence.getClientSettings();
+      if (!saved || revision !== tagRevision) return;
+      const latest = getClientSettingsSnapshot();
+      replaceClientSettingsSnapshot({ ...latest, privateThreadTags: saved.privateThreadTags });
+    } catch {
+      // Keep the current privacy settings when the read fails.
+    }
+  });
+  import.meta.hot?.dispose(() => tagUpdates.close());
+}
+
+async function writeClientSettings(next: ClientSettings) {
+  const notify =
+    tagUpdates && next.privateThreadTags !== getClientSettingsSnapshot().privateThreadTags;
+  if (notify) ++tagRevision;
+  replaceClientSettingsSnapshot(next);
+  await ensureLocalApi().persistence.setClientSettings(next);
+  if (notify) {
+    try {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- same-origin BroadcastChannel
+      tagUpdates.postMessage(null);
+    } catch {
+      // A closing window may have released its channel. The save succeeded.
+    }
+  }
+}
 
 function subscribeClientSettings(listener: () => void): () => void {
   const unsubscribe = addClientSettingsListener(listener);
@@ -102,9 +151,8 @@ async function hydrateClientSettings(): Promise<void> {
 export async function persistClientSettingsUpdate(patch: Partial<ClientSettings>): Promise<void> {
   const previous = getClientSettingsSnapshot();
   const next = { ...previous, ...patch };
-  replaceClientSettingsSnapshot(next);
   try {
-    await ensureLocalApi().persistence.setClientSettings(next);
+    await writeClientSettings(next);
   } catch (error) {
     // Only the keys this write set, and only where nothing changed them meanwhile.
     const latest = getClientSettingsSnapshot();
@@ -118,12 +166,9 @@ export async function persistClientSettingsUpdate(patch: Partial<ClientSettings>
 }
 
 function persistClientSettings(settings: ClientSettings): void {
-  replaceClientSettingsSnapshot(settings);
-  void ensureLocalApi()
-    .persistence.setClientSettings(settings)
-    .catch((error) => {
-      console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} persist failed`, error);
-    });
+  void writeClientSettings(settings).catch((error) => {
+    console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} persist failed`, error);
+  });
 }
 
 /**

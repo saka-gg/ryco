@@ -128,8 +128,10 @@ and reading positions in page-owned encrypted IndexedDB. It uses a non-exportabl
 key, with origin, account, environment and format bound to each record. Up to 16 environments,
 32 conversations per environment and 150 messages per conversation fit within a 12 MiB ciphertext
 budget; each environment record is limited to 2 MiB. Larger histories are trimmed, with the routed
-thread preferred. Attachment bodies, preview URLs, terminal output, provider events, detailed diffs,
-credentials and transport secrets are excluded. Metadata persistence uses this same opt-in boundary.
+thread preferred. Automatic snapshots exclude attachment bodies, preview URLs, terminal output,
+provider events, detailed diffs, credentials and transport secrets. Metadata persistence uses this
+same opt-in boundary. Explicitly saved patches have a separate, bounded record within the same
+12 MiB. The catalog needed to find the records remains counted and protected during eviction.
 
 Every connection mode remembers, for the session, where each conversation was left: the row at the
 top of the transcript and how far into it. A conversation left away from its end reopens at that
@@ -154,16 +156,41 @@ Desktop can also keep recent conversation text on the device, so a cold start sh
 the relay connects. This is a separate, device-local exception to the opt-in browser boundary above.
 The **Keep recent conversations on this device** setting controls it; it is on by default, and
 turning it off deletes what was kept. The Desktop main process owns the cache. The renderer hands it
-bounded display content and reads it back, and never receives a key. The cache is one file
+bounded display content and reads it back, and never receives a key. Each machine has a file
 encrypted with the operating system's protected storage, and nothing is written when that storage
 is unavailable. It holds up to three machines of one account, each with its 32 most recently
 visited conversations (150 messages at most per conversation) within about 1.9 MB; larger histories
-are trimmed oldest-visited first, with the open conversation preferred. Only message text is kept:
-attachments, drafts, reading positions, tool output, credentials and transport secrets are not.
+are trimmed oldest-visited first, with the open conversation preferred. Conversation entries contain
+message text and exclude attachments, drafts, reading positions, tool output, credentials and
+transport secrets. The file also holds bounded task summaries and explicitly saved reviews.
 Sign-out, another account signing in, a machine being removed, revoked or losing eligibility,
 revoking this installation's account authorization, and turning the setting off all delete the
 affected content. Cached text is display only: a live snapshot always wins over it, it is never a
 replay baseline, and it grants no role, session or mutation authority.
+
+### Saved pull request patches
+
+On a trusted device, use **Save patch offline** from the PR files view while connected. The
+device must allow saved conversations. Saving is explicit for each PR. Each complete patch and its
+metadata must fit within 512 KiB. Copies expire after seven days and can be evicted sooner.
+The browser and desktop retain at most three copies per machine. The native app uses its existing
+SQLite cache with up to four per machine and sixteen overall.
+
+Saving requires the whole comparison, a verified reviewer and full commit IDs on both sides.
+The host must supply a stable account ID for Azure DevOps or Bitbucket. Short destination
+hashes, a file count that disagrees with the host and comparisons with changes omitted by
+GitLab are ineligible. A single-commit view cannot be saved as the whole PR.
+
+Open **Saved reviews** in the PR list on a remembered browser or a signed-in desktop. The
+desktop storage setting and the hosted account page also link to this list. On native, use
+**Saved patches**. View or remove copies without connecting to a provider. The patch appears as
+text, with no live comment, checkout, submit or merge action. Reopen the live PR before acting.
+The saved viewer and revision document who retrieved the patch and what it compared. While
+offline the client cannot detect a new push, provider-account change or remote revocation.
+A known authorization change takes precedence over the saved copy.
+
+Review drafts follow the [separate, explicit handoff flow](review-draft-handoff.md).
+Saving a patch sends no draft to the machine. A transferred draft contains no saved patch.
 
 The service worker only caches build-generated static entry points and immutable assets. Its
 data-free boot document lets the page open the encrypted cache while offline; authenticated APIs,

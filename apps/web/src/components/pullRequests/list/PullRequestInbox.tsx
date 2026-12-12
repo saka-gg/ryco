@@ -493,9 +493,11 @@ export function PullRequestInbox({
   const crossRowProps = (entry: ChangeRequest) => {
     const row = entry as CrossRepositoryRow;
     const ownCheckout = repository !== null && row.checkout?.key === repository.key;
+    const account = row.viewerLogin ? `@${row.viewerLogin}` : row.checkout?.environmentLabel;
     return {
       rowKey: row.rowKey,
-      repositoryLabel: row.repositoryLabel,
+      repositoryLabel:
+        row.accountSplit && account ? `${row.repositoryLabel} · ${account}` : row.repositoryLabel,
       viewerLogin: row.involvements.has("authored") ? (row.author ?? null) : row.viewerLogin,
       // An unknown host has no name to show ("Open in the browser").
       providerName:

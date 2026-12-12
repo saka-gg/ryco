@@ -4,7 +4,18 @@ import type { SidebarThreadSummary } from "../threads/types.ts";
 
 /** The fields of a task one save can change; absent fields stay as they are. */
 export type LocalTaskPatch = Partial<
-  Pick<LocalTask, "title" | "notes" | "priority" | "dueAt" | "projectId" | "state" | "links">
+  Pick<
+    LocalTask,
+    | "title"
+    | "notes"
+    | "priority"
+    | "dueAt"
+    | "projectId"
+    | "state"
+    | "links"
+    | "threadGroup"
+    | "assignee"
+  >
 >;
 
 /**
@@ -52,6 +63,7 @@ export interface LocalTaskView extends LocalTask {
 export type LocalTaskThreadSummary = Pick<
   SidebarThreadSummary,
   | "session"
+  | "tags"
   | "latestTurn"
   | "interactionMode"
   | "hasPendingApprovals"

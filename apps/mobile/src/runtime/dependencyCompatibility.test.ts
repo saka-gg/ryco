@@ -4,6 +4,20 @@ import { describe, expect, it } from "vite-plus/test";
 const mobileRequire = createRequire(new URL("../../package.json", import.meta.url));
 
 describe("mobile transitive dependency compatibility", () => {
+  it("matches SVG styles through css-select with the ESM css-what parser", () => {
+    const svgRequire = createRequire(mobileRequire.resolve("react-native-svg"));
+    const { default: select } = svgRequire("css-select") as {
+      default(query: string, root: unknown, options: { xmlMode: boolean }): unknown[];
+    };
+    const stop = { type: "tag", name: "stop", attribs: { class: "accent", stopColor: "blue" } };
+    const gradient = { type: "tag", name: "linearGradient", children: [stop] };
+    const options = { xmlMode: true };
+
+    expect(select("*[fill], *[stopColor]", gradient, options)).toEqual([stop]);
+    expect(select("stop.accent:not([fill])", gradient, options)).toEqual([stop]);
+    expect(select("stop[stopcolor]", gradient, options)).toEqual([]);
+  });
+
   it("decodes navigation links through the patched CommonJS query-string consumer", () => {
     const nativeRequire = createRequire(mobileRequire.resolve("@react-navigation/native"));
     const navigationRequire = createRequire(nativeRequire.resolve("@react-navigation/core"));

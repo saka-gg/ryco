@@ -1,3 +1,9 @@
+import {
+  buildNativeReviewLink,
+  buildWebReviewLink,
+  type ReviewPosition,
+} from "@ryco/client-runtime/state/pull-request-review";
+import { usePullRequestFilesUiStore } from "./files/pullRequestFilesStore";
 import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullRequests";
 import { useTranslation } from "~/i18n";
 import {
@@ -17,6 +23,7 @@ import {
   PanelLeftIcon,
   PanelsTopLeftIcon,
   PencilIcon,
+  SmartphoneIcon,
   SparklesIcon,
 } from "lucide-react";
 import { canSubmitChangeRequestReview } from "@ryco/shared/changeRequestHostCapabilities";
@@ -426,6 +433,60 @@ function AgentMenu(props: { readonly agent: ReturnType<typeof useAgentPromptItem
   );
 }
 
+/** Rendered inside the menu, so scrolling a diff never re-renders its bar. */
+function ReviewPositionLinks() {
+  const { nav, readerKey, repository } = usePullRequestsPage();
+  const { detail, number } = usePullRequestSelection();
+  const current = usePullRequestFilesUiStore((state) => state.location);
+  const t = useTranslation(pullRequestsMessages);
+  const { copyToClipboard } = useCopyToClipboard<string>({
+    onCopy: (title) =>
+      toastManager.add(stackedThreadToast({ type: "success", title, timeout: 1600 })),
+  });
+  const pr = detail.data;
+  if (!repository || !pr?.headSha || detail.error) return null;
+  const commit = nav.search.commit;
+  const files = nav.tab === "files";
+  if (
+    files &&
+    (!current ||
+      current.readerKey !== readerKey ||
+      current.head !== pr.headSha ||
+      current.commit !== (commit ?? null))
+  )
+    return null;
+  const position: ReviewPosition = {
+    environmentId: repository.environmentId,
+    projectId: repository.projectId,
+    number,
+    tab: nav.tab,
+    headSha: pr.headSha,
+    baseSha: pr.baseSha ?? undefined,
+    baseRefName: pr.baseRefName,
+    ...(files && current
+      ? { commit, file: current.file, line: current.line, side: current.side }
+      : {}),
+  };
+  const nativeLink = buildNativeReviewLink(position);
+  const webLink = buildWebReviewLink(position, window.location.origin);
+  return (
+    <>
+      {nativeLink && (
+        <MenuItem onClick={() => copyToClipboard(nativeLink, t("position.copiedNative"))}>
+          <SmartphoneIcon aria-hidden />
+          {t("position.copyNative")}
+        </MenuItem>
+      )}
+      {webLink && (
+        <MenuItem onClick={() => copyToClipboard(webLink, t("position.copiedWeb"))}>
+          <CopyIcon aria-hidden />
+          {t("position.copyWeb")}
+        </MenuItem>
+      )}
+    </>
+  );
+}
+
 function OverflowMenu(props: {
   /** Null where the shortcuts dialog is not mounted (the workspace panel). */
   readonly onShowShortcuts: (() => void) | null;
@@ -537,6 +598,7 @@ function OverflowMenu(props: {
               {t("bar.copyLink")}
             </MenuItem>
           ) : null}
+          <ReviewPositionLinks />
           {headRefName ? (
             <MenuItem onClick={() => copyToClipboard(headRefName, t("bar.copiedBranchName"))}>
               <GitBranchIcon aria-hidden />

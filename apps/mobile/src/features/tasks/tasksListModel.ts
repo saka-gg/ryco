@@ -10,6 +10,7 @@ import {
   type LocalTaskThreadSummaryReader,
   type LocalTaskView,
 } from "@ryco/client-runtime/state/tasks";
+import type { SharingPrivacy } from "@ryco/client-runtime/state/threads";
 import type {
   EnvironmentId,
   LocalTaskDelegationStatus,
@@ -87,6 +88,8 @@ export interface TaskRowModel {
   readonly machineLabel: string | null;
   /** The machine is offline: the task shows as last read and cannot change. */
   readonly offline: boolean;
+  readonly readOnly: boolean;
+  readonly savedLabel: string | null;
   readonly title: string;
   readonly done: boolean;
   readonly priority: TaskPriority;
@@ -98,6 +101,7 @@ export interface TaskRowModel {
   readonly dueTone: TaskDueTone | null;
   readonly projectId: ProjectId | null;
   readonly projectName: string | null;
+  readonly assignee: string | null;
   /** "ryco · due today": the project, then the due day. */
   readonly meta: string | null;
   readonly chips: ReadonlyArray<TaskChipModel>;
@@ -205,23 +209,29 @@ export interface TaskRowContext {
   readonly machineLabel: string | null;
   readonly offline: boolean;
   readonly nowMs: number;
+  /** Disk-backed rows stay read-only, even just after a reconnect. */
+  readonly saved?: { readonly ids: ReadonlySet<string>; readonly label: string } | null;
   readonly projectNames: ReadonlyMap<string, string>;
   readonly getSummary: LocalTaskThreadSummaryReader;
+  readonly privacy?: SharingPrivacy;
   /** Whether a chat can be started at all (the machine has a project to start it in). */
   readonly canStart: boolean;
 }
 
 export function buildTaskRow(task: LocalTaskView, context: TaskRowContext): TaskRowModel {
   const done = task.state === "done";
-  const chats = listTaskChats(task, context.getSummary);
+  const chats = listTaskChats(task, context.getSummary, context.privacy);
   const openable = openableTaskChats(chats);
   const label = task.dueAt === null ? null : dueLabel(task.dueAt, context.nowMs);
   const projectName =
     task.projectId === null ? null : (context.projectNames.get(task.projectId) ?? null);
+  const saved = context.saved?.ids.has(task.taskId) ? context.saved : null;
+  const readOnly = context.offline || saved !== null;
   const metaParts = [
     context.machineLabel,
     projectName,
-    context.offline ? "offline" : null,
+    task.assignee ?? null,
+    saved?.label ?? (context.offline ? "offline" : null),
     label === null || done ? null : dueMeta(label),
   ].filter((part): part is string => part !== null);
   const first = openable[0];
@@ -230,7 +240,7 @@ export function buildTaskRow(task: LocalTaskView, context: TaskRowContext): Task
     ? null
     : first
       ? { kind: "open", threadId: first.threadId }
-      : context.canStart && !context.offline
+      : context.canStart && !readOnly
         ? { kind: "start" }
         : null;
   return {
@@ -239,6 +249,8 @@ export function buildTaskRow(task: LocalTaskView, context: TaskRowContext): Task
     taskId: task.taskId,
     machineLabel: context.machineLabel,
     offline: context.offline,
+    readOnly,
+    savedLabel: saved?.label ?? null,
     title: task.title,
     done,
     priority: task.priority,
@@ -248,6 +260,7 @@ export function buildTaskRow(task: LocalTaskView, context: TaskRowContext): Task
     dueTone: task.dueAt === null || label === null ? null : taskDueTone(task.dueAt, context.nowMs),
     projectId: task.projectId,
     projectName,
+    assignee: task.assignee ?? null,
     meta: metaParts.length > 0 ? metaParts.join(" · ") : null,
     chips: taskChips(task, chats),
     chatWord: done || !first ? null : (first.status as TaskChatWord),
@@ -271,13 +284,14 @@ export function compareOpenTaskRows(left: LocalTaskView, right: LocalTaskView): 
   );
 }
 
-/** Whether a task matches the in-list search: its title, notes or links. */
+/** Search the task's title, notes, assignee and links. */
 export function taskMatchesQuery(task: LocalTaskView, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
   const haystack = [
     task.title,
     task.notes,
+    task.assignee ?? "",
     ...task.links.map((link) => {
       switch (link.kind) {
         case "pr":

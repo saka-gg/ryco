@@ -279,6 +279,7 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.sourceControlGetChangeRequestActivity]: "operator",
   [WS_METHODS.sourceControlGetChangeRequestFileContents]: "operator",
   [WS_METHODS.sourceControlSubmitChangeRequestReview]: "operator",
+  [WS_METHODS.sourceControlTransferReviewDraft]: "owner",
   [WS_METHODS.sourceControlReplyToReviewThread]: "operator",
   [WS_METHODS.sourceControlSetReviewThreadResolved]: "operator",
   [WS_METHODS.sourceControlUpdateChangeRequestComment]: "operator",
@@ -372,6 +373,7 @@ export const RPC_ACCESS_POLICY = {
   [WS_METHODS.vcsSwitchRef]: "operator",
   [WS_METHODS.issuesAddComment]: "operator",
   [WS_METHODS.issuesGet]: "operator",
+  [WS_METHODS.issuesSubscribeChanges]: "operator",
   [WS_METHODS.issuesList]: "operator",
   [WS_METHODS.linearGetConnection]: "owner",
   // An app's call runs a tool of the thread's MCP server as the thread's agent could, under the
@@ -664,6 +666,7 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.sourceControlGetChangeRequestActivity]: "read",
   [WS_METHODS.sourceControlGetChangeRequestFileContents]: "read",
   [WS_METHODS.sourceControlSubmitChangeRequestReview]: "mutation",
+  [WS_METHODS.sourceControlTransferReviewDraft]: "mutation",
   [WS_METHODS.sourceControlReplyToReviewThread]: "mutation",
   [WS_METHODS.sourceControlSetReviewThreadResolved]: "mutation",
   [WS_METHODS.sourceControlUpdateChangeRequestComment]: "mutation",
@@ -743,6 +746,7 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.vcsSwitchRef]: "mutation",
   [WS_METHODS.issuesAddComment]: "mutation",
   [WS_METHODS.issuesGet]: "read",
+  [WS_METHODS.issuesSubscribeChanges]: "read",
   [WS_METHODS.issuesList]: "read",
   [WS_METHODS.linearGetConnection]: "read",
   // At most one run per client-chosen call id; a retry joins or answers the first.

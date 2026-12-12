@@ -1228,7 +1228,10 @@ it.effect("creates an immutable proposal without mutating the target", () =>
       {
         requestId: "request-create-capped",
         maxConcurrent: 2,
-        entries: [1, 2, 3].map((index) => ({
+        entries: ["reviewer", "qa", "implementation"].map((specialist, index) => ({
+          specialist,
+          focusPaths: ["src/test folder", "src/test folder", "src/index.ts"],
+          returnToOrigin: index > 0,
           projectId: "project-1",
           title: `Worker ${index}`,
           prompt: "Complete the bounded task.",
@@ -1249,6 +1252,52 @@ it.effect("creates an immutable proposal without mutating the target", () =>
       (submitted[2] as { readonly promptSummary?: string } | undefined)?.promptSummary,
       "Create 3 threads. At most 2 run at once",
     );
+
+    assert.isTrue(cappedPlan?.kind === "createThreads");
+    if (cappedPlan?.kind === "createThreads") {
+      const prompts = cappedPlan.entries.map((entry) => entry.prompt);
+      assert.match(prompts[0]!, /^Review the requested changes/);
+      assert.match(prompts[1]!, /^Test the requested behavior/);
+      assert.match(prompts[2]!, /^Implement the requested change/);
+      for (const [index, entry] of cappedPlan.entries.entries()) {
+        assert.include(entry.prompt, '["src/test folder","src/index.ts"]');
+        assert.isTrue(entry.prompt.endsWith("Complete the bounded task."));
+        assert.strictEqual(entry.runtimeMode, "auto");
+        assert.strictEqual(entry.envMode, "worktree");
+        assert.strictEqual(entry.returnToOrigin, index > 0);
+        assert.notProperty(entry, "focusPaths");
+        assert.notProperty(entry, "specialist");
+      }
+    }
+    // Invalid shortcuts must fail the whole batch before dispatch.
+    for (const invalid of [
+      { specialist: "made-up" },
+      { focusPaths: ["src"] },
+      { specialist: "reviewer", prompt: "X".repeat(120_000) },
+      ...["/etc", "C:/tmp", "../src", "dir/../src", "~", "dir\\file", "dir\nfile", "dir//file"].map(
+        (path) => ({ specialist: "qa", focusPaths: [path] }),
+      ),
+    ]) {
+      const base = {
+        projectId: "project-1",
+        title: "Worker",
+        prompt: "Test it",
+        modelSelection,
+        runtimeMode: "auto",
+        envMode: "worktree",
+      };
+      const refused = yield* call(
+        deps,
+        AGENT_CONTROL_MCP_TOOLS.createThreads,
+        {
+          requestId: "invalid-specialist",
+          entries: [base, { ...base, ...invalid }],
+        },
+        writeSession,
+      );
+      assert.isTrue(refused.isError);
+      assert.strictEqual(submitted.length, 3);
+    }
     const outOfRange = yield* call(
       deps,
       AGENT_CONTROL_MCP_TOOLS.createThreads,

@@ -500,6 +500,28 @@ describe("keyed query reconnect refresh", () => {
 });
 
 describe("keyed query polling", () => {
+  it("cancels the last pending poll once all live subscribers report settled work", async () => {
+    vi.useFakeTimers();
+    const run = vi.fn((key: string) => Promise.resolve(`value:${key}`));
+    const registry = makeRegistry({ gcTime: 60_000 });
+    const binding = makeBinding(registry, run);
+    const input = { key: "checks" };
+    let runsActive = true;
+    let jobsActive = true;
+    const releaseRuns = binding.watch(input, () => (runsActive ? 10_000 : false));
+    const releaseJobs = binding.watch(input, () => (jobsActive ? 10_000 : false));
+    await registry.controllers.get(binding.targetKey(input) as string)?.inFlightPromise;
+    runsActive = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(run).toHaveBeenCalledTimes(2);
+    jobsActive = false;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(run).toHaveBeenCalledTimes(2);
+    releaseRuns();
+    releaseJobs();
+    registry.dispose();
+  });
+
   it("shares one timer at the fastest subscriber cadence and reschedules after release", async () => {
     vi.useFakeTimers();
     const run = vi.fn((key: string) => Promise.resolve(`value:${key}`));

@@ -254,6 +254,22 @@ describe("workItemSearchQuery", () => {
     ).not.toBeNull();
   });
 
+  it("includes the selected Jira state in both the RPC and the cache key", async () => {
+    searchSpy.mockResolvedValue([]);
+    const base = { environmentId: ENVIRONMENT_ID, projectId: PROJECT_ID, query: "login" };
+    const open = workItemSearchQuery.watch({ ...base, state: "open" });
+    const done = workItemSearchQuery.watch({ ...base, state: "done" });
+    await flush();
+    expect(searchSpy).toHaveBeenCalledTimes(2);
+    expect(searchSpy).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      state: "done",
+      query: "login",
+    });
+    open();
+    done();
+  });
+
   it("trims the query before fetching", async () => {
     searchSpy.mockResolvedValueOnce([summary("PROJ-9")]);
     const input = {

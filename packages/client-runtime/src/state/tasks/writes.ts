@@ -9,6 +9,7 @@ import type {
   LocalTaskFileUploadInput,
   LocalTaskLink,
   LocalTaskRemoveFileInput,
+  LocalTaskUpdateInput,
 } from "@ryco/contracts";
 import { isTagged } from "effect/Predicate";
 
@@ -47,7 +48,15 @@ export interface LocalTaskWriterOptions {
   readonly onError: (cause: unknown, operation: LocalTaskWriteOperation) => void;
 }
 
+export type TaskSaveResult = "saved" | "changed" | "unavailable" | "unconfirmed";
+
 export interface LocalTaskWriter {
+  /** Explicit review-and-save. Never enqueue behind an edit, rebase or retry.
+   * The caller displays the individual outcome, including an uncertain response. */
+  readonly updateAtRevision: (
+    input: LocalTaskUpdateInput,
+    canWrite: () => boolean,
+  ) => Promise<TaskSaveResult>;
   /** Shows the task at once; resolves with the node's task, or `null` once a failure is reported. */
   readonly create: (input: LocalTaskCreateInput) => Promise<LocalTask | null>;
   /**
@@ -122,6 +131,8 @@ interface LinkChanges {
   readonly added: ReadonlyMap<string, LocalTaskLink>;
   /** Keys of links removed. */
   readonly removed: ReadonlySet<string>;
+  /** Only present for an explicit reordering, so ordinary edits preserve remote order. */
+  readonly order: ReadonlyArray<string> | null;
 }
 
 interface TaskQueue {
@@ -162,7 +173,10 @@ function diffLinks(
     if (!fromKeys.has(key)) added.set(key, link);
   }
   const removed = new Set([...fromKeys].filter((key) => !toKeys.has(key)));
-  return added.size === 0 && removed.size === 0 ? null : { added, removed };
+  const before = [...fromKeys].filter((key) => toKeys.has(key));
+  const after = [...toKeys].filter((key) => fromKeys.has(key));
+  const order = before.some((key, index) => key !== after[index]) ? [...toKeys] : null;
+  return added.size === 0 && removed.size === 0 && !order ? null : { added, removed, order };
 }
 
 /** `next` made after `base`: the later edit of a link wins. */
@@ -179,7 +193,7 @@ function mergeLinkChanges(base: LinkChanges | null, next: LinkChanges | null): L
     removed.delete(key);
     added.set(key, link);
   }
-  return { added, removed };
+  return { added, removed, order: next.order ?? base.order };
 }
 
 /** `links` with the changes applied: removed ones dropped, added ones appended once. */
@@ -190,7 +204,14 @@ function applyLinkChanges(
   const kept = links.filter((link) => !changes.removed.has(taskLinkKey(link)));
   const keys = new Set(kept.map(taskLinkKey));
   for (const [key, link] of changes.added) if (!keys.has(key)) kept.push(link);
-  return kept;
+  if (!changes.order) return kept;
+  // A concurrent edit can remove a member or insert an unrelated link. Keep
+  // new links in their own slots and never recreate a removed member.
+  const byKey = new Map(kept.map((link) => [taskLinkKey(link), link]));
+  const ordered = changes.order.flatMap((key) => byKey.get(key) ?? []);
+  const moved = new Set(ordered);
+  let index = 0;
+  return kept.map((link) => (moved.has(link) ? ordered[index++]! : link));
 }
 
 /** The file an add put on the task: in its answer, not in the task it was sent against. */
@@ -550,6 +571,20 @@ export function createLocalTaskWriter(options: LocalTaskWriterOptions): LocalTas
 
   return {
     create: (input) => {
+      // A find-or-create may return a different id. Never render an optimistic
+      // duplicate or queue edits against the provisional id.
+      if (input.ensureIssue) {
+        return (async () => {
+          try {
+            const task = await call((api) => requireLocalTaskMethod(api, "createLocalTask")(input));
+            store().applyTask(environmentId, task);
+            return task;
+          } catch (cause) {
+            fail(cause, { kind: "create", taskId: input.taskId });
+            return null;
+          }
+        })();
+      }
       const now = new Date().toISOString();
       const optimistic: LocalTask = {
         ...input,
@@ -573,6 +608,49 @@ export function createLocalTaskWriter(options: LocalTaskWriterOptions): LocalTas
       }));
       queue.created = settled;
       return settled;
+    },
+    updateAtRevision: async (input, canWrite) => {
+      const { taskId, expectedRevision } = input;
+      const ready = () => {
+        const state = store();
+        const env = selectLocalTasksEnvironment(state, environmentId);
+        return (
+          canWrite() &&
+          !state.forbidden[environmentId] &&
+          !env.saved &&
+          !env.truncated &&
+          env.readAt !== null &&
+          env.status === "ready" &&
+          env.tasks[taskId] !== undefined
+        );
+      };
+      if (!ready()) return "unavailable";
+      if (queues.has(taskId)) return "changed";
+      const queue = queueFor(taskId);
+      queue.running = true;
+      try {
+        const result = await call(async (api) => {
+          if (!ready()) return "unavailable" as const;
+          if (selectTaskView(store(), environmentId, taskId)?.revision !== expectedRevision)
+            return "changed" as const;
+          return requireLocalTaskMethod(api, "updateLocalTask")(input);
+        });
+        if (typeof result === "string") return result;
+        if (
+          result.taskId !== taskId ||
+          result.revision <= expectedRevision ||
+          (input.assignee !== undefined && result.assignee !== input.assignee)
+        )
+          return "unconfirmed";
+        if (ready()) store().applyTask(environmentId, result);
+        return "saved";
+      } catch (cause) {
+        if (ready()) void refreshLocalTasks(environmentId);
+        return hasReason(cause, "conflict") ? "changed" : "unconfirmed";
+      } finally {
+        queue.running = false;
+        void drain(taskId, queue);
+      }
     },
     update: (taskId, patch) => {
       if (queues.get(taskId)?.removing) return;

@@ -24,14 +24,7 @@ import type { ActiveSourceControlFixture } from "./sourceControlFixture.ts";
 
 type NetworkPhase = "bootstrap" | "foregroundIdle" | "hiddenIdle" | "reconnect";
 
-interface MutableNetworkMetrics {
-  requests: number;
-  fetchXhrRequests: number;
-  failedRequests: number;
-  encodedBytes: number;
-  webSocketFrames: number;
-  webSocketBytes: number;
-}
+type MutableNetworkMetrics = { -readonly [K in keyof PhaseNetworkMetrics]: PhaseNetworkMetrics[K] };
 
 interface BrowserProbeResult {
   readonly reconnectMs: number | null;
@@ -205,6 +198,7 @@ function snapshotNetworkMetrics(metrics: MutableNetworkMetrics): PhaseNetworkMet
 }
 
 const SOURCE_CONTROL_TAGS = {
+  getChangeRequestActivity: "sourceControl.getChangeRequestActivity",
   getChangeRequestDetail: "sourceControl.getChangeRequestDetail",
   getIssue: "sourceControl.getIssue",
   getWorkflowJobLog: "sourceControl.getWorkflowJobLog",
@@ -441,6 +435,18 @@ export class DeterministicSourceControlDriver {
       case SOURCE_CONTROL_TAGS.listChangeRequests:
       case SOURCE_CONTROL_TAGS.searchChangeRequests:
         return this.prAvailable ? [fixtureChangeRequest(this.settled)] : [];
+      case SOURCE_CONTROL_TAGS.getChangeRequestActivity:
+        return {
+          provider: "github",
+          number: 1,
+          headSha: FIXTURE_HEAD_SHA,
+          viewer: null,
+          timeline: [],
+          timelineTruncated: false,
+          reviewThreads: [],
+          reviewThreadsTruncated: false,
+          pendingReview: null,
+        };
       case SOURCE_CONTROL_TAGS.getChangeRequestDetail:
         return fixtureChangeRequestDetail(this.settled);
       case SOURCE_CONTROL_TAGS.listWorkflowRuns: {
@@ -464,7 +470,10 @@ export class DeterministicSourceControlDriver {
           repository: optionSome("ryco-perf/external-performance-fixture"),
           pullRequestNumber: request.payload?.pullRequestNumber === 1 ? optionSome(1) : OPTION_NONE,
           headSha: optionSome(headSha),
-          runs: this.phase === "setup" ? [] : [fixtureWorkflowRun(this.settled, headSha)],
+          runs:
+            this.phase === "setup" && !this.prAvailable
+              ? []
+              : [fixtureWorkflowRun(this.settled, headSha)],
         };
       }
       case SOURCE_CONTROL_TAGS.getWorkflowRunJobs:
@@ -494,15 +503,52 @@ export class DeterministicSourceControlDriver {
   }
 }
 
-function payloadBytes(payloadData: string, opcode: number): number {
-  if (opcode === 2) {
-    try {
-      return Buffer.from(payloadData, "base64").byteLength;
-    } catch {
-      return Buffer.byteLength(payloadData);
-    }
+// Only report fixed buckets. RPC arguments, paths, credentials and arbitrary
+// method names must never leak to a benchmark artifact. Large frames still
+// count towards traffic without a second parse of a potentially large upload.
+function rpcRequestSource(payload: string): string | null {
+  if (payload.length > 65_536 || !payload.startsWith("{")) return null;
+  let request: EffectRpcRequest | null;
+  try {
+    request = JSON.parse(payload);
+  } catch {
+    return null;
   }
-  return Buffer.byteLength(payloadData);
+  if (request?._tag !== "Request" || typeof request.tag !== "string") return null;
+  const tag = request.tag;
+  if (tag.startsWith("sourceControl.")) {
+    if (tag.includes("Issue")) return "issues";
+    if (tag.includes("ChangeRequest")) return "pullRequests";
+    if (tag.includes("Workflow")) return "checks";
+    return "sourceControl";
+  }
+  if (tag.startsWith("issues.") || tag.startsWith("workItems.")) return "issues";
+  if (tag.startsWith("server.") && tag.includes("LocalTask")) return "tasks";
+  if (tag.startsWith("orchestration.")) return "orchestration";
+  if (tag.startsWith("project.") || tag.startsWith("projects.")) return "projects";
+  if (tag.startsWith("git.") || tag.startsWith("vcs.")) return "git";
+  return "other";
+}
+
+/** CDP exposes text frames as Unicode and binary frames as base64. Count payloads only. */
+export function countSocketFrame(
+  metrics: MutableNetworkMetrics,
+  direction: "sent" | "received",
+  frame: { readonly opcode: number; readonly payloadData: string },
+): void {
+  const size = Buffer.byteLength(frame.payloadData, frame.opcode === 1 ? "utf8" : "base64");
+  if (direction === "sent") {
+    metrics.webSocketSentFrames++;
+    metrics.webSocketSentBytes += size;
+    const source = frame.opcode === 1 ? rpcRequestSource(frame.payloadData) : null;
+    if (source !== null) {
+      const previous = metrics.rpcRequestsBySource;
+      metrics.rpcRequestsBySource = { ...previous, [source]: (previous?.[source] ?? 0) + 1 };
+    }
+  } else {
+    metrics.webSocketFrames++;
+    metrics.webSocketBytes += size;
+  }
 }
 
 export function sanitizeDiagnostic(message: string): string {
@@ -741,24 +787,39 @@ async function runActiveSourceControlScenario(input: {
   const { driver, fixture, page, scenario, session } = input;
   input.setNetworkPhase("foregroundIdle");
   const beforeScenario = await readCdpRuntimeMetrics(session);
-  const newThreadButton = page.getByTestId("new-thread-composer-button").first();
+  // A new installation opens in Inbox. Only the Projects sidebar exposes
+  // a project's draft and overview actions. Never push from another project.
+  const showProjects = page.getByRole("button", { name: "Show Projects sidebar", exact: true });
+  const newThreadButton = page.getByRole("button", {
+    name: `Start a new thread in ${fixture.projectTitle}`,
+    exact: true,
+  });
+  await showProjects.or(newThreadButton).first().waitFor({ state: "attached", timeout: 15_000 });
+  if (await showProjects.isVisible()) await showProjects.click();
   await newThreadButton.waitFor({ state: "attached", timeout: 15_000 });
-  await newThreadButton.click({ force: true });
+  await newThreadButton.hover({ force: true });
+  await newThreadButton.click({ timeout: 5_000 });
 
   const overviewToggle = page.getByRole("button", { name: "Toggle overview panel" }).first();
   await overviewToggle.waitFor({ state: "visible", timeout: 15_000 });
-  if (!(await page.locator('[data-slot="overview-branch-header"]').isVisible())) {
-    await overviewToggle.click();
+  if ((await overviewToggle.getAttribute("aria-pressed")) !== "true") await overviewToggle.click();
+  const crown = page.locator('[data-slot="crown-overview"][data-state="open"]');
+  const branch = page.locator('[data-slot="crown-card-detail"] [data-section="branch"]');
+  const classic = page.locator('[data-slot="overview-branch-header"]');
+  await crown.or(classic).first().waitFor({ state: "visible", timeout: 15_000 });
+  if (await crown.isVisible()) {
+    // The rail's Ship action can do more than push. Use its Branch card's
+    // individual Git actions so only the fixture's local push can run.
+    await crown.locator('[data-slot="crown-rail"] [data-nav-key="changes"]').click();
+    await crown.locator('[data-slot="crown-spine"] [data-nav-key="ship"]').click();
+    await branch.waitFor({ state: "visible", timeout: 10_000 });
   }
-  await page
-    .locator('[data-slot="overview-branch-header"]')
-    .waitFor({ state: "visible", timeout: 15_000 });
 
   driver.setPhase("discovery");
   const gitActions = page.getByRole("group", { name: "Git actions" }).first();
   const pushButton = gitActions.getByRole("button", { name: "Push", exact: true }).first();
   await pushButton.waitFor({ state: "visible", timeout: 20_000 });
-  await pushButton.click();
+  await pushButton.click({ timeout: 8_000 });
   const confirmPush = page.getByRole("button", { name: /^Push to main$/u }).first();
   if (await confirmPush.isVisible({ timeout: 1_500 }).catch(() => false)) {
     await confirmPush.click();
@@ -778,40 +839,47 @@ async function runActiveSourceControlScenario(input: {
       : discoveryTimes[1] - discoveryTimes[0];
 
   driver.setPhase("setup");
-  const openProjectOverview = page
-    .getByRole("button", { name: `Open project overview for ${fixture.projectTitle}` })
+  // The Projects map now owns the folder button. Reviews live on the PR
+  // page, where an explicit refresh supersedes the earlier empty listing.
+  await page.getByTestId("sidebar-pull-requests-link").click();
+  const refreshPullRequests = page
+    .getByRole("button", { name: "Refresh pull requests", exact: true })
     .first();
-  await openProjectOverview.waitFor({ state: "attached", timeout: 15_000 });
-  await openProjectOverview.click({ force: true });
-  const pullRequestsTab = page.getByRole("tab", { name: "Pull requests", exact: true }).first();
-  await pullRequestsTab.waitFor({ state: "visible", timeout: 15_000 });
-  await pullRequestsTab.click();
-  // The list may have cached the intentionally empty pre-discovery response.
-  // Exercise the product's explicit refresh path before selecting the fixture PR.
-  const refreshPullRequests = page.getByRole("button", { name: "Refresh", exact: true }).first();
-  await refreshPullRequests.waitFor({ state: "visible", timeout: 15_000 });
-  await refreshPullRequests.click();
-  const pullRequest = page.getByRole("option", { name: /External performance active PR/u }).first();
-  await pullRequest.waitFor({ state: "visible", timeout: 15_000 });
-
-  const setupDeadline = performance.now() + 15_000;
-  while (
-    !driver.observations.some((observation) => observation.kind === "detail") ||
-    !driver.observations.some(
-      (observation) => observation.kind === "workflow" && observation.phase === "setup",
-    )
-  ) {
-    if (performance.now() >= setupDeadline) {
-      throw new Error("Overview did not establish the canonical PR detail and workflow queries.");
-    }
-    await page.waitForTimeout(100);
+  await refreshPullRequests.click({ timeout: 15_000 });
+  const pullRequest = page
+    .locator("[data-pr-row] button")
+    .filter({ hasText: "External performance active PR" })
+    .first();
+  await pullRequest.click({ timeout: 15_000 });
+  const checksTab = page.getByRole("tab", { name: /^Checks\b/u }).first();
+  await checksTab.click({ timeout: 15_000 });
+  await waitForSourceControlCount({
+    driver,
+    phase: "setup",
+    kind: "detail",
+    minimum: 1,
+    timeoutMs: 10_000,
+    page,
+  });
+  await waitForSourceControlQuiescence({
+    driver,
+    phase: "setup",
+    quietMs: 500,
+    timeoutMs: 10_000,
+    page,
+  });
+  if (!driver.observations.some((o) => o.kind === "workflow" && o.key.includes("pr:1"))) {
+    throw new Error("The review did not establish its workflow read.");
   }
 
+  // Force a real unmount and remount of both observers in the same session.
+  // Switching tabs inside the reader alone would keep both mounted.
+  await page.getByTestId("sidebar-projects-link").click();
+  await page.waitForURL((url) => url.pathname === "/projects", { timeout: 10_000 });
+  await checksTab.waitFor({ state: "detached", timeout: 10_000 });
   driver.setPhase("observer-mount");
-  await pullRequest.click();
-  const checksTab = page.getByRole("tab", { name: "Checks", exact: true }).first();
-  await checksTab.waitFor({ state: "visible", timeout: 15_000 });
-  await checksTab.click();
+  await page.goBack();
+  await checksTab.waitFor({ state: "visible", timeout: 10_000 });
   await page.waitForTimeout(750);
   const duplicateObserverRequests =
     driver.count("observer-mount", "detail") + driver.count("observer-mount", "workflow");
@@ -835,8 +903,7 @@ async function runActiveSourceControlScenario(input: {
   input.setNetworkPhase("foregroundIdle");
   driver.settle();
   await forceDocumentVisibility(page, "visible");
-  const refreshChecks = page.getByRole("button", { name: "Refresh", exact: true }).first();
-  await refreshChecks.click();
+  await refreshPullRequests.click({ timeout: 10_000 });
   await waitForSourceControlCount({
     driver,
     phase: "settle-transition",
@@ -1022,8 +1089,8 @@ async function readBrowserVitals(page: Page, usableMs: number): Promise<BrowserV
  * a primary shell (pairing, hosted, an error) report no value instead of
  * failing the sample.
  */
-async function waitForShellPainted(page: Page): Promise<void> {
-  await page
+async function waitForShellPainted(page: Page): Promise<boolean> {
+  return page
     .waitForFunction(
       (name) =>
         (
@@ -1034,7 +1101,65 @@ async function waitForShellPainted(page: Page): Promise<void> {
       `${STARTUP_MEASURE_PREFIX}${SHELL_PAINTED_MEASURE}`,
       { timeout: SHELL_PAINTED_WAIT_MS },
     )
-    .catch(() => undefined);
+    .then(
+      () => true,
+      () => false,
+    );
+}
+
+/** Report only known milestones. A URL or an app error may contain private data. */
+async function missingShellDiagnostic(page: Page): Promise<string> {
+  const milestones = [
+    "root-before-load-ready",
+    "primary-ws-open",
+    "primary-shell-frame-received",
+    "primary-shell-snapshot-received",
+    "primary-shell-snapshot-applied",
+    "primary-shell-usable",
+    "primary-sidebar-committed",
+  ];
+  const last = await page.evaluate(
+    ({ names, prefix }) => {
+      const perf = (
+        globalThis as unknown as {
+          readonly performance: { getEntriesByName: (name: string) => unknown[] };
+        }
+      ).performance;
+      return names.findLast((name) => perf.getEntriesByName(prefix + name).length > 0) ?? "none";
+    },
+    { names: milestones, prefix: STARTUP_MEASURE_PREFIX },
+  );
+  return `no primary shell paint at ${SHELL_PAINTED_WAIT_MS}ms (last milestone: ${last})`;
+}
+
+async function openScenarioPage(
+  page: Page,
+  urlToOpen: string,
+  readySelector: string,
+  targetPath: string | null,
+) {
+  await page.goto(urlToOpen, { waitUntil: "domcontentloaded", timeout: 30_000 });
+  const entryPath = new URL(urlToOpen).pathname;
+  if (entryPath === "/pair") {
+    await page.waitForURL((url) => url.pathname !== "/pair", { timeout: 30_000 });
+  }
+  if (targetPath) {
+    const targetUrl = new URL(targetPath, page.url()).toString();
+    await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
+  }
+  await page.locator(readySelector).waitFor({ state: "visible", timeout: 30_000 });
+}
+
+function routeProbeSocket(socket: WebSocketRoute, driver: DeterministicSourceControlDriver | null) {
+  const server = socket.connectToServer();
+  if (driver) {
+    socket.onMessage((message) => {
+      const response = driver.handle(message);
+      if (response === null) server.send(message);
+      else socket.send(response);
+    });
+  }
+  return server;
 }
 
 export async function runBrowserProbe(input: {
@@ -1067,14 +1192,7 @@ export async function runBrowserProbe(input: {
 
   await page.routeWebSocket("**", (webSocket) => {
     activeWebSocketRef.current = webSocket;
-    const serverWebSocket = webSocket.connectToServer();
-    if (sourceControlDriver) {
-      webSocket.onMessage((message) => {
-        const response = sourceControlDriver.handle(message);
-        if (response === null) serverWebSocket.send(message);
-        else webSocket.send(response);
-      });
-    }
+    routeProbeSocket(webSocket, sourceControlDriver);
     reconnectResolver?.();
   });
 
@@ -1102,15 +1220,28 @@ export async function runBrowserProbe(input: {
     phases[requestPhase].failedRequests += event.canceled ? 0 : 1;
     requestPhases.delete(event.requestId);
   });
-  session.on("Network.webSocketFrameReceived", (event) => {
-    const metrics = phases[phase];
-    metrics.webSocketFrames += 1;
-    metrics.webSocketBytes += payloadBytes(event.response.payloadData, event.response.opcode);
+  const cachedRequests = new Set<string>();
+  const cacheHit = (id: string) => {
+    if (cachedRequests.has(id)) return;
+    cachedRequests.add(id);
+    phases[requestPhases.get(id) ?? phase].cacheHits++;
+  };
+  session.on("Network.requestServedFromCache", (event) => cacheHit(event.requestId));
+  session.on("Network.responseReceived", (event) => {
+    if (event.response.fromDiskCache) cacheHit(event.requestId);
   });
+  session.on("Network.webSocketFrameReceived", (event) =>
+    countSocketFrame(phases[phase], "received", event.response),
+  );
+  session.on("Network.webSocketFrameSent", (event) =>
+    countSocketFrame(phases[phase], "sent", event.response),
+  );
 
   await Promise.all([
     session.send("Network.enable"),
-    session.send("Network.setCacheDisabled", { cacheDisabled: true }),
+    session.send("Network.setCacheDisabled", {
+      cacheDisabled: input.scenario.browserCache !== "warm",
+    }),
     session.send("Performance.enable"),
     installPerfObservers(page),
   ]);
@@ -1138,6 +1269,45 @@ export async function runBrowserProbe(input: {
   let themeRecalcMs: number | null = null;
 
   try {
+    let entryUrl = input.entryUrl;
+    const warm = input.scenario.browserCache === "warm";
+    const paired = input.scenario.clients === 2;
+    const needsShell =
+      paired || (new URL(entryUrl).pathname === "/pair" && input.scenario.targetPath === null);
+    let peerSockets = 0;
+    if (warm) {
+      // Only the measured page is attached to CDP. Reuse the authenticated
+      // route instead of redeeming the one-time pairing token twice.
+      const primer = await context.newPage();
+      const primerDriver = sourceControlDriver ? new DeterministicSourceControlDriver() : null;
+      await primer.routeWebSocket("**", (socket) => {
+        peerSockets++;
+        const upstream = routeProbeSocket(socket, primerDriver);
+        const trackClose = (recipient: WebSocketRoute) => (code?: number, reason?: string) => {
+          peerSockets--;
+          return recipient.close({
+            ...(code !== undefined && { code }),
+            ...(reason !== undefined && { reason }),
+          });
+        };
+        socket.onClose(trackClose(upstream));
+        upstream.onClose(trackClose(socket));
+      });
+      await openScenarioPage(
+        primer,
+        entryUrl,
+        input.scenario.readySelector,
+        input.scenario.targetPath,
+      );
+      const painted = await waitForShellPainted(primer);
+      if (needsShell && !painted)
+        throw new Error(`Primer: ${await missingShellDiagnostic(primer)}`);
+      if (paired && peerSockets === 0)
+        throw new Error("The companion tab disconnected before the measured navigation.");
+      entryUrl = primer.url();
+      if (!paired) await primer.close();
+      else await page.bringToFront();
+    }
     if (input.cpuProfile) {
       await session.send("Profiler.enable");
       await session.send("Profiler.setSamplingInterval", {
@@ -1146,16 +1316,12 @@ export async function runBrowserProbe(input: {
       await session.send("Profiler.start");
     }
     const navigationStartedAt = performance.now();
-    await page.goto(input.entryUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    const entryPath = new URL(input.entryUrl).pathname;
-    if (entryPath === "/pair") {
-      await page.waitForURL((url) => url.pathname !== "/pair", { timeout: 30_000 });
-    }
-    if (input.scenario.targetPath) {
-      const targetUrl = new URL(input.scenario.targetPath, page.url()).toString();
-      await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    }
-    await page.locator(input.scenario.readySelector).waitFor({ state: "visible", timeout: 30_000 });
+    await openScenarioPage(
+      page,
+      entryUrl,
+      input.scenario.readySelector,
+      warm ? null : input.scenario.targetPath,
+    );
     await page.evaluate(
       () =>
         new Promise<void>((resolve) =>
@@ -1170,6 +1336,12 @@ export async function runBrowserProbe(input: {
     await page.waitForTimeout(750);
     await waitForShellPainted(page);
     vitals = await readBrowserVitals(page, usableMs);
+    if (needsShell && vitals.shellPaintedMs === null) {
+      throw new Error(await missingShellDiagnostic(page));
+    }
+    if (paired && peerSockets === 0) {
+      throw new Error("Both clients must be connected at the end of startup.");
+    }
     if (input.cpuProfile) {
       await page.waitForTimeout(CPU_PROFILE_TAIL_MS);
       const { profile } = (await session.send("Profiler.stop")) as { profile: CdpCpuProfile };
@@ -1243,7 +1415,7 @@ export async function runBrowserProbe(input: {
       }
       if (sourceControl.settledRequests !== 0) {
         errors.push(
-          `source-control: settled queries issued ${sourceControl.settledRequests} timer request(s).`,
+          `source-control: settled queries issued ${sourceControl.settledRequests} timer request(s). ${sourceControlDriver.traceSummary()}`,
         );
       }
       if (sourceControl.statusMotionRows !== input.scenario.sourceControlStatusRows) {

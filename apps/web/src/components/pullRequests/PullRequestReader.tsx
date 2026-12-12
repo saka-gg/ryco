@@ -10,6 +10,7 @@ import { ChecksTab } from "./checks/ChecksTab";
 import { CommitsTab } from "./commits/CommitsTab";
 import { ConversationTab } from "./conversation/ConversationTab";
 import { PullRequestDiffSkeleton } from "./files/PullRequestDiffSkeleton";
+import { ReviewPositionGate } from "./ReviewPositionGate";
 import { PullRequestBar } from "./PullRequestBar";
 import { usePullRequestsPage } from "./PullRequestsPageContext";
 import {
@@ -84,6 +85,14 @@ const EMPTY_VISITED: ReadonlyArray<PullRequestsTab> = [];
  * travel (or, for a stack layer, pushes its body while the bar title rolls).
  */
 export function PullRequestReader() {
+  return (
+    <ReviewPositionGate>
+      <CurrentPullRequestReader />
+    </ReviewPositionGate>
+  );
+}
+
+function CurrentPullRequestReader() {
   const { nav, readerKey, selectionMotion } = usePullRequestsPage();
   const tab = nav.tab;
   const tabsId = useId();

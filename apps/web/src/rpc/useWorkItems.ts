@@ -8,11 +8,13 @@ import type {
   WorkItemSummary,
   WorkItemUpdateFields,
 } from "@ryco/contracts";
-import { useCallback, useEffect } from "react";
+import { useIssueChanges } from "./useIssueChanges";
+import { useCallback, useEffect, useMemo } from "react";
 
 import { requireEnvironmentConnection } from "~/environments/runtime";
 import {
   invalidateWorkItems,
+  refreshChangedWorkItem,
   setWorkItemDetailCache,
   type WorkItemDetailInput,
   type WorkItemListInput,
@@ -95,13 +97,20 @@ export function useWorkItemProjects(
   return { ...state, refetch };
 }
 
-/**
- * Atom-backed replacement for `useQuery(workItemListQueryOptions(...))`.
- */
+function useJiraChanges(input: WorkItemListInput | WorkItemDetailInput) {
+  const { environmentId, projectId, enabled } = input;
+  const scope = useMemo(
+    () => (projectId && enabled !== false ? { kind: "jira" as const, projectId } : null),
+    [enabled, projectId],
+  );
+  useIssueChanges(environmentId, scope, refreshChangedWorkItem);
+}
+
 export function useWorkItemList(
   input: WorkItemListInput,
 ): WorkItemQueryResult<ReadonlyArray<WorkItemSummary>> {
   const { environmentId, projectId, state: stateFilter, limit, enabled } = input;
+  useJiraChanges(input);
   const cacheKey = workItemListQuery.keyOf(input);
 
   useEffect(
@@ -127,7 +136,7 @@ export function useWorkItemList(
 export function useWorkItemSearch(
   input: WorkItemSearchInput,
 ): WorkItemQueryResult<ReadonlyArray<WorkItemSummary>> {
-  const { environmentId, projectId, query, limit, enabled } = input;
+  const { environmentId, projectId, query, state: stateFilter, limit, enabled } = input;
   const cacheKey = workItemSearchQuery.keyOf(input);
 
   useEffect(
@@ -136,10 +145,11 @@ export function useWorkItemSearch(
         environmentId,
         projectId,
         query,
+        ...(stateFilter !== undefined ? { state: stateFilter } : {}),
         ...(limit !== undefined ? { limit } : {}),
         ...(enabled !== undefined ? { enabled } : {}),
       }),
-    [environmentId, projectId, query, limit, enabled],
+    [environmentId, projectId, query, stateFilter, limit, enabled],
   );
 
   const state = useAtomValue(workItemSearchQuery.getAtom(cacheKey));
@@ -154,6 +164,7 @@ export function useWorkItemDetail(
   input: WorkItemDetailInput,
 ): WorkItemQueryResult<WorkItemDetailModel> {
   const { environmentId, projectId, key: workItemKey, fullContent, enabled } = input;
+  useJiraChanges(input);
   const cacheKey = workItemDetailQuery.keyOf(input);
 
   useEffect(
@@ -208,7 +219,11 @@ function workItemMutationSuccess(scope: WorkItemMutationScope) {
       scope.key,
       detail,
     );
-    invalidateWorkItems({ environmentId: scope.environmentId, projectId: scope.projectId });
+    invalidateWorkItems({
+      environmentId: scope.environmentId,
+      projectId: scope.projectId,
+      listsOnly: true,
+    });
   };
 }
 

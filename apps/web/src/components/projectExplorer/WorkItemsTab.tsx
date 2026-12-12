@@ -10,7 +10,11 @@ import type {
 } from "@ryco/contracts";
 import { scopeProjectRef } from "@ryco/client-runtime/scoped";
 import { DateTime, Option } from "effect";
-import { useDebouncedValue } from "@tanstack/react-pacer";
+import {
+  ExplorerSearchScope,
+  useExplorerSearchResults,
+  useWorkItemSearchPlan,
+} from "./ExplorerSearch";
 import { useShallow } from "zustand/react/shallow";
 import { ExternalLinkIcon, FlagIcon, GitBranchIcon, RotateCwIcon, SearchIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
@@ -90,7 +94,6 @@ function connectionIdValue(value: AtlassianConnectionId | null | undefined): str
 }
 
 export function WorkItemsTab(props: WorkItemsTabProps) {
-  const [debouncedQuery] = useDebouncedValue(props.query, { wait: 200 });
   const connection =
     props.environmentId !== null ? readEnvironmentConnection(props.environmentId) : null;
   const client = connection?.client ?? null;
@@ -128,33 +131,17 @@ export function WorkItemsTab(props: WorkItemsTabProps) {
     enabled: configured,
   });
 
-  const cachedItems = useMemo(() => listQuery.data ?? [], [listQuery.data]);
-  const filteredItems = useMemo(() => {
-    const needle = props.query.trim().toLowerCase();
-    if (!needle) return cachedItems;
-    return cachedItems.filter(
-      (item) =>
-        item.key.toLowerCase().includes(needle) ||
-        item.title.toLowerCase().includes(needle) ||
-        (item.issueType?.toLowerCase().includes(needle) ?? false),
-    );
-  }, [cachedItems, props.query]);
-
-  const needsServerSearch = filteredItems.length === 0 && debouncedQuery.trim().length >= 2;
-  const searchQuery = useWorkItemSearch({
-    environmentId: props.environmentId,
-    projectId: props.projectId,
-    query: debouncedQuery,
-    limit: 50,
-    enabled: configured && needsServerSearch,
-  });
-
-  const items = useMemo(
-    () => (needsServerSearch ? (searchQuery.data ?? []) : filteredItems),
-    [filteredItems, needsServerSearch, searchQuery.data],
-  );
-  const isLoading = projectLinkQuery.isLoading || listQuery.isLoading || searchQuery.isLoading;
-  const error = projectLinkQuery.error ?? listQuery.error ?? searchQuery.error;
+  const { plan, input, onSearchAll } = useWorkItemSearchPlan(listQuery, props);
+  const searchQuery = useWorkItemSearch({ ...input, enabled: configured && plan.searchHost });
+  const {
+    items,
+    isLoading,
+    error: readError,
+    searching,
+    notice,
+    isFetching,
+  } = useExplorerSearchResults(listQuery, searchQuery, plan, props.stateFilter);
+  const error = projectLinkQuery.error ?? readError;
   const projectWorktrees = useStore(
     useShallow((state) =>
       props.environmentId && props.projectId
@@ -231,13 +218,14 @@ export function WorkItemsTab(props: WorkItemsTabProps) {
               type="button"
               size="icon"
               variant="ghost"
-              onClick={() => listQuery.refetch()}
-              disabled={listQuery.isFetching || unlinkMutation.isPending}
+              onClick={() => {
+                listQuery.refetch();
+                if (plan.searchHost) searchQuery.refetch();
+              }}
+              disabled={isFetching || unlinkMutation.isPending}
               aria-label="Refresh"
             >
-              <RotateCwIcon
-                className={listQuery.isFetching ? "size-3.5 animate-spin" : "size-3.5"}
-              />
+              <RotateCwIcon className={isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
             </Button>
             <Button
               type="button"
@@ -260,14 +248,16 @@ export function WorkItemsTab(props: WorkItemsTabProps) {
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto">
+            <ExplorerSearchScope onSearchAll={onSearchAll} searching={searching} notice={notice} />
             {error ? (
               <p className="px-4 py-6 text-destructive text-sm">
                 {errorMessage(error, "Failed to load Jira work items.")}
               </p>
-            ) : (
+            ) : null}
+            {error && items.length === 0 ? null : (
               <WorkItemList
                 items={items}
-                isLoading={isLoading}
+                isLoading={projectLinkQuery.isLoading || isLoading}
                 emptyText={
                   props.query.trim().length > 0
                     ? "No Jira work items match this search."

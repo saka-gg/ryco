@@ -14,13 +14,20 @@
  */
 import { Cause, Deferred, Effect, Exit, Option } from "effect";
 
-import { heldUntil, makeLastGood, pauseHoldMs, pausedUntilOf } from "./lastGoodWhilePaused.ts";
+import {
+  invalidateRepositoryEntries,
+  heldUntil,
+  makeLastGood,
+  pauseHoldMs,
+  pausedUntilOf,
+} from "./lastGoodWhilePaused.ts";
 
 export const REPOSITORY_LIST_CACHE_TTL_MS = 30_000;
 const REPOSITORY_LIST_CACHE_CAPACITY = 256;
 
 interface Entry {
   readonly repository: string;
+  readonly fresh: boolean;
   /** Infinity while the read is in flight. */
   expiresAtMs: number;
   /** When the read finished; Infinity while it is in flight. */
@@ -39,6 +46,8 @@ interface GetInput<A, E, R> {
   readonly ttlMs?: number;
   /** A finished read older than this is read again; an in-flight one is still joined. */
   readonly maxAgeMs?: number;
+  /** Supersede ordinary reads of this key, joining only other live refreshes or a rate limit. */
+  readonly fresh?: boolean;
   /**
    * Lifetime of an entry stored within one TTL of `invalidate` dropping the repository: for
    * reads that lag behind writes (host searches), so a read made right after a change
@@ -54,7 +63,10 @@ interface GetInput<A, E, R> {
    * Read through this instead of `load` (`changeRequestRowRevalidation`), told what the
    * repository went through, so a cheap host fingerprint can stand in for a full read.
    */
-  readonly revalidate?: (changes: RepositoryChanges) => Effect.Effect<A, E, R>;
+  readonly revalidate?: (
+    changes: RepositoryChanges,
+    isCurrent: () => boolean,
+  ) => Effect.Effect<A, E, R>;
 }
 
 /** What a revalidating read learns of its repository. */
@@ -113,7 +125,9 @@ export function makeRepositoryListCache(options?: {
       if (
         hit &&
         hit.expiresAtMs > now &&
-        (input.maxAgeMs === undefined || now - hit.storedAtMs < input.maxAgeMs)
+        (input.fresh === true
+          ? hit.held || (hit.fresh && hit.storedAtMs === Number.POSITIVE_INFINITY)
+          : input.maxAgeMs === undefined || now - hit.storedAtMs < input.maxAgeMs)
       ) {
         return Deferred.await(hit.result).pipe(
           Effect.flatMap((exit) => exit as unknown as Exit.Exit<A, E>),
@@ -126,6 +140,7 @@ export function makeRepositoryListCache(options?: {
       if (hit) entries.delete(id);
       const entry: Entry = {
         repository: input.repository,
+        fresh: input.fresh === true,
         expiresAtMs: Number.POSITIVE_INFINITY,
         storedAtMs: Number.POSITIVE_INFINITY,
         held: false,
@@ -137,8 +152,12 @@ export function makeRepositoryListCache(options?: {
         if (oldest === undefined) break;
         entries.delete(oldest);
       }
+      const isCurrent = () => entries.get(id) === entry;
       const settle = (exit: Exit.Exit<A, E>) =>
         Effect.sync(() => {
+          // A superseded read still resolves its own waiters below. It must leave the
+          // refreshed entry and its last good answer alone.
+          if (!isCurrent()) return;
           const now = nowMs();
           const heldUntilMs = holdUntil(exit, now);
           if (heldUntilMs !== null) {
@@ -156,7 +175,7 @@ export function makeRepositoryListCache(options?: {
             if (input.lastGood && typeof exit.value === "object" && exit.value !== null) {
               lastGood.remember(id, exit.value, now);
             }
-          } else if (entries.get(id) === entry) {
+          } else {
             entries.delete(id);
           }
         }).pipe(
@@ -165,7 +184,7 @@ export function makeRepositoryListCache(options?: {
           ),
         );
       const load = input.revalidate
-        ? input.revalidate(changes.get(input.repository) ?? NO_CHANGES)
+        ? input.revalidate(changes.get(input.repository) ?? NO_CHANGES, isCurrent)
         : input.load;
       return load.pipe(Effect.onExit(settle));
     });
@@ -184,38 +203,31 @@ export function makeRepositoryListCache(options?: {
 
   const invalidate: RepositoryListCache["invalidate"] = (repository, invalidateOptions) =>
     Effect.suspend(() => {
-      const holding = [...entries.values()].some(
-        (entry) => entry.repository === repository && entry.held && entry.expiresAtMs > nowMs(),
+      const now = nowMs();
+      droppedAtMs.delete(repository);
+      droppedAtMs.set(repository, now);
+      for (const oldest of droppedAtMs.keys()) {
+        if (droppedAtMs.size <= REPOSITORY_LIST_CACHE_CAPACITY) break;
+        droppedAtMs.delete(oldest);
+      }
+      if (invalidateOptions?.revalidate !== "reuse") {
+        const mutations = changes.get(repository)?.mutations ?? 0;
+        changes.delete(repository);
+        changes.set(repository, {
+          changedAtMs: now,
+          mutations: mutations + (invalidateOptions?.revalidate === undefined ? 1 : 0),
+        });
+        for (const oldest of changes.keys()) {
+          if (changes.size <= REPOSITORY_LIST_CACHE_CAPACITY) break;
+          changes.delete(oldest);
+        }
+      }
+      return invalidateRepositoryEntries(
+        entries,
+        repository,
+        (entry) => entry.held && entry.expiresAtMs > now,
+        invalidateOptions?.keepHeldWhile,
       );
-      const keepHeld =
-        holding && invalidateOptions?.keepHeldWhile !== undefined
-          ? invalidateOptions.keepHeldWhile
-          : Effect.succeed(false);
-      return Effect.map(keepHeld, (keep) => {
-        for (const [id, entry] of entries) {
-          if (entry.repository !== repository) continue;
-          if (keep && entry.held && entry.expiresAtMs > nowMs()) continue;
-          entries.delete(id);
-        }
-        droppedAtMs.delete(repository);
-        droppedAtMs.set(repository, nowMs());
-        for (const oldest of droppedAtMs.keys()) {
-          if (droppedAtMs.size <= REPOSITORY_LIST_CACHE_CAPACITY) break;
-          droppedAtMs.delete(oldest);
-        }
-        if (invalidateOptions?.revalidate !== "reuse") {
-          const mutations = changes.get(repository)?.mutations ?? 0;
-          changes.delete(repository);
-          changes.set(repository, {
-            changedAtMs: nowMs(),
-            mutations: mutations + (invalidateOptions?.revalidate === undefined ? 1 : 0),
-          });
-          for (const oldest of changes.keys()) {
-            if (changes.size <= REPOSITORY_LIST_CACHE_CAPACITY) break;
-            changes.delete(oldest);
-          }
-        }
-      });
     });
 
   return { get, invalidate };

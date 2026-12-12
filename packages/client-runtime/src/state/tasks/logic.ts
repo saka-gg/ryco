@@ -11,8 +11,14 @@ import {
   aggregateLocalTaskStatus,
   type LocalTaskChatAggregate,
   localTaskThreadId,
+  scopedWorkItemLinkKey,
 } from "@ryco/shared/localTasks";
 
+import {
+  hasPrivateThreadTag,
+  SHARING_PRIVACY_OFF,
+  type SharingPrivacy,
+} from "../threads/sharingPrivacy.ts";
 import { deriveThreadActivityStatus } from "../threads/threadActivityStatus.ts";
 import { isThreadFailed } from "../threads/threadFailure.ts";
 import type {
@@ -128,6 +134,19 @@ type TaskChatSource = Pick<LocalTaskView, "delegations" | "links"> & {
   readonly optimisticStarts?: ReadonlyArray<LocalTaskOptimisticStart>;
 };
 
+/** A missing summary can be a private thread or an offline copy without tags.
+ * Its stored branch, failure and activity must not become a fallback while sharing. */
+function hideTaskChat(
+  summary: ReturnType<LocalTaskThreadSummaryReader>,
+  privacy: SharingPrivacy,
+): boolean {
+  return (
+    privacy.active &&
+    privacy.privateTagKeys.size > 0 &&
+    (!summary || hasPrivateThreadTag(summary.tags, privacy.privateTagKeys))
+  );
+}
+
 /**
  * A task's chats: its starts oldest first, starts not confirmed yet, then the
  * chats linked by hand that it did not start itself.
@@ -135,6 +154,7 @@ type TaskChatSource = Pick<LocalTaskView, "delegations" | "links"> & {
 export function listTaskChats(
   task: TaskChatSource,
   getSummary: LocalTaskThreadSummaryReader,
+  privacy: SharingPrivacy = SHARING_PRIVACY_OFF,
 ): LocalTaskChat[] {
   const chats: LocalTaskChat[] = [];
   const started = new Set<string>();
@@ -143,6 +163,7 @@ export function listTaskChats(
     const summary = getSummary(delegation.threadId);
     started.add(delegation.threadId);
     commands.add(delegation.commandId);
+    if (hideTaskChat(summary, privacy)) continue;
     chats.push({
       key: delegation.commandId,
       threadId: delegation.threadId,
@@ -159,6 +180,7 @@ export function listTaskChats(
     if (commands.has(start.commandId)) continue;
     const summary = getSummary(start.threadId);
     started.add(start.threadId);
+    if (hideTaskChat(summary, privacy)) continue;
     chats.push({
       key: start.commandId,
       threadId: start.threadId,
@@ -176,6 +198,7 @@ export function listTaskChats(
     if (threadId === null || started.has(threadId)) continue;
     started.add(threadId);
     const summary = getSummary(threadId);
+    if (hideTaskChat(summary, privacy)) continue;
     chats.push({
       key: `thread:${threadId}`,
       threadId,
@@ -197,9 +220,10 @@ export function listTaskChats(
 export function taskLiveStatus(
   task: TaskChatSource,
   getSummary: LocalTaskThreadSummaryReader,
+  privacy: SharingPrivacy = SHARING_PRIVACY_OFF,
 ): Exclude<LocalTaskChatAggregate, "todo"> | null {
   const status = aggregateLocalTaskStatus(
-    listTaskChats(task, getSummary).map((chat) => chat.status),
+    listTaskChats(task, getSummary, privacy).map((chat) => chat.status),
   );
   return status === "todo" ? null : status;
 }
@@ -246,7 +270,7 @@ export function taskLinkKey(link: LocalTaskLink): string {
     case "issue":
       return `issue:${link.number}`;
     case "workItem":
-      return `workItem:${link.provider}:${link.key}`;
+      return scopedWorkItemLinkKey(link) ?? `workItem:${link.provider}:${link.key}`;
     case "branch":
       return `branch:${link.name}`;
     case "thread":
@@ -267,10 +291,12 @@ export function hasTaskLink(links: ReadonlyArray<LocalTaskLink>, link: LocalTask
 export function countTasksNeedingUser(
   tasks: Iterable<TaskChatSource & Pick<LocalTask, "state">>,
   getSummary: LocalTaskThreadSummaryReader,
+  privacy: SharingPrivacy = SHARING_PRIVACY_OFF,
 ): number {
   let count = 0;
   for (const task of tasks)
-    if (task.state !== "done" && taskLiveStatus(task, getSummary) === "needs-you") count += 1;
+    if (task.state !== "done" && taskLiveStatus(task, getSummary, privacy) === "needs-you")
+      count += 1;
   return count;
 }
 

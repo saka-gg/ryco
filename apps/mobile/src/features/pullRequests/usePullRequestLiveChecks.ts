@@ -14,6 +14,8 @@ export function usePullRequestLiveChecks(input: {
   readonly runningChecks: number;
   readonly open: boolean;
   readonly refresh: () => Promise<unknown>;
+  /** A foreground return must also revalidate the account and pending review. */
+  readonly refreshOnResume: () => void;
 }): void {
   const { open } = input;
   const intervalMs = pullRequestLiveChecksIntervalMs(input.overall, input.runningChecks);
@@ -26,7 +28,7 @@ export function usePullRequestLiveChecks(input: {
   }, [intervalMs, onScreen, open]);
 
   const leftScreen = useRef(false);
-  const stopped = intervalMs === null;
+  const resume = useEffectEvent(() => input.refreshOnResume());
   useEffect(() => {
     if (!onScreen) {
       leftScreen.current = true;
@@ -34,6 +36,6 @@ export function usePullRequestLiveChecks(input: {
     }
     if (!leftScreen.current) return;
     leftScreen.current = false;
-    if (open && stopped) read();
-  }, [onScreen, open, stopped]);
+    resume();
+  }, [onScreen]);
 }

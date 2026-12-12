@@ -1,13 +1,16 @@
 import type { EnvironmentId, SourceControlIssueSummary } from "@ryco/contracts";
-import { useDebouncedValue } from "@tanstack/react-pacer";
 import { PlusIcon, RotateCwIcon, SearchIcon } from "lucide-react";
-import { useCallback, useMemo, useState, type RefObject } from "react";
+import { useCallback, useState, type RefObject } from "react";
 import {
-  invalidateSourceControl,
+  invalidateSourceControlIssueLists,
   useSourceControlIssueList,
   useSourceControlIssueSearch,
 } from "~/rpc/useSourceControl";
-import { searchSourceControlSummaries } from "@ryco/shared/sourceControlSearch";
+import {
+  ExplorerSearchScope,
+  useExplorerSearchPlan,
+  useExplorerSearchResults,
+} from "./ExplorerSearch";
 import { NewIssueDialog } from "../issues/NewIssueDialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -30,7 +33,6 @@ interface IssuesTabProps {
 }
 
 export function IssuesTab(props: IssuesTabProps) {
-  const [debouncedQuery] = useDebouncedValue(props.query, { wait: 200 });
   const [showNewIssueDialog, setShowNewIssueDialog] = useState(false);
 
   const listQuery = useSourceControlIssueList({
@@ -40,33 +42,20 @@ export function IssuesTab(props: IssuesTabProps) {
     limit: 100,
   });
 
-  const cachedItems = useMemo(() => listQuery.data ?? [], [listQuery.data]);
-  const filteredItems = useMemo(
-    () => searchSourceControlSummaries(cachedItems, props.query),
-    [cachedItems, props.query],
+  const { plan, input, onSearchAll } = useExplorerSearchPlan(listQuery, props);
+  const serverSearchQuery = useSourceControlIssueSearch(input);
+  const { items, isLoading, error, isFetching, searching, notice } = useExplorerSearchResults(
+    listQuery,
+    serverSearchQuery,
+    plan,
+    props.stateFilter,
   );
-
-  const needsServerSearch = filteredItems.length === 0 && debouncedQuery.trim().length >= 2;
-  const serverSearchQuery = useSourceControlIssueSearch({
-    environmentId: props.environmentId,
-    cwd: props.cwd,
-    query: debouncedQuery,
-    limit: 50,
-    enabled: needsServerSearch,
-  });
-
-  const items: ReadonlyArray<SourceControlIssueSummary> = needsServerSearch
-    ? (serverSearchQuery.data ?? [])
-    : filteredItems;
-  const isLoading = listQuery.isLoading || (needsServerSearch && serverSearchQuery.isLoading);
-  const error = listQuery.error ?? (needsServerSearch ? serverSearchQuery.error : null);
-  const isFetching = listQuery.isFetching || (needsServerSearch && serverSearchQuery.isFetching);
 
   const refreshIssues = useCallback(() => {
     if (props.environmentId === null || props.cwd === null) {
       return;
     }
-    invalidateSourceControl({ environmentId: props.environmentId, cwd: props.cwd });
+    invalidateSourceControlIssueLists({ environmentId: props.environmentId, cwd: props.cwd });
   }, [props.environmentId, props.cwd]);
 
   return (
@@ -112,6 +101,7 @@ export function IssuesTab(props: IssuesTabProps) {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <ExplorerSearchScope onSearchAll={onSearchAll} searching={searching} notice={notice} />
         {error ? (
           <p
             className={cn(
@@ -121,7 +111,8 @@ export function IssuesTab(props: IssuesTabProps) {
           >
             {errorMessage(error, "Failed to load issues.")}
           </p>
-        ) : (
+        ) : null}
+        {error && items.length === 0 ? null : (
           <IssueList
             {...(props.density ? { density: props.density } : {})}
             items={items}
@@ -141,7 +132,6 @@ export function IssuesTab(props: IssuesTabProps) {
           onOpenChange={setShowNewIssueDialog}
           environmentId={props.environmentId}
           cwd={props.cwd}
-          onCreated={refreshIssues}
         />
       ) : null}
     </div>

@@ -7,6 +7,7 @@ import { Effect, Layer, Queue, Stream } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
   CommandId,
+  EnvironmentId,
   LOCAL_TASK_MAX_FILES,
   type LocalTaskChange,
   type LocalTaskFile,
@@ -25,7 +26,7 @@ import {
   makeLocalTaskService,
 } from "./LocalTaskService.ts";
 import { SqlitePersistenceMemory } from "../persistence/Layers/Sqlite.ts";
-import { readDelegatedRunState } from "../persistence/delegatedRunStatus.ts";
+import { readDelegatedRuns, readDelegatedRunState } from "../persistence/delegatedRunStatus.ts";
 import { ensureLocalTaskDelegationsTable } from "../persistence/Migrations/092_LocalTaskDelegations.ts";
 
 const makeTaskFilesDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "ryco-task-files-"));
@@ -128,6 +129,180 @@ const startRows = (taskId = "task") =>
   });
 
 describe("local task service", () => {
+  it.effect("subscribes before loading and shares one runtime across concurrent first calls", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      let loads = 0;
+      const tasks = yield* makeLocalTaskService({ taskFilesDir: makeTaskFilesDir() }, () => {
+        loads += 1;
+        return import("./LocalTaskServiceRuntime.ts");
+      });
+      const received = yield* Queue.unbounded<LocalTaskChange>();
+      yield* tasks.changes.pipe(
+        Stream.runForEach((change) => Queue.offer(received, change)),
+        Effect.forkScoped,
+      );
+      const initial = yield* Queue.take(received);
+      const reads = Array.from({ length: 10 }, () => tasks.list({}));
+      assert.equal(loads, 0);
+      const pages = yield* Effect.all(reads, { concurrency: "unbounded" });
+      assert.equal(loads, 1);
+      for (const page of pages) assert.deepEqual(page.position, initial.position);
+      yield* tasks.create(create("first"));
+      const change = yield* Queue.take(received);
+      assert.equal(change.taskId, "first");
+      // Only reset messages carry a feed position. The next list covers this change.
+      assert.deepEqual((yield* tasks.list({})).position, {
+        feed: initial.position!.feed,
+        sequence: initial.position!.sequence + 1,
+      });
+      assert.equal(loads, 1);
+    }).pipe(Effect.scoped, Effect.provide(SqlitePersistenceMemory)),
+  );
+
+  it.effect("gives a typed load failure, then retries without a write from the failed call", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      let loads = 0;
+      const tasks = yield* makeLocalTaskService({ taskFilesDir: makeTaskFilesDir() }, async () => {
+        if (++loads === 1) throw new Error("private module path");
+        return import("./LocalTaskServiceRuntime.ts");
+      });
+      const failure = yield* tasks.create(create("first")).pipe(Effect.flip);
+      assert.equal(failure.reason, "persistence");
+      assert.equal(failure.message, "Task storage is unavailable.");
+      assert.isEmpty((yield* tasks.list({})).tasks);
+      const created = yield* tasks.create(create("second"));
+      assert.equal((yield* tasks.get("second")).taskId, created.taskId);
+      assert.equal(loads, 2);
+    }).pipe(Effect.scoped, Effect.provide(SqlitePersistenceMemory)),
+  );
+
+  it.effect("keeps batch positions and exact messages across chunks, including a reused chat", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* putTurn("old", "completed", "old-id");
+      yield* putTurn("next", "running", "next-id");
+      yield* acceptReceipt("rejected", "rejected");
+      const refs = [
+        { threadId: "thread", messageId: "next" },
+        { threadId: "thread", messageId: "old" },
+        { threadId: "thread", messageId: "absent" },
+        { threadId: "missing", messageId: "old", dispatched: true },
+        { threadId: "thread", messageId: "old", commandId: "rejected" },
+      ];
+      const actual = yield* readDelegatedRuns(
+        sql,
+        Array.from({ length: 413 }, (_, i) => refs[i % refs.length]!),
+      );
+      assert.lengthOf(actual, 413);
+      for (const [index, run] of actual.entries()) {
+        assert.equal(
+          run.state,
+          ["running", "completed", "starting", "unavailable", "rejected"][index % 5],
+        );
+        assert.equal(run.turnBound, index % 5 < 2);
+      }
+      assert.deepEqual(yield* readDelegatedRuns(sql, []), []);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "keeps cross-machine thread groups in task revisions without starting or completing work",
+    () =>
+      Effect.gen(function* () {
+        const tasks = yield* LocalTaskService;
+        const task = yield* tasks.create({ ...create(), threadGroup: "listed" });
+        const threadId = ThreadId.make("shared-id");
+        const links: LocalTaskLink[] = [
+          { kind: "thread", threadId },
+          { kind: "thread", environmentId: EnvironmentId.make("away"), threadId },
+        ];
+        const edit = {
+          taskId: task.taskId,
+          expectedRevision: 0,
+          links,
+          threadGroup: "pinned",
+        } as const;
+        const result = yield* tasks.update(edit);
+        assert.strictEqual(result.threadGroup, "pinned");
+        assert.deepEqual(result.links, links);
+        assert.strictEqual(result.state, "todo");
+        assert.deepEqual(result.delegations, []);
+        assert.strictEqual((yield* tasks.update(edit).pipe(Effect.flip)).reason, "conflict");
+        const hidden = yield* tasks.update({
+          taskId: task.taskId,
+          expectedRevision: 1,
+          threadGroup: "off",
+        });
+        assert.deepEqual(hidden.links, links);
+        assert.strictEqual((yield* tasks.list({})).tasks[0]?.threadGroup, "off");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps assignment local, conditional on revision, and clearable", () =>
+    Effect.gen(function* () {
+      const tasks = yield* LocalTaskService;
+      const task = yield* tasks.create({ ...create(), assignee: "Ada" });
+      assert.strictEqual(task.assignee, "Ada");
+      const update = { taskId: task.taskId, expectedRevision: task.revision, assignee: "Mira" };
+      const next = yield* tasks.update(update);
+      assert.strictEqual(next.assignee, "Mira");
+      assert.deepEqual(next.delegations, []);
+      assert.strictEqual((yield* tasks.update(update).pipe(Effect.flip)).reason, "conflict");
+      const edit = { ...update, expectedRevision: next.revision };
+      yield* tasks.update({ ...edit, assignee: "a".repeat(81) }).pipe(Effect.flip);
+      yield* tasks.update({ ...edit, assignee: "bad\nlabel" }).pipe(Effect.flip);
+      assert.strictEqual((yield* tasks.list({})).tasks[0]?.assignee, "Mira");
+      yield* tasks.update({ ...edit, assignee: null });
+      assert.strictEqual((yield* tasks.list({})).tasks[0]?.assignee, null);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("atomically links and reuses an issue task across concurrent clients", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const tasks = yield* LocalTaskService;
+      const ensureIssue = {
+        kind: "workItem",
+        provider: "jira",
+        key: "ENG-7",
+        url: "https://a.example/browse/ENG-7",
+      } as const;
+      const input = (id: string) => ({ ...create(id), projectId, ensureIssue });
+      const [a, b] = yield* Effect.all([tasks.create(input("one")), tasks.create(input("two"))], {
+        concurrency: 2,
+      });
+      assert.equal(a.taskId, b.taskId);
+      assert.deepEqual(a.links, [ensureIssue]);
+      assert.equal((yield* tasks.list({})).tasks.length, 1);
+      assert.equal((yield* tasks.create(input("one"))).taskId, a.taskId);
+      const other = yield* tasks.create({
+        ...input("other"),
+        ensureIssue: { ...ensureIssue, url: "https://b.example/browse/ENG-7" },
+      });
+      assert.equal(other.taskId, "other");
+      yield* tasks.update({ taskId: a.taskId, expectedRevision: 0, state: "done" });
+      assert.equal((yield* tasks.create(input("next"))).taskId, "next");
+      const repositoryIssue = { kind: "issue" as const, number: 7 };
+      yield* tasks.create({ ...input("repository"), ensureIssue: repositoryIssue });
+      assert.equal(
+        (yield* tasks.create({ ...input("again"), ensureIssue: repositoryIssue })).taskId,
+        "repository",
+      );
+      assert.equal(
+        (yield* tasks
+          .create({
+            ...input("bad"),
+            ensureIssue: { ...ensureIssue, url: "https://b.example/browse/ENG-6" },
+          })
+          .pipe(Effect.flip)).reason,
+        "invalid",
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "validates bounded task input and refuses delegation outside the selected project",
     () =>
@@ -855,8 +1030,17 @@ describe("local task service", () => {
       yield* acceptReceipt(command("rejected").commandId, "rejected");
       yield* sql`UPDATE orchestration_command_receipts SET error = 'Model unavailable.' WHERE command_id = ${command("rejected").commandId}`;
       // A new process builds the service again over the same database.
-      const restarted = yield* Effect.scoped(
-        makeLocalTaskService({ taskFilesDir: makeTaskFilesDir() }),
+      const restarted = yield* makeLocalTaskService({ taskFilesDir: makeTaskFilesDir() });
+      // Recovery runs before the first task operation, even on a node that never opens Tasks.
+      const rows = yield* sql<{ command_id: string; dispatched: number; error: string | null }>`
+        SELECT command_id, dispatched, error FROM local_task_delegations ORDER BY command_id`;
+      assert.deepEqual(
+        rows.map((row) => [row.command_id, row.dispatched, row.error]),
+        [
+          ["command-accepted", 1, null],
+          ["command-lost", 0, INTERRUPTED_START_ERROR],
+          ["command-rejected", 0, null],
+        ],
       );
       const settled = yield* restarted.get("task");
       assert.deepEqual(
@@ -881,7 +1065,7 @@ describe("local task service", () => {
       const refused = yield* resend("rejected").pipe(Effect.flip);
       assert.deepEqual([refused.reason, refused.message], ["conflict", "Model unavailable."]);
       assert.isNull(yield* resend("lost"));
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
   it.effect("locks the project once the task has a chat", () =>

@@ -1,5 +1,10 @@
-import { EnvironmentId, type PersistedSavedEnvironmentRecord } from "@ryco/contracts";
+import { EnvironmentId, ThreadId, type PersistedSavedEnvironmentRecord } from "@ryco/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+// The manual sharing switch uses the real storage adapter below. Loading the
+// React settings hook would also start importing the unrelated RPC graph on
+// every simulated window reload. Its tag notifications have their own tests.
+vi.mock("./hooks/useSettings", () => ({ useSettings: vi.fn() }));
 
 const testEnvironmentId = EnvironmentId.make("environment-1");
 
@@ -56,6 +61,74 @@ afterEach(() => {
 });
 
 describe("clientPersistenceStorage", () => {
+  it("shares privacy and recovery state across thread windows while keeping their layouts separate", async () => {
+    const localStorage = createLocalStorageStub();
+    const sessionStorage = createLocalStorageStub();
+    const first = { environmentId: testEnvironmentId, threadId: ThreadId.make("main") };
+    const second = { ...first, threadId: ThreadId.make("other") };
+    const load = async (threadWindow: boolean) => {
+      vi.resetModules();
+      const listeners: ((event: { key: string; newValue: string | null }) => void)[] = [];
+      vi.stubGlobal("window", {
+        localStorage,
+        sessionStorage,
+        desktopBridge: threadWindow ? { threadWindow: second } : {},
+        addEventListener(type: string, listener: (typeof listeners)[number]) {
+          if (type === "storage") listeners.push(listener);
+        },
+      });
+      const sharing = await import("./sharingMode");
+      const { useOpenChatTabsStore } = await import("./openChatTabsStore");
+      const { useChatPanesStore } = await import("./chatPanesStore");
+      const { appKV } = await import("./platform/kv");
+      const registry = await import("./clientPersistenceStorage");
+      return {
+        tabs: useOpenChatTabsStore.getState(),
+        panes: useChatPanesStore.getState(),
+        registry,
+        appKV,
+        active: () => sharing.useSharingModeStore.getState().manual,
+        toggle: sharing.setSharingMode,
+        notify: (newValue = localStorage.getItem("ryco:sharing-mode")) => {
+          const key = "ryco:sharing-mode";
+          for (const listener of listeners) listener({ key, newValue });
+        },
+      };
+    };
+    const main = await load(false);
+    main.toggle(true);
+    main.registry.writeBrowserSavedEnvironmentRegistry([savedRegistryRecord]);
+    main.tabs.open(first);
+    main.panes.setRoot({ kind: "thread", ref: first });
+
+    const child = await load(true);
+    expect(child.active()).toBe(true);
+    expect(child.registry.readBrowserSavedEnvironmentRegistry()).toEqual([savedRegistryRecord]);
+    expect(child.tabs.refs).toEqual([]);
+    expect(child.panes.root).toBeNull();
+    child.tabs.open(second);
+    child.panes.setRoot({ kind: "thread", ref: second });
+    await child.appKV.setItem("selection", "saved");
+
+    const reloaded = await load(true);
+    expect(reloaded.active()).toBe(true);
+    expect(reloaded.tabs.refs).toEqual([second]);
+    expect(reloaded.panes.root).toEqual({ kind: "thread", ref: second });
+    reloaded.toggle(false);
+    main.notify();
+    expect(main.active()).toBe(false);
+    main.toggle(true);
+    reloaded.notify();
+    expect(reloaded.active()).toBe(true);
+    reloaded.notify(null);
+    expect(reloaded.active()).toBe(true);
+
+    const original = await load(false);
+    expect(original.tabs.refs).toEqual([first]);
+    expect(original.panes.root).toEqual({ kind: "thread", ref: first });
+    expect(await original.appKV.getItem("selection")).toBe("saved");
+  });
+
   it("stores browser secrets inline with an explicit browser-local expiry", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-04-09T00:00:00.000Z"));

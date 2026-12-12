@@ -996,3 +996,63 @@ describe("outbound relay frame bytes", () => {
     f.manager.dispose();
   });
 });
+
+describe("thread-window relay ownership", () => {
+  it("isolates frames, close and renderer loss even between two documents of one machine", async () => {
+    const onTransportLost = vi.fn();
+    const f = relayFixture({ onTransportLost });
+    const owner = {
+      environmentId: f.environmentId,
+      emit: vi.fn(),
+      access: { accountId: f.target.accountId, nodeId: f.target.nodeId },
+    };
+    const other = { ...owner, emit: vi.fn() };
+    const id = f.manager.prepare(f.environmentId, owner);
+    const primary = f.manager.prepare(f.environmentId);
+    await expect(f.manager.activate(id, other)).rejects.toThrow("unavailable");
+    await expect(f.manager.activate(id)).rejects.toThrow("unavailable");
+    await f.manager.activate(id, owner);
+    const { events } = f.socketFactory.mock.calls[0]![0];
+    const data = Uint8Array.of(1, 2);
+    events.message(data);
+    expect(owner.emit).toHaveBeenCalledExactlyOnceWith({ type: "message", transportId: id, data });
+    expect(f.emit).not.toHaveBeenCalled();
+    expect(other.emit).not.toHaveBeenCalled();
+    f.manager.close(id);
+    f.manager.closeRenderer(other);
+    expect(() => f.manager.send(id, data)).toThrow("unavailable");
+    expect(() => f.manager.send(id, data, other)).toThrow("unavailable");
+    f.manager.send(id, data, owner);
+    f.manager.closeRenderer(owner);
+    expect(() => f.manager.send(id, data, owner)).toThrow("unavailable");
+    events.close(1006, "lost");
+    expect(onTransportLost).not.toHaveBeenCalled();
+    await f.manager.activate(primary);
+    f.manager.send(primary, data);
+    f.manager.dispose();
+  });
+
+  it("never opens a different environment, node or account under an existing thread document", async () => {
+    const f = relayFixture();
+    const owner = {
+      environmentId: f.environmentId,
+      emit: vi.fn(),
+      access: { accountId: f.target.accountId, nodeId: f.target.nodeId },
+    };
+    expect(() => f.manager.prepare(EnvironmentId.make("other"), owner)).toThrow("unavailable");
+    expect(() => f.manager.prepare(f.environmentId, { ...owner, access: null })).toThrow(
+      "unavailable",
+    );
+    for (const access of [
+      { ...owner.access, nodeId: "other" },
+      { ...owner.access, accountId: "other" },
+    ]) {
+      const stale = { ...owner, access };
+      const id = f.manager.prepare(f.environmentId, stale);
+      await expect(f.manager.activate(id, stale)).rejects.toThrow("activation failed");
+    }
+    expect(f.authority.handshake).not.toHaveBeenCalled();
+    expect(f.socketFactory).not.toHaveBeenCalled();
+    f.manager.dispose();
+  });
+});

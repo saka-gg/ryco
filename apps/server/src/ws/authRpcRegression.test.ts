@@ -19,6 +19,7 @@ import {
   type OrchestrationCommand,
   WS_METHODS,
 } from "@ryco/contracts";
+import { rpcAccessFor } from "@ryco/shared/rpcAccessPolicy";
 
 import { ServerConfig } from "../config.ts";
 import type { AuthenticatedSession } from "../auth/Services/ServerAuth.ts";
@@ -40,6 +41,7 @@ import {
 } from "../sourceControl/SourceControlProviderRegistry.ts";
 import type { WsRpcContext } from "./context.ts";
 import { makeOrchestrationHandlers } from "./orchestrationRpc.ts";
+import { makeProviderHandlers } from "./providerRpc.ts";
 import { makeSourceControlHandlers } from "./sourceControlRpc.ts";
 
 const normalizationLayer = Layer.mergeAll(
@@ -118,6 +120,27 @@ const makeOrchestrationContext = (role: AuthenticatedSession["role"]) => {
 
   return { ctx, dispatched };
 };
+
+it.effect("uses the viewer guard for the machine sample requested during shell startup", () =>
+  Effect.gen(function* () {
+    const { ctx } = makeOrchestrationContext("client");
+    const sample = { cpuCount: 4, totalMemoryBytes: 1024, availableMemoryBytes: 512 };
+    const guarded: Array<{ readonly access: WsRpcAccess; readonly method: string }> = [];
+    const handlers = makeProviderHandlers({
+      ...ctx,
+      config: { ...ctx.config, stateDir: tmpdir() },
+      hostResources: { sample: Effect.succeed(sample) },
+      withAccess: (access, method, effect) => {
+        guarded.push({ access, method });
+        return ctx.withAccess(access, method, effect);
+      },
+    });
+    const method = WS_METHODS.serverGetHostResources;
+    expect(rpcAccessFor(method)).toBe("viewer");
+    expect(yield* handlers[method]({})).toEqual(sample);
+    expect(guarded).toEqual([{ method, access: "viewer" }]);
+  }),
+);
 
 it.effect("allows owner sessions to dispatch orchestration commands", () =>
   Effect.gen(function* () {
@@ -414,34 +437,53 @@ it.effect("returns a provider error when pull request merge is unsupported", () 
   }),
 );
 
-it.effect("viewed files honor the source-control authorization boundary", () =>
-  Effect.gen(function* () {
-    let resolveCalls = 0;
-    const ctx = {
-      ...makeAccessGuards("client"),
-      sourceControlRegistry: {
-        resolve: () =>
-          Effect.suspend(() => {
-            resolveCalls += 1;
-            return Effect.die("must not resolve");
-          }),
-      },
-    } as unknown as WsRpcContext;
-    const handlers = makeSourceControlHandlers(ctx);
-    const input = { cwd: "/tmp/project", reference: "42" };
-    const readError = yield* handlers[WS_METHODS.sourceControlGetChangeRequestFilesViewed](
-      input,
-    ).pipe(Effect.flip, Effect.provide(sourceControlHandlerLayer));
-    const writeError = yield* handlers[WS_METHODS.sourceControlSetChangeRequestFileViewed]({
-      ...input,
-      path: "a",
-      viewed: true,
-      expectedHeadSha: "head",
-    }).pipe(Effect.flip, Effect.provide(sourceControlHandlerLayer));
-    expect(readError._tag).toBe("AuthRpcError");
-    expect(writeError._tag).toBe("AuthRpcError");
-    expect(resolveCalls).toBe(0);
-  }),
+it.effect(
+  "viewed files and unpublished drafts honor the source-control authorization boundary",
+  () =>
+    Effect.gen(function* () {
+      let resolveCalls = 0;
+      const ctx = {
+        ...makeAccessGuards("client"),
+        sourceControlRegistry: {
+          resolve: () =>
+            Effect.suspend(() => {
+              resolveCalls += 1;
+              return Effect.die("must not resolve");
+            }),
+        },
+      } as unknown as WsRpcContext;
+      const handlers = makeSourceControlHandlers(ctx);
+      const input = { cwd: "/tmp/project", reference: "42" };
+      const readError = yield* handlers[WS_METHODS.sourceControlGetChangeRequestFilesViewed](
+        input,
+      ).pipe(Effect.flip, Effect.provide(sourceControlHandlerLayer));
+      const writeError = yield* handlers[WS_METHODS.sourceControlSetChangeRequestFileViewed]({
+        ...input,
+        path: "a",
+        viewed: true,
+        expectedHeadSha: "head",
+      }).pipe(Effect.flip, Effect.provide(sourceControlHandlerLayer));
+      expect(readError._tag).toBe("AuthRpcError");
+      expect(writeError._tag).toBe("AuthRpcError");
+      const method = WS_METHODS.sourceControlTransferReviewDraft;
+      expect(rpcAccessFor(method)).toBe("owner");
+      const draftError = yield* handlers[method]({
+        target: {
+          projectId: ProjectId.make("project"),
+          cwd: input.cwd,
+          provider: "github",
+          number: 42,
+          url: "https://example.invalid/team/app/pull/42",
+          headSha: "abc1234",
+          baseRefName: "main",
+          baseSha: null,
+          viewer: "reviewer",
+        },
+        action: { kind: "inspect" },
+      }).pipe(Effect.flip, Effect.provide(sourceControlHandlerLayer));
+      expect(draftError._tag).toBe("AuthRpcError");
+      expect(resolveCalls).toBe(0);
+    }),
 );
 
 it.effect("unsupported providers advertise viewed capability and reject writes", () =>

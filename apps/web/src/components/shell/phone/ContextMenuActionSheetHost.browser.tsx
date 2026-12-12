@@ -7,6 +7,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 
+import { waitForFocusGuard } from "../../../../test/browserWait";
 import {
   __resetContextMenuSheetForTests,
   presentContextMenuSheet,
@@ -186,6 +187,7 @@ describe("ContextMenuActionSheetHost", () => {
     });
     for (let index = 0; index < 6; index += 1) {
       await userEvent.keyboard("{Tab}");
+      await waitForFocusGuard();
       expect(popup.contains(document.activeElement)).toBe(true);
     }
 

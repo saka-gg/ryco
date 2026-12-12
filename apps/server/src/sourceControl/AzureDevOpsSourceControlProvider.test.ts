@@ -236,6 +236,7 @@ it.effect("getChangeRequestDetail returns body, thread comments and merge readin
     assert.strictEqual(detail.truncated, false);
     assert.strictEqual(detail.author, "fabrikamfiber16@hotmail.com");
     assert.strictEqual(detail.headSha, "8c9396b5cf22f929767c7172e9dbbe777ddc6357");
+    assert.strictEqual(detail.baseSha, "f47bbc106853afe3c1b07a81754bce5f4b8dbf62");
     assert.strictEqual(detail.mergeability, "mergeable");
     assert.strictEqual(detail.mergeStateStatus, "clean");
     assert.strictEqual(detail.reviewDecision, "approved");

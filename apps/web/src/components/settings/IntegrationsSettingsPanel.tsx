@@ -182,40 +182,62 @@ function NodeIntegrationsSettingsPanel() {
 
 // Each row compares only the part of Agent Control it edits.
 const selectEnabled = (value: AgentControlSettings) => value.enabled;
-const selectMaxDepth = (value: AgentControlSettings) => value.delegation.maxDepth;
-const selectMaxTasks = (value: AgentControlSettings) => value.delegation.maxTasksPerTree;
 // And edits only that part of each device's own value, keeping the rest of it.
 const applyEnabled = (current: AgentControlSettings, edited: AgentControlSettings) => ({
   ...current,
   enabled: edited.enabled,
 });
-const applyMaxDepth = (current: AgentControlSettings, edited: AgentControlSettings) => ({
-  ...current,
-  delegation: { ...current.delegation, maxDepth: edited.delegation.maxDepth },
-});
-const applyMaxTasks = (current: AgentControlSettings, edited: AgentControlSettings) => ({
-  ...current,
-  delegation: { ...current.delegation, maxTasksPerTree: edited.delegation.maxTasksPerTree },
-});
-
 type AgentControlTranslator = Translator<typeof settingsAgentControlMessages.source>;
 
 const NO_LIMIT = "none";
-const depthOptions = (t: AgentControlTranslator): ReadonlyArray<SettingsSelectOption<string>> => [
-  { value: NO_LIMIT, label: t("delegation.noLimit") },
-  { value: "1", label: t("delegation.oneLevel") },
-  ...[2, 3, 5].map((count) => ({
-    value: String(count),
-    label: t("delegation.levels", { count }),
-  })),
-];
-const taskOptions = (t: AgentControlTranslator): ReadonlyArray<SettingsSelectOption<string>> => [
-  { value: NO_LIMIT, label: t("delegation.noLimit") },
-  ...[10, 25, 50, 100, 250].map((count) => ({
-    value: String(count),
-    label: t("delegation.tasks", { count }),
-  })),
-];
+const delegationLimitRows = [
+  {
+    field: "maxDepth",
+    titleKey: "delegation.depthTitle",
+    descriptionKey: "delegation.depthDescription",
+    counts: [1, 2, 3, 5],
+  },
+  {
+    field: "maxTasksPerTree",
+    titleKey: "delegation.tasksTitle",
+    descriptionKey: "delegation.tasksDescription",
+    counts: [10, 25, 50, 100, 250],
+  },
+  {
+    field: "maxConcurrentTasks",
+    titleKey: "delegation.concurrentTitle",
+    descriptionKey: "delegation.concurrentDescription",
+    counts: [1, 2, 3, 4, 6, 8, 12, 16, 24, 32],
+  },
+] as const;
+const limitControls = delegationLimitRows.map((row) => {
+  const { field } = row;
+  const select = (value: AgentControlSettings) => value.delegation[field] ?? null;
+  const update = (current: AgentControlSettings, limit: number | null) => ({
+    ...current,
+    delegation: { ...current.delegation, [field]: limit },
+  });
+  const format = (t: AgentControlTranslator, count: number) =>
+    field === "maxDepth" ? t("delegation.levels", { count }) : t("delegation.tasks", { count });
+  const options = (t: AgentControlTranslator): ReadonlyArray<SettingsSelectOption<string>> => [
+    { value: NO_LIMIT, label: t("delegation.noLimit") },
+    ...row.counts.map((count) => ({
+      value: String(count),
+      label: field === "maxDepth" && count === 1 ? t("delegation.oneLevel") : format(t, count),
+    })),
+  ];
+  return {
+    field,
+    titleKey: row.titleKey,
+    descriptionKey: row.descriptionKey,
+    select,
+    update,
+    format,
+    options,
+    applyField: (current: AgentControlSettings, edited: AgentControlSettings) =>
+      update(current, select(edited)),
+  };
+});
 
 const limitValue = (limit: number | null) => (limit === null ? NO_LIMIT : String(limit));
 const parseLimit = (value: string) => (value === NO_LIMIT ? null : Number.parseInt(value, 10));
@@ -247,70 +269,35 @@ function DelegationLimitsSection({
     ) : undefined;
   return (
     <SettingsSection title={t("delegation.title")} description={t("delegation.description")}>
-      <SharedSettingRow
-        settingKey="agentControl"
-        title={t("delegation.depthTitle")}
-        description={t("delegation.depthDescription")}
-        status={status}
-        compareBy={selectMaxDepth}
-        applyField={applyMaxDepth}
-        field="maxDepth"
-        formatValue={(value) =>
-          value.delegation.maxDepth === null
-            ? t("delegation.noLimit")
-            : t("delegation.levels", { count: value.delegation.maxDepth })
-        }
-        render={(control) => (
-          <SettingsSelect
-            value={limitValue(control.value.delegation.maxDepth)}
-            disabled={disabled || control.disabled}
-            ariaLabel={sharedControlLabel(t("delegation.depthTitle"), control)}
-            options={withCurrent(depthOptions(t), control.value.delegation.maxDepth, (limit) =>
-              t("delegation.levels", { count: limit }),
-            )}
-            onValueChange={(value) =>
-              control.onChange({
-                ...control.value,
-                delegation: { ...control.value.delegation, maxDepth: parseLimit(value) as never },
-              })
-            }
-          />
-        )}
-      />
-      <SharedSettingRow
-        settingKey="agentControl"
-        title={t("delegation.tasksTitle")}
-        description={t("delegation.tasksDescription")}
-        compareBy={selectMaxTasks}
-        applyField={applyMaxTasks}
-        field="maxTasksPerTree"
-        formatValue={(value) =>
-          value.delegation.maxTasksPerTree === null
-            ? t("delegation.noLimit")
-            : t("delegation.tasks", { count: value.delegation.maxTasksPerTree })
-        }
-        render={(control) => (
-          <SettingsSelect
-            value={limitValue(control.value.delegation.maxTasksPerTree)}
-            disabled={disabled || control.disabled}
-            ariaLabel={sharedControlLabel(t("delegation.tasksTitle"), control)}
-            options={withCurrent(
-              taskOptions(t),
-              control.value.delegation.maxTasksPerTree,
-              (limit) => t("delegation.tasks", { count: limit }),
-            )}
-            onValueChange={(value) =>
-              control.onChange({
-                ...control.value,
-                delegation: {
-                  ...control.value.delegation,
-                  maxTasksPerTree: parseLimit(value) as never,
-                },
-              })
-            }
-          />
-        )}
-      />
+      {limitControls.map((row) => (
+        <SharedSettingRow
+          key={row.field}
+          settingKey="agentControl"
+          title={t(row.titleKey)}
+          description={t(row.descriptionKey)}
+          status={row.field === "maxDepth" ? status : undefined}
+          compareBy={row.select}
+          applyField={row.applyField}
+          field={row.field}
+          formatValue={(value) => {
+            const count = row.select(value);
+            return count === null ? t("delegation.noLimit") : row.format(t, count);
+          }}
+          render={(control) => (
+            <SettingsSelect
+              value={limitValue(row.select(control.value))}
+              disabled={disabled || control.disabled}
+              ariaLabel={sharedControlLabel(t(row.titleKey), control)}
+              options={withCurrent(row.options(t), row.select(control.value), (limit) =>
+                row.format(t, limit),
+              )}
+              onValueChange={(value) =>
+                control.onChange(row.update(control.value, parseLimit(value)))
+              }
+            />
+          )}
+        />
+      ))}
     </SettingsSection>
   );
 }

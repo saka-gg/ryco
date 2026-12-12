@@ -33,6 +33,8 @@ import {
 import { AuthRpcError } from "./auth.ts";
 import {
   IssueDetail,
+  IssueChange,
+  IssueChangeScope,
   IssueTrackerError,
   IssuesAddCommentInput,
   IssuesGetInput,
@@ -128,6 +130,13 @@ export const WsAtlassianSaveManualJiraTokenRpc = Rpc.make(WS_METHODS.atlassianSa
   payload: AtlassianSaveManualJiraTokenInput,
   success: AtlassianConnectionSummary,
   error: Schema.Union([AtlassianConnectionError, AuthRpcError]),
+});
+
+export const WsIssuesSubscribeChangesRpc = Rpc.make(WS_METHODS.issuesSubscribeChanges, {
+  payload: Schema.Struct({ scope: IssueChangeScope }),
+  success: IssueChange,
+  error: AuthRpcError,
+  stream: true,
 });
 
 export const WsIssuesListRpc = Rpc.make(WS_METHODS.issuesList, {
@@ -232,6 +241,7 @@ export const WsWorkTrackingRpcGroup = RpcGroup.make(
   WsAtlassianSaveProjectLinkRpc,
   WsAtlassianSaveManualBitbucketTokenRpc,
   WsAtlassianSaveManualJiraTokenRpc,
+  WsIssuesSubscribeChangesRpc,
   WsIssuesListRpc,
   WsIssuesGetRpc,
   WsIssuesAddCommentRpc,

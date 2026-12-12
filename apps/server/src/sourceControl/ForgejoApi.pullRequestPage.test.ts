@@ -1,9 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Effect, FileSystem } from "effect";
+import { ProjectId } from "@ryco/contracts";
+import { Effect, FileSystem, Layer, Redacted } from "effect";
 import type { HttpClientRequest } from "effect/http";
 
 import * as ForgejoApi from "./ForgejoApi.ts";
+import { SecretResolver } from "../secrets/SecretResolver.ts";
 import { appendCommentMutationMarker } from "./gitHubCommentMutationMarker.ts";
 import { FORGEJO_STALE_HEAD_DETAIL } from "./forgejoApiError.ts";
 import {
@@ -38,6 +40,17 @@ import {
 
 const repo = "/repos/pingdotgg/ryco";
 const pull = `${repo}/pulls/42`;
+const transferredReview = {
+  provider: "forgejo",
+  number: 42,
+  viewer: "alice",
+  cwd: "/repo",
+  projectId: ProjectId.make("project"),
+  headSha: forgejoHeadSha,
+  baseRefName: "main",
+  baseSha: forgejoPullRequest.base.sha,
+  url: forgejoPullRequest.html_url,
+} as const;
 
 type Route = Parameters<typeof forgejoRoutes>[0][number];
 
@@ -71,6 +84,39 @@ function setup(extra: ReadonlyArray<Route> = []) {
   return makeForgejoApiTestLayer({ response: forgejoRoutes([...extra, ...readRoutes]) });
 }
 
+function rotatingCredential(extra: ReadonlyArray<Route> = []) {
+  const credentials = { value: "first-fixture-token" };
+  const { execute, layer } = makeForgejoApiTestLayer({
+    env: {
+      RYCO_FORGEJO_BASE_URL: "https://codeberg.test",
+      RYCO_FORGEJO_TOKEN: "op://Work/Forge/token",
+    },
+    response: forgejoRoutes([
+      ...extra,
+      [
+        "GET",
+        "/user",
+        (request) =>
+          Response.json(
+            request.headers.authorization === "token first-fixture-token" ? alice : bob,
+          ),
+      ],
+      ...readRoutes,
+    ]),
+  });
+  return {
+    execute,
+    credentials,
+    layer: layer.pipe(
+      Layer.provide(
+        Layer.mock(SecretResolver)({
+          resolve: () => Effect.sync(() => Redacted.make(credentials.value)),
+        }),
+      ),
+    ),
+  };
+}
+
 function calls(execute: {
   readonly mock: { readonly calls: ReadonlyArray<ReadonlyArray<unknown>> };
 }) {
@@ -97,6 +143,26 @@ function bodyText(write: Record<string, unknown> | undefined): string {
 }
 
 describe("getPullRequestActivity", () => {
+  it.effect("rechecks the viewer and pending review when a secret changes on the same host", () => {
+    const { credentials, execute, layer } = rotatingCredential();
+    return Effect.gen(function* () {
+      const forgejo = yield* ForgejoApi.ForgejoApi;
+      const request = { cwd: "/repo", reference: "42" };
+      const first = yield* forgejo.getPullRequestActivity(request);
+      assert.strictEqual(first.viewer?.login, "alice");
+      assert.strictEqual(first.pendingReview?.id, "105");
+      credentials.value = "second-fixture-token";
+      const second = yield* forgejo.getPullRequestActivity(request);
+      assert.strictEqual(second.viewer?.login, "bob");
+      assert.strictEqual(second.pendingReview, null);
+      assert.isFalse(second.reviewThreads.some((thread) => thread.id === "105/304"));
+      assert.strictEqual(
+        calls(execute).filter((request) => apiPath(request) === "/user").length,
+        2,
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("reads the timeline, threads, viewer and pending review", () => {
     const { execute, layer } = setup();
     return Effect.gen(function* () {
@@ -273,6 +339,83 @@ describe("reviews", () => {
       assert.deepStrictEqual(writes(execute), []);
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect(
+    "checks a transferred reviewer before sending and keeps the target off the wire",
+    () => {
+      const { credentials, execute, layer } = rotatingCredential([
+        [
+          "POST",
+          `${pull}/reviews`,
+          () => Response.json({ ...forgejoReviews[2], id: 120, dismissed: false }),
+        ],
+      ]);
+      return Effect.gen(function* () {
+        const forgejo = yield* ForgejoApi.ForgejoApi;
+        const request = {
+          cwd: "/repo",
+          reference: "42",
+          expectedHeadSha: forgejoHeadSha,
+          event: "approve",
+          comments: [],
+          transferTarget: transferredReview,
+        } as const;
+        credentials.value = "second-fixture-token";
+        const changed = yield* forgejo.submitPullRequestReview(request).pipe(Effect.flip);
+        assert.include(changed.detail, "reviewer changed");
+        assert.deepStrictEqual(writes(execute), []);
+        credentials.value = "first-fixture-token";
+        const moved = yield* forgejo
+          .submitPullRequestReview({
+            ...request,
+            transferTarget: { ...transferredReview, baseRefName: "another-branch" },
+          })
+          .pipe(Effect.flip);
+        assert.include(moved.detail, "pull request changed");
+        assert.deepStrictEqual(writes(execute), []);
+        yield* forgejo.submitPullRequestReview(request);
+        assert.deepStrictEqual(writes(execute), [
+          {
+            method: "POST",
+            path: `${pull}/reviews`,
+            body: { event: "APPROVED", body: "", commit_id: forgejoHeadSha, comments: [] },
+          },
+        ]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "stops a transferred submission if the credential rotates after checking the head",
+    () => {
+      const { credentials, execute, layer } = rotatingCredential([
+        [
+          "GET",
+          pull,
+          () => {
+            credentials.value = "second-fixture-token";
+            return Response.json(forgejoPullRequest);
+          },
+        ],
+      ]);
+      return Effect.gen(function* () {
+        const forgejo = yield* ForgejoApi.ForgejoApi;
+        const error = yield* forgejo
+          .submitPullRequestReview({
+            cwd: "/repo",
+            reference: "42",
+            expectedHeadSha: forgejoHeadSha,
+            event: "approve",
+            comments: [],
+            transferTarget: transferredReview,
+          })
+          .pipe(Effect.flip);
+        assert.include(error.detail, "credential changed");
+        assert.notInclude(JSON.stringify(error), "fixture-token");
+        assert.deepStrictEqual(writes(execute), []);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.effect("surfaces Forgejo's validation message", () => {
     const { layer } = setup([
@@ -949,6 +1092,66 @@ describe("files and diffs", () => {
       );
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect(
+    "requires the requested base even without a head and refuses missing or stale identities before reading the patch",
+    () => {
+      let response: unknown = forgejoPullRequest;
+      const { execute, layer } = setup([["GET", pull, () => Response.json(response)]]);
+      return Effect.gen(function* () {
+        const forgejo = yield* ForgejoApi.ForgejoApi;
+        const request = {
+          cwd: "/repo",
+          reference: "42",
+          expectedBaseSha: forgejoPullRequest.base.sha,
+        };
+        assert.strictEqual(yield* forgejo.getPullRequestDiff(request), forgejoPullRequestDiff);
+        assert.strictEqual(calls(execute).filter((r) => apiPath(r) === pull).length, 2);
+        for (const sha of [null, "0".repeat(40), forgejoPullRequest.base.sha.slice(0, 7)]) {
+          response = { ...forgejoPullRequest, base: { ...forgejoPullRequest.base, sha } };
+          const error = yield* forgejo.getPullRequestDiff(request).pipe(Effect.flip);
+          assert.include(error.detail, "changed while loading");
+        }
+        assert.strictEqual(calls(execute).filter((r) => apiPath(r) === `${pull}.diff`).length, 1);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("drops a completed patch when its base or head changes during the read", () => {
+    let response: unknown = forgejoPullRequest;
+    let changed: "base" | "head" = "base";
+    const { execute, layer } = setup([
+      ["GET", pull, () => Response.json(response)],
+      [
+        "GET",
+        `${pull}.diff`,
+        () => {
+          response = {
+            ...forgejoPullRequest,
+            [changed]: { ...forgejoPullRequest[changed], sha: "0".repeat(40) },
+          };
+          return new Response(forgejoPullRequestDiff);
+        },
+      ],
+    ]);
+    return Effect.gen(function* () {
+      const forgejo = yield* ForgejoApi.ForgejoApi;
+      const request = {
+        cwd: "/repo",
+        reference: "42",
+        expectedBaseSha: forgejoPullRequest.base.sha,
+        expectedHeadSha: forgejoHeadSha,
+      };
+      for (const side of ["base", "head"] as const) {
+        response = forgejoPullRequest;
+        changed = side;
+        const error = yield* forgejo.getPullRequestDiff(request).pipe(Effect.flip);
+        assert.include(error.detail, "changed while loading");
+      }
+      assert.strictEqual(calls(execute).filter((r) => apiPath(r) === `${pull}.diff`).length, 2);
+      assert.strictEqual(calls(execute).filter((r) => apiPath(r) === pull).length, 4);
+    }).pipe(Effect.provide(layer));
+  });
 });
 
 describe("lists", () => {
@@ -1130,6 +1333,28 @@ describe("lists", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("scopes shared rows and status reads to the resolved credential", () => {
+    const { credentials, execute, layer } = rotatingCredential([
+      [
+        "GET",
+        `${repo}/pulls`,
+        () => Response.json([{ ...forgejoPullRequest, title: "First viewer" }]),
+      ],
+      ["GET", `${repo}/issues`, () => Response.json([issue(42, forgejoPullRequest.updated_at)])],
+    ]);
+    return Effect.gen(function* () {
+      const forgejo = yield* ForgejoApi.ForgejoApi;
+      yield* forgejo.listPullRequests({ cwd: "/repo", headSelector: "", state: "open" });
+      credentials.value = "second-fixture-token";
+      const request = { cwd: "/repo", involvement: "authored", state: "open" } as const;
+      const rows = yield* forgejo.listInvolvedPullRequests(request);
+      assert.strictEqual(rows[0]?.title, forgejoPullRequest.title);
+      yield* forgejo.listInvolvedPullRequests(request);
+      assert.strictEqual(calls(execute).filter((r) => apiPath(r) === pull).length, 1);
+      assert.strictEqual(calls(execute).filter((r) => apiPath(r).endsWith("/status")).length, 2);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("reads each row and head once across the lists the page polls together", () => {
     const { execute, layer } = setup([
       ["GET", `${repo}/pulls`, () => Response.json([forgejoPullRequest])],
@@ -1164,13 +1389,18 @@ describe("lists", () => {
     ]);
     return Effect.gen(function* () {
       const forgejo = yield* ForgejoApi.ForgejoApi;
-      const rows = yield* forgejo.searchPullRequests({ cwd: "/repo", query: "review page" });
+      const rows = yield* forgejo.searchPullRequests({
+        cwd: "/repo",
+        query: "review page",
+        state: "open",
+      });
       assert.deepStrictEqual(
         rows.map((row) => row.number),
         [42],
       );
       const search = calls(execute).find((request) => apiPath(request) === `${repo}/issues`);
       assert.strictEqual(urlParam(search!, "q"), "review page");
+      assert.strictEqual(urlParam(search!, "state"), "open");
       assert.strictEqual(urlParam(search!, "type"), "pulls");
     }).pipe(Effect.provide(layer));
   });

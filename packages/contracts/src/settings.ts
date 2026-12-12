@@ -792,6 +792,9 @@ const DelegationMaxDepth = Schema.Int.check(
 const DelegationMaxTasks = Schema.Int.check(
   Schema.isBetween({ minimum: 1, maximum: AGENT_CONTROL_DELEGATION_MAX_TASKS_LIMIT }),
 );
+const DelegationMaxConcurrentTasks = Schema.optionalKey(
+  Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))),
+);
 
 /**
  * Opt-in limits on agents delegating to agents (`ryco_create_threads` and
@@ -801,6 +804,8 @@ const DelegationMaxTasks = Schema.Int.check(
  * - `maxDepth`: the deepest a task may sit. A chat at that depth gets no delegation tools.
  * - `maxTasksPerTree`: how many tasks one tree may create in all, counting finished and archived
  *   ones; a task the person deletes no longer counts.
+ * - `maxConcurrentTasks`: automatic starts across all local delegation trees. Absent or null
+ *   means no machine-wide limit. Existing tasks can finish and a person can resume a queue.
  */
 export const AgentControlDelegationLimits = Schema.Struct({
   maxDepth: Schema.NullOr(DelegationMaxDepth).pipe(
@@ -809,6 +814,7 @@ export const AgentControlDelegationLimits = Schema.Struct({
   maxTasksPerTree: Schema.NullOr(DelegationMaxTasks).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  maxConcurrentTasks: DelegationMaxConcurrentTasks,
 });
 export type AgentControlDelegationLimits = typeof AgentControlDelegationLimits.Type;
 
@@ -1511,6 +1517,7 @@ export const ServerSettingsPatch = Schema.Struct({
         Schema.Struct({
           maxDepth: Schema.optionalKey(Schema.NullOr(DelegationMaxDepth)),
           maxTasksPerTree: Schema.optionalKey(Schema.NullOr(DelegationMaxTasks)),
+          maxConcurrentTasks: DelegationMaxConcurrentTasks,
         }),
       ),
     }),

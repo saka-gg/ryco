@@ -579,6 +579,16 @@ export function createKeyedQueryRegistry<TState>(
       if (config.lifecycle && (!config.lifecycle.isForeground() || !config.lifecycle.isOnline())) {
         return;
       }
+      // Another query (e.g. the last CI job) may have settled after this
+      // timer was armed. Subscribers can change their answer without a
+      // remount. Keep a promised retry when a provider pause expires.
+      if (
+        interval !== null &&
+        resolveControllerPollInterval(controller) === null &&
+        resolveControllerFailureRetryDelay(controller) === null
+      ) {
+        return;
+      }
       void runController(controller);
     }, delay);
   }

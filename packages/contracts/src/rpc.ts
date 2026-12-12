@@ -354,6 +354,8 @@ import {
   ChangeRequestSetThreadResolvedResult,
   ChangeRequestSubmitReviewInput,
   ChangeRequestSubmitReviewResult,
+  ReviewDraftTransferInput,
+  ReviewDraftTransferResult,
   ChangeRequestTemplateListInput,
   ChangeRequestTemplateListResult,
   ChangeRequestUpdateCommentInput,
@@ -577,6 +579,7 @@ export const WS_METHODS = {
   sourceControlGetChangeRequestActivity: "sourceControl.getChangeRequestActivity",
   sourceControlGetChangeRequestFileContents: "sourceControl.getChangeRequestFileContents",
   sourceControlSubmitChangeRequestReview: "sourceControl.submitChangeRequestReview",
+  sourceControlTransferReviewDraft: "sourceControl.transferReviewDraft",
   sourceControlReplyToReviewThread: "sourceControl.replyToReviewThread",
   sourceControlSetReviewThreadResolved: "sourceControl.setReviewThreadResolved",
   sourceControlUpdateChangeRequestComment: "sourceControl.updateChangeRequestComment",
@@ -622,6 +625,7 @@ export const WS_METHODS = {
   workItemsTransition: "workItems.transition",
 
   // Issue tracker methods (every tracker a project has, as one list)
+  issuesSubscribeChanges: "issues.subscribeChanges",
   issuesList: "issues.list",
   issuesGet: "issues.get",
   issuesAddComment: "issues.addComment",
@@ -1094,6 +1098,7 @@ export const WsSourceControlGetIssueRpc = Rpc.make(WS_METHODS.sourceControlGetIs
 export const WsSourceControlSearchIssuesRpc = Rpc.make(WS_METHODS.sourceControlSearchIssues, {
   payload: Schema.Struct({
     cwd: Schema.String,
+    state: Schema.optional(Schema.Literals(["open", "closed", "all"])),
     query: Schema.String,
     limit: Schema.optional(Schema.Number),
   }),
@@ -1118,6 +1123,8 @@ export const WsSourceControlListChangeRequestsRpc = Rpc.make(
        * return full rows, which are a superset.
        */
       view: Schema.optional(Schema.Literals(["picker"])),
+      /** Ask the host again for this list, respecting an active rate limit. */
+      fresh: Schema.optional(Schema.Boolean),
     }),
     success: Schema.Array(ChangeRequest),
     error: Schema.Union([SourceControlProviderError, AuthRpcError]),
@@ -1143,6 +1150,7 @@ export const WsSourceControlSearchChangeRequestsRpc = Rpc.make(
   {
     payload: Schema.Struct({
       cwd: Schema.String,
+      state: Schema.optional(Schema.Literals(["open", "closed", "merged", "all"])),
       query: Schema.String,
       limit: Schema.optional(Schema.Number),
     }),
@@ -1200,6 +1208,7 @@ export const WsSourceControlGetChangeRequestDiffRpc = Rpc.make(
       cwd: Schema.String,
       reference: Schema.String,
       expectedHeadSha: Schema.optional(TrimmedNonEmptyString),
+      expectedBaseSha: Schema.optional(TrimmedNonEmptyString),
       /** Scope the diff to a single commit of the change request. */
       commitSha: Schema.optional(TrimmedNonEmptyString),
     }),
@@ -1318,6 +1327,15 @@ export const WsSourceControlGetChangeRequestFileContentsRpc = Rpc.make(
   {
     payload: ChangeRequestFileContentsInput,
     success: ChangeRequestFileContents,
+    error: Schema.Union([SourceControlProviderError, AuthRpcError]),
+  },
+);
+
+export const WsSourceControlTransferReviewDraftRpc = Rpc.make(
+  WS_METHODS.sourceControlTransferReviewDraft,
+  {
+    payload: ReviewDraftTransferInput,
+    success: ReviewDraftTransferResult,
     error: Schema.Union([SourceControlProviderError, AuthRpcError]),
   },
 );
@@ -2287,6 +2305,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsSourceControlGetChangeRequestActivityRpc
   | typeof WsSourceControlGetChangeRequestFileContentsRpc
   | typeof WsSourceControlSubmitChangeRequestReviewRpc
+  | typeof WsSourceControlTransferReviewDraftRpc
   | typeof WsSourceControlReplyToReviewThreadRpc
   | typeof WsSourceControlSetReviewThreadResolvedRpc
   | typeof WsSourceControlUpdateChangeRequestCommentRpc
@@ -2467,6 +2486,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsSourceControlGetChangeRequestActivityRpc,
   WsSourceControlGetChangeRequestFileContentsRpc,
   WsSourceControlSubmitChangeRequestReviewRpc,
+  WsSourceControlTransferReviewDraftRpc,
   WsSourceControlReplyToReviewThreadRpc,
   WsSourceControlSetReviewThreadResolvedRpc,
   WsSourceControlUpdateChangeRequestCommentRpc,

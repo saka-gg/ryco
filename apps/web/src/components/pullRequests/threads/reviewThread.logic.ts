@@ -102,10 +102,8 @@ const MARKDOWN_NOISE =
 /** One line of plain text for a collapsed thread ("Resolved · mvogt · nit: can the…"). */
 export function commentSnippet(body: string, maxLength = 140): string {
   const plain = body
-    .replace(
-      MARKDOWN_NOISE,
-      (_match, _block, code: string | undefined, link: string | undefined) =>
-        code !== undefined ? code : link !== undefined ? link : " ",
+    .replace(MARKDOWN_NOISE, (_match, _block, code: string | undefined, link: string | undefined) =>
+      code !== undefined ? code : link !== undefined ? link : " ",
     )
     .replace(/\s+/gu, " ")
     .trim();

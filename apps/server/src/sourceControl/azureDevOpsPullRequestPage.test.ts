@@ -14,6 +14,7 @@ import {
   azureDevOpsReviewDecision,
   azureDevOpsReviewerStates,
   azureDevOpsViewerFromConnectionData,
+  azureDevOpsViewerFromProfile,
   AzureDevOpsConnectionDataSchema,
   buildAzureDevOpsCommentThreadBody,
   buildAzureDevOpsFileThreadBody,
@@ -295,6 +296,7 @@ describe("Azure DevOps viewer", () => {
         pullRequest: pullRequest(),
       }),
     ).toEqual({
+      id: VIEWER.id,
       login: "fabrikamfiber16@hotmail.com",
       isAuthor: true,
       canUpdate: true,
@@ -332,6 +334,22 @@ describe("Azure DevOps viewer", () => {
         decode(AzureDevOpsConnectionDataSchema, AZURE_CONNECTION_DATA),
       ),
     ).toEqual(VIEWER);
+  });
+
+  it("keeps reviewers with the same display name separate without a login", () => {
+    const name = "Review team";
+    const first = azureDevOpsViewerFromConnectionData({
+      authenticatedUser: { id: VIEWER.id, providerDisplayName: name, customDisplayName: name },
+    });
+    const otherId = "deadf00d-0000-4000-8000-0123456789ab";
+    const second = azureDevOpsViewerFromProfile({ id: otherId, displayName: name });
+    expect(first?.login).toBe(second?.login);
+    const capabilities = (viewer: typeof VIEWER | null) =>
+      viewer &&
+      toAzureDevOpsViewerCapabilities({ viewer, permissions: null, pullRequest: pullRequest() });
+    expect(capabilities(first)?.id).toBe(VIEWER.id);
+    expect(capabilities(second)?.id).toBe(otherId);
+    expect(azureDevOpsViewerFromProfile({ id: "", displayName: name })).toBeNull();
   });
 });
 

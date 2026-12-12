@@ -103,6 +103,15 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * starts, task file uploads); absent on older servers.
    */
   localTasks: Schema.optionalKey(Schema.Boolean),
+  /** Node-scoped invalidation hints for issue reads. */
+  issueChanges: Schema.optionalKey(Schema.Boolean),
+  /** Owner-initiated transfer of a review draft between clients of the same node. */
+  reviewDraftTransfer: Schema.optionalKey(Schema.Boolean),
+  /** server.createLocalTask accepts ensureIssue and may return an existing task. */
+  localTaskIssueCreation: Schema.optionalKey(Schema.Boolean),
+  /** Task-backed thread groups and their presentation-only pin. */
+  localTaskThreadGroups: Schema.optionalKey(Schema.Boolean),
+  localTaskAssignees: Schema.optionalKey(Schema.Boolean),
   /** `threads.fork` (chat forking); absent on older servers. */
   threadFork: Schema.optionalKey(Schema.Boolean),
   /** `threads.regenerateTitle` (a new title from the conversation); absent on older servers. */

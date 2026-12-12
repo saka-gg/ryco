@@ -2,11 +2,10 @@ import { Clock, DateTime, Deferred, Effect, Result, Schema } from "effect";
 import {
   CHANGE_REQUEST_FILE_CONTENTS_MAX_BYTES,
   type ChangeRequestActivity,
-  type ChangeRequestDraftReviewComment,
   type ChangeRequestFileContents,
   type ChangeRequestInvolvement,
-  type ChangeRequestReviewEvent,
   type ChangeRequestReviewThread,
+  type ChangeRequestSubmitReviewInput,
   type ChangeRequestSubmitReviewResult,
   type ChangeRequestUpdateAction,
   type ChangeRequestUpdateCommentInput,
@@ -98,7 +97,7 @@ import {
 export interface ForgejoPageRepository {
   readonly owner: string;
   readonly repo: string;
-  readonly instance: { readonly baseUrl: string };
+  readonly instance: { readonly baseUrl: string; readonly credentialScope?: string };
 }
 
 export interface ForgejoRequestSpec {
@@ -502,12 +501,11 @@ export function makeForgejoPullRequestPageApi<Repository extends ForgejoPageRepo
 
   /** Readiness for one pull request's detail. */
   const readDetailReadiness = (
-    request: { readonly cwd: string; readonly context?: SourceControlProviderContext | undefined },
+    repository: Repository,
     record: NormalizedForgejoPullRequestRecord,
   ) =>
     Effect.gen(function* () {
       const operation = "getPullRequestReadiness";
-      const repository = yield* resolveRepository(request);
       const repositoryInfo = yield* getRepository(operation, repository).pipe(
         Effect.catch(() => Effect.succeed(null)),
       );
@@ -523,11 +521,11 @@ export function makeForgejoPullRequestPageApi<Repository extends ForgejoPageRepo
 
   /** A detail with its readiness facts. */
   const withDetailReadiness = <Detail extends NormalizedForgejoPullRequestRecord>(
-    request: { readonly cwd: string; readonly context?: SourceControlProviderContext | undefined },
+    repository: Repository,
     detail: Detail,
   ) =>
     Effect.gen(function* () {
-      const readiness = yield* readDetailReadiness(request, detail);
+      const readiness = yield* readDetailReadiness(repository, detail);
       return { ...detail, readiness };
     });
 
@@ -540,7 +538,7 @@ export function makeForgejoPullRequestPageApi<Repository extends ForgejoPageRepo
   // read per open head instead of four.
 
   const repositoryKey = (repository: Repository) =>
-    `${repository.instance.baseUrl}\u0000${repository.owner}/${repository.repo}`.toLowerCase();
+    `${repository.instance.baseUrl}\u0000${repository.instance.credentialScope ?? ""}\u0000${repository.owner}/${repository.repo}`.toLowerCase();
   const sharedHeadStatus = makeSharedReads<ForgejoCombinedStatus>();
   const sharedPullRequest = makeSharedReads<NormalizedForgejoPullRequestRecord, ForgejoApiError>();
   const pullRequestKey = (repository: Repository, number: number, updatedAtMs: number) =>
@@ -762,6 +760,7 @@ export function makeForgejoPullRequestPageApi<Repository extends ForgejoPageRepo
   const searchPullRequests = (request: {
     readonly cwd: string;
     readonly context?: SourceControlProviderContext | undefined;
+    readonly state?: "open" | "closed" | "merged" | "all";
     readonly query: string;
     readonly limit: number;
   }) =>
@@ -781,7 +780,7 @@ export function makeForgejoPullRequestPageApi<Repository extends ForgejoPageRepo
                   path: "/issues",
                   urlParams: {
                     type: "pulls",
-                    state: "all",
+                    state: issueState(request.state ?? "all"),
                     sort: "recentupdate",
                     q: query,
                     limit: String(Math.min(request.limit, FORGEJO_PAGE_LIMIT)),
@@ -798,7 +797,9 @@ export function makeForgejoPullRequestPageApi<Repository extends ForgejoPageRepo
       ]
         .slice(0, request.limit)
         .map((number) => ({ number, updatedAtMs: updatedAt.get(number) ?? 0 }));
-      const records = yield* pullRequestsForNumbers(operation, repository, refs);
+      const records = (yield* pullRequestsForNumbers(operation, repository, refs)).filter(
+        (record) => matchesState(record, request.state ?? "all"),
+      );
       return yield* withRowReadiness(operation, repository, records);
     });
 
@@ -1046,24 +1047,29 @@ export function makeForgejoPullRequestPageApi<Repository extends ForgejoPageRepo
     });
 
   /**
-   * The change request diff (or one commit's), refusing when the head moved
-   * while it loaded so the page never pairs a diff with the wrong head.
+   * Bind the diff (or a commit's) to both requested revisions. A retarget
+   * can change a whole pull request's patch without moving its head.
    */
   const getPullRequestDiff = (request: {
     readonly cwd: string;
     readonly context?: SourceControlProviderContext | undefined;
     readonly reference: string;
     readonly expectedHeadSha?: string | undefined;
+    readonly expectedBaseSha?: string | undefined;
     readonly commitSha?: string | undefined;
   }) =>
     Effect.gen(function* () {
       const operation = "getPullRequestDiff";
       const repository = yield* resolveRepository(request);
       const index = forgejoPullRequestIndex(request.reference);
-      const verifyHead = () =>
+      const { expectedBaseSha, expectedHeadSha } = request;
+      const verifyComparison = () =>
         getPullRequest(operation, repository, index).pipe(
           Effect.flatMap((pull) =>
-            sameForgejoCommit(pull.head.sha, request.expectedHeadSha)
+            (expectedHeadSha === undefined ||
+              pull.head.sha?.toLowerCase() === expectedHeadSha.toLowerCase()) &&
+            (expectedBaseSha === undefined ||
+              pull.base.sha?.toLowerCase() === expectedBaseSha.toLowerCase())
               ? Effect.void
               : Effect.fail(
                   failWith(
@@ -1073,14 +1079,15 @@ export function makeForgejoPullRequestPageApi<Repository extends ForgejoPageRepo
                 ),
           ),
         );
-      if (request.expectedHeadSha) yield* verifyHead();
+      const pinned = expectedHeadSha !== undefined || expectedBaseSha !== undefined;
+      if (pinned) yield* verifyComparison();
       const commitSha = request.commitSha?.trim();
       const diff = commitSha
         ? yield* getPullRequestCommitDiff(operation, repository, index, commitSha)
         : yield* http.text(operation, repository, {
             path: `/pulls/${encodeURIComponent(index)}.diff`,
           });
-      if (request.expectedHeadSha) yield* verifyHead();
+      if (pinned) yield* verifyComparison();
       return diff;
     });
 
@@ -1208,24 +1215,42 @@ export function makeForgejoPullRequestPageApi<Repository extends ForgejoPageRepo
    * takes `commit_id` without checking it is the head, so the head is checked
    * first.
    */
-  const submitPullRequestReview = (request: {
-    readonly cwd: string;
-    readonly context?: SourceControlProviderContext | undefined;
-    readonly reference: string;
-    readonly event: ChangeRequestReviewEvent;
-    readonly body?: string | undefined;
-    readonly comments: ReadonlyArray<ChangeRequestDraftReviewComment>;
-    readonly expectedHeadSha: string;
-  }): Effect.Effect<ChangeRequestSubmitReviewResult, ForgejoApiError> =>
+  const submitPullRequestReview = (
+    request: ChangeRequestSubmitReviewInput & {
+      readonly context?: SourceControlProviderContext | undefined;
+    },
+  ): Effect.Effect<ChangeRequestSubmitReviewResult, ForgejoApiError> =>
     Effect.gen(function* () {
       const operation = "submitPullRequestReview";
       const submission = buildForgejoReviewSubmissionBody(request);
       if (Result.isFailure(submission)) return yield* failWith(operation, submission.failure);
       const repository = yield* resolveRepository(request);
+      const target = request.transferTarget;
+      if (target && (yield* http.viewerLogin(repository)) !== target.viewer) {
+        return yield* failWith(
+          operation,
+          "The Forgejo reviewer changed. Refresh the review before submitting.",
+        );
+      }
       const index = forgejoPullRequestIndex(request.reference);
       const pullRequest = yield* getPullRequest(operation, repository, index);
       if (!sameForgejoCommit(pullRequest.head.sha, request.expectedHeadSha)) {
         return yield* forgejoStaleHeadError(operation);
+      }
+      if (target) {
+        const current = normalizeForgejoPullRequestRecord(pullRequest);
+        if (
+          current.number !== target.number ||
+          current.url !== target.url ||
+          current.state !== "open" ||
+          current.headSha !== target.headSha ||
+          current.baseRefName !== target.baseRefName ||
+          (target.baseSha !== null && current.baseSha !== target.baseSha)
+        )
+          return yield* failWith(
+            operation,
+            "The Forgejo pull request changed. Refresh the review before submitting.",
+          );
       }
       const review = yield* http.json(
         operation,
@@ -1684,27 +1709,14 @@ export function makeForgejoPullRequestPageApi<Repository extends ForgejoPageRepo
     getPullRequestDiff,
     withDetailReadiness,
     withRowReadiness: (
-      request: {
-        readonly cwd: string;
-        readonly context?: SourceControlProviderContext | undefined;
-      },
+      repository: Repository,
       records: ReadonlyArray<NormalizedForgejoPullRequestRecord>,
-    ) =>
-      resolveRepository(request).pipe(
-        Effect.flatMap((repository) => withRowReadiness("listPullRequests", repository, records)),
-      ),
+    ) => withRowReadiness("listPullRequests", repository, records),
     /** A page list without readiness: only `rememberRows`. */
     rememberRows: (
-      request: {
-        readonly cwd: string;
-        readonly context?: SourceControlProviderContext | undefined;
-      },
+      repository: Repository,
       records: ReadonlyArray<NormalizedForgejoPullRequestRecord>,
-    ) =>
-      resolveRepository(request).pipe(
-        Effect.flatMap((repository) => rememberRows(repository, records)),
-        Effect.as(records),
-      ),
+    ) => rememberRows(repository, records).pipe(Effect.as(records)),
     listInvolvedPullRequests,
     searchPullRequests,
     addPullRequestComment,

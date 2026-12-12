@@ -1,7 +1,7 @@
 import { MenuView, type MenuAction, type NativeActionEvent } from "@react-native-menu/menu";
 import {
-  EMPTY_REVIEW_DRAFT,
-  selectReviewDraft,
+  reviewDraftAccess,
+  selectScopedReviewDraft,
 } from "@ryco/client-runtime/state/pull-request-review";
 import type { SourceControlChangeRequestMergeMethod } from "@ryco/contracts";
 import * as Haptics from "expo-haptics";
@@ -84,14 +84,18 @@ export function PullRequestActionBar(props: {
   const insets = useSafeAreaInsets();
   const icon = useThemeColor("--color-primary-foreground") as string;
   const barTint = useThemeColor("--color-glass-surface") as string;
-  const warning = useThemeColor("--color-warning") as string;
   const [openedSheet, setSheet] = useState<PullRequestActionSheet | null>(null);
-  const draftKey = control.draftKey;
+  const { draftKey, draftTarget } = control;
   const draftComments = usePullRequestReviewDrafts(
     useShallow((state) => {
-      const comments = draftKey === null ? [] : selectReviewDraft(state, draftKey).comments;
+      const comments =
+        draftKey === null ? [] : selectScopedReviewDraft(state, draftKey, draftTarget).comments;
       const byHead = splitDraftCommentsByHead(comments, control.headSha);
       return {
+        ready:
+          !!draftKey &&
+          !!draftTarget &&
+          reviewDraftAccess(state, draftKey, draftTarget) === "ready",
         current: byHead.current,
         outdatedNote: describeOutdatedDraftComments(byHead.outdated),
       };
@@ -104,8 +108,14 @@ export function PullRequestActionBar(props: {
   const busy = control.pending !== null;
   const blocked = control.blockedReason !== null;
 
-  // The draft is read on press: approving sends its line comments and summary too.
-  const approve = () =>
+  // Capture what was confirmed. A load or edit during the alert must not be sent.
+  const approve = () => {
+    if (!draftKey || !draftTarget || !draftComments.ready) return;
+    const draft = selectScopedReviewDraft(
+      usePullRequestReviewDrafts.getState(),
+      draftKey,
+      draftTarget,
+    );
     Alert.alert(
       `Approve #${props.number}?`,
       [
@@ -113,6 +123,7 @@ export function PullRequestActionBar(props: {
           ? `Sends an approving review with your ${draftComments.current} line ${draftComments.current === 1 ? "comment" : "comments"}.`
           : "Sends an approving review.",
         draftComments.outdatedNote,
+        draft.summary.trim() ? "Includes your draft summary." : null,
       ]
         .filter((line) => line !== null)
         .join(" "),
@@ -121,16 +132,13 @@ export function PullRequestActionBar(props: {
         {
           text: "Approve",
           onPress: () => {
-            const draft =
-              draftKey === null
-                ? EMPTY_REVIEW_DRAFT
-                : selectReviewDraft(usePullRequestReviewDrafts.getState(), draftKey);
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            control.submitReview({ ...draft, event: "approve" }, () => undefined);
+            control.submitReview(draft, () => undefined, "approve");
           },
         },
       ],
     );
+  };
   const confirmUpdate = () =>
     Alert.alert(
       "Update the branch?",
@@ -160,22 +168,7 @@ export function PullRequestActionBar(props: {
       className="absolute inset-x-0 bottom-0 px-3"
       style={{ paddingBottom: Math.max(insets.bottom, 12) }}
     >
-      {control.newCommits ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="New commits since you opened this. Show them."
-          onPress={() => {
-            void Haptics.selectionAsync();
-            control.showNewCommits();
-          }}
-          className="mb-2 flex-row items-center gap-2 self-center rounded-full bg-warning-bg px-4 py-2 active:opacity-70"
-        >
-          <SymbolView name="arrow.triangle.2.circlepath" size={12} tintColor={warning} />
-          <Text className="text-xs font-ryco-bold text-warning">
-            New commits since you opened this · Show
-          </Text>
-        </Pressable>
-      ) : control.error && sheet === null ? (
+      {control.error && sheet === null ? (
         <View className="mb-2 rounded-2xl bg-danger px-4 py-2.5">
           <Text className="text-xs text-danger-foreground">{control.error}</Text>
         </View>
@@ -210,7 +203,7 @@ export function PullRequestActionBar(props: {
               label="Approve"
               symbol="checkmark"
               tone={bar.merge ? "secondary" : "success"}
-              disabled={blocked || busy}
+              disabled={blocked || busy || !draftComments.ready}
               onPress={approve}
               flex={bar.merge ? 0.9 : 1}
             />
@@ -243,14 +236,14 @@ export function PullRequestActionBar(props: {
                     title: item.title,
                     subtitle: item.subtitle,
                     state: item.checked ? "on" : "off",
-                    attributes: { disabled: item.disabled },
+                    attributes: { disabled: item.disabled || busy || blocked },
                   }))}
                   onPressAction={onMenuAction}
                 >
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Merge options"
-                    disabled={busy}
+                    disabled={blocked || busy}
                     className="h-12 w-11 items-center justify-center rounded-r-full border-l border-primary-foreground/20 bg-primary active:opacity-80 disabled:opacity-40"
                   >
                     <SymbolView name="chevron.down" size={13} tintColor={icon} />

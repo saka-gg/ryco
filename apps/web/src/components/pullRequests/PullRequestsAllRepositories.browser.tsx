@@ -80,8 +80,23 @@ function entry(
 
 function answer(
   entries: SourceControlInvolvedChangeRequestsResult["entries"],
+  viewerLogin = "sak0a",
 ): SourceControlInvolvedChangeRequestsResult {
-  return { entries, sources: [], skippedCwds: [], truncated: false };
+  return {
+    entries,
+    sources: [
+      {
+        scope: "host",
+        provider: "github",
+        name: "github.com",
+        status: "ok",
+        truncated: false,
+        viewerLogin,
+      },
+    ],
+    skippedCwds: [],
+    truncated: false,
+  };
 }
 
 const rows = buildTestCrossRepositoryRows(
@@ -128,6 +143,8 @@ async function renderList(input: {
   readonly search?: Partial<PullRequestsSearch>;
   readonly onSearchChange?: (search: PullRequestsSearch) => void;
   readonly refresh?: () => void;
+  readonly accountRows?: typeof rows;
+  readonly checkouts?: typeof repositories;
 }) {
   vi.setSystemTime(FIXTURE_NOW_MS);
   await page.viewport(1100, 860);
@@ -137,7 +154,12 @@ async function renderList(input: {
       width={1100}
       height={860}
       onSearchChange={input.onSearchChange}
-      crossRepository={{ repositories, rows, notes, refresh: input.refresh }}
+      crossRepository={{
+        repositories: input.checkouts ?? repositories,
+        rows: input.accountRows ?? rows,
+        notes,
+        refresh: input.refresh,
+      }}
       className="flex-row"
     >
       <aside className="flex min-h-0 w-[304px] shrink-0 flex-col border-r">
@@ -149,6 +171,50 @@ async function renderList(input: {
 }
 
 describe("Pull requests — All repositories", () => {
+  it("keeps the same PR on two accounts selectable without Enter choosing an account", async () => {
+    const changes: PullRequestsSearch[] = [];
+    const buildCheckout = {
+      ...fixtureRepositoryOption,
+      environmentId: BUILD,
+      projectId: ProjectId.make("build-ryco"),
+      key: projectCheckoutKey(BUILD, "build-ryco"),
+      environmentLabel: "Build box",
+      isRepresentative: false,
+    };
+    const checkouts = [fixtureRepositoryOption, buildCheckout];
+    const repository = "github.com/ryco-labs/ryco";
+    const accountRows = buildTestCrossRepositoryRows(
+      [
+        {
+          environmentId: FIXTURE_ENVIRONMENT_ID,
+          result: answer([entry(repository, 703, ["authored"])]),
+        },
+        {
+          environmentId: BUILD,
+          result: answer([entry(repository, 703, ["review-requested"])], "review-bot"),
+        },
+      ],
+      checkouts,
+    );
+    const screen = await renderList({
+      search: { scope: "all", env: undefined, project: undefined },
+      accountRows,
+      checkouts,
+      onSearchChange: (search) => changes.push(search),
+    });
+    const mine = rowButton(`${repository}#703::login=sak0a`);
+    const review = rowButton(`${repository}#703::login=review-bot`);
+    expect(mine.getAttribute("aria-label")).toContain("@sak0a");
+    expect(review.getAttribute("aria-label")).toContain("@review-bot");
+    const input = screen.getByRole("textbox", { name: "Search pull requests" });
+    await userEvent.fill(input, `https://${repository}/pull/703?ignored=1`);
+    await userEvent.keyboard("{Enter}");
+    await expect.element(input).toHaveValue(`https://${repository}/pull/703`);
+    expect(changes.at(-1)).toMatchObject({ scope: "all", q: `https://${repository}/pull/703` });
+    expect(changes.at(-1)?.pr).toBeUndefined();
+    await userEvent.click(review);
+    expect(changes.at(-1)).toMatchObject({ env: BUILD, project: buildCheckout.projectId, pr: 703 });
+  });
   it("offers All repositories first in the switcher and opens it", async () => {
     const changes: PullRequestsSearch[] = [];
     const screen = await renderList({ onSearchChange: (search) => changes.push(search) });

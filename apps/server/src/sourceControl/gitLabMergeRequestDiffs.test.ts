@@ -85,6 +85,7 @@ describe("buildGitLabUnifiedDiff", () => {
     ]);
     expect(diff).toBe(
       [
+        "# GitLab omitted changes from this comparison.",
         "diff --git a/a.txt b/a.txt",
         "new file mode 100644",
         "--- /dev/null",
@@ -108,6 +109,13 @@ describe("buildGitLabUnifiedDiff", () => {
       ].join("\n"),
     );
     expect(buildGitLabUnifiedDiff([])).toBe("");
+  });
+  it("distinguishes an omitted file from a complete rename without hunks", () => {
+    const rename = { old_path: "old.txt", new_path: "new.txt", renamed_file: true, diff: "" };
+    const complete = buildGitLabUnifiedDiff([rename]);
+    expect(complete.startsWith("diff --git ")).toBe(true);
+    const partial = buildGitLabUnifiedDiff([{ ...rename, collapsed: true }]);
+    expect(partial).toBe("# GitLab omitted changes from this comparison.\n" + complete);
   });
 });
 

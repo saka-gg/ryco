@@ -16,7 +16,8 @@ import type {
   SourceControlChangeRequestDetail,
   SourceControlProviderInfo,
 } from "@ryco/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { offlineReviewStore } from "../../persistence/offlineReviews";
 
 import { useEnvironmentApi } from "../../connection/useEnvironmentApi";
 import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes";
@@ -24,8 +25,11 @@ import {
   pullRequestActivityQuery,
   pullRequestDetailQuery,
   requestFreshPullRequestDetail,
+  requestFreshPullRequestList,
   pullRequestDiffQuery,
   pullRequestListQuery,
+  pullRequestReadsStillCurrent,
+  pullRequestPatchStillCurrent,
 } from "../../rpc/pullRequestAtoms";
 import {
   sourceControlProviderMirror,
@@ -40,10 +44,17 @@ import {
   type PullRequestDetailTab,
   type PullRequestDiffReadStatus,
 } from "./pullRequestDetailModel";
+import { usePullRequestLiveChecks } from "./usePullRequestLiveChecks";
+import {
+  oldestSavedAt,
+  pullRequestFreshness,
+  type PullRequestFreshness,
+} from "./pullRequestFreshness";
 import { splitPullRequestPatch, type PullRequestPatchFile } from "./pullRequestDiffModel";
 import {
   derivePullRequestListScreen,
   pullRequestListReadInputs,
+  type PullRequestListRead,
   type PullRequestListScreen,
 } from "./pullRequestListModel";
 
@@ -126,8 +137,16 @@ export function useSourceControlProvider(
 
 export interface PullRequestListData {
   readonly screen: PullRequestListScreen;
+  readonly savedAt: number | null;
+  readonly refreshNotice: string | null;
   readonly refreshing: boolean;
   readonly refresh: () => void;
+}
+
+// Query result wrappers change on every render, including background status
+// updates. Only the data and read outcome affect ranking and row contents.
+function useListRead({ data, error, isLoading }: PullRequestListRead): PullRequestListRead {
+  return useMemo(() => ({ data, error, isLoading }), [data, error, isLoading]);
 }
 
 export function usePullRequestList(input: {
@@ -152,23 +171,53 @@ export function usePullRequestList(input: {
   const state = useMobileQuery(pullRequestListQuery, stateInput, environmentId);
   const authored = useMobileQuery(pullRequestListQuery, authoredInput, environmentId);
   const reviewRequested = useMobileQuery(pullRequestListQuery, reviewRequestedInput, environmentId);
+  const stateRead = useListRead(state);
+  const authoredRead = useListRead(authored);
+  const requestedRead = useListRead(reviewRequested);
+  const kind = provider?.kind;
+  const { state: stateFilter, q, only, label, sort } = filters;
   const screen = useMemo(
     () =>
       derivePullRequestListScreen({
-        reads: { state, authored, reviewRequested },
-        provider,
-        filters,
+        reads: { state: stateRead, authored: authoredRead, reviewRequested: requestedRead },
+        provider: kind ? { kind } : null,
+        filters: { state: stateFilter, q, only, label, sort },
         narrow: { failingOnly, hideDrafts },
       }),
-    [authored, failingOnly, filters, hideDrafts, provider, reviewRequested, state],
+    [
+      authoredRead,
+      failingOnly,
+      stateFilter,
+      q,
+      only,
+      label,
+      sort,
+      hideDrafts,
+      kind,
+      requestedRead,
+      stateRead,
+    ],
+  );
+  const answers = [state, authored, reviewRequested];
+  const refreshing = answers.some((read) => read.isFetching && read.data !== null);
+  const stale = answers.some(
+    (read) =>
+      read.data !== null &&
+      (!read.fromCurrentSession || read.savedAt !== null || read.error !== null),
   );
   return {
     screen,
-    refreshing: state.isFetching && state.data !== null,
+    savedAt: oldestSavedAt(...answers),
+    refreshNotice: stale
+      ? refreshing
+        ? "Checking for newer pull requests…"
+        : (screen.error ?? "Couldn’t refresh every pull request list.")
+      : null,
+    refreshing,
     refresh: () => {
-      void state.refetch();
-      if (reads.authored.enabled) void authored.refetch();
-      if (reads.reviewRequested.enabled) void reviewRequested.refetch();
+      requestFreshPullRequestList(stateInput);
+      if (reads.authored.enabled) requestFreshPullRequestList(authoredInput);
+      if (reads.reviewRequested.enabled) requestFreshPullRequestList(reviewRequestedInput);
     },
   };
 }
@@ -197,6 +246,9 @@ export function usePullRequestDetail(input: PullRequestReadInput): PullRequestDe
 export interface PullRequestData extends PullRequestDetailData {
   readonly activity: MobileQueryResult<ChangeRequestActivity>;
   readonly checks: ChangeRequestChecksSummary;
+  readonly freshness: PullRequestFreshness;
+  /** Re-check on dispatch, including delayed native confirmations. */
+  readonly readsStillCurrent: () => boolean;
   /** Null until the detail loads. */
   readonly nextAction: ChangeRequestNextAction | null;
   readonly refresh: () => void;
@@ -210,28 +262,102 @@ export function usePullRequest(input: PullRequestReadInput): PullRequestData {
   // A host without activity reads (or one not known yet) is not asked.
   const activityInput = { environmentId, cwd, number, enabled: capabilities.activity };
   const activity = useMobileQuery(pullRequestActivityQuery, activityInput, environmentId);
+  const verifiedDetail = detail.isCurrent ? detail.data : null;
+  const verifiedActivity = activity.isCurrent ? activity.data : null;
+  useEffect(() => {
+    if (!environmentId || !cwd || !number || (!verifiedDetail && !verifiedActivity)) return;
+    void offlineReviewStore()
+      ?.observe({
+        environmentId,
+        cwd,
+        number,
+        detail: verifiedDetail ?? undefined,
+        activity: verifiedActivity ?? undefined,
+      })
+      .catch(() => console.warn("[offline-reviews] Could not discard an outdated copy"));
+  }, [environmentId, cwd, number, verifiedDetail, verifiedActivity]);
+  const answer = pullRequestFreshness({
+    provider: input.provider?.kind ?? null,
+    number,
+    detail,
+    activity,
+  });
+  // Detail and viewer can refresh in either order. Keep the date of the
+  // displayed saved copy until both reads are current for this target.
+  const key = JSON.stringify([environmentId, cwd, number]);
+  const [stamp, setStamp] = useState<{ key: string; savedAt: number | null }>({
+    key,
+    savedAt: null,
+  });
+  const savedAt =
+    answer.state === "current"
+      ? null
+      : oldestSavedAt(answer, { savedAt: key === stamp.key ? stamp.savedAt : null });
+  if (key !== stamp.key || savedAt !== stamp.savedAt) setStamp({ key, savedAt });
+  const freshness = { ...answer, savedAt };
+
+  // A checks poll can see a push before the activity does. Read the latter
+  // once for the new head, then require an explicit retry if they still differ.
+  const retriedHead = useRef<string | null>(null);
+  const mismatch =
+    freshness.state === "mismatch" &&
+    detail.data?.headSha &&
+    detail.data.headSha !== activity.data?.headSha
+      ? JSON.stringify([environmentId, cwd, number, detail.data.headSha])
+      : null;
+  const refreshActivity = activity.refetch;
+  useEffect(() => {
+    if (mismatch === null || retriedHead.current === mismatch) return;
+    retriedHead.current = mismatch;
+    void refreshActivity();
+  }, [mismatch, refreshActivity]);
   const checks = useMemo(() => derivePullRequestSelectionChecks(detail.data, null), [detail.data]);
   const nextAction = useMemo(
     () => derivePullRequestSelectionNextAction(detail.data, activity.data, checks),
     [activity.data, checks, detail.data],
   );
+  const refresh = () => {
+    // Pull to refresh and returning from the background use a host read.
+    requestFreshPullRequestDetail({ environmentId, cwd, number });
+    if (capabilities.activity) void activity.refetch();
+  };
+  usePullRequestLiveChecks({
+    overall: checks.overall,
+    runningChecks: checks.groups.running.length,
+    open: detail.data?.state === "open",
+    refresh: detail.refetch,
+    refreshOnResume: refresh,
+  });
   return {
     capabilities,
     detail,
     activity,
     checks,
+    freshness,
+    readsStillCurrent: () =>
+      freshness.state === "current" &&
+      detail.data !== null &&
+      activity.data !== null &&
+      pullRequestReadsStillCurrent({
+        environmentId,
+        cwd,
+        number,
+        detail: detail.data,
+        activity: activity.data,
+        session: detail.liveSession ?? null,
+      }),
     nextAction,
-    refresh: () => {
-      // Pull to refresh: the node reads the host now, not a shared or fingerprinted copy.
-      requestFreshPullRequestDetail({ environmentId, cwd, number });
-      void detail.refetch();
-      if (capabilities.activity) void activity.refetch();
-    },
+    refresh,
     refreshDetail: detail.refetch,
   };
 }
 
 export interface PullRequestDiffData {
+  /** Only the complete loaded comparison can be saved explicitly. */
+  readonly patch: string | null;
+  readonly current: boolean;
+  /** Revalidate a delayed guide tap without a network read. */
+  readonly patchStillCurrent: () => boolean;
   readonly status: PullRequestDiffReadStatus;
   /** Reading order; null until the diff is read. */
   readonly files: ReadonlyArray<PullRequestPatchFile> | null;
@@ -246,14 +372,21 @@ export function usePullRequestDiff(input: {
   readonly number: number | null;
   readonly detail: SourceControlChangeRequestDetail | null;
   readonly enabled: boolean;
+  readonly commitSha?: string | undefined;
 }): PullRequestDiffData {
   const { environmentId, cwd, number, detail } = input;
   const enabled = input.enabled && detail !== null;
-  const query = useMobileQuery(
-    pullRequestDiffQuery,
-    { environmentId, cwd, number, headSha: detail?.headSha ?? null, enabled },
+  const diffInput = {
     environmentId,
-  );
+    cwd,
+    number,
+    headSha: detail?.headSha ?? null,
+    baseRefName: detail?.baseRefName ?? null,
+    baseSha: detail?.baseSha ?? null,
+    commitSha: input.commitSha ?? null,
+    enabled,
+  };
+  const query = useMobileQuery(pullRequestDiffQuery, diffInput, environmentId);
   // Split once per screen and patch. Nothing outside the bounded cache keeps
   // the patch: a module-level copy would outlive the node's teardown, a Storage
   // clear and the cache's own eviction, and Storage would not count it.
@@ -272,6 +405,17 @@ export function usePullRequestDiff(input: {
           : "error"
         : "loading";
   return {
+    patch: input.commitSha ? null : query.data,
+    current: query.isCurrent,
+    patchStillCurrent: () =>
+      detail !== null &&
+      query.isCurrent &&
+      query.data !== null &&
+      pullRequestPatchStillCurrent(diffInput, {
+        detail,
+        patch: query.data,
+        session: query.liveSession ?? null,
+      }),
     status,
     files,
     error,
@@ -289,6 +433,7 @@ export function usePullRequestDiff(input: {
  */
 export function usePullRequestDetailItems(input: {
   readonly tab: PullRequestDetailTab;
+  readonly commitSha?: string | undefined;
   readonly hostName: string;
   readonly hostKnown: boolean;
   readonly pullRequest: Pick<PullRequestData, "detail" | "activity" | "capabilities" | "checks">;
@@ -304,6 +449,7 @@ export function usePullRequestDetailItems(input: {
     () =>
       derivePullRequestDetailItems({
         tab,
+        commitSha: input.commitSha,
         header: derivePullRequestHeader(detail, null),
         hostName,
         detail,
@@ -313,6 +459,18 @@ export function usePullRequestDetailItems(input: {
         checks,
         diff: { status, files, error },
       }),
-    [tab, hostName, detail, activity, activitySupported, hostKnown, checks, status, files, error],
+    [
+      tab,
+      input.commitSha,
+      hostName,
+      detail,
+      activity,
+      activitySupported,
+      hostKnown,
+      checks,
+      status,
+      files,
+      error,
+    ],
   );
 }

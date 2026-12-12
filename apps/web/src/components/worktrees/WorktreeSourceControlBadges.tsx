@@ -162,9 +162,16 @@ function badgeBaseClass(density: "compact" | "header"): string {
     : "inline-flex h-4 shrink-0 items-center justify-center gap-0.5 rounded-sm border px-1 text-[9px] font-semibold tabular-nums leading-none";
 }
 
-/** The sidebar row toggles on Enter/Space; a badge keeps its own activation. */
+/** Keep the row stable while the badge has focus, including the frame
+ * between opening the popover and focus moving into its list. */
 function stopRowActivation(event: KeyboardEvent<HTMLElement>) {
-  if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+  if (
+    event.key === "Enter" ||
+    event.key === " " ||
+    event.key === "ArrowLeft" ||
+    event.key === "ArrowRight"
+  )
+    event.stopPropagation();
 }
 
 /**

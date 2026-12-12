@@ -17,7 +17,6 @@ import { getPresentationTier } from "../lib/presentationTier";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { getModelPickerOpen } from "../modelPickerOpenState";
 import { selectThreadTerminalState, useTerminalStateStore } from "../terminalStateStore";
-import { resolveSidebarNewThreadEnvMode } from "./Sidebar.logic";
 
 const selectDefaultThreadEnvMode = (settings: UnifiedSettings) => settings.defaultThreadEnvMode;
 
@@ -85,9 +84,7 @@ export function NewChatShortcuts() {
       activeThread,
       chatTarget,
       defaultProjectRef,
-      defaultThreadEnvMode: resolveSidebarNewThreadEnvMode({
-        defaultEnvMode: defaultThreadEnvMode,
-      }),
+      defaultThreadEnvMode,
       handleNewChat,
       handleNewThread,
     };

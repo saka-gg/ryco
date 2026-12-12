@@ -1,3 +1,8 @@
+import {
+  selectReviewDraft,
+  type TransferReviewDraft,
+} from "@ryco/client-runtime/state/pull-request-review";
+import { ProjectId } from "@ryco/contracts/base-schemas";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -11,6 +16,8 @@ import type { PullRequestActionsControl } from "./usePullRequestActions";
 
 const hoisted = vi.hoisted(() => ({
   runtime: { slots: [] as unknown[], index: 0 },
+  alert: vi.fn<typeof import("react-native").Alert.alert>(),
+  discardLocal: vi.fn(),
 }));
 
 vi.mock("react", async (importOriginal) => {
@@ -18,6 +25,7 @@ vi.mock("react", async (importOriginal) => {
   const { runtime } = hoisted;
   return {
     ...actual,
+    useLayoutEffect: () => undefined,
     useState: <T,>(initial: T | (() => T)) => {
       const slot = runtime.index++;
       if (!(slot in runtime.slots)) {
@@ -31,7 +39,7 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 vi.mock("react-native", () => ({
-  Alert: { alert: () => undefined },
+  Alert: { alert: hoisted.alert },
   Modal: "Modal",
   Pressable: "Pressable",
   ScrollView: "ScrollView",
@@ -43,9 +51,31 @@ vi.mock("../../components/AppText", () => ({ AppText: "AppText" }));
 vi.mock("../../components/ErrorBanner", () => ({ ErrorBanner: "ErrorBanner" }));
 vi.mock("../../lib/useThemeColor", () => ({ useThemeColor: () => "#ffffff" }));
 vi.mock("./PullRequestParts", () => ({ FilterChip: "FilterChip" }));
-vi.mock("./usePullRequestActions", () => ({ usePullRequestReviewDraft: () => null }));
+vi.mock("zustand", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("zustand")>()),
+  useStore: <T,>(store: { getState(): T }) => store.getState(),
+}));
+vi.mock("./pullRequestReviewDrafts", async () => {
+  const { createReviewDraftStore } = await import("@ryco/client-runtime/state/pull-request-review");
+  const store = createReviewDraftStore();
+  const select = <T,>(selector: (state: ReturnType<typeof store.getState>) => T) =>
+    selector(store.getState());
+  return { usePullRequestReviewDrafts: Object.assign(select, store) };
+});
+vi.mock("./usePullRequestActions", () => ({
+  usePullRequestReviewDraft: () => ({
+    access: "ready",
+    discardLocal: hoisted.discardLocal,
+    comments: 0,
+    outdatedNote: null,
+    summary: "",
+    event: "approve",
+  }),
+}));
 
-import { PullRequestActionsPanel } from "./PullRequestActionsPanel";
+import { PullRequestActionsPanel, ReviewSheet } from "./PullRequestActionsPanel";
+import { ReviewDraftTransferPanel } from "./ReviewDraftTransferPanel";
+import { usePullRequestReviewDrafts } from "./pullRequestReviewDrafts";
 
 type Props = Record<string, unknown> & { readonly children?: unknown };
 
@@ -82,9 +112,11 @@ function control(overrides: Partial<PullRequestActionsControl> = {}): PullReques
     error: null,
     notice: null,
     draftKey: "draft",
+    draftTarget: null,
+    readsStillCurrent: () => true,
     headSha: "h1",
-    newCommits: false,
-    showNewCommits: () => undefined,
+    revisionChange: null,
+    acceptRevision: () => undefined,
     reviewEventFor: () => "comment",
     setMethod: () => undefined,
     deleteBranch: null,
@@ -116,6 +148,85 @@ function render(value: PullRequestActionsControl) {
 describe("PullRequestActionsPanel sheets", () => {
   beforeEach(() => {
     hoisted.runtime.slots = [];
+    hoisted.alert.mockClear();
+    hoisted.discardLocal.mockClear();
+    usePullRequestReviewDrafts.getState().clearAll();
+  });
+
+  it("requests confirmation before discarding a local draft without the transfer panel", () => {
+    const sheet = ReviewSheet({ control: control(), onClose: vi.fn() });
+    const button = find(
+      sheet,
+      (props, type) =>
+        type === "Pressable" && !!find(props.children, (text) => text.children === "Discard local"),
+    );
+    if (typeof button?.onPress !== "function") throw new Error("Missing local discard button");
+    button.onPress();
+    const choices = hoisted.alert.mock.calls[0]?.[2];
+    expect(choices?.[0]?.style).toBe("cancel");
+    expect(hoisted.discardLocal).not.toHaveBeenCalled();
+    expect(choices?.[1]?.style).toBe("destructive");
+    choices?.[1]?.onPress?.();
+    expect(hoisted.discardLocal).toHaveBeenCalledTimes(1);
+  });
+
+  it("brings a review onto the phone only after checking and confirming replacement", async () => {
+    const request = vi.fn<TransferReviewDraft>();
+    const transfer = {
+      request,
+      target: {
+        projectId: ProjectId.make("app"),
+        cwd: "/repo",
+        viewer: "octo",
+        number: 12,
+        provider: "github" as const,
+        url: "https://example.invalid/team/app/pull/12",
+        headSha: "abc1234",
+        baseRefName: "main",
+        baseSha: "bcd2345",
+      },
+    };
+    const local = () => selectReviewDraft(usePullRequestReviewDrafts.getState(), "draft");
+    const screen = () => {
+      hoisted.runtime.index = 0;
+      return ReviewDraftTransferPanel({ draftKey: "draft", transfer });
+    };
+    const button = (label: string) =>
+      find(
+        screen(),
+        (props, type) =>
+          type === "Pressable" && !!find(props.children, (text) => text.children === label),
+      );
+    const press = (label: string) => {
+      const onPress = button(label)?.onPress;
+      if (typeof onPress !== "function") throw new Error(`Missing ${label}`);
+      onPress();
+    };
+    const copy = { version: "version-1", savedAt: 123, comments: 0, current: true };
+    request.mockResolvedValueOnce({ status: "ok", copy }).mockResolvedValueOnce({
+      status: "ok",
+      copy,
+      draft: { summary: "On the desktop", event: "approve", comments: [] },
+    });
+    usePullRequestReviewDrafts.getState().setSummary("draft", "On the phone", transfer.target);
+    expect(button("Load here")).toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
+    press("Transfer draft");
+    await vi.waitFor(() => expect(button("Load here")).toBeDefined());
+    press("Load here");
+    press("Cancel");
+    expect(local().summary).toBe("On the phone");
+    expect(request).toHaveBeenCalledTimes(1);
+    press("Load here");
+    press("Confirm");
+    await vi.waitFor(() =>
+      expect(local()).toMatchObject({ summary: "On the desktop", event: "approve" }),
+    );
+    expect(request).toHaveBeenLastCalledWith({
+      target: transfer.target,
+      action: { kind: "load", expectedVersion: copy.version },
+    });
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it("opens the sheet the reader asked for", () => {
