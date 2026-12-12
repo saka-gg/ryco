@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -9,6 +9,7 @@ import {
   ACTIVE_SOURCE_CONTROL_PROJECT_TITLE,
   ACTIVE_SOURCE_CONTROL_REMOTE_URL,
   prepareActiveSourceControlFixture,
+  sourceControlFixtureEnv,
 } from "./sourceControlFixture.ts";
 
 function git(cwd: string, args: readonly string[]): string {
@@ -23,6 +24,7 @@ describe("active source-control performance fixture", () => {
       const fixture = prepareActiveSourceControlFixture({
         repoRoot: root,
         home: path.join(root, "home"),
+        freshHome: true,
         fixtureRoot: path.join(root, "fixture"),
         registerProject: (value) => {
           registeredTitle = value.projectTitle;
@@ -30,6 +32,22 @@ describe("active source-control performance fixture", () => {
       });
 
       assert.equal(registeredTitle, ACTIVE_SOURCE_CONTROL_PROJECT_TITLE);
+      assert.deepEqual(
+        JSON.parse(readFileSync(path.join(root, "home", "userdata", "settings.json"), "utf8")),
+        { enableProviderUpdateChecks: false },
+      );
+      const env = sourceControlFixtureEnv(fixture.binDir);
+      assert.equal(env.GH_TOKEN, undefined);
+      assert.equal(env.GITHUB_TOKEN, undefined);
+      assert.equal(env.GIT_SSH_COMMAND, undefined);
+      assert.equal(env.GIT_TERMINAL_PROMPT, "0");
+      assert.equal(env.HOME, path.join(fixture.binDir, "home"));
+      // Exercise exactly the isolated PATH used by the fixture server.
+      assert.equal(
+        JSON.parse(execFileSync("gh", ["repo", "view"], { env, encoding: "utf8" })).url,
+        "https://github.com/ryco-perf/external-performance-fixture",
+      );
+      assert.throws(() => execFileSync("gh", ["unsupported"], { env, stdio: "ignore" }));
       assert.equal(
         git(fixture.workspaceRoot, ["remote", "get-url", "origin"]),
         ACTIVE_SOURCE_CONTROL_REMOTE_URL,

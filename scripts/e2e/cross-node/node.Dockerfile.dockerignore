@@ -8,6 +8,9 @@ output
 dogfood-output
 .git
 **/*.log
+**/.env
+**/.env.*
+**/.npmrc
 apps/desktop/release
 apps/mobile/ios
 apps/mobile/android

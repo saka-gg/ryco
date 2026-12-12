@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { once } from "node:events";
 import net from "node:net";
 import { performance } from "node:perf_hooks";
 
@@ -153,17 +154,14 @@ describe("delay proxy", () => {
   it("delivers a backlog to a slow reader after the sender is gone", async () => {
     const backlogBytes = 32 * 1024 * 1024;
     let received = 0;
-    let resumeReading!: () => void;
-    let resolveClosed!: () => void;
-    const targetClosed = new Promise<void>((resolve) => (resolveClosed = resolve));
+    let target: net.Socket | undefined;
     const server = net.createServer({ allowHalfOpen: true }, (connection) => {
+      target = connection;
       connection.on("data", (chunk) => (received += chunk.length));
-      connection.on("close", resolveClosed);
       // Not reading keeps the proxy's writes backed up, and finishing its own
       // side at once lets the client close while that backlog is still queued.
       connection.pause();
       connection.end();
-      resumeReading = () => connection.resume();
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const proxy = await startDelayProxy({
@@ -172,20 +170,22 @@ describe("delay proxy", () => {
       delayMs: 0,
     });
     const client = await connect(proxy.port, false);
-    client.on("error", () => undefined);
-    const clientClosed = new Promise<void>((resolve) => client.once("close", () => resolve()));
     try {
+      // Consume the reply direction even when the only reply is EOF. A socket
+      // left paused can wait for a reader before it emits end and closes.
+      const clientClosed = once(client, "close", { signal: AbortSignal.timeout(10_000) });
+      client.resume();
       client.end(Buffer.alloc(backlogBytes, 1));
       await clientClosed;
       await sleep(100);
-      resumeReading();
-      await Promise.race([
-        targetClosed,
-        sleep(10_000).then(() => Promise.reject(new Error("The target never saw the stream end."))),
-      ]);
+      if (!target || target.destroyed) throw new Error("The slow reader closed before draining.");
+      const targetClosed = once(target, "close", { signal: AbortSignal.timeout(10_000) });
+      target.resume();
+      await targetClosed;
       assert.equal(received, backlogBytes);
     } finally {
       client.destroy();
+      target?.destroy();
       await proxy.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

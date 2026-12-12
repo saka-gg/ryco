@@ -113,3 +113,31 @@ describe("external benchmark comparison", () => {
     assert.match(result.failures.join("\n"), /candidate measurement is missing/u);
   });
 });
+
+it("rejects mixing warm and cold browser results", () => {
+  const base = benchmark({ label: "cold" });
+  const result = compareBenchmarks(
+    base,
+    { ...base, scenario: { ...base.scenario, browserCache: "warm" } },
+    policy,
+  );
+  assert.isFalse(result.passed);
+  assert.match(result.failures.join(" "), /cache modes differ/u);
+});
+
+it("refuses client-count mismatches while reading single-tab results from older runs", () => {
+  const base = benchmark({ label: "one" });
+  const paired = compareBenchmarks(
+    base,
+    { ...base, scenario: { ...base.scenario, clients: 2 } },
+    policy,
+  );
+  assert.isFalse(paired.passed);
+  assert.match(paired.failures.join(" "), /Client counts differ/u);
+  const single = compareBenchmarks(
+    base,
+    { ...base, scenario: { ...base.scenario, clients: 1 } },
+    policy,
+  );
+  assert.isTrue(single.passed);
+});

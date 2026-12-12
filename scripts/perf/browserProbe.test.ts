@@ -2,9 +2,12 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   collectStartupMeasures,
+  countSocketFrame,
   DeterministicSourceControlDriver,
   sanitizeDiagnostic,
 } from "./browserProbe.ts";
+
+import { EMPTY_NETWORK_METRICS } from "./model.ts";
 
 describe("app startup measures", () => {
   it("keeps the latest ryco:startup measure per name, without the prefix", () => {
@@ -112,4 +115,59 @@ describe("deterministic source-control browser driver", () => {
     assert.equal(driver.count("settle-transition", "detail"), 1);
     assert.equal(driver.count("settle-transition", "workflow"), 1);
   });
+});
+
+it("counts UTF-8 and binary frame payloads independently in each direction", () => {
+  const counts = { ...EMPTY_NETWORK_METRICS };
+  countSocketFrame(counts, "received", { opcode: 1, payloadData: "😀" });
+  countSocketFrame(counts, "sent", { opcode: 2, payloadData: "AAE=" });
+  countSocketFrame(counts, "sent", { opcode: 1, payloadData: "ö!" });
+  assert.deepStrictEqual(counts, {
+    ...EMPTY_NETWORK_METRICS,
+    webSocketBytes: 4,
+    webSocketFrames: 1,
+    webSocketSentBytes: 5,
+    webSocketSentFrames: 2,
+  });
+});
+
+it("reports fixed RPC source counts without storing names, inputs or response contents", () => {
+  const counts = { ...EMPTY_NETWORK_METRICS };
+  for (const tag of [
+    "sourceControl.getChangeRequestDiff",
+    "sourceControl.listWorkflowRuns",
+    "sourceControl.getIssue",
+    "issues.list",
+    "workItems.search",
+    "server.listLocalTasks",
+    "private-example.customer-name",
+  ]) {
+    const payloadData = JSON.stringify({
+      _tag: "Request",
+      tag,
+      payload: { cwd: "/private-example" },
+    });
+    countSocketFrame(counts, "sent", { opcode: 1, payloadData });
+    countSocketFrame(counts, "received", { opcode: 1, payloadData });
+  }
+  countSocketFrame(counts, "sent", { opcode: 1, payloadData: '{"_tag":"Ping"}' });
+  countSocketFrame(counts, "sent", { opcode: 1, payloadData: "{malformed" });
+  countSocketFrame(counts, "sent", {
+    opcode: 1,
+    payloadData: JSON.stringify({
+      _tag: "Request",
+      tag: "issues.get",
+      payload: "x".repeat(65_536),
+    }),
+  });
+  assert.deepStrictEqual(counts.rpcRequestsBySource, {
+    pullRequests: 1,
+    checks: 1,
+    issues: 3,
+    tasks: 1,
+    other: 1,
+  });
+  assert.equal(counts.webSocketSentFrames, 10);
+  assert.notInclude(JSON.stringify(counts), "private-example");
+  assert.equal(EMPTY_NETWORK_METRICS.rpcRequestsBySource, undefined);
 });

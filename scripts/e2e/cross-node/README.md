@@ -33,7 +33,9 @@ Everything after that goes over the WebSocket RPC the apps use.
 
 ## Requirements
 
-- Docker (Docker Desktop or OrbStack) with access to `/private/tmp` (macOS) or `/tmp`.
+- Docker with access to `/private/tmp` (macOS) or `/tmp`. For a VM with restricted file sharing,
+  set `RYCO_E2E_SHARED_DIR` to an existing, empty directory shared read-write at the same
+  absolute path on both sides. Only the test's temporary fixture needs to be shared.
 - `node` 24 and the repository's dependencies installed (`bun install --frozen-lockfile`).
 - git 2.28 or newer on the host.
 
@@ -42,8 +44,11 @@ Everything after that goes over the WebSocket RPC the apps use.
 From the repository root:
 
 ```sh
-# Everything: builds the image (about 1-2 minutes with a warm cache), starts both nodes, runs all tests.
+# Project copy: builds the image (about 1-2 minutes with a warm cache), starts both nodes.
 RYCO_TEST_CROSS_NODE_E2E=1 bun run --cwd scripts test:e2e:cross-node
+
+# Independent work tracking tests using local processes only (no Docker required).
+RYCO_TEST_WORK_TRACKING_E2E=1 bun run --cwd scripts test:e2e:cross-node -- workTracking.e2e.ts
 
 # Only the smoke test (pairing, legacy clone and project.create on node B).
 RYCO_TEST_CROSS_NODE_E2E=1 bun run --cwd scripts test:e2e:cross-node -t smoke
@@ -53,9 +58,9 @@ docker build -f scripts/e2e/cross-node/node.Dockerfile -t ryco-xnode-node:e2e .
 RYCO_TEST_CROSS_NODE_E2E=1 RYCO_E2E_SKIP_BUILD=1 bun run --cwd scripts test:e2e:cross-node
 ```
 
-Without `RYCO_TEST_CROSS_NODE_E2E=1` every test is skipped and nothing starts. The test file is
-named `crossNode.e2e.ts`, which is outside Vitest's default include, so `bun run test`, the scripts
-package's own `vp test run` and `bun run check:changed` never collect it. Only
+Each suite runs only when its respective flag is set. Set both flags to run both suites.
+The `*.e2e.ts` files are outside Vitest's default include, so `bun run test`, the scripts
+package's own `vp test run` and `bun run check:changed` never collect them. Only
 [`vitest.config.ts`](vitest.config.ts) in this directory does.
 
 | Variable                     | Effect                                                          |
