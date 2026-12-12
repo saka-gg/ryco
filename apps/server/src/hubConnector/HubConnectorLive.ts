@@ -16,6 +16,8 @@ import {
 } from "../ws/relayResponseCompression.ts";
 import { NODE_LINKED_ACCESS_CHECK_FEATURE } from "@ryco/contracts/node-linked-access";
 import { NODE_AUTOMATION_HOOKS_FEATURE } from "@ryco/contracts/automation-hooks";
+import { NODE_LINK_RELAY_FEATURE } from "@ryco/contracts/node-link-relay";
+import type { NodeLinkHubPin, NodeLinkInbound } from "@ryco/contracts/node-links";
 import type { ThreadId } from "@ryco/contracts";
 import type { RelayCloseReason } from "@ryco/contracts/relay";
 import {
@@ -72,6 +74,13 @@ import {
   withRelayFrameTunnel,
 } from "./relayFrameTunnelChannel.ts";
 import { DeviceService } from "../device/Services/DeviceService.ts";
+import { NodeLinkHub } from "../nodeLinks/NodeLinkHub.ts";
+import { NodeLinkStore } from "../nodeLinks/NodeLinkStore.ts";
+import {
+  nodeLinkChannelAuthorization,
+  nodeLinkHandshakeVerified,
+  nodeLinkRelayPrincipal,
+} from "./nodeLinkChannel.ts";
 import {
   channelDeviceLinks,
   linkedAccessCloseReaction,
@@ -529,6 +538,12 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
     const hookRepository = yield* Effect.serviceOption(AgentControlAutomationRepository);
     const hooksAvailable =
       Option.isSome(hookStore) && Option.isSome(hookAutomations) && Option.isSome(hookRepository);
+    // Linked nodes (`docs/linked-nodes.md`): this node's inbound links decide what a linked-node
+    // channel may do, and the links' side reaches this connector through `NodeLinkHub`.
+    const nodeLinkStore = yield* Effect.serviceOption(NodeLinkStore);
+    const nodeLinkHub = yield* Effect.serviceOption(NodeLinkHub);
+    const readInboundLink = (linkId: NodeLinkInbound["linkId"]): NodeLinkInbound | null =>
+      Option.isNone(nodeLinkStore) ? null : Effect.runSync(nodeLinkStore.value.getInbound(linkId));
     // The Hub closed a device's relay channel; see `linkedAccessCloseReaction`.
     const onHubChannelClose = (
       reason: RelayCloseReason | undefined,
@@ -705,11 +720,18 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
         protocolMajor,
         protocolMinor,
         accountGrantContext,
+        nodeLink,
         connection,
         send,
         admit,
         close,
       }) => {
+        // A linked-node channel needs this node's own inbound link for it, and is never also an
+        // account-grant channel; anything else is refused before the channel opens.
+        const linkInbound = nodeLink === undefined ? null : readInboundLink(nodeLink.linkId);
+        if (nodeLink !== undefined && (linkInbound === null || accountGrantContext !== undefined)) {
+          throw new Error("No inbound link admits this linked-node channel.");
+        }
         // Ahead of the announcement hook, deliberately: this reads key custody
         // and may sign, and the hook may do neither (§5.4,
         // `RelayRpcChannelSession.onAccepted`). By the time `onAccepted` runs,
@@ -729,6 +751,15 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
         // session leaves the directory, so a request never reads a lease that
         // has ended. Read through the principal by `auth.issueLinkedDirectAccess`.
         let channelAuthority: RelayChannelAuthority = { trustSource: "none" };
+        // A linked-node channel: whether its handshake authenticated the link's pinned key.
+        let linkVerified = false;
+        const linkChannel =
+          nodeLink === undefined
+            ? undefined
+            : {
+                hubOrigin: connectionIdentity?.hubOrigin ?? config.hubConnector?.origin ?? "",
+                linkId: nodeLink.linkId,
+              };
         let e2ee: NodeE2eeChannelSession;
         e2ee = makeNodeE2eeChannelSession({
           // §8.3: the node's own channel state, never a value a peer supplies.
@@ -761,8 +792,18 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
           close,
           policy: () => identity.e2eePolicy(),
           registerPolicyChannel: () => identity.registerE2eeChannel(),
-          authorization: identity.e2eeClientAuthorization,
-          verifyAccountGrant: (input) => connector.verifyAccountGrant(input),
+          // A linked-node channel is admitted by its inbound link alone (`nodeLinkChannel.ts`):
+          // never by a §13.6 record, a pairing or an account grant.
+          authorization:
+            linkChannel === undefined
+              ? identity.e2eeClientAuthorization
+              : nodeLinkChannelAuthorization({
+                  ...linkChannel,
+                  effectiveRole,
+                  inbound: () => readInboundLink(linkChannel.linkId),
+                }),
+          verifyAccountGrant:
+            linkChannel === undefined ? (input) => connector.verifyAccountGrant(input) : undefined,
           withPrekeySecret: (prekeyId, use) =>
             identity.withE2eePrekeySecret(
               connectionIdentity?.hubOrigin ?? config.hubConnector?.origin ?? "",
@@ -771,6 +812,17 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
             ),
           rateLimiter: handshakeRateLimiter,
           registerSession: (session) => {
+            if (linkChannel !== undefined) {
+              // A link is not a device: no device authority, no operator directory entry.
+              linkVerified = nodeLinkHandshakeVerified(
+                session,
+                linkChannel,
+                readInboundLink(linkChannel.linkId),
+              );
+              return () => {
+                linkVerified = false;
+              };
+            }
             channelAuthority = relayChannelAuthority(effectiveRole, session);
             onDeviceChannelOpened(channelAuthority);
             const release = sessionDirectory.register({
@@ -830,21 +882,41 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
             },
           },
         );
+        const linkPrincipal =
+          linkChannel === undefined || linkInbound === null
+            ? undefined
+            : nodeLinkRelayPrincipal({
+                channelId,
+                linkId: linkChannel.linkId,
+                peerLabel: linkInbound.peerLabel,
+                effectiveRole,
+                inbound: () => readInboundLink(linkChannel.linkId),
+                verified: () => linkVerified && e2ee.mode() === "e2ee",
+                endToEndEncrypted: () => e2ee.mode() === "e2ee",
+              });
+        // Removing the inbound link ends the channel at once (`NodeLinks.removeInbound`).
+        const unregisterLinkChannel =
+          linkChannel === undefined || Option.isNone(nodeLinkHub)
+            ? () => undefined
+            : nodeLinkHub.value.registerChannel(linkChannel.linkId, () => {
+                void e2ee.revokeAccountGrant();
+              });
         const scope = await runPromise(Scope.make("sequential"));
         try {
+          const appPrincipal =
+            linkPrincipal ??
+            relayChannelPrincipal(effectiveRole, channelId, e2ee, () => channelAuthority);
           const session = await runPromise(
             makeRpcByteSession(
               WsNodeRpcGroup,
               Layer.merge(
                 Layer.merge(
-                  makeServerWsRpcLayer(
-                    relayChannelPrincipal(effectiveRole, channelId, e2ee, () => channelAuthority),
-                  ).pipe(Layer.provide(pushRegistryLayer)),
-                  makeDeviceWsRpcLayer(relayRpcPrincipal(effectiveRole, channelId)),
+                  makeServerWsRpcLayer(appPrincipal).pipe(Layer.provide(pushRegistryLayer)),
+                  makeDeviceWsRpcLayer(
+                    linkPrincipal ?? relayRpcPrincipal(effectiveRole, channelId),
+                  ),
                 ),
-                makeGuestShareWsRpcLayer(
-                  relayChannelPrincipal(effectiveRole, channelId, e2ee, () => channelAuthority),
-                ),
+                makeGuestShareWsRpcLayer(appPrincipal),
               ),
               // A refused response is a value carrying its reason, not a defect,
               // which would kill the RPC server fiber and every request on it.
@@ -867,10 +939,14 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
                 // payload, and the only path to the RPC parser.
                 // Tunnelled frame streams are claimed here, on `e2ee` channels
                 // only, before the parser and the compressor's inbound filter.
-                interceptor: withRelayFrameTunnel(nodeE2eeRpcInterceptor(e2ee), {
-                  endToEndEncrypted: () => e2ee.mode() === "e2ee",
-                  tunnel: frameTunnel,
-                }),
+                // A linked node streams no device frames: its channel carries RPC only.
+                interceptor:
+                  linkChannel === undefined
+                    ? withRelayFrameTunnel(nodeE2eeRpcInterceptor(e2ee), {
+                        endToEndEncrypted: () => e2ee.mode() === "e2ee",
+                        tunnel: frameTunnel,
+                      })
+                    : nodeE2eeRpcInterceptor(e2ee),
                 // An interceptor verdict has already emitted its §11 record and
                 // closed the E2EE session by the time this runs, which makes
                 // `abandon` a no-op. A payload the session could not reassemble
@@ -902,6 +978,7 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
               incompleteReassembly: session.incompleteReassembly,
             },
             release: () => {
+              unregisterLinkChannel();
               // Lifts held touches and keys before the runtime goes.
               frameTunnel.close();
               return runPromise(Scope.close(scope, Exit.void));
@@ -909,14 +986,18 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
           });
           return {
             ...relaySession,
-            // Read before the registry tears the channel down and the lease ends.
+            // Read before the registry tears the channel down and the lease ends. A linked
+            // node's channel is no device's, so its close says nothing about linked access.
             onPeerClose: (reason) =>
-              onHubChannelClose(
-                reason,
-                e2ee.mode() === "e2ee" ? channelAuthority : { trustSource: "none" },
-              ),
+              linkChannel === undefined
+                ? onHubChannelClose(
+                    reason,
+                    e2ee.mode() === "e2ee" ? channelAuthority : { trustSource: "none" },
+                  )
+                : undefined,
           };
         } catch (error: unknown) {
+          unregisterLinkChannel();
           frameTunnel.close();
           e2ee.dispose();
           await runPromise(Scope.close(scope, Exit.void));
@@ -948,9 +1029,12 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
         await revokeLinkedSessions({ enrollmentId: frame.enrollmentId }, { resweep: true });
         await forgetPushEnrollment(frame.enrollmentId);
       },
-      features: hooksAvailable
-        ? [NODE_LINKED_ACCESS_CHECK_FEATURE, NODE_AUTOMATION_HOOKS_FEATURE]
-        : [NODE_LINKED_ACCESS_CHECK_FEATURE],
+      features: [
+        NODE_LINKED_ACCESS_CHECK_FEATURE,
+        ...(hooksAvailable ? [NODE_AUTOMATION_HOOKS_FEATURE] : []),
+        // Linked-node channels only where inbound links are kept to check them against.
+        ...(Option.isSome(nodeLinkStore) ? [NODE_LINK_RELAY_FEATURE] : []),
+      ],
       onOnline: () => {
         linkedAccessCheck?.request("online");
         automationHooksSync?.request("online");
@@ -972,6 +1056,32 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
     });
     const asIdentityOwner = <A>(operation: () => Promise<A>) =>
       connector.asIdentityOwner(operation);
+    // Linked nodes through the Hub: what this node's outbound links use of this connector, and
+    // its identity as an acting node pins it.
+    if (connectorConfig.enabled && connectorConfig.origin && Option.isSome(nodeLinkHub)) {
+      const hubOrigin = connectorConfig.origin;
+      const links = nodeLinkHub.value;
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          links.attach({
+            hubOrigin,
+            proofs: { hubOrigin, identity, connector },
+            readPin: async (): Promise<NodeLinkHubPin | null> => {
+              const advertised = await identity.readE2eeAdvertisement(hubOrigin);
+              if (advertised.kind !== "available") return null;
+              const { material } = advertised.advertisement;
+              return {
+                hubOrigin,
+                nodeId: material.nodeId as NodeLinkHubPin["nodeId"],
+                identityFingerprint: base64UrlEncode(material.nodeIdentityFingerprint),
+                continuityId: material.continuityId,
+              };
+            },
+          }),
+        ),
+        (detach) => Effect.sync(detach),
+      );
+    }
     // Linked direct sessions in step with the Hub, asked over node-proof HTTPS.
     if (connectorConfig.enabled && connectorConfig.origin && Option.isSome(authSessions)) {
       const sessions = authSessions.value;

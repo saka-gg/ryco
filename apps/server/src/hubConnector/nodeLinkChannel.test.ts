@@ -1,0 +1,264 @@
+/**
+ * A linked-node relay channel on its target (`nodeLinkChannel.ts`): refused without the inbound
+ * link, viewer at most without a pinned link key, and the link's role only once the channel's
+ * end-to-end encryption authenticated that key. The handshake runs for real: the acting node's
+ * initiator (`nodeLinkE2eeAttempt`, as `connectNodeLinkThroughHub` builds it) against the node's
+ * channel session over the relay channel registry.
+ */
+import { EnvironmentId } from "@ryco/contracts";
+import { NodeLinkId, type NodeLinkInbound } from "@ryco/contracts/node-links";
+import { RelayNodeId } from "@ryco/contracts/relay";
+import type { RelayE2eeHost } from "@ryco/client-runtime/relay";
+import { makeRelayE2eeInitiator } from "@ryco/client-runtime/relay/e2ee";
+import { Effect, Exit } from "effect";
+import { describe, expect, it } from "vite-plus/test";
+
+import { authorizeRpcPrincipal } from "../auth/wsAuthorization.ts";
+import { generateNodeLinkKey, type NodeLinkKeyPair } from "../nodeLinks/nodeLinkKeys.ts";
+import { nodeLinkE2eeAttempt } from "../nodeLinks/nodeLinkRelayClient.ts";
+import {
+  nodeLinkChannelAuthorization,
+  nodeLinkChannelRole,
+  nodeLinkHandshakeVerified,
+  nodeLinkRelayPrincipal,
+} from "./nodeLinkChannel.ts";
+import {
+  CAPABILITY,
+  CHANNEL_ID,
+  HUB_ORIGIN,
+  NOW,
+  harness as nodeHarness,
+  limits,
+  stripPrelude,
+} from "./testUtils/nodeE2eeChannelHarness.ts";
+
+const LINK = NodeLinkId.make("link_aaaaaaaaaaaaaaaaaaaa");
+const OTHER_LINK = NodeLinkId.make("link_bbbbbbbbbbbbbbbbbbbb");
+
+const inboundLink = (overrides: Partial<NodeLinkInbound> = {}): NodeLinkInbound => ({
+  linkId: LINK,
+  peerEnvironmentId: EnvironmentId.make("env-laptop"),
+  peerLabel: "Laptop",
+  role: "operator",
+  createdAt: "2026-12-12T10:00:00.000Z",
+  ...overrides,
+});
+
+describe("nodeLinkChannelRole", () => {
+  const key = generateNodeLinkKey().publicKey;
+
+  it("refuses every call without the inbound link", () => {
+    expect(nodeLinkChannelRole({ effectiveRole: "operator", inbound: null, verified: true })).toBe(
+      null,
+    );
+  });
+
+  it("never carries an owner channel", () => {
+    expect(
+      nodeLinkChannelRole({ effectiveRole: "owner", inbound: inboundLink(), verified: false }),
+    ).toBe(null);
+  });
+
+  it("acts at viewer at most when the inbound link pinned no key, encrypted or not", () => {
+    for (const verified of [false, true]) {
+      expect(
+        nodeLinkChannelRole({ effectiveRole: "operator", inbound: inboundLink(), verified }),
+      ).toBe("viewer");
+    }
+  });
+
+  it("refuses every call of an unauthenticated channel when a key is pinned", () => {
+    expect(
+      nodeLinkChannelRole({
+        effectiveRole: "operator",
+        inbound: inboundLink({ peerLinkKey: key }),
+        verified: false,
+      }),
+    ).toBe(null);
+  });
+
+  it("acts with the lower of the Hub's role and the link's once the key is authenticated", () => {
+    const pinned = (role: NodeLinkInbound["role"]) => inboundLink({ role, peerLinkKey: key });
+    expect(
+      nodeLinkChannelRole({
+        effectiveRole: "operator",
+        inbound: pinned("operator"),
+        verified: true,
+      }),
+    ).toBe("operator");
+    expect(
+      nodeLinkChannelRole({ effectiveRole: "operator", inbound: pinned("viewer"), verified: true }),
+    ).toBe("viewer");
+    expect(
+      nodeLinkChannelRole({ effectiveRole: "viewer", inbound: pinned("operator"), verified: true }),
+    ).toBe("viewer");
+  });
+});
+
+describe("nodeLinkRelayPrincipal", () => {
+  const authorize = (
+    principal: ReturnType<typeof nodeLinkRelayPrincipal>,
+    access: "viewer" | "operator",
+  ) => Effect.runSyncExit(authorizeRpcPrincipal(principal, access, "orchestration.dispatch"));
+
+  it("reads the inbound link per call: a narrowed link narrows, a removed one refuses", () => {
+    let inbound: NodeLinkInbound | null = inboundLink({
+      peerLinkKey: generateNodeLinkKey().publicKey,
+    });
+    const principal = nodeLinkRelayPrincipal({
+      channelId: CHANNEL_ID,
+      linkId: LINK,
+      peerLabel: "Laptop",
+      effectiveRole: "operator",
+      inbound: () => inbound,
+      verified: () => true,
+      endToEndEncrypted: () => true,
+    });
+    expect(principal.nodeLink?.linkId).toBe(LINK);
+    expect(principal.relayAuthority?.()).toEqual({ trustSource: "none" });
+    expect(Exit.isSuccess(authorize(principal, "operator"))).toBe(true);
+
+    inbound = { ...inbound, role: "viewer" };
+    expect(principal.role).toBe("viewer");
+    expect(Exit.isFailure(authorize(principal, "operator"))).toBe(true);
+    expect(Exit.isSuccess(authorize(principal, "viewer"))).toBe(true);
+
+    inbound = null;
+    expect(principal.nodeLink?.admitted?.()).toBe(false);
+    expect(Exit.isFailure(authorize(principal, "viewer"))).toBe(true);
+  });
+
+  it("refuses even reads on a channel that did not authenticate the pinned key", () => {
+    const principal = nodeLinkRelayPrincipal({
+      channelId: CHANNEL_ID,
+      linkId: LINK,
+      peerLabel: "Laptop",
+      effectiveRole: "operator",
+      inbound: () => inboundLink({ peerLinkKey: generateNodeLinkKey().publicKey }),
+      verified: () => false,
+      endToEndEncrypted: () => false,
+    });
+    expect(Exit.isFailure(authorize(principal, "viewer"))).toBe(true);
+  });
+});
+
+describe("a linked-node channel's end-to-end encryption", () => {
+  /**
+   * One channel: the node holds `inbound` for `LINK`; the acting node presents `actingKey` for
+   * `actingLinkId`, pinning the node's own identity.
+   */
+  const connect = async (input: {
+    readonly inbound: NodeLinkInbound | null;
+    readonly actingKey: NodeLinkKeyPair;
+    readonly actingLinkId?: NodeLinkId;
+  }) => {
+    const sessions: Array<Parameters<typeof nodeLinkHandshakeVerified>[0]> = [];
+    const node = await nodeHarness({
+      effectiveRole: "operator",
+      authorization: nodeLinkChannelAuthorization({
+        hubOrigin: HUB_ORIGIN,
+        linkId: LINK,
+        effectiveRole: "operator",
+        inbound: () => input.inbound,
+      }),
+      registerSession: (session) => {
+        sessions.push(session);
+        return () => undefined;
+      },
+    });
+    const advertisement = await node.open();
+    let outbound = Promise.resolve();
+    const host: RelayE2eeHost = {
+      limits,
+      channel: {
+        channelId: CHANNEL_ID,
+        capability: CAPABILITY,
+        effectiveRole: "operator",
+        relayProtocolMajor: 1,
+        relayProtocolMinor: 2,
+      },
+      admit: () => ({
+        send: (message) => {
+          outbound = outbound.then(() => node.deliver(message));
+          return true;
+        },
+        release: () => undefined,
+      }),
+      lockMode: () => undefined,
+      close: () => undefined,
+      now: () => NOW,
+      setTimeout: () => Symbol("e2ee-deadline"),
+      clearTimeout: () => undefined,
+    };
+    const { attempt } = nodeLinkE2eeAttempt({
+      linkId: input.actingLinkId ?? LINK,
+      hubOrigin: HUB_ORIGIN,
+      pin: {
+        hubOrigin: HUB_ORIGIN,
+        nodeId: RelayNodeId.make(advertisement.material.nodeId),
+        identityFingerprint: Buffer.from(advertisement.material.nodeIdentityFingerprint).toString(
+          "base64url",
+        ),
+        continuityId: advertisement.material.continuityId,
+      },
+      privateKeyPkcs8: input.actingKey.privateKeyPkcs8,
+      now: NOW,
+    });
+    const machine = makeRelayE2eeInitiator({ host, attempt });
+    expect(node.dataPayloads()).toHaveLength(1);
+    await machine.intercept(stripPrelude(node.dataPayloads()[0]!));
+    await outbound;
+    const answer = node.dataPayloads()[1];
+    if (answer !== undefined) await machine.intercept(stripPrelude(answer));
+    const session = sessions[0];
+    const verified =
+      session !== undefined &&
+      node.session().mode() === "e2ee" &&
+      nodeLinkHandshakeVerified(session, { hubOrigin: HUB_ORIGIN, linkId: LINK }, input.inbound);
+    return { machine, node, verified };
+  };
+
+  it("authenticates the link key the inbound link pinned, and acts with the link's role", async () => {
+    const actingKey = generateNodeLinkKey();
+    const inbound = inboundLink({ peerLinkKey: actingKey.publicKey });
+    const { machine, node, verified } = await connect({ inbound, actingKey });
+    expect(machine.mode()).toBe("e2ee");
+    expect(node.session().mode()).toBe("e2ee");
+    expect(verified).toBe(true);
+    expect(nodeLinkChannelRole({ effectiveRole: "operator", inbound, verified })).toBe("operator");
+  });
+
+  it("refuses another key", async () => {
+    const inbound = inboundLink({ peerLinkKey: generateNodeLinkKey().publicKey });
+    const { machine, node, verified } = await connect({
+      inbound,
+      actingKey: generateNodeLinkKey(),
+    });
+    expect(machine.mode()).not.toBe("e2ee");
+    expect(node.session().mode()).not.toBe("e2ee");
+    expect(verified).toBe(false);
+    expect(nodeLinkChannelRole({ effectiveRole: "operator", inbound, verified })).toBe(null);
+  });
+
+  it("refuses the pinned key presented for another link", async () => {
+    const actingKey = generateNodeLinkKey();
+    const inbound = inboundLink({ peerLinkKey: actingKey.publicKey });
+    const { machine, node, verified } = await connect({
+      inbound,
+      actingKey,
+      actingLinkId: OTHER_LINK,
+    });
+    expect(machine.mode()).not.toBe("e2ee");
+    expect(node.session().mode()).not.toBe("e2ee");
+    expect(verified).toBe(false);
+  });
+
+  it("admits no key at all when the inbound link pinned none", async () => {
+    const { machine, verified } = await connect({
+      inbound: inboundLink(),
+      actingKey: generateNodeLinkKey(),
+    });
+    expect(machine.mode()).not.toBe("e2ee");
+    expect(verified).toBe(false);
+  });
+});

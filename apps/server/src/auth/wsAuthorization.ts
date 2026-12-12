@@ -22,6 +22,15 @@ export function authorizeRpcPrincipal(
   method: string,
 ): Effect.Effect<void, AuthRpcError> {
   const required = access === "authenticated" ? "viewer" : access;
+  // A linked-node channel that is not admitted makes no call at all (`nodeLinkChannel.ts`).
+  if (principal.nodeLink?.admitted?.() === false) {
+    return Effect.fail(
+      new AuthRpcError({
+        message: `This linked node's connection is not authorized to call ${method}.`,
+        status: 403,
+      }),
+    );
+  }
   const allowed =
     required === "direct_owner"
       ? principal.role === "owner" && principal.canManageLocalAccess
