@@ -715,6 +715,73 @@ describe("Desktop saved task lists", () => {
     ],
   });
 
+  it("bounds and protects explicit PR copies, preserves task data, expires and revokes separately", async () => {
+    const directory = temporaryDirectory();
+    let now = Date.now();
+    const env = { ...scope("env-1"), nodeId: "node-1" };
+    const cache = openCache(directory, { now: () => now });
+    const review = {
+      version: 1,
+      environmentId: "env-1",
+      projectId: "project",
+      cwd: "/a",
+      provider: "github",
+      number: 1,
+      url: "https://github.invalid/a/b/pull/1",
+      viewer: "repo-owner",
+      headSha: "a".repeat(40),
+      baseSha: "b".repeat(40),
+      baseRefName: "main",
+      title: "Change",
+      patch: "diff --git a/a b/a\n+" + SECRET_MARKER,
+      savedAt: now,
+    };
+    const save = { action: "save", review };
+    expect(await cache.editReview({ ...scope("env-2"), nodeId: "node-1" }, save)).toBe(false);
+    expect(
+      await cache.editReview(env, { ...save, review: { ...review, patch: "x".repeat(600000) } }),
+    ).toBe(false);
+    for (const number of [1, 2, 3, 4])
+      expect(await cache.editReview(env, { ...save, review: { ...review, number } })).toBe(true);
+    for (const file of cacheFiles(directory))
+      expect(FS.readFileSync(file, "utf8")).not.toContain(SECRET_MARKER);
+    const reopened = openCache(directory, { now: () => now });
+    expect((await reopened.loadReviews(env)).map((item) => item.number)).toEqual([4, 3, 2]);
+    expect(await reopened.loadReviews({ ...env, accountId: "other" })).toEqual([]);
+    await reopened.publishTasks(env, taskList("kept"));
+    await reopened.publish(env, threads(["chat"]));
+    expect((await reopened.loadReviews(env)).length).toBe(3);
+    expect(await reopened.loadReviews({ ...env, nodeId: "node-2" })).toEqual([]);
+    await reopened.restrictReviews(env.accountId, new Map([[env.environmentId, "node-2"]]));
+    const afterReplacement = openCache(directory, { now: () => now });
+    expect(await afterReplacement.loadReviews(env)).toEqual([]);
+    expect(await afterReplacement.loadReviews({ ...env, nodeId: "node-2" })).toEqual([]);
+    expect(await reopened.editReview(env, save)).toBe(true);
+    await reopened.restrictReviews(env.accountId, new Map());
+    expect(await reopened.loadReviews(env)).toEqual([]);
+    expect((await reopened.loadTasks(env))?.tasks[0]?.title).toBe("kept");
+    expect(threadIds(await reopened.load(env))).toEqual(["chat"]);
+    expect(await reopened.editReview(env, save)).toBe(true);
+    now++;
+    const newer = { ...review, savedAt: now };
+    expect(await reopened.editReview(env, { action: "save", review: newer })).toBe(true);
+    expect(await reopened.editReview(env, { action: "remove", review })).toBe(false);
+    expect(await reopened.loadReviews(env)).toEqual([newer]);
+    now += 7 * 24 * 60 * 60 * 1000;
+    const cold = openCache(directory, { now: () => now });
+    expect(await cold.loadReviews(env)).toEqual([]);
+    // Even if the clock moves back, the expired copy is gone on disk.
+    const recheck = openCache(directory, { now: () => newer.savedAt });
+    expect(await recheck.loadReviews(env)).toEqual([]);
+    expect(threadIds(await recheck.load(env))).toEqual(["chat"]);
+    expect(await reopened.loadReviews(env)).toEqual([]);
+    expect(await reopened.editReview(env, save)).toBe(false);
+    await reopened.setEnabled(false);
+    expect(
+      await reopened.editReview(env, { action: "save", review: { ...review, savedAt: now } }),
+    ).toBe(false);
+  });
+
   it("keeps a machine's task list across restarts, encrypted, without conversations", async () => {
     const directory = temporaryDirectory();
     const cache = openCache(directory);

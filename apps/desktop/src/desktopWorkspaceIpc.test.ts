@@ -53,6 +53,8 @@ describe("Desktop workspace IPC boundary", () => {
       "publishThreadContentChanges",
       "publishTaskList",
       "getTaskList",
+      "getOfflineReviews",
+      "editOfflineReview",
       "getThreadContent",
       "getThreadContentCacheEnabled",
       "setThreadContentCacheEnabled",
@@ -411,6 +413,68 @@ describe("Desktop workspace state projections", () => {
           "thread content",
         );
       }
+      await cache.dispose();
+    });
+
+    it("checks account, role and machine before returning or accepting code", async () => {
+      const overrides = { catalog: [machine] };
+      const { handlers, cache, scope } = setup(overrides);
+      const review = {
+        version: 1,
+        environmentId,
+        projectId: "project",
+        cwd: "/a",
+        provider: "github",
+        number: 1,
+        url: "https://github.invalid/a/b/pull/1",
+        viewer: "repo-owner",
+        headSha: "a".repeat(40),
+        baseSha: "b".repeat(40),
+        baseRefName: "main",
+        title: "Change",
+        patch: "diff --git a/a b/a\n+test",
+        savedAt: Date.now(),
+      };
+      const save = { action: "save", review };
+      expect(await handlers.editOfflineReview(environmentId, "wrong", machine.nodeId, save)).toBe(
+        false,
+      );
+      expect(
+        await handlers.editOfflineReview(environmentId, scope.accountId, machine.nodeId, save),
+      ).toBe(true);
+      expect(
+        await handlers.getOfflineReviews(environmentId, scope.accountId, machine.nodeId),
+      ).toEqual([review]);
+      expect(await handlers.getOfflineReviews(environmentId, "wrong", machine.nodeId)).toEqual([]);
+      const pending = handlers.getOfflineReviews(environmentId, scope.accountId, machine.nodeId);
+      overrides.catalog = [{ ...machine, nodeId: "replacement" }];
+      expect(await pending).toEqual([]);
+      expect(
+        await handlers.getOfflineReviews(environmentId, scope.accountId, machine.nodeId),
+      ).toEqual([]);
+      expect(
+        await handlers.getOfflineReviews(environmentId, scope.accountId, "replacement"),
+      ).toEqual([]);
+      expect(
+        await handlers.editOfflineReview(environmentId, scope.accountId, machine.nodeId, save),
+      ).toBe(false);
+      overrides.catalog = [{ ...machine, effectiveRole: "viewer" }];
+      expect(
+        await handlers.getOfflineReviews(environmentId, scope.accountId, machine.nodeId),
+      ).toEqual([]);
+      expect(
+        await handlers.editOfflineReview(environmentId, scope.accountId, machine.nodeId, save),
+      ).toBe(false);
+      overrides.catalog = [{ ...machine, effectiveRole: "operator" }];
+      expect(
+        await handlers.editOfflineReview(environmentId, scope.accountId, machine.nodeId, {
+          action: "remove",
+          review,
+        }),
+      ).toBe(true);
+      expect(
+        await handlers.getOfflineReviews(environmentId, scope.accountId, machine.nodeId),
+      ).toEqual([]);
       await cache.dispose();
     });
 

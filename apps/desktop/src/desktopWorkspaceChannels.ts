@@ -15,6 +15,8 @@ export const DESKTOP_WORKSPACE_IPC = {
   publishThreadContentChanges: "desktop:workspace-publish-thread-content-changes",
   publishTaskList: "desktop:workspace-publish-task-list",
   getTaskList: "desktop:workspace-get-task-list",
+  getOfflineReviews: "desktop:workspace-get-offline-reviews",
+  editOfflineReview: "desktop:workspace-edit-offline-review",
   getThreadContent: "desktop:workspace-get-thread-content",
   getThreadContentCacheEnabled: "desktop:workspace-get-thread-content-cache-enabled",
   setThreadContentCacheEnabled: "desktop:workspace-set-thread-content-cache-enabled",

@@ -15,6 +15,8 @@ import { WINDOW_CAPTURE_IPC } from "./windowCaptureChannels.ts";
 import {
   GET_APP_BRANDING_CHANNEL,
   GET_LOCAL_ENVIRONMENT_BOOTSTRAP_CHANNEL,
+  GET_THREAD_WINDOW_CHANNEL,
+  OPEN_THREAD_WINDOW_CHANNEL,
   MENU_ACTION_CHANNEL,
   SYSTEM_RESUMED_CHANNEL,
   DATABASE_COMPACTION_STATE_CHANNEL,
@@ -208,7 +210,7 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
   return result as Awaited<ReturnType<DesktopBridge["ensureSshEnvironment"]>>;
 }
 
-contextBridge.exposeInMainWorld("desktopBridge", {
+const bridge: DesktopBridge = {
   saveThreadExport: (input) => ipcRenderer.invoke(SAVE_THREAD_EXPORT_CHANNEL, input),
   databaseCompaction: {
     getState: () => ipcRenderer.invoke(DATABASE_COMPACTION_GET_STATE_CHANNEL),
@@ -465,6 +467,10 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.send(DESKTOP_WORKSPACE_IPC.publishThreadContent, environmentId, content),
   publishDesktopThreadContentChanges: (environmentId, changes) =>
     ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.publishThreadContentChanges, environmentId, changes),
+  getDesktopOfflineReviews: (id, account, nodeId) =>
+    ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.getOfflineReviews, id, account, nodeId),
+  editDesktopOfflineReview: (id, account, nodeId, change) =>
+    ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.editOfflineReview, id, account, nodeId, change),
   publishDesktopTaskList: (environmentId, list) =>
     ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.publishTaskList, environmentId, list),
   getDesktopTaskList: (environmentId) =>
@@ -566,7 +572,50 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   setNotificationBadge: (badge) => ipcRenderer.invoke(THREAD_NOTIFICATION_IPC.setBadge, badge),
   onNotificationBadgeCleared: (listener) =>
     subscribe(THREAD_NOTIFICATION_IPC.badgeCleared, () => listener()),
-} satisfies DesktopBridge);
+};
+
+if (process.argv.includes("--ryco-thread-window")) {
+  // Only the marker is passed on the command line. The scoped ids come from
+  // this window's registration in main, never the document or its URL.
+  const target = ipcRenderer.sendSync(GET_THREAD_WINDOW_CHANNEL);
+  if (!target) throw new Error("Missing desktop thread target.");
+  // Services owning a single native surface or the shared workspace planner
+  // stay attached to the main document. This document only reads its machine
+  // projection and uses its own authenticated transport.
+  delete bridge.browser;
+  delete bridge.previewForward;
+  delete bridge.windowCapture;
+  delete bridge.computerUse;
+  delete bridge.computerBeta;
+  delete bridge.connectHostedIdentity;
+  delete bridge.disconnectHostedIdentity;
+  delete bridge.renameDesktopWorkspaceDevice;
+  delete bridge.refreshDesktopWorkspaceCatalog;
+  delete bridge.purgeDesktopWorkspaceCache;
+  delete bridge.publishDesktopWorkspaceSnapshot;
+  delete bridge.retainDesktopWorkspaceScope;
+  delete bridge.renewDesktopWorkspaceScope;
+  delete bridge.releaseDesktopWorkspaceScope;
+  delete bridge.setDesktopWorkspaceBackgrounded;
+  delete bridge.publishDesktopThreadContent;
+  delete bridge.publishDesktopThreadContentChanges;
+  delete bridge.getDesktopThreadContent;
+  delete bridge.getDesktopTaskList;
+  delete bridge.publishDesktopTaskList;
+  delete bridge.getDesktopOfflineReviews;
+  delete bridge.editDesktopOfflineReview;
+  delete bridge.getDesktopThreadContentCacheEnabled;
+  delete bridge.setDesktopThreadContentCacheEnabled;
+  delete bridge.reportDesktopWorkspaceConnection;
+  delete bridge.onDesktopWorkspaceConnectionCommand;
+  delete bridge.beginDesktopWorkspaceVerification;
+  delete bridge.cancelDesktopWorkspaceVerification;
+  delete bridge.verifyDesktopWorkspaceApproval;
+  contextBridge.exposeInMainWorld("desktopBridge", { ...bridge, threadWindow: target });
+} else {
+  bridge.openThreadWindow = (target) => ipcRenderer.invoke(OPEN_THREAD_WINDOW_CHANNEL, target);
+  contextBridge.exposeInMainWorld("desktopBridge", bridge);
+}
 
 if (startupTimingEnabled) {
   console.info(

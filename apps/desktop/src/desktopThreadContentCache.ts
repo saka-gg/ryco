@@ -3,6 +3,14 @@ import * as FSSync from "node:fs";
 import * as FS from "node:fs/promises";
 import * as Path from "node:path";
 
+import {
+  OFFLINE_REVIEW_MAX_AGE_MS,
+  type OfflineReview,
+} from "@ryco/client-runtime/state/pull-request-review/offlineReview";
+import {
+  editReviewShelf,
+  readReviewShelf,
+} from "@ryco/client-runtime/state/pull-request-review/offlineReviewShelf";
 import type { CachedThreadContent } from "@ryco/client-runtime/state/threads";
 import {
   THREAD_CONTENT_CACHE_MAX_THREADS,
@@ -50,6 +58,10 @@ export interface DesktopThreadContentScope {
   readonly environmentId: string;
 }
 
+interface DesktopReviewScope extends DesktopThreadContentScope {
+  readonly nodeId: string;
+}
+
 export type DesktopThreadContent = Readonly<Record<string, CachedThreadContent>>;
 
 interface StoredRecord extends DesktopThreadContentScope {
@@ -59,6 +71,9 @@ interface StoredRecord extends DesktopThreadContentScope {
   readonly content: DesktopThreadContent;
   /** The machine's last read task list (display only), when one was kept. */
   readonly tasks?: SavedTaskList;
+  /** The machine granted code access. Environment identifiers can be reused. */
+  readonly reviewNodeId?: string;
+  readonly reviews?: readonly OfflineReview[];
 }
 
 function isBoundedId(value: unknown): value is string {
@@ -137,7 +152,7 @@ function recordFileName(scope: DesktopThreadContentScope): string {
 }
 
 /** A record read back from disk is untrusted: its envelope and every thread are validated. */
-function readStoredRecord(value: unknown): StoredRecord | null {
+function readStoredRecord(value: unknown, now: number): StoredRecord | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Partial<StoredRecord>;
   if (
@@ -156,8 +171,18 @@ function readStoredRecord(value: unknown): StoredRecord | null {
   const content = boundContent(envelope, record.content);
   const tasks = record.tasks === undefined ? null : decodeSavedTaskList(record.tasks);
   const hasTasks = tasks !== null && tasks.tasks.length > 0;
-  if (Object.keys(content).length === 0 && !hasTasks) return null;
-  return { ...envelope, content, ...(hasTasks ? { tasks } : {}) };
+  const reviews = isBoundedId(record.reviewNodeId)
+    ? readReviewShelf(record.reviews, record.environmentId, now)
+    : [];
+  if (Object.keys(content).length === 0 && !hasTasks && !reviews.length) return null;
+  return {
+    ...envelope,
+    content,
+    ...(hasTasks ? { tasks } : {}),
+    ...(reviews.length && record.reviewNodeId
+      ? { reviews, reviewNodeId: record.reviewNodeId }
+      : {}),
+  };
 }
 
 /** How many threads a stored record claims to hold, before validation. */
@@ -195,6 +220,12 @@ export interface DesktopThreadContentCache {
    * whether it was kept; `null` removes it.
    */
   readonly publishTasks: (scope: DesktopThreadContentScope, raw: unknown) => Promise<boolean>;
+  readonly loadReviews: (scope: DesktopReviewScope) => Promise<readonly OfflineReview[]>;
+  readonly editReview: (scope: DesktopReviewScope, change: unknown) => Promise<boolean>;
+  readonly restrictReviews: (
+    accountId: string,
+    allowed: ReadonlyMap<string, string>,
+  ) => Promise<void>;
   /** The machine's saved task list, or null (none, or the cache is off). */
   readonly loadTasks: (scope: DesktopThreadContentScope) => Promise<SavedTaskList | null>;
   readonly purgeEnvironment: (scope: DesktopThreadContentScope) => Promise<void>;
@@ -274,10 +305,15 @@ export function createDesktopThreadContentCache(input: {
 
   /** A record and whether all of it was usable, or null for a record nothing of was. */
   const readCandidate = (candidate: unknown) => {
-    const record = readStoredRecord(candidate);
+    const record = readStoredRecord(candidate, now());
+    const reviews = (candidate as { reviews?: unknown } | null)?.reviews;
     return {
       record,
-      complete: record !== null && Object.keys(record.content).length >= threadCount(candidate),
+      complete:
+        record !== null &&
+        Object.keys(record.content).length >= threadCount(candidate) &&
+        (reviews === undefined ||
+          (Array.isArray(reviews) && reviews.length === (record.reviews?.length ?? 0))),
     };
   };
 
@@ -570,7 +606,10 @@ export function createDesktopThreadContentCache(input: {
   const replace = async (
     scope: DesktopThreadContentScope,
     capturedAt: number,
-    update: { readonly content: DesktopThreadContent } | { readonly tasks: SavedTaskList | null },
+    update:
+      | { readonly content: DesktopThreadContent }
+      | { readonly tasks: SavedTaskList | null }
+      | { readonly reviews: readonly OfflineReview[]; readonly reviewNodeId: string },
   ): Promise<void> => {
     const key = recordKey(scope);
     const existing = await read();
@@ -582,8 +621,16 @@ export function createDesktopThreadContentCache(input: {
     const content = "content" in update ? update.content : (saved?.content ?? {});
     const tasks = "tasks" in update ? update.tasks : (saved?.tasks ?? null);
     const keepsTasks = tasks !== null && tasks.tasks.length > 0;
-    if (Object.keys(content).length === 0 && !keepsTasks) {
-      if (others.length < existing.length) await commit(others, "deferred");
+    const reviews =
+      "reviews" in update
+        ? update.reviews
+        : saved?.reviews?.filter(
+            (review) => capturedAt - review.savedAt < OFFLINE_REVIEW_MAX_AGE_MS,
+          );
+    const reviewNodeId = "reviews" in update ? update.reviewNodeId : saved?.reviewNodeId;
+    const mode = "reviews" in update ? "immediate" : "deferred";
+    if (Object.keys(content).length === 0 && !keepsTasks && !reviews?.length) {
+      if (others.length < existing.length) await commit(others, mode);
       return;
     }
     await commit(
@@ -595,9 +642,10 @@ export function createDesktopThreadContentCache(input: {
           capturedAt,
           content,
           ...(keepsTasks ? { tasks } : {}),
+          ...(reviews?.length && reviewNodeId ? { reviews, reviewNodeId } : {}),
         },
       ].slice(-DESKTOP_THREAD_CONTENT_CACHE_MAX_ENVIRONMENTS),
-      "deferred",
+      mode,
     );
   };
 
@@ -667,6 +715,50 @@ export function createDesktopThreadContentCache(input: {
         // The sender keeps what it listed; a thread the budget dropped here
         // must travel again with the next change.
         return Object.keys(bounded).length === threads.length;
+      }),
+    loadReviews: (scope) =>
+      exclusive(async () => {
+        if (!(await enabled())) return [];
+        const record = (await read()).find((entry) => recordKey(entry) === recordKey(scope));
+        if (!isBoundedId(scope.nodeId) || (record?.reviews && record.reviewNodeId !== scope.nodeId))
+          return [];
+        const reviews = readReviewShelf(record?.reviews, scope.environmentId, now());
+        if (record?.reviews && reviews.length !== record.reviews.length)
+          await replace(scope, now(), { reviews, reviewNodeId: scope.nodeId });
+        else if (diskHoldsDiscarded()) await commit(await read(), "immediate");
+        return reviews;
+      }),
+    editReview: (scope, change) =>
+      exclusive(async () => {
+        if (!isBoundedId(scope.nodeId) || !(await accepts(scope))) return false;
+        const record = (await read()).find((entry) => recordKey(entry) === recordKey(scope));
+        const previous = record?.reviewNodeId === scope.nodeId ? record.reviews : undefined;
+        const reviews = editReviewShelf(previous, scope.environmentId, change, now());
+        if (!reviews) return false;
+        await replace(scope, now(), { reviews, reviewNodeId: scope.nodeId });
+        return true;
+      }),
+    restrictReviews: (accountId, allowed) =>
+      exclusive(async () => {
+        if (!(await enabled())) return;
+        // A downgrade can leave ordinary conversations readable but remove access to code.
+        const current = await read();
+        let changed = false;
+        const kept: StoredRecord[] = [];
+        for (const row of current) {
+          if (
+            !row.reviews ||
+            row.accountId !== accountId ||
+            (row.reviewNodeId && allowed.get(row.environmentId) === row.reviewNodeId)
+          ) {
+            kept.push(row);
+            continue;
+          }
+          changed = true;
+          const { reviews: _reviews, reviewNodeId: _reviewNode, ...rest } = row;
+          if (rest.tasks || Object.keys(rest.content).length) kept.push(rest);
+        }
+        if (changed || diskHoldsDiscarded()) await commit(kept, "immediate");
       }),
     publishTasks: (scope, raw) =>
       exclusive(async () => {

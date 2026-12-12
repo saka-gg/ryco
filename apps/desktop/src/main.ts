@@ -1,3 +1,4 @@
+import { canReadSavedReviews } from "./desktopReviewAccess.ts";
 import { createQuitShortcutGuard } from "./quitShortcut.ts";
 import {
   desktopAppIconResourceName,
@@ -66,6 +67,7 @@ import {
   type DesktopDatabaseCompactionState,
   type DesktopUpdateState,
   type DesktopWorkspaceTransportActivation,
+  type ScopedThreadRef,
 } from "@ryco/contracts";
 import type { DesktopHubNodeLinkResult } from "@ryco/contracts/node-link-relay";
 import type { AppUpdater, UpdateDownloadedEvent } from "electron-updater";
@@ -260,6 +262,8 @@ import { resolveDesktopAppBranding } from "./appBranding.ts";
 import { installAppPermissionHandlers } from "./appPermissions.ts";
 import { isAppWindowNavigationAllowed } from "./appWindowNavigation.ts";
 import { createAppMenuActionDispatch, createAppWindowRegistry } from "./appWindows.ts";
+import { createThreadWindows, threadWindowUrl, projectThreadWindowState } from "./threadWindows.ts";
+import { handleAppInvoke, INVALID_APP_SENDER_MESSAGE } from "./appInvoke.ts";
 import { bindFirstRevealTrigger, type RevealSubscription } from "./windowReveal.ts";
 import {
   createWindowTranslucencyController,
@@ -308,11 +312,13 @@ import { registerServerAccessIpc } from "./serverAccessIpc.ts";
 import { registerUpdateIpc } from "./updateIpc.ts";
 import { registerWindowShellIpc } from "./windowShellIpc.ts";
 import { DESKTOP_WORKSPACE_IPC } from "./desktopWorkspaceChannels.ts";
-import type { DesktopWorkspaceRelayManager } from "./desktopWorkspaceRelay.ts";
+import type { DesktopWorkspaceRelayManager, ThreadRelayOwner } from "./desktopWorkspaceRelay.ts";
 import { createResilientStdIoWriter } from "./resilientStdIo.ts";
 import {
   GET_APP_BRANDING_CHANNEL,
   GET_LOCAL_ENVIRONMENT_BOOTSTRAP_CHANNEL,
+  GET_THREAD_WINDOW_CHANNEL,
+  OPEN_THREAD_WINDOW_CHANNEL,
   MENU_ACTION_CHANNEL,
   SYSTEM_RESUMED_CHANNEL,
   DATABASE_COMPACTION_STATE_CHANNEL,
@@ -629,6 +635,60 @@ const appWindows = createAppWindowRegistry<BrowserWindow>({
     if (process.platform !== "darwin" && !isQuitting) app.quit();
   },
 });
+interface ThreadDocument extends ThreadRelayOwner {
+  readonly target: ScopedThreadRef;
+}
+const threadDocuments = new WeakMap<Electron.WebContents, ThreadDocument>();
+
+function currentThreadAccess(environmentId: EnvironmentId): ThreadRelayOwner["access"] {
+  const snapshot = desktopWorkspaceClient?.snapshot();
+  if (
+    snapshot?.status !== "ready" ||
+    !snapshot.accountId ||
+    environmentId === snapshot.localEnvironmentId
+  )
+    return null;
+  const machine = snapshot.catalog.find((candidate) => candidate.environmentId === environmentId);
+  return machine?.nodeId ? { accountId: snapshot.accountId, nodeId: machine.nodeId } : null;
+}
+
+// The main document remains the sole owner of workspace planning, global shortcuts,
+// background updates and notifications, even while only a thread window is visible.
+let mainHiddenForThreads = false;
+const threadWindows = createThreadWindows<BrowserWindow>({
+  create: (ref) => {
+    const window = createWindow(ref);
+    if (!isDevelopment && backendProcess !== null && backendReadyChild === backendProcess) {
+      requestPackagedAppLoad(window, "thread-window");
+    }
+    return window;
+  },
+  reveal: revealWindow,
+  canReuse: (window) => {
+    const owner = threadDocuments.get(window.webContents);
+    if (!owner) return false;
+    const access = currentThreadAccess(owner.environmentId);
+    return owner.access?.accountId === access?.accountId && owner.access?.nodeId === access?.nodeId;
+  },
+  lastClosed: () => {
+    if (mainHiddenForThreads && !isQuitting && mainWindow && !mainWindow.isDestroyed())
+      mainWindow.close();
+  },
+});
+
+function threadDocumentForIpc(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) {
+  if (
+    !appWindowContents.has(event.sender) ||
+    event.sender.isDestroyed() ||
+    !event.senderFrame ||
+    event.senderFrame !== event.sender.mainFrame ||
+    !isAppDocumentUrl(event.senderFrame.url)
+  ) {
+    throw new Error(INVALID_APP_SENDER_MESSAGE);
+  }
+  return threadDocuments.get(event.sender);
+}
+
 // Reopens the window where it was (bounds and maximized state).
 const desktopWindowState = createDesktopWindowStateStore({
   filePath: DESKTOP_WINDOW_STATE_PATH,
@@ -1277,10 +1337,18 @@ const ensureDesktopWorkspaceRelayManager = lazyAsyncResource(
 function emitDesktopWorkspaceState(snapshot: DesktopWorkspaceClientSnapshot): void {
   // A snapshot only exists once the stack that projects it has loaded.
   if (!mainWindow || mainWindow.isDestroyed() || loadedDesktopHubStack === null) return;
-  mainWindow.webContents.send(
-    DESKTOP_WORKSPACE_IPC.stateChanged,
-    loadedDesktopHubStack.projectDesktopWorkspaceState(snapshot),
-  );
+  const state = loadedDesktopHubStack.projectDesktopWorkspaceState(snapshot);
+  mainWindow.webContents.send(DESKTOP_WORKSPACE_IPC.stateChanged, state);
+  for (const window of threadWindows.list()) {
+    const contents = window.webContents;
+    const owner = threadDocuments.get(contents);
+    if (!owner || contents.isDestroyed() || contents.isCrashed()) continue;
+    const scoped = projectThreadWindowState(state, owner);
+    if (!scoped.machines.some((machine) => machine.canConnect)) {
+      desktopWorkspaceRelayManager?.closeRenderer(owner);
+    }
+    contents.send(DESKTOP_WORKSPACE_IPC.stateChanged, scoped);
+  }
 }
 
 /**
@@ -1320,7 +1388,7 @@ function desktopWorkspaceRendererContents(): Electron.WebContents | null {
 function resetDesktopWorkspaceRendererState(): void {
   resetDesktopWorkspaceRenderer({
     client: desktopWorkspaceClient,
-    relay: desktopWorkspaceRelayManager,
+    relay: { closeAll: () => desktopWorkspaceRelayManager?.closeRenderer() },
   });
 }
 
@@ -1421,7 +1489,22 @@ async function ensureDesktopWorkspaceClient(): Promise<DesktopWorkspaceClient> {
     },
   });
   disposeDesktopWorkspaceSubscription?.();
+  let reviewAccessKey = "";
   disposeDesktopWorkspaceSubscription = client.subscribe((snapshot) => {
+    if (snapshot.status === "ready" && snapshot.accountId) {
+      const ids = snapshot.catalog.flatMap((entry) =>
+        entry.nodeId && canReadSavedReviews(entry)
+          ? [[entry.environmentId, entry.nodeId] as const]
+          : [],
+      );
+      const key = JSON.stringify([snapshot.accountId, ids]);
+      if (key !== reviewAccessKey) {
+        reviewAccessKey = key;
+        void threadContent.restrictReviews(snapshot.accountId, new Map(ids)).catch(() => {
+          reviewAccessKey = "";
+        });
+      }
+    }
     emitDesktopWorkspaceState(snapshot);
     desktopHubSession?.sync();
   });
@@ -2030,7 +2113,7 @@ function requestPackagedAppLoad(window: BrowserWindow, reason: string): void {
     // Superseded while waiting: the backend failed before serving (its
     // replacement loads) or a later request took over.
     if (request !== null && appLoadRequestedFrom.get(contents) !== request) return;
-    void window.loadURL(backendHttpUrl);
+    void window.loadURL(threadWindowUrl(backendHttpUrl, threadDocuments.get(contents)?.target));
     if (request !== null) {
       request.navigationStartedAtMs = performance.now();
       watchAppLoadCommit(window, request);
@@ -2097,7 +2180,10 @@ function recoverCrashedAppWindow(window: BrowserWindow, attempt: RendererRecover
   if (isDevelopment) {
     logDesktopEvent(`renderer reload attempt=${attempt} via=${keepRoute ? "reload" : "dev-url"}`);
     if (keepRoute) contents.reload();
-    else void window.loadURL(resolveDesktopDevServerUrl());
+    else
+      void window.loadURL(
+        threadWindowUrl(resolveDesktopDevServerUrl(), threadDocuments.get(contents)?.target),
+      );
     return;
   }
   const recovery = resolveCrashedAppWindowRecovery({
@@ -2171,6 +2257,10 @@ function ensureInitialBackendWindowOpen(): void {
       const window = ensurePackagedBootstrapWindowOpen("backend-ready");
       if (window) {
         loadPackagedBackendAppWindow(window, "backend-ready");
+      }
+      for (const auxiliary of threadWindows.list()) {
+        if (!appShellUsableContents.has(auxiliary.webContents))
+          loadPackagedBackendAppWindow(auxiliary, "thread-backend-ready");
       }
       handleBackendReady();
     })
@@ -4450,6 +4540,23 @@ function commitDesktopSettings(next: DesktopSettings): void {
 }
 
 function registerIpcHandlers(): void {
+  ipcMain.removeAllListeners(GET_THREAD_WINDOW_CHANNEL);
+  ipcMain.on(GET_THREAD_WINDOW_CHANNEL, (event) => {
+    event.returnValue =
+      appWindowContents.has(event.sender) && event.senderFrame === event.sender.mainFrame
+        ? (threadDocuments.get(event.sender)?.target ?? null)
+        : null;
+  });
+  handleAppInvoke(
+    OPEN_THREAD_WINDOW_CHANNEL,
+    (event, raw: unknown) => {
+      if (threadDocumentForIpc(event) || isQuitting || event.sender !== mainWindow?.webContents)
+        return false;
+      return threadWindows.open(raw);
+    },
+    { requireMainFrame: true },
+  );
+
   ipcMain.removeAllListeners(DESKTOP_STARTUP_MARKS_CHANNEL);
   ipcMain.on(DESKTOP_STARTUP_MARKS_CHANNEL, (event, raw: unknown) => {
     if (event.senderFrame !== event.sender.mainFrame) return;
@@ -4666,6 +4773,8 @@ function registerIpcHandlers(): void {
     DESKTOP_WORKSPACE_IPC.publishThreadContentChanges,
     DESKTOP_WORKSPACE_IPC.publishTaskList,
     DESKTOP_WORKSPACE_IPC.getTaskList,
+    DESKTOP_WORKSPACE_IPC.getOfflineReviews,
+    DESKTOP_WORKSPACE_IPC.editOfflineReview,
     DESKTOP_WORKSPACE_IPC.getThreadContent,
     DESKTOP_WORKSPACE_IPC.getThreadContentCacheEnabled,
     DESKTOP_WORKSPACE_IPC.setThreadContentCacheEnabled,
@@ -4676,6 +4785,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle(DESKTOP_WORKSPACE_IPC.getState, (event) =>
     withDesktopWorkspace(async (handlers) => {
       const state = await handlers.getState();
+      const owner = threadDocumentForIpc(event);
+      if (owner) return projectThreadWindowState(state, owner);
       // The app document's bridge reads the state right after subscribing to
       // connection commands: from now on it receives them, so an owed warm
       // restore may connect machines.
@@ -4741,6 +4852,24 @@ function registerIpcHandlers(): void {
         () => false,
       ),
   );
+  ipcMain.handle(
+    DESKTOP_WORKSPACE_IPC.getOfflineReviews,
+    (event, id: unknown, account: unknown, nodeId: unknown) => {
+      if (threadDocumentForIpc(event) || event.sender !== mainWindow?.webContents) return [];
+      return withDesktopWorkspace((handlers) =>
+        handlers.getOfflineReviews(id, account, nodeId),
+      ).catch(() => []);
+    },
+  );
+  ipcMain.handle(
+    DESKTOP_WORKSPACE_IPC.editOfflineReview,
+    (event, id: unknown, account: unknown, nodeId: unknown, change: unknown) => {
+      if (threadDocumentForIpc(event) || event.sender !== mainWindow?.webContents) return false;
+      return withDesktopWorkspace((handlers) =>
+        handlers.editOfflineReview(id, account, nodeId, change),
+      ).catch(() => false);
+    },
+  );
   ipcMain.handle(DESKTOP_WORKSPACE_IPC.getTaskList, (_event, raw: unknown) =>
     withDesktopWorkspace((handlers) => handlers.getTaskList(raw)).catch(() => null),
   );
@@ -4779,12 +4908,15 @@ function registerIpcHandlers(): void {
     return raw;
   };
   let lastWorkspaceActivationFailure: string | null = null;
-  ipcMain.handle(DESKTOP_WORKSPACE_IPC.prepareTransport, async (_event, raw: unknown) => ({
-    transportId: (await ensureDesktopWorkspaceRelayManager()).prepare(workspaceEnvironmentId(raw)),
-  }));
+  ipcMain.handle(DESKTOP_WORKSPACE_IPC.prepareTransport, async (event, raw: unknown) => {
+    const manager = await ensureDesktopWorkspaceRelayManager();
+    return {
+      transportId: manager.prepare(workspaceEnvironmentId(raw), threadDocumentForIpc(event)),
+    };
+  });
   ipcMain.handle(
     DESKTOP_WORKSPACE_IPC.activateTransport,
-    async (_event, raw: unknown): Promise<DesktopWorkspaceTransportActivation> => {
+    async (event, raw: unknown): Promise<DesktopWorkspaceTransportActivation> => {
       let transportId: string;
       try {
         transportId = workspaceTransportId(raw);
@@ -4792,7 +4924,9 @@ function registerIpcHandlers(): void {
         return { ok: false, reason: "invalid-transport" };
       }
       try {
-        await (await ensureDesktopWorkspaceRelayManager()).activate(transportId);
+        await (
+          await ensureDesktopWorkspaceRelayManager()
+        ).activate(transportId, threadDocumentForIpc(event));
         lastWorkspaceActivationFailure = null;
         return { ok: true };
       } catch (error) {
@@ -4812,7 +4946,7 @@ function registerIpcHandlers(): void {
   );
   ipcMain.on(
     DESKTOP_WORKSPACE_IPC.sendTransport,
-    (_event, rawTransportId: unknown, rawData: unknown) => {
+    (event, rawTransportId: unknown, rawData: unknown) => {
       // A transport exists only once the relay stack has loaded.
       if (
         loadedDesktopHubStack === null ||
@@ -4823,15 +4957,19 @@ function registerIpcHandlers(): void {
       }
       try {
         // IPC already delivered a private copy; the relay keeps what it needs.
-        desktopWorkspaceRelayManager?.send(workspaceTransportId(rawTransportId), rawData);
+        desktopWorkspaceRelayManager?.send(
+          workspaceTransportId(rawTransportId),
+          rawData,
+          threadDocumentForIpc(event),
+        );
       } catch {
         // The transport emits its own bounded close; never surface relay details over IPC.
       }
     },
   );
-  ipcMain.on(DESKTOP_WORKSPACE_IPC.closeTransport, (_event, raw: unknown) => {
+  ipcMain.on(DESKTOP_WORKSPACE_IPC.closeTransport, (event, raw: unknown) => {
     try {
-      desktopWorkspaceRelayManager?.close(workspaceTransportId(raw));
+      desktopWorkspaceRelayManager?.close(workspaceTransportId(raw), threadDocumentForIpc(event));
     } catch {
       // Closing an already-expired opaque handle is idempotent.
     }
@@ -5013,9 +5151,16 @@ function readDisplayWorkAreas(): DesktopWindowBounds[] {
   }
 }
 
-function createWindow(): BrowserWindow {
+function createWindow(thread?: ScopedThreadRef): BrowserWindow {
   markDesktopStartupPhase("desktop.window.create");
-  const restoredWindowState = desktopWindowState.restore(readDisplayWorkAreas());
+  const restoredWindowState = thread
+    ? {
+        bounds: { width: 1100, height: 800 },
+        maximize: false,
+        source: "default" as const,
+        clamped: false,
+      }
+    : desktopWindowState.restore(readDisplayWorkAreas());
   const window = new BrowserWindow({
     ...restoredWindowState.bounds,
     minWidth: DESKTOP_WINDOW_MIN_SIZE.width,
@@ -5035,6 +5180,7 @@ function createWindow(): BrowserWindow {
     ...getWindowTitleBarOptions(),
     webPreferences: {
       preload: Path.join(__dirname, "preload.cjs"),
+      ...(thread ? { additionalArguments: ["--ryco-thread-window"] } : {}),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -5046,7 +5192,29 @@ function createWindow(): BrowserWindow {
   });
   appWindowContents.add(window.webContents);
   appWindows.track(window);
-  desktopWindowState.track(window, restoredWindowState);
+  const contents = window.webContents;
+  if (thread) {
+    threadDocuments.set(contents, {
+      target: thread,
+      environmentId: thread.environmentId,
+      access: currentThreadAccess(thread.environmentId),
+      emit: (event) => {
+        if (!contents.isDestroyed() && !contents.isCrashed())
+          contents.send(DESKTOP_WORKSPACE_IPC.transportEvent, event);
+      },
+    });
+  } else {
+    desktopWindowState.track(window, restoredWindowState);
+    window.on("close", (event) => {
+      if (isQuitting || threadWindows.list().length === 0) return;
+      event.preventDefault();
+      mainHiddenForThreads = true;
+      window.hide();
+    });
+    window.on("show", () => {
+      mainHiddenForThreads = false;
+    });
+  }
 
   const quitGuard = createQuitShortcutGuard({
     mode: () => desktopSettings.quitShortcutMode,
@@ -5172,6 +5340,11 @@ function createWindow(): BrowserWindow {
   });
   desktopWorkspaceActivity.attachWindow(window);
   watchDesktopWorkspaceRenderer(window, () => {
+    const owner = threadDocuments.get(contents);
+    if (owner) {
+      desktopWorkspaceRelayManager?.closeRenderer(owner);
+      return;
+    }
     // Only the app window's document holds workspace state. A closed one has
     // already cleared `mainWindow` when its listener ran first.
     if (mainWindow !== null && mainWindow !== window) return;
@@ -5206,7 +5379,7 @@ function createWindow(): BrowserWindow {
   bindFirstRevealTrigger(revealSubscribers, () => revealWindow(window));
 
   if (isDevelopment) {
-    const devUrl = resolveDesktopDevServerUrl();
+    const devUrl = threadWindowUrl(resolveDesktopDevServerUrl(), thread);
     void window.loadURL(devUrl);
     if (DESKTOP_OPEN_DEVTOOLS) {
       window.webContents.openDevTools({ mode: "detach" });
@@ -5259,7 +5432,7 @@ function createWindow(): BrowserWindow {
             "packaged desktop protocol load failed; falling back to backend URL",
           );
           void rendererCacheMaintenance.then(() => {
-            if (!window.isDestroyed()) void window.loadURL(backendHttpUrl);
+            if (!window.isDestroyed()) void window.loadURL(threadWindowUrl(backendHttpUrl, thread));
           });
         }
       },
@@ -5315,6 +5488,7 @@ function createWindow(): BrowserWindow {
       quit: () => app.quit(),
       log: logDesktopEvent,
       onRendererGone: () =>
+        !thread &&
         desktopSshEnvironmentBridge?.cancelPendingPasswordPrompts(
           "SSH authentication was cancelled because the app window crashed.",
         ),
@@ -5322,6 +5496,7 @@ function createWindow(): BrowserWindow {
   );
 
   window.on("closed", () => {
+    if (thread) return;
     desktopSshEnvironmentBridge?.cancelPendingPasswordPrompts(
       "SSH authentication was cancelled because the app window closed.",
     );
@@ -5796,7 +5971,7 @@ const quitGuardRequester = createQuitGuardRequester<Electron.WebContents>({
 
 /** The app window whose renderer can answer: shell reported usable, not crashed or destroyed. */
 function findQuitGuardWindow(): { window: BrowserWindow; contents: Electron.WebContents } | null {
-  const candidates = [BrowserWindow.getFocusedWindow(), mainWindow, ...appWindows.list()];
+  const candidates = [mainWindow, ...appWindows.list()];
   for (const window of candidates) {
     if (!window || window.isDestroyed()) continue;
     const contents = window.webContents;
