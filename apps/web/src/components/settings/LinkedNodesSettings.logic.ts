@@ -76,6 +76,8 @@ export interface LinkableNode {
   readonly label: string;
   readonly entry: NodeCatalogEntry;
   readonly unavailable: NodeLinkUnavailableReason | null;
+  /** Selectable Hub owner route whose server identity needs a live connection. */
+  readonly needsConnection?: boolean;
 }
 
 /**
@@ -91,17 +93,22 @@ export function buildLinkableNodes(input: {
   const byServer = new Map<EnvironmentId, LinkableNode>();
   for (const entry of input.nodes) {
     const facts = input.ownFacts(entry.environmentId);
+    const hubEnvironmentId = hubEnvironmentIdOf(entry, input.hub);
+    const unavailable = nodeLinkUnavailableReason({
+      online: entry.presence === "online",
+      owner: input.ownerEnvironmentIds.has(entry.environmentId),
+      capability: facts?.nodeLinks,
+    });
+    const needsConnection =
+      unavailable === "unknown-version" && hubEnvironmentId === entry.environmentId;
     const node: LinkableNode = {
       key: entry.environmentId,
       environmentId: facts?.environmentId ?? entry.environmentId,
-      hubEnvironmentId: hubEnvironmentIdOf(entry, input.hub),
+      hubEnvironmentId,
       label: entry.label,
       entry,
-      unavailable: nodeLinkUnavailableReason({
-        online: entry.presence === "online",
-        owner: input.ownerEnvironmentIds.has(entry.environmentId),
-        capability: facts?.nodeLinks,
-      }),
+      unavailable: needsConnection ? null : unavailable,
+      ...(needsConnection ? { needsConnection } : {}),
     };
     // Two routes to one server are one link target. Prefer a usable route,
     // keeping the direct address and the Hub registration when both work.
@@ -134,6 +141,7 @@ export function sameLinkableNodes(
         node.key === other.key &&
         node.environmentId === other.environmentId &&
         node.hubEnvironmentId === other.hubEnvironmentId &&
+        node.needsConnection === other.needsConnection &&
         node.unavailable === other.unavailable
       );
     })
@@ -311,6 +319,45 @@ export function linkTransportsOf(
   link: Pick<NodeLinkOutbound, "transports">,
 ): ReadonlyArray<NodeLinkTransport> {
   return link.transports ?? ["direct"];
+}
+
+/**
+ * Earlier Hub clients recorded the acting route on an inbound grant.
+ * Recognize it only from a live alias and the exact reverse record on the
+ * acting server. Keep stored grants and the ids used to route RPCs intact.
+ */
+export function resolveInboundLinkAliases(
+  lists: ReadonlyMap<EnvironmentId, NodeLinkList>,
+  nodes: ReadonlyArray<
+    Pick<LinkableNode, "hubEnvironmentId" | "environmentId" | "unavailable" | "needsConnection">
+  >,
+): ReadonlyMap<EnvironmentId, NodeLinkList> {
+  const aliases = new Map<EnvironmentId, EnvironmentId | null>();
+  for (const node of nodes) {
+    const alias = node.hubEnvironmentId;
+    if (!alias || node.unavailable || node.needsConnection || lists.has(alias)) continue;
+    aliases.set(alias, aliases.has(alias) ? null : node.environmentId);
+  }
+  if (!aliases.size) return lists;
+  const result = new Map(lists);
+  for (const [target, list] of lists) {
+    const inbound = list.inbound.map((grant) => {
+      const source = aliases.get(grant.peerEnvironmentId);
+      if (
+        !source ||
+        source === target ||
+        !lists
+          .get(source)
+          ?.outbound.some(
+            (link) => link.linkId === grant.linkId && link.peerEnvironmentId === target,
+          )
+      )
+        return grant;
+      return { ...grant, peerEnvironmentId: source };
+    });
+    result.set(target, { ...list, inbound });
+  }
+  return result;
 }
 
 /** An address and a display name can change. Only the same link id with the

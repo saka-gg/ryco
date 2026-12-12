@@ -15,6 +15,8 @@ export default {
   "section.noNodes":
     "Zum Verknüpfen brauchst du zwei Geräte, die dir gehören und eine aktuelle Ryco-Version ausführen.",
   "node.loading": "Verknüpfungen werden geladen …",
+  "node.connect": "Verknüpfungen laden",
+  "node.timeout": "{node} hat sich nicht rechtzeitig verbunden. Versuche es erneut.",
   "node.loadFailed": "Verknüpfungen konnten nicht geladen werden: {message}",
   "node.retry": "Erneut versuchen",
   "node.none": "Keine Verknüpfungen.",
@@ -79,6 +81,8 @@ export default {
   "dialog.tryAgain": "Erneut versuchen",
   "dialog.connecting": "Verbinde mit {node} …",
   "dialog.connectFailed": "Keine Verbindung zu {node}: {message}",
+  "dialog.identityChanged":
+    "Ein Gerät hat seine Identität geändert. Schließe diesen Dialog und prüfe die Geräte vor dem erneuten Verknüpfen.",
   "step.waiting": "Wartet",
   "step.preparing": "Bitte {peer} um eine Einladung …",
   "step.redeeming": "{node} verbindet sich mit {peer} …",

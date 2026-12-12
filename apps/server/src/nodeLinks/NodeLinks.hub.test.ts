@@ -265,6 +265,46 @@ it.describe("NodeLinks through the Hub", () => {
     ),
   );
 
+  it.effect("does not offer a Hub route when the acting key never reached the target", () =>
+    withLinks(
+      (fakes) =>
+        Effect.gen(function* () {
+          const links = yield* NodeLinks;
+          // An old client mistook a dropped prepare reply for an unsupported RPC.
+          yield* links.prepareOutbound({ linkId: LINK });
+          const invite = yield* links.prepareInbound({
+            linkId: LINK,
+            peerEnvironmentId: LAPTOP,
+            peerLabel: "Laptop",
+            role: "operator",
+          });
+          assert.isUndefined(invite.hub);
+          assert.isNotEmpty(invite.endpoints);
+          assert.isUndefined((yield* links.list).inbound[0]?.peerLinkKey);
+          assert.strictEqual(fakes.secrets.size, 0);
+        }),
+      { hub: true },
+    ),
+  );
+
+  it.effect("commits the originally pinned key after a repeated prepare", () =>
+    withLinks(
+      () =>
+        Effect.gen(function* () {
+          const links = yield* NodeLinks;
+          const keys = yield* NodeLinkKeyStore;
+          const first = yield* links.prepareOutbound({ linkId: LINK });
+          const second = yield* links.prepareOutbound({ linkId: LINK });
+          assert.deepStrictEqual(second, first);
+          yield* links.addOutbound({ invite: hubInvite(), agentWrites: "ask" });
+          const stored = yield* keys.read(LINK);
+          assert.isNotNull(stored);
+          assert.strictEqual(nodeLinkPublicKeyOf(stored!), first.linkKey);
+        }),
+      { hub: true },
+    ),
+  );
+
   it.effect("refuses a link key that is not a P-256 key", () =>
     withLinks(() =>
       Effect.gen(function* () {

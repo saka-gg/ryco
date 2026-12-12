@@ -1,3 +1,4 @@
+import { subscribeEnvironmentSessionReadiness } from "@ryco/client-runtime/connection";
 import type { EnvironmentId } from "@ryco/contracts";
 
 import {
@@ -21,22 +22,19 @@ export function readDesktopWorkspaceShell(environmentId: EnvironmentId): object 
 
 /** Observe existing Hub connections and their replacements without creating demand. */
 export function subscribeDesktopWorkspaceReadiness(listener: () => void): () => void {
-  let stops: Array<() => void> = [];
-  const bind = () => {
-    for (const stop of stops) stop();
-    stops = listEnvironmentConnections()
-      .filter((connection) => connection.knownEnvironment.source === "hub-hosted")
-      .map((connection) => connection.sessionReadiness.subscribe(listener));
-  };
   const stopWorkspace = subscribeDesktopWorkspaceState(listener);
-  const stopConnections = subscribeEnvironmentConnections(() => {
-    bind();
-    listener();
-  });
-  bind();
+  const stopConnections = subscribeEnvironmentSessionReadiness(
+    {
+      list: () =>
+        listEnvironmentConnections().filter(
+          (connection) => connection.knownEnvironment.source === "hub-hosted",
+        ),
+      subscribe: subscribeEnvironmentConnections,
+    },
+    listener,
+  );
   return () => {
     stopWorkspace();
     stopConnections();
-    for (const stop of stops) stop();
   };
 }

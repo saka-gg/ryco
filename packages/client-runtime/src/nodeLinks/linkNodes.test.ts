@@ -10,6 +10,7 @@ import {
   type NodeLinkPrepareInboundInput,
   type NodeLinkRemoveInput,
 } from "@ryco/contracts/node-links";
+import { RelayNodeId } from "@ryco/contracts/relay";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -348,7 +349,51 @@ describe("linkNodes", () => {
     },
   );
 
-  it("links without a key when the acting node predates links through the Hub", async () => {
+  it.each(["lost reply", "wrong link"] as const)(
+    "stops before creating an invite when key preparation fails (%s)",
+    async (problem) => {
+      const laptop = fakeNode(LAPTOP, "Laptop");
+      const mini = fakeNode(MINI, "Mac mini");
+      const registered: HubNodeLinkCreateInput[] = [];
+      const result = await linkNodes({
+        a: {
+          ...laptop.side,
+          hubEnvironmentId: "hub-laptop",
+          api: {
+            ...laptop.side.api,
+            prepareOutbound: async () => {
+              if (problem === "lost reply") throw new Error("socket closed");
+              return {
+                linkId: NodeLinkId.make("old_aaaaaaaaaaaaaaaaaaaa"),
+                linkKey: NodeLinkKey.make("B".repeat(87)),
+              };
+            },
+          },
+        },
+        b: { ...mini.side, hubEnvironmentId: "hub-mini" },
+        roleOnB: "operator",
+        agentWritesOnB: "ask",
+        roleOnA: "viewer",
+        agentWritesOnA: "ask",
+        twoWay: false,
+        randomBytes: counterBytes(),
+        registerWithHub: async (link) => registered.push(link),
+      });
+      expect(result.aToB).toMatchObject({
+        status: "failed",
+        step: "prepare",
+        reason: problem === "lost reply" ? "unknown" : "identity-mismatch",
+      });
+      expect(mini.prepared).toEqual([]);
+      expect(laptop.added).toEqual([]);
+      expect(registered).toEqual([]);
+    },
+  );
+
+  it.each([
+    "Unknown method nodeLinks.prepareOutbound",
+    "Unknown request tag: nodeLinks.prepareOutbound",
+  ])("keeps a legacy link direct when the target offers its Hub identity (%s)", async (message) => {
     const laptop = fakeNode(LAPTOP, "Laptop");
     const mini = fakeNode(MINI, "Mac mini");
     const result = await linkNodes({
@@ -357,11 +402,25 @@ describe("linkNodes", () => {
         api: {
           ...laptop.side.api,
           prepareOutbound: async () => {
-            throw new Error("Unknown method nodeLinks.prepareOutbound");
+            throw new Error(message);
           },
         },
       },
-      b: mini.side,
+      b: {
+        ...mini.side,
+        api: {
+          ...mini.side.api,
+          prepareInbound: async (input) => ({
+            ...(await mini.side.api.prepareInbound(input)),
+            hub: {
+              hubOrigin: "https://hub.example",
+              nodeId: RelayNodeId.make(`node_${"L".repeat(22)}`),
+              identityFingerprint: "F".repeat(43),
+              continuityId: `nct_${"C".repeat(22)}`,
+            },
+          }),
+        },
+      },
       roleOnB: "operator",
       agentWritesOnB: "ask",
       roleOnA: "viewer",
@@ -371,6 +430,8 @@ describe("linkNodes", () => {
     });
     expect(result.aToB.status).toBe("linked");
     expect(mini.prepared[0]?.peerLinkKey).toBeUndefined();
+    expect(laptop.added).toHaveLength(1);
+    expect(laptop.added[0]?.invite.hub).toBeUndefined();
   });
 
   it("refuses to link a node to itself without calling it", async () => {

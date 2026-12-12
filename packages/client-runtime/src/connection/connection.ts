@@ -53,6 +53,12 @@ export interface EnvironmentConnectionConfig {
    */
   readonly read: () => ServerConfig | null;
   /**
+   * The node's own descriptor from this session's config snapshot, before
+   * the Hub route id replaced its local id. Only for matching peer links
+   * and publishing directory aliases. State and routing keep the Hub id.
+   */
+  readonly readNodeDescriptor: () => ExecutionEnvironmentDescriptor | null;
+  /**
    * Observes every accepted update from now on (the current value is
    * `read()`). Incremental events are delivered only on
    * top of a current-attempt snapshot, and nothing is delivered for a stale
@@ -87,6 +93,34 @@ export interface EnvironmentConnection {
   readonly config: EnvironmentConnectionConfig;
   readonly reconnect: () => Promise<void>;
   readonly dispose: () => Promise<void>;
+}
+
+/**
+ * A config snapshot can precede the session that makes its peer identity
+ * usable. Observe both the existing sessions and their replacements, without
+ * connecting to any additional machines.
+ */
+export function subscribeEnvironmentSessionReadiness(
+  registry: {
+    readonly list: () => ReadonlyArray<Pick<EnvironmentConnection, "sessionReadiness">>;
+    readonly subscribe: (listener: () => void) => () => void;
+  },
+  listener: () => void,
+): () => void {
+  let stops: Array<() => void> = [];
+  const bind = () => {
+    for (const stop of stops) stop();
+    stops = registry.list().map((connection) => connection.sessionReadiness.subscribe(listener));
+  };
+  const stopRegistry = registry.subscribe(() => {
+    bind();
+    listener();
+  });
+  bind();
+  return () => {
+    stopRegistry();
+    for (const stop of stops) stop();
+  };
 }
 
 /**
@@ -262,6 +296,7 @@ export function createEnvironmentConnection(
   const currentAttempt = () => getWsConnectionStatusForEnvironment(environmentId).attemptCount;
   let observedConfig: {
     readonly config: ServerConfig;
+    readonly nodeDescriptor: ExecutionEnvironmentDescriptor;
     readonly attempt: number;
     readonly generation: number | null;
   } | null = null;
@@ -332,9 +367,12 @@ export function createEnvironmentConnection(
           }
         : event;
     const nextConfig = projectServerConfigEvent(base, normalizedEvent);
-    if (!nextConfig) return;
+    const nodeDescriptor =
+      event.type === "snapshot" ? event.config.environment : observedConfig?.nodeDescriptor;
+    if (!nextConfig || !nodeDescriptor) return;
     observedConfig = {
       config: nextConfig,
+      nodeDescriptor,
       attempt,
       generation: lifecycleGeneration === undefined ? null : lifecycleGeneration.readCurrent(),
     };
@@ -479,6 +517,8 @@ export function createEnvironmentConnection(
       }
       return observedConfig.config;
     },
+    readNodeDescriptor: () =>
+      sessionReadiness.read() && config.read() ? (observedConfig?.nodeDescriptor ?? null) : null,
     subscribe: (listener) => {
       if (disposed) return () => undefined;
       const entry = (update: EnvironmentConfigUpdate) => listener(update);

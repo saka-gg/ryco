@@ -1,5 +1,9 @@
+import {
+  awaitSavedEnvironmentConfig,
+  type EnvironmentConnection,
+} from "@ryco/client-runtime/connection";
 import type { NodeLinksApi } from "@ryco/client-runtime/nodeLinks";
-import type { EnvironmentId } from "@ryco/contracts";
+import type { EnvironmentId, ExecutionEnvironmentDescriptor } from "@ryco/contracts";
 
 import {
   hubLinkRegistrar,
@@ -13,7 +17,7 @@ import { hostedHubApi } from "../hostedHub/api";
 import { hostedHubStore } from "../hostedHub/state";
 import { readDesktopWorkspaceState } from "../platform/desktopWorkspace";
 import { acquireNode, type AcquiredNode } from "./acquireNode";
-import { readNodeServerConfig } from "./nodeServerConfig";
+import { readNodeDescriptor } from "./nodeIdentity";
 import { getPrimaryKnownEnvironment } from "./primary";
 import { getSavedEnvironmentRecord, readEnvironmentConnection } from "./runtime";
 
@@ -23,12 +27,12 @@ import { getSavedEnvironmentRecord, readEnvironmentConnection } from "./runtime"
  * addresses this app reaches a node by. Loaded with Settings → Linked nodes only.
  */
 
-/** The node's own descriptor facts, from its last known server config; null until it reports one. */
+/** The current session's peer identity. A remembered Hub route alone cannot identify a peer. */
 export function readNodeOwnFacts(key: EnvironmentId): {
   readonly environmentId: EnvironmentId;
   readonly nodeLinks: boolean;
 } | null {
-  const environment = readNodeServerConfig(key)?.environment;
+  const environment = readNodeDescriptor(key);
   if (!environment) return null;
   return {
     environmentId: environment.environmentId,
@@ -87,34 +91,107 @@ export async function listNodeLinks(key: EnvironmentId) {
 }
 
 /** The link calls of a held node, each sent only while the hold's connection and lease are current. */
-function heldLinkCalls(held: AcquiredNode): NodeLinksApi {
-  const calls = () => linkCallsOf(held.environmentId);
+function heldLinkCalls(held: AcquiredNode, current: () => EnvironmentConnection): NodeLinksApi {
+  const call = <T>(run: (api: Required<NodeLinksApi>) => Promise<T>) =>
+    held.withLease(async () => run(current().client.nodeLinks));
   return {
-    list: () => held.withLease(() => calls().list()),
-    prepareOutbound: (input) => held.withLease(() => calls().prepareOutbound(input)),
-    prepareInbound: (input) => held.withLease(() => calls().prepareInbound(input)),
-    addOutbound: (input) => held.withLease(() => calls().addOutbound(input)),
-    updateOutbound: (input) => held.withLease(() => calls().updateOutbound(input)),
-    remove: (input) => held.withLease(() => calls().remove(input)),
+    list: () => call((api) => api.list()),
+    prepareOutbound: (input) => call((api) => api.prepareOutbound(input)),
+    prepareInbound: (input) => call((api) => api.prepareInbound(input)),
+    addOutbound: (input) => call((api) => api.addOutbound(input)),
+    updateOutbound: (input) => call((api) => api.updateOutbound(input)),
+    remove: (input) => call((api) => api.remove(input)),
   };
 }
 
 /** A node held for link changes; release it when done. */
 export interface HeldLinkNode {
+  readonly environmentId: EnvironmentId;
   readonly api: NodeLinksApi;
   readonly release: () => void;
 }
 
+/** A cold node's shell may arrive first. Share the config stream and its bounded fallback. */
+async function heldNodeDescriptor(
+  current: () => EnvironmentConnection,
+  signal?: AbortSignal,
+): Promise<ExecutionEnvironmentDescriptor> {
+  const connection = current();
+  const descriptor = connection.config.readNodeDescriptor();
+  if (descriptor) return descriptor;
+  const stops: Array<() => void> = [];
+  const snapshot = new Promise<ExecutionEnvironmentDescriptor>((resolve, reject) => {
+    const abort = () => reject(new Error("Stopped waiting for the device to connect."));
+    signal?.addEventListener("abort", abort);
+    stops.push(() => signal?.removeEventListener("abort", abort));
+    stops.push(
+      connection.config.subscribe(() => {
+        const node = connection.config.readNodeDescriptor();
+        if (node) resolve(node);
+      }),
+    );
+    stops.push(
+      connection.sessionReadiness.subscribe(() => {
+        if (!connection.sessionReadiness.read()) abort();
+      }),
+    );
+  });
+  try {
+    return await awaitSavedEnvironmentConfig({
+      snapshot,
+      readConfig: async () => (await current().client.server.getConfig()).environment,
+    });
+  } finally {
+    for (const stop of stops) stop();
+  }
+}
+
 /**
  * Holds the node (its connection and, through the Hub, its mutation lease) for link changes.
- * Fails within the acquisition's budget with a message that names the problem.
+ * The peer id and all calls stay bound to the socket that supplied it.
  */
 export async function holdNodeForLinks(
   key: EnvironmentId,
   signal?: AbortSignal,
 ): Promise<HeldLinkNode> {
   const held = await acquireNode(key, signal ? { signal } : undefined);
-  return { api: heldLinkCalls(held), release: held.release };
+  const shell = readEnvironmentConnection(key)?.shellSnapshotReadiness.read();
+  const current = (own?: EnvironmentId) => {
+    signal?.throwIfAborted();
+    const connection = readEnvironmentConnection(key);
+    if (
+      !shell ||
+      !held.isCurrent() ||
+      !connection?.sessionReadiness.read() ||
+      connection.shellSnapshotReadiness.read() !== shell
+    ) {
+      throw new Error("This device is not connected.");
+    }
+    if (own !== undefined) {
+      const live = connection.config.readNodeDescriptor();
+      if (
+        (connection.knownEnvironment.source !== "hub-hosted" && own !== key) ||
+        (live && (live.environmentId !== own || live.capabilities.nodeLinks !== true))
+      ) {
+        throw new Error("This device changed its identity or link support.");
+      }
+    }
+    return connection;
+  };
+  try {
+    const descriptor = await heldNodeDescriptor(current, signal);
+    current(descriptor.environmentId);
+    if (descriptor.capabilities.nodeLinks !== true)
+      throw new Error("Update Ryco on this device to link nodes.");
+    return {
+      environmentId: descriptor.environmentId,
+      api: heldLinkCalls(held, () => current(descriptor.environmentId)),
+      release: held.release,
+    };
+  } catch (error) {
+    held.release();
+    throw error;
+  }
 }
 
 /** Runs one link change on a held node and releases it. */

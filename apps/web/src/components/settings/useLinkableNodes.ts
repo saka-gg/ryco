@@ -2,7 +2,8 @@ import type { Translator } from "@ryco/client-runtime/i18n";
 import type { settingsNodeLinksMessages } from "@ryco/client-runtime/i18n/messages/settingsNodeLinks";
 import { useSyncExternalStore } from "react";
 
-import { readNodeCatalogSnapshot, subscribeNodeCatalog } from "../../environments/nodeCatalog";
+import { readNodeCatalogSnapshot } from "../../environments/nodeCatalog";
+import { subscribeNodeIdentities } from "../../environments/nodeIdentity";
 import { readNodeHubFacts, readNodeOwnFacts } from "../../environments/nodeLinksAccess";
 import {
   buildLinkableNodes,
@@ -33,7 +34,7 @@ function readLinkableNodes(): ReadonlyArray<LinkableNode> {
  * id, and Desktop's Hub machines, which carry the Hub ids.
  */
 export function useLinkableNodes(): ReadonlyArray<LinkableNode> {
-  return useSyncExternalStore(subscribeNodeCatalog, readLinkableNodes, readLinkableNodes);
+  return useSyncExternalStore(subscribeNodeIdentities, readLinkableNodes, readLinkableNodes);
 }
 
 /** Why a node can't be linked, in words; null when it can. */

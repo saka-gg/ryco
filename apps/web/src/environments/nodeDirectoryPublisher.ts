@@ -18,8 +18,8 @@ import { readEnvironmentApiForConnection } from "../environmentApi";
 import { readHostedRpcCapability, subscribeHostedRpcCapabilities } from "../hostedHub/capabilities";
 import { useStore } from "../store";
 import { readNodeCatalogSnapshot, subscribeNodeCatalog } from "./nodeCatalog";
-import { readNodeServerConfig } from "./nodeServerConfig";
-import { readEnvironmentConnection, subscribeEnvironmentConnections } from "./runtime";
+import { readNodeDescriptor, subscribeNodeIdentities } from "./nodeIdentity";
+import { readEnvironmentConnection } from "./runtime";
 
 /**
  * Publishes this client's owner-held nodes to Agent Control's node directory
@@ -98,8 +98,7 @@ function followNodePathHints(listener: () => void): () => void {
 
 function subscribeSources(listener: () => void): () => void {
   const unsubscribes = [
-    subscribeNodeCatalog(listener),
-    subscribeEnvironmentConnections(listener),
+    subscribeNodeIdentities(listener),
     subscribeHostedRpcCapabilities(listener),
     subscribeNodeDirectoryProjects(useStore, listener),
     followNodePathHints(listener),
@@ -112,7 +111,7 @@ function subscribeSources(listener: () => void): () => void {
 /** Starts publishing; returns the stop. */
 export function startNodeDirectoryPublisher(): () => void {
   return startPublisher({
-    readDescriptor: (environmentId) => readNodeServerConfig(environmentId)?.environment,
+    readDescriptor: readNodeDescriptor,
     readEntries: () => nodeDirectoryEntries(readNodeCatalogSnapshot(), readNodeDirectoryFacts),
     readTargets: () =>
       selectNodeDirectoryTargets(readNodeCatalogSnapshot(), { admits, connectionFor }),
