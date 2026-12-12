@@ -10,12 +10,17 @@ import { NodeLinkId, type NodeLinkInbound } from "@ryco/contracts/node-links";
 import { RelayNodeId } from "@ryco/contracts/relay";
 import type { RelayE2eeHost } from "@ryco/client-runtime/relay";
 import { makeRelayE2eeInitiator } from "@ryco/client-runtime/relay/e2ee";
+import { decodeRelayFrame, encodeRelayFrame } from "@ryco/shared/relayCodec";
 import { Effect, Exit } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { authorizeRpcPrincipal } from "../auth/wsAuthorization.ts";
 import { generateNodeLinkKey, type NodeLinkKeyPair } from "../nodeLinks/nodeLinkKeys.ts";
-import { nodeLinkE2eeAttempt } from "../nodeLinks/nodeLinkRelayClient.ts";
+import {
+  nodeLinkE2eeAttempt,
+  connectNodeLinkThroughHub,
+  type NodeLinkRelaySocket,
+} from "../nodeLinks/nodeLinkRelayClient.ts";
 import {
   nodeLinkChannelAdmissible,
   nodeLinkChannelAuthorization,
@@ -274,4 +279,119 @@ describe("a linked-node channel's end-to-end encryption", () => {
     expect(machine.mode()).not.toBe("e2ee");
     expect(verified).toBe(false);
   });
+});
+
+it("opens a linked node channel through the full relay client on protocol 1.3", async () => {
+  const acting = generateNodeLinkKey();
+  const inbound = inboundLink({ peerLinkKey: acting.publicKey });
+  const node = await nodeHarness({
+    protocolMinor: 3,
+    effectiveRole: "operator",
+    authorization: nodeLinkChannelAuthorization({
+      hubOrigin: HUB_ORIGIN,
+      linkId: LINK,
+      effectiveRole: "operator",
+      inbound: () => inbound,
+    }),
+  });
+  const { material } = await node.open();
+  const nodeId = RelayNodeId.make(material.nodeId);
+  const pin = {
+    hubOrigin: HUB_ORIGIN,
+    nodeId,
+    identityFingerprint: Buffer.from(material.nodeIdentityFingerprint).toString("base64url"),
+    continuityId: material.continuityId,
+  };
+  const version = { protocolMajor: 1, protocolMinor: 3 } as const;
+  const sourceNodeId = RelayNodeId.make("node_" + "Z".repeat(22));
+  const events = new EventTarget();
+  const deliver = (input: unknown) => {
+    const encoded = encodeRelayFrame(input);
+    if (!encoded.ok) throw new Error(encoded.error.code);
+    events.dispatchEvent(
+      new MessageEvent("message", { data: Uint8Array.from(encoded.value).buffer }),
+    );
+  };
+  let index = 0;
+  const flush = () => {
+    for (const payload of node.dataPayloads().slice(index)) {
+      deliver({ type: "data", ...version, channelId: CHANNEL_ID, sequence: index++, payload });
+    }
+  };
+  const socket: NodeLinkRelaySocket = {
+    binaryType: "",
+    bufferedAmount: 0,
+    readyState: 1,
+    addEventListener: (type, fn) => events.addEventListener(type, fn),
+    close: () => undefined,
+    send: (bytes) => {
+      const decoded = decodeRelayFrame(bytes);
+      if (!decoded.ok) throw new Error(decoded.error.code);
+      const frame = decoded.value;
+      if (frame.type === "auth")
+        queueMicrotask(() => {
+          deliver({ type: "ready", ...version, limits });
+          deliver({
+            type: "channel.open",
+            ...version,
+            channelId: CHANNEL_ID,
+            capability: CAPABILITY,
+            effectiveRole: "operator",
+            nodeLink: { linkId: LINK, sourceNodeId },
+          });
+          deliver({ type: "channel.accept", ...version, channelId: CHANNEL_ID });
+          flush();
+        });
+      if (frame.type === "data") void node.deliver(frame.payload).then(flush);
+    },
+  };
+  const clock = vi.spyOn(Date, "now").mockReturnValue(NOW);
+  try {
+    await Effect.runPromise(
+      Effect.scoped(
+        connectNodeLinkThroughHub({
+          linkId: LINK,
+          peerLabel: "Peer",
+          pin,
+          privateKeyPkcs8: acting.privateKeyPkcs8,
+          access: {
+            hubOrigin: HUB_ORIGIN,
+            readPin: async () => null,
+            proofs: {
+              hubOrigin: HUB_ORIGIN,
+              connector: { asIdentityOwner: (run) => run() },
+              identity: {
+                createRelayAuthenticationFrame: async () => ({
+                  type: "auth",
+                  peer: "node",
+                  ...version,
+                  nodeId: sourceNodeId,
+                  nonce: new Uint8Array(32),
+                  signature: new Uint8Array(64),
+                }),
+              },
+            },
+          },
+          fetch: Object.assign(
+            async () =>
+              Response.json({
+                outcome: "issued",
+                relayTicket: Buffer.alloc(32, 1).toString("base64url"),
+                expiresAt: new Date(NOW + 30_000).toISOString(),
+                targetNodeId: nodeId,
+                role: "operator",
+              }),
+            { preconnect: () => undefined },
+          ),
+          createSocket: () => {
+            queueMicrotask(() => events.dispatchEvent(new Event("open")));
+            return socket;
+          },
+        }).pipe(Effect.tap(() => Effect.sync(() => expect(node.session().mode()).toBe("e2ee")))),
+      ),
+    );
+  } finally {
+    clock.mockRestore();
+    await node.closeFromPeer();
+  }
 });

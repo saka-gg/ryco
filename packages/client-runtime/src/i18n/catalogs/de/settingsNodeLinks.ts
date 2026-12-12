@@ -31,7 +31,15 @@ export default {
   "transport.direct": "Direkt",
   "transport.hub": "Hub",
   "outbound.title": "{node} kann auf {peer} handeln",
-  "inbound.title": "{peer} kann auf {node} handeln",
+  "inbound.title": "Eingehender Zugriff von {peer} auf {node}",
+  "outbound.broken": "{node} → {peer} muss neu verknüpft werden",
+  "outbound.missing":
+    "Auf {peer} fehlt die passende Verknüpfung. Verknüpfe die Geräte erneut, um den Zugriff wiederherzustellen.",
+  "outbound.repair": "Neu verknüpfen …",
+  "inbound.unused": "Auf {peer} fehlt die passende Verknüpfung",
+  "inbound.authorized": "Eingehender Zugriff über den Hub erlaubt",
+  "remove.pairedDescription":
+    "Die Verknüpfung wird auf beiden Geräten entfernt und der Zugriff von {node} auf {peer} widerrufen. Der Zugriff in der Gegenrichtung bleibt unverändert.",
   "outbound.ask": "Agents fragen vorher",
   "outbound.askLabel": "Agents auf {node} fragen, bevor sie auf {peer} handeln",
   "outbound.lastConnected": "Zuletzt verbunden {time}",

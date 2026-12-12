@@ -327,7 +327,7 @@ const failureMessage = (peerLabel: string, failure: HostedRelayFailure | null): 
       return `${through}: it went offline.`;
     case "protocol":
       // E2EE-fatal conditions all close as `channel_rejected` (§11.1), by design indistinguishable.
-      return `${through}: it refused the channel, or did not prove the identity this link pinned.`;
+      return `${through}: the channel could not be verified. Check both devices in Linked nodes and relink this direction if needed.`;
     case "authentication":
       return `${through}: the Hub did not accept the ticket.`;
     default:

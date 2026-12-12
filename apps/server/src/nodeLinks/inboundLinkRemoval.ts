@@ -16,7 +16,7 @@ import {
   type NodeLinkInbound,
   nodeLinkSessionSubject,
 } from "@ryco/contracts/node-links";
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 
 import type {
   SessionCredentialError,
@@ -75,3 +75,22 @@ export const supersedeOlderInboundLinks = (
     Effect.asVoid,
     Effect.catch((cause) => Effect.logWarning("node-links.supersede-failed", { cause })),
   );
+
+/** Hub-only links never exchange a direct session token. The first verified
+ * channel confirms the invitation instead. Do not mark a replacement record
+ * or recreate a link the owner revoked while the write was waiting. */
+export const noteVerifiedHubLink = (
+  deps: InboundLinkRemovalDeps & { readonly store: Pick<NodeLinkStoreShape, "updateInbound"> },
+  inbound: NodeLinkInbound,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    if (!inbound.peerLinkKey) return;
+    if (!inbound.redeemedAt) {
+      const confirmed = { ...inbound, redeemedAt: DateTime.formatIso(yield* DateTime.now) };
+      const current = yield* deps.store.updateInbound(inbound.linkId, (link) =>
+        link === inbound ? confirmed : link,
+      );
+      if (current !== confirmed) return;
+    }
+    yield* supersedeOlderInboundLinks(deps, inbound);
+  }).pipe(Effect.catch((cause) => Effect.logWarning("node-links.redeem-note-failed", { cause })));

@@ -13,6 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildLinkableNodes,
   desktopHubNodeLinkRefusalMessage,
+  directionLinked,
   extraEndpointsForLink,
   hubEnvironmentIdOf,
   hubLinkRegistrar,
@@ -21,6 +22,7 @@ import {
   linkTransportsOf,
   NO_HUB,
   peerLabelOf,
+  peerLinkState,
   sameLinkableNodes,
   type NodeHubFacts,
 } from "./LinkedNodesSettings.logic";
@@ -344,6 +346,14 @@ describe("hubRegistrationNote", () => {
     expect(hubRegistrationNote(linked(["hub"], refused))?.tone).toBe("error");
   });
 
+  it("offers a registration retry only when the failed Hub route is the only one", () => {
+    const failure = { status: "failed", reason: "unknown", message: "offline" } as const;
+    expect(directionLinked(linked(["hub"], failure))).toBe(false);
+    expect(directionLinked(linked(["hub"], { status: "skipped" }))).toBe(false);
+    expect(directionLinked(linked(["hub"], { status: "registered" }))).toBe(true);
+    expect(directionLinked(linked(["direct", "hub"], failure))).toBe(true);
+  });
+
   it("reads a link without transports as direct only", () => {
     expect(linkTransportsOf(link())).toEqual(["direct"]);
     expect(linkTransportsOf(link(["hub", "direct"]))).toEqual(["hub", "direct"]);
@@ -379,5 +389,59 @@ describe("extraEndpointsForLink", () => {
         actingIsThisDevice: false,
       }),
     ).toEqual([]);
+  });
+});
+
+describe("peerLinkState", () => {
+  const laptop = EnvironmentId.make("own-laptop");
+  const mini = EnvironmentId.make("own-mini");
+  const linkId = NodeLinkId.make("link-0123456789abcdef");
+  const outbound: NodeLinkOutbound = {
+    linkId,
+    peerEnvironmentId: mini,
+    peerLabel: "Mini",
+    role: "operator",
+    agentWrites: "ask",
+    createdAt: "2026-12-12T00:00:00.000Z",
+  };
+  const inbound = {
+    linkId,
+    peerEnvironmentId: laptop,
+    peerLabel: "Laptop",
+    role: "operator" as const,
+    createdAt: outbound.createdAt,
+  };
+  it("pairs the two records for one direction even before the first relay connection", () => {
+    const lists = new Map([
+      [mini, { outbound: [], inbound: [inbound] }],
+      [laptop, { outbound: [outbound], inbound: [] }],
+    ]);
+    expect(peerLinkState(laptop, outbound, lists)).toBe("paired");
+    expect(peerLinkState(mini, inbound, lists)).toBe("paired");
+  });
+  it("reports a missing grant only after the target replies", () => {
+    expect(peerLinkState(laptop, outbound, new Map())).toBe("unknown");
+    expect(peerLinkState(laptop, outbound, new Map([[mini, { outbound: [], inbound: [] }]]))).toBe(
+      "missing",
+    );
+  });
+  it("does not mistake the reverse direction, an older grant or a different device for a match", () => {
+    const other = EnvironmentId.make("other-laptop");
+    const lists = new Map([
+      [
+        mini,
+        {
+          outbound: [{ ...outbound, peerEnvironmentId: laptop }],
+          inbound: [
+            { ...inbound, linkId: NodeLinkId.make("older-0123456789abcdef") },
+            { ...inbound, peerEnvironmentId: other },
+          ],
+        },
+      ],
+    ]);
+    expect(peerLinkState(laptop, outbound, lists)).toBe("missing");
+    expect(peerLinkState(mini, inbound, new Map([[laptop, { outbound: [], inbound: [] }]]))).toBe(
+      "missing",
+    );
   });
 });

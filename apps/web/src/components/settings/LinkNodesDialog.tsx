@@ -7,6 +7,7 @@
 
 import {
   linkNodes,
+  registerWithHub,
   type LinkDirectionKey,
   type LinkDirectionOutcome,
   type LinkNodeSide,
@@ -43,10 +44,12 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import {
+  directionLinked,
   extraEndpointsForLink,
   hubRegistrationNote,
   type HubRegistrationNote,
   type LinkableNode,
+  type LinkRepair,
 } from "./LinkedNodesSettings.logic";
 import { hubRegistrationText, linkableNodeReason } from "./useLinkableNodes";
 
@@ -80,21 +83,28 @@ function isRole(value: unknown): value is NodeLinkRole {
 }
 
 export function LinkNodesDialog(props: {
+  readonly repair: LinkRepair | null;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly nodes: ReadonlyArray<LinkableNode>;
   readonly onLinked: () => void;
 }) {
-  const { nodes } = props;
+  const { nodes, repair } = props;
   const t = useTranslation(settingsNodeLinksMessages);
   const formatters = useLocaleFormatters();
   const linkable = nodes.filter((node) => node.unavailable === null);
-  const [firstKey, setFirstKey] = useState<EnvironmentId | null>(() => linkable[0]?.key ?? null);
-  const [secondKey, setSecondKey] = useState<EnvironmentId | null>(() => linkable[1]?.key ?? null);
+  const [firstKey, setFirstKey] = useState<EnvironmentId | null>(
+    () => repair?.source ?? linkable[0]?.key ?? null,
+  );
+  const [secondKey, setSecondKey] = useState<EnvironmentId | null>(
+    () => repair?.target ?? linkable[1]?.key ?? null,
+  );
   // `onSecond`: the first node acting on the second (what the second grants it).
-  const [onSecond, setOnSecond] = useState<DirectionDraft>(DEFAULT_DIRECTION);
+  const [onSecond, setOnSecond] = useState<DirectionDraft>(
+    repair ? { role: repair.role, ask: repair.ask } : DEFAULT_DIRECTION,
+  );
   const [onFirst, setOnFirst] = useState<DirectionDraft>(DEFAULT_DIRECTION);
-  const [twoWay, setTwoWay] = useState(true);
+  const [twoWay, setTwoWay] = useState(!repair);
   const [running, setRunning] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
@@ -141,7 +151,7 @@ export function LinkNodesDialog(props: {
     if (!first || !second || running) return;
     const pending: Array<LinkDirectionKey> = (
       twoWay ? (["aToB", "bToA"] as const) : (["aToB"] as const)
-    ).filter((direction) => views[direction]?.outcome?.status !== "linked");
+    ).filter((direction) => !directionLinked(views[direction]?.outcome));
     if (pending.length === 0) return;
     setRunning(true);
     setConnectError(null);
@@ -170,13 +180,12 @@ export function LinkNodesDialog(props: {
       for (const direction of pending) next[direction] = { step: "waiting", outcome: null };
       return next;
     });
-    const registerWithHub = readHubLinkRegistrar();
+    const registrar = readHubLinkRegistrar();
     const firstSide = sideOf(first, second, heldFirst.value);
     const secondSide = sideOf(second, first, heldSecond.value);
     const progress =
-      (as: LinkDirectionKey | null) => (direction: LinkDirectionKey, step: LinkNodesStep) =>
+      (key: LinkDirectionKey) => (_direction: LinkDirectionKey, step: LinkNodesStep) =>
         setViews((current) => {
-          const key = as ?? direction;
           return { ...current, [key]: { step, outcome: current[key]?.outcome ?? null } };
         });
     const settle = (key: LinkDirectionKey, outcome: LinkDirectionOutcome | null) => {
@@ -184,28 +193,31 @@ export function LinkNodesDialog(props: {
       setViews((current) => ({ ...current, [key]: { step: outcome.status, outcome } }));
     };
     const linkPending = async () => {
-      if (pending.length === 2) {
-        const result = await linkNodes({
-          a: firstSide,
-          b: secondSide,
-          roleOnB: onSecond.role,
-          agentWritesOnB: onSecond.ask ? "ask" : "auto",
-          roleOnA: onFirst.role,
-          agentWritesOnA: onFirst.ask ? "ask" : "auto",
-          twoWay: true,
-          randomBytes,
-          registerWithHub,
-          onProgress: progress(null),
-        });
-        settle("aToB", result.aToB);
-        settle("bToA", result.bToA);
-      } else {
-        // One direction: the acting node is `a`, whichever it is in the dialog.
-        const direction = pending[0]!;
+      for (const direction of pending) {
         const [acting, target, draft] =
           direction === "aToB"
             ? [firstSide, secondSide, onSecond]
             : [secondSide, firstSide, onFirst];
+        const previous = views[direction]?.outcome;
+        if (previous?.status === "linked") {
+          // The two nodes have already committed the link. Retrying just
+          // registration preserves its key and creates no second invitation.
+          if (
+            previous.actingEnvironmentId !== acting.environmentId ||
+            previous.targetEnvironmentId !== target.environmentId
+          ) {
+            settle(direction, previous);
+            continue;
+          }
+          const hub = await registerWithHub(registrar, {
+            linkId: previous.linkId,
+            sourceEnvironmentId: acting.hubEnvironmentId,
+            targetEnvironmentId: target.hubEnvironmentId,
+            role: previous.link.role,
+          });
+          settle(direction, { ...previous, hub });
+          continue;
+        }
         const result = await linkNodes({
           a: acting,
           b: target,
@@ -215,7 +227,7 @@ export function LinkNodesDialog(props: {
           agentWritesOnA: draft.ask ? "ask" : "auto",
           twoWay: false,
           randomBytes,
-          registerWithHub,
+          registerWithHub: registrar,
           onProgress: progress(direction),
         });
         settle(direction, result.aToB);
@@ -243,7 +255,7 @@ export function LinkNodesDialog(props: {
       : [];
   const outcomes = directions.map((direction) => views[direction.key]?.outcome ?? null);
   const finished = started && !running && outcomes.every((outcome) => outcome !== null);
-  const linkedCount = outcomes.filter((outcome) => outcome?.status === "linked").length;
+  const linkedCount = outcomes.filter(directionLinked).length;
   const allLinked = finished && linkedCount === directions.length;
 
   return (
@@ -484,13 +496,16 @@ function DirectionStatus(props: {
   const { view } = props;
   const t = useTranslation(settingsNodeLinksMessages);
   const names = { node: props.acting.label, peer: props.target.label };
-  if (view.outcome?.status === "linked") {
+  if (directionLinked(view.outcome)) {
     return (
       <span className="flex shrink-0 items-center gap-1 text-xs text-success-foreground dark:text-success">
         <CheckIcon className="size-3.5" />
         {t("step.linked")}
       </span>
     );
+  }
+  if (view.outcome?.status === "linked") {
+    return <CircleAlertIcon aria-hidden="true" className="size-3.5 text-destructive-foreground" />;
   }
   if (view.outcome?.status === "failed") {
     return (
