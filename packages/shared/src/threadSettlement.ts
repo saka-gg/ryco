@@ -294,27 +294,25 @@ function pullRequestSettlementTimestamp(input: ThreadSettlementInput): string | 
 }
 
 export function getNextThreadSettlementEvaluationAtMs(input: ThreadSettlementInput): number | null {
-  if (input.settledOverride !== null || !Number.isFinite(input.nowMs)) return null;
-  // Blocked threads are re-evaluated when the blocking data changes, not on a timer.
-  if (getThreadAutoSettlementBlocker(input) !== null) return null;
-
+  if (!Number.isFinite(input.nowMs)) return null;
   const eligibility = canSettleThread(input);
-  if (!eligibility.canSettle && eligibility.blocker !== "queued-turn") return null;
-
-  const pullRequestSettles = pullRequestSettlementTimestamp(input) !== null;
-  const autoSettleAtMs = pullRequestSettles ? null : autoSettleBoundaryMs(input);
-  if (!pullRequestSettles && autoSettleAtMs === null) return null;
-
-  const candidates: number[] = [];
-  if (autoSettleAtMs !== null && autoSettleAtMs > input.nowMs) candidates.push(autoSettleAtMs);
+  // The grace also gates manual settlement and can hide a settlement another
+  // device already recorded. Its expiry may be the only change the inbox sees.
   if (eligibility.blocker === "queued-turn") {
     const latestUserMessageAtMs = timestampMs(input.latestUserMessageAt);
-    if (latestUserMessageAtMs !== null) {
-      const queuedTurnGraceEndsAtMs = latestUserMessageAtMs + QUEUED_TURN_START_GRACE_MS + 1;
-      if (queuedTurnGraceEndsAtMs > input.nowMs) candidates.push(queuedTurnGraceEndsAtMs);
-    }
+    if (latestUserMessageAtMs === null) return null;
+    const expires = latestUserMessageAtMs + QUEUED_TURN_START_GRACE_MS + 1;
+    return expires > input.nowMs ? expires : null;
   }
-  return candidates.length > 0 ? Math.min(...candidates) : null;
+  if (
+    !eligibility.canSettle ||
+    input.settledOverride !== null ||
+    getThreadAutoSettlementBlocker(input) !== null ||
+    pullRequestSettlementTimestamp(input) !== null
+  )
+    return null;
+  const autoSettleAtMs = autoSettleBoundaryMs(input);
+  return autoSettleAtMs !== null && autoSettleAtMs > input.nowMs ? autoSettleAtMs : null;
 }
 
 export function getEffectiveSettlementTimestamp(input: ThreadSettlementInput): string | null {

@@ -147,6 +147,10 @@ import { isUnarchivedThreadEntry, type SidebarThreadSummary } from "../types";
 import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
 import { buildSidebarProjectFolderTree } from "../sidebarProjectFolders";
 import { useDesktopWorkspaceState } from "../platform/desktopWorkspace";
+import {
+  readDesktopWorkspaceShell,
+  subscribeDesktopWorkspaceReadiness,
+} from "../platform/desktopWorkspaceReadiness";
 import { useHostedWorkspaceState } from "../hostedHub/hostedConnectionCoordinator";
 import { useAutoSettleRuleHandOver } from "../nodeAutoSettlement";
 import { useWsConnectionStatus } from "../rpc/wsConnectionState";
@@ -172,6 +176,7 @@ const SIDEBAR_LIST_ANIMATION_OPTIONS = {
 } as const;
 type SidebarAutoAnimateControllers = Map<HTMLElement, AnimationController>;
 const EMPTY_THREAD_JUMP_LABELS = new Map<string, string>();
+const subscribeToNothing = () => () => undefined;
 
 function pruneDisconnectedSidebarAutoAnimateControllers(
   controllers: SidebarAutoAnimateControllers,
@@ -550,6 +555,19 @@ export default function Sidebar() {
   const [savedEnvironmentReconnectGrace] = useState(createSavedEnvironmentReconnectGrace);
   const primaryDeviceName = useDeviceName();
   const desktopWorkspace = useDesktopWorkspaceState();
+  // A directory entry can stay connected while the renderer replaces its socket.
+  // Only rebuild the inbox when the set of ready devices actually changes.
+  const liveDesktopIdsJson = useSyncExternalStore(
+    desktopWorkspace.status === "signed-out"
+      ? subscribeToNothing
+      : subscribeDesktopWorkspaceReadiness,
+    () =>
+      JSON.stringify(
+        desktopWorkspace.machines
+          .filter((machine) => readDesktopWorkspaceShell(machine.environmentId) !== null)
+          .map((machine) => machine.environmentId),
+      ),
+  );
   const hostedWorkspace = useHostedWorkspaceState();
   // The workspace republishes about every 100 ms while threads stream. The inbox
   // reads only these parts, whose identities survive such a republish.
@@ -621,6 +639,7 @@ export default function Sidebar() {
         desktopWorkspace.status !== "signed-out"
           ? {
               machines: desktopWorkspace.machines,
+              liveEnvironmentIds: new Set<EnvironmentId>(JSON.parse(liveDesktopIdsJson)),
               queuedEnvironmentIds: desktopWorkspace.queuedEnvironmentIds,
               localEnvironmentId: desktopWorkspace.localEnvironmentId,
             }
@@ -638,6 +657,7 @@ export default function Sidebar() {
     inboxServerConfig,
     cacheHydratedEnvironmentIds,
     desktopWorkspace,
+    liveDesktopIdsJson,
     hostedMachines,
     hostedQueuedEnvironmentIds,
     hostedStatus,

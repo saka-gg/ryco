@@ -52,6 +52,7 @@ import {
   type InboxSidebarRow,
   type InboxSidebarSectionKey,
 } from "./inboxSidebarModel";
+import { PendingInboxSettlement } from "./PendingInboxSettlement";
 import { InboxThreadRow, type InboxThreadActions } from "./InboxThreadRow";
 import { InboxMotionContext, useInboxListMotion } from "./useInboxListMotion";
 import { useInboxOrderHold } from "./useInboxOrderHold";
@@ -294,10 +295,19 @@ export function InboxSidebar(props: InboxSidebarProps) {
       ? [row, ...row.delegatedChildren]
       : [row];
   const visibleRowKeys = (row: InboxSidebarRow) => visibleRows(row).map((visible) => visible.key);
+  const displayedRows = sections.flatMap((section) =>
+    isExpanded(section.key) ? section.rows.flatMap(visibleRows) : [],
+  );
+  // A fresh shell can move the same row between sections, remounting it.
+  // Keep the user's press here and check the new row before dispatch.
+  const [connecting, setConnecting] = useState<readonly InboxSidebarRow[]>([]);
+  const connectForSettlement = useCallback((row: InboxSidebarRow) => {
+    setConnecting((requests) =>
+      requests.some((request) => request.key === row.key) ? requests : [...requests, row],
+    );
+  }, []);
   const selection = useInboxRowSelection({
-    displayedRows: sections.flatMap((section) =>
-      isExpanded(section.key) ? section.rows.flatMap(visibleRows) : [],
-    ),
+    displayedRows,
     onDeleteThreads: props.onDeleteThreads,
   });
   const orderSignature = sections
@@ -354,6 +364,8 @@ export function InboxSidebar(props: InboxSidebarProps) {
       motionEnabled={motionEnabled}
       previewHandle={previewHandle}
       onOpenRow={openRow}
+      connectingForSettlement={connecting.some((request) => request.key === row.key)}
+      onConnectForSettlement={connectForSettlement}
       row={row}
       selection={isPhone ? undefined : selection}
     />
@@ -361,6 +373,16 @@ export function InboxSidebar(props: InboxSidebarProps) {
 
   return (
     <InboxMotionContext value={gateRef}>
+      {connecting.map((request) => (
+        <PendingInboxSettlement
+          key={request.key}
+          initial={request}
+          row={
+            isPhone ? undefined : displayedRows.find((candidate) => candidate.key === request.key)
+          }
+          onFinish={() => setConnecting((requests) => requests.filter((item) => item !== request))}
+        />
+      ))}
       <SidebarContent
         ref={setHoldElement}
         className="gap-0 px-2 pt-1 pb-2"

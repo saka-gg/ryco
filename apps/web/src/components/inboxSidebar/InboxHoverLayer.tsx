@@ -1,8 +1,19 @@
 import { type ReactNode, useMemo, useState } from "react";
 
+import {
+  preloadableLazy,
+  useLazyComponentReady,
+  usePreloadWhenIdle,
+} from "../../lib/preloadableLazy";
 import { Tooltip, type TooltipCreateHandle, TooltipPopup } from "../ui/tooltip";
 import { InboxHintContext, type InboxHintHandle } from "./InboxRowHint";
-import { InboxRowPreview, type InboxRowPreviewPayload } from "./InboxRowPreview";
+import type { InboxRowPreviewPayload } from "./InboxRowPreview";
+
+// Keep the detailed card off the first thread's critical path. The row can
+// still identify itself if the chunk is slow or the browser is offline.
+const LazyInboxRowPreview = preloadableLazy(() =>
+  import("./InboxRowPreview").then((module) => module.InboxRowPreview),
+);
 
 export type InboxPreviewHandle = ReturnType<typeof TooltipCreateHandle<InboxRowPreviewPayload>>;
 
@@ -23,6 +34,10 @@ export function InboxHoverLayer(props: {
   readonly children: ReactNode;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
+  usePreloadWhenIdle(LazyInboxRowPreview, true);
+  const ready = useLazyComponentReady(LazyInboxRowPreview, previewOpen, {
+    onLoadError: (error) => console.warn("Inbox preview failed to load.", error),
+  });
   const context = useMemo(
     () => ({ handle: props.hintHandle, disabled: previewOpen }),
     [props.hintHandle, previewOpen],
@@ -33,7 +48,7 @@ export function InboxHoverLayer(props: {
       <Tooltip handle={props.previewHandle} onOpenChange={(open) => setPreviewOpen(open)}>
         {({ payload }) => (
           <TooltipPopup align="start" side="right" sideOffset={10}>
-            {payload ? <InboxRowPreview payload={payload} /> : null}
+            {payload && ready ? <LazyInboxRowPreview payload={payload} /> : payload?.row.title}
           </TooltipPopup>
         )}
       </Tooltip>

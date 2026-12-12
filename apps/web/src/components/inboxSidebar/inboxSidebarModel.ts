@@ -130,6 +130,8 @@ export interface InboxSidebarEnvironment {
   readonly threadTriageSupported?: ThreadCapabilitySupport | undefined;
   /** The node's own auto-settle rule; undefined lists its threads by this client's rule. */
   readonly autoSettleAfterDays?: SidebarAutoSettleAfterDays | undefined;
+  /** A workspace node the app can wake for an explicit action. Never grants write access. */
+  readonly canRequestConnection?: boolean;
   readonly mutationReady: boolean;
   readonly shellCurrent: boolean;
 }
@@ -292,6 +294,8 @@ export interface InboxSidebarRow {
   readonly wokeAt: string | null;
   readonly canSnooze: boolean;
   readonly canUnsnooze: boolean;
+  /** A single Settle press may request a live connection. Bulk actions remain live-only. */
+  readonly connectForSettlement?: boolean;
   readonly settlementActionEnabled: boolean;
   readonly settlementDisabledReason: string | null;
   readonly effectiveSettlementTimestamp: string | null;
@@ -425,6 +429,7 @@ function buildHostedInboxSidebarEnvironment(input: {
     trust: machine.nativeTrust,
     deliveryUnknown: machine.deliveryUnknown,
     ...capabilityFields(input.capabilities),
+    canRequestConnection: machine.canConnect && machine.canMutate,
     mutationReady: machine.canMutate && machine.connectionState === "connected" && !stale,
     shellCurrent: !stale,
   };
@@ -434,11 +439,13 @@ function buildHostedInboxSidebarEnvironment(input: {
 function buildDesktopWorkspaceInboxSidebarEnvironment(input: {
   readonly machine: DesktopWorkspaceMachineProjection;
   readonly queued: boolean;
+  readonly shellReady: boolean;
   readonly hydratedFromCache: boolean;
   readonly capabilities: EnvironmentThreadCapabilities;
 }): InboxSidebarEnvironment {
   const { machine, queued } = input;
   const stale = !machine.online || input.hydratedFromCache;
+  const shellCurrent = !stale && input.shellReady;
   return {
     environmentId: machine.environmentId,
     label: machine.label,
@@ -454,8 +461,9 @@ function buildDesktopWorkspaceInboxSidebarEnvironment(input: {
     trust: machine.nativeTrust,
     deliveryUnknown: false,
     ...capabilityFields(input.capabilities),
-    mutationReady: machine.canMutate && machine.connectionState === "connected" && !stale,
-    shellCurrent: !stale,
+    canRequestConnection: machine.canConnect && machine.canMutate,
+    mutationReady: machine.canMutate && machine.connectionState === "connected" && shellCurrent,
+    shellCurrent,
   };
 }
 
@@ -552,6 +560,7 @@ export interface InboxSidebarEnvironmentSources {
   /** The Desktop workspace's remote machines; null when it is signed out. */
   readonly desktopWorkspace: {
     readonly machines: ReadonlyArray<DesktopWorkspaceMachineProjection>;
+    readonly liveEnvironmentIds: ReadonlySet<EnvironmentId>;
     readonly queuedEnvironmentIds: ReadonlyArray<EnvironmentId>;
     readonly localEnvironmentId: EnvironmentId | null;
   } | null;
@@ -613,6 +622,7 @@ export function buildInboxSidebarEnvironments(
         machine.environmentId,
         buildDesktopWorkspaceInboxSidebarEnvironment({
           machine,
+          shellReady: input.desktopWorkspace.liveEnvironmentIds.has(machine.environmentId),
           queued: input.desktopWorkspace.queuedEnvironmentIds.includes(machine.environmentId),
           hydratedFromCache: input.cacheHydratedEnvironmentIds.has(machine.environmentId),
           capabilities: resolveEnvironmentThreadCapabilities(machine.environmentId, {
@@ -1295,6 +1305,17 @@ export function buildInboxSidebarModel(input: BuildInboxSidebarInput): InboxSide
       // The snooze toggle: Snooze on an awake row, Unsnooze on a snoozed one.
       canSnooze: !snoozed && availability.snooze.enabled,
       canUnsnooze: snoozed && availability.snooze.enabled,
+      connectForSettlement: Boolean(
+        !draft &&
+        environment?.canRequestConnection &&
+        !environment.deliveryUnknown &&
+        !deliveryUnknownThreadKeys.has(
+          scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+        ) &&
+        environment.threadSettlementSupported !== false &&
+        (availability.settle.blocker === "disconnected" ||
+          availability.settle.blocker === "shell-stale"),
+      ),
       settlementActionEnabled: availability.settle.enabled,
       settlementDisabledReason: threadLifecycleDisabledReason(availability, "settle"),
       effectiveSettlementTimestamp: entry.lifecycle.effectiveSettlementTimestamp,
