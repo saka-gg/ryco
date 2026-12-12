@@ -1,7 +1,7 @@
 import "../../index.css";
 
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
-import { wsConnectionOpenedCountAtom } from "@ryco/client-runtime/rpc";
+import { recordWsConnectionOpened } from "@ryco/client-runtime/rpc";
 import {
   captureThreadReadContent,
   decodeThreadReadContent,
@@ -31,13 +31,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { clearHostedImageSources } from "../chat/hostedImageSource";
 import { render } from "vitest-browser-react";
 
+const { mode } = vi.hoisted(() => ({ mode: { hosted: true } }));
+
 // The app as the hosted Hub serves it. Every export of the small env module is
 // supplied: the thread store reads `isHostedHubMode` to keep attachment HTTP
 // URLs out of hosted messages (no HTTP route to a node through the Hub).
 vi.mock("../../env", () => ({
-  isElectron: false,
-  readRycoClientMode: () => "hosted-hub" as const,
-  isHostedHubMode: () => true,
+  get isElectron() {
+    return !mode.hosted;
+  },
+  readRycoClientMode: () => (mode.hosted ? "hosted-hub" : "standard"),
+  isHostedHubMode: () => mode.hosted,
   readMobileAppUrl: () => null,
   isPhoneAppInterstitialEnabled: () => false,
 }));
@@ -46,7 +50,7 @@ import {
   __resetEnvironmentApiOverridesForTests,
   __setEnvironmentApiOverrideForTests,
 } from "../../environmentApi";
-import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { createThreadSelectorByRef, useStore } from "../../store";
 import { formatWorkspaceRenderKey } from "../../workspaceRouteSearch";
 import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
@@ -249,12 +253,8 @@ function connectNode() {
   } as unknown as EnvironmentApi);
 }
 
-/** A socket opening, as `recordWsConnectionOpened` counts it. */
 function openSocket() {
-  appAtomRegistry.set(
-    wsConnectionOpenedCountAtom,
-    appAtomRegistry.get(wsConnectionOpenedCountAtom) + 1,
-  );
+  recordWsConnectionOpened({ environmentId: ENVIRONMENT_ID });
 }
 
 /** The thread's surfaces as the app composes them: thread, artifacts tab, page tab. */
@@ -339,6 +339,7 @@ describe("artifacts in the hosted app", () => {
   afterEach(async () => {
     await mounted?.unmount();
     mounted = null;
+    mode.hosted = true;
     readChunk.mockClear();
     getThreadHistoryPage.mockReset();
     __resetEnvironmentApiOverridesForTests();
@@ -348,6 +349,25 @@ describe("artifacts in the hosted app", () => {
     clearHostedImageSources();
     useStore.setState({ activeEnvironmentId: null, environmentStateById: {} });
     document.body.innerHTML = "";
+  });
+
+  it("projects a Desktop Hub thread without an HTTP route and reads its artifacts over its connection", async () => {
+    mode.hosted = false;
+    connectNode();
+    useStore.getState().syncServerThreadWindow(threadWindow(liveMessages()), ENVIRONMENT_ID);
+    await mount();
+
+    await expect.element(thread.getByRole("img", { name: "chart.png" })).toBeVisible();
+    await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(frameIn(thread))).toBe(PAGE), {
+      timeout: 10_000,
+    });
+    const chart = artifacts.getByRole("img", { name: "chart.png" });
+    await expect.element(chart).toHaveAttribute("src", expect.stringMatching(/^blob:/));
+    const inline = thread.getByRole("img", { name: "chart.png" });
+    expect(chart.element().getAttribute("src")).toBe(inline.element().getAttribute("src"));
+    expect(
+      readChunk.mock.calls.filter(([input]) => input.attachmentId === IMAGE_ATTACHMENT_ID),
+    ).toEqual([[expect.objectContaining({ preview: 1024 })]]);
   });
 
   it("shows a published page and image in the thread, the artifacts tab, the page tab and full size", async () => {
@@ -478,7 +498,7 @@ describe("artifacts in the hosted app", () => {
       .element(artifacts.getByRole("status"))
       .toHaveTextContent("Could not load file. Click to retry.");
 
-    // The connection opens: pages retry by themselves, the image on request.
+    // A reconnect recovers both the page and the image without another click.
     connectNode();
     openSocket();
     await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(frameIn(thread))).toBe(PAGE), {
@@ -487,8 +507,8 @@ describe("artifacts in the hosted app", () => {
     await vi.waitFor(() => expect(readHtmlRenderFramePageForTests(frameIn(pageTab))).toBe(PAGE), {
       timeout: 10_000,
     });
-    await artifacts.getByRole("button", { name: /^chart\.png/ }).click();
     await expect.element(artifacts.getByRole("img", { name: "chart.png" })).toBeVisible();
+    await expect.element(thread.getByRole("img", { name: "chart.png" })).toBeVisible();
   });
 
   it("loads artifacts further back than the loaded window over the RPC", async () => {

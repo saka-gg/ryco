@@ -396,11 +396,26 @@ export class DesktopWorkspaceClient {
       }),
     );
     if (this.#identityStatus !== identity) return this.snapshot();
+    const previousCatalog = this.#catalog;
     this.#catalog = reconcileWorkspaceMachineCatalog(inputs);
     this.#catalogIdentity = identity;
+    // The first directory read can precede a machine coming online or account
+    // enrollment settling. A lost relay also needs another chance when its
+    // cooldown ends, even if the user never backgrounds the window. Heartbeats
+    // alone must not extend leases or start another round of connections.
+    this.#warmRestoreOwed ||= this.#recent.some((id) => {
+      if (!this.#catalog.some((machine) => machine.environmentId === id && machine.canConnect))
+        return false;
+      const until = this.#warmCooldownUntil.get(id);
+      return until !== undefined
+        ? until <= this.#now()
+        : !previousCatalog.some((machine) => machine.environmentId === id && machine.canConnect);
+    });
     await this.#releaseIneligibleConnections();
     await this.#reconcileCacheDisposition();
     if (this.#identityStatus === identity && this.#takeWarmRestore()) {
+      // The renderer checks canConnect against its last projection before dialing.
+      this.#publish();
       await this.#applyDemand(WAKE_STAGGER_MS);
     }
     return this.#publish();

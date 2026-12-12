@@ -12,6 +12,7 @@ import {
   selectNodeDirectoryTargets,
   startNodeDirectoryPublisher,
   type NodeDirectoryTarget,
+  type NodeDirectoryPublisherPorts,
 } from "./directoryPublisher.js";
 import type { NodeCatalogEntry } from "./types.js";
 
@@ -201,7 +202,9 @@ describe("startNodeDirectoryPublisher", () => {
     vi.useRealTimers();
   });
 
-  function harness() {
+  function harness(
+    readDescriptor: NodeDirectoryPublisherPorts["readDescriptor"] = () => undefined,
+  ) {
     let entries: ReadonlyArray<AgentControlNodeDirectoryEntry> = [entry(MINI)];
     let targets: NodeDirectoryTarget[] = [];
     const listeners = new Set<() => void>();
@@ -223,6 +226,7 @@ describe("startNodeDirectoryPublisher", () => {
       },
     });
     const stop = startNodeDirectoryPublisher({
+      readDescriptor,
       readEntries: () => entries,
       readTargets: () => targets,
       subscribe: (listener) => {
@@ -254,6 +258,25 @@ describe("startNodeDirectoryPublisher", () => {
       listenerCount: () => listeners.size,
     };
   }
+
+  it("publishes a server id alongside a Hub route only to nodes accepting the field", async () => {
+    const own = EnvironmentId.make("own-mini");
+    const publisher = harness((key) => ({
+      environmentId: key === MINI ? own : key,
+      capabilities: {
+        repositoryIdentity: true,
+        threadSettlement: true,
+        nodeDirectoryIdentity: key === SERVER,
+      },
+    }));
+    publisher.setTargets([publisher.target(MINI), publisher.target(SERVER)]);
+    await vi.advanceTimersByTimeAsync(NODE_DIRECTORY_PUBLISH_DEBOUNCE_MS);
+    expect(publisher.calls).toEqual([
+      { environmentId: MINI, input: { nodes: [entry(MINI)] } },
+      { environmentId: SERVER, input: { nodes: [entry(MINI, { nodeEnvironmentId: own })] } },
+    ]);
+    publisher.stop();
+  });
 
   it("publishes a burst of changes once, after the debounce", async () => {
     const publisher = harness();

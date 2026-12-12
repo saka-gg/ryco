@@ -6,7 +6,7 @@ import {
 } from "@ryco/client-runtime/authorization";
 import {
   decodeThreadReadContent,
-  projectThreadReadCacheShell,
+  hydrateThreadReadCache,
   syncServerShellSnapshot,
   type CachedThreadContent,
 } from "@ryco/client-runtime/state/threads";
@@ -86,18 +86,17 @@ export function startHostedThreadReadCache(ports: HostedThreadReadCachePorts): (
       ports.subscribeProjection ??
       ((listener) =>
         useStore.subscribe((state, previous) => {
-          const nodeId = ports.readRoute().nodeId;
-          const node = ports.readState().nodes.find((candidate) => candidate.id === nodeId);
-          if (!node) return;
-          const before = previous.environmentStateById[node.environmentId];
-          const after = state.environmentStateById[node.environmentId];
-          if (
-            before?.bootstrapComplete &&
-            after &&
-            !after.bootstrapComplete &&
-            after.retainedLiveSnapshot
-          )
-            listener();
+          if (previous.environmentStateById === state.environmentStateById) return;
+          for (const node of ports.readState().nodes) {
+            const before = previous.environmentStateById[node.environmentId];
+            const after = state.environmentStateById[node.environmentId];
+            if (
+              before?.bootstrapComplete &&
+              after?.retainedLiveSnapshot &&
+              !after.bootstrapComplete
+            )
+              listener(node.id);
+          }
         })),
     applySnapshot: (node, response, details) => {
       const isLive = () =>
@@ -110,23 +109,27 @@ export function startHostedThreadReadCache(ports: HostedThreadReadCachePorts): (
         const content = decodeThreadReadContent(detail.snapshot);
         if (content) contents.set(threadId, content);
       }
-      useStore
-        .getState()
-        .hydrateEnvironmentStateFromCache(
-          projectThreadReadCacheShell(
-            response.snapshot,
-            node.environmentId,
-            response.storedAt,
-            contents,
-          ),
+      // This transition runs behind the same mutation barrier as shell events.
+      // Compare against the state after the barrier flush, including any
+      // newer live rows delivered while the Hub request was in flight.
+      let refreshed = false;
+      useStore.getState().applyStateTransition((state) => {
+        const next = hydrateThreadReadCache(
+          state,
+          response.snapshot,
           node.environmentId,
-          { replaceCached: true },
+          response.storedAt,
+          contents,
         );
-      // Hydration flushes queued shell events before applying its cache. That
-      // flush can establish live state, which must also win this projection.
+        const before = state.environmentStateById[node.environmentId];
+        const after = next.environmentStateById[node.environmentId];
+        refreshed = before?.displayShellSequence !== after?.displayShellSequence;
+        return next;
+      });
       if (
         isLive() ||
-        useStore.getState().environmentStateById[node.environmentId]?.retainedLiveSnapshot
+        (!refreshed &&
+          useStore.getState().environmentStateById[node.environmentId]?.retainedLiveSnapshot)
       )
         return;
       // The isolated projection supplies metadata only; it never publishes

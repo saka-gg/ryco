@@ -614,9 +614,9 @@ export function withProjectCopyTools(
         outbound.find((link) => link.peerEnvironmentId === environmentId);
       const nodes: Array<Record<string, unknown> & { readonly isThisNode: boolean }> =
         directory.nodes.map((node) => {
-          const link = linkOf(node.environmentId);
+          const link = linkOf(node.nodeEnvironmentId ?? node.environmentId);
           return {
-            environmentId: node.environmentId,
+            environmentId: link?.peerEnvironmentId ?? node.environmentId,
             label: node.label,
             platformOs: node.platformOs,
             online: node.online,
@@ -628,7 +628,12 @@ export function withProjectCopyTools(
           };
         });
       for (const link of outbound) {
-        if (directory.nodes.some((node) => node.environmentId === link.peerEnvironmentId)) continue;
+        if (
+          directory.nodes.some(
+            (node) => (node.nodeEnvironmentId ?? node.environmentId) === link.peerEnvironmentId,
+          )
+        )
+          continue;
         nodes.push({
           environmentId: link.peerEnvironmentId,
           label: link.peerLabel,
@@ -770,7 +775,9 @@ export function withProjectCopyTools(
       if (others.length === 0 && !nodes.some((node) => node.environmentId === target))
         return yield* Effect.fail(new ToolFailure(EMPTY_NODE_DIRECTORY_HINT));
       const wanted = target.trim().toLowerCase();
-      const byId = nodes.filter((node) => node.environmentId === target);
+      const byId = nodes.filter(
+        (node) => node.environmentId === target || node.nodeEnvironmentId === target,
+      );
       const byLabel = nodes.filter((node) => node.label.trim().toLowerCase() === wanted);
       const byPartialLabel = nodes.filter((node) => node.label.toLowerCase().includes(wanted));
       const matches = byId.length > 0 ? byId : byLabel.length > 0 ? byLabel : byPartialLabel;

@@ -82,7 +82,7 @@ function linkCallsOf(key: EnvironmentId): Required<NodeLinksApi> {
 }
 
 /** A node's link list over its current connection (a read: no hold, no lease). */
-export function listNodeLinks(key: EnvironmentId) {
+export async function listNodeLinks(key: EnvironmentId) {
   return linkCallsOf(key).list();
 }
 

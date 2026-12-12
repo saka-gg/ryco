@@ -1645,7 +1645,11 @@ describe("PreviewPanel", () => {
         relativePath: "docs/other.md",
         contents: "# Other\n\nline two\nline three",
       });
-      previewHarness.binaryFiles.set("assets/diagram.png", DIAGRAM);
+      previewHarness.chunkBytes = 32;
+      previewHarness.chunkFiles.set("assets/diagram.png", {
+        bytes: atob(DIAGRAM.dataBase64),
+        mimeType: DIAGRAM.mimeType,
+      });
     });
 
     it("renders Markdown with images from its own folder", async () => {
@@ -1657,12 +1661,17 @@ describe("PreviewPanel", () => {
       await expect
         .element(page.getByRole("button", { name: "Show rendered Markdown" }))
         .toHaveAttribute("aria-pressed", "true");
-      await vi.waitFor(() =>
-        expect(previewHarness.binaryReadAttempts).toEqual(["assets/diagram.png"]),
-      );
-      await expect
-        .element(page.getByRole("img", { name: "Diagram" }))
-        .toHaveAttribute("src", `data:image/png;base64,${DIAGRAM.dataBase64}`);
+      const image = page.getByRole("img", { name: "Diagram" });
+      await expect.element(image).toHaveAttribute("src", expect.stringMatching(/^blob:/));
+      await vi.waitFor(() => expect((image.element() as HTMLImageElement).naturalWidth).toBe(1));
+      expect(
+        previewHarness.chunkReads.map(({ relativePath, offset }) => [relativePath, offset]),
+      ).toEqual([
+        [DIAGRAM.relativePath, 0],
+        [DIAGRAM.relativePath, 32],
+        [DIAGRAM.relativePath, 64],
+      ]);
+      expect(previewHarness.binaryReadAttempts).toEqual([]);
       // An in-page anchor in a document does nothing.
       expect(page.getByRole("link", { name: "Jump" }).query()).toBeNull();
       expect(page.getByRole("textbox", { name: "Edit docs/guide.md" }).query()).toBeNull();

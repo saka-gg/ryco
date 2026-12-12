@@ -265,7 +265,10 @@ describe("ChatMarkdown", () => {
         });
       });
       const image = page.getByRole("img", { name: "Architecture" });
-      await expect.element(image).toHaveAttribute("src", "data:image/png;base64,aGVsbG8=");
+      await expect.element(image).toHaveAttribute("src", expect.stringMatching(/^blob:/));
+      const response = await fetch((image.element() as HTMLImageElement).src);
+      expect(response.headers.get("content-type")).toBe("image/png");
+      expect(await response.text()).toBe("hello");
     } finally {
       await screen.unmount();
     }

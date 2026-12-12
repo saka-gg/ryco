@@ -10,7 +10,7 @@
  * accumulate across reconnects. A publication expires
  * {@link AGENT_CONTROL_NODE_DIRECTORY_TTL_MS} after it was published.
  *
- * `list` merges the live publications by environment id, newest publication winning. Entries
+ * `list` merges the live publications by server identity where known, newest publication winning. Entries
  * naming this node by any of its ids collapse into one entry under its own id, marked
  * `isThisNode` and online. Its ids are its server environment id and, while it holds an active
  * Hub enrollment, the Hub environment id hosted clients key it by (read per `list`, since a Hub
@@ -92,6 +92,9 @@ const normalizeNodes = (
     if (kept.has(node.environmentId)) continue;
     kept.set(node.environmentId, {
       environmentId: node.environmentId,
+      ...(node.nodeEnvironmentId === undefined
+        ? {}
+        : { nodeEnvironmentId: node.nodeEnvironmentId }),
       label: node.label,
       platformOs: node.platformOs,
       online: node.online,
@@ -113,10 +116,10 @@ const normalizeNodes = (
   return [...kept.values()];
 };
 
-/** Identifies the set of nodes a publication names, whatever their order or details. */
+/** Keep an alias binding when an older app publishes the same routes without identities. */
 const nodeSetKey = (nodes: ReadonlyArray<AgentControlNodeDirectoryEntry>): string =>
   nodes
-    .map((node) => node.environmentId)
+    .map((node) => JSON.stringify([node.environmentId, node.nodeEnvironmentId]))
     .toSorted()
     .join("\n");
 
@@ -162,18 +165,43 @@ const mergeNodeDirectory = (
   },
 ): ReadonlyArray<AgentControlNodeDirectoryListEntry> => {
   const { thisNode } = options;
+  // An owner app can reach another node by its own server id or a Hub alias.
+  // Never infer identity from labels or paths. Resolve the newest known binding
+  // before merging, so an older publication lacking it also folds into the peer.
+  const identities = new Map<EnvironmentId, EnvironmentId>();
+  for (const publication of publications) {
+    if (!isLive(publication, options.nowMs)) continue;
+    for (const node of publication.nodes) {
+      if (node.nodeEnvironmentId !== undefined) {
+        identities.set(node.environmentId, node.nodeEnvironmentId);
+      }
+    }
+  }
   const merged = new Map<EnvironmentId, AgentControlNodeDirectoryListEntry>();
   // Oldest first, so a later publication overwrites what an earlier one said.
   for (const publication of publications) {
     if (!isLive(publication, options.nowMs)) continue;
     const lastPublishedAt = new Date(publication.publishedAtMs).toISOString();
+    // If one app publishes both routes, prefer one it can use right now.
+    const connected = new Set<EnvironmentId>();
     for (const node of publication.nodes) {
+      const { nodeEnvironmentId: _own, ...entry } = node;
+      const own = identities.get(node.environmentId) ?? node.environmentId;
       const isThisNode =
-        node.environmentId === thisNode.environmentId || thisNode.aliases.has(node.environmentId);
+        node.environmentId === thisNode.environmentId ||
+        thisNode.aliases.has(node.environmentId) ||
+        own === thisNode.environmentId ||
+        thisNode.aliases.has(own);
+      const identity = isThisNode ? thisNode.environmentId : own;
+      if (connected.has(identity) && !node.transport) continue;
+      if (node.transport) connected.add(identity);
+      // Preserve the publisher's route for project copies. Linked actions use
+      // the peer's own id and still resolve exclusively against outbound links.
       const environmentId = isThisNode ? thisNode.environmentId : node.environmentId;
-      merged.set(environmentId, {
-        ...node,
+      merged.set(identity, {
+        ...entry,
         environmentId,
+        ...(identity === environmentId ? {} : { nodeEnvironmentId: identity }),
         // This node is answering; a publisher's view of it may be stale.
         online: isThisNode || node.online,
         isThisNode,

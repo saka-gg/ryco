@@ -19,7 +19,7 @@ vi.mock("../../environmentApi", () => ({
   readEnvironmentApi: () => ({ attachments: connection }),
 }));
 import { MessageAttachments } from "./MessageAttachments";
-import { clearHostedImageSources } from "./hostedImageSource";
+import { clearHostedImageSources, loadHostedImage } from "./hostedImageSource";
 import { useStore } from "../../store";
 import { pdfFixture } from "./pdfTestFixtures";
 
@@ -511,6 +511,33 @@ const hostedImageProps = {
   threadId: ThreadId.make("thread"),
   messageId: MessageId.make("message"),
 };
+
+it("shares an image read while a second view still needs it, and isolates replacement connections", async () => {
+  const image = await pngFixture(16, 16, "teal");
+  const reference = {
+    ...hostedImageProps,
+    attachmentId: "chart",
+    sizeBytes: image.bytes.length,
+    mimeType: "image/png",
+  };
+  const request = { original: false, previewSize: 1024 } as const;
+  serveImage(image);
+  const thread = new AbortController();
+  const first = loadHostedImage(reference, request, thread.signal);
+  const second = loadHostedImage(reference, request, new AbortController().signal);
+  thread.abort();
+  expect(readChunk).toHaveBeenCalledOnce();
+  expect(await first).toBeUndefined();
+  expect((await second)?.url).toMatch(/^blob:/);
+
+  const other = { ...reference, attachmentId: "other" };
+  const before = loadHostedImage(other, request, new AbortController().signal);
+  connection.readChunk = (input: unknown) => readChunk(input);
+  const after = loadHostedImage(other, request, new AbortController().signal);
+  await expect(before).rejects.toThrow();
+  expect((await after)?.url).toMatch(/^blob:/);
+  expect(readChunk).toHaveBeenCalledTimes(3);
+});
 
 it("shows a hosted image's preview by itself and opens the original", async () => {
   const original = await pngFixture(64, 40, "teal");

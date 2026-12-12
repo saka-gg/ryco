@@ -142,7 +142,10 @@ export type AgentControlNodeDirectoryProject = typeof AgentControlNodeDirectoryP
 
 /** Non-secret facts about one node an owner client knows; never addresses or credentials. */
 export const AgentControlNodeDirectoryEntry = Schema.Struct({
+  /** The route the publishing client uses to reach the node, including a Hub alias. */
   environmentId: AgentControlNodeEnvironmentId,
+  /** The server descriptor's id when it differs from the route. Links use this id. */
+  nodeEnvironmentId: Schema.optionalKey(AgentControlNodeEnvironmentId),
   label: AgentControlNodeLabel,
   platformOs: ExecutionEnvironmentPlatformOs,
   online: Schema.Boolean,

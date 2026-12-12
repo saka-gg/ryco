@@ -8,6 +8,7 @@ import type {
   AgentControlNodeDirectoryProject,
   AgentControlPublishNodeDirectoryInput,
   EnvironmentId,
+  ExecutionEnvironmentDescriptor,
 } from "@ryco/contracts";
 
 import { catalogPlatformOs, type NodeCatalogSnapshot } from "../workspace/nodeCatalog.js";
@@ -152,6 +153,10 @@ export function selectNodeDirectoryTargets(
 }
 
 export interface NodeDirectoryPublisherPorts {
+  /** The descriptor from the node itself, keyed by the route used to reach it. */
+  readonly readDescriptor: (
+    environmentId: EnvironmentId,
+  ) => Pick<ExecutionEnvironmentDescriptor, "environmentId" | "capabilities"> | undefined;
   readonly readEntries: () => ReadonlyArray<AgentControlNodeDirectoryEntry>;
   /**
    * Connected nodes that implement project copy and admit the call now (owner
@@ -217,7 +222,18 @@ export function startNodeDirectoryPublisher(ports: NodeDirectoryPublisherPorts):
     dueAt = Number.POSITIVE_INFINITY;
     if (stopped) return;
     const entries = ports.readEntries();
-    const digest = JSON.stringify(entries);
+    // A linked peer's own id and its Hub route can differ. Keep both, but only
+    // send the extra field to servers that accept it (older schemas are strict).
+    const identified = entries.map((entry) => {
+      const own = ports.readDescriptor(entry.environmentId)?.environmentId;
+      return own &&
+        own !== entry.environmentId &&
+        own.length <= NODE_DIRECTORY_ENVIRONMENT_ID_MAX_CHARS
+        ? { ...entry, nodeEnvironmentId: own }
+        : entry;
+    });
+    let digest: string | undefined;
+    let identifiedDigest: string | undefined;
     const targets = ports.readTargets();
     const present = new Set(targets.map((target) => target.environmentId));
     for (const environmentId of Array.from(delivered.keys())) {
@@ -230,7 +246,14 @@ export function startNodeDirectoryPublisher(ports: NodeDirectoryPublisherPorts):
     let nextRetryAt = Number.POSITIVE_INFINITY;
     for (const target of targets) {
       const { environmentId } = target;
-      const delivery: Delivery = { connection: target.connection, digest };
+      const acceptsIdentity =
+        ports.readDescriptor(environmentId)?.capabilities.nodeDirectoryIdentity === true;
+      const delivery: Delivery = {
+        connection: target.connection,
+        digest: acceptsIdentity
+          ? (identifiedDigest ??= JSON.stringify(identified))
+          : (digest ??= JSON.stringify(entries)),
+      };
       // A call in flight re-checks once it settles.
       if (sameDelivery(delivered.get(environmentId), delivery) || inFlight.has(environmentId)) {
         continue;
@@ -243,7 +266,7 @@ export function startNodeDirectoryPublisher(ports: NodeDirectoryPublisherPorts):
       }
       inFlight.add(environmentId);
       void Promise.resolve()
-        .then(() => target.publish({ nodes: entries }))
+        .then(() => target.publish({ nodes: acceptsIdentity ? identified : entries }))
         .then(
           () => {
             delivered.set(environmentId, delivery);
