@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,6 +17,34 @@ const withRoot = <A, E, R>(use: (root: string) => Effect.Effect<A, E, R>) =>
   );
 
 describe("extractFolderArchive", () => {
+  it.effect("streams a multi-chunk archive with monotonic progress and exact byte counts", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const archive = path.join(root, "copy.tar.gz");
+        const dest = path.join(root, "dest");
+        fs.mkdirSync(dest);
+        const bytes = randomBytes(512 * 1024);
+        fs.writeFileSync(path.join(root, "data.bin"), bytes);
+        fs.writeFileSync(path.join(root, "empty.txt"), "");
+        tar.createSync({ gzip: true, cwd: root, file: archive }, ["data.bin", "empty.txt"]);
+
+        const progress: number[] = [];
+        const result = yield* extractFolderArchive({
+          archivePath: archive,
+          directory: dest,
+          onProgress: (percent) => progress.push(percent),
+        });
+
+        expect(result).toEqual({ fileCount: 2, totalBytes: bytes.length, skippedEntries: 0 });
+        expect(progress.length).toBeGreaterThan(1);
+        expect(progress.at(-1)).toBe(100);
+        expect(progress.every((n, i) => n > (progress[i - 1] ?? -1))).toBe(true);
+        expect(fs.readFileSync(path.join(dest, "data.bin")).equals(bytes)).toBe(true);
+        expect(fs.statSync(path.join(dest, "empty.txt")).size).toBe(0);
+      }),
+    ),
+  );
+
   it.effect("keeps every entry of a hostile archive inside the directory", () =>
     withRoot((root) =>
       Effect.gen(function* () {

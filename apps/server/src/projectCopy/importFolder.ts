@@ -11,7 +11,6 @@
  */
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
-import { pipeline } from "node:stream/promises";
 
 import {
   PROJECT_COPY_FOLDER_MAX_BYTES,
@@ -54,17 +53,21 @@ export const extractFolderArchive = (input: {
       let fileCount = 0;
       let totalBytes = 0;
       let skippedEntries = 0;
-      let overLimit: string | null = null;
-      const source = createReadStream(input.archivePath);
-      source.on("data", (chunk) => {
-        read += chunk.length;
-        const percent = archiveBytes === 0 ? 100 : Math.floor((read / archiveBytes) * 100);
-        if (percent !== lastPercent) {
-          lastPercent = percent;
-          input.onProgress?.(percent);
+      // tar 8 pulls bytes from an async iterable. Open only when it starts
+      // reading, and let iterator cleanup close the stream on a rejected entry.
+      async function* archiveChunks() {
+        for await (const chunk of createReadStream(input.archivePath, { signal })) {
+          read += chunk.length;
+          const percent = archiveBytes === 0 ? 100 : Math.floor((read / archiveBytes) * 100);
+          if (percent !== lastPercent) {
+            lastPercent = percent;
+            input.onProgress?.(percent);
+          }
+          yield chunk;
         }
-      });
-      const unpack = tar.extract({
+      }
+      await tar.extract({
+        input: archiveChunks(),
         cwd: input.directory,
         // Owners and the process's own umask: the copy belongs to whoever runs this node.
         preserveOwner: false,
@@ -74,8 +77,7 @@ export const extractFolderArchive = (input: {
           if (code !== "TAR_ENTRY_INFO") skippedEntries += 1;
         },
         filter: (_path, entry) => {
-          if (overLimit !== null) return false;
-          const type = "type" in entry ? String(entry.type) : "File";
+          const type = entry.type;
           if (!WRITABLE_TYPES.has(type)) {
             skippedEntries += 1;
             return false;
@@ -86,18 +88,15 @@ export const extractFolderArchive = (input: {
             totalBytes += entry.size;
           }
           if (entries > MAX_ENTRIES || totalBytes > PROJECT_COPY_FOLDER_MAX_BYTES) {
-            overLimit =
+            throw new FolderArchiveError(
               entries > MAX_ENTRIES
                 ? "The folder holds more files than a copy may unpack."
-                : "The folder is larger than a copy may unpack.";
-            source.destroy(new FolderArchiveError(overLimit));
-            return false;
+                : "The folder is larger than a copy may unpack.",
+            );
           }
           return true;
         },
       });
-      await pipeline(source, unpack, { signal });
-      if (overLimit !== null) throw new FolderArchiveError(overLimit);
       return { fileCount, totalBytes, skippedEntries };
     },
     catch: (cause) =>
