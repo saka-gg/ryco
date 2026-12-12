@@ -185,6 +185,7 @@ export const WorkItemListProjectsInput = Schema.Struct({
 export type WorkItemListProjectsInput = typeof WorkItemListProjectsInput.Type;
 
 export const WorkItemSearchInput = Schema.Struct({
+  state: Schema.optional(WorkItemStateFilter),
   projectId: Schema.optional(ProjectId),
   cwd: Schema.optional(TrimmedNonEmptyString),
   query: TrimmedNonEmptyString,

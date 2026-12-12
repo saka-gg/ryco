@@ -234,6 +234,28 @@ describe("resolveLinkedChatStatus", () => {
 });
 
 describe("listTaskChats", () => {
+  it("requires a visible summary for starts and links while hiding private tags", () => {
+    const task = {
+      delegations: [delegation(THREAD_A, "failed")],
+      optimisticStarts: [start(THREAD_B)],
+      links: [{ kind: "thread", threadId: THREAD_C }] as const,
+    };
+    const getSummary = (id: ThreadId) => {
+      if (id === THREAD_B) return undefined;
+      return summary({ tags: id === THREAD_A ? ["Private"] : ["public"] });
+    };
+    const privacy = { active: true, privateTagKeys: new Set(["private"]) };
+    expect(listTaskChats(task, getSummary, privacy).map((chat) => chat.threadId)).toEqual([
+      THREAD_C,
+    ]);
+    expect(taskLiveStatus(task, getSummary, privacy)).toBe("review");
+    expect(listTaskChats(task, noSummaries, privacy)).toEqual([]);
+    expect(
+      listTaskChats(task, noSummaries, { active: true, privateTagKeys: new Set() }),
+    ).toHaveLength(3);
+    expect(listTaskChats(task, noSummaries, { ...privacy, active: false })).toHaveLength(3);
+  });
+
   it("lists starts, then unconfirmed starts, then linked chats it did not start", () => {
     const links: LocalTaskLink[] = [
       { kind: "thread", threadId: THREAD_A },
@@ -363,6 +385,16 @@ describe("countTasksNeedingUser", () => {
     ];
     expect(countTasksNeedingUser(tasks, needsYou)).toBe(1);
     expect(countTasksNeedingUser(tasks, noSummaries)).toBe(1);
+    const privacy = { active: true, privateTagKeys: new Set(["private"]) };
+    expect(countTasksNeedingUser(tasks, needsYou, privacy)).toBe(1);
+    expect(countTasksNeedingUser(tasks, noSummaries, privacy)).toBe(0);
+    expect(
+      countTasksNeedingUser(
+        tasks,
+        () => summary({ tags: ["Private"], hasPendingUserInput: true }),
+        privacy,
+      ),
+    ).toBe(0);
   });
 });
 

@@ -3,7 +3,7 @@
  * one, and what happened. A delegated task reporting back is not the task taking charge of its
  * parent, so the copy names the sender and its relation and never a manager.
  */
-import type { ThreadId } from "@ryco/contracts";
+import type { ThreadId, EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
 import type { ThreadLineage } from "@ryco/contracts/orchestration";
 import {
   agentSentMessageSenderThreadId,
@@ -13,6 +13,7 @@ import {
   type DelegationReturnSection,
 } from "@ryco/shared/interThreadMessage";
 
+import { scopeThreadRef } from "../../scoped.ts";
 import { isDelegatedThreadLineage } from "./threadLineage.ts";
 
 export type { DelegationReturnSection } from "@ryco/shared/interThreadMessage";
@@ -128,4 +129,37 @@ export function delegationReturnTone(
 /** The heading of a result with several tasks ("3 delegated tasks reported back"). */
 export function delegationReturnsHeadline(count: number): string {
   return `${count} delegated tasks reported back`;
+}
+
+/** A task run on another node can have the same thread id as a local chat. */
+export function delegationReturnTarget(
+  environmentId: EnvironmentId,
+  section: DelegationReturnSection,
+): ScopedThreadRef | null {
+  if (!section.childThreadId || section.linkedEnvironmentId === null) return null;
+  return scopeThreadRef(
+    (section.linkedEnvironmentId as EnvironmentId | undefined) ?? environmentId,
+    section.childThreadId as ThreadId,
+  );
+}
+
+/** Only an intact, node-authored report in its own coordinator accepts a reply. */
+export function canReplyToDelegation(
+  threadId: ThreadId | undefined,
+  sections: readonly DelegationReturnSection[],
+): boolean {
+  return (
+    !!threadId &&
+    sections.length > 0 &&
+    sections.every((section) => section.originThreadId === threadId)
+  );
+}
+
+/** The reply references the report, never copying untrusted worker output into a user message. */
+export function appendDelegationReply(current: string, reportTime: string): string {
+  const ms = Date.parse(reportTime);
+  const when = Number.isFinite(ms) ? " from " + new Date(ms).toISOString() : "";
+  const draft = "Following up on the delegation report" + when + ", ";
+  if (current.endsWith(draft)) return current;
+  return current + (current.length === 0 ? "" : "\n\n") + draft;
 }

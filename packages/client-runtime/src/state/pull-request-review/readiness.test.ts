@@ -216,4 +216,29 @@ describe("search", () => {
     expect(searchChangeRequests(list, "cache").map((entry) => entry.number)).toEqual([2, 1]);
     expect(searchChangeRequests(list, "https://github.com/acme/app/pull/1")).toEqual([list[0]]);
   });
+
+  it("searches cross-repository terms and scores each row and its checks at most once per ranking", () => {
+    let titles = 0;
+    let summaries = 0;
+    const entries = Array.from({ length: 80 }, (_, i) => ({
+      ...cr(i + 1),
+      repositoryLabel: "Acme/Web",
+      viewerLogin: "alice",
+      get title() {
+        titles++;
+        return "Change package";
+      },
+      get checkRollup() {
+        summaries++;
+        return checks(i % 2 ? "FAILURE" : "SUCCESS");
+      },
+    }));
+    const groups = rankChangeRequests(entries, null, { query: "acme/web @Alice package" });
+    expect(groups[0]?.entries).toHaveLength(80);
+    expect(titles).toBe(80);
+    expect(summaries).toBeLessThanOrEqual(80);
+    expect(summaries).toBeGreaterThan(0);
+    expect(groups[0]?.entries.slice(0, 40).every((row) => row.number % 2 === 1)).toBe(true);
+    expect(searchChangeRequests(entries, "acme/web @other")).toEqual([]);
+  });
 });

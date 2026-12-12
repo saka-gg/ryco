@@ -39,6 +39,37 @@ export const IssueRef = Schema.Struct({
 });
 export type IssueRef = typeof IssueRef.Type;
 
+/** Invalidation hints only. Issue content always goes through an authorized read. */
+export const IssueChangeScope = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("tracker"),
+    projectId: ProjectId,
+    cwd: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({ kind: Schema.Literal("repository"), cwd: TrimmedNonEmptyString }),
+  Schema.Struct({ kind: Schema.Literal("jira"), projectId: ProjectId }),
+]);
+export type IssueChangeScope = typeof IssueChangeScope.Type;
+export const IssueChange = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("resync"),
+    feed: Schema.optionalKey(TrimmedNonEmptyString),
+    sequence: Schema.Number,
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["tracker", "jira"]),
+    projectId: ProjectId,
+    cwd: Schema.optional(TrimmedNonEmptyString),
+    ref: IssueRef,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("repository"),
+    cwd: TrimmedNonEmptyString,
+    ref: IssueRef,
+  }),
+]);
+export type IssueChange = typeof IssueChange.Type;
+
 export const IssueSummary = Schema.Struct({
   tracker: IssueTrackerKind,
   key: TrimmedNonEmptyString,
@@ -92,6 +123,8 @@ export const IssuesListInput = Schema.Struct({
   projectId: ProjectId,
   /** Only these trackers; every tracker the project has when absent. */
   trackers: Schema.optional(Schema.Array(IssueTrackerKind)),
+  /** A subset of the default list, so an absent connection stays hidden. */
+  configuredOnly: Schema.optional(Schema.Boolean),
   state: WorkItemStateFilter,
   query: Schema.optional(Schema.String),
   /** Rows per tracker, at most `ISSUE_LIST_MAX_LIMIT`. */

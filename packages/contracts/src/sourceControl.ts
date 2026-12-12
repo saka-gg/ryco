@@ -185,6 +185,8 @@ export const ChangeRequest = Schema.Struct({
   headRepositoryNameWithOwner: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   headRepositoryOwnerLogin: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   headSha: Schema.optional(TrimmedNonEmptyString),
+  /** Exact target revision when available for this comparison. */
+  baseSha: Schema.optional(TrimmedNonEmptyString),
   mergeability: Schema.optional(SourceControlChangeRequestMergeability),
   /**
    * Why it can or cannot merge right now. Always on the detail where the host

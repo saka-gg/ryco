@@ -78,6 +78,20 @@ afterEach(async () => {
   useLocalTasksStore.setState({ byEnvironment: {} });
 });
 
+describe("find or create from an issue", () => {
+  it("only publishes the authoritative id when another device created the task", async () => {
+    const pending = deferred<LocalTask>();
+    const { writer } = setup({ createLocalTask: () => pending.promise });
+    const ensureIssue = { kind: "issue" as const, number: 42 };
+    const result = writer.create({ ...task("provisional"), ensureIssue });
+    expect(view("provisional")).toBeUndefined();
+    pending.resolve(task("existing", { links: [ensureIssue] }));
+    expect((await result)?.taskId).toBe("existing");
+    expect(view("existing")?.links).toEqual([ensureIssue]);
+    expect(view("provisional")).toBeUndefined();
+  });
+});
+
 describe("update", () => {
   it("keeps one save in flight and sends later changes together on its revision", async () => {
     store().applyTask(ENV, task("a"));
@@ -186,6 +200,29 @@ describe("update", () => {
       patch: { title: "Mine" },
     });
     release();
+  });
+
+  it("rebases a group reorder without losing remote additions or resurrecting deleted members", async () => {
+    const threadId = ThreadId.make("same");
+    const a = { kind: "thread", threadId } as const;
+    const b = { kind: "thread", threadId, environmentId: EnvironmentId.make("remote") } as const;
+    const c = { kind: "thread", threadId: ThreadId.make("removed") } as const;
+    const added = { kind: "issue", number: 3 } as const;
+    store().applyTask(ENV, task("g", { links: [a, b, c], threadGroup: "listed" }));
+    const updateLocalTask = vi
+      .fn<(input: LocalTaskUpdateInput) => Promise<LocalTask>>()
+      .mockRejectedValueOnce(conflict())
+      .mockImplementation(async (input) => updated(input));
+    const getLocalTask = vi.fn(async () => task("g", { revision: 2, links: [a, added, b] }));
+    const { writer, errors } = setup({ updateLocalTask, getLocalTask });
+    writer.update("g", { links: [c, b, a], threadGroup: "pinned" });
+    await flushMicrotasks();
+    expect(updateLocalTask.mock.calls.map(([input]) => input.links)).toEqual([
+      [c, b, a],
+      [b, added, a],
+    ]);
+    expect(updateLocalTask.mock.calls[1]?.[0].threadGroup).toBe("pinned");
+    expect(errors).toEqual([]);
   });
 
   it("applies its link edits to the node's links when a conflict makes it send again", async () => {
@@ -662,5 +699,83 @@ describe("delegate", () => {
     void writer.create({ ...input, taskId: "other" });
     await expect(writer.delegate("other", command("two"), { branch: null })).rejects.toThrow();
     expect(delegateLocalTask).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("explicit task edits at the displayed revision", () => {
+  const change = { taskId: "a", expectedRevision: 1, assignee: "Ada" };
+  const publish = () => store().applyList(ENV, [task("a")], { since: 0, readAt: 1 });
+  it("does not rebase a stale edit or write to a saved list", async () => {
+    const updateLocalTask = vi.fn(async () => {
+      throw conflict();
+    });
+    const { writer, errors } = setup({ updateLocalTask });
+    expect(await writer.updateAtRevision(change, () => true)).toBe("unavailable");
+    store().applyList(ENV, [task("a")], { since: 0, readAt: 1, saved: true });
+    expect(await writer.updateAtRevision(change, () => true)).toBe("unavailable");
+    store().applyList(ENV, [task("a")], { since: 0, readAt: 2, coveredThrough: "a" });
+    expect(await writer.updateAtRevision(change, () => true)).toBe("unavailable");
+    publish();
+    expect(await writer.updateAtRevision({ ...change, expectedRevision: 0 }, () => true)).toBe(
+      "changed",
+    );
+    expect(await writer.updateAtRevision(change, () => false)).toBe("unavailable");
+    expect(updateLocalTask).not.toHaveBeenCalled();
+    expect(await writer.updateAtRevision(change, () => true)).toBe("changed");
+    expect(updateLocalTask).toHaveBeenCalledTimes(1);
+    expect(errors).toEqual([]);
+    expect(view("a")?.assignee).toBeUndefined();
+  });
+
+  it("checks coverage again before dispatch when a list turns partial", async () => {
+    publish();
+    const updateLocalTask = vi.fn(async () => updated(change));
+    const writer = createLocalTaskWriter({
+      environmentId: ENV,
+      api: async () => ({ updateLocalTask }),
+      onError: vi.fn(),
+    });
+    const result = writer.updateAtRevision(change, () => true);
+    store().applyList(ENV, [task("a")], { since: 0, readAt: 2, coveredThrough: "a" });
+    expect(await result).toBe("unavailable");
+    expect(updateLocalTask).not.toHaveBeenCalled();
+  });
+
+  it("serializes checklist changes behind a confirmed edit and fences a double click", async () => {
+    publish();
+    const first = deferred<LocalTask>();
+    const updateLocalTask = vi.fn(async (input: LocalTaskUpdateInput) =>
+      input.expectedRevision === 1 ? first.promise : updated(input),
+    );
+    const { writer } = setup({ updateLocalTask });
+    const result = writer.updateAtRevision(change, () => true);
+    expect(await writer.updateAtRevision(change, () => true)).toBe("changed");
+    writer.update("a", { state: "done" });
+    expect(updateLocalTask).toHaveBeenCalledTimes(1);
+    first.resolve(updated(change));
+    expect(await result).toBe("saved");
+    await flushMicrotasks();
+    expect(updateLocalTask).toHaveBeenLastCalledWith({
+      taskId: "a",
+      expectedRevision: 2,
+      state: "done",
+    });
+    expect(view("a")).toMatchObject({ revision: 3, assignee: "Ada", state: "done" });
+  });
+
+  it("does not repopulate data after losing permission during a write", async () => {
+    publish();
+    const first = deferred<LocalTask>();
+    const { writer } = setup({ updateLocalTask: () => first.promise });
+    let authorized = true;
+    const result = writer.updateAtRevision(change, () => authorized);
+    authorized = false;
+    store().setError(ENV, { kind: "forbidden", message: "Denied" });
+    // The last mounted reader releases the environment after a denial.
+    store().clear(ENV);
+    first.resolve(updated(change));
+    expect(await result).toBe("saved");
+    expect(view("a")).toBeUndefined();
+    useLocalTasksStore.setState({ forbidden: {} });
   });
 });

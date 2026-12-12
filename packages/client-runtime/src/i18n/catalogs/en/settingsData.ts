@@ -297,6 +297,6 @@ export const settingsDataMessages = defineMessages("settingsData", {
 
   "cache.title": "Keep recent conversations on this device",
   "cache.description":
-    "Recent conversations open at once after a restart. They are encrypted on this device and deleted when you sign out or turn this off.",
+    "Reopen recent conversations and tasks after a restart. You can also save individual PR patches for up to seven days. These encrypted copies are deleted when you sign out or turn this off.",
   "cache.changeFailed": "Unable to change this setting.",
 });

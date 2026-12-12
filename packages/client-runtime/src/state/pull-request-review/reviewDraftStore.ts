@@ -1,20 +1,23 @@
 /**
  * A review being written, held until it is sent.
  *
- * Nothing here reaches the host: a review is one request carrying every line
+ * Nothing here reaches the forge: a review is one request carrying every line
  * comment and the verdict together, so a half-written review is invisible to
  * everyone else. Drafts are user-authored text, so persisting them through an
  * injected storage is allowed; change request content (bodies, diffs, threads)
  * never enters this store. Each comment remembers the head it was written
  * against: once the change request moves, the comment is outdated and is
- * never silently re-anchored onto the new head.
+ * never silently re-anchored onto the new head. The separate, user-initiated
+ * draft handoff sends a copy to the owning node and preserves these anchors.
  */
 import type {
   ChangeRequestDiffSide,
-  ChangeRequestDraftReviewComment,
   ChangeRequestReviewEvent,
   ChangeRequestSubmitReviewInput,
+  ReviewDraftCopy,
+  ReviewDraftTarget,
 } from "@ryco/contracts";
+import { reviewTransferRevision, reviewTransferSlot } from "@ryco/shared/reviewDraftTransfer";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { createJSONStorage, persist, type PersistStorage } from "zustand/middleware";
 
@@ -35,6 +38,10 @@ export interface ReviewDraftComment {
 }
 
 export interface ReviewDraft {
+  /** Scope verified on import. Changes to the target must not rebind the draft. */
+  readonly receivedFor?: string;
+  /** Identity of the checkout and reviewer at the first edit or explicit adoption. */
+  readonly slot?: string;
   readonly comments: ReadonlyArray<ReviewDraftComment>;
   /** The review's summary body. */
   readonly summary: string;
@@ -64,14 +71,35 @@ export type ReviewDraftCommentPatch =
 
 export interface ReviewDraftStoreState {
   readonly draftsByKey: Readonly<Record<string, ReviewDraft>>;
-  addComment(key: string, comment: NewReviewDraftComment): ReviewDraftComment;
-  updateComment(key: string, commentId: string, patch: ReviewDraftCommentPatch): void;
-  removeComment(key: string, commentId: string): void;
-  removeComments(key: string, commentIds: ReadonlyArray<string>): void;
-  setSummary(key: string, summary: string): void;
-  setEvent(key: string, event: ChangeRequestReviewEvent | null): void;
+  /** Even clearing an empty device invalidates a transfer already in flight. */
+  readonly purgeGeneration: number;
+  adopt(key: string, target: ReviewDraftTarget): void;
+  receive(key: string, target: ReviewDraftTarget, copy: ReviewDraftCopy): void;
+  addComment(
+    key: string,
+    comment: NewReviewDraftComment,
+    target?: ReviewDraftTarget | null,
+  ): ReviewDraftComment;
+  updateComment(
+    key: string,
+    commentId: string,
+    patch: ReviewDraftCommentPatch,
+    target?: ReviewDraftTarget | null,
+  ): void;
+  removeComment(key: string, commentId: string, target?: ReviewDraftTarget | null): void;
+  removeComments(
+    key: string,
+    commentIds: ReadonlyArray<string>,
+    target?: ReviewDraftTarget | null,
+  ): void;
+  setSummary(key: string, summary: string, target?: ReviewDraftTarget | null): void;
+  setEvent(
+    key: string,
+    event: ChangeRequestReviewEvent | null,
+    target?: ReviewDraftTarget | null,
+  ): void;
   /** Record the change request's current head. Never rewrites comment anchors. */
-  markHead(key: string, headSha: string): void;
+  markHead(key: string, headSha: string, target?: ReviewDraftTarget | null): void;
   clear(key: string): void;
   /**
    * Remove every draft written against one environment's checkouts: the node
@@ -89,9 +117,11 @@ export interface ReviewDraftStoreState {
     key: string,
     submitted: {
       readonly commentIds: ReadonlyArray<string>;
+      readonly comments?: ReadonlyArray<ReviewDraftComment>;
       readonly summary: string;
       readonly event: ChangeRequestReviewEvent;
     },
+    target?: ReviewDraftTarget | null,
   ): void;
 }
 
@@ -150,6 +180,41 @@ export function selectReviewDraft(
   return state.draftsByKey[key] ?? EMPTY_REVIEW_DRAFT;
 }
 
+/**
+ * A verified slot follows a reviewer across pushes. Imported anchors still
+ * require the exact revision at submit. Older unbound drafts require deliberate
+ * adoption when a verified identity becomes available.
+ */
+function accessFor(
+  draft: ReviewDraft,
+  target?: ReviewDraftTarget | null,
+): "ready" | "legacy" | "hidden" {
+  if (target === null) return "hidden";
+  if (draft === EMPTY_REVIEW_DRAFT || isEmptyDraft(draft)) return "ready";
+  if (draft.slot !== undefined)
+    return target && draft.slot === reviewTransferSlot(target) ? "ready" : "hidden";
+  if (draft.receivedFor !== undefined)
+    return target && draft.receivedFor === reviewTransferRevision(target) ? "ready" : "hidden";
+  return target ? "legacy" : "ready";
+}
+
+export function reviewDraftAccess(
+  state: Pick<ReviewDraftStoreState, "draftsByKey">,
+  key: string,
+  target?: ReviewDraftTarget | null,
+) {
+  return accessFor(selectReviewDraft(state, key), target);
+}
+
+export function selectScopedReviewDraft(
+  state: Pick<ReviewDraftStoreState, "draftsByKey">,
+  key: string,
+  target?: ReviewDraftTarget | null,
+): ReviewDraft {
+  const draft = selectReviewDraft(state, key);
+  return accessFor(draft, target) === "hidden" ? EMPTY_REVIEW_DRAFT : draft;
+}
+
 /** Outdated relative to `headSha` (defaults to the draft's last marked head). */
 export function isReviewDraftCommentOutdated(
   comment: Pick<ReviewDraftComment, "headSha">,
@@ -204,12 +269,14 @@ export type BuildSubmitReviewResult =
     }
   | {
       readonly ok: false;
-      readonly reason: "no-head" | "empty" | "body-required";
+      readonly reason: "no-head" | "empty" | "body-required" | "transfer";
       readonly message: string;
       readonly outdated: ReadonlyArray<ReviewDraftComment>;
     };
 
-function toDraftReviewComment(comment: ReviewDraftComment): ChangeRequestDraftReviewComment {
+export function toDraftReviewComment(
+  comment: ReviewDraftComment,
+): Omit<ReviewDraftComment, "id" | "createdAt" | "headSha"> {
   if (comment.subjectType === "file") {
     return { path: comment.path, body: comment.body, subjectType: "file" };
   }
@@ -241,6 +308,8 @@ export function buildSubmitReviewInput(
   target: {
     readonly cwd: string;
     readonly reference: string;
+    readonly transferTarget?: ReviewDraftTarget | null;
+    readonly draftTarget?: ReviewDraftTarget | null;
     /** Current head; defaults to the draft's last marked head. */
     readonly headSha?: string | null;
     /** Defaults to the draft's chosen verdict, then `comment`. */
@@ -251,6 +320,32 @@ export function buildSubmitReviewInput(
 ): BuildSubmitReviewResult {
   const headSha = target.headSha ?? draft.headSha;
   const outdated = selectOutdatedReviewDraftComments(draft, headSha ?? null);
+  const identity =
+    target.draftTarget === undefined ? (target.transferTarget ?? undefined) : target.draftTarget;
+  if (
+    accessFor(draft, identity) !== "ready" ||
+    (draft.slot !== undefined &&
+      identity &&
+      (identity.cwd !== target.cwd ||
+        String(identity.number) !== target.reference ||
+        identity.headSha !== headSha ||
+        (target.transferTarget &&
+          reviewTransferRevision(identity) !== reviewTransferRevision(target.transferTarget)))) ||
+    (draft.receivedFor !== undefined &&
+      (!target.transferTarget ||
+        reviewTransferRevision(target.transferTarget) !== draft.receivedFor ||
+        target.transferTarget.headSha !== headSha ||
+        target.transferTarget.cwd !== target.cwd ||
+        String(target.transferTarget.number) !== target.reference))
+  ) {
+    return {
+      ok: false,
+      reason: "transfer",
+      message:
+        "The received draft belongs to another account or revision. Refresh or discard it before submitting.",
+      outdated,
+    };
+  }
   if (!headSha) {
     return {
       ok: false,
@@ -294,6 +389,9 @@ export function buildSubmitReviewInput(
       ...(hasSummary ? { body: summary } : {}),
       comments: comments.map(toDraftReviewComment),
       expectedHeadSha: headSha,
+      ...((draft.slot !== undefined || draft.receivedFor !== undefined) && target.transferTarget
+        ? { transferTarget: target.transferTarget }
+        : {}),
     },
     commentIds: comments.map((comment) => comment.id),
     summary,
@@ -355,6 +453,8 @@ function decodeDraft(raw: unknown): ReviewDraft | null {
     : [];
   const draft: ReviewDraft = {
     comments,
+    ...(typeof value.slot === "string" ? { slot: value.slot } : {}),
+    ...(typeof value.receivedFor === "string" ? { receivedFor: value.receivedFor } : {}),
     summary: typeof value.summary === "string" ? value.summary : "",
     event: REVIEW_EVENTS.has(value.event as string)
       ? (value.event as ChangeRequestReviewEvent)
@@ -429,37 +529,63 @@ export function createReviewDraftStore(
       ) => Partial<ReviewDraftStoreState> | ReviewDraftStoreState,
     ) => void,
   ): ReviewDraftStoreState => {
-    const updateDraft = (key: string, update: (draft: ReviewDraft) => ReviewDraft) =>
+    const updateDraft = (
+      key: string,
+      target: ReviewDraftTarget | null | undefined,
+      update: (draft: ReviewDraft) => ReviewDraft,
+      adopting = false,
+    ) =>
       set((state) => {
         const current = state.draftsByKey[key] ?? EMPTY_REVIEW_DRAFT;
+        if (accessFor(current, target) !== (adopting ? "legacy" : "ready")) return state;
         const next = update(current);
         if (next === current) return state;
         const { [key]: _removed, ...rest } = state.draftsByKey;
         return {
           draftsByKey: isEmptyDraft(next)
             ? rest
-            : { ...rest, [key]: { ...next, updatedAt: now() } },
+            : {
+                ...rest,
+                [key]: {
+                  ...next,
+                  ...(target ? { slot: reviewTransferSlot(target) } : {}),
+                  updatedAt: now(),
+                },
+              },
         };
       });
 
     return {
       draftsByKey: {},
-      addComment: (key, input) => {
+      purgeGeneration: 0,
+      adopt: (key, target) => updateDraft(key, target, (draft) => ({ ...draft }), true),
+      receive: (key, target, copy) =>
+        updateDraft(key, target, () => ({
+          comments: copy.comments.map((comment) =>
+            normalizeComment({ ...comment, id: createId(), createdAt: now() }),
+          ),
+          headSha: target.headSha,
+          receivedFor: reviewTransferRevision(target),
+          summary: copy.summary,
+          event: copy.event,
+          updatedAt: now(),
+        })),
+      addComment: (key, input, target) => {
         const comment = normalizeComment({
           ...input,
           subjectType: input.subjectType ?? "line",
           id: createId(),
           createdAt: now(),
         });
-        updateDraft(key, (draft) => ({
+        updateDraft(key, target, (draft) => ({
           ...draft,
           headSha: draft.headSha ?? comment.headSha,
           comments: [...draft.comments, comment],
         }));
         return comment;
       },
-      updateComment: (key, commentId, patch) =>
-        updateDraft(key, (draft) => {
+      updateComment: (key, commentId, patch, target) =>
+        updateDraft(key, target, (draft) => {
           const index = draft.comments.findIndex((comment) => comment.id === commentId);
           const current = draft.comments[index];
           if (!current) return draft;
@@ -484,26 +610,28 @@ export function createReviewDraftStore(
           comments[index] = next;
           return { ...draft, comments };
         }),
-      removeComment: (key, commentId) =>
-        updateDraft(key, (draft) =>
+      removeComment: (key, commentId, target) =>
+        updateDraft(key, target, (draft) =>
           draft.comments.some((comment) => comment.id === commentId)
             ? { ...draft, comments: draft.comments.filter((comment) => comment.id !== commentId) }
             : draft,
         ),
-      removeComments: (key, commentIds) => {
+      removeComments: (key, commentIds, target) => {
         const ids = new Set(commentIds);
-        updateDraft(key, (draft) =>
+        updateDraft(key, target, (draft) =>
           draft.comments.some((comment) => ids.has(comment.id))
             ? { ...draft, comments: draft.comments.filter((comment) => !ids.has(comment.id)) }
             : draft,
         );
       },
-      setSummary: (key, summary) =>
-        updateDraft(key, (draft) => (draft.summary === summary ? draft : { ...draft, summary })),
-      setEvent: (key, event) =>
-        updateDraft(key, (draft) => (draft.event === event ? draft : { ...draft, event })),
-      markHead: (key, headSha) =>
-        updateDraft(key, (draft) =>
+      setSummary: (key, summary, target) =>
+        updateDraft(key, target, (draft) =>
+          draft.summary === summary ? draft : { ...draft, summary },
+        ),
+      setEvent: (key, event, target) =>
+        updateDraft(key, target, (draft) => (draft.event === event ? draft : { ...draft, event })),
+      markHead: (key, headSha, target) =>
+        updateDraft(key, target, (draft) =>
           draft === EMPTY_REVIEW_DRAFT || draft.headSha === headSha ? draft : { ...draft, headSha },
         ),
       clear: (key) =>
@@ -517,16 +645,24 @@ export function createReviewDraftStore(
           const kept = Object.entries(state.draftsByKey).filter(
             ([key]) => reviewDraftKeyEnvironment(key) !== environmentId,
           );
-          return kept.length === Object.keys(state.draftsByKey).length
-            ? state
-            : { draftsByKey: Object.fromEntries(kept) };
+          return {
+            purgeGeneration: state.purgeGeneration + 1,
+            draftsByKey:
+              kept.length === Object.keys(state.draftsByKey).length
+                ? state.draftsByKey
+                : Object.fromEntries(kept),
+          };
         }),
       clearAll: () =>
-        set((state) => (Object.keys(state.draftsByKey).length === 0 ? state : { draftsByKey: {} })),
-      clearSubmitted: (key, submitted) => {
+        set((state) => ({ purgeGeneration: state.purgeGeneration + 1, draftsByKey: {} })),
+      clearSubmitted: (key, submitted, target) => {
         const ids = new Set(submitted.commentIds);
-        updateDraft(key, (draft) => {
-          const comments = draft.comments.filter((comment) => !ids.has(comment.id));
+        updateDraft(key, target, (draft) => {
+          const submittedComments = submitted.comments && new Set(submitted.comments);
+          const comments = draft.comments.filter(
+            (comment) =>
+              !ids.has(comment.id) || (submittedComments && !submittedComments.has(comment)),
+          );
           const clearSummary = draft.summary === submitted.summary;
           const clearEvent = draft.event === submitted.event;
           if (comments.length === draft.comments.length && !clearSummary && !clearEvent) {

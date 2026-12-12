@@ -7,6 +7,38 @@ import type {
 
 import { formatThreadMentionPath, isThreadMentionableId } from "./threadMentions.ts";
 
+/**
+ * A work item key only identifies a ticket within one Jira site or Linear workspace.
+ * Jira installations may have a context path, and Linear slugs following the issue
+ * key change with the title. A pasted bare key is still usable as a task link, but
+ * cannot automatically associate a task with another project's tracker.
+ */
+export function scopedWorkItemLinkKey(
+  link: Extract<LocalTaskLink, { kind: "workItem" }>,
+): string | null {
+  if (!link.url) return null;
+  let url: URL;
+  try {
+    url = new URL(link.url);
+  } catch {
+    return null;
+  }
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password)
+    return null;
+  const match =
+    link.provider === "linear"
+      ? /^\/([^/]+)\/issue\/([^/]+)(?:\/|$)/.exec(url.pathname)
+      : /^(.*)\/browse\/([^/]+)\/?$/.exec(url.pathname);
+  if (!match || match[2]?.toUpperCase() !== link.key) return null;
+  return JSON.stringify([link.provider, url.origin, match[1], link.key]);
+}
+
+/** A repository issue's number is meaningful only in its project. */
+export function taskIssueLinkKey(link: LocalTaskLink): string | null {
+  if (link.kind === "issue") return `issue:${link.number}`;
+  return link.kind === "workItem" ? scopedWorkItemLinkKey(link) : null;
+}
+
 /** A task's status while it is open, worked out from the chats started for it. */
 export type LocalTaskChatAggregate = "todo" | Exclude<LocalTaskDelegationStatus, "unavailable">;
 

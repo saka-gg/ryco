@@ -31,6 +31,19 @@ export const pullRequestsMessages = defineMessages("pullRequests", {
   "bar.moreActions": "More actions",
   "bar.copiedLink": "Copied link",
   "bar.copiedBranchName": "Copied branch name",
+  "position.checking": "Checking the shared revision…",
+  "position.changed": "This review position is out of date",
+  "position.unverified": "Ryco could not verify this review position",
+  "position.explain":
+    "The shared file and line may have moved. Opening the current review clears those coordinates.",
+  "position.current": "Open current review",
+  "position.retry": "Try again",
+  "position.back": "Back to list",
+  "position.copiedNative": "Copied Ryco mobile review link",
+  "position.copiedWeb": "Copied Ryco web review link",
+  "position.copyNative": "Copy review position for mobile",
+  "position.copyWeb": "Copy review position for web",
+
   "bar.copyLink": "Copy link",
   "bar.copyBranchName": "Copy branch name",
   "bar.checkOutWorktree": "Check out in a worktree",
@@ -107,6 +120,7 @@ export const pullRequestsMessages = defineMessages("pullRequests", {
   "shortcuts.row.thisList": "This list",
 
   "list.newChangeRequest": "New {kind}",
+  "list.refresh": "Refresh pull requests",
   "list.search": "Search pull requests",
   "list.searchPlaceholder": "Search or paste a link",
   "list.clearSearch": "Clear search",

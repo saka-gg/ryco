@@ -50,6 +50,9 @@ export const settingsAgentControlMessages = defineMessages("settingsAgentControl
   "delegation.tasksTitle": "Tasks per chat",
   "delegation.tasksDescription":
     "How many tasks one chat and everything it delegated may create in all, finished and archived ones included.",
+  "delegation.concurrentTitle": "Concurrent tasks on this machine",
+  "delegation.concurrentDescription":
+    "Limit automatic starts across all local chats that delegate work. Running tasks keep going. You can manually resume a task above the limit.",
   "delegation.noLimit": "No limit",
   "delegation.oneLevel": "1 level: tasks can't delegate",
   "delegation.levels": { one: "{count} level", other: "{count} levels" },

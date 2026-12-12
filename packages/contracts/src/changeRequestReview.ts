@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, PositiveInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { GIT_REF_NAME_PATTERN } from "./settings.ts";
 import {
   ChangeRequest,
@@ -236,6 +236,8 @@ export type ChangeRequestTimelineItemKind = ChangeRequestTimelineItem["kind"];
 // ── Activity (timeline + threads + viewer capabilities) ────────────────
 
 export const ChangeRequestViewerCapabilities = Schema.Struct({
+  /** Stable forge account ID when the displayed login may not be unique. */
+  id: Schema.optionalKey(TrimmedNonEmptyString),
   login: TrimmedNonEmptyString,
   isAuthor: Schema.Boolean,
   /** Edit title/body/base, labels, assignees, reviewers, draft state, close/reopen. */
@@ -292,7 +294,74 @@ export const ChangeRequestDraftReviewComment = Schema.Struct({
 });
 export type ChangeRequestDraftReviewComment = typeof ChangeRequestDraftReviewComment.Type;
 
+/** Explicit node-local handoff only. The destination assigns its own comment ids. */
+export const ReviewDraftTarget = Schema.Struct({
+  projectId: ProjectId,
+  cwd: TrimmedNonEmptyString,
+  provider: SourceControlProviderKind,
+  number: PositiveInt,
+  url: TrimmedNonEmptyString,
+  viewer: TrimmedNonEmptyString,
+  viewerId: Schema.optionalKey(TrimmedNonEmptyString),
+  headSha: TrimmedNonEmptyString,
+  baseRefName: TrimmedNonEmptyString,
+  baseSha: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type ReviewDraftTarget = typeof ReviewDraftTarget.Type;
+
+export const ReviewDraftCopy = Schema.Struct({
+  summary: Schema.String.check(Schema.isMaxLength(65536)),
+  event: Schema.NullOr(ChangeRequestReviewEvent),
+  comments: Schema.Array(
+    Schema.Struct({
+      line: Schema.optionalKey(PositiveInt),
+      side: Schema.optionalKey(ChangeRequestDiffSide),
+      startLine: Schema.optionalKey(PositiveInt),
+      startSide: Schema.optionalKey(ChangeRequestDiffSide),
+      headSha: TrimmedNonEmptyString,
+      subjectType: Schema.Literals(["line", "file"]),
+      path: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+      body: NonBlankMarkdownBody.check(Schema.isMaxLength(65536)),
+    }),
+  ).check(Schema.isMaxLength(100)),
+});
+export type ReviewDraftCopy = typeof ReviewDraftCopy.Type;
+
+export const ReviewDraftTransferInput = Schema.Struct({
+  target: ReviewDraftTarget,
+  action: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("inspect") }),
+    Schema.Struct({
+      kind: Schema.Literal("save"),
+      expectedVersion: Schema.NullOr(TrimmedNonEmptyString),
+      draft: ReviewDraftCopy,
+    }),
+    Schema.Struct({
+      kind: Schema.Literals(["load", "remove"]),
+      expectedVersion: TrimmedNonEmptyString,
+    }),
+  ]),
+});
+export type ReviewDraftTransferInput = typeof ReviewDraftTransferInput.Type;
+
+export const ReviewDraftTransferResult = Schema.Struct({
+  status: Schema.Literals(["ok", "conflict", "stale", "too-large", "invalid", "full"]),
+  copy: Schema.NullOr(
+    Schema.Struct({
+      version: TrimmedNonEmptyString,
+      savedAt: NonNegativeInt,
+      comments: NonNegativeInt,
+      current: Schema.Boolean,
+    }),
+  ),
+  /** Only a successful explicit load returns unpublished text. */
+  draft: Schema.optionalKey(ReviewDraftCopy),
+});
+export type ReviewDraftTransferResult = typeof ReviewDraftTransferResult.Type;
+
 export const ChangeRequestSubmitReviewInput = Schema.Struct({
+  /** Present only when the device received this draft from another client. */
+  transferTarget: Schema.optionalKey(ReviewDraftTarget),
   cwd: TrimmedNonEmptyString,
   reference: TrimmedNonEmptyString,
   event: ChangeRequestReviewEvent,

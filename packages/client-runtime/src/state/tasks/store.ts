@@ -31,6 +31,8 @@ export interface LocalTasksEnvironmentState {
   readonly error: LocalTasksError | null;
   /** When the last read landed (ms since the epoch); `null` before the first. */
   readonly readAt: number | null;
+  /** Rows still sourced from disk, including past a truncated live read. Display only. */
+  readonly saved: { readonly readAt: number; readonly ids: ReadonlySet<string> } | null;
   /**
    * The last read stopped before the node's last page (`LOCAL_TASKS_MAX_PAGES`):
    * tasks past it were kept as they were, not re-read.
@@ -62,6 +64,7 @@ export const EMPTY_LOCAL_TASKS_STATE: LocalTasksEnvironmentState = {
   status: "idle",
   error: null,
   readAt: null,
+  saved: null,
   truncated: false,
   overlays: {},
   writeEpoch: 0,
@@ -72,6 +75,7 @@ export interface LocalTasksReadStamp {
   /** The environment's `writeEpoch` when the read started. */
   readonly since: number;
   readonly readAt: number;
+  readonly saved?: boolean;
   /**
    * The last task id a read that stopped early covers (the node lists ids in
    * ascending order); `null` or absent when it read every page.
@@ -111,6 +115,8 @@ export interface LocalTasksStoreState {
   ) => void;
   readonly clearOverlay: (environmentId: EnvironmentId, taskId: string) => void;
   readonly setError: (environmentId: EnvironmentId, error: LocalTasksError) => void;
+  /** Discards display copies on cache purge while preserving confirmed rows. */
+  readonly clearSaved: (environmentId: EnvironmentId) => void;
   readonly clear: (environmentId: EnvironmentId) => void;
 }
 
@@ -240,9 +246,12 @@ function applyListTo(
   const unread = (taskId: string) => coveredThrough !== null && taskId > coveredThrough;
   const tasks: Record<string, LocalTask> = {};
   const order: string[] = [];
+  const savedIds = stamp.saved || current.saved ? new Set<string>() : null;
   let reused = true;
   for (const task of incoming) {
-    const existing = current.tasks[task.taskId];
+    // A copy from disk is only for display. In particular its cached revision
+    // and delegations cannot override the first live read (e.g. after a restore).
+    const existing = current.saved?.ids.has(task.taskId) ? undefined : current.tasks[task.taskId];
     // Listed, but removed here after the read started.
     if (task.taskId in tasks || (!existing && touchedSince(task.taskId))) continue;
     // Read here after the list started, at the same revision: a chat start's progress doesn't
@@ -254,6 +263,7 @@ function applyListTo(
     if (next !== existing) reused = false;
     tasks[task.taskId] = next;
     order.push(task.taskId);
+    if (stamp.saved) savedIds?.add(task.taskId);
   }
   // Applied here after the read started (the read could not have seen it), or
   // past where a read that stopped early got to.
@@ -262,6 +272,7 @@ function applyListTo(
     if (taskId in tasks || !existing || !(touchedSince(taskId) || unread(taskId))) continue;
     tasks[taskId] = existing;
     order.push(taskId);
+    if (current.saved?.ids.has(taskId)) savedIds?.add(taskId);
   }
   // Only the next read can be older than these marks, and it starts later.
   const touchedAt: Record<string, number> = {};
@@ -273,13 +284,23 @@ function applyListTo(
     ...current,
     tasks: nextTasks,
     order: unchanged ? current.order : order,
-    status: "ready",
-    error: null,
+    status: stamp.saved && current.status === "error" ? "error" : "ready",
+    error: stamp.saved ? current.error : null,
     readAt: stamp.readAt,
+    saved: savedIds?.size ? { readAt: current.saved?.readAt ?? stamp.readAt, ids: savedIds } : null,
     truncated: coveredThrough !== null,
     overlays: reconcileOverlays(current.overlays, nextTasks),
     touchedAt,
   };
+}
+
+/** A single-task read, write or removal supersedes its copy independently of the list. */
+function withoutSavedTask(saved: LocalTasksEnvironmentState["saved"], id: string) {
+  if (!saved?.ids.has(id)) return saved;
+  // An individual read still says nothing about whether the original list was complete.
+  const ids = new Set(saved.ids);
+  ids.delete(id);
+  return { ...saved, ids };
 }
 
 function applyTaskTo(
@@ -287,7 +308,7 @@ function applyTaskTo(
   task: LocalTask,
 ): LocalTasksEnvironmentState {
   const existing = current.tasks[task.taskId];
-  const next = mergeTask(existing, task);
+  const next = current.saved?.ids.has(task.taskId) ? task : mergeTask(existing, task);
   const writeEpoch = current.writeEpoch + 1;
   const overlay = current.overlays[task.taskId];
   const reconciled = overlay ? reconcileOverlay(overlay, next) : undefined;
@@ -300,6 +321,7 @@ function applyTaskTo(
   }
   return {
     ...current,
+    saved: withoutSavedTask(current.saved, task.taskId),
     tasks: next === existing ? current.tasks : { ...current.tasks, [task.taskId]: next },
     order: existing ? current.order : [...current.order, task.taskId],
     overlays,
@@ -314,7 +336,7 @@ function applyTaskTo(
  * are the environment's retained sync (`retainLocalTasks`) and the task
  * writer (`createLocalTaskWriter`), which also owns the overlays.
  */
-export const useLocalTasksStore = create<LocalTasksStoreState>((set) => ({
+export const useLocalTasksStore = create<LocalTasksStoreState>((set, get) => ({
   byEnvironment: {},
   forbidden: {},
   setLoading: (environmentId) =>
@@ -345,6 +367,7 @@ export const useLocalTasksStore = create<LocalTasksStoreState>((set) => ({
         delete overlays[taskId];
         return {
           ...current,
+          saved: withoutSavedTask(current.saved, taskId),
           tasks,
           order: current.order.filter((id) => id !== taskId),
           overlays,
@@ -385,6 +408,27 @@ export const useLocalTasksStore = create<LocalTasksStoreState>((set) => ({
         ? { ...next, forbidden: { ...state.forbidden, [environmentId]: true } }
         : next;
     }),
+  clearSaved: (environmentId) => {
+    const state = get();
+    const current = state.byEnvironment[environmentId];
+    if (!current?.saved) return;
+    if (!current.truncated && current.writeEpoch === 0 && !Object.keys(current.overlays).length)
+      return state.clear(environmentId);
+    const tasks = { ...current.tasks };
+    for (const id of current.saved.ids) delete tasks[id];
+    const order = current.order.filter((id) => id in tasks);
+    forgetTaskSelectorCaches(environmentId);
+    set(
+      patchEnvironment(state, environmentId, () => ({
+        ...current,
+        saved: null,
+        tasks,
+        order,
+        // Only a truncated list has its own live list timestamp.
+        readAt: current.truncated ? current.readAt : null,
+      })),
+    );
+  },
   clear: (environmentId) => {
     forgetTaskSelectorCaches(environmentId);
     set((state) => {
@@ -576,4 +620,25 @@ function forgetTaskSelectorCaches(environmentId: EnvironmentId): void {
   const prefix = `${environmentId}\u0000`;
   for (const key of taskIdsCache.keys()) if (key.startsWith(prefix)) taskIdsCache.delete(key);
   openViewsCache.delete(environmentId);
+}
+
+const allViews = new WeakMap<LocalTasksEnvironmentState, readonly LocalTaskView[]>();
+
+/** Every task of one machine's list as shown (open first, then done), stable across shell events. */
+export function taskViewsOf(
+  environmentId: EnvironmentId,
+  environment: LocalTasksEnvironmentState,
+): ReadonlyArray<LocalTaskView> {
+  const cached = allViews.get(environment);
+  if (cached) return cached;
+  const slice = { byEnvironment: { [environmentId]: environment } };
+  const views: LocalTaskView[] = [];
+  for (const done of [false, true]) {
+    for (const taskId of selectTaskIds(slice, environmentId, { done, projectId: null })) {
+      const view = selectTaskView(slice, environmentId, taskId);
+      if (view) views.push(view);
+    }
+  }
+  allViews.set(environment, views);
+  return views;
 }

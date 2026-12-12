@@ -121,6 +121,8 @@ export default {
   "storage.title": "Auf diesem Gerät gespeichert",
   "storage.groupByRepository": "Nach Repository gruppieren",
   "storage.keepConversations": "Letzte Unterhaltungen auf diesem Gerät behalten",
+  "storage.savedPatches":
+    "Du kannst auch einzelne PR-Patches bis zu sieben Tage speichern. Beim Ausschalten werden gespeicherte Patches gelöscht.",
   "storage.default": "Standard",
   "accounts.intro":
     "Eine Anmeldung läuft auf dem Rechner, auf dem der Anbieter läuft, und wird dort abgeschlossen, auch wenn du diese Ansicht verlässt.",

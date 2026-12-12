@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   crossRepositoryHostAliases,
   crossRepositoryKeyHost,
-  keepCrossRepositoryRowsWhileLoading,
+  keepCrossRepositoryRowsWhileIncomplete,
   mergeCrossRepositoryChangeRequests,
   planCrossRepositoryReads,
   resolveCrossRepositoryCheckoutKey,
@@ -276,7 +276,7 @@ describe("mergeCrossRepositoryChangeRequests", () => {
             }),
             entry("github.com/acme/api", 12, ["authored"]),
           ],
-          [hostSource("github.com", { viewerLogin: "bot-x" })],
+          [hostSource("github.com", { viewerLogin: "OctoCat" })],
         ),
       },
     ]);
@@ -286,7 +286,36 @@ describe("mergeCrossRepositoryChangeRequests", () => {
     expect([...(row?.involvements ?? [])].toSorted()).toEqual(["authored", "review-requested"]);
     expect(row?.reportedBy).toEqual([LOCAL, REMOTE]);
     expect(row?.viewerLogin).toBe("octocat");
-    expect(rows.get("github.com/acme/api#12")?.viewerLogin).toBe("bot-x");
+    expect(rows.get("github.com/acme/api#12")?.viewerLogin).toBe("OctoCat");
+  });
+
+  it("keeps viewer-specific involvements distinct on another login or when unverified", () => {
+    for (const logins of [
+      ["octocat", "bot-x"],
+      ["octocat", undefined],
+      [undefined, undefined],
+    ]) {
+      const answers = [LOCAL, REMOTE].map((environmentId, index) => {
+        const viewerLogin = logins[index];
+        return {
+          environmentId,
+          result: result(
+            [entry("github.com/acme/app", 12, [index === 0 ? "authored" : "review-requested"])],
+            [hostSource("github.com", viewerLogin ? { viewerLogin } : {})],
+          ),
+        };
+      });
+      const rows = mergeCrossRepositoryChangeRequests(answers);
+      expect(rows.size).toBe(2);
+      expect(
+        [...rows.values()].map((row) => [row.accountSplit, row.reportedBy, [...row.involvements]]),
+      ).toEqual([
+        [true, [LOCAL], ["authored"]],
+        [true, [REMOTE], ["review-requested"]],
+      ]);
+      const reversed = mergeCrossRepositoryChangeRequests(answers.toReversed(), rows);
+      for (const [key, row] of rows) expect(reversed.get(key)).toBe(row);
+    }
   });
 
   it("keeps a row's object when a later answer changes nothing", () => {
@@ -319,7 +348,34 @@ describe("mergeCrossRepositoryChangeRequests", () => {
   });
 });
 
-describe("keepCrossRepositoryRowsWhileLoading", () => {
+describe("keepCrossRepositoryRowsWhileIncomplete", () => {
+  it("retains missing rows on partial answers until the matching account is fully covered", () => {
+    const previous = result(
+      [entry("github.com/acme/app", 4, ["authored"])],
+      [hostSource("github.com", { viewerLogin: "octocat" })],
+    );
+    for (const partial of [
+      { status: "loading" as const },
+      { status: "failed" as const },
+      { status: "paused" as const },
+      { viewerLogin: "OctoCat", truncated: true },
+      { viewerLogin: "OctoCat", skippedRows: 1 },
+    ]) {
+      const next = result([], [hostSource("github.com", partial)]);
+      const kept = keepCrossRepositoryRowsWhileIncomplete(previous, next);
+      expect(kept.entries).toEqual(previous.entries);
+      expect(kept.sources[0]?.viewerLogin?.toLowerCase()).toBe("octocat");
+      expect(
+        keepCrossRepositoryRowsWhileIncomplete(kept, result([], previous.sources)).entries,
+      ).toEqual([]);
+      const changed = result([], [hostSource("github.com", { ...partial, viewerLogin: "bot-x" })]);
+      expect(keepCrossRepositoryRowsWhileIncomplete(previous, changed).entries).toEqual([]);
+    }
+    const capped = { ...result([], previous.sources), truncated: true };
+    expect(keepCrossRepositoryRowsWhileIncomplete(previous, capped).entries).toEqual(
+      previous.entries,
+    );
+  });
   it("keeps a still-loading source's previous rows and drops the rest", () => {
     const previous = result([
       entry("gitlab.com/acme/tools", 3, ["authored"], { provider: "gitlab" }),
@@ -340,11 +396,11 @@ describe("keepCrossRepositoryRowsWhileLoading", () => {
         hostSource("github.com"),
       ],
     );
-    const kept = keepCrossRepositoryRowsWhileLoading(previous, next);
+    const kept = keepCrossRepositoryRowsWhileIncomplete(previous, next);
     expect(
       kept.entries.map((item) => `${item.repositoryKey}#${item.changeRequest.number}`),
     ).toEqual(["gitlab.com/acme/tools#3"]);
-    expect(keepCrossRepositoryRowsWhileLoading(previous, result([]))).toEqual(result([]));
+    expect(keepCrossRepositoryRowsWhileIncomplete(previous, result([]))).toEqual(result([]));
   });
 
   it("keeps an aliased host's rows while it loads under the alias", () => {
@@ -352,7 +408,7 @@ describe("keepCrossRepositoryRowsWhileLoading", () => {
       [entry("github.com/acme/app", 12, ["authored"])],
       [hostSource("github.com", { checkoutHost: "github.com-work" })],
     );
-    const kept = keepCrossRepositoryRowsWhileLoading(
+    const kept = keepCrossRepositoryRowsWhileIncomplete(
       previous,
       result([], [hostSource("github.com-work", { status: "loading" })]),
     );

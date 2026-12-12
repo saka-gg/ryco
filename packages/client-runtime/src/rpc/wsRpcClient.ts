@@ -381,6 +381,9 @@ export interface WsRpcClient {
     readonly submitChangeRequestReview: RpcUnaryMethod<
       typeof WS_METHODS.sourceControlSubmitChangeRequestReview
     >;
+    readonly transferReviewDraft: RpcUnaryMethod<
+      typeof WS_METHODS.sourceControlTransferReviewDraft
+    >;
     readonly replyToReviewThread: RpcUnaryMethod<
       typeof WS_METHODS.sourceControlReplyToReviewThread
     >;
@@ -449,6 +452,10 @@ export interface WsRpcClient {
   };
   /** Every tracker a project has (its repository host, Jira, Linear), as one list. */
   readonly issues: {
+    readonly subscribeChanges: (
+      input: RpcInput<typeof WS_METHODS.issuesSubscribeChanges>,
+      ...args: Parameters<RpcStreamMethod<typeof WS_METHODS.issuesSubscribeChanges>>
+    ) => () => void;
     readonly list: RpcUnaryMethod<typeof WS_METHODS.issuesList>;
     readonly get: RpcUnaryMethod<typeof WS_METHODS.issuesGet>;
     readonly addComment: RpcUnaryMethod<typeof WS_METHODS.issuesAddComment>;
@@ -1239,6 +1246,8 @@ export function createWsRpcClient(
         transport.request((client) =>
           client[WS_METHODS.sourceControlSubmitChangeRequestReview](input),
         ),
+      transferReviewDraft: (input) =>
+        transport.request((client) => client[WS_METHODS.sourceControlTransferReviewDraft](input)),
       replyToReviewThread: (input) =>
         transport.request((client) => client[WS_METHODS.sourceControlReplyToReviewThread](input)),
       setReviewThreadResolved: (input) =>
@@ -1328,6 +1337,12 @@ export function createWsRpcClient(
         workTrackingRpc.request((client) => client[WS_METHODS.workItemsTransition](input)),
     },
     issues: {
+      subscribeChanges: (input, listener, options) =>
+        workTrackingRpc.subscribe(
+          (client) => client[WS_METHODS.issuesSubscribeChanges](input),
+          listener,
+          transportSubscribeOptions(options, WS_METHODS.issuesSubscribeChanges),
+        ),
       list: (input) => workTrackingRpc.request((client) => client[WS_METHODS.issuesList](input)),
       get: (input) => workTrackingRpc.request((client) => client[WS_METHODS.issuesGet](input)),
       addComment: (input) =>

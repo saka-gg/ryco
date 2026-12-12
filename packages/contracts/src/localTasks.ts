@@ -27,6 +27,7 @@ import { WorkItemProviderKind } from "./workItems.ts";
 export const LocalTaskId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,128}$/));
 export type LocalTaskId = typeof LocalTaskId.Type;
 export const LOCAL_TASK_TITLE_MAX_LENGTH = 500;
+export const LOCAL_TASK_ASSIGNEE_MAX_LENGTH = 80;
 export const LOCAL_TASK_NOTES_MAX_LENGTH = 20_000;
 export const LocalTaskTitle = Schema.String.check(
   Schema.isMinLength(1),
@@ -36,7 +37,18 @@ const Title = LocalTaskTitle;
 export const LocalTaskNotes = Schema.String.check(Schema.isMaxLength(LOCAL_TASK_NOTES_MAX_LENGTH));
 const Notes = LocalTaskNotes;
 export const LocalTaskPriority = Schema.Literals(["low", "normal", "high", "urgent"]);
+/** Group pinning orders task collections only. It never changes chat settlement or watches. */
+const ThreadGroupVisibility = Schema.Literals(["listed", "pinned", "off"]);
+/** A local planning label. It grants no permissions and sends no invitations. */
+const TaskAssignee = Schema.NullOr(
+  TrimmedNonEmptyString.check(
+    Schema.isMaxLength(LOCAL_TASK_ASSIGNEE_MAX_LENGTH),
+    Schema.isPattern(/^[^\p{Cc}]+$/u),
+  ),
+);
 const LocalTaskFields = {
+  assignee: Schema.optionalKey(TaskAssignee),
+  threadGroup: Schema.optionalKey(ThreadGroupVisibility),
   title: Title,
   notes: Notes,
   priority: LocalTaskPriority,
@@ -66,6 +78,20 @@ export const LocalTaskWorkItemKey = TrimmedNonEmptyString.check(
   Schema.isPattern(/^[A-Z][A-Z0-9_]*-\d+$/),
 );
 
+const TaskIssueLink = Schema.Struct({
+  kind: Schema.Literal("issue"),
+  number: PositiveInt,
+  url: Schema.optionalKey(LocalTaskUrl),
+  title: Schema.optionalKey(LocalTaskLinkTitle),
+});
+const TaskWorkItemLink = Schema.Struct({
+  kind: Schema.Literal("workItem"),
+  provider: WorkItemProviderKind,
+  key: LocalTaskWorkItemKey,
+  url: Schema.optionalKey(LocalTaskUrl),
+  title: Schema.optionalKey(LocalTaskLinkTitle),
+});
+
 /**
  * Something a task points at. A pull request or branch also offers a place to
  * start the task's chats; issues, work items and chats travel into the first
@@ -78,19 +104,8 @@ export const LocalTaskLink = Schema.Union([
     url: Schema.optionalKey(LocalTaskUrl),
     title: Schema.optionalKey(LocalTaskLinkTitle),
   }),
-  Schema.Struct({
-    kind: Schema.Literal("issue"),
-    number: PositiveInt,
-    url: Schema.optionalKey(LocalTaskUrl),
-    title: Schema.optionalKey(LocalTaskLinkTitle),
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("workItem"),
-    provider: WorkItemProviderKind,
-    key: LocalTaskWorkItemKey,
-    url: Schema.optionalKey(LocalTaskUrl),
-    title: Schema.optionalKey(LocalTaskLinkTitle),
-  }),
+  TaskIssueLink,
+  TaskWorkItemLink,
   Schema.Struct({
     kind: Schema.Literal("branch"),
     name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
@@ -201,11 +216,19 @@ export const LocalTask = Schema.Struct({
 });
 export type LocalTask = typeof LocalTask.Type;
 
-export const LocalTaskCreateInput = Schema.Struct({ taskId: LocalTaskId, ...LocalTaskFields });
+export const LocalTaskCreateInput = Schema.Struct({
+  taskId: LocalTaskId,
+  ...LocalTaskFields,
+  /** Find or create an open task for this issue in the selected project, including its link atomically.
+   * The returned task can have another id when a concurrent request already created it. */
+  ensureIssue: Schema.optionalKey(Schema.Union([TaskIssueLink, TaskWorkItemLink])),
+});
 export type LocalTaskCreateInput = typeof LocalTaskCreateInput.Type;
 export const LocalTaskUpdateInput = Schema.Struct({
+  assignee: Schema.optionalKey(TaskAssignee),
   taskId: LocalTaskId,
   expectedRevision: NonNegativeInt,
+  threadGroup: Schema.optionalKey(ThreadGroupVisibility),
   title: Schema.optional(Title),
   notes: Schema.optional(Notes),
   priority: Schema.optional(LocalTaskPriority),

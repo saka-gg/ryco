@@ -87,6 +87,32 @@ describe("tasksLinkingIssue", () => {
     expect(tasksLinkingIssue(tasks, match!).map((task) => task.id)).toEqual(["a"]);
   });
 
+  it("keeps ticket keys separate across sites and context paths, and ignores title slugs", () => {
+    const jira = (url: string) => ({ ...linear, tracker: "jira" as const, url });
+    const rows = [
+      {
+        id: "a",
+        projectId,
+        links: links(issueTaskLink(jira("https://a.example/one/browse/ENG-7"))),
+      },
+      {
+        id: "bare",
+        projectId,
+        links: [{ kind: "workItem" as const, provider: "jira" as const, key: "ENG-7" }],
+      },
+      ...tasks,
+    ];
+    const matches = (item: IssueSummary) =>
+      tasksLinkingIssue(rows, issueTaskMatch(item, otherProjectId)!).map((t) => t.id);
+    expect(matches(jira("https://b.example/one/browse/ENG-7"))).toEqual([]);
+    expect(matches(jira("https://a.example/two/browse/ENG-7"))).toEqual([]);
+    expect(matches(jira("https://A.example:443/one/browse/ENG-7?ref=web"))).toEqual(["a"]);
+    expect(matches({ ...linear, url: "https://linear.app/other/issue/ENG-7" })).toEqual([]);
+    expect(matches({ ...linear, url: linear.url + "/renamed" })).toEqual(["c"]);
+    expect(issueTaskMatch(jira("invalid"), projectId)).toBeNull();
+    expect(issueTaskMatch(jira("https://a.example/browse/ENG-8"), projectId)).toBeNull();
+  });
+
   it("matches a Linear issue in any project", () => {
     const match = issueTaskMatch(linear, projectId);
     expect(tasksLinkingIssue(tasks, match!).map((task) => task.id)).toEqual(["c"]);
