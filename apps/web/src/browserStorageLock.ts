@@ -37,16 +37,16 @@ function openLockDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const open = window.indexedDB.open(mutex, 1);
     let blocked = false;
-    open.onblocked = () => {
+    open.addEventListener("blocked", () => {
       blocked = true;
       reject(new Error("Storage coordination is blocked"));
-    };
-    open.onupgradeneeded = () => open.result.createObjectStore("mutex");
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
+    });
+    open.addEventListener("upgradeneeded", () => open.result.createObjectStore("mutex"));
+    open.addEventListener("error", () => reject(open.error));
+    open.addEventListener("success", () => {
       if (blocked) open.result.close();
       else resolve(open.result);
-    };
+    });
   });
 }
 
@@ -65,11 +65,11 @@ function tryStorageOperation<T>(
     let result: { value: T } | null = null;
     // A destructive take must reach its caller even if IDB fails after
     // localStorage committed. Never replay a completed callback.
-    tx.onabort = () => (result ? resolve(result) : reject(tx.error));
-    tx.oncomplete = () => resolve(result);
+    tx.addEventListener("abort", () => (result ? resolve(result) : reject(tx.error)));
+    tx.addEventListener("complete", () => resolve(result));
     const store = tx.objectStore("mutex");
     const ready = store.get(0);
-    ready.onsuccess = () => {
+    ready.addEventListener("success", () => {
       try {
         const previous: string | undefined = ready.result;
         const current = storage.getItem(mutex);
@@ -94,6 +94,6 @@ function tryStorageOperation<T>(
         tx.abort();
         if (!result) reject(error);
       }
-    };
+    });
   });
 }
