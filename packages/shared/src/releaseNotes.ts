@@ -32,6 +32,36 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.59",
+    date: "December 12, 2026",
+    dateTime: "2026-12-12",
+    summary:
+      "Keep working when another device goes offline, see newer threads in the sidebar and repair links between devices.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.59`,
+    highlights: [
+      {
+        title: "Local drafts when a device is offline",
+        summary:
+          "New Thread warns you if the selected device is unavailable and opens a local draft when possible. If you picked a specific project, Ryco looks for the same project on this device.",
+      },
+      {
+        title: "Clearer device links",
+        summary:
+          "Linked nodes shows each direction once when both devices report the same link. If one device has lost its side, choose Relink to review and restore that direction.",
+      },
+      {
+        title: "Fresher remote threads",
+        summary:
+          "The Hub sidebar can pick up newer thread titles and activity after a connection drops. Desktop reconnects to recent devices when they come back online.",
+      },
+      {
+        title: "Remote previews",
+        summary:
+          "Chat and Artifacts share image downloads from the device that owns the thread. Image previews retry after a reconnect, and large inline images can load in smaller pieces.",
+      },
+    ],
+  },
+  {
     version: "0.1.58",
     date: "December 12, 2026",
     dateTime: "2026-12-12",
