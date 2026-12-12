@@ -1,12 +1,20 @@
+import type { LinkDirectionOutcome } from "@ryco/client-runtime/nodeLinks";
 import type { NodeCatalogEntry } from "@ryco/client-runtime/state/nodes";
 import { EnvironmentId } from "@ryco/contracts";
+import { NodeLinkId, type NodeLinkOutbound } from "@ryco/contracts/node-links";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildLinkableNodes,
   extraEndpointsForLink,
+  hubEnvironmentIdOf,
+  hubLinkRegistrar,
+  hubRegistrationNote,
+  linkTransportsOf,
+  NO_HUB,
   peerLabelOf,
   sameLinkableNodes,
+  type NodeHubFacts,
 } from "./LinkedNodesSettings.logic";
 
 function entry(id: string, label: string, overrides: Partial<NodeCatalogEntry> = {}) {
@@ -46,6 +54,7 @@ describe("buildLinkableNodes", () => {
     nodes: [laptop, mini, old, shared, away],
     ownerEnvironmentIds: owners,
     ownFacts: (key) => facts[key] ?? null,
+    hub: NO_HUB,
   });
 
   it("keys links by each node's own id, not the id the app reaches it by", () => {
@@ -74,6 +83,7 @@ describe("buildLinkableNodes", () => {
       nodes: [laptop, mini, old, shared, away],
       ownerEnvironmentIds: owners,
       ownFacts: (key) => facts[key] ?? null,
+      hub: NO_HUB,
     });
     expect(sameLinkableNodes(nodes, again)).toBe(true);
     expect(sameLinkableNodes(nodes, again.slice(1))).toBe(false);
@@ -86,6 +96,146 @@ describe("buildLinkableNodes", () => {
     expect(
       peerLabelOf({ peerEnvironmentId: EnvironmentId.make("own-gone"), peerLabel: "Gone" }, nodes),
     ).toBe("Gone");
+  });
+});
+
+describe("hubEnvironmentIdOf", () => {
+  const here = entry("primary", "This Mac", { isThisDevice: true });
+  const machine = entry("hub-mini", "Mac mini");
+  const saved = entry("saved-box", "Box");
+
+  it("gives no node a Hub id without a Hub", () => {
+    expect([here, machine, saved].map((node) => hubEnvironmentIdOf(node, NO_HUB))).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it("keys every hosted node by its Hub id, the id the app keys it by", () => {
+    const hosted: NodeHubFacts = { ...NO_HUB, hosted: true };
+    expect(hubEnvironmentIdOf(machine, hosted)).toBe("hub-mini");
+  });
+
+  it("on Desktop, gives Hub machines their own key and this device the Hub's alias", () => {
+    const desktop: NodeHubFacts = {
+      hosted: false,
+      desktopMachineIds: new Set([EnvironmentId.make("hub-mini")]),
+      localHubEnvironmentId: EnvironmentId.make("hub-this-mac"),
+    };
+    expect([here, machine, saved].map((node) => hubEnvironmentIdOf(node, desktop))).toEqual([
+      "hub-this-mac",
+      "hub-mini",
+      null,
+    ]);
+  });
+
+  it("carries the Hub id into the linkable node, and compares by it", () => {
+    const desktop: NodeHubFacts = {
+      ...NO_HUB,
+      desktopMachineIds: new Set([EnvironmentId.make("hub-mini")]),
+    };
+    const build = (hub: NodeHubFacts) =>
+      buildLinkableNodes({
+        nodes: [machine],
+        ownerEnvironmentIds: new Set([machine.environmentId]),
+        ownFacts: () => null,
+        hub,
+      });
+    expect(build(desktop)[0]?.hubEnvironmentId).toBe("hub-mini");
+    expect(sameLinkableNodes(build(desktop), build(NO_HUB))).toBe(false);
+  });
+});
+
+describe("hubLinkRegistrar", () => {
+  const createNodeLink = async () => undefined;
+
+  it("registers with the Hub only from a signed-in hosted session", () => {
+    expect(hubLinkRegistrar({ hosted: true, signedIn: true, createNodeLink })).toBe(createNodeLink);
+    expect(hubLinkRegistrar({ hosted: true, signedIn: false, createNodeLink })).toBeUndefined();
+    expect(hubLinkRegistrar({ hosted: false, signedIn: true, createNodeLink })).toBeUndefined();
+  });
+});
+
+describe("hubRegistrationNote", () => {
+  const linkId = NodeLinkId.make("link-0123456789abcdef");
+  const link = (transports?: NodeLinkOutbound["transports"]): NodeLinkOutbound => ({
+    linkId,
+    peerEnvironmentId: EnvironmentId.make("own-mini"),
+    peerLabel: "Mac mini",
+    role: "operator",
+    agentWrites: "ask",
+    createdAt: "2026-12-12T00:00:00.000Z",
+    ...(transports === undefined ? {} : { transports }),
+  });
+  const linked = (
+    transports: NodeLinkOutbound["transports"],
+    hub?: Extract<LinkDirectionOutcome, { status: "linked" }>["hub"],
+  ): LinkDirectionOutcome => ({
+    direction: "aToB",
+    actingEnvironmentId: EnvironmentId.make("own-laptop"),
+    targetEnvironmentId: EnvironmentId.make("own-mini"),
+    linkId,
+    status: "linked",
+    link: link(transports),
+    ...(hub === undefined ? {} : { hub }),
+  });
+
+  it("says nothing of a direction that failed or does not go through the Hub", () => {
+    expect(hubRegistrationNote(null)).toBeNull();
+    expect(hubRegistrationNote(linked(["direct"]))).toBeNull();
+    expect(
+      hubRegistrationNote({
+        direction: "aToB",
+        actingEnvironmentId: EnvironmentId.make("own-laptop"),
+        targetEnvironmentId: EnvironmentId.make("own-mini"),
+        linkId,
+        status: "failed",
+        step: "add",
+        reason: "unreachable",
+        message: "Could not reach Mac mini",
+      }),
+    ).toBeNull();
+  });
+
+  it("says how the registration went, louder when the Hub is the link's only way", () => {
+    expect(hubRegistrationNote(linked(["direct", "hub"], { status: "registered" }))).toEqual({
+      kind: "registered",
+      hubOnly: false,
+      tone: "muted",
+    });
+    expect(hubRegistrationNote(linked(["hub"], { status: "registered" }))).toEqual({
+      kind: "registered",
+      hubOnly: true,
+      tone: "muted",
+    });
+    expect(hubRegistrationNote(linked(["direct", "hub"], { status: "skipped" }))).toEqual({
+      kind: "skipped",
+      hubOnly: false,
+      tone: "muted",
+    });
+    expect(hubRegistrationNote(linked(["hub"], { status: "skipped" }))).toEqual({
+      kind: "skipped",
+      hubOnly: true,
+      tone: "error",
+    });
+    const refused = {
+      status: "failed",
+      reason: "unknown",
+      message: "forbidden",
+    } as const;
+    expect(hubRegistrationNote(linked(["direct", "hub"], refused))).toEqual({
+      kind: "failed",
+      hubOnly: false,
+      tone: "warning",
+      message: "forbidden",
+    });
+    expect(hubRegistrationNote(linked(["hub"], refused))?.tone).toBe("error");
+  });
+
+  it("reads a link without transports as direct only", () => {
+    expect(linkTransportsOf(link())).toEqual(["direct"]);
+    expect(linkTransportsOf(link(["hub", "direct"]))).toEqual(["hub", "direct"]);
   });
 });
 

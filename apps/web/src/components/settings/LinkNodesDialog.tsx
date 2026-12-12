@@ -1,7 +1,8 @@
 // FILE: LinkNodesDialog.tsx
 // Purpose: The "Link nodes" dialog: pick two nodes, the role each grants the other, whether
 //          agents ask before acting, and both directions (default) or one; then hold both nodes,
-//          link each direction and show how each went, with a retry of what failed.
+//          link each direction (registering it with the Hub when this app is signed in to one)
+//          and show how each went, with a retry of what failed.
 // Layer: Web UI, in the Linked nodes chunk. Orchestration: `linkNodes`.
 
 import {
@@ -20,6 +21,7 @@ import { useMemo, useState } from "react";
 
 import {
   holdNodeForLinks,
+  readHubLinkRegistrar,
   readNodeAddresses,
   type HeldLinkNode,
 } from "../../environments/nodeLinksAccess";
@@ -40,8 +42,13 @@ import {
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
-import { extraEndpointsForLink, type LinkableNode } from "./LinkedNodesSettings.logic";
-import { linkableNodeReason } from "./useLinkableNodes";
+import {
+  extraEndpointsForLink,
+  hubRegistrationNote,
+  type HubRegistrationNote,
+  type LinkableNode,
+} from "./LinkedNodesSettings.logic";
+import { hubRegistrationText, linkableNodeReason } from "./useLinkableNodes";
 
 const ROLES: ReadonlyArray<NodeLinkRole> = ["operator", "viewer"];
 
@@ -52,6 +59,12 @@ interface DirectionDraft {
 }
 
 const DEFAULT_DIRECTION: DirectionDraft = { role: "operator", ask: true };
+
+const HUB_NOTE_TONE_CLASS: Record<HubRegistrationNote["tone"], string> = {
+  muted: "text-muted-foreground",
+  warning: "text-warning-foreground",
+  error: "text-destructive-foreground",
+};
 
 interface DirectionView {
   readonly step: LinkNodesStep | "waiting";
@@ -116,6 +129,7 @@ export function LinkNodesDialog(props: {
     environmentId: node.environmentId,
     label: node.label,
     api: held.api,
+    ...(node.hubEnvironmentId === null ? {} : { hubEnvironmentId: node.hubEnvironmentId }),
     extraEndpoints: extraEndpointsForLink({
       targetAddresses: readNodeAddresses(node.key),
       actingIsThisDevice: other.entry.isThisDevice,
@@ -156,6 +170,7 @@ export function LinkNodesDialog(props: {
       for (const direction of pending) next[direction] = { step: "waiting", outcome: null };
       return next;
     });
+    const registerWithHub = readHubLinkRegistrar();
     const firstSide = sideOf(first, second, heldFirst.value);
     const secondSide = sideOf(second, first, heldSecond.value);
     const progress =
@@ -179,6 +194,7 @@ export function LinkNodesDialog(props: {
           agentWritesOnA: onFirst.ask ? "ask" : "auto",
           twoWay: true,
           randomBytes,
+          registerWithHub,
           onProgress: progress(null),
         });
         settle("aToB", result.aToB);
@@ -199,6 +215,7 @@ export function LinkNodesDialog(props: {
           agentWritesOnA: draft.ask ? "ask" : "auto",
           twoWay: false,
           randomBytes,
+          registerWithHub,
           onProgress: progress(direction),
         });
         settle(direction, result.aToB);
@@ -397,6 +414,7 @@ function DirectionCard(props: {
   const { acting, target, draft, view } = props;
   const t = useTranslation(settingsNodeLinksMessages);
   const names = { node: acting.label, peer: target.label };
+  const hubNote = hubRegistrationNote(view?.outcome);
   return (
     <div className="space-y-3 rounded-lg border border-border/70 px-3.5 py-3">
       <div className="flex items-center justify-between gap-3">
@@ -405,6 +423,11 @@ function DirectionCard(props: {
         </p>
         {view ? <DirectionStatus view={view} acting={acting} target={target} /> : null}
       </div>
+      {hubNote ? (
+        <p className={`text-[11.5px] ${HUB_NOTE_TONE_CLASS[hubNote.tone]}`}>
+          {hubRegistrationText(t, hubNote, names)}
+        </p>
+      ) : null}
       {props.editable ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5">

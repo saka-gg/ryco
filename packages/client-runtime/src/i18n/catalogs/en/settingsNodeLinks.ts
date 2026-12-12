@@ -2,8 +2,8 @@
  * Settings → All devices → Linked nodes: each node's links in both directions and the "Link
  * nodes" dialog. Its own namespace because the section is its own lazily loaded chunk.
  *
- * Roles and unavailable reasons are keyed by the contract's ids (`role.operator`,
- * `unavailable.update`).
+ * Roles, unavailable reasons and transports are keyed by the contract's ids (`role.operator`,
+ * `unavailable.update`, `transport.hub`).
  */
 import { defineMessages } from "../../messages.ts";
 
@@ -27,6 +27,9 @@ export const settingsNodeLinksMessages = defineMessages("settingsNodeLinks", {
   "role.viewerDescription": "Reads projects and threads",
   "role.operatorDescription": "Also starts, steers and stops threads",
   "link.detail": "{role} · {state}",
+  "link.detailTransports": "{role} · {state} · {transports}",
+  "transport.direct": "Direct",
+  "transport.hub": "Hub",
   "outbound.title": "{node} can act on {peer}",
   "inbound.title": "{peer} can act on {node}",
   "outbound.ask": "Agents ask first",
@@ -73,6 +76,12 @@ export const settingsNodeLinksMessages = defineMessages("settingsNodeLinks", {
   "step.redeeming": "{node} is connecting to {peer}…",
   "step.linked": "Linked",
   "step.failed": "Failed: {message}",
+  "hub.registered": "Also reachable through the Hub",
+  "hub.registeredOnly": "{node} reaches {peer} through the Hub",
+  "hub.skipped": "Direct only: not registered with the Hub",
+  "hub.skippedOnly":
+    "Not registered with the Hub, the only way {node} reaches {peer}. Link again from the Hub.",
+  "hub.failed": "Not registered with the Hub: {message}",
   "outcome.linked": "The nodes are linked.",
   "outcome.partial": "One direction is linked. The other failed; fix what it says and link again.",
   "outcome.failed": "The nodes could not be linked.",

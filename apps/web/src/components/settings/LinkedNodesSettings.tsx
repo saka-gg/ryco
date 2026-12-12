@@ -1,8 +1,8 @@
 // FILE: LinkedNodesSettings.tsx
 // Purpose: Settings → All devices → Linked nodes: for every node this app owns and that serves
 //          link RPCs, the links it holds in both directions (role, Ask/Auto for agent writes,
-//          last connection, Remove), the nodes that can't be linked with their reason, and the
-//          "Link nodes" dialog.
+//          last connection, direct and/or through the Hub, Remove), the nodes that can't be
+//          linked with their reason, and the "Link nodes" dialog.
 // Layer: Web UI, its own lazily loaded chunk. Orchestration: `@ryco/client-runtime/nodeLinks`.
 
 import {
@@ -38,7 +38,7 @@ import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { LinkNodesDialog } from "./LinkNodesDialog";
-import { peerLabelOf, type LinkableNode } from "./LinkedNodesSettings.logic";
+import { linkTransportsOf, peerLabelOf, type LinkableNode } from "./LinkedNodesSettings.logic";
 import { SettingsBlock, SettingsRow, SettingsSection } from "./settingsLayout";
 import { linkableNodeReason, useLinkableNodes } from "./useLinkableNodes";
 
@@ -340,10 +340,21 @@ function OutboundLinkItem(props: {
         time: formatters.relativeTime(link.lastConnectedAt, nowMs, "long"),
       })
     : t("outbound.neverConnected");
+  const role = t(`role.${link.role}`);
+  // Shown once the node states them: an older node's link goes directly only.
+  const detail = link.transports
+    ? t("link.detailTransports", {
+        role,
+        state: connection,
+        transports: formatters.list(
+          linkTransportsOf(link).map((transport) => t(`transport.${transport}`)),
+        ),
+      })
+    : t("link.detail", { role, state: connection });
   return (
     <LinkItem
       title={t("outbound.title", { node: props.nodeLabel, peer: props.peerLabel })}
-      detail={t("link.detail", { role: t(`role.${link.role}`), state: connection })}
+      detail={detail}
       error={link.lastError ? t("outbound.lastError", { message: link.lastError }) : null}
       busy={props.busy}
       onRemove={props.onRemove}

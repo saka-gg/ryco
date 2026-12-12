@@ -27,6 +27,9 @@ export default {
   "role.viewerDescription": "Liest Projekte und Threads",
   "role.operatorDescription": "Startet, lenkt und stoppt auch Threads",
   "link.detail": "{role} · {state}",
+  "link.detailTransports": "{role} · {state} · {transports}",
+  "transport.direct": "Direkt",
+  "transport.hub": "Hub",
   "outbound.title": "{node} kann auf {peer} handeln",
   "inbound.title": "{peer} kann auf {node} handeln",
   "outbound.ask": "Agents fragen vorher",
@@ -73,6 +76,12 @@ export default {
   "step.redeeming": "{node} verbindet sich mit {peer} …",
   "step.linked": "Verknüpft",
   "step.failed": "Fehlgeschlagen: {message}",
+  "hub.registered": "Auch über den Hub erreichbar",
+  "hub.registeredOnly": "{node} erreicht {peer} über den Hub",
+  "hub.skipped": "Nur direkt: nicht beim Hub registriert",
+  "hub.skippedOnly":
+    "Nicht beim Hub registriert, dem einzigen Weg von {node} zu {peer}. Verknüpfe erneut über den Hub.",
+  "hub.failed": "Nicht beim Hub registriert: {message}",
   "outcome.linked": "Die Geräte sind verknüpft.",
   "outcome.partial":
     "Eine Richtung ist verknüpft. Die andere ist fehlgeschlagen; behebe, was dort steht, und verknüpfe erneut.",

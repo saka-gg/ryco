@@ -1,16 +1,23 @@
 // FILE: LinkedNodesSettings.logic.ts
 // Purpose: What Settings → Linked nodes shows and sends, as pure functions: which known nodes
-//          can be linked (and why not), each node's own environment id, and the addresses this
-//          app reaches a node by that the other node may try.
+//          can be linked (and why not), each node's own and Hub environment ids, the addresses
+//          this app reaches a node by that the other node may try, whether links are registered
+//          with the Hub, and how a direction's Hub registration went.
 // Layer: Web UI logic, pure. The orchestration itself is `@ryco/client-runtime/nodeLinks`.
 
 import {
   nodeLinkUnavailableReason,
+  type LinkDirectionOutcome,
   type NodeLinkUnavailableReason,
 } from "@ryco/client-runtime/nodeLinks";
 import type { NodeCatalogEntry } from "@ryco/client-runtime/state/nodes";
 import type { EnvironmentId } from "@ryco/contracts";
-import type { NodeLinkEndpoint } from "@ryco/contracts/node-links";
+import type { HubNodeLinkCreateInput } from "@ryco/contracts/node-link-relay";
+import type {
+  NodeLinkEndpoint,
+  NodeLinkOutbound,
+  NodeLinkTransport,
+} from "@ryco/contracts/node-links";
 import { isLoopbackHostname } from "@ryco/shared/loopbackHost";
 
 /** What the app knows of a node's own server: its descriptor's id and link support. */
@@ -21,11 +28,44 @@ export interface NodeOwnFacts {
   readonly nodeLinks: boolean;
 }
 
+/**
+ * What the app knows of the Hub's ids for its nodes. Hosted, every node is a Hub machine and the
+ * app keys it by its Hub id. On Desktop, main connects the Hub machines under their Hub ids
+ * (`connectDesktopWorkspaceEnvironment`), and the Hub knows this device by its own alias, which
+ * the catalog folds into the primary entry.
+ */
+export interface NodeHubFacts {
+  readonly hosted: boolean;
+  /** Desktop: the Hub machines Desktop main lists, by their Hub ids. */
+  readonly desktopMachineIds: ReadonlySet<EnvironmentId>;
+  /** Desktop: the Hub's id for this device (`DesktopWorkspaceStateProjection.localEnvironmentId`). */
+  readonly localHubEnvironmentId: EnvironmentId | null;
+}
+
+/** No Hub: a plain local app, or Desktop not signed in to one. */
+export const NO_HUB: NodeHubFacts = {
+  hosted: false,
+  desktopMachineIds: new Set(),
+  localHubEnvironmentId: null,
+};
+
+/** The id the Hub knows a node by; null for a node this app does not reach as a Hub machine. */
+export function hubEnvironmentIdOf(
+  entry: Pick<NodeCatalogEntry, "environmentId" | "isThisDevice">,
+  hub: NodeHubFacts,
+): EnvironmentId | null {
+  if (hub.hosted || hub.desktopMachineIds.has(entry.environmentId)) return entry.environmentId;
+  if (entry.isThisDevice) return hub.localHubEnvironmentId;
+  return null;
+}
+
 export interface LinkableNode {
   /** The id this app keys the node by (its connection, the catalog). */
   readonly key: EnvironmentId;
   /** The node's own environment id: the one links record, and the other node sees. */
   readonly environmentId: EnvironmentId;
+  /** The id the Hub knows the node by (`LinkNodeSide.hubEnvironmentId`); null off the Hub. */
+  readonly hubEnvironmentId: EnvironmentId | null;
   readonly label: string;
   readonly entry: NodeCatalogEntry;
   readonly unavailable: NodeLinkUnavailableReason | null;
@@ -39,12 +79,14 @@ export function buildLinkableNodes(input: {
   readonly nodes: ReadonlyArray<NodeCatalogEntry>;
   readonly ownerEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly ownFacts: (key: EnvironmentId) => NodeOwnFacts | null;
+  readonly hub: NodeHubFacts;
 }): ReadonlyArray<LinkableNode> {
   return input.nodes.map((entry) => {
     const facts = input.ownFacts(entry.environmentId);
     return {
       key: entry.environmentId,
       environmentId: facts?.environmentId ?? entry.environmentId,
+      hubEnvironmentId: hubEnvironmentIdOf(entry, input.hub),
       label: entry.label,
       entry,
       unavailable: nodeLinkUnavailableReason({
@@ -69,6 +111,7 @@ export function sameLinkableNodes(
         node.entry === other.entry &&
         node.key === other.key &&
         node.environmentId === other.environmentId &&
+        node.hubEnvironmentId === other.hubEnvironmentId &&
         node.unavailable === other.unavailable
       );
     })
@@ -129,4 +172,53 @@ export function peerLabelOf(
   return (
     nodes.find((node) => node.environmentId === link.peerEnvironmentId)?.label ?? link.peerLabel
   );
+}
+
+/** Registers a direction that goes through the Hub with the Hub (`HostedHubApi.createNodeLink`). */
+export type HubLinkRegistrar = (link: HubNodeLinkCreateInput) => Promise<unknown>;
+
+/**
+ * The `registerWithHub` to link with: the Hub API's, when this app holds a signed-in Hub session
+ * it can call the Hub with (hosted, signed in). Otherwise undefined, so links are direct only.
+ */
+export function hubLinkRegistrar(input: {
+  readonly hosted: boolean;
+  readonly signedIn: boolean;
+  readonly createNodeLink: HubLinkRegistrar;
+}): HubLinkRegistrar | undefined {
+  return input.hosted && input.signedIn ? input.createNodeLink : undefined;
+}
+
+/**
+ * How a linked direction's Hub registration went, for the dialog: `hubOnly` when the link has
+ * no direct way to its target, so it works only once the Hub knows it, and the tone to show it
+ * in: `error` for a link that cannot connect without the Hub, `warning` for a refusal the link
+ * outlives directly. Null when the direction did not link or does not go through the Hub.
+ */
+export type HubRegistrationNote = {
+  readonly hubOnly: boolean;
+  readonly tone: "muted" | "warning" | "error";
+} & (
+  | { readonly kind: "registered" | "skipped" }
+  | { readonly kind: "failed"; readonly message: string }
+);
+
+export function hubRegistrationNote(
+  outcome: LinkDirectionOutcome | null | undefined,
+): HubRegistrationNote | null {
+  if (outcome?.status !== "linked" || outcome.hub === undefined) return null;
+  const hubOnly = !linkTransportsOf(outcome.link).includes("direct");
+  const { hub } = outcome;
+  if (hub.status === "registered") return { kind: "registered", hubOnly, tone: "muted" };
+  const tone = hubOnly ? "error" : hub.status === "failed" ? "warning" : "muted";
+  return hub.status === "failed"
+    ? { kind: "failed", hubOnly, tone, message: hub.message }
+    : { kind: "skipped", hubOnly, tone };
+}
+
+/** How an outbound link may reach its target; a node older than links through the Hub goes directly. */
+export function linkTransportsOf(
+  link: Pick<NodeLinkOutbound, "transports">,
+): ReadonlyArray<NodeLinkTransport> {
+  return link.transports ?? ["direct"];
 }
