@@ -32,6 +32,46 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.61",
+    date: "December 12, 2026",
+    dateTime: "2026-12-12",
+    summary:
+      "Manage tasks across machines, open threads in separate windows and pick up a pull request review on another device.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.61`,
+    highlights: [
+      {
+        title: "One board for connected machines",
+        summary:
+          "Turn an issue into a task, filter by assignee and edit up to 50 cards together. Each card shows whether its change went through. If someone edits a task while you have it open, you can keep your changes for comparison.",
+      },
+      {
+        title: "Thread groups and desktop windows",
+        summary:
+          "Group related chats from different machines. On desktop, choose Open in new window to keep a thread beside your work. Choosing it again brings the same window forward.",
+      },
+      {
+        title: "Pull request reviews across devices",
+        summary:
+          "Build a review guide in Files or save a patch to read offline. Use Transfer draft to leave a private copy on the machine and load it on another device. Ryco checks the account and revisions before handing it over.",
+      },
+      {
+        title: "Fresher issues and pull requests",
+        summary:
+          "Search beyond the first page of results and retry a tracker that failed without losing results from the others. Reopening a pull request reuses checks already in progress.",
+      },
+      {
+        title: "Edits in separate windows",
+        summary:
+          "Two windows can stash prompts at the same time. If both edit the same review, the second window lets you copy your unsaved text.",
+      },
+      {
+        title: "Task updates on iPhone",
+        summary:
+          "In the iPhone app, still in development, you can change assignees and reorder linked chats. Saved task lists stay separate when several machines update together.",
+      },
+    ],
+  },
+  {
     version: "0.1.60",
     date: "December 12, 2026",
     dateTime: "2026-12-12",
