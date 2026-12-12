@@ -76,7 +76,7 @@ import {
 import { DeviceService } from "../device/Services/DeviceService.ts";
 import { NodeLinkHub } from "../nodeLinks/NodeLinkHub.ts";
 import { NodeLinkStore } from "../nodeLinks/NodeLinkStore.ts";
-import { supersedeOlderInboundLinks } from "../nodeLinks/inboundLinkRemoval.ts";
+import { noteVerifiedHubLink } from "../nodeLinks/inboundLinkRemoval.ts";
 import {
   nodeLinkChannelAdmissible,
   nodeLinkChannelAuthorization,
@@ -831,7 +831,7 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
                 Option.isSome(authSessions)
               ) {
                 Effect.runFork(
-                  supersedeOlderInboundLinks(
+                  noteVerifiedHubLink(
                     {
                       store: nodeLinkStore.value,
                       sessions: authSessions.value,

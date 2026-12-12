@@ -11,6 +11,7 @@ import {
   updateNodeLinkAgentWrites,
 } from "@ryco/client-runtime/nodeLinks";
 import { settingsNodeLinksMessages } from "@ryco/client-runtime/i18n/messages/settingsNodeLinks";
+import type { EnvironmentId } from "@ryco/contracts";
 import type {
   NodeLinkDirection,
   NodeLinkId,
@@ -38,14 +39,20 @@ import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { LinkNodesDialog } from "./LinkNodesDialog";
-import { linkTransportsOf, peerLabelOf, type LinkableNode } from "./LinkedNodesSettings.logic";
+import {
+  linkTransportsOf,
+  peerLabelOf,
+  peerLinkState,
+  type LinkRepair,
+  type LinkableNode,
+} from "./LinkedNodesSettings.logic";
 import { SettingsBlock, SettingsRow, SettingsSection } from "./settingsLayout";
 import { linkableNodeReason, useLinkableNodes } from "./useLinkableNodes";
 
 export function LinkedNodesSettings() {
   const t = useTranslation(settingsNodeLinksMessages);
   const nodes = useLinkableNodes();
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialog, setDialog] = useState<LinkRepair | "new" | null>(null);
   // Bumped after a change so every node's list is read again: a link touches two nodes.
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
@@ -61,7 +68,7 @@ export function LinkedNodesSettings() {
           size="xs"
           variant="outline"
           disabled={linkable.length < 2}
-          onClick={() => setDialogOpen(true)}
+          onClick={() => setDialog("new")}
         >
           <LinkIcon className="size-3" />
           {t("section.link")}
@@ -73,15 +80,12 @@ export function LinkedNodesSettings() {
           <p className="text-xs text-muted-foreground">{t("section.noNodes")}</p>
         </SettingsBlock>
       ) : null}
-      {linkable.map((node) => (
-        <NodeLinksBlock
-          key={node.key}
-          node={node}
-          nodes={nodes}
-          revision={revision}
-          onChanged={refresh}
-        />
-      ))}
+      <LinkLists
+        key={JSON.stringify([revision, linkable.map((node) => [node.key, node.environmentId])])}
+        nodes={nodes}
+        onChanged={refresh}
+        onRepair={setDialog}
+      />
       {unavailable.map((node) => (
         <SettingsRow
           key={node.key}
@@ -90,10 +94,13 @@ export function LinkedNodesSettings() {
           description={linkableNodeReason(t, node)}
         />
       ))}
-      {dialogOpen ? (
+      {dialog ? (
         <LinkNodesDialog
-          open={dialogOpen}
-          onOpenChange={setDialogOpen}
+          open
+          repair={dialog === "new" ? null : dialog}
+          onOpenChange={(open) => {
+            if (!open) setDialog(null);
+          }}
           nodes={nodes}
           onLinked={refresh}
         />
@@ -102,32 +109,43 @@ export function LinkedNodesSettings() {
   );
 }
 
-/** A node's last list answer, for the request (`token`) it answered. */
-interface LoadState {
-  readonly token: string;
-  readonly result:
-    | { readonly status: "error"; readonly message: string }
-    | { readonly status: "ready"; readonly list: NodeLinkList };
+interface ListProps {
+  readonly nodes: ReadonlyArray<LinkableNode>;
+  readonly onChanged: () => void;
+  readonly onRepair: (repair: LinkRepair) => void;
+}
+
+// Each node publishes its answer independently. Changing the set of connected
+// servers or refreshing remounts this group so a stale answer cannot pair rows.
+function LinkLists(props: ListProps) {
+  const [lists, setLists] = useState<ReadonlyMap<EnvironmentId, NodeLinkList>>(() => new Map());
+  const loaded = useCallback((id: EnvironmentId, list: NodeLinkList) => {
+    setLists((current) => new Map(current).set(id, list));
+  }, []);
+  return props.nodes.map((node) =>
+    node.unavailable === null ? (
+      <NodeLinksBlock {...props} key={node.key} node={node} lists={lists} onLoaded={loaded} />
+    ) : null,
+  );
 }
 
 interface PendingRemoval {
   readonly linkId: NodeLinkId;
   readonly direction: NodeLinkDirection;
   readonly peer: string;
+  readonly pairedTarget?: EnvironmentId | undefined;
 }
 
-function NodeLinksBlock(props: {
-  readonly node: LinkableNode;
-  readonly nodes: ReadonlyArray<LinkableNode>;
-  readonly revision: number;
-  readonly onChanged: () => void;
-}) {
-  const { node, nodes, revision, onChanged } = props;
+function NodeLinksBlock(
+  props: ListProps & {
+    readonly node: LinkableNode;
+    readonly lists: ReadonlyMap<EnvironmentId, NodeLinkList>;
+    readonly onLoaded: (id: EnvironmentId, list: NodeLinkList) => void;
+  },
+) {
+  const { node, nodes, lists, onLoaded, onChanged } = props;
   const t = useTranslation(settingsNodeLinksMessages);
-  const [state, setState] = useState<LoadState | null>(null);
-  const [reload, setReload] = useState(0);
-  // Every list request: a change anywhere (`revision`) or a retry here (`reload`) asks again.
-  const token = `${node.key}:${revision}:${reload}`;
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<{
     readonly linkId: NodeLinkId;
     readonly kind: "remove" | "update";
@@ -138,29 +156,29 @@ function NodeLinksBlock(props: {
     let active = true;
     listNodeLinks(node.key).then(
       (list) => {
-        if (active) setState({ token, result: { status: "ready", list } });
+        if (active) onLoaded(node.environmentId, list);
       },
       (error: unknown) => {
-        if (active) {
-          setState({
-            token,
-            result: { status: "error", message: describeNodeLinkError(error).message },
-          });
-        }
+        if (active) setLoadError(describeNodeLinkError(error).message);
       },
     );
     return () => {
       active = false;
     };
-  }, [node.key, token]);
+  }, [node.key, node.environmentId, onLoaded]);
 
   const change = async (
     linkId: NodeLinkId,
     run: Parameters<typeof withNodeLinks>[1],
     kind: "remove" | "update",
+    pairedTarget?: EnvironmentId,
   ) => {
     setBusy({ linkId, kind });
     try {
+      // Revoke the grant before dropping the source record. A failed
+      // revocation leaves the owner a visible link to retry.
+      if (pairedTarget)
+        await withNodeLinks(pairedTarget, (api) => removeNodeLink(api, linkId, "inbound"));
       await withNodeLinks(node.key, run);
     } catch (error) {
       toastManager.add({
@@ -175,11 +193,13 @@ function NodeLinksBlock(props: {
     onChanged();
   };
 
-  // A re-read keeps showing the last list until its answer arrives.
-  const list = state?.result.status === "ready" ? state.result.list : null;
-  const loadError =
-    state?.token === token && state.result.status === "error" ? state.result.message : null;
-  const loading = list === null && loadError === null;
+  const list = lists.get(node.environmentId);
+  const loading = !list && loadError === null;
+  const incoming =
+    list?.inbound.filter((link) => peerLinkState(node.environmentId, link, lists) !== "paired") ??
+    [];
+  if (list && list.outbound.length === 0 && list.inbound.length > 0 && incoming.length === 0)
+    return null;
   return (
     <SettingsBlock className="space-y-2" data-node-links={node.key}>
       <h3 className="text-[13px] font-medium text-foreground">{node.label}</h3>
@@ -192,7 +212,7 @@ function NodeLinksBlock(props: {
       {loadError !== null ? (
         <p className="flex items-center gap-2 text-xs text-destructive-foreground">
           {t("node.loadFailed", { message: loadError })}
-          <Button size="xs" variant="ghost" onClick={() => setReload((value) => value + 1)}>
+          <Button size="xs" variant="ghost" onClick={onChanged}>
             {t("node.retry")}
           </Button>
         </p>
@@ -200,34 +220,55 @@ function NodeLinksBlock(props: {
       {list && list.outbound.length === 0 && list.inbound.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t("node.none")}</p>
       ) : null}
-      {list && (list.outbound.length > 0 || list.inbound.length > 0) ? (
+      {list && (list.outbound.length > 0 || incoming.length > 0) ? (
         <ul className="divide-y divide-border/60 rounded-md border border-border/60">
-          {list.outbound.map((link) => (
-            <OutboundLinkItem
-              key={`out-${link.linkId}`}
-              link={link}
-              nodeLabel={node.label}
-              peerLabel={peerLabelOf(link, nodes)}
-              busy={busy?.linkId === link.linkId ? busy.kind : null}
-              onAgentWritesChange={(ask) =>
-                void change(
-                  link.linkId,
-                  (api) => updateNodeLinkAgentWrites(api, link.linkId, ask ? "ask" : "auto"),
-                  "update",
-                )
-              }
-              onRemove={() =>
-                setPendingRemoval({
-                  linkId: link.linkId,
-                  direction: "outbound",
-                  peer: peerLabelOf(link, nodes),
-                })
-              }
-            />
-          ))}
-          {list.inbound.map((link) => (
+          {list.outbound.map((link) => {
+            const state = peerLinkState(node.environmentId, link, lists);
+            const target = nodes.find(
+              (other) =>
+                other.environmentId === link.peerEnvironmentId && other.unavailable === null,
+            );
+            return (
+              <OutboundLinkItem
+                key={`out-${link.linkId}`}
+                missing={state === "missing"}
+                onRepair={
+                  target && (state === "missing" || link.lastError)
+                    ? () =>
+                        props.onRepair({
+                          source: node.key,
+                          target: target.key,
+                          role: link.role,
+                          ask: link.agentWrites === "ask",
+                        })
+                    : undefined
+                }
+                link={link}
+                nodeLabel={node.label}
+                peerLabel={peerLabelOf(link, nodes)}
+                busy={busy?.linkId === link.linkId ? busy.kind : null}
+                onAgentWritesChange={(ask) =>
+                  void change(
+                    link.linkId,
+                    (api) => updateNodeLinkAgentWrites(api, link.linkId, ask ? "ask" : "auto"),
+                    "update",
+                  )
+                }
+                onRemove={() =>
+                  setPendingRemoval({
+                    linkId: link.linkId,
+                    direction: "outbound",
+                    pairedTarget: state === "paired" ? target?.key : undefined,
+                    peer: peerLabelOf(link, nodes),
+                  })
+                }
+              />
+            );
+          })}
+          {incoming.map((link) => (
             <InboundLinkItem
               key={`in-${link.linkId}`}
+              missing={peerLinkState(node.environmentId, link, lists) === "missing"}
               link={link}
               nodeLabel={node.label}
               peerLabel={peerLabelOf(link, nodes)}
@@ -259,10 +300,15 @@ function NodeLinksBlock(props: {
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {pendingRemoval.direction === "outbound"
-                  ? t("remove.outboundDescription", {
-                      node: node.label,
-                      peer: pendingRemoval.peer,
-                    })
+                  ? t(
+                      pendingRemoval.pairedTarget
+                        ? "remove.pairedDescription"
+                        : "remove.outboundDescription",
+                      {
+                        node: node.label,
+                        peer: pendingRemoval.peer,
+                      },
+                    )
                   : t("remove.inboundDescription", {
                       node: node.label,
                       peer: pendingRemoval.peer,
@@ -282,6 +328,7 @@ function NodeLinksBlock(props: {
                     removal.linkId,
                     (api) => removeNodeLink(api, removal.linkId, removal.direction),
                     "remove",
+                    removal.pairedTarget,
                   );
                 }}
               >
@@ -313,7 +360,7 @@ function LinkItem(props: {
           <p className="text-[11.5px] text-destructive-foreground">{props.error}</p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         {props.children}
         <Button size="xs" variant="ghost" disabled={props.busy !== null} onClick={props.onRemove}>
           {props.busy === "remove" ? t("remove.removing") : t("remove.action")}
@@ -325,6 +372,8 @@ function LinkItem(props: {
 
 function OutboundLinkItem(props: {
   readonly link: NodeLinkOutbound;
+  readonly missing: boolean;
+  readonly onRepair: (() => void) | undefined;
   readonly nodeLabel: string;
   readonly peerLabel: string;
   readonly busy: "remove" | "update" | null;
@@ -353,12 +402,26 @@ function OutboundLinkItem(props: {
     : t("link.detail", { role, state: connection });
   return (
     <LinkItem
-      title={t("outbound.title", { node: props.nodeLabel, peer: props.peerLabel })}
+      title={t(props.missing ? "outbound.broken" : "outbound.title", {
+        node: props.nodeLabel,
+        peer: props.peerLabel,
+      })}
       detail={detail}
-      error={link.lastError ? t("outbound.lastError", { message: link.lastError }) : null}
+      error={
+        props.missing
+          ? t("outbound.missing", { peer: props.peerLabel })
+          : link.lastError
+            ? t("outbound.lastError", { message: link.lastError })
+            : null
+      }
       busy={props.busy}
       onRemove={props.onRemove}
     >
+      {props.onRepair ? (
+        <Button size="xs" variant="outline" disabled={props.busy !== null} onClick={props.onRepair}>
+          {t("outbound.repair")}
+        </Button>
+      ) : null}
       <label className="flex items-center gap-2 text-xs text-muted-foreground">
         {t("outbound.ask")}
         <Switch
@@ -374,6 +437,7 @@ function OutboundLinkItem(props: {
 
 function InboundLinkItem(props: {
   readonly link: NodeLinkInbound;
+  readonly missing: boolean;
   readonly nodeLabel: string;
   readonly peerLabel: string;
   readonly busy: "remove" | "update" | null;
@@ -383,9 +447,13 @@ function InboundLinkItem(props: {
   const t = useTranslation(settingsNodeLinksMessages);
   const formatters = useLocaleFormatters();
   const [nowMs] = useState(() => Date.now());
-  const state = link.redeemedAt
-    ? t("inbound.redeemed", { time: formatters.relativeTime(link.redeemedAt, nowMs, "long") })
-    : t("inbound.pending", { peer: props.peerLabel });
+  const state = props.missing
+    ? t("inbound.unused", { peer: props.peerLabel })
+    : link.redeemedAt
+      ? t("inbound.redeemed", { time: formatters.relativeTime(link.redeemedAt, nowMs, "long") })
+      : link.peerLinkKey
+        ? t("inbound.authorized")
+        : t("inbound.pending", { peer: props.peerLabel });
   return (
     <LinkItem
       title={t("inbound.title", { node: props.nodeLabel, peer: props.peerLabel })}

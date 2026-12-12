@@ -14,7 +14,8 @@ import { ServerEnvironment } from "../environment/Services/ServerEnvironment.ts"
 import { SqlitePersistenceMemory } from "../persistence/Layers/Sqlite.ts";
 import { AdvertisedEndpointRegistry } from "../remote/Services/AdvertisedEndpointRegistry.ts";
 import { NodeLinkHub, NodeLinkHubLive } from "./NodeLinkHub.ts";
-import { supersedeOlderInboundLinks } from "./inboundLinkRemoval.ts";
+import { noteVerifiedHubLink, supersedeOlderInboundLinks } from "./inboundLinkRemoval.ts";
+import { generateNodeLinkKey } from "./nodeLinkKeys.ts";
 import { NodeLinkKeyStoreMemory } from "./NodeLinkKeyStore.ts";
 import { NodeLinkStore, NodeLinkStoreLive } from "./NodeLinkStore.ts";
 import { NodeLinks } from "./NodeLinksService.ts";
@@ -208,6 +209,33 @@ it.layer(linksLayer.pipe(Layer.provideMerge(NodeServices.layer)))("NodeLinks", (
         unregisterNewer();
         yield* (yield* NodeLinks).removeInbound(LINK);
       }),
+  );
+
+  it.effect("records a Hub-only connection once and leaves a replaced or removed grant alone", () =>
+    Effect.gen(function* () {
+      const store = yield* NodeLinkStore;
+      const deps = { store, hub: yield* NodeLinkHub, sessions: yield* SessionCredentialService };
+      yield* (yield* NodeLinks).prepareInbound({
+        linkId: LINK,
+        peerEnvironmentId: LAPTOP,
+        peerLabel: "Laptop",
+        role: "operator",
+        peerLinkKey: generateNodeLinkKey().publicKey,
+      });
+      const grant = (yield* store.getInbound(LINK))!;
+      yield* noteVerifiedHubLink(deps, grant);
+      const verified = (yield* store.getInbound(LINK))!;
+      assert.isString(verified.redeemedAt);
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* noteVerifiedHubLink(deps, verified);
+      assert.strictEqual((yield* store.getInbound(LINK))?.redeemedAt, verified.redeemedAt);
+      yield* store.putInbound({ ...grant, createdAt: "2026-12-12T10:00:00.000Z" });
+      yield* noteVerifiedHubLink(deps, grant);
+      assert.isUndefined((yield* store.getInbound(LINK))?.redeemedAt);
+      yield* store.removeInbound(LINK);
+      yield* noteVerifiedHubLink(deps, grant);
+      assert.isNull(yield* store.getInbound(LINK));
+    }),
   );
 
   it.effect("the server's links load their implementation on first use only", () =>

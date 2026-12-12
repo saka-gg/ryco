@@ -98,11 +98,20 @@ when it is sent, or a steer into a running turn): from then on it counts as work
 node. Your delegation limits
 (Settings → Integrations) also count the tasks a chat starts on linked nodes.
 
+## Repairing a link
+
+When both devices are connected, **Linked nodes** matches each outgoing link with the
+corresponding incoming permission and shows that direction once. A two-way link has two
+directions. If one device has lost its matching record or a connection failed, choose **Relink…**
+on the affected direction. Check the devices, role and approval setting before linking again.
+Ryco never restores a removed permission automatically.
+
 ## Removing a link
 
-**Remove** next to a link, on either node, removes that direction at once. Removing it on the
-target ends the acting node's session right away, open connections included. Removing it on the
-acting node forgets the session there; the target then lists it until you remove it there too.
+For a matched direction, **Remove** revokes access on the receiving device first, then
+removes the outgoing link. The other direction is independent. When only one side is available,
+or when using the CLI, removing a link affects that side alone. Removing an incoming permission
+closes its sessions and relay channels immediately.
 
 ## Security
 

@@ -31,7 +31,15 @@ export const settingsNodeLinksMessages = defineMessages("settingsNodeLinks", {
   "transport.direct": "Direct",
   "transport.hub": "Hub",
   "outbound.title": "{node} can act on {peer}",
-  "inbound.title": "{peer} can act on {node}",
+  "inbound.title": "Incoming access from {peer} to {node}",
+  "outbound.broken": "{node} → {peer} needs repair",
+  "outbound.missing":
+    "{peer} no longer has the matching link. Link these devices again to restore access.",
+  "outbound.repair": "Relink…",
+  "inbound.unused": "{peer} no longer has the matching link",
+  "inbound.authorized": "Incoming Hub access allowed",
+  "remove.pairedDescription":
+    "This removes the link from both devices and revokes access from {node} to {peer}. Access in the other direction stays unchanged.",
   "outbound.ask": "Agents ask first",
   "outbound.askLabel": "Agents on {node} ask before acting on {peer}",
   "outbound.lastConnected": "Last connected {time}",

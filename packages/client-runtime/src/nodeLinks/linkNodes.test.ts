@@ -297,6 +297,57 @@ describe("linkNodes", () => {
     ]);
   });
 
+  it.each([true, false])(
+    "reconciles a lost add reply only for the exact saved direction (match %s)",
+    async (match) => {
+      const laptop = fakeNode(LAPTOP, "Laptop");
+      const mini = fakeNode(MINI, "Mini");
+      const registered: Array<HubNodeLinkCreateInput> = [];
+      let saved: NodeLinkOutbound[] = [];
+      const result = await linkNodes({
+        a: {
+          ...laptop.side,
+          hubEnvironmentId: "hub-laptop",
+          api: {
+            ...laptop.side.api,
+            prepareOutbound: async ({ linkId }) => ({
+              linkId,
+              linkKey: NodeLinkKey.make("B".repeat(87)),
+            }),
+            addOutbound: async (input) => {
+              const link = await laptop.side.api.addOutbound(input);
+              saved = [
+                {
+                  ...link,
+                  transports: ["hub"],
+                  linkId: match ? link.linkId : NodeLinkId.make("old_aaaaaaaaaaaaaaaaaaaa"),
+                },
+              ];
+              throw new Error("socket closed");
+            },
+            list: async () => ({ outbound: saved, inbound: [] }),
+          },
+        },
+        b: { ...mini.side, hubEnvironmentId: "hub-mini" },
+        roleOnB: "operator",
+        agentWritesOnB: "ask",
+        roleOnA: "viewer",
+        agentWritesOnA: "ask",
+        twoWay: false,
+        randomBytes: counterBytes(),
+        registerWithHub: async (link) => {
+          registered.push(link);
+        },
+      });
+      expect(result.aToB.status).toBe(match ? "linked" : "failed");
+      expect(laptop.added).toHaveLength(1);
+      expect(registered.map((entry) => entry.linkId)).toEqual(match ? [result.aToB.linkId] : []);
+      expect(mini.removed).toEqual(
+        match ? [] : [{ linkId: result.aToB.linkId, direction: "inbound" }],
+      );
+    },
+  );
+
   it("links without a key when the acting node predates links through the Hub", async () => {
     const laptop = fakeNode(LAPTOP, "Laptop");
     const mini = fakeNode(MINI, "Mac mini");

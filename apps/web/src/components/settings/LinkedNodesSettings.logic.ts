@@ -20,6 +20,8 @@ import type {
 } from "@ryco/contracts/node-link-relay";
 import type {
   NodeLinkEndpoint,
+  NodeLinkInbound,
+  NodeLinkList,
   NodeLinkOutbound,
   NodeLinkTransport,
 } from "@ryco/contracts/node-links";
@@ -299,9 +301,40 @@ export function hubRegistrationNote(
     : { kind: "skipped", hubOnly, tone };
 }
 
+/** A Hub-only direction cannot connect until registration succeeds. */
+export function directionLinked(outcome: LinkDirectionOutcome | undefined | null): boolean {
+  return outcome?.status === "linked" && hubRegistrationNote(outcome)?.tone !== "error";
+}
+
 /** How an outbound link may reach its target; a node older than links through the Hub goes directly. */
 export function linkTransportsOf(
   link: Pick<NodeLinkOutbound, "transports">,
 ): ReadonlyArray<NodeLinkTransport> {
   return link.transports ?? ["direct"];
+}
+
+/** An address and a display name can change. Only the same link id with the
+ * two server ids reversed represents the other end of this exact direction.
+ * An unavailable peer is unknown, never evidence of a removed authorization.
+ */
+export function peerLinkState(
+  nodeId: EnvironmentId,
+  link: NodeLinkInbound | NodeLinkOutbound,
+  lists: ReadonlyMap<EnvironmentId, NodeLinkList>,
+): "unknown" | "paired" | "missing" {
+  const peer = lists.get(link.peerEnvironmentId);
+  if (!peer) return "unknown";
+  const opposite = "agentWrites" in link ? peer.inbound : peer.outbound;
+  return opposite.some(
+    (other) => other.peerEnvironmentId === nodeId && other.linkId === link.linkId,
+  )
+    ? "paired"
+    : "missing";
+}
+
+export interface LinkRepair {
+  readonly source: EnvironmentId;
+  readonly target: EnvironmentId;
+  readonly role: NodeLinkOutbound["role"];
+  readonly ask: boolean;
 }

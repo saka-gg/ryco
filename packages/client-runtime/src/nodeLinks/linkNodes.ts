@@ -48,7 +48,8 @@ export type NodeLinkTargetApi = Pick<NodeLinksApi, "prepareInbound" | "remove">;
  * What the acting node of a direction is asked: to make the link's key (a node that predates
  * links through the Hub has no `prepareOutbound`), and to redeem the invite.
  */
-export type NodeLinkActingApi = Pick<NodeLinksApi, "addOutbound" | "prepareOutbound">;
+export type NodeLinkActingApi = Pick<NodeLinksApi, "addOutbound" | "prepareOutbound"> &
+  Partial<Pick<NodeLinksApi, "list">>;
 
 /** One of the two nodes being linked. */
 export interface LinkNodeSide {
@@ -259,35 +260,55 @@ async function linkDirection(input: {
     return { ...facts, status: "failed", step: "prepare", ...describeNodeLinkError(error) };
   }
   progress("redeeming");
+  let link: NodeLinkOutbound;
   try {
     const extraEndpoints = target.extraEndpoints?.slice(0, 8) ?? [];
-    const link = await acting.api.addOutbound({
+    link = await acting.api.addOutbound({
       invite,
       agentWrites: input.agentWrites,
       ...(extraEndpoints.length > 0 ? { extraEndpoints } : {}),
     });
-    if (link.transports?.includes("hub") !== true) {
-      progress("linked");
-      return { ...facts, status: "linked", link };
-    }
-    const hub = await registerWithHub(input.registerWithHub, {
-      linkId,
-      sourceEnvironmentId: acting.hubEnvironmentId,
-      targetEnvironmentId: target.hubEnvironmentId,
-      role: input.role,
-    });
-    progress("linked");
-    return { ...facts, status: "linked", link, hub };
   } catch (error) {
-    // The target keeps an unredeemed inbound record until it expires; drop it so its list
-    // shows only links that work. Best effort: the failure to report is the redeem's.
-    await target.api.remove({ linkId, direction: "inbound" }).catch(() => undefined);
-    progress("failed");
-    return { ...facts, status: "failed", step: "add", ...describeNodeLinkError(error) };
+    // When the reply was lost the acting node might already have committed
+    // this direction. Dropping its grant would leave a link the relay refuses.
+    // Reconcile only the new id with the exact peer and permissions requested.
+    const failure = describeNodeLinkError(error);
+    const saved =
+      failure.reason === "unknown" && acting.api.list
+        ? await acting.api.list().then(
+            (list) =>
+              list.outbound.find(
+                (entry) =>
+                  entry.linkId === linkId &&
+                  entry.peerEnvironmentId === target.environmentId &&
+                  entry.role === input.role &&
+                  entry.agentWrites === input.agentWrites,
+              ),
+            () => undefined,
+          )
+        : undefined;
+    if (!saved) {
+      await target.api.remove({ linkId, direction: "inbound" }).catch(() => undefined);
+      progress("failed");
+      return { ...facts, status: "failed", step: "add", ...failure };
+    }
+    link = saved;
   }
+  if (link.transports?.includes("hub") !== true) {
+    progress("linked");
+    return { ...facts, status: "linked", link };
+  }
+  const hub = await registerWithHub(input.registerWithHub, {
+    linkId,
+    sourceEnvironmentId: acting.hubEnvironmentId,
+    targetEnvironmentId: target.hubEnvironmentId,
+    role: input.role,
+  });
+  progress("linked");
+  return { ...facts, status: "linked", link, hub };
 }
 
-async function registerWithHub(
+export async function registerWithHub(
   register: ((link: HubNodeLinkCreateInput) => Promise<unknown>) | undefined,
   link: {
     readonly linkId: NodeLinkId;
