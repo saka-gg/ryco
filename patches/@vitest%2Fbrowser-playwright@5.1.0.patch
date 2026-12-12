@@ -1,9 +1,8 @@
 diff --git a/dist/index.js b/dist/index.js
-index d7ab805a2b671f27fa8d91f3684b0e88aa3009ce..daab4269e4ef1468e3e8770444736863de1168d3 100644
+index 08671d5..01a1d88 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1058,6 +1058,15 @@ class PlaywrightBrowserProvider {
- 		return this.browserPromise;
+@@ -1260,5 +1260,14 @@ class PlaywrightBrowserProvider {
  	}
  	createMocker() {
 +		// A mock removed or replaced while its request waits (for the manual factory, say) is
@@ -18,7 +17,7 @@ index d7ab805a2b671f27fa8d91f3684b0e88aa3009ce..daab4269e4ef1468e3e8770444736863
  		const idPredicates = new Map();
  		const sessionIds = new Map();
  		function createPredicate(url) {
-@@ -1106,7 +1115,7 @@ class PlaywrightBrowserProvider {
+@@ -1309,7 +1318,7 @@ class PlaywrightBrowserProvider {
  				ids.add(moduleUrl);
  				sessionIds.set(sessionId, ids);
  				idPredicates.set(key, predicate);
@@ -27,7 +26,7 @@ index d7ab805a2b671f27fa8d91f3684b0e88aa3009ce..daab4269e4ef1468e3e8770444736863
  					if (module.type === "manual") {
  						const exports = Object.keys(await module.resolve());
  						const body = createManualModuleSource(module.url, exports);
-@@ -1155,7 +1164,8 @@ class PlaywrightBrowserProvider {
+@@ -1358,7 +1367,8 @@ class PlaywrightBrowserProvider {
  							headers: { Location: url.href }
  						});
  					} else ;

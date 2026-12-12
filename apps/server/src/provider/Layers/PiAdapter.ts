@@ -317,11 +317,7 @@ export function makePiAdapter(options: PiAdapterOptions) {
       events: ReadonlyArray<ProviderRuntimeEvent>,
     ) => Effect.forEach(events, (event) => publish(runtimeSessionId, event), { discard: true });
 
-    const logNative = (
-      threadId: ThreadId,
-      record: PiRecord,
-      secrets: ReadonlyArray<string> = [],
-    ) =>
+    const logNative = (threadId: ThreadId, record: PiRecord, secrets: ReadonlyArray<string> = []) =>
       options.nativeEventLogger === undefined
         ? Effect.void
         : Effect.gen(function* () {

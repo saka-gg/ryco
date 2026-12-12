@@ -1,0 +1,28 @@
+diff --git a/rimraf.js b/rimraf.js
+index e80dd10693f8f6f9608eb9125d9cf41bdbb4bbd6..b2f9316e7500346d84086080ef288c23eb9828d2 100644
+--- a/rimraf.js
++++ b/rimraf.js
+@@ -10,4 +10,4 @@
+ var defaultGlobOpts = {
+-  nosort: true,
+-  silent: true
++  windowsPathsNoEscape: process.platform === "win32",
++  magicalBraces: true
+ }
+@@ -40,3 +40,3 @@
+   options.disableGlob = options.disableGlob || false
+-  options.glob = options.glob || defaultGlobOpts
++  options.glob = { ...defaultGlobOpts, ...options.glob }
+ }
+@@ -62,2 +62,2 @@
+-  if (options.disableGlob || !glob.hasMagic(p))
++  if (options.disableGlob || !glob.hasMagic(p, options.glob))
+     return afterGlob(null, [p])
+@@ -69,2 +69,2 @@
+-    glob(p, options.glob, afterGlob)
++    glob.glob(p, options.glob).then(results => afterGlob(null, results), afterGlob)
+   })
+@@ -273,2 +273,2 @@
+-  if (options.disableGlob || !glob.hasMagic(p)) {
++  if (options.disableGlob || !glob.hasMagic(p, options.glob)) {
+     results = [p]

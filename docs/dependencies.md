@@ -6,11 +6,11 @@ older Bun release. The standalone `marketing` app has its own manifest and lockf
 
 ## Coupled upgrades
 
-- Keep `vite-plus` and the `vite` alias on the same release. Vite Plus 1.1.0 bundles
-  Vitest 5.0.3 and requires the exactly matching `@vitest/browser-playwright`; Vitest is
+- Keep `vite-plus` and the `vite` alias on the same release. Vite Plus 1.5.1 bundles
+  Vitest 5.1.0 and requires the exactly matching `@vitest/browser-playwright`; Vitest is
   not an independent upgrade. `vp fmt` and `vp lint` run the project's own `oxfmt` and
   `oxlint` before the bundled copies, so the root versions must match Vite Plus's
-  bundled tools (Oxfmt 0.72.0, Oxlint 1.87.0 for 1.1.0). Older pins fail to load nested
+  bundled tools (Oxfmt 0.76.0, Oxlint 1.91.0 for 1.5.1). Older pins fail to load nested
   `vite.config.ts` files such as `marketing/`.
 - TypeScript and `@effect/tsgo` must stay compatible; tsgo 0.53.4 supports TypeScript
   7.0.2.
@@ -44,21 +44,28 @@ The root overrides pin fixed versions of `fast-uri`, `qs`, `@xmldom/xmldom`, and
 as well as direct dependencies when auditing; an unchanged parent can otherwise retain
 an old vulnerable child.
 
-Two fixes are deliberately scoped to their consumers:
+Run `bun audit` at the repository root and again in `marketing/`. Each command
+checks only the dependency graph in that directory's lockfile.
 
 - `xcode>uuid` selects 11.1.1, which still supports CommonJS. A global override would
   also change Effect's newer UUID dependency.
-- `query-string>decode-uri-component` selects 0.5.0. This release is ESM, so the
+- `query-string>decode-uri-component` selects 0.5.1. This release is ESM, so the
   `query-string@7.1.3` patch reads its default export. Keep the override and patch
   together until React Navigation updates its query-string dependency. The mobile
   dependency compatibility tests exercise both consumer paths.
-
-As of 2026-09-08, Metro's `image-size` dependency still has two reported parser
-denial-of-service advisories, and npm's latest release, 2.0.2, is also affected:
-[ICNS](https://github.com/advisories/GHSA-w3rx-r6r6-pgpr) and
-[JXL/HEIF](https://github.com/advisories/GHSA-5p2g-fcmc-qvqq).
-No version override is applied without a fixed, compatible target. Recheck the
-upstream release and Metro integration before closing these audit findings.
+- Uniwind's Metro peers follow Expo's 0.84.5. React Native's separate 0.87
+  dependency resolves to 0.87.3. Neither path pulls in `image-size` 1.x.
+  Avoid forcing a single Metro version across both toolchains.
+- Expo CLI uses Zod 4 for devtools schemas. React Native SVG's `css-select`
+  uses the ESM `css-what` parser. Check Expo exports for both platforms and the
+  SVG selector tests after changing these pins.
+- Mermaid uses KaTeX 0.18.11. Keep the diagram policy and SVG sanitization
+  tests in place even when the renderer changes.
+- Keep the `glob` upgrade with the `@electron/asar` and `rimraf` patches.
+  Both assumed a callback API. The patches adapt those calls to promises and
+  preserve Windows path handling. Run `packagingGlobs.test.ts` to check archive
+  contents and installer cleanup. Only upgrade `minimatch` to 11 for consumers
+  with the named-export API. ASAR and dir-compare still call the module directly.
 
 ## Local patches
 

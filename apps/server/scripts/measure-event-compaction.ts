@@ -387,9 +387,8 @@ async function rebuild(dbPath: string) {
       const rows = hashDb.prepare(`SELECT * FROM "${table}"`).all();
       const lines = rows
         .map((row) =>
-          JSON.stringify(
-            Object.entries(row as Record<string, unknown>).toSorted(),
-            (_key, value) => (typeof value === "bigint" ? value.toString() : value),
+          JSON.stringify(Object.entries(row as Record<string, unknown>).toSorted(), (_key, value) =>
+            typeof value === "bigint" ? value.toString() : value,
           ),
         )
         .toSorted();

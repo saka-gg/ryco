@@ -1,0 +1,20 @@
+diff --git a/lib/crawlfs.js b/lib/crawlfs.js
+index bc614aba8e5bd1a59df20d2e4b82287f4d0dd506..0c4c36f85a425ab9d9d978db2f7ec251891e15ce 100644
+--- a/lib/crawlfs.js
++++ b/lib/crawlfs.js
+@@ -30,7 +30,5 @@
+ exports.crawl = crawl;
+-const util_1 = require("util");
+-const glob_1 = require("glob");
++const { glob } = require("glob");
+ const wrapped_fs_1 = __importDefault(require("./wrapped-fs"));
+ const path = __importStar(require("path"));
+-const glob = (0, util_1.promisify)(glob_1.glob);
+ async function determineFileType(filename) {
+@@ -50,3 +48,5 @@
+     const metadata = {};
+-    const crawled = await glob(dir, options);
++    // As in asar 4, glob now returns a Promise and leaves archive ordering to us.
++    const crawled = await glob(dir, { windowsPathsNoEscape: true, ...options });
++    crawled.sort();
+     const results = await Promise.all(crawled.map(async (filename) => [filename, await determineFileType(filename)]));
