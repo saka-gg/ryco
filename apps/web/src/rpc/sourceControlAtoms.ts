@@ -290,8 +290,8 @@ function sourceControlClient(environmentId: EnvironmentId) {
 }
 
 /**
- * Whether the environment's source-control reads are admitted now: always
- * outside the hosted Hub, else once its own session allows them. A pull
+ * Whether the environment's source-control reads are admitted now. A Hub
+ * machine must have its own ready session on Desktop and hosted web. A pull
  * request link opens in the app only then, so it never lands on a page that
  * cannot load.
  */
