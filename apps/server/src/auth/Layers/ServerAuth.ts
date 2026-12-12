@@ -34,9 +34,10 @@ import {
   isNodeLinkSessionSubject,
   nodeLinkIdOfSubject,
   type NodeLinkInbound,
-  nodeLinkSessionSubject,
 } from "@ryco/contracts/node-links";
 import { NodeLinkStore } from "../../nodeLinks/NodeLinkStore.ts";
+import { NodeLinkHub } from "../../nodeLinks/NodeLinkHub.ts";
+import { supersedeOlderInboundLinks } from "../../nodeLinks/inboundLinkRemoval.ts";
 
 type BootstrapExchangeResult = {
   readonly response: AuthBootstrapResult;
@@ -243,6 +244,7 @@ export const makeServerAuth = Effect.gen(function* () {
   const descriptor = yield* policy.getDescriptor();
   // Absent where no links are kept (tools, tests): a link's session is then refused.
   const nodeLinks = yield* Effect.serviceOption(NodeLinkStore);
+  const nodeLinkHub = yield* Effect.serviceOption(NodeLinkHub);
 
   /**
    * A link's session acts with the role its inbound link grants now; once the link is removed,
@@ -411,33 +413,18 @@ export const makeServerAuth = Effect.gen(function* () {
       yield* nodeLinks.value.updateInbound(linkId, (link) => ({ ...link, redeemedAt }));
     }).pipe(Effect.catch((cause) => Effect.logWarning("node-links.redeem-note-failed", { cause })));
 
-  /**
-   * A link's session is used: it supersedes the links the same node held here before it (they
-   * are removed and their sessions end), so relinking a node never leaves two links. Superseding
-   * waits for the first use, not the redemption: a relink whose redemption the acting node never
-   * saw (it timed out, and the app then removes the new link) leaves the old link working.
-   */
+  /** A link's session is used: it supersedes the same node's older links (`inboundLinkRemoval.ts`). */
   const supersedeOlderLinks = (inbound: NodeLinkInbound) =>
-    Effect.gen(function* () {
-      if (Option.isNone(nodeLinks)) return;
-      const store = nodeLinks.value;
-      const superseded = (yield* store.listInbound).filter(
-        (link) =>
-          link.linkId !== inbound.linkId &&
-          link.peerEnvironmentId === inbound.peerEnvironmentId &&
-          link.createdAt < inbound.createdAt,
-      );
-      if (superseded.length === 0) return;
-      const subjects = new Set(superseded.map((link) => nodeLinkSessionSubject(link.linkId)));
-      for (const link of superseded) yield* store.removeInbound(link.linkId);
-      const active = yield* sessions.listActive();
-      for (const session of active.filter((entry) => subjects.has(entry.subject))) {
-        yield* sessions.revoke(session.sessionId);
-      }
-    }).pipe(
-      // The link works either way; an old one left behind is removed by hand.
-      Effect.catch((cause) => Effect.logWarning("node-links.supersede-failed", { cause })),
-    );
+    Option.isNone(nodeLinks)
+      ? Effect.void
+      : supersedeOlderInboundLinks(
+          {
+            store: nodeLinks.value,
+            sessions,
+            hub: Option.getOrUndefined(nodeLinkHub),
+          },
+          inbound,
+        );
 
   const exchangeBootstrapCredentialForBearerSession: ServerAuthShape["exchangeBootstrapCredentialForBearerSession"] =
     (credential, requestMetadata) =>

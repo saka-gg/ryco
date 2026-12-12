@@ -12,7 +12,8 @@ import { ServerConfig } from "../config.ts";
 import { ServerEnvironment } from "../environment/Services/ServerEnvironment.ts";
 import { SqlitePersistenceMemory } from "../persistence/Layers/Sqlite.ts";
 import { AdvertisedEndpointRegistry } from "../remote/Services/AdvertisedEndpointRegistry.ts";
-import { NodeLinkHubLive } from "./NodeLinkHub.ts";
+import { NodeLinkHub, NodeLinkHubLive } from "./NodeLinkHub.ts";
+import { supersedeOlderInboundLinks } from "./inboundLinkRemoval.ts";
 import { NodeLinkKeyStoreMemory } from "./NodeLinkKeyStore.ts";
 import { NodeLinkStore, NodeLinkStoreLive } from "./NodeLinkStore.ts";
 import { NodeLinks, NodeLinksLive } from "./NodeLinks.ts";
@@ -163,6 +164,47 @@ it.layer(linksLayer.pipe(Layer.provideMerge(NodeServices.layer)))("NodeLinks", (
       assert.notInclude(yield* activeSubjects, nodeLinkSessionSubject(LINK));
       assert.isNull(yield* (yield* NodeLinkStore).getInbound(LINK));
     }),
+  );
+
+  it.effect(
+    "a used link supersedes the same node's older ones: sessions and Hub channels end",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* NodeLinkStore;
+        const hub = yield* NodeLinkHub;
+        const sessions = yield* SessionCredentialService;
+        const inbound = (linkId: NodeLinkId, createdAt: string) => ({
+          linkId,
+          peerEnvironmentId: LAPTOP,
+          peerLabel: "Laptop",
+          role: "operator" as const,
+          createdAt,
+        });
+        const older = inbound(OTHER_LINK, "2026-12-12T10:00:00.000Z");
+        const newer = inbound(LINK, "2026-12-12T11:00:00.000Z");
+        yield* store.putInbound(older);
+        yield* store.putInbound(newer);
+        yield* issueLinkSession(OTHER_LINK);
+        let olderChannelClosed = false;
+        let newerChannelClosed = false;
+        hub.registerChannel(OTHER_LINK, () => {
+          olderChannelClosed = true;
+        });
+        const unregisterNewer = hub.registerChannel(LINK, () => {
+          newerChannelClosed = true;
+        });
+        const deps = { store, sessions, hub };
+        // The older link in use never supersedes the newer one.
+        yield* supersedeOlderInboundLinks(deps, older);
+        assert.isNotNull(yield* store.getInbound(LINK));
+        yield* supersedeOlderInboundLinks(deps, newer);
+        assert.isNull(yield* store.getInbound(OTHER_LINK));
+        assert.notInclude(yield* activeSubjects, nodeLinkSessionSubject(OTHER_LINK));
+        assert.isTrue(olderChannelClosed);
+        assert.isFalse(newerChannelClosed);
+        unregisterNewer();
+        yield* (yield* NodeLinks).removeInbound(LINK);
+      }),
   );
 
   it.effect("refuses an invite that names this node", () =>

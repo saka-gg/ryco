@@ -76,6 +76,7 @@ import {
 import { DeviceService } from "../device/Services/DeviceService.ts";
 import { NodeLinkHub } from "../nodeLinks/NodeLinkHub.ts";
 import { NodeLinkStore } from "../nodeLinks/NodeLinkStore.ts";
+import { supersedeOlderInboundLinks } from "../nodeLinks/inboundLinkRemoval.ts";
 import {
   nodeLinkChannelAdmissible,
   nodeLinkChannelAuthorization,
@@ -819,11 +820,27 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
           registerSession: (session) => {
             if (linkChannel !== undefined) {
               // A link is not a device: no device authority, no operator directory entry.
-              linkVerified = nodeLinkHandshakeVerified(
-                session,
-                linkChannel,
-                readInboundLink(linkChannel.linkId),
-              );
+              const inbound = readInboundLink(linkChannel.linkId);
+              linkVerified = nodeLinkHandshakeVerified(session, linkChannel, inbound);
+              // A verified channel is the link in use, as a session authenticating is on the
+              // direct path: it supersedes the same node's older links (`inboundLinkRemoval.ts`).
+              if (
+                linkVerified &&
+                inbound !== null &&
+                Option.isSome(nodeLinkStore) &&
+                Option.isSome(authSessions)
+              ) {
+                Effect.runFork(
+                  supersedeOlderInboundLinks(
+                    {
+                      store: nodeLinkStore.value,
+                      sessions: authSessions.value,
+                      hub: Option.getOrUndefined(nodeLinkHub),
+                    },
+                    inbound,
+                  ),
+                );
+              }
               return () => {
                 linkVerified = false;
               };

@@ -67,6 +67,7 @@ import type { CliRemoteEndpoint, CliRemoteRpcClient } from "../cliRemote/remotes
 import { ServerEnvironment } from "../environment/Services/ServerEnvironment.ts";
 import { AdvertisedEndpointRegistry } from "../remote/Services/AdvertisedEndpointRegistry.ts";
 import { NodeLinkHub } from "./NodeLinkHub.ts";
+import { removeInboundLinks } from "./inboundLinkRemoval.ts";
 import { NodeLinkKeyStore, type NodeLinkKeyStoreError } from "./NodeLinkKeyStore.ts";
 import { nodeLinkKeyBytes } from "./nodeLinkKeys.ts";
 import type { NodeLinkHubConnectInput } from "./nodeLinkRelayClient.ts";
@@ -409,13 +410,13 @@ export const makeNodeLinksWith = (
       });
 
     const removeInbound: NodeLinksShape["removeInbound"] = (linkId) =>
-      Effect.gen(function* () {
-        // The record goes first, so a session presented in between is already refused.
-        const removed = yield* store.removeInbound(linkId).pipe(Effect.mapError(storageFailure));
-        yield* revokeLinkSessions(linkId);
-        hub.closeChannels(linkId);
-        return removed;
-      });
+      removeInboundLinks({ store, sessions, hub }, [linkId]).pipe(
+        Effect.mapError((error) =>
+          error._tag === "NodeLinkStoreError"
+            ? storageFailure(error)
+            : linkError("storage", error.message),
+        ),
+      );
 
     /** The first address that answers as the invite's node; fails when none does. */
     const findEndpoint = (
