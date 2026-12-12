@@ -99,6 +99,10 @@ interface Fakes {
   directFails: boolean;
   /** Renewing a session fails. */
   rotateFails: boolean;
+  /** When set, a direct connection waits for it before it opens. */
+  directGate: Deferred.Deferred<void> | null;
+  /** When set, the Hub refuses every connection with it. */
+  hubRefusal: NodeLinkRpcError | null;
 }
 
 /** Clients a test can tell apart: which transport lent it. */
@@ -124,19 +128,22 @@ const connectorsFor = (fakes: Fakes): NodeLinkConnectors => ({
   direct: () =>
     Effect.suspend(() => {
       fakes.connections.push("direct");
-      return fakes.directFails
-        ? Effect.fail(new Error("connection refused"))
-        : Effect.addFinalizer(() =>
+      if (fakes.directFails) return Effect.fail(new Error("connection refused"));
+      return (fakes.directGate === null ? Effect.void : Deferred.await(fakes.directGate)).pipe(
+        Effect.andThen(
+          Effect.addFinalizer(() =>
             Effect.sync(() => {
               fakes.closed += 1;
             }),
-          ).pipe(Effect.as(DIRECT_CLIENT));
+          ).pipe(Effect.as(DIRECT_CLIENT)),
+        ),
+      );
     }),
   hub: (input) =>
-    Effect.sync(() => {
+    Effect.suspend(() => {
       fakes.connections.push("hub");
       fakes.hubKeys.push(nodeLinkPublicKeyOf(input.privateKeyPkcs8));
-      return HUB_CLIENT;
+      return fakes.hubRefusal === null ? Effect.succeed(HUB_CLIENT) : Effect.fail(fakes.hubRefusal);
     }),
 });
 
@@ -185,6 +192,8 @@ const withLinks = <A, E>(
       rotations: [],
       directFails: options.directFails === true,
       rotateFails: false,
+      directGate: null,
+      hubRefusal: null,
     };
     return use(fakes).pipe(
       Effect.provide(
@@ -577,6 +586,82 @@ it.describe("NodeLinks connections", () => {
         );
         assert.strictEqual(yield* store.readOutboundToken(LINK), "SESSION-TOKEN");
       }),
+    ),
+  );
+
+  it.effect("a link removed while it connects leaves no connection behind", () =>
+    withLinks((fakes) =>
+      Effect.gen(function* () {
+        yield* storeDirect();
+        const links = yield* NodeLinks;
+        const gate = yield* Deferred.make<void>();
+        fakes.directGate = gate;
+        const using = yield* links.withPeer(LINK, () => Effect.void).pipe(Effect.forkChild);
+        while (fakes.connections.length === 0) yield* Effect.yieldNow;
+        const removing = yield* links.removeOutbound(LINK).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(gate, undefined);
+        yield* Fiber.join(using);
+        assert.isTrue(yield* Fiber.join(removing));
+        assert.strictEqual(fakes.closed, 1);
+        const error = yield* links.withPeer(LINK, () => Effect.void).pipe(Effect.flip);
+        assert.strictEqual(error.reason, "not-found");
+        assert.strictEqual(fakes.connections.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("backs off longer when the Hub refuses the link, until the link changes", () =>
+    withLinks(
+      (fakes) =>
+        Effect.gen(function* () {
+          const keys = yield* NodeLinkKeyStore;
+          yield* keys.prepare(LINK);
+          yield* keys.commit(LINK);
+          yield* (yield* NodeLinkStore).putOutbound(
+            {
+              linkId: LINK,
+              peerEnvironmentId: LAPTOP,
+              peerLabel: "Laptop",
+              role: "operator",
+              agentWrites: "auto",
+              transports: ["hub"],
+              createdAt: "1970-01-01T00:00:00.000Z",
+              endpoints: [],
+              sessionRenewedAt: "1970-01-01T00:00:00.000Z",
+              hub: PIN,
+            },
+            null,
+          );
+          fakes.hubRefusal = new NodeLinkRpcError({
+            reason: "rejected",
+            message: "Cannot reach Laptop through the Hub: the Hub revoked this link.",
+          });
+          const links = yield* NodeLinks;
+          const attempt = links.withPeer(LINK, () => Effect.void).pipe(Effect.flip);
+
+          assert.strictEqual((yield* attempt).reason, "rejected");
+          assert.strictEqual(fakes.connections.length, 1);
+          // Longer than an unreachable target's 15 seconds: a minute, then two.
+          yield* TestClock.adjust(Duration.seconds(30));
+          assert.strictEqual((yield* attempt).reason, "rejected");
+          assert.strictEqual(fakes.connections.length, 1);
+          yield* TestClock.adjust(Duration.seconds(31));
+          yield* attempt;
+          assert.strictEqual(fakes.connections.length, 2);
+          yield* TestClock.adjust(Duration.seconds(61));
+          yield* attempt;
+          assert.strictEqual(fakes.connections.length, 2);
+
+          // Changing the link tries it again at once.
+          yield* links.updateOutbound({ linkId: LINK, agentWrites: "ask" });
+          fakes.hubRefusal = null;
+          yield* links.withPeer(LINK, () => Effect.void);
+          assert.strictEqual(fakes.connections.length, 3);
+          // Each connection erased its copy of the key, never the stored key.
+          assert.strictEqual(new Set(fakes.hubKeys).size, 1);
+        }),
+      { hub: true },
     ),
   );
 });

@@ -126,7 +126,8 @@ export const makeNodeLinkKeyStore = (open: () => Promise<ProtectedSecretStore>) 
             if (key === null) return null;
             try {
               nodeLinkPublicKeyOf(key);
-              return key;
+              // The caller's copy, which it erases after use; never the store's own bytes.
+              return Uint8Array.from(key);
             } catch {
               return null;
             }

@@ -236,9 +236,18 @@ const defaultConnectors: NodeLinkConnectors = {
 
 type HubAttempt =
   | { readonly ok: true; readonly client: NodeLinkRpcClient; readonly scope: Scope.Closeable }
-  | { readonly ok: false; readonly problem: string };
+  | {
+      readonly ok: false;
+      readonly problem: string;
+      /** `rejected`: trying again will not help until the link changes. */
+      readonly reason: "unreachable" | "rejected";
+    };
 
-const hubProblem = (problem: string): HubAttempt => ({ ok: false, problem });
+const hubProblem = (problem: string, reason: "unreachable" | "rejected"): HubAttempt => ({
+  ok: false,
+  problem,
+  reason,
+});
 
 interface PooledConnection {
   readonly client: NodeLinkRpcClient;
@@ -259,14 +268,25 @@ interface PoolState {
 type PoolStep = readonly [ReadonlyArray<PooledConnection>, PoolState];
 
 interface LinkBackoff {
+  readonly reason: BackoffReason;
   readonly untilMs: number;
   readonly delayMs: number;
   readonly message: string;
 }
 
-/** After a link could not be reached, the next attempt waits this long, doubling to the max. */
-const BACKOFF_INITIAL_MS = 15_000;
-const BACKOFF_MAX_MS = 5 * 60_000;
+type BackoffReason = "unreachable" | "rejected";
+
+/**
+ * After a link failed, the next attempt waits this long, doubling to the max: briefly when the
+ * target could not be reached, longer when it (or the Hub) refused the link, which only a change
+ * to the link fixes.
+ */
+const BACKOFF: Readonly<
+  Record<BackoffReason, { readonly initialMs: number; readonly maxMs: number }>
+> = {
+  unreachable: { initialMs: 15_000, maxMs: 5 * 60_000 },
+  rejected: { initialMs: 60_000, maxMs: 30 * 60_000 },
+};
 
 /** Everything links are made of: their stores, the Hub meeting point, and this node's auth. */
 export type NodeLinksRequirements =
@@ -532,10 +552,13 @@ export const makeNodeLinksWith = (
         )) {
           yield* removeOutbound(old.linkId);
         }
-        yield* closePooled(invite.linkId);
-        yield* store
-          .putOutbound(link, direct?.sessionToken ?? null)
-          .pipe(Effect.mapError(storageFailure));
+        yield* withOpening(
+          invite.linkId,
+          retirePooled(invite.linkId).pipe(
+            Effect.andThen(store.putOutbound(link, direct?.sessionToken ?? null)),
+            Effect.mapError(storageFailure),
+          ),
+        );
         return toView(link);
       });
 
@@ -543,6 +566,8 @@ export const makeNodeLinksWith = (
       store
         .updateOutbound(input.linkId, (link) => ({ ...link, agentWrites: input.agentWrites }))
         .pipe(
+          // Changing a link is also how its owner asks for it to be tried again now.
+          Effect.tap(() => Effect.sync(() => backoffs.delete(input.linkId))),
           Effect.mapError(storageFailure),
           Effect.flatMap((link) =>
             link === null
@@ -577,8 +602,16 @@ export const makeNodeLinksWith = (
     const closeAll = (connections: ReadonlyArray<PooledConnection>) =>
       Effect.forEach(connections, closeConnection, { discard: true });
 
-    /** Takes the link's live connection out of the pool; it closes once nobody uses it. */
-    const closePooled = (linkId: NodeLinkId) =>
+    /** Runs `effect` holding the link's lock: no connection of the link opens meanwhile. */
+    const withOpening = <A, E>(linkId: NodeLinkId, effect: Effect.Effect<A, E>) =>
+      Effect.flatMap(openingFor(linkId), (opening) => opening.withPermits(1)(effect));
+
+    /**
+     * Takes the link's live connection out of the pool; it closes once nobody uses it. Call it
+     * holding the link's lock (`withOpening`), with the change to the link, so that a connection
+     * being opened meanwhile cannot land in the pool after it.
+     */
+    const retirePooled = (linkId: NodeLinkId) =>
       Ref.modify(pool, (current): PoolStep => {
         const connection = current.live.get(linkId);
         if (connection === undefined) return [[], current] as const;
@@ -590,16 +623,19 @@ export const makeNodeLinksWith = (
       }).pipe(Effect.flatMap(closeAll), Effect.andThen(Effect.sync(() => backoffs.delete(linkId))));
 
     const removeOutbound: NodeLinksShape["removeOutbound"] = (linkId) =>
-      Effect.gen(function* () {
-        const link = yield* store.getOutbound(linkId);
-        yield* closePooled(linkId);
-        const removed = yield* store.removeOutbound(linkId).pipe(Effect.mapError(storageFailure));
-        // Only a link through the Hub has a key: others never open the protected store.
-        if (link?.transports.includes("hub") === true) {
-          yield* keys.remove(linkId).pipe(Effect.mapError(storageFailure));
-        }
-        return removed;
-      });
+      withOpening(
+        linkId,
+        Effect.gen(function* () {
+          const link = yield* store.getOutbound(linkId);
+          yield* retirePooled(linkId);
+          const removed = yield* store.removeOutbound(linkId).pipe(Effect.mapError(storageFailure));
+          // Only a link through the Hub has a key: others never open the protected store.
+          if (link?.transports.includes("hub") === true) {
+            yield* keys.remove(linkId).pipe(Effect.mapError(storageFailure));
+          }
+          return removed;
+        }),
+      );
 
     const recordFailure = (linkId: NodeLinkId, message: string) =>
       store
@@ -705,17 +741,31 @@ export const makeNodeLinksWith = (
         const pin = link.hub;
         const access = hub.access();
         if (pin === undefined) {
-          return hubProblem(`${link.peerLabel} pinned no Hub identity; link the nodes again.`);
+          return hubProblem(
+            `${link.peerLabel} pinned no Hub identity; link the nodes again.`,
+            "rejected",
+          );
         }
         if (access === null) {
           return hubProblem(
             `Cannot reach ${link.peerLabel} through the Hub: this node is not connected to a Hub.`,
+            "unreachable",
           );
         }
-        const privateKey = yield* keys.read(link.linkId).pipe(Effect.orElseSucceed(() => null));
+        const privateKey = yield* keys.read(link.linkId).pipe(
+          Effect.map((key): Uint8Array | string | null => key),
+          Effect.catch((error) => Effect.succeed(error.detail)),
+        );
+        if (typeof privateKey === "string") {
+          return hubProblem(
+            `Cannot reach ${link.peerLabel} through the Hub: the link's key is unavailable (${privateKey}).`,
+            "unreachable",
+          );
+        }
         if (privateKey === null) {
           return hubProblem(
             `Cannot reach ${link.peerLabel} through the Hub: this node lost the link's key; link the nodes again.`,
+            "rejected",
           );
         }
         const scope = yield* Scope.make();
@@ -741,7 +791,14 @@ export const makeNodeLinksWith = (
             Scope.provide(scope),
             Effect.map((client) => ({ ok: true, client, scope }) as HubAttempt),
             Effect.catch((error: NodeLinkRpcError) =>
-              Scope.close(scope, Exit.void).pipe(Effect.as(hubProblem(error.message))),
+              Scope.close(scope, Exit.void).pipe(
+                Effect.as(
+                  hubProblem(
+                    error.message,
+                    error.reason === "rejected" ? "rejected" : "unreachable",
+                  ),
+                ),
+              ),
             ),
             Effect.ensuring(Effect.sync(() => privateKey.fill(0))),
           );
@@ -799,6 +856,7 @@ export const makeNodeLinksWith = (
           yield* connected("direct", endpoint);
           return { client, scope };
         }
+        let hubRefused = false;
         if (link.transports.includes("hub")) {
           const viaHub = yield* connectThroughHub(link);
           if (viaHub.ok) {
@@ -806,10 +864,12 @@ export const makeNodeLinksWith = (
             return { client: viaHub.client, scope: viaHub.scope };
           }
           problems.push(viaHub.problem);
+          hubRefused = viaHub.reason === "rejected";
         }
+        // Refused only when nothing else may work: a direct address may come back.
         // The Hub's reason already names the target.
         return yield* linkError(
-          "unreachable",
+          hubRefused && candidates.length === 0 ? "rejected" : "unreachable",
           (problems.length === 1 && problems[0]!.startsWith("Cannot reach")
             ? problems[0]!
             : `Cannot reach ${link.peerLabel}${problems.length > 0 ? `: ${problems.join("; ")}` : "."}`
@@ -842,25 +902,24 @@ export const makeNodeLinksWith = (
             if (pooled !== null) return pooled;
             const backoff = backoffs.get(linkId);
             if (backoff !== undefined && (yield* Clock.currentTimeMillis) < backoff.untilMs) {
-              return yield* linkError("unreachable", backoff.message);
+              return yield* linkError(backoff.reason, backoff.message);
             }
             const opened = yield* openConnection(linkId).pipe(
-              Effect.tapError((error) =>
-                error.reason === "unreachable"
-                  ? Effect.gen(function* () {
-                      const delayMs = Math.min(
-                        backoff === undefined
-                          ? BACKOFF_INITIAL_MS
-                          : Math.max(BACKOFF_INITIAL_MS, backoff.delayMs * 2),
-                        BACKOFF_MAX_MS,
-                      );
-                      const untilMs = (yield* Clock.currentTimeMillis) + delayMs;
-                      const message = `${error.message} Next attempt after ${new Date(untilMs).toISOString()}.`;
-                      backoffs.set(linkId, { untilMs, delayMs, message });
-                      yield* recordFailure(linkId, message);
-                    })
-                  : Effect.void,
-              ),
+              Effect.tapError((error) => {
+                const reason = error.reason;
+                if (reason !== "unreachable" && reason !== "rejected") return Effect.void;
+                return Effect.gen(function* () {
+                  const { initialMs, maxMs } = BACKOFF[reason];
+                  const delayMs =
+                    backoff === undefined || backoff.reason !== reason
+                      ? initialMs
+                      : Math.min(Math.max(initialMs, backoff.delayMs * 2), maxMs);
+                  const untilMs = (yield* Clock.currentTimeMillis) + delayMs;
+                  const message = `${error.message} Next attempt after ${new Date(untilMs).toISOString()}.`;
+                  backoffs.set(linkId, { reason, untilMs, delayMs, message });
+                  yield* recordFailure(linkId, message);
+                });
+              }),
             );
             backoffs.delete(linkId);
             const connection: PooledConnection = {
@@ -868,10 +927,17 @@ export const makeNodeLinksWith = (
               users: 1,
               lastUsedMs: yield* Clock.currentTimeMillis,
             };
-            // Only this fiber opens for the link, and nothing else fills a slot: always inserted.
-            if (!(yield* insertLive(linkId, connection))) {
+            // Removal and replacement hold this link's lock too, so the link is still there and
+            // its slot empty; checked anyway, so a connection never outlives its link.
+            const stillLinked = (yield* store.getOutbound(linkId)) !== null;
+            if (!stillLinked || !(yield* insertLive(linkId, connection))) {
               yield* closeConnection(connection);
-              return yield* linkError("unreachable", "The link's connection changed; try again.");
+              return yield* linkError(
+                stillLinked ? "unreachable" : "not-found",
+                stillLinked
+                  ? "The link's connection changed; try again."
+                  : "There is no such link on this node.",
+              );
             }
             return connection;
           }),

@@ -40,8 +40,10 @@ a link nobody uses does not expire. A renewal that fails shows on the link (Sett
 sessions as "Linked node: <name>".
 
 A node that can't be reached is not tried again at once: the next attempt waits 15 seconds, then
-twice as long after each failure up to 5 minutes, and the link shows when it tries again. Until
-then an agent's request to that node fails right away instead of waiting.
+twice as long after each failure up to 5 minutes, and the link shows when it tries again. A link
+the Hub refused (revoked, or registered by an owner who no longer is one) waits a minute, doubling
+up to 30 minutes. Until then an agent's request to that node fails right away instead of waiting.
+Changing the link (for example whether agents ask) tries it again at once.
 
 ### Through the Hub
 
