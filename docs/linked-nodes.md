@@ -60,8 +60,13 @@ acting node forgets the session there; the target then lists it until you remove
 ## Security
 
 - Only an owner can create, change or remove links, from an app or the CLI.
-- A link's credential is used once, within 15 minutes. The acting node keeps the session it gets
-  in its secret store (`<state dir>/secrets`, readable only by you), never in settings or logs.
+- A link's credential is used once, within 15 minutes. Until then it works for whoever holds it,
+  like a pairing link, so the apps hand it straight from one node to the other and never show it.
+  The acting node keeps the session it gets in its secret store (`<state dir>/secrets`, readable
+  only by your user account), never in settings or logs.
+- "Agents ask before acting" governs what agents do through Ryco's tools. An agent that can run
+  shell commands as your user account can read that secret store, as it can already use the
+  `ryco` CLI, so for agents you don't trust with the other node, use a viewer link or none.
 - The target checks the link on every connection: a removed or narrowed link takes effect
   immediately.
 - A link reaches only the node it names. It is never passed on: a node linked to your Mac mini

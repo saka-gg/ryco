@@ -33,6 +33,7 @@ import { AuthControlPlaneLive, AuthCoreLive } from "./AuthControlPlane.ts";
 import {
   isNodeLinkSessionSubject,
   nodeLinkIdOfSubject,
+  type NodeLinkInbound,
   nodeLinkSessionSubject,
 } from "@ryco/contracts/node-links";
 import { NodeLinkStore } from "../../nodeLinks/NodeLinkStore.ts";
@@ -255,6 +256,7 @@ export const makeServerAuth = Effect.gen(function* () {
     const refused = new AuthError({ message: "This node link was removed.", status: 401 });
     if (linkId === null || Option.isNone(nodeLinks)) return Effect.fail(refused);
     return nodeLinks.value.getInbound(linkId).pipe(
+      Effect.tap((inbound) => (inbound === null ? Effect.void : supersedeOlderLinks(inbound))),
       Effect.flatMap((inbound) =>
         inbound === null
           ? Effect.fail(refused)
@@ -390,11 +392,7 @@ export const makeServerAuth = Effect.gen(function* () {
       ),
     );
 
-  /**
-   * A link's invite is redeemed: it needs its inbound link still standing. Once redeemed, it
-   * supersedes older links from the same node (their sessions end), so relinking a node never
-   * leaves two links, and a relink that fails before this point leaves the old one working.
-   */
+  /** A link's invite is redeemed only while its inbound link still stands. */
   const checkNodeLinkGrant = (subject: string) => {
     if (!isNodeLinkSessionSubject(subject)) return Effect.void;
     const linkId = nodeLinkIdOfSubject(subject);
@@ -409,12 +407,25 @@ export const makeServerAuth = Effect.gen(function* () {
     Effect.gen(function* () {
       const linkId = nodeLinkIdOfSubject(subject);
       if (linkId === null || Option.isNone(nodeLinks)) return;
-      const store = nodeLinks.value;
       const redeemedAt = DateTime.formatIso(yield* DateTime.now);
-      const redeemed = yield* store.updateInbound(linkId, (link) => ({ ...link, redeemedAt }));
-      if (redeemed === null) return;
+      yield* nodeLinks.value.updateInbound(linkId, (link) => ({ ...link, redeemedAt }));
+    }).pipe(Effect.catch((cause) => Effect.logWarning("node-links.redeem-note-failed", { cause })));
+
+  /**
+   * A link's session is used: it supersedes the links the same node held here before it (they
+   * are removed and their sessions end), so relinking a node never leaves two links. Superseding
+   * waits for the first use, not the redemption: a relink whose redemption the acting node never
+   * saw (it timed out, and the app then removes the new link) leaves the old link working.
+   */
+  const supersedeOlderLinks = (inbound: NodeLinkInbound) =>
+    Effect.gen(function* () {
+      if (Option.isNone(nodeLinks)) return;
+      const store = nodeLinks.value;
       const superseded = (yield* store.listInbound).filter(
-        (link) => link.linkId !== linkId && link.peerEnvironmentId === redeemed.peerEnvironmentId,
+        (link) =>
+          link.linkId !== inbound.linkId &&
+          link.peerEnvironmentId === inbound.peerEnvironmentId &&
+          link.createdAt < inbound.createdAt,
       );
       if (superseded.length === 0) return;
       const subjects = new Set(superseded.map((link) => nodeLinkSessionSubject(link.linkId)));

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { NODE_LINK_WS_METHODS } from "@ryco/contracts/node-links";
 
 import {
   AGENT_CONTROL_WS_METHODS,
@@ -24,6 +25,7 @@ describe("RPC access policy", () => {
       ...Object.values(NODE_BROWSER_WS_METHODS),
       ...Object.values(AGENT_CONTROL_WS_METHODS),
       ...Object.values(GUEST_SHARE_WS_METHODS),
+      ...Object.values(NODE_LINK_WS_METHODS),
     ]);
     expect(new Set(Object.keys(RPC_ACCESS_POLICY))).toEqual(contractMethods);
     expect(() => rpcAccessFor("future.unclassifiedMethod")).toThrow(

@@ -291,19 +291,19 @@ it.layer(NodeServices.layer)("ServerAuthLive", (it) => {
     }).pipe(Effect.provide(makeLinkedServerAuthLayer())),
   );
 
-  it.effect("redeeming a node link supersedes the older link from the same node", () =>
+  it.effect("a relinked node's new session supersedes the older link once used", () =>
     Effect.gen(function* () {
       const serverAuth = yield* ServerAuth;
       const bootstrap = yield* BootstrapCredentialService;
       const links = yield* NodeLinkStore;
       const laptop = EnvironmentId.make("env-laptop");
-      const inbound = (linkId: NodeLinkId) =>
+      const inbound = (linkId: NodeLinkId, createdAt: string) =>
         links.putInbound({
           linkId,
           peerEnvironmentId: laptop,
           peerLabel: "Laptop",
           role: "operator",
-          createdAt: "2026-12-12T10:00:00.000Z",
+          createdAt,
         });
       const redeem = (linkId: NodeLinkId) =>
         bootstrap
@@ -317,19 +317,24 @@ it.layer(NodeServices.layer)("ServerAuthLive", (it) => {
           );
       const oldLink = NodeLinkId.make("link_eeeeeeeeeeeeeeeeeeee");
       const newLink = NodeLinkId.make("link_ffffffffffffffffffff");
-      yield* inbound(oldLink);
+      yield* inbound(oldLink, "2026-12-12T10:00:00.000Z");
       const oldBearer = yield* redeem(oldLink);
-      yield* inbound(newLink);
-      // Prepared but not redeemed: the old link still works.
+      yield* inbound(newLink, "2026-12-12T11:00:00.000Z");
+      // Prepared but not redeemed: the old link still works, and using it keeps the new one.
       yield* serverAuth.authenticateHttpRequest(makeBearerRequest(oldBearer.sessionToken));
+      expect(yield* links.getInbound(newLink)).not.toBeNull();
       const newBearer = yield* redeem(newLink);
       expect((yield* links.getInbound(newLink))?.redeemedAt).toBeDefined();
+      // Redeemed but not used yet (the acting node may never have seen the answer): both stand.
+      yield* serverAuth.authenticateHttpRequest(makeBearerRequest(oldBearer.sessionToken));
+      expect(yield* links.getInbound(oldLink)).not.toBeNull();
+      // The new session's first use supersedes the old link.
+      yield* serverAuth.authenticateHttpRequest(makeBearerRequest(newBearer.sessionToken));
       expect(yield* links.getInbound(oldLink)).toBeNull();
       const refused = yield* Effect.flip(
         serverAuth.authenticateHttpRequest(makeBearerRequest(oldBearer.sessionToken)),
       );
       expect(refused.status).toBe(401);
-      yield* serverAuth.authenticateHttpRequest(makeBearerRequest(newBearer.sessionToken));
       // A link's invite never becomes a browser cookie.
       const asCookie = yield* bootstrap.issueOneTimeToken({
         role: "client",

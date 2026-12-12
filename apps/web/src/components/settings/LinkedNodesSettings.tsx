@@ -169,10 +169,10 @@ function NodeLinksBlock(props: {
           message: describeNodeLinkError(error).message,
         }),
       });
-    } finally {
-      setBusy(null);
-      onChanged();
     }
+    // The catch above swallows every failure, so this always runs.
+    setBusy(null);
+    onChanged();
   };
 
   // A re-read keeps showing the last list until its answer arrives.

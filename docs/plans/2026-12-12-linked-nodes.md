@@ -68,8 +68,9 @@ nodes**): pick the two nodes, the role each grants the other (default operator),
 agent writes (default Ask).
 
 1. The app asks B for a one-time link credential (new owner RPC `nodeLinks.prepareInbound`,
-   15 minutes, single use, bound to `linkId`, A's environment id and the role) and B's direct
-   endpoints.
+   15 minutes, single use, bound to `linkId` and the role) and B's direct endpoints. It is a
+   bearer secret: it records A's environment id, but redeeming it does not prove A's identity, so
+   the app hands it to A directly and never displays it.
 2. The app hands it to A (`nodeLinks.addOutbound`). A generates its link key, redeems the
    credential at B over a direct endpoint it can reach (pinning B's key), and stores the result.
    If no direct endpoint answers, the link is Hub-only.

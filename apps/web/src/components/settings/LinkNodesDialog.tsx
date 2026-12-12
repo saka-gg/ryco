@@ -168,7 +168,7 @@ export function LinkNodesDialog(props: {
       if (!outcome) return;
       setViews((current) => ({ ...current, [key]: { step: outcome.status, outcome } }));
     };
-    try {
+    const linkPending = async () => {
       if (pending.length === 2) {
         const result = await linkNodes({
           a: firstSide,
@@ -203,12 +203,14 @@ export function LinkNodesDialog(props: {
         });
         settle(direction, result.aToB);
       }
-    } finally {
+    };
+    // `.finally` rather than `try`/`finally`, which the React Compiler does not support.
+    await linkPending().finally(() => {
       heldFirst.value.release();
       heldSecond.value.release();
       setRunning(false);
       props.onLinked();
-    }
+    });
   };
 
   const directions: ReadonlyArray<{
