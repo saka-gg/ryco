@@ -14,6 +14,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 
 import { endPaneDrag, startPaneDrag } from "../../chatPanesStore";
+import { retainWorkspaceInteraction } from "../../environments/retainWorkspaceInteraction";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { useSettings } from "../../hooks/useSettings";
 import { useGitStatus } from "../../lib/gitStatusState";
@@ -347,9 +348,13 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
     };
     // Promise `.finally` instead of try/finally keeps the row compilable by
     // the React Compiler (it cannot lower try without catch).
-    const ok = await dispatchThreadSettlement(threadRef, !row.settled).finally(() =>
-      setSending(false),
-    );
+    // This may be a background connection that the planner could drop when
+    // the row leaves the list. Hold it until the server answers.
+    const release = retainWorkspaceInteraction(row.environmentId);
+    const ok = await dispatchThreadSettlement(threadRef, !row.settled).finally(() => {
+      release();
+      setSending(false);
+    });
     if (!ok) restore();
     // A thread the server keeps in place must not stay collapsed.
     else if (collapse) window.setTimeout(() => shell?.isConnected && restore(), 5_000);

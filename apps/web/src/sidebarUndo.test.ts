@@ -6,11 +6,14 @@ import { useUiStateStore } from "./uiStateStore";
 
 const state = vi.hoisted(() => ({
   generation: {} as object | null,
+  sessionReady: true,
+  liveUndo: undefined as boolean | undefined,
   thread: { title: "Synthetic Thread", projectId: "project" } as object | null,
   project: {} as object | null,
   supported: true,
   hosted: false,
   mutable: true,
+  directViewer: false,
   listeners: new Set<() => void>(),
   dispatch: vi.fn(),
 }));
@@ -19,8 +22,22 @@ vi.mock("./environmentApi", () => ({
 }));
 vi.mock("./localApi", () => ({ readLocalApi: () => undefined }));
 vi.mock("./environments/runtime", () => ({
-  readEnvironmentConnection: () => ({ shellSnapshotReadiness: { read: () => state.generation } }),
+  readEnvironmentConnection: () => ({
+    kind: "saved",
+    knownEnvironment: { source: state.hosted ? "hub-hosted" : "saved" },
+    shellSnapshotReadiness: { read: () => state.generation },
+    sessionReadiness: { read: () => state.sessionReady },
+    config: {
+      read: () =>
+        state.liveUndo === undefined
+          ? null
+          : {
+              environment: { capabilities: { threadSidebarUndo: state.liveUndo } },
+            },
+    },
+  }),
   getSavedEnvironmentRuntimeState: () => ({
+    role: state.directViewer ? "client" : "owner",
     descriptor: { capabilities: { threadSidebarUndo: state.supported } },
   }),
 }));
@@ -72,11 +89,14 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   state.generation = {};
+  state.sessionReady = true;
+  state.liveUndo = undefined;
   state.thread = { title: "Synthetic Thread", projectId: "project" };
   state.project = {};
   state.supported = true;
   state.hosted = false;
   state.mutable = true;
+  state.directViewer = false;
   useUiStateStore.setState({ pinnedThreadKeys: {} });
 });
 afterEach(() => {
@@ -86,17 +106,44 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe("web sidebar undo readiness and ordering", () => {
-  it.each(["shell", "thread", "project", "authorization"])("drops %s invalidation", (boundary) => {
-    expect(readSidebarUndoContext(target)).not.toBeNull();
-    if (boundary === "shell") state.generation = null;
-    if (boundary === "thread") state.thread = null;
-    if (boundary === "project") state.project = null;
-    if (boundary === "authorization") {
-      state.hosted = true;
-      state.mutable = false;
-    }
-    expect(readSidebarUndoContext(target)).toBeNull();
+  it("settles on the current remote session once and discards Undo if it reconnects before acknowledgement", async () => {
+    state.hosted = true;
+    state.supported = false;
+    state.liveUndo = true;
+    state.sessionReady = false;
+    const command = {
+      type: "thread.settle" as const,
+      threadId: target.threadId,
+      commandId: CommandId.make("settle"),
+    };
+    await expect(sidebarUndo.dispatch(target, command)).rejects.toThrow("not ready");
+    expect(state.dispatch).not.toHaveBeenCalled();
+    state.sessionReady = true;
+    let acknowledge: () => void = () => undefined;
+    state.dispatch.mockReturnValueOnce(new Promise<void>((resolve) => (acknowledge = resolve)));
+    const settling = sidebarUndo.dispatch(target, command);
+    expect(sidebarUndo.latest()?.action).toBe("settle");
+    state.generation = {};
+    acknowledge();
+    await settling;
+    expect(state.dispatch).toHaveBeenCalledExactlyOnceWith(command);
+    expect(sidebarUndo.latest()).toBeNull();
   });
+  it.each(["shell", "thread", "project", "authorization", "direct viewer"])(
+    "drops %s invalidation",
+    (boundary) => {
+      expect(readSidebarUndoContext(target)).not.toBeNull();
+      if (boundary === "shell") state.generation = null;
+      if (boundary === "thread") state.thread = null;
+      if (boundary === "project") state.project = null;
+      if (boundary === "direct viewer") state.directViewer = true;
+      if (boundary === "authorization") {
+        state.hosted = true;
+        state.mutable = false;
+      }
+      expect(readSidebarUndoContext(target)).toBeNull();
+    },
+  );
   it("restores the exact position among pins using the existing sorter without changing priority data", async () => {
     const key = "node:thread";
     useUiStateStore.setState({

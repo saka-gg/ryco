@@ -533,10 +533,9 @@ export function buildSavedInboxSidebarEnvironment(input: {
     trust: "unknown",
     deliveryUnknown: false,
     ...capabilityFields(input.capabilities),
-    mutationReady:
-      connectionState === "connected" &&
-      (runtime?.role === "owner" || runtime?.role === "client") &&
-      !stale,
+    // A saved direct pairing's client role has viewer access. Hub-linked
+    // connections use the workspace machine's effective role above.
+    mutationReady: connectionState === "connected" && runtime?.role === "owner" && !stale,
     shellCurrent: !stale,
   };
 }
@@ -1292,7 +1291,7 @@ export function buildInboxSidebarModel(input: BuildInboxSidebarInput): InboxSide
             : environment?.trust === "identity-conflict"
               ? "Identity conflict"
               : null,
-      roleLabel: environment?.role === "viewer" ? "Viewer" : null,
+      roleLabel: environment?.role === "viewer" || environment?.role === "client" ? "Viewer" : null,
       followUpQueue: followUpQueueBadgeOf(thread.followUpQueueSummary),
       settled,
       filed: entry.lifecycle.filed === true,

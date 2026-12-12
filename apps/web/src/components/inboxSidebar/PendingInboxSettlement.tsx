@@ -1,10 +1,8 @@
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { useEffect, useRef, useState } from "react";
 
-import { isHostedHubMode } from "../../env";
+import { retainWorkspaceInteraction } from "../../environments/retainWorkspaceInteraction";
 import { useEvent } from "../../hooks/useEvent";
-import { hostedWebConnectionScopes } from "../../hostedHub/hostedConnectionScopes";
-import { retainDesktopWorkspaceInteractiveScope } from "../../platform/desktopWorkspace";
 import { dispatchThreadSettlement } from "../../threadLifecycleCommands";
 import { toastManager } from "../ui/toast";
 import type { InboxSidebarRow } from "./inboxSidebarModel";
@@ -26,6 +24,7 @@ export function PendingInboxSettlement({
   readonly onFinish: () => void;
 }) {
   const started = useRef(false);
+  const sent = useRef<Promise<boolean> | null>(null);
   const [deadline] = useState(() => Date.now() + 15_000);
   const finish = useEvent(onFinish);
   const fail = useEvent((description: string) => {
@@ -36,13 +35,13 @@ export function PendingInboxSettlement({
   });
 
   useEffect(() => {
-    const release = isHostedHubMode()
-      ? hostedWebConnectionScopes.retain(initial.environmentId, { type: "interactive" })
-      : retainDesktopWorkspaceInteractiveScope(initial.environmentId);
+    const release = retainWorkspaceInteraction(initial.environmentId);
     const timer = window.setTimeout(() => fail(TIMEOUT_MESSAGE), deadline - Date.now());
     return () => {
       window.clearTimeout(timer);
-      release();
+      // The row may already have moved before the RPC acknowledgement.
+      if (sent.current) void sent.current.then(release, release);
+      else release();
     };
   }, [initial.environmentId, deadline, fail]);
 
@@ -64,10 +63,11 @@ export function PendingInboxSettlement({
       return;
     }
     started.current = true;
-    void dispatchThreadSettlement(
+    sent.current = dispatchThreadSettlement(
       scopeThreadRef(initial.environmentId, initial.threadId),
       !initial.settled,
-    ).finally(finish);
+    );
+    void sent.current.finally(finish);
   }, [initial, row, deadline, fail, finish]);
 
   return null;
