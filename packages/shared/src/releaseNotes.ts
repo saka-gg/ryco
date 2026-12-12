@@ -32,6 +32,36 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.58",
+    date: "December 12, 2026",
+    dateTime: "2026-12-12",
+    summary:
+      "Agents can work on your other machines through linked nodes, other machines' threads stay current, and a first message that fails no longer takes its draft with it.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.58`,
+    highlights: [
+      {
+        title: "Agents that work across your machines",
+        summary:
+          "Link two of your machines in Settings → Connections → Linked nodes, or with `ryco link`, and an agent on one can read, start, steer and wait for threads on the other, in new worktrees too, with results returning to its chat. Links work directly or through the Hub, are two-way by default, and each direction chooses whether the agent's changes wait for your approval or run on their own.",
+      },
+      {
+        title: "Other machines stay current",
+        summary:
+          "A machine that dropped its connection comes back within seconds again instead of waiting up to a minute after a few drops, so its threads no longer show an old Working or Connecting state. Through the hosted app, a thread shows as working as soon as it starts.",
+      },
+      {
+        title: "A failed first message keeps its draft",
+        summary:
+          "When a new thread could not start, it used to appear briefly and vanish with your message. The draft now stays in the sidebar with your message and attachments, and shows what went wrong so you can send again.",
+      },
+      {
+        title: "Windows project folders",
+        summary:
+          "On Windows, a project is found by its folder whatever its letter case or slashes, so threads for pull requests, setup scripts and new worktrees no longer miss their project.",
+      },
+    ],
+  },
+  {
     version: "0.1.57",
     date: "December 10, 2026",
     dateTime: "2026-12-10",
