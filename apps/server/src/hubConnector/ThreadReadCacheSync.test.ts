@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { ProjectionSnapshotQueryShape } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import type { HubConnector } from "./HubConnector.ts";
 import type { HubIdentityRuntimeShape } from "./HubIdentityRuntime.ts";
-import { isThreadReadCacheTurnEnd, startThreadReadCacheSync } from "./ThreadReadCacheSync.ts";
+import { isThreadReadCacheStatusChange, startThreadReadCacheSync } from "./ThreadReadCacheSync.ts";
 
 const origin = "https://hub.example.test";
 const nodeId = `node_${"a".repeat(22)}`;
@@ -165,13 +165,16 @@ describe("cloud thread history sync adapter", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("tells a turn's end from its other events", () => {
-    expect(isThreadReadCacheTurnEnd(turnEnded)).toBe(true);
-    expect(isThreadReadCacheTurnEnd(sessionEvent("running"))).toBe(false);
-    expect(isThreadReadCacheTurnEnd(sessionEvent("starting"))).toBe(false);
-    expect(isThreadReadCacheTurnEnd(sessionEvent("error"))).toBe(true);
-    expect(isThreadReadCacheTurnEnd({ type: "thread.turn-diff-completed" } as never)).toBe(true);
-    expect(isThreadReadCacheTurnEnd(streamed)).toBe(false);
+  it("tells a session's status changes from a turn's streamed output", () => {
+    expect(isThreadReadCacheStatusChange(turnEnded)).toBe(true);
+    // A turn that starts shows as working on other devices at once too.
+    expect(isThreadReadCacheStatusChange(sessionEvent("starting"))).toBe(true);
+    expect(isThreadReadCacheStatusChange(sessionEvent("running"))).toBe(true);
+    expect(isThreadReadCacheStatusChange(sessionEvent("error"))).toBe(true);
+    expect(isThreadReadCacheStatusChange({ type: "thread.turn-diff-completed" } as never)).toBe(
+      true,
+    );
+    expect(isThreadReadCacheStatusChange(streamed)).toBe(false);
   });
 
   it("publishes the node's settlement rule with the shell and republishes it when it changes", async () => {

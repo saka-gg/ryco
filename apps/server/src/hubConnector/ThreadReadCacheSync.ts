@@ -27,20 +27,21 @@ class ThreadReadCacheHttpError extends Error {
 
 export const THREAD_READ_CACHE_CHANGE_COALESCE_MS = 250;
 /**
- * Least time between two uploads while changes keep coming (an agent streaming). A turn that ends
- * is published at once (`isThreadReadCacheTurnEnd`), so what the cloud shows lags a running turn by
- * at most this and a finished one not at all.
+ * Least time between two uploads while changes keep coming (an agent streaming). A turn that starts
+ * or ends is published at once (`isThreadReadCacheStatusChange`), so what the cloud shows lags a
+ * running turn's output by at most this and whether a thread is working not at all.
  */
 export const THREAD_READ_CACHE_MIN_PUBLISH_INTERVAL_MS = 5_000;
 
 const deflate = promisify(Zlib.deflate);
 
-/** A turn ended (its session left `starting`/`running`, or its diff completed): publish now. */
-export function isThreadReadCacheTurnEnd(event: OrchestrationEvent): boolean {
-  if (event.type === "thread.turn-diff-completed") return true;
-  if (event.type !== "thread.session-set") return false;
-  const status = event.payload.session.status;
-  return status !== "starting" && status !== "running";
+/**
+ * A thread's session changed status (a turn started, is working, ended or failed) or a turn's diff
+ * completed: publish now, so other devices see a thread start and stop working without the
+ * streaming throttle's delay.
+ */
+export function isThreadReadCacheStatusChange(event: OrchestrationEvent): boolean {
+  return event.type === "thread.turn-diff-completed" || event.type === "thread.session-set";
 }
 
 /** Opt-in content synchronization, independent of relay channel and heartbeat work. */
@@ -250,7 +251,7 @@ export function startThreadReadCacheSync(deps: {
   const notifyChanged = (event?: OrchestrationEvent) => {
     if (stopped) return;
     changed = true;
-    if (event !== undefined && isThreadReadCacheTurnEnd(event)) urgent = true;
+    if (event !== undefined && isThreadReadCacheStatusChange(event)) urgent = true;
     // A domain-event storm must never bypass the failed upload's retry budget.
     if (inFlight === null && failures === 0) schedule(changeDelay());
   };
