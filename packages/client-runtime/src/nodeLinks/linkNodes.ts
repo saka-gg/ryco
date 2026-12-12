@@ -28,6 +28,7 @@ import type {
   NodeLinkRole,
   NodeLinkUpdateOutboundInput,
 } from "@ryco/contracts/node-links";
+import { isUnsupportedRpcError } from "../errors/transportError.ts";
 
 /** The calls a node's link RPCs answer (`nodeLinks.*`); every one is an owner call. */
 export interface NodeLinksApi {
@@ -231,16 +232,30 @@ async function linkDirection(input: {
   };
   const progress = (step: LinkNodesStep) => input.onProgress?.(direction, step);
   progress("preparing");
-  // The acting node's link key, pinned on the target: through the Hub, the target lets the link
-  // past viewer only over a channel that proves it. A node that predates the call (it answers
-  // with no link error of its own) links without one, directly.
+  // Only an older node can skip the key. A lost reply can leave a pending key on
+  // the acting node that the target never saw, so stop before creating an invite.
   let peerLinkKey: NodeLinkKey | undefined;
   if (acting.api.prepareOutbound !== undefined) {
     try {
-      peerLinkKey = (await acting.api.prepareOutbound({ linkId })).linkKey;
+      const prepared = await acting.api.prepareOutbound({ linkId });
+      if (prepared.linkId !== linkId) {
+        progress("failed");
+        return {
+          ...facts,
+          status: "failed",
+          step: "prepare",
+          reason: "identity-mismatch",
+          message: "The device returned a key for another link.",
+        };
+      }
+      peerLinkKey = prepared.linkKey;
     } catch (error) {
       const failure = describeNodeLinkError(error);
-      if (failure.reason !== "unknown") {
+      const unsupported =
+        failure.reason === "unknown" &&
+        (isUnsupportedRpcError(error) ||
+          failure.message === "Unknown method nodeLinks.prepareOutbound");
+      if (!unsupported) {
         progress("failed");
         return { ...facts, status: "failed", step: "prepare", ...failure };
       }
@@ -255,6 +270,11 @@ async function linkDirection(input: {
       role: input.role,
       ...(peerLinkKey === undefined ? {} : { peerLinkKey }),
     });
+    // Older targets advertised a Hub identity even when no acting key was pinned.
+    if (peerLinkKey === undefined && invite.hub !== undefined) {
+      const { hub: _, ...directInvite } = invite;
+      invite = directInvite;
+    }
   } catch (error) {
     progress("failed");
     return { ...facts, status: "failed", step: "prepare", ...describeNodeLinkError(error) };

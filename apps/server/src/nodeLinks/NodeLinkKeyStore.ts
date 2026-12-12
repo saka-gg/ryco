@@ -35,7 +35,7 @@ export class NodeLinkKeyStoreError extends Schema.TaggedError<NodeLinkKeyStoreEr
 ) {}
 
 export interface NodeLinkKeyStoreShape {
-  /** Makes the link's key (replacing a pending one) and answers its public half. */
+  /** Makes the link's key once per pending invite and answers its public half. */
   readonly prepare: (linkId: NodeLinkId) => Effect.Effect<NodeLinkKey, NodeLinkKeyStoreError>;
   /** Writes the link's pending key to the protected store; null when none is pending. */
   readonly commit: (linkId: NodeLinkId) => Effect.Effect<NodeLinkKey | null, NodeLinkKeyStoreError>;
@@ -85,7 +85,9 @@ export const makeNodeLinkKeyStore = (open: () => Promise<ProtectedSecretStore>) 
         Effect.sync(() => {
           const now = Date.now();
           prune(now);
-          pending.get(linkId)?.key.fill(0);
+          // A repeated prepare must not replace a key the target may already have pinned.
+          const existing = pending.get(linkId);
+          if (existing !== undefined) return existing.publicKey;
           const generated = generateNodeLinkKey();
           pending.set(linkId, {
             key: generated.privateKeyPkcs8,

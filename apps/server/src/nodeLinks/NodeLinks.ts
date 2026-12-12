@@ -379,7 +379,9 @@ export const makeNodeLinksWith = (
           })
           .pipe(Effect.mapError((error) => linkError("storage", error.message)));
         const advertised = linkedDirectAccessEndpoints(yield* endpointsRegistry.list);
-        const hubPin = yield* readHubPin;
+        // A Hub channel must prove the key pinned by this inbound link. Without
+        // it, even an acting node with a pending key can only redeem directly.
+        const hubPin = inbound.peerLinkKey === undefined ? null : yield* readHubPin;
         return {
           linkId: input.linkId,
           environmentId: descriptor.environmentId,
