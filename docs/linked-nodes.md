@@ -34,8 +34,44 @@ address when it listens on the network, its HTTPS address) or the address your a
 The node that acts must be able to reach that address: linking fails with "This node cannot reach
 <node>" when it can't. Nodes on one Tailnet always can.
 
-The link's session is renewed every week, so a link does not expire. It shows on the target among
-its sessions as "Linked node: <name>".
+The link's session is renewed every week, in the background as well as when the link connects, so
+a link nobody uses does not expire. A renewal that fails shows on the link (Settings, or
+`ryco link list`) and is tried again a few hours later. The session shows on the target among its
+sessions as "Linked node: <name>".
+
+A node that can't be reached is not tried again at once: the next attempt waits 15 seconds, then
+twice as long after each failure up to 5 minutes, and the link shows when it tries again. Until
+then an agent's request to that node fails right away instead of waiting.
+
+### Through the Hub
+
+When both nodes are connected to the same Ryco Hub, a link can also go through it. The app makes
+the link this way when both nodes support it:
+
+1. The acting node makes a **link key** for this link (`nodeLinks.prepareOutbound`). It keeps the
+   private half in its protected secret store (the Keychain on macOS when available) and hands the app only the public
+   half.
+2. The target pins that public key on its inbound link (`nodeLinks.prepareInbound` with
+   `peerLinkKey`) and puts its own Hub identity in the invite: the Hub, its node id, its identity
+   fingerprint and its continuity id.
+3. The acting node adds the link (`nodeLinks.addOutbound`). It records the target's Hub identity,
+   and the link tries its direct addresses first and the Hub second. When no direct address
+   answers, the link goes through the Hub alone.
+4. The app registers the link with the Hub (`createNodeLink` in the Hub API), from the acting
+   node's Hub environment to the target's, with the link's role. The Hub then issues relay tickets
+   for that pair of nodes only.
+
+Through the Hub, the acting node opens a relay channel that is end-to-end encrypted with the relay
+E2EE protocol ([relay-e2ee-protocol.md](relay-e2ee-protocol.md)): the acting node proves its link
+key, and checks that the target is the node it pinned. The target admits the channel only when its
+inbound link pinned that exact key, for that link; the Hub only routes the encrypted bytes. The
+channel acts with the lower of the link's role and the role the Hub states for it.
+
+Removing the link on the target closes its Hub channels at once. Revoking the link on the Hub stops
+new channels, and closes open ones.
+
+A link made by an app that did not exchange a link key still works directly. Over the Hub it acts
+as a viewer at most.
 
 ## What agents can do
 
@@ -75,5 +111,11 @@ acting node forgets the session there; the target then lists it until you remove
   `ryco` CLI, so for agents you don't trust with the other node, use a viewer link or none.
 - The target checks the link on every connection: a removed or narrowed link takes effect
   immediately.
+- Through the Hub, the target trusts the acting node's link key, not the Hub: a Hub that forged
+  a channel could not authenticate as the acting node. The Hub sees which nodes talk and when,
+  not what they say.
+- If the file of links (`<state dir>/node-links.json`) can't be read, Ryco moves it aside to
+  `node-links.json.corrupt-<time>` and starts with no links, instead of writing over it. Links
+  this release can't read (made by a newer one) are kept as they are.
 - A link reaches only the node it names. It is never passed on: a node linked to your Mac mini
   can't use the Mac mini's own links.
