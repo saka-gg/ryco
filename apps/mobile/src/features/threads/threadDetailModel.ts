@@ -31,7 +31,6 @@ import {
   type FailedTurnNotice,
   type Thread,
   type ThreadInboxEntry,
-  type ThreadInboxEnvironment,
   type ThreadInboxModel,
 } from "@ryco/client-runtime/state/threads";
 import type {
@@ -58,7 +57,7 @@ import {
   summarizeQueuedThreadMessage,
   type QueuedThreadMessage,
 } from "../../state/threadOutboxModel";
-import type { useHomeEnvironments } from "../home/useHomeEnvironments";
+import { toThreadInboxEnvironment, type InboxEnvironment } from "../inbox/inboxModel";
 import { claudeCacheSummaryLabel } from "./claudeCacheSummary";
 import { listModelPickerEntries, type ModelPickerModel } from "./modelPickerModel";
 import { buildSessionPolicyModel } from "./sessionPolicyModel";
@@ -79,8 +78,6 @@ export const ANCHOR_ROWS_CLOCK = new Date(0).toISOString();
 /** How long the message a link opened the thread at stays highlighted. */
 export const MESSAGE_ANCHOR_HIGHLIGHT_MS = 2_500;
 
-type HomeEnvironmentRow = ReturnType<typeof useHomeEnvironments>[number];
-
 /** An action's failure, as its alert says it (kept out of the component for React Compiler). */
 export function actionFailureMessage(error: unknown): string {
   return error instanceof Error ? error.message : "The request failed.";
@@ -94,34 +91,19 @@ export function actionFailureMessage(error: unknown): string {
  * settle, snooze and auto-settle against the time the screen opened.
  */
 export function buildThreadSettlementModel(
-  input: Omit<BuildThreadInboxInput, "nowMs">,
+  {
+    environment,
+    ...input
+  }: Omit<BuildThreadInboxInput, "nowMs" | "environments"> & {
+    readonly environment: InboxEnvironment;
+  },
   notBeforeMs: number,
 ) {
-  return buildThreadInbox({ ...input, nowMs: Math.max(notBeforeMs, Date.now()) });
-}
-
-/** This thread's machine as the inbox rules read it. */
-export function threadSettlementEnvironment(
-  environmentId: EnvironmentId,
-  environmentRow: Pick<
-    HomeEnvironmentRow,
-    | "label"
-    | "threadSettlementSupported"
-    | "autoSettleAfterDays"
-    | "connectionState"
-    | "mutationReady"
-    | "shellCurrent"
-  >,
-): ThreadInboxEnvironment {
-  return {
-    environmentId,
-    label: environmentRow.label,
-    threadSettlementSupported: environmentRow.threadSettlementSupported ?? "unknown",
-    autoSettleAfterDays: environmentRow.autoSettleAfterDays,
-    connected: environmentRow.connectionState === "connected",
-    mutationReady: environmentRow.mutationReady ?? false,
-    shellCurrent: environmentRow.shellCurrent ?? false,
-  };
+  return buildThreadInbox({
+    ...input,
+    environments: [toThreadInboxEnvironment(environment)],
+    nowMs: Math.max(notBeforeMs, Date.now()),
+  });
 }
 
 /** The thread's own inbox entry, whichever shelf it is on. */

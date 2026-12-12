@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ReportedThreadCapabilities } from "@ryco/client-runtime/rpc";
-import type { EnvironmentId } from "@ryco/contracts";
+import { EnvironmentId } from "@ryco/contracts/base-schemas";
 
 import type { InboxEnvironment } from "../inbox/inboxModel";
 import {
@@ -65,6 +65,56 @@ describe("Home environments", () => {
         label: "Studio",
         connectionState: "read-only",
         role: "viewer",
+      },
+    ]);
+  });
+
+  it("keeps a standalone client read-only while a direct owner and Hub operator can settle", () => {
+    const direct = (role: "client" | "owner") => ({
+      environmentId: EnvironmentId.make(role),
+      label: role,
+      connectionState: "connected" as const,
+      role,
+      shellCurrent: true,
+      apiAvailable: true,
+      descriptorCapabilities: { threadSettlement: true, threadTriage: true },
+    });
+    const operator = EnvironmentId.make("operator");
+    const environments = buildHomeEnvironments({
+      direct: [direct("client"), direct("owner")],
+      hosted: [
+        {
+          environmentId: operator,
+          label: "Hub machine",
+          transportStatus: "online",
+          sessionStatus: "ready",
+          role: "operator",
+          shellCurrent: true,
+          apiAvailable: true,
+        },
+      ],
+      reportedThreadCapabilities: new Map([
+        [operator, { threadSettlement: true, threadTriage: true, threadSnooze: true }],
+      ]),
+    });
+    expect(environments).toMatchObject([
+      {
+        role: "client",
+        connectionState: "read-only",
+        mutationReady: false,
+        threadTriageSupported: true,
+      },
+      {
+        role: "owner",
+        connectionState: "connected",
+        mutationReady: true,
+        threadTriageSupported: true,
+      },
+      {
+        role: "operator",
+        connectionState: "connected",
+        mutationReady: true,
+        threadTriageSupported: true,
       },
     ]);
   });
