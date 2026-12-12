@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { ThreadTurnStartBootstrap } from "@ryco/contracts";
+import { isSameFilesystemPath } from "@ryco/shared/projectPaths";
 import { Effect, Option } from "effect";
 import type { ProjectionSnapshotQueryShape } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import type { ServerSettingsShape } from "../../serverSettings.ts";
@@ -43,7 +44,8 @@ export const resolveBootstrapPreferences = (input: {
         });
       const authorizedRoot = yield* authorize(project.workspaceRoot);
       const authorizedCwd = cwd === project.workspaceRoot ? authorizedRoot : yield* authorize(cwd);
-      if (path.resolve(authorizedRoot) !== path.resolve(authorizedCwd))
+      // One folder on Windows, whatever its letter case or separators (`isSameFilesystemPath`).
+      if (!isSameFilesystemPath(path.resolve(authorizedRoot), path.resolve(authorizedCwd)))
         return yield* Effect.fail(
           new Error("Worktree workspace does not match the selected project."),
         );

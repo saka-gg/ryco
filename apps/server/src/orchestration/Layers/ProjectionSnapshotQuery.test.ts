@@ -132,6 +132,43 @@ it.effect("serves persisted repository identities without probing git on any rea
 });
 
 projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
+  it.effect("finds a Windows project whatever the letter case and separators of its root", () =>
+    Effect.gen(function* () {
+      const query = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      for (const [projectId, root, deletedAt] of [
+        ["windows-deleted", "D:\\Games\\GTA6", "2026-03-01T00:00:00.000Z"],
+        ["windows-project", "D:\\Games\\GTA6", null],
+        ["windows-unc", "\\\\nas\\share\\repo", null],
+        ["posix-project", "/tmp/Repo", null],
+      ] as const) {
+        yield* sql`
+          INSERT INTO projection_projects (
+            project_id, title, workspace_root, default_model_selection_json,
+            scripts_json, created_at, updated_at, deleted_at
+          ) VALUES (
+            ${projectId}, ${projectId}, ${root}, '{"provider":"codex","model":"gpt-5-codex"}',
+            '[]', '2026-03-01T00:00:00.000Z', '2026-03-01T00:00:00.000Z', ${deletedAt}
+          )
+        `;
+      }
+      const idOf = (root: string) =>
+        query
+          .getActiveProjectByWorkspaceRoot(root)
+          .pipe(Effect.map((project) => Option.getOrNull(project)?.id ?? null));
+
+      // What `git rev-parse --show-toplevel` answers on Windows.
+      assert.equal(yield* idOf("D:/Games/GTA6"), "windows-project");
+      assert.equal(yield* idOf("d:\\games\\gta6\\"), "windows-project");
+      assert.equal(yield* idOf("//nas/share/repo"), "windows-unc");
+      assert.equal(yield* idOf("\\\\NAS\\share\\repo"), "windows-unc");
+      assert.equal(yield* idOf("D:/Games/GTA7"), null);
+      // POSIX paths still match only exactly.
+      assert.equal(yield* idOf("/tmp/repo"), null);
+      assert.equal(yield* idOf("/tmp/Repo"), "posix-project");
+    }),
+  );
+
   it.effect("looks up latest turns by thread without scanning turn history", () =>
     Effect.gen(function* () {
       const query = yield* ProjectionSnapshotQuery;
