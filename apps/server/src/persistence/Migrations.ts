@@ -169,6 +169,7 @@ import Migration0106 from "./Migrations/106_ProjectionThreadMessageModelSelectio
 import Migration0107 from "./Migrations/107_ProjectionThreadsToolOverrides.ts";
 import Migration0108 from "./Migrations/108_GuestShareLinks.ts";
 import Migration0109 from "./Migrations/109_ThreadForkArrival.ts";
+import Migration0110 from "./Migrations/110_EventLogTurnSteerIndex.ts";
 
 /**
  * Migration loader with all migrations defined inline.
@@ -289,6 +290,7 @@ export const migrationEntries = [
   [107, "ProjectionThreadsToolOverrides", Migration0107],
   [108, "GuestShareLinks", Migration0108],
   [109, "ThreadForkArrival", Migration0109],
+  [110, "EventLogTurnSteerIndex", Migration0110],
 ] as const;
 
 export const makeMigrationLoader = (throughId?: number) =>
@@ -961,6 +963,8 @@ const compatibilityRepairs = [
   { key: "guest-share-links", since: 108, run: () => Migration0108 },
   // 109 again when another branch recorded 109 (or a later id) first; it is idempotent.
   { key: "thread-fork-arrival", since: 109, run: () => Migration0109 },
+  // 110 again when another branch recorded 110 (or a later id) first; it is idempotent.
+  { key: "event-log-turn-steer-index", since: 110, run: () => Migration0110 },
 ] as const;
 
 export type CompatibilityRepairKey = (typeof compatibilityRepairs)[number]["key"];

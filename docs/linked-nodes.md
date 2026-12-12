@@ -51,7 +51,10 @@ An agent picks a node by name, for example "Mac mini", in its Ryco tools (`node`
 A thread an agent starts over a link shows on the target like any other, its turns marked as sent
 from the other node. That thread, and any task it delegates there, can read linked nodes but not
 start, send to or interrupt threads on them: work that came over a link never sends more work
-over a link, so two linked nodes cannot hand tasks back and forth. Your delegation limits
+over a link, so two linked nodes cannot hand tasks back and forth. The same goes for a thread
+created on the target itself once a message from the other node's agent reaches it (a queued one
+when it is sent, or a steer into a running turn): from then on it counts as working for the other
+node. Your delegation limits
 (Settings → Integrations) also count the tasks a chat starts on linked nodes.
 
 ## Removing a link

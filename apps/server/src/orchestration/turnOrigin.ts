@@ -1,8 +1,11 @@
 /**
- * Where the user sent a turn from. The connection edge stamps it on client turn starts and
- * steers (`stampTurnOrigin`); the provider reactor tells the agent in one fixed line when the
+ * Where the user sent a turn from. The connection edge stamps it on client turn starts, steers
+ * and queued follow-ups (`stampTurnOrigin`); a queued follow-up keeps it on its entry and the
+ * turn start or steer that later sends it carries it on (`followUpQueue.ts`,
+ * `serverQueueDrainRuntime.ts`). The provider reactor tells the agent in one fixed line when the
  * user is on another device, so it stops handing out links to `localhost` the user cannot open.
- * The stored message never carries the line.
+ * The stored message never carries the line. A linked node's origin (`linkedNodeLabel`) also
+ * marks the thread as one that received work over a link (`threadLinkOriginQueries.ts`).
  *
  * Pure module: no services, no I/O.
  *
@@ -33,13 +36,18 @@ export function withTurnOriginLine(
   return input === undefined ? line : `${line}\n\n${input}`;
 }
 
-/** A normalized client command with the connection's origin, when it is a turn start or steer. */
+/**
+ * A normalized client command with the connection's origin, when it sends a message: a turn
+ * start, a steer, or a queued follow-up (sent as a turn start or steer later).
+ */
 export function stampTurnOrigin(
   command: OrchestrationCommand,
   origin: TurnOrigin | undefined,
 ): OrchestrationCommand {
   if (origin === undefined) return command;
-  return command.type === "thread.turn.start" || command.type === "thread.turn.steer"
+  return command.type === "thread.turn.start" ||
+    command.type === "thread.turn.steer" ||
+    command.type === "thread.queue.add"
     ? { ...command, origin }
     : command;
 }

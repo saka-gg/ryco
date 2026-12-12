@@ -164,11 +164,13 @@ const makeAgentControlSessionRegistry = Effect.gen(function* () {
     });
 
   /**
-   * A thread started over a node link (or descending from one) may read linked nodes but never
+   * A thread that received work over a node link (a turn started or steered from a linked node,
+   * queued messages included, or descending from such a thread) may read linked nodes but never
    * change threads there (`LINKED_ORIGIN_WRITE_REFUSAL`), so it is not granted `nodes.control`.
-   * Its turn start is in the event log before its provider session starts, so the lease sees it;
-   * the validator refuses such writes again on every request. Fails closed: an unreadable origin
-   * withholds it too.
+   * A turn start is in the event log before the provider session it starts, so that lease sees
+   * it; work that reaches a session already running (a steer, a later turn) comes after its
+   * lease, and the validator, which refuses such writes again on every request, catches it.
+   * Fails closed: an unreadable origin withholds it too.
    */
   const withoutNodeControlOverLink = (
     threadId: ThreadId,

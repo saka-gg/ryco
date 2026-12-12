@@ -543,19 +543,25 @@ depthLimitedLayer("AgentControlSessionRegistry (delegation depth limit)", (it) =
     }),
   );
 
-  it.effect("withholds control of linked nodes from a thread started over a link", () =>
+  it.effect("withholds control of linked nodes from a thread started or steered over a link", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* insertThread("from-link", null);
       yield* insertThread("from-link-task", "from-link");
+      yield* insertThread("steered-from-link", null);
       yield* insertThread("from-here", null);
-      yield* sql`INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id,
-          stream_version, event_type, occurred_at, command_id, causation_event_id,
-          correlation_id, actor_kind, payload_json, metadata_json)
-        VALUES ('event-link', 'thread', 'from-link', 1, 'thread.turn-start-requested', ${AT},
-          NULL, NULL, NULL, 'client',
-          ${JSON.stringify({ origin: { connection: "remote", linkedNodeLabel: "Mac mini" } })},
-          '{}')`;
+      const linkedEvent = (eventId: string, threadId: string, type: string) =>
+        sql`INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id,
+            stream_version, event_type, occurred_at, command_id, causation_event_id,
+            correlation_id, actor_kind, payload_json, metadata_json)
+          VALUES (${eventId}, 'thread', ${threadId}, 1, ${type}, ${AT},
+            NULL, NULL, NULL, 'client',
+            ${JSON.stringify({ origin: { connection: "remote", linkedNodeLabel: "Mac mini" } })},
+            '{}')`;
+      yield* linkedEvent("event-link", "from-link", "thread.turn-start-requested");
+      // A chat created here that a linked node's agent steered (or sent a queued message,
+      // whose turn start carries the origin the same way) worked for that node too.
+      yield* linkedEvent("event-link-steer", "steered-from-link", "thread.turn-steer-requested");
       const leased = (threadId: string) =>
         Effect.gen(function* () {
           const registry = yield* AgentControlSessionRegistry;
@@ -577,7 +583,7 @@ depthLimitedLayer("AgentControlSessionRegistry (delegation depth limit)", (it) =
           );
           return session.grantedCapabilities;
         });
-      for (const threadId of ["from-link", "from-link-task"]) {
+      for (const threadId of ["from-link", "from-link-task", "steered-from-link"]) {
         const granted = yield* leased(threadId);
         assert.notInclude(granted, AGENT_CONTROL_CAPABILITIES.controlNodes);
         // Reads of linked nodes stay.

@@ -334,7 +334,7 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
         return yield* failTool("Exact active-turn write authority is unavailable.");
       }
       const turnId = authority.value.turnId;
-      // A session that may read linked nodes but not change them was started over a link
+      // A session that may read linked nodes but not change them received work over a link
       // (`withoutNodeControlOverLink`): say why instead of a bare denial.
       if (
         session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.readNodes) &&

@@ -130,13 +130,14 @@ export const linkedNodeTargetOf = (link: NodeLinkOutbound): AgentControlLinkedNo
 });
 
 /**
- * Why a chat that was started over a link (another node's agent created it, or it descends from
- * such a chat) may not change threads on linked nodes: work that arrived over a link never
- * starts more work over a link, so linked nodes cannot hand tasks back and forth without end
+ * Why a chat that received work over a link (another node's agent created it, sent it a
+ * message, queued one or steered its turn, or it descends from such a chat) may not change
+ * threads on linked nodes: work that arrived over a link never starts more work over a link, so
+ * linked nodes cannot hand tasks back and forth without end
  * (`persistence/threadLinkOriginQueries.ts`). Its reads of linked nodes stay allowed.
  */
 export const LINKED_ORIGIN_WRITE_REFUSAL =
-  "This chat was started from a linked node, so it cannot change threads on linked nodes. It can still read them; report what should happen there in your result instead.";
+  "This chat received work from a linked node, so it cannot change threads on linked nodes. It can still read them; report what should happen there in your result instead.";
 
 /**
  * The step a linked create records once a task's turn start went out over the link

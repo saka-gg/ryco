@@ -806,10 +806,14 @@ even when no app published them.
   do not apply on a linked node and are refused.
 - The caller's delegation limits apply too: a chat at `maxDepth` may not create threads on a
   linked node, and every task started on one counts toward its tree's `maxTasksPerTree`.
-- Work that arrived over a link never starts more work over a link. A chat a linked node started
-  (or one delegated or forked from such a chat) is not granted `nodes.control`, and the validator
-  refuses its writes on linked nodes on every request; it can still read them. So two linked
-  nodes cannot hand tasks back and forth without end, even with both links on `auto`.
+- Work that arrived over a link never starts more work over a link. A chat that got work from a
+  linked node is marked for good: one the linked node started, sent a message (queued messages
+  keep where they came from and mark the chat once they are sent) or steered, and any chat
+  delegated or forked from such a chat. A marked chat is not granted `nodes.control` for a new
+  session, and the validator refuses its writes on linked nodes on every request, so a mark that
+  arrives during a running session applies at once; it can still read them. So two linked nodes
+  cannot hand tasks back and forth without end, even with both links on `auto`. The marks are the
+  chat's turn starts and steers that name the linked node, which event-log retention always keeps.
 - This node executes the write: it sends the target the same commands the target's own clients
   send, with ids that follow from the request, so a restart resumes it without doing a step twice.
   The target checks them against the link's role like any other client.

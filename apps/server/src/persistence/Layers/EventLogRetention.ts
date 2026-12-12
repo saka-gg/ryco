@@ -18,8 +18,10 @@
  *    shell resumes see the deletion, the thread.deleted projector's "created again later" check).
  * 2. A live (or trashed) thread: events older than `windowMs` that come before the start of its
  *    latest turn (that turn stays whole: restart continuations read its interrupts and steers,
- *    and it may still be running). Anchors stay: `thread.created`, `thread.deleted`, and every
- *    `context-window.updated` sample (Statistics reads each one; they are a tiny share of the log).
+ *    and it may still be running). Anchors stay: `thread.created`, `thread.deleted`, every
+ *    `context-window.updated` sample (Statistics reads each one; they are a tiny share of the
+ *    log), and every turn start or steer a linked node sent (`threadLinkOriginQueries.ts` reads
+ *    them to keep the thread from acting on linked nodes; removing them would lift that).
  *
  * Nothing is ever removed:
  * - at or above the oldest open provider effect intent (migration 073's retention contract: its
@@ -48,6 +50,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { ORCHESTRATION_PROJECTOR_NAMES } from "../../orchestration/projectorNames.ts";
+import {
+  LINK_ORIGIN_EVENT_TYPES,
+  LINK_ORIGIN_LABEL_JSON_PATH,
+} from "../threadLinkOriginQueries.ts";
 import { lastSequenceBefore } from "./EventLogTimeSearch.ts";
 import type {
   EventLogCompactionDeleteBatch,
@@ -191,6 +197,10 @@ const liveThreadFilter = (sql: SqlClient.SqlClient, cutoffIso: string) => sql`
   AND NOT (
     event_type = 'thread.activity-appended'
     AND json_extract(payload_json, '$.activity.kind') = 'context-window.updated'
+  )
+  AND NOT (
+    event_type IN ${sql.in(LINK_ORIGIN_EVENT_TYPES)}
+    AND json_extract(payload_json, ${LINK_ORIGIN_LABEL_JSON_PATH}) IS NOT NULL
   )
 `;
 

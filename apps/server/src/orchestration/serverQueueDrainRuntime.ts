@@ -245,6 +245,9 @@ export function queueDispatchCommand(input: {
     ...(head.threadReferences === undefined ? {} : { threadReferences: head.threadReferences }),
     ...(input.guard === undefined ? {} : { delegationReturnGuard: input.guard }),
     queueDispatch: { messageId: head.messageId, revision: head.revision },
+    // Where it was queued from: the turn is that origin's (its provider line, and a linked
+    // node's turn marks the chat, `threadLinkOriginQueries.ts`).
+    ...(head.origin === undefined ? {} : { origin: head.origin }),
     // Nobody is there to confirm stopping background tasks for a model switch: the node
     // refuses instead, and the refusals end in a hold the user sees.
     keepBackgroundWork: true,

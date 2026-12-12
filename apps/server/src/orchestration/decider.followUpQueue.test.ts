@@ -20,6 +20,8 @@ import { decideOrchestrationCommand } from "./decider.ts";
 import { delegationSlotHold } from "./delegationSlotHold.ts";
 import { OrchestrationCommandInvariantError } from "./Errors.ts";
 import { projectEvent } from "./projector.ts";
+import { queueDispatchCommand, queueDispatchModes } from "./serverQueueDrainRuntime.ts";
+import { runtimeModePrivilegeRank } from "./serverWake.ts";
 
 const at = (minute: number) => `2026-10-24T10:${String(minute).padStart(2, "0")}:00.000Z`;
 const threadId = ThreadId.make("thread-queue");
@@ -985,6 +987,67 @@ describe("follow-up queue decider: dispatch", () => {
     });
     expect(types(events).at(-1)).toBe("thread.queue-entries-removed");
     expect(queueOf(next)).toBeUndefined();
+  });
+});
+
+describe("follow-up queue decider: origin", () => {
+  const linked = { connection: "remote", linkedNodeLabel: "Mac mini" } as const;
+
+  it("keeps where an entry was queued from through an edit and into its turn start", async () => {
+    const { model, events } = await apply(modelWith(), addCommand("a", { origin: linked }));
+    expect(events[0]?.payload).toMatchObject({ entry: { messageId: "a", origin: linked } });
+    const { model: edited } = await apply(model, {
+      type: "thread.queue.edit",
+      commandId: nextCommandId("edit"),
+      threadId,
+      messageId: MessageId.make("a"),
+      expectedRevision: 1,
+      text: "edited here",
+      attachments: [],
+      modelSelection: { instanceId: CODEX, model: "gpt-5.4" },
+      runtimeMode: "approval-required",
+      interactionMode: "plan",
+      createdAt: at(2),
+    });
+    const head = queueOf(edited)?.entries[0];
+    expect(head).toMatchObject({ text: "edited here", revision: 2, origin: linked });
+    if (head === undefined) throw new Error("The entry is no longer queued.");
+
+    // The drain's own command for the head: the turn start is the linked node's.
+    const thread = edited.threads.find((candidate) => candidate.id === threadId);
+    if (thread === undefined) throw new Error("The thread is gone.");
+    const sent = await apply(
+      edited,
+      queueDispatchCommand({
+        threadId,
+        head,
+        modes: queueDispatchModes(head, thread, runtimeModePrivilegeRank),
+        guard: undefined,
+        attemptId: "1",
+        createdAt: at(5),
+      }),
+    );
+    const started = sent.events.find((event) => event.type === "thread.turn-start-requested");
+    expect(started?.payload).toMatchObject({ messageId: "a", origin: linked });
+  });
+
+  it("steers an entry into the running turn with the origin it was queued from", async () => {
+    const { model } = await apply(modelWith(running), addCommand("a", { origin: linked }));
+    const steered = await apply(model, {
+      type: "thread.queue.steer",
+      commandId: nextCommandId("steer"),
+      threadId,
+      messageId: MessageId.make("a"),
+      expectedTurnId: runningTurn,
+      createdAt: at(2),
+    });
+    const requested = steered.events.find((event) => event.type === "thread.turn-steer-requested");
+    expect(requested?.payload).toMatchObject({ message: { messageId: "a" }, origin: linked });
+  });
+
+  it("records no origin for an entry queued without one", async () => {
+    const { events } = await apply(modelWith(), addCommand("a"));
+    expect(events[0]?.payload).not.toHaveProperty("entry.origin");
   });
 });
 

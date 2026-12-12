@@ -6,6 +6,7 @@ import {
   ThreadId,
   TurnId,
   type OrchestrationCommand,
+  type QueuedFollowUp,
 } from "@ryco/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -24,6 +25,10 @@ import { OrchestrationProjectionPipeline } from "../Services/ProjectionPipeline.
 import { ProjectionSnapshotQuery } from "../Services/ProjectionSnapshotQuery.ts";
 import { OrchestrationEngineLive } from "./OrchestrationEngine.ts";
 import { ORCHESTRATION_PROJECTOR_NAMES } from "../projectorNames.ts";
+import { queueDispatchCommand, queueDispatchModes } from "../serverQueueDrainRuntime.ts";
+import { runtimeModePrivilegeRank } from "../serverWake.ts";
+import { stampTurnOrigin } from "../turnOrigin.ts";
+import { readStartedOverLink } from "../../persistence/threadLinkOriginQueries.ts";
 import { OrchestrationProjectionPipelineLive } from "./ProjectionPipeline.ts";
 import { OrchestrationProjectionSnapshotQueryLive } from "./ProjectionSnapshotQuery.ts";
 
@@ -144,6 +149,25 @@ const assertQueueRoundTrips = (threadId: ThreadId) =>
     );
     assert.deepEqual(stored?.followUpQueue, live?.followUpQueue);
     return live?.followUpQueue;
+  });
+
+/** The drain's own turn start for `head`, on a chat with the setup's model and modes. */
+const sendHead = (threadId: ThreadId, head: QueuedFollowUp) =>
+  queueDispatchCommand({
+    threadId,
+    head,
+    modes: queueDispatchModes(
+      head,
+      {
+        modelSelection: { instanceId: CODEX, model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      },
+      runtimeModePrivilegeRank,
+    ),
+    guard: undefined,
+    attemptId: "1",
+    createdAt: "2026-10-04T10:08:00.000Z",
   });
 
 layer("follow-up queue projection", (it) => {
@@ -344,6 +368,77 @@ layer("follow-up queue projection", (it) => {
       assert.equal(thread.runtimeMode, "approval-required");
       assert.equal(thread.followUpQueueSummary?.count, 1);
       yield* assertQueueRoundTrips(threadId);
+    }),
+  );
+
+  it.effect("a follow-up a linked node queued or steered marks the chat once it is sent", () =>
+    Effect.gen(function* () {
+      const engine = yield* OrchestrationEngineService;
+      const sql = yield* SqlClient.SqlClient;
+      const linked = { connection: "remote", linkedNodeLabel: "Mac mini" } as const;
+      const startedOverLink = (threadId: ThreadId) => readStartedOverLink(sql, threadId);
+
+      // Queued by the other node's agent (stamped at the connection edge), then sent by the drain.
+      const { threadId } = yield* setup("linked-queue");
+      yield* engine.dispatch(stampTurnOrigin(add(threadId, "msg-1", "from A"), linked));
+      const queued = (yield* assertQueueRoundTrips(threadId))?.entries[0];
+      assert.deepEqual(queued?.origin, linked);
+      if (queued === undefined) throw new Error("The follow-up was not queued.");
+      // Queued only: nothing ran for the other node yet.
+      assert.isFalse(yield* startedOverLink(threadId));
+      yield* engine.dispatch(sendHead(threadId, queued));
+      assert.deepEqual(yield* entryRows(threadId), []);
+      assert.isTrue(yield* startedOverLink(threadId));
+
+      // A person on another device queues too: a remote origin is not a linked node's.
+      const { threadId: remote } = yield* setup("remote-queue");
+      yield* engine.dispatch(
+        stampTurnOrigin(add(remote, "msg-1", "from my phone"), { connection: "relay" }),
+      );
+      const fromPhone = (yield* assertQueueRoundTrips(remote))?.entries[0];
+      if (fromPhone === undefined) throw new Error("The follow-up was not queued.");
+      assert.deepEqual(fromPhone.origin, { connection: "relay" });
+      yield* engine.dispatch(sendHead(remote, fromPhone));
+      assert.isFalse(yield* startedOverLink(remote));
+
+      // Steered into the chat's running turn by the other node's agent.
+      const { threadId: steered } = yield* setup("linked-steer");
+      yield* engine.dispatch({
+        type: "thread.session.set",
+        commandId: CommandId.make("cmd-session-linked-steer"),
+        threadId: steered,
+        session: {
+          threadId: steered,
+          status: "running",
+          providerName: "codex",
+          runtimeMode: "full-access",
+          activeTurnId: TurnId.make("turn-local"),
+          lastError: null,
+          updatedAt: "2026-10-04T10:02:00.000Z",
+        },
+        createdAt: "2026-10-04T10:02:00.000Z",
+      });
+      assert.isFalse(yield* startedOverLink(steered));
+      yield* engine.dispatch(
+        stampTurnOrigin(
+          {
+            type: "thread.turn.steer",
+            commandId: CommandId.make("cmd-linked-steer"),
+            threadId: steered,
+            expectedTurnId: TurnId.make("turn-local"),
+            message: {
+              messageId: MessageId.make("msg-steer"),
+              role: "user",
+              text: "also this",
+              attachments: [],
+            },
+            createdAt: "2026-10-04T10:03:00.000Z",
+            requestedAt: "2026-10-04T10:03:00.000Z",
+          },
+          linked,
+        ),
+      );
+      assert.isTrue(yield* startedOverLink(steered));
     }),
   );
 

@@ -410,6 +410,24 @@ describe("ServerQueueDrain", () => {
     }),
   );
 
+  it.effect("sends a head with the origin it was queued from, and none without one", () =>
+    Effect.gen(function* () {
+      const linked = { connection: "remote", linkedNodeLabel: "Mac mini" } as const;
+      const h = yield* harness([entry("a", { origin: linked }), entry("b")]);
+      yield* h.drain.drainThread(threadId);
+      h.state.startStates.set("a", "bound");
+      yield* h.drain.drainThread(threadId);
+      assert.deepEqual(h.sent(), ["a", "b"]);
+      const [fromLink, local] = h.dispatched.filter(
+        (command): command is ThreadTurnStartCommand => command.type === "thread.turn.start",
+      );
+      // The turn is the linked node's, so it marks the chat (`threadLinkOriginQueries.ts`).
+      assert.deepEqual(fromLink?.origin, linked);
+      assert.isDefined(local);
+      assert.notProperty(local, "origin");
+    }),
+  );
+
   it.effect("sends nothing while held, busy, limited, or while its head waits for Retry", () =>
     Effect.gen(function* () {
       const h = yield* harness([entry("a")]);

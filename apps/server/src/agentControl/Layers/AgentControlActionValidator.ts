@@ -742,8 +742,9 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
   /** Thread plans on linked nodes: the outbound links and their connections. */
   readonly nodeLinks?: Pick<NodeLinksShape, "outboundFor" | "withPeer">;
   /**
-   * Whether a chat was started over a node link (or descends from one that was): such a chat
-   * never changes threads on linked nodes. Absent: no chat counts as one.
+   * Whether a chat received work over a node link: a turn started or steered from a linked
+   * node, queued messages included (or it descends from such a chat). Such a chat never changes
+   * threads on linked nodes. Absent: no chat counts as one.
    */
   readonly startedOverLink?: (
     threadId: ThreadId,
@@ -1133,8 +1134,8 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
     );
 
   /**
-   * Work that reached this node over a link never starts more work over a link: a chat started
-   * from a linked node (or descending from one) may read linked nodes, never change threads
+   * Work that reached this node over a link never starts more work over a link: a chat that got
+   * work from a linked node (or descends from one) may read linked nodes, never change threads
    * there. Otherwise two linked nodes could hand tasks back and forth, each hop a fresh tree.
    */
   const refuseLinkedOriginWrite = (callerThreadId: ThreadId) =>
@@ -2091,7 +2092,8 @@ const makeAgentControlActionValidator = Effect.gen(function* () {
                 () =>
                   new AgentControlPlanValidationError({
                     reason: "thread-unavailable",
-                    detail: "Could not check where this chat was started. Try again.",
+                    detail:
+                      "Could not check whether this chat got work from a linked node. Try again.",
                   }),
               ),
             ),

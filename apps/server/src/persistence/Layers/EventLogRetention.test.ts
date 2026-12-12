@@ -1,3 +1,4 @@
+import { ThreadId } from "@ryco/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -19,6 +20,7 @@ import {
 import { ONLINE_COMPACTION_PASS_OPTIONS } from "./EventLogCompactionDeferred.ts";
 import { OrchestrationEventStoreLive } from "./OrchestrationEventStore.ts";
 import { SqlitePersistenceMemory } from "./Sqlite.ts";
+import { readStartedOverLink } from "../threadLinkOriginQueries.ts";
 
 const TestLayer = Layer.mergeAll(
   Layer.effect(
@@ -301,6 +303,71 @@ describe("EventLogRetention", () => {
         assert.equal(pass.retention?.deletedEvents, 3);
         assert.equal(yield* floorOf(sql, "thread", thread), latestTurn - 1);
         assert.isAbove(lastOld, oldMessage);
+      }),
+  );
+
+  retentionTest(
+    "keeps a live thread's old turn starts and steers from a linked node, so it stays marked",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const compaction = yield* EventLogCompaction;
+        const thread = "thread-linked";
+        const linked = { connection: "remote", linkedNodeLabel: "Mac mini" };
+        yield* insertThread(sql, thread);
+        const created = yield* insertEvent(sql, {
+          threadId: thread,
+          type: "thread.created",
+          occurredAt: iso(60),
+        });
+        const linkedStart = yield* insertEvent(sql, {
+          threadId: thread,
+          type: "thread.turn-start-requested",
+          occurredAt: iso(60),
+          payload: { threadId: thread, origin: linked },
+        });
+        yield* insertEvent(sql, {
+          threadId: thread,
+          type: "thread.message-sent",
+          occurredAt: iso(59),
+        });
+        const localStart = yield* insertEvent(sql, {
+          threadId: thread,
+          type: "thread.turn-start-requested",
+          occurredAt: iso(50),
+          payload: { threadId: thread, origin: { connection: "remote" } },
+        });
+        const linkedSteer = yield* insertEvent(sql, {
+          threadId: thread,
+          type: "thread.turn-steer-requested",
+          occurredAt: iso(50),
+          payload: { threadId: thread, origin: linked },
+        });
+        yield* insertEvent(sql, {
+          threadId: thread,
+          type: "thread.turn-steer-requested",
+          occurredAt: iso(50),
+          payload: { threadId: thread },
+        });
+        const latestTurn = yield* insertEvent(sql, {
+          threadId: thread,
+          type: "thread.turn-start-requested",
+          occurredAt: iso(40),
+        });
+        yield* markProjected(sql);
+        assert.isTrue(yield* readStartedOverLink(sql, ThreadId.make(thread)));
+
+        const pass = yield* compaction.runPass(PASS);
+
+        assert.deepEqual(
+          (yield* remaining(sql, thread)).map((row) => row.sequence),
+          [created, linkedStart, linkedSteer, latestTurn],
+        );
+        assert.equal(pass.retention?.deletedEvents, 3);
+        assert.isAbove(linkedSteer, localStart);
+        assert.isTrue(yield* readStartedOverLink(sql, ThreadId.make(thread)));
+        // What is left below the floor is anchors only: no candidate on the next pass.
+        assert.equal((yield* compaction.runPass(PASS)).retention?.trimmedThreads, 0);
       }),
   );
 
