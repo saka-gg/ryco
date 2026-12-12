@@ -97,7 +97,10 @@ the app window's document is replaced (a reload or a crashed renderer), each tim
 after that document is ready to make connections; the machines must be listed, connectable and
 online. Desktop's main process does not know which machine is in view, so its restore does not wait
 for one: it is staggered, and a view opened meanwhile displaces a warm machine when it needs the
-slot. A warm machine whose relay drops is released instead of reconnecting.
+slot. If a recent machine comes online or finishes verification later, the next directory refresh
+restores it while the window is in the foreground. A dropped warm relay is released. The next
+foreground directory refresh after its five-minute cooldown can restore it, without waiting for
+the user to reopen the app. A heartbeat alone does not renew a lease.
 
 On Desktop, switching to another app or window does not background the client, so warm connections
 survive it. Minimizing or hiding the window, or locking the screen, backgrounds it after a

@@ -5,6 +5,7 @@ import * as Path from "node:path";
 import { EnvironmentId, ProjectId, ThreadId, type RelayEffectiveRole } from "@ryco/contracts";
 import type { HostedHubNode } from "@ryco/client-runtime/authorization";
 import {
+  UNIFIED_WORKSPACE_WARM_RESTORE_COOLDOWN_MS,
   WORKSPACE_METADATA_SNAPSHOT_SCHEMA_VERSION,
   isWorkspaceMetadataSnapshot,
   workspaceMetadataPayloadBytes,
@@ -921,6 +922,68 @@ describe("desktop workspace warm restore", () => {
     expect(early.connectCalls).toEqual([]);
     await early.client.resume();
     expect(early.connectCalls).toEqual([{ environmentId: node(3).environmentId, delayMs: 0 }]);
+  });
+
+  it("publishes late availability before asking the renderer to reconnect a recent machine", async () => {
+    const remote = { ...node(2), platformOs: "windows" as const };
+    const seen: EnvironmentId[] = [];
+    const f = fixture({
+      nodes: [node(1), node(2, { online: false }), node(3, { online: false })],
+      warmSet: memoryWarmSet(ids([2])).store,
+      now: clock().now,
+      connect: async (id) => {
+        if (eligible.has(id)) seen.push(id);
+      },
+    });
+    let eligible = new Set<EnvironmentId>();
+    f.client.subscribe((state) => {
+      eligible = new Set(
+        state.catalog
+          .filter((machine) => machine.canConnect)
+          .map((machine) => machine.environmentId),
+      );
+    });
+    f.client.attachRenderer();
+    await f.client.resume();
+    expect(f.connectCalls).toEqual([]);
+
+    // A formerly offline machine and a never-used one come online together.
+    f.setDirectory([node(1), remote, node(3)]);
+    await f.client.refreshCatalog();
+    await f.client.refreshCatalog();
+    expect(f.connectCalls.map((call) => call.environmentId)).toEqual(ids([2]));
+    expect(seen).toEqual(ids([2]));
+    expect(connected(f.client.snapshot())).toEqual(ids([2]));
+
+    f.setDirectory([node(1), node(2, { online: false }), node(3)]);
+    await f.client.refreshCatalog();
+    expect(f.releaseCalls).toEqual(ids([2]));
+    f.setDirectory([node(1), remote, node(3)]);
+    await f.client.refreshCatalog();
+    expect(seen).toEqual(ids([2, 2]));
+  });
+
+  it("recovers a dropped relay on the next foreground directory refresh after cooldown", async () => {
+    const time = clock();
+    const f = fixture({ warmSet: memoryWarmSet(ids([2])).store, now: time.now });
+    f.client.attachRenderer();
+    await f.client.resume();
+    f.client.reportTransportLost(node(2).environmentId);
+    time.advance(UNIFIED_WORKSPACE_WARM_RESTORE_COOLDOWN_MS - 1);
+    await f.client.refreshCatalog();
+    expect(f.connectCalls).toHaveLength(1);
+    time.advance(1);
+    await f.client.refreshCatalog();
+    await f.client.refreshCatalog();
+    expect(f.connectCalls.map((call) => call.environmentId)).toEqual(ids([2, 2]));
+
+    f.client.reportTransportLost(node(2).environmentId);
+    await f.client.setBackgrounded(true);
+    time.advance(UNIFIED_WORKSPACE_WARM_RESTORE_COOLDOWN_MS);
+    await f.client.refreshCatalog();
+    expect(f.connectCalls).toHaveLength(2);
+    await f.client.setBackgrounded(false);
+    expect(f.connectCalls).toHaveLength(3);
   });
 
   it("skips the local, offline, unconnectable and cooling machines and restores at most three", async () => {
