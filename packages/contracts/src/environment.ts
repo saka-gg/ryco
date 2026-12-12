@@ -233,6 +233,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * not absent.
    */
   projectCopy: Schema.optionalKey(Schema.Boolean),
+  /** Accepts a node's own id alongside the publishing app's route in the node directory. */
+  nodeDirectoryIdentity: Schema.optionalKey(Schema.Boolean),
   /**
    * Project copy of plain (non-git) folders: `projects.exportInspect` reports `folder`,
    * `projects.exportStart` honours `include.folderFiles`, transfers take a `folder-archive` and

@@ -76,6 +76,36 @@ describe("buildLinkableNodes", () => {
     ]);
   });
 
+  it("offers a server reached directly and through the Hub only once, with both routes", () => {
+    const direct = entry("own-mini", "Mac mini");
+    const relay = { ...mini, transport: "relay" as const };
+    const separate = entry("other", "Mac mini");
+    const options = {
+      ownerEnvironmentIds: new Set([
+        direct.environmentId,
+        mini.environmentId,
+        separate.environmentId,
+      ]),
+      ownFacts: (key: EnvironmentId) => facts[key] ?? { environmentId: key, nodeLinks: true },
+      hub: { ...NO_HUB, desktopMachineIds: new Set([mini.environmentId]) },
+    };
+    for (const pair of [
+      [direct, relay],
+      [relay, direct],
+    ]) {
+      const result = buildLinkableNodes({ ...options, nodes: [...pair, separate] });
+      expect(result.map((node) => [node.key, node.hubEnvironmentId])).toEqual([
+        [direct.environmentId, mini.environmentId],
+        [separate.environmentId, null],
+      ]);
+    }
+    const result = buildLinkableNodes({
+      ...options,
+      nodes: [{ ...direct, presence: "offline" }, relay],
+    });
+    expect(result.map((node) => node.key)).toEqual([mini.environmentId]);
+  });
+
   it("says why a node can't be linked", () => {
     expect(nodes.map((node) => node.unavailable)).toEqual([
       null,

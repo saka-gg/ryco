@@ -146,6 +146,43 @@ it.layer(NodeServices.layer)("AgentControlNodeDirectoryLive", (it) => {
     ),
   );
 
+  it.effect("folds a peer’s Hub alias into its own identity without losing its route", () =>
+    withDirectory(({ open }) =>
+      Effect.gen(function* () {
+        const directory = yield* open();
+        const own = EnvironmentId.make("mini");
+        const alias = EnvironmentId.make("hub-mini");
+        yield* directory.publish({
+          publisherKey: "desktop",
+          nodes: [
+            entry(own, { label: "Mini", transport: "direct" }),
+            entry("another", { label: "Mini" }),
+          ],
+        });
+        yield* TestClock.adjust("1 second");
+        yield* directory.publish({
+          publisherKey: "hub",
+          nodes: [entry(alias, { label: "Mini", transport: "relay", nodeEnvironmentId: own })],
+        });
+        const listed = (yield* (yield* open()).list()).nodes;
+        assert.deepStrictEqual(ids(listed), ["another", alias]);
+        assert.strictEqual(listed[1]?.nodeEnvironmentId, own);
+        assert.strictEqual(listed[1]?.transport, "relay");
+        // An older publisher knows the same route but not the server's own id.
+        yield* directory.publish({
+          publisherKey: "legacy",
+          nodes: [entry(alias, { label: "Mini" })],
+        });
+        assert.deepStrictEqual(ids((yield* directory.list()).nodes), ["another", alias]);
+        yield* directory.publish({
+          publisherKey: "desktop",
+          nodes: [entry(own, { transport: "direct" }), entry(alias, { online: false })],
+        });
+        assert.deepStrictEqual(ids((yield* directory.list()).nodes), [own]);
+      }),
+    ),
+  );
+
   it.effect("expires publications 30 days after they were published", () =>
     withDirectory(({ filePath, open }) =>
       Effect.gen(function* () {

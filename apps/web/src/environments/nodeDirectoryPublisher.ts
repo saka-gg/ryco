@@ -18,6 +18,7 @@ import { readEnvironmentApiForConnection } from "../environmentApi";
 import { readHostedRpcCapability, subscribeHostedRpcCapabilities } from "../hostedHub/capabilities";
 import { useStore } from "../store";
 import { readNodeCatalogSnapshot, subscribeNodeCatalog } from "./nodeCatalog";
+import { readNodeServerConfig } from "./nodeServerConfig";
 import { readEnvironmentConnection, subscribeEnvironmentConnections } from "./runtime";
 
 /**
@@ -111,6 +112,7 @@ function subscribeSources(listener: () => void): () => void {
 /** Starts publishing; returns the stop. */
 export function startNodeDirectoryPublisher(): () => void {
   return startPublisher({
+    readDescriptor: (environmentId) => readNodeServerConfig(environmentId)?.environment,
     readEntries: () => nodeDirectoryEntries(readNodeCatalogSnapshot(), readNodeDirectoryFacts),
     readTargets: () =>
       selectNodeDirectoryTargets(readNodeCatalogSnapshot(), { admits, connectionFor }),

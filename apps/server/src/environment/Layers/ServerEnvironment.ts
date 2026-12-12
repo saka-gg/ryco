@@ -166,6 +166,7 @@ export const makeServerEnvironment = Effect.fn("makeServerEnvironment")(function
       // Cross-node project copy: path hints, folder search, destination preview, export,
       // transfers, imports, and the Agent Control copy additions (see the capability's doc).
       projectCopy: true,
+      nodeDirectoryIdentity: true,
       projectCopyFolders: true,
       nodeLinks: true,
       settingsSharingVersion: SETTINGS_SHARING_VERSION,

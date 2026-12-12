@@ -18,6 +18,7 @@ import {
   type AgentControlNodeDirectoryListEntry,
   type OrchestrationThreadShell,
 } from "@ryco/contracts";
+import { NodeLinkId, type NodeLinkOutbound } from "@ryco/contracts/node-links";
 import type { ProjectDestinationPreview } from "@ryco/contracts/project-copy";
 import { Context, Effect, Layer, Option, PubSub, Redacted, Schema } from "effect";
 
@@ -172,6 +173,7 @@ const emptyBase: AgentControlMcpTools = {
 const setup = (
   options: {
     readonly nodes?: ReadonlyArray<AgentControlNodeDirectoryListEntry>;
+    readonly outbound?: ReadonlyArray<NodeLinkOutbound>;
     readonly authority?: boolean;
     readonly projectOverrides?: Record<string, unknown>;
   } = {},
@@ -236,6 +238,7 @@ const setup = (
         ),
     },
     nodeDirectory: { list: () => Effect.succeed({ nodes: options.nodes ?? defaultNodes }) },
+    nodeLinks: { list: Effect.succeed({ outbound: options.outbound ?? [], inbound: [] }) },
     nodePaths: {
       resolveCodeRoots: () =>
         Effect.succeed({
@@ -401,6 +404,44 @@ describe("project copy tools", () => {
         // The description names the relay's cap.
         const descriptor = harness.tools.descriptors.find((tool) => tool.name === TOOLS.listNodes);
         assert.include(descriptor?.description, "24 MB");
+      }),
+  );
+
+  it.effect(
+    "lists a linked relay peer once by its server id and resolves copies by the app route",
+    () =>
+      Effect.gen(function* () {
+        const route = EnvironmentId.make("hub-mini");
+        const harness = setup({
+          nodes: [
+            entry({
+              environmentId: route,
+              label: "Mini",
+              nodeEnvironmentId: miniNode,
+              transport: "relay",
+            }),
+          ],
+          outbound: [
+            {
+              linkId: NodeLinkId.make("link-0123456789abcdef"),
+              peerEnvironmentId: miniNode,
+              peerLabel: "Mini",
+              role: "operator",
+              agentWrites: "ask",
+              createdAt: now,
+            },
+          ],
+        });
+        const { nodes } = harness.value<{
+          nodes: Array<{ environmentId: string; linked: { role: string }; transport: string }>;
+        }>(yield* harness.call(TOOLS.listNodes, {}));
+        assert.lengthOf(nodes, 1);
+        assert.strictEqual(nodes[0]?.environmentId, miniNode);
+        assert.strictEqual(nodes[0]?.linked.role, "operator");
+        assert.strictEqual(nodes[0]?.transport, "relay");
+        yield* harness.call(TOOLS.proposeCopy, { requestId: "copy", target: miniNode });
+        const plan = harness.submitted[0] as AgentControlCopyProjectToNodePlan;
+        assert.strictEqual(plan.target.environmentId, route);
       }),
   );
 

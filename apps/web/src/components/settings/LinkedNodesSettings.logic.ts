@@ -86,9 +86,10 @@ export function buildLinkableNodes(input: {
   readonly ownFacts: (key: EnvironmentId) => NodeOwnFacts | null;
   readonly hub: NodeHubFacts;
 }): ReadonlyArray<LinkableNode> {
-  return input.nodes.map((entry) => {
+  const byServer = new Map<EnvironmentId, LinkableNode>();
+  for (const entry of input.nodes) {
     const facts = input.ownFacts(entry.environmentId);
-    return {
+    const node: LinkableNode = {
       key: entry.environmentId,
       environmentId: facts?.environmentId ?? entry.environmentId,
       hubEnvironmentId: hubEnvironmentIdOf(entry, input.hub),
@@ -100,7 +101,21 @@ export function buildLinkableNodes(input: {
         capability: facts?.nodeLinks,
       }),
     };
-  });
+    // Two routes to one server are one link target. Prefer a usable route,
+    // keeping the direct address and the Hub registration when both work.
+    const other = byServer.get(node.environmentId);
+    if (!other || (node.unavailable === null && other.unavailable !== null)) {
+      byServer.set(node.environmentId, node);
+    } else if (node.unavailable === null && other.unavailable === null) {
+      const direct = node.entry.transport === "direct" ? node : other;
+      byServer.set(node.environmentId, {
+        ...direct,
+        hubEnvironmentId:
+          direct.hubEnvironmentId ?? other.hubEnvironmentId ?? node.hubEnvironmentId,
+      });
+    }
+  }
+  return [...byServer.values()];
 }
 
 /** Two lists the same when every node shows the same, so a re-read that changes nothing re-renders nothing. */

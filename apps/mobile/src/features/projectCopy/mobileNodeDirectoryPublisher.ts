@@ -12,6 +12,10 @@ import type { NodePathHints } from "@ryco/contracts/project-copy";
 
 import { mobileNodeMethodCapability } from "../../connection/nodeMethodCapability";
 import { createMobileConnectionRegistry } from "../../runtime/bootstrap";
+import {
+  readEnvironmentServerConfig,
+  subscribeEnvironmentServerConfigs,
+} from "../../state/environmentServerConfigs";
 import { useStore } from "../../state/threadsRuntime";
 import { subscribeMobileNodeConnections } from "./mobileAcquireNode";
 import { readMobileNodeCatalog, subscribeMobileNodeCatalog } from "./mobileNodeCatalog";
@@ -96,6 +100,7 @@ function subscribeSources(listener: () => void): () => void {
   pathHintListeners.add(listener);
   const unsubscribes = [
     subscribeMobileNodeCatalog(onNodes),
+    subscribeEnvironmentServerConfigs(listener),
     subscribeMobileNodeConnections(onNodes),
     subscribeNodeDirectoryProjects(useStore, listener),
   ];
@@ -109,6 +114,7 @@ function subscribeSources(listener: () => void): () => void {
 /** Starts publishing; returns the stop. Called once by the root copy host. */
 export function startMobileNodeDirectoryPublisher(): () => void {
   return startNodeDirectoryPublisher({
+    readDescriptor: (environmentId) => readEnvironmentServerConfig(environmentId)?.environment,
     readEntries: () => nodeDirectoryEntries(readMobileNodeCatalog(), readFacts),
     readTargets: () =>
       selectNodeDirectoryTargets(readMobileNodeCatalog(), { admits, connectionFor }),
