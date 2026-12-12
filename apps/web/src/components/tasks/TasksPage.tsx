@@ -40,7 +40,7 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { isHostedHubMode } from "~/env";
 import { useTranslation } from "~/i18n";
 import { useEnvironmentServerConfigSelector } from "~/hooks/useChatsAvailability";
-import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useNewTaskChat } from "~/hooks/useNewTaskChat";
 import { useLocalDayNow } from "~/hooks/useLocalDayNow";
 import { prefetchWorktreeSend } from "~/hooks/worktreeSendPrefetch";
 import { preloadRouteChunk } from "~/lib/routeChunkPreload";
@@ -353,7 +353,7 @@ function TasksPageContent(props: {
   }, [environmentId]);
   const writer = localTaskWriterFor(environmentId);
   const router = useRouter({ warn: false });
-  const { handleNewTaskChat } = useNewThreadHandler();
+  const handleNewTaskChat = useNewTaskChat();
 
   const tasksState = useLocalTasksStore((state) =>
     selectLocalTasksEnvironment(state, environmentId),
