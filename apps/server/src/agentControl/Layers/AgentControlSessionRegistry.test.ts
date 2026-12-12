@@ -542,4 +542,48 @@ depthLimitedLayer("AgentControlSessionRegistry (delegation depth limit)", (it) =
       );
     }),
   );
+
+  it.effect("withholds control of linked nodes from a thread started over a link", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* insertThread("from-link", null);
+      yield* insertThread("from-link-task", "from-link");
+      yield* insertThread("from-here", null);
+      yield* sql`INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id,
+          stream_version, event_type, occurred_at, command_id, causation_event_id,
+          correlation_id, actor_kind, payload_json, metadata_json)
+        VALUES ('event-link', 'thread', 'from-link', 1, 'thread.turn-start-requested', ${AT},
+          NULL, NULL, NULL, 'client',
+          ${JSON.stringify({ origin: { connection: "remote", linkedNodeLabel: "Mac mini" } })},
+          '{}')`;
+      const leased = (threadId: string) =>
+        Effect.gen(function* () {
+          const registry = yield* AgentControlSessionRegistry;
+          yield* registry.publishEndpoint(ENDPOINT);
+          const lease = yield* registry.issueLease({
+            threadId: ThreadId.make(threadId),
+            providerInstanceId: codexInstance,
+            runtimeSessionId: runtime1,
+            capabilities: [
+              AGENT_CONTROL_CAPABILITIES.read,
+              AGENT_CONTROL_CAPABILITIES.readNodes,
+              AGENT_CONTROL_CAPABILITIES.controlNodes,
+            ],
+            injectionMode: "codex-http",
+          });
+          assert.isTrue(Option.isSome(lease));
+          const session = yield* registry.authenticate(
+            bearer((lease as Option.Some<AgentControlIssuedLease>).value),
+          );
+          return session.grantedCapabilities;
+        });
+      for (const threadId of ["from-link", "from-link-task"]) {
+        const granted = yield* leased(threadId);
+        assert.notInclude(granted, AGENT_CONTROL_CAPABILITIES.controlNodes);
+        // Reads of linked nodes stay.
+        assert.include(granted, AGENT_CONTROL_CAPABILITIES.readNodes);
+      }
+      assert.include(yield* leased("from-here"), AGENT_CONTROL_CAPABILITIES.controlNodes);
+    }),
+  );
 });

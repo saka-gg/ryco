@@ -8,6 +8,8 @@ import {
   AgentControlIntegrationId,
   AgentControlProposalId,
   AgentControlRequestId,
+  EnvironmentId,
+  type AgentControlProviderSessionPrincipal,
   OrchestrationProjectShell,
   OrchestrationThreadShell,
   ProjectId,
@@ -27,6 +29,7 @@ import {
 } from "@ryco/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option, Ref, Schema } from "effect";
+import { NodeLinkId, type NodeLinkOutbound } from "@ryco/contracts/node-links";
 
 import type { ProjectionSnapshotQueryShape } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { DeviceManager } from "../../device/DeviceManager.ts";
@@ -39,6 +42,7 @@ import type {
 import type { AgentControlProjectPlansShape } from "../Services/AgentControlProjectPlans.ts";
 import type { AgentControlAutomationShape } from "../Services/AgentControlAutomation.ts";
 import { makeAgentControlActionValidatorFromDeps } from "./AgentControlActionValidator.ts";
+import { LINKED_ORIGIN_WRITE_REFUSAL } from "../linkedNodes.ts";
 
 const now = "2026-08-18T00:00:00.000Z";
 const projectId = ProjectId.make("project-1");
@@ -157,8 +161,10 @@ const makeValidator = (
   automations?: AgentControlAutomationShape,
   deviceService?: DeviceServiceShape,
   workspaces?: typeof AgentControlWorkspaces.Service,
+  extra: Partial<Parameters<typeof makeAgentControlActionValidatorFromDeps>[0]> = {},
 ) =>
   makeAgentControlActionValidatorFromDeps({
+    ...extra,
     projections: {
       getShellSnapshot: () => Ref.get(snapshotRef),
     } as unknown as ProjectionSnapshotQueryShape,
@@ -2227,6 +2233,125 @@ it.effect("refuses tasks past the person's delegation limits, with the batch's s
     assert.strictEqual(stale.reason, "delegation-limit");
   }),
 );
+
+describe("plans on linked nodes", () => {
+  const node = {
+    environmentId: EnvironmentId.make("env-mac-mini"),
+    linkId: NodeLinkId.make("link-0123456789abcdef"),
+    label: "Mac mini",
+    agentWrites: "auto" as const,
+  };
+  const outbound: NodeLinkOutbound = {
+    linkId: node.linkId,
+    peerEnvironmentId: node.environmentId,
+    peerLabel: node.label,
+    role: "operator",
+    agentWrites: "auto",
+    createdAt: now,
+  };
+  const entry = {
+    projectId: ProjectId.make("project-there"),
+    title: "Split the work",
+    prompt: "Split the work",
+    modelSelection: { instanceId: providerInstanceId, model: "gpt-5.6", options: [] },
+    runtimeMode: "approval-required" as const,
+    envMode: "worktree" as const,
+  };
+  const create = { kind: "createThreads" as const, node, entries: [entry, entry] };
+  const send = {
+    kind: "sendMessage" as const,
+    node,
+    threadId: ThreadId.make("thread-there"),
+    text: "Go on",
+    delivery: "queue" as const,
+  };
+  const principal: AgentControlProviderSessionPrincipal = {
+    kind: "provider-session",
+    threadId: callerThreadId,
+    providerInstanceId,
+    runtimeSessionId,
+    turnId,
+    originProjectId: projectId,
+    originRuntimeMode: "approval-required",
+    originEnvMode: "worktree",
+    targetSnapshots: [],
+  };
+  const linkedValidator = (input: {
+    readonly startedOverLink?: boolean;
+    readonly refusal?: () => string | null;
+    readonly asked?: Array<{ readonly callerThreadId: ThreadId; readonly newTasks: number }>;
+  }) =>
+    Effect.gen(function* () {
+      const snapshot = yield* Ref.make(makeSnapshot());
+      const providers = yield* Ref.make<ReadonlyArray<typeof provider>>([provider]);
+      return makeValidator(
+        snapshot,
+        providers,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          // Execution reads nothing over the link; these refusals come before any read.
+          nodeLinks: {
+            outboundFor: () => Effect.succeed(outbound),
+            withPeer: () => Effect.die("read over the link"),
+          },
+          startedOverLink: () => Effect.succeed(input.startedOverLink ?? false),
+          delegationLimitRefusal: (request) => {
+            input.asked?.push(request);
+            return Effect.succeed(input.refusal?.() ?? null);
+          },
+        },
+      );
+    });
+
+  it.effect("apply the caller's delegation limits, counting each create on the link", () =>
+    Effect.gen(function* () {
+      const asked: Array<{ readonly callerThreadId: ThreadId; readonly newTasks: number }> = [];
+      let refusal: string | null = null;
+      const validator = yield* linkedValidator({ asked, refusal: () => refusal });
+      // Execution revalidates right before every create on the link: each counts one task.
+      yield* validator.revalidateExecution(approvedProposal(principal, create));
+      assert.deepStrictEqual(asked, [{ callerThreadId, newTasks: 1 }]);
+
+      refusal = "Delegation limit: this chat may not delegate.";
+      const refused = yield* Effect.flip(
+        validator.validateSubmission({ session, authority, plan: create }),
+      );
+      assert.strictEqual(refused.reason, "delegation-limit");
+      assert.strictEqual(refused.detail, refusal);
+      // Submission counts the whole batch.
+      assert.deepStrictEqual(asked.at(-1), { callerThreadId, newTasks: 2 });
+      const stale = yield* Effect.flip(
+        validator.revalidateExecution(approvedProposal(principal, create)),
+      );
+      assert.strictEqual(stale.reason, "delegation-limit");
+    }),
+  );
+
+  it.effect("refuse every write from a chat that was started over a link", () =>
+    Effect.gen(function* () {
+      const validator = yield* linkedValidator({ startedOverLink: true });
+      for (const plan of [create, send]) {
+        const submitted = yield* Effect.flip(
+          validator.validateSubmission({ session, authority, plan }),
+        );
+        assert.strictEqual(submitted.reason, "privilege-escalation");
+        assert.strictEqual(submitted.detail, LINKED_ORIGIN_WRITE_REFUSAL);
+        const executed = yield* Effect.flip(
+          validator.revalidateExecution(approvedProposal(principal, plan)),
+        );
+        assert.strictEqual(executed.detail, LINKED_ORIGIN_WRITE_REFUSAL);
+      }
+      // A chat started on this node acts on the link as before.
+      const local = yield* linkedValidator({});
+      yield* local.revalidateExecution(approvedProposal(principal, send));
+    }),
+  );
+});
 
 describe("worktree handoffs", () => {
   const handoff = (threadId: ThreadId) => ({

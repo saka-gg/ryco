@@ -39,13 +39,18 @@ import {
   type TurnId,
 } from "@ryco/contracts";
 import { buildGeneratedWorktreeBranchName } from "@ryco/shared/git";
-import { isChatProject } from "@ryco/shared/projectKind";
 import { Duration, Effect, Option } from "effect";
 
 import type { NodeLinkRpcClient, NodeLinksShape } from "../nodeLinks/NodeLinks.ts";
 import { resolveProjectPreferences } from "../project/projectPreferences.ts";
 import { describeLinkedNodeFailure, linkedShell, linkedThreadShell } from "./linkedNodeReads.ts";
-import type { LinkedNodePlan } from "./linkedNodes.ts";
+import { LINKED_THREAD_STARTED_STEP_PREFIX, type LinkedNodePlan } from "./linkedNodes.ts";
+import {
+  linkedProjectProblem,
+  linkedTargetThreadProblem,
+  type LinkedNodeOrigin,
+  type LinkedTargetProblem,
+} from "./linkedNodeValidation.ts";
 
 /** How long a steer or an interrupt is followed on the target before the operation gives up. */
 export const LINKED_NODE_SETTLE_TIMEOUT_MS = 60_000;
@@ -81,6 +86,12 @@ export interface LinkedNodeExecutionContext {
   /** Rechecks the approved plan (the link, the caller) right before each change. */
   readonly revalidate: Effect.Effect<void, Error>;
   /**
+   * The calling chat's ceilings, as the plan recorded them. The target thread or project read
+   * right before each command is checked against them as at submission, so a target that changed
+   * in between (more privileged, out of its worktree, archived) is not acted on.
+   */
+  readonly origin: LinkedNodeOrigin;
+  /**
    * Records a delegated task's completion return before its first message goes out, so even an
    * immediate completion finds its row. Called once per `returnToOrigin` entry.
    */
@@ -106,6 +117,12 @@ export const runLinkedNodeAction = (
   const label = node.label;
 
   const done = (step: string) => ctx.state().completedSteps.includes(step);
+
+  /** Fails with the submission check's own words when the target no longer passes it. */
+  const refuse = (problem: LinkedTargetProblem | null) =>
+    problem === null
+      ? Effect.void
+      : Effect.fail(new Error(`The approved target on ${label} changed: ${problem.detail}`));
 
   /** Sends one command over the link, once per step; the receipt is checkpointed with the step. */
   const dispatch = (client: NodeLinkRpcClient, step: string, command: ClientOrchestrationCommand) =>
@@ -188,12 +205,13 @@ export const runLinkedNodeAction = (
         Effect.mapError(asLinkedNodeError),
       );
       for (const [index, entry] of createPlan.entries.entries()) {
-        const step = `linked-turn-started:${index}`;
+        const step = `${LINKED_THREAD_STARTED_STEP_PREFIX}${index}`;
         if (done(step)) continue;
         const project = shell.projects.find((candidate) => candidate.id === entry.projectId);
         if (project === undefined) {
           return yield* Effect.fail(new Error(`Project ${entry.projectId} is not on ${label}.`));
         }
+        yield* refuse(linkedProjectProblem(project, entry));
         const preferences = yield* client[WS_METHODS.serverGetProjectPreferences]({
           projectId: project.id,
         }).pipe(
@@ -205,7 +223,7 @@ export const runLinkedNodeAction = (
         const messageId = linkedNodeIds.message(ctx.operationId, `create-${index}`);
         const createdAt = new Date().toISOString();
         const tokenMode = entry.tokenMode ?? settings.defaultAgentTokenMode;
-        const worktree = entry.envMode === "worktree" && !isChatProject(project);
+        const worktree = entry.envMode === "worktree";
         yield* ctx.revalidate.pipe(Effect.mapError(asLinkedNodeError));
         if (entry.returnToOrigin === true) {
           yield* ctx
@@ -263,9 +281,6 @@ export const runLinkedNodeAction = (
       yield* recordThreads([threadId], `Sent to a thread on ${label}.`);
       const messageId = linkedNodeIds.message(ctx.operationId, "send");
       const target = yield* readThread(client, threadId);
-      if (target.archivedAt !== null) {
-        return yield* Effect.fail(new Error(`The thread on ${label} is archived.`));
-      }
       let delivery: NonNullable<AgentControlOperationState["delivery"]> = "queued";
       const activeTurnId: TurnId | null =
         target.session?.status === "running" ? (target.session.activeTurnId ?? null) : null;
@@ -273,6 +288,8 @@ export const runLinkedNodeAction = (
         if (activeTurnId === null) {
           delivery = "queued-after-steer-fallback";
         } else {
+          if (!done("linked-turn-steer-requested"))
+            yield* refuse(linkedTargetThreadProblem(target, ctx.origin));
           yield* ctx.revalidate.pipe(Effect.mapError(asLinkedNodeError));
           yield* dispatch(client, "linked-turn-steer-requested", {
             type: "thread.turn.steer",
@@ -308,6 +325,9 @@ export const runLinkedNodeAction = (
       if (delivery !== "steered") {
         yield* ctx.revalidate.pipe(Effect.mapError(asLinkedNodeError));
         const current = yield* readThread(client, threadId);
+        if (!done("linked-follow-up-queued")) {
+          yield* refuse(linkedTargetThreadProblem(current, ctx.origin));
+        }
         yield* dispatch(
           client,
           "linked-follow-up-queued",
@@ -351,6 +371,7 @@ export const runLinkedNodeAction = (
           new Error("The approved interrupt target changed before dispatch."),
         );
       }
+      if (!requested) yield* refuse(linkedTargetThreadProblem(target, ctx.origin));
       yield* ctx.revalidate.pipe(Effect.mapError(asLinkedNodeError));
       yield* dispatch(client, "linked-turn-interrupt-requested", {
         type: "thread.turn.interrupt",

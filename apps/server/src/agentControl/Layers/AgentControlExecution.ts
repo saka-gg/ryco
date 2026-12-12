@@ -1395,11 +1395,22 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             return yield* Effect.fail(new Error("Linked nodes are unavailable on this node."));
           }
           const plan = proposal.plan;
+          const caller = proposal.principal;
+          if (
+            caller.kind !== "provider-session" ||
+            caller.originRuntimeMode === undefined ||
+            caller.originEnvMode === undefined
+          ) {
+            return yield* Effect.fail(
+              new Error("Only an agent thread on this node can act on a linked node."),
+            );
+          }
           const { runLinkedNodeAction, asLinkedNodeError } = yield* linkedNodeRuns;
           yield* runLinkedNodeAction(
             {
               operationId: operation.operationId,
               nodeLinks: nodeLinks.value,
+              origin: { runtimeMode: caller.originRuntimeMode, envMode: caller.originEnvMode },
               state: () => operation.state,
               checkpoint: (state) => checkpoint(state).pipe(Effect.mapError(asLinkedNodeError)),
               revalidate: validator

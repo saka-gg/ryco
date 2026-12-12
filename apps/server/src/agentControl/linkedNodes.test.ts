@@ -25,8 +25,10 @@ import type { NodeLinkRpcClient, NodeLinksShape } from "../nodeLinks/NodeLinks.t
 import { AgentControlCapabilityDeniedError } from "./Errors.ts";
 import { judgeLinkedChild, observeLinkedChild } from "./linkedChildReturns.ts";
 import { linkedNodeIds, runLinkedNodeAction } from "./linkedNodeExecution.ts";
+import type { LinkedNodeOrigin } from "./linkedNodeValidation.ts";
 import {
   isLinkedNodeCall,
+  LINKED_ORIGIN_WRITE_REFUSAL,
   linkedNodeTargetOf,
   linkedNodeTargetProblem,
   resolveLinkedNode,
@@ -124,11 +126,27 @@ const project = {
   updatedAt: now,
 };
 
-/** A fake of the target's RPC client: the reads answer from `threads`, dispatches are kept. */
+const reply = {
+  id: "message-reply",
+  role: "assistant",
+  text: "All 12 tests pass.",
+  turnId: "turn-there",
+  streaming: false,
+  attachments: [],
+};
+
+/**
+ * A fake of the target's RPC client: the reads answer from `threads` (and `messages`,
+ * `checkpoints`, `projectKind` when given), dispatches are kept.
+ */
 const fakeClient = (input: {
   readonly threads: () => ReadonlyArray<OrchestrationThreadShell>;
   readonly onDispatch?: () => void;
+  readonly messages?: ReadonlyArray<Record<string, unknown>>;
+  readonly checkpoints?: ReadonlyArray<Record<string, unknown>>;
+  readonly projectKind?: "chat";
 }) => {
+  const messages = input.messages ?? [reply];
   const dispatched: ClientOrchestrationCommand[] = [];
   const client = {
     "orchestration.dispatchCommand": (command: ClientOrchestrationCommand) =>
@@ -149,7 +167,9 @@ const fakeClient = (input: {
           kind: "snapshot-begin",
           snapshotSequence: 1,
           updatedAt: now,
-          projects: [project],
+          projects: [
+            input.projectKind === undefined ? project : { ...project, kind: input.projectKind },
+          ],
           threadCount: 0,
           archivedThreadCount: 0,
         },
@@ -158,19 +178,27 @@ const fakeClient = (input: {
     "orchestration.getThreadWindow": () =>
       Effect.succeed({
         thread: {
-          messages: [
-            {
-              id: "message-reply",
-              role: "assistant",
-              text: "All 12 tests pass.",
-              turnId: "turn-there",
-              streaming: false,
-              attachments: [],
-            },
-          ],
+          messages,
+          checkpoints: input.checkpoints ?? [],
           followUpQueue: { entries: [], hold: null },
         },
       }),
+    "orchestration.getThreadHistoryPage": (request: {
+      readonly mode: { readonly kind: string; readonly anchorId?: string };
+    }) =>
+      Effect.sync(() => {
+        const anchor = messages.findIndex((message) => message.id === request.mode.anchorId);
+        return {
+          collection: "messages",
+          items: anchor < 0 ? [] : messages,
+          page: { oldestCursor: null, newestCursor: null, hasMoreBefore: false },
+        };
+      }),
+    "orchestration.getMessageText": (request: { readonly messageId: string }) =>
+      Effect.sync(() => ({
+        text: String(messages.find((message) => message.id === request.messageId)?.text ?? ""),
+        truncated: false,
+      })),
     "server.getSettings": () => Effect.succeed({ defaultAgentTokenMode: "balanced" }),
     "server.getProjectPreferences": () =>
       Effect.succeed({ worktreeBranchPrefix: { value: "ryco", source: "default" } }),
@@ -300,8 +328,16 @@ describe("runLinkedNodeAction", () => {
   const harness = (
     threads: () => ReadonlyArray<OrchestrationThreadShell>,
     onDispatch?: () => void,
+    options: {
+      readonly origin?: LinkedNodeOrigin;
+      readonly projectKind?: "chat";
+    } = {},
   ) => {
-    const fake = fakeClient({ threads, ...(onDispatch === undefined ? {} : { onDispatch }) });
+    const fake = fakeClient({
+      threads,
+      ...(onDispatch === undefined ? {} : { onDispatch }),
+      ...(options.projectKind === undefined ? {} : { projectKind: options.projectKind }),
+    });
     let state = Schema.decodeUnknownSync(AgentControlOperationState)({});
     const returns: Array<{ childThreadId: ThreadId; initialMessageId: MessageId }> = [];
     const ctx = {
@@ -310,6 +346,7 @@ describe("runLinkedNodeAction", () => {
       state: () => state,
       checkpoint: (next: AgentControlOperationState) => Effect.sync(() => (state = next)),
       revalidate: Effect.void,
+      origin: options.origin ?? { runtimeMode: "full-access", envMode: "local" },
       recordReturn: (input: { childThreadId: ThreadId; initialMessageId: MessageId }) =>
         Effect.sync(() => {
           returns.push(input);
@@ -418,6 +455,70 @@ describe("runLinkedNodeAction", () => {
       assert.strictEqual(run.state().interrupt?.settledStatus, "idle");
     }),
   );
+
+  it.effect("rechecks the target it read right before each command, as submission did", () =>
+    Effect.gen(function* () {
+      const send = {
+        kind: "sendMessage" as const,
+        node: target(),
+        threadId: ThreadId.make("thread-there"),
+        text: "Go on",
+        delivery: "queue" as const,
+      };
+      // The thread became more privileged than the caller after the request was approved.
+      const escalated = harness(() => [shell({ runtimeMode: "full-access" })], undefined, {
+        origin: { runtimeMode: "approval-required", envMode: "local" },
+      });
+      const privileged = yield* Effect.flip(runLinkedNodeAction(escalated.ctx, send));
+      assert.include(privileged.message, "more privileged runtime mode");
+      assert.strictEqual(escalated.dispatched.length, 0);
+
+      // A worktree-isolated caller never reaches a thread that left its worktree.
+      const shared = harness(() => [shell({ worktreeId: null, worktreePath: null })], undefined, {
+        origin: { runtimeMode: "full-access", envMode: "worktree" },
+      });
+      const local = yield* Effect.flip(
+        runLinkedNodeAction(shared.ctx, { ...send, delivery: "steer" }),
+      );
+      assert.include(local.message, "shared local checkout");
+      assert.strictEqual(shared.dispatched.length, 0);
+
+      const archived = harness(() => [shell({ archivedAt: now })]);
+      assert.include(
+        (yield* Effect.flip(runLinkedNodeAction(archived.ctx, send))).message,
+        "archived",
+      );
+      assert.strictEqual(archived.dispatched.length, 0);
+
+      const running = harness(
+        () => [
+          shell({
+            runtimeMode: "full-access",
+            session: { status: "running", activeTurnId: "turn-there" },
+          }),
+        ],
+        undefined,
+        { origin: { runtimeMode: "auto-accept-edits", envMode: "local" } },
+      );
+      const interrupt = yield* Effect.flip(
+        runLinkedNodeAction(running.ctx, {
+          kind: "interruptThread",
+          node: target(),
+          threadId: ThreadId.make("thread-there"),
+        }),
+      );
+      assert.include(interrupt.message, "more privileged runtime mode");
+      assert.strictEqual(running.dispatched.length, 0);
+
+      // A project that became a chat runs in its own folder: no worktree thread starts there.
+      const chat = harness(() => [], undefined, { projectKind: "chat" });
+      const create = yield* Effect.flip(
+        runLinkedNodeAction(chat.ctx, { kind: "createThreads", node: target(), entries: [entry] }),
+      );
+      assert.include(create.message, "cannot use a worktree");
+      assert.strictEqual(chat.dispatched.length, 0);
+    }),
+  );
 });
 
 describe("tasks on linked nodes", () => {
@@ -460,7 +561,7 @@ describe("tasks on linked nodes", () => {
         shell({ latestTurn: turn("completed", { turnId: "turn-later", userMessageId: "m-2" }) }),
         { ...binding, childTurnId: TurnId.make("turn-there") },
       ),
-      { kind: "advanced" },
+      { kind: "replaced", turnId: TurnId.make("turn-there"), busy: false },
     );
     assert.deepEqual(judgeLinkedChild(shell({ session: { status: "error" } }), binding), {
       kind: "start-failed",
@@ -484,6 +585,99 @@ describe("tasks on linked nodes", () => {
       });
     }),
   );
+
+  describe("whose follow-up started before a check saw their turn end", () => {
+    const initial = {
+      id: "message-linked-op-1-create-0",
+      role: "user",
+      text: "Run the tests and report.",
+      turnId: null,
+      streaming: false,
+      attachments: [],
+    };
+    const followUp = {
+      id: "message-follow-up",
+      role: "user",
+      text: "Also lint.",
+      turnId: null,
+      streaming: false,
+      attachments: [],
+    };
+    const laterReply = {
+      id: "message-later",
+      role: "assistant",
+      text: "Linting…",
+      turnId: "turn-later",
+      streaming: true,
+      attachments: [],
+    };
+    const checkpoint = (status: "ready" | "error") => ({
+      turnId: "turn-there",
+      checkpointTurnCount: 1,
+      checkpointRef: "refs/ryco/checkpoints/1",
+      status,
+      files: [],
+      assistantMessageId: "message-reply",
+      completedAt: now,
+    });
+    const later = (busy: boolean) =>
+      shell({
+        latestTurn: turn(busy ? "running" : "completed", {
+          turnId: "turn-later",
+          userMessageId: "message-follow-up",
+        }),
+        ...(busy ? { session: { status: "running", activeTurnId: "turn-later" } } : {}),
+      });
+    const observe = (
+      fake: Omit<Parameters<typeof fakeClient>[0], "threads">,
+      threadShell: OrchestrationThreadShell,
+      childTurnId: TurnId | null = TurnId.make("turn-there"),
+    ) =>
+      observeLinkedChild(fakeClient({ ...fake, threads: () => [threadShell] }).client, {
+        childThreadId: ThreadId.make("thread-there"),
+        initialMessageId: binding.initialMessageId,
+        childTurnId,
+      });
+    const settled = (state: "completed" | "error") => ({
+      kind: "settled" as const,
+      state,
+      turnId: TurnId.make("turn-there"),
+      text: "All 12 tests pass.",
+    });
+
+    it.effect("settle with their own turn's reply, read from the thread's history", () =>
+      Effect.gen(function* () {
+        const messages = [initial, reply, followUp, laterReply];
+        // The later turn already answered after the task's own turn: that turn ended.
+        assert.deepEqual(yield* observe({ messages }, later(true)), settled("completed"));
+        // Never bound: the own turn is the first one that answered the first message.
+        assert.deepEqual(yield* observe({ messages }, later(true), null), settled("completed"));
+        // The own turn's checkpoint says how it ended, even before the later turn answered.
+        assert.deepEqual(
+          yield* observe(
+            { messages: [initial, reply, followUp], checkpoints: [checkpoint("error")] },
+            later(true),
+          ),
+          settled("error"),
+        );
+      }),
+    );
+
+    it.effect("wait while the later turn may still show it, and only then report it advanced", () =>
+      Effect.gen(function* () {
+        const messages = [initial, reply, followUp];
+        assert.deepEqual(yield* observe({ messages }, later(true)), {
+          kind: "pending",
+          turnId: TurnId.make("turn-there"),
+        });
+        assert.deepEqual(yield* observe({ messages }, later(false)), { kind: "advanced" });
+        // The first message is gone from the thread: nothing to read.
+        assert.deepEqual(yield* observe({ messages: [followUp, laterReply] }, later(false)), {
+          kind: "advanced",
+        });
+      }),
+    );
+  });
 });
 
 describe("linked node tools", () => {
@@ -595,7 +789,20 @@ describe("linked node tools", () => {
         "ryco_interrupt_thread",
         { requestId: "request-4", node: "Mac mini", threadId: "thread-there" },
       );
-      assert.strictEqual(text(denied), "Capability denied.");
+      // A chat started over a link reads linked nodes but never changes threads there.
+      assert.strictEqual(text(denied), LINKED_ORIGIN_WRITE_REFUSAL);
+      const withoutNodeReads = yield* harness.call(
+        session(
+          Object.values(AGENT_CONTROL_CAPABILITIES).filter(
+            (capability) =>
+              capability !== AGENT_CONTROL_CAPABILITIES.controlNodes &&
+              capability !== AGENT_CONTROL_CAPABILITIES.readNodes,
+          ),
+        ),
+        "ryco_interrupt_thread",
+        { requestId: "request-5", node: "Mac mini", threadId: "thread-there" },
+      );
+      assert.strictEqual(text(withoutNodeReads), "Capability denied.");
       assert.strictEqual(harness.submitted.length, 0);
       assert.instanceOf(new ToolFailure("x"), ToolFailure);
     }),

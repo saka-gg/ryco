@@ -10,6 +10,7 @@ import {
   type DelegationNode,
   type DelegationPosition,
 } from "../orchestration/delegationLimits.ts";
+import { LINKED_THREAD_STARTED_STEP_PREFIX } from "../agentControl/linkedNodes.ts";
 import { DELEGATED_THREAD_RELATIONSHIP } from "../orchestration/threadLineage.ts";
 
 interface LineageRow {
@@ -34,8 +35,9 @@ const toNode = (row: LineageRow): DelegationNode => ({
 });
 
 /**
- * A thread's place in its delegation tree (`delegationPosition`) and how many tasks the tree has,
- * read from the thread projection. Null when the thread is not projected.
+ * A thread's place in its delegation tree (`delegationPosition`) and how many tasks the tree has:
+ * its delegated threads in the projection, and the tasks its threads started on linked nodes.
+ * Null when the thread is not projected.
  */
 export const readDelegationTree = (
   sql: SqlClient.SqlClient,
@@ -66,5 +68,30 @@ export const readDelegationTree = (
       WHERE lineage_relationship = ${DELEGATED_THREAD_RELATIONSHIP}
         AND lineage_root_thread_id = ${position.rootThreadId}
         AND deleted_at IS NULL`;
-    return { ...position, treeTasks: Number(counted[0]?.count ?? 0) };
+    // Tasks the tree started on linked nodes: no thread of this node records them, the linked
+    // creates of the tree's threads do (one recorded step per task that went out). The scope is
+    // `agentControlPrincipalScope` of a provider session (`agentControl/principal.ts`).
+    const linked = yield* sql<{ readonly count: number }>`
+      SELECT COUNT(*) AS count
+      FROM agent_control_proposals p
+      JOIN agent_control_operations o ON o.proposal_id = p.proposal_id
+      JOIN json_each(
+        CASE WHEN json_valid(o.state_json) THEN o.state_json ELSE '{}' END,
+        '$.completedSteps'
+      ) step
+      WHERE p.principal_scope IN (
+          SELECT 'provider-session:' || ${position.rootThreadId}
+          UNION
+          SELECT 'provider-session:' || thread_id FROM projection_threads
+          WHERE lineage_relationship = ${DELEGATED_THREAD_RELATIONSHIP}
+            AND lineage_root_thread_id = ${position.rootThreadId}
+            AND deleted_at IS NULL
+        )
+        AND o.action_kind = 'createThreads'
+        AND substr(step.value, 1, ${LINKED_THREAD_STARTED_STEP_PREFIX.length}) =
+          ${LINKED_THREAD_STARTED_STEP_PREFIX}`;
+    return {
+      ...position,
+      treeTasks: Number(counted[0]?.count ?? 0) + Number(linked[0]?.count ?? 0),
+    };
   });

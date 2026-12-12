@@ -20,11 +20,14 @@ import {
 import { AgentControlPolicy } from "../Services/AgentControlPolicy.ts";
 import {
   AGENT_CONTROL_CAPABILITIES,
+  type AgentControlCapability,
   type RuntimeSessionId,
   type ThreadId,
   type TurnId,
 } from "@ryco/contracts";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import { readStartedOverLink } from "../../persistence/threadLinkOriginQueries.ts";
 
 /**
  * Internal provider-session bearer format: a recognizable prefix plus 32
@@ -139,26 +142,57 @@ const makeAgentControlSessionRegistry = Effect.gen(function* () {
    * A thread at the person's delegation depth limit gets no delegation tools at all, so it is
    * never offered one it cannot use. Fails closed: an unreadable lineage withholds them too.
    */
-  const leaseCapabilities = (
-    input: Parameters<AgentControlSessionRegistryShape["issueLease"]>[0],
+  const withoutDelegationPastLimit = (
+    threadId: ThreadId,
+    capabilities: ReadonlyArray<AgentControlCapability>,
   ) =>
     Effect.gen(function* () {
-      if (!input.capabilities.includes(AGENT_CONTROL_CAPABILITIES.createThreads))
-        return input.capabilities;
+      if (!capabilities.includes(AGENT_CONTROL_CAPABILITIES.createThreads)) return capabilities;
       const limits = yield* policy.delegationLimits;
-      if (limits.maxDepth === null) return input.capabilities;
+      if (limits.maxDepth === null) return capabilities;
       const mayDelegate = Option.isNone(sql)
         ? false
         : yield* Effect.promise(() => import("../delegationLimitCheck.ts")).pipe(
-            Effect.flatMap((check) => check.readMayDelegate(sql.value, limits, input.threadId)),
+            Effect.flatMap((check) => check.readMayDelegate(sql.value, limits, threadId)),
             Effect.catch(() => Effect.succeed(false)),
           );
       return mayDelegate
-        ? input.capabilities
-        : input.capabilities.filter(
+        ? capabilities
+        : capabilities.filter(
             (capability) => capability !== AGENT_CONTROL_CAPABILITIES.createThreads,
           );
     });
+
+  /**
+   * A thread started over a node link (or descending from one) may read linked nodes but never
+   * change threads there (`LINKED_ORIGIN_WRITE_REFUSAL`), so it is not granted `nodes.control`.
+   * Its turn start is in the event log before its provider session starts, so the lease sees it;
+   * the validator refuses such writes again on every request. Fails closed: an unreadable origin
+   * withholds it too.
+   */
+  const withoutNodeControlOverLink = (
+    threadId: ThreadId,
+    capabilities: ReadonlyArray<AgentControlCapability>,
+  ) =>
+    Effect.gen(function* () {
+      if (!capabilities.includes(AGENT_CONTROL_CAPABILITIES.controlNodes) || Option.isNone(sql))
+        return capabilities;
+      const startedOverLink = yield* readStartedOverLink(sql.value, threadId).pipe(
+        Effect.catch(() => Effect.succeed(true)),
+      );
+      return startedOverLink
+        ? capabilities.filter(
+            (capability) => capability !== AGENT_CONTROL_CAPABILITIES.controlNodes,
+          )
+        : capabilities;
+    });
+
+  const leaseCapabilities = (
+    input: Parameters<AgentControlSessionRegistryShape["issueLease"]>[0],
+  ) =>
+    withoutDelegationPastLimit(input.threadId, input.capabilities).pipe(
+      Effect.flatMap((capabilities) => withoutNodeControlOverLink(input.threadId, capabilities)),
+    );
 
   const issueLease: AgentControlSessionRegistryShape["issueLease"] = (input) =>
     Effect.all([policy.isEnabled, leaseCapabilities(input)]).pipe(

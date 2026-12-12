@@ -4,12 +4,19 @@
  * plan; the target's state is read over the link, never from this node's snapshot.
  *
  * At submission the link, the caller's ceilings and the target's projects and threads are
- * checked. At execution only the link and the ceilings are: execution reads the target state it
- * acts on itself, right before it acts (`linkedNodeExecution.ts`).
+ * checked. At execution only the link and the ceilings are here: execution reads the target state
+ * it acts on itself, right before each command, and runs the same target checks on what it read
+ * (`linkedTargetThreadProblem`, `linkedProjectProblem` in `linkedNodeExecution.ts`).
  *
  * @module agentControl/linkedNodeValidation
  */
-import type { AgentControlLinkedNodeTarget, RuntimeMode, ThreadId } from "@ryco/contracts";
+import type {
+  AgentControlLinkedNodeTarget,
+  OrchestrationProjectShell,
+  OrchestrationThreadShell,
+  RuntimeMode,
+  ThreadId,
+} from "@ryco/contracts";
 import { isChatProject } from "@ryco/shared/projectKind";
 import { Effect, Option } from "effect";
 
@@ -22,14 +29,68 @@ import { linkedNodeTargetProblem, type LinkedNodePlan } from "./linkedNodes.ts";
 const fail = (reason: AgentControlPlanValidationError["reason"], detail: string) =>
   Effect.fail(new AgentControlPlanValidationError({ reason, detail }));
 
+/** The calling chat's ceilings: what it may hand on, and whether it is worktree-isolated. */
+export interface LinkedNodeOrigin {
+  readonly runtimeMode: RuntimeMode;
+  readonly envMode: "local" | "worktree";
+}
+
 export type LinkedNodeValidation = (
   plan: LinkedNodePlan & { readonly node: AgentControlLinkedNodeTarget },
-  origin: { readonly runtimeMode: RuntimeMode; readonly envMode: "local" | "worktree" },
+  origin: LinkedNodeOrigin,
   phase: "submission" | "execution",
 ) => Effect.Effect<void, AgentControlPlanValidationError>;
 
+/** Why the target on the linked node may not be acted on, worded for the agent. */
+export interface LinkedTargetProblem {
+  readonly reason: AgentControlPlanValidationError["reason"];
+  readonly detail: string;
+}
+
 const outranks = (requested: RuntimeMode, origin: RuntimeMode) =>
   runtimeModePrivilegeRank[requested] > runtimeModePrivilegeRank[origin];
+
+/**
+ * Why the caller may not change `thread` on the linked node, or null. Run on the shell read at
+ * submission and again on the shell execution reads right before each command, so a thread that
+ * became more privileged, left its worktree or was archived in between is not acted on.
+ */
+export const linkedTargetThreadProblem = (
+  thread: OrchestrationThreadShell,
+  origin: LinkedNodeOrigin,
+): LinkedTargetProblem | null => {
+  if (outranks(thread.runtimeMode, origin.runtimeMode)) {
+    return {
+      reason: "privilege-escalation",
+      detail: "The target thread has a more privileged runtime mode than the caller.",
+    };
+  }
+  if (origin.envMode === "worktree" && thread.worktreeId == null) {
+    return {
+      reason: "worktree-escalation",
+      detail: "A worktree-isolated caller cannot target a shared local checkout.",
+    };
+  }
+  if (thread.archivedAt !== null) {
+    return { reason: "thread-unavailable", detail: "The target thread is archived." };
+  }
+  return null;
+};
+
+/** Why a create entry may not start in `project` on the linked node, or null. */
+export const linkedProjectProblem = (
+  project: OrchestrationProjectShell,
+  entry: { readonly envMode: "local" | "worktree" },
+): LinkedTargetProblem | null =>
+  isChatProject(project) && entry.envMode !== "local"
+    ? {
+        reason: "invalid-plan",
+        detail: "A chat without a project runs in its own folder and cannot use a worktree.",
+      }
+    : null;
+
+const failWith = (problem: LinkedTargetProblem | null) =>
+  problem === null ? Effect.void : fail(problem.reason, problem.detail);
 
 const validBaseRef = (baseRef: string) =>
   !baseRef.startsWith("-") &&
@@ -123,12 +184,7 @@ export const makeLinkedNodeValidation =
                     `Project ${entry.projectId} is not on ${node.label}. List its projects with ryco_list_projects and node.`,
                   );
                 }
-                if (isChatProject(project) && entry.envMode !== "local") {
-                  return yield* fail(
-                    "invalid-plan",
-                    "A chat without a project runs in its own folder and cannot use a worktree.",
-                  );
-                }
+                yield* failWith(linkedProjectProblem(project, entry));
               }
               return;
             }
@@ -140,21 +196,7 @@ export const makeLinkedNodeValidation =
               );
             }
             const thread = target.value;
-            if (outranks(thread.runtimeMode, origin.runtimeMode)) {
-              return yield* fail(
-                "privilege-escalation",
-                "The target thread has a more privileged runtime mode than the caller.",
-              );
-            }
-            if (origin.envMode === "worktree" && thread.worktreeId == null) {
-              return yield* fail(
-                "worktree-escalation",
-                "A worktree-isolated caller cannot target a shared local checkout.",
-              );
-            }
-            if (thread.archivedAt !== null) {
-              return yield* fail("thread-unavailable", "The target thread is archived.");
-            }
+            yield* failWith(linkedTargetThreadProblem(thread, origin));
             if (plan.kind === "interruptThread") {
               const activeTurnId = thread.session?.activeTurnId ?? null;
               if (activeTurnId === null || thread.session?.status !== "running") {

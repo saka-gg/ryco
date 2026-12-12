@@ -85,9 +85,10 @@ import {
 } from "../../persistence/Layers/AgentControlCompletionReturns.ts";
 
 import { agentControlSettingsChangeProblem } from "../settingsControl.ts";
-import { isLinkedNodePlan } from "../linkedNodes.ts";
+import { isLinkedNodePlan, LINKED_ORIGIN_WRITE_REFUSAL } from "../linkedNodes.ts";
 import { makeLinkedNodeValidation } from "../linkedNodeValidation.ts";
 import { NodeLinks, type NodeLinksShape } from "../../nodeLinks/NodeLinks.ts";
+import { readStartedOverLink } from "../../persistence/threadLinkOriginQueries.ts";
 
 const fail = (
   reason: ConstructorParameters<typeof AgentControlPlanValidationError>[0]["reason"],
@@ -740,6 +741,13 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
   }) => Effect.Effect<string | null, AgentControlPlanValidationError>;
   /** Thread plans on linked nodes: the outbound links and their connections. */
   readonly nodeLinks?: Pick<NodeLinksShape, "outboundFor" | "withPeer">;
+  /**
+   * Whether a chat was started over a node link (or descends from one that was): such a chat
+   * never changes threads on linked nodes. Absent: no chat counts as one.
+   */
+  readonly startedOverLink?: (
+    threadId: ThreadId,
+  ) => Effect.Effect<boolean, AgentControlPlanValidationError>;
 }): AgentControlActionValidatorShape => {
   const validateLinkedNode = makeLinkedNodeValidation(deps.nodeLinks);
   const validateAutomation = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -1109,6 +1117,59 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
             ),
           );
 
+  /**
+   * The calling chat's own delegation rules, the same whether its plan acts on this node or on a
+   * linked one: Tasks' chats, a delegated chat whose result is awaited, and the person's
+   * delegation limits (depth, and the tree's tasks, those on linked nodes included).
+   */
+  const validateCallerDelegation = (
+    plan: AgentControlActionPlan,
+    callerThreadId: ThreadId,
+    newTasks: number,
+  ) =>
+    validateLocalTaskStarts(plan).pipe(
+      Effect.andThen(refuseAwaitedDelegation(plan, callerThreadId)),
+      Effect.andThen(refuseOverDelegationLimits(plan, callerThreadId, newTasks)),
+    );
+
+  /**
+   * Work that reached this node over a link never starts more work over a link: a chat started
+   * from a linked node (or descending from one) may read linked nodes, never change threads
+   * there. Otherwise two linked nodes could hand tasks back and forth, each hop a fresh tree.
+   */
+  const refuseLinkedOriginWrite = (callerThreadId: ThreadId) =>
+    deps.startedOverLink === undefined
+      ? Effect.void
+      : deps
+          .startedOverLink(callerThreadId)
+          .pipe(
+            Effect.flatMap((linked) =>
+              linked ? fail("privilege-escalation", LINKED_ORIGIN_WRITE_REFUSAL) : Effect.void,
+            ),
+          );
+
+  /**
+   * A linked node's plan, checked as the caller's own: where it came from, its delegation rules,
+   * then the link and the target (`linkedNodeValidation.ts`). The local checks run first, before
+   * any read over the link. At execution no decider on this node counts the creates a linked
+   * plan makes, so each revalidation (one runs right before every create) counts that one create;
+   * the creates already made count in the tree through the operation's recorded steps.
+   */
+  const validateLinkedNodePlan = (
+    plan: AgentControlActionPlan,
+    callerThreadId: ThreadId,
+    origin: { readonly runtimeMode: RuntimeMode; readonly envMode: "local" | "worktree" },
+    phase: "submission" | "execution",
+  ) =>
+    Effect.gen(function* () {
+      if (!isLinkedNodePlan(plan)) return;
+      yield* refuseLinkedOriginWrite(callerThreadId);
+      const newTasks =
+        plan.kind !== "createThreads" ? 0 : phase === "submission" ? plan.entries.length : 1;
+      yield* validateCallerDelegation(plan, callerThreadId, newTasks);
+      yield* validateLinkedNode(plan, origin, phase);
+    });
+
   const validateSubmission: AgentControlActionValidatorShape["validateSubmission"] = (input) =>
     Effect.gen(function* () {
       const { snapshot, providers } = yield* loadState([
@@ -1142,9 +1203,10 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
       } satisfies AgentControlProviderSessionPrincipal;
       if (isLinkedNodePlan(input.plan)) {
         // The target is another node's: no project scope of this node, no target snapshot of
-        // this node, no delegation limits (they count this node's tasks).
-        yield* validateLinkedNode(
+        // this node. The caller's own rules apply as for a plan here.
+        yield* validateLinkedNodePlan(
           input.plan,
+          caller.id,
           { runtimeMode: caller.runtimeMode, envMode: originEnvMode },
           "submission",
         );
@@ -1281,14 +1343,12 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
           providers,
           requireBaseRef,
         });
-        yield* validateLocalTaskStarts(input.plan);
-        yield* validateHandoffArtifacts(input.plan, caller.id);
-        yield* refuseAwaitedDelegation(input.plan, caller.id);
-        yield* refuseOverDelegationLimits(
+        yield* validateCallerDelegation(
           input.plan,
           caller.id,
           input.plan.kind === "createThreads" ? input.plan.entries.length : 0,
         );
+        yield* validateHandoffArtifacts(input.plan, caller.id);
       }
 
       const targetSnapshots: Array<
@@ -1634,16 +1694,15 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
           return yield* fail("caller-stale", "The originating thread is unavailable.");
         }
         if (isLinkedNodePlan(proposal.plan)) {
-          return yield* validateLinkedNode(
+          return yield* validateLinkedNodePlan(
             proposal.plan,
+            principal.threadId,
             { runtimeMode: originRuntimeMode, envMode: originEnvMode },
             "execution",
           );
         }
-        yield* validateLocalTaskStarts(proposal.plan);
+        yield* validateCallerDelegation(proposal.plan, principal.threadId, 0);
         yield* validateHandoffArtifacts(proposal.plan, principal.threadId);
-        yield* refuseAwaitedDelegation(proposal.plan, principal.threadId);
-        yield* refuseOverDelegationLimits(proposal.plan, principal.threadId, 0);
       } else if (
         proposal.plan.kind === "pullRequestWatch" ||
         proposal.plan.kind === "worktreeHandoff" ||
@@ -2023,6 +2082,21 @@ const makeAgentControlActionValidator = Effect.gen(function* () {
     ...(Option.isSome(nodeDirectory) ? { nodeDirectory: nodeDirectory.value } : {}),
     ...(Option.isSome(chatFolders) ? { chats: chatFolders.value.capability } : {}),
     ...(Option.isSome(nodeLinks) ? { nodeLinks: nodeLinks.value } : {}),
+    ...(Option.isSome(sql)
+      ? {
+          startedOverLink: (threadId: ThreadId) =>
+            readStartedOverLink(sql.value, threadId).pipe(
+              // Fails closed: a chat whose origin cannot be read never writes over a link.
+              Effect.mapError(
+                () =>
+                  new AgentControlPlanValidationError({
+                    reason: "thread-unavailable",
+                    detail: "Could not check where this chat was started. Try again.",
+                  }),
+              ),
+            ),
+        }
+      : {}),
     ...(Option.isSome(serverEnvironment)
       ? { thisEnvironmentId: serverEnvironment.value.getEnvironmentId }
       : {}),

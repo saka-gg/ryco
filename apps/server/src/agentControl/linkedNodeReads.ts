@@ -111,7 +111,7 @@ const remoteReadError = (
 };
 
 /** A thread history error passes through, so the readers word it as they do here. */
-const isHistoryError = (error: unknown): error is OrchestrationThreadHistoryError =>
+export const isHistoryError = (error: unknown): error is OrchestrationThreadHistoryError =>
   typeof error === "object" &&
   error !== null &&
   "_tag" in error &&

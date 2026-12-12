@@ -19,12 +19,19 @@ import { selectTurnReplyMessage } from "@ryco/shared/turnReply";
 import { Effect, Option } from "effect";
 
 import type { NodeLinkRpcClient } from "../nodeLinks/NodeLinks.ts";
-import { linkedThreadShell } from "./linkedNodeReads.ts";
+import { isHistoryError, linkedThreadShell } from "./linkedNodeReads.ts";
 
 /** How often a waiting task on a linked node is read (each read is one or two RPCs). */
 export const LINKED_CHILD_CHECK_INTERVAL_MS = 5_000;
 /** Messages read to find a settled turn's reply. */
 const REPLY_WINDOW_MESSAGES = 30;
+/**
+ * Messages read around the task's first message to find its own turn once a later turn replaced
+ * it as the thread's latest: about half of them come after it.
+ */
+const OWN_TURN_PAGE_MESSAGES = 61;
+/** Newest checkpoints read to see how the task's own turn ended. */
+const OWN_TURN_CHECKPOINTS = 20;
 
 export type LinkedChildObservation =
   /** Still working, or not started yet. `turnId`: its first turn, once the target bound it. */
@@ -42,14 +49,22 @@ export type LinkedChildObservation =
 
 /**
  * What the task's thread says now. Pure over its shell: the first turn is the one that took the
- * initial message; a later turn first means someone else's follow-up came before its result.
+ * initial message. A later turn as the latest (`replaced`) means a follow-up started after it:
+ * the task's own turn is then read from the thread's history (`readReplacedTurn`).
  */
 export const judgeLinkedChild = (
   shell: OrchestrationThreadShell | null,
   binding: { readonly initialMessageId: MessageId; readonly childTurnId: TurnId | null },
 ):
-  | Exclude<LinkedChildObservation, { readonly kind: "settled" }>
-  | { readonly kind: "ended"; readonly state: "completed" | "error"; readonly turnId: TurnId } => {
+  | Exclude<LinkedChildObservation, { readonly kind: "settled" | "advanced" }>
+  | { readonly kind: "ended"; readonly state: "completed" | "error"; readonly turnId: TurnId }
+  | {
+      readonly kind: "replaced";
+      /** The task's own turn, when it was bound before the later turn replaced it. */
+      readonly turnId: TurnId | null;
+      /** The later turn still runs. */
+      readonly busy: boolean;
+    } => {
   if (shell === null || shell.archivedAt !== null) return { kind: "archived" };
   const turn = shell.latestTurn;
   const busy =
@@ -70,9 +85,7 @@ export const judgeLinkedChild = (
     if (binding.childTurnId === null && turn.userMessageId === undefined) {
       return judgeLinkedChild(shell, { ...binding, childTurnId: turn.turnId });
     }
-    return binding.childTurnId === null && busy
-      ? { kind: "pending", turnId: null }
-      : { kind: "advanced" };
+    return { kind: "replaced", turnId: binding.childTurnId, busy };
   }
   if (turn.state === "running" || busy || shell.hasPendingApprovals || shell.hasPendingUserInput) {
     return { kind: "pending", turnId: turn.turnId };
@@ -80,6 +93,84 @@ export const judgeLinkedChild = (
   if (turn.state === "interrupted") return { kind: "interrupted", turnId: turn.turnId };
   return { kind: "ended", state: turn.state, turnId: turn.turnId };
 };
+
+/** A message's whole text: a window or page may carry only its head (`textPreview`). */
+const wholeText = (
+  client: NodeLinkRpcClient,
+  threadId: ThreadId,
+  message: { readonly id: MessageId; readonly text: string; readonly textPreview?: unknown },
+) =>
+  message.textPreview === undefined
+    ? Effect.succeed(message.text)
+    : client[ORCHESTRATION_WS_METHODS.getMessageText]({ threadId, messageId: message.id }).pipe(
+        Effect.map((whole) => whole.text),
+        Effect.orElseSucceed(() => message.text),
+      );
+
+/**
+ * The task's own turn, once a later turn (a follow-up queued on the target, say) replaced it as
+ * the thread's latest before a check saw it end: how it ended and its reply, read from the
+ * messages around the task's first message and the thread's checkpoints. None when they do not
+ * show it (`advanced` then).
+ *
+ * The own turn is the bound one, else the turn of the first assistant message after the first
+ * message (a thread created over the link starts with it). It ended when the later turn already
+ * answered after it, or when it has its checkpoint (written as a turn ends; `error` for a failed
+ * turn). Its reply is the turn's last one on the page when the page reaches past the turn, else
+ * the one its checkpoint names.
+ */
+const readReplacedTurn = (
+  client: NodeLinkRpcClient,
+  record: {
+    readonly childThreadId: ThreadId;
+    readonly initialMessageId: MessageId;
+    readonly childTurnId: TurnId | null;
+  },
+) =>
+  Effect.gen(function* () {
+    const threadId = record.childThreadId;
+    const page = yield* client[ORCHESTRATION_WS_METHODS.getThreadHistoryPage]({
+      threadId,
+      collection: "messages",
+      mode: { kind: "around", anchorId: record.initialMessageId },
+      limit: OWN_TURN_PAGE_MESSAGES,
+    });
+    if (page.collection !== "messages") return Option.none();
+    const anchor = page.items.findIndex((message) => message.id === record.initialMessageId);
+    if (anchor < 0) return Option.none();
+    const after = page.items.slice(anchor + 1);
+    const turnId =
+      record.childTurnId ??
+      after.find((message) => message.role === "assistant" && message.turnId !== null)?.turnId ??
+      null;
+    if (turnId === null) return Option.none();
+    const ownLast = after.findLastIndex((message) => message.turnId === turnId);
+    const pageReachesPastTurn = after
+      .slice(ownLast + 1)
+      .some((message) => message.turnId !== null && message.turnId !== turnId);
+    const window = yield* client[ORCHESTRATION_WS_METHODS.getThreadWindow]({
+      threadId,
+      limits: { messages: 1, proposedPlans: 1, activities: 1, checkpoints: OWN_TURN_CHECKPOINTS },
+    });
+    const checkpoint = window.thread.checkpoints.find((entry) => entry.turnId === turnId);
+    if (!pageReachesPastTurn && checkpoint === undefined) return Option.none();
+    const state: "completed" | "error" = checkpoint?.status === "error" ? "error" : "completed";
+    if (pageReachesPastTurn) {
+      const reply = selectTurnReplyMessage(page.items, turnId);
+      if (reply?.streaming === true) return Option.none();
+      const text = reply === undefined ? "" : yield* wholeText(client, threadId, reply);
+      return Option.some({ state, turnId, text });
+    }
+    const replyId = checkpoint?.assistantMessageId ?? null;
+    const text =
+      replyId === null
+        ? ""
+        : yield* client[ORCHESTRATION_WS_METHODS.getMessageText]({
+            threadId,
+            messageId: replyId,
+          }).pipe(Effect.map((whole) => whole.text));
+    return Option.some({ state, turnId, text });
+  });
 
 /** Reads the task on the linked node and judges it; a settled turn comes with its reply. */
 export const observeLinkedChild = (
@@ -93,6 +184,20 @@ export const observeLinkedChild = (
   Effect.gen(function* () {
     const shell = yield* linkedThreadShell(client, record.childThreadId);
     const judged = judgeLinkedChild(Option.getOrNull(shell), record);
+    if (judged.kind === "replaced") {
+      const own = yield* readReplacedTurn(client, { ...record, childTurnId: judged.turnId }).pipe(
+        // A page that no longer reaches the first message, say: the turn cannot be found.
+        Effect.catchIf(isHistoryError, () => Effect.succeed(Option.none())),
+      );
+      if (Option.isSome(own)) {
+        return { kind: "settled", ...own.value } satisfies LinkedChildObservation;
+      }
+      // The later turn may still answer and show where the task's turn ended: read again.
+      if (judged.busy) {
+        return { kind: "pending", turnId: judged.turnId } satisfies LinkedChildObservation;
+      }
+      return { kind: "advanced" } satisfies LinkedChildObservation;
+    }
     if (judged.kind !== "ended") return judged satisfies LinkedChildObservation;
     const window = yield* client[ORCHESTRATION_WS_METHODS.getThreadWindow]({
       threadId: record.childThreadId,
@@ -103,18 +208,7 @@ export const observeLinkedChild = (
     if (reply?.streaming === true) {
       return { kind: "pending", turnId: judged.turnId } satisfies LinkedChildObservation;
     }
-    const text =
-      reply === undefined
-        ? ""
-        : reply.textPreview === undefined
-          ? reply.text
-          : yield* client[ORCHESTRATION_WS_METHODS.getMessageText]({
-              threadId: record.childThreadId,
-              messageId: reply.id,
-            }).pipe(
-              Effect.map((whole) => whole.text),
-              Effect.orElseSucceed(() => reply.text),
-            );
+    const text = reply === undefined ? "" : yield* wholeText(client, record.childThreadId, reply);
     return {
       kind: "settled",
       state: judged.state,

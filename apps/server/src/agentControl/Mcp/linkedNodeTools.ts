@@ -49,7 +49,12 @@ import {
   linkedThreadReadSource,
   linkedThreadShell,
 } from "../linkedNodeReads.ts";
-import { LINKED_NODE_WRITE_TOOLS, linkedNodeTargetOf, resolveLinkedNode } from "../linkedNodes.ts";
+import {
+  LINKED_NODE_WRITE_TOOLS,
+  LINKED_ORIGIN_WRITE_REFUSAL,
+  linkedNodeTargetOf,
+  resolveLinkedNode,
+} from "../linkedNodes.ts";
 import { interruptThreadPlan, sendMessagePlan } from "./controlPlans.ts";
 import {
   allThreadsVisible,
@@ -329,6 +334,14 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
         return yield* failTool("Exact active-turn write authority is unavailable.");
       }
       const turnId = authority.value.turnId;
+      // A session that may read linked nodes but not change them was started over a link
+      // (`withoutNodeControlOverLink`): say why instead of a bare denial.
+      if (
+        session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.readNodes) &&
+        !session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.controlNodes)
+      ) {
+        return yield* failTool(LINKED_ORIGIN_WRITE_REFUSAL);
+      }
       yield* requireCapabilities(
         session,
         name,

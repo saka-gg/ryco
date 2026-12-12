@@ -800,15 +800,26 @@ even when no app published them.
   viewer since the request refuses it.
 - The caller's ceilings apply as on this node: a thread on the target never gets a more privileged
   runtime mode than the caller, and a worktree-isolated caller only creates worktree threads and
-  only reaches threads in worktrees. `maxConcurrent`, `artifacts` and `localTaskId` do not apply
-  on a linked node and are refused.
+  only reaches threads in worktrees. Execution checks them again on the target thread (or project)
+  it reads right before each command, so a target that became more privileged, left its worktree
+  or was archived after approval is not acted on. `maxConcurrent`, `artifacts` and `localTaskId`
+  do not apply on a linked node and are refused.
+- The caller's delegation limits apply too: a chat at `maxDepth` may not create threads on a
+  linked node, and every task started on one counts toward its tree's `maxTasksPerTree`.
+- Work that arrived over a link never starts more work over a link. A chat a linked node started
+  (or one delegated or forked from such a chat) is not granted `nodes.control`, and the validator
+  refuses its writes on linked nodes on every request; it can still read them. So two linked
+  nodes cannot hand tasks back and forth without end, even with both links on `auto`.
 - This node executes the write: it sends the target the same commands the target's own clients
   send, with ids that follow from the request, so a restart resumes it without doing a step twice.
   The target checks them against the link's role like any other client.
 
 `returnToOrigin` works across nodes. The completion-return row stays on this node and records the
 node; the delivery worker reads the task over the link every few seconds, also after either node
-restarts, and wakes the caller with its result or why it ended without one. The wake names the node
+restarts, and wakes the caller with its result or why it ended without one. When a follow-up on
+the target started before a check saw the task's turn end, the worker reads that turn from the
+thread's history (its messages and checkpoint) and still returns its result; only a turn it cannot
+find there ends as `advanced`. The wake names the node
 (`Node: "Mac mini" (environmentId)`), and `ryco_read_thread` with that `node` reads the rest. A
 link removed before the task ends stops the return with a notice. `ryco_task_status` reports such
 tasks too; continuing one is not supported.
