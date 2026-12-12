@@ -24,6 +24,7 @@ import {
   recordWsConnectionErrored,
   recordWsConnectionOpened,
   type WsConnectionMetadata,
+  wsReconnectRetries,
   WS_RECONNECT_MAX_RETRIES,
 } from "./wsConnectionState.ts";
 
@@ -400,22 +401,34 @@ export function createWsRpcProtocolLayer(
   const lifecycle = composeLifecycleHandlers(handlers);
   const persistent = handlers?.persistentReconnect === true;
   const subscribeReconnectWake = handlers?.subscribeReconnectWake;
-  const reconnectSchedule = Schedule.addDelay(
-    Schedule.recurs(
-      handlers?.reconnectMaxRetries ??
-        (persistent ? Number.MAX_SAFE_INTEGER : WS_RECONNECT_MAX_RETRIES),
+  const maxRetries =
+    handlers?.reconnectMaxRetries ??
+    (persistent ? Number.MAX_SAFE_INTEGER : WS_RECONNECT_MAX_RETRIES);
+  // The RPC client keeps one schedule for the socket's whole life, and its read
+  // loop only ever ends by failing, so the schedule's own count would grow with
+  // every drop and never reset. The backoff counts retries since the last
+  // connection that stayed up instead (`wsReconnectRetries`).
+  const retries = wsReconnectRetries();
+  const reconnectSchedule = Schedule.forever.pipe(
+    Schedule.while(
+      () =>
+        retries.current() < maxRetries &&
+        lifecycle.isActive() &&
+        (handlers?.shouldReconnect?.() ?? true),
     ),
-    ({ output: retryCount }) =>
-      Effect.succeed(
-        Duration.millis(
+    Schedule.addDelay(() =>
+      Effect.sync(() => {
+        const retryCount = retries.next();
+        return Duration.millis(
           handlers?.getReconnectDelayMs?.(retryCount) ??
             (persistent
               ? getPersistentWsReconnectDelayMs(retryCount)
               : getWsReconnectDelayMsForRetry(retryCount)) ??
             getPersistentWsReconnectDelayMs(retryCount),
-        ),
-      ),
-  ).pipe(Schedule.while(() => lifecycle.isActive() && (handlers?.shouldReconnect?.() ?? true)));
+        );
+      }),
+    ),
+  );
   // With a wake, the schedule waits out its delay itself, after the gate above
   // allowed the retry, and leaves nothing for the retry to sleep.
   const retryPolicy =
@@ -470,6 +483,7 @@ export function createWsRpcProtocolLayer(
         "open",
         () => {
           if (handlers?.isSocketCurrent?.(socket) === false) return;
+          retries.opened();
           lifecycle.onOpen();
         },
         { once: true },
@@ -486,6 +500,7 @@ export function createWsRpcProtocolLayer(
         "close",
         (event) => {
           if (handlers?.isSocketCurrent?.(socket) === false) return;
+          retries.closed();
           lifecycle.onClose(
             {
               code: event.code,

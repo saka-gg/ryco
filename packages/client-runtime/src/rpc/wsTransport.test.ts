@@ -14,7 +14,11 @@ import * as RpcClient from "effect/rpc/RpcClient";
 import { makeProjectCopyRpcProtocolClient } from "./projectCopyRpcClient.ts";
 import { type RpcRequestAdmission, type WsProtocolLifecycleHandlers } from "./protocol.ts";
 import { resetRequestLatencyStateForTests } from "./requestLatencyState.ts";
-import { getWsConnectionStatus, resetWsConnectionStateForTests } from "./wsConnectionState.ts";
+import {
+  getWsConnectionStatus,
+  resetWsConnectionStateForTests,
+  WS_RECONNECT_STABLE_AFTER_MS,
+} from "./wsConnectionState.ts";
 import { setRetryJitterForTests } from "./retryJitter.ts";
 import {
   disconnectedSubscriptionRetryDelayMs,
@@ -818,6 +822,83 @@ describe("WsTransport reconnect wakes", () => {
     expect(sockets).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(sockets).toHaveLength(2);
+  });
+});
+
+describe("WsTransport reconnect backoff", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("starts the backoff over after a connection that stayed up", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const retryIndexes: number[] = [];
+    const transport = new WsTransport("ws://node.test/ws", fakeSocketPlatform(sockets), {
+      preserveSocketPath: true,
+      recordConnectionState: false,
+      persistentReconnect: true,
+      // The fake socket never answers a keepalive; no ping timeout ends a connection early.
+      keepaliveIntervalMs: 600_000,
+      getReconnectDelayMs: (retryCount) => {
+        retryIndexes.push(retryCount);
+        return 1_000;
+      },
+    });
+    transports.push(transport);
+    await vi.advanceTimersByTimeAsync(0);
+
+    /** Opens the newest socket, keeps it up for `upMs`, then drops it and waits out the delay. */
+    const connectionThatLasts = async (upMs: number) => {
+      const socket = sockets.at(-1)!;
+      socket.open();
+      await vi.advanceTimersByTimeAsync(upMs);
+      socket.drop();
+      await vi.advanceTimersByTimeAsync(1_000);
+    };
+    /** The newest socket never opens. */
+    const failedAttempt = async () => {
+      sockets.at(-1)!.drop();
+      await vi.advanceTimersByTimeAsync(1_000);
+    };
+
+    await connectionThatLasts(60_000);
+    await failedAttempt();
+    await failedAttempt();
+    // A connection that drops at once keeps backing off.
+    await connectionThatLasts(1_000);
+    expect(retryIndexes).toEqual([0, 1, 2, 3]);
+
+    // One that stayed up past two keepalive rounds was healthy: the next wait is the first again.
+    await connectionThatLasts(WS_RECONNECT_STABLE_AFTER_MS);
+    await failedAttempt();
+    expect(retryIndexes).toEqual([0, 1, 2, 3, 0, 1]);
+  });
+
+  it("gives a bounded connection its retries again after it reconnected", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const transport = new WsTransport("ws://node.test/ws", fakeSocketPlatform(sockets), {
+      preserveSocketPath: true,
+      recordConnectionState: false,
+      reconnectMaxRetries: 2,
+      keepaliveIntervalMs: 600_000,
+      getReconnectDelayMs: () => 1_000,
+    });
+    transports.push(transport);
+    await vi.advanceTimersByTimeAsync(0);
+    // Three healthy connections, each dropped once: the schedule used to count all three drops
+    // against its two retries and stop for good.
+    for (let round = 0; round < 3; round++) {
+      sockets.at(-1)!.open();
+      await vi.advanceTimersByTimeAsync(WS_RECONNECT_STABLE_AFTER_MS);
+      sockets.at(-1)!.drop();
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(sockets).toHaveLength(4);
+    expect(sockets.at(-1)!.readyState).toBe(0);
   });
 });
 
