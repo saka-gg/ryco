@@ -1149,7 +1149,18 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // leftovers +0.9 KB (chained pull request merges and the settings they add), Pi and Devin
     // +0.04 KB; the translations add nothing. Each branch's implementation loads through
     // import() on first use.
-    expect(bytes).toBeLessThan(7_018_000);
+    // 7.078 MB on 2026-12-12 for linked nodes (measured 7.076960 MB, +60.2 KB over main's
+    // 7.016780 MB at the merge-base): what every boot decodes or wires to serve and check links.
+    // The link RPCs' schemas, the Hub link contract `channel.open` decodes, their handlers and the
+    // access policy's entries (12.1 KB); the inbound link store that authentication reads
+    // synchronously for every link session and Hub channel, the removal and superseding of links,
+    // the Hub meeting point and the deferred links' facade (13.2 KB); Agent Control's linked-node
+    // tool arguments, plan routing, the received-work check and its steer index migration
+    // (13.9 KB); the `ryco link` command (6 KB); and about 15 KB of chunk glue. The links'
+    // implementation (invites, the connection pool, the Hub relay client), the link keys' store
+    // and the Keychain reader it opens, and the agent tools' validation, execution and returns
+    // load through import() on first use.
+    expect(bytes).toBeLessThan(7_078_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.
