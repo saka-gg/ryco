@@ -136,6 +136,7 @@ export interface VcsStatusStreamMeta {
  */
 const NODE_LINK_METHODS = {
   list: "nodeLinks.list",
+  prepareOutbound: "nodeLinks.prepareOutbound",
   prepareInbound: "nodeLinks.prepareInbound",
   addOutbound: "nodeLinks.addOutbound",
   updateOutbound: "nodeLinks.updateOutbound",
@@ -467,6 +468,7 @@ export interface WsRpcClient {
    */
   readonly nodeLinks: {
     readonly list: RpcUnaryNoArgMethod<typeof NODE_LINK_WS_METHODS.list>;
+    readonly prepareOutbound: RpcUnaryMethod<typeof NODE_LINK_WS_METHODS.prepareOutbound>;
     readonly prepareInbound: RpcUnaryMethod<typeof NODE_LINK_WS_METHODS.prepareInbound>;
     readonly addOutbound: RpcUnaryMethod<typeof NODE_LINK_WS_METHODS.addOutbound>;
     readonly updateOutbound: RpcUnaryMethod<typeof NODE_LINK_WS_METHODS.updateOutbound>;
@@ -1341,6 +1343,8 @@ export function createWsRpcClient(
     },
     nodeLinks: {
       list: () => nodeLinksRpc.request((client) => client[NODE_LINK_METHODS.list]({})),
+      prepareOutbound: (input) =>
+        nodeLinksRpc.request((client) => client[NODE_LINK_METHODS.prepareOutbound](input)),
       prepareInbound: (input) =>
         nodeLinksRpc.request((client) => client[NODE_LINK_METHODS.prepareInbound](input)),
       addOutbound: (input) =>

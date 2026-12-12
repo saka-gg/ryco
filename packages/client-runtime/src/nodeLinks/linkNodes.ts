@@ -1,11 +1,14 @@
 // FILE: linkNodes.ts
-// Purpose: Linking two nodes (`docs/plans/2026-12-12-linked-nodes.md`): mint the link id, ask the
-//          target for an invite, hand it to the acting node, once per direction, and say how each
-//          direction went. Also the small calls Settings and the CLI make on one node's links.
+// Purpose: Linking two nodes (`docs/plans/2026-12-12-linked-nodes.md`): mint the link id, have
+//          the acting node make the link's key, ask the target for an invite pinning it, hand the
+//          invite to the acting node, register a link that goes through the Hub with the Hub,
+//          once per direction, and say how each direction went. Also the small calls Settings
+//          and the CLI make on one node's links.
 // Layer: Pure orchestration over two node APIs. No React, no DOM, no client state: the web app
 //        passes its connections' RPC calls, the `ryco link` CLI its own RPC clients.
 
 import type { EnvironmentId } from "@ryco/contracts";
+import type { HubNodeLinkCreateInput } from "@ryco/contracts/node-link-relay";
 import type {
   NodeLinkAddOutboundInput,
   NodeLinkAgentWrites,
@@ -16,7 +19,10 @@ import type {
   NodeLinkInvite,
   NodeLinkList,
   NodeLinkOutbound,
+  NodeLinkKey,
   NodeLinkPrepareInboundInput,
+  NodeLinkPrepareOutboundInput,
+  NodeLinkPrepareOutboundResult,
   NodeLinkRemoveInput,
   NodeLinkRemoveResult,
   NodeLinkRole,
@@ -26,6 +32,10 @@ import type {
 /** The calls a node's link RPCs answer (`nodeLinks.*`); every one is an owner call. */
 export interface NodeLinksApi {
   readonly list: () => Promise<NodeLinkList>;
+  /** Absent where the caller does not pass it on: the link then pins no key. */
+  readonly prepareOutbound?: (
+    input: NodeLinkPrepareOutboundInput,
+  ) => Promise<NodeLinkPrepareOutboundResult>;
   readonly prepareInbound: (input: NodeLinkPrepareInboundInput) => Promise<NodeLinkInvite>;
   readonly addOutbound: (input: NodeLinkAddOutboundInput) => Promise<NodeLinkOutbound>;
   readonly updateOutbound: (input: NodeLinkUpdateOutboundInput) => Promise<NodeLinkOutbound>;
@@ -34,8 +44,11 @@ export interface NodeLinksApi {
 
 /** What the target of a direction is asked: an invite, and to drop it when it goes unused. */
 export type NodeLinkTargetApi = Pick<NodeLinksApi, "prepareInbound" | "remove">;
-/** What the acting node of a direction is asked: to redeem the invite. */
-export type NodeLinkActingApi = Pick<NodeLinksApi, "addOutbound">;
+/**
+ * What the acting node of a direction is asked: to make the link's key (a node that predates
+ * links through the Hub has no `prepareOutbound`), and to redeem the invite.
+ */
+export type NodeLinkActingApi = Pick<NodeLinksApi, "addOutbound" | "prepareOutbound">;
 
 /** One of the two nodes being linked. */
 export interface LinkNodeSide {
@@ -52,6 +65,11 @@ export interface LinkNodeSide {
    * node advertises (an SSH tunnel's, a reverse proxy's). Only ones the other node can use.
    */
   readonly extraEndpoints?: ReadonlyArray<NodeLinkEndpoint> | undefined;
+  /**
+   * The environment id the Hub keys this node by, when the caller reaches it through a Hub
+   * (`HubNodeLinkCreateInput`). Without it on both sides, a link is not registered with the Hub.
+   */
+  readonly hubEnvironmentId?: string | undefined;
 }
 
 /** `aToB`: A acts on B. `bToA`: B acts on A. */
@@ -72,8 +90,24 @@ interface LinkDirectionFacts {
   readonly linkId: NodeLinkId;
 }
 
+/**
+ * A linked direction that may go through the Hub and how its registration there went:
+ * `registered`, `skipped` (no Hub to register with: the caller gave no `registerWithHub`, or a
+ * side has no Hub environment id), or why the Hub refused. A link the Hub does not know still
+ * works directly; one that can only go through the Hub (`link.transports` is `["hub"]`) does not.
+ */
+export type NodeLinkHubRegistration =
+  | { readonly status: "registered" }
+  | { readonly status: "skipped" }
+  | ({ readonly status: "failed" } & NodeLinkFailure);
+
 export type LinkDirectionOutcome =
-  | (LinkDirectionFacts & { readonly status: "linked"; readonly link: NodeLinkOutbound })
+  | (LinkDirectionFacts & {
+      readonly status: "linked";
+      readonly link: NodeLinkOutbound;
+      /** Absent when the link does not go through the Hub. */
+      readonly hub?: NodeLinkHubRegistration;
+    })
   | (LinkDirectionFacts &
       NodeLinkFailure & {
         readonly status: "failed";
@@ -104,6 +138,11 @@ export interface LinkNodesInput {
   readonly twoWay: boolean;
   /** Random bytes for the link ids (`crypto.getRandomValues`, `node:crypto`'s `randomBytes`). */
   readonly randomBytes: (length: number) => Uint8Array;
+  /**
+   * Registers a direction that goes through the Hub with the Hub, as the owner
+   * (`HostedHubApi.createNodeLink`). Without it, links are not registered there.
+   */
+  readonly registerWithHub?: ((link: HubNodeLinkCreateInput) => Promise<unknown>) | undefined;
   readonly onProgress?: ((direction: LinkDirectionKey, step: LinkNodesStep) => void) | undefined;
 }
 
@@ -179,6 +218,7 @@ async function linkDirection(input: {
   readonly role: NodeLinkRole;
   readonly agentWrites: NodeLinkAgentWrites;
   readonly linkId: NodeLinkId;
+  readonly registerWithHub?: ((link: HubNodeLinkCreateInput) => Promise<unknown>) | undefined;
   readonly onProgress?: ((direction: LinkDirectionKey, step: LinkNodesStep) => void) | undefined;
 }): Promise<LinkDirectionOutcome> {
   const { direction, acting, target, linkId } = input;
@@ -190,6 +230,21 @@ async function linkDirection(input: {
   };
   const progress = (step: LinkNodesStep) => input.onProgress?.(direction, step);
   progress("preparing");
+  // The acting node's link key, pinned on the target: through the Hub, the target lets the link
+  // past viewer only over a channel that proves it. A node that predates the call (it answers
+  // with no link error of its own) links without one, directly.
+  let peerLinkKey: NodeLinkKey | undefined;
+  if (acting.api.prepareOutbound !== undefined) {
+    try {
+      peerLinkKey = (await acting.api.prepareOutbound({ linkId })).linkKey;
+    } catch (error) {
+      const failure = describeNodeLinkError(error);
+      if (failure.reason !== "unknown") {
+        progress("failed");
+        return { ...facts, status: "failed", step: "prepare", ...failure };
+      }
+    }
+  }
   let invite: NodeLinkInvite;
   try {
     invite = await target.api.prepareInbound({
@@ -197,6 +252,7 @@ async function linkDirection(input: {
       peerEnvironmentId: acting.environmentId,
       peerLabel: acting.label.trim().slice(0, MAX_LABEL_LENGTH),
       role: input.role,
+      ...(peerLinkKey === undefined ? {} : { peerLinkKey }),
     });
   } catch (error) {
     progress("failed");
@@ -210,14 +266,54 @@ async function linkDirection(input: {
       agentWrites: input.agentWrites,
       ...(extraEndpoints.length > 0 ? { extraEndpoints } : {}),
     });
+    if (link.transports?.includes("hub") !== true) {
+      progress("linked");
+      return { ...facts, status: "linked", link };
+    }
+    const hub = await registerWithHub(input.registerWithHub, {
+      linkId,
+      sourceEnvironmentId: acting.hubEnvironmentId,
+      targetEnvironmentId: target.hubEnvironmentId,
+      role: input.role,
+    });
     progress("linked");
-    return { ...facts, status: "linked", link };
+    return { ...facts, status: "linked", link, hub };
   } catch (error) {
     // The target keeps an unredeemed inbound record until it expires; drop it so its list
     // shows only links that work. Best effort: the failure to report is the redeem's.
     await target.api.remove({ linkId, direction: "inbound" }).catch(() => undefined);
     progress("failed");
     return { ...facts, status: "failed", step: "add", ...describeNodeLinkError(error) };
+  }
+}
+
+async function registerWithHub(
+  register: ((link: HubNodeLinkCreateInput) => Promise<unknown>) | undefined,
+  link: {
+    readonly linkId: NodeLinkId;
+    readonly sourceEnvironmentId: string | undefined;
+    readonly targetEnvironmentId: string | undefined;
+    readonly role: NodeLinkRole;
+  },
+): Promise<NodeLinkHubRegistration> {
+  const { sourceEnvironmentId, targetEnvironmentId } = link;
+  if (register === undefined || sourceEnvironmentId === undefined) return { status: "skipped" };
+  if (targetEnvironmentId === undefined) return { status: "skipped" };
+  try {
+    await register({
+      linkId: link.linkId,
+      sourceEnvironmentId,
+      targetEnvironmentId,
+      role: link.role,
+    });
+    return { status: "registered" };
+  } catch (error) {
+    const message = messageOf(error);
+    return {
+      status: "failed",
+      reason: "unknown",
+      message: message ?? "The Hub did not register the link.",
+    };
   }
 }
 
@@ -249,6 +345,7 @@ export async function linkNodes(input: LinkNodesInput): Promise<LinkNodesResult>
     role: input.roleOnB,
     agentWrites: input.agentWritesOnB,
     linkId: mintNodeLinkId(input.randomBytes),
+    registerWithHub: input.registerWithHub,
     onProgress: input.onProgress,
   });
   if (!input.twoWay) return { aToB, bToA: null };
@@ -259,6 +356,7 @@ export async function linkNodes(input: LinkNodesInput): Promise<LinkNodesResult>
     role: input.roleOnA,
     agentWrites: input.agentWritesOnA,
     linkId: mintNodeLinkId(input.randomBytes),
+    registerWithHub: input.registerWithHub,
     onProgress: input.onProgress,
   });
   return { aToB, bToA };

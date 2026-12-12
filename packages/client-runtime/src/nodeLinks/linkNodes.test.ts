@@ -1,6 +1,8 @@
 import { EnvironmentId } from "@ryco/contracts";
+import type { HubNodeLinkCreateInput } from "@ryco/contracts/node-link-relay";
 import {
   NodeLinkId,
+  NodeLinkKey,
   NodeLinkRpcError,
   type NodeLinkAddOutboundInput,
   type NodeLinkInvite,
@@ -84,6 +86,7 @@ function fakeNode(
             peerLabel: input.invite.label,
             role: input.invite.role,
             agentWrites: input.agentWrites,
+            transports: ["direct"],
             createdAt: NOW,
           };
           return link;
@@ -246,6 +249,77 @@ describe("linkNodes", () => {
     expect(result.aToB).toMatchObject({ status: "failed", step: "prepare", reason: "limit" });
     expect(laptop.added).toEqual([]);
     expect(mini.removed).toEqual([]);
+  });
+
+  it("pins the acting node's link key on the target and registers a Hub link with the Hub", async () => {
+    const laptop = fakeNode(LAPTOP, "Laptop");
+    const mini = fakeNode(MINI, "Mac mini");
+    const KEY = NodeLinkKey.make("B".repeat(87));
+    const registered: Array<HubNodeLinkCreateInput> = [];
+    const acting: LinkNodeSide = {
+      ...laptop.side,
+      hubEnvironmentId: "hub-laptop",
+      api: {
+        ...laptop.side.api,
+        prepareOutbound: async ({ linkId }) => ({ linkId, linkKey: KEY }),
+        // The invite named the target's Hub identity: the link goes through the Hub too.
+        addOutbound: async (input) => ({
+          ...(await laptop.side.api.addOutbound(input)),
+          transports: ["direct", "hub"],
+        }),
+      },
+    };
+    const result = await linkNodes({
+      a: acting,
+      b: { ...mini.side, hubEnvironmentId: "hub-mini" },
+      roleOnB: "operator",
+      agentWritesOnB: "ask",
+      roleOnA: "viewer",
+      agentWritesOnA: "ask",
+      twoWay: false,
+      randomBytes: counterBytes(),
+      registerWithHub: async (link) => {
+        registered.push(link);
+      },
+    });
+    expect(mini.prepared[0]?.peerLinkKey).toBe(KEY);
+    expect(result.aToB.status).toBe("linked");
+    expect(result.aToB.status === "linked" ? result.aToB.hub : null).toEqual({
+      status: "registered",
+    });
+    expect(registered).toEqual([
+      {
+        linkId: result.aToB.linkId,
+        sourceEnvironmentId: "hub-laptop",
+        targetEnvironmentId: "hub-mini",
+        role: "operator",
+      },
+    ]);
+  });
+
+  it("links without a key when the acting node predates links through the Hub", async () => {
+    const laptop = fakeNode(LAPTOP, "Laptop");
+    const mini = fakeNode(MINI, "Mac mini");
+    const result = await linkNodes({
+      a: {
+        ...laptop.side,
+        api: {
+          ...laptop.side.api,
+          prepareOutbound: async () => {
+            throw new Error("Unknown method nodeLinks.prepareOutbound");
+          },
+        },
+      },
+      b: mini.side,
+      roleOnB: "operator",
+      agentWritesOnB: "ask",
+      roleOnA: "viewer",
+      agentWritesOnA: "ask",
+      twoWay: false,
+      randomBytes: counterBytes(),
+    });
+    expect(result.aToB.status).toBe("linked");
+    expect(mini.prepared[0]?.peerLinkKey).toBeUndefined();
   });
 
   it("refuses to link a node to itself without calling it", async () => {
