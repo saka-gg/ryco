@@ -64,7 +64,8 @@ import {
 } from "./inboxPullRequests";
 import type { InboxPreviewHandle } from "./InboxHoverLayer";
 import { InboxHint } from "./InboxRowHint";
-import { InboxProjectIcon, type InboxRowPreviewPayload } from "./InboxRowPreview";
+import { InboxProjectIcon } from "./InboxProjectIcon";
+import type { InboxRowPreviewPayload } from "./InboxRowPreview";
 import {
   formatInboxAge,
   formatInboxDayTime,
@@ -151,6 +152,8 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
   readonly row: InboxSidebarRow;
   readonly active: boolean;
   readonly motionEnabled: boolean;
+  readonly connectingForSettlement: boolean;
+  readonly onConnectForSettlement: (row: InboxSidebarRow) => void;
   readonly previewHandle: InboxPreviewHandle;
   readonly onOpenRow: (row: InboxSidebarRow) => void;
   /** Absent where rows cannot be selected (the frozen phone tier). */
@@ -184,7 +187,8 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
   const selected = inSelection && props.selection !== undefined;
   // Taken when a menu opens: clicks in the menu never read a selection that changed since.
   const [menuSelection, setMenuSelection] = useState<InboxMenuSelection | null>(null);
-  const [pending, setPending] = useState(false);
+  const [sending, setSending] = useState(false);
+  const pending = sending || props.connectingForSettlement;
   const [settling, setSettling] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
   const [setVisibilityNode, isIntersecting] = useIsIntersectingViewport(
@@ -291,23 +295,32 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
     ],
   );
 
-  const actionLabel = row.settled
-    ? "Move to Active"
-    : row.settleWhenDone
-      ? "Settle when done"
-      : "Settle";
-  const actionEnabled = row.settlementActionEnabled && !pending;
+  const canConnect = !isPhone && row.connectForSettlement === true;
+  const actionLabel = canConnect
+    ? row.settled
+      ? "Connect and move to Active"
+      : "Connect and settle"
+    : row.settled
+      ? "Move to Active"
+      : row.settleWhenDone
+        ? "Settle when done"
+        : "Settle";
+  const actionEnabled = (row.settlementActionEnabled || canConnect) && !pending;
   const actionTitle = actionEnabled
     ? actionLabel
     : (row.settlementDisabledReason ?? "Settlement is temporarily unavailable.");
   const handleSettlement = async () => {
     if (!actionEnabled) return;
+    if (canConnect) {
+      props.onConnectForSettlement(row);
+      return;
+    }
     const shell = shellRef.current;
     const duration = props.motionEnabled && !row.settled ? readInboxMotionDurationMs() : 0;
     // Pinned threads stay in Pinned once settled; only leaving rows collapse.
     const leaves = !row.pinned;
     let collapse: Animation | null = null;
-    setPending(true);
+    setSending(true);
     if (shell && duration > 0) {
       setSettling(true);
       shell.dispatchEvent(new Event(INBOX_ROW_LEAVING_EVENT, { bubbles: true }));
@@ -335,7 +348,7 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
     // Promise `.finally` instead of try/finally keeps the row compilable by
     // the React Compiler (it cannot lower try without catch).
     const ok = await dispatchThreadSettlement(threadRef, !row.settled).finally(() =>
-      setPending(false),
+      setSending(false),
     );
     if (!ok) restore();
     // A thread the server keeps in place must not stay collapsed.
@@ -348,8 +361,8 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
   );
   const handleSnooze = async (snoozedUntil: string | null) => {
     if (pending || !(snoozedUntil ? row.canSnooze : row.canUnsnooze)) return;
-    setPending(true);
-    await dispatchThreadSnooze(threadRef, snoozedUntil).finally(() => setPending(false));
+    setSending(true);
+    await dispatchThreadSnooze(threadRef, snoozedUntil).finally(() => setSending(false));
   };
   const handleMenuOpenChange = (open: boolean) => {
     setMenuOpen(open);

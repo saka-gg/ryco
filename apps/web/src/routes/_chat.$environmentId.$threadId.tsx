@@ -3,10 +3,7 @@ import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { ROUTE_PAGE_PENDING_MS, RoutePagePending } from "../components/routeViews/RoutePagePending";
 import { loadChatRouteView } from "../components/shell/phone/lazyPhoneThreadSurfaces";
 import { parseRightPanelRouteSearch } from "../rightPanelRouteSearch";
-import {
-  prewarmThreadDetailSubscription,
-  releaseThreadDetailPrewarmsExcept,
-} from "../lib/threadDetailPrewarm";
+import { prewarmRoutedThread, releaseThreadDetailPrewarmsExcept } from "../lib/threadDetailPrewarm";
 import { resolveThreadRouteRef } from "../threadRoutes";
 
 export const Route = createFileRoute("/_chat/$environmentId/$threadId")({
@@ -20,7 +17,7 @@ export const Route = createFileRoute("/_chat/$environmentId/$threadId")({
   loader: ({ params, preload }) => {
     if (preload) return;
     const threadRef = resolveThreadRouteRef(params);
-    if (threadRef) prewarmThreadDetailSubscription(threadRef.environmentId, threadRef.threadId);
+    if (threadRef) prewarmRoutedThread(threadRef.environmentId, threadRef.threadId);
   },
   onEnter: (match) => releaseThreadDetailPrewarmsExcept(resolveThreadRouteRef(match.params)),
   onStay: (match) => releaseThreadDetailPrewarmsExcept(resolveThreadRouteRef(match.params)),

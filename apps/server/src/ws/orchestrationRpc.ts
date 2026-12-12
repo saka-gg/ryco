@@ -1,4 +1,4 @@
-import { Deferred, Effect, Exit, Option, Schema, Semaphore, Stream } from "effect";
+import { Deferred, Effect, Exit, Option, Schema, Stream } from "effect";
 import { readAttachmentChunk } from "../attachmentRead.ts";
 import { clamp } from "effect/Number";
 import { BACKGROUND_WORK_CHECKPOINT } from "@ryco/shared/backgroundWork";
@@ -188,39 +188,66 @@ export function fitThreadWindowToByteBudget(
  * load runs. Served in arrival order instead, the routed thread's window queues
  * behind every retained thread's.
  */
-const makeThreadWindowLoadScheduler = () => {
-  const passiveSlots = Semaphore.makeUnsafe(PASSIVE_THREAD_WINDOW_LOAD_CONCURRENCY);
-  let activeLoads = 0;
-  let activeLoadsSettled: Deferred.Deferred<void> | undefined;
+const makeThreadWindowLoadScheduler = (
+  registry: ReturnType<typeof makeThreadHistoryRecoveryRegistry>,
+) => {
+  type Slot = Deferred.Deferred<void>;
+  const active = new Set<Slot>();
+  const passive = new Set<Slot>();
+  const waiting = new Set<Slot>();
 
-  const awaitNoActiveLoad: Effect.Effect<void> = Effect.suspend(() =>
-    activeLoadsSettled === undefined
-      ? Effect.void
-      : Deferred.await(activeLoadsSettled).pipe(Effect.andThen(awaitNoActiveLoad)),
-  );
-  const enterActiveLoad = Effect.sync(() => {
-    if (activeLoads === 0) activeLoadsSettled = Deferred.makeUnsafe<void>();
-    activeLoads += 1;
-  });
-  const leaveActiveLoad = Effect.sync(() => {
-    activeLoads -= 1;
-    if (activeLoads === 0 && activeLoadsSettled !== undefined) {
-      Deferred.doneUnsafe(activeLoadsSettled, Exit.void);
-      activeLoadsSettled = undefined;
+  const drain = () => {
+    for (const slot of waiting) {
+      if (active.size > 0 || passive.size >= PASSIVE_THREAD_WINDOW_LOAD_CONCURRENCY) break;
+      waiting.delete(slot);
+      passive.add(slot);
+      Deferred.doneUnsafe(slot, Exit.void);
     }
-  });
+  };
 
   return <A, E, R>(
+    threadId: ThreadId,
     mode: OrchestrationThreadHistoryRecoveryMode | undefined,
     load: Effect.Effect<A, E, R>,
-  ): Effect.Effect<A, E, R> =>
-    mode === "passive"
-      ? passiveSlots.withPermits(1)(awaitNoActiveLoad.pipe(Effect.andThen(load)))
-      : Effect.acquireUseRelease(
-          enterActiveLoad,
-          () => load,
-          () => leaveActiveLoad,
+  ): Effect.Effect<A, E, R> => {
+    // Stamp the request now. A view can open this thread even before its
+    // stream starts, or while it is queued behind other passive windows.
+    const register = mode === "passive" ? registry.register(threadId) : null;
+    return Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const slot = Deferred.makeUnsafe<void>();
+        if (register === null) active.add(slot);
+        else {
+          waiting.add(slot);
+          drain();
+        }
+        return slot;
+      }),
+      (slot) => {
+        if (!register || !waiting.has(slot)) return load;
+        // Only a queued read needs a promotion listener. Wake the original
+        // read exactly once, without restarting an in-flight load.
+        const ready = Effect.scoped(
+          register({
+            setMode: (next) =>
+              Effect.sync(() => {
+                if (next !== "active" || !waiting.delete(slot)) return;
+                active.add(slot);
+                Deferred.doneUnsafe(slot, Exit.void);
+              }),
+          }).pipe(Effect.andThen(Deferred.await(slot))),
         );
+        return ready.pipe(Effect.andThen(load));
+      },
+      (slot) =>
+        Effect.sync(() => {
+          waiting.delete(slot);
+          active.delete(slot);
+          passive.delete(slot);
+          drain();
+        }),
+    );
+  };
 };
 
 export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
@@ -254,7 +281,7 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
 
   // Shared by this connection's thread window subscriptions: the routed
   // thread's window must not wait behind the retained threads' reloads.
-  const scheduleThreadWindowLoad = makeThreadWindowLoadScheduler();
+  const scheduleThreadWindowLoad = makeThreadWindowLoadScheduler(historyRecoveryRegistry);
 
   // Lifetime follows the authorized thread subscription. Reading history never
   // resumes Codex or grants mutation authority to this connection. A passive
@@ -912,6 +939,7 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
         Effect.succeed(
           makeReplayableThreadStream(
             scheduleThreadWindowLoad(
+              input.threadId,
               input.historyRecovery,
               Effect.gen(function* () {
                 const perfEnabled = isServerPerfProfileEnabled();

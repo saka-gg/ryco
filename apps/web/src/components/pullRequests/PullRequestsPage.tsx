@@ -43,6 +43,7 @@ import { PullRequestsShortcutsProvider } from "./pullRequestsShortcuts";
 import { PullRequestsPageShortcuts } from "./PullRequestsPageShortcuts";
 import { usePullRequestsLayout } from "./usePullRequestsLayout";
 import { usePullRequestsModel } from "./usePullRequestsModel";
+import { usePullRequestCheckout } from "./usePullRequestCheckout";
 
 export interface PullRequestsPageProps {
   readonly search: PullRequestsSearch;
@@ -85,7 +86,7 @@ export function PullRequestsPage({ search, onSearchChange }: PullRequestsPagePro
   const selectRecentRepositoryKeys = useMemo(() => createRecentCheckoutKeysSelector(), []);
   const recentRepositoryKeys = useStore(selectRecentRepositoryKeys);
   const requestedEnvironment = useRequestedEnvironment(search.env);
-  const resolution = useMemo<ProjectCheckoutResolution | null>(
+  const checkout = useMemo<ProjectCheckoutResolution | null>(
     () =>
       // All repositories with no row selected reads no repository at all (never a
       // fallback checkout); a selected row names its checkout in the URL.
@@ -108,6 +109,7 @@ export function PullRequestsPage({ search, onSearchChange }: PullRequestsPagePro
       search.project,
     ],
   );
+  const resolution = usePullRequestCheckout(checkout, requestedEnvironment.sync);
   const repository = resolution?.kind === "resolved" ? resolution.option : null;
   // Only a repository the user chose (a link or the switcher, which writes the
   // URL) becomes the default for next time — never a fallback, and never the
@@ -120,7 +122,9 @@ export function PullRequestsPage({ search, onSearchChange }: PullRequestsPagePro
     if (chosenRepositoryKey !== null) setLastRepositoryKey(chosenRepositoryKey);
   }, [chosenRepositoryKey, setLastRepositoryKey]);
   const waitStalled = useHeldFor(resolution?.kind === "waiting", CHECKOUT_WAIT_GRACE_MS);
-  const environmentLabel = requestedEnvironment.label;
+  const environmentLabel =
+    (checkout?.kind === "resolved" ? checkout.option.environmentLabel : null) ??
+    requestedEnvironment.label;
   const hasRepositories = repositories.length > 0;
   const repositoryStatus = useMemo<PullRequestsRepositoryStatus>(() => {
     switch (resolution?.kind) {

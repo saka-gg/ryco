@@ -1041,6 +1041,92 @@ describe("hosted inbox capability resolution", () => {
 
   const inactive = thread("old", { latestUserMessageAt: "2026-08-23T10:00:00.000Z" });
 
+  it("waits for the renderer's shell on a Desktop device that still looks connected", () => {
+    const row = (ready: boolean, cached = false) =>
+      build({
+        threads: [thread("remote")],
+        environments: buildInboxSidebarEnvironments({
+          knownEnvironmentIds: [],
+          primary: {
+            environmentId: ENV_B,
+            label: "Local",
+            connectionState: "connected",
+            descriptor: null,
+            serverConfig: null,
+          },
+          hosted: null,
+          desktopWorkspace: {
+            machines: [
+              {
+                environmentId: ENV_A,
+                nodeId: "node-a",
+                label: "Remote",
+                online: true,
+                nativeTrust: "verified",
+                connectionState: "connected",
+                canReadMetadata: true,
+                canConnect: true,
+                canMutate: true,
+                effectiveRole: "owner",
+                threadSettlementSupported: true,
+                accessReasons: [],
+              },
+            ],
+            liveEnvironmentIds: new Set(ready ? [ENV_A] : []),
+            queuedEnvironmentIds: [],
+            localEnvironmentId: ENV_B,
+          },
+          savedEnvironmentRegistry: {},
+          savedEnvironmentRuntimeById: {},
+          cacheHydratedEnvironmentIds: new Set(cached ? [ENV_A] : []),
+          reportedThreadCapabilities: getReportedThreadCapabilitiesSnapshot(),
+          shellSettlementRules: getShellSettlementRulesSnapshot(),
+        }),
+      })[0]?.rows[0];
+    expect(row(false)).toMatchObject({
+      connectForSettlement: true,
+      settlementActionEnabled: false,
+      mutationEnabled: false,
+    });
+    expect(row(true, true)).toMatchObject({ connectForSettlement: true, mutationEnabled: false });
+    expect(row(true)).toMatchObject({
+      connectForSettlement: false,
+      settlementActionEnabled: true,
+      mutationEnabled: true,
+    });
+  });
+
+  it("offers a connection for an idle writable device without enabling a cached mutation", () => {
+    const row = (changes: Partial<WorkspaceMachineCatalogEntry>) =>
+      build({
+        environments: hostedEnvironments(ENV_B, [
+          machine(ENV_A, {
+            connectionState: "disconnected",
+            ...changes,
+          }),
+        ]),
+        threads: [thread("idle")],
+      })[0]?.rows[0];
+    expect(row({})).toMatchObject({
+      connectForSettlement: true,
+      settlementActionEnabled: false,
+      mutationEnabled: false,
+    });
+    for (const changes of [
+      { canMutate: false },
+      { canConnect: false },
+      { deliveryUnknown: true },
+      {
+        capabilities: {
+          repositoryIdentity: true,
+          nativeClientRequired: false,
+          threadSettlement: false,
+        },
+      },
+    ])
+      expect(row(changes)?.connectForSettlement).toBe(false);
+  });
+
   it("enables snooze and auto-settlement once the node reports its capabilities", () => {
     writeEnvironmentServerConfig(ENV_A, liveConfig(ENV_A));
     const sections = build({

@@ -628,6 +628,43 @@ describe("effective settlement timestamp and sorting", () => {
   });
 
   it.each([
+    ["automatic settlement off", {}],
+    ["explicitly active", { settledOverride: "active" }],
+    ["pinned", { pinned: true, autoSettleAfterDays: 7 }],
+  ] as const)(
+    "re-enables manual settlement after the queued-turn grace with %s",
+    (_, overrides) => {
+      const queued = input({ latestUserMessageAt: "2026-07-31T11:59:00.000Z", ...overrides });
+      const expires = Date.parse("2026-07-31T12:01:00.001Z");
+      expect(getNextThreadSettlementEvaluationAtMs(queued)).toBe(expires);
+      expect(canSettleThread({ ...queued, nowMs: expires - 1 }).blocker).toBe("queued-turn");
+      const expired = { ...queued, nowMs: expires };
+      expect(canSettleThread(expired).canSettle).toBe(true);
+      expect(getNextThreadSettlementEvaluationAtMs(expired)).toBeNull();
+    },
+  );
+
+  it("rechecks a remote settlement when this device's clock clears the queued-turn grace", () => {
+    const remote = input({
+      latestUserMessageAt: "2026-07-31T11:58:01.000Z",
+      settledOverride: "settled",
+      settledAt: "2026-07-31T12:00:02.000Z",
+    });
+    expect(classifyThreadSettlement(remote)).toBe("active");
+    const expires = Date.parse("2026-07-31T12:00:01.001Z");
+    expect(getNextThreadSettlementEvaluationAtMs(remote)).toBe(expires);
+    expect(classifyThreadSettlement({ ...remote, nowMs: expires })).toBe("settled");
+  });
+
+  it("does not schedule the grace when an actual queue still blocks settlement", () => {
+    const queued = input({
+      latestUserMessageAt: "2026-07-31T11:59:00.000Z",
+      hasLocalQueuedMessage: true,
+    });
+    expect(getNextThreadSettlementEvaluationAtMs(queued)).toBeNull();
+  });
+
+  it.each([
     ["pinned", { pinned: true }],
     ["working", { backgroundLiveness: "working" }],
     ["watched", { pullRequestWatched: true }],

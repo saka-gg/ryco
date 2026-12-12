@@ -17,6 +17,7 @@ export interface ThreadHistoryScope {
 
 export interface ThreadHistoryPaginationController {
   readonly beginSnapshot: (scope: ThreadHistoryScope) => number;
+  readonly isCurrent: (scope: ThreadHistoryScope, generation: number) => boolean;
   readonly invalidate: (scope: ThreadHistoryScope) => void;
   readonly clearEnvironment: (environmentId: EnvironmentId) => void;
   readonly loadBefore: (input: {
@@ -69,9 +70,12 @@ export function createThreadHistoryPaginationController(deps: {
     readonly cursor: string | null;
     readonly error: string | null;
   }) => void;
-  readonly recoverStale?: (scope: ThreadHistoryScope) => Promise<void>;
+  readonly recoverStale?: (scope: ThreadHistoryScope, isCurrent: () => boolean) => Promise<void>;
 }): ThreadHistoryPaginationController {
-  const generationByScope = new Map<string, number>();
+  // Clearing an environment drops its scopes, but a reconnect must never
+  // reuse a generation while the previous connection can still answer.
+  let nextGeneration = 0;
+  const generationByScope = new Map<string, { scope: ThreadHistoryScope; generation: number }>();
   const inflightByKey = new Map<string, Promise<OrchestrationThreadHistoryPage | null>>();
   // The collections each thread has a load in flight for, so dropping the
   // thread's loads also clears the loading state they set.
@@ -92,10 +96,10 @@ export function createThreadHistoryPaginationController(deps: {
   const keyFor = (scope: ThreadHistoryScope) =>
     scopedThreadKey(scopeThreadRef(scope.environmentId, scope.threadId));
   const currentGeneration = (scope: ThreadHistoryScope) =>
-    generationByScope.get(keyFor(scope)) ?? 0;
+    generationByScope.get(keyFor(scope))?.generation;
   const beginSnapshot = (scope: ThreadHistoryScope) => {
-    const generation = currentGeneration(scope) + 1;
-    generationByScope.set(keyFor(scope), generation);
+    const generation = ++nextGeneration;
+    generationByScope.set(keyFor(scope), { scope, generation });
     // The snapshot replaces the load state of the loads it drops.
     loadingByScope.delete(keyFor(scope));
     return generation;
@@ -107,7 +111,7 @@ export function createThreadHistoryPaginationController(deps: {
    */
   const invalidate = (scope: ThreadHistoryScope) => {
     const scopeKey = keyFor(scope);
-    generationByScope.set(scopeKey, currentGeneration(scope) + 1);
+    generationByScope.delete(scopeKey);
     const loading = loadingByScope.get(scopeKey);
     if (loading === undefined) return;
     loadingByScope.delete(scopeKey);
@@ -121,7 +125,9 @@ export function createThreadHistoryPaginationController(deps: {
     readonly request: OrchestrationGetThreadHistoryPageInput;
     readonly requestKey: string;
   }) => {
-    const generation = currentGeneration(input.scope);
+    // Resuming a held body need not deliver another snapshot.
+    const generation = currentGeneration(input.scope) ?? beginSnapshot(input.scope);
+    const isCurrent = () => currentGeneration(input.scope) === generation;
     const inflightKey = `${keyFor(input.scope)}:${generation}:${input.requestKey}`;
     const existing = inflightByKey.get(inflightKey);
     if (existing) return existing;
@@ -142,12 +148,12 @@ export function createThreadHistoryPaginationController(deps: {
     // Only a load of the scope's current generation still counts; one an
     // invalidation dropped was untracked with it.
     const settleLoading = () => {
-      if (currentGeneration(input.scope) === generation) untrackLoading(scopeKey, input.collection);
+      if (isCurrent()) untrackLoading(scopeKey, input.collection);
     };
     const request = deps
       .request(input.scope.environmentId, input.request)
       .then((page) => {
-        if (currentGeneration(input.scope) !== generation) return null;
+        if (!isCurrent()) return null;
         deps.apply(input.scope.environmentId, input.scope.threadId, page);
         deps.setRequestState({
           ...input.scope,
@@ -159,21 +165,20 @@ export function createThreadHistoryPaginationController(deps: {
         return page;
       })
       .catch(async (error: unknown) => {
+        if (!isCurrent()) return null;
         // Around a message (or thread) that is gone, the server answers
         // stale-cursor (or thread-not-found) though nothing loaded is stale or
         // failed. A resnapshot would reload the window for nothing and resolve
         // as if the load worked, and an error would show on the older-messages
         // loader; the caller needs the answer (a reveal settles on it).
         if (input.request.mode.kind === "around" && isThreadHistoryAnchorMissing(error)) {
-          if (currentGeneration(input.scope) === generation) {
-            deps.setRequestState({
-              ...input.scope,
-              collection: input.collection,
-              status: "idle",
-              cursor: null,
-              error: null,
-            });
-          }
+          deps.setRequestState({
+            ...input.scope,
+            collection: input.collection,
+            status: "idle",
+            cursor: null,
+            error: null,
+          });
           throw error;
         }
         const historyErrorReason = threadHistoryErrorReason(error);
@@ -181,24 +186,23 @@ export function createThreadHistoryPaginationController(deps: {
           historyErrorReason === "stale-cursor" ||
           historyErrorReason === "invalid-cursor" ||
           historyErrorReason === "unsupported-version";
-        if (shouldRecover && deps.recoverStale && currentGeneration(input.scope) === generation) {
+        if (shouldRecover && deps.recoverStale) {
           try {
-            await deps.recoverStale(input.scope);
-            beginSnapshot(input.scope);
+            await deps.recoverStale(input.scope, isCurrent);
+            if (isCurrent()) beginSnapshot(input.scope);
             return null;
           } catch (recoveryError) {
+            if (!isCurrent()) return null;
             error = recoveryError;
           }
         }
-        if (currentGeneration(input.scope) === generation) {
-          deps.setRequestState({
-            ...input.scope,
-            collection: input.collection,
-            status: "error",
-            cursor,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
+        deps.setRequestState({
+          ...input.scope,
+          collection: input.collection,
+          status: "error",
+          cursor,
+          error: error instanceof Error ? error.message : String(error),
+        });
         throw error;
       })
       .finally(() => {
@@ -211,15 +215,11 @@ export function createThreadHistoryPaginationController(deps: {
 
   return {
     beginSnapshot,
+    isCurrent: (scope, generation) => currentGeneration(scope) === generation,
     invalidate,
     clearEnvironment: (environmentId) => {
-      for (const scopeKey of generationByScope.keys()) {
-        if (scopeKey.startsWith(`${environmentId}:`)) {
-          generationByScope.delete(scopeKey);
-        }
-      }
-      for (const scopeKey of loadingByScope.keys()) {
-        if (scopeKey.startsWith(`${environmentId}:`)) loadingByScope.delete(scopeKey);
+      for (const { scope } of generationByScope.values()) {
+        if (scope.environmentId === environmentId) invalidate(scope);
       }
     },
     loadBefore: ({ scope, collection, page, limit }) => {

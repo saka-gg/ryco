@@ -6,7 +6,47 @@ import { hostedRoleAllows } from "@ryco/shared/rpcAccessPolicy";
 import type { KeyedQueryAdmission } from "@ryco/client-runtime/rpc";
 import { WS_METHODS, type EnvironmentId } from "@ryco/contracts";
 import { isHostedHubMode } from "~/env";
+import { getPrimaryKnownEnvironment } from "~/environments/primary";
+import { getSavedEnvironmentRecord, readEnvironmentConnection } from "~/environments/runtime";
 import { getHostedEnvironmentSessions, hostedHubStore } from "~/hostedHub/state";
+import { readDesktopWorkspaceState } from "~/platform/desktopWorkspace";
+import {
+  readDesktopWorkspaceShell,
+  subscribeDesktopWorkspaceReadiness,
+} from "~/platform/desktopWorkspaceReadiness";
+
+const DIRECT = { key: "direct", scope: "direct" } as const;
+const REFUSED = { key: null, scope: null } as const;
+const shellGenerations = new WeakMap<object, number>();
+let nextShellGeneration = 0;
+
+/** Desktop's main process can list a cached checkout before the renderer has a socket. */
+function desktopReadAdmission(environmentId: EnvironmentId): KeyedQueryAdmission {
+  if (!globalThis.window?.desktopBridge?.getDesktopWorkspaceState) return DIRECT;
+  const workspace = readDesktopWorkspaceState();
+  if (environmentId === getPrimaryKnownEnvironment()?.environmentId) return DIRECT;
+  const connection = readEnvironmentConnection(environmentId);
+  if (connection && connection.knownEnvironment.source !== "hub-hosted") return DIRECT;
+  const machine = workspace.machines.find((candidate) => candidate.environmentId === environmentId);
+  if (!machine) return !connection && getSavedEnvironmentRecord(environmentId) ? DIRECT : REFUSED;
+  if (
+    !workspace.accountId ||
+    !machine.canReadMetadata ||
+    !hostedRoleAllows(machine.effectiveRole, WS_METHODS.sourceControlGetChangeRequestDetail, true)
+  )
+    return REFUSED;
+  const scope = JSON.stringify([workspace.accountId, machine.nodeId, environmentId]);
+  const shell = readDesktopWorkspaceShell(environmentId);
+  if (workspace.status !== "ready" || !machine.canConnect || !shell) return { key: null, scope };
+  // A socket replacement can arrive without a visible disconnected state.
+  // The accepted shell is a stable token for exactly one socket attempt.
+  let generation = shellGenerations.get(shell);
+  if (generation === undefined) {
+    generation = ++nextShellGeneration;
+    shellGenerations.set(shell, generation);
+  }
+  return { key: JSON.stringify([scope, generation, machine.effectiveRole]), scope };
+}
 
 /**
  * Source-control queries share read authority from the canonical RPC policy.
@@ -18,7 +58,7 @@ import { getHostedEnvironmentSessions, hostedHubStore } from "~/hostedHub/state"
  * the reads of the old one.
  */
 export function sourceControlReadAdmission(environmentId: EnvironmentId): KeyedQueryAdmission {
-  if (!isHostedHubMode()) return { key: "direct", scope: "direct" };
+  if (!isHostedHubMode()) return desktopReadAdmission(environmentId);
   const state = hostedHubStore.getState();
   const method = WS_METHODS.sourceControlGetChangeRequestDetail;
   const node = state.nodes.find((candidate) => candidate.environmentId === environmentId);
@@ -66,8 +106,11 @@ export function sourceControlReadAdmission(environmentId: EnvironmentId): KeyedQ
   return { key: JSON.stringify([scope, generation, sessionRole]), scope };
 }
 
-/** Admission follows the shared hosted state and every environment's session record. */
+/** Admission follows the workspace directory and every environment's session. */
 export function subscribeSourceControlReadAdmission(listener: () => void): () => void {
+  if (!isHostedHubMode() && globalThis.window?.desktopBridge?.getDesktopWorkspaceState) {
+    return subscribeDesktopWorkspaceReadiness(listener);
+  }
   const unsubscribeHub = hostedHubStore.subscribe(listener);
   const unsubscribeSessions = getHostedEnvironmentSessions().subscribe(listener);
   return () => {

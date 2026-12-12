@@ -159,6 +159,9 @@ export class DesktopWorkspaceClient {
   #identityStatus: DesktopWorkspaceIdentityStatus = { status: "signed-out" };
   #catalog: ReadonlyArray<WorkspaceMachineCatalogEntry> = [];
   #demandOperation: Promise<WorkspaceConnectionDemandPlan> | null = null;
+  // The demand planner runs one dial at a time. Losing eligibility invalidates
+  // that dial even if a subsequent directory restores eligibility before it ends.
+  #pendingConnect: { readonly environmentId: EnvironmentId; invalidated: boolean } | null = null;
   #demandRevision = 0;
   /** Bumped by `resetRenderer`: what was asked of an earlier document is not recorded. */
   #rendererEpoch = 0;
@@ -168,6 +171,9 @@ export class DesktopWorkspaceClient {
   #published: { readonly state: string; readonly snapshots: string } | null = null;
   /** The identity whose machine directory the catalog was last listed from. */
   #catalogIdentity: DesktopWorkspaceIdentityStatus | null = null;
+  // Wake, account enrollment and directory notifications can all start concurrent reads.
+  #catalogRequest = 0;
+  #appliedCatalogRequest = 0;
   /** The account `#recent` belongs to, once its stored list was read. */
   #warmAccountId: string | null = null;
   /** The most recently used machines of `#warmAccountId`, newest first: the last warm set. */
@@ -349,7 +355,11 @@ export class DesktopWorkspaceClient {
   async refreshCatalog(): Promise<DesktopWorkspaceClientSnapshot> {
     if (this.#identityStatus.status !== "ready") return this.snapshot();
     const identity = this.#identityStatus;
-    const accountE2eeReady = this.#accountE2ee(identity) === "ready";
+    const request = ++this.#catalogRequest;
+    // A newer failed read must not discard a good response. Once a newer catalog lands,
+    // however, a slower response must never undo a revocation or drop a healthy connection.
+    const current = () =>
+      this.#identityStatus === identity && request >= this.#appliedCatalogRequest;
     let nodes: ReadonlyArray<HostedHubNode>;
     try {
       nodes = await this.#identity.listNodes();
@@ -358,47 +368,50 @@ export class DesktopWorkspaceClient {
       // valid account session into a sign-out or affect the colocated node.
       return this.#publish();
     }
-    const inputs = await Promise.all(
+    if (!current()) return this.snapshot();
+    const pins = await Promise.all(
       nodes.map(async (node) => {
-        let nativeTrust: WorkspaceNativeTrustState = "unknown";
         try {
-          nativeTrust = nativeTrustForPin(
-            await this.#trust.read(this.#hubOrigin, identity.accountId, node.id),
-            node,
-            accountE2eeReady,
-          );
+          return await this.#trust.read(this.#hubOrigin, identity.accountId, node.id);
         } catch {
-          nativeTrust = "unknown";
+          return undefined;
         }
-        const connected = this.#demand.connections.find(
-          (entry) => entry.environmentId === node.environmentId,
-        )?.connected;
-        return {
-          environmentId: node.environmentId,
-          nodeId: node.id,
-          label: node.label,
-          platform: { os: node.platformOs, arch: node.platformArch },
-          serverVersion: node.clientVersion,
-          capabilities: {
-            repositoryIdentity: true,
-            nativeClientRequired: true,
-          },
-          clientTier: "native" as const,
-          nativeTrust,
-          requiresNativeVerification: true,
-          effectiveRole: node.effectiveRole,
-          online: node.presence.online,
-          lastSeenAt: node.presence.lastHeartbeatAt,
-          observedAt: this.#now(),
-          connectionState: connected ? ("connected" as const) : ("disconnected" as const),
-          revokedAt: node.revokedAt,
-        };
       }),
     );
-    if (this.#identityStatus !== identity) return this.snapshot();
+    if (!current()) return this.snapshot();
+    // Enrollment and connection state can both change during the trust reads.
+    const accountE2eeReady = this.#accountE2ee(identity) === "ready";
+    const inputs = nodes.map((node, index) => {
+      const pin = pins[index];
+      const connected = this.#demand.connections.find(
+        (entry) => entry.environmentId === node.environmentId,
+      )?.connected;
+      return {
+        environmentId: node.environmentId,
+        nodeId: node.id,
+        label: node.label,
+        platform: { os: node.platformOs, arch: node.platformArch },
+        serverVersion: node.clientVersion,
+        capabilities: {
+          repositoryIdentity: true,
+          nativeClientRequired: true,
+        },
+        clientTier: "native" as const,
+        nativeTrust:
+          pin === undefined ? ("unknown" as const) : nativeTrustForPin(pin, node, accountE2eeReady),
+        requiresNativeVerification: true,
+        effectiveRole: node.effectiveRole,
+        online: node.presence.online,
+        lastSeenAt: node.presence.lastHeartbeatAt,
+        observedAt: this.#now(),
+        connectionState: connected ? ("connected" as const) : ("disconnected" as const),
+        revokedAt: node.revokedAt,
+      };
+    });
     const previousCatalog = this.#catalog;
     this.#catalog = reconcileWorkspaceMachineCatalog(inputs);
     this.#catalogIdentity = identity;
+    this.#appliedCatalogRequest = request;
     // The first directory read can precede a machine coming online or account
     // enrollment settling. A lost relay also needs another chance when its
     // cooldown ends, even if the user never backgrounds the window. Heartbeats
@@ -411,9 +424,9 @@ export class DesktopWorkspaceClient {
         ? until <= this.#now()
         : !previousCatalog.some((machine) => machine.environmentId === id && machine.canConnect);
     });
-    await this.#releaseIneligibleConnections();
-    await this.#reconcileCacheDisposition();
-    if (this.#identityStatus === identity && this.#takeWarmRestore()) {
+    await Promise.all([this.#releaseIneligibleConnections(), this.#reconcileCacheDisposition()]);
+    if (!current()) return this.snapshot();
+    if (this.#takeWarmRestore()) {
       // The renderer checks canConnect against its last projection before dialing.
       this.#publish();
       await this.#applyDemand(WAKE_STAGGER_MS);
@@ -520,8 +533,16 @@ export class DesktopWorkspaceClient {
     environmentId: EnvironmentId,
     connected: boolean,
   ): DesktopWorkspaceClientSnapshot {
-    if (!this.#catalog.some((machine) => machine.environmentId === environmentId)) {
+    const machine = this.#catalog.find((entry) => entry.environmentId === environmentId);
+    if (!machine) {
       throw new Error("Desktop workspace machine does not match.");
+    }
+    // A renderer reply can arrive after this machine lost access.
+    if (
+      !machine.canConnect ||
+      (this.#pendingConnect?.environmentId === environmentId && this.#pendingConnect.invalidated)
+    ) {
+      return this.snapshot();
     }
     const wasConnected =
       this.#demand.connections.find((entry) => entry.environmentId === environmentId)?.connected ===
@@ -666,17 +687,18 @@ export class DesktopWorkspaceClient {
 
   async #reconcileCacheDisposition(): Promise<void> {
     if (this.#identityStatus.status !== "ready") return;
-    for (const machine of this.#catalog) {
-      if (machine.cacheDisposition !== "purge") continue;
-      this.#snapshots.delete(machine.environmentId);
-      await this.#cache
-        .purgeEnvironment({
-          hubOrigin: this.#hubOrigin,
-          accountId: this.#identityStatus.accountId,
-          environmentId: machine.environmentId,
-        })
-        .catch(() => undefined);
-    }
+    const { accountId } = this.#identityStatus;
+    const rejected = this.#catalog.filter((machine) => machine.cacheDisposition === "purge");
+    // Withdraw metadata and enqueue every purge in the cache's serialized write queue
+    // before another directory can admit new snapshots.
+    await Promise.all(
+      rejected.map(({ environmentId }) => {
+        this.#snapshots.delete(environmentId);
+        return this.#cache
+          .purgeEnvironment({ hubOrigin: this.#hubOrigin, accountId, environmentId })
+          .catch(() => undefined);
+      }),
+    );
   }
 
   #applyDemand(wakeStaggerMs = 0): Promise<WorkspaceConnectionDemandPlan> {
@@ -711,6 +733,8 @@ export class DesktopWorkspaceClient {
     for (const environmentId of plan.release) {
       await this.#connection.release(environmentId).catch(() => undefined);
       if (!current()) break;
+      if (!this.#demand.connections.some((entry) => entry.environmentId === environmentId))
+        continue;
       this.#demand = setWorkspaceEnvironmentConnected(
         this.#demand,
         environmentId,
@@ -723,9 +747,12 @@ export class DesktopWorkspaceClient {
       if (
         !this.#catalog.some(
           (machine) => machine.environmentId === request.environmentId && machine.canConnect,
-        )
+        ) ||
+        !this.#demand.connections.some((entry) => entry.environmentId === request.environmentId)
       )
         continue;
+      const attempt = { environmentId: request.environmentId, invalidated: false };
+      this.#pendingConnect = attempt;
       try {
         await this.#connection.connect(request);
         if (this.#identityStatus !== identity) {
@@ -734,6 +761,10 @@ export class DesktopWorkspaceClient {
         }
         // Asked of a renderer that is gone since: the next plan asks the new one.
         if (this.#rendererEpoch !== rendererEpoch) break;
+        if (attempt.invalidated) {
+          await this.#connection.release(request.environmentId).catch(() => undefined);
+          continue;
+        }
         this.#demand = setWorkspaceEnvironmentConnected(
           this.#demand,
           request.environmentId,
@@ -742,6 +773,7 @@ export class DesktopWorkspaceClient {
         );
       } catch {
         if (!current()) break;
+        if (attempt.invalidated) continue;
         this.#demand = setWorkspaceEnvironmentConnected(
           this.#demand,
           request.environmentId,
@@ -750,13 +782,17 @@ export class DesktopWorkspaceClient {
         );
         // A warm machine had its one attempt.
         this.#yieldWarm(request.environmentId);
+      } finally {
+        this.#pendingConnect = null;
       }
     }
     if (this.#identityStatus !== identity) return plan;
     // A warm machine waiting for a free slot is not demand anyone waits for.
     const now = this.#now();
     this.#queued = plan.queued.filter(
-      (environmentId) => !isWorkspaceEnvironmentWarmOnly(this.#demand, environmentId, { now }),
+      (environmentId) =>
+        this.#demand.leases.some((lease) => lease.environmentId === environmentId) &&
+        !isWorkspaceEnvironmentWarmOnly(this.#demand, environmentId, { now }),
     );
     this.#syncCatalogConnectionStates();
     this.#publish();
@@ -767,18 +803,20 @@ export class DesktopWorkspaceClient {
     const eligible = new Set(
       this.#catalog.filter((machine) => machine.canConnect).map((machine) => machine.environmentId),
     );
+    if (this.#pendingConnect && !eligible.has(this.#pendingConnect.environmentId)) {
+      this.#pendingConnect.invalidated = true;
+    }
     const rejected = new Set(
       this.#demand.connections
         .filter((connection) => !eligible.has(connection.environmentId))
         .map((connection) => connection.environmentId),
     );
-    for (const environmentId of rejected) {
-      const connected = this.#demand.connections.find(
-        (connection) => connection.environmentId === environmentId,
-      )?.connected;
-      if (connected) await this.#connection.release(environmentId).catch(() => undefined);
-    }
     if (rejected.size === 0) return;
+    // Withdraw demand before yielding. An older release completing after a new catalog
+    // must not delete connections the newer catalog has already restored.
+    const releasing = this.#demand.connections.filter(
+      (connection) => rejected.has(connection.environmentId) && connection.connected,
+    );
     this.#demand = {
       ...this.#demand,
       leases: this.#demand.leases.filter((lease) => !rejected.has(lease.environmentId)),
@@ -786,6 +824,13 @@ export class DesktopWorkspaceClient {
         (connection) => !rejected.has(connection.environmentId),
       ),
     };
+    this.#queued = this.#queued.filter((environmentId) => !rejected.has(environmentId));
+    this.#syncCatalogConnectionStates();
+    await Promise.all(
+      releasing.map(({ environmentId }) =>
+        this.#connection.release(environmentId).catch(() => undefined),
+      ),
+    );
   }
 
   /**

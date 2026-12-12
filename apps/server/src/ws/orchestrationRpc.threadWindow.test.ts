@@ -117,6 +117,7 @@ const makeHandlers = (
   } as unknown as WsRpcContext;
   const handlers = makeOrchestrationHandlers(ctx);
   return {
+    setMode: handlers[ORCHESTRATION_WS_METHODS.setThreadHistoryRecovery],
     subscribe: handlers[ORCHESTRATION_WS_METHODS.subscribeThreadWindow] as unknown as (
       input: OrchestrationSubscribeThreadWindowInput,
     ) => Stream.Stream<{
@@ -315,6 +316,36 @@ it.effect("frees a passive slot when a queued passive subscription goes away", (
     yield* Fiber.join(fibers[3]!);
     expect(gated.maxPassiveInFlight()).toBe(2);
   }),
+);
+
+it.effect(
+  "opening a queued prewarm starts that same window without waiting for passive slots",
+  () =>
+    Effect.gen(function* () {
+      const gated = makeGatedQuery(["passive-1", "passive-2", "passive-3", "selected"]);
+      const { subscribe, setMode } = makeHandlers(gated.query);
+      const completed: Array<string> = [];
+      const fibers = [];
+      for (const id of ["passive-1", "passive-2", "passive-3", "selected"]) {
+        fibers.push(yield* runFirstSnapshot(subscribe, subscribeInput(id, "passive"), completed));
+      }
+      yield* waitFor("two passive loads", () => gated.started.length === 2);
+      const activate = setMode({ threadId: ThreadId.make("selected"), mode: "active" });
+      yield* activate;
+      yield* activate;
+      yield* waitFor("selected window", () => gated.started.includes("selected"));
+      yield* gated.release("passive-1");
+      yield* Fiber.join(fibers[0]!);
+      expect(gated.started).toEqual(["passive-1", "passive-2", "selected"]);
+
+      yield* gated.release("selected");
+      yield* waitFor("third passive load", () => gated.started.includes("passive-3"));
+      yield* gated.release("passive-2");
+      yield* gated.release("passive-3");
+      for (const fiber of fibers) yield* Fiber.join(fiber);
+      expect(gated.started).toEqual(["passive-1", "passive-2", "selected", "passive-3"]);
+      expect(completed.toSorted()).toEqual(gated.started.toSorted());
+    }),
 );
 
 it.effect("clamps an oversized window under the byte budget and keeps the newest message", () =>

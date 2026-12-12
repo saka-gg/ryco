@@ -1,16 +1,10 @@
-import {
-  FolderIcon,
-  GitBranchIcon,
-  GitForkIcon,
-  MessageCircleIcon,
-  ShieldAlertIcon,
-} from "lucide-react";
+import { GitBranchIcon, GitForkIcon, ShieldAlertIcon } from "lucide-react";
 
 import { formatElapsedClockLabel, formatRelativeTimeLabel } from "../../timestampFormat";
 import { PROVIDER_ICON_BY_PROVIDER } from "../chat/providerIconUtils";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { DeviceIcon } from "../DeviceIcon";
-import { ProjectFavicon } from "../ProjectFavicon";
+import { InboxProjectIcon } from "./InboxProjectIcon";
 import { InboxContextHandoffPreview } from "./InboxContextHandoffPreview";
 import { InboxPullRequestBadges } from "./InboxPullRequestBadges";
 import { InboxChangeStatsLine } from "./InboxChangeStats";
@@ -51,36 +45,6 @@ const STATUS_TONE = {
   idle: "text-muted-foreground",
   draft: "text-muted-foreground",
 } as const;
-
-export function InboxProjectIcon(props: {
-  readonly row: InboxSidebarRow;
-  readonly className?: string;
-}) {
-  const project = props.row.project;
-  if (props.row.isChat) {
-    return (
-      <MessageCircleIcon
-        aria-hidden
-        className={`${props.className ?? "size-3.5"} shrink-0 opacity-60`}
-      />
-    );
-  }
-  if (!project) {
-    return (
-      <FolderIcon aria-hidden className={`${props.className ?? "size-3.5"} shrink-0 opacity-60`} />
-    );
-  }
-  return (
-    <ProjectFavicon
-      key={`${props.row.environmentId}:${project.id}:${project.customAvatarContentHash ?? ""}`}
-      environmentId={props.row.environmentId}
-      cwd={project.cwd}
-      projectId={project.id}
-      customAvatarContentHash={project.customAvatarContentHash ?? null}
-      className={`${props.className ?? "size-3.5"} shrink-0`}
-    />
-  );
-}
 
 function RunningClock(props: { readonly since: string }) {
   const now = useInboxClock();

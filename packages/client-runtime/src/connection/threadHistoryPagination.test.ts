@@ -115,6 +115,47 @@ describe("thread history pagination", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    "clears a dropped connection's loading state and never joins its page on reconnect (snapshot: %s)",
+    async (snapshot) => {
+      const old = Promise.withResolvers<OrchestrationThreadHistoryPage>();
+      const fresh = Promise.withResolvers<OrchestrationThreadHistoryPage>();
+      const request = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+      const apply = vi.fn();
+      const setRequestState = vi.fn();
+      const controller = createThreadHistoryPaginationController({
+        request,
+        apply,
+        setRequestState,
+      });
+      const read = () =>
+        controller.loadBefore({
+          scope,
+          collection: "messages",
+          page: { ...page.page, hasMoreBefore: true },
+          limit: 50,
+        });
+      if (snapshot) controller.beginSnapshot(scope);
+      const pending = read();
+      controller.clearEnvironment(scope.environmentId);
+      expect(setRequestState).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ...scope, status: "idle" }),
+      );
+      if (snapshot) controller.beginSnapshot(scope);
+      const replacement = read();
+      expect(request).toHaveBeenCalledTimes(2);
+      old.resolve(page);
+      await expect(pending).resolves.toBeNull();
+      expect(apply).not.toHaveBeenCalled();
+      expect(setRequestState).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ...scope, status: "loading" }),
+      );
+      fresh.resolve(page);
+      await expect(replacement).resolves.toBe(page);
+      expect(apply).toHaveBeenCalledOnce();
+    },
+  );
+
   it("records request failures without clearing loaded state", async () => {
     const setRequestState = vi.fn();
     const controller = createThreadHistoryPaginationController({
@@ -138,6 +179,38 @@ describe("thread history pagination", () => {
     );
   });
 
+  it("drops an in-flight recovery when a new connection has already delivered a window", async () => {
+    const recovering = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const applyRecovery = vi.fn();
+    const controller = createThreadHistoryPaginationController({
+      request: vi.fn(async () => {
+        throw { _tag: "OrchestrationThreadHistoryError", reason: "stale-cursor" };
+      }),
+      apply: vi.fn(),
+      setRequestState: vi.fn(),
+      recoverStale: async (_scope, isCurrent) => {
+        recovering.resolve();
+        await release.promise;
+        if (isCurrent()) applyRecovery();
+      },
+    });
+    controller.beginSnapshot(scope);
+    const pending = controller.loadBefore({
+      scope,
+      collection: "messages",
+      page: { ...page.page, hasMoreBefore: true },
+      limit: 50,
+    });
+    await recovering.promise;
+    controller.clearEnvironment(scope.environmentId);
+    const generation = controller.beginSnapshot(scope);
+    release.resolve();
+    await expect(pending).resolves.toBeNull();
+    expect(applyRecovery).not.toHaveBeenCalled();
+    expect(controller.isCurrent(scope, generation)).toBe(true);
+  });
+
   it("resnapshots instead of exposing a stale cursor gap", async () => {
     const recoverStale = vi.fn(async () => undefined);
     const setRequestState = vi.fn();
@@ -159,7 +232,7 @@ describe("thread history pagination", () => {
         limit: 50,
       }),
     ).resolves.toBeNull();
-    expect(recoverStale).toHaveBeenCalledWith(scope);
+    expect(recoverStale).toHaveBeenCalledWith(scope, expect.any(Function));
     expect(setRequestState).not.toHaveBeenCalledWith(expect.objectContaining({ status: "error" }));
   });
 

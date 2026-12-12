@@ -178,29 +178,32 @@ function fixture(
   const connectCalls: Array<{ environmentId: EnvironmentId; delayMs: number }> = [];
   const releaseCalls: EnvironmentId[] = [];
   const signIn = vi.fn(async () => identityStatus);
+  const listNodes = vi.fn(async () => directory);
+  const readTrust = vi.fn(async (_origin: string, _account: string, nodeId: string) => {
+    const match = directory.find((entry) => entry.id === nodeId);
+    return match && trusted.has(nodeId) ? { environmentId: match.environmentId } : null;
+  });
+  const release = vi.fn(async (environmentId: EnvironmentId) => {
+    releaseCalls.push(environmentId);
+  });
   const client = new DesktopWorkspaceClient({
     hubOrigin: "https://hub.example",
     identity: {
       resume: vi.fn(async () => identityStatus),
       connect: signIn,
       disconnect,
-      listNodes: vi.fn(async () => directory),
+      listNodes,
       renameNode,
       ...(input.accountE2ee === undefined ? {} : { accountE2ee: input.accountE2ee }),
     },
-    trust: {
-      read: vi.fn(async (_origin, _account, nodeId) => {
-        const match = directory.find((entry) => entry.id === nodeId);
-        return match && trusted.has(nodeId) ? { environmentId: match.environmentId } : null;
-      }),
-    },
+    trust: { read: readTrust },
     cache: input.cache ?? memoryCache(),
     connection: {
       connect: async (request) => {
         connectCalls.push(request);
         await input.connect?.(request.environmentId);
       },
-      release: async (environmentId) => void releaseCalls.push(environmentId),
+      release,
     },
     ...(input.verification ? { verification: input.verification } : {}),
     ...(input.warmSet ? { warmSet: input.warmSet } : {}),
@@ -213,6 +216,9 @@ function fixture(
   });
   return {
     client,
+    listNodes,
+    readTrust,
+    release,
     connectCalls,
     releaseCalls,
     disconnect,
@@ -557,6 +563,142 @@ describe("DesktopWorkspaceClient", () => {
     ).resolves.toEqual({ handle: "verification-handle-1" });
     expect(begin).toHaveBeenCalledTimes(2);
   });
+});
+
+describe("overlapping desktop workspace refreshes", () => {
+  const environmentId = node(2).environmentId;
+
+  it("does not drop a connected machine when an older offline directory arrives late", async () => {
+    const f = fixture();
+    await f.client.resume();
+    await f.client.retainScope({ environmentId, scope: { type: "interactive" } });
+    const slow = Promise.withResolvers<HostedHubNode[]>();
+    f.listNodes.mockImplementationOnce(() => slow.promise);
+    const earlier = f.client.refreshCatalog();
+    await f.client.refreshCatalog();
+    slow.resolve([node(1), node(2, { online: false })]);
+    expect((await earlier).catalog[1]).toMatchObject({
+      canConnect: true,
+      connectionState: "connected",
+    });
+    expect(f.releaseCalls).toEqual([]);
+  });
+
+  it("accepts a good pending directory if a newer request failed", async () => {
+    const f = fixture({ nodes: [node(1), node(2, { online: false })] });
+    await f.client.resume();
+    const slow = Promise.withResolvers<HostedHubNode[]>();
+    f.listNodes
+      .mockImplementationOnce(() => slow.promise)
+      .mockRejectedValueOnce(new Error("offline"));
+    const earlier = f.client.refreshCatalog();
+    await f.client.refreshCatalog();
+    slow.resolve([node(1), node(2)]);
+    expect((await earlier).catalog[1]?.canConnect).toBe(true);
+  });
+
+  it("keeps a revocation when an earlier trust read and renderer report finish late", async () => {
+    const f = fixture();
+    await f.client.resume();
+    await f.client.retainScope({ environmentId, scope: { type: "interactive" } });
+    await f.client.acceptWorkspaceSnapshot(snapshot(environmentId));
+    const started = Promise.withResolvers<void>();
+    const pin = Promise.withResolvers<{ environmentId: EnvironmentId }>();
+    f.readTrust.mockImplementationOnce(() => {
+      started.resolve();
+      return pin.promise;
+    });
+    const earlier = f.client.refreshCatalog();
+    await started.promise;
+    f.setDirectory([node(1), { ...node(2), revokedAt: 42 }]);
+    await f.client.refreshCatalog();
+    pin.resolve({ environmentId: node(1).environmentId });
+    const state = await earlier;
+    expect(state.catalog[1]).toMatchObject({
+      canReadMetadata: false,
+      canConnect: false,
+      canMutate: false,
+      connectionState: "disconnected",
+    });
+    expect(state.snapshots).toEqual([]);
+    expect(f.releaseCalls).toEqual([environmentId]);
+    expect(f.client.reportConnection(environmentId, true).demand.connections).toEqual([]);
+  });
+
+  it("uses the current account enrollment after the directory read", async () => {
+    let enrollment: DesktopWorkspaceAccountE2ee = "ready";
+    const f = fixture({ trustedNodeIds: new Set([node(1).id]), accountE2ee: () => enrollment });
+    await f.client.resume();
+    const losingTrust = f.client.refreshCatalog();
+    enrollment = "securing";
+    expect((await losingTrust).catalog[1]).toMatchObject({
+      nativeTrust: "unverified",
+      canConnect: false,
+    });
+    const gainingTrust = f.client.refreshCatalog();
+    enrollment = "ready";
+    expect((await gainingTrust).catalog[1]).toMatchObject({
+      nativeTrust: "account-trusted",
+      canConnect: true,
+    });
+  });
+
+  it("preserves fresh demand when the previous relay takes time to release", async () => {
+    const f = fixture();
+    await f.client.resume();
+    await f.client.retainScope({ environmentId, scope: { type: "interactive" } });
+    const started = Promise.withResolvers<void>();
+    const releasing = Promise.withResolvers<void>();
+    f.release.mockImplementationOnce(() => {
+      started.resolve();
+      return releasing.promise;
+    });
+    f.setDirectory([node(1), node(2, { online: false })]);
+    const offline = f.client.refreshCatalog();
+    await started.promise;
+    f.setDirectory([node(1), node(2)]);
+    await f.client.refreshCatalog();
+    await f.client.retainScope({ environmentId, scope: { type: "interactive" } });
+    releasing.resolve();
+    const state = await offline;
+    expect(f.connectCalls).toHaveLength(2);
+    expect(state.demand.connections).toMatchObject([{ environmentId, connected: true }]);
+    expect(state.demand.leases).toHaveLength(1);
+  });
+
+  it.each([false, true])(
+    "releases a connection that crossed a revocation (re-enrolled: %s)",
+    async (reenrolled) => {
+      const started = Promise.withResolvers<void>();
+      const opening = Promise.withResolvers<void>();
+      const f = fixture({
+        connect: () => {
+          started.resolve();
+          return opening.promise;
+        },
+      });
+      await f.client.resume();
+      const retained = f.client.retainScope({ environmentId, scope: { type: "interactive" } });
+      await started.promise;
+      f.setDirectory([node(1), { ...node(2), revokedAt: 42 }]);
+      await f.client.refreshCatalog();
+      if (reenrolled) {
+        f.setDirectory([node(1), node(2)]);
+        await f.client.refreshCatalog();
+        f.client.reportConnection(environmentId, true);
+      }
+      const restored = reenrolled
+        ? f.client.retainScope({ environmentId, scope: { type: "interactive" } })
+        : null;
+      opening.resolve();
+      await Promise.all([retained, restored]);
+      expect(f.releaseCalls).toEqual([environmentId]);
+      expect(f.connectCalls).toHaveLength(reenrolled ? 2 : 1);
+      expect(f.client.snapshot().demand.connections).toMatchObject(
+        reenrolled ? [{ environmentId, connected: true }] : [],
+      );
+    },
+  );
 });
 
 describe("desktop workspace demand serialization", () => {

@@ -23,11 +23,13 @@ import { useRightPanelMaximized } from "../../hooks/useRightPanelMaximized";
 import { type RightPanelSearchUpdate, useRightPanelTabs } from "../../hooks/useRightPanelTabs";
 import { useThreadRightPanelRouteState } from "../../hooks/useThreadRightPanelRouteState";
 import { useSettings } from "../../hooks/useSettings";
-import { releaseThreadDetailPrewarm } from "../../lib/threadDetailPrewarm";
+import {
+  releaseThreadDetailPrewarm,
+  retainRoutedThreadDesktopScope,
+} from "../../lib/threadDetailPrewarm";
 import { markStartupPhaseAfterPaint } from "../../perf/startupInstrumentation";
 import { usePerfMark } from "../../perf/tabSwitchInstrumentation";
 import { useSavedEnvironmentRegistryStore } from "../../environments/runtime";
-import { retainDesktopWorkspaceThreadScope } from "../../platform/desktopWorkspace";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../../rightPanelLayout";
 import {
   getRightPanelMode,
@@ -164,7 +166,7 @@ export function ChatThreadRouteView({
   // can establish its live shell snapshot without a node picker or retry.
   useEffect(() => {
     if (!routeEnvironmentId || !routeThreadId) return;
-    return retainDesktopWorkspaceThreadScope(routeEnvironmentId, routeThreadId);
+    return retainRoutedThreadDesktopScope(routeEnvironmentId, routeThreadId);
   }, [routeEnvironmentId, routeThreadId]);
   // The route loader retained this thread's detail subscription when the
   // navigation started. Once the thread renders, ChatView — a descendant, so

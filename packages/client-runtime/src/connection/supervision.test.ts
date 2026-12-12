@@ -1913,6 +1913,8 @@ describe("thread window failures", () => {
   function windowConnection() {
     const windows: Array<{
       readonly limits: { readonly messages: number; readonly activities: number };
+      readonly mode: string | undefined;
+      readonly next: (item: unknown) => void;
       /** Fails the window the way the transport does: classified, never the raw error. */
       readonly onError: ((error: unknown) => void) | undefined;
     }> = [];
@@ -1929,14 +1931,17 @@ describe("thread window failures", () => {
           },
           subscribeThreadWindow: (
             input: { readonly limits: { readonly messages: number; readonly activities: number } },
-            _next: unknown,
+            next: (item: unknown) => void,
             options?: {
+              readonly historyRecovery?: () => string;
               readonly onError?: (kind?: SubscriptionFailureKind) => void;
               readonly classifyFailure?: (error: unknown) => SubscriptionFailureKind;
             },
           ) => {
             windows.push({
               limits: input.limits,
+              mode: options?.historyRecovery?.(),
+              next,
               onError: (error) => options?.onError?.(options.classifyFailure?.(error)),
             });
             return () => undefined;
@@ -1981,6 +1986,44 @@ describe("thread window failures", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(thread.windows).toHaveLength(2);
     expect(thread.windows[1]!.limits).toMatchObject({ messages: 150, activities: 150 });
+  });
+
+  it("retries a failed background read at once when opened and ignores the superseded attempt", async () => {
+    const snapshot = vi.fn();
+    const { supervisor } = makeSupervisor(async (record) => connectionFor(record), {
+      syncThreadWindowSnapshot: snapshot,
+    });
+    const thread = windowConnection();
+    const id = "thread-1" as ThreadId;
+    supervisor.register(thread.connection);
+    supervisor.retainThreadDetailSubscription(remote, id);
+    const failed = thread.windows[0]!;
+    failed.onError?.(new Error("Failed to load bounded history"));
+    // A second background reader still waits for the scheduled retry.
+    supervisor.retainThreadDetailSubscription(remote, id);
+    expect(thread.windows).toHaveLength(1);
+    supervisor.retainThreadDetailSubscription(remote, id, { view: true });
+    supervisor.retainThreadDetailSubscription(remote, id, { view: true });
+    expect(thread.windows.map(({ mode }) => mode)).toEqual(["passive", "active"]);
+    failed.next({ kind: "snapshot", snapshot: { snapshotSequence: 1, thread: {}, history: {} } });
+    failed.onError?.(new Error("Late failure"));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(thread.windows).toHaveLength(2);
+    expect(snapshot).not.toHaveBeenCalled();
+  });
+
+  it("keeps the existing retry delay for a failure while a view was open", async () => {
+    const { supervisor } = makeSupervisor(async (record) => connectionFor(record));
+    const thread = windowConnection();
+    supervisor.register(thread.connection);
+    const id = "thread-1" as ThreadId;
+    const release = supervisor.retainThreadDetailSubscription(remote, id, { view: true });
+    thread.windows[0]!.onError?.(new Error("Failed to load bounded history"));
+    release();
+    supervisor.retainThreadDetailSubscription(remote, id, { view: true });
+    expect(thread.windows).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(thread.windows).toHaveLength(2);
   });
 });
 

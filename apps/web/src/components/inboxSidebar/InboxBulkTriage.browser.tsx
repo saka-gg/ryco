@@ -18,13 +18,21 @@ import { InboxSidebar, type InboxSidebarProps, preloadInboxSettleFinished } from
 import type { InboxSidebarEnvironment } from "./inboxSidebarModel";
 
 const lifecycle = vi.hoisted(() => ({
+  single: vi.fn(async () => true),
+  release: vi.fn(),
+  retain: vi.fn(() => lifecycle.release),
   settlementBatch: vi.fn(async () => null),
   snoozeBatch: vi.fn(async () => null),
   skipped: vi.fn(),
 }));
 
+vi.mock("../../platform/desktopWorkspace", async (original) => ({
+  ...(await original<typeof import("../../platform/desktopWorkspace")>()),
+  retainDesktopWorkspaceInteractiveScope: lifecycle.retain,
+}));
+
 vi.mock("../../threadLifecycleCommands", () => ({
-  dispatchThreadSettlement: vi.fn(async () => true),
+  dispatchThreadSettlement: lifecycle.single,
   dispatchThreadSnooze: vi.fn(async () => undefined),
   dispatchThreadHidden: vi.fn(async () => undefined),
   dispatchThreadSettlementBatch: lifecycle.settlementBatch,
@@ -159,10 +167,62 @@ afterEach(async () => {
   const filters = useInboxFilterStore.getState();
   filters.setDraft("");
   filters.setStatus("all");
+  lifecycle.single.mockClear();
+  lifecycle.retain.mockClear();
+  lifecycle.release.mockClear();
   lifecycle.settlementBatch.mockClear();
   lifecycle.snoozeBatch.mockClear();
   lifecycle.skipped.mockClear();
   document.body.innerHTML = "";
+});
+
+describe("Settle on an idle workspace device", () => {
+  it.each(["ready", "working", "revoked", "left", "already-settled"] as const)(
+    "waits for the owning shell and releases demand (%s)",
+    async (result) => {
+      const machine = { ...MACHINE, threadTriageSupported: true, environmentId: NOT_READY };
+      const remote = thread("n1", 1);
+      const refreshed =
+        result === "working"
+          ? {
+              ...remote,
+              latestTurn: { ...remote.latestTurn!, state: "running" as const, completedAt: null },
+            }
+          : result === "already-settled"
+            ? { ...remote, settledOverride: "settled" as const, settledAt: remote.createdAt }
+            : remote;
+      const input = await mountInbox({
+        threads: [remote],
+        environments: [
+          {
+            ...machine,
+            connectionState: "idle",
+            canRequestConnection: true,
+            mutationReady: false,
+            shellCurrent: false,
+          },
+        ],
+      });
+      await page.getByRole("button", { name: "Connect and settle Task n1" }).click();
+      await userEvent.hover(document.body);
+      expect(lifecycle.retain).toHaveBeenCalledExactlyOnceWith(NOT_READY);
+      expect(lifecycle.single).not.toHaveBeenCalled();
+      await mounted!.rerender(
+        <div style={{ width: 320 }}>
+          <InboxSidebar
+            {...input}
+            threads={result === "left" ? [] : [refreshed]}
+            environments={[{ ...machine, mutationReady: result !== "revoked" }]}
+          />
+        </div>,
+      );
+      await vi.waitFor(() => expect(lifecycle.release).toHaveBeenCalledOnce());
+      if (result === "ready" || result === "working")
+        expect(lifecycle.single).toHaveBeenCalledExactlyOnceWith(ref("n1"), true);
+      else expect(lifecycle.single).not.toHaveBeenCalled();
+      expect(input.onOpenThread).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("Inbox row selection", () => {
