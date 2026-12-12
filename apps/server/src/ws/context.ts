@@ -9,7 +9,7 @@ import { IssueTrackerService } from "../issueTracker/IssueTrackerServiceTag.ts";
 import { LinearService } from "../linear/LinearServiceTag.ts";
 import { McpAppCalls } from "../mcpApps/McpAppCallsTag.ts";
 import { NodeUpdateService } from "../nodeUpdate/NodeUpdateService.ts";
-import { NodeLinks } from "../nodeLinks/NodeLinks.ts";
+import { NodeLinks } from "../nodeLinks/NodeLinksService.ts";
 import { ClientInteraction } from "../updates/ClientInteraction.ts";
 import { ProviderSignIn } from "../provider/signIn/ProviderSignIn.ts";
 import { NodeBrowser } from "../nodeBrowser/NodeBrowser.ts";

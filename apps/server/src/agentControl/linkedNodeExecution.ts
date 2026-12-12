@@ -41,7 +41,7 @@ import {
 import { buildGeneratedWorktreeBranchName } from "@ryco/shared/git";
 import { Duration, Effect, Option } from "effect";
 
-import type { NodeLinkRpcClient, NodeLinksShape } from "../nodeLinks/NodeLinks.ts";
+import type { NodeLinkRpcClient, NodeLinksShape } from "../nodeLinks/NodeLinksService.ts";
 import { resolveProjectPreferences } from "../project/projectPreferences.ts";
 import { describeLinkedNodeFailure, linkedShell, linkedThreadShell } from "./linkedNodeReads.ts";
 import { LINKED_THREAD_STARTED_STEP_PREFIX, type LinkedNodePlan } from "./linkedNodes.ts";

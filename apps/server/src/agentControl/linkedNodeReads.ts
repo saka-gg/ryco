@@ -18,7 +18,7 @@ import {
 import { isUnknownUnionMember } from "@ryco/contracts/base-schemas";
 import { Effect, Option, Stream } from "effect";
 
-import type { NodeLinkRpcClient } from "../nodeLinks/NodeLinks.ts";
+import type { NodeLinkRpcClient } from "../nodeLinks/NodeLinksService.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import type { ThreadReadSource } from "./Mcp/threadReads.ts";
 

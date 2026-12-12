@@ -69,7 +69,7 @@ import {
 } from "../completionReturnMessages.ts";
 import { publishCompletionReturns } from "../completionReturnPublish.ts";
 import { copyArtifactsToThread } from "../artifactHandoff.ts";
-import { NodeLinks } from "../../nodeLinks/NodeLinks.ts";
+import { NodeLinks } from "../../nodeLinks/NodeLinksService.ts";
 import { LINKED_CHILD_CHECK_INTERVAL_MS } from "../linkedNodes.ts";
 
 export { renderCompletionReturn } from "../completionReturnMessages.ts";

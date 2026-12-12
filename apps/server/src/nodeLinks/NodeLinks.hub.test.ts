@@ -27,12 +27,8 @@ import { NodeLinkHub, type NodeLinkHubAccess, makeNodeLinkHub } from "./NodeLink
 import { NodeLinkKeyStore, makeNodeLinkKeyStore } from "./NodeLinkKeyStore.ts";
 import { nodeLinkPublicKeyOf } from "./nodeLinkKeys.ts";
 import { NodeLinkStore, NodeLinkStoreLive } from "./NodeLinkStore.ts";
-import {
-  type NodeLinkConnectors,
-  type NodeLinkRpcClient,
-  NodeLinks,
-  makeNodeLinksWith,
-} from "./NodeLinks.ts";
+import { forkNodeLinkRenewal, type NodeLinkRpcClient, NodeLinks } from "./NodeLinksService.ts";
+import { type NodeLinkConnectors, makeNodeLinksWith } from "./NodeLinks.ts";
 
 const SELF = EnvironmentId.make("env-self");
 const LAPTOP = EnvironmentId.make("env-laptop");
@@ -169,7 +165,11 @@ const linksLayer = (fakes: Fakes, options: Options) => {
     if (options.hub === true) created.attach(HUB_ACCESS);
     return created;
   });
-  return Layer.effect(NodeLinks, makeNodeLinksWith(connectorsFor(fakes))).pipe(
+  // With the background renewal, as both server layers run it (`forkNodeLinkRenewal`).
+  const links = Effect.tap(makeNodeLinksWith(connectorsFor(fakes)), (built) =>
+    forkNodeLinkRenewal(built.renewDueSessions),
+  );
+  return Layer.effect(NodeLinks, links).pipe(
     Layer.provideMerge(Layer.mergeAll(NodeLinkStoreLive, keys, hub)),
     Layer.provideMerge(AuthCoreLive),
     Layer.provide(Layer.mergeAll(environmentLayer, endpointsLayer)),

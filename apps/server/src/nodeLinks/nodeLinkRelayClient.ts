@@ -40,7 +40,7 @@ import { relayWebSocketUrl } from "../hubConnector/HubRelayTransport.ts";
 import { postWithNodeProof } from "../hubConnector/nodeProofPost.ts";
 import type { NodeLinkHubAccess } from "./NodeLinkHub.ts";
 import { nodeLinkChannelCredentials } from "./nodeLinkChannelKeys.ts";
-import type { NodeLinkRpcClient } from "./NodeLinks.ts";
+import type { NodeLinkRpcClient } from "./NodeLinksService.ts";
 
 /** How long the ticket request, and then the channel up to its end-to-end encryption, may take. */
 const TICKET_TIMEOUT_MS = 10_000;

@@ -1,7 +1,7 @@
 import { NODE_LINK_WS_METHODS, NodeLinkRpcError } from "@ryco/contracts/node-links";
 import { Effect, Option } from "effect";
 
-import type { NodeLinksShape } from "../nodeLinks/NodeLinks.ts";
+import type { NodeLinksShape } from "../nodeLinks/NodeLinksService.ts";
 import { observeRpcEffect } from "../observability/RpcInstrumentation.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
 

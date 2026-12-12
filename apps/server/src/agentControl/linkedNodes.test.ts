@@ -21,7 +21,7 @@ import {
 import { NodeLinkId, type NodeLinkOutbound } from "@ryco/contracts/node-links";
 import { Effect, Option, Schema, Stream } from "effect";
 
-import type { NodeLinkRpcClient, NodeLinksShape } from "../nodeLinks/NodeLinks.ts";
+import type { NodeLinkRpcClient, NodeLinksShape } from "../nodeLinks/NodeLinksService.ts";
 import { AgentControlCapabilityDeniedError } from "./Errors.ts";
 import { judgeLinkedChild, observeLinkedChild } from "./linkedChildReturns.ts";
 import { linkedNodeIds, runLinkedNodeAction } from "./linkedNodeExecution.ts";

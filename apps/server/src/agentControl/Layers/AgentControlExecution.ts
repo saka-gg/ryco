@@ -98,7 +98,7 @@ import { ChatFolders } from "../../project/chatFolders.ts";
 import { ProjectionProjectRepository } from "../../persistence/Services/ProjectionProjects.ts";
 import { prepareChatProject } from "../../ws/context/chatBootstrap.ts";
 import { isChatProject, isChatsAutomationScope } from "@ryco/shared/projectKind";
-import { NodeLinks } from "../../nodeLinks/NodeLinks.ts";
+import { NodeLinks } from "../../nodeLinks/NodeLinksService.ts";
 import { isLinkedNodePlan } from "../linkedNodes.ts";
 
 const TARGET_WAIT_TIMEOUT_MS = 60_000;

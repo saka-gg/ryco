@@ -20,7 +20,7 @@ import type {
 import { isChatProject } from "@ryco/shared/projectKind";
 import { Effect, Option } from "effect";
 
-import type { NodeLinksShape } from "../nodeLinks/NodeLinks.ts";
+import type { NodeLinksShape } from "../nodeLinks/NodeLinksService.ts";
 import { runtimeModePrivilegeRank } from "../orchestration/serverWake.ts";
 import { AgentControlPlanValidationError } from "./Errors.ts";
 import { describeLinkedNodeFailure, linkedShell, linkedThreadShell } from "./linkedNodeReads.ts";

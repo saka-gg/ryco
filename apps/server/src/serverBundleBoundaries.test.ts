@@ -937,6 +937,32 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     }
   });
 
+  it("loads linked nodes' implementation, link keys and linked-node agent work after boot", () => {
+    // Boot holds the links' tag, store, Hub meeting point and RPC handlers (`docs/linked-nodes.md`);
+    // invites, the connection pool, the Hub relay client, the link keys' store (and the Keychain
+    // reader it opens) and the agent tools' validation, execution and returns load with first use.
+    const lazy =
+      /apps\/server\/src\/(?:nodeLinks\/(?:NodeLinks|NodeLinkKeyStore|nodeLinkKeys|nodeLinkChannelKeys|nodeLinkRelayClient)|agentControl\/linked(?:NodeValidation|NodeExecution|NodeReads|ChildReturns))\.ts$/u;
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot.filter((file) => lazy.test(file))).toEqual([]);
+    expect(boot).toContain("apps/server/src/nodeLinks/NodeLinksDeferred.ts");
+    expect(
+      staticGraph("src/cliMain.ts", { dynamic: true })
+        .files.filter((file) => lazy.test(file))
+        .toSorted(),
+    ).toEqual([
+      "apps/server/src/agentControl/linkedChildReturns.ts",
+      "apps/server/src/agentControl/linkedNodeExecution.ts",
+      "apps/server/src/agentControl/linkedNodeReads.ts",
+      "apps/server/src/agentControl/linkedNodeValidation.ts",
+      "apps/server/src/nodeLinks/NodeLinkKeyStore.ts",
+      "apps/server/src/nodeLinks/NodeLinks.ts",
+      "apps/server/src/nodeLinks/nodeLinkChannelKeys.ts",
+      "apps/server/src/nodeLinks/nodeLinkKeys.ts",
+      "apps/server/src/nodeLinks/nodeLinkRelayClient.ts",
+    ]);
+  });
+
   it("loads webhook hooks' queries, pipeline, endpoint handler, view and Hub sync after boot", () => {
     // Boot holds the hook store's facade, the route and the run path; the rest loads with the
     // first hook operation, request, owner read or Hub connect.

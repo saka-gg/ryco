@@ -2,7 +2,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { type AdvertisedEndpoint, EnvironmentId } from "@ryco/contracts";
 import { NodeLinkId, nodeLinkSessionSubject } from "@ryco/contracts/node-links";
 import { assert, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Duration, Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 
 import { AuthCoreLive } from "../auth/Layers/AuthControlPlane.ts";
 import { ServerSecretStoreLive } from "../auth/Layers/ServerSecretStore.ts";
@@ -16,7 +17,9 @@ import { NodeLinkHub, NodeLinkHubLive } from "./NodeLinkHub.ts";
 import { supersedeOlderInboundLinks } from "./inboundLinkRemoval.ts";
 import { NodeLinkKeyStoreMemory } from "./NodeLinkKeyStore.ts";
 import { NodeLinkStore, NodeLinkStoreLive } from "./NodeLinkStore.ts";
-import { NodeLinks, NodeLinksLive } from "./NodeLinks.ts";
+import { NodeLinks } from "./NodeLinksService.ts";
+import { makeNodeLinks, NodeLinksLive } from "./NodeLinks.ts";
+import { makeNodeLinksDeferred, type NodeLinksModule } from "./NodeLinksDeferred.ts";
 
 const SELF = EnvironmentId.make("env-self");
 const LAPTOP = EnvironmentId.make("env-laptop");
@@ -205,6 +208,23 @@ it.layer(linksLayer.pipe(Layer.provideMerge(NodeServices.layer)))("NodeLinks", (
         unregisterNewer();
         yield* (yield* NodeLinks).removeInbound(LINK);
       }),
+  );
+
+  it.effect("the server's links load their implementation on first use only", () =>
+    Effect.gen(function* () {
+      let loads = 0;
+      const load = async (): Promise<NodeLinksModule> => {
+        loads += 1;
+        return { makeNodeLinks, NodeLinkKeyStoreLive: NodeLinkKeyStoreMemory };
+      };
+      const links = yield* makeNodeLinksDeferred(load);
+      // Background renewal on a node with no outbound link never loads the implementation.
+      yield* TestClock.adjust(Duration.minutes(3));
+      assert.strictEqual(loads, 0);
+      assert.deepStrictEqual(yield* links.list, { outbound: [], inbound: [] });
+      yield* links.list;
+      assert.strictEqual(loads, 1);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(environmentLayer, endpointsLayer))),
   );
 
   it.effect("refuses an invite that names this node", () =>

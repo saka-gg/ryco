@@ -183,9 +183,8 @@ import { ServerSecretStoreLive } from "./auth/Layers/ServerSecretStore.ts";
 import { SecretResolverLive } from "./secrets/SecretResolver.ts";
 import { ServerAuthLive } from "./auth/Layers/ServerAuth.ts";
 import { NodeLinkHubLive } from "./nodeLinks/NodeLinkHub.ts";
-import { NodeLinkKeyStoreLive } from "./nodeLinks/NodeLinkKeyStore.ts";
 import { NodeLinkStoreLive } from "./nodeLinks/NodeLinkStore.ts";
-import { NodeLinksLive } from "./nodeLinks/NodeLinks.ts";
+import { NodeLinksDeferredLive } from "./nodeLinks/NodeLinksDeferred.ts";
 import * as AtlassianConnectionService from "./atlassian/AtlassianConnectionService.ts";
 import { JiraWorkItemServiceDeferredLive } from "./atlassian/JiraWorkItemServiceDeferred.ts";
 import { AtlassianConnectionRepositoryLive } from "./persistence/Layers/AtlassianConnections.ts";
@@ -659,9 +658,7 @@ const RuntimeCoreBaseWithSettingsLive = Layer.mergeAll(
 
 const RuntimeCoreDependenciesLive = RuntimeCoreBaseWithSettingsLive.pipe(
   // Linked nodes: this node's links and the connections its outbound links open.
-  Layer.provideMerge(NodeLinksLive),
-  // The keys of links through the Hub, in the protected store, opened on first use.
-  Layer.provideMerge(NodeLinkKeyStoreLive),
+  Layer.provideMerge(NodeLinksDeferredLive),
   Layer.provideMerge(RepositoryIdentityResolverLive),
   Layer.provideMerge(ServerEnvironmentLive),
   Layer.provideMerge(AdvertisedEndpointRegistryLive),

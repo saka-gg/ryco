@@ -21,7 +21,7 @@ import { AgentControlNodeDirectory } from "../Services/AgentControlNodeDirectory
 import { GitNetwork } from "../../projectCopy/Services/GitNetwork.ts";
 import { NodePaths } from "../../projectCopy/Services/NodePaths.ts";
 import { withLazyAgentControlTools } from "./lazyTools.ts";
-import { NodeLinks } from "../../nodeLinks/NodeLinks.ts";
+import { NodeLinks } from "../../nodeLinks/NodeLinksService.ts";
 import { isLinkedNodeCall, withoutLinkedNodeArgument } from "../linkedNodes.ts";
 import type { LinkedNodeToolCall } from "./linkedNodeTools.ts";
 import type { AgentControlSessionRecord } from "../Services/AgentControlSessionRegistry.ts";

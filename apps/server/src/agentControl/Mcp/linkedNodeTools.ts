@@ -36,7 +36,7 @@ import {
 import type { NodeLinkOutbound } from "@ryco/contracts/node-links";
 import { Effect, Option } from "effect";
 
-import type { NodeLinkRpcClient, NodeLinksShape } from "../../nodeLinks/NodeLinks.ts";
+import type { NodeLinkRpcClient, NodeLinksShape } from "../../nodeLinks/NodeLinksService.ts";
 import type { AgentControlPolicyShape } from "../Services/AgentControlPolicy.ts";
 import type {
   AgentControlSessionRecord,

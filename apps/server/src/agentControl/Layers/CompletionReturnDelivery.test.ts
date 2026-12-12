@@ -53,7 +53,7 @@ import {
   NodeLinks,
   type NodeLinkRpcClient,
   type NodeLinksShape,
-} from "../../nodeLinks/NodeLinks.ts";
+} from "../../nodeLinks/NodeLinksService.ts";
 import { AgentControlPolicy } from "../Services/AgentControlPolicy.ts";
 import { AgentControlProposalEventsLive } from "./AgentControlProposalEvents.ts";
 import { completionFixture, completionFixtureTime as now } from "../completionReturnTestSupport.ts";

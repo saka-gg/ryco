@@ -87,7 +87,7 @@ import {
 import { agentControlSettingsChangeProblem } from "../settingsControl.ts";
 import { isLinkedNodePlan, LINKED_ORIGIN_WRITE_REFUSAL } from "../linkedNodes.ts";
 import type { LinkedNodeValidation } from "../linkedNodeValidation.ts";
-import { NodeLinks, type NodeLinksShape } from "../../nodeLinks/NodeLinks.ts";
+import { NodeLinks, type NodeLinksShape } from "../../nodeLinks/NodeLinksService.ts";
 import { readStartedOverLink } from "../../persistence/threadLinkOriginQueries.ts";
 
 const fail = (

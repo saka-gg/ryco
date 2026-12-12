@@ -18,7 +18,7 @@ import {
 import { selectTurnReplyMessage } from "@ryco/shared/turnReply";
 import { Effect, Option } from "effect";
 
-import type { NodeLinkRpcClient } from "../nodeLinks/NodeLinks.ts";
+import type { NodeLinkRpcClient } from "../nodeLinks/NodeLinksService.ts";
 import { isHistoryError, linkedThreadShell } from "./linkedNodeReads.ts";
 
 /** Messages read to find a settled turn's reply. */

@@ -16,7 +16,7 @@
  * @module agentControl/Mcp/projectCopyTools
  */
 import type { NodeLinkOutbound } from "@ryco/contracts/node-links";
-import type { NodeLinksShape } from "../../nodeLinks/NodeLinks.ts";
+import type { NodeLinksShape } from "../../nodeLinks/NodeLinksService.ts";
 import { createHash } from "node:crypto";
 import path from "node:path";
 
