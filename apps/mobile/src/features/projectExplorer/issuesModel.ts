@@ -11,7 +11,11 @@ import type {
 import { epochMillis } from "@ryco/shared/changeRequestChecks";
 import { labelChipColors, type LabelChipColors } from "@ryco/shared/sourceControlLabelColors";
 import { resolveChangeRequestPresentationForKind } from "@ryco/shared/sourceControl";
-import { searchSourceControlSummaries } from "@ryco/shared/sourceControlSearch";
+import {
+  explorerSearchResults,
+  planExplorerSearch,
+  type ExplorerSearchPlan,
+} from "@ryco/shared/sourceControlSearch";
 
 import {
   describeExplorerProblem,
@@ -22,7 +26,7 @@ import {
 /**
  * A project's issues on the phone, as the web's Issues tab reads them: one
  * list per state, narrowed on the device as the reader types, and a host
- * search only when nothing already read matches. React-free.
+ * search on demand or when nothing already read matches. React-free.
  */
 
 export type IssueStateFilter = "open" | "closed" | "all";
@@ -38,9 +42,6 @@ export const ISSUE_STATE_OPTIONS: ReadonlyArray<{
 
 /** The web's Issues tab reads the same amounts. */
 export const ISSUE_LIST_LIMIT = 100;
-export const ISSUE_SEARCH_LIMIT = 50;
-/** The host is searched only for a query this long that nothing already read matches. */
-export const ISSUE_SEARCH_MIN_LENGTH = 2;
 export const ISSUE_ROW_LABELS = 3;
 
 export interface IssueRead<T> {
@@ -91,25 +92,8 @@ export function issueListRow(issue: SourceControlIssueSummary): IssueListRow {
   };
 }
 
-export interface IssueSearchPlan {
-  /** The rows already read that match the query, best first. */
-  readonly local: ReadonlyArray<SourceControlIssueSummary>;
-  /** Nothing already read matches a long enough (settled) query: ask the host. */
-  readonly searchHost: boolean;
-}
-
-export function planIssueSearch(input: {
-  readonly items: ReadonlyArray<SourceControlIssueSummary>;
-  readonly query: string;
-  /** The query once typing settled; the host is asked only for this one. */
-  readonly settledQuery: string;
-}): IssueSearchPlan {
-  const local = searchSourceControlSummaries(input.items, input.query);
-  return {
-    local,
-    searchHost: local.length === 0 && input.settledQuery.trim().length >= ISSUE_SEARCH_MIN_LENGTH,
-  };
-}
+export type IssueSearchPlan = ExplorerSearchPlan<SourceControlIssueSummary>;
+export const planIssueSearch = planExplorerSearch<SourceControlIssueSummary>;
 
 export interface IssueListScreen {
   readonly status: "loading" | "ready" | "empty" | "problem";
@@ -128,11 +112,11 @@ export function deriveIssueListScreen(input: {
   readonly state: IssueStateFilter;
 }): IssueListScreen {
   const { list, search, plan } = input;
-  const items = plan.searchHost ? (search.data ?? []) : plan.local;
+  const items = explorerSearchResults(plan, search.data, input.state);
   const rows = items.map(issueListRow);
   const error = list.error ?? (plan.searchHost ? search.error : null);
   const problem = error ? describeExplorerProblem(error, "issues") : null;
-  const loading = list.isLoading || (plan.searchHost && search.isLoading);
+  const loading = plan.waiting || list.isLoading || (plan.searchHost && search.isLoading);
   const searching = input.query.trim().length > 0;
   const status: IssueListScreen["status"] =
     rows.length > 0

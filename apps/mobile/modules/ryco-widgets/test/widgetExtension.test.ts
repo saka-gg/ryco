@@ -153,7 +153,13 @@ function activityState(title: string): string {
 
 const swiftcAvailable =
   process.platform === "darwin" &&
-  spawnSync("xcrun", ["--sdk", "iphonesimulator", "--find", "swiftc"], { stdio: "ignore" })
+  spawnSync("xcrun", ["--find", "swiftc"], { stdio: "ignore" }).status === 0;
+
+// Command Line Tools alone can find swiftc even when the requested SDK does
+// not exist. Keep running the macOS reader and encoder tests in that setup.
+const simulatorSdkAvailable =
+  swiftcAvailable &&
+  spawnSync("xcrun", ["--sdk", "iphonesimulator", "--show-sdk-path"], { stdio: "ignore" })
     .status === 0;
 
 function withTemporaryDirectory<T>(use: (directory: string) => T): T {
@@ -166,22 +172,26 @@ function withTemporaryDirectory<T>(use: (directory: string) => T): T {
 }
 
 describe.skipIf(!swiftcAvailable)("the widget extension's Swift", () => {
-  it("typechecks against the iOS Simulator SDK", () => {
-    const arch = process.arch === "arm64" ? "arm64" : "x86_64";
-    execFileSync(
-      "xcrun",
-      [
-        "--sdk",
-        "iphonesimulator",
-        "swiftc",
-        "-typecheck",
-        "-target",
-        `${arch}-apple-ios17.0-simulator`,
-        ...EXTENSION_SOURCES,
-      ],
-      { stdio: "pipe" },
-    );
-  }, 180_000);
+  it.skipIf(!simulatorSdkAvailable)(
+    "typechecks against the iOS Simulator SDK",
+    () => {
+      const arch = process.arch === "arm64" ? "arm64" : "x86_64";
+      execFileSync(
+        "xcrun",
+        [
+          "--sdk",
+          "iphonesimulator",
+          "swiftc",
+          "-typecheck",
+          "-target",
+          `${arch}-apple-ios17.0-simulator`,
+          ...EXTENSION_SOURCES,
+        ],
+        { stdio: "pipe" },
+      );
+    },
+    180_000,
+  );
 
   it("reads the timeline the app encodes, and only from files its kinds name", () => {
     withTemporaryDirectory((directory) => {

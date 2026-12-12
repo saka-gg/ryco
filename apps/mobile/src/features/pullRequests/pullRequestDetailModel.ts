@@ -34,13 +34,14 @@ import { formatPullRequestDiffStat, type PullRequestPatchFile } from "./pullRequ
  * and the files in reading order. React-free; the screen only lays these out.
  */
 
-export type PullRequestDetailTab = "conversation" | "checks" | "files";
+export type PullRequestDetailTab = "conversation" | "commits" | "checks" | "files";
 
 export const PULL_REQUEST_DETAIL_TABS: ReadonlyArray<{
   readonly value: PullRequestDetailTab;
   readonly label: string;
 }> = [
   { value: "conversation", label: "Conversation" },
+  { value: "commits", label: "Commits" },
   { value: "checks", label: "Checks" },
   { value: "files", label: "Files" },
 ];
@@ -541,6 +542,11 @@ export type PullRequestDetailItem =
       readonly row: PullRequestConversationRow;
     }
   | { readonly kind: "check"; readonly key: string; readonly row: PullRequestCheckRow }
+  | {
+      readonly kind: "commit";
+      readonly key: string;
+      readonly row: NonNullable<SourceControlChangeRequestDetail["commits"]>[number];
+    }
   | { readonly kind: "file"; readonly key: string; readonly row: PullRequestFileRow }
   | { readonly kind: "note"; readonly key: string; readonly text: string };
 
@@ -552,10 +558,11 @@ export type PullRequestDiffReadStatus = "waiting" | "loading" | "ready" | "overs
  */
 export function derivePullRequestDetailItems(input: {
   readonly tab: PullRequestDetailTab;
+  readonly commitSha?: string | undefined;
   readonly header: Pick<PullRequestHeader, "body"> | null;
   /** The host's name ("GitHub"), for the notes that send the reader there. */
   readonly hostName: string;
-  readonly detail: Pick<SourceControlChangeRequestDetail, "files"> | null;
+  readonly detail: Pick<SourceControlChangeRequestDetail, "files" | "commits"> | null;
   readonly activity: Pick<
     ChangeRequestActivity,
     "timeline" | "reviewThreads" | "timelineTruncated"
@@ -595,6 +602,19 @@ export function derivePullRequestDetailItems(input: {
       }
       return items;
     }
+    case "commits": {
+      for (const commit of input.detail?.commits?.toReversed() ?? []) {
+        items.push({ kind: "commit", key: `commit:${commit.oid}`, row: commit });
+      }
+      if (items.length === 0 && input.detail !== null) {
+        items.push({
+          kind: "note",
+          key: "no-commits",
+          text: `No commits available from ${input.hostName}.`,
+        });
+      }
+      return items;
+    }
     case "checks": {
       const sections = derivePullRequestCheckSections(input.checks);
       if (sections.length === 0 && input.detail !== null) {
@@ -621,7 +641,11 @@ export function derivePullRequestDetailItems(input: {
       } else if (input.diff.status === "error" && input.diff.error) {
         items.push({ kind: "note", key: "diff-error", text: input.diff.error });
       }
-      for (const row of derivePullRequestFileRows(input.diff.files, input.detail?.files)) {
+      // A full-PR file summary cannot stand in for one commit's missing patch.
+      for (const row of derivePullRequestFileRows(
+        input.diff.files,
+        input.commitSha ? undefined : input.detail?.files,
+      )) {
         items.push({ kind: "file", key: `file:${row.path}`, row });
       }
       return items;

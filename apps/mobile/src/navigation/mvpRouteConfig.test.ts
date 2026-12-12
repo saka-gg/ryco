@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
+import { buildNativeReviewLink } from "@ryco/client-runtime/state/pull-request-review";
+import { routeFilePathParam } from "@ryco/client-runtime/state/files";
 
 import {
   statisticsLinkPath,
@@ -31,16 +33,21 @@ interface ParsedRoute {
   readonly state?: { readonly routes: readonly ParsedRoute[] };
 }
 
-/** React Navigation's own link parser, over the app's linking tree (tabs nested in Home). */
-function parseLink(path: string): ParsedRoute | undefined {
+function navigationCore() {
   const mobileRequire = createRequire(new URL("../../package.json", import.meta.url));
   const nativeRequire = createRequire(mobileRequire.resolve("@react-navigation/native"));
-  const { getStateFromPath } = nativeRequire("@react-navigation/core") as {
+  return nativeRequire("@react-navigation/core") as {
     getStateFromPath(
       path: string,
       config: unknown,
     ): { readonly routes: readonly ParsedRoute[] } | undefined;
+    getPathFromState(state: { readonly routes: readonly ParsedRoute[] }, config: unknown): string;
   };
+}
+
+/** React Navigation's own link parser, over the app's linking tree (tabs nested in Home). */
+function parseLink(path: string): ParsedRoute | undefined {
+  const { getStateFromPath } = navigationCore();
   const tabs = Object.fromEntries(MAIN_TAB_NAMES.map((name) => [name, MAIN_TABS[name].linking]));
   const screens: Record<string, unknown> = Object.fromEntries(
     Object.entries(MVP_ALL_ROOT_ROUTES).map(([name, route]) => [name, route.linking]),
@@ -51,6 +58,72 @@ function parseLink(path: string): ParsedRoute | undefined {
 }
 
 describe("MVP route config", () => {
+  it("round trips nested paths for thread previews and editing, and rejects traversal after decoding", () => {
+    const file = "src/日本語/📱/a + b #.ts";
+    for (const [name, folder] of [
+      ["ThreadFile", "files"],
+      ["ThreadFileEdit", "edit"],
+    ] as const) {
+      const path = `threads/env/id/${folder}/${file.split("/").map(encodeURIComponent).join("/")}?line=9`;
+      const params = { environmentId: "env", threadId: "id", path: file, line: "9" };
+      expect(parseLink(path)).toMatchObject({ name, params });
+      const encoded = navigationCore().getPathFromState(
+        { routes: [{ name, params }] },
+        { screens: { [name]: MVP_ROOT_ROUTES[name].linking } },
+      );
+      expect(parseLink(encoded)).toMatchObject({ name, params });
+      const unsafe = parseLink(`threads/env/id/${folder}/%2E%2E/secret`);
+      expect(routeFilePathParam(unsafe?.params?.path as string | string[])).toBeNull();
+    }
+    expect(parseLink("threads/env/id/files")?.name).toBe("ThreadFiles");
+  });
+  it("parses a web review position with the real native linker and preserves the exact diff side", () => {
+    const position = {
+      environmentId: "env-a",
+      projectId: "my project",
+      number: 12,
+      headSha: "abc1234",
+      baseSha: "1234def",
+      baseRefName: "release/next",
+      tab: "checks",
+    } as const;
+    const summary = parseLink(buildNativeReviewLink(position)!.slice("ryco://".length));
+    expect(summary).toMatchObject({
+      name: "ProjectPullRequest",
+      params: {
+        environmentId: "env-a",
+        projectId: "my project",
+        number: "12",
+        tab: "checks",
+        reviewHead: "abc1234",
+        reviewBase: "1234def",
+        reviewTarget: "release/next",
+      },
+    });
+    const file = "src/space and #/日本語/🚀/file+name.ts";
+    const path = buildNativeReviewLink({
+      ...position,
+      tab: "files",
+      commit: "abc1234",
+      file,
+      line: 42,
+      side: "left",
+    })!;
+    const route = parseLink(path.slice("ryco://".length));
+    expect(route).toMatchObject({
+      name: "ProjectPullRequestFile",
+      params: {
+        tab: "files",
+        commit: "abc1234",
+        line: "42",
+        side: "left",
+        reviewHead: "abc1234",
+        reviewBase: "1234def",
+        reviewTarget: "release/next",
+      },
+    });
+    expect(routeFilePathParam(route?.params?.path as string | string[])).toBe(file);
+  });
   it("registers exactly the MVP root route set plus the NotFound catch-all", () => {
     expect(Object.keys(MVP_ROOT_ROUTES).toSorted()).toEqual(
       [
@@ -131,7 +204,7 @@ describe("MVP route config", () => {
       "projects/:environmentId/:projectId/pull-requests/:number",
     );
     expect(MVP_ROOT_ROUTES.ProjectPullRequestFile.linking).toBe(
-      "projects/:environmentId/:projectId/pull-requests/:number/files/:path*",
+      "projects/:environmentId/:projectId/pull-requests/:number/files/:path(.+)",
     );
     expect(MVP_ROOT_ROUTES.NewTask.linking).toBe("tasks/new");
     expect(MVP_ROOT_ROUTES.Thread.linking).toBe("threads/:environmentId/:threadId");
@@ -143,10 +216,9 @@ describe("MVP route config", () => {
     expect(MVP_ROOT_ROUTES.ThreadTerminal.linking).toBe(
       "threads/:environmentId/:threadId/terminal",
     );
-    // `:path*` and not `:path`: a workspace-relative path carries slashes, so the
-    // file route only resolves as a segment wildcard.
+    // Capture the complete workspace-relative path, including nested directories.
     expect(MVP_ROOT_ROUTES.ThreadFile.linking).toBe(
-      "threads/:environmentId/:threadId/files/:path*",
+      "threads/:environmentId/:threadId/files/:path(.+)",
     );
     expect(MVP_ROOT_ROUTES.Connections.linking).toBe("connections");
     expect(MVP_ROOT_ROUTES.ConnectionsNew.linking).toBe("connections/new");

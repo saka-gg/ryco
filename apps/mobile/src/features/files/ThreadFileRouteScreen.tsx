@@ -12,10 +12,9 @@ import { ThreadFileScreen } from "./ThreadFileScreen";
 import { ThreadFilesScreen } from "./ThreadFilesScreen";
 
 /**
- * `path` arrives as the `:path*` segment array (already percent-decoded) on a
- * deep link and as the array the browser pushed on an in-app navigation, so it
- * is rejoined and re-normalized rather than trusted. `line` is a query param and
- * only means anything as a positive integer.
+ * Navigation has decoded the nested path. Revalidate it on every entry,
+ * including older routes that passed an array of segments. The optional
+ * line number must be a positive integer.
  */
 type ThreadFileRouteScreenProps = StaticScreenProps<{
   readonly environmentId: string;

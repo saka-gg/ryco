@@ -1,18 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-vi.mock("../../state/threadsRuntime", () => ({
-  selectProjectsAcrossEnvironments: () => [],
-  useStore: () => [],
-}));
-vi.mock("../home/useHomeEnvironments", () => ({ useHomeEnvironments: () => [] }));
-vi.mock("./usePullRequestData", () => ({
-  usePullRequestList: () => null,
-  useSourceControlProvider: () => null,
-}));
-vi.mock("./usePullRequestTabState", () => ({ usePullRequestTabState: () => null }));
-
-const { pullRequestSearchResults } = await import("./usePullRequestSearch");
+import { pullRequestSearchResults } from "./pullRequestSearchModel";
 
 const row = (number: number, extra: Record<string, unknown> = {}) =>
   ({

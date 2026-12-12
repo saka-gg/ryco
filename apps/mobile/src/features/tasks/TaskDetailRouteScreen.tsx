@@ -2,23 +2,28 @@ import { MenuView, type MenuAction, type NativeActionEvent } from "@react-native
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   dueLabel,
+  visibleTaskThread,
   hasTaskLink,
+  isThreadGroup,
   parseTaskLinkPaste,
   selectTaskView,
   taskProjectLocked,
   useLocalTasksStore,
 } from "@ryco/client-runtime/state/tasks";
+import { scopeThreadRef } from "@ryco/client-runtime/scoped";
+import { useSharingPrivacy } from "../../state/sharingMode";
 import type { LocalTaskLink, ProjectId, ThreadId } from "@ryco/contracts";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 import { LOCAL_TASK_MAX_LINKS, LOCAL_TASK_NOTES_MAX_LENGTH } from "@ryco/contracts/local-tasks";
 import * as Haptics from "expo-haptics";
 import type { SFSymbol } from "expo-symbols";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useMemo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, LayoutAnimation, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useShallow } from "zustand/react/shallow";
 
 import { ComposerAttachMenu } from "../../components/ComposerAttachMenu";
+import { SegmentedControl } from "../../components/SegmentedControl";
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { EmptyState } from "../../components/EmptyState";
@@ -28,7 +33,9 @@ import {
   type ComposerAttachmentSource,
 } from "../../lib/composerFiles";
 import { openWebLink } from "../../lib/openWebLink";
+import { useWallClock } from "../../lib/useWallClock";
 import { useThemeColor } from "../../lib/useThemeColor";
+import { fullThreadEntry } from "../../state/threadsRuntime";
 import { useComposerFileUploadMaxBytes } from "../../state/composerFileUpload";
 import {
   addPickedTaskFiles,
@@ -39,17 +46,15 @@ import {
   confirmDeleteTask,
   openTaskChat,
   setTaskDone,
+  setTaskGroupVisibility,
   startTaskChat,
   updateTask,
 } from "./taskActions";
-import {
-  linkableTaskChats,
-  taskChatRows,
-  taskLinkRows,
-  titleToSave,
-  type TaskThreadInfo,
-} from "./taskDetailModel";
+import { linkableTaskChats, taskChatRows, taskLinkRows, titleToSave } from "./taskDetailModel";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
+import { canEditTaskGroup, isCurrentGroupTask } from "./taskGroupsModel";
+import { TaskAssigneeField } from "./TaskAssigneeField";
+import { TaskGroupEditor } from "./TaskGroupEditor";
 import { TaskDuePicker } from "./TaskDuePicker";
 import { TaskCheckbox } from "./TaskRow";
 import { TASK_PRIORITY_LABELS, type TaskPriority } from "./tasksListModel";
@@ -203,11 +208,13 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
   const insets = useSafeAreaInsets();
   const environmentId = EnvironmentId.make(props.route.params.environmentId);
   const taskId = props.route.params.taskId;
-  const { environment, projects, getSummary, summaries } = useMachineTasks(environmentId);
+  const { environment, projects, summaries } = useMachineTasks(environmentId);
   // A machine that is offline (or no longer listed) shows its task as last read, unchangeable.
   // A Hub machine waiting for its connection is editable: the sheet asks for it, and saves wait.
-  const machine = useTaskMachines().find((candidate) => candidate.environmentId === environmentId);
-  const readOnly = !(machine?.reachable ?? false);
+  const machines = useTaskMachines();
+  const machine = machines.find((candidate) => candidate.environmentId === environmentId);
+  const saved = environment.saved?.ids.has(taskId) ? environment.saved : null;
+  const readOnly = !machine?.reachable || saved !== null;
   // The machines this phone reaches now: a chat that moved to one of them opens there.
   const environments = useHomeEnvironments();
   const task = useLocalTasksStore((state) => selectTaskView(state, environmentId, taskId));
@@ -223,7 +230,7 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
   const foreground = useThemeColor("--color-foreground") as string;
   const primaryForeground = useThemeColor("--color-primary-foreground") as string;
   const icon = useThemeColor("--color-icon-muted") as string;
-  const nowMs = Date.now();
+  const nowMs = useWallClock(60_000);
 
   // Someone else's edit shows unless the field is being typed in.
   const nodeTitle = task?.title;
@@ -246,6 +253,29 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
     [],
   );
 
+  const privacy = useSharingPrivacy();
+  const readThread = useCallback(
+    (threadId: ThreadId) => {
+      const summary = fullThreadEntry(summaries[threadId]);
+      return visibleTaskThread(scopeThreadRef(environmentId, threadId), summary, privacy)
+        ? summary
+        : undefined;
+    },
+    [summaries, environmentId, privacy],
+  );
+  const linkable = useMemo(
+    () =>
+      task
+        ? linkableTaskChats(
+            task,
+            Object.values(summaries).flatMap((entry) =>
+              entry ? (readThread(entry.id) ?? []) : [],
+            ),
+          )
+        : [],
+    [task, summaries, readThread],
+  );
+
   if (!task) {
     return (
       <View className="flex-1 bg-screen px-6 pt-16">
@@ -263,11 +293,7 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
   }
 
   const done = task.state === "done";
-  const readThread = (threadId: ThreadId): TaskThreadInfo | undefined => {
-    const summary = summaries[threadId];
-    return summary ? (summary as TaskThreadInfo) : undefined;
-  };
-  const chats = taskChatRows(task, getSummary, readThread);
+  const chats = taskChatRows(task, readThread, readThread, privacy);
   const links = taskLinkRows(task.links, readThread, (linkedEnvironmentId) =>
     environments.some(
       (candidate) =>
@@ -277,7 +303,6 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
   );
   const projectLocked = taskProjectLocked(task, (threadId) => summaries[threadId] !== undefined);
   const project = projects.find((candidate) => candidate.id === task.projectId) ?? null;
-  const linkable = linkableTaskChats(task, Object.values(summaries) as TaskThreadInfo[]);
 
   const saveTitle = () => {
     editingTitle.current = false;
@@ -508,8 +533,9 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
           <View className="flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-2.5">
             <SymbolView name="wifi.slash" size={14} tintColor={icon} />
             <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
-              {machine?.label ?? "Its machine"} is offline. This is the task as last read; it can
-              change once the machine is back.
+              {saved
+                ? `Saved ${new Date(saved.readAt).toLocaleString()}. Refresh the task before editing it.`
+                : `${machine?.label ?? "Its machine"} is offline. Changes are available when it reconnects.`}
             </Text>
           </View>
         ) : done ? (
@@ -562,6 +588,14 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
               })}
             </View>
           </View>
+          {task.assignee || machine ? (
+            <TaskAssigneeField
+              key={JSON.stringify([environmentId, taskId])}
+              environmentId={environmentId}
+              task={task}
+              editable={!!machine?.assignees && !readOnly && isCurrentGroupTask(environment, task)}
+            />
+          ) : null}
           <Row
             symbol="calendar"
             label="Due"
@@ -604,6 +638,35 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
               detail={projectLocked ? "Fixed: the task’s chats run in it." : null}
             />
           </MenuView>
+          {machine?.groupAccess === "write" && !environment.saved && !environment.truncated ? (
+            <View className="gap-2 border-t border-border-subtle px-4 py-3">
+              <Text className="text-[15px] text-foreground">Thread group</Text>
+              <SegmentedControl<"off" | "listed" | "pinned">
+                value={task.threadGroup ?? "off"}
+                options={[
+                  { value: "off", label: "Off" },
+                  { value: "listed", label: "Listed" },
+                  { value: "pinned", label: "Pinned" },
+                ]}
+                onChange={(value) => {
+                  if (canEditTaskGroup(machine, environment, task))
+                    setTaskGroupVisibility(environmentId, task, value);
+                }}
+              />
+              <Text className="text-xs text-foreground-muted">
+                Show linked chats together on your devices. Pinning changes only the group order.
+              </Text>
+              {isThreadGroup(task) ? (
+                <TaskGroupEditor
+                  key={taskId}
+                  task={task}
+                  owner={machine}
+                  machines={machines}
+                  editable={canEditTaskGroup(machine, environment, task)}
+                />
+              ) : null}
+            </View>
+          ) : null}
         </Group>
       </View>
 

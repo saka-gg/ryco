@@ -7,7 +7,6 @@ import { Pressable, TextInput, View } from "react-native";
 import { scopeProjectRef, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
   normalizeWorkspaceFileSearchQuery,
-  relativePathToRouteSegments,
   workspaceAncestorPaths,
   type VisibleWorkspaceFileTreeRow,
   type WorkspaceFileSearchRow,
@@ -349,7 +348,7 @@ export function ThreadFilesScreen(props: {
 
   const openFile = useCallback(
     (path: string) => {
-      const params = { environmentId, threadId, path: relativePathToRouteSegments(path) };
+      const params = { environmentId, threadId, path };
       if (
         resolveFileSelectionNavigationAction({
           hasPersistentFileInspector,

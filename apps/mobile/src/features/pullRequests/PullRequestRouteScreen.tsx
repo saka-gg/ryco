@@ -1,11 +1,12 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { relativePathToRouteSegments } from "@ryco/client-runtime/state/files";
 import { resolveChangeRequestPresentationForKind } from "@ryco/shared/sourceControl";
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
+import { WS_METHODS } from "@ryco/contracts/rpc";
 import { scopeProjectRef } from "@ryco/client-runtime/scoped";
 import {
-  reviewDraftKey,
+  selectScopedReviewDraft,
   splitFilePath,
+  type GuideStop,
   type ViewedFileState,
 } from "@ryco/client-runtime/state/pull-request-review";
 import * as Haptics from "expo-haptics";
@@ -20,6 +21,12 @@ import { LoadingStrip } from "../../components/LoadingStrip";
 import { cn } from "../../lib/cn";
 import { openWebLink } from "../../lib/openWebLink";
 import { useThemeColor } from "../../lib/useThemeColor";
+import { mobileNodeMethodCapability } from "../../connection/nodeMethodCapability";
+import { readEnvironmentMutationReady } from "../../state/environmentMutationReady";
+import {
+  readEnvironmentServerConfig,
+  useEnvironmentServerConfigs,
+} from "../../state/environmentServerConfigs";
 import { selectProjectByRef, useStore } from "../../state/threadsRuntime";
 import { PULL_REQUEST_ACTION_BAR_HEIGHT, PullRequestActionBar } from "./PullRequestActionBar";
 import {
@@ -31,7 +38,14 @@ import { usePullRequestFilesViewed } from "./usePullRequestFilesViewed";
 import { PullRequestEditSheets, type PullRequestEditSheet } from "./PullRequestEditSheets";
 import { PullRequestPeopleCard } from "./PullRequestPeopleCard";
 import { derivePullRequestReviewers } from "./pullRequestPeopleModel";
-import { usePullRequestLiveChecks } from "./usePullRequestLiveChecks";
+import { PullRequestFreshnessNotice, PullRequestReadNotice } from "./PullRequestFreshnessNotice";
+import { PullRequestGuide } from "./PullRequestGuide";
+import { OfflinePatchActions } from "./OfflinePatchActions";
+import { currentGuideRevision, guideAnchorParams } from "./pullRequestGuideModel";
+import { ReviewPositionNotice } from "./ReviewPositionNotice";
+import { reviewParamsForDetail, reviewTab, type ReviewRouteParams } from "./reviewPositionModel";
+import { useCopyWebReviewLink } from "./useCopyWebReviewLink";
+import { useReviewPositionBlock } from "./useReviewPositionBlock";
 import { PullRequestCheckRing } from "./PullRequestCheckRing";
 import { describeCheckCounts, shortCheckCounts } from "./pullRequestCheckRingModel";
 import { PULL_REQUEST_STACK_SYMBOL, pullRequestStateGlyph } from "./pullRequestGlyphModel";
@@ -70,11 +84,13 @@ import {
   useSourceControlProvider,
 } from "./usePullRequestData";
 
-type PullRequestRouteProps = StaticScreenProps<{
-  readonly environmentId: string;
-  readonly projectId: string;
-  readonly number: string;
-}>;
+type PullRequestRouteProps = StaticScreenProps<
+  ReviewRouteParams & {
+    readonly environmentId: string;
+    readonly projectId: string;
+    readonly number: string;
+  }
+>;
 
 function firstParam(value: string | string[] | undefined): string | null {
   if (Array.isArray(value)) return value[0] ?? null;
@@ -98,6 +114,7 @@ function Header(props: {
   readonly deletions: number | null;
   readonly changedFiles: number | null;
   readonly onEdit: (() => void) | null;
+  readonly onCopy: (() => void) | null;
 }) {
   const { header } = props;
   const glyph = pullRequestStateGlyph({
@@ -157,14 +174,25 @@ function Header(props: {
           </Text>
         ) : null}
       </View>
-      {header.author || header.url ? (
-        <View className="flex-row items-center gap-2">
+      {header.author || header.url || props.onCopy ? (
+        <View className="flex-row flex-wrap items-center gap-2">
           {header.author ? (
             <Text className="text-xs text-foreground-muted">
               by <Text className="font-ryco-bold text-foreground">@{header.author}</Text>
             </Text>
           ) : null}
           <View className="flex-1" />
+          {props.onCopy ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Copy Ryco web review link"
+              onPress={props.onCopy}
+              hitSlop={6}
+              className="active:opacity-60"
+            >
+              <Text className="text-xs font-ryco-bold text-primary">Copy web link</Text>
+            </Pressable>
+          ) : null}
           {header.url ? (
             <Pressable
               accessibilityRole="link"
@@ -287,7 +315,13 @@ function DetailSegments(props: {
   readonly onSelect: (tab: PullRequestDetailTab) => void;
 }) {
   return (
-    <View accessibilityRole="tablist" className="mx-4 flex-row rounded-xl bg-subtle p-0.5">
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      accessibilityRole="tablist"
+      className="mx-4 rounded-xl bg-subtle"
+      contentContainerStyle={{ flexGrow: 1, padding: 2 }}
+    >
       {PULL_REQUEST_DETAIL_TABS.map((option) => {
         const selected = option.value === props.selected;
         const count = props.counts[option.value];
@@ -298,7 +332,7 @@ function DetailSegments(props: {
             accessibilityState={{ selected }}
             onPress={() => props.onSelect(option.value)}
             className={cn(
-              "h-9 flex-1 flex-row items-center justify-center gap-1 rounded-[10px]",
+              "h-9 flex-row grow items-center justify-center gap-1 rounded-[10px] px-2.5",
               selected ? "bg-card" : "active:opacity-70",
             )}
           >
@@ -316,7 +350,7 @@ function DetailSegments(props: {
           </Pressable>
         );
       })}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -591,7 +625,6 @@ export function PullRequestRouteScreen(props: PullRequestRouteProps) {
   const provider = useSourceControlProvider(environmentId, checkout.cwd);
   const environments = useHomeEnvironments();
   const environment = environments.find((entry) => entry.environmentId === environmentId);
-  // A pull request read while the node is away is the copy kept on this phone.
   const offline =
     environment !== undefined &&
     environment.connectionState !== "connected" &&
@@ -602,36 +635,40 @@ export function PullRequestRouteScreen(props: PullRequestRouteProps) {
     number,
     provider,
   });
-  const [tab, setTab] = useState<PullRequestDetailTab>("conversation");
+  const params = props.route.params;
+  const tab = reviewTab(params.tab);
+  const commit = tab === "files" ? params.commit : undefined;
+  const block = useReviewPositionBlock({
+    params,
+    number,
+    fileRoute: false,
+    environmentId,
+    cwd: checkout.cwd,
+    pullRequest,
+  });
+  const copyWebLink = useCopyWebReviewLink({
+    environmentId,
+    projectId,
+    number,
+    detail: pullRequest.detail,
+    tab,
+    commit,
+  });
   const diff = usePullRequestDiff({
     environmentId,
     cwd: checkout.cwd,
     number,
     detail: pullRequest.detail.data,
-    enabled: tab === "files" && pullRequest.capabilities.diff,
+    enabled: !block && tab === "files" && pullRequest.capabilities.diff,
+    commitSha: commit,
   });
   const detail = pullRequest.detail.data;
-  const filesViewed = usePullRequestFilesViewed({
-    environmentId,
-    cwd: checkout.cwd,
-    number,
-    headSha: detail?.headSha ?? null,
-    active: tab === "files",
-  });
-  const reviewPaths = diff.files?.map((file) => file.path) ?? [];
-  const reviewProgress = derivePullRequestReviewProgress(reviewPaths, filesViewed.data);
-  const draftKey =
-    environmentId !== null && checkout.cwd !== null && number !== null
-      ? reviewDraftKey({ environmentId, cwd: checkout.cwd, number })
-      : null;
-  const draftComments = usePullRequestReviewDrafts((state) =>
-    draftKey === null ? 0 : (state.draftsByKey[draftKey]?.comments.length ?? 0),
-  );
   const hostName = resolveChangeRequestPresentationForKind(
     detail?.provider ?? "github",
   ).providerName;
   const items = usePullRequestDetailItems({
     tab,
+    commitSha: commit,
     hostName,
     hostKnown: provider !== null,
     pullRequest,
@@ -646,30 +683,62 @@ export function PullRequestRouteScreen(props: PullRequestRouteProps) {
       ? selectProjectByRef(state, scopeProjectRef(environmentId, projectId))
       : undefined,
   );
+  const transferConfigs = useEnvironmentServerConfigs();
   const actions = usePullRequestActions({
+    projectId,
+    ...(projectId &&
+    environmentId &&
+    transferConfigs.get(environmentId)?.environment.capabilities.reviewDraftTransfer
+      ? {
+          transfer: {
+            allowed: () =>
+              readEnvironmentMutationReady(environmentId) &&
+              mobileNodeMethodCapability(environmentId, WS_METHODS.sourceControlTransferReviewDraft)
+                .allowed &&
+              readEnvironmentServerConfig(environmentId)?.environment.capabilities
+                .reviewDraftTransfer === true,
+          },
+        }
+      : {}),
     environmentId,
     cwd: checkout.cwd,
     number,
     detail,
-    viewer: pullRequest.activity.data?.viewer ?? null,
+    activity: pullRequest.activity.data,
+    freshness: pullRequest.freshness,
+    readsStillCurrent: pullRequest.readsStillCurrent,
     nextAction: pullRequest.nextAction,
     capabilities: pullRequest.capabilities,
-    mutationReady: environment?.mutationReady === true,
+    mutationReady: !block && !commit && environment?.mutationReady === true,
     role: environment?.role,
     // A review the viewer started on the host only counts where the host reports it.
     hostPendingComments: pullRequest.capabilities.submitReview.pendingReview
       ? (pullRequest.activity.data?.pendingReview?.commentsCount ?? 0)
       : 0,
   });
+  const draftComments = usePullRequestReviewDrafts((state) =>
+    actions.draftKey === null
+      ? 0
+      : selectScopedReviewDraft(state, actions.draftKey, actions.draftTarget).comments.length,
+  );
 
   const [editSheet, setEditSheet] = useState<PullRequestEditSheet | null>(null);
   const mutedIcon = useThemeColor("--color-icon-muted") as string;
-  usePullRequestLiveChecks({
-    overall: pullRequest.checks.overall,
-    runningChecks: pullRequest.checks.groups.running.length,
-    open: detail?.state === "open",
-    refresh: pullRequest.refreshDetail,
+  const filesViewed = usePullRequestFilesViewed({
+    environmentId,
+    cwd: checkout.cwd,
+    number,
+    headSha: detail?.headSha ?? null,
+    active: !block && !commit && tab === "files" && pullRequest.capabilities.viewedFiles,
+    viewer: pullRequest.activity.data?.viewer?.login ?? null,
+    session: pullRequest.activity.liveSession ?? null,
+    baseRefName: detail?.baseRefName ?? null,
+    baseSha: detail?.baseSha ?? null,
+    current: actions.blockedReason === null && diff.current,
+    readsStillCurrent: pullRequest.readsStillCurrent,
   });
+  const reviewPaths = diff.files?.map((file) => file.path) ?? [];
+  const reviewProgress = derivePullRequestReviewProgress(reviewPaths, filesViewed.data);
 
   useEffect(() => {
     if (number !== null) navigation.setOptions({ title: `#${number}` });
@@ -687,19 +756,38 @@ export function PullRequestRouteScreen(props: PullRequestRouteProps) {
     );
   }
 
+  if (block)
+    return (
+      <ReviewPositionNotice
+        block={block}
+        environmentId={environmentId}
+        projectId={projectId}
+        number={number}
+        tab={tab}
+        retry={pullRequest.refresh}
+        savedAt={pullRequest.freshness.savedAt}
+      />
+    );
+
   const header = derivePullRequestHeader(detail, null);
 
-  const openFile = (path: string, review = false) =>
+  const openFile = (
+    path: string,
+    options?: { readonly review?: true; readonly guide?: GuideStop },
+  ) =>
     navigation.navigate("ProjectPullRequestFile", {
       environmentId,
       projectId,
       number: String(number),
-      path: [...relativePathToRouteSegments(path)],
-      ...(review ? { review: "1" } : {}),
+      path,
+      ...(params.reviewHead || commit || options?.guide ? reviewParamsForDetail(detail) : {}),
+      commit,
+      ...(options?.guide ? guideAnchorParams(options.guide) : {}),
+      ...(options?.review ? { review: "1" } : {}),
     });
   const startReview = () => {
     const first = reviewProgress.firstUnviewed ?? reviewPaths[0];
-    if (first !== undefined) openFile(first, true);
+    if (first !== undefined) openFile(first, { review: true });
   };
 
   const loadError = pullRequest.detail.error?.message ?? null;
@@ -720,17 +808,18 @@ export function PullRequestRouteScreen(props: PullRequestRouteProps) {
   const selectTab = (next: PullRequestDetailTab) => {
     if (next === tab) return;
     void Haptics.selectionAsync();
-    setTab(next);
+    navigation.setParams({ tab: next, commit: undefined });
   };
   const listHeader = (
     <View className="gap-3 pb-2">
-      {offline && detail !== null ? (
-        <View className="mx-4 mt-2 flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-2.5">
-          <SymbolView name="wifi.slash" size={14} tintColor={mutedIcon} />
-          <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
-            {environment.label} is offline. This is the copy saved on this phone.
-          </Text>
-        </View>
+      {detail !== null ? (
+        <PullRequestReadNotice
+          freshness={pullRequest.freshness}
+          offlineLabel={offline ? environment.label : null}
+          revisionChange={actions.revisionChange}
+          onAccept={actions.acceptRevision}
+          onRefresh={pullRequest.refresh}
+        />
       ) : null}
       {header ? (
         <Header
@@ -745,7 +834,10 @@ export function PullRequestRouteScreen(props: PullRequestRouteProps) {
           additions={detail?.additions ?? null}
           deletions={detail?.deletions ?? null}
           changedFiles={detail?.changedFiles ?? null}
-          onEdit={actions.edits.edit ? () => setEditSheet("edit") : null}
+          onCopy={copyWebLink ? () => copyWebLink() : null}
+          onEdit={
+            actions.edits.edit && actions.blockedReason === null ? () => setEditSheet("edit") : null
+          }
         />
       ) : null}
       {loadError && detail === null ? (
@@ -764,8 +856,8 @@ export function PullRequestRouteScreen(props: PullRequestRouteProps) {
         <PullRequestPeopleCard
           reviewers={derivePullRequestReviewers(detail)}
           labels={detail.labels ?? []}
-          canEditReviewers={actions.edits.reviewers}
-          canEditLabels={actions.edits.labels}
+          canEditReviewers={actions.edits.reviewers && actions.blockedReason === null}
+          canEditLabels={actions.edits.labels && actions.blockedReason === null}
           onEditReviewers={() => setEditSheet("reviewers")}
           onEditLabels={() => setEditSheet("labels")}
         />
@@ -775,12 +867,13 @@ export function PullRequestRouteScreen(props: PullRequestRouteProps) {
         selected={tab}
         counts={{
           conversation: null,
-          files: detail?.changedFiles ?? null,
+          commits: detail?.commits?.length ?? null,
+          files: commit ? (diff.files?.length ?? null) : (detail?.changedFiles ?? null),
           checks: pullRequest.checks.checks.length,
         }}
         onSelect={selectTab}
       />
-      {tab === "conversation" && actions.edits.comment ? (
+      {tab === "conversation" && actions.edits.comment && actions.blockedReason === null ? (
         <Pressable
           accessibilityRole="button"
           onPress={() => setEditSheet("comment")}
@@ -790,11 +883,48 @@ export function PullRequestRouteScreen(props: PullRequestRouteProps) {
           <Text className="text-sm text-foreground-muted">Write a comment…</Text>
         </Pressable>
       ) : null}
-      {tab === "files" && diff.status === "ready" ? (
+      {commit ? (
+        <PullRequestFreshnessNotice
+          savedAt={null}
+          message={`Viewing commit ${commit.slice(0, 8)}. Review actions apply to the full pull request.`}
+          action={{ label: "All changes", run: () => navigation.setParams({ commit: undefined }) }}
+        />
+      ) : null}
+      {tab === "files" && !commit ? (
+        <OfflinePatchActions
+          key={JSON.stringify([environmentId, projectId, checkout.cwd, number])}
+          scope={{ environmentId, projectId, cwd: checkout.cwd, number }}
+          role={environment?.role}
+          connectionState={environment?.connectionState}
+          pullRequest={pullRequest}
+          diff={diff}
+          revisionAccepted={actions.revisionChange === null}
+        />
+      ) : null}
+      {tab === "files" && !commit && diff.status === "ready" ? (
         <ReviewProgressCard
           progress={reviewProgress}
           draftComments={draftComments}
           onReview={startReview}
+        />
+      ) : null}
+      {tab === "files" &&
+      diff.status === "ready" &&
+      diff.files &&
+      pullRequest.detail.fromCurrentSession ? (
+        <PullRequestGuide
+          key={JSON.stringify([environmentId, projectId, checkout.cwd, number])}
+          files={diff.files}
+          revision={currentGuideRevision({
+            number,
+            detail: pullRequest.detail,
+            commit,
+            commitDiffs: pullRequest.capabilities.commitDiffs,
+            diff,
+          })}
+          expected={commit ? null : (detail?.changedFiles ?? null)}
+          patchStillCurrent={diff.patchStillCurrent}
+          onOpen={(stop) => openFile(stop.path, { guide: stop })}
         />
       ) : null}
       {tab === "files" && filesViewed.error ? (
@@ -830,6 +960,45 @@ export function PullRequestRouteScreen(props: PullRequestRouteProps) {
               return <ConversationRow row={item.row} />;
             case "check":
               return <CheckRow row={item.row} />;
+            case "commit": {
+              const canOpen =
+                pullRequest.capabilities.commitDiffs &&
+                pullRequest.detail.isCurrent &&
+                !!detail?.headSha;
+              return (
+                <Pressable
+                  accessibilityRole={canOpen ? "button" : "text"}
+                  accessibilityHint={canOpen ? "Show files changed in this commit." : undefined}
+                  disabled={!canOpen}
+                  onPress={() =>
+                    navigation.setParams({
+                      ...reviewParamsForDetail(detail),
+                      tab: "files",
+                      commit: item.row.oid,
+                    })
+                  }
+                  className="mx-4 mb-2 gap-1 rounded-xl bg-card px-4 py-3 active:bg-card-alt"
+                >
+                  <Text className="text-sm font-ryco-medium text-foreground">
+                    {item.row.messageHeadline || item.row.shortOid}
+                  </Text>
+                  <View className="flex-row items-center gap-2">
+                    <Text className="font-mono text-xs text-foreground-muted">
+                      {item.row.shortOid}
+                    </Text>
+                    <Text
+                      className="min-w-0 flex-1 text-xs text-foreground-muted"
+                      numberOfLines={1}
+                    >
+                      {item.row.author}
+                    </Text>
+                    {canOpen ? (
+                      <Text className="text-xs font-ryco-bold text-primary">View files</Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            }
             case "file":
               return (
                 <FileRow
@@ -860,15 +1029,17 @@ export function PullRequestRouteScreen(props: PullRequestRouteProps) {
         }
         contentContainerStyle={{ paddingBottom: PULL_REQUEST_ACTION_BAR_HEIGHT + 48 }}
       />
-      <PullRequestActionBar control={actions} number={number} />
-      <PullRequestEditSheets
-        sheet={editSheet}
-        control={actions}
-        detail={detail}
-        environmentId={environmentId}
-        cwd={checkout.cwd}
-        onClose={() => setEditSheet(null)}
-      />
+      {!commit ? <PullRequestActionBar control={actions} number={number} /> : null}
+      {!commit ? (
+        <PullRequestEditSheets
+          sheet={editSheet}
+          control={actions}
+          detail={detail}
+          environmentId={environmentId}
+          cwd={checkout.cwd}
+          onClose={() => setEditSheet(null)}
+        />
+      ) : null}
     </View>
   );
 }

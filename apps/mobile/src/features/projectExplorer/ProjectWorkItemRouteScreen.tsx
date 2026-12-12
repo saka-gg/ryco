@@ -18,13 +18,8 @@ import {
 } from "../pullRequests/PullRequestParts";
 import { commentBodyToSend } from "./issuesModel";
 import { explorerScopeFromParams, parseWorkItemKeyParam } from "./projectExplorerModel";
-import {
-  CardButton,
-  CommentCard,
-  CommentSheet,
-  ProblemState,
-  WorkItemStatePill,
-} from "./ProjectExplorerParts";
+import { CommentCard, CommentSheet, ProblemState, WorkItemStatePill } from "./ProjectExplorerParts";
+import { ExplorerIssueActions } from "./ExplorerIssueActions";
 import { useExplorerChange } from "./useExplorerChange";
 import { useExplorerNavigation } from "./useExplorerNavigation";
 import { useWorkItem } from "./useProjectExplorerData";
@@ -192,10 +187,14 @@ export function ProjectWorkItemRouteScreen(props: ProjectWorkItemRouteProps) {
           ) : null}
         </View>
       ) : null}
-      {view !== null && commentOffer.offered ? (
-        <View className="flex-row px-4">
-          <CardButton label="Comment" symbol="text.bubble" onPress={() => setComposing(true)} />
-        </View>
+      {view !== null ? (
+        <ExplorerIssueActions
+          change={change}
+          environmentId={environmentId}
+          projectId={projectId}
+          source={{ kind: "jira", key, read: item.detail }}
+          onComment={commentOffer.offered ? () => setComposing(true) : null}
+        />
       ) : null}
     </View>
   );

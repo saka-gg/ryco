@@ -7,7 +7,13 @@ import { ErrorBanner } from "../../components/ErrorBanner";
 import { LoadingStrip } from "../../components/LoadingStrip";
 import { relativeTime } from "../../lib/time";
 import { ChipRow, FilterChip } from "../pullRequests/PullRequestParts";
-import { PlainNote, ProblemState, SearchField, WorkItemStatePill } from "./ProjectExplorerParts";
+import {
+  ExplorerSearchScope,
+  PlainNote,
+  ProblemState,
+  SearchField,
+  WorkItemStatePill,
+} from "./ProjectExplorerParts";
 import { useExplorerNavigation } from "./useExplorerNavigation";
 import { useJiraLink, useWorkItemList } from "./useProjectExplorerData";
 import { WORK_ITEM_STATE_OPTIONS, type WorkItemRow } from "./workItemsModel";
@@ -83,7 +89,12 @@ function WorkItemList(props: {
           />
         ))}
       </ChipRow>
-      {list.loading ? <LoadingStrip /> : null}
+      <ExplorerSearchScope
+        onSearchAll={list.onSearchAll}
+        searching={list.searching}
+        notice={list.notice}
+      />
+      {list.loading || list.searching ? <LoadingStrip /> : null}
       {list.problem !== null && list.rows.length > 0 ? (
         <View className="px-4">
           <ErrorBanner message={list.problem.detail} />

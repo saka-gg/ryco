@@ -1,3 +1,8 @@
+import { retainIssueChanges } from "@ryco/client-runtime/state/issues";
+import { WS_METHODS } from "@ryco/contracts/rpc";
+import { nodeRoleAllows } from "../../connection/nodeRoleAccess";
+import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
+import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import type {
   EnvironmentId,
   ProjectId,
@@ -8,9 +13,16 @@ import type {
   WorkItemDetail,
   WorkItemStateFilter,
 } from "@ryco/contracts";
+import {
+  EXPLORER_SEARCH_LIMIT,
+  explorerSearchNotice,
+  explorerSearchResults,
+  type ExplorerState,
+} from "@ryco/shared/sourceControlSearch";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 
 import {
+  refreshProjectExplorerReads,
   issueAssigneesQuery,
   issueDetailQuery,
   issueLabelsQuery,
@@ -25,11 +37,14 @@ import {
   workItemSearchQuery,
 } from "../../rpc/projectExplorerAtoms";
 import { useOnScreen } from "../../platform/useAppActive";
-import { useMobileQuery, type MobileQueryResult } from "../../rpc/useMobileQuery";
+import {
+  useEnvironmentConnection,
+  useMobileQuery,
+  type MobileQueryResult,
+} from "../../rpc/useMobileQuery";
 import {
   deriveIssueListScreen,
   ISSUE_LIST_LIMIT,
-  ISSUE_SEARCH_LIMIT,
   planIssueSearch,
   type IssueListScreen,
   type IssueStateFilter,
@@ -47,7 +62,6 @@ import {
   isJiraConfigured,
   planWorkItemSearch,
   WORK_ITEM_LIST_LIMIT,
-  WORK_ITEM_SEARCH_LIMIT,
   workItemRow,
   type WorkItemRow,
 } from "./workItemsModel";
@@ -76,10 +90,61 @@ function problemOf(error: Error | null, what: string): ExplorerProblem | null {
 
 // ── Issues ───────────────────────────────────────────────────────────
 
-export interface IssueListData {
+function useExplorerSearchText(
+  environmentId: EnvironmentId | null,
+  scopeId: string | null,
+  state: ExplorerState,
+  query: string,
+) {
+  const settledQuery = useSettledValue(query.trim());
+  const scope = JSON.stringify([environmentId, scopeId, state, query.trim()]);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  return { settledQuery, searchAll: expanded === scope, expand: () => setExpanded(scope) };
+}
+
+interface ExplorerSearchData {
+  readonly onSearchAll: (() => void) | null;
+  readonly searching: boolean;
+  readonly notice: string | null;
+}
+
+export interface IssueListData extends ExplorerSearchData {
   readonly screen: IssueListScreen;
   readonly refreshing: boolean;
   readonly refresh: () => void;
+}
+
+/** No background connection demand. Lists and detail share a single change stream. */
+function useExplorerIssueChanges(
+  environmentId: EnvironmentId | null,
+  cwd: string | null,
+  projectId: ProjectId | null,
+) {
+  const connection = useEnvironmentConnection(environmentId);
+  const onScreen = useOnScreen();
+  const role = useHomeEnvironments().find((entry) => entry.environmentId === environmentId)?.role;
+  const configs = useEnvironmentServerConfigs();
+  const enabled =
+    environmentId &&
+    configs.get(environmentId)?.environment.capabilities.issueChanges === true &&
+    (role === undefined || nodeRoleAllows(role, WS_METHODS.issuesSubscribeChanges));
+  useEffect(() => {
+    if (!environmentId || !enabled || !onScreen || !connection) return;
+    const scope = cwd
+      ? { kind: "repository" as const, cwd }
+      : projectId
+        ? { kind: "jira" as const, projectId }
+        : null;
+    if (!scope) return;
+    return retainIssueChanges(connection.client.issues, scope, (ref) => {
+      refreshProjectExplorerReads({
+        environmentId,
+        scope: scope.kind === "repository" ? scope.cwd : scope.projectId,
+        family: scope.kind === "repository" ? "issues" : "work-items",
+        changedKey: ref?.key,
+      });
+    });
+  }, [environmentId, enabled, onScreen, connection, cwd, projectId]);
 }
 
 export function useIssueList(input: {
@@ -89,15 +154,21 @@ export function useIssueList(input: {
   readonly query: string;
 }): IssueListData {
   const { environmentId, cwd, state, query } = input;
-  const settledQuery = useSettledValue(query);
+  useExplorerIssueChanges(environmentId, cwd, null);
+  const { settledQuery, searchAll, expand } = useExplorerSearchText(
+    environmentId,
+    cwd,
+    state,
+    query,
+  );
   const list = useMobileQuery(
     issueListQuery,
     { environmentId, cwd, state, limit: ISSUE_LIST_LIMIT },
     environmentId,
   );
   const plan = useMemo(
-    () => planIssueSearch({ items: list.data ?? [], query, settledQuery }),
-    [list.data, query, settledQuery],
+    () => planIssueSearch({ items: list.data ?? [], query, settledQuery, state, searchAll }),
+    [list.data, query, settledQuery, state, searchAll],
   );
   const search = useMobileQuery(
     issueSearchQuery,
@@ -105,7 +176,8 @@ export function useIssueList(input: {
       environmentId,
       cwd,
       query: settledQuery,
-      limit: ISSUE_SEARCH_LIMIT,
+      state,
+      limit: EXPLORER_SEARCH_LIMIT,
       enabled: plan.searchHost,
     },
     environmentId,
@@ -116,6 +188,9 @@ export function useIssueList(input: {
   );
   return {
     screen,
+    onSearchAll: plan.canSearchAll ? expand : null,
+    searching: plan.searchHost && search.isFetching,
+    notice: explorerSearchNotice(plan, search.data, state),
     refreshing: list.isFetching && list.data !== null,
     refresh: () => {
       void list.refetch();
@@ -134,6 +209,7 @@ export function useIssue(input: {
   readonly cwd: string | null;
   readonly number: number | null;
 }): IssueData {
+  useExplorerIssueChanges(input.environmentId, input.cwd, null);
   const detail = useMobileQuery(issueDetailQuery, input, input.environmentId);
   return { detail, problem: problemOf(detail.error, "issue") };
 }
@@ -278,7 +354,7 @@ export function useJiraLink(input: {
   return { status, problem, refresh: () => void refetch() };
 }
 
-export interface WorkItemListData {
+export interface WorkItemListData extends ExplorerSearchData {
   readonly rows: ReadonlyArray<WorkItemRow>;
   readonly loading: boolean;
   readonly problem: ExplorerProblem | null;
@@ -294,15 +370,21 @@ export function useWorkItemList(input: {
   readonly enabled: boolean;
 }): WorkItemListData {
   const { environmentId, projectId, state, query, enabled } = input;
-  const settledQuery = useSettledValue(query);
+  useExplorerIssueChanges(environmentId, null, enabled ? projectId : null);
+  const { settledQuery, searchAll, expand } = useExplorerSearchText(
+    environmentId,
+    projectId,
+    state,
+    query,
+  );
   const list = useMobileQuery(
     workItemListQuery,
     { environmentId, projectId, state, limit: WORK_ITEM_LIST_LIMIT, enabled },
     environmentId,
   );
   const plan = useMemo(
-    () => planWorkItemSearch({ items: list.data ?? [], query, settledQuery }),
-    [list.data, query, settledQuery],
+    () => planWorkItemSearch({ items: list.data ?? [], query, settledQuery, state, searchAll }),
+    [list.data, query, settledQuery, state, searchAll],
   );
   const search = useMobileQuery(
     workItemSearchQuery,
@@ -310,17 +392,23 @@ export function useWorkItemList(input: {
       environmentId,
       projectId,
       query: settledQuery,
-      limit: WORK_ITEM_SEARCH_LIMIT,
+      state,
+      limit: EXPLORER_SEARCH_LIMIT,
       enabled: enabled && plan.searchHost,
     },
     environmentId,
   );
-  const items = plan.searchHost ? search.data : plan.local;
-  const rows = useMemo(() => (items ?? []).map(workItemRow), [items]);
+  const rows = useMemo(
+    () => explorerSearchResults(plan, search.data, state).map(workItemRow),
+    [plan, search.data, state],
+  );
   const error = list.error ?? (plan.searchHost ? search.error : null);
   return {
     rows,
-    loading: list.isLoading || (plan.searchHost && search.isLoading),
+    onSearchAll: plan.canSearchAll ? expand : null,
+    searching: plan.searchHost && search.isFetching,
+    notice: explorerSearchNotice(plan, search.data, state),
+    loading: plan.waiting || list.isLoading || (plan.searchHost && search.isLoading),
     problem: problemOf(error, "work items"),
     refreshing: list.isFetching && list.data !== null,
     refresh: () => {
@@ -338,6 +426,7 @@ export function useWorkItem(input: {
   readonly detail: MobileQueryResult<WorkItemDetail>;
   readonly problem: ExplorerProblem | null;
 } {
+  useExplorerIssueChanges(input.environmentId, null, input.projectId);
   const detail = useMobileQuery(workItemDetailQuery, input, input.environmentId);
   return { detail, problem: problemOf(detail.error, "work item") };
 }

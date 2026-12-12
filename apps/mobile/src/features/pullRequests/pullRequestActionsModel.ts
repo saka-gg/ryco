@@ -1,5 +1,7 @@
 import type {
+  ChangeRequestActivity,
   ChangeRequestReviewEvent,
+  ProjectId,
   ChangeRequestUpdateInput,
   ChangeRequestViewerCapabilities,
   SourceControlChangeRequestDetail,
@@ -25,8 +27,34 @@ import {
   type ChangeRequestUpdateBranchMethod,
 } from "@ryco/shared/changeRequestHostCapabilities";
 import { WS_METHODS } from "@ryco/contracts/rpc";
+import { reviewTransferTarget } from "@ryco/shared/reviewDraftTransfer";
 
 import { nodeRoleAllows, type NodeSessionRole } from "../../connection/nodeRoleAccess";
+
+/** Local drafts use the same verified viewer and repository even on nodes without transfer. */
+export function currentReviewDraftTarget(input: {
+  readonly current: boolean;
+  readonly role: NodeSessionRole | undefined;
+  readonly projectId: ProjectId | null;
+  readonly cwd: string | null;
+  readonly number: number | null;
+  readonly detail: SourceControlChangeRequestDetail | null;
+  readonly activity: ChangeRequestActivity | null;
+}) {
+  if (
+    !input.current ||
+    !input.role ||
+    !nodeRoleAllows(input.role, WS_METHODS.sourceControlSubmitChangeRequestReview)
+  )
+    return null;
+  return reviewTransferTarget(
+    input.projectId,
+    input.cwd,
+    input.number,
+    input.detail,
+    input.activity,
+  );
+}
 
 /**
  * What the phone lets a reader do with an open pull request: submit a review,
@@ -102,7 +130,7 @@ export function derivePullRequestActions(input: {
   });
   const review: PullRequestReviewAction | null =
     reviews.options.length > 0 &&
-    viewer?.canReview !== false &&
+    viewer?.canReview === true &&
     roleAllows(WS_METHODS.sourceControlSubmitChangeRequestReview)
       ? {
           options: reviews.options,
@@ -116,6 +144,7 @@ export function derivePullRequestActions(input: {
   let merge: PullRequestMergeAction | null = null;
   if (
     canMergeChangeRequests(capabilities) &&
+    viewer?.canMerge === true &&
     nextAction?.kind === "merge" &&
     !nextAction.blocking &&
     nextAction.viewerCanAct &&
@@ -137,7 +166,7 @@ export function derivePullRequestActions(input: {
     nextAction.viewerCanAct &&
     updateMethod !== null &&
     detail.headSha !== undefined &&
-    viewer?.canUpdateBranch !== false &&
+    viewer?.canUpdateBranch === true &&
     roleAllows(WS_METHODS.sourceControlUpdateChangeRequest)
       ? { method: updateMethod }
       : null;
@@ -279,9 +308,6 @@ export function derivePullRequestEdits(input: {
     comment: capabilities.comment && roleAllows(WS_METHODS.sourceControlAddChangeRequestComment),
   };
 }
-
-export const PULL_REQUEST_NEW_COMMITS =
-  "New commits were pushed since you opened this. Look at them, then approve or merge.";
 
 /**
  * The head the reader's review and merge are for. The pull request is read

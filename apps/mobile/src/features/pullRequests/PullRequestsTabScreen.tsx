@@ -24,7 +24,9 @@ import { useThemeColor } from "../../lib/useThemeColor";
 import { selectProjectsAcrossEnvironments, useStore } from "../../state/threadsRuntime";
 import { machinePickerEnvironmentsAmong } from "../home/machinePickerModel";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
+import { PullRequestFreshnessNotice } from "./PullRequestFreshnessNotice";
 import { PullRequestFilterSheet } from "./PullRequestFilterSheet";
+import { OfflinePatchLinks } from "./OfflinePatchActions";
 import {
   countPullRequestTabFilters,
   PULL_REQUEST_SEGMENTS,
@@ -387,14 +389,28 @@ export function PullRequestsListScreen(props: PullRequestsListScreenProps) {
         involvement={screen.involvementSupported}
         onSelect={selectSegment}
       />
-      {offline ? (
-        <View className="mx-4 flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-2.5">
-          <SymbolView name="wifi.slash" size={14} tintColor={mutedIcon} />
-          <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
-            {machine?.label ?? "This machine"} is offline.
-            {screen.status === "ready" ? " These are the last pull requests read." : ""}
-          </Text>
-        </View>
+      {offline || list.refreshNotice !== null ? (
+        <PullRequestFreshnessNotice
+          savedAt={list.savedAt}
+          message={
+            offline ? `${machine?.label ?? "This machine"} is offline.` : list.refreshNotice!
+          }
+          action={!offline && !list.refreshing ? { label: "Retry", run: list.refresh } : undefined}
+        />
+      ) : null}
+      {choice && machine && !searching ? (
+        <OfflinePatchLinks
+          choice={choice}
+          role={machine.role}
+          onOpen={(number) =>
+            navigation.navigate("ProjectPullRequest", {
+              environmentId: choice.environmentId,
+              projectId: choice.projectId,
+              number: String(number),
+              tab: "files",
+            })
+          }
+        />
       ) : null}
       {readOnly && machine?.role === "viewer" ? (
         <View className="mx-4 flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-2.5">
@@ -404,7 +420,7 @@ export function PullRequestsListScreen(props: PullRequestsListScreenProps) {
           </Text>
         </View>
       ) : null}
-      {screen.error !== null && screen.status !== "error" && !offline ? (
+      {screen.error !== null && screen.status !== "error" && !offline && !list.refreshNotice ? (
         <View className="px-4">
           <ErrorBanner message={screen.error} />
         </View>
@@ -434,7 +450,7 @@ export function PullRequestsListScreen(props: PullRequestsListScreenProps) {
       <EmptyState
         variant="plain"
         title="Machine offline"
-        detail={`Reconnect ${machine?.label ?? "this machine"} to read its pull requests.`}
+        detail={`Reconnect ${machine?.label ?? "this machine"} for the latest pull requests.`}
       />
     ) : screen.status === "error" ? (
       <EmptyState

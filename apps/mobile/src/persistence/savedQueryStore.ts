@@ -129,6 +129,8 @@ export function createSavedQueryStore(deps: {
   readonly now: () => number;
   readonly writeDelayMs?: number;
   readonly caps?: SavedQueryCaps;
+  /** Other explicit saved readers (offline PRs) share this database budget. */
+  readonly onEvictions?: (evictions: readonly SavedQueryStat[]) => void;
 }): SavedQueryStoreHandle {
   const ready = (deps.ready ?? Promise.resolve()).catch(() => undefined);
   const writeDelayMs = deps.writeDelayMs ?? SAVED_QUERY_WRITE_DELAY_MS;
@@ -187,6 +189,7 @@ export function createSavedQueryStore(deps: {
         deps.caps,
       );
       await deps.db.removeSavedQueries(evictions);
+      if (evictions.length) deps.onEvictions?.(evictions);
     } catch (error) {
       warn("could not apply the saved answer budget")(error);
     }

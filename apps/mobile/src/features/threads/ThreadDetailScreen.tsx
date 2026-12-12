@@ -314,6 +314,7 @@ import {
 import { ThreadHeaderMenuButton } from "./ThreadHeaderMenuButton";
 import { ThreadRenameSheet } from "./ThreadRenameSheet";
 import { registerComposerTextReader, takeHandedOffComposerText } from "./composerDraftHandoff";
+import { threadFilesArrivalNotice, useLocalThreadArrivals } from "./threadFilesArrival";
 import { useTerminalHeaderActivity } from "../terminal/useTerminalHeaderActivity";
 import { ThreadTitlePill } from "./ThreadTitlePill";
 import { ThreadContextCard } from "./ThreadContextCard";
@@ -603,6 +604,11 @@ export function ThreadDetailScreen(props: {
     [environmentId, outboxMessages, threadId],
   );
   const outboxThreadKey = scopedThreadKey(scopeThreadRef(environmentId, threadId));
+  const localArrival = useLocalThreadArrivals((arrivals) => arrivals[outboxThreadKey]);
+  const filesArrivalNotice = useMemo(
+    () => threadFilesArrivalNotice(thread?.activities, threadLiveDetailLoaded, localArrival),
+    [thread?.activities, threadLiveDetailLoaded, localArrival],
+  );
   // The unsent text travels with a thread moved to another computer (`composerDraftHandoff`):
   // this screen reads it out for the move, and takes the text a move handed to this thread.
   useEffect(
@@ -1996,6 +2002,21 @@ export function ThreadDetailScreen(props: {
   ): Promise<boolean> => {
     const notificationReply = options.notificationReply === true;
     setSendError(null);
+    // Recheck at the tap, including non-composer actions like a notification
+    // reply. A pending transfer must never enqueue or optimistically dispatch.
+    const state = useStore.getState();
+    const ref = scopeThreadRef(environmentId, threadId);
+    const currentThread = selectThreadByRef(state, ref);
+    if (
+      threadFilesArrivalNotice(
+        currentThread?.activities,
+        selectThreadLiveDetailLoaded(state, ref),
+        useLocalThreadArrivals.getState()[outboxThreadKey],
+      )
+    ) {
+      if (notificationReply) setSendError("The reply was not sent while files were arriving.");
+      return false;
+    }
     if (notificationReply && (activeServerQueueEdit !== null || savingServerQueueEdit !== null)) {
       setSendError("The reply was not sent: a queued message is being edited here.");
       return false;
@@ -2034,8 +2055,6 @@ export function ThreadDetailScreen(props: {
       setSendError("Wait for the revert to finish.");
       return false;
     }
-    const state = useStore.getState();
-    const currentThread = selectThreadByRef(state, scopeThreadRef(environmentId, threadId));
     if (!currentThread) {
       setSendError("Thread is not loaded yet.");
       return false;
@@ -2622,7 +2641,7 @@ export function ThreadDetailScreen(props: {
     ready: (environmentRow?.mutationReady ?? false) && !cachedView.promptsDisabled,
     pendingApprovals,
     pendingUserInputs,
-    composerDisabled: cachedView.composerDisabled,
+    composerDisabled: cachedView.composerDisabled || filesArrivalNotice !== null,
     editingQueuedMessage: activeServerQueueEdit !== null || savingServerQueueEdit !== null,
     respond: async (approval, decision) => {
       // An earlier refusal no longer applies once this one is carried out.
@@ -3547,6 +3566,7 @@ export function ThreadDetailScreen(props: {
           dispatchAllowed={
             connectionUiState === "connected" &&
             (environmentRow?.mutationReady ?? false) &&
+            filesArrivalNotice === null &&
             !cachedView.actionsDisabled
           }
           canSnooze={usageLimitSnoozeEligible}
@@ -3575,6 +3595,7 @@ export function ThreadDetailScreen(props: {
         onReattachFile={reattachFile}
         attachmentError={attachmentError}
         sendBlock={sendBlock}
+        filesArrivalNotice={filesArrivalNotice}
         fileUploadRecords={fileUploadRecords}
         // Nothing to send into until the node has created the launched task.
         disabled={cachedView.composerDisabled || (launchView !== null && !thread)}
@@ -3632,7 +3653,7 @@ export function ThreadDetailScreen(props: {
             environmentId,
             threadId,
             modelSelection: selectedModelSelection,
-            mutationReady: environmentRow?.mutationReady ?? false,
+            mutationReady: filesArrivalNotice === null && (environmentRow?.mutationReady ?? false),
           })
         }
       />

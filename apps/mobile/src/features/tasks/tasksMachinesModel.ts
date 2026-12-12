@@ -9,6 +9,20 @@ export interface TaskMachineEnvironment {
   readonly label: string;
   readonly connectionState: "connected" | "reconnecting" | "offline" | "read-only";
   readonly role?: NodeSessionRole;
+  readonly shellCurrent?: boolean;
+  readonly stale?: boolean;
+  readonly mutationReady?: boolean;
+}
+
+/** Only a known owner in a current session may create or change node tasks. */
+export function isLiveTaskOwner(environment: TaskMachineEnvironment | undefined): boolean {
+  return (
+    environment?.role === "owner" &&
+    environment.connectionState === "connected" &&
+    environment.shellCurrent === true &&
+    environment.mutationReady === true &&
+    !environment.stale
+  );
 }
 
 export interface TaskMachine {
@@ -16,6 +30,10 @@ export interface TaskMachine {
   readonly label: string;
   /** Connected now: its list follows the change feed. */
   readonly connected: boolean;
+  /** A known owner on a current shell. Only a group-aware node may edit groups. */
+  readonly groupAccess?: "read" | "write";
+  /** A current owner on a node which supports local assignment labels. */
+  readonly assignees?: true;
   /**
    * Its tasks can change: connected, or a Hub machine the Hub lists online
    * whose connection slot went to another machine (a write to it waits for
@@ -34,6 +52,8 @@ export function deriveTaskMachines(input: {
   readonly environments: ReadonlyArray<TaskMachineEnvironment>;
   /** `capabilities.localTasks` by machine; absent while its config is unknown. */
   readonly supported: ReadonlyMap<EnvironmentId, boolean>;
+  readonly groupSupport?: ReadonlySet<EnvironmentId>;
+  readonly assigneeSupport?: ReadonlySet<EnvironmentId>;
   readonly forbidden: Readonly<Record<string, true>>;
   /** Hub machines online and connectable, connected or not (`taskConnectionDemand.ts`). */
   readonly reachable?: ReadonlySet<EnvironmentId>;
@@ -45,10 +65,17 @@ export function deriveTaskMachines(input: {
     if (environment.environmentId in input.forbidden) continue;
     const connected =
       environment.connectionState === "connected" || environment.connectionState === "read-only";
+    const liveOwner = isLiveTaskOwner(environment);
     machines.push({
       environmentId: environment.environmentId,
       label: environment.label,
       connected,
+      ...(liveOwner
+        ? { groupAccess: input.groupSupport?.has(environment.environmentId) ? "write" : "read" }
+        : {}),
+      ...(liveOwner && input.assigneeSupport?.has(environment.environmentId)
+        ? { assignees: true }
+        : {}),
       reachable: connected || (input.reachable?.has(environment.environmentId) ?? false),
     });
   }

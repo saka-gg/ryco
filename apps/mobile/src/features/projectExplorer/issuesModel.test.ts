@@ -86,6 +86,43 @@ describe("planIssueSearch", () => {
 });
 
 describe("deriveIssueListScreen", () => {
+  it("hides stale replies while typing and wrong-state rows from older hosts", () => {
+    const render = (settledQuery: string) =>
+      deriveIssueListScreen({
+        list: read([]),
+        search: read([issue(1, "Keyboard"), issue(2, "Keyboard", { state: "closed" })]),
+        plan: planIssueSearch({ items: [], query: "keyboard", settledQuery, state: "closed" }),
+        query: "keyboard",
+        state: "closed",
+      });
+    expect(render("key")).toMatchObject({ status: "loading", rows: [] });
+    expect(render("keyboard").rows.map((entry) => entry.number)).toEqual([2]);
+  });
+
+  it("extends a local hit with host results and retains it on a failed search", () => {
+    const plan = planIssueSearch({
+      items: ISSUES,
+      state: "open",
+      query: "safari",
+      settledQuery: "safari",
+      searchAll: true,
+    });
+    const render = (search: IssueRead<Rows>) =>
+      deriveIssueListScreen({
+        list: read(ISSUES),
+        search,
+        plan,
+        query: "safari",
+        state: "open",
+      });
+    const rows = render(read([issue(103, "Safari fails")])).rows;
+    expect(rows.map((entry) => entry.number)).toEqual([12, 103]);
+    const failed = render(read(null, { error: new Error("Network timeout") }));
+    expect(failed.status).toBe("ready");
+    expect(failed.rows.map((entry) => entry.number)).toEqual([12]);
+    expect(failed.problem).not.toBeNull();
+  });
+
   it("lists the read rows", () => {
     const plan = planIssueSearch({ items: ISSUES, query: "", settledQuery: "" });
     const screen = deriveIssueListScreen({

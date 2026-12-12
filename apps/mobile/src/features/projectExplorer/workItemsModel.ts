@@ -15,8 +15,8 @@ import { splitVisible } from "./projectExplorerModel";
 /**
  * A project's Jira work items on the phone, as the web's Jira tab reads them:
  * only for a project linked to Jira projects, one list per state, narrowed on
- * the device as the reader types and searched on the host when nothing read
- * matches. React-free.
+ * the device as the reader types and searched on the host on request or if
+ * nothing read matches. React-free.
  */
 
 export const WORK_ITEM_STATE_OPTIONS: ReadonlyArray<{
@@ -31,8 +31,6 @@ export const WORK_ITEM_STATE_OPTIONS: ReadonlyArray<{
 
 /** The web's Jira tab reads the same amounts. */
 export const WORK_ITEM_LIST_LIMIT = 100;
-export const WORK_ITEM_SEARCH_LIMIT = 50;
-export const WORK_ITEM_SEARCH_MIN_LENGTH = 2;
 const WORK_ITEM_ROW_LABELS = 3;
 
 /** Work items are read only for a project linked to a Jira connection and at least one Jira project. */
@@ -40,38 +38,7 @@ export function isJiraConfigured(link: AtlassianProjectLink | null): boolean {
   return link !== null && link.jiraConnectionId !== null && link.jiraProjectKeys.length > 0;
 }
 
-/** The rows already read whose key, title or type contains the query. */
-export function filterWorkItems(
-  items: ReadonlyArray<WorkItemSummary>,
-  query: string,
-): ReadonlyArray<WorkItemSummary> {
-  const needle = query.trim().toLowerCase();
-  if (needle.length === 0) return items;
-  return items.filter(
-    (item) =>
-      item.key.toLowerCase().includes(needle) ||
-      item.title.toLowerCase().includes(needle) ||
-      (item.issueType?.toLowerCase().includes(needle) ?? false),
-  );
-}
-
-export interface WorkItemSearchPlan {
-  readonly local: ReadonlyArray<WorkItemSummary>;
-  readonly searchHost: boolean;
-}
-
-export function planWorkItemSearch(input: {
-  readonly items: ReadonlyArray<WorkItemSummary>;
-  readonly query: string;
-  readonly settledQuery: string;
-}): WorkItemSearchPlan {
-  const local = filterWorkItems(input.items, input.query);
-  return {
-    local,
-    searchHost:
-      local.length === 0 && input.settledQuery.trim().length >= WORK_ITEM_SEARCH_MIN_LENGTH,
-  };
-}
+export { filterWorkItems, planWorkItemSearch } from "@ryco/shared/sourceControlSearch";
 
 export type WorkItemTone = "open" | "progress" | "done" | "closed" | "unknown";
 

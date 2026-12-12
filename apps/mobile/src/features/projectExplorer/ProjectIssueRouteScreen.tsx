@@ -25,13 +25,8 @@ import {
   type IssueHeader,
 } from "./issuesModel";
 import { explorerScopeFromParams } from "./projectExplorerModel";
-import {
-  CardButton,
-  CommentCard,
-  CommentSheet,
-  LabelRow,
-  ProblemState,
-} from "./ProjectExplorerParts";
+import { CommentCard, CommentSheet, LabelRow, ProblemState } from "./ProjectExplorerParts";
+import { ExplorerIssueActions } from "./ExplorerIssueActions";
 import { useExplorerChange } from "./useExplorerChange";
 import { useExplorerNavigation } from "./useExplorerNavigation";
 import { useIssue } from "./useProjectExplorerData";
@@ -152,10 +147,19 @@ export function ProjectIssueRouteScreen(props: ProjectIssueRouteProps) {
           <ErrorBanner message={issue.problem.detail} />
         </View>
       ) : null}
-      {view !== null && commentOffer.offered ? (
-        <View className="flex-row px-4">
-          <CardButton label="Comment" symbol="text.bubble" onPress={() => setComposing(true)} />
+      {change.error && !composing ? (
+        <View className="px-4">
+          <ErrorBanner message={change.error} />
         </View>
+      ) : null}
+      {view !== null ? (
+        <ExplorerIssueActions
+          change={change}
+          environmentId={environmentId}
+          projectId={projectId}
+          source={{ kind: "repository", number, cwd, read: issue.detail }}
+          onComment={commentOffer.offered ? () => setComposing(true) : null}
+        />
       ) : null}
     </View>
   );

@@ -1,9 +1,10 @@
 import { captureReviewedSendReadiness } from "@ryco/client-runtime/state/composer";
 import type { EnvironmentId } from "@ryco/contracts";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { readRpcClient } from "../../connection/environmentApi";
 import { useConnectionRegistry } from "../../providers/ConnectionRegistryProvider";
+import { isLiveTaskOwner } from "../tasks/tasksMachinesModel";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import {
   describeExplorerChangeError,
@@ -28,6 +29,7 @@ export interface ExplorerChangeRequest<T> {
 }
 
 export interface ExplorerChange {
+  readonly liveOwner: boolean;
   /** The kind in flight; null when idle. */
   readonly pending: string | null;
   /** Why the last change failed, until the next one starts. */
@@ -49,11 +51,13 @@ export function useExplorerChange(environmentId: EnvironmentId | null): Explorer
   const environment = environments.find((entry) => entry.environmentId === environmentId);
   const mutationReady = environment?.mutationReady === true;
   const role = environment?.role;
+  // A second native tap can arrive before the first pending state commits.
+  const sending = useRef(false);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const run = <T>(request: ExplorerChangeRequest<T>) => {
-    if (pending !== null || environmentId === null) return;
+    if (pending !== null || sending.current || environmentId === null) return;
     // Read on press, never in render: the compiler would keep a render-time read.
     const client = mutationReady ? readRpcClient(environmentId) : null;
     if (client === null) {
@@ -65,6 +69,7 @@ export function useExplorerChange(environmentId: EnvironmentId | null): Explorer
       () => driver.supervisor.read(environmentId),
       CONNECTION_CHANGED,
     );
+    sending.current = true;
     setPending(request.kind);
     setError(null);
     Promise.resolve()
@@ -74,10 +79,12 @@ export function useExplorerChange(environmentId: EnvironmentId | null): Explorer
       })
       .then(
         (result) => {
+          sending.current = false;
           setPending(null);
           request.onDone(result);
         },
         (cause: unknown) => {
+          sending.current = false;
           setPending(null);
           setError(
             request.describeFailure
@@ -89,6 +96,7 @@ export function useExplorerChange(environmentId: EnvironmentId | null): Explorer
   };
 
   return {
+    liveOwner: isLiveTaskOwner(environment),
     pending,
     error,
     offer: (method) => explorerChangeOffer({ mutationReady, role, method }),

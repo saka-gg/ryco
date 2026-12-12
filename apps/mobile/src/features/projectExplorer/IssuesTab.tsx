@@ -11,7 +11,13 @@ import { relativeTime } from "../../lib/time";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { ChipRow, FilterChip } from "../pullRequests/PullRequestParts";
 import { ISSUE_STATE_OPTIONS, type IssueListRow, type IssueStateFilter } from "./issuesModel";
-import { LabelRow, PlainNote, ProblemState, SearchField } from "./ProjectExplorerParts";
+import {
+  ExplorerSearchScope,
+  LabelRow,
+  PlainNote,
+  ProblemState,
+  SearchField,
+} from "./ProjectExplorerParts";
 import { useExplorerNavigation } from "./useExplorerNavigation";
 import { useIssueList } from "./useProjectExplorerData";
 
@@ -102,9 +108,14 @@ export function IssuesTab(props: {
               />
             ))}
           </ChipRow>
+          <ExplorerSearchScope
+            onSearchAll={list.onSearchAll}
+            searching={list.searching}
+            notice={list.notice}
+          />
         </>
       )}
-      {screen.status === "loading" ? <LoadingStrip /> : null}
+      {screen.status === "loading" || list.searching ? <LoadingStrip /> : null}
       {screen.problem !== null && screen.status === "ready" ? (
         <View className="px-4">
           <ErrorBanner message={screen.problem.detail} />

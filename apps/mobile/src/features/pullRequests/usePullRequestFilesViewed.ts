@@ -2,7 +2,7 @@ import { createPullRequestReviewController } from "@ryco/client-runtime/state/pu
 import type { EnvironmentId } from "@ryco/contracts";
 import { useEffect, useRef, useState } from "react";
 
-import { readRpcClient } from "../../connection/environmentApi";
+import { readRpcClient, readEnvironmentSession } from "../../connection/environmentApi";
 import { mobileAppLifecycle } from "../../platform/appLifecycle";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { canMarkPullRequestFilesViewed } from "./pullRequestActionsModel";
@@ -48,27 +48,58 @@ export function usePullRequestFilesViewed(input: {
   readonly number: number | null;
   readonly headSha: string | null;
   readonly active: boolean;
+  readonly viewer: string | null;
+  readonly baseRefName: string | null;
+  readonly baseSha: string | null;
+  readonly current: boolean;
+  readonly readsStillCurrent: () => boolean;
+  readonly session: object | null;
 }): PullRequestFilesViewed {
-  const { environmentId, cwd, number, headSha, active } = input;
+  const { environmentId, cwd, number, headSha, active, session, viewer } = input;
   const environment = useHomeEnvironments().find((entry) => entry.environmentId === environmentId);
-  const canMark = canMarkPullRequestFilesViewed({
+  const allowed = canMarkPullRequestFilesViewed({
     mutationReady: environment?.mutationReady === true,
     role: environment?.role,
   });
-  const key = JSON.stringify([environmentId, cwd, number, headSha, active]);
-  const current = useRef<{ key: string; controller: Controller } | null>(null);
+  const key = JSON.stringify([
+    environmentId,
+    cwd,
+    number,
+    headSha,
+    input.baseRefName,
+    input.baseSha,
+    viewer,
+    active,
+  ]);
+  const current = useRef<{ key: string; controller: Controller; session: object } | null>(null);
   const [state, setState] = useState<{
     key: string;
+    session: object;
     snapshot: PullRequestFilesViewedSnapshot;
   } | null>(null);
 
   useEffect(() => {
-    if (!active || environmentId === null || cwd === null || number === null) return;
+    if (
+      !active ||
+      environmentId === null ||
+      cwd === null ||
+      number === null ||
+      !session ||
+      !viewer ||
+      !headSha
+    )
+      return;
     const reference = String(number);
     const controller = createPullRequestReviewController({
-      read: () => sourceControl(environmentId).getChangeRequestFilesViewed({ cwd, reference }),
+      read: () =>
+        readEnvironmentSession(environmentId) === session
+          ? sourceControl(environmentId).getChangeRequestFilesViewed({ cwd, reference })
+          : Promise.reject(new Error(OFFLINE)),
       write: (payload) => {
-        if (headSha === null || payload.expectedHeadSha !== headSha) {
+        if (
+          readEnvironmentSession(environmentId) !== session ||
+          payload.expectedHeadSha !== headSha
+        ) {
           return Promise.reject(
             new Error("The pull request changed. Refresh the files before marking them viewed."),
           );
@@ -80,9 +111,9 @@ export function usePullRequestFilesViewed(input: {
         });
       },
     });
-    current.current = { key, controller };
+    current.current = { key, controller, session };
     const unsubscribe = controller.subscribe(() =>
-      setState({ key, snapshot: controller.getSnapshot() }),
+      setState({ key, session, snapshot: controller.getSnapshot() }),
     );
     void controller.refresh();
     const unsubscribeLifecycle = mobileAppLifecycle.subscribe((event) => {
@@ -94,15 +125,26 @@ export function usePullRequestFilesViewed(input: {
       controller.dispose();
       if (current.current?.controller === controller) current.current = null;
     };
-  }, [active, cwd, environmentId, headSha, key, number]);
+  }, [active, cwd, environmentId, headSha, key, number, session, viewer]);
 
+  const snapshot = state?.key === key && state.session === session ? state.snapshot : EMPTY;
+  const canMark =
+    allowed &&
+    input.current &&
+    snapshot.data !== null &&
+    snapshot.data.headSha === headSha &&
+    !snapshot.isLoading &&
+    !snapshot.error;
   return {
-    ...(state?.key === key ? state.snapshot : EMPTY),
+    ...snapshot,
     canMark,
     refresh: () =>
       current.current?.key === key ? current.current.controller.refresh() : Promise.resolve(),
     setViewed: (path, viewed) =>
-      canMark && current.current?.key === key
+      canMark &&
+      current.current?.key === key &&
+      current.current.session === session &&
+      input.readsStillCurrent()
         ? current.current.controller.setViewed(path, viewed)
         : Promise.resolve(),
   };

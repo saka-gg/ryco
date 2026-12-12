@@ -178,7 +178,7 @@ export interface SnapshotDb {
     readonly updatedAt: number;
   }) => Promise<void>;
   /** Size and age of every saved read (no payloads), for the eviction budget. */
-  readonly listSavedQueryStats: () => Promise<ReadonlyArray<SavedQueryStat>>;
+  readonly listSavedQueryStats: (prefix?: string) => Promise<ReadonlyArray<SavedQueryStat>>;
   readonly removeSavedQueries: (
     entries: ReadonlyArray<{ readonly environmentId: string; readonly key: string }>,
   ) => Promise<void>;
@@ -205,36 +205,7 @@ async function openExpoSqliteHandle(): Promise<SnapshotDbHandle> {
   return SQLite.openDatabaseAsync(DATABASE_NAME);
 }
 
-/**
- * Same measure the supervision byte budget uses: UTF-8 length of the payload.
- *
- * Counted from UTF-16 code units without encoding: Hermes has no native
- * `TextEncoder`, and the polyfill allocates and walks a multi-megabyte buffer
- * just to read its length. Lone surrogates count as U+FFFD (3 bytes), exactly
- * as `TextEncoder` would encode them.
- */
-export function payloadByteLength(payload: string): number {
-  let bytes = 0;
-  for (let index = 0; index < payload.length; index += 1) {
-    const unit = payload.charCodeAt(index);
-    if (unit < 0x80) {
-      bytes += 1;
-    } else if (unit < 0x800) {
-      bytes += 2;
-    } else if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < payload.length) {
-      const next = payload.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        index += 1;
-      } else {
-        bytes += 3;
-      }
-    } else {
-      bytes += 3;
-    }
-  }
-  return bytes;
-}
+export { utf8ByteLength as payloadByteLength } from "@ryco/shared/byteSize";
 
 /**
  * A 53-bit hash of a stored payload (cyrb53), kept beside the row so a later
@@ -671,14 +642,18 @@ export function createSnapshotDb(
           ],
         );
       }),
-    listSavedQueryStats: async () => {
+    listSavedQueryStats: async (prefix) => {
       const handle = await acquire();
       const rows = await handle.getAllAsync<{
         environment_id: string;
         query_key: string;
         payload_bytes: number;
         updated_at: number;
-      }>("SELECT environment_id, query_key, payload_bytes, updated_at FROM saved_queries", []);
+      }>(
+        "SELECT environment_id, query_key, payload_bytes, updated_at FROM saved_queries" +
+          (prefix === undefined ? "" : " WHERE instr(query_key, ?) = 1"),
+        prefix === undefined ? [] : [prefix],
+      );
       return rows.map((row) => ({
         environmentId: row.environment_id,
         key: row.query_key,

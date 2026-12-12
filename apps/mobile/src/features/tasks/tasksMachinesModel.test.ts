@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   DEFAULT_TASKS_TAB_STATE,
+  type TaskMachineEnvironment,
   deriveTaskMachines,
   rememberCapture,
   resolveCaptureMachine,
@@ -122,5 +123,59 @@ describe("tasks tab state", () => {
     const state = { ...DEFAULT_TASKS_TAB_STATE, environmentId: MAC, projectId: "p-ryco" };
     expect(resolveTaskProjectFilter(state, [{ id: ProjectId.make("p-ryco") }])).toBe("p-ryco");
     expect(resolveTaskProjectFilter(state, [{ id: ProjectId.make("p-other") }])).toBeNull();
+  });
+});
+
+describe("group membership visibility", () => {
+  const ready = {
+    environmentId: MAC,
+    label: "Mac",
+    connectionState: "connected",
+    role: "owner",
+    shellCurrent: true,
+    mutationReady: true,
+  } as const;
+  const support = {
+    supported: new Map([[MAC, true]]),
+    groupSupport: new Set([MAC]),
+    forbidden: {},
+  };
+  it("only exposes assignment when a current owner can use local labels", () => {
+    const derive = (patch: Partial<TaskMachineEnvironment>, enabled = true) =>
+      deriveTaskMachines({
+        ...support,
+        environments: [{ ...ready, ...patch }],
+        assigneeSupport: new Set(enabled ? [MAC] : []),
+        groupSupport: new Set(),
+      })[0];
+    expect(derive({})?.assignees).toBe(true);
+    expect(derive({}, false)?.assignees).toBeUndefined();
+    expect(derive({ stale: true })?.assignees).toBeUndefined();
+    expect(derive({ connectionState: "read-only" })?.assignees).toBeUndefined();
+    expect(derive({ role: "viewer" })?.assignees).toBeUndefined();
+  });
+  it("requires a current shell and owner access before resolving member titles", () => {
+    const derive = (patch: Partial<TaskMachineEnvironment>) =>
+      deriveTaskMachines({ ...support, environments: [{ ...ready, ...patch }] })[0];
+    expect(derive({})?.groupAccess).toBe("write");
+    for (const patch of [
+      { stale: true },
+      { shellCurrent: false },
+      { mutationReady: false },
+    ] as const)
+      expect(derive(patch)?.groupAccess).toBeUndefined();
+    expect(
+      deriveTaskMachines({ ...support, environments: [{ ...ready, role: "viewer" }] }),
+    ).toEqual([]);
+    expect(
+      deriveTaskMachines({
+        ...support,
+        environments: [{ ...ready, connectionState: "read-only" }],
+      })[0]?.groupAccess,
+    ).toBeUndefined();
+    expect(
+      deriveTaskMachines({ ...support, environments: [ready], groupSupport: new Set() })[0]
+        ?.groupAccess,
+    ).toBe("read");
   });
 });

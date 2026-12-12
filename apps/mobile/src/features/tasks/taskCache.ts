@@ -1,42 +1,34 @@
-import {
-  selectLocalTasksEnvironment,
-  useLocalTasksStore,
-  type LocalTasksEnvironmentState,
-} from "@ryco/client-runtime/state/tasks";
-import type { EnvironmentId, LocalTask } from "@ryco/contracts";
-
-import { mobileKV } from "../../platform/kv";
-import {
-  isPreferencesHydrated,
-  isThreadContentCacheEnabled,
-  subscribePreferences,
-  whenPreferencesHydrated,
-} from "../../state/preferencesStore";
-import { onTaskCachePurge, TASK_CACHE_INDEX_KEY, TASK_CACHE_KEY_PREFIX } from "./taskCacheKeys";
+import { selectLocalTasksEnvironment, useLocalTasksStore } from "@ryco/client-runtime/state/tasks";
 import {
   applySavedTaskList,
   encodeSavedTaskList,
   parseSavedTaskList,
 } from "@ryco/client-runtime/state/tasks/savedTaskList";
+import type { EnvironmentId, LocalTask } from "@ryco/contracts";
+
+import {
+  isPreferencesHydrated,
+  isThreadContentCacheEnabled,
+  whenPreferencesHydrated,
+} from "../../state/preferencesStore";
+import { onTaskCachePurge, readTaskCache, writeTaskCache } from "./taskCacheKeys";
 
 /**
  * The phone keeps each machine's last read task list so an offline machine's
- * tasks still show (read-only). It follows the device setting that keeps
- * recent conversations: off, nothing is written and every copy is removed;
- * a machine whose cached snapshot is purged (removed, revoked) loses its copy
- * too (`taskCacheKeys.ts`'s `purgeTaskCache`). The shared task store itself stays memory-only.
+ * tasks still show (read-only). The snapshot runtime purges one machine when
+ * removed or revoked, and all copies on opt-out, even before Tasks opens.
  */
 
-const KEY_PREFIX = TASK_CACHE_KEY_PREFIX;
-const INDEX_KEY = TASK_CACHE_INDEX_KEY;
-/** A machine's copy is written this long after its tasks last changed. */
 const WRITE_DELAY_MS = 2_000;
-
 const timers = new Map<EnvironmentId, ReturnType<typeof setTimeout>>();
 const writtenFrom = new Map<EnvironmentId, Readonly<Record<string, LocalTask>>>();
-/** The read time of the copy each machine's list was filled from, until a live read replaces it. */
-const hydratedAt = new Map<EnvironmentId, number>();
+/** A purge cancels pending reads, including ones waiting for preferences. */
+const reads = new Map<EnvironmentId, Promise<void>>();
 let installed = false;
+
+const enabled = () => isPreferencesHydrated() && isThreadContentCacheEnabled();
+const current = (id: EnvironmentId) =>
+  selectLocalTasksEnvironment(useLocalTasksStore.getState(), id);
 
 /**
  * The machine's tasks on screen are this device's copy, not a read in this
@@ -44,39 +36,7 @@ let installed = false;
  * it is unknown rather than deleted.
  */
 export function isOfflineTaskCopy(environmentId: EnvironmentId): boolean {
-  const at = hydratedAt.get(environmentId);
-  return (
-    at !== undefined &&
-    selectLocalTasksEnvironment(useLocalTasksStore.getState(), environmentId).readAt === at
-  );
-}
-
-async function readIndex(): Promise<string[]> {
-  try {
-    const raw = await mobileKV.getItem(INDEX_KEY);
-    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-async function writeIndex(ids: ReadonlyArray<string>): Promise<void> {
-  await mobileKV.setItem(INDEX_KEY, JSON.stringify([...new Set(ids)]));
-}
-
-const enabled = () => isPreferencesHydrated() && isThreadContentCacheEnabled();
-
-async function write(environmentId: EnvironmentId, state: LocalTasksEnvironmentState) {
-  if (!enabled() || state.readAt === null) return;
-  const encoded = encodeSavedTaskList(Object.values(state.tasks), state.readAt);
-  if (encoded === null) {
-    await mobileKV.removeItem(KEY_PREFIX + environmentId);
-    return;
-  }
-  await mobileKV.setItem(KEY_PREFIX + environmentId, encoded);
-  const index = await readIndex();
-  if (!index.includes(environmentId)) await writeIndex([...index, environmentId]);
+  return current(environmentId).saved !== null;
 }
 
 function schedule(environmentId: EnvironmentId): void {
@@ -86,70 +46,73 @@ function schedule(environmentId: EnvironmentId): void {
     environmentId,
     setTimeout(() => {
       timers.delete(environmentId);
-      const state = selectLocalTasksEnvironment(useLocalTasksStore.getState(), environmentId);
-      writtenFrom.set(environmentId, state.tasks);
-      void write(environmentId, state).catch(() => undefined);
+      const { readAt, tasks, status } = current(environmentId);
+      if (!enabled() || readAt === null || status !== "ready" || isOfflineTaskCopy(environmentId))
+        return;
+      writtenFrom.set(environmentId, tasks);
+      void writeTaskCache(environmentId, encodeSavedTaskList(Object.values(tasks), readAt)).catch(
+        () => {
+          if (writtenFrom.get(environmentId) === tasks) writtenFrom.delete(environmentId);
+        },
+      );
     }, WRITE_DELAY_MS),
   );
 }
 
-/** Removes every machine's copy (the setting was turned off). */
-async function purgeAll(): Promise<void> {
-  for (const timer of timers.values()) clearTimeout(timer);
-  timers.clear();
-  writtenFrom.clear();
-  const index = await readIndex();
-  await Promise.all(index.map((id) => mobileKV.removeItem(KEY_PREFIX + id)));
-  await mobileKV.removeItem(INDEX_KEY);
-}
-
 function forget(environmentId: EnvironmentId): void {
+  reads.delete(environmentId);
   const timer = timers.get(environmentId);
   if (timer) clearTimeout(timer);
   timers.delete(environmentId);
   writtenFrom.delete(environmentId);
-  // Like the threads' offline state: a list shown from the removed copy goes with it; a live one stays.
-  if (isOfflineTaskCopy(environmentId)) useLocalTasksStore.getState().clear(environmentId);
-  hydratedAt.delete(environmentId);
+  // A list shown from the removed copy goes with it. A live one stays.
+  useLocalTasksStore.getState().clearSaved(environmentId);
 }
 
 /** Starts writing copies as task lists are read; idempotent. */
 export function installTaskCache(): void {
   if (installed) return;
   installed = true;
-  onTaskCachePurge(forget);
-  useLocalTasksStore.subscribe((state, previous) => {
-    for (const [environmentId, environment] of Object.entries(state.byEnvironment)) {
-      if (environment === previous.byEnvironment[environmentId]) continue;
-      if (environment.readAt === null || environment.status !== "ready") continue;
-      if (writtenFrom.get(environmentId as EnvironmentId) === environment.tasks) continue;
-      schedule(environmentId as EnvironmentId);
-    }
+  onTaskCachePurge((environmentId) => {
+    if (environmentId !== null) return forget(environmentId);
+    for (const id of new Set([
+      ...reads.keys(),
+      ...timers.keys(),
+      ...writtenFrom.keys(),
+      ...(Object.keys(useLocalTasksStore.getState().byEnvironment) as EnvironmentId[]),
+    ]))
+      forget(id);
   });
-  let wasEnabled = enabled();
-  subscribePreferences(() => {
-    const now = enabled();
-    if (wasEnabled && !now) void purgeAll().catch(() => undefined);
-    wasEnabled = now;
+  useLocalTasksStore.subscribe((state, previous) => {
+    for (const [id, environment] of Object.entries(state.byEnvironment)) {
+      if (environment === previous.byEnvironment[id]) continue;
+      const environmentId = id as EnvironmentId;
+      if (environment.readAt === null || environment.status !== "ready") continue;
+      if (environment.saved) continue;
+      if (writtenFrom.get(environmentId) === environment.tasks) continue;
+      schedule(environmentId);
+    }
   });
 }
 
-/**
- * Shows a machine's last copy while nothing was read from it in this session
- * (offline, or before its first read lands). A live read replaces it.
- */
-export async function hydrateTaskCache(environmentId: EnvironmentId): Promise<void> {
-  // At a cold start the setting is still loading: wait for it rather than show nothing.
-  await whenPreferencesHydrated();
-  if (!enabled()) return;
-  const before = selectLocalTasksEnvironment(useLocalTasksStore.getState(), environmentId);
-  if (before.readAt !== null) return;
-  const stored = parseSavedTaskList(await mobileKV.getItem(KEY_PREFIX + environmentId));
-  // A live read that landed meanwhile is newer than any copy: nothing is applied.
-  if (stored === null || !applySavedTaskList(useLocalTasksStore, environmentId, stored)) return;
-  hydratedAt.set(environmentId, stored.readAt);
-  writtenFrom.set(
-    environmentId,
-    selectLocalTasksEnvironment(useLocalTasksStore.getState(), environmentId).tasks,
-  );
+/** Read the saved copy once for concurrent screens. Only a current read may show it. */
+export function hydrateTaskCache(environmentId: EnvironmentId): Promise<void> {
+  const pending = reads.get(environmentId);
+  if (pending) return pending;
+  const read: Promise<void> = whenPreferencesHydrated()
+    .then(async () => {
+      if (!enabled() || reads.get(environmentId) !== read || current(environmentId).readAt !== null)
+        return;
+      const raw = await readTaskCache(environmentId);
+      if (!enabled() || reads.get(environmentId) !== read || current(environmentId).readAt !== null)
+        return;
+      const stored = parseSavedTaskList(raw);
+      if (stored === null) return;
+      applySavedTaskList(useLocalTasksStore, environmentId, stored);
+    })
+    .finally(() => {
+      if (reads.get(environmentId) === read) reads.delete(environmentId);
+    });
+  reads.set(environmentId, read);
+  return read;
 }

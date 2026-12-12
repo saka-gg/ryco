@@ -8,6 +8,7 @@ import {
   type LocalTaskThreadSummaryReader,
   type LocalTaskView,
 } from "@ryco/client-runtime/state/tasks";
+import type { SharingPrivacy } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, LocalTaskLink, ProjectId, ThreadId } from "@ryco/contracts";
 
 import { TASK_CHAT_WORDS, type TaskChatWord, type TaskChipKind } from "./tasksListModel";
@@ -44,8 +45,9 @@ export function taskChatRows(
   task: LocalTaskView,
   getSummary: LocalTaskThreadSummaryReader,
   readThread: (threadId: ThreadId) => TaskThreadInfo | undefined,
+  privacy?: SharingPrivacy,
 ): ReadonlyArray<TaskChatRow> {
-  return listTaskChats(task, getSummary).map((chat, index) => {
+  return listTaskChats(task, getSummary, privacy).map((chat, index) => {
     const thread = readThread(chat.threadId);
     const gone = chat.status === "unavailable";
     return {
@@ -92,7 +94,7 @@ export function taskLinkRows(
   isConnected: (environmentId: EnvironmentId) => boolean,
 ): ReadonlyArray<TaskLinkRow> {
   const chats = links.flatMap((link) => {
-    if (link.kind !== "thread") return [];
+    if (link.kind !== "thread" || link.environmentId) return [];
     const thread = readThread(link.threadId);
     return thread ? [{ threadId: link.threadId as string, title: thread.title }] : [];
   });

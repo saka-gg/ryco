@@ -21,7 +21,6 @@ import { WebView } from "react-native-webview";
 import { scopeProjectRef, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
   classifyWorkspaceFilePath,
-  relativePathToRouteSegments,
   type WorkspaceFileUnavailableReason,
   type WorkspaceFileViewMode,
   type WorkspaceFileViewModeOverride,
@@ -739,7 +738,7 @@ export function ThreadFileScreen(props: {
                 navigation.navigate("ThreadFileEdit", {
                   environmentId,
                   threadId,
-                  path: relativePathToRouteSegments(editablePath),
+                  path: editablePath,
                 })
               }
               className="h-9 w-9 items-center justify-center rounded-full active:bg-subtle-strong"

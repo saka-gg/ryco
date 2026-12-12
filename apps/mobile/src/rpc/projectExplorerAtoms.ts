@@ -37,7 +37,7 @@ import {
 import { WorkItemSummary as WorkItemSummarySchema } from "@ryco/contracts/work-items";
 import * as Schema from "effect/Schema";
 
-import { readRpcClient } from "../connection/environmentApi";
+import { readEnvironmentSession, readRpcClient } from "../connection/environmentApi";
 import { cachedPayloadBytes } from "../persistence/cacheSize";
 import { createMobileQueryCache, runWithRetry } from "./mobileQueryCache";
 import { PullRequestNodeOfflineError } from "./pullRequestAtoms";
@@ -60,6 +60,13 @@ const LOG_RETAINED_KEY_LIMIT = 2;
 const META_RETAINED_KEY_LIMIT = 2;
 
 const explorerCache = createMobileQueryCache("project-explorer", { storage: "own" });
+// Only issue and Jira details can authorize a linked-task action. Keep them on
+// the current shell attempt without changing list, log or workflow caching.
+const issueDetailCache = createMobileQueryCache("project-explorer-details", {
+  storage: "own",
+  readSession: (environmentId) => readEnvironmentSession(environmentId),
+});
+const explorerCaches = [explorerCache, issueDetailCache];
 
 function client(environmentId: EnvironmentId) {
   const live = readRpcClient(environmentId);
@@ -120,6 +127,7 @@ export const issueListQuery = explorerCache.defineQuery<
 });
 
 export interface IssueSearchInput extends CheckoutInput {
+  readonly state: IssueListInput["state"];
   readonly query: string;
   readonly limit: number;
 }
@@ -136,11 +144,13 @@ export const issueSearchQuery = explorerCache.defineQuery<
   retainedKeyLimit: LIST_RETAINED_KEY_LIMIT,
   isEnabled: (input): input is EnabledIssueSearchInput =>
     checkoutEnabled(input) && input.query.trim().length > 0,
-  buildKey: (input) => key(input.environmentId, input.cwd, input.query.trim(), input.limit),
+  buildKey: (input) =>
+    key(input.environmentId, input.cwd, input.state, input.query.trim(), input.limit),
   resolveEnvironmentId,
   run: (input) =>
     client(input.environmentId).sourceControl.searchIssues({
       cwd: input.cwd,
+      state: input.state,
       query: input.query.trim(),
       limit: input.limit,
     }),
@@ -152,7 +162,7 @@ export interface IssueInput extends CheckoutInput {
 
 type EnabledIssueInput = KeyedQueryEnabledInput<IssueInput, "environmentId" | "cwd" | "number">;
 
-export const issueDetailQuery = explorerCache.defineQuery<
+export const issueDetailQuery = issueDetailCache.defineQuery<
   IssueInput,
   SourceControlIssueDetail,
   EnabledIssueInput
@@ -374,6 +384,7 @@ export const workItemListQuery = explorerCache.defineQuery<
 });
 
 export interface WorkItemSearchInput extends ProjectInput {
+  readonly state: WorkItemStateFilter;
   readonly query: string;
   readonly limit: number;
 }
@@ -393,11 +404,13 @@ export const workItemSearchQuery = explorerCache.defineQuery<
   retainedKeyLimit: LIST_RETAINED_KEY_LIMIT,
   isEnabled: (input): input is EnabledWorkItemSearchInput =>
     projectEnabled(input) && input.query.trim().length > 0,
-  buildKey: (input) => key(input.environmentId, input.projectId, input.query.trim(), input.limit),
+  buildKey: (input) =>
+    key(input.environmentId, input.projectId, input.state, input.query.trim(), input.limit),
   resolveEnvironmentId,
   run: (input) =>
     client(input.environmentId).workItems.search({
       projectId: input.projectId,
+      state: input.state,
       query: input.query.trim(),
       limit: input.limit,
     }),
@@ -412,7 +425,7 @@ type EnabledWorkItemInput = KeyedQueryEnabledInput<
   "environmentId" | "projectId" | "key"
 >;
 
-export const workItemDetailQuery = explorerCache.defineQuery<
+export const workItemDetailQuery = issueDetailCache.defineQuery<
   WorkItemInput,
   WorkItemDetail,
   EnabledWorkItemInput
@@ -456,12 +469,19 @@ export function refreshProjectExplorerReads(input: {
   /** The checkout (issues, runs) or the project id (work items) the reads are keyed on. */
   readonly scope: string;
   readonly family: ProjectExplorerReadFamily;
+  readonly changedKey?: string | undefined;
 }): void {
   const labels = FAMILY_LABELS[input.family];
-  explorerCache.refreshMatching(
-    ([label, environment, scope]) =>
-      labels.has(label ?? "") && environment === input.environmentId && scope === input.scope,
-  );
+  for (const cache of explorerCaches)
+    cache.refreshMatching(
+      ([label, environment, scope, key]) =>
+        labels.has(label ?? "") &&
+        environment === input.environmentId &&
+        scope === input.scope &&
+        (input.changedKey === undefined ||
+          (label !== "issue" && label !== "work-item") ||
+          key === input.changedKey),
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -470,23 +490,25 @@ export function refreshProjectExplorerReads(input: {
 
 /** Environment teardown: forget every explorer read this cache holds for one node. */
 export function clearProjectExplorerStateForEnvironment(environmentId: EnvironmentId): void {
-  explorerCache.clearEnvironment(environmentId);
+  for (const cache of explorerCaches) cache.clearEnvironment(environmentId);
 }
 
 /** Estimated bytes of one node's cached explorer reads that are not on screen (Storage settings). */
 export function projectExplorerCacheBytes(environmentId: EnvironmentId): number {
   let bytes = 0;
-  for (const [, data] of explorerCache.unobservedEntries(environmentId)) {
-    bytes += cachedPayloadBytes(data);
+  for (const cache of explorerCaches) {
+    for (const [, data] of cache.unobservedEntries(environmentId)) {
+      bytes += cachedPayloadBytes(data);
+    }
   }
   return bytes;
 }
 
 /** Cache-only eviction of one node's explorer reads that are not on screen. */
 export function clearProjectExplorerCache(environmentId: EnvironmentId): void {
-  explorerCache.clearUnobserved(environmentId);
+  for (const cache of explorerCaches) cache.clearUnobserved(environmentId);
 }
 
 export function resetProjectExplorerAtomsForTests(): void {
-  explorerCache.resetForTests();
+  for (const cache of explorerCaches) cache.resetForTests();
 }

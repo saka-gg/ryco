@@ -1,34 +1,63 @@
 import type { EnvironmentId } from "@ryco/contracts";
+import { utf8ByteLength } from "@ryco/shared/byteSize";
 
-import { mobileKV } from "../../platform/kv";
+import { mobileKV, removeMobileKeysWithPrefix } from "../../platform/kv";
 
 /**
- * Where the phone keeps its offline copies of machines' task lists
- * (`taskCache.ts`), and their removal, kept apart so the snapshot cache can
- * purge a machine's copy without loading the task runtime at startup.
+ * The snapshot cache clears a machine's tasks even before Tasks first opens.
+ * Keep the storage and its purge hook separate from the task runtime.
  */
-
 export const TASK_CACHE_KEY_PREFIX = "ryco.tasks.cache.v1:";
-export const TASK_CACHE_INDEX_KEY = "ryco.tasks.cache.v1.index";
+const LEGACY_INDEX = "ryco.tasks.cache.v1.index";
 
-const purgeListeners = new Set<(environmentId: EnvironmentId) => void>();
+type PurgeListener = (environmentId: EnvironmentId | null) => void;
+const purgeListeners = new Set<PurgeListener>();
 
-/** Called before a machine's copy is removed, so a pending write of it is dropped. */
-export function onTaskCachePurge(listener: (environmentId: EnvironmentId) => void): () => void {
+/** Called synchronously when one machine's copy, or all copies (null), must go. */
+export function onTaskCachePurge(listener: PurgeListener): () => void {
   purgeListeners.add(listener);
   return () => purgeListeners.delete(listener);
 }
 
-/** Removes one machine's copy: its cached content was purged (removed, revoked). */
-export function purgeTaskCache(environmentId: EnvironmentId): void {
-  for (const listener of purgeListeners) listener(environmentId);
-  void mobileKV.removeItem(TASK_CACHE_KEY_PREFIX + environmentId).catch(() => undefined);
+// A purge must finish after any pending write. Opt-out spans every machine,
+// so all task writes and removals share a queue. Reads can run in parallel.
+let pending = Promise.resolve();
+function enqueue(action: () => Promise<void>): Promise<void> {
+  const operation = pending.then(action);
+  pending = operation.catch(() => undefined);
+  return operation;
 }
 
-/** The bytes one machine's copy takes on the device (Settings' cache usage). */
+export async function readTaskCache(environmentId: EnvironmentId): Promise<string | null> {
+  await pending;
+  return mobileKV.getItem(TASK_CACHE_KEY_PREFIX + environmentId);
+}
+
+export function writeTaskCache(environmentId: EnvironmentId, copy: string | null): Promise<void> {
+  const key = TASK_CACHE_KEY_PREFIX + environmentId;
+  return enqueue(() => (copy === null ? mobileKV.removeItem(key) : mobileKV.setItem(key, copy)));
+}
+
+export function purgeTaskCache(environmentId: EnvironmentId | null): Promise<void> {
+  // Register the removal first so reads started by listeners wait for it.
+  const removal =
+    environmentId === null
+      ? enqueue(async () => {
+          // Older versions could lose entries from the index during simultaneous
+          // saves. Enumerate the actual keys only on opt-out, never on a write.
+          await removeMobileKeysWithPrefix(TASK_CACHE_KEY_PREFIX);
+          await mobileKV.removeItem(LEGACY_INDEX);
+        })
+      : writeTaskCache(environmentId, null);
+  for (const listener of purgeListeners) listener(environmentId);
+  return removal;
+}
+
+/** The UTF-8 bytes one machine's copy takes on the device (Settings' cache usage). */
 export async function readTaskCacheBytes(environmentId: EnvironmentId): Promise<number> {
   try {
-    return (await mobileKV.getItem(TASK_CACHE_KEY_PREFIX + environmentId))?.length ?? 0;
+    const encoded = await readTaskCache(environmentId);
+    return encoded === null ? 0 : utf8ByteLength(encoded);
   } catch {
     return 0;
   }

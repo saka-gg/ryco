@@ -16,6 +16,27 @@ import type { WorkItemTone } from "./workItemsModel";
 // they show comes from the models beside them. Rows, chips, markdown and state
 // pills come from the pull request screens, so both read as one surface.
 
+export function ExplorerSearchScope(props: {
+  readonly onSearchAll: (() => void) | null;
+  readonly searching: boolean;
+  readonly notice: string | null;
+}) {
+  if (props.onSearchAll) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        className="self-start px-4 py-2"
+        onPress={props.onSearchAll}
+      >
+        <Text className="text-sm text-foreground font-ryco-medium">Search all results</Text>
+      </Pressable>
+    );
+  }
+  return props.notice && !props.searching ? (
+    <Text className="px-4 text-xs text-foreground-muted">{props.notice}</Text>
+  ) : null;
+}
+
 export function SearchField(props: {
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -151,6 +172,7 @@ export function CommentCard(props: {
 
 export function CardButton(props: {
   readonly label: string;
+  readonly accessibilityHint?: string;
   readonly onPress: () => void;
   readonly disabled?: boolean;
   readonly primary?: boolean;
@@ -161,6 +183,7 @@ export function CardButton(props: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={props.label}
+      accessibilityHint={props.accessibilityHint}
       disabled={props.disabled}
       onPress={props.onPress}
       className={cn(

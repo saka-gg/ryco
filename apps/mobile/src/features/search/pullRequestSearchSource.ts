@@ -15,6 +15,8 @@ export interface PullRequestSearchAnswer {
   }>;
   readonly loading: boolean;
   readonly unavailable: string | null;
+  readonly savedAt?: number | null;
+  readonly refresh?: () => void;
 }
 
 export function pullRequestSearchGroup(
@@ -31,5 +33,20 @@ export function pullRequestSearchGroup(
     accessibilityLabel: `Pull request ${result.number}, ${result.title}, ${result.subtitle}`,
     open: () => open(result.route),
   }));
-  return { scope: "pullRequests", results, loading: answer.loading };
+  const message =
+    answer.unavailable ?? (answer.savedAt != null ? "Showing the last saved pull requests." : null);
+  return {
+    scope: "pullRequests",
+    results,
+    loading: answer.loading,
+    ...(message
+      ? {
+          notice: {
+            message,
+            savedAt: answer.savedAt ?? null,
+            ...(answer.refresh ? { retry: answer.refresh } : {}),
+          },
+        }
+      : {}),
+  };
 }

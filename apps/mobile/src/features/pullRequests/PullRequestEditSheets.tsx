@@ -87,7 +87,12 @@ function EditDetailsSheet(props: SheetProps) {
         title="Edit"
         action="Save"
         busy={busy}
-        disabled={edit === null || title.trim().length === 0}
+        disabled={
+          !props.control.edits.edit ||
+          props.control.blockedReason !== null ||
+          edit === null ||
+          title.trim().length === 0
+        }
         onCancel={props.onClose}
         onAction={save}
       />
@@ -129,6 +134,7 @@ interface PickerItem {
 }
 
 function PickerSheet(props: {
+  readonly action: "reviewers" | "labels";
   readonly title: string;
   readonly items: ReadonlyArray<PickerItem> | null;
   readonly loadError: string | null;
@@ -171,7 +177,9 @@ function PickerSheet(props: {
         title={props.title}
         action="Save"
         busy={props.control.pending === "update"}
-        disabled={!changed}
+        disabled={
+          props.control.blockedReason !== null || !changed || !props.control.edits[props.action]
+        }
         onCancel={props.onClose}
         onAction={() => props.onSave(chosen)}
       />
@@ -270,6 +278,7 @@ function ReviewersSheet(props: SheetProps) {
   const author = props.detail.author;
   return (
     <PickerSheet
+      action="reviewers"
       title="Reviewers"
       items={
         people.data === null
@@ -300,6 +309,7 @@ function LabelsSheet(props: SheetProps) {
   const [initial] = useState(() => (props.detail.labels ?? []).map((label) => label.name));
   return (
     <PickerSheet
+      action="labels"
       title="Labels"
       items={labels.data === null ? null : labels.data.map(labelItem)}
       loadError={labels.error}
@@ -326,7 +336,11 @@ function CommentSheet(props: SheetProps) {
         title="Comment"
         action="Post"
         busy={busy}
-        disabled={body.trim().length === 0}
+        disabled={
+          !props.control.edits.comment ||
+          props.control.blockedReason !== null ||
+          body.trim().length === 0
+        }
         onCancel={props.onClose}
         onAction={() => props.control.addComment(body.trim(), props.onClose)}
       />
@@ -377,6 +391,11 @@ export function PullRequestEditSheets(props: {
       presentationStyle="pageSheet"
       onRequestClose={props.onClose}
     >
+      {props.control.blockedReason ? (
+        <Text className="bg-screen px-4 pt-3 text-xs text-foreground-muted">
+          {props.control.blockedReason}
+        </Text>
+      ) : null}
       {shared === null ? null : props.sheet === "edit" ? (
         <EditDetailsSheet {...shared} />
       ) : props.sheet === "reviewers" ? (

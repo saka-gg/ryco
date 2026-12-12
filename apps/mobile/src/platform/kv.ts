@@ -25,3 +25,10 @@ export function createMobileKV(store: AsyncKeyValueStore = Storage): KVService {
 }
 
 export const mobileKV = createMobileKV();
+
+/** Delete a cache namespace, including keys missed by older per-feature indexes. */
+export async function removeMobileKeysWithPrefix(prefix: string): Promise<void> {
+  if (!prefix) throw new Error("Missing storage prefix");
+  const keys = (await Storage.getAllKeys()).filter((key) => key.startsWith(prefix));
+  if (keys.length > 0) await Storage.multiRemove(keys);
+}
