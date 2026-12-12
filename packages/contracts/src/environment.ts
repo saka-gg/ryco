@@ -240,6 +240,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    */
   projectCopyFolders: Schema.optionalKey(Schema.Boolean),
   /**
+   * Linked nodes (`@ryco/contracts/node-links-rpc`): this node can be linked to other nodes, so
+   * their agents act here and its agents act there. Absent on older servers.
+   */
+  nodeLinks: Schema.optionalKey(Schema.Boolean),
+  /**
    * `git.runStackedAction` honours `stagedOnly` and `vcs.readLocalChanges` returns
    * `stagedRevision`; absent on older servers, which drop `stagedOnly` and commit every change.
    */

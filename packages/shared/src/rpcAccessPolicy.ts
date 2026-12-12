@@ -3,6 +3,7 @@ import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constant
 import { DEVICE_WS_METHODS } from "@ryco/contracts/device";
 import { GUEST_SHARE_WS_METHODS } from "@ryco/contracts/guest-share-methods";
 import { NODE_BROWSER_WS_METHODS } from "@ryco/contracts/node-browser";
+import { NODE_LINK_WS_METHODS } from "@ryco/contracts/node-link-methods";
 import {
   CONTEXT_HANDOFF_WS_METHODS,
   ORCHESTRATION_WS_METHODS,
@@ -17,6 +18,7 @@ export type RpcMethod =
   | (typeof CONTEXT_HANDOFF_WS_METHODS)[keyof typeof CONTEXT_HANDOFF_WS_METHODS]
   | (typeof DEVICE_WS_METHODS)[keyof typeof DEVICE_WS_METHODS]
   | (typeof NODE_BROWSER_WS_METHODS)[keyof typeof NODE_BROWSER_WS_METHODS]
+  | (typeof NODE_LINK_WS_METHODS)[keyof typeof NODE_LINK_WS_METHODS]
   | (typeof AGENT_CONTROL_WS_METHODS)[keyof typeof AGENT_CONTROL_WS_METHODS]
   | (typeof GUEST_SHARE_WS_METHODS)[keyof typeof GUEST_SHARE_WS_METHODS];
 
@@ -28,6 +30,15 @@ export type RpcMethod =
 export type RpcAccess = RelayEffectiveRole | "authenticated" | "direct_owner" | "relay_native";
 
 export const RPC_ACCESS_POLICY = {
+  // A link decides what another machine may do on this node: owner calls, reads included
+  // (the list names the machines). A link's own session is at most an operator, so a linked
+  // node can never create or widen links.
+  [NODE_LINK_WS_METHODS.list]: "owner",
+  [NODE_LINK_WS_METHODS.prepareOutbound]: "owner",
+  [NODE_LINK_WS_METHODS.prepareInbound]: "owner",
+  [NODE_LINK_WS_METHODS.addOutbound]: "owner",
+  [NODE_LINK_WS_METHODS.updateOutbound]: "owner",
+  [NODE_LINK_WS_METHODS.remove]: "owner",
   [WS_METHODS.serverGetProjectPreferences]: "viewer",
   [WS_METHODS.storageScan]: "owner",
   [WS_METHODS.storagePreview]: "owner",
@@ -406,6 +417,13 @@ export function rpcAccessFor(method: string): RpcAccess {
 export type RpcDeliveryEffect = "read" | "receipted" | "mutation";
 
 export const RPC_DELIVERY_EFFECT_POLICY = {
+  [NODE_LINK_WS_METHODS.list]: "read",
+  // Each mints a credential or redeems one: never replayed.
+  [NODE_LINK_WS_METHODS.prepareOutbound]: "mutation",
+  [NODE_LINK_WS_METHODS.prepareInbound]: "mutation",
+  [NODE_LINK_WS_METHODS.addOutbound]: "mutation",
+  [NODE_LINK_WS_METHODS.updateOutbound]: "mutation",
+  [NODE_LINK_WS_METHODS.remove]: "mutation",
   [WS_METHODS.serverGetProjectPreferences]: "read",
   [WS_METHODS.storageScan]: "read",
   [WS_METHODS.storagePreview]: "read",

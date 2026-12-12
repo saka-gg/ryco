@@ -1318,6 +1318,23 @@ export const FollowUpQueueHold = Schema.Struct({
 export type FollowUpQueueHold = typeof FollowUpQueueHold.Type;
 
 /**
+ * How the user who sent a turn is connected to this node, stamped by the server at the
+ * connection edge from the authenticated connection, never from the payload: `local` is a
+ * process on this machine, `remote` another machine over the network, `relay` the Ryco relay
+ * (hosted web or the mobile app). Server-only on commands (client decode strips it), so it
+ * cannot be forged.
+ */
+export const TurnOrigin = Schema.Struct({
+  connection: Schema.Literals(["local", "remote", "relay"]),
+  /**
+   * Set when another node sent the turn over a link (`docs/linked-nodes.md`): the name the user
+   * gave that node. Older clients ignore it and show a remote turn.
+   */
+  linkedNodeLabel: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
+});
+export type TurnOrigin = typeof TurnOrigin.Type;
+
+/**
  * What a follow-up sends: the fields of the turn start it becomes. Composer source-control
  * contexts are not among them: a turn start's are not passed on to the provider either.
  */
@@ -1363,6 +1380,13 @@ export const QueuedFollowUp = Schema.Struct({
    * entries queued before it was recorded.
    */
   queuedOverModelSelection: Schema.optional(ModelSelection),
+  /**
+   * Server-only: where the person (or linked node) that queued it was connected
+   * (`ThreadQueueAddCommand.origin`). The turn start or steer that sends it carries it on, so a
+   * queued message counts as that origin's turn. Absent on entries queued before it was recorded
+   * and on entries the node queued itself.
+   */
+  origin: Schema.optional(TurnOrigin),
 });
 export type QueuedFollowUp = typeof QueuedFollowUp.Type;
 
@@ -2592,18 +2616,6 @@ export const RestartContinuationGuard = Schema.Struct({
 export type RestartContinuationGuard = typeof RestartContinuationGuard.Type;
 
 /**
- * How the user who sent a turn is connected to this node, stamped by the server at the
- * connection edge from the authenticated connection, never from the payload: `local` is a
- * process on this machine, `remote` another machine over the network, `relay` the Ryco relay
- * (hosted web or the mobile app). Server-only on commands (client decode strips it), so it
- * cannot be forged.
- */
-export const TurnOrigin = Schema.Struct({
-  connection: Schema.Literals(["local", "remote", "relay"]),
-});
-export type TurnOrigin = typeof TurnOrigin.Type;
-
-/**
  * Message ids the server mints for user-role messages no person typed: a delegated task's
  * result waking its parent (`delegation-result:`), Agent Control sends
  * (`message-agent-control-<operation>-<step>`; `-send-message` is an agent's message to an
@@ -2823,6 +2835,8 @@ export const ThreadQueueAddCommand = Schema.Struct({
    * after the caller's own read of the thread is never lost (a Stop holds only a non-empty queue).
    */
   holdIfTurnInterrupted: Schema.optional(TurnId),
+  /** Server-only: the connection edge's origin (`stampTurnOrigin`), kept on the entry. */
+  origin: Schema.optional(TurnOrigin),
 });
 export type ThreadQueueAddCommand = typeof ThreadQueueAddCommand.Type;
 const ClientThreadQueueAddCommand = Schema.Struct({

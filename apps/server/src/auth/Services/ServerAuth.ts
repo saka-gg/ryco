@@ -15,6 +15,8 @@ import type {
 import { Data, DateTime, Context } from "effect";
 import type { Effect } from "effect";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
+import type { EnvironmentId } from "@ryco/contracts";
+import type { NodeLinkId, NodeLinkRole } from "@ryco/contracts/node-links";
 import type { AuthAccessLink } from "../../persistence/Services/AuthAccessLink.ts";
 import type { SessionRole } from "./SessionCredentialService.ts";
 
@@ -28,6 +30,18 @@ export interface AuthenticatedSession {
   readonly expiresAt?: DateTime.DateTime;
   /** A Hub-linked session's device and role ceiling; see `directRpcPrincipal`. */
   readonly link?: AuthAccessLink;
+  /**
+   * A session another node holds over a link (`docs/linked-nodes.md`): the role the link grants
+   * here, read from the inbound link on every authentication, so removing the link ends it.
+   */
+  readonly nodeLink?: AuthenticatedNodeLink;
+}
+
+export interface AuthenticatedNodeLink {
+  readonly linkId: NodeLinkId;
+  readonly role: NodeLinkRole;
+  readonly peerEnvironmentId: EnvironmentId;
+  readonly peerLabel: string;
 }
 
 export class AuthError extends Data.TaggedError("AuthError")<{

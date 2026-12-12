@@ -206,6 +206,11 @@ const grantedCapabilities = [
   AGENT_CONTROL_CAPABILITIES.importProject,
   AGENT_CONTROL_CAPABILITIES.copyProjectToNode,
   AGENT_CONTROL_CAPABILITIES.readNodes,
+  // Threads on linked nodes: each write still waits for the user unless the owner set that
+  // link's agent writes to `auto`. The session registry withholds it from a thread that itself
+  // received work over a link (`withoutNodeControlOverLink`), and the validator refuses such
+  // writes on every request, so work never bounces between linked nodes.
+  AGENT_CONTROL_CAPABILITIES.controlNodes,
 ] as const;
 
 const grantsDeviceControl = (capabilities: ReadonlyArray<string>): boolean =>

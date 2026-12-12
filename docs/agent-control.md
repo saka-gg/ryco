@@ -666,8 +666,10 @@ they happen. Standalone integrations have no task tools and cannot start a task'
 
 ## Projects on other nodes
 
-A node is one machine running Ryco (a laptop, a Mac mini, a server). Nodes never talk to each other:
-the Ryco app the user approves a request in holds connections to both and does the work. (What a
+A node is one machine running Ryco (a laptop, a Mac mini, a server). Nodes only connect to each
+other over links their owner created ([Linked nodes](linked-nodes.md), used by
+[Threads on linked nodes](#threads-on-linked-nodes)); a project copy does not use them: the Ryco app
+the user approves a request in holds connections to both and does the work. (What a
 copy does, from the user's side: [Projects across nodes](features/cross-node-projects.md).) These
 tools are for private sessions only; standalone integrations neither see them nor may propose
 either kind.
@@ -773,6 +775,60 @@ and the setup thread's model. After Approve the copy runs, the Mac mini clones t
 registers the project, runs `bun install` and starts the setup thread there; the agent is woken
 with where the project is on the Mac mini, that `bun install` succeeded and the setup thread's id,
 and tells the user.
+
+## Threads on linked nodes
+
+A node the owner linked to this one ([Linked nodes](linked-nodes.md)) is reachable from this node's
+agents: the thread tools take an optional `node`, the linked node's `environmentId` or its label.
+Only links from this node to the target count (outbound links). The match is the exact
+`environmentId`, else a case-insensitive exact label, else a unique partial label; none or several
+fail and list the linked nodes. Without `node` every tool works on this node as before.
+`ryco_list_nodes` marks linked nodes with `linked: { role, agentWrites, reachable }` and lists them
+even when no app published them.
+
+- Reads, never approved: `ryco_list_projects`, `ryco_list_threads`, `ryco_read_thread`,
+  `ryco_inspect_thread` (no `terminals` section), `ryco_read_thread_file`, `ryco_wait_threads` and
+  `ryco_queue_list`. They need `nodes.read` plus the tool's own read grant, read the target over the
+  link as it is now (never this node's copy of it), and add `node: { environmentId, label }` to the
+  answer.
+- Writes: `ryco_create_threads`, `ryco_send_message` and `ryco_interrupt_thread`. They also need
+  `nodes.control` and the tool's own grant, and a link with the `operator` role; a `viewer` link
+  only reads. The plan pins the node (`node: { environmentId, linkId, label, agentWrites }`) and
+  carries the risk tag `cross-node`. They are routine only when the owner set the link's agent
+  writes to `auto`; otherwise the user approves each one, as the card says ("Create 1 thread on Mac
+  mini"). Approval and execution read the link again: a link removed, replaced or switched to
+  viewer since the request refuses it.
+- The caller's ceilings apply as on this node: a thread on the target never gets a more privileged
+  runtime mode than the caller, and a worktree-isolated caller only creates worktree threads and
+  only reaches threads in worktrees. Execution checks them again on the target thread (or project)
+  it reads right before each command, so a target that became more privileged, left its worktree
+  or was archived after approval is not acted on. `maxConcurrent`, `artifacts` and `localTaskId`
+  do not apply on a linked node and are refused.
+- The caller's delegation limits apply too: a chat at `maxDepth` may not create threads on a
+  linked node, and every task started on one counts toward its tree's `maxTasksPerTree`.
+- Work that arrived over a link never starts more work over a link. A chat that got work from a
+  linked node is marked for good: one the linked node started, sent a message (queued messages
+  keep where they came from and mark the chat once they are sent) or steered, and any chat
+  delegated or forked from such a chat. A marked chat is not granted `nodes.control` for a new
+  session, and the validator refuses its writes on linked nodes on every request, so a mark that
+  arrives during a running session applies at once; it can still read them. So two linked nodes
+  cannot hand tasks back and forth without end, even with both links on `auto`. The marks are the
+  chat's turn starts and steers that name the linked node, which event-log retention always keeps.
+- This node executes the write: it sends the target the same commands the target's own clients
+  send, with ids that follow from the request, so a restart resumes it without doing a step twice.
+  The target checks them against the link's role like any other client.
+
+`returnToOrigin` works across nodes. The completion-return row stays on this node and records the
+node; the delivery worker reads the task over the link every few seconds, also after either node
+restarts, and wakes the caller with its result or why it ended without one. When a follow-up on
+the target started before a check saw the task's turn end, the worker reads that turn from the
+thread's history (its messages and checkpoint) and still returns its result; only a turn it cannot
+find there ends as `advanced`. The wake names the node
+(`Node: "Mac mini" (environmentId)`), and `ryco_read_thread` with that `node` reads the rest. A
+link removed before the task ends stops the return with a notice. `ryco_task_status` reports such
+tasks too; continuing one is not supported.
+
+Standalone integrations neither see `node` nor may pass it.
 
 ## Handing over artifacts
 

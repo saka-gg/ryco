@@ -288,6 +288,7 @@ const checks: Record<CompatibilityRepairKey, (c: SchemaCatalog) => RepairApplied
     c.has("table", "guest_share_links") && c.has("table", "guest_share_guests"),
   // The column only, on the table 084 creates.
   "thread-fork-arrival": (c) => columnsUnlessAbsent(c, "thread_forks", ["arrival_json"]),
+  "event-log-turn-steer-index": (c) => c.has("index", "idx_orch_events_thread_turn_steers"),
 };
 
 /** Of `keys`, the repairs whose effect this database already has, read without writing. */

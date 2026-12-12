@@ -220,6 +220,15 @@ least-privilege result and lets the receiving execution node enforce role policy
 opaque relay data or trusting browser state. Both fields are absent on protocol 1.0 and 1.1 and
 required on protocol 1.2 or newer.
 
+On protocol 1.3 or newer, `channel.open` may name a link between two nodes, for a node that listed
+the `node-link-channels` feature:
+
+```text
+nodeLink: { linkId, sourceNodeId }
+```
+
+The receiving node checks the link itself; see [hub-connector.md](hub-connector.md#linked-node-channels).
+
 A `protocol_unsupported` error is fatal and must include:
 
 ```text

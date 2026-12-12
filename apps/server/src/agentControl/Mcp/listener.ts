@@ -78,6 +78,8 @@ export const AGENT_CONTROL_MCP_INITIALIZE_INSTRUCTIONS =
   "asks the user on a private card and writes the value to a Git-ignored .env file without showing it to you. " +
   "When available, ryco_terminal runs commands in this thread's terminals, which the user sees and shares; " +
   "when a command there waits for a password or a sign-in, the user types it in that terminal, never in chat. " +
+  "To work on another of the user's machines, pass node (from ryco_list_nodes, linked nodes only) to the thread tools; " +
+  "changes there wait for user approval unless the owner set that link to auto. " +
   `${AGENT_CONTROL_HTML_RENDER_INSTRUCTIONS} ` +
   "Respect local denials and verify results.";
 

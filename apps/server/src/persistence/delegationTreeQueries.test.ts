@@ -52,4 +52,54 @@ it.layer(SqlitePersistenceMemory)("readDelegationTree", (it) => {
       assert.isNull(yield* readDelegationTree(sql, ThreadId.make("missing")));
     }),
   );
+
+  it.effect("counts the tasks the tree's threads started on linked nodes", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* insertThread("linked-root");
+      yield* insertThread("linked-task", {
+        parent: "linked-root",
+        root: "linked-root",
+        relationship: "delegated",
+      });
+      yield* insertThread("elsewhere");
+      const insertCreate = (
+        proposalId: string,
+        threadId: string,
+        steps: ReadonlyArray<string>,
+        actionKind = "createThreads",
+      ) =>
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO agent_control_proposals (proposal_id, request_id,
+              principal_scope, principal_json, action_kind, plan_version, plan_json, plan_digest,
+              risk_tags_json, prompt_summary, status, created_at, updated_at, expires_at)
+            VALUES (${proposalId}, ${proposalId}, ${`provider-session:${threadId}`}, '{}',
+              ${actionKind}, 1, '{}', 'digest', '[]', NULL, 'completed', ${AT}, ${AT}, ${AT})`;
+          yield* sql`INSERT INTO agent_control_operations (operation_id, proposal_id,
+              action_kind, status, attempt, state_json, created_at, updated_at)
+            VALUES (${`op-${proposalId}`}, ${proposalId}, ${actionKind}, 'completed', 1,
+              ${JSON.stringify({ completedSteps: steps })}, ${AT}, ${AT})`;
+        });
+      // Two tasks went out from the root, one from its task; the third entry never went out.
+      yield* insertCreate("p-root", "linked-root", [
+        "linked-turn-started:0",
+        "linked-turn-started:1",
+      ]);
+      yield* insertCreate("p-task", "linked-task", ["linked-turn-started:0", "other-step"]);
+      // Neither another tree's creates nor other kinds count.
+      yield* insertCreate("p-elsewhere", "elsewhere", ["linked-turn-started:0"]);
+      yield* insertCreate("p-send", "linked-root", ["linked-turn-started:0"], "sendMessage");
+
+      assert.deepStrictEqual(yield* readDelegationTree(sql, ThreadId.make("linked-task")), {
+        depth: 1,
+        rootThreadId: ThreadId.make("linked-root"),
+        // The local task and the three tasks on linked nodes.
+        treeTasks: 4,
+      });
+      assert.strictEqual(
+        (yield* readDelegationTree(sql, ThreadId.make("elsewhere")))?.treeTasks,
+        1,
+      );
+    }),
+  );
 });

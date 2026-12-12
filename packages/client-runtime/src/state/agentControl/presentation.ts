@@ -214,6 +214,12 @@ const automationProjectLine = (projectId: string): string =>
 
 const shortId = (value: string): string => (value.length > 10 ? `${value.slice(0, 8)}…` : value);
 
+/** A thread plan's target, naming the linked node it acts on (absent: this node). */
+const onLinkedNode = (target: string, node: { readonly label: string } | undefined): string =>
+  node === undefined ? target : `${target} on ${node.label}`;
+const linkedNodeLines = (node: { readonly label: string } | undefined): ReadonlyArray<string> =>
+  node === undefined ? [] : [`Node: ${node.label}`];
+
 const riskLabelFromTag = (tag: string): string => tag.replaceAll("-", " ");
 
 function originPresentation(proposal: AgentControlProposalView): {
@@ -345,10 +351,12 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
       const runtime = runtimes.length === 1 ? runtimes[0]! : "mixed runtime modes";
       return {
         actionLabel: count === 1 ? "Create 1 thread" : `Create ${count} threads`,
-        targetLabel:
+        targetLabel: onLinkedNode(
           projectIds.length === 1
             ? `project ${shortId(projectIds[0]!)}`
             : `${projectIds.length} projects`,
+          plan.node,
+        ),
         runtimeLabel:
           plan.maxConcurrent === undefined
             ? runtime
@@ -356,6 +364,7 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
         detailSections: plan.entries.map((entry, index) => ({
           heading: `Thread ${index + 1}: ${entry.title}`,
           lines: [
+            ...linkedNodeLines(plan.node),
             `Project: ${entry.projectId}`,
             `Model: ${entry.modelSelection.instanceId} · ${entry.modelSelection.model}`,
             `Runtime: ${entry.runtimeMode} · ${entry.envMode}`,
@@ -384,9 +393,14 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
     case "sendMessage":
       return {
         actionLabel: plan.delivery === "steer" ? "Steer thread" : "Queue message",
-        targetLabel: `thread ${shortId(plan.threadId)}`,
+        targetLabel: onLinkedNode(`thread ${shortId(plan.threadId)}`, plan.node),
         runtimeLabel: null,
-        detailSections: [{ heading: "Message", lines: [`Thread: ${plan.threadId}`, plan.text] }],
+        detailSections: [
+          {
+            heading: "Message",
+            lines: [...linkedNodeLines(plan.node), `Thread: ${plan.threadId}`, plan.text],
+          },
+        ],
       };
     case "worktreeHandoff":
       return {
@@ -428,12 +442,13 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
     case "interruptThread":
       return {
         actionLabel: "Interrupt thread",
-        targetLabel: `thread ${shortId(plan.threadId)}`,
+        targetLabel: onLinkedNode(`thread ${shortId(plan.threadId)}`, plan.node),
         runtimeLabel: null,
         detailSections: [
           {
             heading: "Interrupt",
             lines: [
+              ...linkedNodeLines(plan.node),
               `Thread: ${plan.threadId}`,
               ...(plan.turnId !== undefined ? [`Only turn: ${plan.turnId}`] : []),
             ],

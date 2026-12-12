@@ -8,6 +8,7 @@ import {
   type RelayChannelId,
   type RelayCloseReason,
   type RelayDataFrame,
+  type RelayEffectiveRole,
   type RelayFrame,
   type RelayLimits,
 } from "@ryco/contracts/relay";
@@ -442,6 +443,8 @@ export async function harness(
      * mismatch and tests row Q2 rather than §9.6's exhaustion.
      */
     readonly syntheticReceiveState?: E2eeSyntheticDirectionState;
+    /** The role the Hub opens the channel with (`ROLE` by default). */
+    readonly effectiveRole?: RelayEffectiveRole;
     /** §13.5: the operator directory this channel publishes itself to. */
     readonly registerSession?: NodeE2eeChannelSessionSources["registerSession"];
     /**
@@ -663,7 +666,7 @@ export async function harness(
         ...protocol,
         channelId: CHANNEL_ID,
         capability: CAPABILITY,
-        effectiveRole: ROLE,
+        effectiveRole: options.effectiveRole ?? ROLE,
         ...(options.accountGrantContext === undefined
           ? {}
           : { accountGrantContext: await options.accountGrantContext(result.advertisement) }),

@@ -19,8 +19,8 @@ const KEPT = [
   "idx_orch_events_stream_version",
 ];
 
-/** Added by a later migration (103), not one 093 is about. */
-const LATER = new Set(["idx_orch_events_thread_turn_starts"]);
+/** Added by later migrations (103, 110), not ones 093 is about. */
+const LATER = new Set(["idx_orch_events_thread_turn_starts", "idx_orch_events_thread_turn_steers"]);
 
 /** Explicitly created (non-automatic) indexes on the two orchestration tables, 093's own. */
 const orchestrationIndexes = Effect.gen(function* () {

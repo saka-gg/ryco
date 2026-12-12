@@ -423,6 +423,8 @@ function addedEntry(command: ThreadQueueAddCommand, thread: Thread): QueuedFollo
     ...(command.author === "agent" && command.queuedBy !== undefined
       ? { queuedBy: command.queuedBy }
       : {}),
+    // Where it was queued from (the connection edge's stamp), for the turn that sends it.
+    ...(command.origin === undefined ? {} : { origin: command.origin }),
   };
 }
 
@@ -620,6 +622,9 @@ function decideQueueCommand(
             ...(entry.queuedBy === undefined || command.queuedBy === undefined
               ? {}
               : { queuedBy: entry.queuedBy }),
+            // An edit never changes where it was queued from: an entry a linked node queued
+            // still marks the chat when it is sent (`threadLinkOriginQueries.ts`).
+            ...(entry.origin === undefined ? {} : { origin: entry.origin }),
           },
         },
       });
@@ -706,6 +711,8 @@ function decideQueueCommand(
               attachments: entry.attachments,
             },
             ...host.threadReferencesPayload(entry.threadReferences, thread.id),
+            // The steer carries the entry's origin, as a turn start that sends it would.
+            ...(entry.origin === undefined ? {} : { origin: entry.origin }),
             createdAt: command.createdAt,
             requestedAt: command.createdAt,
           },

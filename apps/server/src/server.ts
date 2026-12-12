@@ -182,6 +182,9 @@ import {
 import { ServerSecretStoreLive } from "./auth/Layers/ServerSecretStore.ts";
 import { SecretResolverLive } from "./secrets/SecretResolver.ts";
 import { ServerAuthLive } from "./auth/Layers/ServerAuth.ts";
+import { NodeLinkHubLive } from "./nodeLinks/NodeLinkHub.ts";
+import { NodeLinkStoreLive } from "./nodeLinks/NodeLinkStore.ts";
+import { NodeLinksDeferredLive } from "./nodeLinks/NodeLinksDeferred.ts";
 import * as AtlassianConnectionService from "./atlassian/AtlassianConnectionService.ts";
 import { JiraWorkItemServiceDeferredLive } from "./atlassian/JiraWorkItemServiceDeferred.ts";
 import { AtlassianConnectionRepositoryLive } from "./persistence/Layers/AtlassianConnections.ts";
@@ -557,7 +560,11 @@ const WorkspaceLayerLive = Layer.mergeAll(
 );
 
 // Named for startup attribution: auth keys and session state load before the router serves.
+// The links' store is read by auth: a link's session acts with the role its link grants here.
+// Where links meet the Hub connector is here too: auth closes a superseded link's relay channels,
+// and the connector, built later, attaches to it.
 const AuthLayerLive = trackStartupLayer("auth.layer.build", ServerAuthLive).pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeLinkStoreLive, NodeLinkHubLive)),
   Layer.provideMerge(PersistenceLayerLive),
   Layer.provide(ServerSecretStoreLive),
 );
@@ -650,6 +657,8 @@ const RuntimeCoreBaseWithSettingsLive = Layer.mergeAll(
 );
 
 const RuntimeCoreDependenciesLive = RuntimeCoreBaseWithSettingsLive.pipe(
+  // Linked nodes: this node's links and the connections its outbound links open.
+  Layer.provideMerge(NodeLinksDeferredLive),
   Layer.provideMerge(RepositoryIdentityResolverLive),
   Layer.provideMerge(ServerEnvironmentLive),
   Layer.provideMerge(AdvertisedEndpointRegistryLive),

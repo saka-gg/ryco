@@ -140,6 +140,32 @@ it.effect("strips a turn origin a client sends: only the connection edge sets it
   }),
 );
 
+it.effect("strips server-only fields from a client's queued follow-up, its origin included", () =>
+  Effect.gen(function* () {
+    const parsed = yield* decodeClientOrchestrationCommand({
+      type: "thread.queue.add",
+      commandId: "cmd-queue-origin",
+      threadId: "thread-1",
+      entry: {
+        messageId: "msg-queue-origin",
+        text: "Later",
+        attachments: [],
+        modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      },
+      origin: { connection: "remote", linkedNodeLabel: "Mac mini" },
+      author: "agent",
+      queuedBy: "thread-other",
+      createdAt: "2026-12-12T00:00:00.000Z",
+    });
+    assert.strictEqual(parsed.type, "thread.queue.add");
+    for (const field of ["origin", "author", "queuedBy"]) {
+      assert.isFalse(Object.hasOwn(parsed, field), field);
+    }
+  }),
+);
+
 it.effect("rejects oversized, unsafe, and excessive general file uploads", () =>
   Effect.gen(function* () {
     const baseFile = {

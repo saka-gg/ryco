@@ -77,6 +77,7 @@ import {
   CONNECT_HOSTED_GITHUB_CHANNEL,
   DISCONNECT_HOSTED_GITHUB_CHANNEL,
   CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL,
+  CREATE_HUB_NODE_LINK_CHANNEL,
   DESKTOP_BROWSER_IPC,
   DESKTOP_COMPUTER_USE_IPC,
   DESKTOP_PREVIEW_FORWARD_IPC,
@@ -437,6 +438,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   connectHostedGitHub: (input) => ipcRenderer.invoke(CONNECT_HOSTED_GITHUB_CHANNEL, input),
   disconnectHostedGitHub: (input) => ipcRenderer.invoke(DISCONNECT_HOSTED_GITHUB_CHANNEL, input),
   cancelHostedGitHubConnection: () => ipcRenderer.invoke(CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL),
+  createHubNodeLink: (input) => ipcRenderer.invoke(CREATE_HUB_NODE_LINK_CHANNEL, input),
   getDesktopWorkspaceState: () => ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.getState),
   renameDesktopWorkspaceDevice: (input) =>
     ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.renameDevice, input),

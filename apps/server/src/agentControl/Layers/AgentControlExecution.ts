@@ -98,6 +98,8 @@ import { ChatFolders } from "../../project/chatFolders.ts";
 import { ProjectionProjectRepository } from "../../persistence/Services/ProjectionProjects.ts";
 import { prepareChatProject } from "../../ws/context/chatBootstrap.ts";
 import { isChatProject, isChatsAutomationScope } from "@ryco/shared/projectKind";
+import { NodeLinks } from "../../nodeLinks/NodeLinksService.ts";
+import { isLinkedNodePlan } from "../linkedNodes.ts";
 
 const TARGET_WAIT_TIMEOUT_MS = 60_000;
 /** Minimum spacing of woken target checks: the interval of the poll the waits replaced. */
@@ -128,6 +130,8 @@ const isProjectAction = (proposal: AgentControlProposal): boolean =>
 /** Actions whose failure the agent reads in the node's own words (what to do about it). */
 const explainsFailure = (proposal: AgentControlProposal): boolean =>
   isProjectAction(proposal) ||
+  // A linked node's refusal or an unreachable link: the agent reads why.
+  isLinkedNodePlan(proposal.plan) ||
   proposal.plan.kind === "pullRequestWatch" ||
   proposal.plan.kind === "worktreeHandoff" ||
   proposal.plan.kind === "pullRequestAction";
@@ -361,6 +365,9 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
     // Approved pull request actions read and act through the checkout's provider.
     const sourceControlRegistry = yield* Effect.serviceOption(SourceControlProviderRegistry);
     const config = yield* ServerConfig;
+    const nodeLinks = yield* Effect.serviceOption(NodeLinks);
+    /** Thread plans on linked nodes (`linkedNodeExecution.ts`), on first use. */
+    const linkedNodeRuns = Effect.promise(() => import("../linkedNodeExecution.ts"));
 
     /** Applies an agent's watch change: idempotent, so a replay finds it applied. */
     const setPullRequestWatch = (
@@ -1375,6 +1382,88 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
                 checkpoint(appendStep(operation.state, "automation-coalesced")),
               ),
               queue: (queued) => Effect.asVoid(dispatch("automation-queued", { queued })),
+            },
+            plan,
+          );
+          return operation;
+        }
+
+        if (isLinkedNodePlan(proposal.plan)) {
+          // On a linked node: dispatched over the link, nothing created here but the
+          // completion-return rows of delegated tasks.
+          if (Option.isNone(nodeLinks)) {
+            return yield* Effect.fail(new Error("Linked nodes are unavailable on this node."));
+          }
+          const plan = proposal.plan;
+          const caller = proposal.principal;
+          if (
+            caller.kind !== "provider-session" ||
+            caller.originRuntimeMode === undefined ||
+            caller.originEnvMode === undefined
+          ) {
+            return yield* Effect.fail(
+              new Error("Only an agent thread on this node can act on a linked node."),
+            );
+          }
+          const { runLinkedNodeAction, asLinkedNodeError } = yield* linkedNodeRuns;
+          yield* runLinkedNodeAction(
+            {
+              operationId: operation.operationId,
+              nodeLinks: nodeLinks.value,
+              origin: { runtimeMode: caller.originRuntimeMode, envMode: caller.originEnvMode },
+              state: () => operation.state,
+              checkpoint: (state) => checkpoint(state).pipe(Effect.mapError(asLinkedNodeError)),
+              revalidate: validator
+                .revalidateExecution(proposal)
+                .pipe(Effect.mapError(asLinkedNodeError)),
+              recordReturn: (entry) =>
+                Effect.gen(function* () {
+                  const origin = proposal.principal;
+                  if (
+                    origin.kind !== "provider-session" ||
+                    !origin.turnId ||
+                    !origin.runtimeSessionId ||
+                    Option.isNone(completionReturns)
+                  ) {
+                    return yield* Effect.fail(
+                      new Error(
+                        "Completion return requires an exact provider turn and durable return service.",
+                      ),
+                    );
+                  }
+                  // A resumed run finds the row it recorded before.
+                  if ((yield* completionReturns.value.get(entry.childThreadId)) !== undefined)
+                    return;
+                  const parent = yield* loadThread(origin.threadId);
+                  yield* completionReturns.value.insert({
+                    childThreadId: entry.childThreadId,
+                    initialMessageId: entry.initialMessageId,
+                    parentThreadId: origin.threadId,
+                    parentTurnId: origin.turnId,
+                    childTurnId: null,
+                    proposalId: proposal.proposalId,
+                    projectId: parent.projectId,
+                    parentRuntimeSessionId: origin.runtimeSessionId,
+                    parentProviderInstanceId: origin.providerInstanceId,
+                    parentRuntimeMode: parent.runtimeMode,
+                    parentWorktreePath: parent.worktreePath,
+                    status: "waiting",
+                    detail: `Waiting for the task on ${plan.node.label} to finish.`,
+                    revision: 0,
+                    createdAt: entry.createdAt,
+                    updatedAt: entry.createdAt,
+                    nextCheckAt: entry.createdAt,
+                    // Sent at once: the time limit runs from now.
+                    startedAt: entry.createdAt,
+                    settled: null,
+                    command: null,
+                    linkedNode: {
+                      linkId: plan.node.linkId,
+                      environmentId: plan.node.environmentId,
+                      label: plan.node.label,
+                    },
+                  });
+                }).pipe(Effect.mapError(asLinkedNodeError)),
             },
             plan,
           );
@@ -2422,6 +2511,28 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
               yield* operations.getByProposalId(proposal.proposalId),
               () => operation,
             );
+          }
+          // A linked node's run resumes: its commands carry the operation's ids, so the target
+          // answers what it already applied from its receipts, and recorded steps are skipped.
+          if (operation.status === "running" && isLinkedNodePlan(proposal.plan)) {
+            const resumed = yield* Effect.exit(runAction(proposal, operation));
+            if (resumed._tag === "Success") {
+              yield* completeRecovered(proposal, resumed.value, resumed.value.state);
+              continue;
+            }
+            operation = Option.getOrElse(
+              yield* operations.getByProposalId(proposal.proposalId),
+              () => operation,
+            );
+            yield* settleProposalFailure(proposal, operation, {
+              revalidation: false,
+              message: boundedCauseMessage(
+                resumed.cause,
+                "The action on the linked node could not be resumed after a restart.",
+              ),
+              retryable: true,
+            });
+            continue;
           }
           if (proposal.plan.kind === "workspaceLifecycle") {
             yield* settleProposalFailure(proposal, operation, {

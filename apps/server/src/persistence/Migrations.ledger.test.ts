@@ -208,6 +208,7 @@ const undoRepairEffect: Record<string, string | ReadonlyArray<string>> = {
     "ALTER TABLE projection_threads DROP COLUMN tool_overrides_json",
   "guest-share-links": "DROP TABLE guest_share_guests",
   "thread-fork-arrival": "ALTER TABLE thread_forks DROP COLUMN arrival_json",
+  "event-log-turn-steer-index": "DROP INDEX idx_orch_events_thread_turn_steers",
 };
 
 it.effect("finds exactly the repair whose effect a database from before the records lacks", () =>

@@ -190,6 +190,8 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/settings/LanguageSetting.tsx",
   "apps/web/src/components/settings/LifecycleSettings.tsx",
   "apps/web/src/components/settings/LinearSettings.tsx",
+  "apps/web/src/components/settings/LinkNodesDialog.tsx",
+  "apps/web/src/components/settings/LinkedNodesSettings.tsx",
   "apps/web/src/components/settings/McpServersSettings.tsx",
   "apps/web/src/components/settings/NightlyAppSettings.tsx",
   "apps/web/src/components/settings/NodeSecuritySettings.logic.ts",

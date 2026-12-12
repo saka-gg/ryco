@@ -18,11 +18,13 @@ import type {
 import {
   AGENT_CONTROL_MCP_LIST_LIMIT_DEFAULT,
   AGENT_CONTROL_MCP_LIST_LIMIT_MAX,
+  AgentControlMcpListProjectsResult,
   AgentControlMcpListThreadsResult,
   AgentControlMcpReadThreadResult,
   OrchestrationThreadActivity,
   OrchestrationThreadHistoryCursor,
   MessageId,
+  type AgentControlMcpListProjectsInput,
   type AgentControlMcpListThreadsInput,
   type AgentControlMcpMessageContinuation,
   type AgentControlMcpReadThreadInput,
@@ -33,6 +35,7 @@ import {
   type ThreadFollowUpQueue,
 } from "@ryco/contracts";
 import { deriveThreadSubagents } from "@ryco/client-runtime/state/session";
+import { projectKindOf } from "@ryco/shared/projectKind";
 import { redactDiagnosticText } from "@ryco/shared/diagnosticRedaction";
 import { Effect, Option, Schema } from "effect";
 
@@ -61,6 +64,15 @@ import { failTool, ToolFailure } from "./toolFailure.ts";
 export { loadMessagePages, MESSAGE_PAGE_LIMITS } from "./threadTranscript.ts";
 
 export { failTool, ToolFailure } from "./toolFailure.ts";
+
+/**
+ * Where a thread read gets its data: this node's projections, or a linked node's RPCs
+ * (`linkedNodeReads.ts`). The readers below only need these.
+ */
+export type ThreadReadSource = Pick<
+  ProjectionSnapshotQueryShape,
+  "getThreadShellById" | "getThreadWindow" | "getThreadHistoryPage" | "getThreadMessageById"
+>;
 
 /** Decides whether the caller may see a thread; hidden threads read as not found. */
 export type ThreadVisibility = (thread: OrchestrationThreadShell) => boolean;
@@ -243,7 +255,7 @@ export function sanitizeInspection(
 
 /** Resolve a thread the caller may see, failing identically for hidden and missing threads. */
 export const findVisibleThread = (
-  projections: ProjectionSnapshotQueryShape,
+  projections: Pick<ThreadReadSource, "getThreadShellById">,
   threadId: OrchestrationThreadShell["id"],
   visible: ThreadVisibility,
 ) =>
@@ -295,7 +307,20 @@ export const listThreadsPage = (
     const snapshot = yield* readScopedShellSnapshot(projections, {
       projectIds: [input.projectId],
     }).pipe(Effect.mapError(() => new ToolFailure("Thread list read failed.")));
-    const rows = snapshot.threads.filter(
+    return yield* threadsPage(snapshot.threads, input, visible);
+  });
+
+/**
+ * One page of `threads` (a project's, or a linked node's whole shell) as `ryco_list_threads`
+ * answers it: the caller's visible ones of the project asked for, archived ones only when asked.
+ */
+export const threadsPage = (
+  threads: ReadonlyArray<OrchestrationThreadShell>,
+  input: AgentControlMcpListThreadsInput,
+  visible: ThreadVisibility = allThreadsVisible,
+) =>
+  Effect.gen(function* () {
+    const rows = threads.filter(
       (thread) =>
         visible(thread) &&
         (input.projectId === undefined || thread.projectId === input.projectId) &&
@@ -305,7 +330,11 @@ export const listThreadsPage = (
       kind: "threads",
       rows,
       order: (thread) => ({ createdAt: thread.createdAt, id: thread.id }),
-      limit,
+      limit: clampLimit(
+        input.limit,
+        AGENT_CONTROL_MCP_LIST_LIMIT_DEFAULT,
+        AGENT_CONTROL_MCP_LIST_LIMIT_MAX,
+      ),
       cursor: input.cursor,
     });
     if (page === null) return yield* failTool("Invalid cursor.");
@@ -315,9 +344,39 @@ export const listThreadsPage = (
     });
   });
 
+/** One page of `projects` as `ryco_list_projects` answers it (this node's or a linked node's). */
+export const projectsPage = (
+  projects: ReadonlyArray<OrchestrationProjectShell>,
+  input: AgentControlMcpListProjectsInput,
+) =>
+  Effect.gen(function* () {
+    const page = paginate({
+      kind: "projects",
+      rows: projects,
+      order: (project) => ({ createdAt: project.createdAt, id: project.id }),
+      limit: clampLimit(
+        input.limit,
+        AGENT_CONTROL_MCP_LIST_LIMIT_DEFAULT,
+        AGENT_CONTROL_MCP_LIST_LIMIT_MAX,
+      ),
+      cursor: input.cursor,
+    });
+    if (page === null) return yield* failTool("Invalid cursor.");
+    return Schema.encodeSync(AgentControlMcpListProjectsResult)({
+      projects: page.items.map((project) => ({
+        projectId: project.id,
+        kind: projectKindOf(project),
+        title: project.title,
+        createdAt: project.createdAt,
+        updatedAt: project.updatedAt,
+      })),
+      nextCursor: page.nextCursor,
+    });
+  });
+
 /** The next slice of one long message, bound to the version the reader started from. */
 const readMessageContinuation = (
-  projections: ProjectionSnapshotQueryShape,
+  projections: ThreadReadSource,
   shell: OrchestrationThreadShell,
   continuation: AgentControlMcpMessageContinuation,
 ) =>
@@ -346,7 +405,7 @@ const readMessageContinuation = (
   });
 
 export const readThreadPage = (
-  projections: ProjectionSnapshotQueryShape,
+  projections: ThreadReadSource,
   input: AgentControlMcpReadThreadInput,
   visible: ThreadVisibility = allThreadsVisible,
 ) =>
@@ -406,7 +465,7 @@ export const readThreadPage = (
 const WAIT_THREADS_TIMEOUT_MS_DEFAULT = 30_000;
 const WAIT_THREADS_TIMEOUT_MS_MAX = 45_000;
 
-const threadSettled = (thread: OrchestrationThreadShell): boolean =>
+export const threadSettled = (thread: OrchestrationThreadShell): boolean =>
   thread.hasPendingApprovals ||
   thread.hasPendingUserInput ||
   (thread.session?.status !== "running" &&
@@ -416,10 +475,15 @@ const threadSettled = (thread: OrchestrationThreadShell): boolean =>
 
 /** What can end a thread wait before its next safety-net re-check. */
 export interface ThreadWaitWake {
-  /** The node's live orchestration events: a waited thread settling wakes the wait at once. */
-  readonly domainEvents: Pick<OrchestrationEngineShape, "subscribeDomainEvents">;
+  /**
+   * The node's live orchestration events: a waited thread settling wakes the wait at once.
+   * Absent for a linked node's threads, which are re-read every `recheckMs` instead.
+   */
+  readonly domainEvents?: Pick<OrchestrationEngineShape, "subscribeDomainEvents">;
   /** More change feeds that can end the wait (the external integration's grant changes). */
   readonly extra?: ReadonlyArray<WaitWakeSource>;
+  /** How often the threads are re-read without a wake; the wait's default otherwise. */
+  readonly recheckMs?: number;
 }
 
 /**
@@ -430,7 +494,7 @@ export interface ThreadWaitWake {
  * disabled policy ends the wait instead of leaking later state.
  */
 export const waitThreads = <E>(
-  projections: ProjectionSnapshotQueryShape,
+  projections: ThreadReadSource,
   input: typeof AgentControlWaitThreadsInput.Type,
   access: Effect.Effect<ThreadVisibility, E>,
   wake: ThreadWaitWake,
@@ -439,13 +503,16 @@ export const waitThreads = <E>(
     const ids = [...new Set(input.threadIds)];
     const { value: visible, timedOut } = yield* waitUntil({
       sources: [
-        threadWakeSource(wake.domainEvents, ids, isThreadWaitWakeEvent),
+        ...(wake.domainEvents === undefined
+          ? []
+          : [threadWakeSource(wake.domainEvents, ids, isThreadWaitWakeEvent)]),
         ...(wake.extra ?? []),
       ],
       timeoutMs: Math.min(
         input.timeoutMs ?? WAIT_THREADS_TIMEOUT_MS_DEFAULT,
         WAIT_THREADS_TIMEOUT_MS_MAX,
       ),
+      ...(wake.recheckMs === undefined ? {} : { recheckMs: wake.recheckMs }),
       check: Effect.gen(function* () {
         const visible = yield* access;
         const states = yield* Effect.forEach(ids, (id) => projections.getThreadShellById(id), {
@@ -475,7 +542,7 @@ export const waitThreads = <E>(
   });
 
 export interface InspectThreadDeps {
-  readonly projections: ProjectionSnapshotQueryShape;
+  readonly projections: ThreadReadSource;
   readonly terminals?: TerminalManagerShape;
 }
 

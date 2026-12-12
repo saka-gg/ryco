@@ -232,13 +232,27 @@ export type AgentControlMcpCursor = typeof AgentControlMcpCursor.Type;
 
 // ── Tool inputs ───────────────────────────────────────────────────────
 
+/**
+ * A linked node a thread tool acts on: its environment id or label (exact id, then
+ * case-insensitive label, then a unique partial label), resolved against this node's outbound
+ * links. Private sessions only; absent means this node.
+ */
+export const AgentControlMcpNodeReference = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(128),
+);
+export type AgentControlMcpNodeReference = typeof AgentControlMcpNodeReference.Type;
+const node = Schema.optional(AgentControlMcpNodeReference);
+
 export const AgentControlMcpListProjectsInput = Schema.Struct({
+  node,
   limit: Schema.optional(PositiveInt),
   cursor: Schema.optional(AgentControlMcpCursor),
 });
 export type AgentControlMcpListProjectsInput = typeof AgentControlMcpListProjectsInput.Type;
 
 export const AgentControlMcpListThreadsInput = Schema.Struct({
+  node,
   projectId: Schema.optional(ProjectId),
   includeArchived: Schema.optional(Schema.Boolean),
   limit: Schema.optional(PositiveInt),
@@ -262,6 +276,7 @@ export const AgentControlMcpMessageContinuation = Schema.Struct({
 export type AgentControlMcpMessageContinuation = typeof AgentControlMcpMessageContinuation.Type;
 
 export const AgentControlMcpReadThreadInput = Schema.Struct({
+  node,
   threadId: ThreadId,
   messageLimit: Schema.optional(PositiveInt),
   /** Page older history; minted by a previous `ryco_read_thread` call. */
@@ -295,6 +310,7 @@ export type AgentControlMcpWaitForControlRequestInput =
 
 export const AgentControlMcpCreateThreadsInput = Schema.Struct({
   requestId: AgentControlRequestId,
+  node,
   entries: AgentControlCreateThreadsPlan.fields.entries,
   maxConcurrent: AgentControlCreateThreadsPlan.fields.maxConcurrent,
 }).pipe(rejectExcessProperties);
@@ -302,6 +318,7 @@ export type AgentControlMcpCreateThreadsInput = typeof AgentControlMcpCreateThre
 
 export const AgentControlMcpSendMessageInput = Schema.Struct({
   requestId: AgentControlRequestId,
+  node,
   threadId: ThreadId,
   text: AgentControlSendMessagePlan.fields.text,
   delivery: AgentControlSendMessageDelivery,
@@ -310,6 +327,7 @@ export type AgentControlMcpSendMessageInput = typeof AgentControlMcpSendMessageI
 
 export const AgentControlMcpInterruptThreadInput = Schema.Struct({
   requestId: AgentControlRequestId,
+  node,
   threadId: ThreadId,
   turnId: Schema.optional(TurnId),
 }).pipe(rejectExcessProperties);

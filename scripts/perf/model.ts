@@ -552,8 +552,12 @@ const CHAT_ROUTE_FORBIDDEN_SOURCES: readonly ForbiddenBundleSource[] = [
  * for a chunk (the curtain, the toggle's notice and the tag editor load on first use); the
  * usage fallback +0.1 KiB; table copy made the route about 0.1 KiB smaller. The others did
  * not move it measurably.
+ * 808.5 KiB on 2026-12-12 for linked nodes (807.8 → 808.1 KiB, 137 files): the RPC access
+ * policy's entries for the six linked-node methods and their small method-name module, which the
+ * client policy needs before any call (it fails closed on unknown methods). The links' schemas,
+ * Settings section, link dialog and Hub link contract load on first use.
  */
-const CHAT_ROUTE_GZIP_BUDGET = 808 * KIB;
+const CHAT_ROUTE_GZIP_BUDGET = 808.5 * KIB;
 /**
  * 156 since removing AI Focus on 2026-10-29: the same 44 KiB of shared lucide
  * icons regrouped by importing entry set into six `icons` chunks instead of
@@ -695,7 +699,11 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       // exports were renumbered and the shell's minified aliases changed (per-source raw bytes
       // within 36 bytes), plus the 145-byte usage-limit reset formatter both chunks share.
       // Together they measure 442.9 KiB, not the sum: the renumbering overlaps.
-      maxGzipBytes: 443 * KIB,
+      // 443.5 KiB on 2026-12-12 for linked nodes (442.9 → 443.3 KiB, 111 files): the RPC access
+      // policy's entries for the six linked-node methods and their method-name module, which the
+      // client policy needs before any call (it fails closed on unknown methods). The links'
+      // schemas, Settings section, link dialog and Hub link contract load on first use.
+      maxGzipBytes: 443.5 * KIB,
       maxFiles: 115,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,
@@ -730,12 +738,13 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       // What loads before the first thread is visible on a launch that opens one:
       // boot, the app shell and the thread route together (their chunks overlap,
       // so the sum of the three budgets overstates it). 1508.5 KiB and 174 files
-      // on 2026-12-10 (1518.3 KiB before the domain RPC groups left boot).
+      // on 2026-12-10 (1518.3 KiB before the domain RPC groups left boot). 1511.5 KiB on
+      // 2026-12-12 for linked nodes (1511.1 KiB): the access policy's linked-node entries above.
       name: "first thread visible",
       chunk: "ChatThreadRouteView",
       withChunks: ["main", "RootAppShell"],
       beyondBoot: false,
-      maxGzipBytes: 1511 * KIB,
+      maxGzipBytes: 1511.5 * KIB,
       maxFiles: 180,
       forbiddenSources: HOSTED_RUNTIME_SOURCES,
     },

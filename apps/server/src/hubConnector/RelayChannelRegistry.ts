@@ -11,6 +11,7 @@ import type {
   RelayLimits,
   RelayProtocolVersion,
 } from "@ryco/contracts/relay";
+import type { RelayNodeLinkChannelContext } from "@ryco/contracts/node-link-relay";
 import { RELAY_MAX_RPC_MESSAGE_BYTES } from "@ryco/contracts/relay";
 import { RELAY_CHUNK_HEADER_BYTES } from "@ryco/contracts/relay";
 import {
@@ -280,6 +281,11 @@ export interface RelayChannelSessionFactory {
     readonly protocolMinor: number;
     /** Present only for an account-authorized native channel on relay minor 3+. */
     readonly accountGrantContext?: RelayAccountGrantContext;
+    /**
+     * Present only for a linked-node channel (`nodeLinkRelay.ts`): another node acting over a
+     * link, which the factory must check against this node's own inbound link.
+     */
+    readonly nodeLink?: RelayNodeLinkChannelContext;
     /**
      * Who this connection is, read at each use.
      *
@@ -849,6 +855,7 @@ export class RelayChannelRegistry {
         ...(frame.accountGrantContext === undefined
           ? {}
           : { accountGrantContext: frame.accountGrantContext }),
+        ...(frame.nodeLink === undefined ? {} : { nodeLink: frame.nodeLink }),
         connection: this.#connection,
         send,
         admit,

@@ -612,6 +612,26 @@ order. Ryco emits the corresponding inbound pause before an RPC input queue reac
 mark, tolerates only the negotiated grace, and polls the bounded queue until it can resume. A peer
 that continues beyond the grace is closed as a slow consumer.
 
+### Linked-node channels
+
+A node with links lists the `node-link-channels` feature in `node.hello`. The Hub then opens
+linked-node channels to it: `channel.open` names the link in `nodeLink` (`linkId` and the acting
+node's `sourceNodeId`). The connector does not trust that name; the channel is decided by the
+node's own inbound link ([linked-nodes.md](linked-nodes.md#through-the-hub)):
+
+- no inbound link with that id, an inbound link that pinned no link key, or an
+  `accountGrantContext` beside it: the channel is refused before it opens;
+- otherwise only a channel whose end-to-end encryption authenticated the pinned key for that link
+  carries any call, with the lower of the link's role and the channel's effective role.
+
+The connector does not compare `sourceNodeId` with the link: the node does not know the acting
+node's Hub node id, and the pinned key already binds the channel to the acting node and the
+link.
+
+The role is read from the inbound link on every call, and removing the inbound link closes the
+link's channels. A linked-node channel carries RPC only, never a frame tunnel, and is never an
+owner.
+
 ## Heartbeat and shutdown
 
 Hub sends a ping on the negotiated 20-second cadence. Ryco immediately queues a byte-exact pong and

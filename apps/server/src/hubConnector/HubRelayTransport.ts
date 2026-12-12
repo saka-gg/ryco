@@ -34,7 +34,8 @@ export const makeHubRelayTransport = (
   },
 });
 
-export function relayWebSocketUrl(hubOrigin: string): string {
+/** The WebSocket URL of one of the Hub's relay routes (the node's own by default). */
+export function relayWebSocketUrl(hubOrigin: string, route = "/v1/relay/node"): string {
   const origin = new URL(hubOrigin);
   if (
     origin.origin !== hubOrigin ||
@@ -55,6 +56,6 @@ export function relayWebSocketUrl(hubOrigin: string): string {
   } else {
     throw new Error("Hub relay URL is invalid.");
   }
-  origin.pathname = "/v1/relay/node";
+  origin.pathname = route;
   return origin.toString();
 }

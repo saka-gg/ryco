@@ -175,6 +175,8 @@ export class AgentControlPlanValidationError extends Schema.TaggedError<AgentCon
       "task-stale",
       "delegated-return-pending",
       "delegation-limit",
+      /** A linked node's link is gone, changed, view-only or unreachable. */
+      "node-unavailable",
     ]),
     detail: Schema.String,
   },

@@ -3,6 +3,7 @@ import {
   NativeAccountGrantRelayTicketRequest,
   NativeE2eeEnrollmentUpsertRequest,
 } from "@ryco/contracts/native-e2ee";
+import { NodeLinkId } from "@ryco/contracts/node-links";
 import * as Schema from "effect/Schema";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -355,6 +356,23 @@ describe("HostedHubApi", () => {
     expect(headers.get("X-Ryco-CSRF")).toBe("csrf-canary");
     expect(JSON.stringify(requests)).not.toContain("ticket-sensitive-canary");
     expect(String(requests[1]?.input)).not.toContain("node_aaaaaaaaaaaaaaaaaaaaaa");
+  });
+
+  it("keeps the Hub's kebab-case node link refusal as the error code", async () => {
+    globalThis.fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(response(session))
+      .mockResolvedValueOnce(response({ error: "not-owner" }, 403));
+    const api = createApi();
+    await api.restoreSession();
+    await expect(
+      api.createNodeLink({
+        linkId: NodeLinkId.make("link-0123456789abcdef"),
+        sourceEnvironmentId: "env-a",
+        targetEnvironmentId: "env-b",
+        role: "operator",
+      }),
+    ).rejects.toMatchObject({ code: "not-owner", wireCode: "not-owner", status: 403 });
   });
 
   it.each([2, 3] as const)(

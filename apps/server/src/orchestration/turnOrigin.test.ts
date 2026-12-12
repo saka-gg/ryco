@@ -1,4 +1,11 @@
-import { CommandId, MessageId, ThreadId, TurnId, type OrchestrationCommand } from "@ryco/contracts";
+import {
+  CommandId,
+  MessageId,
+  ProviderInstanceId,
+  ThreadId,
+  TurnId,
+  type OrchestrationCommand,
+} from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { stampTurnOrigin, turnOriginLine, withTurnOriginLine } from "./turnOrigin.ts";
@@ -31,7 +38,7 @@ describe("turnOrigin", () => {
     );
   });
 
-  it("stamps turn starts and steers only, and never without an origin", () => {
+  it("stamps turn starts, steers and queued follow-ups only, and never without an origin", () => {
     const start: OrchestrationCommand = {
       type: "thread.turn.start",
       commandId: CommandId.make("start"),
@@ -50,6 +57,20 @@ describe("turnOrigin", () => {
       createdAt,
       requestedAt: createdAt,
     };
+    const queued: OrchestrationCommand = {
+      type: "thread.queue.add",
+      commandId: CommandId.make("queue"),
+      threadId: ThreadId.make("thread-1"),
+      entry: {
+        messageId: MessageId.make("message-2"),
+        text: "Later",
+        attachments: [],
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      },
+      createdAt,
+    };
     const interrupt: OrchestrationCommand = {
       type: "thread.turn.interrupt",
       commandId: CommandId.make("interrupt"),
@@ -64,6 +85,9 @@ describe("turnOrigin", () => {
       ...steer,
       origin: { connection: "remote" },
     });
+    // A queued follow-up keeps it on its entry for the turn that sends it later.
+    const linked = { connection: "remote", linkedNodeLabel: "Mac mini" } as const;
+    expect(stampTurnOrigin(queued, linked)).toEqual({ ...queued, origin: linked });
     expect(stampTurnOrigin(interrupt, { connection: "relay" })).toBe(interrupt);
     expect(stampTurnOrigin(start, undefined)).toBe(start);
   });

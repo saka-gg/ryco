@@ -313,6 +313,7 @@ it.effect("injects the MCP connection into runtime options, never the environmen
           AGENT_CONTROL_CAPABILITIES.importProject,
           AGENT_CONTROL_CAPABILITIES.copyProjectToNode,
           AGENT_CONTROL_CAPABILITIES.readNodes,
+          AGENT_CONTROL_CAPABILITIES.controlNodes,
         ],
         injectionMode: "codex-http",
       });

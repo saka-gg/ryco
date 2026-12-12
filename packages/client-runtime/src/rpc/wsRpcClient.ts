@@ -28,6 +28,7 @@ import {
   type OrchestrationThreadWindowStreamItem,
 } from "@ryco/contracts/orchestration";
 import { NODE_BROWSER_WS_METHODS } from "@ryco/contracts/node-browser";
+import type { NODE_LINK_WS_METHODS } from "@ryco/contracts/node-links";
 import { WS_METHODS } from "@ryco/contracts/rpc";
 import { DEFAULT_TERMINAL_ID } from "@ryco/contracts/terminal";
 import {
@@ -45,6 +46,7 @@ import {
   NODE_SETTINGS_RPC_GROUP,
   WORK_TRACKING_RPC_GROUP,
   MCP_APP_RPC_GROUP,
+  NODE_LINKS_RPC_GROUP,
 } from "./domainRpcGroups.ts";
 import { lazyRpcGroupView, type RpcGroupClient } from "./lazyRpcGroup.ts";
 import { readClientVisibility, subscribeClientVisibility } from "./clientVisibility.ts";
@@ -127,6 +129,19 @@ export interface VcsStatusStreamMeta {
    */
   readonly remoteKnown: boolean;
 }
+
+/**
+ * The linked-node method names, spelled here so boot never loads their schemas'
+ * module (`@ryco/contracts/node-links`); `satisfies` keeps them in step.
+ */
+const NODE_LINK_METHODS = {
+  list: "nodeLinks.list",
+  prepareOutbound: "nodeLinks.prepareOutbound",
+  prepareInbound: "nodeLinks.prepareInbound",
+  addOutbound: "nodeLinks.addOutbound",
+  updateOutbound: "nodeLinks.updateOutbound",
+  remove: "nodeLinks.remove",
+} as const satisfies typeof NODE_LINK_WS_METHODS;
 
 const resumePointInput = (resumeFromSequence: number | null) =>
   resumeFromSequence !== null && resumeFromSequence > 0 ? { resumeFromSequence } : {};
@@ -446,6 +461,18 @@ export interface WsRpcClient {
       options?: { readonly signal?: AbortSignal | undefined },
     ) => ReturnType<RpcUnaryMethod<typeof WS_METHODS.mcpAppCall>>;
     readonly cancel: RpcUnaryMethod<typeof WS_METHODS.mcpAppCancel>;
+  };
+  /**
+   * Linked nodes (`@ryco/contracts/node-links`), owner calls on nodes advertising
+   * `capabilities.nodeLinks`. Their schemas load with the first call.
+   */
+  readonly nodeLinks: {
+    readonly list: RpcUnaryNoArgMethod<typeof NODE_LINK_WS_METHODS.list>;
+    readonly prepareOutbound: RpcUnaryMethod<typeof NODE_LINK_WS_METHODS.prepareOutbound>;
+    readonly prepareInbound: RpcUnaryMethod<typeof NODE_LINK_WS_METHODS.prepareInbound>;
+    readonly addOutbound: RpcUnaryMethod<typeof NODE_LINK_WS_METHODS.addOutbound>;
+    readonly updateOutbound: RpcUnaryMethod<typeof NODE_LINK_WS_METHODS.updateOutbound>;
+    readonly remove: RpcUnaryMethod<typeof NODE_LINK_WS_METHODS.remove>;
   };
   readonly linear: {
     readonly getConnection: RpcUnaryMethod<typeof WS_METHODS.linearGetConnection>;
@@ -1015,6 +1042,7 @@ export function createWsRpcClient(
   const workTrackingRpc = lazyRpcGroupView(transport, WORK_TRACKING_RPC_GROUP);
   const mcpAppRpc = lazyRpcGroupView(transport, MCP_APP_RPC_GROUP);
   const nodeSettingsRpc = lazyRpcGroupView(transport, NODE_SETTINGS_RPC_GROUP);
+  const nodeLinksRpc = lazyRpcGroupView(transport, NODE_LINKS_RPC_GROUP);
   const terminalOutput = createTerminalOutputScope({
     environmentId: () => transport.environmentId(),
     detach: (ref) => transport.request((client) => client[WS_METHODS.terminalDetachOutput](ref)),
@@ -1312,6 +1340,18 @@ export function createWsRpcClient(
           options?.signal === undefined ? undefined : { signal: options.signal },
         ),
       cancel: (input) => mcpAppRpc.request((client) => client[WS_METHODS.mcpAppCancel](input)),
+    },
+    nodeLinks: {
+      list: () => nodeLinksRpc.request((client) => client[NODE_LINK_METHODS.list]({})),
+      prepareOutbound: (input) =>
+        nodeLinksRpc.request((client) => client[NODE_LINK_METHODS.prepareOutbound](input)),
+      prepareInbound: (input) =>
+        nodeLinksRpc.request((client) => client[NODE_LINK_METHODS.prepareInbound](input)),
+      addOutbound: (input) =>
+        nodeLinksRpc.request((client) => client[NODE_LINK_METHODS.addOutbound](input)),
+      updateOutbound: (input) =>
+        nodeLinksRpc.request((client) => client[NODE_LINK_METHODS.updateOutbound](input)),
+      remove: (input) => nodeLinksRpc.request((client) => client[NODE_LINK_METHODS.remove](input)),
     },
     linear: {
       getConnection: (input) =>

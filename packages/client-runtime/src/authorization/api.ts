@@ -1,6 +1,7 @@
 import type { SpaceRole } from "@ryco/contracts";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 import { RelayNodeId } from "@ryco/contracts/relay";
+import type { HubNodeLink, HubNodeLinkCreateInput } from "@ryco/contracts/node-link-relay";
 import {
   NATIVE_HANDOFF_CODE_LIFETIME_MS,
   NATIVE_HANDOFF_APPROVE_PATH_SUFFIX,
@@ -863,12 +864,13 @@ function totpProvisioningUriValue(value: unknown): string | null {
 }
 
 /**
- * The Hub's error codes are short snake_case tokens. Anything else is not a code
- * this client knows how to act on, and an unbounded string from a malformed or
- * hostile response has no business becoming an error `code` that a surface may
- * switch on or render.
+ * The Hub's error codes are short snake_case tokens, or kebab-case ones on the
+ * newer routes (`HubNodeLinkRefusal`). Anything else is not a code this client
+ * knows how to act on, and an unbounded string from a malformed or hostile
+ * response has no business becoming an error `code` that a surface may switch
+ * on or render.
  */
-const ERROR_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+const ERROR_CODE_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 
 function errorCodeValue(value: unknown): string {
   return typeof value === "string" && ERROR_CODE_PATTERN.test(value) ? value : "unavailable";
@@ -3120,6 +3122,54 @@ export class HostedHubApi {
   }
 
   /** Public account-security directory. Works with cookie+CSRF or native DPoP sessions. */
+  /**
+   * Registers a linked node with the Hub (`docs/linked-nodes.md`, "Through the Hub"), after the
+   * link was made on both nodes, so the acting node may reach the target through the relay.
+   * Owner only; replaces an older link between the same two nodes in that direction. A refusal
+   * throws with the Hub's reason as its code (`HubNodeLinkRefusal`).
+   */
+  async createNodeLink(input: HubNodeLinkCreateInput, signal?: AbortSignal): Promise<HubNodeLink> {
+    // Loaded with the first call: no app needs the Hub link schemas to start.
+    const contract = await import("@ryco/contracts/node-link-relay");
+    const body = decodeContract(contract.HubNodeLinkCreateInput, input, "invalid_request");
+    return decodeContract(
+      contract.HubNodeLink,
+      await this.#request(contract.HUB_NODE_LINKS_PATH, {
+        method: "POST",
+        body,
+        csrf: true,
+        ...(signal ? { signal } : {}),
+      }),
+      "invalid_response",
+    );
+  }
+
+  /** The active linked nodes of the caller's space. */
+  async listNodeLinks(signal?: AbortSignal): Promise<ReadonlyArray<HubNodeLink>> {
+    const contract = await import("@ryco/contracts/node-link-relay");
+    return decodeContract(
+      contract.HubNodeLinkList,
+      await this.#request(contract.HUB_NODE_LINKS_PATH, signal ? { signal } : {}),
+      "invalid_response",
+    ).links;
+  }
+
+  /** Revokes a linked node on the Hub; its open relay channels close at once. */
+  async revokeNodeLink(linkId: string, signal?: AbortSignal): Promise<boolean> {
+    const contract = await import("@ryco/contracts/node-link-relay");
+    const { NodeLinkId } = await import("@ryco/contracts/node-links");
+    const id = decodeContract(NodeLinkId, linkId, "invalid_request");
+    return decodeContract(
+      contract.HubNodeLinkRevokeResult,
+      await this.#request(`${contract.HUB_NODE_LINKS_PATH}/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        csrf: true,
+        ...(signal ? { signal } : {}),
+      }),
+      "invalid_response",
+    ).revoked;
+  }
+
   async listE2eeDevices(signal?: AbortSignal): Promise<ReadonlyArray<AccountE2eeDeviceSummary>> {
     return decodeContract(
       AccountE2eeDeviceListResponse,

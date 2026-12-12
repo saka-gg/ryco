@@ -5,6 +5,7 @@ import {
   AgentControlTaskNoticeOutcome,
   ClientOrchestrationCommand,
   CommandId,
+  EnvironmentId,
   MessageId,
   IsoDateTime,
   NonNegativeInt,
@@ -16,6 +17,7 @@ import {
   ThreadTurnStartCommand,
   TurnId,
 } from "@ryco/contracts";
+import { NodeLinkId } from "@ryco/contracts/node-links";
 import { Context, Effect, Layer, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError } from "../Errors.ts";
@@ -162,6 +164,18 @@ export const CompletionReturnRecord = Schema.Struct({
   startedAt: Schema.optional(IsoDateTime),
   /** The task's stall notices; absent until one was recorded. */
   stallNotice: Schema.optional(CompletionReturnStallNotice),
+  /**
+   * A task on a linked node (`docs/plans/2026-12-12-linked-nodes.md`): the link its thread is
+   * followed over. Absent for a task on this node. Its turns never reach this node's ingestion,
+   * so the delivery worker reads them over the link instead (`linkedChildReturns.ts`).
+   */
+  linkedNode: Schema.optional(
+    Schema.Struct({
+      linkId: NodeLinkId,
+      environmentId: EnvironmentId,
+      label: Schema.String.check(Schema.isMaxLength(120)),
+    }),
+  ),
 });
 export type CompletionReturnRecord = typeof CompletionReturnRecord.Type;
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(CompletionReturnRecord));

@@ -24,6 +24,8 @@ export const AGENT_CONTROL_QUEUE_MCP_TOOLS = {
 } as const;
 
 export const AgentControlQueueListInput = Schema.Struct({
+  /** A linked node (environment id or label) whose thread's queue is listed. */
+  node: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))),
   threadId: ThreadId,
 }).pipe(rejectExcessProperties);
 export type AgentControlQueueListInput = typeof AgentControlQueueListInput.Type;

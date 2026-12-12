@@ -40,6 +40,7 @@ import type {
   AgentControlMcpToolResult,
   AgentControlMcpTools,
 } from "./tools.ts";
+import { linkedNodeSchemaProperty } from "../linkedNodes.ts";
 import { ToolFailure, decodeToolArgs } from "./toolFailure.ts";
 
 const listDescriptor: AgentControlMcpToolDescriptor = {
@@ -48,7 +49,7 @@ const listDescriptor: AgentControlMcpToolDescriptor = {
     "List a thread's follow-up queue on the node, next first, and why it waits when held. Each entry has its revision and `mine`: whether this chat's agent queued it with ryco_send_message (delivery queue) and no person has edited it since. ryco_queue_edit and ryco_queue_remove change only those, and not while one is being steered into the running turn.",
   inputSchema: {
     type: "object",
-    properties: { threadId: { type: "string", maxLength: 256 } },
+    properties: { node: linkedNodeSchemaProperty, threadId: { type: "string", maxLength: 256 } },
     required: ["threadId"],
     additionalProperties: false,
   },

@@ -1,0 +1,423 @@
+/**
+ * Runs an approved thread plan on a linked node (`docs/plans/2026-12-12-linked-nodes.md`): every
+ * change is one client command dispatched over the link (`orchestration.dispatchCommand`), built
+ * with the apps' own builders, exactly as `ryco thread start --remote` and a connected app send
+ * them. Nothing internal-only crosses the link: the target attributes the turns to the link
+ * (`TurnOrigin`), and its own policy decides each command.
+ *
+ * - create: `thread.turn.start` with `bootstrap.createThread` (and `prepareWorktree` for a
+ *   worktree thread), so the target creates the thread, its worktree and runs its setup;
+ * - send: `thread.queue.add` (the thread's follow-up queue), or `thread.turn.steer` into the
+ *   running turn, falling back to the queue when the turn ended first;
+ * - interrupt: `thread.turn.interrupt`.
+ *
+ * Thread, message and command ids derive from the operation, and a step already recorded is not
+ * sent again, so a run resumed after a restart (or a lost answer) never creates or sends twice:
+ * the target answers a repeated command id from its receipt.
+ *
+ * Loaded by execution on the first plan that names a node.
+ *
+ * @module agentControl/linkedNodeExecution
+ */
+import {
+  buildSendTurnBootstrap,
+  buildTurnStartCommand,
+} from "@ryco/client-runtime/state/composer/sendEngine";
+import { buildFollowUpQueueAddCommand } from "@ryco/client-runtime/state/message-queue/serverQueue";
+import {
+  CommandId,
+  MessageId,
+  ORCHESTRATION_WS_METHODS,
+  ThreadId,
+  WS_METHODS,
+  type AgentControlLinkedNodeTarget,
+  type AgentControlOperationId,
+  type AgentControlOperationState,
+  type ClientOrchestrationCommand,
+  type EffectiveProjectPreferences,
+  type OrchestrationThreadShell,
+  type TurnId,
+} from "@ryco/contracts";
+import { buildGeneratedWorktreeBranchName } from "@ryco/shared/git";
+import { Duration, Effect, Option } from "effect";
+
+import type { NodeLinkRpcClient, NodeLinksShape } from "../nodeLinks/NodeLinksService.ts";
+import { resolveProjectPreferences } from "../project/projectPreferences.ts";
+import { describeLinkedNodeFailure, linkedShell, linkedThreadShell } from "./linkedNodeReads.ts";
+import { LINKED_THREAD_STARTED_STEP_PREFIX, type LinkedNodePlan } from "./linkedNodes.ts";
+import {
+  linkedProjectProblem,
+  linkedTargetThreadProblem,
+  type LinkedNodeOrigin,
+  type LinkedTargetProblem,
+} from "./linkedNodeValidation.ts";
+
+/** How long a steer or an interrupt is followed on the target before the operation gives up. */
+export const LINKED_NODE_SETTLE_TIMEOUT_MS = 60_000;
+const LINKED_NODE_POLL_MS = 1_000;
+
+const idPart = (operationId: AgentControlOperationId) =>
+  operationId.replaceAll(/[^a-zA-Z0-9-]/g, "-");
+
+/**
+ * Ids of what an operation creates on a linked node. Plain client ids: the target refuses the
+ * server-minted message prefixes (`SERVER_MINTED_MESSAGE_ID_PREFIXES`) from a client.
+ */
+export const linkedNodeIds = {
+  command: (operationId: AgentControlOperationId, step: string) =>
+    CommandId.make(`linked-node:${operationId}:${step}`),
+  thread: (operationId: AgentControlOperationId, index: number) =>
+    ThreadId.make(`thread-linked-${idPart(operationId)}-${index + 1}`),
+  message: (operationId: AgentControlOperationId, step: string) =>
+    MessageId.make(`message-linked-${idPart(operationId)}-${step}`),
+  branch: (operationId: AgentControlOperationId, index: number, prefix: string) =>
+    buildGeneratedWorktreeBranchName(
+      `agent-control-${idPart(operationId).slice(0, 24)}-${index + 1}`,
+      prefix,
+    ),
+};
+
+export interface LinkedNodeExecutionContext {
+  readonly operationId: AgentControlOperationId;
+  readonly nodeLinks: Pick<NodeLinksShape, "withPeer">;
+  /** The operation's durable state as it is now. */
+  readonly state: () => AgentControlOperationState;
+  readonly checkpoint: (state: AgentControlOperationState) => Effect.Effect<unknown, Error>;
+  /** Rechecks the approved plan (the link, the caller) right before each change. */
+  readonly revalidate: Effect.Effect<void, Error>;
+  /**
+   * The calling chat's ceilings, as the plan recorded them. The target thread or project read
+   * right before each command is checked against them as at submission, so a target that changed
+   * in between (more privileged, out of its worktree, archived) is not acted on.
+   */
+  readonly origin: LinkedNodeOrigin;
+  /**
+   * Records a delegated task's completion return before its first message goes out, so even an
+   * immediate completion finds its row. Called once per `returnToOrigin` entry.
+   */
+  readonly recordReturn: (input: {
+    readonly index: number;
+    readonly childThreadId: ThreadId;
+    readonly initialMessageId: MessageId;
+    readonly createdAt: string;
+  }) => Effect.Effect<void, Error>;
+}
+
+/** A failure of any kind as the `Error` execution reports (its message is what the agent reads). */
+export const asLinkedNodeError = (error: unknown): Error =>
+  error instanceof Error ? error : new Error(describeLinkedNodeFailure(error));
+
+const unique = <T>(items: ReadonlyArray<T>): Array<T> => [...new Set(items)];
+
+export const runLinkedNodeAction = (
+  ctx: LinkedNodeExecutionContext,
+  plan: LinkedNodePlan & { readonly node: AgentControlLinkedNodeTarget },
+) => {
+  const node = plan.node;
+  const label = node.label;
+
+  const done = (step: string) => ctx.state().completedSteps.includes(step);
+
+  /** Fails with the submission check's own words when the target no longer passes it. */
+  const refuse = (problem: LinkedTargetProblem | null) =>
+    problem === null
+      ? Effect.void
+      : Effect.fail(new Error(`The approved target on ${label} changed: ${problem.detail}`));
+
+  /** Sends one command over the link, once per step; the receipt is checkpointed with the step. */
+  const dispatch = (client: NodeLinkRpcClient, step: string, command: ClientOrchestrationCommand) =>
+    Effect.gen(function* () {
+      if (done(step)) return;
+      const result = yield* client[ORCHESTRATION_WS_METHODS.dispatchCommand](command).pipe(
+        Effect.mapError(
+          (error) => new Error(`${label} refused the command: ${describeLinkedNodeFailure(error)}`),
+        ),
+      );
+      const state = ctx.state();
+      yield* ctx.checkpoint({
+        ...state,
+        completedSteps: unique([...state.completedSteps, step]),
+        commandReceipts: [
+          ...state.commandReceipts,
+          { commandId: command.commandId, commandType: command.type, sequence: result.sequence },
+        ],
+      });
+    });
+
+  const readThread = (client: NodeLinkRpcClient, threadId: ThreadId) =>
+    linkedThreadShell(client, threadId).pipe(
+      Effect.mapError(
+        (error) => new Error(`${label} could not be read: ${describeLinkedNodeFailure(error)}`),
+      ),
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.fail(new Error(`The thread is no longer on ${label}.`)),
+          onSome: (thread) => Effect.succeed(thread),
+        }),
+      ),
+    );
+
+  /** Re-reads the target thread every second until `settled` accepts it, bounded. */
+  const followThread = <A>(
+    client: NodeLinkRpcClient,
+    threadId: ThreadId,
+    settled: (thread: OrchestrationThreadShell) => Effect.Effect<Option.Option<A>, Error>,
+    timeoutMessage: string,
+  ) =>
+    Effect.gen(function* () {
+      const deadline = Date.now() + LINKED_NODE_SETTLE_TIMEOUT_MS;
+      while (Date.now() < deadline) {
+        const outcome = yield* settled(yield* readThread(client, threadId));
+        if (Option.isSome(outcome)) return outcome.value;
+        yield* Effect.sleep(Duration.millis(LINKED_NODE_POLL_MS));
+      }
+      return yield* Effect.fail(new Error(timeoutMessage));
+    });
+
+  const recordThreads = (threadIds: ReadonlyArray<ThreadId>, note: string) => {
+    const state = ctx.state();
+    return ctx.checkpoint({
+      ...state,
+      resources: {
+        ...state.resources,
+        threadIds: unique([...state.resources.threadIds, ...threadIds]),
+      },
+      note,
+    });
+  };
+
+  const createThreads = (
+    client: NodeLinkRpcClient,
+    createPlan: Extract<LinkedNodePlan, { readonly kind: "createThreads" }>,
+  ) =>
+    Effect.gen(function* () {
+      const threadIds = createPlan.entries.map((_, index) =>
+        linkedNodeIds.thread(ctx.operationId, index),
+      );
+      yield* recordThreads(
+        threadIds,
+        `Started on ${label}: read them with node "${node.environmentId}" (ryco_read_thread, ryco_wait_threads).`,
+      );
+      const settings = yield* client[WS_METHODS.serverGetSettings]({}).pipe(
+        Effect.mapError(asLinkedNodeError),
+      );
+      const shell = yield* linkedShell(client, { threads: false, archived: false }).pipe(
+        Effect.mapError(asLinkedNodeError),
+      );
+      for (const [index, entry] of createPlan.entries.entries()) {
+        const step = `${LINKED_THREAD_STARTED_STEP_PREFIX}${index}`;
+        if (done(step)) continue;
+        const project = shell.projects.find((candidate) => candidate.id === entry.projectId);
+        if (project === undefined) {
+          return yield* Effect.fail(new Error(`Project ${entry.projectId} is not on ${label}.`));
+        }
+        yield* refuse(linkedProjectProblem(project, entry));
+        const preferences = yield* client[WS_METHODS.serverGetProjectPreferences]({
+          projectId: project.id,
+        }).pipe(
+          Effect.orElseSucceed((): EffectiveProjectPreferences =>
+            resolveProjectPreferences({ settings, project }),
+          ),
+        );
+        const threadId = threadIds[index]!;
+        const messageId = linkedNodeIds.message(ctx.operationId, `create-${index}`);
+        const createdAt = new Date().toISOString();
+        const tokenMode = entry.tokenMode ?? settings.defaultAgentTokenMode;
+        const worktree = entry.envMode === "worktree";
+        yield* ctx.revalidate.pipe(Effect.mapError(asLinkedNodeError));
+        if (entry.returnToOrigin === true) {
+          yield* ctx
+            .recordReturn({
+              index,
+              childThreadId: threadId,
+              initialMessageId: messageId,
+              createdAt,
+            })
+            .pipe(Effect.mapError(asLinkedNodeError));
+        }
+        const command = buildTurnStartCommand({
+          commandId: linkedNodeIds.command(ctx.operationId, `turn-start-${index}`),
+          threadId,
+          messageId,
+          text: entry.prompt,
+          attachments: [],
+          modelSelection: entry.modelSelection,
+          titleSeed: entry.title,
+          runtimeMode: entry.runtimeMode,
+          interactionMode: "default",
+          tokenMode,
+          bootstrap: buildSendTurnBootstrap({
+            isLocalDraftThread: true,
+            ...(worktree ? { requireWorktree: true } : {}),
+            baseBranchForWorktree: worktree ? (entry.baseRef ?? "HEAD") : null,
+            shouldMaterializeLegacyBranchWorktree: false,
+            worktreeBranchName: worktree
+              ? linkedNodeIds.branch(ctx.operationId, index, preferences.worktreeBranchPrefix.value)
+              : null,
+            worktreeBranchPrefix: preferences.worktreeBranchPrefix.value,
+            projectId: project.id,
+            projectCwd: project.workspaceRoot,
+            title: entry.title,
+            threadCreateModelSelection: entry.modelSelection,
+            runtimeMode: entry.runtimeMode,
+            interactionMode: "default",
+            tokenMode,
+            activeThreadBranch: null,
+            worktreePath: null,
+            threadCreatedAt: createdAt,
+          }),
+          createdAt,
+        });
+        yield* dispatch(client, step, command);
+      }
+    });
+
+  const sendMessage = (
+    client: NodeLinkRpcClient,
+    sendPlan: Extract<LinkedNodePlan, { readonly kind: "sendMessage" }>,
+  ) =>
+    Effect.gen(function* () {
+      const threadId = sendPlan.threadId;
+      yield* recordThreads([threadId], `Sent to a thread on ${label}.`);
+      const messageId = linkedNodeIds.message(ctx.operationId, "send");
+      const target = yield* readThread(client, threadId);
+      let delivery: NonNullable<AgentControlOperationState["delivery"]> = "queued";
+      const activeTurnId: TurnId | null =
+        target.session?.status === "running" ? (target.session.activeTurnId ?? null) : null;
+      if (sendPlan.delivery === "steer") {
+        if (activeTurnId === null) {
+          delivery = "queued-after-steer-fallback";
+        } else {
+          if (!done("linked-turn-steer-requested"))
+            yield* refuse(linkedTargetThreadProblem(target, ctx.origin));
+          yield* ctx.revalidate.pipe(Effect.mapError(asLinkedNodeError));
+          yield* dispatch(client, "linked-turn-steer-requested", {
+            type: "thread.turn.steer",
+            commandId: linkedNodeIds.command(ctx.operationId, "turn-steer"),
+            threadId,
+            expectedTurnId: activeTurnId,
+            message: { messageId, role: "user", text: sendPlan.text, attachments: [] },
+            createdAt: new Date().toISOString(),
+            requestedAt: new Date().toISOString(),
+          });
+          // Steered once the message is in the turn; queued instead when the turn ended first.
+          delivery = yield* followThread(
+            client,
+            threadId,
+            (thread) =>
+              thread.session?.status === "running" && thread.session.activeTurnId === activeTurnId
+                ? client[ORCHESTRATION_WS_METHODS.getThreadWindow]({
+                    threadId,
+                    limits: { messages: 10, proposedPlans: 1, activities: 1, checkpoints: 1 },
+                  }).pipe(
+                    Effect.map((window) =>
+                      window.thread.messages.some((message) => message.id === messageId)
+                        ? Option.some("steered" as const)
+                        : Option.none(),
+                    ),
+                    Effect.mapError(asLinkedNodeError),
+                  )
+                : Effect.succeed(Option.some("queued-after-steer-fallback" as const)),
+            "Timed out waiting for the steer to settle.",
+          );
+        }
+      }
+      if (delivery !== "steered") {
+        yield* ctx.revalidate.pipe(Effect.mapError(asLinkedNodeError));
+        const current = yield* readThread(client, threadId);
+        if (!done("linked-follow-up-queued")) {
+          yield* refuse(linkedTargetThreadProblem(current, ctx.origin));
+        }
+        yield* dispatch(
+          client,
+          "linked-follow-up-queued",
+          buildFollowUpQueueAddCommand({
+            commandId: linkedNodeIds.command(ctx.operationId, "follow-up-queue"),
+            threadId,
+            // A steer that fell back keeps its message id: the target never held it.
+            messageId,
+            content: {
+              text: sendPlan.text,
+              attachments: [],
+              modelSelection: current.modelSelection,
+              runtimeMode: current.runtimeMode,
+              interactionMode: current.interactionMode,
+              tokenMode: current.tokenMode,
+            },
+            createdAt: new Date().toISOString(),
+          }),
+        );
+      }
+      yield* ctx.checkpoint({ ...ctx.state(), delivery });
+    });
+
+  const interruptThread = (
+    client: NodeLinkRpcClient,
+    interruptPlan: Extract<LinkedNodePlan, { readonly kind: "interruptThread" }>,
+  ) =>
+    Effect.gen(function* () {
+      const threadId = interruptPlan.threadId;
+      yield* recordThreads([threadId], `Interrupted a thread on ${label}.`);
+      const target = yield* readThread(client, threadId);
+      const requestedTurnId = interruptPlan.turnId ?? target.session?.activeTurnId ?? null;
+      const requested = done("linked-turn-interrupt-requested");
+      if (
+        !requested &&
+        (requestedTurnId === null ||
+          target.session?.status !== "running" ||
+          target.session.activeTurnId !== requestedTurnId)
+      ) {
+        return yield* Effect.fail(
+          new Error("The approved interrupt target changed before dispatch."),
+        );
+      }
+      if (!requested) yield* refuse(linkedTargetThreadProblem(target, ctx.origin));
+      yield* ctx.revalidate.pipe(Effect.mapError(asLinkedNodeError));
+      yield* dispatch(client, "linked-turn-interrupt-requested", {
+        type: "thread.turn.interrupt",
+        commandId: linkedNodeIds.command(ctx.operationId, "turn-interrupt"),
+        threadId,
+        ...(requestedTurnId === null ? {} : { turnId: requestedTurnId }),
+        createdAt: new Date().toISOString(),
+      });
+      const settled = yield* followThread(
+        client,
+        threadId,
+        (thread) =>
+          Effect.succeed(
+            thread.session?.status !== "running" ||
+              (thread.session.activeTurnId ?? null) !== requestedTurnId
+              ? Option.some(thread)
+              : Option.none(),
+          ),
+        "Timed out waiting for the interrupt to settle.",
+      );
+      yield* ctx.checkpoint({
+        ...ctx.state(),
+        interrupt: {
+          requestedTurnId,
+          settledStatus: settled.session?.status ?? "idle",
+          settledActiveTurnId: settled.session?.activeTurnId ?? null,
+        },
+      });
+    });
+
+  return ctx.nodeLinks
+    .withPeer(node.linkId, (client) => {
+      switch (plan.kind) {
+        case "createThreads":
+          return createThreads(client, plan);
+        case "sendMessage":
+          return sendMessage(client, plan);
+        case "interruptThread":
+          return interruptThread(client, plan);
+      }
+    })
+    .pipe(
+      Effect.mapError((error) =>
+        "_tag" in error && error._tag === "NodeLinkRpcError"
+          ? new Error(`${label} could not be reached: ${error.message}`)
+          : error,
+      ),
+    );
+};

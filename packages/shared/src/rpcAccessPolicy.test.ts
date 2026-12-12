@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { NODE_LINK_WS_METHODS } from "@ryco/contracts/node-links";
 
 import {
   AGENT_CONTROL_WS_METHODS,
@@ -77,6 +78,7 @@ describe("shared RPC access policy", () => {
         ...Object.values(NODE_BROWSER_WS_METHODS),
         ...Object.values(AGENT_CONTROL_WS_METHODS),
         ...Object.values(GUEST_SHARE_WS_METHODS),
+        ...Object.values(NODE_LINK_WS_METHODS),
       ]),
     );
     // Both message-search methods run the same query, so they share one tier.
@@ -301,6 +303,13 @@ describe("shared RPC access policy", () => {
     expect(rpcAccessFor(AGENT_CONTROL_WS_METHODS.reportClientExecution)).toBe("owner");
     expect(rpcDeliveryEffectFor(AGENT_CONTROL_WS_METHODS.publishNodeDirectory)).toBe("read");
     expect(rpcDeliveryEffectFor(AGENT_CONTROL_WS_METHODS.reportClientExecution)).toBe("mutation");
+  });
+
+  it("keeps every linked-node method owner-only, so a linked node never creates or widens links", () => {
+    for (const method of Object.values(NODE_LINK_WS_METHODS)) {
+      expect(rpcAccessFor(method)).toBe("owner");
+      expect(hostedRoleAllows("operator", method)).toBe(false);
+    }
   });
 
   it("keeps guest sharing owner-only, its one read included", () => {

@@ -9,6 +9,7 @@ import { IssueTrackerService } from "../issueTracker/IssueTrackerServiceTag.ts";
 import { LinearService } from "../linear/LinearServiceTag.ts";
 import { McpAppCalls } from "../mcpApps/McpAppCallsTag.ts";
 import { NodeUpdateService } from "../nodeUpdate/NodeUpdateService.ts";
+import { NodeLinks } from "../nodeLinks/NodeLinksService.ts";
 import { ClientInteraction } from "../updates/ClientInteraction.ts";
 import { ProviderSignIn } from "../provider/signIn/ProviderSignIn.ts";
 import { NodeBrowser } from "../nodeBrowser/NodeBrowser.ts";
@@ -320,6 +321,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
     const mcpAppCalls = yield* Effect.serviceOption(McpAppCalls);
     // Optional for the route-test reason above; production provides it with the runtime.
     const nodeUpdate = yield* Effect.serviceOption(NodeUpdateService);
+    // Optional for the route-test reason above; production provides it with the runtime.
+    const nodeLinks = yield* Effect.serviceOption(NodeLinks);
     const clientInteraction = yield* Effect.serviceOption(ClientInteraction);
     const providerSignIn = yield* Effect.serviceOption(ProviderSignIn);
     const nodeBrowser = yield* Effect.serviceOption(NodeBrowser);
@@ -1561,6 +1564,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       linear,
       mcpAppCalls,
       nodeUpdate,
+      nodeLinks,
       clientInteraction,
       providerSignIn,
       nodeBrowser,

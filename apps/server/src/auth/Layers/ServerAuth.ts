@@ -30,6 +30,14 @@ import {
   type VerifiedSession,
 } from "../Services/SessionCredentialService.ts";
 import { AuthControlPlaneLive, AuthCoreLive } from "./AuthControlPlane.ts";
+import {
+  isNodeLinkSessionSubject,
+  nodeLinkIdOfSubject,
+  type NodeLinkInbound,
+} from "@ryco/contracts/node-links";
+import { NodeLinkStore } from "../../nodeLinks/NodeLinkStore.ts";
+import { NodeLinkHub } from "../../nodeLinks/NodeLinkHub.ts";
+import { supersedeOlderInboundLinks } from "../../nodeLinks/inboundLinkRemoval.ts";
 
 type BootstrapExchangeResult = {
   readonly response: AuthBootstrapResult;
@@ -234,10 +242,43 @@ export const makeServerAuth = Effect.gen(function* () {
   const authControlPlane = yield* AuthControlPlane;
   const sessions = yield* SessionCredentialService;
   const descriptor = yield* policy.getDescriptor();
+  // Absent where no links are kept (tools, tests): a link's session is then refused.
+  const nodeLinks = yield* Effect.serviceOption(NodeLinkStore);
+  const nodeLinkHub = yield* Effect.serviceOption(NodeLinkHub);
+
+  /**
+   * A link's session acts with the role its inbound link grants now; once the link is removed,
+   * the session no longer authenticates (and its pairing was revoked with it).
+   */
+  const attachNodeLink = (
+    session: AuthenticatedSession,
+  ): Effect.Effect<AuthenticatedSession, AuthError> => {
+    if (!isNodeLinkSessionSubject(session.subject)) return Effect.succeed(session);
+    const linkId = nodeLinkIdOfSubject(session.subject);
+    const refused = new AuthError({ message: "This node link was removed.", status: 401 });
+    if (linkId === null || Option.isNone(nodeLinks)) return Effect.fail(refused);
+    return nodeLinks.value.getInbound(linkId).pipe(
+      Effect.tap((inbound) => (inbound === null ? Effect.void : supersedeOlderLinks(inbound))),
+      Effect.flatMap((inbound) =>
+        inbound === null
+          ? Effect.fail(refused)
+          : Effect.succeed({
+              ...session,
+              nodeLink: {
+                linkId,
+                role: inbound.role,
+                peerEnvironmentId: inbound.peerEnvironmentId,
+                peerLabel: inbound.peerLabel,
+              },
+            } satisfies AuthenticatedSession),
+      ),
+    );
+  };
 
   const authenticateToken = (token: string): Effect.Effect<AuthenticatedSession, AuthError> =>
     sessions.verify(token).pipe(
       Effect.map(toAuthenticatedSession),
+      Effect.flatMap(attachNodeLink),
       Effect.catchTags({
         SessionCredentialError: (cause) =>
           Effect.logWarning("Rejected authenticated session credential.").pipe(
@@ -291,6 +332,7 @@ export const makeServerAuth = Effect.gen(function* () {
             sessionMethod: session.method,
             ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
             ...(session.link ? { linkedRole: session.link.role } : {}),
+            ...(session.nodeLink ? { linkedRole: session.nodeLink.role } : {}),
           }) satisfies AuthSessionState,
       ),
       // A missing or rejected credential is an answer; a credential that could
@@ -311,10 +353,10 @@ export const makeServerAuth = Effect.gen(function* () {
   ) =>
     bootstrapCredentials.consume(credential).pipe(
       Effect.mapError(toBootstrapExchangeAuthError),
-      // A Hub-linked grant belongs to a native device's bearer store; it never
-      // becomes a browser cookie.
+      // A Hub-linked grant belongs to a native device's bearer store, and a node link's to the
+      // acting node's; neither ever becomes a browser cookie.
       Effect.filterOrFail(
-        (grant) => grant.link === undefined,
+        (grant) => grant.link === undefined && !isNodeLinkSessionSubject(grant.subject),
         () => new AuthError({ message: "Invalid bootstrap credential.", status: 401 }),
       ),
       Effect.flatMap((grant) =>
@@ -352,10 +394,43 @@ export const makeServerAuth = Effect.gen(function* () {
       ),
     );
 
+  /** A link's invite is redeemed only while its inbound link still stands. */
+  const checkNodeLinkGrant = (subject: string) => {
+    if (!isNodeLinkSessionSubject(subject)) return Effect.void;
+    const linkId = nodeLinkIdOfSubject(subject);
+    const refused = new AuthError({ message: "This node link was removed.", status: 401 });
+    if (linkId === null || Option.isNone(nodeLinks)) return Effect.fail(refused);
+    return nodeLinks.value
+      .getInbound(linkId)
+      .pipe(Effect.flatMap((inbound) => (inbound === null ? Effect.fail(refused) : Effect.void)));
+  };
+
+  const noteNodeLinkRedeemed = (subject: string) =>
+    Effect.gen(function* () {
+      const linkId = nodeLinkIdOfSubject(subject);
+      if (linkId === null || Option.isNone(nodeLinks)) return;
+      const redeemedAt = DateTime.formatIso(yield* DateTime.now);
+      yield* nodeLinks.value.updateInbound(linkId, (link) => ({ ...link, redeemedAt }));
+    }).pipe(Effect.catch((cause) => Effect.logWarning("node-links.redeem-note-failed", { cause })));
+
+  /** A link's session is used: it supersedes the same node's older links (`inboundLinkRemoval.ts`). */
+  const supersedeOlderLinks = (inbound: NodeLinkInbound) =>
+    Option.isNone(nodeLinks)
+      ? Effect.void
+      : supersedeOlderInboundLinks(
+          {
+            store: nodeLinks.value,
+            sessions,
+            hub: Option.getOrUndefined(nodeLinkHub),
+          },
+          inbound,
+        );
+
   const exchangeBootstrapCredentialForBearerSession: ServerAuthShape["exchangeBootstrapCredentialForBearerSession"] =
     (credential, requestMetadata) =>
       bootstrapCredentials.consume(credential).pipe(
         Effect.mapError(toBootstrapExchangeAuthError),
+        Effect.tap((grant) => checkNodeLinkGrant(grant.subject)),
         Effect.flatMap((grant) =>
           sessions
             .issue({
@@ -375,6 +450,11 @@ export const makeServerAuth = Effect.gen(function* () {
                     message: "Failed to issue authenticated session.",
                     cause,
                   }),
+              ),
+              Effect.tap(() =>
+                isNodeLinkSessionSubject(grant.subject)
+                  ? noteNodeLinkRedeemed(grant.subject)
+                  : Effect.void,
               ),
             ),
         ),
@@ -599,6 +679,7 @@ export const makeServerAuth = Effect.gen(function* () {
                 ? toCredentialCheckUnavailable(cause)
                 : toCredentialRejection(cause),
             ),
+            Effect.flatMap(attachNodeLink),
           );
         }
       }
