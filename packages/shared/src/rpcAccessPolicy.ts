@@ -3,7 +3,7 @@ import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constant
 import { DEVICE_WS_METHODS } from "@ryco/contracts/device";
 import { GUEST_SHARE_WS_METHODS } from "@ryco/contracts/guest-share-methods";
 import { NODE_BROWSER_WS_METHODS } from "@ryco/contracts/node-browser";
-import { NODE_LINK_WS_METHODS } from "@ryco/contracts/node-links";
+import { NODE_LINK_WS_METHODS } from "@ryco/contracts/node-link-methods";
 import {
   CONTEXT_HANDOFF_WS_METHODS,
   ORCHESTRATION_WS_METHODS,

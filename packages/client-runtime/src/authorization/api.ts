@@ -1,10 +1,6 @@
 import type { SpaceRole } from "@ryco/contracts";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 import { RelayNodeId } from "@ryco/contracts/relay";
-// Static, not `import()` on first use: Desktop main also imports the link contracts statically,
-// and that mix makes Rolldown lose a symbol of `nodeLinks.ts` while it chunks Desktop's main
-// bundle (desktopMainBundleSplitting.test.ts). The schemas are small.
-import * as nodeLinkRelayContract from "@ryco/contracts/node-link-relay";
 import type { HubNodeLink, HubNodeLinkCreateInput } from "@ryco/contracts/node-link-relay";
 import {
   NATIVE_HANDOFF_CODE_LIFETIME_MS,
@@ -3133,7 +3129,8 @@ export class HostedHubApi {
    * throws with the Hub's reason as its code (`HubNodeLinkRefusal`).
    */
   async createNodeLink(input: HubNodeLinkCreateInput, signal?: AbortSignal): Promise<HubNodeLink> {
-    const contract = nodeLinkRelayContract;
+    // Loaded with the first call: no app needs the Hub link schemas to start.
+    const contract = await import("@ryco/contracts/node-link-relay");
     const body = decodeContract(contract.HubNodeLinkCreateInput, input, "invalid_request");
     return decodeContract(
       contract.HubNodeLink,
@@ -3149,7 +3146,7 @@ export class HostedHubApi {
 
   /** The active linked nodes of the caller's space. */
   async listNodeLinks(signal?: AbortSignal): Promise<ReadonlyArray<HubNodeLink>> {
-    const contract = nodeLinkRelayContract;
+    const contract = await import("@ryco/contracts/node-link-relay");
     return decodeContract(
       contract.HubNodeLinkList,
       await this.#request(contract.HUB_NODE_LINKS_PATH, signal ? { signal } : {}),
@@ -3159,7 +3156,7 @@ export class HostedHubApi {
 
   /** Revokes a linked node on the Hub; its open relay channels close at once. */
   async revokeNodeLink(linkId: string, signal?: AbortSignal): Promise<boolean> {
-    const contract = nodeLinkRelayContract;
+    const contract = await import("@ryco/contracts/node-link-relay");
     const { NodeLinkId } = await import("@ryco/contracts/node-links");
     const id = decodeContract(NodeLinkId, linkId, "invalid_request");
     return decodeContract(

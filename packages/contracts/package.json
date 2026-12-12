@@ -306,6 +306,11 @@
       "import": "./src/nodeLinkRelay.ts",
       "require": "./src/nodeLinkRelay.ts"
     },
+    "./node-link-methods": {
+      "types": "./src/nodeLinkMethods.ts",
+      "import": "./src/nodeLinkMethods.ts",
+      "require": "./src/nodeLinkMethods.ts"
+    },
     "./node-links": {
       "types": "./src/nodeLinks.ts",
       "import": "./src/nodeLinks.ts",

@@ -19,21 +19,19 @@ import * as Schema from "effect/Schema";
 import { EnvironmentId, IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { RelayNodeId } from "./relayNodeId.ts";
 
-export const NODE_LINK_WS_METHODS = {
-  list: "nodeLinks.list",
-  prepareOutbound: "nodeLinks.prepareOutbound",
-  prepareInbound: "nodeLinks.prepareInbound",
-  addOutbound: "nodeLinks.addOutbound",
-  updateOutbound: "nodeLinks.updateOutbound",
-  remove: "nodeLinks.remove",
-} as const;
+export { NODE_LINK_WS_METHODS } from "./nodeLinkMethods.ts";
 
 /** Links a node keeps in each direction. */
 export const NODE_LINK_MAX_PER_DIRECTION = 32;
 /** How long an invite can be redeemed. */
 export const NODE_LINK_INVITE_TTL_MINUTES = 15;
-/** Subject prefix of the direct sessions links hold on their target. */
-export const NODE_LINK_SESSION_SUBJECT_PREFIX = "node-link:";
+/**
+ * Subject prefix of the direct sessions links hold on their target. Not exported: read it through
+ * the helpers below. An exported constant only they use is tree-shaken out of client bundles
+ * while a dynamic `import()` of this module still lists it, which makes Rolldown emit a getter of
+ * a missing binding (and panic while chunking Desktop main).
+ */
+const NODE_LINK_SESSION_SUBJECT_PREFIX = "node-link:";
 
 export const NodeLinkId = TrimmedNonEmptyString.check(
   Schema.isPattern(/^[A-Za-z0-9_-]{16,64}$/u),
