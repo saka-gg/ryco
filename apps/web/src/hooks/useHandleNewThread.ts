@@ -1,12 +1,12 @@
-import { pickableProjectGroups } from "@ryco/client-runtime/projectSettings/organization";
+import { orderedDraftProjects } from "./newDraftProjects";
 import { nodeMutationLeaseIsCurrent } from "@ryco/client-runtime/authorization/nodeMutationLease";
 import { toastManager } from "../components/ui/toastManager";
 import { resolveNewDraftModelSelection } from "@ryco/client-runtime/state/settings";
 import { providerUsageExhaustion } from "@ryco/shared/providerUsageLimit";
 import { getClientSettingsSnapshot } from "./clientSettingsStore";
 import { readEnvironmentApi } from "../environmentApi";
-import { unreachableNodeMessage, useOfflineEnvironmentIds } from "../environments/nodeReachability";
-import { isHostedHubMode } from "../env";
+import { useOfflineEnvironmentIds } from "../environments/nodeReachability";
+import { isElectron, isHostedHubMode } from "../env";
 import { preloadRouteChunk } from "../lib/routeChunkPreload";
 import {
   readNewDraftDefaults,
@@ -32,7 +32,7 @@ import {
 import { useParams, useRouter } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { excludeChatProjects, isChatProject } from "@ryco/shared/projectKind";
+import { isChatProject } from "@ryco/shared/projectKind";
 import {
   buildChatDraftTarget,
   isPendingChatDraft,
@@ -40,14 +40,12 @@ import {
   type DraftThreadEnvMode,
   type DraftThreadState,
   type DraftId,
-  type DraftWorktreeSource,
   useComposerDraftStore,
 } from "../composerDraftStore";
 import { newDraftId, newProjectId, newThreadId } from "../lib/utils";
 import { useNewThreadUsageFallbackStore } from "../newThreadUsageFallbackStore";
 import { useChatsAvailability } from "./useChatsAvailability";
-import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
-import { deriveLogicalProjectKeyFromSettings, getProjectOrderKey } from "../logicalProject";
+import { deriveLogicalProjectKeyFromSettings } from "../logicalProject";
 import { selectProjectsAcrossEnvironments, useStore } from "../store";
 import { createThreadStructureSelectorByRef } from "../storeSelectors";
 import { resolveThreadRouteTarget } from "../threadRoutes";
@@ -91,7 +89,18 @@ function samePreferences(
   return right !== null && JSON.stringify(left) === JSON.stringify(right);
 }
 
+// Keep recovery off the normal thread load path and the dynamic import outside React Compiler.
+function loadUnavailableDraftNode() {
+  return import("./unavailableDraftNode").catch(() => null);
+}
+
+function needsLocalFallback(environmentId: EnvironmentId) {
+  return isElectron && !isHostedHubMode() && !readEnvironmentApi(environmentId);
+}
+
 export interface NewThreadOptions {
+  /** Only a general New thread action may choose a different project. */
+  localFallback?: "same-project" | "default";
   modelSelection?: ModelSelection;
   branch?: string | null;
   worktreePath?: string | null;
@@ -108,35 +117,7 @@ export interface NewThreadOptions {
   };
 }
 
-/** A task's draft (`components/tasks/taskDraft.ts`): its first message and its new worktree. */
-export interface TaskChatDraftSeed {
-  readonly taskId: string;
-  readonly prompt: string;
-  /** A pull request, issue or Jira item the worktree is created for. */
-  readonly worktreeSource: DraftWorktreeSource | null;
-  /** The branch the new worktree branches from; `null` for the default branch. */
-  readonly baseBranch: string | null;
-  readonly worktreeBranchName: string | null;
-  /** Whether the worktree starts from the origin's copy of `baseBranch` (fetched first). */
-  readonly fetchOrigin: boolean;
-}
-
-/** The task's draft that opened; `created` is false for its unsent draft reopened. */
-export interface OpenedTaskChatDraft {
-  readonly draftId: DraftId;
-  readonly created: boolean;
-}
-
-function useNewThreadState() {
-  const seededDrafts = useRef(
-    new Map<
-      DraftId,
-      {
-        composer: ReturnType<ReturnType<typeof useComposerDraftStore.getState>["getComposerDraft"]>;
-        session: DraftThreadState | undefined;
-      }
-    >(),
-  );
+export function useDraftCreation() {
   const projects = useStore(useShallow((store) => selectProjectsAcrossEnvironments(store)));
   const projectGroupingSettings = useProjectGroupingSettings();
   const router = useRouter();
@@ -193,7 +174,13 @@ function useNewThreadState() {
         const leaseBefore = hosted ? readHostedNodeMutationLease(input.environmentId) : null;
         const api = readEnvironmentApi(input.environmentId);
         // An offline node says so by name rather than as a missing API.
-        if (!api) throw new Error(unreachableNodeMessage(input.environmentId));
+        if (!api) {
+          const recovery = await loadUnavailableDraftNode();
+          throw new Error(
+            recovery?.unreachableNodeMessage(input.environmentId) ??
+              "This device is not connected.",
+          );
+        }
         // Hosted targets trust only the scoped connection's live config for
         // the current socket attempt and hosted generation: the primary cache
         // can still contain the previous node's settings while switching
@@ -315,7 +302,35 @@ function useNewThreadState() {
     [router],
   );
 
-  const handleNewThread = useCallback(
+  return {
+    createAndOpenDraft,
+    getCurrentRouteTarget,
+    pendingHostedLease,
+    projectGroupingSettings,
+    projects,
+    router,
+  };
+}
+
+function useNewThreadState() {
+  const {
+    createAndOpenDraft,
+    getCurrentRouteTarget,
+    pendingHostedLease,
+    projectGroupingSettings,
+    projects,
+    router,
+  } = useDraftCreation();
+  const seededDrafts = useRef(
+    new Map<
+      DraftId,
+      {
+        composer: ReturnType<ReturnType<typeof useComposerDraftStore.getState>["getComposerDraft"]>;
+        session: DraftThreadState | undefined;
+      }
+    >(),
+  );
+  const openProjectDraft = useCallback(
     (projectRef: ScopedProjectRef, options?: NewThreadOptions): Promise<void> => {
       // Retries recurse through this local: a self-referencing named function
       // expression makes the React Compiler skip the whole hook, which then
@@ -531,7 +546,7 @@ function useNewThreadState() {
    * client-generated project id that the first send asks the server to create.
    */
   const handleNewChat = useCallback(
-    (environmentId: EnvironmentId): Promise<void> => {
+    (environmentId: EnvironmentId, options?: { localFallback?: boolean }): Promise<void> => {
       const openNewChat = (environmentId: EnvironmentId): Promise<void> => {
         const leaseWait = pendingHostedLease(environmentId);
         if (leaseWait) {
@@ -584,113 +599,43 @@ function useNewThreadState() {
           failureTitle: "Could not start a chat",
         });
       };
+      if (options?.localFallback && needsLocalFallback(environmentId)) {
+        return loadUnavailableDraftNode().then((recovery) =>
+          openNewChat(recovery?.localChatFallback(environmentId) ?? environmentId),
+        );
+      }
       return openNewChat(environmentId);
     },
     [createAndOpenDraft, getCurrentRouteTarget, pendingHostedLease, router],
   );
 
-  /**
-   * Opens the draft that starts a chat for a task: the task's unsent draft in
-   * the project when there is one, else a fresh draft beside the project's own
-   * (which stays untouched) with the task's message and worktree, seeded with
-   * the project's defaults like any new thread. The draft keeps the task, so
-   * its first message starts the task's chat. `null` when no draft opened.
-   */
-  const handleNewTaskChat = useCallback(
-    (
-      projectRef: ScopedProjectRef,
-      seed: TaskChatDraftSeed,
-    ): Promise<OpenedTaskChatDraft | null> => {
-      const taskDraftOf = (environmentId: EnvironmentId) =>
-        useComposerDraftStore
-          .getState()
-          .getLocalTaskDraftSession(environmentId, seed.taskId, projectRef.projectId);
-      const openTaskChat = (): Promise<OpenedTaskChatDraft | null> => {
-        const leaseWait = pendingHostedLease(projectRef.environmentId);
-        if (leaseWait) return leaseWait.then((ready) => (ready ? openTaskChat() : null));
-        const existing = taskDraftOf(projectRef.environmentId);
-        if (existing) {
-          const opened = { draftId: existing.draftId, created: false };
-          const currentRouteTarget = getCurrentRouteTarget();
-          if (
-            currentRouteTarget?.kind === "draft" &&
-            currentRouteTarget.draftId === existing.draftId
-          )
-            return Promise.resolve(opened);
-          return router
-            .navigate({ to: "/draft/$draftId", params: { draftId: existing.draftId } })
-            .then(() => opened);
-        }
-        const project = projects.find(
-          (candidate) =>
-            candidate.id === projectRef.projectId &&
-            candidate.environmentId === projectRef.environmentId,
-        );
-        const logicalProjectKey = project
-          ? deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings)
-          : scopedProjectKey(projectRef);
-        const draftId = newDraftId();
-        const threadId = newThreadId();
-        const createdAt = new Date().toISOString();
-        let created = false;
-        return createAndOpenDraft({
-          environmentId: projectRef.environmentId,
-          draftId,
-          preferencesProjectId: projectRef.projectId,
-          explicitModelSelection: undefined,
-          superseded: () => taskDraftOf(projectRef.environmentId) !== null,
-          resume: () => openTaskChat().then(() => undefined),
-          register: (config) => {
-            const drafts = useComposerDraftStore.getState();
-            drafts.createDetachedDraftSession(logicalProjectKey, projectRef, draftId, {
-              threadId,
-              createdAt,
-              branch: seed.baseBranch,
-              worktreePath: null,
-              envMode: "worktree",
-              runtimeMode: DEFAULT_RUNTIME_MODE,
-              tokenMode: config.settings.defaultAgentTokenMode,
-              localTaskId: seed.taskId,
-            });
-            drafts.setDraftThreadContext(draftId, {
-              worktreeSource: seed.worktreeSource,
-              worktreeBranchName: seed.worktreeBranchName,
-              fetchOrigin: seed.fetchOrigin,
-            });
-          },
-          seedContent: () => {
-            useComposerDraftStore.getState().setPrompt(draftId, seed.prompt);
-            created = true;
-          },
-          failureTitle: "Could not open the task’s draft",
-        }).then(() => {
-          if (created) return { draftId, created };
-          // Another start of the task opened its draft meanwhile (or this one failed).
-          const draft = taskDraftOf(projectRef.environmentId);
-          return draft ? { draftId: draft.draftId, created: false } : null;
-        });
-      };
-      return openTaskChat();
+  const handleNewThread = useCallback(
+    (ref: ScopedProjectRef, options?: NewThreadOptions): Promise<void> => {
+      const fallback = options?.localFallback;
+      if (!fallback || options.freshDraft || !needsLocalFallback(ref.environmentId)) {
+        return openProjectDraft(ref, options);
+      }
+      return loadUnavailableDraftNode().then((recovery) => {
+        const target = recovery?.localThreadFallback(ref, fallback, projectGroupingSettings);
+        if (!target) return openProjectDraft(ref, options);
+        // Branches, worktrees and model selections belong to the unavailable node.
+        return "projectId" in target
+          ? openProjectDraft(target)
+          : handleNewChat(target.environmentId);
+      });
     },
-    [
-      createAndOpenDraft,
-      getCurrentRouteTarget,
-      pendingHostedLease,
-      projectGroupingSettings,
-      projects,
-      router,
-    ],
+    [handleNewChat, openProjectDraft, projectGroupingSettings],
   );
-  return { handleNewThread, handleNewChat, handleNewTaskChat };
+
+  return { handleNewThread, handleNewChat };
 }
 
 export function useNewThreadHandler() {
-  const { handleNewThread, handleNewChat, handleNewTaskChat } = useNewThreadState();
+  const { handleNewThread, handleNewChat } = useNewThreadState();
 
   return {
     handleNewThread,
     handleNewChat,
-    handleNewTaskChat,
   };
 }
 
@@ -718,14 +663,7 @@ export function useHandleNewThread() {
   const orderedProjects = useMemo(() => {
     // A chat or an archived project is never the default target of "new thread";
     // a pinned one leads.
-    const ordered = pickableProjectGroups(
-      orderItemsByPreferredIds({
-        items: excludeChatProjects(projects),
-        preferredIds: projectOrder,
-        getId: getProjectOrderKey,
-      }),
-      (project) => [project],
-    );
+    const ordered = orderedDraftProjects(projects, projectOrder);
     // A node that is offline cannot take a draft: the default is a project on
     // a node that can, unless every node is offline.
     const reachable = ordered.filter(

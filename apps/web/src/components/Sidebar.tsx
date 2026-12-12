@@ -736,6 +736,7 @@ export default function Sidebar() {
     }
     void handleNewThread(
       scopeProjectRef(newThreadTargetProject.environmentId, newThreadTargetProject.id),
+      { localFallback: "default" },
     );
   }, [handleNewThread, isMobile, newThreadTargetProject, setOpenMobile]);
 
@@ -770,7 +771,7 @@ export default function Sidebar() {
       chatEnvironmentId && chatsAvailability.available
         ? () => {
             if (isMobile) setOpenMobile(false);
-            void handleNewChat(chatEnvironmentId);
+            void handleNewChat(chatEnvironmentId, { localFallback: true });
           }
         : null,
     [chatEnvironmentId, chatsAvailability.available, handleNewChat, isMobile, setOpenMobile],

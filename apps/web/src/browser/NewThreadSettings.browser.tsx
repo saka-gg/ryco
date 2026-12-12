@@ -21,6 +21,20 @@ const router = {
   state: { matches: [] as Array<{ params: Record<string, string> }> },
   navigate,
 };
+vi.mock("../env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../env")>()),
+  isElectron: true,
+}));
+vi.mock("../platform/desktopWorkspace", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../platform/desktopWorkspace")>()),
+  readDesktopWorkspaceState: () => ({
+    status: "ready",
+    localEnvironmentId: localId,
+    machines: [
+      { environmentId: savedId, label: "Desktop", connectionState: "connecting", online: true },
+    ],
+  }),
+}));
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useRouter: () => router,
@@ -47,7 +61,9 @@ import {
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { resetNewDraftDefaultsCacheForTests } from "../hooks/newDraftDefaults";
 import { resetServerStateForTests, setServerConfigSnapshot } from "../rpc/serverState";
-import { useStore } from "../store";
+import { selectEnvironmentState, useStore } from "../store";
+import { toastManager } from "../components/ui/toastManager";
+import { startNewThreadFromContext } from "../lib/chatThreadActions";
 
 const canonicalId = EnvironmentId.make("environment-canonical");
 const localId = EnvironmentId.make("environment-node-local");
@@ -108,6 +124,39 @@ function NewDraft({ environmentId }: { environmentId: EnvironmentId }) {
   );
 }
 
+function providePrimaryApi(
+  getConfig: () => Promise<ServerConfig>,
+  getProjectPreferences: () => Promise<EffectiveProjectPreferences>,
+) {
+  __setEnvironmentApiOverrideForTests(canonicalId, {
+    server: { getConfig, getProjectPreferences },
+  } as unknown as EnvironmentApi);
+}
+
+function NewThreadFromRemote() {
+  const { handleNewThread } = useNewThreadHandler();
+  return (
+    <button
+      onClick={() =>
+        void startNewThreadFromContext({
+          activeThread: {
+            environmentId: savedId,
+            projectId,
+            branch: "remote",
+            worktreePath: "/remote/tree",
+          },
+          activeDraftThread: null,
+          defaultProjectRef: null,
+          defaultThreadEnvMode: "local",
+          handleNewThread,
+        })
+      }
+    >
+      New thread
+    </button>
+  );
+}
+
 let mounted: Awaited<ReturnType<typeof render>> | null = null;
 beforeEach(() => {
   localStorage.clear();
@@ -125,10 +174,124 @@ beforeEach(() => {
 afterEach(async () => {
   await mounted?.unmount();
   mounted = null;
+  vi.restoreAllMocks();
   resetPrimaryEnvironmentDescriptorForTests();
   resetServerStateForTests();
   __resetEnvironmentApiOverridesForTests();
   resetNewDraftDefaultsCacheForTests();
+});
+
+describe("Desktop draft fallback", () => {
+  it.each([true, false])(
+    "warns and uses local defaults with a matching checkout available: %s",
+    async (matching) => {
+      const primary = config(canonicalId);
+      writePrimaryEnvironmentDescriptor(primary.environment);
+      setServerConfigSnapshot(primary);
+      const preferences = vi.fn(async () => effective);
+      providePrimaryApi(async () => primary, preferences);
+      const toast = vi.spyOn(toastManager, "add");
+      const localProjectId = ProjectId.make("local-checkout");
+      const otherId = ProjectId.make("other");
+      const shared = {
+        name: "Shared",
+        repositoryIdentity: {
+          canonicalKey: "github.com/example/shared",
+          locator: {
+            source: "git-remote" as const,
+            remoteName: "origin",
+            remoteUrl: "https://github.com/example/shared.git",
+          },
+        },
+        defaultModelSelection: null,
+        scripts: [],
+      };
+      const empty = selectEnvironmentState(useStore.getState(), null);
+      useStore.setState({
+        environmentStateById: {
+          [savedId]: {
+            ...empty,
+            projectIds: [projectId],
+            projectById: {
+              [projectId]: { ...shared, environmentId: savedId, id: projectId, cwd: "/remote" },
+            },
+          },
+          [canonicalId]: {
+            ...empty,
+            projectIds: matching ? [otherId, localProjectId] : [otherId],
+            projectById: {
+              [otherId]: {
+                ...shared,
+                environmentId: canonicalId,
+                id: otherId,
+                name: "Other",
+                cwd: "/other",
+                repositoryIdentity: null,
+              },
+              [localProjectId]: {
+                ...shared,
+                environmentId: canonicalId,
+                id: localProjectId,
+                cwd: "/local",
+              },
+            },
+          },
+        },
+      });
+      mounted = await render(<NewThreadFromRemote />);
+      await page.getByRole("button", { name: "New thread" }).click();
+      await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "warning",
+          title: "Desktop is not connected yet.",
+          description: expect.stringContaining(matching ? "Shared" : "Other"),
+        }),
+      );
+      const expectedId = matching ? localProjectId : otherId;
+      expect(preferences).toHaveBeenCalledWith({ projectId: expectedId });
+      expect(Object.values(useComposerDraftStore.getState().draftThreadsByThreadKey)).toMatchObject(
+        [
+          {
+            environmentId: canonicalId,
+            projectId: expectedId,
+            branch: null,
+            worktreePath: null,
+            envMode: "worktree",
+          },
+        ],
+      );
+    },
+  );
+
+  it("opens a local chat when there are no local projects", async () => {
+    const primary = { ...config(canonicalId), chats: { available: true, root: "/chats" } };
+    writePrimaryEnvironmentDescriptor(primary.environment);
+    setServerConfigSnapshot(primary);
+    providePrimaryApi(
+      async () => primary,
+      async () => effective,
+    );
+    mounted = await render(<NewThreadFromRemote />);
+    await page.getByRole("button", { name: "New thread" }).click();
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+    expect(useComposerDraftStore.getState().getPendingChatDraftSession(canonicalId)).toBeTruthy();
+  });
+
+  it("keeps the connection error when there is no usable local target", async () => {
+    const toast = vi.spyOn(toastManager, "add");
+    mounted = await render(<NewThreadFromRemote />);
+    await page.getByRole("button", { name: "New thread" }).click();
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "error",
+          description: "Desktop is not connected yet. Try again in a moment.",
+        }),
+      ),
+    );
+    expect(navigate).not.toHaveBeenCalled();
+  });
 });
 
 describe("draft settings for canonical environment identities", () => {
@@ -143,9 +306,7 @@ describe("draft settings for canonical environment identities", () => {
       setServerConfigSnapshot(primaryConfig);
       const readPreferences = vi.fn(async () => effective);
       const readConfig = vi.fn(async () => primaryConfig);
-      __setEnvironmentApiOverrideForTests(canonicalId, {
-        server: { getConfig: readConfig, getProjectPreferences: readPreferences },
-      } as unknown as EnvironmentApi);
+      providePrimaryApi(readConfig, readPreferences);
       mounted = await render(<NewDraft environmentId={canonicalId} />);
 
       await page.getByRole("button", { name: "New draft" }).click();
@@ -190,9 +351,9 @@ describe("draft settings for canonical environment identities", () => {
     __setEnvironmentApiOverrideForTests(savedId, {
       server: { getConfig: readSavedConfig, getProjectPreferences: async () => effective },
     } as unknown as EnvironmentApi);
-    mounted = await render(<NewDraft environmentId={savedId} />);
+    mounted = await render(<NewThreadFromRemote />);
 
-    await page.getByRole("button", { name: "New draft" }).click();
+    await page.getByRole("button", { name: "New thread" }).click();
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce());
     expect(readPrimaryConfig).not.toHaveBeenCalled();
     expect(readSavedConfig).toHaveBeenCalledOnce();

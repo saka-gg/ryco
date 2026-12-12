@@ -35,7 +35,7 @@ import { memo, useEffect, useEffectEvent, useMemo, useState, type ReactNode } fr
 
 import { PAGE_BAR_CLASS, PAGE_BAR_TRAILING_WCO_INSET_CLASS } from "~/appChrome";
 import { isHostedHubMode } from "~/env";
-import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useNewTaskChat } from "~/hooks/useNewTaskChat";
 import { useRelativeTimeTick } from "~/hooks/useRelativeTimeTick";
 import { usePageLeadingInsetClass } from "~/hooks/usePageLeadingInsetClass";
 import { useHostedRpcCapability } from "~/hostedHub/capabilities";
@@ -568,7 +568,7 @@ function IssueDetailPane(props: {
 }) {
   const { environmentId, project } = props;
   const router = useRouter({ warn: false });
-  const { handleNewTaskChat } = useNewThreadHandler();
+  const handleNewTaskChat = useNewTaskChat();
   const sourceWorktrees = useHostedRpcCapability(
     WS_METHODS.gitCreateWorktreeForProject,
     environmentId,

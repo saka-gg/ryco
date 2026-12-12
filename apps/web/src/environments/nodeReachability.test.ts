@@ -4,9 +4,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   nodeReachabilityOf,
   offlineEnvironmentIdsOf,
-  unreachableNodeMessage,
   type NodeReachabilitySources,
 } from "./nodeReachability";
+
+import { unreachableNodeMessage } from "../hooks/unavailableDraftNode";
 
 const PRIMARY = EnvironmentId.make("env-primary");
 const ONLINE = EnvironmentId.make("env-online");

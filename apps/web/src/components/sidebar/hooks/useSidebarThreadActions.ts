@@ -299,6 +299,7 @@ export function useSidebarThreadActions(params: {
         setOpenMobile(false);
       }
       void handleNewThread(scopeProjectRef(member.environmentId, member.id), {
+        localFallback: "same-project",
         ...(seedContext.branch !== undefined ? { branch: seedContext.branch } : {}),
         ...(seedContext.worktreePath !== undefined
           ? { worktreePath: seedContext.worktreePath }

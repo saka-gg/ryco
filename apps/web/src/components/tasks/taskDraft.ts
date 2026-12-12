@@ -23,7 +23,7 @@ import type {
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { readEnvironmentApi } from "~/environmentApi";
-import type { OpenedTaskChatDraft, TaskChatDraftSeed } from "~/hooks/useHandleNewThread";
+import type { OpenedTaskChatDraft, TaskChatDraftSeed } from "~/hooks/useNewTaskChat";
 import { randomUUID } from "~/lib/utils";
 import {
   fetchSourceControlChangeRequestDetail,
@@ -42,7 +42,7 @@ import { localTaskWriterFor, retainLocalTasksFor } from "./useLocalTasks";
  * task's files.
  */
 
-/** Opens (or reopens) a task's draft: `useNewThreadHandler().handleNewTaskChat`. */
+/** Opens (or reopens) a task's draft: `useNewTaskChat()`. */
 export type OpenTaskDraft = (
   projectRef: ScopedProjectRef,
   seed: TaskChatDraftSeed,

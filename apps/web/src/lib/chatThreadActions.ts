@@ -1,6 +1,7 @@
 import { scopeProjectRef } from "@ryco/client-runtime/scoped";
 import type { EnvironmentId, ProjectId, ScopedProjectRef } from "@ryco/contracts";
 import type { DraftThreadEnvMode } from "../composerDraftStore";
+import type { NewThreadOptions } from "../hooks/useHandleNewThread";
 
 interface ThreadContextLike {
   environmentId: EnvironmentId;
@@ -13,25 +14,15 @@ interface DraftThreadContextLike extends ThreadContextLike {
   envMode: DraftThreadEnvMode;
 }
 
-interface NewThreadHandler {
-  (
-    projectRef: ScopedProjectRef,
-    options?: {
-      branch?: string | null;
-      worktreePath?: string | null;
-      envMode?: DraftThreadEnvMode;
-    },
-  ): Promise<void>;
-}
-
-type NewThreadOptions = NonNullable<Parameters<NewThreadHandler>[1]>;
-
 export interface ChatThreadActionContext {
   readonly activeDraftThread: DraftThreadContextLike | null;
   readonly activeThread: ThreadContextLike | undefined;
   readonly defaultProjectRef: ScopedProjectRef | null;
   readonly defaultThreadEnvMode: DraftThreadEnvMode;
-  readonly handleNewThread: NewThreadHandler;
+  readonly handleNewThread: (
+    projectRef: ScopedProjectRef,
+    options?: NewThreadOptions,
+  ) => Promise<void>;
   /**
    * The active thread or draft is a "No project" chat. A chat holds one thread,
    * so "new thread" from it starts another chat rather than a second thread in
@@ -46,7 +37,10 @@ export interface ChatThreadActionContext {
   readonly activeContextOffline?: boolean;
   /** Where a new "No project" chat starts; null/absent when chats are unavailable. */
   readonly chatTarget?: { readonly environmentId: EnvironmentId } | null;
-  readonly handleNewChat?: (environmentId: EnvironmentId) => Promise<void>;
+  readonly handleNewChat?: (
+    environmentId: EnvironmentId,
+    options?: { localFallback?: boolean },
+  ) => Promise<void>;
 }
 
 /** Whether the active thread or draft is where a new thread starts, with its branch and worktree. */
@@ -84,21 +78,16 @@ function buildContextualThreadOptions(context: ChatThreadActionContext): NewThre
   };
 }
 
-function buildDefaultThreadOptions(): NewThreadOptions {
-  // The owning node resolves the project's current default, including overrides.
-  return {};
-}
-
 export async function startNewThreadInProjectFromContext(
   context: ChatThreadActionContext,
   projectRef: ScopedProjectRef,
+  localFallback: NewThreadOptions["localFallback"] = "same-project",
 ): Promise<void> {
-  await context.handleNewThread(
-    projectRef,
+  const options =
     startsFromActiveContext(context) && (context.activeThread || context.activeDraftThread)
       ? buildContextualThreadOptions(context)
-      : buildDefaultThreadOptions(),
-  );
+      : {};
+  await context.handleNewThread(projectRef, { ...options, localFallback });
 }
 
 /** Opens a "No project" chat draft; false when chats are unavailable. */
@@ -106,7 +95,7 @@ export async function startNewChatFromContext(context: ChatThreadActionContext):
   if (!context.chatTarget || !context.handleNewChat) {
     return false;
   }
-  await context.handleNewChat(context.chatTarget.environmentId);
+  await context.handleNewChat(context.chatTarget.environmentId, { localFallback: true });
   return true;
 }
 
@@ -122,7 +111,7 @@ export async function startNewThreadFromContext(
     return startNewChatFromContext(context);
   }
 
-  await startNewThreadInProjectFromContext(context, projectRef);
+  await startNewThreadInProjectFromContext(context, projectRef, "default");
   return true;
 }
 
@@ -137,6 +126,6 @@ export async function startNewLocalThreadFromContext(
     return startNewChatFromContext(context);
   }
 
-  await context.handleNewThread(projectRef, buildDefaultThreadOptions());
+  await context.handleNewThread(projectRef, { localFallback: "default" });
   return true;
 }

@@ -5,12 +5,9 @@ import type { EnvironmentConnectionState, EnvironmentId } from "@ryco/contracts"
 import { useMemo } from "react";
 
 import { isHostedHubMode } from "../env";
-import {
-  readHostedWorkspaceState,
-  useHostedWorkspaceState,
-} from "../hostedHub/hostedConnectionCoordinator";
-import { readDesktopWorkspaceState, useDesktopWorkspaceState } from "../platform/desktopWorkspace";
-import { readPrimaryEnvironmentDescriptor, usePrimaryEnvironmentId } from "./primary";
+import { useHostedWorkspaceState } from "../hostedHub/hostedConnectionCoordinator";
+import { useDesktopWorkspaceState } from "../platform/desktopWorkspace";
+import { usePrimaryEnvironmentId } from "./primary";
 import { useSavedEnvironmentRegistryStore, useSavedEnvironmentRuntimeStore } from "./runtime";
 
 /**
@@ -111,7 +108,7 @@ export function offlineEnvironmentIdsOf(
 type SavedRegistry = ReturnType<typeof useSavedEnvironmentRegistryStore.getState>["byId"];
 type SavedRuntime = ReturnType<typeof useSavedEnvironmentRuntimeStore.getState>["byId"];
 
-function savedSources(
+export function savedSources(
   registry: SavedRegistry,
   runtime: SavedRuntime,
 ): NodeReachabilitySources["saved"] {
@@ -150,38 +147,4 @@ export function useOfflineEnvironmentIds(): ReadonlySet<EnvironmentId> {
       ),
     [desktop, hostedMachines, primaryEnvironmentId, registry, runtime],
   );
-}
-
-function readNodeReachability(): ReadonlyMap<EnvironmentId, NodeReachability> {
-  const desktop = readDesktopWorkspaceState();
-  return nodeReachabilityOf({
-    hosted: isHostedHubMode(),
-    primaryEnvironmentId: readPrimaryEnvironmentDescriptor()?.environmentId ?? null,
-    hostedMachines: readHostedWorkspaceState().machines,
-    desktop: {
-      ready: desktop.status === "ready",
-      localEnvironmentId: desktop.localEnvironmentId,
-      machines: desktop.machines,
-    },
-    saved: savedSources(
-      useSavedEnvironmentRegistryStore.getState().byId,
-      useSavedEnvironmentRuntimeStore.getState().byId,
-    ),
-  });
-}
-
-/**
- * Why nothing can be started on `environmentId`, which has no connection: in
- * the node's own name, instead of the environment id nobody recognizes.
- */
-export function unreachableNodeMessage(
-  environmentId: EnvironmentId,
-  nodes: ReadonlyMap<EnvironmentId, NodeReachability> = readNodeReachability(),
-): string {
-  const node = nodes.get(environmentId);
-  if (!node) return "This device is not connected. Reconnect to it and try again.";
-  if (node.presence === "offline") {
-    return `${node.label} is offline. Start the thread on another device, or try again once it is back online.`;
-  }
-  return `${node.label} is not connected yet. Try again in a moment.`;
 }
