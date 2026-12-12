@@ -1,7 +1,7 @@
 /**
  * A linked-node relay channel on its target (`nodeLinkChannel.ts`): refused without the inbound
- * link, viewer at most without a pinned link key, and the link's role only once the channel's
- * end-to-end encryption authenticated that key. The handshake runs for real: the acting node's
+ * link or its pinned link key, and the link's role only once the channel's end-to-end encryption
+ * authenticated that key. The handshake runs for real: the acting node's
  * initiator (`nodeLinkE2eeAttempt`, as `connectNodeLinkThroughHub` builds it) against the node's
  * channel session over the relay channel registry.
  */
@@ -17,6 +17,7 @@ import { authorizeRpcPrincipal } from "../auth/wsAuthorization.ts";
 import { generateNodeLinkKey, type NodeLinkKeyPair } from "../nodeLinks/nodeLinkKeys.ts";
 import { nodeLinkE2eeAttempt } from "../nodeLinks/nodeLinkRelayClient.ts";
 import {
+  nodeLinkChannelAdmissible,
   nodeLinkChannelAuthorization,
   nodeLinkChannelRole,
   nodeLinkHandshakeVerified,
@@ -44,6 +45,18 @@ const inboundLink = (overrides: Partial<NodeLinkInbound> = {}): NodeLinkInbound 
   ...overrides,
 });
 
+describe("nodeLinkChannelAdmissible", () => {
+  it("opens only for an inbound link that pinned a key, and never as an account grant", () => {
+    const pinned = inboundLink({ peerLinkKey: generateNodeLinkKey().publicKey });
+    expect(nodeLinkChannelAdmissible({ inbound: pinned, accountGrant: undefined })).toBe(true);
+    expect(nodeLinkChannelAdmissible({ inbound: null, accountGrant: undefined })).toBe(false);
+    expect(nodeLinkChannelAdmissible({ inbound: inboundLink(), accountGrant: undefined })).toBe(
+      false,
+    );
+    expect(nodeLinkChannelAdmissible({ inbound: pinned, accountGrant: ["grant"] })).toBe(false);
+  });
+});
+
 describe("nodeLinkChannelRole", () => {
   const key = generateNodeLinkKey().publicKey;
 
@@ -59,11 +72,11 @@ describe("nodeLinkChannelRole", () => {
     ).toBe(null);
   });
 
-  it("acts at viewer at most when the inbound link pinned no key, encrypted or not", () => {
+  it("refuses every call when the inbound link pinned no key, encrypted or not", () => {
     for (const verified of [false, true]) {
       expect(
         nodeLinkChannelRole({ effectiveRole: "operator", inbound: inboundLink(), verified }),
-      ).toBe("viewer");
+      ).toBe(null);
     }
   });
 

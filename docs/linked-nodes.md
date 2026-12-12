@@ -70,8 +70,8 @@ channel acts with the lower of the link's role and the role the Hub states for i
 Removing the link on the target closes its Hub channels at once. Revoking the link on the Hub stops
 new channels, and closes open ones.
 
-A link made by an app that did not exchange a link key still works directly. Over the Hub it acts
-as a viewer at most.
+A link made by an app that did not exchange a link key works directly only: the target refuses
+any Hub channel for a link that pinned no key, so a Hub could not forge one.
 
 ## What agents can do
 

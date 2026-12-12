@@ -4,14 +4,17 @@
  *
  * The Hub names the link in `channel.open` (`nodeLink`), but it only routes: this node decides.
  *
- * - No inbound link with that id: the channel is refused before it opens.
- * - The inbound link pinned the acting node's link key: only a channel whose end-to-end
- *   encryption authenticated that key carries any call. The handshake is the relay E2EE IK suite
- *   `0x01`, admitted by {@link nodeLinkChannelAuthorization}, which approves that one key, for
- *   that link's account id (`nodeLinkE2eeAccountId`), and nothing else: no §13.6 record, no
- *   pairing. Such a channel acts with the lower of the Hub's role and the inbound link's.
- * - The inbound link pinned no key (made by an app that did not exchange one): the channel acts
- *   at viewer at most, encrypted or not.
+ * - No inbound link with that id, or one that pinned no link key: the channel is refused before
+ *   it opens. An acting node never goes through the Hub without a key, so such a channel can only
+ *   be forged (by the Hub, or by another node registered on the Hub under that link id).
+ * - Otherwise only a channel whose end-to-end encryption authenticated the pinned key carries
+ *   any call. The handshake is the relay E2EE IK suite `0x01`, admitted by
+ *   {@link nodeLinkChannelAuthorization}, which approves that one key, for that link's account id
+ *   (`nodeLinkE2eeAccountId`), and nothing else: no §13.6 record, no pairing. Such a channel acts
+ *   with the lower of the Hub's role and the inbound link's.
+ *
+ * The Hub's `sourceNodeId` is not checked: the target does not know the acting node's Hub node
+ * id, and the key pin already binds the channel to the acting node and the link.
  *
  * Both are read per call, from the inbound link as it is now: a narrowed link narrows open
  * channels, and a removed one refuses their calls (and closes them, `NodeLinkHub`).
@@ -66,6 +69,17 @@ const isLinkKey = (
     e2eeBytesEqual(key.clientIdentityFingerprint, expected)
   );
 };
+
+/**
+ * Whether a linked-node channel may open at all: this node holds the inbound link it names, that
+ * link pinned the acting node's key, and the channel is not also an account-grant channel.
+ */
+export function nodeLinkChannelAdmissible(input: {
+  readonly inbound: NodeLinkInbound | null;
+  readonly accountGrant: unknown;
+}): boolean {
+  return input.inbound?.peerLinkKey !== undefined && input.accountGrant === undefined;
+}
 
 /**
  * The §13.6 reads a linked-node channel's handshake makes, answered from the inbound link alone:
@@ -128,7 +142,7 @@ export function nodeLinkHandshakeVerified(
 
 /**
  * The role a linked-node channel acts with now, or null when it may make no call at all: no
- * inbound link, or a pinned key the channel has not authenticated.
+ * inbound link, no pinned key, or a pinned key the channel has not authenticated.
  */
 export function nodeLinkChannelRole(input: {
   readonly effectiveRole: RelayEffectiveRole;
@@ -138,9 +152,7 @@ export function nodeLinkChannelRole(input: {
 }): RpcPrincipalRole | null {
   const { inbound } = input;
   const ceiling = linkCeiling(input.effectiveRole);
-  if (inbound === null || ceiling === null) return null;
-  if (inbound.peerLinkKey === undefined) return "viewer";
-  if (!input.verified) return null;
+  if (inbound?.peerLinkKey === undefined || ceiling === null || !input.verified) return null;
   return ROLE_RANK[inbound.role] < ROLE_RANK[ceiling] ? inbound.role : ceiling;
 }
 

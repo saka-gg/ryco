@@ -619,10 +619,14 @@ linked-node channels to it: `channel.open` names the link in `nodeLink` (`linkId
 node's `sourceNodeId`). The connector does not trust that name; the channel is decided by the
 node's own inbound link ([linked-nodes.md](linked-nodes.md#through-the-hub)):
 
-- no inbound link with that id, or an `accountGrantContext` beside it: the channel is refused;
-- a pinned link key: only a channel whose end-to-end encryption authenticated that key for that
-  link carries any call, with the lower of the link's role and the channel's effective role;
-- no pinned key: viewer at most.
+- no inbound link with that id, an inbound link that pinned no link key, or an
+  `accountGrantContext` beside it: the channel is refused before it opens;
+- otherwise only a channel whose end-to-end encryption authenticated the pinned key for that link
+  carries any call, with the lower of the link's role and the channel's effective role.
+
+The connector does not compare `sourceNodeId` with the link: the node does not know the acting
+node's Hub node id, and the pinned key already binds the channel to the acting node and the
+link.
 
 The role is read from the inbound link on every call, and removing the inbound link closes the
 link's channels. A linked-node channel carries RPC only, never a frame tunnel, and is never an

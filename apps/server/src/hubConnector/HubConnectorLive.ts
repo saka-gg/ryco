@@ -77,6 +77,7 @@ import { DeviceService } from "../device/Services/DeviceService.ts";
 import { NodeLinkHub } from "../nodeLinks/NodeLinkHub.ts";
 import { NodeLinkStore } from "../nodeLinks/NodeLinkStore.ts";
 import {
+  nodeLinkChannelAdmissible,
   nodeLinkChannelAuthorization,
   nodeLinkHandshakeVerified,
   nodeLinkRelayPrincipal,
@@ -726,10 +727,14 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
         admit,
         close,
       }) => {
-        // A linked-node channel needs this node's own inbound link for it, and is never also an
-        // account-grant channel; anything else is refused before the channel opens.
+        // A linked-node channel needs this node's own inbound link for it, with the acting node's
+        // link key pinned, and is never also an account-grant channel; anything else is refused
+        // before the channel opens.
         const linkInbound = nodeLink === undefined ? null : readInboundLink(nodeLink.linkId);
-        if (nodeLink !== undefined && (linkInbound === null || accountGrantContext !== undefined)) {
+        if (
+          nodeLink !== undefined &&
+          !nodeLinkChannelAdmissible({ inbound: linkInbound, accountGrant: accountGrantContext })
+        ) {
           throw new Error("No inbound link admits this linked-node channel.");
         }
         // Ahead of the announcement hook, deliberately: this reads key custody
