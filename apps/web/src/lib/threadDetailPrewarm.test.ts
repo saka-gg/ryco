@@ -13,18 +13,25 @@ const supervisor = vi.hoisted(() => {
       refCounts.set(key, (refCounts.get(key) ?? 0) - 1);
     };
   });
-  return { refCounts, retain };
+  const desktop = vi.fn((_environmentId: string, _threadId: string) => vi.fn());
+  return { refCounts, retain, desktop };
 });
 
 vi.mock("../environments/runtime/service", () => ({
   retainThreadDetailSubscription: supervisor.retain,
 }));
 
+vi.mock("../platform/desktopWorkspace", () => ({
+  retainDesktopWorkspaceThreadScope: supervisor.desktop,
+}));
+
 import {
+  prewarmRoutedThread,
   prewarmThreadDetailSubscription,
   releaseThreadDetailPrewarm,
   releaseThreadDetailPrewarmsExcept,
   resetThreadDetailPrewarmsForTests,
+  retainRoutedThreadDesktopScope,
   THREAD_DETAIL_NAVIGATION_RETAIN_MS,
 } from "./threadDetailPrewarm";
 
@@ -37,6 +44,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   supervisor.refCounts.clear();
   supervisor.retain.mockClear();
+  supervisor.desktop.mockClear();
 });
 
 afterEach(() => {
@@ -108,6 +116,30 @@ describe("prewarmThreadDetailSubscription", () => {
 });
 
 describe("thread route subscription lifecycle", () => {
+  it("transfers one Desktop lease from the navigation to the mounted view", () => {
+    prewarmThreadDetailSubscription(environmentId, threadA);
+    expect(supervisor.desktop).not.toHaveBeenCalled();
+    prewarmRoutedThread(environmentId, threadA);
+    prewarmRoutedThread(environmentId, threadA);
+    expect(supervisor.desktop).toHaveBeenCalledExactlyOnceWith(environmentId, threadA);
+    const release = retainRoutedThreadDesktopScope(environmentId, threadA);
+    releaseThreadDetailPrewarm(environmentId, threadA);
+    vi.advanceTimersByTime(THREAD_DETAIL_NAVIGATION_RETAIN_MS);
+    expect(supervisor.desktop).toHaveBeenCalledOnce();
+    const lease = supervisor.desktop.mock.results[0]!.value;
+    expect(lease).not.toHaveBeenCalled();
+    release();
+    expect(lease).toHaveBeenCalledOnce();
+  });
+
+  it("gives up a stalled navigation and lets a late view obtain its own lease", () => {
+    prewarmRoutedThread(environmentId, threadA);
+    vi.advanceTimersByTime(THREAD_DETAIL_NAVIGATION_RETAIN_MS);
+    expect(supervisor.desktop.mock.results[0]!.value).toHaveBeenCalledOnce();
+    retainRoutedThreadDesktopScope(environmentId, threadA)();
+    expect(supervisor.desktop.mock.results[1]!.value).toHaveBeenCalledOnce();
+  });
+
   it("retains in the navigation loader, skips intent preloads, and releases on leave", async () => {
     const { Route } = await import("../routes/_chat.$environmentId.$threadId");
     const options = Route.options as unknown as {
@@ -120,18 +152,22 @@ describe("thread route subscription lifecycle", () => {
 
     options.loader({ params: params(threadA), preload: true });
     expect(supervisor.retain).not.toHaveBeenCalled();
+    expect(supervisor.desktop).not.toHaveBeenCalled();
 
     options.loader({ params: params(threadA), preload: false });
+    expect(supervisor.desktop).toHaveBeenCalledExactlyOnceWith(environmentId, threadA);
     options.onEnter({ params: params(threadA) });
     expect(refCount(threadA)).toBe(1);
 
     // A thread switch before the first view mounted: the superseded retain goes.
     options.loader({ params: params(threadB), preload: false });
     options.onStay({ params: params(threadB) });
+    expect(supervisor.desktop.mock.results[0]!.value).toHaveBeenCalledOnce();
     expect(refCount(threadA)).toBe(0);
     expect(refCount(threadB)).toBe(1);
 
     options.onLeave({ params: params(threadB) });
+    expect(supervisor.desktop.mock.results[1]!.value).toHaveBeenCalledOnce();
     expect(refCount(threadB)).toBe(0);
   });
 });

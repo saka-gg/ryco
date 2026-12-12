@@ -1,6 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 
 import { retainThreadDetailSubscription } from "../environments/runtime/service";
+import { retainDesktopWorkspaceThreadScope } from "../platform/desktopWorkspace";
 import { THREAD_DETAIL_NAVIGATION_RETAIN_MS } from "./threadDetailRetain";
 
 // Kept in a dependency-free module so pure intent logic can read it without
@@ -9,6 +10,7 @@ export { THREAD_DETAIL_NAVIGATION_RETAIN_MS } from "./threadDetailRetain";
 
 interface NavigationRetain {
   readonly release: () => void;
+  releaseDesktopScope?: (() => void) | undefined;
   timer: ReturnType<typeof globalThis.setTimeout>;
 }
 
@@ -23,7 +25,33 @@ function releaseByKey(key: string): void {
   if (!retain) return;
   navigationRetains.delete(key);
   globalThis.clearTimeout(retain.timer);
+  retain.releaseDesktopScope?.();
   retain.release();
+}
+
+/**
+ * An actual navigation can start the Desktop connection alongside the view
+ * chunk. A subscription alone waits for that connection, and on a cold node
+ * nothing used to request it until the view mounted. Never used on hover.
+ */
+export function prewarmRoutedThread(environmentId: EnvironmentId, threadId: ThreadId): void {
+  prewarmThreadDetailSubscription(environmentId, threadId);
+  const retain = navigationRetains.get(retainKey(environmentId, threadId));
+  if (retain)
+    retain.releaseDesktopScope ??= retainDesktopWorkspaceThreadScope(environmentId, threadId);
+}
+
+/** Hand the navigation's connection demand to the mounted route without a second lease. */
+export function retainRoutedThreadDesktopScope(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+): () => void {
+  const retain = navigationRetains.get(retainKey(environmentId, threadId));
+  if (!retain?.releaseDesktopScope)
+    return retainDesktopWorkspaceThreadScope(environmentId, threadId);
+  const release = retain.releaseDesktopScope;
+  retain.releaseDesktopScope = undefined;
+  return release;
 }
 
 /**

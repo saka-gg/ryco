@@ -352,6 +352,8 @@ type ThreadDetailSubscriptionEntry = {
   refCount: number;
   /** Retains from views the user has open; the rest only keep the thread warm. */
   viewCount: number;
+  /** A failed background read waiting for its retry, which opening the thread can expedite. */
+  retryOnView: (() => void) | null;
   /** View retains ever taken; a retain handle compares it to tell whether a view came since. */
   viewRetains: number;
   lastAccessedAt: number;
@@ -772,7 +774,7 @@ export function createEnvironmentConnectionSupervisor<
       }
     },
     setRequestState: (requestState) => input.setThreadHistoryRequestState?.(requestState),
-    recoverStale: async (scope) => {
+    recoverStale: async (scope, isCurrent) => {
       const query = require(scope.environmentId).client.orchestration.getThreadWindow;
       if (!query) throw new Error("Bounded thread history is unavailable");
       const current = threadDetailSubscriptions.get(keyFor(scope.environmentId, scope.threadId));
@@ -781,6 +783,7 @@ export function createEnvironmentConnectionSupervisor<
         limits: current?.windowLimits ?? THREAD_WINDOW_LIMITS,
         ...activityPayloadsRequest,
       });
+      if (!isCurrent()) return;
       if (input.syncThreadWindowSnapshot) {
         input.syncThreadWindowSnapshot(scope.environmentId, snapshot);
       } else {
@@ -803,6 +806,7 @@ export function createEnvironmentConnectionSupervisor<
   const scheduleWindowBackfill = (
     entry: ThreadDetailSubscriptionEntry,
     snapshot: OrchestrationThreadWindowSnapshot,
+    generation: number,
   ) => {
     const pages = THREAD_WINDOW_BACKFILL_COLLECTIONS.flatMap((collection) => {
       const missing = THREAD_WINDOW_LIMITS[collection] - entry.windowLimits[collection];
@@ -812,7 +816,12 @@ export function createEnvironmentConnectionSupervisor<
     if (pages.length === 0) return;
     input.setTimeout(() => {
       const current = threadDetailSubscriptions.get(keyFor(entry.environmentId, entry.threadId));
-      if (current !== entry || entry.viewCount === 0) return;
+      if (
+        current !== entry ||
+        entry.viewCount === 0 ||
+        !historyPagination.isCurrent(entry, generation)
+      )
+        return;
       const scope = { environmentId: entry.environmentId, threadId: entry.threadId };
       for (const { collection, page, limit } of pages) {
         // A newer snapshot or a failed read only skips the backfill; scrolling still pages.
@@ -940,7 +949,8 @@ export function createEnvironmentConnectionSupervisor<
       unsubscribeCurrent = connection.client.orchestration.subscribeThread(
         { threadId: entry.threadId },
         (item) => {
-          if (skipNewerNodeContent(entry.environmentId, item) || item.kind === "resumed") return;
+          if (!active || skipNewerNodeContent(entry.environmentId, item) || item.kind === "resumed")
+            return;
           if (item.kind === "snapshot") {
             entry.appliedSequence = item.snapshot.snapshotSequence;
             historyPagination.beginSnapshot(scope);
@@ -956,7 +966,9 @@ export function createEnvironmentConnectionSupervisor<
     };
     let retryTimeoutId: ReturnType<typeof setTimeout> | null = null;
     let failedWindowAttempts = 0;
+    let windowAttempt = 0;
     const clearRetry = () => {
+      entry.retryOnView = null;
       if (retryTimeoutId === null) return;
       input.clearTimeout(retryTimeoutId);
       retryTimeoutId = null;
@@ -977,6 +989,9 @@ export function createEnvironmentConnectionSupervisor<
     let subscribing = false;
     const handleWindowFailure = (kind: SubscriptionFailureKind | undefined) => {
       if (!active) return;
+      // The window being replaced can still have callbacks queued. It must
+      // neither overwrite the current body nor retry over its replacement.
+      windowAttempt += 1;
       if (kind === "unsupported") {
         subscribeLegacy(true);
         return;
@@ -1009,24 +1024,28 @@ export function createEnvironmentConnectionSupervisor<
         "thread-window-retry",
       );
       clearRetry();
-      retryTimeoutId = input.setTimeout(() => {
-        retryTimeoutId = null;
+      const retry = () => {
+        clearRetry();
         subscribeBoundedWindow();
-      }, delayMs);
+      };
+      retryTimeoutId = input.setTimeout(retry, delayMs);
+      if (entry.viewCount === 0) entry.retryOnView = retry;
     };
     const subscribeBoundedWindow = () => {
       if (!active) return;
+      const attempt = ++windowAttempt;
       subscribing = true;
       pendingFailure = null;
       unsubscribeCurrent = subscribeWindow(
         { threadId: entry.threadId, limits: entry.windowLimits, ...windowSubscriptionPayloads },
         (item) => {
+          if (!active || attempt !== windowAttempt) return;
           // Any item, a resume included, means the server served this window.
           failedWindowAttempts = 0;
           if (skipNewerNodeContent(entry.environmentId, item) || item.kind === "resumed") return;
           if (item.kind === "snapshot") {
             entry.appliedSequence = item.snapshot.snapshotSequence;
-            historyPagination.beginSnapshot(scope);
+            const generation = historyPagination.beginSnapshot(scope);
             recordRetainedSnapshot(entry, item.snapshot);
             evictToCapacity();
             if (input.syncThreadWindowSnapshot) {
@@ -1034,7 +1053,7 @@ export function createEnvironmentConnectionSupervisor<
             } else {
               input.syncThreadDetailSnapshot(entry.environmentId, item.snapshot);
             }
-            scheduleWindowBackfill(entry, item.snapshot);
+            scheduleWindowBackfill(entry, item.snapshot, generation);
             return;
           }
           applyEvent(
@@ -1047,6 +1066,7 @@ export function createEnvironmentConnectionSupervisor<
           ...subscriptionOptions,
           classifyFailure: classifyThreadWindowFailure,
           onError: (kind) => {
+            if (!active || attempt !== windowAttempt) return;
             if (subscribing) pendingFailure = { kind };
             else handleWindowFailure(kind);
           },
@@ -1384,6 +1404,7 @@ export function createEnvironmentConnectionSupervisor<
       unsubscribeConnectionListener: null,
       refCount: 0,
       viewCount: 0,
+      retryOnView: null,
       viewRetains: 0,
       lastAccessedAt: input.now(),
       // A body another owner used before keeps that standing when an intent
@@ -1408,7 +1429,12 @@ export function createEnvironmentConnectionSupervisor<
     if (view) {
       entry.viewCount += 1;
       entry.viewRetains += 1;
-      if (entry.viewCount === 1) announceHistoryRecoveryMode(entry);
+      if (entry.viewCount === 1) {
+        // A prewarm can be up to 30 s from its next attempt. An actual view
+        // can take that attempt now. A failed view keeps its normal backoff.
+        if (entry.retryOnView) entry.retryOnView();
+        else announceHistoryRecoveryMode(entry);
+      }
       connectViewedSavedEnvironment(environmentId);
     }
     // A view already open, or one opened while this retain is held, means the
