@@ -510,6 +510,10 @@ const asLinkCliError = (error: unknown): LinkCliError =>
             : String(error),
       });
 
+/** A link call: its rejection (the node's own error) is the command's failure, never a defect. */
+const linkStep = <A>(run: () => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: asLinkCliError });
+
 const linkHandler = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.mapError(asLinkCliError), Effect.asVoid);
 
@@ -585,7 +589,7 @@ const linkAddCommand = Command.make("add", {
           const { connectCliRemote } = yield* loadCliRemote;
           const remoteClient = yield* connectCliRemote(remote);
           const linkCli = yield* loadLinkCli;
-          const result = yield* Effect.promise(() =>
+          const result = yield* linkStep(() =>
             linkCli.runLinkAdd({
               here,
               remote: {
@@ -626,7 +630,7 @@ const linkListCommand = Command.make("list", { baseDir: baseDirFlag, json: jsonF
           Effect.gen(function* () {
             const here = yield* connectHere(flags);
             const linkCli = yield* loadLinkCli;
-            const list = yield* Effect.promise(() => linkCli.nodeLinksApiOf(here.client).list());
+            const list = yield* linkStep(() => linkCli.nodeLinksApiOf(here.client).list());
             yield* Console.log(
               flags.json ? JSON.stringify(list) : `${linkCli.formatLinkList(list, here.label)}\n`,
             );
@@ -659,7 +663,7 @@ const linkRemoveCommand = Command.make("remove", {
           const here = yield* connectHere({ baseDir: flags.baseDir, json: false });
           const linkCli = yield* loadLinkCli;
           const api = linkCli.nodeLinksApiOf(here.client);
-          const named = linkCli.linksNaming(yield* Effect.promise(() => api.list()), flags.node);
+          const named = linkCli.linksNaming(yield* linkStep(() => api.list()), flags.node);
           const removals = [
             ...(flags.direction === "inbound" ? [] : named.outbound).map((link) => ({
               linkId: link.linkId,
@@ -678,7 +682,7 @@ const linkRemoveCommand = Command.make("remove", {
             });
           }
           for (const removal of removals) {
-            yield* Effect.promise(() =>
+            yield* linkStep(() =>
               api.remove({ linkId: removal.linkId, direction: removal.direction }),
             );
             yield* Console.log(`Removed ${removal.line}`);

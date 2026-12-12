@@ -86,7 +86,7 @@ import {
 
 import { agentControlSettingsChangeProblem } from "../settingsControl.ts";
 import { isLinkedNodePlan, LINKED_ORIGIN_WRITE_REFUSAL } from "../linkedNodes.ts";
-import { makeLinkedNodeValidation } from "../linkedNodeValidation.ts";
+import type { LinkedNodeValidation } from "../linkedNodeValidation.ts";
 import { NodeLinks, type NodeLinksShape } from "../../nodeLinks/NodeLinks.ts";
 import { readStartedOverLink } from "../../persistence/threadLinkOriginQueries.ts";
 
@@ -750,7 +750,13 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
     threadId: ThreadId,
   ) => Effect.Effect<boolean, AgentControlPlanValidationError>;
 }): AgentControlActionValidatorShape => {
-  const validateLinkedNode = makeLinkedNodeValidation(deps.nodeLinks);
+  /** Plans on linked nodes (`linkedNodeValidation.ts`), loaded with the first one. */
+  const validateLinkedNode: LinkedNodeValidation = (plan, origin, phase) =>
+    Effect.promise(() => import("../linkedNodeValidation.ts")).pipe(
+      Effect.flatMap(({ makeLinkedNodeValidation }) =>
+        makeLinkedNodeValidation(deps.nodeLinks)(plan, origin, phase),
+      ),
+    );
   const validateAutomation = <A, E>(effect: Effect.Effect<A, E>) =>
     effect.pipe(
       Effect.mapError((error) =>

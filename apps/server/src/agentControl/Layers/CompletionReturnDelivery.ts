@@ -70,8 +70,7 @@ import {
 import { publishCompletionReturns } from "../completionReturnPublish.ts";
 import { copyArtifactsToThread } from "../artifactHandoff.ts";
 import { NodeLinks } from "../../nodeLinks/NodeLinks.ts";
-import { describeLinkedNodeFailure } from "../linkedNodeReads.ts";
-import { LINKED_CHILD_CHECK_INTERVAL_MS, observeLinkedChild } from "../linkedChildReturns.ts";
+import { LINKED_CHILD_CHECK_INTERVAL_MS } from "../linkedNodes.ts";
 
 export { renderCompletionReturn } from "../completionReturnMessages.ts";
 
@@ -1134,6 +1133,10 @@ export const makeCompletionReturnDelivery = Effect.gen(function* () {
       // The link was removed or replaced: nothing can follow the task any more.
       if (link === null || link.linkId !== linked.linkId)
         return yield* notice(record, "stopped", ctx);
+      // Loaded with the first task delegated to a linked node, not at boot.
+      const [{ observeLinkedChild }, { describeLinkedNodeFailure }] = yield* Effect.promise(() =>
+        Promise.all([import("../linkedChildReturns.ts"), import("../linkedNodeReads.ts")]),
+      );
       const observed = yield* Effect.result(
         nodeLinks.value.withPeer(linked.linkId, (client) => observeLinkedChild(client, record)),
       );

@@ -21,8 +21,6 @@ import { Effect, Option } from "effect";
 import type { NodeLinkRpcClient } from "../nodeLinks/NodeLinks.ts";
 import { isHistoryError, linkedThreadShell } from "./linkedNodeReads.ts";
 
-/** How often a waiting task on a linked node is read (each read is one or two RPCs). */
-export const LINKED_CHILD_CHECK_INTERVAL_MS = 5_000;
 /** Messages read to find a settled turn's reply. */
 const REPLY_WINDOW_MESSAGES = 30;
 /**

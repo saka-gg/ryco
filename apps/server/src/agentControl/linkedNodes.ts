@@ -146,6 +146,9 @@ export const LINKED_ORIGIN_WRITE_REFUSAL =
  */
 export const LINKED_THREAD_STARTED_STEP_PREFIX = "linked-turn-started:";
 
+/** How often a waiting task on a linked node is read (each read is one or two RPCs). */
+export const LINKED_CHILD_CHECK_INTERVAL_MS = 5_000;
+
 /** The plans a linked node can carry. */
 export type LinkedNodePlan = Extract<
   AgentControlActionPlan,
