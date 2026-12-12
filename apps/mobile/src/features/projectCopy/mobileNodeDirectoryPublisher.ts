@@ -1,4 +1,7 @@
-import { createEnvironmentApi } from "@ryco/client-runtime/connection";
+import {
+  createEnvironmentApi,
+  subscribeEnvironmentSessionReadiness,
+} from "@ryco/client-runtime/connection";
 import {
   nodeDirectoryEntries,
   readNodeDirectoryFacts,
@@ -12,12 +15,8 @@ import type { NodePathHints } from "@ryco/contracts/project-copy";
 
 import { mobileNodeMethodCapability } from "../../connection/nodeMethodCapability";
 import { createMobileConnectionRegistry } from "../../runtime/bootstrap";
-import {
-  readEnvironmentServerConfig,
-  subscribeEnvironmentServerConfigs,
-} from "../../state/environmentServerConfigs";
+import { subscribeEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import { useStore } from "../../state/threadsRuntime";
-import { subscribeMobileNodeConnections } from "./mobileAcquireNode";
 import { readMobileNodeCatalog, subscribeMobileNodeCatalog } from "./mobileNodeCatalog";
 
 /**
@@ -101,7 +100,10 @@ function subscribeSources(listener: () => void): () => void {
   const unsubscribes = [
     subscribeMobileNodeCatalog(onNodes),
     subscribeEnvironmentServerConfigs(listener),
-    subscribeMobileNodeConnections(onNodes),
+    subscribeEnvironmentSessionReadiness(
+      createMobileConnectionRegistry().driver.supervisor,
+      onNodes,
+    ),
     subscribeNodeDirectoryProjects(useStore, listener),
   ];
   readMissingPathHints();
@@ -113,8 +115,10 @@ function subscribeSources(listener: () => void): () => void {
 
 /** Starts publishing; returns the stop. Called once by the root copy host. */
 export function startMobileNodeDirectoryPublisher(): () => void {
+  const { supervisor } = createMobileConnectionRegistry().driver;
   return startNodeDirectoryPublisher({
-    readDescriptor: (environmentId) => readEnvironmentServerConfig(environmentId)?.environment,
+    readDescriptor: (environmentId) =>
+      supervisor.read(environmentId)?.config.readNodeDescriptor() ?? undefined,
     readEntries: () => nodeDirectoryEntries(readMobileNodeCatalog(), readFacts),
     readTargets: () =>
       selectNodeDirectoryTargets(readMobileNodeCatalog(), { admits, connectionFor }),

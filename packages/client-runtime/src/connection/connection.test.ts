@@ -326,6 +326,7 @@ describe("live config", () => {
   }
 
   function configHarness() {
+    const shell = shellHarness();
     const subscriptions: Array<{
       readonly listener: (event: ServerConfigStreamEvent) => void;
       readonly onResubscribe: (() => void) | undefined;
@@ -345,7 +346,7 @@ describe("live config", () => {
     );
     const client = {
       server: { subscribeLifecycle: () => () => undefined, subscribeConfig },
-      orchestration: { subscribeShell: () => () => undefined },
+      orchestration: shell.client.orchestration,
       terminal: { onEvent: () => () => undefined },
       dispose: async () => undefined,
       reconnect: async () => undefined,
@@ -353,6 +354,7 @@ describe("live config", () => {
     const open = () => subscriptions.filter((subscription) => !subscription.closed);
     return {
       client,
+      shell,
       subscribeConfig,
       openStreams: () => open().length,
       emit: (event: ServerConfigStreamEvent) => {
@@ -503,8 +505,10 @@ describe("live config", () => {
     expect(connection.config.read()).toBeNull();
   });
 
-  it("delivers the config with Hub-relay descriptors normalized and the event as sent", () => {
+  it("keeps the node's own id available only on the current session, while routing by Hub id", async () => {
     const harness = configHarness();
+    let generation = 1;
+    let ready = false;
     const connection = createEnvironmentConnection({
       kind: "primary",
       knownEnvironment: {
@@ -513,6 +517,8 @@ describe("live config", () => {
         source: "hub-hosted",
       } as unknown as KnownEnvironment,
       client: harness.client,
+      lifecycleGeneration: { generation, readCurrent: () => generation },
+      resumeReadiness: { read: () => ready, subscribe: () => () => undefined },
       pushSequenceMonitor: { recordEvent: () => undefined, recordSnapshot: () => undefined },
       resetShellProjection: () => undefined,
       applyShellEvent: () => undefined,
@@ -533,6 +539,31 @@ describe("live config", () => {
       label: "Hub label",
     });
     expect(update.event).toEqual(snapshotEvent(inner));
+    expect(connection.config.readNodeDescriptor()).toBeNull();
+    harness.shell.emit(snapshot(1));
+    expect(connection.config.readNodeDescriptor()).toBeNull();
+    ready = true;
+    expect(connection.config.readNodeDescriptor()).toBe(inner.environment);
+    harness.emit(settingsEvent({ marker: "changed" }));
+    expect(connection.config.readNodeDescriptor()).toBe(inner.environment);
+    expect(connection.config.read()?.environment.environmentId).toBe(liveEnvironmentId);
+    harness.resubscribe();
+    expect(connection.config.readNodeDescriptor()).toBeNull();
+    harness.emit(snapshotEvent(inner));
+    expect(connection.config.readNodeDescriptor()).toBe(inner.environment);
+    openSocketAttempt();
+    expect(connection.config.readNodeDescriptor()).toBeNull();
+    harness.shell.emit(snapshot(2));
+    expect(connection.config.readNodeDescriptor()).toBeNull();
+    const replacement = {
+      ...inner,
+      environment: { ...inner.environment, environmentId: EnvironmentId.make("replacement") },
+    };
+    harness.emit(snapshotEvent(replacement));
+    expect(connection.config.readNodeDescriptor()).toBe(replacement.environment);
+    generation++;
+    expect(connection.config.readNodeDescriptor()).toBeNull();
+    await connection.dispose();
   });
 
   it("opens one config stream per connection, shared by every observer", () => {

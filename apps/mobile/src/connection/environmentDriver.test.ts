@@ -184,7 +184,7 @@ function fakeConnection(
     } as EnvironmentConnection["client"],
     shellSnapshotReadiness: { read: () => null, subscribe: () => () => {} },
     sessionReadiness: { read: () => false, subscribe: () => () => {} },
-    config: { read: () => null, subscribe: () => () => {} },
+    config: { read: () => null, readNodeDescriptor: () => null, subscribe: () => () => {} },
     ensureBootstrapped: async () => {},
     reconnect: overrides?.reconnect ?? (async () => {}),
     dispose: overrides?.dispose ?? (async () => {}),
