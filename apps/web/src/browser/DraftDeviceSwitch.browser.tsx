@@ -2,6 +2,7 @@ import "../index.css";
 import type { NodeMutationLease } from "@ryco/client-runtime/authorization";
 import { scopeProjectRef } from "@ryco/client-runtime/scoped";
 import type { Project } from "@ryco/client-runtime/state/threads";
+import { derivePhysicalProjectKey } from "@ryco/client-runtime/state/workspace";
 import { EnvironmentId, ProjectId, ProviderInstanceId } from "@ryco/contracts";
 import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -93,7 +94,7 @@ afterEach(async () => {
   mounted = null;
 });
 
-function harness() {
+function harness(checkouts?: { source: Project; targets: Project[] }) {
   let resolveLease!: (value: NodeMutationLease | null) => void;
   let routed = source;
   const release = vi.fn();
@@ -119,7 +120,8 @@ function harness() {
         resolveLease = resolve;
       }),
     readLease: () => ready,
-    readProjects: () => [targetProject],
+    readProjects: () => checkouts?.targets ?? [targetProject],
+    canPreviewProjects: () => checkouts !== undefined,
     move: (id, project, logicalProjectKey) =>
       useComposerDraftStore.getState().moveDraftThreadToProject(id, {
         projectRef: scopeProjectRef(project.environmentId, project.id),
@@ -148,15 +150,58 @@ function harness() {
     begin: () =>
       controller.begin({
         draftId,
-        project: sourceProject,
+        project: checkouts?.source ?? sourceProject,
         environmentId: target,
         label: "Second Mac",
-        logicalKey: (project) => project.name,
+        logicalKey: derivePhysicalProjectKey,
       }),
   };
 }
 
 describe("draft device project selection", () => {
+  it("moves a draft to the same folder in another checkout without asking for a project", async () => {
+    const identity = {
+      canonicalKey: "github.com/test/repo",
+      locator: {
+        source: "git-remote" as const,
+        remoteName: "origin",
+        remoteUrl: "https://github.com/test/repo",
+      },
+      remotes: [],
+    };
+    const copy = {
+      ...targetProject,
+      cwd: "D:\\projects\\checkout\\apps\\web",
+      repositoryIdentity: { ...identity, rootPath: "D:\\projects\\checkout" },
+    };
+    const test = harness({
+      source: {
+        ...sourceProject,
+        cwd: "/source/repo/apps/web",
+        repositoryIdentity: { ...identity, rootPath: "/source/repo" },
+      },
+      targets: [
+        { ...copy, id: ProjectId.make("sibling"), cwd: "D:\\projects\\checkout\\apps\\server" },
+        copy,
+      ],
+    });
+    const before = useComposerDraftStore.getState().getComposerDraft(draftId);
+    mounted = await render(<test.Shell />);
+    test.begin();
+    expect(test.controller.getSnapshot()?.phase).toBe("connecting");
+    test.ready();
+    await expect.poll(() => test.controller.getSnapshot()).toBeNull();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(useComposerDraftStore.getState().getComposerDraft(draftId)).toEqual(before);
+    expect(useComposerDraftStore.getState().getDraftSession(draftId)).toMatchObject({
+      environmentId: target,
+      projectId: copy.id,
+      logicalProjectKey: derivePhysicalProjectKey(copy),
+      branch: null,
+      worktreePath: null,
+    });
+  });
+
   it("survives a shell remount and preserves composer content when choosing a target project", async () => {
     const test = harness();
     const before = useComposerDraftStore.getState().getComposerDraft(draftId);

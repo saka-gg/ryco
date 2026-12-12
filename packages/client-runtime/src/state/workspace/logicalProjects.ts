@@ -1,7 +1,14 @@
 import { canonicalRepositoryPath } from "@ryco/shared/git";
+import { isChatProject } from "@ryco/shared/projectKind";
 import { normalizeProjectPathForComparison } from "@ryco/shared/projectPaths";
-import type { RepositoryIdentity, SidebarProjectGroupingMode } from "@ryco/contracts";
+import type {
+  EnvironmentId,
+  RepositoryIdentity,
+  SidebarProjectGroupingMode,
+} from "@ryco/contracts";
 
+import { isProjectArchived } from "../../projectSettings/organization.js";
+import type { Project } from "../threads/types.js";
 import type { WorkspaceLogicalProject, WorkspacePhysicalProjectVariant } from "./types.js";
 
 export { normalizeProjectPathForComparison };
@@ -84,6 +91,44 @@ export function deriveLogicalProjectKey(
     derivePhysicalProjectKey(project) ??
     `${project.environmentId}:${project.id}`
   );
+}
+
+/**
+ * An explicit device switch keeps the same repository and relative folder,
+ * independent of the sidebar's grouping setting. A second checkout of that
+ * folder on one device makes only that device ambiguous. Names and absolute
+ * paths alone are not evidence that two projects are copies.
+ */
+export function draftProjectCopiesByEnvironment(
+  source: Project,
+  projects: readonly Project[],
+): ReadonlyMap<EnvironmentId, Project> {
+  const copies = new Map([[source.environmentId, source]]);
+  const repository = source.repositoryIdentity?.canonicalKey;
+  if (!repository || isChatProject(source)) return copies;
+  // Older descriptors omit rootPath. They can match another such descriptor,
+  // but never infer a repository root from a mismatched or absent path.
+  const folder = deriveRepositoryRelativeProjectPath(source);
+  if (folder === null && source.repositoryIdentity?.rootPath) return copies;
+  const ambiguous = new Set<EnvironmentId>();
+  for (const project of projects) {
+    const { environmentId } = project;
+    if (
+      environmentId === source.environmentId ||
+      ambiguous.has(environmentId) ||
+      project.repositoryIdentity?.canonicalKey !== repository ||
+      isChatProject(project) ||
+      isProjectArchived(project) ||
+      (folder === null && project.repositoryIdentity.rootPath) ||
+      deriveRepositoryRelativeProjectPath(project) !== folder
+    )
+      continue;
+    if (copies.has(environmentId)) {
+      copies.delete(environmentId);
+      ambiguous.add(environmentId);
+    } else copies.set(environmentId, project);
+  }
+  return copies;
 }
 
 /**

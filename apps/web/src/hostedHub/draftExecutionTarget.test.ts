@@ -15,6 +15,15 @@ function project(environmentId: EnvironmentId, name = "repo", id = name): Projec
     id: ProjectId.make(id),
     name,
     cwd: `/projects/${id}`,
+    repositoryIdentity: {
+      canonicalKey: `github.com/test/${name}`,
+      locator: {
+        source: "git-remote",
+        remoteName: "origin",
+        remoteUrl: `https://github.com/test/${name}`,
+      },
+      remotes: [],
+    },
     defaultModelSelection: null,
     scripts: [],
   };
@@ -120,6 +129,32 @@ const settle = async () => {
 };
 
 describe("hosted draft device switching", () => {
+  it("uses a unique cached copy only to suppress the picker and rechecks the fresh shell", async () => {
+    const test = harness();
+    test.setPreviewProjects(true);
+    test.setLease(null);
+    test.setProjects([project(target, "repo", "cached")]);
+    test.begin();
+    expect(test.controller.getSnapshot()?.phase).toBe("connecting");
+    expect(test.move).not.toHaveBeenCalled();
+    test.setProjects([project(target, "other")]);
+    test.setLease(lease());
+    test.waiters[0]!(lease());
+    await settle();
+    expect(test.move).not.toHaveBeenCalled();
+    expect(test.controller.getSnapshot()?.phase).toBe("project");
+  });
+
+  it("does not mistake a different repository with the same display name for a copy", async () => {
+    const test = harness();
+    test.setProjects([{ ...project(target, "other"), name: "repo" }]);
+    test.begin();
+    test.waiters[0]!(lease());
+    await settle();
+    expect(test.move).not.toHaveBeenCalled();
+    expect(test.controller.getSnapshot()?.phase).toBe("project");
+  });
+
   it("shows cached projects immediately but commits the choice only after a fresh lease", async () => {
     const test = harness();
     test.setPreviewProjects(true);

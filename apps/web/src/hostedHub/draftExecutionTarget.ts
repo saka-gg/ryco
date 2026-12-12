@@ -3,6 +3,7 @@ import {
   type NodeMutationLease,
 } from "@ryco/client-runtime/authorization/nodeMutationLease";
 import type { Project } from "@ryco/client-runtime/state/threads";
+import { draftProjectCopiesByEnvironment } from "@ryco/client-runtime/state/workspace";
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
 import type { DraftId } from "../composerDraftStore";
 
@@ -49,7 +50,7 @@ export function createHostedDraftTargetController(ports: HostedDraftTargetPorts)
     readonly sequence: number;
     readonly logicalKey: (project: Project) => string;
     /** Null for a "No project" chat draft: it lands as a chat, never in a project. */
-    readonly sourceLogicalKey: string | null;
+    readonly sourceProject: Project | null;
     readonly release: () => void;
     unsubscribeRoute: () => void;
     unsubscribeProjects: () => void;
@@ -131,16 +132,15 @@ export function createHostedDraftTargetController(ports: HostedDraftTargetPorts)
         chooseTarget(request, active.chosen);
         return;
       }
-      const sourceLogicalKey = active.sourceLogicalKey;
-      if (sourceLogicalKey === null) {
+      if (!active.sourceProject) {
         chooseTarget(request, { kind: "chat" });
         return;
       }
-      const matches = ports
-        .readProjects(request.environmentId)
-        .filter((project) => active.logicalKey(project) === sourceLogicalKey);
-      if (matches.length === 1 && matches[0])
-        chooseTarget(request, { kind: "project", projectId: matches[0].id });
+      const copy = draftProjectCopiesByEnvironment(
+        active.sourceProject,
+        ports.readProjects(request.environmentId),
+      ).get(request.environmentId);
+      if (copy) chooseTarget(request, { kind: "project", projectId: copy.id });
       else publish({ ...request, phase: "project" });
     } catch {
       if (attempt === loadSequence)
@@ -151,7 +151,7 @@ export function createHostedDraftTargetController(ports: HostedDraftTargetPorts)
     readonly draftId: DraftId;
     readonly sourceEnvironmentId: EnvironmentId;
     readonly sourceProjectId: ProjectId;
-    readonly sourceLogicalKey: string | null;
+    readonly sourceProject: Project | null;
     readonly environmentId: EnvironmentId;
     readonly label: string;
     readonly logicalKey: (project: Project) => string;
@@ -177,7 +177,7 @@ export function createHostedDraftTargetController(ports: HostedDraftTargetPorts)
     operation = {
       sequence: request.sequence,
       logicalKey: input.logicalKey,
-      sourceLogicalKey: input.sourceLogicalKey,
+      sourceProject: input.sourceProject,
       release: ports.retain(input.environmentId),
       unsubscribeRoute: () => undefined,
       unsubscribeProjects: () => undefined,
@@ -197,14 +197,24 @@ export function createHostedDraftTargetController(ports: HostedDraftTargetPorts)
         !current(request) ||
         !operation ||
         operation.chosen ||
+        operation.previewing ||
         // A chat has no project to pick: it waits for the lease and moves.
-        operation.sourceLogicalKey === null ||
+        !operation.sourceProject ||
         selection?.phase !== "connecting" ||
-        !ports.canPreviewProjects?.(request.environmentId) ||
-        ports.readProjects(request.environmentId).length === 0
+        !ports.canPreviewProjects?.(request.environmentId)
       )
         return;
+      const projects = ports.readProjects(request.environmentId);
+      if (projects.length === 0) return;
       operation.previewing = true;
+      // Avoid flashing a picker for a known copy. The fresh shell still
+      // decides the destination under the current lease, never the cache.
+      if (
+        draftProjectCopiesByEnvironment(operation.sourceProject, projects).has(
+          request.environmentId,
+        )
+      )
+        return;
       publish({ ...request, phase: "project" });
     };
     operation.unsubscribeProjects = ports.subscribeProjects?.(preview) ?? (() => undefined);
@@ -230,7 +240,7 @@ export function createHostedDraftTargetController(ports: HostedDraftTargetPorts)
         draftId: input.draftId,
         sourceEnvironmentId: input.project.environmentId,
         sourceProjectId: input.project.id,
-        sourceLogicalKey: input.logicalKey(input.project),
+        sourceProject: input.project,
         environmentId: input.environmentId,
         label: input.label,
         logicalKey: input.logicalKey,
@@ -256,7 +266,7 @@ export function createHostedDraftTargetController(ports: HostedDraftTargetPorts)
         sourceEnvironmentId: input.sourceEnvironmentId,
         sourceProjectId: input.sourceProjectId,
         // Never consulted: the destination is already chosen.
-        sourceLogicalKey: null,
+        sourceProject: null,
         environmentId: input.environmentId,
         label: input.label,
         logicalKey: input.logicalKey,
@@ -274,7 +284,7 @@ export function createHostedDraftTargetController(ports: HostedDraftTargetPorts)
       if (!ports.moveToChat) return;
       start({
         ...input,
-        sourceLogicalKey: null,
+        sourceProject: null,
         // Never consulted: a chat source has no logical project to match.
         logicalKey: () => "",
       });

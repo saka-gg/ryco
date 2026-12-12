@@ -1,9 +1,11 @@
 import { EnvironmentId, ProjectId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { Project } from "../threads/types.js";
 import {
   deriveLogicalProjectKey,
   deriveProjectGroupLabel,
+  draftProjectCopiesByEnvironment,
   groupWorkspaceLogicalProjects,
   normalizeProjectPathForComparison,
 } from "./logicalProjects.js";
@@ -45,6 +47,61 @@ const repositoryIdentity = {
   displayName: "example/ryco",
   remotes: [],
 };
+
+describe("draft project copies on other devices", () => {
+  const project = (device: string, rootPath: string, path = ""): Project => ({
+    environmentId: EnvironmentId.make(device),
+    id: ProjectId.make(rootPath + path),
+    name: "Ryco",
+    cwd: rootPath + path,
+    repositoryIdentity: { ...repositoryIdentity, rootPath },
+    scripts: [],
+    defaultModelSelection: null,
+  });
+  const source = project("mac", "/home/user/repo");
+  const target = project("win", "C:\\work\\other-name");
+
+  it("finds a unique copy per device and ignores chats, archives and sibling folders", () => {
+    const copies = draftProjectCopiesByEnvironment(source, [
+      project("win", target.cwd, "\\src"),
+      { ...project("win", "C:\\archived"), archivedAt: "2026-01-01" },
+      { ...project("win", "C:\\chat"), kind: "chat" },
+      target,
+    ]);
+    expect(copies.get(target.environmentId)).toBe(target);
+    expect(copies.get(source.environmentId)).toBe(source);
+  });
+
+  it("does not map an inconsistent checkout root to the repository root", () => {
+    const misplaced = { ...target, cwd: "C:\\outside" };
+    expect(draftProjectCopiesByEnvironment(source, [misplaced]).has(target.environmentId)).toBe(
+      false,
+    );
+    expect(draftProjectCopiesByEnvironment(misplaced, [source]).has(source.environmentId)).toBe(
+      false,
+    );
+  });
+
+  it("keeps duplicate checkouts ambiguous on only their device", () => {
+    const other = project("linux", "/projects/ryco");
+    const copies = draftProjectCopiesByEnvironment(source, [
+      target,
+      project("win", "C:\\second"),
+      project("win", "C:\\third"),
+      other,
+    ]);
+    expect(copies.has(target.environmentId)).toBe(false);
+    expect(copies.get(other.environmentId)).toBe(other);
+  });
+
+  it("never infers identity from equal names, paths or node-scoped IDs", () => {
+    const unknown = { ...source, repositoryIdentity: null };
+    const copies = draftProjectCopiesByEnvironment(unknown, [
+      { ...unknown, environmentId: target.environmentId },
+    ]);
+    expect(copies.has(target.environmentId)).toBe(false);
+  });
+});
 
 describe("logical workspace projects", () => {
   it("normalizes platform paths without treating path similarity as repository identity", () => {

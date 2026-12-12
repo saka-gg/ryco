@@ -30,6 +30,7 @@ import {
   resolveChatsAvailability,
 } from "@ryco/client-runtime/state/composer";
 import { newWorktreeBaseBranch } from "@ryco/client-runtime/state/worktree-setup";
+import { draftProjectCopiesByEnvironment } from "@ryco/client-runtime/state/workspace";
 import { EnvironmentId, ProjectId, type ThreadId } from "@ryco/contracts/base-schemas";
 import type { EffectiveProjectPreferences, ServerConfig } from "@ryco/contracts";
 import { WS_METHODS } from "@ryco/contracts/rpc";
@@ -563,25 +564,12 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
   };
 
   const selectEnvironment = (nextEnvironmentId: EnvironmentId) => {
-    const target =
-      environmentId && projectId
-        ? resolveMobileNewTaskTarget({
-            environmentId,
-            projectId,
-            projects,
-            environments,
-            threads,
-            overrideEnvironmentId: nextEnvironmentId,
-          })
-        : null;
-    const nextProject =
-      target?.status === "resolved"
-        ? projects.find(
-            (candidate) =>
-              candidate.environmentId === target.target.environmentId &&
-              candidate.id === target.target.projectId,
-          )
-        : projects.find((candidate) => candidate.environmentId === nextEnvironmentId);
+    if (nextEnvironmentId === environmentId) return;
+    // The device menu offers connected destinations. Never pair a different
+    // machine's project ID with the selected machine when a copy is missing.
+    const nextProject = project
+      ? draftProjectCopiesByEnvironment(project, projects).get(nextEnvironmentId)
+      : undefined;
     if (
       taskLink &&
       !keepsTaskLink(taskLink, {

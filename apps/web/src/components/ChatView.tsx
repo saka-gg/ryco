@@ -292,6 +292,7 @@ import {
 } from "../hooks/useChatsAvailability";
 import { resolveAppModelSelectionForInstance } from "../modelSelection";
 import { deriveLogicalProjectKeyFromSettings } from "../logicalProject";
+import { draftProjectCopiesByEnvironment } from "@ryco/client-runtime/state/workspace";
 import {
   reconnectSavedEnvironment,
   useSavedEnvironmentRegistryStore,
@@ -1781,21 +1782,16 @@ export default function ChatView(props: ChatViewProps) {
   );
   const logicalProjectEnvironments = useMemo(() => {
     if (!activeProject) return [];
-    const logicalKey = deriveLogicalProjectKeyFromSettings(activeProject, projectGroupingSettings);
-    const memberProjects = allProjects.filter(
-      (p) => deriveLogicalProjectKeyFromSettings(p, projectGroupingSettings) === logicalKey,
-    );
-    const seen = new Set<string>();
+    const copies = draftProjectCopiesByEnvironment(activeProject, allProjects);
     const envs: Array<{
       environmentId: EnvironmentId;
       projectId: ProjectId;
+      logicalProjectKey: string;
       label: string;
       isPrimary: boolean;
       disabled?: boolean;
     }> = [];
-    for (const p of memberProjects) {
-      if (seen.has(p.environmentId)) continue;
-      seen.add(p.environmentId);
+    for (const p of copies.values()) {
       const isPrimary = p.environmentId === primaryEnvironmentId;
       const savedRecord = savedEnvironmentRegistry[p.environmentId];
       const runtimeState = savedEnvironmentRuntimeById[p.environmentId];
@@ -1817,6 +1813,7 @@ export default function ChatView(props: ChatViewProps) {
       envs.push({
         environmentId: p.environmentId,
         projectId: p.id,
+        logicalProjectKey: deriveLogicalProjectKeyFromSettings(p, projectGroupingSettings),
         label,
         isPrimary,
         ...(desktopWorkspace.status === "ready" || hostedWorkspace.status === "ready"
@@ -3402,9 +3399,7 @@ export default function ChatView(props: ChatViewProps) {
   );
 
   const moveDraftThreadToProject = useComposerDraftStore((store) => store.moveDraftThreadToProject);
-  // Handle environment change for draft threads.  When the user picks a
-  // different environment we update the draft context to point at the physical
-  // project in that environment while keeping the same logical project.
+  // A checkout displayed separately in the sidebar has its own draft slot.
   const onEnvironmentChange = useCallback(
     (nextEnvironmentId: EnvironmentId) => {
       if (envLocked || !draftId) return;
@@ -3420,13 +3415,19 @@ export default function ChatView(props: ChatViewProps) {
         (env) => env.environmentId === nextEnvironmentId,
       );
       if (!target || target.disabled) return;
-      setDraftThreadContext(draftId, {
-        projectRef: scopeProjectRef(target.environmentId, target.projectId),
-      });
+      const projectRef = scopeProjectRef(target.environmentId, target.projectId);
+      if (target.logicalProjectKey === draftThread?.logicalProjectKey)
+        setDraftThreadContext(draftId, { projectRef });
+      else
+        moveDraftThreadToProject(draftId, {
+          projectRef,
+          logicalProjectKey: target.logicalProjectKey,
+        });
     },
     [
       chatExecutionCandidates,
       draftId,
+      draftThread?.logicalProjectKey,
       envLocked,
       isPendingChat,
       logicalProjectEnvironments,
