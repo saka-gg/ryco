@@ -32,6 +32,36 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.60",
+    date: "December 12, 2026",
+    dateTime: "2026-12-12",
+    summary:
+      "Settle threads on another device, open remote threads faster and keep the same project when you switch devices.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.60`,
+    highlights: [
+      {
+        title: "Settle across devices",
+        summary:
+          "Choose Connect and settle in the Inbox to wake an idle connection. Once Ryco sends the request, it keeps the connection open for the reply even if you close the Inbox.",
+      },
+      {
+        title: "Faster access to remote work",
+        summary:
+          "The thread you open takes priority over background reads. Opening a pull request connects to the device with the selected checkout and resumes loading when that device reconnects.",
+      },
+      {
+        title: "Project switching across devices",
+        summary:
+          "When you switch a draft to another device, Ryco finds the same repository and folder even if the path differs. If several copies match, you can still choose the one you want.",
+      },
+      {
+        title: "More reliable device links",
+        summary:
+          "Ryco remembers a working Hub connection when a direct connection fails. Linked nodes can match a device across its direct and Hub connections. Choose Load links to check an idle device.",
+      },
+    ],
+  },
+  {
     version: "0.1.59",
     date: "December 12, 2026",
     dateTime: "2026-12-12",
