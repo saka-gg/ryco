@@ -20,9 +20,12 @@ import type {
   NodeLinkOutbound,
 } from "@ryco/contracts/node-links";
 import { LinkIcon } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
+import { isHostedHubMode } from "../../env";
 import { listNodeLinks, withNodeLinks } from "../../environments/nodeLinksAccess";
+import { hostedWebConnectionScopes } from "../../hostedHub/hostedConnectionScopes";
+import { retainDesktopWorkspaceInteractiveScope } from "../../platform/desktopWorkspace";
 import { useTranslation } from "../../i18n";
 import { useLocaleFormatters } from "../../i18n/formatters";
 import {
@@ -43,6 +46,7 @@ import {
   linkTransportsOf,
   peerLabelOf,
   peerLinkState,
+  resolveInboundLinkAliases,
   type LinkRepair,
   type LinkableNode,
 } from "./LinkedNodesSettings.logic";
@@ -80,8 +84,16 @@ export function LinkedNodesSettings() {
           <p className="text-xs text-muted-foreground">{t("section.noNodes")}</p>
         </SettingsBlock>
       ) : null}
+      {linkable.map((node) => (
+        <LinkConnection key={node.key} node={node} />
+      ))}
       <LinkLists
-        key={JSON.stringify([revision, linkable.map((node) => [node.key, node.environmentId])])}
+        key={JSON.stringify([
+          revision,
+          linkable
+            .filter((node) => !node.needsConnection)
+            .map((node) => [node.key, node.environmentId, node.hubEnvironmentId]),
+        ])}
         nodes={nodes}
         onChanged={refresh}
         onRepair={setDialog}
@@ -109,6 +121,38 @@ export function LinkedNodesSettings() {
   );
 }
 
+// Listing many devices must not open them all. Keep just a requested connection
+// while the owner is looking at this page, including after its identity arrives.
+function LinkConnection({ node }: { readonly node: LinkableNode }) {
+  const t = useTranslation(settingsNodeLinksMessages);
+  const [requested, setRequested] = useState(false);
+  useEffect(() => {
+    if (!requested) return;
+    return isHostedHubMode()
+      ? hostedWebConnectionScopes.retain(node.key, { type: "interactive" })
+      : retainDesktopWorkspaceInteractiveScope(node.key);
+  }, [node.key, requested]);
+  useEffect(() => {
+    if (!requested || !node.needsConnection) return;
+    const timer = window.setTimeout(() => {
+      setRequested(false);
+      toastManager.add({ type: "error", title: t("node.timeout", { node: node.label }) });
+    }, 15_000);
+    return () => window.clearTimeout(timer);
+  }, [node.needsConnection, node.label, requested, t]);
+  if (!node.needsConnection) return null;
+  return (
+    <SettingsRow
+      title={node.label}
+      control={
+        <Button size="xs" variant="outline" disabled={requested} onClick={() => setRequested(true)}>
+          {requested ? t("node.loading") : t("node.connect")}
+        </Button>
+      }
+    />
+  );
+}
+
 interface ListProps {
   readonly nodes: ReadonlyArray<LinkableNode>;
   readonly onChanged: () => void;
@@ -118,12 +162,16 @@ interface ListProps {
 // Each node publishes its answer independently. Changing the set of connected
 // servers or refreshing remounts this group so a stale answer cannot pair rows.
 function LinkLists(props: ListProps) {
-  const [lists, setLists] = useState<ReadonlyMap<EnvironmentId, NodeLinkList>>(() => new Map());
+  const [reported, setLists] = useState<ReadonlyMap<EnvironmentId, NodeLinkList>>(() => new Map());
+  const lists = useMemo(
+    () => resolveInboundLinkAliases(reported, props.nodes),
+    [reported, props.nodes],
+  );
   const loaded = useCallback((id: EnvironmentId, list: NodeLinkList) => {
     setLists((current) => new Map(current).set(id, list));
   }, []);
   return props.nodes.map((node) =>
-    node.unavailable === null ? (
+    node.unavailable === null && !node.needsConnection ? (
       <NodeLinksBlock {...props} key={node.key} node={node} lists={lists} onLoaded={loaded} />
     ) : null,
   );

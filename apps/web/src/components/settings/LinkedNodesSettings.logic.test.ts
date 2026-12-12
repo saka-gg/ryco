@@ -23,6 +23,7 @@ import {
   NO_HUB,
   peerLabelOf,
   peerLinkState,
+  resolveInboundLinkAliases,
   sameLinkableNodes,
   type NodeHubFacts,
 } from "./LinkedNodesSettings.logic";
@@ -116,6 +117,31 @@ describe("buildLinkableNodes", () => {
       "owner",
       "offline",
     ]);
+  });
+
+  it("can request an online Hub owner device before it has a current server id", () => {
+    const options = {
+      nodes: [mini, old, away, shared],
+      ownerEnvironmentIds: owners,
+      ownFacts: (key: EnvironmentId) => (key === old.environmentId ? (facts[key] ?? null) : null),
+    };
+    const hosted = buildLinkableNodes({ ...options, hub: { ...NO_HUB, hosted: true } });
+    expect(hosted.map((node) => [node.unavailable, !!node.needsConnection])).toEqual([
+      [null, true],
+      ["update", false],
+      ["offline", false],
+      ["owner", false],
+    ]);
+    expect(buildLinkableNodes({ ...options, hub: NO_HUB })[0]?.unavailable).toBe("unknown-version");
+    const live = buildLinkableNodes({
+      ...options,
+      hub: { ...NO_HUB, hosted: true },
+      ownFacts: (key) =>
+        key === mini.environmentId
+          ? { environmentId: key, nodeLinks: true }
+          : options.ownFacts(key),
+    });
+    expect(sameLinkableNodes(hosted, live)).toBe(false);
   });
 
   it("keeps its identity while nothing it shows changes", () => {
@@ -418,6 +444,34 @@ describe("peerLinkState", () => {
     ]);
     expect(peerLinkState(laptop, outbound, lists)).toBe("paired");
     expect(peerLinkState(mini, inbound, lists)).toBe("paired");
+  });
+  it("recognizes an earlier Hub alias only with a live binding and the same direction", () => {
+    const alias = EnvironmentId.make("hub-laptop");
+    const grant = { ...inbound, peerEnvironmentId: alias };
+    const route = { environmentId: laptop, hubEnvironmentId: alias, unavailable: null };
+    const lists = new Map([
+      [mini, { outbound: [], inbound: [grant] }],
+      [laptop, { outbound: [outbound], inbound: [] }],
+    ]);
+    const resolved = resolveInboundLinkAliases(lists, [route]);
+    expect(peerLinkState(laptop, outbound, resolved)).toBe("paired");
+    expect(peerLinkState(mini, resolved.get(mini)!.inbound[0]!, resolved)).toBe("paired");
+    expect(grant.peerEnvironmentId).toBe(alias);
+    for (const routes of [
+      [],
+      [{ ...route, needsConnection: true }],
+      [{ ...route, unavailable: "offline" as const }],
+      [route, { ...route, environmentId: EnvironmentId.make("another") }],
+    ]) {
+      expect(peerLinkState(laptop, outbound, resolveInboundLinkAliases(lists, routes))).toBe(
+        "missing",
+      );
+    }
+    lists.set(laptop, {
+      outbound: [{ ...outbound, linkId: NodeLinkId.make("different-link-123456") }],
+      inbound: [],
+    });
+    expect(resolveInboundLinkAliases(lists, [route]).get(mini)?.inbound[0]).toBe(grant);
   });
   it("reports a missing grant only after the target replies", () => {
     expect(peerLinkState(laptop, outbound, new Map())).toBe("unknown");

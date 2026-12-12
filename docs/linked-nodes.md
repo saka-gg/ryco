@@ -105,9 +105,14 @@ node. Your delegation limits
 
 ## Repairing a link
 
-When both devices are connected, **Linked nodes** matches each outgoing link with the
-corresponding incoming permission and shows that direction once. A two-way link has two
-directions. If one device has lost its matching record or a connection failed, choose **Relink…**
+In **Linked nodes**, choose **Load links** beside an idle Hub device to connect to it. When
+both devices are connected, Ryco matches each outgoing link with the corresponding incoming
+permission and shows that direction once. The same server can have a local id and a Hub id.
+Ryco uses the server's reported identity to match them. Device names alone are ambiguous.
+
+A two-way link has two directions. An interrupted setup on an older client can leave a
+direction registered with the Hub even though the receiving device never got its key.
+If one device has lost its matching record or a connection keeps failing, choose **Relink…**
 on the affected direction. Check the devices, role and approval setting before linking again.
 Ryco never restores a removed permission automatically.
 

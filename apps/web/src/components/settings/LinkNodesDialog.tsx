@@ -93,12 +93,20 @@ export function LinkNodesDialog(props: {
   const t = useTranslation(settingsNodeLinksMessages);
   const formatters = useLocaleFormatters();
   const linkable = nodes.filter((node) => node.unavailable === null);
-  const [firstKey, setFirstKey] = useState<EnvironmentId | null>(
-    () => repair?.source ?? linkable[0]?.key ?? null,
+  // Keep the identity the user chose even if a reconnect changes the server
+  // behind this route while the dialog is open. An idle Hub route has none yet.
+  const selection = (key: EnvironmentId | null) => {
+    const node = nodes.find((entry) => entry.key === key);
+    return { key, own: node?.needsConnection ? null : (node?.environmentId ?? null) };
+  };
+  const [firstSelection, setFirstSelection] = useState(() =>
+    selection(repair?.source ?? linkable[0]?.key ?? null),
   );
-  const [secondKey, setSecondKey] = useState<EnvironmentId | null>(
-    () => repair?.target ?? linkable[1]?.key ?? null,
+  const [secondSelection, setSecondSelection] = useState(() =>
+    selection(repair?.target ?? linkable[1]?.key ?? null),
   );
+  const firstKey = firstSelection.key;
+  const secondKey = secondSelection.key;
   // `onSecond`: the first node acting on the second (what the second grants it).
   const [onSecond, setOnSecond] = useState<DirectionDraft>(
     repair ? { role: repair.role, ask: repair.ask } : DEFAULT_DIRECTION,
@@ -136,7 +144,7 @@ export function LinkNodesDialog(props: {
   );
 
   const sideOf = (node: LinkableNode, other: LinkableNode, held: HeldLinkNode): LinkNodeSide => ({
-    environmentId: node.environmentId,
+    environmentId: held.environmentId,
     label: node.label,
     api: held.api,
     ...(node.hubEnvironmentId === null ? {} : { hubEnvironmentId: node.hubEnvironmentId }),
@@ -175,6 +183,23 @@ export function LinkNodesDialog(props: {
       setRunning(false);
       return;
     }
+    const firstId = heldFirst.value.environmentId;
+    const secondId = heldSecond.value.environmentId;
+    if (
+      (firstSelection.own !== null && firstId !== firstSelection.own) ||
+      (!first.needsConnection && firstId !== first.environmentId) ||
+      (secondSelection.own !== null && secondId !== secondSelection.own) ||
+      (!second.needsConnection && secondId !== second.environmentId)
+    ) {
+      heldFirst.value.release();
+      heldSecond.value.release();
+      setConnectError(t("dialog.identityChanged"));
+      setRunning(false);
+      return;
+    }
+    // A retry must reach the same peers even if a cold route has gone idle again.
+    setFirstSelection({ key: firstKey, own: firstId });
+    setSecondSelection({ key: secondKey, own: secondId });
     setViews((current) => {
       const next = { ...current };
       for (const direction of pending) next[direction] = { step: "waiting", outcome: null };
@@ -287,9 +312,11 @@ export function LinkNodesDialog(props: {
                     requirements={{ requireMutate: false, allowOffline: true }}
                     value={firstKey}
                     onValueChange={(key) => {
-                      setFirstKey(key);
+                      setFirstSelection(selection(key));
                       if (key === secondKey) {
-                        setSecondKey(linkable.find((node) => node.key !== key)?.key ?? null);
+                        setSecondSelection(
+                          selection(linkable.find((node) => node.key !== key)?.key ?? null),
+                        );
                       }
                     }}
                   />
@@ -304,7 +331,7 @@ export function LinkNodesDialog(props: {
                     extras={secondExtras}
                     requirements={{ requireMutate: false, allowOffline: true }}
                     value={secondKey}
-                    onValueChange={setSecondKey}
+                    onValueChange={(key) => setSecondSelection(selection(key))}
                   />
                 </fieldset>
               </>

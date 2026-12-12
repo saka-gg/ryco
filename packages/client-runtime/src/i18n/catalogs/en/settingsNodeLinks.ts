@@ -15,6 +15,8 @@ export const settingsNodeLinksMessages = defineMessages("settingsNodeLinks", {
   "section.empty": "No links yet. Link two nodes so an agent on one can work on the other.",
   "section.noNodes": "Linking needs two nodes you own that run a current version of Ryco.",
   "node.loading": "Loading links…",
+  "node.connect": "Load links",
+  "node.timeout": "{node} did not connect in time. Try again.",
   "node.loadFailed": "Couldn't load links: {message}",
   "node.retry": "Retry",
   "node.none": "No links.",
@@ -79,6 +81,8 @@ export const settingsNodeLinksMessages = defineMessages("settingsNodeLinks", {
   "dialog.tryAgain": "Try again",
   "dialog.connecting": "Connecting to {node}…",
   "dialog.connectFailed": "Couldn't connect to {node}: {message}",
+  "dialog.identityChanged":
+    "A device changed its identity. Close this dialog and check the devices before linking again.",
   "step.waiting": "Waiting",
   "step.preparing": "Asking {peer} for an invite…",
   "step.redeeming": "{node} is connecting to {peer}…",
