@@ -406,15 +406,17 @@ it.skipIf(process.platform !== "darwin")(
   },
 );
 it.skipIf(process.platform !== "darwin")(
-  "warms the helper and the Escape listener at start when Computer Use is on",
+  "checks permissions at start when Computer Use is on, without starting the Escape listener",
   async () => {
     let runtime = await fixture();
     expect(mocks.refreshState).not.toHaveBeenCalled();
     runtime.update({ ...runtime.state().preferences, defaultEnabled: true });
     await runtime.dispose();
     runtime = await fixture(undefined, true);
-    await vi.waitFor(() => expect(mocks.monitorStart).toHaveBeenCalledOnce());
-    expect(mocks.refreshState).toHaveBeenCalled();
+    await vi.waitFor(() => expect(mocks.refreshState).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The listener starts when a task arms it, so it does not pin the helper broker.
+    expect(mocks.monitorStart).not.toHaveBeenCalled();
   },
 );
 it.skipIf(process.platform !== "darwin")(

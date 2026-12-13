@@ -48,11 +48,9 @@ function OpenChatTabIcon(props: { readonly tab: OpenChatTab }) {
   // A running chat spins in place of its glyph.
   if (tab.isRunning) {
     return (
-      <span role="img" aria-label="Working" className="inline-flex">
-        <LoaderCircleIcon
-          aria-hidden
-          className="size-3.5 animate-spin text-sky-600 dark:text-sky-300/80"
-        />
+      // The wrapper spins, not the icon: an SVG cannot rotate on the compositor (`ui/spinner`).
+      <span role="img" aria-label="Working" className="inline-flex animate-spin">
+        <LoaderCircleIcon aria-hidden className="size-3.5 text-sky-600 dark:text-sky-300/80" />
       </span>
     );
   }

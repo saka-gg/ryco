@@ -1,5 +1,6 @@
 import { EnvironmentId, type DesktopWorkspaceStateProjection } from "@ryco/contracts";
 import type { HostedHubNode } from "@ryco/client-runtime/authorization";
+import { DESKTOP_WORKSPACE_LEASE_EXPIRED_MESSAGE } from "./desktopWorkspaceChannels.ts";
 import {
   createWorkspaceConnectionDemandState,
   isWorkspaceEnvironmentWarmOnly,
@@ -498,7 +499,7 @@ export class DesktopWorkspaceClient {
 
   async renewScope(leaseId: string): Promise<DesktopWorkspaceClientSnapshot> {
     if (!this.#demand.leases.some((lease) => lease.leaseId === leaseId)) {
-      throw new Error("Desktop workspace scope lease expired.");
+      throw new Error(DESKTOP_WORKSPACE_LEASE_EXPIRED_MESSAGE);
     }
     this.#demand = renewWorkspaceConnectionScope(this.#demand, leaseId, this.#now());
     await this.#applyDemand();

@@ -32,6 +32,14 @@ export const THREAD_READ_CACHE_CHANGE_COALESCE_MS = 250;
  * running turn's output by at most this and whether a thread is working not at all.
  */
 export const THREAD_READ_CACHE_MIN_PUBLISH_INTERVAL_MS = 5_000;
+/**
+ * Next check once a synchronization found nothing to upload. Domain events and the settlement rule
+ * push their changes (`notifyChanged`), so this is only a backstop for what does not: a changed
+ * node identity and the daily refresh. Until then an idle node reads no identity file and runs no
+ * query. While offline the cheap connector check keeps the regular interval, so a reconnect is
+ * published as soon as before.
+ */
+export const THREAD_READ_CACHE_IDLE_BACKSTOP_MS = 2 * 60_000;
 
 const deflate = promisify(Zlib.deflate);
 
@@ -199,8 +207,10 @@ export function startThreadReadCacheSync(deps: {
         const state = await untilStopped(() => deps.identity.readState());
         currentNodeId =
           state.activeNode?.hubOrigin === deps.hubOrigin ? state.activeNode.nodeId : null;
-        await publisher.synchronize();
+        const uploaded = await publisher.synchronize();
         failures = 0;
+        // An upload may have left threads crowded out of its batch: keep going at the interval.
+        if (!uploaded && currentNodeId !== null) delay = THREAD_READ_CACHE_IDLE_BACKSTOP_MS;
       } else {
         currentNodeId = null;
       }

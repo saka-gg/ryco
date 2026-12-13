@@ -285,3 +285,23 @@ it.effect("tells the main connection when a read on the worker ends", () =>
     }).pipe(Effect.scoped, Effect.provide(Reactivity.layer)),
   ),
 );
+
+it.effect("keeps reading after the idle worker frees its page cache", () =>
+  withTempDatabase((dbPath) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE entries(id INTEGER PRIMARY KEY)`;
+      yield* sql`INSERT INTO entries(id) VALUES (1), (2)`;
+      const reader = yield* makeSqliteReadWorkerClient(sql, { filename: dbPath, idleShrinkMs: 1 });
+      const count = reader<{ readonly total: number }>`SELECT COUNT(*) AS total FROM entries`;
+      assert.equal((yield* count)[0]?.total, 2);
+      // Let the idle shrink run, then read again on the same worker.
+      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      yield* sql`INSERT INTO entries(id) VALUES (3)`;
+      assert.equal((yield* count)[0]?.total, 3);
+      const stats = statsOf(reader);
+      assert.equal(stats.workerStatements, 2);
+      assert.equal(stats.workerFailures, 0);
+    }).pipe(Effect.scoped, Effect.provide(Reactivity.layer)),
+  ),
+);

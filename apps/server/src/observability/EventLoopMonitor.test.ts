@@ -550,6 +550,75 @@ describe("makeEventLoopSampler", () => {
   });
 });
 
+describe("quiet tick cadence", () => {
+  /** A sampler driven tick by tick: each step is one gap with the busy time inside it. */
+  const steppedSampler = (overrides: Partial<EventLoopSamplerDeps> = {}) => {
+    let nowMs = 0;
+    let activeMs = 0;
+    let next = reading(0, 0);
+    const sampler = makeEventLoopSampler({ ...samplerDeps([], overrides), read: () => next });
+    const step = (gapMs: number, busyMs: number) => {
+      activeMs += busyMs;
+      nowMs += gapMs;
+      next = reading(nowMs, activeMs);
+      return sampler.tick();
+    };
+    /** Ticks `count` times on the sampler's own cadence, busy for `fraction` of each gap. */
+    const run = (count: number, fraction = 0) => {
+      const lines: Array<EventLoopStallLine> = [];
+      const cadence: Array<number> = [];
+      for (let index = 0; index < count; index += 1) {
+        const gapMs = sampler.nextTickMs();
+        lines.push(...step(gapMs, gapMs * fraction));
+        cadence.push(sampler.nextTickMs());
+      }
+      return { lines, cadence };
+    };
+    return { sampler, step, run };
+  };
+
+  it("slows to the quiet tick after 30 quiet ticks and returns to 1 Hz on the first busy gap", () => {
+    const { sampler, step, run } = steppedSampler();
+    const { cadence } = run(40);
+    expect(cadence.slice(0, 29).every((ms) => ms === 1_000)).toBe(true);
+    expect(cadence.slice(29).every((ms) => ms === 5_000)).toBe(true);
+
+    expect(step(5_000, 600)).toEqual([]);
+    expect(sampler.nextTickMs()).toBe(1_000);
+    // Quiet again: another 30 ticks before slowing down.
+    expect(run(29).cadence.at(-1)).toBe(1_000);
+    expect(run(1).cadence.at(-1)).toBe(5_000);
+  });
+
+  it("treats a little background work as quiet and never as a stall", () => {
+    const { run } = steppedSampler();
+    const { lines, cadence } = run(100, 0.04);
+    expect(cadence.at(-1)).toBe(5_000);
+    expect(lines).toEqual([]);
+  });
+
+  it("records a block that holds a slow tick late, and goes back to 1 Hz", () => {
+    const { sampler, step, run } = steppedSampler();
+    run(35);
+    expect(sampler.nextTickMs()).toBe(5_000);
+    // Blocked for 3.5 s from 4 s into the interval: the tick comes 2.5 s late.
+    const lines = step(7_500, 3_500);
+    expect(lines.map((line) => [line.kind, line.durationMs])).toEqual([["event-loop", 3_500]]);
+    expect(sampler.nextTickMs()).toBe(1_000);
+  });
+
+  it("stays at 1 Hz while a threadpool canary is pending", () => {
+    const { sampler, run } = steppedSampler({
+      canary: {
+        probe: () => ({ settled: [], pending: { startedAtMs: 0, reported: true } }),
+        markPendingReported: () => undefined,
+      },
+    });
+    run(40);
+    expect(sampler.nextTickMs()).toBe(1_000);
+  });
+});
+
 describe("threadpool canary cadence", () => {
   it("issues a canary at most every 5 s but checks a pending one at every probe", () => {
     let nowMs = 0;

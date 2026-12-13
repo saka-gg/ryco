@@ -311,7 +311,11 @@ import { registerClientPersistenceIpc } from "./clientPersistenceIpc.ts";
 import { registerServerAccessIpc } from "./serverAccessIpc.ts";
 import { registerUpdateIpc } from "./updateIpc.ts";
 import { registerWindowShellIpc } from "./windowShellIpc.ts";
-import { DESKTOP_WORKSPACE_IPC } from "./desktopWorkspaceChannels.ts";
+import {
+  DESKTOP_WORKSPACE_IPC,
+  DESKTOP_WORKSPACE_LEASE_EXPIRED_REPLY,
+  isDesktopWorkspaceLeaseExpiredError,
+} from "./desktopWorkspaceChannels.ts";
 import type { DesktopWorkspaceRelayManager, ThreadRelayOwner } from "./desktopWorkspaceRelay.ts";
 import { createResilientStdIoWriter } from "./resilientStdIo.ts";
 import {
@@ -4839,7 +4843,11 @@ function registerIpcHandlers(): void {
     withDesktopWorkspace((handlers) => handlers.retainScope(raw)),
   );
   ipcMain.handle(DESKTOP_WORKSPACE_IPC.renewScope, (_event, raw: unknown) =>
-    withDesktopWorkspace((handlers) => handlers.renewScope(raw)),
+    withDesktopWorkspace((handlers) => handlers.renewScope(raw)).catch((error: unknown) => {
+      // Routine: answered as a value so Electron does not log a stack for it.
+      if (isDesktopWorkspaceLeaseExpiredError(error)) return DESKTOP_WORKSPACE_LEASE_EXPIRED_REPLY;
+      throw error;
+    }),
   );
   ipcMain.handle(DESKTOP_WORKSPACE_IPC.releaseScope, (_event, raw: unknown) =>
     withDesktopWorkspace((handlers) => handlers.releaseScope(raw)),

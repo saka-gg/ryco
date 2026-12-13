@@ -116,6 +116,7 @@ import {
   terminalViewCacheKey,
 } from "./terminalViewCache";
 import { errorMessage } from "~/lib/errorMessage";
+import { registerIdleMemoryTrim } from "~/lib/idleMemoryTrim";
 
 const MIN_DRAWER_HEIGHT = 180;
 const MAX_DRAWER_HEIGHT_RATIO = 0.75;
@@ -151,6 +152,15 @@ interface CachedTerminalViewState {
 }
 
 const terminalViewCache = createTerminalViewCache<Terminal, CachedTerminalViewState>();
+/**
+ * Drawers an idle trim unmounts (`hidden-terminal-drawers`) stash their views
+ * once React commits that, after this trim ran: the views they stash then go too.
+ */
+const TERMINAL_VIEW_TRIM_SETTLE_MS = 1_000;
+registerIdleMemoryTrim("terminal-views", () => {
+  terminalViewCache.clear();
+  setTimeout(() => terminalViewCache.clear(), TERMINAL_VIEW_TRIM_SETTLE_MS);
+});
 
 let terminalStoreResetWatchInstalled = false;
 /**

@@ -273,7 +273,13 @@ export const autoVacuumModeOf = (value: unknown): AutoVacuumMode =>
   Number(value) === 2 ? "incremental" : Number(value) === 1 ? "full" : "none";
 
 export interface FreePageReclaimOptions {
+  /** Next tick while free pages above the floor remain (or the last tick failed). */
   readonly interval: Duration.Input;
+  /**
+   * Next tick once a tick left nothing above the floor, or the database is not incremental:
+   * free pages pile up only after large deletes, so an idle node need not ask every minute.
+   */
+  readonly idleInterval: Duration.Input;
   /** Free pages that stay in the file for new writes; nothing runs at or below it. */
   readonly floorPages: number;
   readonly maxPagesPerTick: number;
@@ -289,6 +295,7 @@ export interface FreePageReclaimOptions {
 
 export const DEFAULT_FREE_PAGE_RECLAIM_OPTIONS: FreePageReclaimOptions = {
   interval: "1 minute",
+  idleInterval: "15 minutes",
   floorPages: 256,
   maxPagesPerTick: 1_024,
   chunkPages: 128,
@@ -316,7 +323,7 @@ const pragmaNumber = (rows: ReadonlyArray<Record<string, unknown>>, name: string
  * `maxPagesPerTick`, `chunkPages` per transaction.
  */
 export const reclaimFreePages = (
-  options: Omit<FreePageReclaimOptions, "interval" | "slowChunkWarningMs">,
+  options: Omit<FreePageReclaimOptions, "interval" | "idleInterval" | "slowChunkWarningMs">,
 ): Effect.Effect<FreePageReclaimResult, SqlError, SqlClient.SqlClient> =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -374,7 +381,10 @@ export const reclaimFreePages = (
     } satisfies FreePageReclaimResult;
   });
 
-/** Forks the reclaim loop: one tick per interval, failures logged and retried next tick. */
+/**
+ * Forks the reclaim loop: one tick per interval while pages above the floor remain, otherwise per
+ * idle interval; failures are logged and retried after the interval.
+ */
 export const makeFreePageReclaim = (options: FreePageReclaimOptions) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -393,16 +403,27 @@ export const makeFreePageReclaim = (options: FreePageReclaimOptions) =>
           ? Effect.logWarning("database free-page reclaim had a slow chunk", summary)
           : Effect.logDebug("database free-page reclaim", summary);
       }),
+      Effect.map((result): Duration.Input =>
+        result.autoVacuum === "incremental" && result.freePagesAfter > options.floorPages
+          ? options.interval
+          : options.idleInterval,
+      ),
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.failCause(cause)
           : Effect.logWarning("database free-page reclaim failed; retrying later", {
               cause: Cause.pretty(cause),
-            }),
+            }).pipe(Effect.as<Duration.Input>(options.interval)),
       ),
     );
     yield* Effect.forkScoped(
-      Effect.forever(Effect.sleep(options.interval).pipe(Effect.andThen(tick))),
+      Effect.gen(function* () {
+        let delay: Duration.Input = options.interval;
+        while (true) {
+          yield* Effect.sleep(delay);
+          delay = yield* tick;
+        }
+      }),
     );
   });
 

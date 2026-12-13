@@ -104,7 +104,11 @@
   pointer-events: none;
 }
 
+/* The ring itself never changes: it grows and fades through transform and opacity, which run on
+   the compositor. Animating the box-shadow's spread cost a main-thread style pass and a repaint
+   on every display frame for as long as a workspace was ready to ship. */
 .crown-rail-btn[data-nav-key="ship"][data-ready="true"] > .crown-ship-ring {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--crown-ship-tone, var(--info)) 70%, transparent);
   animation: crown-ship-breathe 1.8s ease-in-out infinite;
   animation-play-state: var(--app-motion-activity-play-state, running);
 }
@@ -144,10 +148,12 @@
 @keyframes crown-ship-breathe {
   0%,
   100% {
-    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--crown-ship-tone, var(--info)) 70%, transparent);
+    opacity: 1;
+    transform: scale(1);
   }
   50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--crown-ship-tone, var(--info)) 0%, transparent);
+    opacity: 0;
+    transform: scale(1.16);
   }
 }
 

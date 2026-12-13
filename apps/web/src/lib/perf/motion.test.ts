@@ -6,7 +6,7 @@ import {
   PREFERS_REDUCED_MOTION_QUERY,
   resolveInactivePanelContentVisibilityStyle,
   shouldEnableAutoAnimate,
-  syncDocumentMotionVisibility,
+  syncDocumentMotionAttention,
 } from "./motion";
 
 describe("UI motion energy helpers", () => {
@@ -43,37 +43,76 @@ describe("UI motion energy helpers", () => {
     });
   });
 
-  it("pauses decorative document motion while hidden", () => {
-    let visibilityState: DocumentVisibilityState = "visible";
-    const listener: { current: (() => void) | null } = { current: null };
+  it("pauses running loops while nobody is looking and resumes only those", () => {
     const attributes = new Set<string>();
-    const release = syncDocumentMotionVisibility({
-      get visibilityState() {
-        return visibilityState;
-      },
-      documentElement: {
-        toggleAttribute: (name, force) => {
-          if (force) attributes.add(name);
-          else attributes.delete(name);
-          return force ?? false;
+    const listeners = new Set<() => void>();
+    let onAttention: ((attentive: boolean) => void) | null = null;
+    const animation = (playState: AnimationPlayState, iterations: number) => {
+      const self = {
+        playState,
+        effect: { getTiming: () => ({ iterations }) },
+        pause: () => {
+          self.playState = "paused";
+        },
+        play: () => {
+          self.playState = "running";
+        },
+      };
+      return self;
+    };
+    const spinner = animation("running", Number.POSITIVE_INFINITY);
+    const entrance = animation("running", 1);
+    const reducedMotionLoop = animation("paused", Number.POSITIVE_INFINITY);
+    const animations = [spinner, entrance, reducedMotionLoop];
+    const release = syncDocumentMotionAttention(
+      {
+        isAttentive: () => true,
+        subscribe: (listener) => {
+          onAttention = listener;
+          return () => {
+            onAttention = null;
+          };
         },
       },
-      addEventListener: (_type, nextListener) => {
-        listener.current = nextListener;
+      {
+        documentElement: {
+          toggleAttribute: (name, force) => {
+            if (force) attributes.add(name);
+            else attributes.delete(name);
+            return force ?? false;
+          },
+        },
+        getAnimations: () => animations,
+        addEventListener: (_type, listener) => void listeners.add(listener),
+        removeEventListener: (_type, listener) => void listeners.delete(listener),
       },
-      removeEventListener: (_type, nextListener) => {
-        if (listener.current === nextListener) listener.current = null;
-      },
-    });
+    );
+    const setAttentive = (attentive: boolean) => onAttention?.(attentive);
 
     expect(attributes.has(DOCUMENT_MOTION_PAUSED_ATTRIBUTE)).toBe(false);
-    visibilityState = "hidden";
-    listener.current?.();
+    setAttentive(false);
     expect(attributes.has(DOCUMENT_MOTION_PAUSED_ATTRIBUTE)).toBe(true);
-    visibilityState = "visible";
-    listener.current?.();
+    expect(spinner.playState).toBe("paused");
+    // A one-shot entrance must finish, or content arriving meanwhile stays invisible.
+    expect(entrance.playState).toBe("running");
+
+    // A loop that starts while away is paused as it starts.
+    const late = animation("running", Number.POSITIVE_INFINITY);
+    animations.push(late);
+    for (const listener of listeners) listener();
+    expect(late.playState).toBe("paused");
+
+    setAttentive(true);
     expect(attributes.has(DOCUMENT_MOTION_PAUSED_ATTRIBUTE)).toBe(false);
+    expect(spinner.playState).toBe("running");
+    expect(late.playState).toBe("running");
+    // Paused by reduced motion, not by us: left alone.
+    expect(reducedMotionLoop.playState).toBe("paused");
+    expect(listeners.size).toBe(0);
+
+    setAttentive(false);
     release();
-    expect(listener.current).toBeNull();
+    expect(spinner.playState).toBe("running");
+    expect(onAttention).toBeNull();
   });
 });

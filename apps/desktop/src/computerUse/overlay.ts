@@ -13,6 +13,12 @@ const SHORTCUT = "CommandOrControl+Shift+Escape";
 export const COMPUTER_USE_OVERLAY_TITLE = "Ryco Computer Use Overlay";
 /** How long the on-screen badge stays readable after the status changes. */
 const BADGE_MS = 5_000;
+/**
+ * Hidden overlay windows are destroyed after this long unused (each holds a renderer);
+ * the next activity recreates them from the inline page. Longer than the 60 s indicator
+ * session, so a live session never loses its windows or re-announces its badge.
+ */
+const IDLE_WINDOW_MS = 5 * 60_000;
 const HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;pointer-events:none}
 #badge.faded{opacity:0}
@@ -31,6 +37,7 @@ export class ComputerUseOverlay {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private indicatorTimer: ReturnType<typeof setTimeout> | undefined;
   private badgeTimer: ReturnType<typeof setTimeout> | undefined;
+  private reapTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly onStop: () => void;
   private readonly onIdle: () => void;
   private readonly indicator: ComputerActivityIndicator;
@@ -51,6 +58,7 @@ export class ComputerUseOverlay {
   async show(activity: ComputerUseActivity | null): Promise<void> {
     clearTimeout(this.timer);
     clearTimeout(this.indicatorTimer);
+    clearTimeout(this.reapTimer);
     const generation = ++this.generation;
     if (!activity) {
       this.hide();
@@ -79,7 +87,7 @@ export class ComputerUseOverlay {
       if (!displays.some((display) => display.id === id)) entry.window.hide();
     for (const display of displays) {
       let entry = this.windows.get(display.id);
-      if (!entry) {
+      if (!entry || entry.window.isDestroyed()) {
         const window = new BrowserWindow({
           ...display.bounds,
           transparent: true,
@@ -140,6 +148,17 @@ export class ComputerUseOverlay {
   }
   private hide(): void {
     for (const { window } of this.windows.values()) if (!window.isDestroyed()) window.hide();
+    clearTimeout(this.reapTimer);
+    if (this.windows.size > 0)
+      this.reapTimer = setTimeout(() => {
+        // Invalidate pending page loads, as a hide does, before their windows go.
+        ++this.generation;
+        this.destroyWindows();
+      }, IDLE_WINDOW_MS);
+  }
+  private destroyWindows(): void {
+    for (const { window } of this.windows.values()) if (!window.isDestroyed()) window.destroy();
+    this.windows.clear();
   }
   private scheduleBadgeFade(): void {
     clearTimeout(this.badgeTimer);
@@ -165,7 +184,7 @@ export class ComputerUseOverlay {
     clearTimeout(this.badgeTimer);
     this.clearIndicator();
     this.hide();
-    for (const { window } of this.windows.values()) if (!window.isDestroyed()) window.destroy();
-    this.windows.clear();
+    clearTimeout(this.reapTimer);
+    this.destroyWindows();
   }
 }

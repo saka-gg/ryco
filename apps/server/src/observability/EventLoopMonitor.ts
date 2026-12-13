@@ -5,8 +5,12 @@
  * whole life of the server and records every event-loop stall of 2 s or more, with the evidence
  * needed to tell what kind of stall it was, without counting machine sleep or a stopped process.
  *
- * Mechanism: a plain 1 Hz `setInterval` (unref'd, no fiber) measures the gap between its own
- * callbacks. A gap far longer than the tick means the loop could not run timers. The busy time
+ * Mechanism: a plain 1 Hz timer (unref'd, no fiber) measures the gap between its own
+ * callbacks. After {@link EVENT_LOOP_QUIET_TICKS_BEFORE_SLOW} quiet ticks in a row (no stall, the
+ * loop busy for at most {@link EVENT_LOOP_QUIET_BUSY_FRACTION} of the gap, no canary pending) it
+ * ticks every {@link EVENT_LOOP_QUIET_TICK_MS} instead, and the first gap that is not quiet returns
+ * it to 1 Hz. A slow tick still records a block that holds it late; one that ends before the tick
+ * is due goes unseen, an accepted loss while nothing else runs. A gap far longer than the tick means the loop could not run timers. The busy time
  * inside that gap, from the cumulative event-loop utilization (ELU), separates a blocked loop
  * (busy: JavaScript, garbage collection or synchronous I/O) from a suspended one (idle: machine
  * sleep, SIGSTOP, a paused VM). Bun reports no ELU, so there the process CPU time inside the gap
@@ -60,6 +64,12 @@ import {
 import { noteEventLoopStall } from "./NoticeableStall.ts";
 
 export const EVENT_LOOP_TICK_MS = 1_000;
+/** Tick while the loop has been quiet: an idle server wakes for the monitor 5 times less often. */
+export const EVENT_LOOP_QUIET_TICK_MS = 5_000;
+/** Consecutive quiet ticks (30 s at 1 Hz) before the monitor slows down. */
+export const EVENT_LOOP_QUIET_TICKS_BEFORE_SLOW = 30;
+/** A gap whose busy time is at most this fraction of it counts as quiet. */
+export const EVENT_LOOP_QUIET_BUSY_FRACTION = 0.05;
 export const THREADPOOL_STALL_THRESHOLD_MS = 2_000;
 /**
  * Least time between two threadpool canaries. Issuing one costs a threadpool round trip and an
@@ -179,15 +189,13 @@ const hasEventLoopUtilization = (reading: LoopTickReading) =>
  *   that began just before a tick was due (late by only 1.9 s) is still recorded.
  * - Otherwise, idle lateness of at least the threshold is a suspension: never a stall.
  */
-export const classifyGap = (
+/** Busy time between two readings (ELU active, or CPU time without ELU), within the gap. */
+const busyBetween = (
   previous: LoopTickReading,
   current: LoopTickReading,
-  options: ClassifyGapOptions = DEFAULT_CLASSIFY_OPTIONS,
-): GapVerdict => {
-  const gapMs = current.monotonicMs - previous.monotonicMs;
-  if (!(gapMs >= options.thresholdMs)) return NO_GAP;
-  const lateMs = gapMs - options.tickMs;
-  const usage = usageDelta(previous, current);
+  usage: StallUsageDelta,
+): { readonly busyMs: number; readonly busySource: EventLoopBusySource } => {
+  const gapMs = Math.max(0, current.monotonicMs - previous.monotonicMs);
   const busySource: EventLoopBusySource = hasEventLoopUtilization(current) ? "elu" : "cpu";
   const busyMs = clamp(
     busySource === "elu"
@@ -196,6 +204,25 @@ export const classifyGap = (
     0,
     gapMs,
   );
+  return { busyMs, busySource };
+};
+
+export const classifyGap = (
+  previous: LoopTickReading,
+  current: LoopTickReading,
+  options: ClassifyGapOptions = DEFAULT_CLASSIFY_OPTIONS,
+): GapVerdict => {
+  const gapMs = current.monotonicMs - previous.monotonicMs;
+  // At 1 Hz a gap of the threshold is a tick late by threshold - 1 s; a slower tick must be late
+  // by as much before its gap says anything, since the gap itself is already long.
+  const minGapMs = Math.max(
+    options.thresholdMs,
+    options.tickMs + options.thresholdMs - EVENT_LOOP_TICK_MS,
+  );
+  if (!(gapMs >= minGapMs)) return NO_GAP;
+  const lateMs = gapMs - options.tickMs;
+  const usage = usageDelta(previous, current);
+  const { busyMs, busySource } = busyBetween(previous, current, usage);
   if (busyMs >= options.thresholdMs) {
     return {
       kind: "stall",
@@ -378,6 +405,8 @@ export interface EventLoopSamplerDeps {
   readonly pid: number;
   readonly cpuCount: number;
   readonly tickMs?: number;
+  /** Tick once the loop has been quiet; default {@link EVENT_LOOP_QUIET_TICK_MS}. */
+  readonly quietTickMs?: number;
   readonly thresholdMs?: number;
   readonly threadpoolThresholdMs?: number;
 }
@@ -393,18 +422,22 @@ export interface EventLoopSampler {
    * canary fails; evidence that cannot be read is left out of its record instead.
    */
   readonly tick: () => ReadonlyArray<EventLoopStallLine>;
+  /** How long until the next tick is due: 1 s normally, longer once the loop has been quiet. */
+  readonly nextTickMs: () => number;
   readonly closeWindow: () => EventLoopWindowSummary;
 }
 
 export const makeEventLoopSampler = (deps: EventLoopSamplerDeps): EventLoopSampler => {
-  const classifyOptions: ClassifyGapOptions = {
-    tickMs: deps.tickMs ?? EVENT_LOOP_TICK_MS,
-    thresholdMs: deps.thresholdMs ?? EVENT_LOOP_STALL_THRESHOLD_MS,
-  };
+  const activeTickMs = deps.tickMs ?? EVENT_LOOP_TICK_MS;
+  const quietTickMs = Math.max(activeTickMs, deps.quietTickMs ?? EVENT_LOOP_QUIET_TICK_MS);
+  const thresholdMs = deps.thresholdMs ?? EVENT_LOOP_STALL_THRESHOLD_MS;
+  // The interval the timer was armed with for the gap being measured.
+  let classifyOptions: ClassifyGapOptions = { tickMs: activeTickMs, thresholdMs };
+  let quietTicks = 0;
   const threadpoolThresholdMs = deps.threadpoolThresholdMs ?? THREADPOOL_STALL_THRESHOLD_MS;
   // A gap this long can hold a canary's callback past the threadpool threshold, whatever its
   // verdict (a gap partly busy and partly asleep is neither a stall nor a suspension).
-  const longGapMs = Math.min(classifyOptions.thresholdMs, threadpoolThresholdMs);
+  const longGapMs = Math.min(thresholdMs, threadpoolThresholdMs);
   const window = makeStallWindow({ pid: deps.pid, cpuCount: deps.cpuCount });
   const loopGaps: Array<{ readonly startMs: number; readonly endMs: number }> = [];
   let previous = deps.read();
@@ -442,7 +475,21 @@ export const makeEventLoopSampler = (deps: EventLoopSamplerDeps): EventLoopSampl
       previous = current;
       const verdict = classifyGap(last, current, classifyOptions);
       const lines: Array<EventLoopStallLine> = [];
-      if (current.monotonicMs - last.monotonicMs >= longGapMs) {
+      const gapMs = current.monotonicMs - last.monotonicMs;
+      // Decided before anything below can throw, like `previous`.
+      const quietGap =
+        verdict.kind !== "stall" &&
+        busyBetween(last, current, usageDelta(last, current)).busyMs <=
+          EVENT_LOOP_QUIET_BUSY_FRACTION * Math.max(0, gapMs);
+      quietTicks = quietGap ? quietTicks + 1 : 0;
+      // Every slow tick's gap is long; it can have held a canary only if the loop was busy in it
+      // or the tick came late (part of it asleep).
+      const slowTick = classifyOptions.tickMs > activeTickMs;
+      const lateMs = gapMs - classifyOptions.tickMs;
+      if (
+        gapMs >= longGapMs &&
+        (!slowTick || !quietGap || lateMs >= longGapMs - EVENT_LOOP_TICK_MS)
+      ) {
         loopGaps.push({ startMs: last.monotonicMs, endMs: current.monotonicMs });
         if (loopGaps.length > LOOP_GAP_HISTORY_LIMIT) loopGaps.shift();
       }
@@ -497,6 +544,11 @@ export const makeEventLoopSampler = (deps: EventLoopSamplerDeps): EventLoopSampl
         if (line !== null) lines.push(line);
       }
       const pending = probe.pending;
+      if (pending !== null) quietTicks = 0;
+      classifyOptions = {
+        tickMs: quietTicks >= EVENT_LOOP_QUIET_TICKS_BEFORE_SLOW ? quietTickMs : activeTickMs,
+        thresholdMs,
+      };
       if (pending !== null && !pending.reported) {
         // Count only time the loop was free: the last gap may be what held the callback.
         const freeSinceMs = Math.max(pending.startedAtMs, loopGaps.at(-1)?.endMs ?? -Infinity);
@@ -518,6 +570,7 @@ export const makeEventLoopSampler = (deps: EventLoopSamplerDeps): EventLoopSampl
       }
       return lines;
     },
+    nextTickMs: () => classifyOptions.tickMs,
     closeWindow() {
       const current = deps.read();
       const elapsedMs = Math.max(1, current.monotonicMs - windowStart.monotonicMs);
@@ -572,14 +625,30 @@ export interface EventLoopMonitorOptions {
   readonly logPath: string;
   readonly sampler?: EventLoopSamplerDeps;
   readonly windowMs?: number;
-  /** Starts the ticker and returns its stop function; default an unref'd `setInterval`. */
-  readonly startTicker?: (onTick: () => void, intervalMs: number) => () => void;
+  /**
+   * Starts the ticker and returns its stop function; default an unref'd `setTimeout` chain.
+   * `onTick` returns the delay until the next tick.
+   */
+  readonly startTicker?: (onTick: () => number, initialDelayMs: number) => () => void;
 }
 
-const startIntervalTicker = (onTick: () => void, intervalMs: number) => {
-  const handle = setInterval(onTick, intervalMs);
-  handle.unref?.();
-  return () => clearInterval(handle);
+const startTimeoutTicker = (onTick: () => number, initialDelayMs: number) => {
+  let stopped = false;
+  let handle: ReturnType<typeof setTimeout> | undefined;
+  const arm = (delayMs: number) => {
+    handle = setTimeout(run, delayMs);
+    handle.unref?.();
+  };
+  function run() {
+    if (stopped) return;
+    const nextDelayMs = onTick();
+    if (!stopped) arm(nextDelayMs);
+  }
+  arm(initialDelayMs);
+  return () => {
+    stopped = true;
+    if (handle !== undefined) clearTimeout(handle);
+  };
 };
 
 const stallMessage = (line: EventLoopStallLine) => {
@@ -628,10 +697,8 @@ export const makeEventLoopMonitor = (
 
     // The sampler takes its first reading here, before anything is opened or started.
     let sampler: EventLoopSampler;
-    let tickMs: number;
     try {
       const samplerDeps = options.sampler ?? makeDefaultEventLoopSamplerDeps();
-      tickMs = samplerDeps.tickMs ?? EVENT_LOOP_TICK_MS;
       sampler = makeEventLoopSampler(samplerDeps);
     } catch (cause) {
       yield* logOnceEvery({
@@ -672,19 +739,20 @@ export const makeEventLoopMonitor = (
         runFork(reportWriteFailure(cause));
       });
 
-    const onTick = () => {
+    const onTick = (): number => {
       let lines: ReadonlyArray<EventLoopStallLine>;
       try {
         lines = sampler.tick();
       } catch (cause) {
         runFork(reportReadingFailure(cause));
-        return;
+        return sampler.nextTickMs();
       }
       for (const line of lines) {
         // Queued on the sink synchronously, so a shutdown right after still writes it.
         void writeLine(line);
         runFork(emitStallTelemetry(line));
       }
+      return sampler.nextTickMs();
     };
 
     const closeWindow = Effect.uninterruptible(
@@ -719,7 +787,7 @@ export const makeEventLoopMonitor = (
       ),
     );
     yield* Effect.acquireRelease(
-      Effect.sync(() => (options.startTicker ?? startIntervalTicker)(onTick, tickMs)),
+      Effect.sync(() => (options.startTicker ?? startTimeoutTicker)(onTick, sampler.nextTickMs())),
       (stop) => Effect.sync(stop),
     );
     yield* Effect.sleep(windowMs).pipe(

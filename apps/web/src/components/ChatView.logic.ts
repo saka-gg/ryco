@@ -37,7 +37,14 @@ export {
 } from "@ryco/client-runtime/state/composer";
 
 export const LAST_INVOKED_SCRIPT_BY_PROJECT_KEY = "ryco:last-invoked-script-by-project";
-export const MAX_HIDDEN_MOUNTED_TERMINAL_THREADS = 10;
+/**
+ * Threads whose terminal drawer stays mounted while another thread shows. Each
+ * xterm keeps its 5,000-line scrollback in typed arrays outside the JS heap
+ * (about 7 MB per full terminal at a typical drawer width, up to four per
+ * thread), so only the few most recently left stay; the others rebuild from the
+ * server's history when shown again.
+ */
+export const MAX_HIDDEN_MOUNTED_TERMINAL_THREADS = 3;
 
 export const LastInvokedScriptByProjectSchema = Schema.Record(ProjectId, Schema.String);
 
@@ -164,6 +171,18 @@ export function reconcileMountedTerminalThreadIds(input: {
   }
 
   return nextThreadIds;
+}
+
+/**
+ * The mounted terminal threads an idle trim keeps: only the active thread's.
+ * Returns `currentThreadIds` itself when nothing is hidden.
+ */
+export function trimHiddenMountedTerminalThreadIds<ThreadKey extends string>(
+  currentThreadIds: ThreadKey[],
+  activeThreadId: string | null,
+): ThreadKey[] {
+  const kept = currentThreadIds.filter((threadId) => threadId === activeThreadId);
+  return kept.length === currentThreadIds.length ? currentThreadIds : kept;
 }
 
 export function revokeBlobPreviewUrl(previewUrl: string | undefined): void {

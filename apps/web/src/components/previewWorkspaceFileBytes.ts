@@ -1,4 +1,5 @@
 import {
+  clearWorkspaceFileReadCache,
   readWorkspaceFileBytesFromTransport,
   type WorkspaceFileBytes,
   type WorkspaceFileReadProgress,
@@ -6,6 +7,10 @@ import {
 import type { EnvironmentId } from "@ryco/contracts";
 
 import { readEnvironmentApi } from "../environmentApi";
+import { registerIdleMemoryTrim } from "../lib/idleMemoryTrim";
+
+// The remembered previews hold the files' bytes; a reopen after a trim reads them again.
+registerIdleMemoryTrim("workspace-file-previews", clearWorkspaceFileReadCache);
 
 /**
  * Reads a workspace file in bounded chunks over its environment's authorized

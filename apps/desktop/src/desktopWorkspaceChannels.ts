@@ -31,3 +31,24 @@ export const DESKTOP_WORKSPACE_IPC = {
   /** One-way: the app document saw the browser `online` event. */
   networkOnline: "desktop:workspace-network-online",
 } as const;
+
+/** Renewing a lease main already dropped, typically after the renderer slept past it. */
+export const DESKTOP_WORKSPACE_LEASE_EXPIRED_MESSAGE = "Desktop workspace scope lease expired.";
+/**
+ * Main answers an expired renewal with this value instead of rejecting: Electron logs every
+ * rejected `ipcMain.handle` call with its stack, and this one is routine (the renderer just
+ * retains a fresh lease). The preload turns it back into a rejection.
+ */
+export const DESKTOP_WORKSPACE_LEASE_EXPIRED_REPLY = { leaseExpired: true } as const;
+
+export function isDesktopWorkspaceLeaseExpiredError(error: unknown): boolean {
+  return error instanceof Error && error.message === DESKTOP_WORKSPACE_LEASE_EXPIRED_MESSAGE;
+}
+
+export function isDesktopWorkspaceLeaseExpiredReply(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { readonly leaseExpired?: unknown }).leaseExpired === true
+  );
+}

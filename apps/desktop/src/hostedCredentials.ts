@@ -1,7 +1,7 @@
 import * as Crypto from "node:crypto";
 
 import type { SessionCredentialsService } from "@ryco/client-runtime/platform";
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { DesktopInstallationId } from "@ryco/contracts/hosted-identity";
 
 import type { DesktopProtectedRecordStore } from "./protectedRecordStore.ts";

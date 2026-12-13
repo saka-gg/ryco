@@ -112,6 +112,11 @@ describe("desktop main bundle splitting", () => {
     }
   });
 
+  it("keeps the effect barrel out of the Hub stack, which loads at launch once signed in", async () => {
+    const { externals } = await staticGraph("./desktopHubStack.ts");
+    expect([...externals]).not.toContain("effect");
+  });
+
   it("loads the lazy stacks through dynamic imports", async () => {
     const main = await readSource("./main.ts");
     expect(main).toContain('import("./desktopHubStack.ts")');
