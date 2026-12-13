@@ -32,6 +32,36 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.63",
+    date: "December 14, 2026",
+    dateTime: "2026-12-14",
+    summary:
+      "The desktop app uses far less processor and memory while agents work in the background, and a signed-out Grok no longer opens its sign-in page.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.63`,
+    highlights: [
+      {
+        title: "A quiet app while agents work",
+        summary:
+          "Spinners and other looping animations now stop when the window is hidden, in the background or left untouched for two minutes, and continue the moment you come back. With threads working and nobody at the window, the app's processor use drops from about half a core to almost nothing.",
+      },
+      {
+        title: "Less memory in the background",
+        summary:
+          "After a few minutes away, the app gives back memory it can rebuild, such as the terminals of threads you are not looking at; they reload when you open them. An idle agent now stays ready for ten minutes on the thread you last had open instead of thirty minutes on four, and helpers for Computer Use and device previews stop when unused.",
+      },
+      {
+        title: "No surprise Grok sign-in page",
+        summary:
+          "With the Grok CLI installed but signed out, checking your providers opened xAI's sign-in page in the browser each time. The app now shows Grok as not signed in and leaves the browser alone.",
+      },
+      {
+        title: "Machines list on the phone",
+        summary:
+          "In the iPhone app, still in development, the Machines sheet shows its list the first time you open it.",
+      },
+    ],
+  },
+  {
     version: "0.1.62",
     date: "December 13, 2026",
     dateTime: "2026-12-13",
