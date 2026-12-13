@@ -371,6 +371,12 @@ export function NodesScreen(props: {
       style={{ flex: 1, backgroundColor: look.sheet }}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
+      {/* react-native-screens corrects the frame of a form sheet's scroll view when it finds one
+          down the first-child chain; for one that is not the content wrapper's own child it falls
+          back to the sheet's frame, origin included, which pushes this list below the sheet's
+          bottom edge (an empty sheet). The list sizes itself by flex, so this first child keeps
+          the search from reaching it. */}
+      <View collapsable={false} pointerEvents="none" style={{ height: 0 }} />
       <ScrollView
         contentInsetAdjustmentBehavior="never"
         className="flex-1"
