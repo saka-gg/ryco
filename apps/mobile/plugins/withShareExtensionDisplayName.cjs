@@ -90,7 +90,52 @@ function withExtensionBuildSettings(config, displayName) {
   });
 }
 
+/**
+ * Gives the share extension's group a file reference of its own for every file it
+ * shares with another group. expo-sharing builds its group with the `xcode` package's
+ * `addPbxGroup`, which reuses any reference with the same path: its `Info.plist` lands
+ * on the notification service's reference, and Xcode 27 refuses to open a project
+ * where one reference is a member of two groups.
+ */
+function giveShareExtensionOwnFileReferences(project) {
+  const objects = project.hash.project.objects;
+  const groups = stripComments(objects.PBXGroup);
+  const groupEntry = Object.entries(groups).find(
+    ([, group]) => group?.name === TARGET_NAME || group?.name === `"${TARGET_NAME}"`,
+  );
+  if (!groupEntry) {
+    throw new Error(
+      `${TARGET_NAME} Xcode group was not generated. Register withShareExtensionDisplayName before expo-sharing.`,
+    );
+  }
+  const [groupId, group] = groupEntry;
+  const referencedElsewhere = new Set(
+    Object.entries(groups)
+      .filter(([id]) => id !== groupId)
+      .flatMap(([, other]) => (other?.children ?? []).map((child) => child.value)),
+  );
+  group.children = (group.children ?? []).map((child) => {
+    const reference = objects.PBXFileReference?.[child.value];
+    if (!referencedElsewhere.has(child.value) || !reference) return child;
+    const uuid = project.generateUuid();
+    objects.PBXFileReference[uuid] = { ...reference };
+    objects.PBXFileReference[`${uuid}_comment`] = child.comment;
+    return { value: uuid, comment: child.comment };
+  });
+  return project;
+}
+
+function withOwnFileReferences(config) {
+  return withXcodeProject(config, (cfg) => {
+    cfg.modResults = giveShareExtensionOwnFileReferences(cfg.modResults);
+    return cfg;
+  });
+}
+
 module.exports = function withShareExtensionDisplayName(config) {
   const displayName = config.name;
-  return withExtensionBuildSettings(withDisplayNamePlist(config, displayName), displayName);
+  return withOwnFileReferences(
+    withExtensionBuildSettings(withDisplayNamePlist(config, displayName), displayName),
+  );
 };
+module.exports.giveShareExtensionOwnFileReferences = giveShareExtensionOwnFileReferences;
