@@ -299,7 +299,31 @@ describe("createNodeUpdateStore", () => {
     ).resolves.toEqual({ outcome: "succeeded", message: null });
   });
 
-  it("reports unknown on timeout (10 minutes by default) and on abort", async () => {
+  it("keeps waiting while the run reports new steps, and gives up only after a long silence", async () => {
+    vi.useFakeTimers();
+    const store = createNodeUpdateStore();
+    const fake = fakeClient();
+    store.attach(ENV, fake.client);
+    fake.emit(nodeState());
+
+    const outcome = store.waitForOutcome(ENV, { requestId: "req-1", targetVersion: "0.1.36" });
+    let settled = false;
+    void outcome.then(() => {
+      settled = true;
+    });
+    // An install and a check that each take almost as long as the node allows.
+    for (const status of ["preparing", "verifying", "restarting"] as const) {
+      fake.emit(nodeState({ run: { status, requestId: "req-1" } }));
+      await vi.advanceTimersByTimeAsync(NODE_UPDATE_OUTCOME_TIMEOUT_MS - 1);
+      expect(settled).toBe(false);
+    }
+    // Another request's run is not this one's progress.
+    fake.emit(nodeState({ run: { status: "preparing", requestId: "req-other" } }));
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(outcome).resolves.toMatchObject({ outcome: "unknown" });
+  });
+
+  it("reports unknown on timeout (15 minutes of silence by default) and on abort", async () => {
     vi.useFakeTimers();
     const store = createNodeUpdateStore();
     const fake = fakeClient();

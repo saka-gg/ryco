@@ -40,8 +40,12 @@ export const NodeUpdateRollbackPlan = Schema.Struct({
     timeoutMs: PositiveInt,
   }),
   databasePath: TrimmedNonEmptyString,
-  /** The database as it was right before the restart. */
-  snapshotPath: TrimmedNonEmptyString,
+  /**
+   * The database as it was right before the restart. `null` when the node did not restart
+   * into the release itself (a failed update whose previous release could not be put back):
+   * no snapshot is as young as that later start, so a rollback leaves the database as it is.
+   */
+  snapshotPath: Schema.NullOr(TrimmedNonEmptyString),
 });
 export type NodeUpdateRollbackPlan = typeof NodeUpdateRollbackPlan.Type;
 
@@ -112,8 +116,11 @@ const rollbackMessage = (
   const attempts =
     rolledBack.failedBoots === 1 ? "1 attempt" : `${rolledBack.failedBoots} attempts`;
   const failure = `Ryco ${marker.targetVersion} did not finish starting (${attempts}), so the node rolled back to ${marker.fromVersion}`;
-  return rolledBack.databaseRestored
-    ? `${failure} and restored the database from before the update.`
+  if (rolledBack.databaseRestored) {
+    return `${failure} and restored the database from before the update.`;
+  }
+  return marker.rollback?.snapshotPath === null
+    ? `${failure}. The database was left as it is.`
     : `${failure}, but could not restore the database from before the update: ${rolledBack.databaseError ?? "unknown error"}.`;
 };
 

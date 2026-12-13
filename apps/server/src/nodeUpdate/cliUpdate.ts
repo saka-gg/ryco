@@ -328,6 +328,27 @@ export const runCliNodeUpdate = Effect.fn("runCliNodeUpdate")(function* (
           } satisfies RestartRecord);
     });
 
+  /**
+   * Guards the next start of the target without a snapshot. The node keeps running and writing
+   * for as long as nobody restarts it, so a snapshot taken now would undo that work when it is
+   * restored: the rollback only reinstalls the previous release.
+   */
+  const guardUncheckedRelease = writeNodeUpdateMarker(runtime.markerPath, {
+    ...marker,
+    rollback: {
+      install: recordNodeUpdateCommand(reinstallPrevious),
+      databasePath: runtime.databasePath,
+      snapshotPath: null,
+    },
+  }).pipe(
+    Effect.as(true),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("node update marker could not be written", {
+        cause: Cause.pretty(cause),
+      }).pipe(Effect.as(false)),
+    ),
+  );
+
   const restartNow = Effect.gen(function* () {
     yield* setRun({ ...run, status: "restarting" });
     yield* Effect.sleep(input.restartDelay);
@@ -348,13 +369,25 @@ export const runCliNodeUpdate = Effect.fn("runCliNodeUpdate")(function* (
       // The lock records each installer, so an installer that outlives this process keeps it.
       const runInstaller = (command: NodeUpdateCommand) =>
         runtime.runCommand(command, recordInstallerPid);
+      /**
+       * Puts the previous release back after the target failed to install or to pass its check.
+       * When that fails too, whatever the installer left is what the next start runs, and
+       * nothing has checked it: the next start of the target is guarded, so a release that
+       * cannot start is replaced by the previous one then instead of leaving the node down.
+       */
       const reinstall = (version: string) =>
         Effect.gen(function* () {
           const command = installCommand(version);
-          if (command === null) return `${version} could not be reinstalled.`;
-          return commandSucceeded(yield* runInstaller(command))
-            ? `Reinstalled ${version}.`
-            : `Reinstalling ${version} failed too; update it on that machine.`;
+          const reinstalled = command !== null && commandSucceeded(yield* runInstaller(command));
+          if (reinstalled) return `Reinstalled ${version}.`;
+          const guarded = yield* guardUncheckedRelease;
+          const failure =
+            command === null
+              ? `${version} could not be reinstalled.`
+              : `Reinstalling ${version} failed too; update it on that machine.`;
+          return guarded
+            ? `${failure} If the node restarts into a release that does not start, it reinstalls ${version} then.`
+            : failure;
         });
 
       /**
@@ -461,6 +494,7 @@ export const runCliNodeUpdate = Effect.fn("runCliNodeUpdate")(function* (
       // restores it if the target never finishes starting.
       const recorded = yield* recordRestart(marker.startedAt);
       if (!recorded.ok) {
+        // The reinstall guards the next start itself when it fails.
         const rollback = yield* reinstall(marker.fromVersion);
         return yield* finishFailed(run, `${recorded.reason} ${rollback}`, null);
       }
