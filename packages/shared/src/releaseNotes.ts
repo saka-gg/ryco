@@ -32,6 +32,41 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.62",
+    date: "December 13, 2026",
+    dateTime: "2026-12-13",
+    summary:
+      "The desktop app keeps your machines connected, Settle no longer spins without an answer and failed updates say why.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.62`,
+    highlights: [
+      {
+        title: "Machines that stay connected",
+        summary:
+          "The desktop app now keeps up to three of your machines connected, including ones you have not opened on that device, so their thread lists stay current. A connection that drops reconnects on its own.",
+      },
+      {
+        title: "New threads that show up",
+        summary:
+          "A thread you start on another machine from the desktop app now appears in the list once that machine has prepared it, also when preparing its worktree takes a while.",
+      },
+      {
+        title: "Settle with an answer",
+        summary:
+          "Settle, Snooze, Hide and Archive stop waiting after 25 seconds when the machine does not confirm, and tell you the change may still apply. A thread set to Settle when done no longer holds up the others.",
+      },
+      {
+        title: "Update failures you can see",
+        summary:
+          "When an app update cannot be downloaded or installed, Settings → About shows the reason. If the installer does not start, the app opens again instead of staying hidden.",
+      },
+      {
+        title: "Updating a machine from another device",
+        summary:
+          "Following an update of another machine no longer gives up after ten minutes while the machine is still working on it. If an update fails and the earlier version cannot be put back at once, the machine restores it the next time the new version fails to start.",
+      },
+    ],
+  },
+  {
     version: "0.1.61",
     date: "December 12, 2026",
     dateTime: "2026-12-12",
