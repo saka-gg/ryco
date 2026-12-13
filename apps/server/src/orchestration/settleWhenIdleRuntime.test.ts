@@ -4,7 +4,8 @@ import type {
   OrchestrationThreadShell,
   ThreadId,
 } from "@ryco/contracts";
-import { Effect, Option } from "effect";
+import { Effect, Fiber, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PersistenceDecodeError, PersistenceSqlError } from "../persistence/Errors.ts";
@@ -17,6 +18,7 @@ import {
 import { settleWhenIdleReady } from "./Layers/SettleWhenIdle.ts";
 import {
   makeSettleWhenIdle,
+  SETTLE_WHEN_IDLE_DISPATCH_TIMEOUT_MS,
   SETTLE_WHEN_IDLE_SWEEP_MS,
   type SettleWhenIdleCommand,
 } from "./settleWhenIdleRuntime.ts";
@@ -86,7 +88,7 @@ describe("settleWhenIdleReady", () => {
 describe("settle when idle runtime", () => {
   function harness(
     initial: OrchestrationThreadShell,
-    failures: ReadonlyArray<OrchestrationDispatchError> = [],
+    failures: ReadonlyArray<OrchestrationDispatchError | "hang"> = [],
   ) {
     let current = initial;
     const sent: Array<SettleWhenIdleCommand> = [];
@@ -103,6 +105,7 @@ describe("settle when idle runtime", () => {
         Effect.suspend(() => {
           const failure = failures[sent.length];
           sent.push(command);
+          if (failure === "hang") return Effect.never;
           return failure ? Effect.fail(failure) : Effect.void;
         }),
       bootId: "boot",
@@ -174,6 +177,20 @@ describe("settle when idle runtime", () => {
     await Effect.runPromise(runtime.step(NOW + 2 * SETTLE_WHEN_IDLE_SWEEP_MS + 1));
     expect(sent).toHaveLength(3);
     expect(sent[2]?.commandId).not.toBe(sent[0]?.commandId);
+  });
+
+  it("gives up on a dispatch that never returns and resends its receipt on the next sweep", async () => {
+    const { runtime, sent } = harness(shell(), ["hang"]);
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const pass = yield* Effect.forkChild(runtime.step(NOW));
+        yield* TestClock.adjust(SETTLE_WHEN_IDLE_DISPATCH_TIMEOUT_MS);
+        yield* Fiber.join(pass);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(sent).toHaveLength(1);
+    await Effect.runPromise(runtime.step(NOW + SETTLE_WHEN_IDLE_SWEEP_MS));
+    expect(sent).toEqual([sent[0], sent[0]]);
   });
 
   it("rechecks idle eligibility and forgets a cancelled filing before retrying", async () => {

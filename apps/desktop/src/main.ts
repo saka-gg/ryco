@@ -1324,10 +1324,6 @@ const ensureDesktopWorkspaceRelayManager = lazyAsyncResource(
         if (!mainWindow || mainWindow.isDestroyed()) return;
         mainWindow.webContents.send(DESKTOP_WORKSPACE_IPC.transportEvent, event);
       },
-      // A warm machine whose relay dropped is released instead of reconnecting.
-      onTransportLost: (environmentId) => {
-        desktopWorkspaceClient?.reportTransportLost(environmentId);
-      },
     });
     desktopWorkspaceRelayManager = manager;
     return manager;
@@ -3468,6 +3464,39 @@ function noteUpdateInstallFailed(): void {
   automaticAppUpdates.installFailed(updateState.downloadedVersion);
 }
 
+/** How long the installer has to take over on Windows and Linux before the install counts as failed. */
+const UPDATE_INSTALL_HANDOFF_TIMEOUT_MS = 10_000;
+let updateInstallHandoffTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearUpdateInstallHandoffTimer(): void {
+  if (updateInstallHandoffTimer === null) return;
+  clearTimeout(updateInstallHandoffTimer);
+  updateInstallHandoffTimer = null;
+}
+
+/**
+ * An install that did not hand over to the installer. By then the backend is stopped and every
+ * window destroyed, and this process still holds the single-instance lock, so without this the
+ * app would keep running unseen and a relaunch would do nothing. Bring both back and say why.
+ */
+function recoverFromUpdateInstallFailure(message: string): void {
+  clearUpdateInstallHandoffTimer();
+  updateInstallInFlight = false;
+  isQuitting = false;
+  noteUpdateInstallFailed();
+  setUpdateState(reduceDesktopUpdateStateOnInstallFailure(updateState, message));
+  remoteAppInstaller.installFailed(message);
+  console.error(`[desktop-updater] Failed to install update: ${message}`);
+  try {
+    startBackend();
+    revealOrOpenMainWindow();
+  } catch (error: unknown) {
+    console.error(
+      `[desktop-updater] Could not reopen the app after a failed install: ${formatErrorMessage(error)}`,
+    );
+  }
+}
+
 async function installDownloadedUpdate(): Promise<{
   accepted: boolean;
   completed: boolean;
@@ -3508,15 +3537,21 @@ async function installDownloadedUpdate(): Promise<{
     // install may still fail asynchronously, so keep the action incomplete
     // until we either quit or receive an updater error.
     requireAutoUpdater().quitAndInstall(true, true);
+    if (process.platform !== "darwin") {
+      // There the updater quits on the next tick once its installer started, and does nothing
+      // at all, without an error, when it could not start it. macOS may first finish staging
+      // the update, which has no bound, and reports a failure as an updater error.
+      clearUpdateInstallHandoffTimer();
+      updateInstallHandoffTimer = setTimeout(() => {
+        updateInstallHandoffTimer = null;
+        // The quit cleanup clears the flag, so a set flag means no quit began.
+        if (!updateInstallInFlight) return;
+        recoverFromUpdateInstallFailure("The update installer did not start.");
+      }, UPDATE_INSTALL_HANDOFF_TIMEOUT_MS);
+    }
     return { accepted: true, completed: false };
   } catch (error: unknown) {
-    const message = formatErrorMessage(error);
-    updateInstallInFlight = false;
-    isQuitting = false;
-    noteUpdateInstallFailed();
-    setUpdateState(reduceDesktopUpdateStateOnInstallFailure(updateState, message));
-    remoteAppInstaller.installFailed(message);
-    console.error(`[desktop-updater] Failed to install update: ${message}`);
+    recoverFromUpdateInstallFailure(formatErrorMessage(error));
     return { accepted: true, completed: false };
   }
 }
@@ -3696,12 +3731,7 @@ async function configureAutoUpdater(): Promise<void> {
   autoUpdater.on("error", (error) => {
     const message = formatErrorMessage(error);
     if (updateInstallInFlight) {
-      updateInstallInFlight = false;
-      isQuitting = false;
-      noteUpdateInstallFailed();
-      setUpdateState(reduceDesktopUpdateStateOnInstallFailure(updateState, message));
-      remoteAppInstaller.installFailed(message);
-      console.error(`[desktop-updater] Updater error: ${message}`);
+      recoverFromUpdateInstallFailure(message);
       return;
     }
     if (!updateCheckInFlight && !updateDownloadInFlight) {
@@ -6039,6 +6069,7 @@ const quitCleanupHandler = createQuitCleanupHandler({
     desktopKeepAwake?.dispose();
     backendAgentWork.dispose();
     updateInstallInFlight = false;
+    clearUpdateInstallHandoffTimer();
     remoteAppInstaller.dispose();
     writeDesktopLogHeader("before-quit received");
     clearUpdatePollTimer();

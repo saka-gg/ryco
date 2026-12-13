@@ -2,6 +2,8 @@ import { CommandId, EnvironmentId, ThreadId, type EnvironmentApi } from "@ryco/c
 import { beforeEach, afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   createSidebarUndoHistory,
+  SIDEBAR_ACTION_ACK_LIMIT_MS,
+  SidebarActionUnconfirmedError,
   type SidebarUndoNotice,
   type SidebarUndoContext,
   type SidebarUndoLocalContext,
@@ -57,6 +59,26 @@ function setup() {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 describe("sidebar undo history", () => {
+  it("stops waiting for a machine that took the command and never answers", async () => {
+    const s = setup();
+    s.dispatch.mockImplementationOnce(() => new Promise(() => undefined));
+    const outcome = s.history
+      .dispatch(target, {
+        type: "thread.settle",
+        commandId: CommandId.make("original"),
+        threadId: target.threadId,
+      })
+      .then(
+        () => "confirmed",
+        (error: unknown) => error,
+      );
+    expect(s.read()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(SIDEBAR_ACTION_ACK_LIMIT_MS);
+    expect(await outcome).toBeInstanceOf(SidebarActionUnconfirmedError);
+    // Its Undo goes with it, and the command is never sent again.
+    expect(s.read()).toEqual([]);
+    expect(s.dispatch).toHaveBeenCalledTimes(1);
+  });
   it.each(["archive", "settle", "snooze", "hide"] as const)(
     "offers immediate %s undo bound to its owning command and node",
     async (action) => {

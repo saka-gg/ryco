@@ -15,6 +15,18 @@ const SIDEBAR_UNDO_APPLYING_LIMIT_MS = 25_000;
  * dispatcher, so the screens that cap a selection do not load it.
  */
 export const SIDEBAR_UNDO_BATCH_LIMIT = 100;
+/**
+ * How long one action waits for its machine to acknowledge it. The same bound as a bulk action:
+ * a machine that took the command but never answers must not hold the control busy forever.
+ */
+export const SIDEBAR_ACTION_ACK_LIMIT_MS = SIDEBAR_UNDO_APPLYING_LIMIT_MS;
+/** The command was sent and may still apply; it is never sent again. */
+export class SidebarActionUnconfirmedError extends Error {
+  constructor() {
+    super("The owning machine did not confirm in time. The change may still apply.");
+    this.name = "SidebarActionUnconfirmedError";
+  }
+}
 /** A node keeps its newest 256 Undo receipts and drops the oldest first. */
 const SIDEBAR_UNDO_NODE_RECEIPTS = 256;
 export type SidebarUndoAction = "archive" | "settle" | "snooze" | "hide" | "unpin";
@@ -316,11 +328,24 @@ export function createSidebarUndoHistory(deps: {
               },
             })
           : null;
+      let ackTimer: unknown;
       try {
-        await ready;
+        await Promise.race([
+          ready,
+          new Promise<never>((_resolve, reject) => {
+            ackTimer = setTimer(
+              () => reject(new SidebarActionUnconfirmedError()),
+              SIDEBAR_ACTION_ACK_LIMIT_MS,
+            );
+          }),
+        ]);
       } catch (error) {
+        // A late answer of a command reported as unconfirmed is nobody's to handle.
+        ready.catch(() => undefined);
         if (entry) remove(entry.id);
         throw error;
+      } finally {
+        clearTimer(ackTimer);
       }
       if (entry && entries.includes(entry)) {
         entry.applying = false;

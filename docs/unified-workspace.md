@@ -74,7 +74,7 @@ comes back as preemptible leases that last 10 minutes unless use renews them, on
 environment in view has connected, and staggered after it. Warm leases take only free connections:
 they never displace a mounted view or other demand and never close a connection to make room.
 Backgrounding drops them (on hosted Web also a page freeze or going offline), and the next
-foreground restores them. They get one connection attempt and do not count as demanded: a warm
+foreground restores them. On hosted Web and Mobile they get one connection attempt and do not count as demanded: a warm
 environment whose connection drops, is refused or is rate limited is released, and is not restored
 again for a few minutes unless the user opens it or its directory entry changes, so the Hub-restart
 reconnect burst is unchanged. A warm environment waiting for a free connection is not shown as
@@ -87,20 +87,27 @@ it cached the same way, newest first, and returning to the home screen re-warms 
 machines. Mobile keeps the recently used environments in memory only, so a new process starts with
 none, and it re-warms only on returning to the foreground.
 
-Desktop remembers the warm set across launches: the up to three most recently used machines (a
+Desktop keeps machines connected. Its kept set is the most recently used machines first (a
 machine is used when a view or other demand retains it; the colocated machine, which Desktop
-reaches directly, never counts) are stored, newest first, in a small owner-only file of the
-Desktop client, for one Hub and account. Sign-out, a Hub answer that the session is signed out and
-an account revocation delete it; another account never reads it. Desktop restores the warm set
-once a launch's sign-in resume has listed the machines, on returning from the background, and after
-the app window's document is replaced (a reload or a crashed renderer), each time once and only
-after that document is ready to make connections; the machines must be listed, connectable and
-online. Desktop's main process does not know which machine is in view, so its restore does not wait
-for one: it is staggered, and a view opened meanwhile displaces a warm machine when it needs the
-slot. If a recent machine comes online or finishes verification later, the next directory refresh
-restores it while the window is in the foreground. A dropped warm relay is released. The next
-foreground directory refresh after its five-minute cooldown can restore it, without waiting for
-the user to reopen the app. A heartbeat alone does not renew a lease.
+reaches directly, never counts), then the other listed machines, at most three in all. A machine
+never opened on this Desktop is kept too, so its thread list is live instead of absent or stale.
+The recently used machines are stored, newest first, in a small owner-only file of the Desktop
+client, for one Hub and account. Sign-out, a Hub answer that the session is signed out and an
+account revocation delete it; another account never reads it. Desktop connects the kept set once a
+launch's sign-in resume has listed the machines, on returning from the background, and after the
+app window's document is replaced (a reload or a crashed renderer), each time only after that
+document is ready to make connections; the machines must be listed, connectable and online.
+Desktop's main process does not know which machine is in view, so this does not wait for one: it is
+staggered, and a view opened meanwhile displaces a kept machine when it needs the slot. Every
+directory refresh while the window is in the foreground renews the kept set, so a machine that
+comes online or finishes verification later is connected then, and a kept lease does not run out
+while the app is in use. A kept machine whose relay drops keeps its lease: its connection
+reconnects and takes a fresh shell snapshot, like any demanded one. One whose connection attempt
+fails is left alone for 30 seconds and tried again on the next directory refresh after that. Unlike
+hosted Web and Mobile, Desktop therefore reconnects up to three machines after a Hub restart.
+
+A draft open on a machine holds that machine like a mounted view does. The machine announces a new
+thread only once its worktree is ready, and the draft must still be connected then to show it.
 
 On Desktop, switching to another app or window does not background the client, so warm connections
 survive it. Minimizing or hiding the window, or locking the screen, backgrounds it after a

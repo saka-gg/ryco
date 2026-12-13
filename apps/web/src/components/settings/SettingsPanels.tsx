@@ -37,6 +37,7 @@ import { APP_BASE_NAME, APP_VERSION } from "../../branding";
 import {
   canCheckForUpdate,
   getDesktopUpdateButtonTooltip,
+  getDesktopUpdateFailure,
   getDesktopUpdateInstallConfirmationMessage,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
@@ -271,10 +272,12 @@ function AboutVersionSection({
   };
   const buttonLabel =
     actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? t("about.checkForUpdates");
+  const updateFailure = updateState ? getDesktopUpdateFailure(updateState) : null;
   const description =
-    action === "download" || action === "install"
+    updateFailure ??
+    (action === "download" || action === "install"
       ? t("about.updateAvailable")
-      : t("about.currentVersion");
+      : t("about.currentVersion"));
 
   return (
     <>

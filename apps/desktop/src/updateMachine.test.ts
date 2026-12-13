@@ -132,6 +132,38 @@ describe("updateMachine", () => {
     expect(progress.errorContext).toBeNull();
   });
 
+  it("keeps a failed download's reason when a later check finds the same version", () => {
+    const at = "2026-03-04T00:00:00.000Z";
+    const failed = reduceDesktopUpdateStateOnDownloadFailure(
+      {
+        ...createInitialDesktopUpdateState("1.0.0", "latest"),
+        enabled: true,
+        status: "downloading",
+        availableVersion: "1.1.0",
+      },
+      "not signed by the application owner",
+    );
+    const again = reduceDesktopUpdateStateOnUpdateAvailable(
+      reduceDesktopUpdateStateOnCheckStart(failed, at),
+      "1.1.0",
+      at,
+    );
+    expect(again).toMatchObject({
+      status: "available",
+      message: "not signed by the application owner",
+      errorContext: "download",
+      canRetry: true,
+    });
+
+    // A newer version starts clean.
+    const newer = reduceDesktopUpdateStateOnUpdateAvailable(
+      reduceDesktopUpdateStateOnCheckStart(failed, at),
+      "1.2.0",
+      at,
+    );
+    expect(newer).toMatchObject({ message: null, errorContext: null, canRetry: false });
+  });
+
   it("starts without a remote install and keeps one through every transition", () => {
     const initial = createInitialDesktopUpdateState("1.0.0", "latest");
     expect(initial.remoteInstall).toBeNull();

@@ -495,6 +495,30 @@ describe("node self-update (CLI service)", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.live("guards the next start when the previous release cannot be put back either", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        runCommand: () => Effect.succeed(exited(1, "npm ERR! code EIO")),
+      });
+      yield* harness.service.update(update);
+      const failed = yield* harness.waitFor((state) => state.run.status === "failed");
+
+      expect(failed.run.message).toBe(
+        "npm exited with code 1 while installing 0.1.36. Reinstalling 0.1.35 failed too; update it on that machine. If the node restarts into a release that does not start, it reinstalls 0.1.35 then.",
+      );
+      expect(harness.restarts).toEqual([]);
+      // Whatever the installer left is unchecked: its next start counts, without a snapshot
+      // that would undo what the node goes on to write until then.
+      const marker = Option.getOrThrow(yield* readNodeUpdateMarker(harness.markerPath));
+      expect(marker).toMatchObject({
+        fromVersion: "0.1.35",
+        targetVersion: "0.1.36",
+        rollback: { snapshotPath: null },
+      });
+      expect(marker.rollback?.install.args.at(-1)).toBe("ryco-cli@0.1.35");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.live("fails and rolls back when the installed release reports another version", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({

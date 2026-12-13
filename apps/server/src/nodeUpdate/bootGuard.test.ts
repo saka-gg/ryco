@@ -263,6 +263,32 @@ describe("node update rollback", () => {
     };
   };
 
+  it.effect(
+    "reinstalls the previous release and leaves the database alone without a snapshot",
+    () =>
+      Effect.gen(function* () {
+        // A failed update whose previous release could not be put back at once (cliUpdate.ts).
+        const node = makeNode({});
+        yield* writeNodeUpdateMarker(node.markerPath, {
+          ...node.marker,
+          rollback: { ...node.marker.rollback!, snapshotPath: null },
+        });
+
+        expect(node.start()).toBe("boot");
+        expect(node.start()).toBe("boot");
+        expect(node.start()).toBe("exit");
+        node.live.close();
+        expect(node.installs()).toBe(1);
+        expect(node.readNotes()).toEqual(["migrated by 0.1.36"]);
+        const rolledBack = (yield* node.readMarker())?.rolledBack;
+        expect(rolledBack).toMatchObject({ failedBoots: 2, databaseRestored: false });
+        expect(rolledBack?.databaseError).toBeUndefined();
+        expect(node.lines.at(-1)).toBe(
+          "Rolled back to Ryco 0.1.35. The database was left as it is.",
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("reinstalls the previous release and restores its database on the third start", () =>
     Effect.gen(function* () {
       const node = makeNode({});

@@ -5,6 +5,7 @@ import {
   canCheckForUpdate,
   getDesktopUpdateActionError,
   getDesktopUpdateButtonTooltip,
+  getDesktopUpdateFailure,
   getDesktopUpdateInstallConfirmationMessage,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
@@ -46,6 +47,24 @@ describe("desktop update button state", () => {
     };
     expect(resolveDesktopUpdateButtonAction(state)).toBe("download");
     expect(getDesktopUpdateButtonTooltip(state)).toContain("Click to retry");
+  });
+
+  it("shows why a download failed while the update is still offered", () => {
+    // A failed download goes back to "available"; a background one shows no toast.
+    const state: DesktopUpdateState = {
+      ...baseState,
+      status: "available",
+      availableVersion: "1.1.0",
+      message: "New version 1.1.0 is not signed by the application owner",
+      errorContext: "download",
+      canRetry: true,
+    };
+    expect(resolveDesktopUpdateButtonAction(state)).toBe("download");
+    expect(getDesktopUpdateFailure(state)).toBe(
+      "Download of 1.1.0 failed: New version 1.1.0 is not signed by the application owner",
+    );
+    expect(getDesktopUpdateButtonTooltip(state)).toContain("not signed by the application owner");
+    expect(getDesktopUpdateFailure({ ...state, message: null, errorContext: null })).toBeNull();
   });
 
   it("keeps install action available after an install error", () => {

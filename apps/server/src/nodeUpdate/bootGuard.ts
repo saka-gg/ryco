@@ -68,7 +68,8 @@ export interface NodeUpdateRecordedCommand {
 export interface NodeUpdateRollbackPlan {
   readonly install: NodeUpdateRecordedCommand;
   readonly databasePath: string;
-  readonly snapshotPath: string;
+  /** `null`: the rollback reinstalls the previous release and leaves the database as it is. */
+  readonly snapshotPath: string | null;
 }
 
 /** What the guard reads from a marker; the rest of it is kept as it is when rewritten. */
@@ -101,9 +102,8 @@ const rollbackPlan = (value: unknown): NodeUpdateRollbackPlan | null => {
   if (typeof value !== "object" || value === null) return null;
   const { install, databasePath, snapshotPath } = value as Record<string, unknown>;
   const command = recordedCommand(install);
-  if (command === null || !presentString(databasePath) || !presentString(snapshotPath)) {
-    return null;
-  }
+  if (command === null || !presentString(databasePath)) return null;
+  if (snapshotPath !== null && !presentString(snapshotPath)) return null;
   return { install: command, databasePath, snapshotPath };
 };
 
@@ -306,6 +306,7 @@ export function restoreNodeUpdateSnapshot(input: {
   readonly targetVersion: string;
 }): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
   const { databasePath, snapshotPath } = input.plan;
+  if (snapshotPath === null) return { ok: false, reason: "no snapshot was taken" };
   if (!isFile(snapshotPath))
     return { ok: false, reason: `the snapshot ${snapshotPath} is missing` };
   const failed = failedDatabasePath(dirname(snapshotPath), input.targetVersion);
@@ -405,10 +406,10 @@ export function runNodeUpdateBootGuard(options: NodeUpdateBootGuardOptions): "bo
     if (reinstall.output !== null) log(reinstall.output);
     return "exit";
   }
-  const restore = restoreNodeUpdateSnapshot({
-    plan: decision.plan,
-    targetVersion: marker.targetVersion,
-  });
+  const keepDatabase = decision.plan.snapshotPath === null;
+  const restore = keepDatabase
+    ? ({ ok: false, reason: "no snapshot was taken" } as const)
+    : restoreNodeUpdateSnapshot({ plan: decision.plan, targetVersion: marker.targetVersion });
   // The previous release is installed now, under this process: whatever happens next, this
   // start ends here. Without the record the previous release reports that it came back instead.
   try {
@@ -419,7 +420,7 @@ export function runNodeUpdateBootGuard(options: NodeUpdateBootGuardOptions): "bo
         at: new Date(nowMs).toISOString(),
         failedBoots,
         databaseRestored: restore.ok,
-        ...(restore.ok ? {} : { databaseError: restore.reason }),
+        ...(restore.ok || keepDatabase ? {} : { databaseError: restore.reason }),
         ...(reinstall.output === null ? {} : { output: reinstall.output }),
       },
     });
@@ -429,7 +430,9 @@ export function runNodeUpdateBootGuard(options: NodeUpdateBootGuardOptions): "bo
   log(
     restore.ok
       ? `Rolled back to Ryco ${marker.fromVersion} and restored the database from before the update.`
-      : `Rolled back to Ryco ${marker.fromVersion}, but the database could not be restored: ${restore.reason}.`,
+      : keepDatabase
+        ? `Rolled back to Ryco ${marker.fromVersion}. The database was left as it is.`
+        : `Rolled back to Ryco ${marker.fromVersion}, but the database could not be restored: ${restore.reason}.`,
   );
   return "exit";
 }

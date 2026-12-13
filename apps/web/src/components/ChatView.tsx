@@ -561,6 +561,7 @@ import {
   retainThreadDetailSubscription,
 } from "../environments/runtime/service";
 import {
+  retainDesktopWorkspaceInteractiveScope,
   retainDesktopWorkspaceProviderScope,
   retainDesktopWorkspaceVcsScope,
   useDesktopWorkspaceState,
@@ -3466,6 +3467,13 @@ export default function ChatView(props: ChatViewProps) {
       releaseSubscription();
     };
   }, [environmentId, hostedDemandEnvironmentId, hostedWorkspace.status, routeKind, threadId]);
+  useEffect(() => {
+    // A draft's machine announces the new thread only once its worktree is ready, which can
+    // take a while. Without demand, Desktop releases a dropped relay instead of reconnecting,
+    // and the announcement is lost: the thread runs but never appears here.
+    if (routeKind !== "draft") return;
+    return retainDesktopWorkspaceInteractiveScope(environmentId);
+  }, [environmentId, routeKind]);
   const executionTargets = useMemo(
     () =>
       hostedWorkspace.status === "signed-out"

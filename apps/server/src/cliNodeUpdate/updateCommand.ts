@@ -15,7 +15,7 @@ import {
   type NodeUpdateState,
   WS_METHODS,
 } from "@ryco/contracts";
-import { Cause, Console, Duration, Effect, Exit, Option, Stream } from "effect";
+import { Cause, Clock, Console, Duration, Effect, Exit, Option, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 import { CliRemoteError } from "../cliRemote/remotes.ts";
@@ -27,8 +27,12 @@ import {
 import { isNewerNodeRelease, RYCO_CLI_PACKAGE } from "../nodeUpdate/installation.ts";
 import { fetchNpmDistTagVersion } from "../npmRegistry.ts";
 
-/** How long the command follows a run, restart included. */
-const FOLLOW_TIMEOUT = Duration.minutes(10);
+/**
+ * How long the node may stay silent while the command follows a run. It starts again with every
+ * step the run reports: the install and the check of the new release may each take ten minutes
+ * on the node, and the restart follows.
+ */
+const FOLLOW_TIMEOUT = Duration.minutes(15);
 
 /**
  * Where a run settles: done, failed, or (desktop app) relaunch postponed by someone at that
@@ -177,9 +181,31 @@ const followRun = <R>(options: UpdateCliOptions<R>) => {
       if (line !== undefined) yield* Console.log(line);
     });
   const timeout = options.followTimeout ?? FOLLOW_TIMEOUT;
+  let lastStep: string | null = null;
+  let lastStepAtMs = 0;
+  /** Notes when the followed run moved on, so only silence counts against the timeout. */
+  const progressed = (state: NodeUpdateState) =>
+    Effect.gen(function* () {
+      const { run } = state;
+      if (run.requestId !== options.requestId) return;
+      const step = `${run.status}\n${run.message ?? ""}`;
+      if (step === lastStep) return;
+      lastStep = step;
+      lastStepAtMs = yield* Clock.currentTimeMillis;
+    });
+  const silentTooLong = Effect.gen(function* () {
+    lastStepAtMs = yield* Clock.currentTimeMillis;
+    const limitMs = Duration.toMillis(timeout);
+    while (true) {
+      const waitMs = lastStepAtMs + limitMs - (yield* Clock.currentTimeMillis);
+      if (waitMs <= 0) return;
+      yield* Effect.sleep(Duration.millis(waitMs));
+    }
+  });
   return withThreadConnection(options.target, (client) =>
     client[WS_METHODS.serverSubscribeNodeUpdate]({}).pipe(
       Stream.tap(report),
+      Stream.tap(progressed),
       Stream.filter(
         (state) =>
           state.run.requestId === options.requestId && SETTLED_STATUSES.has(state.run.status),
@@ -195,13 +221,15 @@ const followRun = <R>(options: UpdateCliOptions<R>) => {
       ),
     ),
   ).pipe(
-    Effect.timeoutOrElse({
-      duration: timeout,
-      orElse: () =>
-        fail(
-          `The node did not report how the update ended within ${Duration.format(timeout)}. Check it with \`ryco update --check\`.`,
+    Effect.raceFirst(
+      silentTooLong.pipe(
+        Effect.andThen(
+          fail(
+            `The node reported nothing new about the update for ${Duration.format(timeout)}. Check it with \`ryco update --check\`.`,
+          ),
         ),
-    }),
+      ),
+    ),
   );
 };
 

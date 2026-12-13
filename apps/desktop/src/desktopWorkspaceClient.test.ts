@@ -5,7 +5,6 @@ import * as Path from "node:path";
 import { EnvironmentId, ProjectId, ThreadId, type RelayEffectiveRole } from "@ryco/contracts";
 import type { HostedHubNode } from "@ryco/client-runtime/authorization";
 import {
-  UNIFIED_WORKSPACE_WARM_RESTORE_COOLDOWN_MS,
   WORKSPACE_METADATA_SNAPSHOT_SCHEMA_VERSION,
   isWorkspaceMetadataSnapshot,
   workspaceMetadataPayloadBytes,
@@ -25,6 +24,7 @@ import {
 } from "./desktopWorkspaceIpc.ts";
 
 import {
+  DESKTOP_KEPT_MACHINE_RETRY_MS,
   DesktopWorkspaceClient,
   type DesktopWorkspaceAccountE2ee,
   type DesktopWorkspaceClientSnapshot,
@@ -1058,12 +1058,16 @@ describe("desktop workspace warm restore", () => {
     await f.client.refreshCatalog();
     expect(f.connectCalls).toHaveLength(2);
 
-    // Renderer attached first: the restore waits for the catalog instead.
+    // Renderer attached first: the restore waits for the catalog instead. The recently
+    // used machine comes first, and a machine never opened here is kept as well.
     const early = fixture({ nodes, warmSet: memoryWarmSet(ids([3])).store, now: clock().now });
     early.client.attachRenderer();
     expect(early.connectCalls).toEqual([]);
     await early.client.resume();
-    expect(early.connectCalls).toEqual([{ environmentId: node(3).environmentId, delayMs: 0 }]);
+    expect(early.connectCalls).toEqual([
+      { environmentId: node(3).environmentId, delayMs: 0 },
+      { environmentId: node(2).environmentId, delayMs: 250 },
+    ]);
   });
 
   it("publishes late availability before asking the renderer to reconnect a recent machine", async () => {
@@ -1093,39 +1097,38 @@ describe("desktop workspace warm restore", () => {
     f.setDirectory([node(1), remote, node(3)]);
     await f.client.refreshCatalog();
     await f.client.refreshCatalog();
-    expect(f.connectCalls.map((call) => call.environmentId)).toEqual(ids([2]));
-    expect(seen).toEqual(ids([2]));
-    expect(connected(f.client.snapshot())).toEqual(ids([2]));
+    expect(f.connectCalls.map((call) => call.environmentId)).toEqual(ids([2, 3]));
+    expect(seen).toEqual(ids([2, 3]));
+    expect(connected(f.client.snapshot())).toEqual(ids([2, 3]));
 
     f.setDirectory([node(1), node(2, { online: false }), node(3)]);
     await f.client.refreshCatalog();
     expect(f.releaseCalls).toEqual(ids([2]));
     f.setDirectory([node(1), remote, node(3)]);
     await f.client.refreshCatalog();
-    expect(seen).toEqual(ids([2, 2]));
+    expect(seen).toEqual(ids([2, 3, 2]));
   });
 
-  it("recovers a dropped relay on the next foreground directory refresh after cooldown", async () => {
-    const time = clock();
-    const f = fixture({ warmSet: memoryWarmSet(ids([2])).store, now: time.now });
+  it("keeps a machine whose connection dropped and connects it again on the next directory refresh", async () => {
+    const f = fixture({ warmSet: memoryWarmSet(ids([2])).store, now: clock().now });
     f.client.attachRenderer();
     await f.client.resume();
-    f.client.reportTransportLost(node(2).environmentId);
-    time.advance(UNIFIED_WORKSPACE_WARM_RESTORE_COOLDOWN_MS - 1);
-    await f.client.refreshCatalog();
     expect(f.connectCalls).toHaveLength(1);
-    time.advance(1);
-    await f.client.refreshCatalog();
+
+    // The renderer lost it: nothing is released and its lease stays.
+    const state = f.client.reportConnection(node(2).environmentId, false);
+    expect(f.releaseCalls).toEqual([]);
+    expect(warmLeases(state)).toEqual(ids([2]));
+    expect(connected(state)).toEqual([]);
+
     await f.client.refreshCatalog();
     expect(f.connectCalls.map((call) => call.environmentId)).toEqual(ids([2, 2]));
+    expect(connected(f.client.snapshot())).toEqual(ids([2]));
 
-    f.client.reportTransportLost(node(2).environmentId);
-    await f.client.setBackgrounded(true);
-    time.advance(UNIFIED_WORKSPACE_WARM_RESTORE_COOLDOWN_MS);
+    // A kept lease never runs out while directory refreshes continue.
     await f.client.refreshCatalog();
+    expect(warmLeases(f.client.snapshot())).toEqual(ids([2]));
     expect(f.connectCalls).toHaveLength(2);
-    await f.client.setBackgrounded(false);
-    expect(f.connectCalls).toHaveLength(3);
   });
 
   it("skips the local, offline, unconnectable and cooling machines and restores at most three", async () => {
@@ -1182,14 +1185,14 @@ describe("desktop workspace warm restore", () => {
     const later = fixture({ nodes, warmSet: memoryWarmSet(ids([4])).store, now: clock().now });
     later.client.attachRenderer();
     await later.client.resume();
-    expect(connected(later.client.snapshot())).toEqual(ids([4]));
+    expect(connected(later.client.snapshot())).toEqual(ids([2, 3, 4]));
     for (const index of [1, 2, 3]) {
       await later.client.retainScope({
         environmentId: node(index).environmentId,
         scope: { type: "interactive" },
       });
     }
-    expect(later.releaseCalls).toEqual(ids([4]));
+    expect(later.releaseCalls).toEqual(ids([3, 4]));
     expect(connected(later.client.snapshot())).toEqual(ids([1, 2, 3]));
     expect(later.client.snapshot().queuedEnvironmentIds).toEqual([]);
   });
@@ -1231,7 +1234,7 @@ describe("desktop workspace warm restore", () => {
     expect(f.connectCalls).toHaveLength(4);
   });
 
-  it("gives a warm machine one attempt and passes it over for the cooldown unless it is used", async () => {
+  it("pauses a kept machine that could not connect, then tries again, at once when it is used", async () => {
     const time = clock();
     let failing = true;
     const f = fixture({
@@ -1246,54 +1249,29 @@ describe("desktop workspace warm restore", () => {
     await f.client.resume();
     expect(f.connectCalls.map((call) => call.environmentId)).toEqual(ids([2, 3]));
     expect(warmLeases(f.client.snapshot())).toEqual(ids([3]));
-    failing = false;
 
-    const restored = async () => {
+    const refreshed = async () => {
       f.connectCalls.length = 0;
-      await f.client.setBackgrounded(true);
-      await f.client.setBackgrounded(false);
+      await f.client.refreshCatalog();
       return f.connectCalls.map((call) => call.environmentId);
     };
-    expect(await restored()).toEqual(ids([3]));
-    time.advance(300_000);
-    expect(await restored()).toEqual(ids([2, 3]));
-
-    // The renderer could not connect it, or lost it: released, and cooling again.
-    f.releaseCalls.length = 0;
-    f.client.reportConnection(node(2).environmentId, false);
-    expect(f.releaseCalls).toEqual(ids([2]));
+    // No retry storm: the failed machine waits out its pause.
+    time.advance(DESKTOP_KEPT_MACHINE_RETRY_MS - 1);
+    expect(await refreshed()).toEqual([]);
+    time.advance(1);
+    expect(await refreshed()).toEqual(ids([2]));
     expect(warmLeases(f.client.snapshot())).toEqual(ids([3]));
-    expect(await restored()).toEqual(ids([3]));
 
-    // Using the machine ends its cooldown.
+    // Using the machine ends its pause.
+    failing = false;
     const { leaseId } = await f.client.retainScope({
       environmentId: node(2).environmentId,
       scope: { type: "interactive" },
     });
     await f.client.releaseScope(leaseId);
-    expect(await restored()).toEqual(ids([2, 3]));
-  });
-
-  it("releases a warm-only machine whose relay dropped instead of letting it reconnect", async () => {
-    const f = fixture({
-      nodes: [node(1), node(2), node(3)],
-      warmSet: memoryWarmSet(ids([2, 3])).store,
-      now: clock().now,
-    });
-    f.client.attachRenderer();
-    await f.client.resume();
-    await f.client.retainScope({
-      environmentId: node(3).environmentId,
-      scope: { type: "interactive" },
-    });
-
-    f.client.reportTransportLost(node(3).environmentId);
-    expect(f.releaseCalls).toEqual([]);
-
-    const state = f.client.reportTransportLost(node(2).environmentId);
-    expect(f.releaseCalls).toEqual(ids([2]));
-    expect(connected(state)).toEqual(ids([3]));
-    expect(warmLeases(state)).toEqual(ids([3]));
+    expect(await refreshed()).toEqual([]);
+    expect(warmLeases(f.client.snapshot()).toSorted()).toEqual(ids([2, 3]));
+    expect(connected(f.client.snapshot())).toEqual(ids([2, 3]));
   });
 
   it("forgets and deletes the warm set on sign-out and revocation, and per account", async () => {
@@ -1308,12 +1286,9 @@ describe("desktop workspace warm restore", () => {
     expect(warm.stored()).toBeNull();
     expect(f.client.snapshot().demand.leases).toEqual([]);
 
-    // Signed in again, nothing is left to restore, and use starts a new list.
-    f.connectCalls.length = 0;
+    // Signed in again, the remembered list is gone, and use starts a new one.
     await f.client.connectIdentity();
-    await f.client.setBackgrounded(true);
-    await f.client.setBackgrounded(false);
-    expect(f.connectCalls).toEqual([]);
+    expect(warm.stored()).toBeNull();
     await f.client.retainScope({
       environmentId: node(2).environmentId,
       scope: { type: "interactive" },
@@ -1324,9 +1299,11 @@ describe("desktop workspace warm restore", () => {
     expect(warm.store.clear).toHaveBeenCalledTimes(2);
     expect(warm.stored()).toBeNull();
 
-    // Another account on the same Hub reads no list of the first one.
-    const other = memoryWarmSet(ids([2]));
+    // Another account on the same Hub reads no list of the first one: its
+    // machines come in directory order, not in the first account's order.
+    const other = memoryWarmSet(ids([3, 2]));
     const g = fixture({
+      nodes: [node(1), node(2), node(3)],
       warmSet: other.store,
       now: clock().now,
       identityStatus: {
@@ -1338,7 +1315,7 @@ describe("desktop workspace warm restore", () => {
     });
     g.client.attachRenderer();
     await g.client.resume();
-    expect(g.connectCalls).toEqual([]);
+    expect(g.connectCalls.map((call) => call.environmentId)).toEqual(ids([2, 3]));
   });
 
   it("remembers the warm set across launches in an owner-only file", async () => {

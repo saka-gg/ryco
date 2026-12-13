@@ -3,8 +3,13 @@ import type { EnvironmentId, NodeUpdateInput, NodeUpdateState } from "@ryco/cont
 import type { WsRpcClient } from "../../rpc/wsRpcClient.ts";
 import { isAuthRpcError, isUnsupportedRpcError } from "../../rpc/wsTransport.ts";
 
-/** How long `waitForOutcome` follows a node by default before it reports `unknown`. */
-export const NODE_UPDATE_OUTCOME_TIMEOUT_MS = 10 * 60_000;
+/**
+ * How long `waitForOutcome` lets a node stay silent by default before it reports `unknown`. It
+ * starts again with every step the run reports: an install and the check of the new release may
+ * each take ten minutes on the node, and the restart follows, so a bound on the whole run would
+ * give up on updates that are still going well.
+ */
+export const NODE_UPDATE_OUTCOME_TIMEOUT_MS = 15 * 60_000;
 /** First delay before following a node again after its update stream failed for good. */
 export const NODE_UPDATE_RESUBSCRIBE_DELAY_MS = 5_000;
 /** Ceiling for that delay as failures repeat. */
@@ -20,7 +25,7 @@ export interface NodeUpdateOutcomeResult {
 export interface WaitForNodeUpdateOutcomeInput {
   readonly requestId: string;
   readonly targetVersion: string;
-  /** Defaults to `NODE_UPDATE_OUTCOME_TIMEOUT_MS`. */
+  /** Silence allowed between the run's steps. Defaults to `NODE_UPDATE_OUTCOME_TIMEOUT_MS`. */
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
 }
@@ -40,7 +45,8 @@ export interface NodeUpdateStore {
   /**
    * Resolves with the node's outcome for `requestId`: "succeeded" when the (restarted) node reports
    * run.requestId === requestId with status succeeded, or reports currentVersion === targetVersion;
-   * "failed"/"postponed" from the matching run; "unknown" on timeout (default 10 min) or abort.
+   * "failed"/"postponed" from the matching run; "unknown" on abort, or once the run reported no
+   * new step for the timeout (default 15 min).
    */
   waitForOutcome(
     environmentId: EnvironmentId,
@@ -285,9 +291,27 @@ export function createNodeUpdateStore(options: NodeUpdateStoreOptions = {}): Nod
         input.signal?.removeEventListener("abort", onAbort);
         resolve(result);
       };
+      const timeoutMs = input.timeoutMs ?? NODE_UPDATE_OUTCOME_TIMEOUT_MS;
+      const armTimer = () => {
+        if (timer !== null) clearTimeout(timer);
+        timer = setTimeout(
+          () => finish({ outcome: "unknown", message: "The node did not report back in time." }),
+          timeoutMs,
+        );
+      };
+      let lastStep: string | null = null;
       const waiter: Waiter = (state) => {
         const result = readNodeUpdateOutcome(state, input);
-        if (result !== null) finish(result);
+        if (result !== null) {
+          finish(result);
+          return;
+        }
+        // The run moved on: the node is still working on it.
+        if (state.run.requestId !== input.requestId) return;
+        const step = `${state.run.status}\n${state.run.message ?? ""}`;
+        if (step === lastStep) return;
+        lastStep = step;
+        armTimer();
       };
       const onAbort = () =>
         finish({ outcome: "unknown", message: "Stopped waiting; the node may still finish." });
@@ -302,10 +326,7 @@ export function createNodeUpdateStore(options: NodeUpdateStoreOptions = {}): Nod
       }
       pending.add(waiter);
       input.signal?.addEventListener("abort", onAbort, { once: true });
-      timer = setTimeout(
-        () => finish({ outcome: "unknown", message: "The node did not report back in time." }),
-        input.timeoutMs ?? NODE_UPDATE_OUTCOME_TIMEOUT_MS,
-      );
+      armTimer();
       const current = states.get(environmentId);
       if (current !== undefined) waiter(current);
     });

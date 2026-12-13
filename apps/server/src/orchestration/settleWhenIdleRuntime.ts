@@ -29,6 +29,11 @@ import type { OrchestrationDispatchError } from "./Errors.ts";
 
 /** How often every filed thread is looked at, whatever events arrive. */
 export const SETTLE_WHEN_IDLE_SWEEP_MS = 30_000;
+/**
+ * How long one thread's settlement may take. Threads are handled one after another, so a
+ * dispatch that never returns must not keep every other filed thread waiting.
+ */
+export const SETTLE_WHEN_IDLE_DISPATCH_TIMEOUT_MS = 30_000;
 
 export interface SettleWhenIdleCommand {
   readonly type: "thread.settle-when-idle";
@@ -137,7 +142,8 @@ export const makeSettleWhenIdle = (deps: SettleWhenIdleDeps) => {
       }
       const attempt = { key, command, retryable: false };
       sent.set(threadId, attempt);
-      yield* deps.dispatch(command).pipe(
+      const outcome = yield* deps.dispatch(command).pipe(
+        Effect.timeoutOption(SETTLE_WHEN_IDLE_DISPATCH_TIMEOUT_MS),
         Effect.catchCause((cause) => {
           if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
           const error = Option.getOrUndefined(Cause.findErrorOption(cause));
@@ -150,9 +156,14 @@ export const makeSettleWhenIdle = (deps: SettleWhenIdleDeps) => {
             threadId,
             retryable: attempt.retryable,
             cause: Cause.pretty(cause),
-          });
+          }).pipe(Effect.as(Option.some<unknown>(undefined)));
         }),
       );
+      if (Option.isNone(outcome)) {
+        // It may have committed: the next sweep sends the same receipt id again.
+        attempt.retryable = true;
+        yield* Effect.logWarning("settle when idle dispatch timed out", { threadId });
+      }
     });
 
   /** One pass. Returns how long to wait before the next one when no event arrives. */
