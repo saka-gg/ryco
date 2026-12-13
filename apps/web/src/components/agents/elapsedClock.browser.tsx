@@ -81,7 +81,11 @@ it("ticks agent, background work and inbox labels on one timer that stops while 
       />
     </div>,
   );
-  await page.getByRole("button", { name: /1 background task/ }).click();
+  // Clicked directly, without the locator's `click()`: while that action is pending, Vitest
+  // moves a fake clock on by 50 ms for every 50 ms of real time. A click that took longer than
+  // that on a slow machine made this test read 12.05 seconds where it expects 12.
+  const toggle = page.getByRole("button", { name: /1 background task/ }).element();
+  await act(() => (toggle as HTMLElement).click());
   expect(labels()).toEqual(["5s", "5s", "5s", "5"]);
   expect(secondTimers()).toHaveLength(1);
 
