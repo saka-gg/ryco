@@ -313,7 +313,7 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
    */
   let shellInvalidated = false;
   let stopped = false;
-  let running: Promise<void> | null = null;
+  let running: Promise<boolean> | null = null;
 
   const reset = () => {
     generation = null;
@@ -328,23 +328,24 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
     heldContent.clear();
   };
   const isCurrent = (expectedNode: string) => !stopped && deps.nodeId() === expectedNode;
-  const synchronize = async () => {
+  /** Returns whether it uploaded a batch: more may be waiting (a crowded-out remainder). */
+  const synchronize = async (): Promise<boolean> => {
     const currentNode = deps.nodeId();
-    if (stopped || currentNode === null) return;
+    if (stopped || currentNode === null) return false;
     if (nodeId !== currentNode) {
       nodeId = currentNode;
       reset();
     }
     if (generation === null) {
       const begun = await deps.begin();
-      if (!isCurrent(currentNode)) return;
+      if (!isCurrent(currentNode)) return false;
       generation = typeof begun === "number" ? begun : begun.generation;
       patching = typeof begun !== "number" && begun.features.includes("patch-v1");
       refreshedAt = deps.now();
     }
     if (pending === null) {
       const sequence = await deps.readSequence();
-      if (!isCurrent(currentNode)) return;
+      if (!isCurrent(currentNode)) return false;
       const refresh = deps.now() - refreshedAt >= REFRESH_MS;
       if (shell === null || shell.snapshotSequence !== sequence || refresh || shellInvalidated) {
         // Cleared before the read, so a change that lands during it is uploaded
@@ -357,7 +358,7 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
           shellInvalidated ||= republish;
           throw error;
         }
-        if (!isCurrent(currentNode)) return;
+        if (!isCurrent(currentNode)) return false;
         if (republish) publishedSequence = -1;
         if (refresh) {
           uploadedVersions.clear();
@@ -431,7 +432,7 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
         if (uploadedVersions.get(thread.id) === version) continue;
         if (!indexedThreadIds.has(thread.id)) continue;
         const detail = await deps.readThread(thread.id);
-        if (!isCurrent(currentNode)) return;
+        if (!isCurrent(currentNode)) return false;
         if (detail === null) continue;
         const content = threadReadCacheContent(detail.messages);
         const patch = patching
@@ -461,7 +462,7 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
         shellThreadIds = upload.threadIds;
       }
       shellCrowdedOutContent = shellSequence !== null && contentLeftOut;
-      if (items.length === 0) return;
+      if (items.length === 0) return false;
       pending = {
         items,
         versions,
@@ -473,7 +474,7 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
     }
     const batch = pending;
     const stale = new Set((await deps.upload(generation, batch.items)) ?? []);
-    if (!isCurrent(currentNode)) return;
+    if (!isCurrent(currentNode)) return false;
     // Threads whose patch found no base: the Hub stored nothing for them, so they go whole next.
     for (const id of stale) {
       batch.versions.delete(id);
@@ -497,6 +498,7 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
       if (batch.versions.has(id)) heldContent.set(id, content);
     }
     pending = null;
+    return true;
   };
   return {
     synchronize: () => {

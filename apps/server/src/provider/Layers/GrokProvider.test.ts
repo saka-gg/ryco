@@ -162,6 +162,46 @@ describe("checkGrokProviderStatus", () => {
   });
 });
 
+describe("checkGrokProviderStatus signed out", () => {
+  it("reports a signed-out CLI without starting it, so no sign-in page opens", async () => {
+    const snapshot = await runNode(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const dir = yield* fs.makeTempDirectoryScoped({ prefix: "ryco-grok-signed-out-" });
+          const grokPath = path.join(dir, "grok");
+          const started = path.join(dir, "started");
+          // `--version` answers; any other run (the ACP start) leaves a marker.
+          yield* fs.writeFileString(
+            grokPath,
+            [
+              "#!/bin/sh",
+              'if [ "$1" = "--version" ]; then printf "grok-cli 0.0.99\\n"; exit 0; fi',
+              `touch "${started}"`,
+              "exit 1",
+              "",
+            ].join("\n"),
+          );
+          yield* fs.chmod(grokPath, 0o755);
+          const snapshot = yield* checkGrokProviderStatus(
+            decodeGrokSettings({ enabled: true, binaryPath: grokPath }),
+            process.env,
+            undefined,
+            () => Effect.succeed(true),
+          );
+          expect(yield* fs.exists(started)).toBe(false);
+          return snapshot;
+        }),
+      ),
+    );
+
+    expect(snapshot.installed).toBe(true);
+    expect(snapshot.auth).toEqual({ status: "unauthenticated" });
+    expect(snapshot.message).toContain("not signed in");
+  });
+});
+
 describe("checkGrokProviderStatus account", () => {
   it("reports a ready probe as signed in, naming the login and carrying its credits", async () => {
     const environment = loginEnvironment({ GROK_HOME: "/definitely/not/a/grok-home" });

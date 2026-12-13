@@ -23,6 +23,7 @@ import {
   hasServerAcknowledgedLocalDispatch,
   normalizeInteractionModeForProviderTarget,
   reconcileMountedTerminalThreadIds,
+  trimHiddenMountedTerminalThreadIds,
   resolveHeaderLiveAgentCount,
   resolveSavedEnvironmentUnavailableState,
   resolveSendEnvMode,
@@ -521,6 +522,20 @@ describe("reconcileMountedTerminalThreadIds", () => {
         activeThreadTerminalOpen: false,
       }),
     ).toEqual(currentThreadIds.slice(-MAX_HIDDEN_MOUNTED_TERMINAL_THREADS));
+  });
+});
+
+describe("trimHiddenMountedTerminalThreadIds", () => {
+  it("keeps only the active thread's terminal", () => {
+    expect(
+      trimHiddenMountedTerminalThreadIds(["thread-a", "thread-b", "thread-c"], "thread-b"),
+    ).toEqual(["thread-b"]);
+    expect(trimHiddenMountedTerminalThreadIds(["thread-a"], null)).toEqual([]);
+  });
+
+  it("returns the same list when nothing is hidden", () => {
+    const current = ["thread-a"];
+    expect(trimHiddenMountedTerminalThreadIds(current, "thread-a")).toBe(current);
   });
 });
 

@@ -15,10 +15,11 @@ import { ProviderService } from "../Services/ProviderService.ts";
 // sessions without a frequent background sweep. Override through layer options in tests.
 const DEFAULT_INACTIVITY_THRESHOLD_MS = 5 * 60 * 1000;
 const DEFAULT_SWEEP_INTERVAL_MS = 2 * 60 * 1000;
-// A thread a client shows keeps its idle session, so going back to it is warm, but a
-// forgotten open thread does not hold a provider process for ever, and only a few do.
-const DEFAULT_VIEWED_INACTIVITY_THRESHOLD_MS = 30 * 60 * 1000;
-const DEFAULT_MAX_VIEWED_IDLE_SESSIONS = 4;
+// A thread a client shows keeps its idle session a little longer, so going back to it is warm.
+// Only the most recent one, and not for long: an idle provider process holds 250 MB and more
+// (with the MCP servers it starts), against about a second to start a session again.
+const DEFAULT_VIEWED_INACTIVITY_THRESHOLD_MS = 10 * 60 * 1000;
+const DEFAULT_MAX_VIEWED_IDLE_SESSIONS = 1;
 
 export interface ProviderSessionReaperLiveOptions {
   readonly inactivityThresholdMs?: number;

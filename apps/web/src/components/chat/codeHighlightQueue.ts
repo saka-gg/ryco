@@ -14,6 +14,7 @@ import {
   type DiffThemeName,
 } from "../../lib/diffRendering";
 import { scheduleIdleTask } from "../../lib/idleTask";
+import { registerIdleMemoryTrim } from "../../lib/idleMemoryTrim";
 import { LRUCache } from "../../lib/lruCache";
 
 /**
@@ -93,6 +94,8 @@ const highlightedCodeCache = new LRUCache<string>(
   MAX_HIGHLIGHT_CACHE_ENTRIES,
   MAX_HIGHLIGHT_CACHE_MEMORY_BYTES,
 );
+// Blocks on screen keep the HTML they hold; one rendered again queues its job again.
+registerIdleMemoryTrim("code-highlight-cache", () => highlightedCodeCache.clear());
 const highlighterPromiseCache = new Map<string, Promise<LoadedHighlighter>>();
 const readyHighlighters = new Map<string, LoadedHighlighter>();
 const pendingJobs = new Map<string, PendingHighlightJob>();

@@ -330,16 +330,12 @@ export class DesktopComputerBeta {
     if (process.platform === "darwin" && this.preferences.defaultEnabled) this.prewarm();
   }
   /**
-   * On in every chat: the first send should not pay for a cold helper. One permission check
-   * starts Ryco Computer Use and records a complete report; with Input Monitoring granted the
-   * Escape listener starts too, disarmed until a task needs it.
+   * On in every chat: the first send should not pay for a cold permission probe. One check
+   * records a complete report; Ryco Computer Use then idles out. The Escape listener starts
+   * when a task arms it (input waits for it to report ready) and stops after the last one.
    */
   private prewarm(): void {
-    void this.check()
-      .then(() => {
-        if (!this.closed && this.escapeStop()) this.monitor.start();
-      })
-      .catch(() => undefined);
+    void this.check().catch(() => undefined);
   }
   binding() {
     this.stop();

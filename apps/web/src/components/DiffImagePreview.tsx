@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { ensureEnvironmentApi } from "../environmentApi";
 import { errorMessage } from "../lib/errorMessage";
+import { registerIdleMemoryTrim } from "../lib/idleMemoryTrim";
 import { LRUCache } from "../lib/lruCache";
 import { cn } from "~/lib/utils";
 import { formatAttachmentBytes } from "./chat/attachmentPreview";
@@ -27,6 +28,8 @@ const LOADING: DiffImageState = { status: "loading" };
 // Every key is content-versioned, so settled reads survive virtualized
 // remounts and turn switches. Transport failures are not retained.
 const settledImages = new LRUCache<SettledDiffImage>(64, 48 * 1024 * 1024);
+// Images on screen keep their data URLs in state; a remount after a trim reads them again.
+registerIdleMemoryTrim("diff-images", () => settledImages.clear());
 const pendingImages = new Map<string, Promise<SettledDiffImage>>();
 
 function readDiffImage(

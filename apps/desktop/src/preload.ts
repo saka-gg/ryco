@@ -5,7 +5,11 @@ import type {
   DesktopPreviewTunnelResolver,
   DesktopQuitGuardResponder,
 } from "@ryco/contracts";
-import { DESKTOP_WORKSPACE_IPC } from "./desktopWorkspaceChannels.ts";
+import {
+  DESKTOP_WORKSPACE_IPC,
+  DESKTOP_WORKSPACE_LEASE_EXPIRED_MESSAGE,
+  isDesktopWorkspaceLeaseExpiredReply,
+} from "./desktopWorkspaceChannels.ts";
 import { PASTE_AS_TEXT_CHANNEL } from "./editMenu.ts";
 import { answerQuitGuardRequest, DESKTOP_QUIT_GUARD_IPC } from "./quitGuardChannels.ts";
 import { DESKTOP_SSH_IPC } from "./sshEnvironmentChannels.ts";
@@ -450,7 +454,11 @@ const bridge: DesktopBridge = {
   retainDesktopWorkspaceScope: (input) =>
     ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.retainScope, input),
   renewDesktopWorkspaceScope: (leaseId) =>
-    ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.renewScope, leaseId),
+    ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.renewScope, leaseId).then((reply: unknown) => {
+      if (isDesktopWorkspaceLeaseExpiredReply(reply))
+        throw new Error(DESKTOP_WORKSPACE_LEASE_EXPIRED_MESSAGE);
+      return reply as Awaited<ReturnType<NonNullable<DesktopBridge["renewDesktopWorkspaceScope"]>>>;
+    }),
   releaseDesktopWorkspaceScope: (leaseId) =>
     ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.releaseScope, leaseId),
   setDesktopWorkspaceBackgrounded: (backgrounded) =>

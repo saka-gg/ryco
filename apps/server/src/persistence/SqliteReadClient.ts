@@ -86,6 +86,19 @@ db.exec("PRAGMA busy_timeout = " + workerData.busyTimeoutMs);
 db.exec("PRAGMA query_only = ON");
 db.exec("PRAGMA mmap_size = 268435456");
 db.exec("PRAGMA cache_size = -32768");
+// The page cache serves warm re-reads while clients read; once none has for a while, hand it
+// back (mmap and the OS file cache keep the next cold read cheap).
+let idleShrinkTimer;
+const scheduleIdleShrink = () => {
+  if (idleShrinkTimer !== undefined) clearTimeout(idleShrinkTimer);
+  idleShrinkTimer = setTimeout(() => {
+    idleShrinkTimer = undefined;
+    try {
+      db.exec("PRAGMA shrink_memory");
+    } catch {}
+  }, workerData.idleShrinkMs);
+  idleShrinkTimer.unref();
+};
 const cache = new Map();
 const CACHE_LIMIT = 200;
 const prepare = (sql) => {
@@ -132,6 +145,7 @@ parentPort.on("message", (message) => {
     };
   }
   parentPort.postMessage(reply);
+  scheduleIdleShrink();
 });
 parentPort.postMessage({ ready: true });
 `;
@@ -160,8 +174,16 @@ type WorkerReply =
       };
     };
 
+/**
+ * The read worker frees its page cache after this long without a read. The 32 MiB cache was
+ * adopted for warm re-reads of repeated shell snapshots (Sqlite.ts); an idle node keeps none.
+ */
+export const SQLITE_READ_WORKER_IDLE_SHRINK_MS = 5 * 60_000;
+
 export interface SqliteReadWorkerOptions {
   readonly filename: string;
+  /** Test hook: idle time before the worker frees its page cache. */
+  readonly idleShrinkMs?: number;
   /** Test hook: the worker source. */
   readonly workerSource?: string;
 }
@@ -239,7 +261,11 @@ const makeWorkerHost = (options: SqliteReadWorkerOptions) => {
 
   const thread = makeSqliteWorkerThread({
     source: options.workerSource ?? WORKER_SOURCE,
-    workerData: { filename: options.filename, busyTimeoutMs: BLOCKING_BUSY_TIMEOUT_MS },
+    workerData: {
+      filename: options.filename,
+      busyTimeoutMs: BLOCKING_BUSY_TIMEOUT_MS,
+      idleShrinkMs: options.idleShrinkMs ?? SQLITE_READ_WORKER_IDLE_SHRINK_MS,
+    },
     onMessage: (message) => onReply(message as Exclude<WorkerReply, { readonly ready: true }>),
     onFailure,
   });

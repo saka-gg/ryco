@@ -705,17 +705,20 @@ export const StepStatusGlyph = memo(function StepStatusGlyph(props: {
         aria-label="Running"
         className="flex size-4 shrink-0 items-center justify-center text-muted-foreground/60"
       >
-        <svg
-          viewBox="0 0 16 16"
-          className="size-4 animate-spin"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        >
-          <circle cx="8" cy="8" r="6" opacity=".25" />
-          <path d="M8 2a6 6 0 0 1 6 6" />
-        </svg>
+        {/* The wrapper spins, not the icon: an SVG cannot rotate on the compositor. */}
+        <span className="flex size-4 animate-spin">
+          <svg
+            viewBox="0 0 16 16"
+            className="size-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          >
+            <circle cx="8" cy="8" r="6" opacity=".25" />
+            <path d="M8 2a6 6 0 0 1 6 6" />
+          </svg>
+        </span>
       </span>
     );
   }

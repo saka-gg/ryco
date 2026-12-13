@@ -1464,8 +1464,15 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
      * a subprocess is likely to start or stop; drives the fast poll cadence.
      */
     let terminalIoRevision = 0;
+    /**
+     * Set while the subprocess poller sleeps past its next tick (the idle cadences, or
+     * stopped altogether for idle shells); input, a start, an activity change or output
+     * wakes it so the tick grid resumes.
+     */
+    let wakeSubprocessPoller: (() => void) | undefined;
     const noteTerminalIo = () => {
       terminalIoRevision += 1;
+      wakeSubprocessPoller?.();
     };
     /** Bumped by output, which only arms one check once it goes quiet. */
     let terminalOutputRevision = 0;
@@ -2234,6 +2241,7 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
 
       if (action.type === "output") {
         lastTerminalOutputAtMs = yield* Clock.currentTimeMillis;
+        wakeSubprocessPoller?.();
         if (action.persistHistory) {
           yield* queuePersist(session);
         }
@@ -2823,14 +2831,19 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
       return changed;
     });
 
-    // Ticks every `subprocessPollIntervalMs`, but checks subprocess activity
-    // only: on every tick while a terminal had input (or a start, or an
+    // Runs on a grid of `subprocessPollIntervalMs` ticks, but checks subprocess
+    // activity only: on every tick while a terminal had input (or a start, or an
     // activity change) within the idle interval; once on the first tick after
     // output went quiet, which is when a command that printed its way to the
     // next prompt has ended; and otherwise once per idle interval. Continuous
     // output (a dev server, a watcher) thus costs the idle cadence, not a
     // check per tick. When neither input nor output has happened for the
-    // deep-idle window, the idle interval lengthens to the deep-idle interval.
+    // deep-idle window, the idle interval lengthens to the deep-idle interval,
+    // and once a deep-idle check finds every shell idle (no subprocess, table
+    // readable) polling stops until the next input, start or output: an idle
+    // shell forks only in response to input, and a command ending prints its
+    // prompt. Ticks that cannot check anything are slept through rather than
+    // run; input or output wakes the loop back onto the grid.
     // Only the fast cadence takes a command's word for it (a foreground process
     // other than the shell); the idle cadence always asks the process table, so a
     // shell that replaced itself cannot read as running for long.
@@ -2839,6 +2852,7 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
     let ticksSinceIo = 0;
     let ticksSincePoll = 0;
     let outputSincePoll = false;
+    /** Returns how many ticks may pass before the next one can check anything, absent I/O. */
     const subprocessPollTick = Effect.gen(function* () {
       if (terminalIoRevision !== observedIoRevision) {
         observedIoRevision = terminalIoRevision;
@@ -2856,22 +2870,88 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
       const deepIdle =
         ticksSinceIo >= subprocessDeepIdleAfterTicks &&
         sinceOutputMs >= DEFAULT_SUBPROCESS_DEEP_IDLE_AFTER_MS;
+      const idleCadenceTicks = deepIdle ? subprocessDeepIdlePollTicks : subprocessIdlePollTicks;
+      const nextTickIn = () =>
+        ticksSinceIo < subprocessIdlePollTicks || outputSincePoll
+          ? 1
+          : Math.max(1, idleCadenceTicks - ticksSincePoll);
       if (
         ticksSinceIo >= subprocessIdlePollTicks &&
-        ticksSincePoll < (deepIdle ? subprocessDeepIdlePollTicks : subprocessIdlePollTicks) &&
+        ticksSincePoll < idleCadenceTicks &&
         !outputWentQuiet
       ) {
-        return;
+        return nextTickIn();
       }
       ticksSincePoll = 0;
       outputSincePoll = false;
-      if (yield* pollSubprocessActivity(ticksSinceIo < subprocessIdlePollTicks)) noteTerminalIo();
+      if (yield* pollSubprocessActivity(ticksSinceIo < subprocessIdlePollTicks)) {
+        noteTerminalIo();
+        return 1;
+      }
+      if (deepIdle && !processTableSnapshotFailing) {
+        const state = yield* readManagerState;
+        const anyRunning = [...state.sessions.values()].some(
+          (session) => session.status === "running" && session.hasRunningSubprocess,
+        );
+        if (!anyRunning) return Number.POSITIVE_INFINITY;
+      }
+      return nextTickIn();
+    });
+
+    /**
+     * Sleeps up to `ticks` ticks (forever for an infinite count) and returns early on
+     * input, a start, an activity change or output, re-aligned to the next tick of the
+     * grid. Skipped ticks are counted as if they had run without I/O.
+     */
+    const sleepSubprocessPollTicks = Effect.fn("terminal.sleepSubprocessPollTicks")(function* (
+      ticks: number,
+    ) {
+      if (ticks <= 1) {
+        yield* Effect.sleep(subprocessPollIntervalMs);
+        return;
+      }
+      const startedAtMs = yield* Clock.currentTimeMillis;
+      const untilWoken = Effect.callback<void>((resume) => {
+        const wake = () => {
+          if (wakeSubprocessPoller === wake) wakeSubprocessPoller = undefined;
+          resume(Effect.void);
+        };
+        wakeSubprocessPoller = wake;
+        // Compared with what the tick itself saw, not with now: input or output that
+        // arrived while the tick was reading state found no waker to call, and with an
+        // infinite sleep nothing else would start the check it asks for.
+        if (
+          terminalIoRevision !== observedIoRevision ||
+          terminalOutputRevision !== observedOutputRevision
+        ) {
+          wake();
+        }
+        return Effect.sync(() => {
+          if (wakeSubprocessPoller === wake) wakeSubprocessPoller = undefined;
+        });
+      });
+      const timedOut = yield* Number.isFinite(ticks)
+        ? Effect.raceFirst(
+            Effect.sleep(ticks * subprocessPollIntervalMs).pipe(Effect.as(true)),
+            untilWoken.pipe(Effect.as(false)),
+          )
+        : untilWoken.pipe(Effect.as(false));
+      if (timedOut) {
+        ticksSinceIo += ticks - 1;
+        ticksSincePoll += ticks - 1;
+        return;
+      }
+      const elapsedMs = (yield* Clock.currentTimeMillis) - startedAtMs;
+      const elapsedTicks = Math.floor(elapsedMs / subprocessPollIntervalMs);
+      ticksSinceIo += elapsedTicks;
+      ticksSincePoll += elapsedTicks;
+      yield* Effect.sleep(subprocessPollIntervalMs - (elapsedMs % subprocessPollIntervalMs));
     });
 
     yield* Effect.forever(
       waitForRunningSession.pipe(
         Effect.flatMap(() => subprocessPollTick),
-        Effect.flatMap(() => Effect.sleep(subprocessPollIntervalMs)),
+        Effect.flatMap(sleepSubprocessPollTicks),
       ),
     ).pipe(Effect.forkIn(workerScope));
 

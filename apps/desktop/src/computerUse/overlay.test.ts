@@ -207,3 +207,23 @@ it("titles the overlay with the title the native helper leaves out of window lis
   expect(mocks.windows[0]!.options.title).toBe(COMPUTER_USE_OVERLAY_TITLE);
   overlay.dispose();
 });
+
+it("destroys hidden overlay windows after a while unused and recreates them on demand", async () => {
+  const overlay = new ComputerUseOverlay(vi.fn(), vi.fn(), indicator());
+  await overlay.show(activity);
+  await vi.advanceTimersByTimeAsync(8000);
+  expect(mocks.windows[0]!.hide).toHaveBeenCalled();
+  // A show within the idle period reuses the hidden window.
+  await vi.advanceTimersByTimeAsync(4 * 60_000);
+  await overlay.show(activity);
+  expect(mocks.windows).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(8000 + 5 * 60_000 - 1);
+  expect(mocks.windows[0]!.destroy).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(mocks.windows[0]!.destroy).toHaveBeenCalledOnce();
+  await overlay.show(activity);
+  expect(mocks.windows).toHaveLength(2);
+  expect(mocks.windows[1]!.showInactive).toHaveBeenCalled();
+  overlay.dispose();
+  expect(mocks.windows[0]!.destroy).toHaveBeenCalledOnce();
+});

@@ -2,6 +2,7 @@ import type { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
 import { upgradeHtmlRenderBootstrap } from "@ryco/shared/htmlRender";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
+import { registerIdleMemoryTrim } from "../../lib/idleMemoryTrim";
 import { LRUCache } from "../../lib/lruCache";
 import { useWsConnectionOpenedCount } from "../../rpc/wsConnectionState";
 import { readEnvironmentAttachmentBytes } from "./useAttachmentSource";
@@ -14,6 +15,8 @@ export const HTML_RENDER_AUTO_LOAD_MAX_BYTES = 8 * 1024 * 1024;
 const SOURCE_CACHE_MAX_ENTRIES = 64;
 const SOURCE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
 const sourceCache = new LRUCache<string>(SOURCE_CACHE_MAX_ENTRIES, SOURCE_CACHE_MAX_BYTES);
+// A page on screen keeps its source in its state; a remount after a trim reads it again.
+registerIdleMemoryTrim("html-render-sources", () => sourceCache.clear());
 // A page above the auto-load cap is usually too large to keep decoded, so a
 // remount reads it again; once the reader asked for it, it loads by itself.
 const requestedSources = new LRUCache<true>(256, Number.POSITIVE_INFINITY);

@@ -172,7 +172,15 @@ export interface IosSimulatorBackendOptions {
   readonly processEnv?: NodeJS.ProcessEnv;
   /** Where the host writes crash reports; tests point it at a temp directory. */
   readonly diagnosticReportsDir?: string;
+  /** Test hook: idle time before the helper process stops ({@link HELPER_IDLE_STOP_MS}). */
+  readonly helperIdleStopMs?: number;
 }
+
+/**
+ * The helper process stops after this long without a call while it streams nothing; the next
+ * call starts it again and re-attaches (every call re-asserts its attachment anyway).
+ */
+export const HELPER_IDLE_STOP_MS = 5 * 60_000;
 
 interface ActiveRecording {
   readonly child: ChildProcessWithoutNullStreams;
@@ -308,6 +316,10 @@ export class IosSimulatorBackend implements DeviceBackend {
   private readonly loggedInputTransports = new Set<HelperInputTransport>();
   /** Settles when the last queued helper call has; see serializeHelper. */
   private helperTail: Promise<void> = Promise.resolve();
+  /** Helper calls queued or running; the idle stop waits for none. */
+  private helperCallsInFlight = 0;
+  private helperIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly helperIdleStopMs: number;
   private readonly spawnProcess: SpawnRecordingProcess;
   private readonly recordingDirectoryOverride: string | undefined;
   private readonly now: () => number;
@@ -421,6 +433,7 @@ export class IosSimulatorBackend implements DeviceBackend {
       ((command, args) => spawn(command, [...args], { stdio: "pipe", windowsHide: true }));
     this.recordingDirectoryOverride = options.recordingDirectory;
     this.now = options.now ?? Date.now;
+    this.helperIdleStopMs = options.helperIdleStopMs ?? HELPER_IDLE_STOP_MS;
     this.diagnosticReportsDir =
       options.diagnosticReportsDir ?? path.join(homedir(), "Library", "Logs", "DiagnosticReports");
   }
@@ -738,9 +751,13 @@ export class IosSimulatorBackend implements DeviceBackend {
         foregroundPid: async () => {
           // Only a helper already bound to this device: a read never attaches.
           if (this.helper?.attachedDevice?.udid !== udid) return null;
-          const result = await this.serializeHelper(async () =>
-            this.helperRequest(this.helper!, HELPER_METHODS.describeUi, { maxDepth: 0 }),
-          );
+          const result = await this.serializeHelper(async () => {
+            // Checked again in turn: the idle stop may have ended the helper meanwhile.
+            const helper = this.helper;
+            if (helper?.attachedDevice?.udid !== udid) return undefined;
+            return this.helperRequest(helper, HELPER_METHODS.describeUi, { maxDepth: 0 });
+          });
+          if (result === undefined) return null;
           const tree = (result as { tree?: { pid?: unknown; label?: unknown } } | null)?.tree;
           return {
             pid: typeof tree?.pid === "number" ? tree.pid : null,
@@ -946,12 +963,54 @@ export class IosSimulatorBackend implements DeviceBackend {
    * request timer from starting before its turn.
    */
   private async serializeHelper<A>(operation: () => Promise<A>): Promise<A> {
+    this.clearHelperIdleTimer();
+    this.helperCallsInFlight += 1;
     const result = this.helperTail.then(operation);
     this.helperTail = result.then(
       () => undefined,
       () => undefined,
     );
-    return await result;
+    try {
+      return await result;
+    } finally {
+      this.helperCallsInFlight -= 1;
+      this.armHelperIdleStop();
+    }
+  }
+
+  private clearHelperIdleTimer(): void {
+    if (this.helperIdleTimer !== null) clearTimeout(this.helperIdleTimer);
+    this.helperIdleTimer = null;
+  }
+
+  /** Starts the idle countdown once no call is pending and the helper streams nothing. */
+  private armHelperIdleStop(): void {
+    this.clearHelperIdleTimer();
+    if (this.disposed || this.helperCallsInFlight > 0) return;
+    if (this.helper === null || this.helper.streaming === true) return;
+    const timer = setTimeout(() => {
+      if (this.helperIdleTimer !== timer) return;
+      this.helperIdleTimer = null;
+      void this.stopIdleHelper();
+    }, this.helperIdleStopMs);
+    timer.unref?.();
+    this.helperIdleTimer = timer;
+  }
+
+  /** Queued behind any call, so it never stops a helper a call is about to use. */
+  private async stopIdleHelper(): Promise<void> {
+    const stop = this.helperTail.then(async () => {
+      const helper = this.helper;
+      if (this.disposed || this.helperCallsInFlight > 0 || helper === null) return;
+      if (helper.streaming === true) return;
+      this.helper = null;
+      await helper.dispose().catch(() => undefined);
+    });
+    this.helperTail = stop.then(
+      () => undefined,
+      () => undefined,
+    );
+    await this.helperTail;
   }
 
   async tap(udid: string, x: number, y: number): Promise<void> {
@@ -1130,11 +1189,13 @@ export class IosSimulatorBackend implements DeviceBackend {
     // The helper holds one attachment, so its stream is this device's stream.
     if (!this.helper || this.helper.attachedDevice?.udid !== udid) return;
     await this.helper.stopStream().catch(() => undefined);
+    this.armHelperIdleStop();
   }
 
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    this.clearHelperIdleTimer();
     const active = Array.from(this.recordings.values());
     await Promise.all(active.map((recording) => this.interruptRecording(recording)));
     await Promise.allSettled(this.recordingStarts.values());

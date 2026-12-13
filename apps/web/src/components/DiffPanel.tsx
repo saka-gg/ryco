@@ -61,6 +61,7 @@ import {
 } from "../lib/diffParseCache";
 import { getOffThreadDiffParser, OFF_THREAD_DIFF_PARSE_MIN_CHARS } from "../lib/diffParseOffThread";
 import { ActiveDiffParser, type RenderablePatch } from "../lib/diffParsing";
+import { registerIdleMemoryTrim } from "../lib/idleMemoryTrim";
 import { useDiffFileNavigation } from "../hooks/useDiffFileNavigation";
 import { useDiffHunkNavigation } from "../hooks/useDiffHunkNavigation";
 import {
@@ -187,6 +188,8 @@ const renderablePatchCache = new DiffParseCache<ParsedDiffContent>(
   DEFAULT_DIFF_PARSE_CACHE_MAX_ENTRIES,
   RENDERABLE_PATCH_CACHE_MAX_CHARS,
 );
+// Parsed again from the raw patch on the next render that asks.
+registerIdleMemoryTrim("diff-panel-parses", () => renderablePatchCache.clear());
 const EMPTY_PARSED_DIFF_CONTENT: ParsedDiffContent = { patch: null, files: [] };
 const DIFF_PANEL_PARSE_SCOPE = "diff-panel";
 

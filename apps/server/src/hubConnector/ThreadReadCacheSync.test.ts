@@ -11,7 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { ProjectionSnapshotQueryShape } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import type { HubConnector } from "./HubConnector.ts";
 import type { HubIdentityRuntimeShape } from "./HubIdentityRuntime.ts";
-import { isThreadReadCacheStatusChange, startThreadReadCacheSync } from "./ThreadReadCacheSync.ts";
+import {
+  isThreadReadCacheStatusChange,
+  startThreadReadCacheSync,
+  THREAD_READ_CACHE_IDLE_BACKSTOP_MS,
+} from "./ThreadReadCacheSync.ts";
 
 const origin = "https://hub.example.test";
 const nodeId = `node_${"a".repeat(22)}`;
@@ -267,6 +271,27 @@ describe("cloud thread history sync adapter", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(h.http).toHaveBeenCalledTimes(2);
     expect(h.reportFailure).not.toHaveBeenCalled();
+  });
+
+  it("reads no identity or projection while nothing changed, until the slow backstop", async () => {
+    const h = harness();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.http).toHaveBeenCalledTimes(2);
+    // The next check finds nothing to upload; from then on the node is idle.
+    await vi.advanceTimersByTimeAsync(5_000);
+    const reads = h.identity.readState.mock.calls.length;
+    const sequences = h.getSequence.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(THREAD_READ_CACHE_IDLE_BACKSTOP_MS - 1);
+    expect(h.identity.readState).toHaveBeenCalledTimes(reads);
+    expect(h.getSequence).toHaveBeenCalledTimes(sequences);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.identity.readState).toHaveBeenCalledTimes(reads + 1);
+    // A change is still published within the coalescing window.
+    h.getSequence.mockReturnValue(Effect.succeed({ snapshotSequence: 2 }));
+    h.getShell.mockReturnValue(Effect.succeed({ ...h.shell, snapshotSequence: 2 }));
+    h.notifyChanged(turnEnded);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(h.http).toHaveBeenCalledTimes(3);
   });
 
   it("retries an ambiguous batch with the same generation and revisions but a new proof", async () => {

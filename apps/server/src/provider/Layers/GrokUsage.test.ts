@@ -10,6 +10,7 @@ import { afterEach, describe, it } from "vite-plus/test";
 import { makeUsageReadGate, type UsageReadOutcome } from "../usageReadGate.ts";
 import {
   type GrokLogin,
+  isGrokCliSignedOut,
   parseGrokBillingRateLimits,
   planGrokUsageRead,
   readGrokLogin,
@@ -270,6 +271,38 @@ describe("readGrokLogin", () => {
     assert.equal(await loginWith("private-token-invalid-json"), undefined);
     assert.equal(await loginWith(["not", "a", "store"]), undefined);
     assert.equal(await readLogin({ ...environment, GROK_AUTH: "not-json" }, options), undefined);
+  });
+
+  it("calls the CLI signed out only when it certainly holds no credentials", async () => {
+    const signedOut = (environment: NodeJS.ProcessEnv, options: { systemConfigDir: string }) =>
+      Effect.runPromise(isGrokCliSignedOut(environment, options));
+    const absent = await grokHome();
+    assert.equal(await signedOut(absent.environment, absent.options), true);
+    const empty = await grokHome({ "auth.json": {} });
+    assert.equal(await signedOut(empty.environment, empty.options), true);
+
+    const signedIn = await grokHome({ "auth.json": { [LOGIN_KEY]: { key: "session-token" } } });
+    assert.equal(await signedOut(signedIn.environment, signedIn.options), false);
+    // Anything Ryco cannot judge is left to the CLI.
+    const malformed = await grokHome({ "auth.json": "private-token-invalid-json" });
+    assert.equal(await signedOut(malformed.environment, malformed.options), false);
+    assert.equal(
+      await signedOut({ ...absent.environment, XAI_API_KEY: "xai-key" }, absent.options),
+      false,
+    );
+    assert.equal(
+      await signedOut({ ...absent.environment, GROK_AUTH_PROVIDER_COMMAND: "sso" }, absent.options),
+      false,
+    );
+    assert.equal(
+      await signedOut(
+        { ...absent.environment, GROK_AUTH: '{"other":{"key":"k"}}' },
+        absent.options,
+      ),
+      false,
+    );
+    const managed = await grokHome({}, { "managed_config.toml": "[auth]\nissuer = 1\n" });
+    assert.equal(await signedOut(managed.environment, managed.options), false);
   });
 
   it("keys the read on the refresh token when there is one", async () => {

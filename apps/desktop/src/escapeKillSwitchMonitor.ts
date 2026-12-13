@@ -8,6 +8,16 @@ import { parseAppSnapHelperMessage, type AppSnapHelperMessage } from "./appSnapM
 const RESPAWN_BASE_DELAY_MS = 1_000;
 const RESPAWN_MAX_DELAY_MS = 30_000;
 const LISTENER_START_TIMEOUT_MS = 10_000;
+/** How long an activation waits for readiness when it had to start the helper. */
+const COLD_ACTIVATION_WAIT_MS = 3_000;
+/** How long an activation waits for an already running helper to acknowledge arm. */
+const WARM_ACTIVATION_WAIT_MS = 1_000;
+/**
+ * A disarmed helper reports nothing, so it guards nothing: it stops this long after the
+ * last disarm (or after starting disarmed). The next arm spawns a fresh helper, and input
+ * stays fenced until that helper reports ready, exactly as on a first start.
+ */
+const IDLE_HELPER_STOP_MS = 60_000;
 const MAX_HELPER_STDERR_CHARS = 4_000;
 /** Helper failures the helper itself retries (tap reinstall, a fresh grant probe). */
 const SELF_RECOVERING_HELPER_ERRORS: ReadonlySet<string> = new Set([
@@ -49,6 +59,10 @@ export interface EscapeKillSwitchMonitorOptions {
  *
  * Readiness is explicit: a missing grant, disabled tap or dead helper closes
  * native input admission until the listener is healthy again.
+ *
+ * The helper (a global event tap, run through Ryco Computer Use's broker) only
+ * lives while armed plus a short tail: a disarmed helper reports nothing, and
+ * keeping it would pin the broker for the app's lifetime.
  */
 export class EscapeKillSwitchMonitor {
   #options: EscapeKillSwitchMonitorOptions;
@@ -58,6 +72,7 @@ export class EscapeKillSwitchMonitor {
   #armed = false;
   #restartTimer: NodeJS.Timeout | null = null;
   #readinessTimer: NodeJS.Timeout | null = null;
+  #idleTimer: NodeJS.Timeout | null = null;
   #consecutiveFailures = 0;
   #state: ComputerInputMonitorState = { ready: false, error: "input_monitor_starting" };
   #readinessWaiters = new Set<() => void>();
@@ -97,15 +112,19 @@ export class EscapeKillSwitchMonitor {
         /* The old listener is already unavailable. */
       }
     }
+    const cold = this.#child === null;
     this.setArmed(true);
     if (this.#state.ready || this.#state.error !== "input_monitor_starting") return;
+    // A helper this activation just spawned still has to start and install its
+    // tap; waiting longer only delays the reply, input stays fenced either way.
+    const wait = cold && this.#child !== null ? COLD_ACTIVATION_WAIT_MS : WARM_ACTIVATION_WAIT_MS;
     await new Promise<void>((resolve) => {
       const finish = () => {
         clearTimeout(timer);
         this.#readinessWaiters.delete(finish);
         resolve();
       };
-      const timer = setTimeout(finish, 1_000);
+      const timer = setTimeout(finish, wait);
       this.#readinessWaiters.add(finish);
     });
   }
@@ -113,6 +132,7 @@ export class EscapeKillSwitchMonitor {
   setArmed(armed: boolean): void {
     const changed = this.#armed !== armed;
     this.#armed = armed;
+    if (armed) this.#clearIdleStop();
     if (armed && !this.#child) {
       // The first respawn after a failure follows demand at once. Once the
       // helper keeps failing, activations wait out the backoff instead of
@@ -134,11 +154,13 @@ export class EscapeKillSwitchMonitor {
         clearTimeout(this.#restartTimer);
         this.#restartTimer = null;
       }
+      if (!this.#idleTimer) this.#scheduleIdleStop();
     }
   }
 
   dispose(): void {
     this.#disposed = true;
+    this.#clearIdleStop();
     this.#setState({ ready: false, error: "input_monitor_stopped" });
     if (this.#restartTimer) {
       clearTimeout(this.#restartTimer);
@@ -197,6 +219,43 @@ export class EscapeKillSwitchMonitor {
     if (this.#armed) {
       this.#watchReadiness();
       this.#writeCommand("arm");
+    } else {
+      this.#scheduleIdleStop();
+    }
+  }
+
+  #scheduleIdleStop(): void {
+    this.#clearIdleStop();
+    if (this.#armed || this.#disposed || !this.#child) return;
+    this.#idleTimer = setTimeout(() => {
+      this.#idleTimer = null;
+      this.#stopIdleHelper();
+    }, IDLE_HELPER_STOP_MS);
+    this.#idleTimer.unref?.();
+  }
+
+  #clearIdleStop(): void {
+    if (!this.#idleTimer) return;
+    clearTimeout(this.#idleTimer);
+    this.#idleTimer = null;
+  }
+
+  /**
+   * Stops a disarmed helper. Disarmed, it reports no Escape (and this class
+   * ignores any it would), so no protection is lost; the next arm takes the
+   * same path as a first start and input waits for its `ready`.
+   */
+  #stopIdleHelper(): void {
+    const child = this.#child;
+    if (this.#armed || this.#disposed || !child) return;
+    // Detached first: its close handler then neither restarts it nor reports
+    // it as unavailable, which would interrupt input like a failed listener.
+    this.#child = null;
+    this.#setState({ ready: false, error: "input_monitor_idle" });
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      // Best effort; the helper also exits itself once its parent is gone.
     }
   }
 

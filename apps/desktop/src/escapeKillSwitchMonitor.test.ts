@@ -228,7 +228,8 @@ describe("EscapeKillSwitchMonitor", () => {
     vi.useFakeTimers();
     const { monitor, helpers } = makeMonitor();
     const activation = monitor.activate();
-    await vi.advanceTimersByTimeAsync(1_000);
+    // A helper the activation started gets the cold-start wait.
+    await vi.advanceTimersByTimeAsync(3_000);
     await activation;
     expect(monitor.state.ready).toBe(false);
     helpers[0]!.emit("close", 1);
@@ -407,5 +408,90 @@ describe("EscapeKillSwitchMonitor", () => {
     first.emit("close", 0);
     vi.advanceTimersByTime(60_000);
     expect(helpers).toHaveLength(1);
+  });
+
+  it("stops a disarmed helper after the idle tail and fences the next arm until ready", async () => {
+    vi.useFakeTimers();
+    const states: unknown[] = [];
+    const onError = vi.fn();
+    const { monitor, helpers } = makeMonitor({
+      onError,
+      onStateChange: (state) => states.push(state),
+    });
+    const activation = monitor.activate();
+    helpers[0]!.stdout.write('{"type":"ready"}\n');
+    await activation;
+    expect(monitor.state).toEqual({ ready: true });
+    monitor.setArmed(false);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(helpers[0]!.kill).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(helpers[0]!.kill).toHaveBeenCalledWith("SIGTERM");
+    expect(monitor.isRunning).toBe(false);
+    states.length = 0;
+    // A deliberate stop is neither a failure nor a reason to respawn.
+    helpers[0]!.emit("close", 0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(helpers).toHaveLength(1);
+    expect(states).toEqual([]);
+    expect(onError).not.toHaveBeenCalled();
+    expect(monitor.state).toEqual({ ready: false, error: "input_monitor_idle" });
+    // The next arm starts a fresh helper; until it reports ready, input stays fenced.
+    let activated = false;
+    void monitor.activate().then(() => {
+      activated = true;
+    });
+    expect(helpers).toHaveLength(2);
+    expect(helpers[1]!.stdinCommands).toEqual(["arm\n"]);
+    expect(monitor.state).toEqual({ ready: false, error: "input_monitor_starting" });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(activated).toBe(false);
+    helpers[1]!.stdout.write('{"type":"ready"}\n');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(activated).toBe(true);
+    expect(monitor.state).toEqual({ ready: true });
+    monitor.dispose();
+  });
+
+  it("keeps the helper when a task arms it again within the tail", async () => {
+    vi.useFakeTimers();
+    const { monitor, helpers } = makeMonitor();
+    monitor.setArmed(true);
+    helpers[0]!.stdout.write('{"type":"ready"}\n');
+    await vi.advanceTimersByTimeAsync(0);
+    monitor.setArmed(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    monitor.setArmed(true);
+    helpers[0]!.stdout.write('{"type":"ready"}\n');
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(helpers).toHaveLength(1);
+    expect(helpers[0]!.kill).not.toHaveBeenCalled();
+    monitor.dispose();
+  });
+
+  it("stops a helper started disarmed after the idle tail", async () => {
+    vi.useFakeTimers();
+    const { monitor, helpers } = makeMonitor();
+    monitor.start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(helpers[0]!.kill).toHaveBeenCalledWith("SIGTERM");
+    expect(monitor.isRunning).toBe(false);
+    monitor.dispose();
+  });
+
+  it("gives a helper an activation had to start longer to report ready", async () => {
+    vi.useFakeTimers();
+    const { monitor } = makeMonitor();
+    let activated = false;
+    void monitor.activate().then(() => {
+      activated = true;
+    });
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(activated).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(activated).toBe(true);
+    // Still fenced: waiting out the activation never counts as ready.
+    expect(monitor.state.ready).toBe(false);
+    monitor.dispose();
   });
 });

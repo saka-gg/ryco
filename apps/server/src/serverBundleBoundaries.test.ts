@@ -1163,7 +1163,12 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // implementation (invites, the connection pool, the Hub relay client), the link keys' store
     // and the Keychain reader it opens, and the agent tools' validation, execution and returns
     // load through import() on first use.
-    expect(bytes).toBeLessThan(7_078_000);
+    // 7.081 MB on 2026-12-14 for the idle work cut (measured 7.079441 MB in CI, +2.5 KB): the
+    // boot-wired background loops learned to rest. The terminal poller sleeps until due, the
+    // event loop monitor slows down when quiet, the read cache backstop and the database's idle
+    // reclaim and memory release got their timers, the simulator helper its idle stop, and the
+    // Grok status check reads the CLI's sign-in state before it asks the CLI.
+    expect(bytes).toBeLessThan(7_081_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.

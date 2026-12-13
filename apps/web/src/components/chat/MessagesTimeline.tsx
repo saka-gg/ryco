@@ -2034,20 +2034,24 @@ function TurnFoldMark({ running }: { running: boolean }) {
   if (!running) return null;
   const Mark = providerDriverKind ? PROVIDER_ICON_BY_PROVIDER[providerDriverKind] : undefined;
   return Mark ? (
-    <Mark aria-hidden className="turn-fold-mark size-3.5 shrink-0" />
+    // The wrappers spin, not the icons: an SVG cannot rotate on the compositor (`ui/spinner`).
+    <span aria-hidden className="turn-fold-mark flex size-3.5 shrink-0">
+      <Mark className="size-3.5" />
+    </span>
   ) : (
-    <svg
-      aria-hidden
-      viewBox="0 0 16 16"
-      className="size-3.5 shrink-0 animate-spin text-muted-foreground/60"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-    >
-      <circle cx="8" cy="8" r="6" opacity=".25" />
-      <path d="M8 2a6 6 0 0 1 6 6" />
-    </svg>
+    <span aria-hidden className="flex size-3.5 shrink-0 animate-spin text-muted-foreground/60">
+      <svg
+        viewBox="0 0 16 16"
+        className="size-3.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      >
+        <circle cx="8" cy="8" r="6" opacity=".25" />
+        <path d="M8 2a6 6 0 0 1 6 6" />
+      </svg>
+    </span>
   );
 }
 

@@ -13,13 +13,15 @@ import { getRouter } from "./router";
 import { APP_DISPLAY_NAME } from "./branding";
 import { hubPageTitle } from "./hubBranding";
 import { syncDocumentHubSurface } from "./lib/hubSurface";
+import { installIdleMemoryTrim } from "./lib/idleMemoryTrim";
 import { syncDocumentPresentationTier } from "./lib/presentationTier";
 import { syncDocumentVisualViewportInsets } from "./lib/visualViewportInsets";
 import { syncAppearancePreferenceEnvironment } from "./themes/appearancePreferences";
 import { isWindowTranslucencySupported } from "./themes/windowTranslucency";
 import { syncDocumentWindowControlsOverlayClass } from "./lib/windowControlsOverlay";
 import { initializeWsConnectionState } from "./rpc/wsConnectionState";
-import { syncDocumentMotionVisibility } from "./lib/perf/motion";
+import { appAttention } from "./lib/perf/attention";
+import { syncDocumentMotionAttention } from "./lib/perf/motion";
 import { startWebI18n } from "./i18n/webI18n";
 
 // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
@@ -45,7 +47,9 @@ const DesktopQuitFeedback = React.lazy(() =>
 );
 
 initializeWsConnectionState();
-syncDocumentMotionVisibility();
+// Gives back caches that only save a re-read once the window stays hidden.
+installIdleMemoryTrim(appAttention);
+syncDocumentMotionAttention(appAttention);
 
 // The interface language: starts loading a translated bundle before the first render and keeps
 // the document's `lang` and `dir` on the language that shows.

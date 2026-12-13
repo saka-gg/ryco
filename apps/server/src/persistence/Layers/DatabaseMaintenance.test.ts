@@ -420,4 +420,23 @@ describe("free-page reclaim", () => {
       }),
     ),
   );
+
+  it.live("waits the idle interval after a tick that found nothing to reclaim", () =>
+    withDatabase(
+      "incremental",
+      Effect.gen(function* () {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* makeFreePageReclaim({ ...TICK, interval: "20 millis", idleInterval: "1 hour" });
+            // The first tick finds nothing above the floor and backs off to the idle interval.
+            yield* Effect.sleep("100 millis");
+            const left = yield* leaveFreePages(800);
+            yield* Effect.sleep("200 millis");
+            assert.isAbove(left, 256);
+            assert.equal(yield* freePages, left);
+          }),
+        );
+      }),
+    ),
+  );
 });

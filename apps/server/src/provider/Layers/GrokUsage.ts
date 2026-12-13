@@ -263,6 +263,46 @@ export const readGrokLogin = Effect.fn("readGrokLogin")(function* (
   return Option.flatten(login).pipe(Option.getOrUndefined);
 });
 
+async function holdsNoCredentials(
+  environment: NodeJS.ProcessEnv,
+  systemConfigDir: string,
+): Promise<boolean> {
+  if (usesGrokApiKey(environment)) return false;
+  if (GROK_ALTERNATE_AUTH_VARIABLES.some((name) => nonEmptyString(environment[name]))) {
+    return false;
+  }
+  if (await usesAlternateAuthConfig(resolveGrokHomePath(environment), systemConfigDir)) {
+    return false;
+  }
+  const stored =
+    nonEmptyString(environment.GROK_AUTH) ??
+    (await readOptionalFile(resolveGrokAuthPath(environment), "{}"));
+  const store = JSON.parse(stored) as unknown;
+  return (
+    store !== null &&
+    typeof store === "object" &&
+    !Array.isArray(store) &&
+    Object.keys(store).length === 0
+  );
+}
+
+/**
+ * Whether the Grok CLI of `environment` is certainly signed out: no API key, no alternate auth
+ * setup, and a credential store that is absent or empty. The provider probe then skips its ACP
+ * start, because `authenticate` makes a signed-out CLI open xAI's sign-in page in a browser on
+ * the node, at every probe. Anything unclear (an unreadable or unexpected store) is not "signed
+ * out": the probe then runs as before.
+ */
+export const isGrokCliSignedOut = Effect.fn("isGrokCliSignedOut")(function* (
+  environment: NodeJS.ProcessEnv,
+  options: GrokLoginReadOptions = {},
+): Effect.fn.Return<boolean> {
+  const signedOut = yield* Effect.tryPromise(() =>
+    holdsNoCredentials(environment, options.systemConfigDir ?? DEFAULT_SYSTEM_CONFIG_DIR),
+  ).pipe(Effect.timeoutOption(GROK_LOGIN_READ_TIMEOUT_MS), Effect.option);
+  return Option.flatten(signedOut).pipe(Option.getOrElse(() => false));
+});
+
 /** A billing period boundary in epoch ms; NaN unless it is a real ISO date-time. */
 function parsePeriodBoundaryMs(value: unknown): number {
   if (typeof value !== "string" || !ISO_DATE_TIME.test(value)) return Number.NaN;

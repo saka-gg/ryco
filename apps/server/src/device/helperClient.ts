@@ -244,6 +244,11 @@ export class HelperClient {
     return this.process !== null && !this.exited;
   }
 
+  /** Whether a frame stream is open (between `startStream` and `stopStream`). */
+  get streaming(): boolean {
+    return this.frameServer !== null;
+  }
+
   /** The simulator this helper is currently bound to, if any. */
   get attachedDevice(): DeviceHelperAttachment | null {
     return this.attachment;

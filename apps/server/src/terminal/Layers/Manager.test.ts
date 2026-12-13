@@ -1871,14 +1871,57 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("TerminalManager", (
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("stops polling idle shells after a minute without input or output", () =>
+    Effect.gen(function* () {
+      let snapshots = 0;
+      let hasChild = false;
+      const { manager, getEvents } = yield* createManager(5, {
+        processTableSnapshotter: () =>
+          Effect.sync(() => {
+            snapshots += 1;
+            return {
+              childrenByParent: hasChild ? new Map([[9000, [100]]]) : new Map<number, number[]>(),
+            };
+          }),
+        subprocessPollIntervalMs: 1_000,
+        subprocessIdlePollIntervalMs: 5_000,
+      });
+      yield* manager.open(openInput());
+      const tick = Effect.gen(function* () {
+        yield* TestClock.adjust("1000 millis");
+        for (let index = 0; index < 5; index += 1) yield* Effect.yieldNow;
+      });
+      // Past the start-up I/O window, the minute that follows it and one deep-idle check.
+      for (let index = 0; index < 100; index += 1) yield* tick;
+
+      const stoppedStart = snapshots;
+      for (let index = 0; index < 120; index += 1) yield* tick;
+      expect(snapshots - stoppedStart).toBe(0);
+
+      // Input re-arms the fast cadence on the next tick, and a started command is seen.
+      hasChild = true;
+      yield* manager.write({ threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID, data: "x" });
+      yield* tick;
+      expect(snapshots - stoppedStart).toBe(1);
+      assert.deepEqual(activityStates(yield* getEvents), [true]);
+
+      // A silent command keeps the deep-idle check, so its end is still seen.
+      for (let index = 0; index < 100; index += 1) yield* tick;
+      hasChild = false;
+      for (let index = 0; index < 31; index += 1) yield* tick;
+      assert.deepEqual(activityStates(yield* getEvents), [true, false]);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("lengthens the idle cadence after a minute without input or output", () =>
     Effect.gen(function* () {
       let snapshots = 0;
       const { manager } = yield* createManager(5, {
+        // A silent command keeps running, so the deep-idle check continues.
         processTableSnapshotter: () =>
           Effect.sync(() => {
             snapshots += 1;
-            return { childrenByParent: new Map<number, number[]>() };
+            return { childrenByParent: new Map([[9000, [100]]]) };
           }),
         subprocessPollIntervalMs: 1_000,
         subprocessIdlePollIntervalMs: 5_000,
@@ -1937,11 +1980,18 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("TerminalManager", (
       for (let index = 0; index < 10; index += 1) yield* tick(`more ${index}\n`);
       expect(snapshots - busyStart).toBe(2);
 
-      // A minute of silence later, the terminal reaches the deep-idle cadence.
+      // A minute of silence later, the terminal reaches deep idle; its idle shell is checked
+      // once more and then no longer.
       for (let index = 0; index < 65; index += 1) yield* tick();
+      for (let index = 0; index < 60; index += 1) yield* tick();
       const quietStart = snapshots;
       for (let index = 0; index < 60; index += 1) yield* tick();
-      expect(snapshots - quietStart).toBe(2);
+      expect(snapshots - quietStart).toBe(0);
+
+      // Output wakes the poller: the first tick after it goes quiet checks again.
+      yield* tick("prompt$ ");
+      yield* tick();
+      expect(snapshots - quietStart).toBe(1);
     }).pipe(Effect.provide(TestClock.layer())),
   );
 

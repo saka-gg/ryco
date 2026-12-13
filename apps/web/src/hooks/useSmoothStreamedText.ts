@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useAppAttentive } from "./useAppAttentive";
 import { useMediaQuery } from "./useMediaQuery";
 
 // Drain the current backlog over this window. Kept above the network flush interval so a
@@ -164,7 +165,9 @@ export function revealBoundary(text: string, count: number): number {
  */
 export function useSmoothStreamedText(text: string, isStreaming: boolean): string {
   const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const animate = isStreaming && !reduceMotion;
+  // Nobody watches the reveal while the app is away, and it costs a frame loop per message.
+  const attentive = useAppAttentive();
+  const animate = isStreaming && !reduceMotion && attentive;
 
   const [revealed, setRevealed] = useState(text);
 

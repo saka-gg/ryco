@@ -21,6 +21,7 @@ import {
 import {
   GrokAccountReadOptions,
   resolveGrokAccount,
+  isGrokCliSignedOut,
   resolveGrokAuthPath,
 } from "../Layers/GrokUsage.ts";
 import { AgentProcessPriority } from "../agentProcessPriority.ts";
@@ -130,6 +131,7 @@ export const GrokDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
         effectiveConfig,
         processEnv,
         resolveAccount,
+        (probeEnvironment) => isGrokCliSignedOut(probeEnvironment, accountReadOptions),
       ).pipe(
         Effect.map(stampIdentity),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

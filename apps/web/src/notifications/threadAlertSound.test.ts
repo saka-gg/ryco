@@ -16,6 +16,7 @@ function fakeAudioContext(initialState: AudioContextState) {
     currentTime: 0,
     destination: {},
     resume: vi.fn(async () => setState("running")),
+    suspend: vi.fn(async () => setState("suspended")),
     close: vi.fn(async () => setState("closed")),
     createOscillator: () => ({
       type: "sine",
@@ -69,6 +70,59 @@ describe("thread alert sound", () => {
     const test = player({ state: "running", activated: true });
     test.sound.play("attention", () => true);
     expect(test.notes).toEqual([880, 880]);
+  });
+
+  it("parks audio between chimes and resumes it for the next one", async () => {
+    vi.useFakeTimers();
+    try {
+      const test = player({ state: "running", activated: true });
+      // No stream stays open for an app that is not chiming.
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(test.audio.state).toBe("suspended");
+
+      test.sound.play("attention", () => true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(test.audio.state).toBe("running");
+      expect(test.notes).toEqual([880, 880]);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(test.audio.state).toBe("suspended");
+      // Parked by the player, so no gesture is awaited.
+      await test.gesture();
+      expect(test.audio.resume).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("parks again after resuming for an alert that no longer matters", async () => {
+    vi.useFakeTimers();
+    try {
+      const test = player({ state: "running", activated: true });
+      await vi.advanceTimersByTimeAsync(1_500);
+      test.sound.play("attention", () => false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(test.audio.state).toBe("running");
+      expect(test.notes).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(test.audio.state).toBe("suspended");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a context running where only a gesture could resume it", async () => {
+    vi.useFakeTimers();
+    try {
+      const test = player({ state: "suspended", activated: false });
+      await test.gesture();
+      test.sound.play("attention", () => true);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(test.audio.state).toBe("running");
+      expect(test.audio.suspend).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("chimes once for a burst of alerts", () => {

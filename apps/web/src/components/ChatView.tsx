@@ -36,6 +36,7 @@ import {
 } from "@ryco/shared/retiredFeatures";
 import { usePaneEffect, usePaneFocus, usePaneFocusRef, usePaneThreadRef } from "./chat/PaneFocus";
 import { startSelectionChat } from "../lib/selectionChat";
+import { registerIdleMemoryTrim } from "../lib/idleMemoryTrim";
 import { appendDelegationReply } from "@ryco/client-runtime/state/threads/interThreadMessage";
 import type { DelegationReplyHandler } from "./chat/InterThreadMessageRow";
 import { TranscriptSelectionActions } from "./chat/TranscriptSelectionActions";
@@ -181,6 +182,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -520,6 +522,7 @@ import {
   normalizeInteractionModeForProviderTarget,
   PullRequestDialogState,
   reconcileMountedTerminalThreadIds,
+  trimHiddenMountedTerminalThreadIds,
   resolveHeaderLiveAgentCount,
   resolveSavedEnvironmentUnavailableState,
   resolveSendEnvMode,
@@ -1553,6 +1556,17 @@ export default function ChatView(props: ChatViewProps) {
         : nextThreadIds;
     });
   }, [activeThreadKey, existingOpenTerminalThreadKeys, terminalState.terminalOpen]);
+  // An idle app unmounts the drawers of hidden threads: their scrollback is the
+  // largest thing a thread keeps outside the JS heap, and the server has it.
+  useEffect(
+    () =>
+      registerIdleMemoryTrim("hidden-terminal-drawers", () => {
+        setMountedTerminalThreadKeys((currentThreadIds) =>
+          trimHiddenMountedTerminalThreadIds(currentThreadIds, activeThreadKey),
+        );
+      }),
+    [activeThreadKey],
+  );
   const latestTurnSettled = isLatestTurnSettled(activeLatestTurn, activeThread?.session ?? null);
   const activeProjectRef = activeThread
     ? scopeProjectRef(activeThread.environmentId, activeThread.projectId)

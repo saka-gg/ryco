@@ -173,6 +173,8 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
   environment: NodeJS.ProcessEnv = process.env,
   // The instance's account read (`GrokDriver` passes its gated one); used only once ready.
   resolveAccount?: (environment: NodeJS.ProcessEnv) => Effect.Effect<GrokAccount>,
+  // Whether the CLI is certainly signed out (`isGrokCliSignedOut`); `GrokDriver` passes it.
+  isSignedOut?: (environment: NodeJS.ProcessEnv) => Effect.Effect<boolean>,
 ): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const fallbackModels = grokModelsFromSettings(grokSettings.customModels);
@@ -247,6 +249,25 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
         status: "error",
         auth: { status: "unknown" },
         message: "Grok CLI is installed but failed to run.",
+      },
+    });
+  }
+
+  // The ACP start below authenticates, and a signed-out Grok CLI answers that by opening xAI's
+  // sign-in page in a browser on the node. A probe runs at every start and refresh, so it must
+  // not: a CLI with no credentials at all is reported signed out without starting it.
+  if (isSignedOut && (yield* isSignedOut(environment))) {
+    return buildServerProvider({
+      presentation: GROK_PRESENTATION,
+      enabled: grokSettings.enabled,
+      checkedAt,
+      models: fallbackModels,
+      probe: {
+        installed: true,
+        version,
+        status: "error",
+        auth: { status: "unauthenticated" },
+        message: `Grok CLI is not signed in. Run \`${grokSettings.binaryPath || "grok"} login\` and try again.`,
       },
     });
   }
