@@ -26,13 +26,16 @@ export function reduceDesktopUpdateStateOnCheckStart(
   state: DesktopUpdateState,
   checkedAt: string,
 ): DesktopUpdateState {
+  // A failed download stays known through the check, so the same version found again still
+  // says why it was not downloaded (`reduceDesktopUpdateStateOnUpdateAvailable`).
+  const failedDownload = state.errorContext === "download" && state.availableVersion !== null;
   return {
     ...state,
     status: "checking",
     checkedAt,
-    message: null,
+    message: failedDownload ? state.message : null,
     downloadPercent: null,
-    errorContext: null,
+    errorContext: failedDownload ? "download" : null,
     canRetry: false,
   };
 }
@@ -58,6 +61,9 @@ export function reduceDesktopUpdateStateOnUpdateAvailable(
   version: string,
   checkedAt: string,
 ): DesktopUpdateState {
+  // The periodic check finds a version whose download failed again and again, and a failed
+  // version is not downloaded in the background a second time: its reason must not vanish.
+  const failedDownload = state.errorContext === "download" && state.availableVersion === version;
   return {
     ...state,
     status: "available",
@@ -65,9 +71,9 @@ export function reduceDesktopUpdateStateOnUpdateAvailable(
     downloadedVersion: null,
     downloadPercent: null,
     checkedAt,
-    message: null,
-    errorContext: null,
-    canRetry: false,
+    message: failedDownload ? state.message : null,
+    errorContext: failedDownload ? "download" : null,
+    canRetry: failedDownload,
   };
 }
 

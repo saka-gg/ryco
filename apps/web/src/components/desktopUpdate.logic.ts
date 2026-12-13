@@ -23,7 +23,27 @@ export function isDesktopUpdateButtonDisabled(state: DesktopUpdateState | null):
   return state?.status === "downloading";
 }
 
+/**
+ * What went wrong with the last download or install, with the updater's own reason. A failed
+ * download leaves the state at "available", so the status alone does not show it: a background
+ * download would otherwise fail without a trace.
+ */
+export function getDesktopUpdateFailure(state: DesktopUpdateState): string | null {
+  if (state.status !== "available" && state.status !== "error") return null;
+  const reason = state.message?.trim();
+  const because = reason ? `: ${reason}` : ".";
+  if (state.errorContext === "download" && state.availableVersion) {
+    return `Download of ${state.availableVersion} failed${because}`;
+  }
+  if (state.errorContext === "install" && state.downloadedVersion) {
+    return `Install of ${state.downloadedVersion} failed${because}`;
+  }
+  return null;
+}
+
 export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string {
+  const failure = getDesktopUpdateFailure(state);
+  if (failure) return `${failure} Click to retry.`;
   if (state.status === "available") {
     return `Update ${state.availableVersion ?? "available"} ready to download`;
   }
@@ -36,12 +56,6 @@ export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string
     return `Update ${state.downloadedVersion ?? state.availableVersion ?? "ready"} downloaded. Click to restart and install.`;
   }
   if (state.status === "error") {
-    if (state.errorContext === "download" && state.availableVersion) {
-      return `Download failed for ${state.availableVersion}. Click to retry.`;
-    }
-    if (state.errorContext === "install" && state.downloadedVersion) {
-      return `Install failed for ${state.downloadedVersion}. Click to retry.`;
-    }
     return state.message ?? "Update failed";
   }
   return "Up to date";

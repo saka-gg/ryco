@@ -13,7 +13,6 @@ import {
   setWorkspaceEnvironmentConnected,
   UNIFIED_WORKSPACE_MAX_CONNECTIONS,
   UNIFIED_WORKSPACE_WARM_LEASE_TTL_MS,
-  UNIFIED_WORKSPACE_WARM_RESTORE_COOLDOWN_MS,
   workspaceMetadataPayloadBytes,
   type WorkspaceConnectionDemandPlan,
   type WorkspaceConnectionDemandState,
@@ -28,6 +27,11 @@ import type { DesktopWorkspaceWarmSetStore } from "./desktopWorkspaceWarmSet.ts"
 
 /** Wakes after a return from the background, and warm restores, follow each other this far apart. */
 const WAKE_STAGGER_MS = 250;
+/**
+ * How long a kept machine whose connection attempt failed is left alone. The next directory
+ * refresh after it (every 90 s while a window is in sight, and on focus) tries again.
+ */
+export const DESKTOP_KEPT_MACHINE_RETRY_MS = 30_000;
 
 export type DesktopWorkspaceIdentityStatus =
   | { readonly status: "signed-out" }
@@ -408,22 +412,14 @@ export class DesktopWorkspaceClient {
         revokedAt: node.revokedAt,
       };
     });
-    const previousCatalog = this.#catalog;
     this.#catalog = reconcileWorkspaceMachineCatalog(inputs);
     this.#catalogIdentity = identity;
     this.#appliedCatalogRequest = request;
-    // The first directory read can precede a machine coming online or account
-    // enrollment settling. A lost relay also needs another chance when its
-    // cooldown ends, even if the user never backgrounds the window. Heartbeats
-    // alone must not extend leases or start another round of connections.
-    this.#warmRestoreOwed ||= this.#recent.some((id) => {
-      if (!this.#catalog.some((machine) => machine.environmentId === id && machine.canConnect))
-        return false;
-      const until = this.#warmCooldownUntil.get(id);
-      return until !== undefined
-        ? until <= this.#now()
-        : !previousCatalog.some((machine) => machine.environmentId === id && machine.canConnect);
-    });
+    // Machines stay connected: every directory read renews the kept set, so a
+    // machine that came online, finished verification or whose failed attempt
+    // has waited long enough is connected without anyone opening it, and a
+    // kept lease never runs out while the app is in use.
+    this.#warmRestoreOwed = true;
     await Promise.all([this.#releaseIneligibleConnections(), this.#reconcileCacheDisposition()]);
     if (!current()) return this.snapshot();
     if (this.#takeWarmRestore()) {
@@ -544,45 +540,14 @@ export class DesktopWorkspaceClient {
     ) {
       return this.snapshot();
     }
-    const wasConnected =
-      this.#demand.connections.find((entry) => entry.environmentId === environmentId)?.connected ===
-      true;
-    // A warm machine gets one attempt: one the renderer could not connect, or
-    // lost, is released instead of left to retry, and restores pass it over
-    // for a while.
-    const yielded = !connected && wasConnected && this.#yieldWarm(environmentId);
+    // A kept machine keeps its lease when its relay drops: the renderer's
+    // connection reconnects and takes a fresh snapshot, like any demanded one.
     this.#demand = setWorkspaceEnvironmentConnected(
       this.#demand,
       environmentId,
       connected,
       this.#now(),
     );
-    if (yielded) void this.#connection.release(environmentId).catch(() => undefined);
-    this.#syncCatalogConnectionStates();
-    return this.#publish();
-  }
-
-  /**
-   * A relay transport of this machine ended without the renderer or main
-   * closing it: the relay dropped, or the attempt failed. A machine nothing
-   * but its warm lease holds is released instead of reconnecting, so a Hub
-   * restart costs no reconnect for it, and restores pass it over for a while.
-   * Any other machine is left to the renderer's reconnect.
-   */
-  reportTransportLost(environmentId: EnvironmentId): DesktopWorkspaceClientSnapshot {
-    if (!this.#yieldWarm(environmentId)) return this.snapshot();
-    const connected =
-      this.#demand.connections.find((entry) => entry.environmentId === environmentId)?.connected ===
-      true;
-    if (connected) {
-      this.#demand = setWorkspaceEnvironmentConnected(
-        this.#demand,
-        environmentId,
-        false,
-        this.#now(),
-      );
-      void this.#connection.release(environmentId).catch(() => undefined);
-    }
     this.#syncCatalogConnectionStates();
     return this.#publish();
   }
@@ -780,7 +745,7 @@ export class DesktopWorkspaceClient {
           false,
           this.#now(),
         );
-        // A warm machine had its one attempt.
+        // A kept machine that could not connect waits for a later directory refresh.
         this.#yieldWarm(request.environmentId);
       } finally {
         this.#pendingConnect = null;
@@ -900,13 +865,13 @@ export class DesktopWorkspaceClient {
 
   /**
    * A machine only warm leases hold loses them and is left out of restores
-   * until its cooldown ends or the user uses it. `false` for any other machine.
+   * until its retry pause ends or the user uses it. `false` for any other machine.
    */
   #yieldWarm(environmentId: EnvironmentId): boolean {
     const now = this.#now();
     if (!isWorkspaceEnvironmentWarmOnly(this.#demand, environmentId, { now })) return false;
     this.#dropWarmLeases((candidate) => candidate === environmentId);
-    this.#warmCooldownUntil.set(environmentId, now + UNIFIED_WORKSPACE_WARM_RESTORE_COOLDOWN_MS);
+    this.#warmCooldownUntil.set(environmentId, now + DESKTOP_KEPT_MACHINE_RETRY_MS);
     return true;
   }
 
@@ -914,9 +879,11 @@ export class DesktopWorkspaceClient {
    * Runs an owed warm restore once everything it needs is there: a signed-in
    * account whose stored list was read, a catalog listed for it, a renderer
    * that receives connection commands, and the foreground. It replaces the
-   * warm leases with ones for the most recently used machines that are listed,
-   * connectable, online and not cooling down, at most the connection limit;
-   * the planner then connects them only into free slots, never displacing
+   * warm leases with ones for the kept machines: the most recently used first,
+   * then the other listed machines, each connectable, online and not pausing
+   * after a failed attempt, at most the connection limit. A machine never
+   * opened on this Desktop is kept too, so its thread list is live and not
+   * absent. The planner connects them only into free slots, never displacing
    * other demand. `true` when the leases changed, so demand must be applied.
    */
   #takeWarmRestore(): boolean {
@@ -937,7 +904,11 @@ export class DesktopWorkspaceClient {
       if (until <= now) this.#warmCooldownUntil.delete(environmentId);
     }
     const local = this.#localEnvironmentId();
-    const restored = this.#recent
+    const unused = this.#catalog
+      .map((machine) => machine.environmentId)
+      .filter((environmentId) => !this.#recent.includes(environmentId))
+      .toSorted((left, right) => String(left).localeCompare(String(right)));
+    const restored = [...this.#recent, ...unused]
       .filter(
         (environmentId) =>
           environmentId !== local &&
