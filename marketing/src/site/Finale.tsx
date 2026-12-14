@@ -70,7 +70,7 @@ export function Finale() {
         </h2>
         <div className="mt-12 flex flex-wrap items-center justify-center gap-3">
           <span data-finale-cta>
-            <Button href={dl.href} external={!dl.isDirect} icon={<Download />}>
+            <Button href={dl.href} external={dl.href === dl.releasesUrl} icon={<Download />}>
               {dl.osLabel ? `Download for ${dl.osLabel}` : "Download Ryco"}
             </Button>
           </span>

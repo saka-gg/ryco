@@ -5,12 +5,13 @@
  * under reduced motion. The iPhone app is listed as coming soon.
  */
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpRight, Smartphone } from "lucide-react";
+import { ArrowUp, ArrowUpRight, Smartphone } from "lucide-react";
 import { BrandIcon } from "@/assets/brands";
 import { CLOUD, PLATFORMS, SITE } from "@/data/content";
 import { cn } from "@/lib/cn";
 import { prefersReducedMotion, scrollToId, useGsap } from "@/lib/motion";
 import { revealText, revealUp } from "./ui/reveal";
+import { PLATFORM_ASSETS } from "./downloadAssets";
 import { useDownload } from "./useDownload";
 import { focusRing, SECTION_X } from "./theme";
 
@@ -105,14 +106,6 @@ function TypingTerminal() {
 
 export function Download() {
   const dl = useDownload();
-  const urlFor = (id: string) =>
-    id === "macos"
-      ? dl.urls?.mac
-      : id === "windows"
-        ? dl.urls?.win
-        : id === "linux"
-          ? dl.urls?.linux
-          : null;
   const detected = dl.os === "mac" ? "macos" : dl.os;
   const platforms = [...PLATFORMS].sort(
     (a, b) => Number(b.id === detected) - Number(a.id === detected),
@@ -161,49 +154,46 @@ export function Download() {
         <div className="lg:pt-6">
           <ul data-platforms>
             {platforms.map((pl) => {
-              const url = urlFor(pl.id);
               const isDetected = pl.id === detected;
               return (
-                <li key={pl.id} data-platform>
-                  <a
-                    href={url ?? SITE.releases}
-                    {...(url ? {} : { target: "_blank", rel: "noreferrer" })}
-                    className={cn(
-                      "group/pl relative flex items-center gap-5 overflow-hidden border-t border-white/12 py-7 pr-2",
-                      focusRing,
-                    )}
-                  >
-                    <span
-                      aria-hidden
-                      className="absolute inset-0 origin-left scale-x-0 bg-gradient-to-r from-accent/[0.12] to-transparent transition-transform duration-700 ease-ryco group-hover/pl:scale-x-100"
-                    />
-                    <span className="relative grid size-14 shrink-0 place-items-center rounded-2xl bg-white/[0.04] text-ink ring-1 ring-inset ring-white/[0.08]">
-                      <BrandIcon name={pl.brand} className="size-6" />
-                    </span>
-                    <span className="relative min-w-0 flex-1">
-                      <span className="flex items-center gap-3">
-                        <span className="font-display text-[clamp(1.5rem,3vw,2.2rem)] font-semibold tracking-[-0.025em] text-ink">
-                          {pl.name}
+                <li key={pl.id} data-platform className="flex items-start gap-5 border-t border-white/12 py-7 pr-2">
+                  <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white/[0.04] text-ink ring-1 ring-inset ring-white/[0.08]">
+                    <BrandIcon name={pl.brand} className="size-6" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <h3 className="font-display text-[clamp(1.5rem,3vw,2.2rem)] font-semibold tracking-[-0.025em] text-ink">
+                        {pl.name}
+                      </h3>
+                      {isDetected && (
+                        <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-[11.5px] font-medium text-accent">
+                          Your system
                         </span>
-                        {isDetected && (
-                          <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-[11.5px] font-medium text-accent">
-                            Your system
-                          </span>
-                        )}
-                      </span>
-                      <span className="mt-1 block font-mono text-[12.5px] text-ink/55">
-                        {pl.format} · {pl.arch}
-                      </span>
-                      <span className="mt-1 block text-[14px] text-ink/55">{pl.install}</span>
-                    </span>
-                    <span className="relative grid size-12 shrink-0 place-items-center rounded-full border border-white/15 text-ink transition-colors duration-500 group-hover/pl:border-accent group-hover/pl:bg-accent group-hover/pl:text-accent-ink">
-                      {url ? (
-                        <ArrowDown className="size-5 transition-transform duration-500 ease-ryco group-hover/pl:translate-y-0.5" />
-                      ) : (
-                        <ArrowUpRight className="size-5 transition-transform duration-500 ease-ryco group-hover/pl:-translate-y-0.5 group-hover/pl:translate-x-0.5" />
                       )}
-                    </span>
-                  </a>
+                    </div>
+                    <p className="mt-1 font-mono text-[12.5px] text-ink/55">
+                      {pl.format} · {pl.arch}
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {PLATFORM_ASSETS[pl.id].map(({ key, label }) => {
+                        const url = dl.urls?.[key];
+                        return (
+                          <a
+                            key={key}
+                            href={url ?? dl.releasesUrl}
+                            aria-label={url ? `${pl.name} ${label}` : `${pl.name}: find ${label} on GitHub Releases`}
+                            className={cn(
+                              "inline-flex min-h-9 items-center rounded-full border border-white/15 px-3 text-sm text-ink hover:border-accent hover:text-accent",
+                              focusRing,
+                            )}
+                          >
+                            {label}{!url && " on GitHub"}
+                          </a>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-2 text-[14px] text-ink/55">{pl.install}</p>
+                  </div>
                 </li>
               );
             })}
@@ -243,8 +233,6 @@ export function Download() {
           </ul>
           <p className="border-t border-white/12 pt-6 text-[14px] leading-snug text-ink/50">
             {dl.version && <span className="font-mono text-ink/70">{dl.version}. </span>}
-            macOS builds are not notarized yet; the DMG ships an installer script that handles
-            Gatekeeper.{" "}
             <a
               href={dl.releasesUrl}
               target="_blank"

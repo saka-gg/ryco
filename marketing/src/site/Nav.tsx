@@ -167,7 +167,7 @@ export function Nav() {
             </a>
             <Button
               href={dl.href}
-              external={!dl.isDirect}
+              external={dl.href === dl.releasesUrl}
               size="sm"
               magnetic={false}
               icon={<Download />}

@@ -254,7 +254,7 @@ export function ProductFilm() {
               {SITE.oneLiner}
             </p>
             <div data-hero-fade className="flex flex-wrap items-center gap-3">
-              <Button href={dl.href} external={!dl.isDirect} icon={<Download />}>
+              <Button href={dl.href} external={dl.href === dl.releasesUrl} icon={<Download />}>
                 {dl.osLabel ? `Download for ${dl.osLabel}` : "Download Ryco"}
               </Button>
               <CopyCommand command={SITE.npx} />
