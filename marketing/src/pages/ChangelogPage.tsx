@@ -82,7 +82,7 @@ function ChangelogNav({ dl }: { dl: DownloadInfo }) {
           </a>
           <Button
             href={dl.href}
-            external={!dl.isDirect}
+            external={dl.href === dl.releasesUrl}
             size="sm"
             magnetic={false}
             icon={<Download />}
@@ -211,7 +211,7 @@ export default function ChangelogPage() {
                 Download Ryco, bring your coding agents, and keep every project on your machine.
               </p>
             </div>
-            <Button href={dl.href} external={!dl.isDirect} icon={<Download />}>
+            <Button href={dl.href} external={dl.href === dl.releasesUrl} icon={<Download />}>
               Download Ryco
             </Button>
           </div>
