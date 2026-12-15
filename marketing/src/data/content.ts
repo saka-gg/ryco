@@ -115,14 +115,14 @@ export const PLATFORMS: Platform[] = [
     brand: "apple",
     format: ".dmg",
     arch: "Apple Silicon",
-    install: "Open the DMG and run Install Ryco.command",
+    install: "Open the DMG and drag Ryco into Applications.",
   },
   {
     id: "linux",
     name: "Linux",
     brand: "linux",
     format: ".AppImage",
-    arch: "x64",
+    arch: "x64 / ARM64",
     install: "Or from the AUR: yay -S ryco-bin",
   },
   {
@@ -130,8 +130,8 @@ export const PLATFORMS: Platform[] = [
     name: "Windows",
     brand: "windows",
     format: ".exe",
-    arch: "x64 NSIS installer",
-    install: "Run the installer from Releases",
+    arch: "x64 / ARM64 NSIS installer",
+    install: "Run the installer for your PC’s architecture.",
   },
 ];
 
