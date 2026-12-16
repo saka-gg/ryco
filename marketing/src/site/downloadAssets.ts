@@ -27,7 +27,8 @@ export const PLATFORM_ASSETS = {
 } as const;
 
 export function resolveAssets(assets: readonly ReleaseAsset[]): AssetUrls {
-  const match = (key: AssetKey) => assets.find((asset) => FILENAMES[key].test(asset.name))?.url ?? null;
+  const match = (key: AssetKey) =>
+    assets.find((asset) => FILENAMES[key].test(asset.name))?.url ?? null;
   return {
     mac: match("mac"),
     winX64: match("winX64"),
