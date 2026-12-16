@@ -156,7 +156,11 @@ export function Download() {
             {platforms.map((pl) => {
               const isDetected = pl.id === detected;
               return (
-                <li key={pl.id} data-platform className="flex items-start gap-5 border-t border-white/12 py-7 pr-2">
+                <li
+                  key={pl.id}
+                  data-platform
+                  className="flex items-start gap-5 border-t border-white/12 py-7 pr-2"
+                >
                   <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white/[0.04] text-ink ring-1 ring-inset ring-white/[0.08]">
                     <BrandIcon name={pl.brand} className="size-6" />
                   </span>
@@ -181,13 +185,18 @@ export function Download() {
                           <a
                             key={key}
                             href={url ?? dl.releasesUrl}
-                            aria-label={url ? `${pl.name} ${label}` : `${pl.name}: find ${label} on GitHub Releases`}
+                            aria-label={
+                              url
+                                ? `${pl.name} ${label}`
+                                : `${pl.name}: find ${label} on GitHub Releases`
+                            }
                             className={cn(
                               "inline-flex min-h-9 items-center rounded-full border border-white/15 px-3 text-sm text-ink hover:border-accent hover:text-accent",
                               focusRing,
                             )}
                           >
-                            {label}{!url && " on GitHub"}
+                            {label}
+                            {!url && " on GitHub"}
                           </a>
                         );
                       })}
