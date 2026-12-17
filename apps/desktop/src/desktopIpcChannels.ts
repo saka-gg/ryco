@@ -64,6 +64,9 @@ export const SPEECH_OPEN_MICROPHONE_SETTINGS_CHANNEL = "desktop:speech-open-micr
 // App preferences kept by main.
 export const APP_ICON_GET_CHANNEL = "desktop:app-icon-get";
 export const APP_ICON_SET_CHANNEL = "desktop:app-icon-set";
+export const LAUNCH_AT_LOGIN_GET_CHANNEL = "desktop:launch-at-login-get";
+export const LAUNCH_AT_LOGIN_SET_CHANNEL = "desktop:launch-at-login-set";
+export const LAUNCH_AT_LOGIN_OPEN_SETTINGS_CHANNEL = "desktop:launch-at-login-open-settings";
 export const QUIT_SHORTCUT_GET_CHANNEL = "desktop:quit-shortcut-get";
 export const QUIT_SHORTCUT_SET_CHANNEL = "desktop:quit-shortcut-set";
 export const APP_KEYBINDINGS_READ_CHANNEL = "desktop:app-keybindings-read";

@@ -229,4 +229,15 @@ export default {
   "keepAwake.state.working":
     "Ryco hält {device} wach, während Agents arbeiten. Der Bildschirm kann trotzdem ausgehen.",
   "keepAwake.state.pluggedIn": "Ryco hält {device} wach, solange er am Netzteil hängt.",
+  "launchAtLogin.title": "Beim Anmelden öffnen",
+  "launchAtLogin.state.on":
+    "Ryco startet im Hintergrund, wenn du dich an {device} anmeldest, damit deine anderen Geräte ihn nach einem Neustart wieder erreichen.",
+  "launchAtLogin.state.off":
+    "Ryco startet nur, wenn du es öffnest. Nach einem Neustart erreichen deine anderen Geräte {device} erst wieder, wenn du das tust.",
+  "launchAtLogin.state.needsApproval":
+    "In den Systemeinstellungen unter Allgemein → Anmeldeobjekte ausgeschaltet. Erlaube Ryco dort, damit es beim Anmelden öffnet.",
+  "launchAtLogin.openSettings": "Anmeldeobjekte öffnen",
+  "launchAtLogin.changeFailed": "Diese Einstellung konnte nicht geändert werden.",
+  "launchAtLogin.notAccepted":
+    "Das System hat Ryco nicht zu seinen Startobjekten hinzugefügt. Versuch es erneut oder füge Ryco in den Starteinstellungen des Systems hinzu.",
 } as const satisfies TranslationCatalog<typeof settingsComputerUseMessages.source>;

@@ -14,10 +14,17 @@ import {
   QUIT_SHORTCUT_SET_CHANNEL,
   APP_KEYBINDINGS_READ_CHANNEL,
   APP_KEYBINDINGS_WRITE_CHANNEL,
+  LAUNCH_AT_LOGIN_GET_CHANNEL,
+  LAUNCH_AT_LOGIN_OPEN_SETTINGS_CHANNEL,
+  LAUNCH_AT_LOGIN_SET_CHANNEL,
 } from "./desktopIpcChannels.ts";
+import type { LaunchAtLoginController } from "./launchAtLogin.ts";
 
-/** What the app icon, quit shortcut and app keybindings channels need from main. */
+/** What the app icon, quit shortcut, launch at login and app keybindings channels need from main. */
 export interface AppPreferencesIpcDeps {
+  readonly launchAtLogin: LaunchAtLoginController;
+  /** macOS: System Settings → Login Items; nothing elsewhere. */
+  readonly openLaunchAtLoginSettings: () => Promise<void>;
   readonly desktopSettings: () => DesktopSettings;
   /** Writes the settings file, then publishes `next` as main's current settings. */
   readonly commitDesktopSettings: (next: DesktopSettings) => void;
@@ -28,8 +35,24 @@ export interface AppPreferencesIpcDeps {
   readonly clientSettingsPath: string;
 }
 
-/** App icon, quit shortcut and app keybindings, kept by main for every window. */
+/** App icon, quit shortcut, launch at login and app keybindings, kept by main for every window. */
 export function registerAppPreferencesIpc(deps: AppPreferencesIpcDeps): void {
+  // The system holds the login item, so every read asks it: a change made in System Settings,
+  // Task Manager or the desktop's startup tool shows up here too.
+  handleAppInvoke(LAUNCH_AT_LOGIN_GET_CHANNEL, () => deps.launchAtLogin.state(), {
+    requireMainFrame: false,
+  });
+  handleAppInvoke(
+    LAUNCH_AT_LOGIN_SET_CHANNEL,
+    (_event, enabled: unknown) => {
+      if (typeof enabled !== "boolean") throw new Error("Invalid launch at login input.");
+      return deps.launchAtLogin.set(enabled);
+    },
+    { requireMainFrame: true },
+  );
+  handleAppInvoke(LAUNCH_AT_LOGIN_OPEN_SETTINGS_CHANNEL, () => deps.openLaunchAtLoginSettings(), {
+    requireMainFrame: true,
+  });
   handleAppInvoke(APP_ICON_GET_CHANNEL, () => deps.desktopSettings().appIconVariant, {
     requireMainFrame: false,
   });

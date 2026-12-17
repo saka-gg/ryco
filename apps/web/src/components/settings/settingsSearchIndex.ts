@@ -26,6 +26,7 @@ export type SettingsDesktopCapability =
   | "computerUse"
   | "quitShortcut"
   | "setKeepAwakeMode"
+  | "setLaunchAtLogin"
   | "windowCapture"
   | "windowTranslucencySupported";
 
@@ -496,6 +497,15 @@ const SETTINGS_SEARCH_SPECS: ReadonlyArray<SettingsSearchSpec> = [
     desktopCapability: "setKeepAwakeMode",
     // DESKTOP_KEEP_AWAKE_ROW_ID: the row's title names the device, so it cannot be the target.
     targetId: "desktop-keep-awake",
+  },
+  {
+    id: "open-at-login",
+    section: "device",
+    storage: "this-computer",
+    part: "power",
+    desktopCapability: "setLaunchAtLogin",
+    // DESKTOP_LAUNCH_AT_LOGIN_ROW_ID
+    targetId: "desktop-launch-at-login",
   },
   {
     id: "authorized-clients",
