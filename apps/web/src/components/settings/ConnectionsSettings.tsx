@@ -65,6 +65,7 @@ import { AnimatedHeight } from "../AnimatedHeight";
 import { HubSection } from "./HubSection";
 import { DesktopConversationCacheRow } from "./DesktopConversationCacheRow";
 import { DesktopKeepAwakeRow } from "./DesktopKeepAwakeRow";
+import { DesktopLaunchAtLoginRow } from "./DesktopLaunchAtLoginRow";
 import { PAIRING_LINK_TARGET_ID } from "./settingsSearchReveal";
 import { savedChangeRelaunch, useDesktopRelaunchGuard } from "./useDesktopRelaunchGuard";
 import {
@@ -2347,6 +2348,7 @@ function LocalBackendAccessSettings({
                 {/* The settings page shows these under Power and Data & backup. */}
                 {includeDesktopRows ? (
                   <>
+                    <DesktopLaunchAtLoginRow desktopBridge={desktopBridge} />
                     <DesktopKeepAwakeRow desktopBridge={desktopBridge} />
                     <DesktopConversationCacheRow desktopBridge={desktopBridge} />
                   </>

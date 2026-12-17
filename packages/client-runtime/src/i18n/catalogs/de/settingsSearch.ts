@@ -300,6 +300,11 @@ export default {
     "Ruhezustand verhindern, solange andere Geräte diesen Computer erreichen oder Agents arbeiten, am Netzteil.",
   "keep-this-computer-awake.keywords":
     "ruhezustand schlafen caffeinate strom akku netzteil wach agents",
+  "open-at-login.title": "Beim Anmelden öffnen",
+  "open-at-login.description":
+    "Ryco beim Anmelden im Hintergrund starten, damit andere Geräte diesen Computer nach einem Neustart erreichen.",
+  "open-at-login.keywords":
+    "start hochfahren autostart anmeldung anmeldeobjekt hintergrund neustart startup boot",
   "authorized-clients.title": "Berechtigte Clients",
   "authorized-clients.description": "Geräte und Sitzungen, die sich verbinden dürfen.",
   "authorized-clients.keywords": "widerrufen token berechtigte clients",

@@ -189,6 +189,14 @@ import {
   DesktopKeepAwakeController,
   isDesktopNodeReachable,
 } from "./desktopKeepAwake.ts";
+import { writeFileAtomicallySync } from "./atomicFileWrite.ts";
+import {
+  createLaunchAtLogin,
+  LAUNCHED_AT_LOGIN_ARG,
+  MAC_LOGIN_ITEMS_SETTINGS_URL,
+  resolveLinuxAutostartPath,
+  wasLaunchedAtLogin,
+} from "./launchAtLogin.ts";
 
 import { isBackendReadinessAborted, waitForHttpReady } from "./backendReadiness.ts";
 import { createBackendRestartBackoff } from "./backendRestartBackoff.ts";
@@ -419,6 +427,33 @@ const LINUX_DESKTOP_ENTRY_NAME = isDevelopment
   ? "ryco-dev.desktop"
   : `${DESKTOP_FLAVOR_IDENTITY.linuxName}.desktop`;
 const LINUX_WM_CLASS = isDevelopment ? "ryco-dev" : DESKTOP_FLAVOR_IDENTITY.linuxName;
+// Opens Ryco when the user signs in, so a restarted machine is reachable again by itself.
+const desktopLaunchAtLogin = createLaunchAtLogin({
+  platform: process.platform,
+  packaged: app.isPackaged,
+  loginItems: app,
+  execPath: process.execPath,
+  appImagePath: readEnv("APPIMAGE"),
+  linuxAutostartPath: resolveLinuxAutostartPath({
+    xdgConfigHome: readEnv("XDG_CONFIG_HOME"),
+    home: OS.homedir(),
+    linuxName: DESKTOP_FLAVOR_IDENTITY.linuxName,
+  }),
+  displayName: APP_DISPLAY_NAME,
+  fileSystem: {
+    read: (path) => {
+      try {
+        return FS.readFileSync(path, "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw error;
+      }
+    },
+    write: (path, contents) => writeFileAtomicallySync(path, contents, { fileMode: 0o644 }),
+    remove: (path) => FS.rmSync(path, { force: true }),
+  },
+  log: (message) => logDesktopEvent(message),
+});
 const COMMIT_HASH_PATTERN = /^[0-9a-f]{7,40}$/i;
 const COMMIT_HASH_DISPLAY_LENGTH = 12;
 const LOG_DIR = DESKTOP_PATHS.logDir;
@@ -723,6 +758,11 @@ let backendPortPersistable = false;
 let rendererCacheMaintenance: Promise<void> = Promise.resolve();
 let restartTimer: ReturnType<typeof setTimeout> | null = null;
 let isQuitting = false;
+/**
+ * The login item started this run: the main window loads but stays in the background (hidden, or
+ * minimized on Windows) until a person asks for it. Any explicit reveal ends the hold.
+ */
+let holdStartupReveal = false;
 let desktopProtocolRegistered = false;
 let aboutCommitHashCache: string | null | undefined;
 let desktopLogSink: AsyncRotatingFileSink | null = null;
@@ -2156,7 +2196,7 @@ function watchAppLoadCommit(
       return;
     }
     if (!window.isVisible() && classifyDesktopWindowStartupUrl(currentUrl) === "blank") {
-      revealWindow(window);
+      revealWindowAtStartup(window);
     }
   }, EARLY_APP_LOAD_COMMIT_TIMEOUT_MS).unref();
 }
@@ -2995,6 +3035,7 @@ function revealWindow(window: BrowserWindow): void {
   if (window.isDestroyed()) {
     return;
   }
+  holdStartupReveal = false;
 
   if (window.isMinimized()) {
     window.restore();
@@ -3014,6 +3055,26 @@ function revealWindow(window: BrowserWindow): void {
   window.focus();
 }
 
+/**
+ * The first reveal a window would do by itself once it has painted. A login launch keeps the main
+ * window out of the way instead: hidden on macOS (the Dock icon reopens it) and Linux (opening
+ * Ryco again reveals it), minimized to the taskbar on Windows.
+ */
+function revealWindowAtStartup(window: BrowserWindow): void {
+  if (window.isDestroyed()) return;
+  if (!holdStartupReveal || threadDocuments.has(window.webContents)) {
+    revealWindow(window);
+    return;
+  }
+  if (process.platform === "win32" && !window.isVisible() && !window.isMinimized()) {
+    // Electron shows a hidden window straight into the minimized state, without a flash.
+    window.minimize();
+    window.once("restore", () => {
+      holdStartupReveal = false;
+    });
+  }
+}
+
 /** Bring the main window forward, opening one when none exists (dock or notification click). */
 function revealOrOpenMainWindow(): void {
   const existingWindow = appWindows.pick(mainWindow);
@@ -3029,6 +3090,8 @@ function revealOrOpenMainWindow(): void {
  * app once the backend serves (a bare `createWindow()` would stay on the boot page).
  */
 function openMainWindow(): void {
+  // Asked for by a person: a window opened now must not stay in the background.
+  holdStartupReveal = false;
   if (isDevelopment) {
     ensureDevelopmentInitialWindowOpen();
     return;
@@ -3060,7 +3123,7 @@ function schedulePackagedBootReveal(window: BrowserWindow): void {
       (urlKind === "app" && isDesktopAppUrl(currentUrl))
     ) {
       markDesktopStartupPhase("desktop.window.boot.reveal-fallback", `urlKind=${urlKind}`);
-      revealWindow(window);
+      revealWindowAtStartup(window);
     }
   }, 250);
   timer.unref?.();
@@ -4637,6 +4700,10 @@ function registerIpcHandlers(): void {
     quitGuardRequester.receive(event.sender, raw);
   });
   registerAppPreferencesIpc({
+    launchAtLogin: desktopLaunchAtLogin,
+    openLaunchAtLoginSettings: async () => {
+      if (process.platform === "darwin") await shell.openExternal(MAC_LOGIN_ITEMS_SETTINGS_URL);
+    },
     desktopSettings: () => desktopSettings,
     commitDesktopSettings,
     applyDockIcon,
@@ -5392,7 +5459,7 @@ function createWindow(thread?: ScopedThreadRef): BrowserWindow {
     const currentUrl = window.webContents.getURL();
     markDesktopWindowStartupLoad("dom-ready", currentUrl);
     if (!isDevelopment && isDesktopBootUrl(currentUrl)) {
-      revealWindow(window);
+      revealWindowAtStartup(window);
     }
   });
   window.webContents.on("did-finish-load", () => {
@@ -5414,7 +5481,7 @@ function createWindow(thread?: ScopedThreadRef): BrowserWindow {
   if (process.platform === "linux" || isDevelopment) {
     revealSubscribers.push((fire) => window.webContents.once("did-finish-load", fire));
   }
-  bindFirstRevealTrigger(revealSubscribers, () => revealWindow(window));
+  bindFirstRevealTrigger(revealSubscribers, () => revealWindowAtStartup(window));
 
   if (isDevelopment) {
     const devUrl = threadWindowUrl(resolveDesktopDevServerUrl(), thread);
@@ -5605,10 +5672,13 @@ app.on("second-instance", (_event, commandLine, _workingDirectory, additionalDat
     callbackUri: desktopAuthorizationCallbackUri(desktopAuthorizationVariant()),
   });
   if (callback !== null) handleDesktopAuthorizationCallback(callback);
+  // A login launch while Ryco already runs (an old Run value, a second autostart entry) asks
+  // for nothing: whatever the person sees stays as it is.
+  if (commandLine.includes(LAUNCHED_AT_LOGIN_ARG)) return;
   const existing = appWindows.pick(mainWindow);
   if (existing === null) return;
-  if (existing.isMinimized()) existing.restore();
-  existing.focus();
+  // Also shows a main window a login launch kept hidden.
+  revealWindow(existing);
 });
 
 async function selectDesktopBackendPort(
@@ -6108,6 +6178,17 @@ app
     }
     markDesktopStartupPhase("desktop.ready");
     configureAppIdentityAfterReady();
+    holdStartupReveal = wasLaunchedAtLogin({
+      platform: process.platform,
+      argv: process.argv,
+      loginItems: app,
+    });
+    if (holdStartupReveal) writeDesktopLogHeader("launched at login: window stays in background");
+    try {
+      desktopLaunchAtLogin.repair();
+    } catch (error) {
+      logDesktopEvent(`launch at login repair failed message=${formatErrorMessage(error)}`);
+    }
     // Before any window: the boot page may load through the ryco:// scheme.
     registerDesktopProtocol();
     // Before any window: only the app's own top frames may use the microphone (dictation).

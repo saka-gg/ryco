@@ -218,4 +218,15 @@ export const settingsComputerUseMessages = defineMessages("settingsComputerUse",
   "keepAwake.state.working":
     "Ryco keeps {device} awake while agents work. The display can still sleep.",
   "keepAwake.state.pluggedIn": "Ryco keeps {device} awake while it is plugged in.",
+  "launchAtLogin.title": "Open at login",
+  "launchAtLogin.state.on":
+    "Ryco starts in the background when you sign in to {device}, so your other devices can reach it again after a restart.",
+  "launchAtLogin.state.off":
+    "Ryco starts only when you open it. After a restart, your other devices cannot reach {device} until you do.",
+  "launchAtLogin.state.needsApproval":
+    "Turned off in System Settings → General → Login Items. Allow Ryco there to open it at login.",
+  "launchAtLogin.openSettings": "Open Login Items",
+  "launchAtLogin.changeFailed": "Unable to change this setting.",
+  "launchAtLogin.notAccepted":
+    "The system did not add Ryco to its startup items. Try again, or add Ryco in the system's startup settings.",
 });

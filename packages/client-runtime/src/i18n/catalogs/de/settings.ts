@@ -149,6 +149,7 @@ export default {
   "heading.logs": "Logs",
   "heading.logsFolder": "Log-Ordner",
   "heading.sleep": "Ruhezustand",
+  "heading.startup": "Start",
   "heading.statistics": "Statistiken",
 
   "restore.action": "Standardwerte wiederherstellen",

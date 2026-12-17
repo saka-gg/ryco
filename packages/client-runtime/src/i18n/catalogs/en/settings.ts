@@ -127,6 +127,7 @@ export const settingsMessages = defineMessages("settings", {
   "heading.logs": "Logs",
   "heading.logsFolder": "Logs folder",
   "heading.sleep": "Sleep",
+  "heading.startup": "Startup",
   "heading.statistics": "Statistics",
 
   "restore.action": "Restore defaults",

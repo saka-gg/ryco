@@ -607,6 +607,19 @@ export interface DesktopKeepAwakeState {
   readonly active: boolean;
 }
 
+/** Whether this desktop opens by itself when the user signs in to the computer. */
+export interface DesktopLaunchAtLoginState {
+  /** This build can register itself (packaged builds on macOS, Windows and Linux). */
+  readonly supported: boolean;
+  /**
+   * The system opens Ryco at sign-in. A login launch keeps the window in the background (hidden,
+   * or minimized on Windows) while the backend starts, so other devices can reach this machine.
+   */
+  readonly enabled: boolean;
+  /** macOS: registered, but turned off under System Settings → General → Login Items. */
+  readonly requiresApproval: boolean;
+}
+
 /** Secret-free projection of Desktop main's native Hub identity workflow. */
 export interface DesktopHostedIdentityState {
   readonly status: "signed-out" | "ready" | "unavailable";
@@ -1280,6 +1293,11 @@ export interface DesktopBridge {
   /** Keep this desktop awake while it is plugged in and reachable or working. Applies live. */
   getKeepAwakeState?: () => Promise<DesktopKeepAwakeState>;
   setKeepAwakeMode?: (mode: DesktopKeepAwakeMode) => Promise<DesktopKeepAwakeState>;
+  /** Open this desktop when the user signs in, in the background. Applies live. */
+  getLaunchAtLoginState?: () => Promise<DesktopLaunchAtLoginState>;
+  setLaunchAtLogin?: (enabled: boolean) => Promise<DesktopLaunchAtLoginState>;
+  /** macOS: open System Settings → Login Items, where an item needing approval is allowed. */
+  openLaunchAtLoginSettings?: () => Promise<void>;
   /** Relaunch the Desktop shell without changing persisted launch configuration. */
   restartApp?: () => Promise<void>;
   /** Native account setup is available only in Desktop builds that support hardware-backed keys. */

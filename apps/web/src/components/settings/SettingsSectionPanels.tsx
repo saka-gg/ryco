@@ -31,6 +31,7 @@ import { ComposerSettings, SendShortcutSetting } from "./ComposerSettings";
 import { ChatsFolderSettings } from "./ChatsFolderSettings";
 import { DesktopConversationCacheRow } from "./DesktopConversationCacheRow";
 import { DesktopKeepAwakeRow } from "./DesktopKeepAwakeRow";
+import { DesktopLaunchAtLoginRow } from "./DesktopLaunchAtLoginRow";
 import { DeviceIdentitySettings } from "./DeviceIdentitySettings";
 import { OpenChatTabsSetting } from "./OpenChatTabsSetting";
 import { DeviceAutoShowFloatingSetting } from "./DeviceAutoShowFloatingSetting";
@@ -783,6 +784,13 @@ export function SettingsDevicePage({
     case "power":
       body = (
         <>
+          {thisComputer && desktopBridge?.setLaunchAtLogin ? (
+            <AppPart>
+              <SettingsSection title={t("heading.startup")}>
+                <DesktopLaunchAtLoginRow desktopBridge={desktopBridge} />
+              </SettingsSection>
+            </AppPart>
+          ) : null}
           {thisComputer && desktopBridge?.setKeepAwakeMode ? (
             <AppPart>
               <SettingsSection title={t("heading.sleep")}>

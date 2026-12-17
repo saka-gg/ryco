@@ -32,6 +32,26 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.64",
+    date: "December 18, 2026",
+    dateTime: "2026-12-18",
+    summary:
+      "The desktop app can open by itself when you sign in, so a restarted computer is reachable from your other devices again, and the website offers the right download for your processor.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.64`,
+    highlights: [
+      {
+        title: "Open at login",
+        summary:
+          "Turn on Settings → Power → Open at login and the desktop app starts in the background when you sign in to macOS, Windows or Linux, so your other devices can reach the computer again after a restart without anyone opening Ryco. The window stays out of the way until you open it: click the Dock icon on a Mac, the taskbar button on Windows, or open Ryco again on Linux.",
+      },
+      {
+        title: "Downloads for your processor",
+        summary:
+          "The download page on ryco.space lists separate x64 and ARM64 installers for Windows and Linux, so each button gets the file that runs on your machine. The Mac instructions now say to open the disk image and drag Ryco into Applications.",
+      },
+    ],
+  },
+  {
     version: "0.1.63",
     date: "December 14, 2026",
     dateTime: "2026-12-14",

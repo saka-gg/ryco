@@ -272,6 +272,10 @@ export const settingsSearchMessages = defineMessages("settingsSearch", {
   "keep-this-computer-awake.description":
     "Stop idle sleep while other devices reach this computer or agents work, on AC power.",
   "keep-this-computer-awake.keywords": "sleep caffeinate power battery plugged in awake agents",
+  "open-at-login.title": "Open at login",
+  "open-at-login.description":
+    "Start Ryco in the background when you sign in, so other devices reach this computer after a restart.",
+  "open-at-login.keywords": "startup boot autostart launch login item background restart reboot",
   "authorized-clients.title": "Authorized clients",
   "authorized-clients.description": "Devices and sessions allowed to connect.",
   "authorized-clients.keywords": "revoke tokens",
