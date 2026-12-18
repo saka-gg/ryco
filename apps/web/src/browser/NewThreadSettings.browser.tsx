@@ -278,6 +278,102 @@ describe("Desktop draft fallback", () => {
     expect(useComposerDraftStore.getState().getPendingChatDraftSession(canonicalId)).toBeTruthy();
   });
 
+  describe("when the node's relay refuses the draft", () => {
+    const relayError = "SocketCloseError: 4401: Relay unavailable";
+    const localProjectId = ProjectId.make("local-checkout");
+    const refusingRelay = () => {
+      // The connection stays registered while the relay keeps closing it.
+      const refuse = vi.fn(async () => {
+        throw new Error(relayError);
+      });
+      __setEnvironmentApiOverrideForTests(savedId, {
+        server: { getConfig: refuse, getProjectPreferences: refuse },
+      } as unknown as EnvironmentApi);
+      const shared = {
+        name: "Shared",
+        repositoryIdentity: {
+          canonicalKey: "github.com/example/shared",
+          locator: {
+            source: "git-remote" as const,
+            remoteName: "origin",
+            remoteUrl: "https://github.com/example/shared.git",
+          },
+        },
+        defaultModelSelection: null,
+        scripts: [],
+      };
+      const empty = selectEnvironmentState(useStore.getState(), null);
+      useStore.setState({
+        environmentStateById: {
+          [savedId]: {
+            ...empty,
+            projectIds: [projectId],
+            projectById: {
+              [projectId]: { ...shared, environmentId: savedId, id: projectId, cwd: "/remote" },
+            },
+          },
+          [canonicalId]: {
+            ...empty,
+            projectIds: [localProjectId],
+            projectById: {
+              [localProjectId]: {
+                ...shared,
+                environmentId: canonicalId,
+                id: localProjectId,
+                cwd: "/local",
+              },
+            },
+          },
+        },
+      });
+      return refuse;
+    };
+
+    it("opens the same project on this device and shows the relay error", async () => {
+      const refuse = refusingRelay();
+      const primary = config(canonicalId);
+      writePrimaryEnvironmentDescriptor(primary.environment);
+      setServerConfigSnapshot(primary);
+      const preferences = vi.fn(async () => effective);
+      providePrimaryApi(async () => primary, preferences);
+      const toast = vi.spyOn(toastManager, "add");
+      // No fallback option: a project's own New thread keeps the project, not the node.
+      mounted = await render(<NewDraft environmentId={savedId} />);
+      await page.getByRole("button", { name: "New draft" }).click();
+      await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+      expect(refuse).toHaveBeenCalled();
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "warning",
+          title: "Desktop is unavailable.",
+          description: `${relayError} Opening a draft in Shared on this device instead.`,
+        }),
+      );
+      expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+      expect(preferences).toHaveBeenCalledWith({ projectId: localProjectId });
+      expect(Object.values(useComposerDraftStore.getState().draftThreadsByThreadKey)).toMatchObject(
+        [{ environmentId: canonicalId, projectId: localProjectId }],
+      );
+    });
+
+    it("shows the relay error when no other device can take the draft", async () => {
+      refusingRelay();
+      const toast = vi.spyOn(toastManager, "add");
+      mounted = await render(<NewDraft environmentId={savedId} />);
+      await page.getByRole("button", { name: "New draft" }).click();
+      await vi.waitFor(() =>
+        expect(toast).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "error",
+            title: "Could not create a draft",
+            description: relayError,
+          }),
+        ),
+      );
+      expect(navigate).not.toHaveBeenCalled();
+    });
+  });
+
   it("keeps the connection error when there is no usable local target", async () => {
     const toast = vi.spyOn(toastManager, "add");
     mounted = await render(<NewThreadFromRemote />);
