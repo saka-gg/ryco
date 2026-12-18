@@ -266,7 +266,7 @@ export default {
   "private-agent-control.description":
     "Lokale MCP-Clients von Codex oder Claude mit begrenztem, widerrufbarem Zugriff koppeln.",
   "private-agent-control.keywords":
-    "model context protocol tools kopplung codex claude freigabe agent control",
+    "mcp ssh claude desktop model context protocol tools kopplung codex claude freigabe agent control",
   "mcp-servers.title": "MCP-Server",
   "mcp-servers.description": "MCP-Server von Codex, Claude und anderen Anbietern verwalten.",
   "mcp-servers.keywords": "model context protocol tools server hinzufügen oauth profile anbieter",

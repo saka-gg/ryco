@@ -240,7 +240,7 @@ export const settingsSearchMessages = defineMessages("settingsSearch", {
   "private-agent-control.description":
     "Pair local Codex or Claude MCP clients with scoped, revocable access.",
   "private-agent-control.keywords":
-    "model context protocol tools pairing codex claude approval agent control",
+    "mcp ssh claude desktop model context protocol tools pairing codex claude approval agent control",
   "mcp-servers.title": "MCP Servers",
   "mcp-servers.description": "Manage Codex, Claude, and other provider-native MCP servers.",
   "mcp-servers.keywords": "model context protocol tools add server oauth profiles providers",

@@ -176,6 +176,7 @@ describe("tolerant proposal views", () => {
         // Added after the cross-node kinds: tolerant subscribers only, like them.
         "terminalControlConsent",
         "pullRequestAction",
+        "createWorktree",
       ].toSorted(),
     ).toEqual([...AgentControlActionKind.literals].toSorted());
   });

@@ -153,7 +153,7 @@ export const toAgentControlExternalRpcError = (
         return new AgentControlExternalRpcError({
           code: "topology",
           message:
-            "External integrations require a loopback-only Ryco without Hub or remote exposure.",
+            "External integrations require a loopback bind and Tailscale Serve off. With Hub, set RYCO_LOCAL_MCP_WITH_HUB=1 on the host before startup.",
         });
       case "not-found":
         return new AgentControlExternalRpcError({
@@ -447,7 +447,13 @@ export const makeAgentControlHandlers = (ctx: WsRpcContext) => {
       ownerEffect(
         AGENT_CONTROL_WS_METHODS.createIntegration,
         withExternalService((service) =>
-          service.create(input).pipe(Effect.mapError(toAgentControlExternalRpcError)),
+          Effect.gen(function* () {
+            return input.pairOnHost
+              ? yield* service
+                  .pairOnHost(input)
+                  .pipe(Effect.map((detail) => ({ detail, pairingCode: null })))
+              : yield* service.create(input);
+          }).pipe(Effect.mapError(toAgentControlExternalRpcError)),
         ),
       ),
     [AGENT_CONTROL_WS_METHODS.updateIntegration]: (input) =>

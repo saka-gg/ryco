@@ -66,6 +66,12 @@ describe("external Agent Control credential and topology boundary", () => {
       available: false,
       reason: "External integrations are disabled while this Ryco is Hub-connected.",
     });
+    const optedIn = { ...local, hubConnector: { enabled: true }, localMcpWithHub: true };
+    expect(evaluateExternalMcpTopology(optedIn).available).toBe(true);
+    expect(evaluateExternalMcpTopology({ ...optedIn, host: "0.0.0.0" }).available).toBe(false);
+    expect(evaluateExternalMcpTopology({ ...optedIn, tailscaleServeEnabled: true }).available).toBe(
+      false,
+    );
     // An identity-less Desktop standby connector is not Hub-connected yet; it
     // yields the process before its first relay connection instead.
     expect(

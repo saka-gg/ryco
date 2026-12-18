@@ -24,6 +24,7 @@ import {
   AgentControlExternalIntegrationListResult,
   AgentControlExternalIntegrationMutationResult,
   AgentControlExternalIntegrationUpdateInput,
+  AgentControlExternalCreateResult,
   AgentControlExternalPairingResult,
   AgentControlExternalRpcError,
   AgentControlGetProposalInput,
@@ -116,7 +117,7 @@ export const WsAgentControlCreateIntegrationRpc = Rpc.make(
   AGENT_CONTROL_WS_METHODS.createIntegration,
   {
     payload: AgentControlExternalIntegrationCreateInput,
-    success: AgentControlExternalPairingResult,
+    success: AgentControlExternalCreateResult,
     error: Schema.Union([AgentControlExternalRpcError, AuthRpcError]),
   },
 );

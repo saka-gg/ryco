@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll } from "vitest";
 import {
   AGENT_CONTROL_CAPABILITIES,
   type AgentControlExternalIntegrationCreateInput,
@@ -12,16 +16,20 @@ import { AgentControlExternalRepositoryLive } from "../../persistence/Layers/Age
 import { SqlitePersistenceMemory } from "../../persistence/Layers/Sqlite.ts";
 import { AgentControlExternalRepository } from "../../persistence/Services/AgentControlExternal.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { readExternalCredentialFile } from "../ExternalMcp/runtimeFiles.ts";
 import { AgentControlExternalIntegrationService } from "../Services/AgentControlExternalIntegration.ts";
 import { AgentControlExternalIntegrationServiceLive } from "./AgentControlExternalIntegration.ts";
 import { AgentControlPolicyLive } from "./AgentControlPolicy.ts";
 import { AgentControlExternalTopologyLive } from "./AgentControlExternalTopology.ts";
 
+const stateDir = mkdtempSync(join(tmpdir(), "ryco-external-integration-"));
+afterAll(() => rmSync(stateDir, { recursive: true, force: true }));
+
 const config = Layer.succeed(ServerConfig, {
   host: "127.0.0.1",
   tailscaleServeEnabled: false,
   hubConnector: { enabled: false },
-  stateDir: "/tmp/ryco-external-integration-tests",
+  stateDir,
 } as ServerConfigShape);
 
 const layer = it.layer(
@@ -92,6 +100,31 @@ const reasonOf = (error: unknown): string => {
 };
 
 layer("AgentControlExternalIntegrationService", (it) => {
+  it.effect("pairs on the machine without returning the credential and removes it on revoke", () =>
+    Effect.gen(function* () {
+      const service = yield* AgentControlExternalIntegrationService;
+      const detail = yield* service.pairOnHost(
+        createInput({
+          capabilities: [
+            AGENT_CONTROL_CAPABILITIES.externalCreateWorktree,
+            AGENT_CONTROL_CAPABILITIES.externalReadSettings,
+          ],
+        }),
+      );
+      const id = detail.integration.integrationId;
+      const read = Effect.tryPromise(() => readExternalCredentialFile(stateDir, id));
+      const stored = yield* read;
+      assert.notInclude(JSON.stringify(detail), stored.credential);
+      assert.strictEqual(
+        (yield* service.authenticate(`Bearer ${stored.credential}`)).integration.integrationId,
+        id,
+      );
+      yield* service.revoke(id);
+      assert.isTrue(yield* Effect.isFailure(read));
+      assert.isTrue(yield* Effect.isFailure(service.authenticate(`Bearer ${stored.credential}`)));
+    }),
+  );
+
   it.effect("issues and rotates a paired credential only through the server-only path", () =>
     Effect.gen(function* () {
       const service = yield* AgentControlExternalIntegrationService;

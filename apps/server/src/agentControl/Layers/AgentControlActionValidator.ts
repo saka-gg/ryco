@@ -823,6 +823,27 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
       ),
     );
 
+  const validateNewWorktree = (
+    plan: Extract<AgentControlActionPlan, { kind: "createWorktree" }>,
+    snapshot: OrchestrationShellSnapshot,
+  ) =>
+    Effect.gen(function* () {
+      const project = snapshot.projects.find((item) => item.id === plan.projectId);
+      if (!project || isChatProject(project) || project.workspaceRoot !== plan.workspaceRoot) {
+        return yield* fail(
+          "project-unavailable",
+          "The project is unavailable or its checkout changed.",
+        );
+      }
+      const { worktreeHandoffBranchProblem } = yield* Effect.promise(
+        () => import("../worktreeHandoffRuns.ts"),
+      );
+      const problem = worktreeHandoffBranchProblem(plan.branch);
+      if (problem !== null) return yield* fail("invalid-plan", problem);
+      yield* validateBaseRef(plan.baseRef);
+      if (plan.baseRef !== "HEAD") yield* requireBaseRef(project.workspaceRoot, plan.baseRef);
+    });
+
   // Every entry's artifacts must still be the source thread's own: checked at submission and
   // again before execution, since a revert can drop them in between.
   const validateHandoffArtifacts = (plan: AgentControlActionPlan, sourceThreadId: ThreadId) =>
@@ -1327,6 +1348,8 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
           providers,
           "submission",
         );
+      } else if (input.plan.kind === "createWorktree") {
+        return yield* fail("invalid-plan", "Standalone worktrees require an external integration.");
       } else if (input.plan.kind === "workspaceLifecycle") {
         if (!deps.workspaces || input.plan.projectId !== caller.projectId)
           return yield* fail("project-scope", "Workspace control unavailable in caller scope.");
@@ -1561,6 +1584,28 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
             targetSnapshots: [agentControlTargetSnapshotOf(target)],
           };
         }
+        if (input.plan.kind === "createWorktree") {
+          if (
+            !input.integration.capabilities.includes(
+              AGENT_CONTROL_CAPABILITIES.externalCreateWorktree,
+            )
+          ) {
+            return yield* fail("privilege-escalation", "Worktree creation is not granted.");
+          }
+          if (!scopeAllows(input.plan.projectId)) {
+            return yield* fail("project-scope", "Project not found.");
+          }
+          const { snapshot } = yield* loadState([]);
+          yield* validateNewWorktree(input.plan, snapshot);
+          return {
+            kind: "external-integration",
+            integrationId: input.integration.integrationId,
+            label: input.integration.displayName,
+            projectId: input.plan.projectId,
+            runtimeMode: "approval-required",
+            envMode: "worktree",
+          };
+        }
         if (input.plan.kind === "workspaceLifecycle") {
           if (
             deps.workspaces === undefined ||
@@ -1754,9 +1799,11 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
             ? AGENT_CONTROL_CAPABILITIES.externalManageAutomations
             : isThreadControlPlan(proposal.plan)
               ? AGENT_CONTROL_CAPABILITIES.externalControlThreads
-              : proposal.plan.kind === "workspaceLifecycle"
-                ? AGENT_CONTROL_CAPABILITIES.externalManageWorkspaces
-                : AGENT_CONTROL_CAPABILITIES.externalCreateTask;
+              : proposal.plan.kind === "createWorktree"
+                ? AGENT_CONTROL_CAPABILITIES.externalCreateWorktree
+                : proposal.plan.kind === "workspaceLifecycle"
+                  ? AGENT_CONTROL_CAPABILITIES.externalManageWorkspaces
+                  : AGENT_CONTROL_CAPABILITIES.externalCreateTask;
         const requiresTaskCapability =
           proposal.plan.kind === "automationRun" || isAutomationLifecyclePlan(proposal.plan);
         // A heartbeat queues into an existing chat: thread control.
@@ -1988,6 +2035,15 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
         });
         yield* validateAutomationTarget(proposal.plan.execution, snapshot, targetSender);
         return;
+      }
+      if (proposal.plan.kind === "createWorktree") {
+        if (
+          principal.kind !== "external-integration" ||
+          proposal.plan.projectId !== originProjectId
+        ) {
+          return yield* fail("project-scope", "Worktree creation unavailable in caller scope.");
+        }
+        return yield* validateNewWorktree(proposal.plan, snapshot);
       }
       if (proposal.plan.kind === "workspaceLifecycle") {
         // External integrations have no caller thread, so no workspace is their current one.

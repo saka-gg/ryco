@@ -21,22 +21,23 @@ import { AgentControlExternalIntegrationServiceLive } from "./AgentControlExtern
 import { AgentControlExternalTopologyLive } from "./AgentControlExternalTopology.ts";
 import { AgentControlPolicyLive } from "./AgentControlPolicy.ts";
 
-const configWith = (hubConnector: ServerConfigShape["hubConnector"]) =>
+const configWith = (hubConnector: ServerConfigShape["hubConnector"], localMcpWithHub = false) =>
   Layer.succeed(ServerConfig, {
     host: "127.0.0.1",
     tailscaleServeEnabled: false,
     hubConnector,
+    localMcpWithHub,
     stateDir: "/tmp/ryco-external-topology-tests",
   } as ServerConfigShape);
 
-const layerWith = (hubConnector: ServerConfigShape["hubConnector"]) =>
+const layerWith = (hubConnector: ServerConfigShape["hubConnector"], localMcpWithHub = false) =>
   AgentControlExternalIntegrationServiceLive.pipe(
     Layer.provideMerge(AgentControlPolicyLive),
     Layer.provideMerge(AgentControlExternalRepositoryLive),
     Layer.provideMerge(ServerSettingsService.layerTest({ agentControl: { enabled: true } })),
     Layer.provideMerge(SqlitePersistenceMemory),
     Layer.provideMerge(AgentControlExternalTopologyLive),
-    Layer.provide(configWith(hubConnector)),
+    Layer.provide(configWith(hubConnector, localMcpWithHub)),
   );
 
 const enabledHub = {
@@ -98,6 +99,17 @@ it.layer(layerWith(enabledHub))("AgentControlExternalTopology with an enabled co
     Effect.gen(function* () {
       const topology = yield* AgentControlExternalTopologyService;
       assert.deepStrictEqual(topology.current(), HUB_CONNECTED_EXTERNAL_TOPOLOGY);
+    }),
+  );
+});
+
+it.layer(layerWith(standbyHub, true))("local MCP with explicit host opt-in", (it) => {
+  it.effect("keeps local MCP available across relay attempts", () =>
+    Effect.gen(function* () {
+      const topology = yield* AgentControlExternalTopologyService;
+      yield* topology.onYieldToHub(Effect.die("unexpected handoff"));
+      yield* topology.yieldToHub;
+      assert.isTrue(topology.current().available);
     }),
   );
 });

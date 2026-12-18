@@ -1,4 +1,5 @@
 import type {
+  AgentControlMcpInstallation,
   AgentControlMcpInstallationConnectInput,
   AgentControlMcpInstallationId,
   AgentControlMcpInstallationListResult,
@@ -46,3 +47,13 @@ export class AgentControlExternalInstallationService extends Context.Service<
   AgentControlExternalInstallationService,
   AgentControlExternalInstallationServiceShape
 >()("ryco/agentControl/Services/AgentControlExternalInstallation") {}
+
+export const needsInstallationRecovery = (entry: Pick<AgentControlMcpInstallation, "state">) =>
+  [
+    "planned",
+    "credential-written",
+    "provider-written",
+    "verifying",
+    "repair-needed",
+    "disconnecting",
+  ].includes(entry.state);

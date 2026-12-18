@@ -56,6 +56,17 @@ describe("external MCP protocol probe", () => {
     expect(result.toolNames).toEqual(expectedTools);
   });
 
+  it("verifies the scoped catalog without requiring task tools from a read-only app", async () => {
+    const tools = ["ryco_overview", "ryco_capabilities", "ryco_read_thread"];
+    const result = await probeExternalMcpCommand({
+      command: process.execPath,
+      args: ["-e", fakeBridge(tools)],
+      cwd: process.cwd(),
+      expectedTools: tools,
+    });
+    expect(result.toolNames).toEqual(tools);
+  });
+
   it("fails when the bridge omits an expected Agent Control tool", async () => {
     await expect(
       probeExternalMcpCommand({

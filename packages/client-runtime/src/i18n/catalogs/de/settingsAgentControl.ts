@@ -32,9 +32,39 @@ export default {
     "Von Ryco verwaltete Sitzungen erhalten Agent Control ab ihrer nächsten Nachricht, auch bereits offene Threads, ohne die globale MCP-Konfiguration des Anbieters zu ändern.",
   "agentControl.disabledDescription":
     "Agent Control ist für Ryco-Sitzungen und externe Clients nicht verfügbar.",
-  "manual.title": "Erweiterte manuelle Einrichtung",
+  "manual.title": "Ryco in einer anderen App nutzen (MCP)",
   "manual.description":
-    "Erstelle eine widerrufbare Kopplung für einen anderen MCP-Client oder ein Profil, das Ryco nicht erkennt.",
+    "Verbinde Codex, Claude Desktop oder einen anderen MCP-Client lokal oder per SSH mit diesem Gerät. Lege fest, was er lesen und welche Änderungen er anfragen darf.",
+  "capability.externalReadSettings.label": "Gerätevorgaben lesen",
+  "capability.externalReadSettings.description":
+    "Vorgaben für Streaming, Updates und Worktrees sehen. Zugangsdaten, Pfade und Befehle bleiben privat.",
+  "capability.externalCreateWorktree.label": "Neue Worktrees anfragen",
+  "capability.externalCreateWorktree.description":
+    "Nach Freigabe einen Branch und Checkout erstellen, ohne Agent oder Projekteinrichtung zu starten.",
+  "preset.read": "Nur lesen",
+  "preset.supervised": "Lesen und Arbeit anfragen",
+  "preset.help":
+    "Beide Optionen teilen Thread-Nachrichten, Projekteinstellungen, Arbeitsbereichspfade, Git-Status und Gerätevorgaben. Arbeitsanfragen erlauben zusätzlich Aufgaben und neue Worktrees, jeweils mit deiner Freigabe.",
+  "preset.customize": "Berechtigungen anpassen ({count})",
+  "setup.machine": "Mit {machine} verbinden",
+  "setup.manual":
+    "Manuell per Einmalcode koppeln, statt die Zugangsdaten auf dem Ryco-Gerät zu speichern",
+  "setup.local": "Gleiches Gerät",
+  "setup.remote": "Anderes Gerät per SSH",
+  "setup.example": "user@build-mac",
+  "setup.host": "SSH-Alias oder benutzer@host des Ryco-Geräts",
+  "setup.sshHelp":
+    "Nutze einen vertrauenswürdigen Mac oder Linux-Rechner, den du vom Client aus ohne Passwortabfrage erreichst. Die Zugangsdaten bleiben auf dem Ryco-Gerät.",
+  "setup.invalid": "Gib einen Alias oder benutzer@host ohne Leerzeichen, Ports oder Optionen ein.",
+  "setup.codex":
+    "Füge diesen Abschnitt auf dem Codex-Gerät in ~/.codex/config.toml ein. Behalte vorhandene Einträge und wähle einen eindeutigen Servernamen. Starte Codex neu.",
+  "setup.claude-desktop":
+    "Öffne in Claude Desktop Einstellungen → Entwickler → Konfiguration bearbeiten. Ergänze den Eintrag unter mcpServers, speichere und starte Claude Desktop vollständig neu.",
+  "setup.claude-code":
+    "Ergänze den Server in der .mcp.json deines Projekts, bestätige ihn in Claude Code und starte die Sitzung neu. Halte lokale Pfade privat.",
+  "setup.generic-mcp":
+    "Ergänze diesen Eintrag in der MCP-Konfiguration des Clients und starte ihn neu.",
+  "setup.test": "Frage die App, welche Ryco-Geräte und Projekte sie sehen kann.",
   "manual.show": "Anzeigen",
   "manual.hide": "Ausblenden",
 
@@ -137,7 +167,7 @@ export default {
   "integration.new": "Neue Integration",
   "integration.unavailableTitle": "Lokale Kopplung ist nicht verfügbar",
   "integration.unavailableDetail":
-    "{reason} Die externe Einrichtung bleibt gesperrt, solange Ryco aus dem Netz erreichbar oder mit dem Hub verbunden ist.",
+    "{reason} Binde Ryco explizit an Loopback und deaktiviere Tailscale Serve. Mit Hub muss der Geräteinhaber zusätzlich vor dem Start von Ryco RYCO_LOCAL_MCP_WITH_HUB=1 setzen.",
   "integration.createAndPair": "Erstellen und koppeln",
   "integration.emptyTitle": "Keine externen Integrationen",
   "integration.emptyDescription":

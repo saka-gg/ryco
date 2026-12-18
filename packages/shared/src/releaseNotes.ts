@@ -32,6 +32,26 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.66",
+    date: "December 18, 2026",
+    dateTime: "2026-12-18",
+    summary:
+      "Connect Codex or Claude Desktop to Ryco to read threads, inspect projects and request new worktrees on a machine you choose.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.66`,
+    highlights: [
+      {
+        title: "Ryco in other apps",
+        summary:
+          "In Settings → Agent Control, choose which projects an app can see and copy its MCP configuration. Connect locally or over SSH to search conversations, read project preferences and check worktrees and machine defaults.",
+      },
+      {
+        title: "New worktrees with your approval",
+        summary:
+          "Choose Read and request work to let an app propose a new Git worktree. Review the repository, branch and starting point in Ryco before it creates the checkout. No chat starts and the project setup script stays off.",
+      },
+    ],
+  },
+  {
     version: "0.1.65",
     date: "December 18, 2026",
     dateTime: "2026-12-18",

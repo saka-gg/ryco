@@ -35,9 +35,39 @@ export const settingsAgentControlMessages = defineMessages("settingsAgentControl
     "Ryco-managed sessions receive Agent Control from their next message, including threads that are already open, without changing the provider's global MCP configuration.",
   "agentControl.disabledDescription":
     "Agent Control is unavailable to Ryco sessions and external clients.",
-  "manual.title": "Advanced manual setup",
+  "manual.title": "Use Ryco in another app (MCP)",
   "manual.description":
-    "Create a revocable pairing for another MCP client or a profile Ryco cannot detect.",
+    "Connect Codex, Claude Desktop or another MCP client to this machine locally or over SSH. Choose what it can read and which changes it can request.",
+  "capability.externalReadSettings.label": "Read machine defaults",
+  "capability.externalReadSettings.description":
+    "See streaming, update and worktree defaults. Credentials, paths and command lines stay private.",
+  "capability.externalCreateWorktree.label": "Request new worktrees",
+  "capability.externalCreateWorktree.description":
+    "Create a branch and checkout after approval, without starting an agent or running project setup.",
+  "preset.read": "Read only",
+  "preset.supervised": "Read and request work",
+  "preset.help":
+    "Both presets share thread messages, project preferences, workspace paths, Git status and machine defaults. Requesting work adds tasks and new worktrees, each subject to your approval.",
+  "preset.customize": "Customize permissions ({count})",
+  "setup.machine": "Connect to {machine}",
+  "setup.manual":
+    "Pair manually with a one-time code instead of saving the credential on the Ryco machine",
+  "setup.local": "Same machine",
+  "setup.remote": "Another machine via SSH",
+  "setup.example": "user@build-mac",
+  "setup.host": "SSH alias or user@host for the Ryco machine",
+  "setup.sshHelp":
+    "Use a trusted Mac or Linux host you can already reach without a password prompt from the client machine. The credential stays on the Ryco host.",
+  "setup.invalid": "Enter a host alias or user@host without spaces, ports or options.",
+  "setup.codex":
+    "Add this section to ~/.codex/config.toml on the machine running Codex. Keep existing entries and use a unique server name. Restart Codex.",
+  "setup.claude-desktop":
+    "In Claude Desktop, open Settings → Developer → Edit Config. Merge this entry into mcpServers, save, then fully quit and reopen Claude Desktop.",
+  "setup.claude-code":
+    "Merge this server into your project's .mcp.json, approve the server in Claude Code and restart the session. Keep machine-specific paths private.",
+  "setup.generic-mcp":
+    "Merge this entry into the client's MCP server configuration, then restart the client.",
+  "setup.test": "Ask the app which Ryco machine and projects it can see.",
   "manual.show": "Show",
   "manual.hide": "Hide",
 
@@ -138,7 +168,7 @@ export const settingsAgentControlMessages = defineMessages("settingsAgentControl
   "integration.new": "New integration",
   "integration.unavailableTitle": "Local pairing is unavailable",
   "integration.unavailableDetail":
-    "{reason} External setup fails closed while Ryco is remotely exposed or Hub-connected.",
+    "{reason} Use an explicit loopback bind with Tailscale Serve off. With Hub, the machine owner must also set RYCO_LOCAL_MCP_WITH_HUB=1 before starting Ryco.",
   "integration.createAndPair": "Create and pair",
   "integration.emptyTitle": "No external integrations",
   "integration.emptyDescription": "Create one to pair an MCP client Ryco can't detect on its own.",

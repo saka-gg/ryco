@@ -72,6 +72,7 @@ import {
   AgentControlProposalId,
   AgentControlProposalReceipt,
   AgentControlPullRequestUrl,
+  AgentControlGitRefName,
   AgentControlRequestId,
   AgentControlSendMessageDelivery,
   AgentControlSendMessagePlan,
@@ -1148,6 +1149,8 @@ export type AgentControlMcpUsageLimitsResult = typeof AgentControlMcpUsageLimits
 export const AGENT_CONTROL_EXTERNAL_MCP_TOOLS = {
   overview: "ryco_overview",
   capabilities: "ryco_capabilities",
+  createWorktree: "ryco_create_worktree",
+  settingsSummary: "ryco_settings_summary",
   listAllowedProjects: "ryco_list_allowed_projects",
   createTask: "ryco_create_task",
   readTask: "ryco_read_task",
@@ -1185,6 +1188,13 @@ export type AgentControlExternalMcpToolName =
   (typeof AGENT_CONTROL_EXTERNAL_MCP_TOOLS)[keyof typeof AGENT_CONTROL_EXTERNAL_MCP_TOOLS];
 export const AGENT_CONTROL_EXTERNAL_MCP_TOOL_NAMES: ReadonlyArray<AgentControlExternalMcpToolName> =
   Object.values(AGENT_CONTROL_EXTERNAL_MCP_TOOLS);
+
+export const AgentControlExternalCreateWorktreeInput = Schema.Struct({
+  requestId: AgentControlRequestId,
+  projectId: ProjectId,
+  branch: AgentControlGitRefName,
+  baseRef: Schema.optional(AgentControlGitRefName),
+}).pipe(rejectExcessProperties);
 
 export const AgentControlExternalCreateTaskInput = Schema.Struct({
   requestId: AgentControlRequestId,
@@ -1236,6 +1246,8 @@ export const AgentControlExternalTaskResult = Schema.Struct({
 export type AgentControlExternalTaskResult = typeof AgentControlExternalTaskResult.Type;
 
 export const AgentControlExternalOverviewResult = Schema.Struct({
+  machine: TrimmedNonEmptyString,
+  environmentId: TrimmedNonEmptyString,
   integrationId: AgentControlIntegrationId,
   displayName: TrimmedNonEmptyString,
   clientKind: AgentControlExternalClientKind,

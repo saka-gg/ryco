@@ -1,7 +1,7 @@
 /**
  * `ryco remote`, `ryco thread` and `ryco update`: other nodes and threads, here or on a remote.
  */
-import { RuntimeMode as ThreadRuntimeMode } from "@ryco/contracts";
+import { AgentControlExternalClientKind, RuntimeMode as ThreadRuntimeMode } from "@ryco/contracts";
 import {
   Console,
   Data,
@@ -21,10 +21,6 @@ import { isInteractiveTerminal } from "../cliSetup/ui.ts";
 import type { CliRemoteError } from "../cliRemote/remotes.ts";
 import type { ThreadCliCommand } from "../cliThread/threadCommands.ts";
 import { AuthControlPlaneRuntimeLive } from "../auth/Layers/AuthControlPlane.ts";
-import {
-  readThreadMessageLimit,
-  toReadThreadResult,
-} from "../agentControl/Mcp/threadTranscript.ts";
 import { readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { DurationFromString, baseDirFlag, jsonFlag } from "./flags.ts";
 import { quietly } from "./runtime.ts";
@@ -251,7 +247,7 @@ const runThreadCli = (
         remote: flags.remote,
         loadRemote: (name) => loadRemote(flags.baseDir, name),
         local: localNodeAccess(flags, logLevel, fileSystem),
-        transcript: { toReadThreadResult, readThreadMessageLimit },
+        transcript: yield* Effect.promise(() => import("../agentControl/Mcp/threadTranscript.ts")),
       });
     }),
   );
@@ -518,7 +514,10 @@ const linkHandler = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.mapError(asLinkCliError), Effect.asVoid);
 
 /** This node, as a short-lived owner session, with its own id and name. */
-const connectHere = (flags: { readonly baseDir: Option.Option<string>; readonly json: boolean }) =>
+const connectHere = (
+  flags: { readonly baseDir: Option.Option<string>; readonly json: boolean },
+  sessionLabel = "ryco link",
+) =>
   Effect.gen(function* () {
     const logLevel = yield* GlobalFlag.LogLevel;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -528,7 +527,7 @@ const connectHere = (flags: { readonly baseDir: Option.Option<string>; readonly 
       local,
       timeout: null,
       sessionTtl: Duration.minutes(15),
-      sessionLabel: "ryco link",
+      sessionLabel,
     });
     const client = yield* target.connect;
     const origin = yield* local.readOrigin;
@@ -699,4 +698,84 @@ export const linkCommand = Command.make("link").pipe(
     "Link this node with other nodes so their agents work together (`docs/linked-nodes.md`).",
   ),
   Command.withSubcommands([linkAddCommand, linkListCommand, linkRemoveCommand]),
+);
+
+// The MCP client runs the separate, scoped stdio bridge. Only setup and administration
+// use the same short-lived local owner connection as 'ryco link'.
+const mcpFlags = { baseDir: baseDirFlag, json: jsonFlag };
+
+const mcpSetupCommand = Command.make("setup", {
+  ...mcpFlags,
+  client: Flag.Literals("client", AgentControlExternalClientKind.literals).pipe(
+    Flag.withDefault("codex" as const),
+  ),
+  project: Flag.String("project").pipe(
+    Flag.withDescription(
+      "Limit access to this project ID. Omit for all current and future projects.",
+    ),
+    Flag.optional,
+  ),
+  ssh: Flag.String("ssh").pipe(
+    Flag.withDescription("SSH alias or user@host for reaching this machine from the app."),
+    Flag.optional,
+  ),
+  requestWork: Flag.Boolean("request-work").pipe(
+    Flag.withDefault(false),
+    Flag.withDescription(
+      "Also allow requests for tasks and worktrees. Each requires approval in Ryco.",
+    ),
+  ),
+}).pipe(
+  Command.withDescription(
+    "Pair a new external app and print its MCP configuration. Grants reads of threads, projects, workspaces and machine defaults.",
+  ),
+  Command.withHandler((flags) =>
+    quietly(
+      true,
+      Effect.scoped(
+        Effect.gen(function* () {
+          const here = yield* connectHere(flags, "ryco mcp setup");
+          const { setupMcp } = yield* Effect.promise(() => import("../cliRemote/mcp.ts"));
+          yield* setupMcp(here, flags);
+        }),
+      ),
+    ),
+  ),
+);
+
+const mcpListCommand = Command.make("list", mcpFlags).pipe(
+  Command.withDescription("List this machine's external app connections."),
+  Command.withHandler((flags) =>
+    quietly(
+      true,
+      Effect.scoped(
+        Effect.gen(function* () {
+          const here = yield* connectHere(flags, "ryco mcp list");
+          const { listMcp } = yield* Effect.promise(() => import("../cliRemote/mcp.ts"));
+          yield* listMcp(here, flags);
+        }),
+      ),
+    ),
+  ),
+);
+
+const mcpRevokeCommand = Command.make("revoke", { ...mcpFlags, id: Argument.String("id") }).pipe(
+  Command.withDescription("Revoke an external integration by ID from ryco mcp list."),
+  Command.withHandler((flags) =>
+    quietly(
+      true,
+      Effect.scoped(
+        Effect.gen(function* () {
+          const here = yield* connectHere(flags, "ryco mcp revoke");
+          const { revokeMcp } = yield* Effect.promise(() => import("../cliRemote/mcp.ts"));
+          yield* revokeMcp(here, flags);
+        }),
+      ),
+    ),
+  ),
+);
+
+export const mcpCommand = Command.make("mcp").pipe(
+  Command.withDescription("Connect other apps to this machine through MCP."),
+  Command.withSubcommands([mcpSetupCommand, mcpListCommand, mcpRevokeCommand]),
 );

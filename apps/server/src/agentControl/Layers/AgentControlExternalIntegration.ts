@@ -15,6 +15,10 @@ import {
   AgentControlExternalRepository,
   type StoredAgentControlExternalIntegration,
 } from "../../persistence/Services/AgentControlExternal.ts";
+import {
+  removeExternalCredentialFile,
+  writeExternalCredentialFile,
+} from "../ExternalMcp/runtimeFiles.ts";
 import { AgentControlExternalIntegrationError } from "../Errors.ts";
 import {
   generateAgentControlExternalCredential,
@@ -46,6 +50,8 @@ const EXTERNAL_CAPABILITIES = new Set<AgentControlCapability>([
   AGENT_CONTROL_CAPABILITIES.externalReadFiles,
   AGENT_CONTROL_CAPABILITIES.externalReadWorkspaces,
   AGENT_CONTROL_CAPABILITIES.externalControlThreads,
+  AGENT_CONTROL_CAPABILITIES.externalReadSettings,
+  AGENT_CONTROL_CAPABILITIES.externalCreateWorktree,
   AGENT_CONTROL_CAPABILITIES.externalManageWorkspaces,
 ]);
 const AUDIT_RETENTION_MS = 30 * 24 * 60 * 60_000;
@@ -327,6 +333,31 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
       return { deleted };
     });
 
+  const removeCredential = (integrationId: AgentControlIntegrationId) =>
+    Effect.tryPromise(() => removeExternalCredentialFile(config.stateDir, integrationId)).pipe(
+      Effect.catch(() => Effect.logWarning("Could not remove revoked MCP credential file")),
+    );
+
+  const pairOnHost: AgentControlExternalIntegrationServiceShape["pairOnHost"] = (input) =>
+    Effect.uninterruptible(
+      Effect.gen(function* () {
+        const { detail, credential } = yield* createPaired(input);
+        const { integrationId, createdAt } = detail.integration;
+        yield* Effect.tryPromise({
+          try: () =>
+            writeExternalCredentialFile(config.stateDir, {
+              version: 1,
+              integrationId,
+              audience: AGENT_CONTROL_EXTERNAL_CREDENTIAL_AUDIENCE,
+              credential: Redacted.value(credential),
+              pairedAt: createdAt,
+            }),
+          catch: () => new AgentControlExternalIntegrationError({ reason: "storage" }),
+        }).pipe(Effect.tapError(() => deleteIntegration(integrationId).pipe(Effect.ignore)));
+        return detail;
+      }),
+    );
+
   const validateStored = (stored: StoredAgentControlExternalIntegration) =>
     Effect.gen(function* () {
       yield* requireSetupAvailable;
@@ -468,10 +499,14 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
     list,
     create,
     createPaired,
+    pairOnHost,
     update,
     resumePairing,
-    revoke,
-    delete: deleteIntegration,
+    revoke: (id) => revoke(id).pipe(Effect.tap(() => removeCredential(id))),
+    delete: (id) =>
+      deleteIntegration(id).pipe(
+        Effect.tap(({ deleted }) => (deleted ? removeCredential(id) : Effect.void)),
+      ),
     exchangePairing,
     rotateCredential,
     authenticate,

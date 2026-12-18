@@ -2,6 +2,7 @@ import { Effect, Exit, Layer, Option, Scope, Stream } from "effect";
 import * as Semaphore from "effect/Semaphore";
 
 import { CliProxyService } from "../../cliProxy/CliProxyServiceTag.ts";
+import { ServerEnvironment } from "../../environment/Services/ServerEnvironment.ts";
 import { ServerConfig } from "../../config.ts";
 import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
@@ -27,6 +28,7 @@ import { AgentControlWorkspaces } from "../workspaceLifecycle.ts";
 
 const makeAgentControlExternalMcpServer = Effect.gen(function* () {
   const config = yield* ServerConfig;
+  const environment = yield* ServerEnvironment;
   const settings = yield* ServerSettingsService;
   const integrations = yield* AgentControlExternalIntegrationService;
   const tasks = yield* AgentControlExternalTaskService;
@@ -56,6 +58,8 @@ const makeAgentControlExternalMcpServer = Effect.gen(function* () {
         projections,
         domainEvents: engine,
         getProviders: providers.getProviders,
+        getEnvironment: environment.getDescriptor,
+        getSettings: settings.getSettings,
         ...(Option.isSome(cliProxy) ? { getCliProxyHubs: cliProxy.value.cachedQuotas } : {}),
         ...(Option.isSome(validator) ? { validator: validator.value } : {}),
         ...(Option.isSome(automations) ? { automations: automations.value } : {}),
@@ -126,7 +130,7 @@ const makeAgentControlExternalMcpServer = Effect.gen(function* () {
     transitions.withPermits(1)(
       Effect.suspend(() => (enabled && topology.current().available ? start : stop)),
     );
-  // A standby Hub connector closes this listener, and its accepted
+  // By default a standby Hub connector closes this listener, and its accepted
   // connections, before it opens its first relay connection. The hand-off
   // runs before every connection attempt, so it touches nothing when no
   // listener is up.

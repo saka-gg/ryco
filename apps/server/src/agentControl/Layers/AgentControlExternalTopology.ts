@@ -19,6 +19,9 @@ const makeAgentControlExternalTopology = Effect.gen(function* () {
 
   const yieldToHub: AgentControlExternalTopologyShape["yieldToHub"] = handOff.withPermits(1)(
     Effect.gen(function* () {
+      // A host administrator may explicitly keep the separate loopback listener.
+      // This never enables a wildcard bind, Tailscale Serve, or an MCP relay route.
+      if (config.localMcpWithHub === true) return;
       // Narrow first: a listener that starts after this reads the new topology
       // and stays down, and one already starting is closed below once its own
       // transition finishes.

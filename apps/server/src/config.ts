@@ -294,6 +294,8 @@ export interface ServerConfigShape extends ServerDerivedPaths {
   readonly mode: RuntimeMode;
   readonly port: number;
   readonly host: string | undefined;
+  /** Process owner opt-in only. Never read from settings or the relay. */
+  readonly localMcpWithHub?: boolean;
   readonly cwd: string;
   /**
    * Canonical root for Ryco-managed workspace paths.

@@ -221,7 +221,7 @@ import { AgentControlExternalTaskServiceLive } from "./agentControl/Layers/Agent
 import { AgentControlExternalMcpServerLive } from "./agentControl/Layers/AgentControlExternalMcpServer.ts";
 import { AgentControlAutomationServiceLive } from "./agentControl/Layers/AgentControlAutomation.ts";
 import { AgentControlDiagnosticsServiceLive } from "./agentControl/Layers/AgentControlDiagnostics.ts";
-import { AgentControlExternalInstallationServiceLive } from "./agentControl/Layers/AgentControlExternalInstallation.ts";
+import { AgentControlExternalInstallationServiceLive } from "./agentControl/Layers/AgentControlExternalInstallationDeferred.ts";
 import { ProviderMcpRegistryServiceLive } from "./mcp/ProviderMcpRegistryService.ts";
 import { OrchestrationLayerLive } from "./orchestration/runtimeLayer.ts";
 import { OrchestrationCommandApplicationLive } from "./orchestration/Layers/OrchestrationCommandApplication.ts";

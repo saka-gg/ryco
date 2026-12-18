@@ -96,6 +96,7 @@ export const agentControlRiskTagsForPlan = (
         : [AGENT_CONTROL_RISK_TAGS.interruptsThread, AGENT_CONTROL_RISK_TAGS.crossNode];
     case "updateThread":
       return [AGENT_CONTROL_RISK_TAGS.modifiesThreadMetadata];
+    case "createWorktree":
     case "workspaceLifecycle":
       return [AGENT_CONTROL_RISK_TAGS.workspaceLifecycle];
     case "createProject":
@@ -197,6 +198,8 @@ export const agentControlPromptSummaryForPlan = (plan: AgentControlActionPlan): 
       return `Interrupt thread ${plan.threadId}${onLinkedNode(plan.node)}`;
     case "updateThread":
       return `Update thread ${plan.threadId}`;
+    case "createWorktree":
+      return `Create worktree on ${plan.branch} from ${plan.baseRef}`;
     case "workspaceLifecycle":
       return `${plan.action} workspace ${plan.expected.workspaceId}; ${plan.checkoutMode}; ${plan.sessions} sessions; ${plan.deleteBranch ? "delete" : "retain"} branch`;
     case "createProject":

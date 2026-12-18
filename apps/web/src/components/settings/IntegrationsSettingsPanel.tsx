@@ -137,11 +137,6 @@ function NodeIntegrationsSettingsPanel() {
       </SettingsSection>
       {enabled ? (
         <>
-          <DelegationLimitsSection
-            disabled={!settingsCapability.allowed}
-            disabledReason={settingsReason}
-          />
-          <AgentControlMcpInstallations />
           <SettingsCard>
             <SettingsRow
               title={
@@ -171,9 +166,14 @@ function NodeIntegrationsSettingsPanel() {
           </SettingsCard>
           {manualSetupOpen ? (
             <div className="settings-panel-enter">
-              <ExternalIntegrationsSettings />
+              <ExternalIntegrationsSettings key={target?.environmentId} />
             </div>
           ) : null}
+          <DelegationLimitsSection
+            disabled={!settingsCapability.allowed}
+            disabledReason={settingsReason}
+          />
+          <AgentControlMcpInstallations />
         </>
       ) : null}
     </>

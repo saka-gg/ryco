@@ -1796,6 +1796,42 @@ it.effect(
     }),
 );
 
+it.effect("external worktrees require a fresh grant, unchanged project and safe refs", () =>
+  Effect.gen(function* () {
+    const snapshot = yield* Ref.make(makeSnapshot());
+    const providers = yield* Ref.make<ReadonlyArray<typeof provider>>([]);
+    const integration = externalIntegration([AGENT_CONTROL_CAPABILITIES.externalCreateWorktree]);
+    const current = yield* Ref.make(integration);
+    const validator = makeValidator(snapshot, providers, [], () => Ref.get(current));
+    const plan = {
+      kind: "createWorktree" as const,
+      projectId,
+      workspaceRoot: project.workspaceRoot,
+      branch: "feature/demo",
+      baseRef: "HEAD",
+    };
+    const submit = (overrides: Partial<typeof plan>) =>
+      validator.validateExternalSubmission({ integration, plan: { ...plan, ...overrides } });
+    assert.strictEqual(
+      (yield* Effect.flip(submit({ projectId: ProjectId.make("hidden") }))).reason,
+      "project-scope",
+    );
+    assert.strictEqual((yield* Effect.flip(submit({ branch: "--force" }))).reason, "invalid-plan");
+    assert.strictEqual((yield* Effect.flip(submit({ baseRef: "-b" }))).reason, "invalid-plan");
+    assert.strictEqual(
+      (yield* Effect.flip(submit({ workspaceRoot: "/other" }))).reason,
+      "project-unavailable",
+    );
+    const proposal = approvedProposal(yield* submit({}), plan);
+    yield* validator.revalidateExecution(proposal);
+    yield* Ref.update(current, (value) => ({ ...value, capabilities: [] }));
+    assert.strictEqual(
+      (yield* Effect.flip(validator.revalidateExecution(proposal))).reason,
+      "caller-stale",
+    );
+  }),
+);
+
 it.effect("external workspace lifecycle requires its grant, project scope, and no caller", () =>
   Effect.gen(function* () {
     const C = AGENT_CONTROL_CAPABILITIES;

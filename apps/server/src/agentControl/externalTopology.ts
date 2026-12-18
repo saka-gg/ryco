@@ -10,6 +10,7 @@ export const HUB_CONNECTED_EXTERNAL_TOPOLOGY: AgentControlExternalTopology = {
 export const evaluateExternalMcpTopology = (config: {
   readonly host: string | undefined;
   readonly tailscaleServeEnabled: boolean;
+  readonly localMcpWithHub?: boolean;
   readonly hubConnector?: { readonly enabled: boolean; readonly standby?: boolean } | undefined;
 }): AgentControlExternalTopology => {
   if (config.host === undefined || !PROVABLE_LOOPBACK_HOSTS.has(config.host.trim())) {
@@ -26,9 +27,13 @@ export const evaluateExternalMcpTopology = (config: {
   }
   // A standby connector holds no Hub identity and opens no socket, so it is
   // not Hub-connected yet. It can only become so in this process through
-  // `AgentControlExternalTopologyService.yieldToHub`, which closes external
-  // integrations before the connector opens its relay connection.
-  if (config.hubConnector?.enabled === true && config.hubConnector.standby !== true) {
+  // `AgentControlExternalTopologyService.yieldToHub`, which applies the same
+  // host opt-in check before the connector opens its relay connection.
+  if (
+    !config.localMcpWithHub &&
+    config.hubConnector?.enabled === true &&
+    config.hubConnector.standby !== true
+  ) {
     return HUB_CONNECTED_EXTERNAL_TOPOLOGY;
   }
   return { available: true, reason: null };
