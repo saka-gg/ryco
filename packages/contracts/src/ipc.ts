@@ -175,6 +175,7 @@ import type {
   AgentControlExternalIntegrationListResult,
   AgentControlExternalIntegrationMutationResult,
   AgentControlExternalIntegrationUpdateInput,
+  AgentControlExternalCreateResult,
   AgentControlExternalPairingResult,
   AgentControlMcpInstallationConnectInput,
   AgentControlMcpInstallationIdInput,
@@ -2246,7 +2247,7 @@ export interface EnvironmentApi {
     listIntegrations: () => Promise<AgentControlExternalIntegrationListResult>;
     createIntegration: (
       input: AgentControlExternalIntegrationCreateInput,
-    ) => Promise<AgentControlExternalPairingResult>;
+    ) => Promise<AgentControlExternalCreateResult>;
     updateIntegration: (
       input: AgentControlExternalIntegrationUpdateInput,
     ) => Promise<AgentControlExternalIntegrationMutationResult>;

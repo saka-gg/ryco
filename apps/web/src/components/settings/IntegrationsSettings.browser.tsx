@@ -91,6 +91,7 @@ describe("ExternalIntegrationsSettings", () => {
     await expect.element(page.getByText(/Every task request waits in Ryco/)).toBeVisible();
     await page.getByRole("button", { name: "New integration" }).click();
     await page.getByLabelText("Display name").fill("Browser test Codex");
+    await page.getByText(/Pair manually with a one-time code/).click();
     await page.getByRole("button", { name: "Create and pair" }).click();
 
     await expect
@@ -107,6 +108,41 @@ describe("ExternalIntegrationsSettings", () => {
         expiresAt: null,
       }),
     );
+  });
+
+  it("pairs a supervised client on the host and generates a separate SSH server entry", async () => {
+    harness.createIntegration.mockResolvedValue({
+      detail: { ...detail, integration: { ...detail.integration, pairingState: "paired" } },
+      pairingCode: null,
+    });
+    render(<ExternalIntegrationsSettings />);
+    await page.getByRole("button", { name: "New integration" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Read only" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Read and request work" }).click();
+    await page.getByRole("button", { name: "Create and pair" }).click();
+    await expect.element(page.getByTestId("external-mcp-configuration")).toBeVisible();
+    expect(harness.createIntegration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pairOnHost: true,
+        capabilities: expect.arrayContaining([
+          "external.threads.read",
+          "external.workspaces.read",
+          "external.worktrees.create",
+          "external.settings.read",
+        ]),
+      }),
+    );
+    await expect.element(page.getByTestId("external-pairing-code")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Another machine via SSH" }).click();
+    const host = page.getByLabelText(/SSH alias/);
+    await host.fill("-oBad");
+    await expect.element(page.getByTestId("external-mcp-configuration")).not.toBeInTheDocument();
+    await host.fill("build");
+    await expect
+      .element(page.getByTestId("external-mcp-configuration"))
+      .toMatchTextContent("mcp_servers.ryco-build");
   });
 
   it("fails closed in the UI when local topology cannot be proven", async () => {

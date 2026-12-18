@@ -165,6 +165,17 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       ),
     );
 
+  it.effect("only enables local MCP alongside Hub with explicit host opt-in", () =>
+    Effect.gen(function* () {
+      const defaults = yield* resolveHubServerConfig("mcp-default", {}, {});
+      expect(defaults.localMcpWithHub).toBeFalsy();
+      for (const value of ["0", "true", "1"]) {
+        const config = yield* resolveHubServerConfig("mcp", {}, { RYCO_LOCAL_MCP_WITH_HUB: value });
+        expect(config.localMcpWithHub === true).toBe(value === "1");
+      }
+    }),
+  );
+
   it.effect("preserves Hub environment configuration when CLI flags are omitted", () =>
     Effect.gen(function* () {
       const resolved = yield* resolveHubServerConfig(

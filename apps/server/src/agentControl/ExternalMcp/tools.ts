@@ -13,6 +13,7 @@ import {
   AGENT_CONTROL_MCP_AUTOMATION_LIST_PROMPT_MAX_CHARS,
   AGENT_CONTROL_MCP_USAGE_LIMITS_MAX,
   AgentControlExternalCapabilitiesResult,
+  AgentControlExternalCreateWorktreeInput,
   AgentControlExternalCreateTaskInput,
   AgentControlExternalOverviewResult,
   AgentControlExternalTaskIdInput,
@@ -64,6 +65,7 @@ import {
   type AgentControlProposal,
   type ProjectId,
   type ServerProvider,
+  type ServerSettings,
   type CliProxyHubError,
 } from "@ryco/contracts";
 import { projectKindOf } from "@ryco/shared/projectKind";
@@ -159,11 +161,36 @@ const descriptors: ReadonlyArray<ExternalMcpToolDescriptor> = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
+    name: AGENT_CONTROL_EXTERNAL_MCP_TOOLS.settingsSummary,
+    description:
+      "Read this machine's streaming, update and worktree defaults. No credentials, paths, provider configuration or settings writes.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: AGENT_CONTROL_EXTERNAL_MCP_TOOLS.createWorktree,
+    description:
+      "Request approval to create a registered Git worktree on a new branch in an allowed project on this machine. No chat or project setup script starts. baseRef defaults to HEAD. Reuse requestId on retries. Follow the proposalId with ryco_read_control_request.",
+    inputSchema: {
+      type: "object",
+      required: ["requestId", "projectId", "branch"],
+      properties: {
+        requestId: { type: "string", minLength: 1, maxLength: 128 },
+        projectId: { type: "string", minLength: 1 },
+        branch: { type: "string", minLength: 1, maxLength: 256 },
+        baseRef: { type: "string", minLength: 1, maxLength: 256 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: AGENT_CONTROL_EXTERNAL_MCP_TOOLS.listAllowedProjects,
     description: "List projects this integration is explicitly allowed to target.",
     inputSchema: {
       type: "object",
-      properties: { limit: { type: "integer", minimum: 1, maximum: 50 } },
+      properties: {
+        limit: { type: "integer", minimum: 1, maximum: 50 },
+        cursor: { type: "string", minLength: 1, maxLength: 1024 },
+      },
       additionalProperties: false,
     },
   },
@@ -462,6 +489,10 @@ const AUTOMATION_PROPOSAL_TOOLS: ReadonlySet<string> = new Set([
 
 const toolCapability = (name: string): AgentControlCapability | null => {
   switch (name) {
+    case AGENT_CONTROL_EXTERNAL_MCP_TOOLS.settingsSummary:
+      return AGENT_CONTROL_CAPABILITIES.externalReadSettings;
+    case AGENT_CONTROL_EXTERNAL_MCP_TOOLS.createWorktree:
+      return AGENT_CONTROL_CAPABILITIES.externalCreateWorktree;
     case AGENT_CONTROL_EXTERNAL_MCP_TOOLS.listAllowedProjects:
       return AGENT_CONTROL_CAPABILITIES.externalListProjects;
     case AGENT_CONTROL_EXTERNAL_MCP_TOOLS.createTask:
@@ -523,6 +554,7 @@ const canCreateRequests = (integration: AgentControlExternalIntegration) =>
     AGENT_CONTROL_CAPABILITIES.externalCreateTask,
     AGENT_CONTROL_CAPABILITIES.externalManageAutomations,
     AGENT_CONTROL_CAPABILITIES.externalControlThreads,
+    AGENT_CONTROL_CAPABILITIES.externalCreateWorktree,
     AGENT_CONTROL_CAPABILITIES.externalManageWorkspaces,
   ].some((capability) => integration.capabilities.includes(capability));
 
@@ -546,12 +578,29 @@ const providerSummary = (provider: ServerProvider): AgentControlMcpProviderInsta
   };
 };
 
+export const externalDescriptorsFor = (integration: AgentControlExternalIntegration) =>
+  [...descriptors, ...readDescriptors, ...controlDescriptors].filter((descriptor) => {
+    if (isControlRequestTool(descriptor.name)) return canCreateRequests(integration);
+    if (
+      AUTOMATION_PROPOSAL_TOOLS.has(descriptor.name) &&
+      !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalCreateTask)
+    )
+      return false;
+    const capability = toolCapability(descriptor.name);
+    return capability === null || integration.capabilities.includes(capability);
+  });
+
 export const makeExternalMcpTools = (deps: {
   readonly integrations: AgentControlExternalIntegrationServiceShape;
   readonly tasks: AgentControlExternalTaskServiceShape;
   readonly projections: ProjectionSnapshotQueryShape;
   /** Wakes `ryco_wait_threads` when a waited thread settles. */
   readonly domainEvents: Pick<OrchestrationEngineShape, "subscribeDomainEvents">;
+  readonly getEnvironment: Effect.Effect<{
+    readonly label: string;
+    readonly environmentId: string;
+  }>;
+  readonly getSettings: Effect.Effect<ServerSettings, Error>;
   readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
   /** Enabled CLIProxyAPI hubs as earlier reads cached them (`CliProxyService.cachedQuotas`). */
   readonly getCliProxyHubs?: Effect.Effect<ReadonlyArray<CliProxyCachedHub>, CliProxyHubError>;
@@ -567,17 +616,6 @@ export const makeExternalMcpTools = (deps: {
   readonly workspaceAccess?: WorkspaceAccessPolicyShape;
 }): ExternalMcpTools => {
   const names = new Set<string>(AGENT_CONTROL_EXTERNAL_MCP_TOOL_NAMES);
-  const descriptorsFor = (integration: AgentControlExternalIntegration) =>
-    [...descriptors, ...readDescriptors, ...controlDescriptors].filter((descriptor) => {
-      if (isControlRequestTool(descriptor.name)) return canCreateRequests(integration);
-      if (
-        AUTOMATION_PROPOSAL_TOOLS.has(descriptor.name) &&
-        !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalCreateTask)
-      )
-        return false;
-      const capability = toolCapability(descriptor.name);
-      return capability === null || integration.capabilities.includes(capability);
-    });
   // The shared decoders accept the private sessions' `node`; an integration never acts on a
   // linked node, so a call that names one is refused rather than run here.
   const decode = <S extends Schema.Top>(schema: S, args: unknown) =>
@@ -940,7 +978,10 @@ export const makeExternalMcpTools = (deps: {
       switch (name) {
         case AGENT_CONTROL_EXTERNAL_MCP_TOOLS.overview: {
           const integration = yield* deps.integrations.authorizeTool({ integrationId, tool: name });
+          const environment = yield* deps.getEnvironment;
           return Schema.encodeSync(AgentControlExternalOverviewResult)({
+            machine: environment.label,
+            environmentId: environment.environmentId,
             integrationId,
             displayName: integration.displayName,
             clientKind: integration.clientKind,
@@ -952,13 +993,49 @@ export const makeExternalMcpTools = (deps: {
           const integration = yield* deps.integrations.authorizeTool({ integrationId, tool: name });
           const providers = yield* deps.getProviders;
           return Schema.encodeSync(AgentControlExternalCapabilitiesResult)({
-            tools: descriptorsFor(integration).map((descriptor) => descriptor.name),
+            tools: externalDescriptorsFor(integration).map((descriptor) => descriptor.name),
             grantedCapabilities: integration.capabilities,
             projectScope: integration.projectScope,
             rateLimitPerMinute: integration.rateLimitPerMinute,
             activeTaskLimit: integration.activeTaskLimit,
             activeTaskCount: integration.activeTaskCount,
             providerInstances: providers.map(providerSummary),
+          });
+        }
+        case AGENT_CONTROL_EXTERNAL_MCP_TOOLS.settingsSummary: {
+          yield* authorizeRead(
+            integrationId,
+            name,
+            AGENT_CONTROL_CAPABILITIES.externalReadSettings,
+          );
+          yield* decode(Schema.Struct({}), args);
+          const settings = yield* deps.getSettings;
+          // Even MCP command lines and URLs can carry secrets. Only return enums and booleans.
+          return {
+            redacted: true,
+            responseStreamingMode: settings.responseStreamingMode,
+            enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
+            automaticUpdates: settings.automaticUpdates,
+            runSetupScript: settings.runSetupScript,
+            worktreeSubmodules: settings.worktreeSubmodules,
+            worktreeDependencyReuse: settings.worktreeDependencyReuse,
+            worktreeBranchChangeTypes: settings.worktreeBranchChangeTypes,
+          };
+        }
+        case AGENT_CONTROL_EXTERNAL_MCP_TOOLS.createWorktree: {
+          const integration = yield* deps.integrations.authorizeTool({
+            integrationId,
+            tool: name,
+            requiredCapability: AGENT_CONTROL_CAPABILITIES.externalCreateWorktree,
+          });
+          const input = yield* decode(AgentControlExternalCreateWorktreeInput, args);
+          const project = yield* requireAllowedProject(integration, input.projectId);
+          return yield* submitExternal(integration, input.requestId, {
+            kind: "createWorktree",
+            projectId: input.projectId,
+            workspaceRoot: project.workspaceRoot,
+            branch: input.branch,
+            baseRef: input.baseRef ?? "HEAD",
           });
         }
         case AGENT_CONTROL_EXTERNAL_MCP_TOOLS.listAllowedProjects: {
@@ -1248,5 +1325,5 @@ export const makeExternalMcpTools = (deps: {
       ),
     );
 
-  return { descriptorsFor, hasTool: (name) => names.has(name), callTool };
+  return { descriptorsFor: externalDescriptorsFor, hasTool: (name) => names.has(name), callTool };
 };

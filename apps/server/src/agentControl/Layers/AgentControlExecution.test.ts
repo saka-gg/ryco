@@ -350,7 +350,7 @@ const makeExecutionStores = (initialProposal: AgentControlProposal) =>
           ),
         ),
       getByProposalId: () => Ref.get(operationRef),
-      listRecoverable: () => Effect.succeed([]),
+      listRecoverable: () => Ref.get(operationRef).pipe(Effect.map(Option.toArray)),
     };
     return { proposalRef, operationRef, proposalStore, operationStore };
   });
@@ -3935,6 +3935,88 @@ const handoffFailure = (proposal: AgentControlProposal) => {
   if (proposal.result?.outcome !== "failed") return assert.fail("expected a failure");
   return proposal.result.error.message;
 };
+
+it.effect(
+  "registers an approved standalone checkout exactly once without running a chat or setup",
+  () =>
+    Effect.gen(function* () {
+      const worktreePlan = {
+        kind: "createWorktree" as const,
+        projectId,
+        workspaceRoot: handoffProject.workspaceRoot,
+        branch: "feature/demo",
+        baseRef: "main",
+      };
+      const proposal: AgentControlProposal = {
+        ...approvedProposal,
+        principal: {
+          kind: "external-integration",
+          integrationId: AgentControlIntegrationId.make("worktree-test"),
+          projectId,
+          runtimeMode: "approval-required",
+          envMode: "worktree",
+        },
+        plan: worktreePlan,
+        planDigest: computeAgentControlPlanDigest(worktreePlan),
+      };
+      const h = yield* makeHandoffHarness({
+        proposal,
+        gitDriver: { remoteNames: ["origin"], resolves: [] },
+      });
+      yield* h.executor.executeApproved(proposal.proposalId);
+      yield* h.executor.executeApproved(proposal.proposalId);
+      const result = handoffOutcome(yield* Ref.get(h.stores.proposalRef));
+      assert.deepStrictEqual(
+        h.commands.map((command) => command.type),
+        ["worktree.create"],
+      );
+      assert.deepStrictEqual(h.setups, []);
+      assert.lengthOf(h.created, 1);
+      assert.deepInclude(h.created[0], {
+        cwd: handoffProject.workspaceRoot,
+        refName: "main",
+        newRefName: worktreePlan.branch,
+      });
+      assert.deepStrictEqual(result.execution?.worktreeIds, [
+        Schema.decodeUnknownSync(WorktreeId)(h.commands[0]!.worktreeId),
+      ]);
+      assert.deepStrictEqual(result.execution?.affectedProjectIds, [projectId]);
+      const operation = Option.getOrThrow(yield* Ref.get(h.stores.operationRef));
+      for (const registered of [true, false]) {
+        yield* Ref.set<AgentControlProposal>(h.stores.proposalRef, {
+          ...proposal,
+          status: "executing",
+        });
+        yield* Ref.set(
+          h.stores.operationRef,
+          Option.some({
+            ...operation,
+            status: "running",
+            result: null,
+            state: {
+              ...operation.state,
+              completedSteps: registered ? operation.state.completedSteps : ["worktree-owned:0"],
+            },
+          }),
+        );
+        yield* h.executor.recoverIncomplete;
+        assert.strictEqual(
+          (yield* Ref.get(h.stores.proposalRef)).status,
+          registered ? "completed" : "failed",
+        );
+        assert.deepStrictEqual(h.removed, []);
+        assert.deepStrictEqual(h.deletedBranches, []);
+        assert.lengthOf(h.created, 1);
+      }
+      const blocked = yield* makeHandoffHarness({
+        proposal,
+        gitDriver: { remoteNames: [], refs: ["refs/tags/FEATURE/Demo"], resolves: [] },
+      });
+      yield* blocked.executor.executeApproved(proposal.proposalId);
+      assert.strictEqual((yield* Ref.get(blocked.stores.proposalRef)).status, "failed");
+      assert.deepStrictEqual(blocked.created, []);
+    }),
+);
 
 it.effect("moves the caller's chat into a new worktree and queues its continuation", () =>
   Effect.gen(function* () {

@@ -294,6 +294,8 @@ export const AGENT_CONTROL_CAPABILITIES = {
   externalReadFiles: AgentControlCapability.make("external.files.read"),
   externalReadWorkspaces: AgentControlCapability.make("external.workspaces.read"),
   externalControlThreads: AgentControlCapability.make("external.threads.control"),
+  externalReadSettings: AgentControlCapability.make("external.settings.read"),
+  externalCreateWorktree: AgentControlCapability.make("external.worktrees.create"),
   externalManageWorkspaces: AgentControlCapability.make("external.workspaces.manage"),
 } as const;
 
@@ -307,6 +309,7 @@ export const AgentControlActionKind = Schema.Literals([
   "createProject",
   "updateProject",
   "removeProject",
+  "createWorktree",
   "workspaceLifecycle",
   "changeSettings",
   "createAutomation",
@@ -413,6 +416,7 @@ export const AGENT_CONTROL_ACTION_CAPABILITIES: Record<
   createProject: AGENT_CONTROL_CAPABILITIES.createProject,
   updateProject: AGENT_CONTROL_CAPABILITIES.updateProject,
   removeProject: AGENT_CONTROL_CAPABILITIES.removeProject,
+  createWorktree: AGENT_CONTROL_CAPABILITIES.manageWorkspaces,
   workspaceLifecycle: AGENT_CONTROL_CAPABILITIES.manageWorkspaces,
   changeSettings: AGENT_CONTROL_CAPABILITIES.changeSettings,
   createAutomation: AGENT_CONTROL_CAPABILITIES.manageAutomations,
@@ -1161,7 +1165,17 @@ export const AGENT_CONTROL_WORKTREE_MCP_TOOLS = {
   status: "ryco_worktree_status",
 } as const;
 
-const AgentControlGitRefName = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
+export const AgentControlGitRefName = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
+
+/** A standalone checkout. Only the server supplies the project root the user approves. */
+export const AgentControlCreateWorktreePlan = Schema.Struct({
+  kind: Schema.Literal("createWorktree"),
+  projectId: ProjectId,
+  workspaceRoot: AgentControlWorkspaceRoot,
+  branch: AgentControlGitRefName,
+  baseRef: AgentControlGitRefName,
+}).pipe(rejectExcessProperties);
+export type AgentControlCreateWorktreePlan = typeof AgentControlCreateWorktreePlan.Type;
 
 /**
  * Moves the calling chat itself into a new worktree on a new branch, created from `baseRef` (the
@@ -1430,6 +1444,7 @@ export const AgentControlActionPlan = Schema.Union([
   AgentControlCreateProjectPlan,
   AgentControlUpdateProjectPlan,
   AgentControlRemoveProjectPlan,
+  AgentControlCreateWorktreePlan,
   AgentControlWorkspaceLifecyclePlan,
   AgentControlChangeSettingsPlan,
   AgentControlCreateAutomationPlan,
@@ -2195,6 +2210,7 @@ export const AgentControlExternalBridgeCommand = Schema.Struct({
 export type AgentControlExternalBridgeCommand = typeof AgentControlExternalBridgeCommand.Type;
 
 export const AgentControlExternalSetup = Schema.Struct({
+  electron: Schema.optionalKey(Schema.Boolean),
   pairCommand: AgentControlExternalBridgeCommand,
   serveCommand: AgentControlExternalBridgeCommand,
   configuration: TrimmedNonEmptyString.check(Schema.isMaxLength(16_000)),
@@ -2210,6 +2226,8 @@ export type AgentControlExternalIntegrationDetail =
   typeof AgentControlExternalIntegrationDetail.Type;
 
 export const AgentControlExternalIntegrationCreateInput = Schema.Struct({
+  /** Write the credential on the Ryco machine, without a manual pairing code. */
+  pairOnHost: Schema.optionalKey(Schema.Boolean),
   displayName: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
   clientKind: AgentControlExternalClientKind,
   projectScope: AgentControlExternalProjectScope,
@@ -2261,6 +2279,12 @@ export const AgentControlExternalPairingResult = Schema.Struct({
   pairingCode: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
 });
 export type AgentControlExternalPairingResult = typeof AgentControlExternalPairingResult.Type;
+
+export const AgentControlExternalCreateResult = Schema.Struct({
+  detail: AgentControlExternalIntegrationDetail,
+  pairingCode: Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+});
+export type AgentControlExternalCreateResult = typeof AgentControlExternalCreateResult.Type;
 
 export const AgentControlExternalIntegrationMutationResult = Schema.Struct({
   integration: AgentControlExternalIntegration,

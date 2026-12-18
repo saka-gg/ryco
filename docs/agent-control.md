@@ -899,6 +899,12 @@ for another reason. OpenCode sessions, which do not support Ryco-managed Agent C
 The Integrations page reports this under **Ryco sessions**. Its purpose is to show which configured
 providers support automatic access and which do not.
 
+### Connect another app
+
+Use [the external MCP setup guide](user/outside-agents.md) for Codex, Claude Desktop, SSH,
+permission presets, host requirements and the headless `ryco mcp setup` command. The new
+integration form starts with **Read only**. Existing integrations keep their grants.
+
 ### Standalone provider clients
 
 A Codex, Claude Code, Copilot, Cursor, Grok, or supported OpenCode client started outside Ryco needs
@@ -923,9 +929,8 @@ once, and an expired integration or disabled Agent Control ends it within 5 seco
 
 ### Standalone read grants
 
-Read access beyond the integration's own tasks is opt-in. Each grant is off by default, is set per
-integration on the Integrations page, and only reaches projects inside the integration's project
-scope. A thread, project, or workspace outside that scope reads exactly like one that does not
+The standalone provider installer leaves extra read grants off by default. Set them in
+**Settings → Agent Control** for each integration. Project data stays within the granted scope. A thread, project, or workspace outside that scope reads exactly like one that does not
 exist.
 
 | Grant                       | Tools                                                                                                      |
@@ -934,6 +939,7 @@ exist.
 | `external.reviews.read`     | `ryco_read_thread_diff` and the `review` section of `ryco_inspect_thread`                                  |
 | `external.files.read`       | `ryco_read_thread_file`                                                                                    |
 | `external.workspaces.read`  | `ryco_read_project`, `ryco_list_workspaces`, `ryco_read_workspace`                                         |
+| `external.settings.read`    | `ryco_settings_summary` for machine-wide streaming, update and worktree defaults                           |
 | `external.diagnostics.read` | `ryco_diagnostics_summary`, `ryco_usage_limits`                                                            |
 
 These tools return the same bounded, redacted results as the private-session tools, with two
@@ -946,13 +952,13 @@ Agent Control ends it within 5 seconds. Workspace files can include local
 configuration such as `.env`, so grant `external.files.read` only to clients you would also let
 read the checkout directly.
 
-Integrations that can request tasks or automations also get `ryco_read_control_request` and
+Integrations that can propose changes also get `ryco_read_control_request` and
 `ryco_wait_for_control_request`. They return receipts only for requests that integration created,
 for example an automation proposal awaiting approval.
 
 ### Standalone control requests
 
-Two more opt-in grants let a standalone client request changes. Every such request waits for a
+Three more opt-in grants let a standalone client request changes. Every such request waits for a
 Ryco user's approval, regardless of runtime mode; standalone requests never execute as routine
 actions. Retrying with the same `requestId` and plan returns the original receipt, even after the
 target changed; reusing a `requestId` with a different plan is refused.
@@ -960,6 +966,7 @@ target changed; reusing a `requestId` with a different plan is refused.
 | Grant                        | Tools                                                               |
 | ---------------------------- | ------------------------------------------------------------------- |
 | `external.threads.control`   | `ryco_send_message`, `ryco_interrupt_thread`, `ryco_update_thread`  |
+| `external.worktrees.create`  | `ryco_create_worktree` creates a standalone checkout after approval |
 | `external.workspaces.manage` | `ryco_plan_workspace_lifecycle`, `ryco_propose_workspace_lifecycle` |
 
 A standalone client has no thread of its own, so its authority over a thread is the same ceiling

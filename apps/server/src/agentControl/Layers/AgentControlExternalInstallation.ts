@@ -4,17 +4,17 @@ import {
   AgentControlMcpInstallationId,
   McpServerName,
   type AgentControlExternalClientKind,
+  type AgentControlExternalSetup,
   type AgentControlMcpInstallation,
   type AgentControlMcpInstallationConnectInput,
   type McpWorkspace,
 } from "@ryco/contracts";
-import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
 import * as Semaphore from "effect/Semaphore";
 
 import { ServerConfig } from "../../config.ts";
 import { externalAgentControlConfigFingerprint } from "../../mcp/externalAgentControlEntry.ts";
 import type { ProviderMcpRegistryShape } from "../../mcp/ProviderMcpRegistry.ts";
-import { ProviderMcpRegistryService } from "../../mcp/ProviderMcpRegistryService.ts";
 import {
   AgentControlMcpInstallationRepository,
   type StoredAgentControlMcpInstallation,
@@ -23,13 +23,10 @@ import {
   removeExternalCredentialFile,
   writeExternalCredentialFile,
 } from "../ExternalMcp/runtimeFiles.ts";
-import {
-  probeExternalMcpCommand,
-  type ExternalMcpProtocolProbeInput,
-} from "../ExternalMcp/probe.ts";
+import type { ExternalMcpProtocolProbeInput } from "../ExternalMcp/probe.ts";
 import { AgentControlMcpInstallationError } from "../Errors.ts";
 import {
-  AgentControlExternalInstallationService,
+  needsInstallationRecovery,
   type AgentControlExternalInstallationServiceShape,
 } from "../Services/AgentControlExternalInstallation.ts";
 import { AgentControlExternalIntegrationService } from "../Services/AgentControlExternalIntegration.ts";
@@ -70,11 +67,35 @@ const clientKindFor = (workspace: McpWorkspace): AgentControlExternalClientKind 
   return "generic-mcp";
 };
 
+// The provider installer writes and fingerprints argv only. A packaged desktop's
+// Electron executable needs Node mode even when the provider starts outside Ryco.
+export const nativeBridgeCommand = (
+  { serveCommand, electron }: Pick<AgentControlExternalSetup, "serveCommand" | "electron">,
+  platform = process.platform,
+) => {
+  if (!electron)
+    return Effect.succeed({ command: serveCommand.command, args: [...serveCommand.args] });
+  if (platform === "win32") {
+    return Effect.fail(
+      installationError(
+        "unsupported",
+        "Use the copyable MCP configuration in Agent Control for Ryco Desktop on Windows.",
+      ),
+    );
+  }
+  return Effect.succeed({
+    command: "/usr/bin/env",
+    args: ["ELECTRON_RUN_AS_NODE=1", serveCommand.command, ...serveCommand.args],
+  });
+};
+
 export interface AgentControlExternalInstallationIo {
   readonly probe: (input: ExternalMcpProtocolProbeInput) => Promise<unknown>;
 }
 
-const defaultIo: AgentControlExternalInstallationIo = { probe: probeExternalMcpCommand };
+const defaultIo: AgentControlExternalInstallationIo = {
+  probe: async (input) => (await import("../ExternalMcp/probe.ts")).probeExternalMcpCommand(input),
+};
 
 export const makeAgentControlExternalInstallation = (
   registry: ProviderMcpRegistryShape,
@@ -180,15 +201,20 @@ export const makeAgentControlExternalInstallation = (
             installationError("verification", "The provider MCP entry did not verify."),
           );
         }
-        yield* integrations
+        const integration = yield* integrations
           .revalidate(current.integrationId)
           .pipe(
             Effect.mapError(() =>
               installationError("verification", "The external integration did not verify."),
             ),
           );
+        // The default task catalog is wrong for read-only and customized grants.
+        const { externalDescriptorsFor } = yield* Effect.promise(
+          () => import("../ExternalMcp/tools.ts"),
+        );
+        const expectedTools = externalDescriptorsFor(integration).map((tool) => tool.name);
         yield* Effect.tryPromise({
-          try: () => io.probe({ command, args, cwd: config.cwd }),
+          try: () => io.probe({ command, args, cwd: config.cwd, expectedTools }),
           catch: () =>
             installationError(
               "verification",
@@ -227,8 +253,7 @@ export const makeAgentControlExternalInstallation = (
           lastError: null,
           preservedUserChanges: false,
         });
-        const command = detail.setup.serveCommand.command;
-        const args = [...detail.setup.serveCommand.args];
+        const { command, args } = yield* nativeBridgeCommand(detail.setup);
         const inspected = yield* registry.inspectExternalAgentControl({
           workspaceId: current.workspaceId,
           name: current.serverName,
@@ -380,8 +405,7 @@ export const makeAgentControlExternalInstallation = (
         const prepared = yield* Effect.gen(function* () {
           const desired = {
             workspaceId: workspace.id,
-            command: created.detail.setup.serveCommand.command,
-            args: [...created.detail.setup.serveCommand.args],
+            ...(yield* nativeBridgeCommand(created.detail.setup)),
           };
           const primary = yield* registry.inspectExternalAgentControl({
             ...desired,
@@ -490,16 +514,7 @@ export const makeAgentControlExternalInstallation = (
     const recover = repository.list().pipe(
       Effect.flatMap((all) =>
         Effect.forEach(
-          all.filter((entry) =>
-            [
-              "planned",
-              "credential-written",
-              "provider-written",
-              "verifying",
-              "repair-needed",
-              "disconnecting",
-            ].includes(entry.state),
-          ),
+          all.filter(needsInstallationRecovery),
           (entry) =>
             lock
               .withPermit(
@@ -512,8 +527,6 @@ export const makeAgentControlExternalInstallation = (
       Effect.asVoid,
       Effect.catch(() => Effect.void),
     );
-
-    yield* recover.pipe(Effect.delay("250 millis"), Effect.forkScoped);
 
     return {
       list: () =>
@@ -533,13 +546,3 @@ export const makeAgentControlExternalInstallation = (
       recover,
     } satisfies AgentControlExternalInstallationServiceShape;
   });
-
-const makeLive = Effect.gen(function* () {
-  const registry = yield* ProviderMcpRegistryService;
-  return yield* makeAgentControlExternalInstallation(registry);
-});
-
-export const AgentControlExternalInstallationServiceLive = Layer.effect(
-  AgentControlExternalInstallationService,
-  makeLive,
-);

@@ -784,6 +784,9 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
               ]),
               resources: {
                 ...operation.state.resources,
+                ...(proposal.plan.kind === "createWorktree"
+                  ? { projectIds: [worktree.project.id] }
+                  : {}),
                 worktreeIds: unique([
                   ...operation.state.resources.worktreeIds,
                   worktree.worktreeId,
@@ -841,6 +844,39 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
                     checkpoint(appendStep(operation.state, `setup-launched:${index}`)),
                   ),
                 );
+
+        if (proposal.plan.kind === "createWorktree") {
+          const plan = proposal.plan;
+          const project = (yield* readProjectShells(projections)).find(
+            (candidate) => candidate.id === plan.projectId,
+          );
+          if (
+            !project ||
+            isChatProject(project) ||
+            project.workspaceRoot !== plan.workspaceRoot ||
+            Option.isNone(gitDriver)
+          ) {
+            return yield* Effect.fail(new Error("Project checkout or Git driver unavailable."));
+          }
+          const { checkNewWorktreeBranch } = yield* worktreeHandoffRuns;
+          yield* checkNewWorktreeBranch({ git, gitDriver }, project.workspaceRoot, plan.branch);
+          const settings = Option.isSome(settingsService)
+            ? yield* settingsService.value.getSettings
+            : DEFAULT_SERVER_SETTINGS;
+          const checkout = { project, settings, branch: plan.branch, baseRef: plan.baseRef };
+          const checkoutPath = yield* planWorktreeCheckout({
+            ...checkout,
+            initialName: plan.branch,
+            runSetupScript: false,
+          });
+          yield* createOwnedWorktree({
+            ...checkout,
+            index: 0,
+            checkoutPath,
+            worktreeId: worktreeIdFor(operation.operationId, 0),
+          });
+          return operation;
+        }
 
         if (proposal.plan.kind === "worktreeHandoff") {
           const { runWorktreeHandoff } = yield* worktreeHandoffRuns;
@@ -2270,7 +2306,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             .getByProposalId(executing.proposalId)
             .pipe(Effect.map(Option.getOrElse(() => operation)));
           const compensated =
-            executing.plan.kind === "workspaceLifecycle"
+            executing.plan.kind === "workspaceLifecycle" || executing.plan.kind === "createWorktree"
               ? durable
               : yield* compensate(durable).pipe(Effect.catch(() => Effect.succeed(durable)));
           const deviceFailure =
@@ -2508,6 +2544,23 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
               );
               continue;
             }
+          }
+          // Registration is the final step for a standalone worktree. A restart after
+          // this checkpoint must never compensate a checkout the owner can already use.
+          if (operation.status === "running" && proposal.plan.kind === "createWorktree") {
+            if (operation.state.completedSteps.includes("worktree-created:0")) {
+              yield* completeRecovered(proposal, operation, operation.state);
+            } else {
+              // Git or the registration may have succeeded before the checkpoint landed.
+              // Never replay creation or delete a checkout that may already be in use.
+              yield* settleProposalFailure(proposal, operation, {
+                revalidation: false,
+                message:
+                  "Worktree creation was interrupted. Check the project's worktrees and branches before trying again.",
+                retryable: false,
+              });
+            }
+            continue;
           }
           // A handoff that gave its worktree up for the move: finished when the chat points at
           // the worktree (the move stands), else the worktree is the operation's again and the

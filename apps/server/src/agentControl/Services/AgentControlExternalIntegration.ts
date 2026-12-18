@@ -46,6 +46,13 @@ export interface AgentControlExternalIntegrationServiceShape {
     AgentControlExternalPairingResult,
     AgentControlExternalIntegrationServiceError
   >;
+  /** Create and store the private bridge credential on this machine. */
+  readonly pairOnHost: (
+    input: AgentControlExternalIntegrationCreateInput,
+  ) => Effect.Effect<
+    AgentControlExternalIntegrationDetail,
+    AgentControlExternalIntegrationServiceError
+  >;
   /** Server-only one-click path. The credential is returned redacted and never enters RPC. */
   readonly createPaired: (input: AgentControlExternalIntegrationCreateInput) => Effect.Effect<
     {

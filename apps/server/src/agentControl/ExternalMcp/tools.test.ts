@@ -1,6 +1,7 @@
 import {
   AGENT_CONTROL_CAPABILITIES,
   AGENT_CONTROL_EXTERNAL_MCP_TOOLS,
+  DEFAULT_SERVER_SETTINGS,
   AgentControlIntegrationId,
   AgentControlProposal,
   OrchestrationProjectShell,
@@ -213,6 +214,8 @@ const fixture = (
     domainEvents: {
       subscribeDomainEvents: Effect.map(PubSub.subscribe(domainEvents), Stream.fromSubscription),
     },
+    getEnvironment: Effect.succeed({ label: "Build Mac", environmentId: "node-a" }),
+    getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, worktreeRoot: "/private/location" }),
     getProviders: Effect.succeed(options?.providers ?? []),
     ...(options?.hubs === undefined ? {} : { getCliProxyHubs: Effect.succeed(options.hubs) }),
     validator: { validateExternalSubmission } as never,
@@ -256,6 +259,86 @@ const text = (result: { readonly content: ReadonlyArray<{ readonly text: string 
   result.content[0]?.text;
 
 describe("external Agent Control read catalog", () => {
+  it("identifies the machine and shares only non-secret defaults under a separate grant", async () => {
+    const basic = fixture(DEFAULT_CAPABILITIES);
+    expect((await basic.call(T.overview, {})).structuredContent).toMatchObject({
+      machine: "Build Mac",
+      environmentId: "node-a",
+    });
+    expect((await basic.call(T.settingsSummary, {})).isError).toBe(true);
+    const reader = fixture([C.externalReadSettings]);
+    expect(reader.tools.descriptorsFor(reader.integration()).map(({ name }) => name)).toEqual([
+      T.overview,
+      T.capabilities,
+      T.settingsSummary,
+    ]);
+    const settings = await reader.call(T.settingsSummary, {});
+    expect(settings.structuredContent).toEqual({
+      redacted: true,
+      responseStreamingMode: DEFAULT_SERVER_SETTINGS.responseStreamingMode,
+      enableProviderUpdateChecks: DEFAULT_SERVER_SETTINGS.enableProviderUpdateChecks,
+      automaticUpdates: DEFAULT_SERVER_SETTINGS.automaticUpdates,
+      worktreeBranchChangeTypes: DEFAULT_SERVER_SETTINGS.worktreeBranchChangeTypes,
+      worktreeDependencyReuse: DEFAULT_SERVER_SETTINGS.worktreeDependencyReuse,
+      worktreeSubmodules: DEFAULT_SERVER_SETTINGS.worktreeSubmodules,
+      runSetupScript: DEFAULT_SERVER_SETTINGS.runSetupScript,
+    });
+    expect(text(settings)).not.toContain("/private/location");
+    expect((await reader.call(T.settingsSummary, { node: "other" })).isError).toBe(true);
+  });
+
+  it("binds a standalone checkout to the allowed project and only proposes once", async () => {
+    const args = { requestId: "new-checkout", projectId: "allowed", branch: "feature/demo" };
+    expect((await fixture([C.externalManageWorkspaces]).call(T.createWorktree, args)).isError).toBe(
+      true,
+    );
+    const { call, tools, integration, submit, findByRequest, proposal } = fixture([
+      C.externalCreateWorktree,
+    ]);
+    const names = tools.descriptorsFor(integration()).map(({ name }) => name);
+    expect(names).toContain(T.createWorktree);
+    expect(names).toContain(T.readControlRequest);
+    expect(names).not.toContain(T.proposeWorkspace);
+    expect(text(await call(T.createWorktree, { ...args, projectId: "hidden" }))).toBe(
+      "Project not found.",
+    );
+    for (const extra of [
+      { node: "other" },
+      { workspaceRoot: "/other" },
+      { runSetupScript: true },
+    ]) {
+      expect((await call(T.createWorktree, { ...args, ...extra })).isError).toBe(true);
+    }
+    expect(submit).not.toHaveBeenCalled();
+    const plan = {
+      kind: "createWorktree" as const,
+      projectId: projects[0]!.id,
+      workspaceRoot: projects[0]!.workspaceRoot,
+      branch: args.branch,
+      baseRef: "HEAD",
+    };
+    expect((await call(T.createWorktree, args)).structuredContent).toMatchObject({
+      replayed: false,
+    });
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ plan, requestId: args.requestId }),
+    );
+    findByRequest.mockReturnValue(
+      Effect.succeed(
+        Option.some({
+          ...proposal(integrationId),
+          plan,
+          planDigest: computeAgentControlPlanDigest(plan),
+        }),
+      ),
+    );
+    expect((await call(T.createWorktree, args)).structuredContent).toMatchObject({
+      replayed: true,
+    });
+    expect((await call(T.createWorktree, { ...args, branch: "other" })).isError).toBe(true);
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
   it("advertises read tools only for their grants and never offers terminal inspection", () => {
     const base = fixture(DEFAULT_CAPABILITIES);
     const defaults = base.tools.descriptorsFor(base.integration()).map((tool) => tool.name);

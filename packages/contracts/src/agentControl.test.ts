@@ -425,6 +425,7 @@ describe("forward compatibility (additive extension)", () => {
       "createAutomation",
       "createProject",
       "createThreads",
+      "createWorktree",
       "deleteLocalTask",
       "deviceAttach",
       "deviceBoot",
@@ -882,6 +883,8 @@ describe("AgentControl external MCP", () => {
     expect([...AGENT_CONTROL_EXTERNAL_MCP_TOOL_NAMES]).toEqual([
       "ryco_overview",
       "ryco_capabilities",
+      "ryco_create_worktree",
+      "ryco_settings_summary",
       "ryco_list_allowed_projects",
       "ryco_create_task",
       "ryco_read_task",

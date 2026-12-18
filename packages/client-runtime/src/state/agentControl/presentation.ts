@@ -528,6 +528,24 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
           },
         ],
       };
+    case "createWorktree":
+      return {
+        actionLabel: "Create worktree",
+        targetLabel: plan.branch,
+        runtimeLabel: null,
+        detailSections: [
+          {
+            heading: "New Git worktree",
+            lines: [
+              `Project: ${plan.projectId}`,
+              `Repository: ${plan.workspaceRoot}`,
+              `New branch: ${plan.branch}`,
+              `From: ${plan.baseRef} at execution time`,
+              "Ryco registers the checkout without starting a chat or running the project setup script.",
+            ],
+          },
+        ],
+      };
     case "workspaceLifecycle":
       return {
         actionLabel: `${plan.action} workspace`,

@@ -248,7 +248,7 @@ describe("AgentControlSettingsPanel", () => {
     render(<AgentControlSettingsPanel />);
 
     await expect.element(page.getByTestId("agent-control-installations")).toBeVisible();
-    await expect.element(page.getByText("Advanced manual setup")).toBeVisible();
+    await expect.element(page.getByText("Use Ryco in another app (MCP)")).toBeVisible();
     await expect
       .element(page.getByText(/Ryco sessions receive the tools automatically/))
       .toBeVisible();

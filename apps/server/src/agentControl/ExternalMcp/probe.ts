@@ -19,6 +19,7 @@ export interface ExternalMcpProtocolProbeInput {
   readonly command: string;
   readonly args: ReadonlyArray<string>;
   readonly cwd: string;
+  readonly expectedTools?: ReadonlyArray<string>;
 }
 
 export interface ExternalMcpProtocolProbeResult {
@@ -108,7 +109,8 @@ export function probeExternalMcpCommand(
         const descriptor = record(tool);
         return typeof descriptor?.name === "string" ? [descriptor.name] : [];
       });
-      if (!REQUIRED_TOOL_NAMES.every((name) => toolNames.includes(name))) return fail();
+      if (!(input.expectedTools ?? REQUIRED_TOOL_NAMES).every((name) => toolNames.includes(name)))
+        return fail();
       finish(null, { protocolVersion, toolNames });
     };
 

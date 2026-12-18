@@ -1,4 +1,13 @@
 import {
+  EXTERNAL_MCP_READ_GRANTS as READ_GRANTS,
+  EXTERNAL_MCP_SUPERVISED_GRANTS as SUPERVISED_GRANTS,
+  externalBridgeCommand,
+  externalMcpConfiguration,
+  validMcpSshTarget,
+} from "@ryco/shared/externalMcpSetup";
+import { useShallow } from "zustand/react/shallow";
+import { selectProjectsAcrossEnvironments, useStore } from "../../store";
+import {
   AGENT_CONTROL_CAPABILITIES,
   AGENT_CONTROL_EXTERNAL_ACTIVE_TASK_LIMIT_MAX,
   AGENT_CONTROL_EXTERNAL_RATE_LIMIT_MAX,
@@ -88,6 +97,8 @@ const CAPABILITY_GRANTS = [
   "externalReadReviews",
   "externalReadFiles",
   "externalReadWorkspaces",
+  "externalReadSettings",
+  "externalCreateWorktree",
   "externalControlThreads",
   "externalManageWorkspaces",
   "externalSharedCheckout",
@@ -131,10 +142,6 @@ function showFailure(t: AgentControlTranslator, title: string, error: unknown) {
       description: errorMessage(error, t("error.requestFailed")),
     }),
   );
-}
-
-function toCommand(command: string, args: ReadonlyArray<string>): string {
-  return [command, ...args.map((arg) => JSON.stringify(arg))].join(" ");
 }
 
 function statusFor(detail: AgentControlExternalIntegrationDetail): {
@@ -223,6 +230,16 @@ export function AgentControlIntegrationFormFields({
   readonly clientLocked?: boolean;
 }) {
   const t = useTranslation(settingsAgentControlMessages);
+  const target = useSettingsTarget();
+  const primaryId = usePrimaryEnvironmentId();
+  const projects = useStore(useShallow(selectProjectsAcrossEnvironments));
+  const selectedIds = form.projectIds
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const preset = (capabilities: ReadonlyArray<AgentControlCapability>) =>
+    capabilities.length === form.capabilities.length &&
+    capabilities.every((grant) => form.capabilities.includes(grant));
   return (
     <div className="grid gap-5">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -241,7 +258,17 @@ export function AgentControlIntegrationFormFields({
             width="full"
             value={form.clientKind}
             disabled={clientLocked}
-            onValueChange={(clientKind) => onChange({ ...form, clientKind })}
+            onValueChange={(clientKind) =>
+              onChange({
+                ...form,
+                clientKind,
+                displayName:
+                  !form.displayName ||
+                  form.displayName === agentControlClientLabel(t, form.clientKind)
+                    ? agentControlClientLabel(t, clientKind)
+                    : form.displayName,
+              })
+            }
             options={AGENT_CONTROL_CLIENT_KINDS.map((value) => ({
               value,
               label: agentControlClientLabel(t, value),
@@ -286,41 +313,92 @@ export function AgentControlIntegrationFormFields({
             </span>
           </label>
         </RadioGroup>
+        {form.scopeKind === "selected" ? (
+          <div className="flex flex-wrap gap-2">
+            {projects
+              .filter((project) => project.environmentId === (target?.environmentId ?? primaryId))
+              .map((project) => {
+                const checked = selectedIds.includes(project.id);
+                return (
+                  <Button
+                    key={project.id}
+                    size="xs"
+                    variant={checked ? "default" : "outline"}
+                    aria-pressed={checked}
+                    title={project.id}
+                    onClick={() =>
+                      onChange({
+                        ...form,
+                        projectIds: (checked
+                          ? selectedIds.filter((id) => id !== project.id)
+                          : [...selectedIds, project.id]
+                        ).join(", "),
+                      })
+                    }
+                  >
+                    {checked && <CheckIcon />}
+                    {project.name}
+                  </Button>
+                );
+              })}
+          </div>
+        ) : null}
       </fieldset>
 
       <fieldset className="grid gap-3">
         <legend className="mb-2 text-xs font-medium text-foreground">
           {t("form.capabilities")}
         </legend>
-        {CAPABILITY_GRANTS.map((grant) => {
-          const capability: AgentControlCapability = AGENT_CONTROL_CAPABILITIES[grant];
-          return (
-            <label
-              key={capability}
-              className="flex cursor-pointer items-start gap-2.5 text-[13px] text-foreground"
+        <div className="flex flex-wrap gap-2">
+          {[READ_GRANTS, SUPERVISED_GRANTS].map((grants) => (
+            <Button
+              key={grants.length}
+              size="sm"
+              variant={preset(grants) ? "default" : "outline"}
+              aria-pressed={preset(grants)}
+              onClick={() => onChange({ ...form, capabilities: grants })}
             >
-              <Checkbox
-                className="mt-0.5"
-                checked={form.capabilities.includes(capability)}
-                onCheckedChange={(checked) =>
-                  onChange({
-                    ...form,
-                    capabilities:
-                      checked === true
-                        ? [...form.capabilities, capability]
-                        : form.capabilities.filter((value) => value !== capability),
-                  })
-                }
-              />
-              <span>
-                {t(`capability.${grant}.label`)}
-                <span className="block text-xs text-muted-foreground">
-                  {t(`capability.${grant}.description`)}
-                </span>
-              </span>
-            </label>
-          );
-        })}
+              {grants === READ_GRANTS ? t("preset.read") : t("preset.supervised")}
+            </Button>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">{t("preset.help")}</p>
+        <details open={!preset(READ_GRANTS) && !preset(SUPERVISED_GRANTS)}>
+          <summary className="cursor-pointer text-xs font-medium">
+            {t("preset.customize", { count: form.capabilities.length })}
+          </summary>
+          <div className="mt-3 grid gap-3">
+            {CAPABILITY_GRANTS.map((grant) => {
+              const capability: AgentControlCapability = AGENT_CONTROL_CAPABILITIES[grant];
+              return (
+                <label
+                  key={capability}
+                  className="flex cursor-pointer items-start gap-2.5 text-[13px] text-foreground"
+                >
+                  <Checkbox
+                    className="mt-0.5"
+                    checked={form.capabilities.includes(capability)}
+                    onCheckedChange={(checked) =>
+                      onChange({
+                        ...form,
+                        capabilities:
+                          checked === true
+                            ? [...form.capabilities, capability]
+                            : form.capabilities.filter((value) => value !== capability),
+                      })
+                    }
+                  />
+                  <span>
+                    {t(`capability.${grant}.label`)}
+                    <span className="block text-xs text-muted-foreground">
+                      {t(`capability.${grant}.description`)}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </details>
       </fieldset>
 
       <div className="grid gap-3 sm:grid-cols-3">
@@ -382,6 +460,87 @@ function CopyButton({
   );
 }
 
+function ClientSetup({
+  detail,
+  copy,
+  copied,
+  expanded,
+}: {
+  detail: AgentControlExternalIntegrationDetail;
+  copy: (key: string, value: string) => Promise<void>;
+  copied: string | null;
+  expanded: boolean;
+}) {
+  const t = useTranslation(settingsAgentControlMessages);
+  const [remote, setRemote] = useState(false);
+  const [host, setHost] = useState("");
+  const { clientKind, integrationId } = detail.integration;
+  const configuration = remote
+    ? validMcpSshTarget(host.trim())
+      ? externalMcpConfiguration(clientKind, detail.setup, host.trim())
+      : null
+    : detail.setup.configuration;
+  return (
+    <details open={expanded} className="min-w-0 rounded-lg bg-muted/40 p-3">
+      <summary className="cursor-pointer text-[13px] font-medium">
+        {t("pairing.configuration")}
+      </summary>
+      <div className="mt-3 grid min-w-0 gap-3 text-xs">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="xs"
+            variant={!remote ? "default" : "outline"}
+            aria-pressed={!remote}
+            onClick={() => setRemote(false)}
+          >
+            {t("setup.local")}
+          </Button>
+          <Button
+            size="xs"
+            variant={remote ? "default" : "outline"}
+            aria-pressed={remote}
+            onClick={() => setRemote(true)}
+          >
+            {t("setup.remote")}
+          </Button>
+        </div>
+        {remote && (
+          <label className="grid gap-1.5">
+            {t("setup.host")}
+            <Input
+              placeholder={t("setup.example")}
+              value={host}
+              onChange={(event) => setHost(event.target.value)}
+            />
+            <span className="text-muted-foreground">{t("setup.sshHelp")}</span>
+          </label>
+        )}
+        {configuration !== null ? (
+          <>
+            <p>{t(`setup.${clientKind}`)}</p>
+            <pre
+              data-testid="external-mcp-configuration"
+              className="max-h-48 min-w-0 overflow-auto rounded-md bg-background p-3 font-mono text-[11px]"
+            >
+              {configuration}
+            </pre>
+            <div className="flex flex-wrap items-center gap-2">
+              <CopyButton
+                label={t("pairing.copyConfiguration")}
+                copied={copied === `config-${integrationId}`}
+                onClick={() => void copy(`config-${integrationId}`, configuration)}
+              />
+              <span className="text-muted-foreground">{t("setup.test")}</span>
+            </div>
+          </>
+        ) : (
+          host && <span className="text-destructive-foreground">{t("setup.invalid")}</span>
+        )}
+      </div>
+    </details>
+  );
+}
+
 export function ExternalIntegrationsSettings() {
   const t = useTranslation(settingsAgentControlMessages);
   const formatters = useLocaleFormatters();
@@ -392,6 +551,8 @@ export function ExternalIntegrationsSettings() {
   const environmentId = settingsTarget?.environmentId ?? primaryEnvironmentId;
   const [state, setState] = useState(emptyExternalIntegrationSettingsState);
   const [form, setForm] = useState(createAgentControlIntegrationForm);
+  const [manual, setManual] = useState(false);
+  const [newId, setNewId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -426,7 +587,11 @@ export function ExternalIntegrationsSettings() {
     if (!api) return;
     try {
       setBusyId("new");
-      const result = await api.createIntegration(parseAgentControlIntegrationForm(form, t));
+      const result = await api.createIntegration({
+        ...parseAgentControlIntegrationForm(form, t),
+        ...(!manual ? { pairOnHost: true } : {}),
+      });
+      setNewId(result.detail.integration.integrationId);
       setState((current) => applyExternalIntegrationPairing(current, result));
       setForm(createAgentControlIntegrationForm());
       setCreating(false);
@@ -532,7 +697,12 @@ export function ExternalIntegrationsSettings() {
             disabled={!api || !state.topology.available}
             onClick={() => {
               setEditingId(null);
-              setForm(createAgentControlIntegrationForm());
+              setManual(false);
+              setForm({
+                ...createAgentControlIntegrationForm(),
+                displayName: "Codex",
+                capabilities: READ_GRANTS,
+              });
               setCreating((value) => !value);
             }}
           >
@@ -554,7 +724,16 @@ export function ExternalIntegrationsSettings() {
 
       {creating ? (
         <SettingsBlock className="settings-subsections-enter bg-muted/30">
+          <p className="mb-4 text-sm font-medium">
+            {t("setup.machine", {
+              machine: settingsTarget?.nodeLabel ?? environmentId ?? t("computerUse.thisDevice"),
+            })}
+          </p>
           <AgentControlIntegrationFormFields form={form} onChange={setForm} />
+          <label className="mt-4 flex items-center gap-2 text-xs">
+            <Checkbox checked={manual} onCheckedChange={(checked) => setManual(checked === true)} />
+            {t("setup.manual")}
+          </label>
           <div className="mt-5 flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => setCreating(false)}>
               {t("common.cancel")}
@@ -580,10 +759,7 @@ export function ExternalIntegrationsSettings() {
         const integration = detail.integration;
         const status = statusFor(detail);
         const pairingCode = state.pairingCodes[integration.integrationId];
-        const pairCommand = toCommand(
-          detail.setup.pairCommand.command,
-          detail.setup.pairCommand.args,
-        );
+        const pairCommand = externalBridgeCommand(detail.setup.pairCommand, detail.setup.electron);
         const isEditing = editingId === integration.integrationId;
         return (
           <SettingsRow
@@ -747,30 +923,15 @@ export function ExternalIntegrationsSettings() {
                       />
                     </div>
                   </div>
-                  <div className="grid min-w-0 gap-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-foreground">
-                        {t("pairing.configuration")}
-                      </span>
-                      <CopyButton
-                        label={t("pairing.copyConfiguration")}
-                        copied={copied === `config-${integration.integrationId}`}
-                        onClick={() =>
-                          void copy(
-                            `config-${integration.integrationId}`,
-                            detail.setup.configuration,
-                          )
-                        }
-                      />
-                    </div>
-                    <pre
-                      data-testid="external-mcp-configuration"
-                      className="max-h-48 min-w-0 overflow-auto rounded-[min(var(--radius-md),0.5rem)] bg-background p-3 font-mono text-[11px] leading-relaxed text-foreground"
-                    >
-                      {detail.setup.configuration}
-                    </pre>
-                  </div>
                 </div>
+              ) : null}
+              {status.key === "paired" || status.key === "pairing" ? (
+                <ClientSetup
+                  detail={detail}
+                  copy={copy}
+                  copied={copied}
+                  expanded={newId === integration.integrationId || status.key === "pairing"}
+                />
               ) : null}
             </div>
           </SettingsRow>

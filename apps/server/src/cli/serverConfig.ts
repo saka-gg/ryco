@@ -191,6 +191,10 @@ const EnvServerConfig = Config.all({
     Config.option,
     Config.map(Option.getOrUndefined),
   ),
+  localMcpWithHub: Config.String("RYCO_LOCAL_MCP_WITH_HUB").pipe(
+    Config.option,
+    Config.map((value) => Option.getOrUndefined(value) === "1"),
+  ),
   hubAllowFileSecretStore: Config.String("RYCO_HUB_ALLOW_FILE_SECRET_STORE").pipe(
     Config.option,
     Config.map(Option.getOrUndefined),
@@ -640,6 +644,7 @@ export const resolveServerConfig = (
       autoBootstrapProjectFromCwd,
       logWebSocketEvents,
       tailscaleServeEnabled,
+      ...(env.localMcpWithHub ? { localMcpWithHub: true } : {}),
       tailscaleServePort,
       preventSleep:
         Option.getOrUndefined(normalizedFlags.preventSleep) ??

@@ -23,12 +23,33 @@ import { AgentControlExternalIntegrationService } from "../Services/AgentControl
 import { AgentControlExternalIntegrationServiceLive } from "./AgentControlExternalIntegration.ts";
 import { AgentControlPolicyLive } from "./AgentControlPolicy.ts";
 import { AgentControlExternalTopologyLive } from "./AgentControlExternalTopology.ts";
-import { makeAgentControlExternalInstallation } from "./AgentControlExternalInstallation.ts";
+import {
+  makeAgentControlExternalInstallation,
+  nativeBridgeCommand,
+} from "./AgentControlExternalInstallation.ts";
 
 const capabilities = Schema.decodeSync(McpProviderCapabilities)({
   externalAgentControl: "available",
   automaticAgentControl: "available",
   scopes: ["user"],
+});
+
+it("starts packaged bridges in Node mode even outside the desktop environment", async () => {
+  const serveCommand = {
+    command: "/Applications/Ryco Desktop",
+    args: ["/app/bin.mjs", "mcp", "serve"],
+  };
+  const setup = { serveCommand, electron: true };
+  expect(await Effect.runPromise(nativeBridgeCommand(setup, "darwin"))).toEqual({
+    command: "/usr/bin/env",
+    args: ["ELECTRON_RUN_AS_NODE=1", serveCommand.command, ...serveCommand.args],
+  });
+  expect(await Effect.runPromise(nativeBridgeCommand({ serveCommand }, "win32"))).toEqual(
+    serveCommand,
+  );
+  expect(await Effect.runPromise(Effect.flip(nativeBridgeCommand(setup, "win32")))).toMatchObject({
+    reason: "unsupported",
+  });
 });
 
 const successfulProbe = { probe: async () => ({ toolNames: ["ryco_overview"] }) };

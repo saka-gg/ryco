@@ -2,12 +2,11 @@
  * AgentControlExternalTopology - Whether external Agent Control integrations
  * may run in this process, and the hand-off to the Hub connector.
  *
- * External integrations need a provably local runtime, so they never run
- * beside a Hub relay connection. A connector that starts with an identity is
- * Hub-connected from the start. A Desktop standby connector is not: it holds
- * no identity and opens no socket until the user signs in or enrolls in this
- * process. Before it opens its first relay connection it yields the process,
- * which closes every external listener first. The topology only ever narrows.
+ * External integrations need a provably local listener. Unless the process
+ * owner opts into local MCP alongside Hub, they yield to the relay. A connector
+ * with an identity starts Hub-connected. A Desktop standby connector holds no
+ * identity and opens no socket until the user signs in or enrolls. It calls
+ * yieldToHub before opening its first relay connection.
  *
  * @module AgentControlExternalTopology
  */
@@ -19,10 +18,9 @@ export interface AgentControlExternalTopologyShape {
   /** Where external integrations stand right now. */
   readonly current: () => AgentControlExternalTopology;
   /**
-   * Hand this process to the Hub connector. External integrations become
-   * unavailable for the rest of the process, and every registered listener
-   * has closed (with its accepted connections) when this completes.
-   * Idempotent.
+   * By default this permanently disables external integrations and closes all
+   * listeners and accepted connections. Idempotent. A host that explicitly
+   * opted into local MCP alongside Hub keeps its original restrictions.
    */
   readonly yieldToHub: Effect.Effect<void>;
   /**

@@ -277,6 +277,36 @@ const worktreeHandoffBranchShadow = (
       : null;
   });
 
+/** Shared by chat handoffs and standalone checkout requests. */
+export const checkNewWorktreeBranch = (
+  deps: Pick<WorktreeHandoffRunDeps, "git" | "gitDriver">,
+  cwd: string,
+  branch: string,
+) =>
+  Effect.gen(function* () {
+    const branchProblem = worktreeHandoffBranchProblem(branch);
+    if (branchProblem !== null) return yield* refuse(branchProblem);
+    const local = yield* deps.git.localStatus({ cwd });
+    if (!local.isRepo) {
+      return yield* refuse("This project is not a Git repository, so it has no worktrees.");
+    }
+    // In any letter case: macOS and Windows checkouts keep `Main` and `main` in one ref file.
+    const folded = branch.toLowerCase();
+    const existing = (yield* deps.git.listLocalBranchNames(cwd)).find(
+      (name) => name.toLowerCase() === folded,
+    );
+    if (existing !== undefined) {
+      return yield* refuse(
+        existing === branch
+          ? `Branch ${branch} already exists. Choose another name, or delete that branch first.`
+          : `Branch ${existing} already exists, and Git treats names that differ only in letter case as one on macOS and Windows. Choose another name.`,
+      );
+    }
+    const shadow = yield* worktreeHandoffBranchShadow(deps.gitDriver, cwd, branch);
+    if (shadow !== null) return yield* refuse(shadow);
+    return local;
+  });
+
 /**
  * How the turn that asked for the handoff stands: `stopped` (interrupted: the person pressed
  * Stop), `superseded` (a newer turn is the chat's), or null (still running, or ended normally).
@@ -461,30 +491,7 @@ const handOff = (
     if (blocker !== null) return yield* refuse(blocker);
     const ended = askingTurnEnd(thread, askingTurnId);
     if (ended !== null) return yield* refuse(ASKING_TURN_ENDED[ended]);
-    const branchProblem = worktreeHandoffBranchProblem(plan.branch);
-    if (branchProblem !== null) return yield* refuse(branchProblem);
-    const local = yield* deps.git.localStatus({ cwd: project.workspaceRoot });
-    if (!local.isRepo) {
-      return yield* refuse("This chat's project is not a Git repository, so it has no worktrees.");
-    }
-    // In any letter case: macOS and Windows checkouts keep `Main` and `main` in one ref file.
-    const folded = plan.branch.toLowerCase();
-    const existing = (yield* deps.git.listLocalBranchNames(project.workspaceRoot)).find(
-      (name) => name.toLowerCase() === folded,
-    );
-    if (existing !== undefined) {
-      return yield* refuse(
-        existing === plan.branch
-          ? `Branch ${plan.branch} already exists. Choose another name, or delete that branch first.`
-          : `Branch ${existing} already exists, and Git treats names that differ only in letter case as one on macOS and Windows. Choose another name.`,
-      );
-    }
-    const shadow = yield* worktreeHandoffBranchShadow(
-      deps.gitDriver,
-      project.workspaceRoot,
-      plan.branch,
-    );
-    if (shadow !== null) return yield* refuse(shadow);
+    const local = yield* checkNewWorktreeBranch(deps, project.workspaceRoot, plan.branch);
     const baseRef = plan.baseRef ?? local.refName;
     if (baseRef === null) {
       return yield* refuse(

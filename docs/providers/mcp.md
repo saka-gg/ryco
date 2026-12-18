@@ -1,5 +1,7 @@
 # Provider MCP management
 
+To let another app read Ryco threads and request worktrees, see [Use Ryco from another app](../user/outside-agents.md).
+
 Open **Settings → Plugins & MCP** to inspect the MCP profiles detected from enabled Ryco provider
 instances. Profiles are grouped by their effective native configuration authority, so two provider
 instances that share a home or config file do not present duplicate sources of truth.

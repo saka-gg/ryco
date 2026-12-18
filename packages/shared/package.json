@@ -18,6 +18,7 @@
     "./worktreeSubmodules": "./src/worktreeSubmodules.ts",
     "./voicePcm": "./src/voicePcm.ts",
     "./threadGoal": "./src/threadGoal.ts",
+    "./externalMcpSetup": "./src/externalMcpSetup.ts",
     "./agentTools": "./src/agentTools.ts",
     "./agentToolOverrides": "./src/agentToolOverrides.ts",
     "./gitWritingStyle": "./src/gitWritingStyle.ts",

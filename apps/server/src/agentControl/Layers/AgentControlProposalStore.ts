@@ -80,6 +80,7 @@ const auditMetadataForProposal = (proposal: AgentControlProposal): AgentControlA
             ? {}
             : { pullRequestNumber: String(proposal.plan.number) }),
         };
+      case "createWorktree":
       case "createProject":
         return { projectId: proposal.plan.projectId };
       case "updateProject":

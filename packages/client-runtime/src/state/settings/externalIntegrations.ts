@@ -1,7 +1,7 @@
 import type {
   AgentControlExternalIntegrationDetail,
   AgentControlExternalIntegrationListResult,
-  AgentControlExternalPairingResult,
+  AgentControlExternalCreateResult,
   AgentControlExternalTopology,
   AgentControlIntegrationId,
 } from "@ryco/contracts";
@@ -31,7 +31,7 @@ export const applyExternalIntegrationList = (
 
 export const applyExternalIntegrationPairing = (
   state: ExternalIntegrationSettingsState,
-  result: AgentControlExternalPairingResult,
+  result: AgentControlExternalCreateResult,
 ): ExternalIntegrationSettingsState => ({
   ...state,
   integrations: [
@@ -42,7 +42,9 @@ export const applyExternalIntegrationPairing = (
   ],
   pairingCodes: {
     ...state.pairingCodes,
-    [result.detail.integration.integrationId]: result.pairingCode,
+    ...(result.pairingCode === null
+      ? {}
+      : { [result.detail.integration.integrationId]: result.pairingCode }),
   },
 });
 
