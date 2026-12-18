@@ -66,6 +66,8 @@ import { hostedWebConnectionScopes } from "../hostedHub/hostedConnectionScopes";
 import { useHostedHubStore } from "../hostedHub/state";
 import { usePrimaryEnvironmentId } from "../environments/primary";
 import { errorMessage } from "~/lib/errorMessage";
+import { isTransportConnectionErrorMessage } from "@ryco/client-runtime/errors";
+import { draftNodeUnavailable } from "./draftNodeConnection";
 
 /**
  * The usage fallback's decision and copy, loaded only when some account of the node is out of
@@ -94,9 +96,16 @@ function loadUnavailableDraftNode() {
   return import("./unavailableDraftNode").catch(() => null);
 }
 
-function needsLocalFallback(environmentId: EnvironmentId) {
-  return isElectron && !isHostedHubMode() && !readEnvironmentApi(environmentId);
+/** Desktop drafts may open on another node; hosted ones stay with the node their lease names. */
+function canFallBack(): boolean {
+  return isElectron && !isHostedHubMode();
 }
+
+/**
+ * Opens the draft somewhere else after `failure` stopped it on its node. Resolves whether it did;
+ * the caller shows the original error when it did not.
+ */
+type DraftConnectionRecovery = (failure: string) => Promise<boolean>;
 
 export interface NewThreadOptions {
   /** Only a general New thread action may choose a different project. */
@@ -166,6 +175,8 @@ export function useDraftCreation() {
       /** Writes the draft's content once, after its first seed (a later reseed leaves it alone). */
       readonly seedContent?: () => void;
       readonly failureTitle: string;
+      /** A connection failure tries this before it is shown as the draft's error. */
+      readonly recover?: DraftConnectionRecovery;
     }): Promise<void> =>
       (async () => {
         // The draft route's chunk downloads while the defaults are read.
@@ -292,12 +303,16 @@ export function useDraftCreation() {
           to: "/draft/$draftId",
           params: { draftId: input.draftId },
         });
-      })().catch((cause) => {
-        toastManager.add({
-          type: "error",
-          title: input.failureTitle,
-          description: errorMessage(cause, "Reconnect to this node and try again."),
-        });
+      })().catch(async (cause) => {
+        const description = errorMessage(cause, "Reconnect to this node and try again.");
+        // A node whose relay or socket fails (4401 "Relay unavailable") must not leave the user
+        // without a draft: another node takes it, and the warning carries this error.
+        const recovered =
+          input.recover !== undefined &&
+          isTransportConnectionErrorMessage(description) &&
+          (await input.recover(description).catch(() => false));
+        if (recovered) return;
+        toastManager.add({ type: "error", title: input.failureTitle, description });
       }),
     [router],
   );
@@ -331,7 +346,11 @@ function useNewThreadState() {
     >(),
   );
   const openProjectDraft = useCallback(
-    (projectRef: ScopedProjectRef, options?: NewThreadOptions): Promise<void> => {
+    (
+      projectRef: ScopedProjectRef,
+      options?: NewThreadOptions,
+      recover?: DraftConnectionRecovery,
+    ): Promise<void> => {
       // Retries recurse through this local: a self-referencing named function
       // expression makes the React Compiler skip the whole hook, which then
       // hands its callers a new handler on every render.
@@ -526,6 +545,7 @@ function useNewThreadState() {
               tokenMode: config.settings.defaultAgentTokenMode,
             }),
           failureTitle: "Could not create a draft",
+          ...(recover ? { recover } : {}),
         });
       };
       return openNewThread(projectRef, options);
@@ -547,10 +567,15 @@ function useNewThreadState() {
    */
   const handleNewChat = useCallback(
     (environmentId: EnvironmentId, options?: { localFallback?: boolean }): Promise<void> => {
-      const openNewChat = (environmentId: EnvironmentId): Promise<void> => {
+      const openNewChat = (
+        environmentId: EnvironmentId,
+        recover?: DraftConnectionRecovery,
+      ): Promise<void> => {
         const leaseWait = pendingHostedLease(environmentId);
         if (leaseWait) {
-          return leaseWait.then((ready) => (ready ? openNewChat(environmentId) : undefined));
+          return leaseWait.then((ready) =>
+            ready ? openNewChat(environmentId, recover) : undefined,
+          );
         }
         const existing = useComposerDraftStore.getState().getPendingChatDraftSession(environmentId);
         if (existing) {
@@ -576,7 +601,7 @@ function useNewThreadState() {
           explicitModelSelection: undefined,
           superseded: () =>
             useComposerDraftStore.getState().getPendingChatDraftSession(environmentId) !== null,
-          resume: () => openNewChat(environmentId),
+          resume: () => openNewChat(environmentId, recover),
           register: (config) => {
             const availability = resolveChatsAvailability(config);
             if (!availability.available) throw new Error(availability.message);
@@ -597,32 +622,51 @@ function useNewThreadState() {
               );
           },
           failureTitle: "Could not start a chat",
+          ...(recover ? { recover } : {}),
         });
       };
-      if (options?.localFallback && needsLocalFallback(environmentId)) {
+      if (!options?.localFallback || !canFallBack()) return openNewChat(environmentId);
+      if (draftNodeUnavailable(environmentId)) {
         return loadUnavailableDraftNode().then((recovery) =>
           openNewChat(recovery?.localChatFallback(environmentId) ?? environmentId),
         );
       }
-      return openNewChat(environmentId);
+      // The second attempt has no recovery of its own: one failure there is shown as is.
+      return openNewChat(environmentId, (failure) =>
+        loadUnavailableDraftNode().then((recovery) => {
+          const target = recovery?.localChatFallback(environmentId, failure);
+          return target ? openNewChat(target).then(() => true) : false;
+        }),
+      );
     },
     [createAndOpenDraft, getCurrentRouteTarget, pendingHostedLease, router],
   );
 
   const handleNewThread = useCallback(
     (ref: ScopedProjectRef, options?: NewThreadOptions): Promise<void> => {
-      const fallback = options?.localFallback;
-      if (!fallback || options.freshDraft || !needsLocalFallback(ref.environmentId)) {
-        return openProjectDraft(ref, options);
+      // A selection handed to a draft belongs to this node and never moves.
+      if (options?.freshDraft || !canFallBack()) return openProjectDraft(ref, options);
+      // Without a choice of its own, a caller keeps its project and only changes the node.
+      const fallback = options?.localFallback ?? "same-project";
+      const fallbackTarget = (failure?: string) =>
+        loadUnavailableDraftNode().then(
+          (recovery) =>
+            recovery?.localThreadFallback(ref, fallback, projectGroupingSettings, failure) ?? null,
+        );
+      // Branches, worktrees and model selections belong to the unavailable node.
+      const openFallback = (target: ScopedProjectRef | { environmentId: EnvironmentId }) =>
+        "projectId" in target ? openProjectDraft(target) : handleNewChat(target.environmentId);
+      if (draftNodeUnavailable(ref.environmentId)) {
+        return fallbackTarget().then((target) =>
+          target ? openFallback(target) : openProjectDraft(ref, options),
+        );
       }
-      return loadUnavailableDraftNode().then((recovery) => {
-        const target = recovery?.localThreadFallback(ref, fallback, projectGroupingSettings);
-        if (!target) return openProjectDraft(ref, options);
-        // Branches, worktrees and model selections belong to the unavailable node.
-        return "projectId" in target
-          ? openProjectDraft(target)
-          : handleNewChat(target.environmentId);
-      });
+      // The second attempt has no recovery of its own: one failure there is shown as is.
+      return openProjectDraft(ref, options, (failure) =>
+        fallbackTarget(failure).then((target) =>
+          target ? openFallback(target).then(() => true) : false,
+        ),
+      );
     },
     [handleNewChat, openProjectDraft, projectGroupingSettings],
   );

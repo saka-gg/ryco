@@ -32,6 +32,21 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.65",
+    date: "December 18, 2026",
+    dateTime: "2026-12-18",
+    summary:
+      "New threads open on another of your devices when the one you picked cannot be reached, instead of failing.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.65`,
+    highlights: [
+      {
+        title: "Drafts that always open",
+        summary:
+          "When the machine a new thread or chat would start on cannot be reached, for example with “Relay unavailable”, the desktop app opens the draft on this device, or on another connected machine, in the same project where it has one. A warning shows the original error, and a machine whose connection is failing is skipped right away.",
+      },
+    ],
+  },
+  {
     version: "0.1.64",
     date: "December 18, 2026",
     dateTime: "2026-12-18",
