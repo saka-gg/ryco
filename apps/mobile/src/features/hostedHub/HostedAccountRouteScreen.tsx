@@ -158,7 +158,7 @@ export function HostedAccountRouteScreen() {
               <Text className="mt-2 font-sans text-sm leading-relaxed text-foreground-muted">
                 {view.detail}
               </Text>
-              {view.statusIndicator ? (
+              {view.statusIndicator || view.roleLabel ? (
                 <View className="mt-3.5">
                   <HostedStatusRow indicator={view.statusIndicator} roleLabel={view.roleLabel} />
                 </View>

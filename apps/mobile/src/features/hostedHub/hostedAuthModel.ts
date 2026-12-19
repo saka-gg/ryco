@@ -1,9 +1,12 @@
 import { ORCHESTRATION_WS_METHODS } from "@ryco/contracts/orchestration";
 import type { ExternalIdentityConfigResponse } from "@ryco/contracts/hosted-identity";
 import {
+  deriveHostedAccountStatusText,
   deriveHostedConnectionStatusIndicator,
   deriveHostedConnectionStatusText,
+  HOSTED_CONNECTION_STATUS_INDICATORS,
   hostedHubFailureExplanation,
+  resolveHostedAccountCapability,
   resolveHostedRpcCapability,
   type HostedAccountActionStatus,
   type HostedConnectionGuarantee,
@@ -32,7 +35,8 @@ import { hostedHubController } from "../../hostedHub/state";
  *
  * 1. **Nothing is re-derived that the runtime already computes.** Connection
  *    status comes from `deriveHostedConnectionStatusText` /
- *    `…Indicator`, and action availability from `resolveHostedRpcCapability`.
+ *    `…Indicator`, and action availability from `resolveHostedRpcCapability`
+ *    (`resolveHostedAccountCapability` while no node is selected).
  *    A hand-written status string here would be a second, drifting source of
  *    truth for the state the relay engine owns.
  * 2. **A view model carries status, never secret material.** The hosted store
@@ -287,6 +291,22 @@ function statusOf(
     text: deriveHostedConnectionStatusText(input),
     indicator: deriveHostedConnectionStatusIndicator(input),
   };
+}
+
+/** The account's own status while no node is selected; null while current. */
+function accountStatusOf(
+  state: HostedHubState,
+  nativeDeviceSecurityStatus?: HostedNativeDeviceSecurityStatus,
+): {
+  readonly text: HostedConnectionStatusText;
+  readonly indicator: HostedConnectionStatusIndicator;
+} | null {
+  const text = deriveHostedAccountStatusText({
+    browserStatus: state.browserStatus,
+    directoryStatus: state.directoryStatus,
+    nativeDeviceSecurityStatus,
+  });
+  return text === null ? null : { text, indicator: HOSTED_CONNECTION_STATUS_INDICATORS[text] };
 }
 
 /**
@@ -604,14 +624,25 @@ function accountRows(state: HostedHubState): ReadonlyArray<HostedAccountRow> {
 /** The hosted account surface in Settings, as a bounded view model. */
 export function deriveHostedAccountView(input: HostedAccountViewInput): HostedAccountView {
   const { state } = input;
-  const capability = resolveHostedRpcCapability({
-    hosted: input.hostedModeAvailable,
-    role: state.effectiveRole,
-    fresh: state.directoryStatus === "ready" && state.transportStatus === "online",
-    browserCurrent: state.browserStatus === "current",
-    sessionReady: state.sessionStatus === "ready",
-    method: HOSTED_CAPABILITY_METHOD,
-  });
+  // With no node selected (the phone's "All machines") there is no node
+  // connection to report on: the surface is the account's, and it is current
+  // once the account and the directory are.
+  const nodeSelected = state.selectedNode !== null;
+  const capability = nodeSelected
+    ? resolveHostedRpcCapability({
+        hosted: input.hostedModeAvailable,
+        role: state.effectiveRole,
+        fresh: state.directoryStatus === "ready" && state.transportStatus === "online",
+        browserCurrent: state.browserStatus === "current",
+        sessionReady: state.sessionStatus === "ready",
+        method: HOSTED_CAPABILITY_METHOD,
+      })
+    : resolveHostedAccountCapability({
+        hosted: input.hostedModeAvailable,
+        accountStatus: state.accountStatus,
+        directoryStatus: state.directoryStatus,
+        browserStatus: state.browserStatus,
+      });
   const base = {
     available: input.hostedModeAvailable,
     capability,
@@ -654,7 +685,11 @@ export function deriveHostedAccountView(input: HostedAccountViewInput): HostedAc
     };
   }
 
-  const status = statusOf(state, input.e2eeStatus, input.nativeDeviceSecurityStatus);
+  // With no node selected the pill names the account's own state, and a
+  // current account has nothing to name.
+  const status = nodeSelected
+    ? statusOf(state, input.e2eeStatus, input.nativeDeviceSecurityStatus)
+    : accountStatusOf(state, input.nativeDeviceSecurityStatus);
   return {
     ...base,
     signedIn: true,
@@ -671,8 +706,8 @@ export function deriveHostedAccountView(input: HostedAccountViewInput): HostedAc
         : "Every request from this device is signed with a key held in its secure hardware.",
     displayName: state.account.displayName,
     roleLabel: roleLabel(state),
-    statusText: status.text,
-    statusIndicator: status.indicator,
+    statusText: status?.text ?? null,
+    statusIndicator: status?.indicator ?? null,
     rows: accountRows(state),
     recoveryCodes: state.recoveryCodes,
     dismissRecoveryCodes:

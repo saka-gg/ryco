@@ -229,6 +229,33 @@ export function resolveHostedRpcCapability(input: HostedRpcCapabilityInput): Hos
   return evaluate(input, SELECTED_NODE_ROLE);
 }
 
+export interface HostedAccountCapabilityInput {
+  readonly hosted: boolean;
+  readonly accountStatus: HostedHubState["accountStatus"];
+  readonly directoryStatus: HostedHubState["directoryStatus"];
+  readonly browserStatus: HostedBrowserStatus;
+}
+
+/**
+ * Whether a surface about the account itself, with no node selected, is
+ * current: the account and the directory were revalidated in this browser
+ * lifecycle. Account actions go to the Hub alone, so no node's relay, session
+ * or role takes part, and a phone that shows every machine at once has no
+ * selected node to ask about. Never a gate for a node RPC: those resolve
+ * through {@link resolveHostedRpcCapability} or
+ * {@link resolveHostedEnvironmentRpcCapability}.
+ */
+export function resolveHostedAccountCapability(
+  input: HostedAccountCapabilityInput,
+): HostedRpcCapability {
+  if (!input.hosted) return NOT_HOSTED;
+  return input.accountStatus === "authenticated" &&
+    input.directoryStatus === "ready" &&
+    browserRevalidated(input.browserStatus)
+    ? ALLOWED
+    : STALE;
+}
+
 /**
  * The hosted state every capability reads, flattened to primitives so a
  * subscription to it compares shallowly and an unrelated store change (a
