@@ -68,6 +68,7 @@ describe("parseProjectsSearch", () => {
       project: "p",
       view: "settings",
     });
+    expect(resolveProjectsView(parseProjectsSearch({ project: "p", view: "board" }))).toBe("board");
     expect(parseProjectsSearch({ project: "p", view: "graph" })).toEqual({ project: "p" });
     expect(resolveProjectsView({})).toBe("map");
     expect(resolveProjectsView({ section: "actions" })).toBe("settings");
