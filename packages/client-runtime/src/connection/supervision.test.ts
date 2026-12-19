@@ -6,6 +6,7 @@ import type {
   ScopedThreadRef,
   ThreadId,
 } from "@ryco/contracts";
+import { OrchestrationThreadHistoryCursor } from "@ryco/contracts";
 import { UnknownUnionMember } from "@ryco/contracts/base-schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -89,6 +90,8 @@ function makeSupervisor(
     readonly applyThreadDetailEvent?: (environmentId: EnvironmentId, event: unknown) => void;
     readonly savedEnvironmentConnectConcurrency?: number;
     readonly readPriorityEnvironmentIds?: () => Iterable<EnvironmentId>;
+    /** Any further supervisor input, as is. */
+    readonly extraInput?: Partial<EnvironmentSupervisorInput<Record>>;
   } = {},
 ) {
   let resume: ((reason: string) => void) | null = null;
@@ -161,6 +164,7 @@ function makeSupervisor(
     onShellSnapshotCurrent: () => undefined,
     onShellSnapshotApplied: () => undefined,
     onShellSnapshotReady: () => undefined,
+    ...overrides.extraInput,
   } as unknown as EnvironmentSupervisorInput<Record>;
   const supervisor = createEnvironmentConnectionSupervisor(input);
   return {
@@ -2723,6 +2727,7 @@ describe("thread body residency", () => {
       threadId: "thread-open",
       collection: "messages",
       items: [{ id: "older-message", text: "x".repeat(8_000_000) }],
+      page: { oldestCursor: "cursor-2", newestCursor: null, hasMoreBefore: true },
     });
     await supervisor.loadOlderThreadHistory({
       environmentId: remote,
@@ -3588,5 +3593,328 @@ describe("thread history recovery mode", () => {
     ]);
     expect(history.subscriptions[0]!.mode()).toBe("passive");
     releasePrewarm();
+  });
+});
+
+describe("speculative thread history", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const thread = (id: string) => id as ThreadId;
+  /** The phone's screen-sized first window (`threadWindowInitialLimits`). */
+  const phoneWindow = { messages: 30, proposedPlans: 30, activities: 60, checkpoints: 30 };
+  /** Rows each collection of every thread has before its window's oldest row. */
+  const OLDER_ROWS = 270;
+  const cursorAt = (threadId: string, collection: string, depth: number) =>
+    `${threadId}:${collection}:${depth}`;
+  const depthOf = (cursor: string) => Number(cursor.split(":").at(-1));
+  const pageInfo = (threadId: string, collection: string, depth: number) => ({
+    oldestCursor: OrchestrationThreadHistoryCursor.make(cursorAt(threadId, collection, depth)),
+    newestCursor: OrchestrationThreadHistoryCursor.make(cursorAt(threadId, collection, 0)),
+    hasMoreBefore: depth < OLDER_ROWS,
+  });
+  const done = { oldestCursor: null, newestCursor: null, hasMoreBefore: false };
+
+  interface HistoryRequest {
+    readonly threadId: string;
+    readonly collection: string;
+    readonly depth: number;
+    readonly limit: number;
+    readonly answer: () => Promise<void>;
+  }
+
+  /**
+   * One machine whose thread windows and history pages answer only when the
+   * test says so, like a slow link: what is in flight, in what order, is what
+   * the reader waits behind.
+   */
+  function harness(options: { readonly focusTracking?: boolean } = {}) {
+    const windows = new Map<string, (item: unknown) => void>();
+    const unsubscribed: string[] = [];
+    const requests: HistoryRequest[] = [];
+    const inFlight = new Set<HistoryRequest>();
+    let maxInFlight = 0;
+    /** The page state the store holds per thread and collection, as `syncThreadHistoryPage` leaves it. */
+    const frontier = new Map<string, { readonly depth: number; readonly hasMoreBefore: boolean }>();
+    const { supervisor } = makeSupervisor(async (record) => connectionFor(record), {
+      extraInput: {
+        threadWindowInitialLimits: phoneWindow,
+        ...(options.focusTracking === false ? {} : { threadViewFocusTracking: true }),
+        syncThreadHistoryPage: (_environmentId, threadId, page) => {
+          frontier.set(`${threadId}:${page.collection}`, {
+            depth: page.page.oldestCursor === null ? 0 : depthOf(page.page.oldestCursor),
+            hasMoreBefore: page.page.hasMoreBefore,
+          });
+        },
+      },
+    });
+    supervisor.register({
+      kind: "saved",
+      environmentId: remote,
+      knownEnvironment: { source: "manual" },
+      dispose: () => Promise.resolve(),
+      client: {
+        orchestration: {
+          subscribeThread: () => () => undefined,
+          subscribeThreadWindow: (
+            input: { readonly threadId: string },
+            next: (item: unknown) => void,
+          ) => {
+            windows.set(input.threadId, next);
+            return () => {
+              unsubscribed.push(input.threadId);
+            };
+          },
+          getThreadHistoryPage: (request: {
+            readonly threadId: string;
+            readonly collection: string;
+            readonly mode: { readonly kind: "before"; readonly cursor: string };
+            readonly limit: number;
+          }) =>
+            new Promise((resolve) => {
+              const depth = depthOf(request.mode.cursor);
+              const count = Math.min(request.limit, OLDER_ROWS - depth);
+              const entry: HistoryRequest = {
+                threadId: request.threadId,
+                collection: request.collection,
+                depth,
+                limit: request.limit,
+                answer: async () => {
+                  inFlight.delete(entry);
+                  resolve({
+                    collection: request.collection,
+                    snapshotSequence: 1,
+                    items: Array.from({ length: count }, (_, index) => ({
+                      id: `${request.threadId}-${request.collection}-${depth + index}`,
+                    })),
+                    page: pageInfo(request.threadId, request.collection, depth + count),
+                  });
+                  await vi.advanceTimersByTimeAsync(0);
+                },
+              };
+              requests.push(entry);
+              inFlight.add(entry);
+              maxInFlight = Math.max(maxInFlight, inFlight.size);
+            }),
+        },
+      },
+    } as unknown as EnvironmentConnection);
+    /** The thread's window answers: 30 messages and 60 activities, more history before them. */
+    const deliverWindow = (id: string) =>
+      windows.get(id)?.({
+        kind: "snapshot",
+        snapshot: {
+          snapshotSequence: 1,
+          thread: {},
+          history: {
+            messages: pageInfo(id, "messages", 0),
+            proposedPlans: done,
+            activities: pageInfo(id, "activities", 0),
+            checkpoints: done,
+          },
+        },
+      });
+    /** Answers what is in flight, oldest first, until nothing is. */
+    const drain = async () => {
+      while (inFlight.size > 0) await [...inFlight][0]!.answer();
+    };
+    const summary = (threadId: string) =>
+      requests
+        .filter((request) => request.threadId === threadId)
+        .map((request) => `${request.collection}@${request.depth}+${request.limit}`);
+    return {
+      supervisor,
+      deliverWindow,
+      drain,
+      requests,
+      inFlight,
+      unsubscribed,
+      frontier,
+      summary,
+      maxInFlight: () => maxInFlight,
+    };
+  }
+
+  it("completes the focused thread's window one bounded read at a time, and an unfocused view reads none", async () => {
+    const lab = harness();
+    lab.supervisor.retainThreadDetailSubscription(remote, thread("a"), { view: true });
+    lab.supervisor.retainThreadDetailSubscription(remote, thread("covered"), { view: true });
+    lab.supervisor.focusThreadDetailView(remote, thread("a"));
+    lab.deliverWindow("a");
+    lab.deliverWindow("covered");
+    await vi.advanceTimersByTimeAsync(749);
+    expect(lab.requests).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    // Without a scroll: the usual window's remaining 120 messages and 90 activities.
+    expect(lab.summary("a")).toEqual(["messages@0+40"]);
+    await lab.drain();
+    expect(lab.summary("a")).toEqual([
+      "messages@0+40",
+      "messages@40+40",
+      "messages@80+40",
+      "activities@0+40",
+      "activities@40+40",
+      "activities@80+10",
+    ]);
+    expect(lab.maxInFlight()).toBe(1);
+    expect(lab.frontier.get("a:messages")?.depth).toBe(120);
+    expect(lab.frontier.get("a:activities")?.depth).toBe(90);
+    // A view retained under the focused one (a covered stack screen) reads nothing.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(lab.summary("covered")).toEqual([]);
+  });
+
+  it("keeps a thread left within the backfill delay from competing with the next thread's window", async () => {
+    const lab = harness();
+    lab.supervisor.retainThreadDetailSubscription(remote, thread("a"), { view: true });
+    const blurA = lab.supervisor.focusThreadDetailView(remote, thread("a"));
+    lab.deliverWindow("a");
+    await vi.advanceTimersByTimeAsync(100);
+    // A child opens on top: A stays mounted (and retained) under it.
+    const releaseB = lab.supervisor.retainThreadDetailSubscription(remote, thread("b"), {
+      view: true,
+    });
+    const blurB = lab.supervisor.focusThreadDetailView(remote, thread("b"));
+    blurA();
+    // A's backfill comes due while B's window is still on its way.
+    await vi.advanceTimersByTimeAsync(900);
+    expect(lab.requests).toHaveLength(0);
+    lab.deliverWindow("b");
+    await vi.advanceTimersByTimeAsync(750);
+    expect(lab.summary("b")).toEqual(["messages@0+40"]);
+    // Back to A while B's first read is on the wire: it cannot be taken back,
+    // but nothing more of B's is sent, and A's rows were never dropped.
+    blurB();
+    releaseB();
+    lab.supervisor.focusThreadDetailView(remote, thread("a"));
+    expect(lab.inFlight.size).toBe(1);
+    await lab.drain();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(lab.summary("b")).toEqual(["messages@0+40"]);
+    // A was not focused when its backfill came due: like a prefetch, it reads
+    // nothing until the reader scrolls.
+    expect(lab.summary("a")).toEqual([]);
+    expect(lab.unsubscribed).not.toContain("a");
+    expect(lab.maxInFlight()).toBe(1);
+  });
+
+  it("pauses a backfill the reader leaves part-way and resumes it on the way back", async () => {
+    const lab = harness();
+    lab.supervisor.retainThreadDetailSubscription(remote, thread("a"), { view: true });
+    const blurA = lab.supervisor.focusThreadDetailView(remote, thread("a"));
+    lab.deliverWindow("a");
+    await vi.advanceTimersByTimeAsync(750);
+    expect(lab.summary("a")).toEqual(["messages@0+40"]);
+    const releaseB = lab.supervisor.retainThreadDetailSubscription(remote, thread("b"), {
+      view: true,
+    });
+    const blurB = lab.supervisor.focusThreadDetailView(remote, thread("b"));
+    blurA();
+    // A's read on the wire lands; B's window goes before anything else of A's.
+    await lab.drain();
+    expect(lab.summary("a")).toEqual(["messages@0+40"]);
+    lab.deliverWindow("b");
+    blurB();
+    releaseB();
+    lab.supervisor.focusThreadDetailView(remote, thread("a"));
+    await lab.drain();
+    expect(lab.summary("a")).toEqual([
+      "messages@0+40",
+      "messages@40+40",
+      "messages@80+40",
+      "activities@0+40",
+      "activities@40+40",
+      "activities@80+10",
+    ]);
+    expect(lab.summary("b")).toEqual([]);
+  });
+
+  it("waits for the focused thread's new window after a resume, and reads none for a covered thread", async () => {
+    const lab = harness();
+    lab.supervisor.retainThreadDetailSubscription(remote, thread("a"), { view: true });
+    lab.supervisor.retainThreadDetailSubscription(remote, thread("b"), { view: true });
+    lab.supervisor.focusThreadDetailView(remote, thread("b"));
+    // The resumed connection sends A (covered) a fresh window before B's.
+    lab.deliverWindow("a");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(lab.requests).toHaveLength(0);
+    lab.deliverWindow("b");
+    await vi.advanceTimersByTimeAsync(750);
+    expect(lab.summary("b")).toEqual(["messages@0+40"]);
+    expect(lab.summary("a")).toEqual([]);
+  });
+
+  it("sends the reader's scroll at once and does not read its rows again in the background", async () => {
+    const lab = harness();
+    lab.supervisor.retainThreadDetailSubscription(remote, thread("a"), { view: true });
+    lab.supervisor.focusThreadDetailView(remote, thread("a"));
+    lab.deliverWindow("a");
+    await vi.advanceTimersByTimeAsync(750);
+    expect(lab.summary("a")).toEqual(["messages@0+40"]);
+    // The reader scrolls to the top while the background read of the same cursor is out.
+    const scrolled = lab.supervisor.loadOlderThreadHistory({
+      environmentId: remote,
+      threadId: thread("a"),
+      collection: "messages",
+      page: pageInfo("a", "messages", 0),
+      limit: 100,
+    });
+    expect(lab.summary("a")).toEqual(["messages@0+40", "messages@0+100"]);
+    // The deeper page lands first, the shallower one after it.
+    await lab.requests[1]!.answer();
+    await scrolled;
+    expect(lab.frontier.get("a:messages")?.depth).toBe(100);
+    await lab.requests[0]!.answer();
+    expect(lab.frontier.get("a:messages")?.depth).toBe(100);
+    await lab.drain();
+    // The usual window needs 20 more messages, from where the scroll left off.
+    expect(lab.summary("a").filter((request) => request.startsWith("messages"))).toEqual([
+      "messages@0+40",
+      "messages@0+100",
+      "messages@100+20",
+    ]);
+    expect(lab.frontier.get("a:messages")?.depth).toBe(120);
+  });
+
+  it("holds speculative reads behind a scroll the reader is waiting for", async () => {
+    const lab = harness();
+    lab.supervisor.retainThreadDetailSubscription(remote, thread("a"), { view: true });
+    lab.supervisor.focusThreadDetailView(remote, thread("a"));
+    lab.deliverWindow("a");
+    // The reader scrolls before the backfill is due.
+    void lab.supervisor.loadOlderThreadHistory({
+      environmentId: remote,
+      threadId: thread("a"),
+      collection: "activities",
+      page: pageInfo("a", "activities", 0),
+      limit: 100,
+    });
+    await vi.advanceTimersByTimeAsync(750);
+    expect(lab.summary("a")).toEqual(["activities@0+100"]);
+    await lab.drain();
+    // Activities already reach past the usual window: only messages are read.
+    expect(lab.summary("a")).toEqual([
+      "activities@0+100",
+      "messages@0+40",
+      "messages@40+40",
+      "messages@80+40",
+    ]);
+  });
+
+  it("without focus tracking, an open view drives the backfill and closing it drops what is not sent", async () => {
+    const lab = harness({ focusTracking: false });
+    const release = lab.supervisor.retainThreadDetailSubscription(remote, thread("a"), {
+      view: true,
+    });
+    lab.deliverWindow("a");
+    await vi.advanceTimersByTimeAsync(750);
+    expect(lab.summary("a")).toEqual(["messages@0+40"]);
+    release();
+    await lab.drain();
+    expect(lab.summary("a")).toEqual(["messages@0+40"]);
   });
 });

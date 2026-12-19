@@ -663,6 +663,13 @@ const TRACING_EXPORTER_SOURCES: readonly ForbiddenBundleSource[] = [
  * and work tracking (notes, issues, work items) RPCs load with their first call
  * instead of with the boot RPC client (`domainRpcGroups.ts` in
  * `@ryco/client-runtime`); the shell's idle preload loads them.
+ * 527.4 KiB on 2026-12-19 (boot 525.97 KiB): the shared thread history
+ * controller ranks speculative reads behind the reader's (one at a time, held
+ * while a focused window or a scroll is in flight), coalesces reads of one
+ * cursor and keeps a late, shallower page from moving the history frontier
+ * back, and the supervisor tracks the focused thread view the phone reports
+ * (+1.04 KiB, #1377). Checkpoint summaries add 0.29 KiB (#1371); with the
+ * other changes landing beside them boot measures 527.35 KiB.
  */
 export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
   bootChunk: "main",
@@ -671,7 +678,7 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       name: "boot",
       chunk: "main",
       beyondBoot: false,
-      maxGzipBytes: 527 * KIB,
+      maxGzipBytes: 527.4 * KIB,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,
         ...MARKDOWN_SOURCES,
