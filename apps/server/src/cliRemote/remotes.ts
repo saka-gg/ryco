@@ -162,6 +162,13 @@ export type CliRemoteEndpoint = Pick<CliRemote, "httpBaseUrl" | "wsBaseUrl" | "t
  */
 export const connectCliRemote = (
   remote: CliRemoteEndpoint,
+  options: {
+    /**
+     * The socket's constructor; Node's by default. A measuring script passes one that
+     * counts the socket's bytes or turns off permessage-deflate, as a phone's socket has it.
+     */
+    readonly webSocketConstructor?: Layer.Layer<Socket.WebSocketConstructor>;
+  } = {},
 ): Effect.Effect<CliRemoteRpcClient, CliRemoteError, Scope.Scope> =>
   Effect.gen(function* () {
     const socketUrl = yield* Effect.tryPromise({
@@ -188,7 +195,7 @@ export const connectCliRemote = (
     const protocol = RpcClient.layerProtocolSocket({ retryPolicy: Schedule.recurs(0) }).pipe(
       Layer.provide(
         Socket.layerWebSocket(url.toString()).pipe(
-          Layer.provide(NodeSocket.layerWebSocketConstructor),
+          Layer.provide(options.webSocketConstructor ?? NodeSocket.layerWebSocketConstructor),
         ),
       ),
       Layer.provide(RpcSerialization.layerJson),

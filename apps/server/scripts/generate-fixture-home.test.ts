@@ -41,6 +41,8 @@ describe("generateFixtureHome", () => {
           `SELECT COUNT(*) AS count FROM projection_state WHERE last_applied_sequence <> ${maxSequence}`,
         ),
       ).toBe(0);
+      // No provider hand-off is left open, so startup recovery appends nothing.
+      expect(count("SELECT COUNT(*) AS count FROM provider_effect_intents")).toBe(0);
       expect(count("SELECT COUNT(*) AS count FROM projection_projects")).toBe(2);
       expect(count("SELECT COUNT(*) AS count FROM projection_threads")).toBe(6);
       expect(
