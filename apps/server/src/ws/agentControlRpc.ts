@@ -8,11 +8,14 @@ import {
   type AgentControlProposal,
   type AgentControlProposalQueue,
   type AgentControlProposalStreamEvent,
+  type AgentControlSubscribeProposalsInput,
 } from "@ryco/contracts";
 import { Effect, Option, Schema, Stream } from "effect";
 
 import type { AgentControlNodeDirectoryError } from "../agentControl/Errors.ts";
 import { isAgentControlClientExecutedKind } from "../agentControl/projectCopyControl.ts";
+import { makeReturnReceiptProjector } from "../agentControl/proposalReturnReceipts.ts";
+import type { AgentControlProposalQueueStreamEvent } from "../agentControl/Services/AgentControlProposalEvents.ts";
 import type { AgentControlClientExecutionFailure } from "../agentControl/Services/AgentControlExecution.ts";
 import {
   toAgentControlProposalReceipt,
@@ -51,15 +54,47 @@ export const proposalQueueInPlanView = (
 };
 
 /** A stream event as `planView` sees it; null for a proposal event it never sees. */
-export const proposalStreamEventInPlanView = (
-  event: AgentControlProposalStreamEvent,
+export const proposalStreamEventInPlanView = <
+  Event extends AgentControlProposalStreamEvent | AgentControlProposalQueueStreamEvent,
+>(
+  event: Event,
   planView: AgentControlPlanViewMode | undefined,
-): AgentControlProposalStreamEvent | null => {
+): Event | null => {
   if (event.type === "proposal") {
     return isProposalInPlanView(event.proposal, planView) ? event : null;
   }
+  // Receipts only follow a whole proposal the same subscription was already let see.
+  if (event.type === "completionReturns") return event;
   const queue = proposalQueueInPlanView(event.queue, planView);
   return queue === event.queue ? event : { ...event, queue };
+};
+
+/**
+ * The queue stream as one subscriber gets it: its plan view, then, when it asked for
+ * `returnUpdates: "receipt"`, delegated-return transitions as receipts (one projector,
+ * so one baseline, per subscription). Otherwise every change is the whole proposal.
+ */
+export const proposalStreamForSubscriber = <E>(
+  events: Stream.Stream<AgentControlProposalQueueStreamEvent, E>,
+  input: AgentControlSubscribeProposalsInput,
+): Stream.Stream<AgentControlProposalStreamEvent, E> => {
+  const visible = events.pipe(
+    Stream.map((event) => proposalStreamEventInPlanView(event, input.planView)),
+    Stream.filter((event) => event !== null),
+  );
+  if (input.returnUpdates !== "receipt") {
+    return visible.pipe(
+      Stream.map((event): AgentControlProposalStreamEvent =>
+        event.type === "proposal" && event.completionReturnsOnly !== undefined
+          ? { version: 1, type: "proposal", revision: event.revision, proposal: event.proposal }
+          : event,
+      ),
+    );
+  }
+  return Stream.suspend(() => {
+    const project = makeReturnReceiptProjector();
+    return visible.pipe(Stream.map(project), Stream.flattenIterable);
+  });
 };
 
 /**
@@ -385,9 +420,7 @@ export const makeAgentControlHandlers = (ctx: WsRpcContext) => {
           AGENT_CONTROL_WS_METHODS.subscribeProposals,
           withService((service) =>
             Effect.succeed(
-              service.subscribeQueue({}).pipe(
-                Stream.map((event) => proposalStreamEventInPlanView(event, input.planView)),
-                Stream.filter((event) => event !== null),
+              proposalStreamForSubscriber(service.subscribeQueue({}), input).pipe(
                 Stream.mapError(toAgentControlRpcError),
               ),
             ),

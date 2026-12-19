@@ -11,12 +11,13 @@ import {
  * The sink every client uses unless it adds its own bookkeeping: stream
  * events land in the shared `useAgentControlStore`.
  */
-export const agentControlStoreSink: AgentControlSyncSink = {
+export const agentControlStoreSink = {
   applyStreamEvent: (environmentId, event) =>
     useAgentControlStore.getState().applyStreamEvent(environmentId, event),
   clearEnvironment: (environmentId) =>
     useAgentControlStore.getState().clearEnvironment(environmentId),
-};
+  readQueue: (environmentId) => useAgentControlStore.getState().queueByEnvironmentId[environmentId],
+} satisfies Required<AgentControlSyncSink>;
 
 /** Where an environment's queue subscription comes from right now. */
 export interface AgentControlSyncSource {

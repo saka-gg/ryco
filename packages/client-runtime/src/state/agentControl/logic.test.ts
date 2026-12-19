@@ -16,6 +16,7 @@ import {
 import {
   AGENT_CONTROL_CLIENT_HISTORY_LIMIT,
   EMPTY_AGENT_CONTROL_QUEUE_STATE,
+  agentControlReceiptReconcileTarget,
   applyAgentControlStreamEvent,
   findCompletionReturnForChild,
   isWaitingAutomationRun,
@@ -810,6 +811,102 @@ describe("delegated child returns", () => {
       parentThreadId: callerThreadId,
     });
     expect(findCompletionReturnForChild(state, ThreadId.make("unreturned"))).toBeNull();
+  });
+});
+
+describe("receipt-only return updates", () => {
+  const childReturn = (child: string, revision: number, status: "waiting" | "delivered") => ({
+    revision,
+    childThreadId: ThreadId.make(child),
+    initialMessageId: MessageId.make(`initial-${child}`),
+    parentThreadId: callerThreadId,
+    parentTurnId: TurnId.make("origin"),
+    childTurnId: null,
+    status,
+    detail: status,
+    updatedAt: `2026-09-27T00:00:0${revision}.000Z`,
+  });
+  const receipts = (
+    proposalId: string,
+    revision: number,
+    completionReturns: ReturnType<typeof childReturn>[],
+  ): AgentControlProposalStreamEventView => ({
+    version: 1,
+    type: "completionReturns",
+    revision,
+    proposalId: AgentControlProposalId.make(proposalId),
+    updatedAt: completionReturns.reduce(
+      (latest, result) => (result.updatedAt > latest ? result.updatedAt : latest),
+      "2026-09-27T00:00:00.000Z",
+    ),
+    completionReturns,
+  });
+  const delegated = makeProposal("delegated", {
+    status: "completed",
+    updatedAt: "2026-09-27T00:00:00.000Z",
+    completionReturns: [childReturn("a", 0, "waiting"), childReturn("b", 0, "waiting")],
+  });
+  const hydrated = applyAgentControlStreamEvent(
+    EMPTY_AGENT_CONTROL_QUEUE_STATE,
+    snapshotEvent({ revision: 1, active: [delegated] }),
+  );
+
+  it("applies a receipt exactly like the same return inside a whole proposal", () => {
+    const delivered = childReturn("a", 2, "delivered");
+    const viaReceipt = applyAgentControlStreamEvent(
+      hydrated,
+      receipts("delegated", 2, [delivered]),
+    );
+    const viaWhole = applyAgentControlStreamEvent(
+      hydrated,
+      proposalEvent(2, {
+        ...delegated,
+        updatedAt: delivered.updatedAt,
+        completionReturns: [delivered, childReturn("b", 0, "waiting")],
+      }),
+    );
+    expect(viaReceipt).toEqual(viaWhole);
+    expect(viaReceipt.proposalsById.delegated?.plan).toBe(delegated.plan);
+    expect(viaReceipt.proposalsById.delegated?.planDigest).toBe(delegated.planDigest);
+  });
+
+  it("ignores stale, duplicated and pre-hydration receipts", () => {
+    const newer = applyAgentControlStreamEvent(
+      hydrated,
+      receipts("delegated", 3, [childReturn("a", 2, "delivered")]),
+    );
+    expect(
+      applyAgentControlStreamEvent(
+        newer,
+        receipts("delegated", 4, [childReturn("a", 1, "waiting")]),
+      ),
+    ).toBe(newer);
+    expect(
+      applyAgentControlStreamEvent(
+        newer,
+        receipts("delegated", 3, [childReturn("a", 2, "delivered")]),
+      ),
+    ).toBe(newer);
+    expect(
+      applyAgentControlStreamEvent(
+        EMPTY_AGENT_CONTROL_QUEUE_STATE,
+        receipts("delegated", 3, [childReturn("a", 2, "delivered")]),
+      ),
+    ).toBe(EMPTY_AGENT_CONTROL_QUEUE_STATE);
+  });
+
+  it("names an unheld proposal for an authoritative read instead of guessing it", () => {
+    const unheld = receipts("elsewhere", 5, [childReturn("z", 1, "delivered")]);
+    expect(applyAgentControlStreamEvent(hydrated, unheld)).toBe(hydrated);
+    expect(agentControlReceiptReconcileTarget(hydrated, unheld)).toBe("elsewhere");
+    expect(
+      agentControlReceiptReconcileTarget(
+        hydrated,
+        receipts("delegated", 5, [childReturn("a", 1, "waiting")]),
+      ),
+    ).toBeNull();
+    // Before the first snapshot the snapshot covers it.
+    expect(agentControlReceiptReconcileTarget(EMPTY_AGENT_CONTROL_QUEUE_STATE, unheld)).toBeNull();
   });
 });
 

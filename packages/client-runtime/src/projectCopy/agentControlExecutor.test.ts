@@ -762,8 +762,10 @@ describe("agentControlCopyNodeReads", () => {
     const unsubscribe = reads.followProposal(MINI, PROPOSAL, (view) => seen.push(view));
     const other = { ...proposal(), proposalId: "proposal-2" } as AgentControlProposalView;
     emit!({ type: "snapshot", queue: { active: [other], recent: [proposal()] } });
-    emit!({ type: "upsert", proposal: other });
-    emit!({ type: "upsert", proposal: proposal(copyPlan(), "executing") });
+    emit!({ type: "proposal", proposal: other });
+    // Delegated-return receipts carry no proposal document to follow.
+    emit!({ type: "completionReturns", proposalId: PROPOSAL, completionReturns: [] });
+    emit!({ type: "proposal", proposal: proposal(copyPlan(), "executing") });
     expect(seen.map((view) => view.status)).toEqual(["pending-user-approval", "executing"]);
     unsubscribe();
     expect(stop).toHaveBeenCalled();

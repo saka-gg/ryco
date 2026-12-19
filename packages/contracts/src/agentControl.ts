@@ -1795,8 +1795,19 @@ export const AgentControlGetProposalInput = Schema.Struct({
 });
 export type AgentControlGetProposalInput = typeof AgentControlGetProposalInput.Type;
 
+/**
+ * How a subscriber wants delegated-return transitions: `receipt` asks for
+ * `completionReturns` events carrying only the changed per-child receipts once
+ * the subscriber holds the proposal. Absent: every transition republishes the
+ * whole proposal. A node that predates the option ignores it and keeps sending
+ * whole proposals, which receipt-capable clients still apply.
+ */
+export const AgentControlReturnUpdatesMode = Schema.Literal("receipt");
+export type AgentControlReturnUpdatesMode = typeof AgentControlReturnUpdatesMode.Type;
+
 export const AgentControlSubscribeProposalsInput = Schema.Struct({
   planView: Schema.optional(AgentControlPlanViewMode),
+  returnUpdates: Schema.optional(AgentControlReturnUpdatesMode),
 });
 export type AgentControlSubscribeProposalsInput = typeof AgentControlSubscribeProposalsInput.Type;
 
@@ -1909,9 +1920,32 @@ export const AgentControlProposalStreamProposalEvent = Schema.Struct({
 export type AgentControlProposalStreamProposalEvent =
   typeof AgentControlProposalStreamProposalEvent.Type;
 
+/**
+ * Delegated-return transitions of one proposal the subscriber already holds,
+ * sent only to subscribers that asked for `returnUpdates: "receipt"`. Each
+ * entry is the child's whole current return (keyed by proposal + child, with
+ * its durable per-child revision), so a client applies it exactly like the
+ * same return inside a whole proposal: a lower or equal revision loses. The
+ * proposal's plan, digest and status never travel here; a status change
+ * always arrives as a `proposal` event. A client that does not hold the
+ * proposal reads it with `getProposal` instead of guessing.
+ */
+export const AgentControlProposalStreamCompletionReturnsEvent = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("completionReturns"),
+  revision: NonNegativeInt,
+  proposalId: AgentControlProposalId,
+  /** The proposal's `updatedAt` after these returns. */
+  updatedAt: IsoDateTime,
+  completionReturns: Schema.Array(AgentControlCompletionReturn).check(Schema.isMinLength(1)),
+});
+export type AgentControlProposalStreamCompletionReturnsEvent =
+  typeof AgentControlProposalStreamCompletionReturnsEvent.Type;
+
 export const AgentControlProposalStreamEvent = /* @__PURE__ */ Schema.Union([
   AgentControlProposalStreamSnapshotEvent,
   AgentControlProposalStreamProposalEvent,
+  AgentControlProposalStreamCompletionReturnsEvent,
 ]);
 export type AgentControlProposalStreamEvent = typeof AgentControlProposalStreamEvent.Type;
 
@@ -1933,6 +1967,7 @@ export type AgentControlProposalStreamProposalEventView =
 export const AgentControlProposalStreamEventView = Schema.Union([
   AgentControlProposalStreamSnapshotEventView,
   AgentControlProposalStreamProposalEventView,
+  AgentControlProposalStreamCompletionReturnsEvent,
 ]);
 export type AgentControlProposalStreamEventView = typeof AgentControlProposalStreamEventView.Type;
 

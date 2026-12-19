@@ -34,6 +34,7 @@ import {
   type AcceptAgentControlProposalRequest,
   type AgentControlProposalServiceShape,
 } from "../agentControl/Services/AgentControlProposalService.ts";
+import type { AgentControlProposalQueueStreamEvent } from "../agentControl/Services/AgentControlProposalEvents.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import { authorizeRpcPrincipal, type WsRpcAccess } from "../auth/wsAuthorization.ts";
 import {
@@ -359,11 +360,13 @@ const proposalIdsOf = (event: AgentControlProposalStreamEvent | undefined) =>
         active: event.queue.active.map((entry) => entry.proposalId),
         recent: event.queue.recent.map((entry) => entry.proposalId),
       }
-    : event?.proposal.proposalId;
+    : event?.type === "proposal"
+      ? event.proposal.proposalId
+      : event?.proposalId;
 
 it.effect("a legacy subscriber never receives the new kinds", () =>
   Effect.gen(function* () {
-    const events: ReadonlyArray<AgentControlProposalStreamEvent> = [
+    const events: ReadonlyArray<AgentControlProposalQueueStreamEvent> = [
       { version: 1, type: "snapshot", queue: mixedQueue },
       { version: 1, type: "proposal", revision: 10, proposal: importProposal },
       { version: 1, type: "proposal", revision: 11, proposal },

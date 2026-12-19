@@ -78,13 +78,21 @@ export function absorbScheduleProposals(
   return next ? pruned(next) : history;
 }
 
-/** Every proposal document a queue stream event carries. */
+/**
+ * Every proposal document a queue stream event carries. Delegated-return
+ * receipts carry none (and schedule proposals have no returns).
+ */
 export function proposalsOfStreamEvent(
   event: AgentControlProposalStreamEventView,
 ): readonly AgentControlProposalView[] {
-  return event.type === "snapshot"
-    ? [...event.queue.active, ...event.queue.recent]
-    : [event.proposal];
+  switch (event.type) {
+    case "snapshot":
+      return [...event.queue.active, ...event.queue.recent];
+    case "proposal":
+      return [event.proposal];
+    default:
+      return [];
+  }
 }
 
 interface ScheduleProposalHistoryState {

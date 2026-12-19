@@ -32,12 +32,12 @@ import type {
   AgentControlProposalId,
   AgentControlProposalQueue,
   AgentControlProposalReceipt,
-  AgentControlProposalStreamEvent,
   IsoDateTime,
 } from "@ryco/contracts";
 import { Context } from "effect";
 import type { Effect, Option, Stream } from "effect";
 
+import type { AgentControlProposalQueueStreamEvent } from "./AgentControlProposalEvents.ts";
 import type {
   AgentControlProposalStoreError,
   SubmitAgentControlProposalInput,
@@ -145,7 +145,7 @@ export interface AgentControlProposalServiceShape {
    */
   readonly subscribeQueue: (
     input: AgentControlQueueLimitsInput,
-  ) => Stream.Stream<AgentControlProposalStreamEvent, AgentControlProposalStoreError>;
+  ) => Stream.Stream<AgentControlProposalQueueStreamEvent, AgentControlProposalStoreError>;
 }
 
 /**

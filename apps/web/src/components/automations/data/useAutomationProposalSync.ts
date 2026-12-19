@@ -1,5 +1,6 @@
 import { EnvironmentId } from "@ryco/contracts";
 import {
+  agentControlStoreSink,
   createAgentControlSyncRegistry,
   useAgentControlStore,
 } from "@ryco/client-runtime/state/agentControl";
@@ -47,6 +48,7 @@ const proposalSyncs = createAgentControlSyncRegistry({
       useAgentControlStore.getState().clearEnvironment(id);
       clearScheduleProposalHistory(id);
     },
+    readQueue: agentControlStoreSink.readQueue,
   },
 });
 
