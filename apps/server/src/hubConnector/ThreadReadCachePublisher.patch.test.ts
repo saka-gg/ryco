@@ -103,18 +103,37 @@ function fakeHub(features: ReadonlyArray<string>) {
   const threads = new Map<string, { revision: number; value: ThreadReadCacheContent }>();
   let plainBytes = 0;
   let deflatedBytes = 0;
+  /** Thread items that changed what the Hub stores, and those that stored the same body again. */
+  let threadWrites = 0;
+  let noopWrites = 0;
+  /** A new index drops the bodies of the threads it no longer lists. */
+  const dropUnlisted = () => {
+    const listed = new Set<string>(shell?.value.threads.map((thread) => thread.id));
+    for (const id of threads.keys()) if (!listed.has(id)) threads.delete(id);
+  };
   const upload = async (generation: number, items: ReadonlyArray<ThreadReadCacheUpload>) => {
     const body = JSON.stringify({ generation, items });
     plainBytes += Buffer.byteLength(body);
     deflatedBytes += deflateSync(body).byteLength;
     const stale: string[] = [];
     for (const raw of items) {
+      if (raw.kind === "thread" || raw.kind === "threadPatch") {
+        const before = threads.get(raw.threadId)?.value;
+        const same =
+          before !== undefined &&
+          (raw.kind === "thread"
+            ? JSON.stringify(before) === JSON.stringify(raw.snapshot)
+            : digest(before) === raw.digest);
+        if (same) noopWrites += 1;
+        else threadWrites += 1;
+      }
       const item = Schema.decodeUnknownSync(ThreadReadCacheSnapshotItem)(
         JSON.parse(JSON.stringify(raw)),
       );
       switch (item.kind) {
         case "shell":
           shell = { revision: item.revision, value: item.snapshot };
+          dropUnlisted();
           break;
         case "thread":
           threads.set(item.threadId, { revision: item.revision, value: item.snapshot });
@@ -127,6 +146,7 @@ function fakeHub(features: ReadonlyArray<string>) {
             revision: item.revision,
             value: Schema.decodeUnknownSync(ThreadReadCacheShell)(applied.value),
           };
+          dropUnlisted();
           break;
         }
         case "threadPatch": {
@@ -155,6 +175,7 @@ function fakeHub(features: ReadonlyArray<string>) {
     thread: (id: string) => threads.get(id),
     evict: (id: string) => threads.delete(id),
     bytes: () => ({ plain: plainBytes, deflated: deflatedBytes }),
+    writes: () => ({ real: threadWrites, noop: noopWrites }),
   };
 }
 
@@ -270,5 +291,263 @@ describe("cloud thread history patches (patch-v1)", () => {
     expect(fresh.deflated).toBeLessThan(old.plain / 50);
     expect(after.hub.shell()?.value).toEqual(after.expectedShell());
     expect(after.hub.thread("thread-0")?.value).toEqual(after.expected(0));
+  });
+});
+
+// Issue #1368: 50 running threads whose rows keep moving, while only the oldest, lowest-ranked
+// thread's body changes. Every row's version follows the global sequence while it runs, so each
+// tick used to read and re-upload the newest rows (empty patches) and never reach the oldest.
+const ACTIVE = 50;
+const OLDEST = ACTIVE - 1;
+const base = Date.UTC(2026, 10, 10, 9, 0, 0);
+
+interface TickStats {
+  readonly tick: number;
+  readonly reads: number;
+  readonly realWrites: number;
+  readonly noopWrites: number;
+  readonly bytes: number;
+  /** Ticks since the oldest body change the Hub does not hold yet was made (0: none waiting). */
+  readonly oldestDirtyAge: number;
+}
+
+function activeNode(features: ReadonlyArray<string>, count = ACTIVE) {
+  const oldest = count - 1;
+  const hub = fakeHub(features);
+  let sequence = 1;
+  let tick = 0;
+  let reads = 0;
+  let failNext = false;
+  const running = new Set(Array.from({ length: count }, (_, index) => index));
+  const deleted = new Set<number>();
+  /** Rows whose shell timestamp is pinned (the oldest, lower-ranked one). */
+  const updatedAtOf = new Map<number, string>([[oldest, new Date(base - 3_600_000).toISOString()]]);
+  const bodies = new Map<number, OrchestrationMessage[]>(
+    Array.from({ length: count }, (_, index) => [index, messages(index, 6)]),
+  );
+  /** When each body change the Hub does not hold yet was first made. */
+  const changedAt = new Map<number, number>();
+
+  const buildShell = () =>
+    Schema.decodeUnknownSync(OrchestrationShellSnapshot)({
+      snapshotSequence: sequence,
+      updatedAt: new Date(base + sequence * 1_000).toISOString(),
+      projects: nodeShell(0, sequence, []).projects,
+      threads: Array.from({ length: count }, (_, index) => index)
+        .filter((index) => !deleted.has(index))
+        .map((index) =>
+          threadRow(
+            index,
+            updatedAtOf.get(index) ??
+              // The other rows move every tick, and their order rotates.
+              new Date(base + sequence * 1_000 + ((index + sequence) % oldest)).toISOString(),
+            running.has(index),
+          ),
+        ),
+    });
+  let snapshot = buildShell();
+  const publisher = createThreadReadCachePublisher({
+    nodeId: () => "node-1",
+    now: () => base,
+    readSequence: async () => sequence,
+    readShell: async () => snapshot,
+    readThread: async (threadId) => {
+      reads += 1;
+      const index = Number(threadId.slice("thread-".length));
+      const body = bodies.get(index);
+      return deleted.has(index) || body === undefined
+        ? null
+        : { revision: sequence, messages: body };
+    },
+    begin: hub.begin,
+    upload: async (generation, items) => {
+      if (failNext) {
+        failNext = false;
+        throw new Error("upload failed");
+      }
+      return hub.upload(generation, items);
+    },
+  });
+  const expected = (index: number) =>
+    Schema.decodeUnknownSync(ThreadReadCacheContent)(threadReadCacheContent(bodies.get(index)!));
+  const setBody = (index: number, body: OrchestrationMessage[]) => {
+    bodies.set(index, body);
+    if (!changedAt.has(index)) changedAt.set(index, tick + 1);
+  };
+  /** The last message of a thread grows; its row keeps its timestamp. */
+  const stream = (index: number) => {
+    const body = bodies.get(index)!;
+    const last = body.at(-1)!;
+    setBody(index, [...body.slice(0, -1), { ...last, text: `${last.text} more ${tick}` }]);
+  };
+  /** One publisher tick after the global sequence advanced; failures count as a tick too. */
+  const advance = async (): Promise<TickStats> => {
+    tick += 1;
+    sequence += 1;
+    snapshot = buildShell();
+    const readsBefore = reads;
+    const writesBefore = hub.writes();
+    const bytesBefore = hub.bytes().plain;
+    await publisher.synchronize().catch(() => undefined);
+    for (const [index] of changedAt) {
+      if (
+        deleted.has(index) ||
+        JSON.stringify(hub.thread(`thread-${index}`)?.value) === JSON.stringify(expected(index))
+      ) {
+        changedAt.delete(index);
+      }
+    }
+    const writes = hub.writes();
+    return {
+      tick,
+      reads: reads - readsBefore,
+      realWrites: writes.real - writesBefore.real,
+      noopWrites: writes.noop - writesBefore.noop,
+      bytes: hub.bytes().plain - bytesBefore,
+      oldestDirtyAge: Math.max(0, ...[...changedAt.values()].map((at) => tick - at + 1)),
+    };
+  };
+  /** Synchronize at a stable sequence until the publisher reports nothing waiting. */
+  const settle = async () => {
+    for (let round = 0; round < 50; round += 1) {
+      if (!(await publisher.synchronize().catch(() => true))) return round;
+    }
+    throw new Error("the publisher never settled");
+  };
+  return {
+    hub,
+    publisher,
+    advance,
+    settle,
+    stream,
+    setBody,
+    failNextUpload: () => {
+      failNext = true;
+    },
+    expected,
+    bodies,
+    running,
+    deleted,
+    updatedAtOf,
+    reads: () => reads,
+    expectedShell: () =>
+      Schema.decodeUnknownSync(ThreadReadCacheShell)(boundThreadReadCacheShell(snapshot).snapshot),
+  };
+}
+
+const summarize = (label: string, ticks: ReadonlyArray<TickStats>) => {
+  const total = (key: "reads" | "realWrites" | "noopWrites" | "bytes") =>
+    ticks.reduce((sum, entry) => sum + entry[key], 0);
+  const perTick = ticks
+    .map(
+      (entry) =>
+        `${entry.tick}:r${entry.reads}/w${entry.realWrites}/n${entry.noopWrites}/` +
+        `${entry.bytes}B/age${entry.oldestDirtyAge}`,
+    )
+    .join(" ");
+  console.info(
+    `#1368 ${label}: reads ${total("reads")}, real writes ${total("realWrites")}, ` +
+      `no-op writes ${total("noopWrites")}, bytes ${total("bytes")}, ` +
+      `max oldest dirty age ${Math.max(...ticks.map((entry) => entry.oldestDirtyAge))} ticks\n  ${perTick}`,
+  );
+};
+
+describe.each([
+  ["patch-v1", ["patch-v1", "deflate"]],
+  ["whole uploads", []],
+] as const)("cloud thread history dirtiness (#1368, %s)", (label, features) => {
+  it("reaches an older changing thread while 50 running rows move, with no no-op writes", async () => {
+    const n = activeNode(features);
+    await n.settle();
+    const ticks: TickStats[] = [];
+    for (let step = 0; step < 20; step += 1) {
+      n.stream(OLDEST);
+      ticks.push(await n.advance());
+    }
+    summarize(`${label}, 50 running rows x 20 sequence advances`, ticks);
+    // An unchanged body never takes a remote write.
+    expect(ticks.every((entry) => entry.noopWrites === 0)).toBe(true);
+    // The changing thread is never more than a tick behind, so every change arrives.
+    expect(Math.max(...ticks.map((entry) => entry.oldestDirtyAge))).toBeLessThanOrEqual(1);
+    expect(ticks.filter((entry) => entry.realWrites > 0).length).toBeGreaterThanOrEqual(10);
+    // Reads stay bounded per tick.
+    expect(Math.max(...ticks.map((entry) => entry.reads))).toBeLessThanOrEqual(32);
+    expect(n.hub.thread(`thread-${OLDEST}`)?.value).toEqual(n.expected(OLDEST));
+  });
+
+  it("converges through terminal turns, revert, delete, a lost upload and a stale revision", async () => {
+    const n = activeNode(features);
+    await n.settle();
+    const ticks: TickStats[] = [];
+    // Ten turns end: the row stops running and its last message is final.
+    for (let index = 0; index < 10; index += 1) {
+      n.running.delete(index);
+      n.updatedAtOf.set(index, new Date(base + 500_000 + index).toISOString());
+      n.stream(index);
+    }
+    // A revert rewrites history; a deleted thread leaves the index.
+    n.setBody(20, [...messages(20, 3), ...messages(120, 2)]);
+    n.deleted.add(30);
+    // The upload fails: the batch is retried as it was.
+    n.failNextUpload();
+    ticks.push(await n.advance());
+    // The Hub dropped a body under its byte cap; that thread's next patch finds no base.
+    n.hub.evict(`thread-${OLDEST}`);
+    for (let step = 0; step < 6; step += 1) {
+      n.stream(OLDEST);
+      n.stream(45);
+      ticks.push(await n.advance());
+    }
+    summarize(`${label}, terminal/revert/delete/failure/stale`, ticks);
+    expect(ticks.every((entry) => entry.noopWrites === 0)).toBe(true);
+    expect(Math.max(...ticks.map((entry) => entry.oldestDirtyAge))).toBeLessThanOrEqual(3);
+    await n.settle();
+    for (let index = 0; index < ACTIVE; index += 1) {
+      if (n.deleted.has(index)) continue;
+      expect(n.hub.thread(`thread-${index}`)?.value).toEqual(n.expected(index));
+    }
+    expect(n.hub.shell()?.value).toEqual(n.expectedShell());
+    expect(n.hub.shell()?.value.threads.some((thread) => thread.id === "thread-30")).toBe(false);
+    expect(n.hub.thread("thread-30")).toBeUndefined();
+    // Nothing changed since: no reads and no writes.
+    const reads = n.reads();
+    const bytes = n.hub.bytes().plain;
+    await n.publisher.synchronize();
+    expect(n.reads()).toBe(reads);
+    expect(n.hub.bytes().plain).toBe(bytes);
+  });
+
+  it("keeps going while candidates its read budget did not reach are waiting", async () => {
+    // 80 running rows: more candidates than two batches read, and only the last one changed.
+    const n = activeNode(features, 80);
+    await n.settle();
+    n.stream(79);
+    await n.advance();
+    const results: boolean[] = [];
+    while (JSON.stringify(n.hub.thread("thread-79")?.value) !== JSON.stringify(n.expected(79))) {
+      if (results.length >= 3) break;
+      results.push(await n.publisher.synchronize());
+    }
+    // A batch of no-op reads still reports more waiting, so the caller does not idle.
+    expect(results).toEqual([true, true]);
+    expect(n.hub.thread("thread-79")?.value).toEqual(n.expected(79));
+    expect(n.hub.writes().noop).toBe(0);
+  });
+
+  it("uploads an idle thread whole again when it re-enters the index", async () => {
+    const n = activeNode(features);
+    n.running.delete(5);
+    n.updatedAtOf.set(5, new Date(base + 100_000).toISOString());
+    await n.advance();
+    await n.settle();
+    n.deleted.add(5);
+    await n.advance();
+    await n.settle();
+    // The Hub dropped the body with the index row.
+    expect(n.hub.thread("thread-5")).toBeUndefined();
+    n.deleted.delete(5);
+    await n.advance();
+    await n.settle();
+    expect(n.hub.thread("thread-5")?.value).toEqual(n.expected(5));
   });
 });

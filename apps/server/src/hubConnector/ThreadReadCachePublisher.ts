@@ -16,6 +16,14 @@ import type {
 const MAX_BATCH_BYTES = 2 * 1024 * 1024 - 4096;
 const MAX_THREAD_BYTES = 1024 * 1024;
 const MAX_THREADS = 512;
+/** Thread items per batch, the shell included. */
+const MAX_BATCH_ITEMS = 16;
+/**
+ * Thread reads per batch. A running thread is a candidate after every sequence change, whether or
+ * not its own body moved, and most reads then find the body the Hub already holds; those take no
+ * item slot, so reads need their own bound.
+ */
+const MAX_THREAD_READS = 32;
 /** Mirrors the filter of `ThreadReadCacheShell` (packages/contracts thread-read-cache). */
 const THREAD_READ_CACHE_SHELL_LIMITS = { projects: 2_000, worktrees: 10_000, threads: 10_000 };
 const REFRESH_MS = 24 * 60 * 60 * 1000;
@@ -162,13 +170,20 @@ const payloadDigest = (value: unknown) =>
 /** What the Hub holds of one thread, as far as this node uploaded it. */
 interface UploadedContent {
   readonly revision: number;
+  /** The digest of the whole content, as a `threadPatch` carries it. */
+  readonly digest: string;
   /** Each message's id and a digest of its JSON, oldest first. */
   readonly messages: ReadonlyArray<{ readonly id: string; readonly digest: string }>;
 }
 
-function uploadedContent(revision: number, content: ThreadReadCacheContent): UploadedContent {
+function uploadedContent(
+  revision: number,
+  content: ThreadReadCacheContent,
+  digest: string = payloadDigest(content),
+): UploadedContent {
   return {
     revision,
+    digest,
     messages: content.messages.map((message) => ({
       id: message.id,
       digest: payloadDigest(message).slice(0, 22),
@@ -186,6 +201,7 @@ export function threadReadCachePatch(
   revision: number,
   held: UploadedContent | undefined,
   content: ThreadReadCacheContent,
+  digest: string = payloadDigest(content),
 ): ThreadReadCacheThreadPatch | undefined {
   if (held === undefined || content.messages.length === 0) return undefined;
   const first = content.messages[0]!.id;
@@ -210,7 +226,7 @@ export function threadReadCachePatch(
     revision,
     firstMessageId: content.messages[0]!.id,
     messages,
-    digest: payloadDigest(content),
+    digest,
   };
 }
 
@@ -285,8 +301,18 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
   let patching = false;
   /** The shell the Hub holds at `publishedSequence`, while patching. */
   let heldShell: PublishedShell | null = null;
-  /** The content the Hub holds per thread, while patching. */
+  /**
+   * The content the Hub holds per thread: the base of the next patch, and how a read finds that a
+   * thread's body did not change, so that it takes no write.
+   */
   const heldContent = new Map<string, UploadedContent>();
+  /**
+   * When each thread waiting to be read became a candidate, in batches: the oldest go first, so a
+   * thread whose row ranks low is read within a bounded number of batches however often newer
+   * running rows become candidates again.
+   */
+  const dirtySince = new Map<string, number>();
+  let batchNumber = 0;
   let pending: {
     items: ThreadReadCacheUpload[];
     versions: Map<string, string>;
@@ -326,9 +352,13 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
     patching = false;
     heldShell = null;
     heldContent.clear();
+    dirtySince.clear();
   };
   const isCurrent = (expectedNode: string) => !stopped && deps.nodeId() === expectedNode;
-  /** Returns whether it uploaded a batch: more may be waiting (a crowded-out remainder). */
+  /**
+   * Returns whether more may be waiting: it uploaded a batch (which can leave a crowded-out
+   * remainder), or its read budget ran out before every candidate thread was read.
+   */
   const synchronize = async (): Promise<boolean> => {
     const currentNode = deps.nodeId();
     if (stopped || currentNode === null) return false;
@@ -421,22 +451,56 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
       for (const id of heldContent.keys()) {
         if (!retainedIds.has(id as ThreadId)) heldContent.delete(id);
       }
+      for (const id of dirtySince.keys()) {
+        if (!retainedIds.has(id as ThreadId)) dirtySince.delete(id);
+      }
+      batchNumber += 1;
+      const candidates: Array<{ readonly thread: OrchestrationThreadShell; version: string }> = [];
       for (const thread of recentThreads) {
-        if (items.length >= 16) break;
         // Include turn state: older projections can leave updatedAt unchanged
         // between streamed deltas, but their global sequence still advances.
         const version =
           thread.session?.status === "running"
             ? `${thread.updatedAt}:${shell.snapshotSequence}`
             : thread.updatedAt;
-        if (uploadedVersions.get(thread.id) === version) continue;
+        if (uploadedVersions.get(thread.id) === version) {
+          dirtySince.delete(thread.id);
+          continue;
+        }
         if (!indexedThreadIds.has(thread.id)) continue;
+        if (!dirtySince.has(thread.id)) dirtySince.set(thread.id, batchNumber);
+        candidates.push({ thread, version });
+      }
+      // Oldest candidates first; among equals (a backfill) the most recently updated, as listed.
+      candidates.sort((a, b) => dirtySince.get(a.thread.id)! - dirtySince.get(b.thread.id)!);
+      let reads = 0;
+      let readsLeftOver = false;
+      for (const { thread, version } of candidates) {
+        if (items.length >= MAX_BATCH_ITEMS) break;
+        if (reads >= MAX_THREAD_READS) {
+          readsLeftOver = true;
+          break;
+        }
+        reads += 1;
         const detail = await deps.readThread(thread.id);
         if (!isCurrent(currentNode)) return false;
-        if (detail === null) continue;
+        if (detail === null) {
+          // Unreadable for now: retried, behind the threads that waited longer.
+          dirtySince.set(thread.id, batchNumber);
+          continue;
+        }
         const content = threadReadCacheContent(detail.messages);
+        const digest = payloadDigest(content);
+        const held = heldContent.get(thread.id);
+        if (held?.digest === digest) {
+          // The Hub already holds this body (a row or the sequence moved, the messages did not):
+          // nothing to write, and its held revision stays the base of the next patch.
+          uploadedVersions.set(thread.id, version);
+          dirtySince.delete(thread.id);
+          continue;
+        }
         const patch = patching
-          ? threadReadCachePatch(thread.id, detail.revision, heldContent.get(thread.id), content)
+          ? threadReadCachePatch(thread.id, detail.revision, held, content, digest)
           : undefined;
         const item: ThreadReadCacheUpload = patch ?? {
           kind: "thread",
@@ -444,15 +508,16 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
           revision: detail.revision,
           snapshot: content,
         };
-        if (patching) nextHeldContent.set(thread.id, uploadedContent(detail.revision, content));
         const itemSize = Buffer.byteLength(JSON.stringify(item), "utf8") + 1;
         if (size + itemSize > MAX_BATCH_BYTES) {
           contentLeftOut = true;
           break;
         }
+        nextHeldContent.set(thread.id, uploadedContent(detail.revision, content, digest));
         size += itemSize;
         items.push(item);
         versions.set(thread.id, version);
+        dirtySince.delete(thread.id);
       }
       if (shellYields && items.length === 0) {
         // Nothing was waiting after all: the shell need not wait either.
@@ -462,7 +527,9 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
         shellThreadIds = upload.threadIds;
       }
       shellCrowdedOutContent = shellSequence !== null && contentLeftOut;
-      if (items.length === 0) return false;
+      // Every read found a body the Hub already holds: nothing to upload, but candidates the
+      // budget did not reach are still waiting.
+      if (items.length === 0) return readsLeftOver;
       pending = {
         items,
         versions,
@@ -488,9 +555,13 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
     }
     if (batch.shellThreadIds !== null) {
       publishedThreadIds = batch.shellThreadIds;
-      // The Hub dropped the bodies of threads its new index no longer lists.
+      // The Hub dropped the bodies of threads its new index no longer lists: one listed again is
+      // uploaded whole.
       for (const id of heldContent.keys()) {
-        if (!batch.shellThreadIds.has(id)) heldContent.delete(id);
+        if (!batch.shellThreadIds.has(id)) {
+          heldContent.delete(id);
+          uploadedVersions.delete(id);
+        }
       }
     }
     for (const [id, version] of batch.versions) uploadedVersions.set(id, version);

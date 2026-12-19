@@ -306,6 +306,52 @@ describe("cloud thread history publisher", () => {
     expect(uploadedThreads).toEqual(indexed);
   });
 
+  it("uploads a thread again when it returns to the bounded index with an unchanged row", async () => {
+    const test = harness(1);
+    const wide = (count: number, sequence: number) => {
+      const next = shell(count, sequence, (index) =>
+        index >= 600 ? "2026-10-05T00:00:00.000Z" : time,
+      );
+      return {
+        ...next,
+        threads: next.threads.map((thread) =>
+          Object.assign({}, thread, { title: "T".repeat(6_000) }),
+        ),
+      };
+    };
+    /** The index the last shell upload listed. */
+    const lastIndex = () => {
+      const item = test.upload.mock.calls
+        .flatMap(([, items]) => items)
+        .findLast((entry) => entry.kind === "shell");
+      return new Set(item?.kind === "shell" ? item.snapshot.threads.map((t) => t.id) : []);
+    };
+    const settle = async () => {
+      for (let tick = 0; tick < 60; tick += 1) await test.publisher.synchronize();
+    };
+    test.setShell(wide(600, 2));
+    await settle();
+    const before = lastIndex();
+    // Forty newer threads push the lowest-ranked rows out of the bounded index (the Hub drops
+    // their bodies), though they stay within the 512 most recent threads.
+    test.setShell(wide(640, 3));
+    await settle();
+    const after = lastIndex();
+    const pushedOut = [...before].filter((id) => !after.has(id));
+    expect(pushedOut.length).toBeGreaterThan(0);
+    test.setShell(wide(600, 4));
+    const from = test.upload.mock.calls.length;
+    await settle();
+    const uploadedAgain = new Set(
+      test.upload.mock.calls
+        .slice(from)
+        .flatMap(([, items]) =>
+          items.flatMap((item) => (item.kind === "thread" ? [item.threadId] : [])),
+        ),
+    );
+    for (const id of pushedOut) expect(uploadedAgain.has(id)).toBe(true);
+  });
+
   it("does not hold the index back when no crowded-out content is left to send", async () => {
     const test = harness(1);
     test.readThread.mockImplementation(async () => ({
