@@ -1427,6 +1427,178 @@ describe("environment snapshot persistence", () => {
       reader.dispose();
     });
 
+    describe("opening a saved conversation during the launch read", () => {
+      /** Two machines saved by an earlier process, each with an opened thread and a sibling. */
+      async function seedTwoMachines(prefix: string) {
+        const test = await createTestSnapshotDb();
+        const unrelated = env(`${prefix}-unrelated`);
+        const requested = env(`${prefix}-requested`);
+        let now = 1_000;
+        const writer = contentRuntime(test.db, createFakeContentSetting(true).setting, {
+          now: () => now,
+        });
+        goLive(requested, { "thread-1": ["saved question", "saved answer"], "thread-2": [] });
+        await writer.capture(requested);
+        // Written last, so the launch read reaches it first.
+        now = 2_000;
+        goLive(unrelated, { "thread-9": ["other machine"] });
+        await writer.capture(unrelated);
+        writer.dispose();
+        useStore.getState().removeEnvironmentState(requested);
+        useStore.getState().removeEnvironmentState(unrelated);
+        return { test, unrelated, requested };
+      }
+
+      /** A db whose launch reads of the given machine's threads, and the body listing, wait. */
+      function heldLaunchReads(db: SnapshotDb, heldEnvironmentId: EnvironmentId) {
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const bodyReads: string[] = [];
+        const threadReads: string[] = [];
+        return {
+          release,
+          bodyReads,
+          threadReads,
+          db: {
+            ...db,
+            loadEnvironmentThreads: async (environmentId: string) => {
+              threadReads.push(environmentId);
+              if (environmentId === heldEnvironmentId) await held;
+              return db.loadEnvironmentThreads(environmentId);
+            },
+            listThreadBodyKeys: async () => {
+              await held;
+              return db.listThreadBodyKeys();
+            },
+            loadThreadBody: async (environmentId: string, threadId: string) => {
+              bodyReads.push(`${environmentId}/${threadId}`);
+              return db.loadThreadBody(environmentId, threadId);
+            },
+          } satisfies SnapshotDb,
+        };
+      }
+
+      const flush = async () => {
+        for (let round = 0; round < 10; round += 1) await vi.advanceTimersByTimeAsync(0);
+      };
+
+      it("paints the requested machine and body while an unrelated machine and the body listing are held", async () => {
+        const { test, unrelated, requested } = await seedTwoMachines("persist-priority");
+        const reads = heldLaunchReads(test.db, unrelated);
+        const reader = contentRuntime(reads.db, createFakeContentSetting(true).setting);
+        const hydrating = reader.hydrate();
+        // A finger on the row, then the screen mounting: one read between them.
+        const pressIn = reader.loadThreadBody(requested, "thread-1" as ThreadId);
+        const mount = reader.loadThreadBody(requested, "thread-1" as ThreadId);
+        await flush();
+
+        expect(reads.bodyReads).toEqual([`${requested}/thread-1`]);
+        expect(messageTexts(requested, "thread-1")).toEqual(["saved question", "saved answer"]);
+        // The whole machine is restored, siblings included, and only as a cached view.
+        const cached = useStore.getState().environmentStateById[requested];
+        expect(cached?.threadIds).toEqual(["thread-1", "thread-2"]);
+        expect(cached?.hydratedFromCacheAt).toBeDefined();
+        expect(cached?.bootstrapComplete).toBe(false);
+        expect(useStore.getState().environmentStateById[unrelated]).toBeUndefined();
+
+        reads.release();
+        await Promise.all([hydrating, pressIn, mount]);
+        expect(reads.bodyReads).toEqual([`${requested}/thread-1`]);
+        // The launch read finished the other machine and did not read the requested one again.
+        expect(reads.threadReads.filter((id) => id === requested)).toHaveLength(1);
+        expect(useStore.getState().environmentStateById[unrelated]?.threadIds).toEqual([
+          "thread-9",
+        ]);
+        expect(messageTexts(requested, "thread-1")).toEqual(["saved question", "saved answer"]);
+        expect(hasSavedThreadBody(requested, "thread-1" as ThreadId)).toBe(true);
+        reader.dispose();
+      });
+
+      it("reads again only for a later open, and nothing once live data holds the body", async () => {
+        const { test, requested } = await seedTwoMachines("persist-priority-later");
+        const reads = heldLaunchReads(test.db, "none" as EnvironmentId);
+        const reader = contentRuntime(reads.db, createFakeContentSetting(true).setting);
+        reads.release();
+        await reader.hydrate();
+        await reader.loadThreadBody(requested, "thread-1" as ThreadId);
+        await reader.loadThreadBody(requested, "thread-1" as ThreadId);
+        // The body is in the store after the first; the second has nothing to read.
+        expect(reads.bodyReads).toEqual([`${requested}/thread-1`]);
+        reader.dispose();
+      });
+
+      it("does not let a held launch read show a machine removed meanwhile", async () => {
+        const { test, unrelated, requested } = await seedTwoMachines("persist-priority-purged");
+        const reads = heldLaunchReads(test.db, requested);
+        const reader = contentRuntime(reads.db, createFakeContentSetting(true).setting);
+        const hydrating = reader.hydrate();
+        const opening = reader.loadThreadBody(requested, "thread-1" as ThreadId);
+        await flush();
+        // Removed (revoked, signed out, cleared) while its thread rows were being read.
+        await reader.purgeEnvironment(requested);
+        reads.release();
+        await Promise.all([hydrating, opening]);
+        expect(useStore.getState().environmentStateById[requested]).toBeUndefined();
+        expect(reads.bodyReads).toEqual([]);
+        expect(useStore.getState().environmentStateById[unrelated]?.threadIds).toHaveLength(1);
+        reader.dispose();
+      });
+
+      it("never shows a machine no roster entry or catalog record names", async () => {
+        const { test, requested } = await seedTwoMachines("persist-priority-orphan");
+        const reads = heldLaunchReads(test.db, "none" as EnvironmentId);
+        const reader = contentRuntime(reads.db, createFakeContentSetting(true).setting, {
+          hubOnly: true,
+        });
+        const hydrating = reader.hydrate();
+        await reader.loadThreadBody(requested, "thread-1" as ThreadId);
+        expect(useStore.getState().environmentStateById[requested]).toBeUndefined();
+        expect(reads.bodyReads).toEqual([]);
+        reads.release();
+        await hydrating;
+        expect(await hasStoredMachine(test.db, requested)).toBe(false);
+        reader.dispose();
+      });
+
+      it("opens a machine with nothing saved, or with text off, without showing text", async () => {
+        const { test, unrelated, requested } = await seedTwoMachines("persist-priority-missing");
+        const reads = heldLaunchReads(test.db, unrelated);
+        const reader = contentRuntime(reads.db, createFakeContentSetting(false).setting);
+        const hydrating = reader.hydrate();
+        const missing = env("persist-priority-missing-none");
+        await reader.loadThreadBody(missing, "thread-1" as ThreadId);
+        expect(useStore.getState().environmentStateById[missing]).toBeUndefined();
+        await reader.loadThreadBody(requested, "thread-1" as ThreadId);
+        // Text off: the thread list still paints first, no text is read.
+        expect(useStore.getState().environmentStateById[requested]?.threadIds).toHaveLength(2);
+        expect(messageTexts(requested, "thread-1")).toEqual([]);
+        expect(reads.bodyReads).toEqual([]);
+        reads.release();
+        await hydrating;
+        reader.dispose();
+      });
+
+      it("leaves a machine that went live during the launch read to the live data", async () => {
+        const { test, unrelated, requested } = await seedTwoMachines("persist-priority-live");
+        const reads = heldLaunchReads(test.db, requested);
+        const reader = contentRuntime(reads.db, createFakeContentSetting(true).setting);
+        const hydrating = reader.hydrate();
+        const opening = reader.loadThreadBody(requested, "thread-1" as ThreadId);
+        await flush();
+        goLive(requested, { "thread-1": ["live text"] });
+        reads.release();
+        await Promise.all([hydrating, opening]);
+        const state = useStore.getState().environmentStateById[requested];
+        expect(state?.hydratedFromCacheAt).toBeUndefined();
+        expect(messageTexts(requested, "thread-1")).toEqual(["live text"]);
+        expect(reads.bodyReads).toEqual([]);
+        expect(useStore.getState().environmentStateById[unrelated]?.threadIds).toHaveLength(1);
+        reader.dispose();
+      });
+    });
+
     it("does not show a body whose machine was removed while it was read", async () => {
       const test = await createTestSnapshotDb();
       const environmentId = env("persist-content-removed-during-read");

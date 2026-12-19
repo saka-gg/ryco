@@ -61,7 +61,7 @@ import {
   setEnvironmentSavedThreadBodyKeys,
 } from "./savedThreadBodies";
 import { hydrateSavedServerConfigs, installServerConfigSaving } from "./serverConfigPersistence";
-import { createSnapshotDb, type SnapshotDb } from "./snapshotDb";
+import { createSnapshotDb, type SnapshotDb, type StoredEnvironmentEnvelopeRow } from "./snapshotDb";
 
 /**
  * Orchestrates the per-environment snapshot cache: debounced capture of
@@ -853,11 +853,146 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     }
   };
 
-  /** Resolves when the launch read has committed what it shows (or the runtime is gone). */
-  let resolveHydrated!: () => void;
-  const hydrated = new Promise<void>((resolve) => {
-    resolveHydrated = resolve;
+  /**
+   * What the launch knows once the stored roster is read and rows of older
+   * builds are moved: which machines may be shown, and the stored envelopes.
+   * Null when there is no launch read (the runtime is gone).
+   */
+  interface LaunchGates {
+    readonly revokedEnvironmentIds: ReadonlySet<EnvironmentId>;
+    readonly rosterEnvironmentIds: ReadonlySet<EnvironmentId>;
+    /** Every stored envelope by machine; null when they could not be read. */
+    readonly envelopes: Promise<ReadonlyMap<EnvironmentId, StoredEnvironmentEnvelopeRow> | null>;
+  }
+  let resolveLaunchGates!: (gates: LaunchGates | null) => void;
+  const launchGates = new Promise<LaunchGates | null>((resolve) => {
+    resolveLaunchGates = resolve;
   });
+  /** The saved setting is known (it reads as off until then). */
+  const contentReady = (contentCache?.ready ?? Promise.resolve()).catch(() => undefined);
+
+  const hasState = (environmentId: EnvironmentId) =>
+    deps.store.getState().environmentStateById[environmentId] !== undefined;
+  // A machine that went live meanwhile (a Hub machine can, before its roster
+  // entry is saved) keeps its rows and task list: its own captures replace them.
+  const discardRows = (environmentId: EnvironmentId): Promise<void> =>
+    serialize(environmentId, async () => {
+      if (written.has(environmentId) || hasState(environmentId)) return;
+      await removeStoredSnapshot(environmentId);
+    });
+
+  /** A machine's stored shell, decoded and ready to commit. */
+  interface CachedEnvironmentRead {
+    readonly environmentId: EnvironmentId;
+    readonly cached: CachedEnvironmentShellSnapshot;
+    readonly bytes: number;
+    /** The machine's removal epoch when its rows were read; a removal since voids them. */
+    readonly epoch: number;
+  }
+
+  /**
+   * One read per machine at launch: the launch read and a thread opening
+   * share it, so a machine is read once and always whole (every thread row,
+   * never only the opened one).
+   */
+  const environmentReads = new Map<EnvironmentId, Promise<CachedEnvironmentRead | null>>();
+  /** Machines a launch read has committed to the store. */
+  const committedFromCache = new Set<EnvironmentId>();
+
+  const readCachedEnvironment = async (
+    gates: LaunchGates,
+    row: StoredEnvironmentEnvelopeRow,
+  ): Promise<CachedEnvironmentRead | null> => {
+    const environmentId = row.environmentId as EnvironmentId;
+    const epoch = removalEpochOf(environmentId);
+    try {
+      // A revoked node's cached content must disappear; an environment no
+      // roster entry or catalog record can name has nothing to render it.
+      if (
+        gates.revokedEnvironmentIds.has(environmentId) ||
+        (!gates.rosterEnvironmentIds.has(environmentId) &&
+          !deps.hasDirectEnvironment(environmentId))
+      ) {
+        await discardRows(environmentId);
+        return null;
+      }
+      // Switched off: kept for when it is on again, never shown meanwhile.
+      if (deps.isEnvironmentSwitchedOff?.(environmentId) === true) return null;
+      // Live data wins: a cached projection would be ignored at commit, so
+      // decoding it is wasted work on the launch path.
+      if (hasState(environmentId) || removing.has(environmentId)) return null;
+      const envelope = decodeStoredEnvironmentEnvelope(row.payload, environmentId);
+      if (!envelope) {
+        // Version bump or corrupt payload: discard rather than mis-decode.
+        await discardRows(environmentId);
+        return null;
+      }
+      const threadRows = await deps.db.loadEnvironmentThreads(environmentId);
+      if (hasState(environmentId)) return null;
+      const threads: StoredEnvironmentSnapshotThread[] = [];
+      let bytes = row.payload.length;
+      for (const threadRow of threadRows) {
+        bytes += threadRow.payload.length;
+        // A thread row that does not decode is left out; the others still show.
+        const thread = decodeStoredEnvironmentThread(threadRow.payload, environmentId);
+        if (thread !== null && thread.shell.id === threadRow.threadId) threads.push(thread);
+      }
+      return {
+        environmentId,
+        cached: {
+          capturedAt: row.updatedAt,
+          projects: envelope.projects,
+          worktrees: envelope.worktrees,
+          // In list order, as the rows were written.
+          threads,
+        },
+        bytes,
+        epoch,
+      };
+    } catch (error) {
+      warn("could not hydrate environment snapshot")(error);
+      return null;
+    }
+  };
+
+  const readEnvironmentOnce = (
+    gates: LaunchGates,
+    row: StoredEnvironmentEnvelopeRow,
+  ): Promise<CachedEnvironmentRead | null> => {
+    const environmentId = row.environmentId as EnvironmentId;
+    let read = environmentReads.get(environmentId);
+    if (read === undefined) {
+      read = readCachedEnvironment(gates, row);
+      environmentReads.set(environmentId, read);
+    }
+    return read;
+  };
+
+  /**
+   * Commits machines read from storage, each once, as one store commit. A
+   * machine removed (revoked, signed out, cleared) since its rows were read
+   * is left out; the store re-applies its live-wins guard per entry.
+   */
+  const commitCachedEnvironments = (reads: ReadonlyArray<CachedEnvironmentRead>): void => {
+    if (disposed) return;
+    const entries = reads.filter(
+      (read) =>
+        !committedFromCache.has(read.environmentId) &&
+        !removing.has(read.environmentId) &&
+        read.epoch === removalEpochOf(read.environmentId),
+    );
+    if (entries.length === 0) return;
+    for (const entry of entries) committedFromCache.add(entry.environmentId);
+    deps.store.getState().hydrateEnvironmentStatesFromCache(
+      entries.map((entry) => ({ environmentId: entry.environmentId, cached: entry.cached })),
+      (_environmentId, error) => warn("could not hydrate environment snapshot")(error),
+    );
+  };
+
+  /** Threads the launch found no saved body for; the launch listing does not name them again. */
+  const bodiesFoundMissing = new Set<string>();
+  const bodyKey = (environmentId: EnvironmentId, threadId: ThreadId) =>
+    `${environmentId}\u0000${threadId}`;
 
   const hydrateNow = async (): Promise<void> => {
     try {
@@ -882,11 +1017,29 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     replaceSavedThreadBodyKeys([]);
     bodyKeysTouched.clear();
     await moveLegacyRows();
+    // Envelopes most recently written first; a thread opening reads its own
+    // machine from them without waiting for the others.
+    const envelopes = deps.db.loadEnvironmentEnvelopes().then(
+      (rows) => rows,
+      (error: unknown) => {
+        warn("could not load environment snapshots")(error);
+        return null;
+      },
+    );
+    const gates: LaunchGates = {
+      revokedEnvironmentIds,
+      rosterEnvironmentIds,
+      envelopes: envelopes.then((rows) =>
+        rows === null
+          ? null
+          : new Map(rows.map((row) => [row.environmentId as EnvironmentId, row])),
+      ),
+    };
+    resolveLaunchGates(gates);
     // Saved bodies are only read when a thread opens; which threads have one
     // is known once the saved choice is. Bodies left from before the setting
     // was turned off are removed instead, each machine after its own writes.
-    const bodyKeys = (contentCache?.ready ?? Promise.resolve())
-      .catch(() => undefined)
+    const bodyKeys = contentReady
       .then(async () => {
         if (!contentEnabled()) {
           await purgeAllStoredBodies();
@@ -895,8 +1048,10 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
         const listed = new Map<EnvironmentId, ThreadId[]>();
         for (const key of await deps.db.listThreadBodyKeys()) {
           const environmentId = key.environmentId as EnvironmentId;
+          const threadId = key.threadId as ThreadId;
+          if (bodiesFoundMissing.has(bodyKey(environmentId, threadId))) continue;
           const threadIds = listed.get(environmentId) ?? [];
-          threadIds.push(key.threadId as ThreadId);
+          threadIds.push(threadId);
           listed.set(environmentId, threadIds);
         }
         // A machine a capture or removal set since the launch started keeps that.
@@ -908,113 +1063,69 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
       })
       .catch(warn("could not read saved conversation keys"));
 
-    // Envelopes most recently written first, then each machine's thread rows.
-    // Decoded machines are committed in byte-bounded batches with a yield
-    // between them, so decoding a large cache never holds the JS thread in
-    // one long task.
-    let envelopes: Awaited<ReturnType<SnapshotDb["loadEnvironmentEnvelopes"]>>;
-    try {
-      envelopes = await deps.db.loadEnvironmentEnvelopes();
-    } catch (error) {
-      warn("could not load environment snapshots")(error);
+    // Each machine's thread rows, decoded and committed in byte-bounded
+    // batches with a yield between them, so decoding a large cache never
+    // holds the JS thread in one long task. The direct supervisor may already
+    // be connected (it starts once the catalog is hydrated), and so may a Hub
+    // machine: live data wins.
+    const rows = await envelopes;
+    if (rows === null) {
       await bodyKeys;
       return;
     }
-    // The direct supervisor may already be connected (it starts once the
-    // catalog is hydrated), and so may a Hub machine. Rows a live capture has
-    // replaced since the read above are not this hydration's to discard.
-    const hasState = (environmentId: EnvironmentId) =>
-      deps.store.getState().environmentStateById[environmentId] !== undefined;
-    // A machine that went live meanwhile (a Hub machine can, before its roster
-    // entry is saved) keeps its rows and task list: its own captures replace them.
-    const discardRows = (environmentId: EnvironmentId): Promise<void> =>
-      serialize(environmentId, async () => {
-        if (written.has(environmentId) || hasState(environmentId)) return;
-        await removeStoredSnapshot(environmentId);
-      });
-    let batch: Array<{
-      readonly environmentId: EnvironmentId;
-      readonly cached: CachedEnvironmentShellSnapshot;
-    }> = [];
+    let batch: CachedEnvironmentRead[] = [];
     let batchBytes = 0;
     const commit = () => {
-      if (batch.length === 0) return;
-      // The store re-applies its live-wins guard per entry at commit time.
-      deps.store
-        .getState()
-        .hydrateEnvironmentStatesFromCache(batch, (_environmentId, error) =>
-          warn("could not hydrate environment snapshot")(error),
-        );
+      commitCachedEnvironments(batch);
       batch = [];
       batchBytes = 0;
     };
-    for (const row of envelopes) {
-      const environmentId = row.environmentId as EnvironmentId;
+    for (const row of rows) {
       // A full slice is committed before anything else waits on the database.
       if (batchBytes >= HYDRATION_SLICE_BYTES) {
         commit();
         await yieldToEventLoop();
       }
-      try {
-        // A revoked node's cached content must disappear; an environment no
-        // roster entry or catalog record can name has nothing to render it.
-        if (
-          revokedEnvironmentIds.has(environmentId) ||
-          (!rosterEnvironmentIds.has(environmentId) && !deps.hasDirectEnvironment(environmentId))
-        ) {
-          await discardRows(environmentId);
-          continue;
-        }
-        // Switched off: kept for when it is on again, never shown meanwhile.
-        if (deps.isEnvironmentSwitchedOff?.(environmentId) === true) continue;
-        // Live data wins: a cached projection would be ignored at commit, so
-        // decoding it is wasted work on the launch path.
-        if (hasState(environmentId)) continue;
-        const envelope = decodeStoredEnvironmentEnvelope(row.payload, environmentId);
-        if (!envelope) {
-          // Version bump or corrupt payload: discard rather than mis-decode.
-          await discardRows(environmentId);
-          continue;
-        }
-        const threadRows = await deps.db.loadEnvironmentThreads(environmentId);
-        if (hasState(environmentId)) continue;
-        const threads: StoredEnvironmentSnapshotThread[] = [];
-        let bytes = row.payload.length;
-        for (const threadRow of threadRows) {
-          bytes += threadRow.payload.length;
-          // A thread row that does not decode is left out; the others still show.
-          const thread = decodeStoredEnvironmentThread(threadRow.payload, environmentId);
-          if (thread !== null && thread.shell.id === threadRow.threadId) threads.push(thread);
-        }
-        batch.push({
-          environmentId,
-          cached: {
-            capturedAt: row.updatedAt,
-            projects: envelope.projects,
-            worktrees: envelope.worktrees,
-            // In list order, as the rows were written.
-            threads,
-          },
-        });
-        batchBytes += bytes;
-      } catch (error) {
-        warn("could not hydrate environment snapshot")(error);
-      }
+      const read = await readEnvironmentOnce(gates, row);
+      if (read === null || committedFromCache.has(read.environmentId)) continue;
+      batch.push(read);
+      batchBytes += read.bytes;
     }
     commit();
     await bodyKeys;
   };
 
-  const hydrate = (): Promise<void> => hydrateNow().finally(resolveHydrated);
+  /** Set once the launch read is over: what it did not show, an opening thread does not either. */
+  let launchDone = false;
+  const hydrate = (): Promise<void> =>
+    hydrateNow().finally(() => {
+      launchDone = true;
+      environmentReads.clear();
+      resolveLaunchGates(null);
+    });
 
   /**
-   * Shows a thread's saved body (recent text, open cards) once the launch read
-   * is in the store: display-only, and only where live data has given the
-   * thread no body yet. Read from the database when the thread opens or is
-   * about to.
+   * The machine of a thread that is opening, restored from storage ahead of
+   * the launch read's other machines: whole, after the roster and migration
+   * gates, and only where nothing (live or cached) is in the store yet.
    */
-  const loadThreadBody = async (environmentId: EnvironmentId, threadId: ThreadId) => {
-    await hydrated;
+  const restoreEnvironmentForOpen = async (environmentId: EnvironmentId): Promise<void> => {
+    const gates = await launchGates;
+    if (gates === null || launchDone || disposed || hasState(environmentId)) return;
+    const row = (await gates.envelopes)?.get(environmentId);
+    if (row === undefined || launchDone) return;
+    const read = await readEnvironmentOnce(gates, row);
+    if (read !== null) commitCachedEnvironments([read]);
+  };
+
+  /**
+   * Shows a thread's saved body (recent text, open cards): display-only, and
+   * only where live data has given the thread no body yet. Read from the
+   * database when the thread opens or is about to, once its machine is in
+   * the store; the launch read of other machines is not waited for.
+   */
+  const readThreadBody = async (environmentId: EnvironmentId, threadId: ThreadId) => {
+    await Promise.all([restoreEnvironmentForOpen(environmentId), contentReady]);
     if (disposed || !contentEnabled()) return;
     const environmentState = deps.store.getState().environmentStateById[environmentId];
     if (
@@ -1037,6 +1148,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     }
     const body = row === null ? null : decodeStoredThreadBody(row.payload);
     if (body === null) {
+      bodiesFoundMissing.add(bodyKey(environmentId, threadId));
       forgetSavedThreadBody(environmentId, threadId);
       return;
     }
@@ -1049,9 +1161,22 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
       );
   };
 
+  /** One read in flight per thread: a finger on its row and its screen mounting share it. */
+  const bodyReads = new Map<string, Promise<void>>();
+  const loadThreadBody = (environmentId: EnvironmentId, threadId: ThreadId): Promise<void> => {
+    const key = bodyKey(environmentId, threadId);
+    const inFlight = bodyReads.get(key);
+    if (inFlight !== undefined) return inFlight;
+    const read = readThreadBody(environmentId, threadId).finally(() => {
+      if (bodyReads.get(key) === read) bodyReads.delete(key);
+    });
+    bodyReads.set(key, read);
+    return read;
+  };
+
   const dispose = (): void => {
     disposed = true;
-    resolveHydrated();
+    resolveLaunchGates(null);
     for (const timer of dirtyTimers.values()) clearTimeout(timer);
     dirtyTimers.clear();
     dirtySince.clear();
