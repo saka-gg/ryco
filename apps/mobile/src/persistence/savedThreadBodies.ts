@@ -19,6 +19,14 @@ let loader: Loader | null = null;
 let waiting: Array<readonly [EnvironmentId, ThreadId]> = [];
 /** Threads that have a saved body, by machine. */
 let saved = new Map<EnvironmentId, ReadonlySet<ThreadId>>();
+/**
+ * Threads whose saved body is being read, with how many requests for each are
+ * running. A thread opened before the launch has listed which threads have a
+ * body counts as having one until its read ends.
+ */
+const reading = new Map<string, number>();
+const readingKey = (environmentId: EnvironmentId, threadId: ThreadId) =>
+  `${environmentId}\u0000${threadId}`;
 const listeners = new Set<() => void>();
 
 function notify(): void {
@@ -33,10 +41,24 @@ function subscribe(listener: () => void): () => void {
 }
 
 function load(environmentId: EnvironmentId, threadId: ThreadId, run: Loader): void {
-  void run(environmentId, threadId).catch((error: unknown) => {
-    console.warn("[snapshot-cache] could not read a saved conversation", error);
-    forgetSavedThreadBody(environmentId, threadId);
-  });
+  const key = readingKey(environmentId, threadId);
+  const running = reading.get(key) ?? 0;
+  reading.set(key, running + 1);
+  if (running === 0) notify();
+  void run(environmentId, threadId)
+    .catch((error: unknown) => {
+      console.warn("[snapshot-cache] could not read a saved conversation", error);
+      forgetSavedThreadBody(environmentId, threadId);
+    })
+    .finally(() => {
+      const left = (reading.get(key) ?? 1) - 1;
+      if (left > 0) {
+        reading.set(key, left);
+        return;
+      }
+      reading.delete(key);
+      notify();
+    });
 }
 
 /**
@@ -113,14 +135,25 @@ export function hasSavedThreadBody(environmentId: EnvironmentId, threadId: Threa
   return saved.get(environmentId)?.has(threadId) === true;
 }
 
+/** Whether the thread has a saved body, or one may be: its read is still running. */
+export function isSavedThreadBodyPending(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+): boolean {
+  return (
+    hasSavedThreadBody(environmentId, threadId) || reading.has(readingKey(environmentId, threadId))
+  );
+}
+
 /**
- * Whether the thread has a saved body: while its screen has no messages yet,
- * they are on their way, so it shows no empty state in the meantime.
+ * Whether the thread has a saved body, or its read is running: while its
+ * screen has no messages yet, they may be on their way, so it shows no empty
+ * state in the meantime.
  */
 export function useHasSavedThreadBody(environmentId: EnvironmentId, threadId: ThreadId): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => hasSavedThreadBody(environmentId, threadId),
-    () => hasSavedThreadBody(environmentId, threadId),
+    () => isSavedThreadBodyPending(environmentId, threadId),
+    () => isSavedThreadBodyPending(environmentId, threadId),
   );
 }

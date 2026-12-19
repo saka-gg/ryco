@@ -6,6 +6,7 @@ import {
   forgetSavedThreadBody,
   hasSavedThreadBody,
   installSavedThreadBodyLoader,
+  isSavedThreadBodyPending,
   replaceSavedThreadBodyKeys,
   requestSavedThreadBody,
   setEnvironmentSavedThreadBodyKeys,
@@ -40,6 +41,21 @@ describe("saved thread bodies", () => {
     requestSavedThreadBody(envA, t1);
     await vi.waitFor(() => expect(hasSavedThreadBody(envA, t1)).toBe(false));
     warn.mockRestore();
+  });
+
+  it("counts a thread as pending while its read runs, before the launch listed its body", async () => {
+    let finish!: () => void;
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    installSavedThreadBodyLoader(() => finished);
+    requestSavedThreadBody(envA, t1);
+    requestSavedThreadBody(envA, t1);
+    expect(hasSavedThreadBody(envA, t1)).toBe(false);
+    expect(isSavedThreadBodyPending(envA, t1)).toBe(true);
+    expect(isSavedThreadBodyPending(envA, t2)).toBe(false);
+    finish();
+    await vi.waitFor(() => expect(isSavedThreadBodyPending(envA, t1)).toBe(false));
   });
 
   it("tracks which threads have a saved body, per machine", () => {
