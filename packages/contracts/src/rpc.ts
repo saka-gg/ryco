@@ -183,6 +183,7 @@ import {
   VcsStatusStreamEvent,
   TextGenerationError,
 } from "./git.ts";
+import { GitHubProjectBoardInput, GitHubProjectBoardSnapshot } from "./gitHubProjectBoard.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import {
   ClientOrchestrationCommand,
@@ -554,6 +555,7 @@ export const WS_METHODS = {
   sourceControlSearchRepositories: "sourceControl.searchRepositories",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
   sourceControlPublishRepository: "sourceControl.publishRepository",
+  sourceControlGetGitHubProjectBoard: "sourceControl.getGitHubProjectBoard",
   sourceControlListIssues: "sourceControl.listIssues",
   sourceControlGetIssue: "sourceControl.getIssue",
   sourceControlSearchIssues: "sourceControl.searchIssues",
@@ -1072,6 +1074,15 @@ export const WsSourceControlPublishRepositoryRpc = Rpc.make(
     payload: SourceControlPublishRepositoryInput,
     success: SourceControlPublishRepositoryResult,
     error: Schema.Union([SourceControlRepositoryError, AuthRpcError]),
+  },
+);
+
+export const WsSourceControlGetGitHubProjectBoardRpc = Rpc.make(
+  WS_METHODS.sourceControlGetGitHubProjectBoard,
+  {
+    payload: GitHubProjectBoardInput,
+    success: GitHubProjectBoardSnapshot,
+    error: Schema.Union([SourceControlProviderError, AuthRpcError]),
   },
 );
 
@@ -2280,6 +2291,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsSourceControlSearchRepositoriesRpc
   | typeof WsSourceControlCloneRepositoryRpc
   | typeof WsSourceControlPublishRepositoryRpc
+  | typeof WsSourceControlGetGitHubProjectBoardRpc
   | typeof WsSourceControlListIssuesRpc
   | typeof WsSourceControlGetIssueRpc
   | typeof WsSourceControlSearchIssuesRpc
@@ -2461,6 +2473,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsSourceControlSearchRepositoriesRpc,
   WsSourceControlCloneRepositoryRpc,
   WsSourceControlPublishRepositoryRpc,
+  WsSourceControlGetGitHubProjectBoardRpc,
   WsSourceControlListIssuesRpc,
   WsSourceControlGetIssueRpc,
   WsSourceControlSearchIssuesRpc,
