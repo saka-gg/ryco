@@ -499,7 +499,9 @@ and reused, so stopping with Ctrl+C and starting again keeps paired clients; del
 fresh start. Pairing links are local credentials: keep `lab.json` out of shared logs.
 
 The iOS simulator shares the Mac's loopback, so it can open the shaped `http://127.0.0.1:<port>`
-links directly. A physical phone cannot (the proxy only binds loopback); use a network conditioner
+links directly. Build the development client for the simulator with code signing on (the
+project's team, `-allowProvisioningUpdates`); a `CODE_SIGNING_ALLOWED=NO` build has no keychain and
+fails after redeeming the link with "Unable to persist saved environment credentials". A physical phone cannot (the proxy only binds loopback); use a network conditioner
 or a controlled lab link there instead.
 
 The cap applies per TCP connection, so several sockets do not share one radio budget. The proxy
