@@ -372,6 +372,112 @@ Vary one dimension at a time and keep everything else fixed:
 - `--send` and a `--cpu-profile` run change the workload; compare them only with runs made the same
   way.
 
+## Reconnect catch-up of long threads
+
+When a phone reconnects, its open thread asks the node to resume after the last event it applied
+(`resumeFromSequence`). The node replays the missed events if there are at most 1,000 of them in
+the thread (`canResumeAfter` in `apps/server/src/ws/context/orchestrationStreams.ts` counts events,
+not bytes) and otherwise sends a fresh bounded window. `apps/server/scripts/measure-reconnect-catch-up.ts`
+measures both answers on the real WebSocket path:
+
+```sh
+# Shaped link: 200 ms RTT, 500 kb/s down, 200 kb/s up (the mobile lab's proxy)
+bun scripts/perf/cli.ts delay-proxy --listen-port 39140 --target-port 39240 \
+  --delay-ms 100 --down-kbps 500 --up-kbps 200
+node apps/server/scripts/measure-reconnect-catch-up.ts --work-dir /tmp/ryco-catch-up \
+  --connect-port 39140 --direct-port 39240 [--scenarios small-40,large-messages-40] \
+  [--deflate on] [--large-bytes 20000] [--json result.json]
+```
+
+The results below depend on the bandwidth cap. `--down-kbps` and `--up-kbps` come with the mobile
+lab (branch `test/mobile-lab`); this branch's `delay-proxy` only adds delay. Without
+`--connect-port` the client connects straight to the node: bytes stay exact, times are loopback
+times.
+
+### Method
+
+- Each scenario runs once per arm from an identical home. The home has one project and a
+  150-turn thread (about 2,400 thread events: prompts, tools, usage reports, replies of 1.5–6 KB,
+  diffs), written through the real engine (`apps/server/scripts/fixtureEngine.ts`). The node is a
+  real `ryco serve` process.
+- The client is the CLI's RPC client (`connectCliRemote`: Effect RPC over a WebSocket, JSON, the
+  same protocol and stream acknowledgements as the app) with the phone's request:
+  `subscribeThreadWindow` with limits 30/30/60/30, preview activity payloads and message texts, preview
+  live activities and slim live events. Like the phone's socket, it does not negotiate
+  permessage-deflate unless `--deflate on` (the desktop and browser socket).
+- The client subscribes, keeps the last sequence it applied and disconnects. The node stops,
+  the scenario's events are appended through the engine (no provider runs, so the node cannot
+  produce them), and the node starts again. `quick-reconnect` drops only the socket.
+- `replay` arm: the client resumes, as the app does. `window` arm: it subscribes without a resume
+  point, as after a fallback or against an older node. Then, 750 ms later, it reads the rest of the
+  usual window (120 messages, 90 activities) as two history pages, as the app's backfill does.
+- Per reconnect, split at the moment the thread is current again: TCP bytes the client read and
+  wrote, decoded payload bytes, stream chunks, acknowledged round trips (the node sends a stream's
+  next chunk only after the previous one was acknowledged) and the time from each
+  acknowledgement to the next chunk, history pages and their latency, and the time from the
+  subscribe call to the head item and to current. The follow window ends after 30 s, or once the
+  backfill finished and the socket was quiet for 3 s. The ws-token request and the socket upgrade
+  come before the subscribe call, are the same for both arms and are not counted.
+- These are harness results from a Node client, not native measurements. The phone also
+  resubscribes its shell, the same in both arms; `children-50` runs it alongside the thread.
+
+### Results (2026-12-19, 500/200 kb/s, 200 ms RTT, no deflate)
+
+Equal event counts, different sizes: `small` are 120-byte tool results, `large-messages` 40,000-character
+assistant replies, `large-activities` tool results with 40,000-character output. Down KiB are TCP bytes.
+
+| Scenario                         | Replay: current | Replay: down KiB (chunks)   | Window: current | Window: first view KiB | Window: + backfill KiB      | Replay / window, 30 s bytes |
+| -------------------------------- | --------------- | --------------------------- | --------------- | ---------------------- | --------------------------- | --------------------------- |
+| quick-reconnect (nothing missed) | 0.22 s          | 0.1 (1)                     | 1.7 s           | 89.4                   | 298.3                       | 0.00                        |
+| small-5 (positive control)       | 0.48 s          | 2.7 (2)                     | 1.7 s           | 89.3                   | 298.1                       | 0.01                        |
+| small-40                         | 0.78 s          | 20.5 (2)                    | 1.7 s           | 89.3                   | 298.5                       | 0.05                        |
+| large-activities-40              | 2.0 s           | 97.4 (2)                    | 3.0 s           | 166.2                  | 298.5                       | 0.21                        |
+| large-messages-40                | 27.5 s          | 1,576.5 (8)                 | 6.5 s           | 381.4                  | 398.1                       | 2.02                        |
+| large-messages-120 (expensive)   | 81.9 s          | 4,729.3 (21)                | 6.5 s           | 381.4                  | 991.0, failed: ping timeout | 3.45                        |
+| repeated-disconnect, 3 × 2 turns | 0.74–0.81 s     | 18.1 / 21.9 / 22.3 (2 each) | 1.7 s each      | 86–88                  | 300–303 each                | 0.05–0.06                   |
+| children-50 (foreground switch)  | 0.64 s          | 12.3 (2) + 72.1 shell       | 1.8 s           | 91.5                   | 297.1 + 72.1 shell          | 0.18                        |
+
+- With deflate (`--deflate on`): quick reconnect 0.23 s / 0.1 KiB against 0.58 s / 21.2 + 71.0 KiB;
+  small-40 0.50 s / 2.9 KiB against 0.61 s / 21.3 + 71.1 KiB; large-messages-40 8.2 s / 396.4 KiB
+  against 1.8 s / 92.5 + 95.5 KiB.
+- With 20,000-character replies (`--large-bytes 20000`, below the window's preview threshold),
+  large-messages-40 replays 795.0 KiB in 14.1 s; the window sends 535.9 KiB in 9.1 s and then
+  544.3 KiB of backfill. Over 30 s the replay sends fewer bytes (0.74).
+- `children-50`: every child and the parent ran a turn while the app was away. Only the parent's
+  17 events are in its replay. The shell resumes from its change index alongside the thread (72.1 KiB,
+  last chunk after 1.8 s with a replay and 2.9 s with a window); its bytes are in the totals above.
+- Two earlier runs of the full matrix agreed within a few percent in bytes.
+
+### What it shows
+
+- Replay is the cheaper catch-up whenever the missed events are small or bounded: 4–30× fewer
+  first-view bytes (1.7× with large tool output) and a quarter to a half of the time to current (two
+  thirds with large tool output) for ordinary turns, repeated disconnects and the 50-child
+  foreground switch. The window also costs about 300 KiB of backfill on every reconnect. Large tool
+  output is bounded in both paths (`liveActivityPayloads: "preview"`).
+- The crossover is material only for long finished assistant replies. A window previews messages over
+  32,000 characters to their first 12,000 (`toSentMessageRows`), but replayed and live message events
+  carry whole texts. Forty 40,000-character replies take 27.5 s to replay against 6.5 s for a window.
+  Below the preview threshold the window carries the same texts and the advantage mostly disappears.
+- Every resumed replay costs one extra acknowledged round trip: the `resumed` head is a chunk of its
+  own before the first events (`small-5`: 2 chunks for 2.7 KiB).
+- The RPC client's keepalive (8 s pings, 16 s timeout since the last frame received) closes the socket
+  when one frame takes longer than the timeout to arrive. The 120-reply backfill page (about 1 MB in one
+  message) failed this way at 500 kb/s; the app's direct socket uses the same defaults.
+
+### Why the admission still counts events
+
+A byte-aware admission (send a window when the estimated replay is larger) is not used. The window is
+not proven equivalent to the replay in every case: the app replaces the thread's body with the
+window, the window holds only the newest activities (60, then 150 after the backfill), and the app
+derives pending approvals and blocking questions from the activities it holds. One requested
+longer ago is in the replayed client's state but not in a window's. Open optional questions are
+safe: every window attaches them, however old. The node already sends a window in that
+situation for a backlog of more than 1,000 events. Moving the threshold by bytes would make it more
+frequent. A byte estimate would also read up to 1,000 stored payloads per resume, while the current
+probe reads none. The measured case that loses is long finished replies. Bounding them in replayed
+events, as windows and activity payloads already are, would fix it without a snapshot.
+
 ## Mobile app renders
 
 This harness drives browsers only. The native mobile app has its own measurement: a development-only

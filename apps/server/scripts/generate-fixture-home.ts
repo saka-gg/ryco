@@ -27,10 +27,8 @@ import { mkdirSync, rmSync, statSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CheckpointRef,
-  CommandId,
   EventId,
   MessageId,
   ProjectId,
@@ -39,7 +37,6 @@ import {
   ThreadId,
   TurnId,
   WorktreeId,
-  type OrchestrationCommand,
 } from "@ryco/contracts";
 import {
   reasoningActivityId,
@@ -47,20 +44,8 @@ import {
   taskProgressActivityId,
   taskUsageActivityId,
 } from "@ryco/shared/latestStateActivities";
-import { Effect, Layer, ManagedRuntime } from "effect";
-import * as SqlClient from "effect/sql/SqlClient";
 
-import { ServerConfig } from "../src/config.ts";
-import { OrchestrationEngineLive } from "../src/orchestration/Layers/OrchestrationEngine.ts";
-import { OrchestrationProjectionPipelineLive } from "../src/orchestration/Layers/ProjectionPipeline.ts";
-import { OrchestrationProjectionSnapshotQueryLive } from "../src/orchestration/Layers/ProjectionSnapshotQuery.ts";
-import { OrchestrationEngineService } from "../src/orchestration/Services/OrchestrationEngine.ts";
-import * as ThreadBackgroundLiveness from "../src/orchestration/ThreadBackgroundLiveness.ts";
-import { OrchestrationCommandReceiptRepositoryLive } from "../src/persistence/Layers/OrchestrationCommandReceipts.ts";
-import { OrchestrationEventStoreLive } from "../src/persistence/Layers/OrchestrationEventStore.ts";
-import { makeSqlitePersistenceLive } from "../src/persistence/Layers/Sqlite.ts";
-import { RepositoryIdentityResolverLive } from "../src/project/Layers/RepositoryIdentityResolver.ts";
-import { ProjectAvatarStore } from "../src/project/Services/ProjectAvatarStore.ts";
+import { openFixtureEngine } from "./fixtureEngine.ts";
 
 export interface FixtureHomeOptions {
   readonly out: string;
@@ -143,12 +128,6 @@ function paragraph(random: ReturnType<typeof makeRandom>, sentences: number): st
   return Array.from({ length: sentences }, () => sentence(random, random.int(8, 20))).join(" ");
 }
 
-const MockProjectAvatarStoreLive = Layer.succeed(ProjectAvatarStore, {
-  write: () => Effect.die("ProjectAvatarStore.write is not used by the fixture generator"),
-  read: () => Effect.succeed(null),
-  remove: () => Effect.void,
-});
-
 export async function generateFixtureHome(
   options: FixtureHomeOptions,
 ): Promise<FixtureHomeSummary> {
@@ -160,24 +139,7 @@ export async function generateFixtureHome(
   mkdirSync(stateDir, { recursive: true });
   const dbPath = join(stateDir, "state.sqlite");
 
-  const layer = Layer.mergeAll(
-    OrchestrationEngineLive.pipe(
-      Layer.provide(OrchestrationProjectionSnapshotQueryLive),
-      Layer.provide(OrchestrationProjectionPipelineLive),
-    ),
-  ).pipe(
-    Layer.provide(ThreadBackgroundLiveness.layer),
-    Layer.provide(MockProjectAvatarStoreLive),
-    Layer.provide(OrchestrationEventStoreLive),
-    Layer.provide(OrchestrationCommandReceiptRepositoryLive),
-    Layer.provide(RepositoryIdentityResolverLive),
-    // No checkpoint worker: the wal_checkpoint(TRUNCATE) below must not race it for the lock.
-    Layer.provideMerge(makeSqlitePersistenceLive(dbPath, { checkpointWorker: false })),
-    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), out)),
-    Layer.provideMerge(NodeServices.layer),
-  );
-  const runtime = ManagedRuntime.make(layer);
-  const engine = await runtime.runPromise(Effect.service(OrchestrationEngineService));
+  const fixture = await openFixtureEngine(out);
   const random = makeRandom(options.seed);
   // Latest-state content draws from its own stream, so enabling it leaves the rest unchanged.
   const latestRandom = makeRandom(options.seed ^ 0x5bd1e995);
@@ -188,19 +150,9 @@ export async function generateFixtureHome(
   let reasoningWrites = 0;
   let subagentWrites = 0;
   let commands = 0;
-  let commandSerial = 0;
   const dispatch = async (command: Record<string, unknown>, commandId?: string) => {
     commands += 1;
-    try {
-      await runtime.runPromise(
-        engine.dispatch({
-          ...command,
-          commandId: CommandId.make(commandId ?? `fixture-command-${(commandSerial += 1)}`),
-        } as unknown as OrchestrationCommand),
-      );
-    } catch (cause) {
-      throw new Error(`Fixture command ${String(command.type)} failed`, { cause });
-    }
+    await fixture.dispatch(command, commandId);
   };
   /** One latest-state write, dispatched the way ingestion does (`provider:<uuid>:…`). */
   const appendLatestState = (
@@ -541,12 +493,10 @@ export async function generateFixtureHome(
     }
   }
 
-  const sql = await runtime.runPromise(Effect.service(SqlClient.SqlClient));
-  await runtime.runPromise(sql`PRAGMA wal_checkpoint(TRUNCATE)`);
-  const [worktreeRow] = await runtime.runPromise(
-    sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM projection_worktrees`,
+  const [worktreeRow] = await fixture.query(
+    (sql) => sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM projection_worktrees`,
   );
-  await runtime.dispose();
+  await fixture.close();
   return {
     dbPath,
     projects: options.projects,
