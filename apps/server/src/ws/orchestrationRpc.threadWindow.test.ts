@@ -1,9 +1,14 @@
 import {
+  CheckpointRef,
   EventId,
   MessageId,
+  TurnId,
+  type OrchestrationCheckpointSummary,
   ORCHESTRATION_WS_METHODS,
   ThreadId,
+  type OrchestrationGetThreadHistoryPageInput,
   type OrchestrationGetThreadWindowInput,
+  type OrchestrationThreadHistoryPage,
   type OrchestrationSubscribeThreadWindowInput,
   type OrchestrationThreadHistoryRecoveryMode,
   type OrchestrationThreadWindowSnapshot,
@@ -21,6 +26,7 @@ import {
   fitThreadWindowToByteBudget,
   makeOrchestrationHandlers,
   THREAD_WINDOW_MAX_ENCODED_BYTES,
+  withCheckpointFileSummaries,
 } from "./orchestrationRpc.ts";
 
 const limits = { messages: 50, proposedPlans: 10, activities: 50, checkpoints: 10 };
@@ -104,9 +110,10 @@ const makeWindow = (threadId: ThreadId, options: WindowOptions = {}) => {
 
 const makeHandlers = (
   getThreadWindow: (input: OrchestrationGetThreadWindowInput) => Effect.Effect<unknown>,
+  getThreadHistoryPage?: (input: OrchestrationGetThreadHistoryPageInput) => Effect.Effect<unknown>,
 ) => {
   const ctx = {
-    projectionSnapshotQuery: { getThreadWindow },
+    projectionSnapshotQuery: { getThreadWindow, getThreadHistoryPage },
     providerRuntimeIngestion: Option.none(),
     threadViewers: Option.none(),
     recordThreadSnapshotDurationMs: () => Effect.void,
@@ -127,6 +134,7 @@ const makeHandlers = (
     getWindow: handlers[ORCHESTRATION_WS_METHODS.getThreadWindow] as unknown as (
       input: OrchestrationGetThreadWindowInput,
     ) => Effect.Effect<OrchestrationThreadWindowSnapshot>,
+    getHistoryPage: handlers[ORCHESTRATION_WS_METHODS.getThreadHistoryPage],
   };
 };
 
@@ -459,4 +467,242 @@ it("opens a window whose newest message alone exceeds the budget", () => {
   ]);
   expect(fitted.thread.activities).toHaveLength(1);
   expect(fitted.history.messages.hasMoreBefore).toBe(true);
+});
+
+// #1371: checkpoint file lists in the first window.
+const checkpointFiles = (turn: number, count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    path: `packages/workspace-feature-${turn}/src/components/shared/module-${index}/ComponentImplementation${index}.tsx`,
+    kind: "modified",
+    additions: 12 + (index % 7),
+    deletions: index % 5,
+  }));
+
+const withCheckpoints = (
+  window: OrchestrationThreadWindowSnapshot,
+  checkpoints: ReadonlyArray<{ readonly files: number }>,
+): OrchestrationThreadWindowSnapshot => {
+  const threadId = window.thread.id;
+  const rows: Array<OrchestrationCheckpointSummary> = checkpoints.map((checkpoint, index) => ({
+    turnId: TurnId.make(`${threadId}-turn-${index + 1}`),
+    checkpointTurnCount: index + 1,
+    checkpointRef: CheckpointRef.make(`refs/ryco/checkpoints/${threadId}/turn/${index + 1}`),
+    status: "ready",
+    files: checkpointFiles(index + 1, checkpoint.files),
+    assistantMessageId: null,
+    completedAt: timestamp(100 + index),
+  }));
+  const cursorOf = (row: OrchestrationCheckpointSummary) =>
+    encodeThreadHistoryCursor({
+      threadId,
+      collection: "checkpoints",
+      order: { checkpointTurnCount: row.checkpointTurnCount, id: row.turnId },
+    });
+  const oldest = rows[0];
+  const newest = rows.at(-1);
+  return {
+    ...window,
+    thread: { ...window.thread, checkpoints: rows },
+    history: {
+      ...window.history,
+      checkpoints: {
+        oldestCursor: oldest === undefined ? null : cursorOf(oldest),
+        newestCursor: newest === undefined ? null : cursorOf(newest),
+        hasMoreBefore: false,
+      },
+    },
+  };
+};
+
+const windowBytes = (window: unknown) => Buffer.byteLength(JSON.stringify(window));
+
+const checkpointLimits = { ...limits, checkpoints: 30 };
+
+it.effect("keeps a window with 30 checkpoints of 1,000 files each under the byte budget", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("many-checkpoints");
+    const window = withCheckpoints(
+      makeWindow(threadId, { messages: 1 }),
+      Array.from({ length: 30 }, () => ({ files: 1_000 })),
+    );
+    const sourceBytes = windowBytes(window);
+    expect(sourceBytes).toBeGreaterThan(THREAD_WINDOW_MAX_ENCODED_BYTES);
+    const { getWindow } = makeHandlers(() => Effect.succeed(window));
+
+    // An older caller (full details): the oldest checkpoints page out, the rest keep every file.
+    const full = yield* getWindow({ threadId, limits: checkpointLimits });
+    const fullBytes = windowBytes(full);
+    expect(fullBytes).toBeLessThanOrEqual(THREAD_WINDOW_MAX_ENCODED_BYTES);
+    expect(full.thread.messages).toEqual(window.thread.messages);
+    expect(full.thread.checkpoints.length).toBeGreaterThan(0);
+    expect(full.thread.checkpoints.length).toBeLessThan(30);
+    expect(full.thread.checkpoints).toEqual(
+      window.thread.checkpoints.slice(-full.thread.checkpoints.length),
+    );
+    expect(full.history.checkpoints.hasMoreBefore).toBe(true);
+    expect(
+      decodeThreadHistoryCursor(full.history.checkpoints.oldestCursor!, {
+        threadId,
+        collection: "checkpoints",
+      }),
+    ).toEqual({
+      ok: true,
+      order: {
+        checkpointTurnCount: full.thread.checkpoints[0]!.checkpointTurnCount,
+        id: full.thread.checkpoints[0]!.turnId,
+      },
+    });
+
+    // A summary caller: every checkpoint, each with its count and no file list.
+    const summary = yield* getWindow({
+      threadId,
+      limits: checkpointLimits,
+      checkpointFiles: "summary",
+    });
+    const summaryBytes = windowBytes(summary);
+    expect(summary.thread.checkpoints.map((checkpoint) => checkpoint.turnId)).toEqual(
+      window.thread.checkpoints.map((checkpoint) => checkpoint.turnId),
+    );
+    for (const checkpoint of summary.thread.checkpoints) {
+      expect(checkpoint.files).toEqual([]);
+      expect(checkpoint.filesDeferred).toEqual({ fileCount: 1_000 });
+      expect(checkpoint.status).toBe("ready");
+    }
+    expect(summary.history.checkpoints).toEqual(window.history.checkpoints);
+    expect(summaryBytes).toBeLessThan(32 * 1024);
+  }),
+);
+
+it.effect("opens a window whose one checkpoint list alone exceeds the byte budget", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("one-huge-checkpoint");
+    const window = withCheckpoints(makeWindow(threadId, { messages: 1 }), [{ files: 25_000 }]);
+    const sourceBytes = windowBytes(window);
+    expect(sourceBytes).toBeGreaterThan(THREAD_WINDOW_MAX_ENCODED_BYTES);
+    const { getWindow } = makeHandlers(() => Effect.succeed(window));
+
+    // An older caller keeps the newest checkpoint's whole list, as before: dropping it would
+    // leave it out of reach of pagination and end its Review range a turn early.
+    const full = yield* getWindow({ threadId, limits: checkpointLimits });
+    expect(full.thread.checkpoints).toEqual(window.thread.checkpoints);
+
+    const summary = yield* getWindow({
+      threadId,
+      limits: checkpointLimits,
+      checkpointFiles: "summary",
+    });
+    const summaryBytes = windowBytes(summary);
+    expect(summary.thread.checkpoints).toHaveLength(1);
+    expect(summary.thread.checkpoints[0]!.filesDeferred).toEqual({ fileCount: 25_000 });
+    expect(summaryBytes).toBeLessThan(4 * 1024);
+  }),
+);
+
+it.effect("sends checkpoint history pages as summaries only to a client that asked", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("checkpoint-pages");
+    const window = withCheckpoints(
+      makeWindow(threadId, { messages: 1 }),
+      Array.from({ length: 3 }, () => ({ files: 400 })),
+    );
+    const cursor = window.history.checkpoints.newestCursor!;
+    const page: OrchestrationThreadHistoryPage = {
+      collection: "checkpoints",
+      snapshotSequence: 1,
+      items: window.thread.checkpoints,
+      page: window.history.checkpoints,
+    };
+    const { getHistoryPage } = makeHandlers(
+      () => Effect.succeed(window),
+      () => Effect.succeed(page),
+    );
+    const request = {
+      threadId,
+      collection: "checkpoints",
+      mode: { kind: "before", cursor },
+      limit: 3,
+    } as const;
+
+    const full = yield* getHistoryPage(request);
+    expect(full).toEqual(page);
+
+    const summary = yield* getHistoryPage({ ...request, checkpointFiles: "summary" });
+    if (summary.collection !== "checkpoints") throw new Error("expected a checkpoint page");
+    expect(summary.page).toEqual(page.page);
+    expect(
+      summary.items.map(({ turnId, checkpointTurnCount, status, files }) => ({
+        turnId,
+        checkpointTurnCount,
+        status,
+        files,
+      })),
+    ).toEqual(
+      window.thread.checkpoints.map(({ turnId, checkpointTurnCount, status }) => ({
+        turnId,
+        checkpointTurnCount,
+        status,
+        files: [],
+      })),
+    );
+    expect(summary.items.map((item) => item.filesDeferred)).toEqual([
+      { fileCount: 400 },
+      { fileCount: 400 },
+      { fileCount: 400 },
+    ]);
+  }),
+);
+
+it.effect("does not share one in-flight window between full and summary callers", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("shared-modes");
+    const window = withCheckpoints(makeWindow(threadId, { messages: 1 }), [{ files: 3 }]);
+    const gate = yield* Deferred.make<void>();
+    let reads = 0;
+    const { getWindow } = makeHandlers(() =>
+      Effect.sync(() => {
+        reads += 1;
+      }).pipe(Effect.andThen(Deferred.await(gate)), Effect.as(window)),
+    );
+    const fullFiber = yield* getWindow({ threadId, limits: checkpointLimits }).pipe(
+      Effect.forkChild,
+    );
+    const summaryFiber = yield* getWindow({
+      threadId,
+      limits: checkpointLimits,
+      checkpointFiles: "summary",
+    }).pipe(Effect.forkChild);
+    yield* waitFor("both reads", () => reads === 2);
+    yield* Deferred.succeed(gate, undefined);
+    const full = yield* Fiber.join(fullFiber);
+    const summary = yield* Fiber.join(summaryFiber);
+    expect(full.thread.checkpoints[0]!.files).toHaveLength(3);
+    expect(full.thread.checkpoints[0]!.filesDeferred).toBeUndefined();
+    expect(summary.thread.checkpoints[0]!.files).toEqual([]);
+    expect(summary.thread.checkpoints[0]!.filesDeferred).toEqual({ fileCount: 3 });
+  }),
+);
+
+it("counts only the files a client shows, so a deferred zero is a true zero", () => {
+  const window = withCheckpoints(makeWindow(ThreadId.make("zero-files")), [{ files: 0 }]);
+  const base = window.thread.checkpoints[0]!;
+  const summarized = withCheckpointFileSummaries({
+    ...window,
+    thread: {
+      ...window.thread,
+      checkpoints: [
+        {
+          ...base,
+          files: [
+            { path: "mode-only.sh", kind: "modified", additions: 0, deletions: 0 },
+            { path: "added.ts", kind: "added", additions: 0, deletions: 0 },
+          ],
+        },
+        { ...base, turnId: TurnId.make("empty-turn"), checkpointTurnCount: 2 },
+      ],
+    },
+  });
+  expect(summarized.thread.checkpoints.map((checkpoint) => checkpoint.filesDeferred)).toEqual([
+    { fileCount: 1 },
+    { fileCount: 0 },
+  ]);
 });

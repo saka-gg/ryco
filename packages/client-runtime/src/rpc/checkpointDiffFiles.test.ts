@@ -3,10 +3,18 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { appAtomRegistry } from "./atomRegistry.ts";
 import {
+  appendCheckpointDiffFileIndexPage,
+  CheckpointDiffChangedError,
   createCheckpointDiffFilePatches,
+  nextCheckpointDiffFileIndexOffset,
   readCheckpointDiffFileIndex,
 } from "./checkpointDiffFiles.ts";
-import type { CheckpointDiffInput } from "./checkpointDiffStore.ts";
+import {
+  checkpointDiffCacheKey,
+  decodeCheckpointDiffRequest,
+  type CheckpointDiffInput,
+} from "./checkpointDiffStore.ts";
+import * as Option from "effect/Option";
 
 const threadId = "thread-1" as ThreadId;
 const input: CheckpointDiffInput = {
@@ -37,8 +45,16 @@ const served = {
     deletions: 1,
     patchChars: 60,
   })),
+  fileCount: 3,
   localPatches: null,
 };
+
+/** A file patch store whose node answers full-thread diffs with `getFullThreadDiff`. */
+const storeOver = (getFullThreadDiff: (request: never) => Promise<unknown>) =>
+  createCheckpointDiffFilePatches({
+    resolveOrchestrationApi: () => ({ getFullThreadDiff, getTurnDiff: vi.fn() }) as never,
+    maxRetainedChars: 100,
+  });
 
 describe("readCheckpointDiffFileIndex", () => {
   it("takes a node's file list, and splits an older node's whole diff", () => {
@@ -83,10 +99,7 @@ describe("createCheckpointDiffFilePatches", () => {
         },
       }),
     );
-    const store = createCheckpointDiffFilePatches({
-      resolveOrchestrationApi: () => ({ getFullThreadDiff, getTurnDiff: vi.fn() }) as never,
-      maxRetainedChars: 100,
-    });
+    const store = storeOver(getFullThreadDiff);
     const read = (key: string) => appAtomRegistry.get(store.filePatchAtom(key));
     return { store, read, getFullThreadDiff };
   }
@@ -133,5 +146,96 @@ describe("createCheckpointDiffFilePatches", () => {
     expect(read(store.loadFilePatch(input, whole, 0)).patch).toBe(segment("a.ts"));
     expect(getFullThreadDiff).not.toHaveBeenCalled();
     store.clear();
+  });
+});
+
+describe("paged file lists (#1371)", () => {
+  const file = (index: number) => ({
+    index,
+    path: `src/f${index}.ts`,
+    status: "modified" as const,
+    additions: 1,
+    deletions: 0,
+    patchChars: 40,
+  });
+  const range = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, offset) => file(from + offset));
+  const paged: CheckpointDiffInput = { ...input, fileIndexPageSize: 2 };
+
+  it("asks for the first page and keys a paged read apart from a whole one", () => {
+    const request = decodeCheckpointDiffRequest(paged);
+    expect(Option.getOrThrow(request).input).toMatchObject({
+      fileView: { kind: "index", offset: 0, limit: 2 },
+    });
+    expect(Option.getOrThrow(decodeCheckpointDiffRequest(input)).input).toMatchObject({
+      fileView: { kind: "index" },
+    });
+    expect(Option.getOrThrow(decodeCheckpointDiffRequest(input)).input.fileView).not.toHaveProperty(
+      "limit",
+    );
+    expect(checkpointDiffCacheKey(paged)).not.toBe(checkpointDiffCacheKey(input));
+  });
+
+  it("reads a paged list's count, and appends pages in order, once each, until complete", () => {
+    const index = readCheckpointDiffFileIndex({
+      threadId,
+      fromTurnCount: 0,
+      toTurnCount: 2,
+      diff: "",
+      fileView: { ...commits, files: range(0, 2), fileCount: 5 },
+    });
+    expect(index.fileCount).toBe(5);
+    expect(nextCheckpointDiffFileIndexOffset(index.files, index.fileCount)).toBe(2);
+    const second = appendCheckpointDiffFileIndexPage(index.files, range(2, 4), 5);
+    expect(second.next).toBe(4);
+    // A repeated page adds nothing and ends the list rather than asking for it again.
+    expect(appendCheckpointDiffFileIndexPage(second.files, range(2, 4), 5).next).toBeNull();
+    const last = appendCheckpointDiffFileIndexPage(second.files, range(4, 5), 5);
+    expect(last.files.map((entry) => entry.index)).toEqual([0, 1, 2, 3, 4]);
+    expect(last.next).toBeNull();
+    expect(appendCheckpointDiffFileIndexPage(range(0, 2), [], 5).next).toBeNull();
+  });
+
+  function pagingSetup(toCommitOid: string) {
+    const getFullThreadDiff = vi.fn(
+      async (request: { fileView?: { kind: string; offset?: number; limit?: number } }) => {
+        const offset = request.fileView?.offset ?? 0;
+        const limit = request.fileView?.limit ?? 5;
+        return {
+          threadId,
+          fromTurnCount: 0,
+          toTurnCount: 2,
+          diff: "",
+          fileView: {
+            fromCommitOid: "c0",
+            toCommitOid,
+            files: range(offset, Math.min(offset + limit, 5)),
+            fileCount: 5,
+          },
+        };
+      },
+    );
+    const store = storeOver(getFullThreadDiff);
+    return { store, getFullThreadDiff };
+  }
+
+  const firstPage = { commits, files: range(0, 2), fileCount: 5, localPatches: null };
+
+  it("loads the next page of the commit pair the list was read at", async () => {
+    const { store, getFullThreadDiff } = pagingSetup("c2");
+    const page = await store.loadFileIndexPage(paged, firstPage, 2, 2);
+    expect(page.map((entry) => entry.index)).toEqual([2, 3]);
+    expect(getFullThreadDiff.mock.calls[0]?.[0]).toMatchObject({
+      toTurnCount: 2,
+      fileView: { kind: "index", offset: 2, limit: 2 },
+    });
+  });
+
+  it("refuses a page of a diff that changed since the list was read", async () => {
+    // A new turn or a revert moved the checkpoint: the node now reads another commit pair.
+    const { store } = pagingSetup("c3");
+    await expect(store.loadFileIndexPage(paged, firstPage, 2, 2)).rejects.toBeInstanceOf(
+      CheckpointDiffChangedError,
+    );
   });
 });

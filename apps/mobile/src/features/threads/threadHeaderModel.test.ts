@@ -1,5 +1,6 @@
 import type { Project, SidebarWorktreeSummary, Thread } from "@ryco/client-runtime/state/threads";
 import {
+  TurnId,
   WorktreeId,
   type EnvironmentId,
   type ProjectId,
@@ -127,6 +128,29 @@ describe("buildThreadHeaderModel", () => {
     expect(model.statusLabel).toBe("Needs approval");
     expect(model.reviewVisible).toBe(true);
     expect(model.moreActions).toEqual(["rename", "stop", "archive", "details"]);
+  });
+
+  it("shows Review for a checkpoint whose file list was deferred, never for a true zero (#1371)", () => {
+    const reviewVisible = (filesDeferred: { readonly fileCount: number }) =>
+      buildThreadHeaderModel({
+        thread: thread({
+          turnDiffSummaries: [
+            {
+              turnId: TurnId.make("turn-1"),
+              completedAt: "2026-07-26T00:00:00.000Z",
+              files: [],
+              filesDeferred,
+            },
+          ],
+        }),
+        project: { name: "Ryco" } as Project,
+        worktree: null,
+        nodeLabel: "MacBook",
+        hasPendingApproval: false,
+        hasPendingUserInput: false,
+      }).reviewVisible;
+    expect(reviewVisible({ fileCount: 1_000 })).toBe(true);
+    expect(reviewVisible({ fileCount: 0 })).toBe(false);
   });
 
   it("offers unarchive and falls back to understandable context names", () => {

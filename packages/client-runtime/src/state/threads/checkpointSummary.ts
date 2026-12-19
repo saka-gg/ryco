@@ -1,4 +1,5 @@
 import type { TurnId } from "@ryco/contracts";
+import { checkpointChangedFileCount } from "@ryco/shared/checkpointFiles";
 import { isCheckpointBeforeThreadMove, isTurnDiffBeforeThreadMove } from "@ryco/shared/threadMove";
 
 import type { TurnDiffSummary } from "./types.ts";
@@ -62,7 +63,9 @@ export function deriveUndoTurnCountByTurnId(input: {
 }): Map<TurnId, number> {
   const byTurnId = new Map<TurnId, number>();
   for (const summary of input.turnDiffSummaries) {
-    if (!isMaterializableCheckpointSummary(summary) || summary.files.length === 0) continue;
+    // A deferred list (`filesDeferred`) is not an empty one: its count decides.
+    if (!isMaterializableCheckpointSummary(summary) || checkpointChangedFileCount(summary) === 0)
+      continue;
     const turnCount =
       summary.checkpointTurnCount ?? input.inferredCheckpointTurnCountByTurnId[summary.turnId];
     if (typeof turnCount === "number") {

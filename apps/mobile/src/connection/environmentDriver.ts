@@ -690,6 +690,10 @@ export function createMobileEnvironmentDriver(
     // A very long message arrives as its head; its row reads the whole text on
     // demand (`orchestration.getMessageText`).
     threadWindowMessageText: "preview",
+    // Checkpoints arrive with their changed-file counts, not their file lists
+    // (one turn can list thousands of files); Review reads a diff's files a
+    // page at a time.
+    threadWindowCheckpointFiles: "summary",
     // The first window of a thread fills a phone screen; the rest of the usual
     // window follows as history pages while the thread is shown.
     threadWindowInitialLimits: { messages: 30, proposedPlans: 30, activities: 60, checkpoints: 30 },

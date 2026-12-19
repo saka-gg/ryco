@@ -217,6 +217,81 @@ describe("CheckpointDiffQueryLive", () => {
     expect(fileBytes).toBeLessThan(wholeBytes / 30);
   });
 
+  it("pages a file list a client asked for in pages, and sends an unpaged one whole (#1371)", async () => {
+    const projectId = ProjectId.make("project-paged");
+    const threadId = ThreadId.make("thread-paged");
+    const fileCount = 5_000;
+    const patch = Array.from({ length: fileCount }, (_, file) =>
+      [
+        `diff --git a/src/module-${file}/file-${file}.ts b/src/module-${file}/file-${file}.ts`,
+        "index 0000000..1111111 100644",
+        `--- a/src/module-${file}/file-${file}.ts`,
+        `+++ b/src/module-${file}/file-${file}.ts`,
+        "@@ -0,0 +1 @@",
+        `+export const value${file} = ${file};`,
+      ].join("\n"),
+    ).join("\n");
+    let diffs = 0;
+    const checkpointStore: CheckpointStoreShape = {
+      ...unusedStoreMethods,
+      resolveCheckpointCommits: ({ checkpointRefs }) =>
+        Effect.succeed(checkpointRefs.map((_, index) => `oid-${index}`)),
+      diffCheckpointCommits: () =>
+        Effect.sync(() => {
+          diffs += 1;
+          return patch;
+        }),
+    };
+    const layer = makeLayer(
+      checkpointStore,
+      makeThreadCheckpointContext({
+        projectId,
+        threadId,
+        workspaceRoot: "/tmp/workspace",
+        worktreePath: null,
+        checkpointTurnCount: 1,
+        checkpointRef: checkpointRefForThreadTurn(threadId, 1),
+      }),
+    );
+    const [whole, pages, beyond] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const query = yield* CheckpointDiffQuery;
+        const whole = yield* query.getFullThreadDiff({
+          threadId,
+          toTurnCount: 1,
+          fileView: { kind: "index" },
+        });
+        const pages = [];
+        for (const offset of [0, 2_000, 4_000]) {
+          pages.push(
+            yield* query.getFullThreadDiff({
+              threadId,
+              toTurnCount: 1,
+              fileView: { kind: "index", offset, limit: 2_000 },
+            }),
+          );
+        }
+        const beyond = yield* query.getFullThreadDiff({
+          threadId,
+          toTurnCount: 1,
+          fileView: { kind: "index", offset: 9_000, limit: 200 },
+        });
+        return [whole, pages, beyond] as const;
+      }).pipe(Effect.provide(layer)),
+    );
+    expect(diffs).toBe(1);
+    // An older client's request: the whole list, no count.
+    expect(whole.fileView?.files).toHaveLength(fileCount);
+    expect(whole.fileView?.fileCount).toBeUndefined();
+    expect(pages.map((page) => page.fileView?.files?.length)).toEqual([2_000, 2_000, 1_000]);
+    expect(pages.every((page) => page.fileView?.fileCount === fileCount)).toBe(true);
+    expect(pages.every((page) => page.fileView?.fromCommitOid === "oid-0")).toBe(true);
+    // Indices stay the file's place in the whole diff, so patches load by them.
+    expect(pages.flatMap((page) => page.fileView?.files ?? [])).toEqual(whole.fileView?.files);
+    expect(beyond.fileView?.files).toEqual([]);
+    expect(beyond.fileView?.fileCount).toBe(fileCount);
+  });
+
   it("defaults to hide whitespace changes", async () => {
     const projectId = ProjectId.make("project-default-whitespace");
     const threadId = ThreadId.make("thread-default-whitespace");

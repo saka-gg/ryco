@@ -6,6 +6,7 @@ import type { OrchestrationTurnDiffFile } from "@ryco/contracts/orchestration";
 
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
+import { checkpointChangedFileCount } from "@ryco/shared/checkpointFiles";
 
 import { AppText as Text } from "../../components/AppText";
 import { EmptyState } from "../../components/EmptyState";
@@ -17,6 +18,7 @@ import {
   buildFullThreadDiffInput,
   useCheckpointDiff,
   useCheckpointDiffFileIndex,
+  useCheckpointDiffFileList,
   useCheckpointDiffFilePatch,
 } from "./useReviewDiffData";
 
@@ -49,10 +51,15 @@ export function ReviewSheet(props: ReviewSheetProps) {
 
   const diffInput = buildFullThreadDiffInput(environmentId, threadId, summaries, false);
   const diffState = useCheckpointDiff(diffInput);
-  // The file list first; a file's patch loads when it is opened (D6).
+  // The file list first, a page at a time; a file's patch loads when it is opened (D6).
   const fileIndex = useCheckpointDiffFileIndex(diffState);
+  const fileList = useCheckpointDiffFileList(diffInput, fileIndex);
 
-  const totalFiles = summaries.reduce((count, summary) => count + summary.files.length, 0);
+  // A checkpoint from a window may carry only its count (`filesDeferred`).
+  const totalFiles = summaries.reduce(
+    (count, summary) => count + checkpointChangedFileCount(summary),
+    0,
+  );
 
   return (
     <ScrollView
@@ -76,12 +83,35 @@ export function ReviewSheet(props: ReviewSheetProps) {
           <Text className="px-5 pb-1 text-xs font-ryco-bold uppercase tracking-wide text-foreground-muted">
             {totalFiles} file{totalFiles === 1 ? "" : "s"} changed
           </Text>
-          {fileIndex && fileIndex.files.length > 0 ? (
-            <View className="mx-4 my-2 overflow-hidden rounded-2xl border border-border bg-card">
-              {fileIndex.files.map((file) => (
-                <ReviewDiffFile key={file.index} input={diffInput} index={fileIndex} file={file} />
-              ))}
-            </View>
+          {fileIndex && fileList.files.length > 0 ? (
+            <>
+              <View className="mx-4 my-2 overflow-hidden rounded-2xl border border-border bg-card">
+                {fileList.files.map((file) => (
+                  <ReviewDiffFile
+                    key={file.index}
+                    input={diffInput}
+                    index={fileIndex}
+                    file={file}
+                  />
+                ))}
+              </View>
+              {fileList.error ? <ErrorBanner message={fileList.error} /> : null}
+              {fileList.hasMore ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ busy: fileList.isLoadingMore }}
+                  disabled={fileList.isLoadingMore}
+                  onPress={fileList.loadMore}
+                  className="mx-4 my-1 items-center rounded-xl py-2.5 active:opacity-70"
+                >
+                  <Text className="text-sm font-ryco-bold text-primary">
+                    {fileList.isLoadingMore
+                      ? "Loading files…"
+                      : `Show more files (${fileList.fileCount - fileList.files.length} more)`}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </>
           ) : !diffState.isLoading ? (
             <View className="px-4 py-8">
               <EmptyState
