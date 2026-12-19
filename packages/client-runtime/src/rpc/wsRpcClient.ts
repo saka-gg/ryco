@@ -332,6 +332,9 @@ export interface WsRpcClient {
     readonly searchRepositories: RpcUnaryMethod<typeof WS_METHODS.sourceControlSearchRepositories>;
     readonly cloneRepository: RpcUnaryMethod<typeof WS_METHODS.sourceControlCloneRepository>;
     readonly publishRepository: RpcUnaryMethod<typeof WS_METHODS.sourceControlPublishRepository>;
+    readonly getGitHubProjectBoard: RpcUnaryMethod<
+      typeof WS_METHODS.sourceControlGetGitHubProjectBoard
+    >;
     readonly listIssues: RpcUnaryMethod<typeof WS_METHODS.sourceControlListIssues>;
     readonly getIssue: RpcUnaryMethod<typeof WS_METHODS.sourceControlGetIssue>;
     readonly searchIssues: RpcUnaryMethod<typeof WS_METHODS.sourceControlSearchIssues>;
@@ -1176,6 +1179,8 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.sourceControlCloneRepository](input)),
       publishRepository: (input) =>
         transport.request((client) => client[WS_METHODS.sourceControlPublishRepository](input)),
+      getGitHubProjectBoard: (input) =>
+        transport.request((client) => client[WS_METHODS.sourceControlGetGitHubProjectBoard](input)),
       listIssues: (input) =>
         transport.request((client) => client[WS_METHODS.sourceControlListIssues](input)),
       getIssue: (input) =>
