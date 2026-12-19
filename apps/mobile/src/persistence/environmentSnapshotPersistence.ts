@@ -861,6 +861,11 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
   interface LaunchGates {
     readonly revokedEnvironmentIds: ReadonlySet<EnvironmentId>;
     readonly rosterEnvironmentIds: ReadonlySet<EnvironmentId>;
+    /**
+     * Each machine's removal epoch from before the envelopes were read: a
+     * removal (eviction, clear, purge) since then voids its stored envelope.
+     */
+    readonly epochBeforeEnvelopes: (environmentId: EnvironmentId) => number;
     /** Every stored envelope by machine; null when they could not be read. */
     readonly envelopes: Promise<ReadonlyMap<EnvironmentId, StoredEnvironmentEnvelopeRow> | null>;
   }
@@ -904,7 +909,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     row: StoredEnvironmentEnvelopeRow,
   ): Promise<CachedEnvironmentRead | null> => {
     const environmentId = row.environmentId as EnvironmentId;
-    const epoch = removalEpochOf(environmentId);
+    const epoch = gates.epochBeforeEnvelopes(environmentId);
     try {
       // A revoked node's cached content must disappear; an environment no
       // roster entry or catalog record can name has nothing to render it.
@@ -920,7 +925,13 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
       if (deps.isEnvironmentSwitchedOff?.(environmentId) === true) return null;
       // Live data wins: a cached projection would be ignored at commit, so
       // decoding it is wasted work on the launch path.
-      if (hasState(environmentId) || removing.has(environmentId)) return null;
+      if (
+        hasState(environmentId) ||
+        removing.has(environmentId) ||
+        epoch !== removalEpochOf(environmentId)
+      ) {
+        return null;
+      }
       const envelope = decodeStoredEnvironmentEnvelope(row.payload, environmentId);
       if (!envelope) {
         // Version bump or corrupt payload: discard rather than mis-decode.
@@ -1019,6 +1030,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     await moveLegacyRows();
     // Envelopes most recently written first; a thread opening reads its own
     // machine from them without waiting for the others.
+    const epochsBeforeEnvelopes = new Map(removalEpochs);
     const envelopes = deps.db.loadEnvironmentEnvelopes().then(
       (rows) => rows,
       (error: unknown) => {
@@ -1029,6 +1041,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     const gates: LaunchGates = {
       revokedEnvironmentIds,
       rosterEnvironmentIds,
+      epochBeforeEnvelopes: (environmentId) => epochsBeforeEnvelopes.get(environmentId) ?? 0,
       envelopes: envelopes.then((rows) =>
         rows === null
           ? null
@@ -1342,11 +1355,6 @@ export async function initializeMobileSnapshotPersistence(deps: {
     ...(deps.readThreadSequence ? { readThreadSequence: deps.readThreadSequence } : {}),
   });
   activeRuntime = runtime;
-  // A thread opened (or about to be) shows its saved body; requests made
-  // before this point wait for it.
-  installSavedThreadBodyLoader((environmentId, threadId) =>
-    runtime.loadThreadBody(environmentId, threadId),
-  );
   const savedQueryStore = createSavedQueryStore({
     db: getSharedSnapshotDb(),
     isEnabled: contentCache.isEnabled,
@@ -1360,6 +1368,12 @@ export async function initializeMobileSnapshotPersistence(deps: {
   setSavedQueryStore(savedQueryStore);
   for (const environmentId of dirtyBeforeInitialization) runtime.markDirty(environmentId);
   dirtyBeforeInitialization.clear();
+  // A thread opened (or about to be) shows its saved body; requests made
+  // before this point wait for it. Installed right before the launch read
+  // starts, which is what a read waits on.
+  installSavedThreadBodyLoader((environmentId, threadId) =>
+    runtime.loadThreadBody(environmentId, threadId),
+  );
   await runtime.hydrate();
   // Every environment the cache could show gets its saved config (pickers,
   // provider status, settings) without waiting for its node; not awaited.

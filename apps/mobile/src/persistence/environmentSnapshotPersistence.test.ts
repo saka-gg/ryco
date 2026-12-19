@@ -1546,6 +1546,24 @@ describe("environment snapshot persistence", () => {
         reader.dispose();
       });
 
+      it("does not show a machine removed after the envelopes were read and before its own read", async () => {
+        const { test, unrelated, requested } = await seedTwoMachines("persist-priority-evicted");
+        // The unrelated machine is read first and held; the requested one waits behind it.
+        const reads = heldLaunchReads(test.db, unrelated);
+        const reader = contentRuntime(reads.db, createFakeContentSetting(true).setting);
+        const hydrating = reader.hydrate();
+        await flush();
+        expect(reads.threadReads).toEqual([unrelated]);
+        // Evicted or cleared while the launch read still holds its stored envelope.
+        await reader.purgeEnvironment(requested);
+        reads.release();
+        await hydrating;
+        expect(useStore.getState().environmentStateById[requested]).toBeUndefined();
+        expect(reads.threadReads).not.toContain(requested);
+        expect(useStore.getState().environmentStateById[unrelated]?.threadIds).toHaveLength(1);
+        reader.dispose();
+      });
+
       it("never shows a machine no roster entry or catalog record names", async () => {
         const { test, requested } = await seedTwoMachines("persist-priority-orphan");
         const reads = heldLaunchReads(test.db, "none" as EnvironmentId);
