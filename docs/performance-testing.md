@@ -389,8 +389,8 @@ node apps/server/scripts/measure-reconnect-catch-up.ts --work-dir /tmp/ryco-catc
   [--deflate on] [--large-bytes 20000] [--json result.json]
 ```
 
-The results below depend on the bandwidth cap. `--down-kbps` and `--up-kbps` come with the mobile
-lab (branch `test/mobile-lab`); this branch's `delay-proxy` only adds delay. Without
+The results below depend on the bandwidth cap that `--down-kbps` and `--up-kbps` set (see
+[Mobile lab](#mobile-lab-seeded-nodes-on-a-slow-link)); without them `delay-proxy` only adds delay. Without
 `--connect-port` the client connects straight to the node: bytes stay exact, times are loopback
 times.
 
@@ -477,6 +477,41 @@ situation for a backlog of more than 1,000 events. Moving the threshold by bytes
 frequent. A byte estimate would also read up to 1,000 stored payloads per resume, while the current
 probe reads none. The measured case that loses is long finished replies. Bounding them in replayed
 events, as windows and activity payloads already are, would fix it without a snapshot.
+
+## Mobile lab: seeded nodes on a slow link
+
+`mobile-lab` starts local nodes for testing the phone app (or any client) against long
+conversations and delegated fan-out on a constrained link, without a Hub or a provider:
+
+```sh
+bun scripts/perf/cli.ts mobile-lab --base-dir "$LAB"
+# defaults: --children 0,50 --turns 150 --port-base 39110 --delay-ms 100 --down-kbps 500 --up-kbps 200
+```
+
+For each `--children` count it generates a home with one parent thread of `--turns` settled turns
+(two messages each) and that many settled, delegated child threads
+(`generate-fixture-home.ts --delegated-children <n>`), starts `ryco serve` on loopback with the Hub
+connector off, and puts the delay proxy in front of it with a bandwidth cap. The parent thread is
+identical across variants, so a 0-children node is the control for the fan-out node. Shaped ports
+start at `--port-base` (nodes listen 100 above it, for an unshaped comparison), and `lab.json`
+(mode 600) holds a one-time pairing link per node that points at its shaped port. Homes are kept
+and reused, so stopping with Ctrl+C and starting again keeps paired clients; delete `$LAB` for a
+fresh start. Pairing links are local credentials: keep `lab.json` out of shared logs.
+
+The iOS simulator shares the Mac's loopback, so it can open the shaped `http://127.0.0.1:<port>`
+links directly. Build the development client for the simulator with code signing on (the
+project's team, `-allowProvisioningUpdates`); a `CODE_SIGNING_ALLOWED=NO` build has no keychain and
+fails after redeeming the link with "Unable to persist saved environment credentials". A physical phone cannot (the proxy only binds loopback); use a network conditioner
+or a controlled lab link there instead.
+
+The cap applies per TCP connection, so several sockets do not share one radio budget. The proxy
+stops reading a sender once 64 KiB wait in one direction, so a node sees backpressure instead of
+draining at loopback speed. It never drops packets, and it does not prove real phone latency.
+`delay-proxy` takes the same `--down-kbps` and `--up-kbps` caps for a Hub topology.
+
+The children are settled transcripts: they test summaries, unread state and child navigation,
+not 50 running providers. Count child detail subscriptions, bytes before first content and over the
+next 30 seconds, and time first cached text, first fresh text and the writable state separately.
 
 ## Mobile app renders
 
