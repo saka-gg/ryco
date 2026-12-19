@@ -4,6 +4,7 @@ import {
   HOSTED_RECOVERY_CODES_UNDISPLAYED_MESSAGE,
   HostedHubApiError,
   hostedAccountStore,
+  hostedHubFailureExplanation,
   hostedHubController,
   hostedHubStore,
   hostedRecoveryCodeDisplayStore,
@@ -25,6 +26,7 @@ import {
   deriveHostedAccountManagementView,
   HOSTED_ACCOUNT_INTENTS,
   hostedAccountDraftSurvives,
+  hostedStateErrorMessage,
   isHostedPasskeySessionMessage,
   isHostedStepUpMessage,
   leaseHostedRecoveryCodeDisplay,
@@ -1779,6 +1781,41 @@ describe("errors", () => {
     expect(test.prompt().errorMessage).toBeNull();
     // And a single refusal is never rendered twice.
     expect(test.view().errorMessage).toBeNull();
+  });
+
+  it("does not repeat the hosted session's error when the Hub is down", () => {
+    // With the Hub unreachable, the session's directory check and the screen's
+    // background account reads all fail the same way. The account surface
+    // already shows the session's error, so the account store's copy of it
+    // must not become a second, identical banner.
+    const unreachable = hostedHubFailureExplanation("transport-unavailable").message;
+    const test = harness({ account: { errorMessage: unreachable } });
+    test.setHub({ errorMessage: null, errorReason: "transport-unavailable" });
+    expect(
+      hostedStateErrorMessage(
+        hubState({ errorMessage: null, errorReason: "transport-unavailable" }),
+      ),
+    ).toBe(unreachable);
+    expect(test.view().errorMessage).toBeNull();
+
+    // The same text from the runtime's own message slot is the same banner.
+    test.setHub({ errorMessage: unreachable, errorReason: null });
+    expect(test.view().errorMessage).toBeNull();
+
+    // A different account failure is its own problem and still shows.
+    test.setAccount({ errorMessage: "Hub is temporarily unavailable." });
+    expect(test.view().errorMessage).toBe("Hub is temporarily unavailable.");
+
+    // An action the user ran shows its own failure, even in the same words.
+    test.setHub({ errorMessage: unreachable, errorReason: null });
+    test.setAccount({ errorMessage: unreachable, errorAction: "regenerating-recovery-codes" });
+    expect(test.view().errorMessage).toBe(unreachable);
+    test.setAccount({ errorAction: null });
+
+    // And with the session healthy, the account error is the only banner.
+    test.setHub({ errorMessage: null, errorReason: null });
+    test.setAccount({ errorMessage: unreachable });
+    expect(test.view().errorMessage).toBe(unreachable);
   });
 
   it("explains an unreadable passkey list instead of showing an empty one", () => {

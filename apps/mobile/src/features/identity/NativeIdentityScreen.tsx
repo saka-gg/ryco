@@ -5,7 +5,7 @@ import { getMobileHostedUnavailableReason } from "../../hostedHub/runtimeAvailab
 import { Image } from "expo-image";
 import * as Linking from "expo-linking";
 import { useNavigation } from "@react-navigation/native";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -75,6 +75,13 @@ import {
   createNativeIdentityTransactionStore,
   type NativeIdentityTransactionRecord,
 } from "./nativeIdentityTransaction";
+import {
+  nativeIdentityStepKey,
+  ONE_TIME_CODE_FIELD,
+  reduceNativeIdentityStep,
+  SIX_DIGIT_CODE_FIELD,
+  type NativeIdentityStepState,
+} from "./nativeIdentityStep";
 import { NATIVE_IDENTITY_TURNSTILE_ACTIONS, TurnstileChallenge } from "./TurnstileChallenge";
 
 type Activation = {
@@ -313,7 +320,13 @@ export function NativeIdentityScreen() {
   const providerIconColor = useThemeColor("--color-foreground");
   const buildConfig = useMemo(readMobileHostedConfig, []);
   const development = isMobileDevelopmentBuild();
-  const [screen, setScreen] = useState<Screen>({ name: "entry" });
+  // A step change clears the previous step's error (`reduceNativeIdentityStep`).
+  const [{ screen, error }, dispatchStep] = useReducer(reduceNativeIdentityStep<Screen>, {
+    screen: { name: "entry" },
+    error: null,
+  } satisfies NativeIdentityStepState<Screen>);
+  const setScreen = (next: Screen) => dispatchStep({ type: "show", screen: next });
+  const setError = (next: string | null) => dispatchStep({ type: "error", error: next });
   const [capability, setCapability] = useState<HubCapability | null>(null);
   const [identifier, setIdentifier] = useState("");
   const [secret, setSecret] = useState("");
@@ -321,7 +334,6 @@ export function NativeIdentityScreen() {
   const [antiBotToken, setAntiBotToken] = useState<string | null>(null);
   const [pendingMailToken, setPendingMailToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editorVisible, setEditorVisible] = useState(false);
   const [profileRefreshRevision, setProfileRefreshRevision] = useState(0);
@@ -917,7 +929,18 @@ export function NativeIdentityScreen() {
               <Text className="mt-4 text-center text-sm text-success">{notice}</Text>
             ) : null}
 
-            <View className="mt-7 gap-3">
+            {/* Keyed per step: each step gets fresh native fields instead of
+                the previous step's, patched (see `nativeIdentityStepKey`).
+                A later step with a field focuses it, so the keyboard stays
+                up from one typing step to the next. */}
+            <View
+              key={
+                savedSession.kind === "saved-session"
+                  ? "saved-session"
+                  : nativeIdentityStepKey(screen)
+              }
+              className="mt-7 gap-3"
+            >
               {savedSession.kind === "saved-session" ? (
                 <>
                   <Action
@@ -1047,9 +1070,9 @@ export function NativeIdentityScreen() {
                 <>
                   <AppTextInput
                     accessibilityLabel="Six-digit email code"
+                    autoFocus
                     placeholder="000000"
-                    keyboardType="number-pad"
-                    maxLength={6}
+                    {...ONE_TIME_CODE_FIELD}
                     value={secret}
                     onChangeText={setSecret}
                   />
@@ -1064,6 +1087,7 @@ export function NativeIdentityScreen() {
                 <>
                   <AppTextInput
                     accessibilityLabel="Username"
+                    autoFocus
                     placeholder="username"
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -1217,6 +1241,7 @@ export function NativeIdentityScreen() {
                 <>
                   <AppTextInput
                     accessibilityLabel="Password"
+                    autoFocus
                     placeholder="Password"
                     secureTextEntry
                     autoCapitalize="none"
@@ -1277,9 +1302,9 @@ export function NativeIdentityScreen() {
                     accessibilityLabel={
                       screen.factor === "totp" ? "Authenticator code" : "Email code"
                     }
+                    autoFocus
                     placeholder="000000"
-                    keyboardType="number-pad"
-                    maxLength={6}
+                    {...ONE_TIME_CODE_FIELD}
                     value={secret}
                     onChangeText={setSecret}
                   />
@@ -1306,6 +1331,7 @@ export function NativeIdentityScreen() {
                 <>
                   <AppTextInput
                     accessibilityLabel="Recovery code"
+                    autoFocus
                     placeholder="Recovery code"
                     autoCapitalize="characters"
                     autoCorrect={false}
@@ -1332,6 +1358,7 @@ export function NativeIdentityScreen() {
                 <>
                   <AppTextInput
                     accessibilityLabel="New password"
+                    autoFocus
                     placeholder="New password"
                     secureTextEntry
                     value={secret}
@@ -1341,8 +1368,7 @@ export function NativeIdentityScreen() {
                     <AppTextInput
                       accessibilityLabel="Authenticator code"
                       placeholder="Authenticator code"
-                      keyboardType="number-pad"
-                      maxLength={6}
+                      {...SIX_DIGIT_CODE_FIELD}
                       value={secondarySecret}
                       onChangeText={setSecondarySecret}
                     />

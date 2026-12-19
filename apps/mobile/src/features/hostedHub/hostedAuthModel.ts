@@ -5,7 +5,6 @@ import {
   deriveHostedConnectionStatusIndicator,
   deriveHostedConnectionStatusText,
   HOSTED_CONNECTION_STATUS_INDICATORS,
-  hostedHubFailureExplanation,
   resolveHostedAccountCapability,
   resolveHostedRpcCapability,
   type HostedAccountActionStatus,
@@ -20,6 +19,7 @@ import {
 
 import type { StatusTone } from "../../components/StatusPill";
 import { hostedHubController } from "../../hostedHub/state";
+import { hostedStateErrorMessage } from "./hostedAccountModel";
 
 /**
  * View models for every hosted-plane surface the native app renders.
@@ -445,11 +445,6 @@ function roleLabel(state: HostedHubState): string | null {
   const role = state.account?.role ?? null;
   if (role === null) return null;
   return `${role.charAt(0).toUpperCase()}${role.slice(1)}`;
-}
-
-function hostedStateErrorMessage(state: HostedHubState): string | null {
-  if (state.errorMessage !== null) return state.errorMessage;
-  return state.errorReason ? hostedHubFailureExplanation(state.errorReason).message : null;
 }
 
 /** The surface the sign-in sheet shows, in strict precedence order. */
