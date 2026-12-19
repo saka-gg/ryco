@@ -45,7 +45,10 @@ import {
   runSavedEnvironmentConnectionQueue,
 } from "./savedEnvironmentConnectionScheduler.ts";
 import { expandSlimThreadEvent } from "./slimThreadEvent.ts";
-import { createThreadHistoryPaginationController } from "./threadHistoryPagination.ts";
+import {
+  createThreadHistoryPaginationController,
+  type ThreadHistoryLoadPriority,
+} from "./threadHistoryPagination.ts";
 import { jitterRetryDelayMs } from "../rpc/retryJitter.ts";
 
 const NOOP = () => undefined;
@@ -73,8 +76,8 @@ const MIN_THREAD_WINDOW_ITEMS = 10;
 /**
  * After a first window smaller than {@link THREAD_WINDOW_LIMITS}
  * (`threadWindowInitialLimits`), the rest of the usual window is read as
- * history pages this long after the window arrived, while a view still shows
- * the thread.
+ * speculative history pages this long after the window arrived, while the
+ * thread is the focused view (`focusThreadDetailView`).
  */
 const THREAD_WINDOW_BACKFILL_DELAY_MS = 750;
 const THREAD_WINDOW_BACKFILL_COLLECTIONS = ["messages", "activities"] as const;
@@ -239,6 +242,14 @@ export interface EnvironmentSupervisorInput<SavedEnvironmentRecord> {
    * shows the thread, the rest of the usual window follows as history pages.
    */
   readonly threadWindowInitialLimits?: OrchestrationThreadHistoryLimits;
+  /**
+   * The platform reports which thread view is the focused foreground route
+   * (`focusThreadDetailView`), such as a native stack whose covered screens stay
+   * mounted with their view retains. Speculative history then serves only that
+   * route, and leaving it drops its reads not yet sent. Without it every view
+   * retain counts as focused.
+   */
+  readonly threadViewFocusTracking?: boolean;
   readonly syncThreadWindowSnapshot?: (
     environmentId: EnvironmentId,
     snapshot: OrchestrationThreadWindowSnapshot,
@@ -354,6 +365,22 @@ type ThreadDetailSubscriptionEntry = {
   viewCount: number;
   /** A failed background read waiting for its retry, which opening the thread can expedite. */
   retryOnView: (() => void) | null;
+  /** The window was asked for and has not answered yet. */
+  awaitingWindow: boolean;
+  /**
+   * The rest of the usual window a smaller first window left to read
+   * (`scheduleWindowBackfill`), for the snapshot generation it counts from.
+   * `started` once it began while the thread was the focused view.
+   */
+  backfill: {
+    readonly generation: number;
+    readonly pages: ReadonlyArray<{
+      readonly collection: (typeof THREAD_WINDOW_BACKFILL_COLLECTIONS)[number];
+      readonly page: OrchestrationThreadHistoryPageInfo;
+      readonly limit: number;
+    }>;
+    started: boolean;
+  } | null;
   /** View retains ever taken; a retain handle compares it to tell whether a view came since. */
   viewRetains: number;
   lastAccessedAt: number;
@@ -515,6 +542,12 @@ export interface EnvironmentConnectionSupervisor {
     threadId: ThreadId,
     options?: ThreadDetailSubscriptionRetainOptions,
   ) => ReleaseThreadDetailSubscription;
+  /**
+   * Marks the thread's view as the focused foreground route until the returned
+   * release (`threadViewFocusTracking`). Only focus moves speculative history;
+   * it neither connects nor selects a machine.
+   */
+  readonly focusThreadDetailView: (environmentId: EnvironmentId, threadId: ThreadId) => () => void;
   readonly disposeThreadDetailSubscriptionsForEnvironment: (environmentId: EnvironmentId) => void;
   readonly disposeThreadDetailSubscription: (
     environmentId: EnvironmentId,
@@ -547,6 +580,8 @@ export interface EnvironmentConnectionSupervisor {
     readonly collection: OrchestrationThreadHistoryCollection;
     readonly page: OrchestrationThreadHistoryPageInfo;
     readonly limit: number;
+    /** `speculative` for reads the reader did not ask for (see `ThreadHistoryLoadPriority`). */
+    readonly priority?: ThreadHistoryLoadPriority;
   }) => Promise<OrchestrationThreadHistoryPage | null>;
   readonly loadThreadHistoryAroundMessage: (input: {
     readonly environmentId: EnvironmentId;
@@ -774,6 +809,13 @@ export function createEnvironmentConnectionSupervisor<
       }
     },
     setRequestState: (requestState) => input.setThreadHistoryRequestState?.(requestState),
+    // The focused thread's window outranks every speculative read.
+    isForegroundBusy: () => {
+      for (const entry of threadDetailSubscriptions.values()) {
+        if (entry.awaitingWindow && isFocusedView(entry)) return true;
+      }
+      return false;
+    },
     recoverStale: async (scope, isCurrent) => {
       const query = require(scope.environmentId).client.orchestration.getThreadWindow;
       if (!query) throw new Error("Bounded thread history is unavailable");
@@ -797,11 +839,57 @@ export function createEnvironmentConnectionSupervisor<
     },
   });
 
+  /** Focus counts by thread key (`focusThreadDetailView`); a key outlives its entry. */
+  const focusedViews = new Map<string, number>();
+  /**
+   * Whether the thread is the view the reader looks at: the focused route
+   * where the platform reports focus, else any open view.
+   */
+  function isFocusedView(entry: ThreadDetailSubscriptionEntry): boolean {
+    return input.threadViewFocusTracking === true
+      ? (focusedViews.get(keyFor(entry.environmentId, entry.threadId)) ?? 0) > 0
+      : entry.viewCount > 0;
+  }
+  /** The window answered (or went): speculative reads waiting for it may go. */
+  const settleWindowWait = (entry: ThreadDetailSubscriptionEntry) => {
+    if (!entry.awaitingWindow) return;
+    entry.awaitingWindow = false;
+    historyPagination.resumeSpeculative();
+  };
+  /** (Re)starts the entry's backfill if the thread is the focused view; whether it did. */
+  const runWindowBackfill = (entry: ThreadDetailSubscriptionEntry): boolean => {
+    const backfill = entry.backfill;
+    if (
+      backfill === null ||
+      threadDetailSubscriptions.get(keyFor(entry.environmentId, entry.threadId)) !== entry ||
+      !isFocusedView(entry) ||
+      !historyPagination.isCurrent(entry, backfill.generation)
+    )
+      return false;
+    backfill.started = true;
+    const scope = { environmentId: entry.environmentId, threadId: entry.threadId };
+    for (const { collection, page, limit } of backfill.pages) {
+      // Counted from the snapshot: rows a scroll brought meanwhile are not read
+      // again. A newer snapshot or a failed read only skips it; scrolling still pages.
+      historyPagination
+        .loadBefore({ scope, collection, page, limit, priority: "speculative" })
+        .catch(NOOP);
+    }
+    return true;
+  };
+  /** A backfill the reader left part-way continues when they come back to the thread. */
+  const resumeWindowBackfill = (entry: ThreadDetailSubscriptionEntry) => {
+    if (entry.backfill?.started === true) runWindowBackfill(entry);
+  };
   /**
    * A window smaller than the usual one (a screen-sized first window, or one
-   * shrunk to fit the connection) is completed with history pages in the
-   * background while a view shows the thread, so scrolling up finds the usual
-   * window's rows already there.
+   * shrunk to fit the connection) is completed with speculative history pages
+   * when the thread is the focused view as it comes due, so scrolling up finds
+   * the usual window's rows already there. A thread not focused then (a
+   * prefetch, a screen already covered by the next one) reads none: scrolling
+   * still pages. The reads wait for any read or window the reader waits for;
+   * leaving the thread drops those not yet sent, and coming back resumes them
+   * from what is loaded by then.
    */
   const scheduleWindowBackfill = (
     entry: ThreadDetailSubscriptionEntry,
@@ -813,21 +901,32 @@ export function createEnvironmentConnectionSupervisor<
       const page = snapshot.history[collection];
       return missing > 0 && page.hasMoreBefore ? [{ collection, page, limit: missing }] : [];
     });
-    if (pages.length === 0) return;
+    const backfill = pages.length > 0 ? { generation, pages, started: false } : null;
+    entry.backfill = backfill;
+    if (backfill === null) return;
     input.setTimeout(() => {
-      const current = threadDetailSubscriptions.get(keyFor(entry.environmentId, entry.threadId));
-      if (
-        current !== entry ||
-        entry.viewCount === 0 ||
-        !historyPagination.isCurrent(entry, generation)
-      )
-        return;
-      const scope = { environmentId: entry.environmentId, threadId: entry.threadId };
-      for (const { collection, page, limit } of pages) {
-        // A newer snapshot or a failed read only skips the backfill; scrolling still pages.
-        historyPagination.loadBefore({ scope, collection, page, limit }).catch(NOOP);
-      }
+      if (entry.backfill === backfill && !runWindowBackfill(entry)) entry.backfill = null;
     }, THREAD_WINDOW_BACKFILL_DELAY_MS);
+  };
+  const focusView = (environmentId: EnvironmentId, threadId: ThreadId) => {
+    const key = keyFor(environmentId, threadId);
+    focusedViews.set(key, (focusedViews.get(key) ?? 0) + 1);
+    const entry = threadDetailSubscriptions.get(key);
+    if (entry !== undefined) resumeWindowBackfill(entry);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const count = (focusedViews.get(key) ?? 1) - 1;
+      if (count > 0) {
+        focusedViews.set(key, count);
+        return;
+      }
+      focusedViews.delete(key);
+      // The reader moved on: what the thread read speculatively and has not
+      // sent yet waits until it is focused again, and the next screen goes first.
+      historyPagination.cancelSpeculative({ environmentId, threadId });
+    };
   };
 
   const historyRecoveryMode = (entry: ThreadDetailSubscriptionEntry) =>
@@ -975,6 +1074,7 @@ export function createEnvironmentConnectionSupervisor<
     };
     entry.unsubscribe = () => {
       active = false;
+      settleWindowWait(entry);
       clearRetry();
       unsubscribeCurrent();
     };
@@ -989,6 +1089,7 @@ export function createEnvironmentConnectionSupervisor<
     let subscribing = false;
     const handleWindowFailure = (kind: SubscriptionFailureKind | undefined) => {
       if (!active) return;
+      settleWindowWait(entry);
       // The window being replaced can still have callbacks queued. It must
       // neither overwrite the current body nor retry over its replacement.
       windowAttempt += 1;
@@ -1036,16 +1137,18 @@ export function createEnvironmentConnectionSupervisor<
       const attempt = ++windowAttempt;
       subscribing = true;
       pendingFailure = null;
+      entry.awaitingWindow = true;
       unsubscribeCurrent = subscribeWindow(
         { threadId: entry.threadId, limits: entry.windowLimits, ...windowSubscriptionPayloads },
         (item) => {
           if (!active || attempt !== windowAttempt) return;
           // Any item, a resume included, means the server served this window.
           failedWindowAttempts = 0;
+          settleWindowWait(entry);
           if (skipNewerNodeContent(entry.environmentId, item) || item.kind === "resumed") return;
           if (item.kind === "snapshot") {
             entry.appliedSequence = item.snapshot.snapshotSequence;
-            const generation = historyPagination.beginSnapshot(scope);
+            const generation = historyPagination.beginSnapshot(scope, item.snapshot.history);
             recordRetainedSnapshot(entry, item.snapshot);
             evictToCapacity();
             if (input.syncThreadWindowSnapshot) {
@@ -1405,6 +1508,8 @@ export function createEnvironmentConnectionSupervisor<
       refCount: 0,
       viewCount: 0,
       retryOnView: null,
+      awaitingWindow: false,
+      backfill: null,
       viewRetains: 0,
       lastAccessedAt: input.now(),
       // A body another owner used before keeps that standing when an intent
@@ -1434,6 +1539,7 @@ export function createEnvironmentConnectionSupervisor<
         // can take that attempt now. A failed view keeps its normal backoff.
         if (entry.retryOnView) entry.retryOnView();
         else announceHistoryRecoveryMode(entry);
+        resumeWindowBackfill(entry);
       }
       connectViewedSavedEnvironment(environmentId);
     }
@@ -1453,7 +1559,14 @@ export function createEnvironmentConnectionSupervisor<
       if (threadDetailSubscriptions.get(key) !== entry) return;
       if (view) {
         entry.viewCount = Math.max(0, entry.viewCount - 1);
-        if (entry.viewCount === 0) announceHistoryRecoveryMode(entry);
+        if (entry.viewCount === 0) {
+          announceHistoryRecoveryMode(entry);
+          // Without focus tracking, closing the last view is leaving the thread.
+          if (input.threadViewFocusTracking !== true) {
+            // Its window no longer holds other threads' reads back either.
+            historyPagination.cancelSpeculative({ environmentId, threadId });
+          }
+        }
       }
       entry.refCount = Math.max(0, entry.refCount - 1);
       entry.lastAccessedAt = input.now();
@@ -2082,6 +2195,7 @@ export function createEnvironmentConnectionSupervisor<
       };
     },
     retainThreadDetailSubscription: retain,
+    focusThreadDetailView: focusView,
     disposeThreadDetailSubscriptionsForEnvironment: disposeForEnvironment,
     disposeThreadDetailSubscription: (environmentId, threadId) =>
       disposeByKey(keyFor(environmentId, threadId)),
@@ -2094,12 +2208,13 @@ export function createEnvironmentConnectionSupervisor<
         archivedThreadShells.ensureFullShell(environmentId, threadId);
       }
     },
-    loadOlderThreadHistory: ({ environmentId, threadId, collection, page, limit }) =>
+    loadOlderThreadHistory: ({ environmentId, threadId, collection, page, limit, priority }) =>
       historyPagination.loadBefore({
         scope: { environmentId, threadId },
         collection,
         page,
         limit,
+        priority,
       }),
     loadThreadHistoryAroundMessage: ({ environmentId, threadId, messageId, limit }) =>
       historyPagination.loadAroundMessage({

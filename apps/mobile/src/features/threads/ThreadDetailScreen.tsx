@@ -16,7 +16,12 @@ import { captureReviewedSendReadiness } from "@ryco/client-runtime/state/compose
 import { useStore as useZustandStore } from "zustand";
 import { useAtomValue } from "@effect/atom-react";
 import { type LegendListRef, type LegendListRenderItemProps } from "@legendapp/list/react-native";
-import { CommonActions, StackActions, useNavigation } from "@react-navigation/native";
+import {
+  CommonActions,
+  StackActions,
+  useFocusEffect,
+  useNavigation,
+} from "@react-navigation/native";
 import { useHeaderHeight } from "@react-navigation/elements";
 import {
   useCallback,
@@ -150,6 +155,7 @@ import { ensureEnvironmentApi, readRpcClient } from "../../connection/environmen
 import { getMobileHostedConnectionCoordinator } from "../../connection/hostedConnectionCoordinator";
 import { useMobileHostedConnectionsStore } from "../../hostedHub/state";
 import {
+  focusThreadDetailView,
   loadOlderThreadMessages,
   loadThreadMessagesAround,
   retainThreadDetailSubscription,
@@ -228,6 +234,7 @@ import { modelSelectionsEqual } from "../../state/threadOutboxModel";
 import { useThreadTimelineOf } from "../../state/threadTimeline";
 import { createThreadChromeSelector, createThreadSummaryChromeSelector } from "./threadChromeModel";
 import { ThreadFeedList } from "./ThreadFeedList";
+import { olderHistoryRead, type OlderHistoryTrigger } from "./olderHistoryIntent";
 import {
   selectEnvironmentHydratedFromCacheAt,
   selectProjectByRef,
@@ -525,6 +532,11 @@ export function ThreadDetailScreen(props: {
     // The open view: provider history recovery follows it, never a prewarm.
     return retainThreadDetailSubscription(environmentId, threadId, { view: true });
   }, [environmentId, threadId]);
+  // A screen pushed on top keeps this one mounted, retained and anchored; only the focused
+  // screen reads history nobody asked for yet.
+  useFocusEffect(
+    useCallback(() => focusThreadDetailView(environmentId, threadId), [environmentId, threadId]),
+  );
 
   // Wave 3a: opening a thread is the ONLY thing in the app that re-targets the
   // hosted connection. Not scroll, not inbox rendering, not prefetch — so this
@@ -745,23 +757,34 @@ export function ThreadDetailScreen(props: {
     (state) =>
       state.environmentStateById[environmentId]?.threadHistoryLoadByThreadId?.[threadId]?.messages,
   );
-  const loadOlderMessages = useCallback(() => {
-    if (!messageHistory?.hasMoreBefore || messageHistoryLoad?.status === "loading") return;
-    try {
-      void loadOlderThreadMessages({
-        environmentId,
-        threadId,
-        page: messageHistory,
-      }).catch(() => undefined);
-    } catch {
-      // Demotion preserves `threadHistoryByThreadId`, so a cached thread still
-      // advertises `hasMoreBefore` and the list happily calls this on scroll —
-      // but with no client the pagination request throws SYNCHRONOUSLY, before
-      // any promise exists for the `.catch` above to intercept. Scrolling a
-      // cached thread to the top would crash the screen. There is nothing to
-      // report: the banner already says the content is cached.
-    }
-  }, [environmentId, messageHistory, messageHistoryLoad?.status, threadId]);
+  // Whether the reader has dragged this thread's feed: until then, the list reaching its start
+  // is its layout, not a request for history (`olderHistoryRead`).
+  const readerDraggedFeed = useRef<string | null>(null);
+  const loadOlderMessages = useCallback(
+    (trigger: OlderHistoryTrigger) => {
+      if (!messageHistory?.hasMoreBefore) return;
+      const read = olderHistoryRead(trigger, readerDraggedFeed.current === outboxThreadKey);
+      // A scroll or tap goes out even while a background read of this page loads (it joins one
+      // that covers it, or asks for the rows it lacks); only a layout fill skips.
+      if (read.priority === "speculative" && messageHistoryLoad?.status === "loading") return;
+      try {
+        void loadOlderThreadMessages({
+          environmentId,
+          threadId,
+          page: messageHistory,
+          ...read,
+        }).catch(() => undefined);
+      } catch {
+        // Demotion preserves `threadHistoryByThreadId`, so a cached thread still
+        // advertises `hasMoreBefore` and the list happily calls this on scroll —
+        // but with no client the pagination request throws SYNCHRONOUSLY, before
+        // any promise exists for the `.catch` above to intercept. Scrolling a
+        // cached thread to the top would crash the screen. There is nothing to
+        // report: the banner already says the content is cached.
+      }
+    },
+    [environmentId, messageHistory, messageHistoryLoad?.status, outboxThreadKey, threadId],
+  );
   const project = useStore((state) =>
     thread
       ? (selectProjectByRef(state, scopeProjectRef(environmentId, thread.projectId)) ?? null)
@@ -2475,6 +2498,7 @@ export function ThreadDetailScreen(props: {
     transitionFollow({ type: "scroll", isAtEnd: feedIsAtEnd() });
   };
   const onFeedScrollBeginDrag = () => {
+    readerDraggedFeed.current = outboxThreadKey;
     clearFollowSettleTimer();
     transitionFollow({ type: "drag-begin" });
   };
@@ -3335,7 +3359,7 @@ export function ThreadDetailScreen(props: {
                 ListFooterComponent: floatingCapsuleShown ? (
                   <View style={{ height: FLOATING_CONTROL_CLEARANCE }} />
                 ) : null,
-                onStartReached: loadOlderMessages,
+                onStartReached: () => loadOlderMessages("start-reached"),
                 onStartReachedThreshold: 0.35,
                 onScroll: onFeedScroll,
                 onScrollBeginDrag: onFeedScrollBeginDrag,
@@ -3350,7 +3374,7 @@ export function ThreadDetailScreen(props: {
                     topInset={feedTopInset}
                     hasMoreBefore={messageHistory?.hasMoreBefore === true}
                     loadStatus={messageHistoryLoad?.status}
-                    onLoadOlder={loadOlderMessages}
+                    onLoadOlder={() => loadOlderMessages("tap")}
                   />
                 ),
                 ListEmptyComponent: launchView ? (

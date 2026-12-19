@@ -1,6 +1,7 @@
 import type {
   ThreadDetailSubscriptionReleaseOptions,
   ThreadDetailSubscriptionRetainOptions,
+  ThreadHistoryLoadPriority,
 } from "@ryco/client-runtime/connection";
 import type {
   EnvironmentId,
@@ -63,16 +64,24 @@ export function retainSpeculativeThreadDetailSubscription(
   });
 }
 
+/**
+ * The thread's screen is the focused route of the stack until the returned release: only it
+ * reads history speculatively, and a screen covered by another one sends none. It neither
+ * connects nor selects a machine (opening the thread does that).
+ */
+export function focusThreadDetailView(environmentId: EnvironmentId, threadId: ThreadId) {
+  return registry.driver.supervisor.focusThreadDetailView(environmentId, threadId);
+}
+
 export function loadOlderThreadMessages(input: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly page: OrchestrationThreadHistoryPageInfo;
+  /** See `olderHistoryRead`: the reader's demand, or a layout's. */
+  readonly priority: ThreadHistoryLoadPriority;
+  readonly limit: number;
 }) {
-  return registry.driver.supervisor.loadOlderThreadHistory({
-    ...input,
-    collection: "messages",
-    limit: 100,
-  });
+  return registry.driver.supervisor.loadOlderThreadHistory({ ...input, collection: "messages" });
 }
 
 /**

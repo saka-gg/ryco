@@ -693,6 +693,10 @@ export function createMobileEnvironmentDriver(
     // The first window of a thread fills a phone screen; the rest of the usual
     // window follows as history pages while the thread is shown.
     threadWindowInitialLimits: { messages: 30, proposedPlans: 30, activities: 60, checkpoints: 30 },
+    // Covered stack screens keep their view retains (rows, anchor, queued sends): only the
+    // focused screen (`focusThreadDetailView`) reads that rest, and leaving it stops what it
+    // has not sent yet.
+    threadViewFocusTracking: true,
     syncThreadWindowSnapshot: (environmentId, snapshot) =>
       useStore.getState().syncServerThreadWindow(snapshot, environmentId),
     syncThreadHistoryPage: (environmentId, threadId, page) =>

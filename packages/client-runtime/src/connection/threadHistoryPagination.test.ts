@@ -3,7 +3,10 @@ import {
   MessageId,
   OrchestrationThreadHistoryCursor,
   ThreadId,
+  type OrchestrationGetThreadHistoryPageInput,
+  type OrchestrationMessage,
   type OrchestrationThreadHistoryPage,
+  type OrchestrationThreadHistoryPageInfo,
 } from "@ryco/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -285,4 +288,217 @@ describe("thread history pagination", () => {
       );
     },
   );
+
+  describe("overlapping reads of one cursor", () => {
+    const at = (depth: number) => OrchestrationThreadHistoryCursor.make(`v1.${depth}`);
+    const info = (depth: number, total = 300): OrchestrationThreadHistoryPageInfo => ({
+      oldestCursor: at(depth),
+      newestCursor: at(0),
+      hasMoreBefore: depth < total,
+    });
+    const pageOf = (from: number, count: number, total = 300): OrchestrationThreadHistoryPage => ({
+      collection: "messages",
+      snapshotSequence: 2,
+      items: Array.from({ length: count }, (_, index): OrchestrationMessage => ({
+        id: MessageId.make(`message-${from + index}`),
+        role: "assistant",
+        text: "",
+        turnId: null,
+        streaming: false,
+        createdAt: "2026-12-19T00:00:00.000Z",
+        updatedAt: "2026-12-19T00:00:00.000Z",
+      })),
+      page: info(from + count, total),
+    });
+    function setup() {
+      const answers: Array<{
+        readonly limit: number;
+        readonly resolve: (page: OrchestrationThreadHistoryPage) => void;
+      }> = [];
+      const request = vi.fn(
+        (_environmentId: EnvironmentId, input: OrchestrationGetThreadHistoryPageInput) =>
+          new Promise<OrchestrationThreadHistoryPage>((resolve) => {
+            answers.push({ limit: input.limit, resolve });
+          }),
+      );
+      // The page state the store ends up with: the last page applied.
+      let frontier = info(0);
+      const apply = vi.fn((_environmentId: unknown, _threadId: unknown, applied) => {
+        frontier = (applied as OrchestrationThreadHistoryPage).page;
+      });
+      const controller = createThreadHistoryPaginationController({
+        request,
+        apply,
+        setRequestState: vi.fn(),
+      });
+      controller.beginSnapshot(scope, {
+        messages: info(0),
+        proposedPlans: { ...info(0), hasMoreBefore: false },
+        activities: { ...info(0), hasMoreBefore: false },
+        checkpoints: { ...info(0), hasMoreBefore: false },
+      });
+      return { controller, request, answers, apply, frontier: () => frontier };
+    }
+
+    it.each([
+      ["deeper first", [1, 0]],
+      ["shallower first", [0, 1]],
+    ] as const)("never moves the frontier back (%s)", async (_order, answerOrder) => {
+      const { controller, request, answers, frontier } = setup();
+      // A background read and a scroll ask for the same cursor with different limits.
+      const background = controller.loadBefore({
+        scope,
+        collection: "messages",
+        page: info(0),
+        limit: 40,
+        priority: "speculative",
+      });
+      const scroll = controller.loadBefore({
+        scope,
+        collection: "messages",
+        page: info(0),
+        limit: 100,
+      });
+      expect(answers.map((answer) => answer.limit)).toEqual([40, 100]);
+      for (const index of answerOrder) {
+        const answer = answers[index]!;
+        answer.resolve(pageOf(0, answer.limit));
+        await vi.waitFor(() => expect(request).toHaveBeenCalled());
+        await Promise.resolve();
+      }
+      await Promise.all([background, scroll]);
+      expect(frontier()).toEqual(info(100));
+      // The next scroll continues from row 100, not from row 40.
+      void controller.loadBefore({ scope, collection: "messages", page: frontier(), limit: 100 });
+      expect(answers.at(-1)?.limit).toBe(100);
+      expect(request).toHaveBeenLastCalledWith(
+        scope.environmentId,
+        expect.objectContaining({ mode: { kind: "before", cursor: at(100) } }),
+      );
+    });
+
+    it("lets a page that ends the thread's history through at the same depth", async () => {
+      const { controller, answers, frontier } = setup();
+      const first = controller.loadBefore({
+        scope,
+        collection: "messages",
+        page: info(0),
+        limit: 20,
+      });
+      answers[0]!.resolve(pageOf(0, 20, 20));
+      await first;
+      expect(frontier()).toEqual(info(20, 20));
+      expect(frontier().hasMoreBefore).toBe(false);
+    });
+
+    it("joins a speculative read to a deeper scroll of the same cursor already in flight", async () => {
+      const { controller, request, answers, apply } = setup();
+      const scroll = controller.loadBefore({
+        scope,
+        collection: "messages",
+        page: info(0),
+        limit: 100,
+      });
+      const background = controller.loadBefore({
+        scope,
+        collection: "messages",
+        page: info(0),
+        limit: 40,
+        priority: "speculative",
+      });
+      // The scroll goes at once; the background read waits for it.
+      expect(request).toHaveBeenCalledTimes(1);
+      answers[0]!.resolve(pageOf(0, 100));
+      await scroll;
+      await background;
+      // The scroll already reached past the 40 rows it wanted.
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(apply).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops speculative reads not yet sent when cancelled, and lets the one on the wire land", async () => {
+      const { controller, request, answers, frontier } = setup();
+      const background = controller.loadBefore({
+        scope,
+        collection: "messages",
+        page: info(0),
+        limit: 120,
+        priority: "speculative",
+      });
+      expect(answers.map((answer) => answer.limit)).toEqual([40]);
+      controller.cancelSpeculative(scope);
+      // It settles with what it read by then: nothing yet.
+      await expect(background).resolves.toBeNull();
+      answers[0]!.resolve(pageOf(0, 40));
+      await vi.waitFor(() => expect(frontier()).toEqual(info(40)));
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(frontier()).toEqual(info(40));
+    });
+
+    it("keeps paging after reads that found no connection", async () => {
+      let offline = true;
+      const request = vi.fn(
+        async (_environmentId: EnvironmentId, _input: OrchestrationGetThreadHistoryPageInput) =>
+          pageOf(0, 40),
+      );
+      const setRequestState = vi.fn();
+      const controller = createThreadHistoryPaginationController({
+        // Without a client, the request throws before any promise exists.
+        request: (environmentId: EnvironmentId, input: OrchestrationGetThreadHistoryPageInput) => {
+          if (offline) throw new Error("no connection");
+          return request(environmentId, input);
+        },
+        apply: vi.fn(),
+        setRequestState,
+      });
+      controller.beginSnapshot(scope);
+      expect(() =>
+        controller.loadBefore({ scope, collection: "messages", page: info(0), limit: 100 }),
+      ).toThrow("no connection");
+      await expect(
+        controller.loadBefore({
+          scope,
+          collection: "messages",
+          page: info(0),
+          limit: 30,
+          priority: "speculative",
+        }),
+      ).resolves.toBeNull();
+      // Nothing was left marked loading.
+      expect(setRequestState).not.toHaveBeenCalled();
+      offline = false;
+      await controller.loadBefore({
+        scope,
+        collection: "messages",
+        page: info(0),
+        limit: 30,
+        priority: "speculative",
+      });
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits for foreground demand outside the controller", async () => {
+      let busy = true;
+      const request = vi.fn(async () => pageOf(0, 40));
+      const controller = createThreadHistoryPaginationController({
+        request,
+        apply: vi.fn(),
+        setRequestState: vi.fn(),
+        isForegroundBusy: () => busy,
+      });
+      controller.beginSnapshot(scope);
+      const background = controller.loadBefore({
+        scope,
+        collection: "messages",
+        page: info(0),
+        limit: 40,
+        priority: "speculative",
+      });
+      expect(request).not.toHaveBeenCalled();
+      busy = false;
+      controller.resumeSpeculative();
+      await background;
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+  });
 });
