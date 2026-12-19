@@ -22,6 +22,7 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import {
   deriveHostedAccountManagementView,
   hostedAccountDraftSurvives,
+  hostedStateErrorMessage,
   leaseHostedRecoveryCodeDisplay,
   type HostedAccountPromptDraft,
   type HostedAccountSection,
@@ -84,13 +85,17 @@ export function HostedAccountRouteScreen() {
   // Reads, not mutations: both calls deduplicate, no-op while signed out, and
   // touch no credentials. Regenerating recovery codes deliberately has no
   // equivalent here — that rotates, so it only ever runs from an explicit,
-  // confirmed submit.
+  // confirmed submit. They run again when the hosted session's error comes or
+  // goes: a read that failed during an outage keeps its error (hidden behind
+  // the session's own while that lasts) until the next read replaces it.
+  const hostedErrorCleared = hostedStateErrorMessage(state) === null;
   useEffect(() => {
     if (!hostedModeAvailable || !signedIn) return;
     void hostedHubController.refreshPasskeys();
     void hostedHubController.refreshAccountSecurity();
     void hostedHubController.refreshExternalIdentityConfiguration();
-  }, [hostedModeAvailable, signedIn]);
+    // eslint-disable-next-line react/exhaustive-effect-dependencies -- the session error clearing is the trigger
+  }, [hostedModeAvailable, signedIn, hostedErrorCleared]);
 
   // This screen displays the account's one-time recovery codes, and saying so
   // is the whole of its involvement in their lifetime. The runtime publishes a
