@@ -231,37 +231,62 @@ function ProjectOverflowMenu() {
 
 const VIEWS: ReadonlyArray<{ readonly view: ProjectsView; readonly label: string }> = [
   { view: "map", label: "Map" },
+  { view: "board", label: "Board" },
   { view: "settings", label: "Settings" },
 ];
 
 /**
- * Map or Settings: one quiet switch whose plate travels between the two.
+ * Switch between the workspace map, GitHub board, and checkout settings.
  * The map shows the project across its devices; settings edit one checkout.
  */
 function ProjectViewSwitch() {
   const { nav } = useProjectsPage();
-  const current = resolveProjectsView(nav.search);
-  const index = VIEWS.findIndex((entry) => entry.view === current);
+  const phone = usePresentationTier() === "phone";
+  const requested = resolveProjectsView(nav.search);
+  const current = phone && requested === "board" ? "map" : requested;
+  const views = phone ? VIEWS.filter((entry) => entry.view !== "board") : VIEWS;
+  const index = views.findIndex((entry) => entry.view === current);
   return (
     <div
       role="radiogroup"
       aria-label="Project view"
-      className="relative mr-1 grid shrink-0 grid-cols-2 rounded-lg bg-accent/60 p-0.5 [-webkit-app-region:no-drag]"
+      className="relative mr-1 grid shrink-0 auto-cols-fr grid-flow-col rounded-lg bg-accent/60 p-0.5 [-webkit-app-region:no-drag]"
     >
       <span
         aria-hidden
         className="projects-view-plate absolute top-0.5 bottom-0.5 left-0.5 rounded-md bg-background shadow-xs"
-        style={{ width: "calc(50% - 2px)", translate: `${index * 100}% 0` }}
+        style={{ width: `calc((100% - 4px) / ${views.length})`, translate: `${index * 100}% 0` }}
       />
-      {VIEWS.map((entry) => (
+      {views.map((entry) => (
         <button
           key={entry.view}
           type="button"
           role="radio"
           aria-checked={entry.view === current}
+          tabIndex={entry.view === current ? 0 : -1}
+          onKeyDown={(event) => {
+            const target =
+              event.key === "ArrowRight"
+                ? (index + 1) % views.length
+                : event.key === "ArrowLeft"
+                  ? (index + views.length - 1) % views.length
+                  : event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? views.length - 1
+                      : null;
+            if (target === null) return;
+            event.preventDefault();
+            event.currentTarget.parentElement
+              ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+              .item(target)
+              ?.focus();
+            const next = views[target];
+            if (next) nav.setView(next.view);
+          }}
           onClick={() => nav.setView(entry.view)}
           className={cn(
-            "relative z-10 h-6 min-w-[4.5rem] rounded-md px-2.5 text-xs font-medium outline-hidden transition-colors duration-(--app-motion-duration-chip) focus-visible:ring-2 focus-visible:ring-ring",
+            "relative z-10 h-6 min-w-12 rounded-md px-2.5 text-xs font-medium outline-hidden transition-colors duration-(--app-motion-duration-chip) focus-visible:ring-2 focus-visible:ring-ring",
             entry.view === current
               ? "text-foreground"
               : "text-muted-foreground hover:text-foreground",
@@ -277,7 +302,7 @@ function ProjectViewSwitch() {
 /**
  * The detail's one 52px bar: the list toggle on a narrow page, the project
  * name (always on the map; once the hero scrolls away in settings), the
- * Map/Settings switch, the checkout scope and secondary actions.
+ * Map/Board/Settings switch, the checkout scope and secondary actions.
  */
 export function ProjectBar(props: { readonly heroInView: boolean }) {
   const { layout, nav } = useProjectsPage();

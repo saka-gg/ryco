@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -8,6 +10,7 @@ import {
   type CSSProperties,
 } from "react";
 
+import { usePresentationTier } from "../../../hooks/usePresentationTier";
 import { isElectron } from "../../../env";
 import { useHandOffFocusOnUnmount, takePageFocusHandoff } from "../../../hooks/usePageFocusHandoff";
 import { readMotionDurationMs } from "../../../lib/perf/motion";
@@ -28,6 +31,8 @@ import { ProjectDetailStatus } from "./ProjectDetailStatus";
 import { ProjectHero } from "./ProjectHero";
 import { ProjectSectionNav } from "./ProjectSectionNav";
 import { useProjectSectionSpy } from "./useProjectSectionSpy";
+
+const GitHubBoard = lazy(() => import("../board/GitHubBoard"));
 
 /** Marks the detail's scroll region: focus lands here after `j`/`k` and the drawer. */
 export const PROJECTS_FOCUS_ANCHOR_ATTRIBUTE = "data-projects-focus-anchor";
@@ -145,24 +150,42 @@ function ProjectDetailBody() {
   const [scope, setScope] = useState({ key: checkoutKey, changed: false });
   if (scope.key !== checkoutKey) setScope({ key: checkoutKey, changed: true });
 
-  if (resolveProjectsView(nav.search) === "map") {
+  const phone = usePresentationTier() === "phone";
+  const view = resolveProjectsView(nav.search);
+  if (view === "map" || view === "board") {
     return (
       <ProjectDetailContext.Provider value={context}>
         <div
           ref={rootRef}
           data-project-detail={checkoutKey}
-          data-projects-view="map"
+          data-projects-view={view}
           className={cn("flex min-h-0 flex-1 flex-col", animate && "projects-detail-settle")}
           style={{ "--projects-motion-dir": motion.direction } as CSSProperties}
         >
           <ProjectBar heroInView={false} />
           <div
-            key="map"
+            key={view}
             tabIndex={-1}
             {...{ [PROJECTS_FOCUS_ANCHOR_ATTRIBUTE]: "" }}
             className="projects-view-enter flex min-h-0 flex-1 flex-col outline-hidden"
           >
-            <ProjectMap />
+            {view === "board" && !phone ? (
+              <Suspense
+                fallback={
+                  <p role="status" className="p-5 text-sm">
+                    Opening board…
+                  </p>
+                }
+              >
+                <GitHubBoard
+                  key={checkoutKey}
+                  environmentId={member.environmentId}
+                  projectId={member.id}
+                />
+              </Suspense>
+            ) : (
+              <ProjectMap />
+            )}
           </div>
         </div>
       </ProjectDetailContext.Provider>
