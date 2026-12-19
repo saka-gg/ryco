@@ -3499,6 +3499,60 @@ describe("evicting thread bodies", () => {
     "threadHistoryLoadByThreadId",
   ] as const;
 
+  it("keeps a deferred checkpoint list's count until a live event sends the list (#1371)", () => {
+    const window = makeWindow(first);
+    const checkpoint = window.thread.checkpoints[0]!;
+    let state = syncServerShellSnapshot(
+      makeEmptyState(),
+      shellSnapshot(1, [shellThread(first)]),
+      localEnvironmentId,
+    );
+    state = syncServerThreadWindow(
+      state,
+      {
+        ...window,
+        thread: {
+          ...window.thread,
+          checkpoints: [{ ...checkpoint, files: [], filesDeferred: { fileCount: 1_000 } }],
+        },
+      },
+      localEnvironmentId,
+    );
+    const thread = () => threadsOf(state).find((entry) => entry.id === first);
+    expect(thread()?.turnDiffSummaries).toEqual([
+      expect.objectContaining({
+        turnId: checkpoint.turnId,
+        checkpointTurnCount: 1,
+        checkpointRef: checkpoint.checkpointRef,
+        status: "ready",
+        files: [],
+        filesDeferred: { fileCount: 1_000 },
+      }),
+    ]);
+
+    state = applyOrchestrationEvent(
+      state,
+      makeEvent(
+        "thread.turn-diff-completed",
+        {
+          threadId: first,
+          turnId: checkpoint.turnId,
+          checkpointTurnCount: 1,
+          checkpointRef: checkpoint.checkpointRef,
+          status: "ready",
+          files: [{ path: "src/a.ts", kind: "added", additions: 3, deletions: 0 }],
+          assistantMessageId: null,
+          completedAt: checkpoint.completedAt,
+        },
+        { sequence: 11 },
+      ),
+      localEnvironmentId,
+    );
+    const [summary] = thread()?.turnDiffSummaries ?? [];
+    expect(summary?.files.map((file) => file.path)).toEqual(["src/a.ts"]);
+    expect(summary?.filesDeferred).toBeUndefined();
+  });
+
   it("drops a thread's body and keeps its shell, session, turn state and summary", () => {
     const before = localEnvironmentStateOf(loadedState());
     for (const key of bodyRecords) expect(before[key]).toHaveProperty(first);

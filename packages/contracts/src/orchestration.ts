@@ -1023,12 +1023,24 @@ export type OrchestrationCheckpointFile = typeof OrchestrationCheckpointFile.Typ
 export const OrchestrationCheckpointStatus = Schema.Literals(["ready", "missing", "error"]);
 export type OrchestrationCheckpointStatus = typeof OrchestrationCheckpointStatus.Type;
 
+/**
+ * Present when a window or history page served with `checkpointFiles: "summary"` left this
+ * checkpoint's file list out: `files` is then empty, which does not mean the turn changed no
+ * files. `fileCount` counts the files that list holds, without the `modified` entries that
+ * report no added or deleted lines (`@ryco/shared/checkpointFiles`), so 0 is a true zero.
+ */
+export const OrchestrationCheckpointFilesDeferred = Schema.Struct({
+  fileCount: NonNegativeInt,
+});
+export type OrchestrationCheckpointFilesDeferred = typeof OrchestrationCheckpointFilesDeferred.Type;
+
 export const OrchestrationCheckpointSummary = Schema.Struct({
   turnId: TurnId,
   checkpointTurnCount: NonNegativeInt,
   checkpointRef: CheckpointRef,
   status: OrchestrationCheckpointStatus,
   files: Schema.Array(OrchestrationCheckpointFile),
+  filesDeferred: Schema.optional(OrchestrationCheckpointFilesDeferred),
   assistantMessageId: Schema.NullOr(MessageId),
   completedAt: IsoDateTime,
 });
@@ -1956,11 +1968,25 @@ export type OrchestrationActivityPayloadMode = typeof OrchestrationActivityPaylo
 export const OrchestrationMessageTextMode = Schema.Literals(["full", "preview"]);
 export type OrchestrationMessageTextMode = typeof OrchestrationMessageTextMode.Type;
 
+/**
+ * How a window or history page sends checkpoint file lists. `"summary"` leaves
+ * every list out and says how many files it holds
+ * (`OrchestrationCheckpointSummary.filesDeferred`); a client reads the files of
+ * a diff through a paged file view (`OrchestrationTurnDiffFileViewRequest`).
+ * Absent means whole lists, all an older client understands. Older servers
+ * ignore the field and send whole lists, which a client that asked for
+ * summaries handles unchanged. Live `thread.turn-diff-completed` events keep
+ * their whole list.
+ */
+export const OrchestrationCheckpointFileMode = Schema.Literals(["full", "summary"]);
+export type OrchestrationCheckpointFileMode = typeof OrchestrationCheckpointFileMode.Type;
+
 export const OrchestrationGetThreadWindowInput = Schema.Struct({
   threadId: ThreadId,
   limits: OrchestrationThreadHistoryLimits,
   activityPayloads: Schema.optional(OrchestrationActivityPayloadMode),
   messageText: Schema.optional(OrchestrationMessageTextMode),
+  checkpointFiles: Schema.optional(OrchestrationCheckpointFileMode),
 });
 export type OrchestrationGetThreadWindowInput = typeof OrchestrationGetThreadWindowInput.Type;
 
@@ -2020,6 +2046,7 @@ export const OrchestrationSubscribeThreadWindowInput = Schema.Struct({
    */
   liveActivityPayloads: Schema.optional(OrchestrationActivityPayloadMode),
   messageText: Schema.optional(OrchestrationMessageTextMode),
+  checkpointFiles: Schema.optional(OrchestrationCheckpointFileMode),
   /** See `OrchestrationLiveEventForm`. */
   liveEventForm: Schema.optional(Schema.Literals(["full", "slim"])),
 });
@@ -2068,6 +2095,8 @@ export const OrchestrationGetThreadHistoryPageInput = Schema.Union([
     messageFilter: Schema.optional(OrchestrationThreadHistoryMessageFilter),
     /** Only read for the `messages` collection. */
     messageText: Schema.optional(OrchestrationMessageTextMode),
+    /** Only read for the `checkpoints` collection. */
+    checkpointFiles: Schema.optional(OrchestrationCheckpointFileMode),
   }),
   Schema.Struct({
     threadId: ThreadId,
@@ -4875,14 +4904,30 @@ export const TurnCountRange = Schema.Struct({
   ),
 );
 
+/** The most files one page of a diff's file list may ask for. */
+export const ORCHESTRATION_TURN_DIFF_FILE_INDEX_PAGE_MAX = 2_000;
+
 /**
  * A turn diff read file by file (D6): `index` asks for the file list only,
  * `files` for the patches of some files by their place in that list. A node
  * that answers sends `fileView` and an empty `diff`; older nodes ignore the
  * field and send the whole `diff`, which a client then splits itself.
  */
+
 export const OrchestrationTurnDiffFileViewRequest = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("index") }),
+  Schema.Struct({
+    kind: Schema.Literal("index"),
+    /**
+     * A page of the file list: the files from `offset` (default 0), at most
+     * `limit`. Without `limit` the whole list, what an older client asks for.
+     * A node that pages answers `fileCount`; an older one ignores both fields
+     * and sends the whole list.
+     */
+    offset: Schema.optional(NonNegativeInt),
+    limit: Schema.optional(
+      PositiveInt.check(Schema.isLessThanOrEqualTo(ORCHESTRATION_TURN_DIFF_FILE_INDEX_PAGE_MAX)),
+    ),
+  }),
   Schema.Struct({
     kind: Schema.Literal("files"),
     indices: Schema.Array(NonNegativeInt).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
@@ -4908,8 +4953,10 @@ export const OrchestrationTurnDiffFileView = Schema.Struct({
   /** The checkpoint commits the diff is between; a file patch is immutable for the pair. */
   fromCommitOid: Schema.String,
   toCommitOid: Schema.String,
-  /** Every file of the diff, for an `index` request. */
+  /** Every file of the diff for an `index` request, or the page it asked for. */
   files: Schema.optional(Schema.Array(OrchestrationTurnDiffFile)),
+  /** How many files the whole diff has, for an `index` request a node paged. */
+  fileCount: Schema.optional(NonNegativeInt),
   /** The requested files' patches, for a `files` request. */
   patches: Schema.optional(
     Schema.Array(Schema.Struct({ index: NonNegativeInt, patch: Schema.String })),

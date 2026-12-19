@@ -30,6 +30,13 @@ export interface CheckpointDiffInput {
    * `fileView.files` and an empty `diff`; an older one sends the whole diff.
    */
   readonly fileIndex?: boolean;
+  /**
+   * With `fileIndex`: read the file list a page of this many files at a time.
+   * The diff holds the first page and `fileView.fileCount`; the rest load on
+   * demand (`loadFileIndexPage` in `checkpointDiffFiles.ts`). An older node
+   * ignores it and sends the whole list.
+   */
+  readonly fileIndexPageSize?: number;
   readonly enabled?: boolean;
 }
 
@@ -56,14 +63,23 @@ export function checkpointDiffCacheKey(input: CheckpointDiffInput): string {
     input.toTurnCount,
     input.ignoreWhitespace,
     input.cacheScope ?? null,
-    ...(input.fileIndex ? ["file-index"] : []),
+    ...(input.fileIndex ? ["file-index", input.fileIndexPageSize ?? null] : []),
   ]);
 }
 
 export function decodeCheckpointDiffRequest(
   input: CheckpointDiffInput,
 ): Option.Option<DecodedCheckpointDiffRequest> {
-  const fileView = input.fileIndex ? { fileView: { kind: "index" } } : {};
+  const fileView = input.fileIndex
+    ? {
+        fileView: {
+          kind: "index",
+          ...(input.fileIndexPageSize !== undefined
+            ? { offset: 0, limit: input.fileIndexPageSize }
+            : {}),
+        },
+      }
+    : {};
   if (input.fromTurnCount === 0) {
     return Schema.decodeUnknownOption(OrchestrationGetFullThreadDiffInput)({
       threadId: input.threadId,

@@ -5,6 +5,10 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./checkpointFiles": {
+      "types": "./src/checkpointFiles.ts",
+      "import": "./src/checkpointFiles.ts"
+    },
     "./hubSessionCodec": {
       "types": "./src/hubSessionCodec.ts",
       "import": "./src/hubSessionCodec.ts"

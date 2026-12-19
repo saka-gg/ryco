@@ -70,6 +70,8 @@ const THREAD_WINDOW_LIMITS: OrchestrationThreadHistoryLimits = {
   checkpoints: 30,
 };
 const MIN_THREAD_WINDOW_ITEMS = 10;
+/** A shrunk window keeps the newest checkpoint: a node keeps it within its budget too. */
+const MIN_THREAD_WINDOW_CHECKPOINTS = 1;
 /**
  * After a first window smaller than {@link THREAD_WINDOW_LIMITS}
  * (`threadWindowInitialLimits`), the rest of the usual window is read as
@@ -77,7 +79,7 @@ const MIN_THREAD_WINDOW_ITEMS = 10;
  * the thread.
  */
 const THREAD_WINDOW_BACKFILL_DELAY_MS = 750;
-const THREAD_WINDOW_BACKFILL_COLLECTIONS = ["messages", "activities"] as const;
+const THREAD_WINDOW_BACKFILL_COLLECTIONS = ["messages", "activities", "checkpoints"] as const;
 /** Backoff for re-requesting a window the server failed to load (not a size or support failure). */
 const THREAD_WINDOW_RETRY_BASE_MS = 1_000;
 const THREAD_WINDOW_RETRY_MAX_MS = 30_000;
@@ -234,6 +236,14 @@ export interface EnvironmentSupervisorInput<SavedEnvironmentRecord> {
    */
   readonly threadWindowMessageText?: "preview";
   /**
+   * Ask windows and checkpoint history pages for checkpoints without their
+   * file lists (`OrchestrationCheckpointSummary.filesDeferred`). Only a client
+   * that reads every count with `checkpointChangedFileCount` and lists a diff's
+   * files through the paged file view may set it; servers without summaries
+   * ignore it and send whole lists.
+   */
+  readonly threadWindowCheckpointFiles?: "summary";
+  /**
    * The first window a thread subscription asks for, sized to the screen (a
    * phone shows far fewer rows than {@link THREAD_WINDOW_LIMITS}). While a view
    * shows the thread, the rest of the usual window follows as history pages.
@@ -313,18 +323,28 @@ export function savedEnvironmentRetryDelayMs(failedAttempts: number): number {
   );
 }
 
-/** Halves the message and activity limits, or null once they cannot shrink further. */
+/**
+ * Halves the message, activity and checkpoint limits, or null once none can
+ * shrink further. Checkpoints shrink too: their file lists can fill a window
+ * on their own (a node without checkpoint summaries, or a client that reads
+ * whole lists), and a retry that changes only the other limits would come
+ * back as large. Every retry asks for a strictly smaller window, so the
+ * ladder ends.
+ */
 function shrinkThreadWindowLimits(
   limits: OrchestrationThreadHistoryLimits,
 ): OrchestrationThreadHistoryLimits | null {
-  if (limits.messages <= MIN_THREAD_WINDOW_ITEMS && limits.activities <= MIN_THREAD_WINDOW_ITEMS) {
-    return null;
-  }
-  return {
+  const smaller = {
     ...limits,
     messages: Math.max(MIN_THREAD_WINDOW_ITEMS, Math.floor(limits.messages / 2)),
     activities: Math.max(MIN_THREAD_WINDOW_ITEMS, Math.floor(limits.activities / 2)),
+    checkpoints: Math.max(MIN_THREAD_WINDOW_CHECKPOINTS, Math.floor(limits.checkpoints / 2)),
   };
+  return smaller.messages < limits.messages ||
+    smaller.activities < limits.activities ||
+    smaller.checkpoints < limits.checkpoints
+    ? smaller
+    : null;
 }
 
 /**
@@ -738,9 +758,11 @@ export function createEnvironmentConnectionSupervisor<
 
   const activityPayloads = input.threadWindowActivityPayloads;
   const messageText = input.threadWindowMessageText;
+  const checkpointFiles = input.threadWindowCheckpointFiles;
   const activityPayloadsRequest = {
     ...(activityPayloads !== undefined ? { activityPayloads } : {}),
     ...(messageText !== undefined ? { messageText } : {}),
+    ...(checkpointFiles !== undefined ? { checkpointFiles } : {}),
   };
   // A client that reads previews on demand takes live tool output as previews too.
   // Live events in the slim form (no ids or metadata the client never reads);
@@ -761,7 +783,9 @@ export function createEnvironmentConnectionSupervisor<
                   messageText !== undefined &&
                   request.mode.kind !== "around"
                 ? { ...request, messageText }
-                : request,
+                : request.collection === "checkpoints" && checkpointFiles !== undefined
+                  ? { ...request, checkpointFiles }
+                  : request,
           )
         : Promise.reject(new Error("Thread history pagination is unavailable"));
     },
@@ -809,6 +833,9 @@ export function createEnvironmentConnectionSupervisor<
     generation: number,
   ) => {
     const pages = THREAD_WINDOW_BACKFILL_COLLECTIONS.flatMap((collection) => {
+      // Checkpoints come back only as summaries: whole file lists in one page
+      // would be as large as the window that was shrunk to avoid them.
+      if (collection === "checkpoints" && checkpointFiles !== "summary") return [];
       const missing = THREAD_WINDOW_LIMITS[collection] - entry.windowLimits[collection];
       const page = snapshot.history[collection];
       return missing > 0 && page.hasMoreBefore ? [{ collection, page, limit: missing }] : [];

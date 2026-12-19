@@ -20,7 +20,10 @@ import type { CheckpointDiffInput } from "./checkpointDiffStore.ts";
 export interface CheckpointDiffFileIndex {
   /** The commit pair the node read; null when an older node sent the whole diff. */
   readonly commits: { readonly fromCommitOid: string; readonly toCommitOid: string } | null;
+  /** The list, or its first page when the read was paged (`fileIndexPageSize`). */
   readonly files: ReadonlyArray<OrchestrationTurnDiffFile>;
+  /** How many files the diff has; more than `files` holds when the read was paged. */
+  readonly fileCount: number;
   /** An older node's whole diff, split here: every patch is already held. */
   readonly localPatches: ReadonlyArray<string> | null;
 }
@@ -28,6 +31,7 @@ export interface CheckpointDiffFileIndex {
 const EMPTY_INDEX: CheckpointDiffFileIndex = Object.freeze({
   commits: null,
   files: [],
+  fileCount: 0,
   localPatches: [],
 });
 
@@ -40,6 +44,7 @@ export function readCheckpointDiffFileIndex(
     return {
       commits: { fromCommitOid: view.fromCommitOid, toCommitOid: view.toCommitOid },
       files: view.files,
+      fileCount: Math.max(view.fileCount ?? 0, view.files.length),
       localPatches: null,
     };
   }
@@ -57,8 +62,37 @@ export function readCheckpointDiffFileIndex(
       deletions: file.deletions,
       patchChars: file.patch.length,
     })),
+    fileCount: files.length,
     localPatches: files.map((file) => file.patch),
   };
+}
+
+/**
+ * The files a paged list holds once `page` arrived: in diff order, each file
+ * once, and `next` the offset of the page after them (null when every file of
+ * `fileCount` is held). A page that adds no file also ends the list, so a
+ * caller never asks for the same page again.
+ */
+export function appendCheckpointDiffFileIndexPage(
+  files: ReadonlyArray<OrchestrationTurnDiffFile>,
+  page: ReadonlyArray<OrchestrationTurnDiffFile>,
+  fileCount: number,
+): { readonly files: ReadonlyArray<OrchestrationTurnDiffFile>; readonly next: number | null } {
+  const byIndex = new Map(files.map((file) => [file.index, file] as const));
+  const before = byIndex.size;
+  for (const file of page) if (!byIndex.has(file.index)) byIndex.set(file.index, file);
+  if (byIndex.size === before) return { files, next: null };
+  const merged = [...byIndex.values()].toSorted((left, right) => left.index - right.index);
+  return { files: merged, next: nextCheckpointDiffFileIndexOffset(merged, fileCount) };
+}
+
+/** Where the next page of a paged list starts, or null when it is complete. */
+export function nextCheckpointDiffFileIndexOffset(
+  files: ReadonlyArray<OrchestrationTurnDiffFile>,
+  fileCount: number,
+): number | null {
+  const next = (files.at(-1)?.index ?? -1) + 1;
+  return next < fileCount ? next : null;
 }
 
 export interface CheckpointDiffFilePatchState {
@@ -76,6 +110,14 @@ const IDLE: CheckpointDiffFilePatchState = Object.freeze({
 /** Files asked for in one request at most (the contract's bound). */
 const MAX_FILES_PER_REQUEST = 64;
 const CHANGED_DIFF = "This diff changed. Reopen it to read the current files.";
+
+/** A page or patch was asked for a diff the node no longer reads: asking again cannot help. */
+export class CheckpointDiffChangedError extends Error {
+  constructor() {
+    super(CHANGED_DIFF);
+    this.name = "CheckpointDiffChangedError";
+  }
+}
 
 type DiffApi = Pick<EnvironmentApi["orchestration"], "getFullThreadDiff" | "getTurnDiff">;
 
@@ -238,7 +280,53 @@ export function createCheckpointDiffFilePatches(options: CheckpointDiffFilePatch
     return key;
   }
 
+  /**
+   * The files of a paged list (`fileIndexPageSize`) from `offset`, at most
+   * `limit`, for the commit pair `index` was read at. Rejects with "this diff
+   * changed" when the node now reads another pair (a new turn or a revert): a
+   * page of the new diff must not extend the old one's list.
+   */
+  async function loadFileIndexPage(
+    input: CheckpointDiffInput,
+    index: CheckpointDiffFileIndex,
+    offset: number,
+    limit: number,
+  ): Promise<ReadonlyArray<OrchestrationTurnDiffFile>> {
+    if (!input.environmentId || !input.threadId || input.toTurnCount === null)
+      throw new Error("Checkpoint diff is unavailable.");
+    if (index.commits === null) return index.files.slice(offset, offset + limit);
+    const api = options.resolveOrchestrationApi(input.environmentId);
+    const fileView = { kind: "index" as const, offset, limit };
+    const result =
+      input.fromTurnCount === 0
+        ? await api.getFullThreadDiff({
+            threadId: input.threadId,
+            toTurnCount: input.toTurnCount,
+            ignoreWhitespace: input.ignoreWhitespace,
+            fileView,
+          })
+        : await api.getTurnDiff({
+            threadId: input.threadId,
+            fromTurnCount: input.fromTurnCount ?? 0,
+            toTurnCount: input.toTurnCount,
+            ignoreWhitespace: input.ignoreWhitespace,
+            fileView,
+          });
+    const view = result.fileView;
+    if (
+      !view?.files ||
+      view.fromCommitOid !== index.commits.fromCommitOid ||
+      view.toCommitOid !== index.commits.toCommitOid
+    )
+      throw new CheckpointDiffChangedError();
+    // A node that ignored the page (it has no `fileCount`) sent the whole list.
+    const files =
+      view.fileCount === undefined ? view.files.slice(offset, offset + limit) : view.files;
+    return files.filter((file) => file.index >= offset && file.index < offset + limit);
+  }
+
   return {
+    loadFileIndexPage,
     filePatchAtom: (key: string) => patchAtom(key) as Atom.Atom<CheckpointDiffFilePatchState>,
     readFilePatch: (key: string): CheckpointDiffFilePatchState => get(key),
     /** Called after any file's state changed (a view over many files re-reads them). */

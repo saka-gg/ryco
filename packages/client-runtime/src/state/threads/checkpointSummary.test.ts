@@ -34,6 +34,21 @@ describe("deriveUndoTurnCountByTurnId", () => {
     expect(result.get(TurnId.make("turn-1"))).toBe(4);
   });
 
+  it("reads a deferred list by its count, never as an empty list (#1371)", () => {
+    const result = deriveUndoTurnCountByTurnId({
+      turnDiffSummaries: [
+        summary("deferred", { files: [], filesDeferred: { fileCount: 1_000 } }),
+        summary("deferred-zero", {
+          files: [],
+          filesDeferred: { fileCount: 0 },
+          checkpointTurnCount: 4,
+        }),
+      ],
+      inferredCheckpointTurnCountByTurnId: {},
+    });
+    expect([...result]).toEqual([[TurnId.make("deferred"), 2]]);
+  });
+
   it("skips turns with nothing restorable", () => {
     const result = deriveUndoTurnCountByTurnId({
       turnDiffSummaries: [

@@ -19,6 +19,7 @@ import {
   type ThreadReferenceCopyTarget,
 } from "@ryco/client-runtime/state/threads";
 import type { ThreadPullRequestWatchShell } from "@ryco/contracts";
+import { checkpointChangedFileCount } from "@ryco/shared/checkpointFiles";
 import { isChatProject } from "@ryco/shared/projectKind";
 import type { ThreadSettlementBlocker } from "@ryco/shared/threadSettlement";
 
@@ -407,7 +408,9 @@ export function buildThreadHeaderModel(input: {
     contextAccessibilityLabel: pullRequestWatch?.chip
       ? `${contextAccessibilityLabel} ${pullRequestWatch.chip.accessibilityLabel}`
       : contextAccessibilityLabel,
-    reviewVisible: input.thread.turnDiffSummaries.some((summary) => summary.files.length > 0),
+    reviewVisible: input.thread.turnDiffSummaries.some(
+      (summary) => checkpointChangedFileCount(summary) > 0,
+    ),
     filesVisible: workspaceRoot !== null,
     terminalVisible: workspaceRoot !== null && input.thread.archivedAt === null,
     copyReference: resolveThreadReferenceCopyTarget({

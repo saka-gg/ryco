@@ -39,6 +39,7 @@ import {
 } from "@ryco/shared/agentToolOverrides";
 import { resolveModelSlugForProvider } from "@ryco/shared/model";
 import { projectKindOf } from "@ryco/shared/projectKind";
+import { isMeaningfulCheckpointFile } from "@ryco/shared/checkpointFiles";
 import {
   capThreadActivitiesPreservingMilestones,
   compareThreadActivities,
@@ -381,17 +382,16 @@ function mapTurnDiffSummary(checkpoint: OrchestrationCheckpointSummary): TurnDif
     assistantMessageId: checkpoint.assistantMessageId ?? undefined,
     checkpointTurnCount: checkpoint.checkpointTurnCount,
     checkpointRef: checkpoint.checkpointRef,
-    files: checkpoint.files.filter(isMeaningfulTurnDiffFile).map((file) => ({
+    files: checkpoint.files.filter(isMeaningfulCheckpointFile).map((file) => ({
       path: file.path,
       kind: file.kind,
       additions: file.additions,
       deletions: file.deletions,
     })),
+    ...(checkpoint.filesDeferred
+      ? { filesDeferred: { fileCount: checkpoint.filesDeferred.fileCount } }
+      : {}),
   };
-}
-
-function isMeaningfulTurnDiffFile(file: OrchestrationCheckpointSummary["files"][number]): boolean {
-  return file.kind !== "modified" || file.additions > 0 || file.deletions > 0;
 }
 
 function mapProject(

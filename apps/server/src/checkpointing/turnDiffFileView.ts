@@ -1,4 +1,5 @@
 import type {
+  OrchestrationTurnDiffFile,
   OrchestrationTurnDiffFileView,
   OrchestrationTurnDiffFileViewRequest,
 } from "@ryco/contracts";
@@ -38,9 +39,16 @@ export function answerFileView(
   commits: { readonly fromCommitOid: string; readonly toCommitOid: string },
 ): OrchestrationTurnDiffFileView {
   if (request.kind === "index") {
-    return {
-      ...commits,
-      files: splitPatch(cache, cacheKey, diff).map((file, index) => ({
+    const all = splitPatch(cache, cacheKey, diff);
+    // A paged request names its `limit`; one without it is an older client's, which reads the whole list.
+    const limit = request.limit;
+    const start = limit === undefined ? 0 : Math.min(request.offset ?? 0, all.length);
+    const end = limit === undefined ? all.length : Math.min(start + limit, all.length);
+    const files: Array<OrchestrationTurnDiffFile> = [];
+    for (let index = start; index < end; index += 1) {
+      const file = all[index];
+      if (file === undefined) break;
+      files.push({
         index,
         path: file.path,
         ...(file.previousPath !== null ? { previousPath: file.previousPath } : {}),
@@ -49,8 +57,9 @@ export function answerFileView(
         additions: file.additions,
         deletions: file.deletions,
         patchChars: file.patch.length,
-      })),
-    };
+      });
+    }
+    return { ...commits, files, ...(limit === undefined ? {} : { fileCount: all.length }) };
   }
   const files = splitPatch(cache, cacheKey, diff);
   const patches: Array<{ index: number; patch: string }> = [];

@@ -151,7 +151,13 @@ export interface TurnDiffSummary {
   turnId: TurnId;
   completedAt: string;
   status?: OrchestrationCheckpointStatus | undefined;
+  /**
+   * The turn's changed files. Empty when `filesDeferred` is set: the node sent
+   * only their count, so read it with `checkpointChangedFileCount`
+   * (`@ryco/shared/checkpointFiles`), never as `files.length`.
+   */
   files: TurnDiffFileChange[];
+  filesDeferred?: { readonly fileCount: number } | undefined;
   checkpointRef?: CheckpointRef | undefined;
   assistantMessageId?: MessageId | undefined;
   checkpointTurnCount?: number | undefined;

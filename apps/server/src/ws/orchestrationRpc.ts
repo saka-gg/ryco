@@ -2,6 +2,7 @@ import { Deferred, Effect, Exit, Option, Schema, Stream } from "effect";
 import { readAttachmentChunk } from "../attachmentRead.ts";
 import { clamp } from "effect/Number";
 import { BACKGROUND_WORK_CHECKPOINT } from "@ryco/shared/backgroundWork";
+import { deferCheckpointFiles } from "@ryco/shared/checkpointFiles";
 import {
   AuthRpcError,
   FileAttachmentCreateUploadUrlError,
@@ -77,12 +78,55 @@ const encodedJsonBytes = (value: unknown): number =>
   Buffer.byteLength(JSON.stringify(value), "utf8");
 
 /**
+ * On-demand diff reads, measured apart from the first window
+ * (`server.ws.orchestration.subscribeThreadWindow.snapshot`): a file view's
+ * file list or patches, else a whole diff.
+ */
+const recordCheckpointDiffBytes = (result: {
+  readonly fileView?: { readonly files?: unknown; readonly patches?: unknown } | undefined;
+}) =>
+  Effect.sync(() => {
+    if (!isServerPerfProfileEnabled()) return;
+    const view = result.fileView;
+    recordServerPerfPayload(
+      view?.files !== undefined
+        ? "server.ws.orchestration.checkpointDiff.fileIndex"
+        : view?.patches !== undefined
+          ? "server.ws.orchestration.checkpointDiff.filePatches"
+          : "server.ws.orchestration.checkpointDiff.whole",
+      result,
+    );
+  });
+
+/**
+ * A window as a client that asked for `checkpointFiles: "summary"` reads it:
+ * each checkpoint without its file list, with its changed-file count. Ids,
+ * order, status and refs stay, so undo, edit and fork still find their turn.
+ */
+export function withCheckpointFileSummaries(
+  snapshot: OrchestrationThreadWindowSnapshot,
+): OrchestrationThreadWindowSnapshot {
+  if (snapshot.thread.checkpoints.length === 0) return snapshot;
+  return {
+    ...snapshot,
+    thread: {
+      ...snapshot.thread,
+      checkpoints: snapshot.thread.checkpoints.map(deferCheckpointFiles),
+    },
+  };
+}
+
+/**
  * Keeps a window within `maxBytes` of encoded JSON by dropping its oldest
- * messages and activities, oldest first across both, and marks each trimmed
- * collection as having older history so pagination reaches what was dropped.
- * The newest message and the newest activity always stay, so one oversized
- * item still opens. The derived background-work checkpoint rides along
- * untouched: it already accounts for evidence outside the window.
+ * messages, activities and checkpoints, oldest first across all three, and
+ * marks each trimmed collection as having older history so pagination reaches
+ * what was dropped. The newest message, activity and checkpoint always stay,
+ * so one oversized item still opens (a checkpoint cursor must name a row the
+ * window kept, and Review reads its range from the newest checkpoint). A
+ * client that asks for `checkpointFiles: "summary"` gets checkpoints without
+ * their file lists, which no list size can push past the budget. The derived background-work
+ * checkpoint rides along untouched: it already accounts for evidence outside
+ * the window.
  */
 export function fitThreadWindowToByteBudget(
   snapshot: OrchestrationThreadWindowSnapshot,
@@ -91,7 +135,7 @@ export function fitThreadWindowToByteBudget(
   let bytes = encodedJsonBytes(snapshot);
   if (bytes <= maxBytes) return snapshot;
 
-  const { id: threadId, messages } = snapshot.thread;
+  const { id: threadId, messages, checkpoints } = snapshot.thread;
   const checkpoint = snapshot.thread.activities.at(-1);
   const derivedCheckpoint =
     checkpoint?.kind === BACKGROUND_WORK_CHECKPOINT ? checkpoint : undefined;
@@ -100,11 +144,17 @@ export function fitThreadWindowToByteBudget(
       ? snapshot.thread.activities
       : snapshot.thread.activities.slice(0, -1);
 
-  const withOldestDropped = (droppedMessages: number, droppedActivities: number) => {
+  const withOldestDropped = (
+    droppedMessages: number,
+    droppedActivities: number,
+    droppedCheckpoints: number,
+  ) => {
     const keptMessages = messages.slice(droppedMessages);
     const keptActivities = activities.slice(droppedActivities);
+    const keptCheckpoints = checkpoints.slice(droppedCheckpoints);
     const oldestMessage = droppedMessages === 0 ? undefined : keptMessages[0];
     const oldestActivity = droppedActivities === 0 ? undefined : keptActivities[0];
+    const oldestCheckpoint = droppedCheckpoints === 0 ? undefined : keptCheckpoints[0];
     return {
       ...snapshot,
       thread: {
@@ -112,6 +162,7 @@ export function fitThreadWindowToByteBudget(
         messages: keptMessages,
         activities:
           derivedCheckpoint === undefined ? keptActivities : [...keptActivities, derivedCheckpoint],
+        checkpoints: keptCheckpoints,
       },
       history: {
         ...snapshot.history,
@@ -143,6 +194,21 @@ export function fitThreadWindowToByteBudget(
                 }),
                 hasMoreBefore: true,
               },
+        checkpoints:
+          oldestCheckpoint === undefined
+            ? snapshot.history.checkpoints
+            : {
+                ...snapshot.history.checkpoints,
+                oldestCursor: encodeThreadHistoryCursor({
+                  threadId,
+                  collection: "checkpoints",
+                  order: {
+                    checkpointTurnCount: oldestCheckpoint.checkpointTurnCount,
+                    id: oldestCheckpoint.turnId,
+                  },
+                }),
+                hasMoreBefore: true,
+              },
       },
     } satisfies OrchestrationThreadWindowSnapshot;
   };
@@ -150,8 +216,9 @@ export function fitThreadWindowToByteBudget(
   let fitted = snapshot;
   let droppedMessages = 0;
   let droppedActivities = 0;
+  let droppedCheckpoints = 0;
   while (bytes > maxBytes) {
-    const droppedBefore = droppedMessages + droppedActivities;
+    const droppedBefore = droppedMessages + droppedActivities + droppedCheckpoints;
     // Dropping an item saves about its own encoded size. The result is
     // re-measured below, so anything this ignores (separators, the repointed
     // cursors) only costs another short pass.
@@ -160,21 +227,26 @@ export function fitThreadWindowToByteBudget(
       const message = droppedMessages < messages.length - 1 ? messages[droppedMessages] : undefined;
       const activity =
         droppedActivities < activities.length - 1 ? activities[droppedActivities] : undefined;
-      if (
-        message !== undefined &&
-        (activity === undefined || message.createdAt < activity.createdAt)
-      ) {
-        excess -= encodedJsonBytes(message) + 1;
-        droppedMessages += 1;
-      } else if (activity !== undefined) {
-        excess -= encodedJsonBytes(activity) + 1;
-        droppedActivities += 1;
-      } else {
-        break;
-      }
+      const checkpoint =
+        droppedCheckpoints < checkpoints.length - 1 ? checkpoints[droppedCheckpoints] : undefined;
+      // Oldest first; on a tie the later collection goes first.
+      const oldest = [
+        message === undefined ? undefined : { kind: 0, at: message.createdAt, item: message },
+        activity === undefined ? undefined : { kind: 1, at: activity.createdAt, item: activity },
+        checkpoint === undefined
+          ? undefined
+          : { kind: 2, at: checkpoint.completedAt, item: checkpoint },
+      ].reduce((left, right) =>
+        left === undefined || (right !== undefined && right.at <= left.at) ? right : left,
+      );
+      if (oldest === undefined) break;
+      excess -= encodedJsonBytes(oldest.item) + 1;
+      if (oldest.kind === 0) droppedMessages += 1;
+      else if (oldest.kind === 1) droppedActivities += 1;
+      else droppedCheckpoints += 1;
     }
-    if (droppedMessages + droppedActivities === droppedBefore) break;
-    fitted = withOldestDropped(droppedMessages, droppedActivities);
+    if (droppedMessages + droppedActivities + droppedCheckpoints === droppedBefore) break;
+    fitted = withOldestDropped(droppedMessages, droppedActivities, droppedCheckpoints);
     bytes = encodedJsonBytes(fitted);
   }
   return fitted;
@@ -402,18 +474,26 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
         maximum: 50,
       }),
     };
+    const checkpointSummaries = input.checkpointFiles === "summary";
     const load = query({
       threadId: input.threadId,
       ...(input.activityPayloads !== undefined ? { activityPayloads: input.activityPayloads } : {}),
       ...(input.messageText !== undefined ? { messageText: input.messageText } : {}),
       limits,
-    }).pipe(Effect.map((window) => fitThreadWindowToByteBudget(window)));
+    }).pipe(
+      Effect.map((window) =>
+        fitThreadWindowToByteBudget(
+          checkpointSummaries ? withCheckpointFileSummaries(window) : window,
+        ),
+      ),
+    );
     // Subscribers opening the same window at once share one read (sharedThreadWindowLoads.ts).
     const key = JSON.stringify([
       input.threadId,
       limits,
       input.activityPayloads ?? "full",
       input.messageText ?? "full",
+      checkpointSummaries ? "summary" : "full",
     ]);
     return loadSharedThreadWindow(query, key, load).pipe(
       Effect.mapError((cause) =>
@@ -437,6 +517,10 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
         }),
       );
     }
+    const checkpointSummaries =
+      input.collection === "checkpoints" &&
+      "checkpointFiles" in input &&
+      input.checkpointFiles === "summary";
     return query({
       ...input,
       limit: clamp(input.limit, {
@@ -444,6 +528,11 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
         maximum: input.collection === "messages" || input.collection === "activities" ? 200 : 50,
       }),
     }).pipe(
+      Effect.map((page) =>
+        checkpointSummaries && page.collection === "checkpoints"
+          ? { ...page, items: page.items.map(deferCheckpointFiles) }
+          : page,
+      ),
       Effect.mapError((cause) =>
         Schema.is(OrchestrationThreadHistoryError)(cause)
           ? cause
@@ -746,6 +835,7 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
       observeRpcEffect(
         ORCHESTRATION_WS_METHODS.getTurnDiff,
         checkpointDiffQuery.getTurnDiff(input).pipe(
+          Effect.tap(recordCheckpointDiffBytes),
           Effect.mapError(
             (cause) =>
               new OrchestrationGetTurnDiffError({
@@ -760,6 +850,7 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
       observeRpcEffect(
         ORCHESTRATION_WS_METHODS.getFullThreadDiff,
         checkpointDiffQuery.getFullThreadDiff(input).pipe(
+          Effect.tap(recordCheckpointDiffBytes),
           Effect.mapError(
             (cause) =>
               new OrchestrationGetFullThreadDiffError({

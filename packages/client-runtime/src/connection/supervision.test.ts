@@ -84,6 +84,7 @@ function makeSupervisor(
     readonly stateSink?: unknown;
     readonly scheduleShellFrame?: (callback: () => void) => void;
     readonly threadWindowActivityPayloads?: "preview";
+    readonly threadWindowCheckpointFiles?: "summary";
     readonly disconnectSavedEnvironment?: (environmentId: EnvironmentId) => Promise<void>;
     readonly applyThreadDetailEvent?: (environmentId: EnvironmentId, event: unknown) => void;
     readonly savedEnvironmentConnectConcurrency?: number;
@@ -152,6 +153,9 @@ function makeSupervisor(
     ...(overrides.scheduleShellFrame ? { scheduleShellFrame: overrides.scheduleShellFrame } : {}),
     ...(overrides.threadWindowActivityPayloads
       ? { threadWindowActivityPayloads: overrides.threadWindowActivityPayloads }
+      : {}),
+    ...(overrides.threadWindowCheckpointFiles
+      ? { threadWindowCheckpointFiles: overrides.threadWindowCheckpointFiles }
       : {}),
     onShellSnapshotReceived: () => undefined,
     onShellSnapshotCurrent: () => undefined,
@@ -1912,7 +1916,11 @@ describe("thread window failures", () => {
 
   function windowConnection() {
     const windows: Array<{
-      readonly limits: { readonly messages: number; readonly activities: number };
+      readonly limits: {
+        readonly messages: number;
+        readonly activities: number;
+        readonly checkpoints: number;
+      };
       readonly mode: string | undefined;
       readonly next: (item: unknown) => void;
       /** Fails the window the way the transport does: classified, never the raw error. */
@@ -1930,7 +1938,13 @@ describe("thread window failures", () => {
             return () => undefined;
           },
           subscribeThreadWindow: (
-            input: { readonly limits: { readonly messages: number; readonly activities: number } },
+            input: {
+              readonly limits: {
+                readonly messages: number;
+                readonly activities: number;
+                readonly checkpoints: number;
+              };
+            },
             next: (item: unknown) => void,
             options?: {
               readonly historyRecovery?: () => string;
@@ -1974,7 +1988,30 @@ describe("thread window failures", () => {
 
     expect(thread.legacySubscriptions()).toBe(0);
     expect(thread.windows).toHaveLength(2);
-    expect(thread.windows[1]!.limits).toMatchObject({ messages: 75, activities: 75 });
+    expect(thread.windows[1]!.limits).toMatchObject({
+      messages: 75,
+      activities: 75,
+      checkpoints: 15,
+    });
+  });
+
+  it("shrinks checkpoints too, so a window of checkpoint file lists never retries unchanged (#1371)", () => {
+    const thread = openThread();
+    const tooLarge = new Error(
+      "The response exceeded the largest message this connection can carry.",
+    );
+    // A node without checkpoint summaries keeps sending every list: each retry must ask for less.
+    for (let attempt = 0; attempt < 20 && thread.windows.length === attempt + 1; attempt += 1) {
+      thread.windows[attempt]!.onError?.(tooLarge);
+    }
+    const asked = thread.windows.map((window) => window.limits);
+    for (let index = 1; index < asked.length; index += 1) {
+      expect(asked[index]).not.toEqual(asked[index - 1]);
+    }
+    expect(asked.at(-1)).toMatchObject({ messages: 10, activities: 10, checkpoints: 1 });
+    // The ladder ends: once nothing can shrink, the next failure asks no more.
+    expect(asked.length).toBeLessThan(10);
+    expect(thread.legacySubscriptions()).toBe(0);
   });
 
   it("retries a window the server failed to load instead of loading the whole thread", async () => {
@@ -2062,6 +2099,24 @@ describe("thread window activity previews", () => {
       } else {
         // Older clients' requests stay byte-identical: the field is absent, not "full".
         expect(thread.windowInputs[0]).not.toHaveProperty("activityPayloads");
+      }
+    }
+  });
+
+  it("asks for checkpoint summaries only when the client reads counts and pages files (#1371)", () => {
+    for (const threadWindowCheckpointFiles of ["summary", undefined] as const) {
+      const { supervisor } = makeSupervisor(
+        async (record) => connectionFor(record),
+        threadWindowCheckpointFiles ? { threadWindowCheckpointFiles } : {},
+      );
+      const thread = recordingConnection();
+      supervisor.register(thread.connection);
+      supervisor.retainThreadDetailSubscription(remote, "thread-1" as ThreadId);
+      expect(thread.windowInputs).toHaveLength(1);
+      if (threadWindowCheckpointFiles) {
+        expect(thread.windowInputs[0]).toMatchObject({ checkpointFiles: "summary" });
+      } else {
+        expect(thread.windowInputs[0]).not.toHaveProperty("checkpointFiles");
       }
     }
   });
