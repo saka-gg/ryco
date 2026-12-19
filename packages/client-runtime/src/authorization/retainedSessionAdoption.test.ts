@@ -1105,6 +1105,38 @@ describe("retained environment sessions", () => {
     expect(await hostedHubController.acquireEnvironment(nodeB.id)).toBe("connecting");
   });
 
+  it("leaves the shared connection without a selection when it withdraws every environment", async () => {
+    // The phone's "All machines": environments connect on their own, none is
+    // selected, and the shared connection fields describe no node.
+    await signIn([nodeA, nodeB]);
+    establish(envA, await connect(nodeA));
+    establish(envB, await connect(nodeB));
+    expect(hostedHubStore.getState()).toMatchObject({
+      selectedNode: null,
+      transportStatus: "idle",
+      sessionStatus: "closed",
+    });
+
+    hostedHubController.invalidateNativeE2eeAuthorization();
+
+    expect(sessions().read(envA)).toMatchObject({ effectiveRole: null, sessionStatus: "closed" });
+    expect(sessions().read(envB)).toMatchObject({ effectiveRole: null, sessionStatus: "closed" });
+    // Nothing writes these again until a node is selected, so a withdrawal that
+    // left them "reconnecting" would show every account surface a stale relay
+    // for good.
+    expect(hostedHubStore.getState()).toMatchObject({
+      selectedNode: null,
+      selectionStatus: "none",
+      effectiveRole: null,
+      transportStatus: "idle",
+      sessionStatus: "closed",
+      sessionEstablished: false,
+    });
+
+    establish(envB, await connect(nodeB));
+    expect(hostedHubStore.getState().transportStatus).toBe("idle");
+  });
+
   it("fails every environment session on a terminal Hub session failure", async () => {
     await signIn([nodeA, nodeB]);
     await hostedHubController.selectNode(nodeA.id);

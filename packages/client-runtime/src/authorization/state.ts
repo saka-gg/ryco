@@ -1445,8 +1445,9 @@ class HostedHubController {
     const state = hostedHubStore.getState();
     if (state.accountStatus !== "authenticated") return;
     getHostedRuntimeConfiguration().resetRelayAttemptFactory();
+    const generation = state.generation + 1;
     const withdrawn: Partial<HostedHubState> = {
-      generation: state.generation + 1,
+      generation,
       effectiveRole: null,
       transportStatus: "reconnecting",
       sessionStatus: "closed",
@@ -1456,7 +1457,11 @@ class HostedHubController {
     const sessions = this.#retainedSessions();
     if (sessions) {
       this.#pauseProjection(() => sessions.withdrawAll());
-      this.#publishProjected(sessions, withdrawn);
+      // The projection is the only writer of the shared connection fields: it
+      // publishes the selected record's withdrawal. Without a selection they
+      // keep describing no node, as nothing would write them again until one
+      // is selected and every account surface would show a stale relay.
+      this.#publishProjected(sessions, { generation });
       return;
     }
     patchState(withdrawn);
