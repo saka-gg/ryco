@@ -153,6 +153,8 @@ async function issuePairing(
       options.pairRole,
       "--label",
       "mobile-lab",
+      // Owner links are capped by the node; client links last long enough to pair by hand.
+      ...(options.pairRole === "client" ? ["--ttl", "1h"] : []),
       "--base-url",
       `http://127.0.0.1:${shapedPort}`,
       "--json",
@@ -244,6 +246,9 @@ export async function runMobileLab(options: MobileLabOptions): Promise<void> {
       );
     }
     console.log(`One-time ${options.pairRole} pairing links: ${labFile}`);
+    console.log(
+      "A fresh link: node apps/server/src/bin.ts auth pairing create --base-dir <home> --base-url http://127.0.0.1:<shaped port> --ttl 1h",
+    );
     console.log("Press Ctrl+C to stop.");
     await new Promise<void>((resolve) => {
       if (signal.aborted) resolve();
