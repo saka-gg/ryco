@@ -1,3 +1,4 @@
+import { readGitHubProjectBoard } from "../sourceControl/gitHubProjectBoard.ts";
 import { publishRepositoryIssue } from "./issueChanges.ts";
 import { Effect, Option } from "effect";
 import {
@@ -393,6 +394,11 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
         {
           "rpc.aggregate": "source-control",
         },
+      ),
+    [WS_METHODS.sourceControlGetGitHubProjectBoard]: (input) =>
+      ownerEffect(
+        WS_METHODS.sourceControlGetGitHubProjectBoard,
+        readGitHubProjectBoard(ctx.boardProcess, input),
       ),
     [WS_METHODS.sourceControlListIssues]: ({ cwd, state, limit }) =>
       observeRpcEffect(
