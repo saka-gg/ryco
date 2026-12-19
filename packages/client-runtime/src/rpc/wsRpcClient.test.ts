@@ -445,7 +445,10 @@ it("sends Agent Control calls through their own group's client, with the toleran
 
   expect(listProposals).toHaveBeenCalledWith({ recentLimit: 5, planView: "tolerant" });
   expect(getProposal).toHaveBeenCalledWith({ proposalId, planView: "tolerant" });
-  expect(subscribeProposals).toHaveBeenCalledWith({ planView: "tolerant" });
+  expect(subscribeProposals).toHaveBeenCalledWith({
+    planView: "tolerant",
+    returnUpdates: "receipt",
+  });
   // None of them goes through the connection's own (core group) client.
   expect(transport.request).not.toHaveBeenCalled();
   expect(transport.subscribe).not.toHaveBeenCalled();

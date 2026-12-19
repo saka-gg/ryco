@@ -220,7 +220,7 @@ export function agentControlCopyNodeReads(reads: {
             ? [...event.queue.active, ...event.queue.recent].find(
                 (entry) => entry.proposalId === proposalId,
               )
-            : event.proposal.proposalId === proposalId
+            : event.type === "proposal" && event.proposal.proposalId === proposalId
               ? event.proposal
               : undefined;
         if (proposal) onProposal(proposal);

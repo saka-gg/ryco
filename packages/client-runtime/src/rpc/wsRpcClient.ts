@@ -1926,7 +1926,13 @@ export function createWsRpcClient(
         agentControlRpc.request((client) => client[AGENT_CONTROL_WS_METHODS.rejectProposal](input)),
       subscribeProposals: (listener, options) =>
         agentControlRpc.subscribe(
-          (client) => client[AGENT_CONTROL_WS_METHODS.subscribeProposals]({ planView: "tolerant" }),
+          // Receipt-only delegated-return updates; an older node ignores the option and
+          // sends whole proposals, which the queue applies the same way.
+          (client) =>
+            client[AGENT_CONTROL_WS_METHODS.subscribeProposals]({
+              planView: "tolerant",
+              returnUpdates: "receipt",
+            }),
           listener,
           { ...options, tag: AGENT_CONTROL_WS_METHODS.subscribeProposals },
         ),

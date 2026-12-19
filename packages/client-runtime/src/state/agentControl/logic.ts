@@ -2,6 +2,10 @@
  * Pure Agent Control proposal-queue state: hydration from queue snapshots,
  * per-proposal deduplicated change-event application, and selectors.
  *
+ * Receipt-only `completionReturns` events update the returns of a proposal the
+ * state already holds, with the same per-child revision rule the returns
+ * inside a whole proposal follow, so either stream ends in the same state.
+ *
  * The server is the only policy authority — this module never decides
  * anything; it renders what the server published. Every change event
  * carries the full proposal document, so applying state is an upsert
@@ -24,6 +28,7 @@
 import type { ThreadId, ThreadLineage } from "@ryco/contracts";
 import {
   type AgentControlCompletionReturn,
+  type AgentControlProposalId,
   type AgentControlProposalStatus,
   type AgentControlProposalStreamEventView,
   type AgentControlProposalView,
@@ -145,6 +150,29 @@ export function applyAgentControlStreamEvent(
   if (!state.hydrated) {
     return state;
   }
+  if (event.type === "completionReturns") {
+    const current = state.proposalsById[event.proposalId];
+    // Without the proposal there is nothing to apply the receipts to; the
+    // sync reads it (`agentControlReceiptReconcileTarget`).
+    if (current === undefined) return state;
+    const completionReturns = mergeCompletionReturns(
+      current.completionReturns,
+      event.completionReturns,
+    );
+    if (completionReturns === current.completionReturns) return state;
+    return {
+      hydrated: true,
+      revision: Math.max(state.revision, event.revision),
+      proposalsById: pruneTerminalHistory({
+        ...state.proposalsById,
+        [current.proposalId]: {
+          ...current,
+          completionReturns,
+          updatedAt: event.updatedAt > current.updatedAt ? event.updatedAt : current.updatedAt,
+        },
+      }),
+    };
+  }
   let next = event.proposal;
   const current = state.proposalsById[next.proposalId];
   if (current !== undefined) {
@@ -180,6 +208,21 @@ export function applyAgentControlStreamEvent(
       [next.proposalId]: next,
     }),
   };
+}
+
+/**
+ * The proposal a receipt-only event needs read whole before it can apply: one
+ * this hydrated state does not hold (it fell out of the local history, or the
+ * subscription's baseline outlived the state it was sent into). Receipts never
+ * carry the plan or status, so they are not guessed into a proposal; null when
+ * the event applies as it is (or, before hydration, the coming snapshot covers it).
+ */
+export function agentControlReceiptReconcileTarget(
+  state: AgentControlQueueState,
+  event: AgentControlProposalStreamEventView,
+): AgentControlProposalId | null {
+  if (event.type !== "completionReturns" || !state.hydrated) return null;
+  return state.proposalsById[event.proposalId] === undefined ? event.proposalId : null;
 }
 
 /** Non-terminal proposals, oldest first — the live queue. */
