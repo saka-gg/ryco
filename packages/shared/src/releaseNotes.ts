@@ -32,6 +32,31 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.67",
+    date: "December 19, 2026",
+    dateTime: "2026-12-19",
+    summary:
+      "The iPhone app, still in development, opens conversations faster on slow connections, and its sign-in and Hub account screens are clearer.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.67`,
+    highlights: [
+      {
+        title: "Conversations first on slow connections",
+        summary:
+          "In the iPhone app, still in development, a saved conversation appears as soon as you open it, without waiting for your other machines to load. The conversation on screen loads before older history, and long threads with many changed files open with a much smaller first download. A machine you removed no longer comes back after a restart.",
+      },
+      {
+        title: "Clearer sign-in and Hub account",
+        summary:
+          "Back and the other sign-in links stay above the keyboard, and a tap outside the field closes it. Code steps open the number pad and can fill in the code from your email, and an error from one step no longer follows you to the next. With All machines selected, the Hub account no longer shows Unavailable while everything works, and a Hub outage shows one notice instead of two.",
+      },
+      {
+        title: "Less background traffic",
+        summary:
+          "Machines no longer upload conversations to cloud history when nothing changed, and updates from delegated tasks send only what changed instead of the whole request each time.",
+      },
+    ],
+  },
+  {
     version: "0.1.66",
     date: "December 18, 2026",
     dateTime: "2026-12-18",
