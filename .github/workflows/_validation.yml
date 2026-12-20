@@ -8,6 +8,16 @@ on:
         required: false
         type: string
         default: ""
+      bun-version:
+        description: Optional exact Bun version. Defaults to the package.json pin.
+        required: false
+        type: string
+        default: ""
+      bun-comparison:
+        description: Use hosted Linux runners, cold Bun and Turbo caches, and read-only auxiliary caches.
+        required: false
+        type: boolean
+        default: false
       run-browser-tests:
         description: Install Chromium and run browser tests.
         required: false
@@ -68,6 +78,9 @@ env:
 # - Callers that validate arbitrary refs cap this workflow at `cache-mode: read`,
 #   so actions/cache restores main's caches there but skips every save with a
 #   notice, and GitHub's cache service enforces the cap.
+# - Bun comparison runs never share Bun or Turbo caches and do not write the
+#   native, React Compiler, Playwright, or Metro caches. They can still restore
+#   those auxiliary caches as normal to keep both legs representative.
 # - Every job runs on GitHub-hosted `ubuntu-24.04`: 4 vCPU, and free for a
 #   public repository. None of the short jobs is on the critical path (the
 #   browser shards are), so a paid runner would only buy idle time.
@@ -75,7 +88,7 @@ jobs:
   static:
     name: Static
     # Runner pool routing: CI_* repository variables pick the runner; the literal is the default.
-    runs-on: ${{ fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
+    runs-on: ${{ inputs['bun-comparison'] && 'ubuntu-24.04' || fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -91,7 +104,11 @@ jobs:
         id: setup
         uses: ./.github/actions/setup-ryco
         with:
+          bun-version: ${{ inputs['bun-version'] }}
+          install-comparison-node-gyp: ${{ inputs['bun-comparison'] }}
           cache-scope: static
+          bun-cache: ${{ inputs['bun-comparison'] && 'none' || 'read' }}
+          restore-turbo-cache: ${{ inputs['bun-comparison'] && 'false' || 'true' }}
           install-resource-monitor-toolchain: "false"
 
       # Every check reports on its own: a format failure must not hide lint or
@@ -123,7 +140,7 @@ jobs:
   # fetches the lockfile's exact Turbo itself when nothing is installed.
   test-matrix:
     name: Test matrix
-    runs-on: ${{ fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
+    runs-on: ${{ inputs['bun-comparison'] && 'ubuntu-24.04' || fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
     timeout-minutes: 10
     outputs:
       include: ${{ steps.pick.outputs.include }}
@@ -143,7 +160,9 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
+          bun-version: ${{ inputs['bun-version'] }}
           bun-version-file: package.json
+          no-cache: ${{ inputs['bun-comparison'] }}
 
       - id: pick
         name: Resolve test and validation scope
@@ -153,7 +172,7 @@ jobs:
     name: Test ${{ matrix.name }}
     needs: test-matrix
     if: ${{ needs.test-matrix.outputs.has-tests == 'true' }}
-    runs-on: ${{ matrix.runner == 'ubuntu-24.04' && fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) || matrix.runner }}
+    runs-on: ${{ inputs['bun-comparison'] && 'ubuntu-24.04' || matrix.runner == 'ubuntu-24.04' && fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) || matrix.runner }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -176,9 +195,11 @@ jobs:
       - name: Setup project
         uses: ./.github/actions/setup-ryco
         with:
+          bun-version: ${{ inputs['bun-version'] }}
+          install-comparison-node-gyp: ${{ inputs['bun-comparison'] }}
           restore-turbo-cache: "false"
           install-resource-monitor-toolchain: "false"
-          bun-cache: ${{ matrix.bunCache }}
+          bun-cache: ${{ inputs['bun-comparison'] && 'none' || matrix.bunCache }}
 
       - name: Test
         run: bun run test ${{ matrix.filters }} -- ${{ matrix.shard }}
@@ -189,7 +210,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: unit-test-results-${{ matrix.name }}
+          name: unit-test-results-${{ matrix.name }}${{ inputs['bun-version'] != '' && format('-bun-{0}', inputs['bun-version']) || '' }}
           path: |
             apps/*/test-results/*
             apps/mobile/modules/*/test-results/*
@@ -206,7 +227,7 @@ jobs:
   # below, so the job builds them once.
   build:
     name: Build
-    runs-on: ${{ fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
+    runs-on: ${{ inputs['bun-comparison'] && 'ubuntu-24.04' || fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
     timeout-minutes: 20
     env:
       # Unreferenced sourcemaps let the bundle budget check below name the
@@ -224,7 +245,11 @@ jobs:
         id: setup
         uses: ./.github/actions/setup-ryco
         with:
+          bun-version: ${{ inputs['bun-version'] }}
+          install-comparison-node-gyp: ${{ inputs['bun-comparison'] }}
           cache-scope: build
+          bun-cache: ${{ inputs['bun-comparison'] && 'none' || 'read' }}
+          restore-turbo-cache: ${{ inputs['bun-comparison'] && 'false' || 'true' }}
 
       # The same in-job scope resolution the browser shards use, so Build does
       # not wait for the Test matrix job.
@@ -353,19 +378,19 @@ jobs:
       # known to have touched every live entry: a scoped or failed one would
       # prune entries it never reached, so those save unpruned.
       - name: Prune unused native build artifacts
-        if: ${{ !cancelled() && steps.native-new.outputs.published == 'true' && steps.build.outcome == 'success' && inputs['affected-base'] == '' }}
+        if: ${{ !inputs['bun-comparison'] && !cancelled() && steps.native-new.outputs.published == 'true' && steps.build.outcome == 'success' && inputs['affected-base'] == '' }}
         continue-on-error: true
         run: node scripts/ci/native-cache.ts prune --dir ~/.ryco/cache/native-builds/artifacts
 
       - name: Save native build artifacts
-        if: ${{ !cancelled() && steps.native-new.outputs.published == 'true' }}
+        if: ${{ !inputs['bun-comparison'] && !cancelled() && steps.native-new.outputs.published == 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ~/.ryco/cache/native-builds/artifacts
           key: ${{ steps.native-key.outputs.key }}
 
       - name: Save React Compiler cache
-        if: ${{ !cancelled() && steps.react-compiler-cache.outcome == 'success' }}
+        if: ${{ !inputs['bun-comparison'] && !cancelled() && steps.react-compiler-cache.outcome == 'success' }}
         uses: ./.github/actions/save-react-compiler-cache
         with:
           key: ${{ steps.react-compiler-cache.outputs.key }}
@@ -392,7 +417,7 @@ jobs:
   browser:
     name: Browser tests ${{ matrix.shard }}
     if: ${{ inputs['run-browser-tests'] }}
-    runs-on: ${{ fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
+    runs-on: ${{ inputs['bun-comparison'] && 'ubuntu-24.04' || fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -414,7 +439,9 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
+          bun-version: ${{ inputs['bun-version'] }}
           bun-version-file: package.json
+          no-cache: ${{ inputs['bun-comparison'] }}
 
       - id: scope
         name: Resolve validation scope
@@ -424,8 +451,11 @@ jobs:
         if: ${{ steps.scope.outputs.browser == 'true' }}
         uses: ./.github/actions/setup-ryco
         with:
+          bun-version: ${{ inputs['bun-version'] }}
+          install-comparison-node-gyp: ${{ inputs['bun-comparison'] }}
           restore-turbo-cache: "false"
           install-resource-monitor-toolchain: "false"
+          bun-cache: ${{ inputs['bun-comparison'] && 'none' || 'read' }}
 
       # No build step and no Turbo cache: browser tests run Vitest directly,
       # which serves the app through the Vite dev server, and every `@ryco/*`
@@ -532,7 +562,7 @@ jobs:
       # outcome, so there is no reason to make a red suite re-download Chromium
       # on the next attempt.
       - name: Save Playwright browsers
-        if: ${{ steps.scope.outputs.browser == 'true' && steps.playwright-cache.outputs['cache-hit'] != 'true' }}
+        if: ${{ !inputs['bun-comparison'] && steps.scope.outputs.browser == 'true' && steps.playwright-cache.outputs['cache-hit'] != 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ~/.cache/ms-playwright
@@ -541,7 +571,7 @@ jobs:
       # Only a shard that went through apt has a complete set to save; an image
       # that needs no extra packages leaves the directory empty and saves none.
       - name: Save Playwright system packages
-        if: ${{ steps.scope.outputs.browser == 'true' && steps.playwright-install.outputs.fresh == 'true' && steps.playwright-debs.outputs['cache-hit'] != 'true' }}
+        if: ${{ !inputs['bun-comparison'] && steps.scope.outputs.browser == 'true' && steps.playwright-install.outputs.fresh == 'true' && steps.playwright-debs.outputs['cache-hit'] != 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/playwright-debs
@@ -563,7 +593,7 @@ jobs:
       # One writer: every shard would save under the same key. The shards
       # import mostly the same modules, so the first shard's set serves all.
       - name: Save React Compiler cache
-        if: ${{ !cancelled() && steps.react-compiler-cache.outcome == 'success' && strategy.job-index == 0 }}
+        if: ${{ !inputs['bun-comparison'] && !cancelled() && steps.react-compiler-cache.outcome == 'success' && strategy.job-index == 0 }}
         uses: ./.github/actions/save-react-compiler-cache
         with:
           key: ${{ steps.react-compiler-cache.outputs.key }}
@@ -572,7 +602,7 @@ jobs:
         if: ${{ !cancelled() && steps.scope.outputs.browser == 'true' }}
         uses: actions/upload-artifact@v7
         with:
-          name: browser-test-results-${{ strategy.job-index }}
+          name: browser-test-results-${{ strategy.job-index }}${{ inputs['bun-version'] != '' && format('-bun-{0}', inputs['bun-version']) || '' }}
           path: |
             apps/web/test-results/*
             apps/web/.vitest/attachments/**
@@ -589,7 +619,7 @@ jobs:
     name: Release Smoke
     needs: test-matrix
     if: ${{ inputs['run-release-smoke'] && needs.test-matrix.outputs.release == 'true' }}
-    runs-on: ${{ fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
+    runs-on: ${{ inputs['bun-comparison'] && 'ubuntu-24.04' || fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -603,8 +633,11 @@ jobs:
       - name: Setup project
         uses: ./.github/actions/setup-ryco
         with:
+          bun-version: ${{ inputs['bun-version'] }}
+          install-comparison-node-gyp: ${{ inputs['bun-comparison'] }}
           restore-turbo-cache: "false"
           install-resource-monitor-toolchain: "false"
+          bun-cache: ${{ inputs['bun-comparison'] && 'none' || 'read' }}
 
       - name: Exercise release-only workflow steps
         run: node scripts/release-smoke.ts
@@ -618,7 +651,7 @@ jobs:
     name: Mobile bundle
     needs: test-matrix
     if: ${{ needs.test-matrix.outputs.mobile == 'true' }}
-    runs-on: ${{ fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
+    runs-on: ${{ inputs['bun-comparison'] && 'ubuntu-24.04' || fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -632,8 +665,11 @@ jobs:
       - name: Setup project
         uses: ./.github/actions/setup-ryco
         with:
+          bun-version: ${{ inputs['bun-version'] }}
+          install-comparison-node-gyp: ${{ inputs['bun-comparison'] }}
           restore-turbo-cache: "false"
           install-resource-monitor-toolchain: "false"
+          bun-cache: ${{ inputs['bun-comparison'] && 'none' || 'read' }}
 
       # Metro keeps each module's transform (Babel with the React Compiler)
       # in a file store under the temp directory, keyed by the module's
@@ -675,7 +711,7 @@ jobs:
           fi
 
       - name: Save Metro transform cache
-        if: ${{ steps.export.outputs.changed == 'true' }}
+        if: ${{ !inputs['bun-comparison'] && steps.export.outputs.changed == 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/metro/metro-cache

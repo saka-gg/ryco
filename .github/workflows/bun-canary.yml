@@ -17,77 +17,16 @@ concurrency:
 
 jobs:
   compare:
-    name: Bun ${{ matrix.bun }} / Linux x64
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    name: Bun ${{ matrix.bun }}
     strategy:
       fail-fast: false
       matrix:
         bun: ["1.4.3", "1.5.0"]
-    env:
-      TURBO_TELEMETRY_DISABLED: "1"
-    steps:
-      - name: Checkout the same commit in both legs
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Set up Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: "24.13.1"
-          package-manager-cache: false
-
-      # node-pty can fall back to a source build. Give both legs the same
-      # node-gyp instead of relying on the runner image's npm internals.
-      - name: Set up the native install prerequisite
-        shell: bash
-        run: |
-          npm install --global --prefix "$RUNNER_TEMP/bun-canary-native" --ignore-scripts --no-audit --no-fund node-gyp@11.5.0
-          echo "$RUNNER_TEMP/bun-canary-native/bin" >> "$GITHUB_PATH"
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ matrix.bun }}
-          no-cache: true
-
-      # Both legs use the existing lockfile and package scripts. No packages,
-      # build outputs, or Bun binaries are restored from GitHub Actions caches.
-      - name: Measure install, representative tests and web build
-        shell: bash
-        env:
-          BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bun-canary-install
-          TURBO_CACHE_DIR: ${{ runner.temp }}/bun-canary-turbo
-        run: |
-          {
-            echo "### Bun $(bun --version) / Node $(node --version)"
-            printf '\nCommit: `%s`. Runner image: `%s`.\n\n' "$(git rev-parse HEAD)" "${ImageVersion:-unknown}"
-            echo '| Step (cold runner) | Wall time (ms) | Result |'
-            echo '| --- | ---: | --- |'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          measure() {
-            local label="$1" started elapsed status=0
-            shift
-            echo "::group::$label"
-            started=$(date +%s%3N)
-            "$@" || status=$?
-            elapsed=$(( $(date +%s%3N) - started ))
-            echo "::endgroup::"
-            printf '| %s | %s | %s |\n' "$label" "$elapsed" "$status" >> "$GITHUB_STEP_SUMMARY"
-            return "$status"
-          }
-
-          measure 'Frozen workspace install' bun install --frozen-lockfile
-          measure 'Lockfile and manifest unchanged' git diff --exit-code -- bun.lock package.json
-
-          failed=0
-          measure 'CI helper tests (existing Vitest)' bun run --cwd scripts test ci/ --maxWorkers=2 || failed=1
-          measure 'Mobile smoke (existing Vitest)' bun run --cwd apps/mobile test config/env.test.ts config/fingerprintConfig.test.ts modules/ryco-markdown-text/test/markdownChunker.test.ts || failed=1
-          measure 'Web production build (existing Vite+)' bun run build --filter=@ryco/web --concurrency=1 --force --output-logs=errors-only || failed=1
-
-          echo >> "$GITHUB_STEP_SUMMARY"
-          echo 'One sample per runner. Network and runner variance are not controlled.' >> "$GITHUB_STEP_SUMMARY"
-          exit "$failed"
+    uses: ./.github/workflows/_validation.yml
+    with:
+      checkout-ref: ${{ github.sha }}
+      bun-version: ${{ matrix.bun }}
+      bun-comparison: true
+      run-browser-tests: true
+      run-desktop-build: true
+      run-release-smoke: true
