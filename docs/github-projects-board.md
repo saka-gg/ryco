@@ -1,8 +1,63 @@
-# GitHub Projects board in Ryco
+# Project Kanban, tasks and imports
 
-This is a read-only GitHub.com Projects v2 view in the desktop/web **Projects** page.
-It is not the local Tasks board. Connecting a view never imports or changes tasks,
-issues, pull requests, priorities or dates.
+Open **Kanban** in the sidebar and select a project. If the project is on
+multiple devices, choose the checkout you want. Each checkout has its own
+boards. Search by project name, device or folder in the project picker.
+Click empty space in the icon rail or use **Show sidebar** to open your
+threads. The rail stays compact on hover and returns when you switch pages.
+The arrows at the top step through your page and thread history.
+
+## One task, multiple views
+
+**All tasks** starts with every Ryco task for this project. Switch between
+**Board** and **List** to see the same work. Use **New board** for a feature,
+sprint or other subset, then **Add existing** to include a task. A new card on
+any board also appears in **All tasks**. An edit in one view updates every view
+of that task. The command palette still offers a cross-project task inbox.
+
+Use the pencil to edit a board. **Add column** creates a workflow step. Choose
+its color in the editor and use the arrows to reorder columns. Moving a task
+into a completion column marks it done across boards. Moving it back to an
+open column reopens it. Removing a board, column or membership preserves
+the tasks in **All tasks**. Deleting a task removes it from every board.
+
+Add titles in quick succession inside a column, or use the plus in its header
+for the full editor. Select a card to edit its notes, priority, date, tags,
+assignees and links. Attach issues, pull requests or Jira items with the picker.
+Use **Kanban** in issue or pull request details to open a linked task, link
+an existing task or create one. One task can track an issue and the pull
+request that implements it. Start a chat draft from a saved open task.
+
+Drag a card to the insertion line, or focus it and use **Alt + arrow keys**.
+Left and right move it between columns. Up and down change its position.
+Use search together with a priority, tag or assignee filter to narrow the board.
+
+## Where the board lives
+
+The project’s node stores the tasks and board layouts. Owner connections to
+that same node can open them across devices. A separate node has its own data,
+even for a checkout of the same repository. Assignee names from GitHub or Jira
+give no access to Ryco. Edits stay in Ryco and never change the external issue,
+assignment or PR. Task changes use the task feed. While the page is visible,
+layouts refresh on focus and every 12 seconds. If another device changed the
+board first, reopen the editor to review its changes before retrying.
+
+## Imports
+
+**Import** adds a board to the node. Imported text may include private details
+and can remain available after access at the source changes. When the primary
+GitHub or Jira link already belongs to a project task, Ryco reuses that task
+and keeps its existing details. Imported fields are a snapshot.
+
+- **Import device boards** appears when an earlier device-only board is
+  available for this checkout. Choose a board to transfer its cards to the
+  node. The original stays on the device.
+- **Import from Jira** previews up to 100 recently updated issues from the
+  project's Jira integration. Alternatively choose a Jira REST search response
+  in JSON format, up to 5 MiB and 1,000 issues. Statuses become columns.
+- **Import from GitHub** opens a read-only preview. **Copy** includes all
+  fetched cards, even when a temporary priority filter hides some of them.
+  Links, labels and assignees become editable card fields.
 
 ## Try it locally
 
@@ -15,7 +70,7 @@ issues, pull requests, priorities or dates.
    repositories. Classic/OAuth CLI accounts need project read access
    (`read:project`); the board will not request new scopes or sign in on your behalf.
    Do not paste credentials into Ryco.
-3. In **Projects**, select your project and open **Board**. For a project available
+3. In **Kanban**, select your project and choose **Import → Import from GitHub**. For a project available
    on more than one node, select the intended checkout/device. Paste the saved view
    URL, not a repository URL, for example
    `https://github.com/orgs/EXAMPLE/projects/1/views/2`. User-owned views use
@@ -42,10 +97,10 @@ PRs are returned per card. A saved view can contain at most 1,000 fetched items 
 the normalized snapshot must fit 3 MiB; narrow a larger view in GitHub.
 
 Mappings (view locator and selected field names) stay in the local client per
-project and node. Card content is not cached to disk or served offline. Reads run
+project and node. Preview cards are never cached to disk or served offline. Explicit copies are saved on the project’s node. Reads run
 only for the node owner through its GitHub CLI. A read fails as a whole after
 permission, shape, pagination, deadline or account-change errors. Reopening,
 refocusing or refreshing revalidates the view. A displayed snapshot is not a
 real-time permission or content feed; use **Refresh** after an external account
-or permission change. There is no drag/drop, write-back, mobile-native surface
+or permission change. The preview has no drag/drop, write-back, mobile-native surface
 or arbitrary query/host input.

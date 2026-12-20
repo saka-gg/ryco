@@ -1,11 +1,11 @@
 import type { GitHubProjectBoardSnapshot } from "@ryco/contracts";
 import { CalendarIcon, CircleDotIcon, GitPullRequestIcon } from "lucide-react";
-import { useState } from "react";
+import { PriorityIcon } from "./PriorityIcon";
+import { labelColor, colors, columnColor } from "./kanbanColors";
 import { openExternalLink } from "~/lib/openExternalLink";
 import { boardColumns, safeCardUrl, type Card } from "./boardModel";
 
-export const selectClass =
-  "h-8 max-w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+import { BoardSelect } from "./BoardSelect";
 
 function BoardCard({ card }: { card: Card }) {
   const Icon = card.kind === "issue" ? CircleDotIcon : GitPullRequestIcon;
@@ -40,7 +40,8 @@ function BoardCard({ card }: { card: Card }) {
         <p className="mt-1 text-sm font-medium wrap-anywhere">{card.title}</p>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-        <span className="max-w-full rounded bg-muted px-1.5 py-0.5 wrap-anywhere text-muted-foreground">
+        <span className="inline-flex items-center gap-1 max-w-full rounded bg-muted px-1.5 py-0.5 wrap-anywhere text-muted-foreground">
+          {card.priority ? <PriorityIcon priority={card.priority} /> : null}
           {card.priority ?? "No priority"}
         </span>
         {card.dueDate ? (
@@ -56,7 +57,7 @@ function BoardCard({ card }: { card: Card }) {
         {card.labels.map((label) => (
           <span
             key={label}
-            className="max-w-full rounded-full border border-border px-1.5 wrap-anywhere text-muted-foreground"
+            className={"max-w-full rounded px-1.5 py-0.5 wrap-anywhere " + labelColor(label)}
           >
             {label}
           </span>
@@ -91,37 +92,58 @@ function BoardCard({ card }: { card: Card }) {
   );
 }
 
-export function BoardColumns({ snapshot }: { snapshot: GitHubProjectBoardSnapshot }) {
-  const [filter, setFilter] = useState("all");
-  const [order, setOrder] = useState("github");
+export interface PreviewOptions {
+  filter: string;
+  order: string;
+}
+export function BoardColumns({
+  snapshot,
+  options,
+  onChange,
+}: {
+  snapshot: GitHubProjectBoardSnapshot;
+  options: PreviewOptions;
+  onChange: (options: PreviewOptions) => void;
+}) {
+  const { order } = options;
+  const filter =
+    options.filter.startsWith("option:") && !snapshot.priorities.includes(options.filter.slice(7))
+      ? "all"
+      : options.filter;
   const groups = boardColumns(snapshot, filter, order === "priority");
   const visible = groups.reduce((n, [, cards]) => n + cards.length, 0);
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border/60 px-4 py-2">
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
           Priority
-          <select
-            className={selectClass}
+          <BoardSelect
+            label="Priority"
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          >
-            <option value="all">All priorities</option>
-            {snapshot.priorities.map((name) => (
-              <option key={name} value={`option:${name}`}>
-                {name}
-              </option>
-            ))}
-            <option value="missing">No priority</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            onChange={(next) => onChange({ filter: next, order })}
+            options={[
+              { value: "all", label: "All priorities" },
+              ...snapshot.priorities.map((name) => ({
+                value: "option:" + name,
+                label: name,
+                icon: <PriorityIcon priority={name} />,
+              })),
+              { value: "missing", label: "No priority" },
+            ]}
+          />
+        </div>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
           Sort
-          <select className={selectClass} value={order} onChange={(e) => setOrder(e.target.value)}>
-            <option value="github">Source order</option>
-            <option value="priority">Priority order</option>
-          </select>
-        </label>
+          <BoardSelect
+            label="Sort"
+            value={order}
+            onChange={(next) => onChange({ filter, order: next })}
+            options={[
+              { value: "github", label: "Source order" },
+              { value: "priority", label: "Priority order" },
+            ]}
+          />
+        </div>
         <span role="status" className="ml-auto text-xs text-muted-foreground">
           {visible} of {snapshot.cards.length} cards
         </span>
@@ -137,13 +159,15 @@ export function BoardColumns({ snapshot }: { snapshot: GitHubProjectBoardSnapsho
         role="region"
         aria-label="Status columns"
         tabIndex={0}
-        className="flex min-h-0 min-w-0 flex-1 items-start gap-3 overflow-auto p-4 outline-offset-[-3px] focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex min-h-48 min-w-0 flex-1 items-start gap-3 overflow-auto p-4 outline-offset-[-3px] focus-visible:outline-2 focus-visible:outline-ring"
       >
-        {groups.map(([name, cards]) => (
+        {groups.map(([name, cards], index) => (
           <section
             key={name === null ? "missing" : `status:${name}`}
             aria-label={name ?? "No status"}
-            className="w-64 max-w-[85%] shrink-0 rounded-xl bg-muted/50 p-2"
+            className={
+              "w-64 max-w-[85%] shrink-0 rounded-xl border p-2 " + colors[columnColor(index)].wash
+            }
           >
             <h3 className="flex items-baseline justify-between gap-2 px-1 pb-2 text-sm font-semibold wrap-anywhere">
               {name ?? "No status"}{" "}

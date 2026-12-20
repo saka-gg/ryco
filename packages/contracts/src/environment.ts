@@ -103,6 +103,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * starts, task file uploads); absent on older servers.
    */
   localTasks: Schema.optionalKey(Schema.Boolean),
+  /** Project layouts and atomic board/task edits on this node. */
+  kanban: Schema.optionalKey(Schema.Boolean),
   /** Node-scoped invalidation hints for issue reads. */
   issueChanges: Schema.optionalKey(Schema.Boolean),
   /** Owner-initiated transfer of a review draft between clients of the same node. */

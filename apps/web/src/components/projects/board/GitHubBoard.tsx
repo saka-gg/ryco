@@ -8,10 +8,12 @@ import { openExternalLink } from "~/lib/openExternalLink";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { canonicalViewUrl } from "./boardModel";
-import { BoardColumns, selectClass } from "./BoardColumns";
+import { BoardSelect } from "./BoardSelect";
+import { BoardColumns, type PreviewOptions } from "./BoardColumns";
 import { readBoard, useBoardConnection } from "./boardConnection";
 
 const Mapping = Schema.Struct({ url: Schema.String, priority: Schema.String, date: Schema.String });
+type CopyProps = { onCopy?: ((board: GitHubProjectBoardSnapshot) => void) | undefined };
 type Mapping = typeof Mapping.Type;
 const empty: Mapping = { url: "", priority: "", date: "" };
 
@@ -94,21 +96,18 @@ function FieldPicker(props: {
   onChange: (v: string) => void;
 }) {
   return (
-    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+    <div className="flex items-center gap-2 text-xs text-muted-foreground">
       {props.label}
-      <select
+      <BoardSelect
+        label={props.label}
         value={props.value}
-        onChange={(e) => props.onChange(e.target.value)}
-        className={selectClass}
-      >
-        <option value="">Default ({props.fallback})</option>
-        {props.names.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
-    </label>
+        onChange={props.onChange}
+        options={[
+          { value: "", label: "Default (" + props.fallback + ")" },
+          ...props.names.map((name) => ({ value: name, label: name })),
+        ]}
+      />
+    </div>
   );
 }
 
@@ -116,10 +115,15 @@ function ReadView({
   environmentId,
   mapping,
   onMap,
-}: {
+  options,
+  onChange,
+  onCopy,
+}: CopyProps & {
   environmentId: EnvironmentId;
   mapping: Mapping;
   onMap: (m: Mapping) => void;
+  options: PreviewOptions;
+  onChange: (options: PreviewOptions) => void;
 }) {
   const [read, setRead] = useState<ReadState>({ kind: "loading" });
   useEffect(() => {
@@ -199,7 +203,18 @@ function ReadView({
           </div>
         </details>
       </div>
-      <BoardColumns snapshot={board} />
+      {onCopy ? (
+        <div className="flex items-center gap-3 px-4 pb-2">
+          <Button size="sm" onClick={() => onCopy(board)}>
+            Copy {board.cards.length} cards
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            Creates a board on the node, including private cards. Reuses matching tasks. Changes
+            stay in Ryco.
+          </p>
+        </div>
+      ) : null}
+      <BoardColumns options={options} onChange={onChange} snapshot={board} />
     </>
   );
 }
@@ -207,13 +222,15 @@ function ReadView({
 function ScopedBoard({
   environmentId,
   storageKey,
-}: {
+  onCopy,
+}: CopyProps & {
   environmentId: EnvironmentId;
   storageKey: string;
 }) {
   // Save the explicit locator and field choices only. Never persist a snapshot or card.
   const [mapping, setMapping] = useLocalStorage(storageKey, empty, Mapping);
   const [editing, setEditing] = useState(false);
+  const [options, setOptions] = useState<PreviewOptions>({ filter: "all", order: "github" });
   const [revision, setRevision] = useState(0);
   const [hidden, setHidden] = useState(() => document.visibilityState === "hidden");
   useEffect(() => {
@@ -234,6 +251,8 @@ function ScopedBoard({
   }, []);
   const url = canonicalViewUrl(mapping.url);
   const onMap = (next: Mapping) => {
+    if (next.url !== mapping.url || next.priority !== mapping.priority)
+      setOptions({ filter: "all", order: "github" });
     setMapping(next);
     setEditing(false);
   };
@@ -246,7 +265,7 @@ function ScopedBoard({
       />
     );
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
       <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2">
         <span className="mr-auto inline-flex items-center gap-2 text-sm font-medium">
           <Columns3Icon aria-hidden className="size-4" /> GitHub Projects{" "}
@@ -277,9 +296,12 @@ function ScopedBoard({
         </p>
       ) : (
         <ReadView
+          onCopy={onCopy}
           key={JSON.stringify([mapping.url, mapping.priority, mapping.date, revision])}
           environmentId={environmentId}
           mapping={mapping}
+          options={options}
+          onChange={setOptions}
           onMap={onMap}
         />
       )}
@@ -290,7 +312,8 @@ function ScopedBoard({
 export default function GitHubBoard({
   environmentId,
   projectId,
-}: {
+  onCopy,
+}: CopyProps & {
   environmentId: EnvironmentId;
   projectId: ProjectId;
 }) {
@@ -304,6 +327,7 @@ export default function GitHubBoard({
   const storageKey = `ryco:github-board:v1:${JSON.stringify([session.owner, environmentId, projectId])}`;
   return (
     <ScopedBoard
+      onCopy={onCopy}
       key={JSON.stringify([storageKey, session.generation])}
       storageKey={storageKey}
       environmentId={environmentId}

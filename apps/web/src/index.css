@@ -2651,6 +2651,123 @@ label:has(> select#reasoning-effort) select {
    (sidebarFold.ts). Every control is absolutely placed, so both layouts morph
    through the same transitions. Values are the approved prototype's
    (output/sidebar-top-concepts/omnifield-condensing.html). */
+[data-slot="sidebar-wrapper"]:has(> [data-collapsible="rail"]) {
+  --chrome-web-inset: 7rem;
+  --chrome-inset: 12rem;
+  --chrome-wco-inset: 9rem;
+}
+
+/* Full-page routes keep a fixed icon column until the sidebar toggle is
+   activated. The same destinations and command trigger serve both widths. */
+[data-collapsible="rail"] > [data-slot="sidebar-container"] {
+  width: var(--sidebar-width-icon);
+  overflow: clip;
+  background: var(--sidebar);
+
+  & > [data-slot="sidebar-inner"] {
+    cursor: pointer;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  & [data-slot="sidebar-header"] {
+    flex: none;
+    height: 52px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  & [data-slot="sidebar-header"] > div {
+    justify-content: center;
+  }
+
+  & [data-slot="sidebar-header"] a {
+    margin: 0;
+  }
+
+  /* Electron places the brand beside the window controls in the title bar. */
+  & [data-slot="sidebar-header"].drag-region > div,
+  & [data-slot="sidebar-header"] button,
+  & .sidebar-header-actions,
+  & [data-slot="sidebar-rail"],
+  & .sidebar-thread-panes,
+  & [data-slot="sidebar-footer"] > :not(.sidebar-footer-actions),
+  & .sidebar-footer-actions > :not(.sidebar-utilities) {
+    display: none;
+  }
+
+  & .sidebar-fold {
+    height: calc(76px + var(--sidebar-fold-rows, 0) * 36px);
+    margin-inline: auto;
+    width: 34px;
+  }
+
+  & .sidebar-fold-item {
+    width: 34px;
+    height: 34px;
+    left: 0;
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+  }
+
+  & .sidebar-fold-search {
+    top: 0;
+  }
+
+  & .sidebar-fold-destination > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  & .sidebar-fold-new {
+    top: 38px;
+    left: 2px;
+    width: 30px;
+    height: 30px;
+  }
+
+  & .sidebar-fold-destination {
+    top: calc(72px + var(--sidebar-fold-index) * 36px);
+  }
+
+  & .sidebar-fold-label {
+    max-width: 0;
+    opacity: 0;
+  }
+
+  & .sidebar-fold-badge {
+    position: absolute;
+    top: 0;
+    right: 0;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    background: var(--color-amber-400);
+    color: #1a1406;
+    font-size: 9px;
+  }
+
+  & [data-slot="sidebar-separator"] {
+    margin-top: auto;
+  }
+
+  & .sidebar-footer-actions {
+    justify-content: center;
+  }
+
+  & .sidebar-utilities {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-collapsible="rail"] > [data-slot="sidebar-container"],
+  [data-collapsible="rail"] > [data-slot="sidebar-gap"] {
+    transition: none;
+  }
+}
+
 .sidebar-fold {
   position: relative;
   z-index: 3;
@@ -2742,10 +2859,13 @@ label:has(> select#reasoning-effort) select {
 
 .sidebar-fold[data-folded="true"] .sidebar-fold-destination {
   top: 4px;
-  left: calc(34px + var(--sidebar-fold-index) * 30px);
-  width: 28px;
+  /* Reserve both end buttons even with every destination enabled. */
+  --slot: min(30px, (100% - 60px) / max(1, var(--sidebar-fold-rows)));
+  left: calc(30px + var(--sidebar-fold-index) * var(--slot));
+  width: min(28px, var(--slot));
   gap: 0;
-  padding: 0 7px;
+  justify-content: center;
+  padding: 0;
 }
 
 .sidebar-fold-label {

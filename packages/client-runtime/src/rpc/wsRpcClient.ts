@@ -638,6 +638,8 @@ export interface WsRpcClient {
     >;
     readonly readCliProxyHubs: RpcUnaryMethod<typeof WS_METHODS.serverReadCliProxyHubs>;
     readonly testCliProxyHub: RpcUnaryMethod<typeof WS_METHODS.serverTestCliProxyHub>;
+    readonly getKanban: RpcUnaryMethod<typeof WS_METHODS.serverGetKanban>;
+    readonly saveKanban: RpcUnaryMethod<typeof WS_METHODS.serverSaveKanban>;
     readonly listLocalTasks: RpcUnaryMethod<typeof WS_METHODS.serverListLocalTasks>;
     readonly getLocalTask: RpcUnaryMethod<typeof WS_METHODS.serverGetLocalTask>;
     readonly createLocalTask: RpcUnaryMethod<typeof WS_METHODS.serverCreateLocalTask>;
@@ -1578,6 +1580,10 @@ export function createWsRpcClient(
         nodeSettingsRpc.request((client) => client[WS_METHODS.serverReadCliProxyHubs](input)),
       testCliProxyHub: (input) =>
         nodeSettingsRpc.request((client) => client[WS_METHODS.serverTestCliProxyHub](input)),
+      getKanban: (input) =>
+        transport.request((client) => client[WS_METHODS.serverGetKanban](input)),
+      saveKanban: (input) =>
+        transport.request((client) => client[WS_METHODS.serverSaveKanban](input)),
       listLocalTasks: (input) =>
         transport.request((client) => client[WS_METHODS.serverListLocalTasks](input)),
       getLocalTask: (input) =>

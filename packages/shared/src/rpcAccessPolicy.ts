@@ -223,6 +223,8 @@ export const RPC_ACCESS_POLICY = {
   // Hub snapshots expose account emails and the test reaches an arbitrary URL with a key.
   [WS_METHODS.serverReadCliProxyHubs]: "owner",
   [WS_METHODS.serverTestCliProxyHub]: "owner",
+  [WS_METHODS.serverGetKanban]: "owner",
+  [WS_METHODS.serverSaveKanban]: "owner",
   [WS_METHODS.serverListLocalTasks]: "owner",
   [WS_METHODS.serverGetLocalTask]: "owner",
   [WS_METHODS.serverCreateLocalTask]: "owner",
@@ -611,6 +613,8 @@ export const RPC_DELIVERY_EFFECT_POLICY = {
   [WS_METHODS.serverConsumeCodexResetCredit]: "mutation",
   [WS_METHODS.serverReadCliProxyHubs]: "read",
   [WS_METHODS.serverTestCliProxyHub]: "read",
+  [WS_METHODS.serverGetKanban]: "read",
+  [WS_METHODS.serverSaveKanban]: "mutation",
   [WS_METHODS.serverListLocalTasks]: "read",
   [WS_METHODS.serverGetLocalTask]: "read",
   [WS_METHODS.serverCreateLocalTask]: "mutation",

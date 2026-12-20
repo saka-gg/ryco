@@ -281,6 +281,7 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/statistics/usage/UsageModelDialog.tsx",
   "apps/web/src/components/statistics/usage/UsageView.tsx",
   "apps/web/src/components/statistics/useStatisticsPageFormat.ts",
+  "apps/web/src/components/tasks/KanbanSidebarEntry.tsx",
   "apps/web/src/components/tasks/TaskAddRow.tsx",
   "apps/web/src/components/tasks/TaskChatList.tsx",
   "apps/web/src/components/tasks/TaskChips.tsx",
@@ -292,6 +293,5 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/tasks/TaskRowMeta.tsx",
   "apps/web/src/components/tasks/TaskStartButton.tsx",
   "apps/web/src/components/tasks/TasksPage.tsx",
-  "apps/web/src/components/tasks/TasksSidebarEntry.tsx",
   "apps/web/src/components/tasks/TasksView.tsx",
 ];

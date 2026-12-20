@@ -1,4 +1,8 @@
 import {
+  KanbanGetInput,
+  KanbanSaveInput,
+  KanbanSaveResult,
+  KanbanSnapshot,
   LocalTask,
   LocalTaskId,
   LocalTaskError,
@@ -494,6 +498,8 @@ export const WS_METHODS = {
   serverConsumeCodexResetCredit: "server.consumeCodexResetCredit",
   serverReadCliProxyHubs: "server.readCliProxyHubs",
   serverTestCliProxyHub: "server.testCliProxyHub",
+  serverGetKanban: "server.getKanban",
+  serverSaveKanban: "server.saveKanban",
   serverListLocalTasks: "server.listLocalTasks",
   serverGetLocalTask: "server.getLocalTask",
   serverCreateLocalTask: "server.createLocalTask",
@@ -843,6 +849,16 @@ export const WsServerGetAdvertisedEndpointsRpc = Rpc.make(WS_METHODS.serverGetAd
   error: AuthRpcError,
 });
 
+export const WsServerGetKanbanRpc = Rpc.make(WS_METHODS.serverGetKanban, {
+  payload: KanbanGetInput,
+  success: KanbanSnapshot,
+  error: Schema.Union([LocalTaskError, AuthRpcError]),
+});
+export const WsServerSaveKanbanRpc = Rpc.make(WS_METHODS.serverSaveKanban, {
+  payload: KanbanSaveInput,
+  success: KanbanSaveResult,
+  error: Schema.Union([LocalTaskError, AuthRpcError]),
+});
 export const WsServerListLocalTasksRpc = Rpc.make(WS_METHODS.serverListLocalTasks, {
   payload: LocalTaskListInput,
   success: LocalTaskListResult,
@@ -2259,6 +2275,8 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsPushRegisterDeviceRpc
   | typeof WsPushUnregisterDeviceRpc
   | typeof WsPushSetPresenceRpc
+  | typeof WsServerGetKanbanRpc
+  | typeof WsServerSaveKanbanRpc
   | typeof WsServerListLocalTasksRpc
   | typeof WsServerGetLocalTaskRpc
   | typeof WsServerCreateLocalTaskRpc
@@ -2441,6 +2459,8 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsPushRegisterDeviceRpc,
   WsPushUnregisterDeviceRpc,
   WsPushSetPresenceRpc,
+  WsServerGetKanbanRpc,
+  WsServerSaveKanbanRpc,
   WsServerListLocalTasksRpc,
   WsServerGetLocalTaskRpc,
   WsServerCreateLocalTaskRpc,

@@ -35,9 +35,9 @@ export interface ProjectsSearch {
 
 const SECTION_SET: ReadonlySet<string> = new Set(PROJECT_SECTIONS);
 
-/** The page opens on the map unless a settings section (or the view) says otherwise. */
+/** Workspace links keep the overview. Projects opens directly on settings. */
 export function resolveProjectsView(search: ProjectsSearch): ProjectsView {
-  return search.view ?? (search.section ? "settings" : "map");
+  return search.view ?? (search.workspace && !search.section ? "map" : "settings");
 }
 const MAX_ID_LENGTH = 256;
 

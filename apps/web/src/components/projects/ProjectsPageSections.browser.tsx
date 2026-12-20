@@ -946,13 +946,12 @@ describe("Project page sections", () => {
       await expect.poll(() => scrollRegion()?.scrollTop ?? 0).toBeGreaterThan(0);
     });
 
-    it("switches to Settings from the bar and back to the map from Workspaces", async () => {
+    it("opens settings from a workspace overview without a map switch", async () => {
       const screen = await renderPage({ env: LOCAL_ENV, project: RYCO_LOCAL, view: "map" });
-      await screen.getByRole("radio", { name: "Settings" }).click();
+      await screen.getByRole("button", { name: "Project settings" }).click();
       expect(projectsTestSearchLog.last()).toMatchObject({ view: "settings" });
       await expect.element(screen.getByRole("textbox", { name: "Project name" })).toBeVisible();
-      await screen.getByRole("button", { name: "Open map" }).click();
-      expect(projectsTestSearchLog.last()).toMatchObject({ view: "map" });
+      expect(screen.container.querySelector("[data-project-map]")).toBeNull();
     });
   });
 

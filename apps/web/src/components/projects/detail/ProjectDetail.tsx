@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -10,7 +8,6 @@ import {
   type CSSProperties,
 } from "react";
 
-import { usePresentationTier } from "../../../hooks/usePresentationTier";
 import { isElectron } from "../../../env";
 import { useHandOffFocusOnUnmount, takePageFocusHandoff } from "../../../hooks/usePageFocusHandoff";
 import { readMotionDurationMs } from "../../../lib/perf/motion";
@@ -31,8 +28,6 @@ import { ProjectDetailStatus } from "./ProjectDetailStatus";
 import { ProjectHero } from "./ProjectHero";
 import { ProjectSectionNav } from "./ProjectSectionNav";
 import { useProjectSectionSpy } from "./useProjectSectionSpy";
-
-const GitHubBoard = lazy(() => import("../board/GitHubBoard"));
 
 /** Marks the detail's scroll region: focus lands here after `j`/`k` and the drawer. */
 export const PROJECTS_FOCUS_ANCHOR_ATTRIBUTE = "data-projects-focus-anchor";
@@ -150,9 +145,8 @@ function ProjectDetailBody() {
   const [scope, setScope] = useState({ key: checkoutKey, changed: false });
   if (scope.key !== checkoutKey) setScope({ key: checkoutKey, changed: true });
 
-  const phone = usePresentationTier() === "phone";
   const view = resolveProjectsView(nav.search);
-  if (view === "map" || view === "board") {
+  if (view === "map") {
     return (
       <ProjectDetailContext.Provider value={context}>
         <div
@@ -169,23 +163,7 @@ function ProjectDetailBody() {
             {...{ [PROJECTS_FOCUS_ANCHOR_ATTRIBUTE]: "" }}
             className="projects-view-enter flex min-h-0 flex-1 flex-col outline-hidden"
           >
-            {view === "board" && !phone ? (
-              <Suspense
-                fallback={
-                  <p role="status" className="p-5 text-sm">
-                    Opening board…
-                  </p>
-                }
-              >
-                <GitHubBoard
-                  key={checkoutKey}
-                  environmentId={member.environmentId}
-                  projectId={member.id}
-                />
-              </Suspense>
-            ) : (
-              <ProjectMap />
-            )}
+            <ProjectMap />
           </div>
         </div>
       </ProjectDetailContext.Provider>
@@ -216,13 +194,13 @@ function ProjectDetailBody() {
         >
           <div
             className={cn(
-              "mx-auto flex w-full gap-12 px-6 @[48rem]/detail:px-10",
-              layout.tocDocked ? "max-w-[62rem]" : "max-w-[46rem]",
+              "mx-auto flex w-full gap-8 px-5 @[48rem]/detail:px-8",
+              layout.tocDocked ? "max-w-[78rem]" : "max-w-[58rem]",
             )}
           >
             <div
               key={checkoutKey}
-              className={cn("min-w-0 flex-1 pt-8 pb-32", scope.changed && "projects-scope-settle")}
+              className={cn("min-w-0 flex-1 pt-5 pb-24", scope.changed && "projects-scope-settle")}
             >
               <ProjectHero canEdit={access.canEdit} />
               {access.reason || access.nodeReason ? (
@@ -230,7 +208,7 @@ function ProjectDetailBody() {
                   {access.reason ?? access.nodeReason}
                 </SettingsNotice>
               ) : null}
-              <div className="mt-10 flex flex-col gap-10">
+              <div className="mt-7 flex flex-col gap-7">
                 {sections.map((section) => {
                   const Section = PROJECT_SECTION_COMPONENTS[section];
                   return <Section key={section} {...sectionProps} />;

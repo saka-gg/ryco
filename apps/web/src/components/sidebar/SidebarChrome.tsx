@@ -1,12 +1,15 @@
 import {
   BarChart3Icon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  PanelLeftOpenIcon,
   FolderTreeIcon,
   InboxIcon,
   PanelLeftCloseIcon,
   SettingsIcon,
 } from "lucide-react";
-import React, { memo, useCallback, useEffect } from "react";
-import { Link, useLocation, useParams } from "@tanstack/react-router";
+import React, { memo, useCallback, useEffect, useState } from "react";
+import { Link, useLocation, useParams, useRouter } from "@tanstack/react-router";
 import { WS_METHODS, type EnvironmentId } from "@ryco/contracts";
 import { sidebarMessages } from "@ryco/client-runtime/i18n/messages/sidebar";
 import { APP_BASE_NAME, APP_STAGE_LABEL, APP_VERSION } from "../../branding";
@@ -33,10 +36,49 @@ import { useHostedRpcCapability } from "../../hostedHub/capabilities";
 import { useIdleLazyComponentReady } from "../../lib/idleLazyComponent";
 import { preloadableLazy } from "../../lib/preloadableLazy";
 import { cn } from "../../lib/utils";
+import { stepNavigationHistory } from "../../lib/navigationHistory";
 import type { SidebarMode } from "../../uiStateStore";
 
 const SIDEBAR_HEADER_ACTION_CLASS_NAME =
   "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-muted-foreground/70 outline-hidden ring-ring transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2";
+
+/** Keep the end of the app's own history. Browser history.length includes other sites. */
+export function NavigationHistoryButtons() {
+  const t = useTranslation(sidebarMessages);
+  const { history } = useRouter();
+  const [end, setEnd] = useState(() => history.location.state.__TSR_index);
+  const index = useLocation({ select: (location) => location.state.__TSR_index });
+  useEffect(
+    () =>
+      history.subscribe(({ location, action }) => {
+        const next = location.state.__TSR_index;
+        setEnd((last) => (action.type === "PUSH" ? next : Math.max(last, next)));
+      }),
+    [history],
+  );
+
+  return (["back", "forward"] as const).map((direction) => {
+    const back = direction === "back";
+    const Icon = back ? ChevronLeftIcon : ChevronRightIcon;
+    const label = t(back ? "header.back" : "header.forward");
+    return (
+      <button
+        key={direction}
+        type="button"
+        aria-label={label}
+        title={label}
+        disabled={back ? !history.canGoBack() : index >= end}
+        onClick={() => stepNavigationHistory(history, direction)}
+        className={cn(
+          SIDEBAR_HEADER_ACTION_CLASS_NAME,
+          "pointer-events-auto size-7 justify-center disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent [-webkit-app-region:no-drag]",
+        )}
+      >
+        <Icon className="size-4" />
+      </button>
+    );
+  });
+}
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -48,97 +90,40 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   onModeChange: (mode: SidebarMode) => void;
 }) {
   const t = useTranslation(sidebarMessages);
-  const { isMobile, setOpenMobile, toggleSidebar } = useSidebar();
-  const pathname = useLocation({ select: (location) => location.pathname });
-  // hosted-capability: routed node
-  const statisticsCapability = useHostedRpcCapability(WS_METHODS.serverGetStatistics, null);
-  const openSettings = useSettingsDialogStore((s) => s.openSettings);
-  const handleSettingsClick = useCallback(() => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    openSettings();
-  }, [isMobile, openSettings, setOpenMobile]);
+  const { open, toggleSidebar } = useSidebar();
+  const toggleLabel = t(open ? "header.hideSidebar" : "header.showSidebar");
   const nextMode = mode === "inbox" ? "projects" : "inbox";
   const ModeIcon = mode === "inbox" ? InboxIcon : FolderTreeIcon;
 
   const actionButtons = (
-    <div className="ml-auto flex shrink-0 items-center gap-0.5">
-      {statisticsCapability.allowed ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Link
-                to="/statistics"
-                aria-label={t("header.openStatistics")}
-                aria-current={pathname === "/statistics" ? "page" : undefined}
-                onClick={() => {
-                  if (isMobile) setOpenMobile(false);
-                }}
-                className={cn(
-                  SIDEBAR_HEADER_ACTION_CLASS_NAME,
-                  // Reserve narrow headers for the mode, settings, and collapse controls.
-                  "@max-[10rem]/sidebar-header:hidden",
-                  pathname === "/statistics" && "bg-sidebar-accent text-sidebar-accent-foreground",
-                )}
-              >
-                <BarChart3Icon className="size-3.5" />
-              </Link>
-            }
-          />
-          <TooltipPopup side="bottom" sideOffset={2}>
-            {t("header.statistics")}
-          </TooltipPopup>
-        </Tooltip>
-      ) : null}
+    <div className="sidebar-header-actions ml-auto flex shrink-0 items-center gap-0.5">
+      <NavigationHistoryButtons />
       <Tooltip>
         <TooltipTrigger
           render={
             <button
               type="button"
-              aria-label={t("header.settings")}
-              aria-current={pathname === SETTINGS_ROUTE_PATH ? "page" : undefined}
-              onClick={handleSettingsClick}
-              // Settings opens imperatively, so intent preloading is ours:
-              // the page chunk loads before the click instead of after it.
-              onPointerEnter={preloadSettingsPage}
-              onFocus={preloadSettingsPage}
-              className={cn(
-                SIDEBAR_HEADER_ACTION_CLASS_NAME,
-                pathname === SETTINGS_ROUTE_PATH &&
-                  "bg-sidebar-accent text-sidebar-accent-foreground",
-              )}
-            >
-              <SettingsIcon className="size-3.5" />
-            </button>
-          }
-        />
-        <TooltipPopup side="bottom" sideOffset={2}>
-          {t("header.settings")}
-        </TooltipPopup>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label={t("header.hideSidebar")}
+              aria-label={toggleLabel}
               onClick={toggleSidebar}
               className={SIDEBAR_HEADER_ACTION_CLASS_NAME}
             >
-              <PanelLeftCloseIcon className="size-3.5" />
+              {open ? (
+                <PanelLeftCloseIcon className="size-3.5" />
+              ) : (
+                <PanelLeftOpenIcon className="size-3.5" />
+              )}
             </button>
           }
         />
         <TooltipPopup side="bottom" sideOffset={2}>
-          {t("header.hideSidebar")}
+          {toggleLabel}
         </TooltipPopup>
       </Tooltip>
     </div>
   );
 
   const brandRow = (
-    <div className="@container/sidebar-header flex w-full min-w-0 items-center gap-2">
+    <div className="@container/sidebar-header flex w-full min-w-0 items-center gap-1">
       <Tooltip>
         <TooltipTrigger
           render={
@@ -154,7 +139,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         {/* The release stage moved off the header with the wordmark badge, so
             the tooltip carries it — a Dev or Nightly build still has to be
             identifiable without opening settings. */}
-        <TooltipPopup side="bottom" sideOffset={2}>
+        <TooltipPopup side={open ? "bottom" : "right"} sideOffset={2}>
+          {!open ? <div>{t("brand.goToThreads")}</div> : null}
           {t("brand.versionTooltip", {
             name: APP_BASE_NAME,
             stage: APP_STAGE_LABEL,
@@ -190,7 +176,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   );
 
   return isElectron ? (
-    <SidebarHeader className="drag-region h-[52px] flex-row items-center gap-2 px-4 py-0 pl-[90px] wco:h-[env(titlebar-area-height)] wco:pl-[calc(env(titlebar-area-x)+1em)]">
+    <SidebarHeader className="drag-region h-[52px] flex-row items-center gap-2 px-4 py-0 pl-[90px] pr-1 wco:h-[env(titlebar-area-height)] wco:pl-[calc(env(titlebar-area-x)+1em)]">
       {brandRow}
     </SidebarHeader>
   ) : (
@@ -201,7 +187,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
 /**
  * The hosted account's page — signing out, installing or updating the app — on
  * the Hub. The desktop workspace has no connection menu to carry them, so they
- * are one entry here, the way Settings is one entry in the header.
+ * are one entry here, alongside Settings in the footer.
  */
 function SidebarHubAccountEntry() {
   const t = useTranslation(sidebarMessages);
@@ -270,6 +256,78 @@ function useHostPressureEnvironmentId(): EnvironmentId | null {
   return routeEnvironmentId ?? primaryEnvironmentId;
 }
 
+function SidebarUtilities() {
+  const t = useTranslation(sidebarMessages);
+  const { open, isMobile, setOpenMobile } = useSidebar();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  // hosted-capability: routed node
+  const statisticsCapability = useHostedRpcCapability(WS_METHODS.serverGetStatistics, null);
+  const openSettings = useSettingsDialogStore((s) => s.openSettings);
+  const handleSettingsClick = useCallback(() => {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+    openSettings();
+  }, [isMobile, openSettings, setOpenMobile]);
+  return (
+    <div className="sidebar-utilities flex items-center gap-1">
+      {statisticsCapability.allowed ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Link
+                to="/statistics"
+                aria-label={t("header.openStatistics")}
+                aria-current={pathname === "/statistics" ? "page" : undefined}
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false);
+                }}
+                className={cn(
+                  SIDEBAR_HEADER_ACTION_CLASS_NAME,
+                  "size-8 justify-center",
+                  pathname === "/statistics" && "bg-sidebar-accent text-sidebar-accent-foreground",
+                )}
+              >
+                <BarChart3Icon className="size-3.5" />
+              </Link>
+            }
+          />
+          <TooltipPopup side={open ? "top" : "right"} sideOffset={2}>
+            {t("header.statistics")}
+          </TooltipPopup>
+        </Tooltip>
+      ) : null}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              aria-label={t("header.settings")}
+              aria-current={pathname === SETTINGS_ROUTE_PATH ? "page" : undefined}
+              onClick={handleSettingsClick}
+              // Settings opens imperatively, so intent preloading is ours:
+              // the page chunk loads before the click instead of after it.
+              onPointerEnter={preloadSettingsPage}
+              onFocus={preloadSettingsPage}
+              className={cn(
+                SIDEBAR_HEADER_ACTION_CLASS_NAME,
+                "size-8 justify-center",
+                pathname === SETTINGS_ROUTE_PATH &&
+                  "bg-sidebar-accent text-sidebar-accent-foreground",
+              )}
+            >
+              <SettingsIcon className="size-3.5" />
+            </button>
+          }
+        />
+        <TooltipPopup side={open ? "top" : "right"} sideOffset={2}>
+          {t("header.settings")}
+        </TooltipPopup>
+      </Tooltip>
+    </div>
+  );
+}
+
 export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
   const hostPressureEnvironmentId = useHostPressureEnvironmentId();
   // The web phone tier is frozen: it gets no new notices.
@@ -279,7 +337,12 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
       {hostPressureEnvironmentId !== null && !phone ? (
         <DeferredSidebarHostPressureWarning environmentId={hostPressureEnvironmentId} />
       ) : null}
-      <DeferredSidebarUpdateEverythingPill />
+      <div className="sidebar-footer-actions flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <DeferredSidebarUpdateEverythingPill />
+        </div>
+        <SidebarUtilities />
+      </div>
       {isHostedHubMode() ? <SidebarHubAccountEntry /> : null}
     </SidebarFooter>
   );

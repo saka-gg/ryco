@@ -85,8 +85,8 @@ const item = Schema.Struct({
   id: Schema.String,
   isArchived: Schema.Boolean,
   content,
-  status: nullable(Schema.Struct({ name: Schema.optional(Schema.String) })),
-  priority: nullable(Schema.Struct({ name: Schema.optional(Schema.String) })),
+  status: nullable(Schema.Struct({ name: Schema.optional(nullable(Schema.String)) })),
+  priority: nullable(Schema.Struct({ name: Schema.optional(nullable(Schema.String)) })),
   due: nullable(Schema.Struct({ date: Schema.optional(nullable(Schema.String)) })),
 });
 const pageSchema = Schema.Struct({

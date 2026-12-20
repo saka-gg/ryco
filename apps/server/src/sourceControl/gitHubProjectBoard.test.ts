@@ -104,6 +104,15 @@ function gh(...responses: unknown[]) {
   };
 }
 describe("GitHub Projects saved board read", () => {
+  it("accepts nullable single-select names", async () => {
+    const result = await Effect.runPromise(
+      readGitHubProjectBoard(
+        gh(meta, page([{ ...rows[0], status: { name: null }, priority: { name: null } }], null)),
+        { viewUrl, priorityField: "Impact" },
+      ),
+    );
+    expect(result.cards[0]).toMatchObject({ status: null, priority: null });
+  });
   it("only accepts explicit github.com saved views", () => {
     expect(parseGitHubProjectView(viewUrl)?.ownerType).toBe("organization");
     expect(

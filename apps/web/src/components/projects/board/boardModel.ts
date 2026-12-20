@@ -1,5 +1,9 @@
 import type { GitHubProjectBoardSnapshot } from "@ryco/contracts";
 
+export type BoardSource = Pick<
+  GitHubProjectBoardSnapshot,
+  "viewTitle" | "columns" | "cards" | "priorities"
+>;
 export type Card = GitHubProjectBoardSnapshot["cards"][number];
 
 export { canonicalGitHubProjectViewUrl as canonicalViewUrl } from "@ryco/shared/gitHubProjectView";
@@ -11,7 +15,7 @@ export function safeCardUrl(url: string): string | null {
 }
 
 /** Missing is not a custom option. Preserve configured order and use input position for ties. */
-export function boardColumns(snapshot: GitHubProjectBoardSnapshot, filter: string, sort: boolean) {
+export function boardColumns(snapshot: BoardSource, filter: string, sort: boolean) {
   const ranks = new Map(snapshot.priorities.map((name, i) => [name, i]));
   const columns = new Map<string | null, Card[]>(snapshot.columns.map((name) => [name, []]));
   for (const card of snapshot.cards) {
