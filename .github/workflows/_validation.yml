@@ -462,17 +462,22 @@ jobs:
       # shard of most runs waited on it, and the slowest shard sets CI's wall
       # time. Keep the downloaded packages next to the browser builds and
       # install them from that set instead. The key carries the runner image
-      # too, since the image decides which packages are still missing; the
-      # prefix fallback is safe because a set apt cannot install as is falls
-      # back to the mirror.
+      # too, since the image decides which packages are still missing. A
+      # per-run key lets a successful mirror fallback replace a stale archive
+      # on the next restore without trying to overwrite an immutable key.
+      # Prefer the newest archive from this image, then the old image-specific
+      # key, then any pack for the pinned Playwright version. A pack apt cannot
+      # install as is still falls back to the mirror.
       - name: Restore Playwright system packages
         if: ${{ steps.scope.outputs.browser == 'true' }}
         id: playwright-debs
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/playwright-debs
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}-
+            ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}
             ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-
 
       # On a cold cache every shard downloads Chromium at once, and the
@@ -538,10 +543,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ steps.playwright-cache.outputs['cache-primary-key'] }}
 
-      # Only a shard that went through apt has a complete set to save; an image
-      # that needs no extra packages leaves the directory empty and saves none.
+      # Shard 1 is the sole writer for these identical runners. Save only
+      # after the mirror produced fresh packages, not after a cached install.
       - name: Save Playwright system packages
-        if: ${{ steps.scope.outputs.browser == 'true' && steps.playwright-install.outputs.fresh == 'true' && steps.playwright-debs.outputs['cache-hit'] != 'true' }}
+        if: ${{ strategy.job-index == 0 && steps.scope.outputs.browser == 'true' && steps.playwright-install.outputs.fresh == 'true' && steps.playwright-debs.outputs['cache-hit'] != 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/playwright-debs
