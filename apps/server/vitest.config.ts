@@ -20,7 +20,7 @@ export default mergeConfig(
       maxWorkers: vitestMaxWorkers({ ci: 4, localMax: 4 }),
       // Server integration tests exercise sqlite, git, and orchestration together.
       // Under package-wide parallel runs they regularly exceed the default 15s budget.
-      sequence: process.env.CI ? { sequencer: ServerShardSequencer } : undefined,
+      ...(process.env.CI ? { sequence: { sequencer: ServerShardSequencer } } : {}),
       testTimeout: 60_000,
       hookTimeout: 60_000,
       projects: pureAndIsolatedProjects(import.meta.dirname, SERVER_PURE_TEST_FILES, {
