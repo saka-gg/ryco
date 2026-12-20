@@ -39,7 +39,8 @@ export function serverTestDurations(
       ) {
         throw new Error("Each server shard must have non-empty successful Vitest results.");
       }
-      for (const result of report.testResults) {
+      const results: readonly FileResult[] = report.testResults;
+      for (const result of results) {
         const path = result.name.replaceAll("\\", "/");
         const marker = path.lastIndexOf("/apps/server/");
         if (marker === -1) throw new Error(`Unexpected server suite path: ${path}`);
