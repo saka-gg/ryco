@@ -17,6 +17,7 @@
       "types": "./src/remoteEditorLink.ts",
       "import": "./src/remoteEditorLink.ts"
     },
+    "./gitHubProjectView": "./src/gitHubProjectView.ts",
     "./issueLists": "./src/issueLists.ts",
     "./reviewDraftTransfer": "./src/reviewDraftTransfer.ts",
     "./worktreeSubmodules": "./src/worktreeSubmodules.ts",

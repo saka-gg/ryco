@@ -40,13 +40,21 @@ export const LocalTaskPriority = Schema.Literals(["low", "normal", "high", "urge
 /** Group pinning orders task collections only. It never changes chat settlement or watches. */
 const ThreadGroupVisibility = Schema.Literals(["listed", "pinned", "off"]);
 /** A local planning label. It grants no permissions and sends no invitations. */
-const TaskAssignee = Schema.NullOr(
-  TrimmedNonEmptyString.check(
-    Schema.isMaxLength(LOCAL_TASK_ASSIGNEE_MAX_LENGTH),
-    Schema.isPattern(/^[^\p{Cc}]+$/u),
-  ),
+const AssigneeName = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(LOCAL_TASK_ASSIGNEE_MAX_LENGTH),
+  Schema.isPattern(/^[^\p{Cc}]+$/u),
 );
+const TaskAssignee = Schema.NullOr(AssigneeName);
+const KanbanLabel = TrimmedNonEmptyString.check(Schema.isMaxLength(255));
+/** Task metadata shared by every layout showing the task. */
+const TaskKanban = Schema.Struct({
+  tags: Schema.Array(KanbanLabel).check(Schema.isMaxLength(100)),
+  additionalAssignees: Schema.Array(AssigneeName).check(Schema.isMaxLength(100)),
+  priorityLabel: Schema.optionalKey(KanbanLabel),
+});
+const LocalTaskState = Schema.Literals(["todo", "done"]);
 const LocalTaskFields = {
+  kanban: Schema.optionalKey(TaskKanban),
   assignee: Schema.optionalKey(TaskAssignee),
   threadGroup: Schema.optionalKey(ThreadGroupVisibility),
   title: Title,
@@ -194,7 +202,7 @@ const LocalTaskRecordFields = {
   ...LocalTaskFields,
   links: LocalTaskLinks.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   files: LocalTaskFiles.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-  state: Schema.Literals(["todo", "done"]),
+  state: LocalTaskState,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 };
@@ -219,6 +227,8 @@ export type LocalTask = typeof LocalTask.Type;
 export const LocalTaskCreateInput = Schema.Struct({
   taskId: LocalTaskId,
   ...LocalTaskFields,
+  links: Schema.optionalKey(LocalTaskLinks),
+  state: Schema.optionalKey(LocalTaskState),
   /** Find or create an open task for this issue in the selected project, including its link atomically.
    * The returned task can have another id when a concurrent request already created it. */
   ensureIssue: Schema.optionalKey(Schema.Union([TaskIssueLink, TaskWorkItemLink])),
@@ -234,11 +244,48 @@ export const LocalTaskUpdateInput = Schema.Struct({
   priority: Schema.optional(LocalTaskPriority),
   dueAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   projectId: Schema.optional(Schema.NullOr(ProjectId)),
-  state: Schema.optional(Schema.Literals(["todo", "done"])),
+  state: Schema.optional(LocalTaskState),
+  kanban: Schema.optionalKey(TaskKanban),
   /** Replaces the task's whole link list. */
   links: Schema.optional(LocalTaskLinks),
 });
 export type LocalTaskUpdateInput = typeof LocalTaskUpdateInput.Type;
+/** Layouts store only order and membership. A task may occur in multiple boards. */
+const KanbanId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+const KanbanTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(500));
+const KanbanColumn = Schema.Struct({
+  id: KanbanId,
+  title: KanbanTitle,
+  color: Schema.optionalKey(KanbanLabel),
+  done: Schema.optionalKey(Schema.Boolean),
+  taskIds: Schema.Array(LocalTaskId).check(Schema.isMaxLength(10_000)),
+});
+export const KanbanLayout = Schema.Struct({
+  id: KanbanId,
+  title: KanbanTitle,
+  members: Schema.optionalKey(Schema.Array(AssigneeName).check(Schema.isMaxLength(10_000))),
+  columns: Schema.Array(KanbanColumn).check(Schema.isMinLength(1), Schema.isMaxLength(1_000)),
+});
+export type KanbanLayout = typeof KanbanLayout.Type;
+const KanbanLayouts = Schema.Array(KanbanLayout).check(Schema.isMaxLength(100));
+export const KanbanGetInput = Schema.Struct({ projectId: ProjectId });
+export type KanbanGetInput = typeof KanbanGetInput.Type;
+export const KanbanSaveInput = Schema.Struct({
+  projectId: ProjectId,
+  expectedRevision: NonNegativeInt,
+  boards: KanbanLayouts,
+  create: Schema.optionalKey(Schema.Array(LocalTaskCreateInput).check(Schema.isMaxLength(1000))),
+  update: Schema.optionalKey(Schema.Array(LocalTaskUpdateInput).check(Schema.isMaxLength(1000))),
+});
+export type KanbanSaveInput = typeof KanbanSaveInput.Type;
+const KanbanSnapshotFields = { revision: NonNegativeInt, boards: KanbanLayouts };
+export const KanbanSnapshot = Schema.Struct(KanbanSnapshotFields);
+export type KanbanSnapshot = typeof KanbanSnapshot.Type;
+export const KanbanSaveResult = Schema.Struct({
+  ...KanbanSnapshotFields,
+  changedTasks: Schema.Array(LocalTask),
+});
+export type KanbanSaveResult = typeof KanbanSaveResult.Type;
 export const LocalTaskDeleteInput = Schema.Struct({
   taskId: LocalTaskId,
   expectedRevision: NonNegativeInt,

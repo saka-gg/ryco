@@ -143,6 +143,7 @@ describe("web code splitting", () => {
       "lexical",
       "markdown-stack",
       "shiki-engine",
+      "page-locations",
     ]);
     // Declared ahead of `vendor` at no lower priority, so it takes the Switch
     // modules that `vendor` would otherwise fold into the shell's Checkbox chunk.
@@ -473,7 +474,7 @@ describe("web code splitting", () => {
     expect(hosted.groups.slice(4)).toEqual(standard.groups.slice(3));
   });
 
-  it("gives merged groups short file names and leaves other chunks alone", () => {
+  it("keeps names for groups and entries but shortens shared dependency URLs", () => {
     expect(webChunkFileName({ name: "route-vendor" })).toBe("assets/route-vendor-[hash].js");
     expect(webChunkFileName({ name: "route-shared" })).toBe("assets/route-shared-[hash].js");
     expect(webChunkFileName({ name: "boot-vendor" })).toBe("assets/boot-vendor-[hash].js");
@@ -487,6 +488,12 @@ describe("web code splitting", () => {
     expect(webChunkFileName({ name: "boot" })).toBe("assets/boot-[hash].js");
     expect(webChunkFileName({ name: "markdown-stack~ChatView~MarkdownView" })).toBe(
       "assets/markdown-stack-[hash].js",
+    );
+    expect(webChunkFileName({ name: "issuesRoute", isEntry: false, isDynamicEntry: false })).toBe(
+      "assets/[hash].js",
+    );
+    expect(webChunkFileName({ name: "KanbanRouteView", isDynamicEntry: true })).toBe(
+      "assets/[name]-[hash].js",
     );
     expect(webChunkFileName({ name: "iconsPicker" })).toBe("assets/[name]-[hash].js");
     expect(webChunkFileName({ name: "markdown" })).toBe("assets/[name]-[hash].js");

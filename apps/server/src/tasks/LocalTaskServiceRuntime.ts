@@ -5,6 +5,9 @@
 import { createHash } from "node:crypto";
 import {
   ClientThreadTurnStartCommand,
+  KanbanGetInput,
+  KanbanSaveInput,
+  KanbanSnapshot,
   LOCAL_TASK_MAX_FILE_TOTAL_BYTES,
   LOCAL_TASK_MAX_FILES,
   type LocalTask,
@@ -22,7 +25,11 @@ import {
   LocalTaskUpdateInput,
   type ProjectId,
 } from "@ryco/contracts";
-import { aggregateLocalTaskStatus, taskIssueLinkKey } from "@ryco/shared/localTasks";
+import {
+  aggregateLocalTaskStatus,
+  repositoryTaskUrlMatches,
+  taskIssueLinkKey,
+} from "@ryco/shared/localTasks";
 import { Effect, Schema } from "effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
@@ -47,6 +54,7 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 const digest = (value: unknown) => sha256(JSON.stringify(value));
 
 /** Stored through the JSON codec, so dates inside source-control contexts decode back. */
+const LayoutsJson = Schema.fromJsonString(KanbanSnapshot.fields.boards);
 const TaskLinkJson = Schema.fromJsonString(LocalTaskLink);
 const TurnStartCommandJson = Schema.toCodecJson(ClientThreadTurnStartCommand);
 const encodeRecord = (record: LocalTaskRecord) =>
@@ -311,7 +319,208 @@ export function makeLocalTaskRuntime({
       Effect.ignore,
     );
 
+  const newRecord = (decoded: LocalTaskCreateInput, now: string): LocalTaskRecord => {
+    const { ensureIssue, ...fields } = decoded;
+    return {
+      ...fields,
+      revision: 0,
+      links: ensureIssue ? [ensureIssue] : (decoded.links ?? []),
+      files: [],
+      state: decoded.state ?? "todo",
+      createdAt: now,
+      updatedAt: now,
+    };
+  };
+  const creationRow = (input: LocalTaskCreateInput, record: LocalTaskRecord) => ({
+    task_id: record.taskId,
+    revision: 0,
+    task_json: encodeRecord(record),
+    create_digest: digest(input),
+    deleted_at: null,
+  });
+
+  const updateRecord = (decoded: LocalTaskUpdateInput, projectId?: ProjectId) =>
+    Effect.gen(function* () {
+      const row = yield* rowFor(decoded.taskId);
+      yield* validateRevision(row, decoded.expectedRevision);
+      const record = yield* recordFor(row);
+      if (
+        projectId !== undefined &&
+        (record.projectId !== projectId ||
+          (decoded.projectId !== undefined && decoded.projectId !== projectId))
+      )
+        return yield* Effect.fail(
+          error("invalid", "A board can only change its own project's tasks."),
+        );
+      if (decoded.title !== undefined && !decoded.title.trim())
+        return yield* Effect.fail(error("invalid", "Task title is required."));
+      if (decoded.projectId !== undefined && decoded.projectId !== record.projectId) {
+        // Its chats run in the project; moving the task would orphan them. A start holds
+        // the project while it may have a chat there: its thread is live, or it was not
+        // sent yet and nothing says it failed. One that failed before its chat existed,
+        // or whose chat was deleted, has nothing to orphan. (Clients mirror this with
+        // `taskProjectLocked`.)
+        const started = yield* sql`SELECT 1 FROM local_task_delegations starts
+                  LEFT JOIN projection_threads threads ON threads.thread_id = starts.thread_id
+                  WHERE starts.task_id = ${record.taskId} AND (
+                    (threads.thread_id IS NOT NULL AND threads.deleted_at IS NULL)
+                    OR (threads.thread_id IS NULL AND starts.dispatched = 0 AND starts.failed_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM orchestration_command_receipts receipts
+                        WHERE receipts.command_id = starts.command_id AND receipts.status = 'rejected')))
+                  LIMIT 1`;
+        if (started.length)
+          return yield* Effect.fail(error("invalid", "A task with chats cannot move projects."));
+        yield* checkProject(decoded.projectId);
+      }
+      // A custom priority label describes the previous priority until a regular task
+      // editor changes it. Preserve all unrelated board details in both directions.
+      const kanban =
+        decoded.kanban ??
+        (record.kanban && decoded.priority !== undefined && decoded.priority !== record.priority
+          ? { tags: record.kanban.tags, additionalAssignees: record.kanban.additionalAssignees }
+          : record.kanban);
+      return yield* save(row, {
+        ...record,
+        ...(kanban ? { kanban } : {}),
+        ...(decoded.threadGroup ? { threadGroup: decoded.threadGroup } : {}),
+        ...(decoded.assignee !== undefined ? { assignee: decoded.assignee } : {}),
+        title: decoded.title ?? record.title,
+        notes: decoded.notes ?? record.notes,
+        priority: decoded.priority ?? record.priority,
+        dueAt: decoded.dueAt === undefined ? record.dueAt : decoded.dueAt,
+        projectId: decoded.projectId === undefined ? record.projectId : decoded.projectId,
+        state: decoded.state ?? record.state,
+        links: decoded.links ?? record.links,
+      });
+    });
+
+  // Tasks can be reassigned or removed outside Kanban. Use one indexed lookup per
+  // distinct task in a single SQL query, regardless of how many boards contain it.
+  const missingReferences = (projectId: ProjectId, ids: Set<string>) =>
+    ids.size === 0
+      ? Effect.succeed([])
+      : sql<{ id: string }>`
+      SELECT ref.value AS id FROM json_each(${JSON.stringify([...ids])}) ref
+      LEFT JOIN local_tasks t ON t.task_id = ref.value AND t.deleted_at IS NULL
+        AND json_extract(t.task_json, '$.projectId') = ${projectId}
+      WHERE t.task_id IS NULL`;
+
   const service: TaskRuntime = {
+    getKanban: (input) =>
+      Effect.gen(function* () {
+        const { projectId } = yield* Schema.decodeUnknownEffect(KanbanGetInput)(input);
+        const rows = yield* sql<{ revision: number | null; boards_json: string | null }>`
+        SELECT k.revision, k.boards_json FROM projection_projects p
+        LEFT JOIN project_kanban k ON k.project_id = p.project_id
+        WHERE p.project_id = ${projectId} AND p.deleted_at IS NULL`;
+        const row = rows[0];
+        if (!row) return yield* Effect.fail(error("invalid", "The task project is unavailable."));
+        if (row.boards_json === null || row.revision === null) return { revision: 0, boards: [] };
+        const boards = yield* Schema.decodeUnknownEffect(LayoutsJson)(row.boards_json).pipe(
+          Effect.mapError(() =>
+            error("persistence", "Could not read the project's Kanban boards."),
+          ),
+        );
+        // Hide stale placements on read. The next layout save drops them from disk.
+        const ids = new Set(
+          boards.flatMap((board) => board.columns.flatMap((column) => column.taskIds)),
+        );
+        const missing = yield* missingReferences(projectId, ids);
+        if (!missing.length) return { revision: row.revision, boards };
+        const stale = new Set(missing.map((row) => row.id));
+        const visible = boards.map(({ columns, ...board }) =>
+          Object.assign(board, {
+            columns: columns.map(({ taskIds, ...column }) =>
+              Object.assign(column, {
+                taskIds: taskIds.filter((id) => !stale.has(id)),
+              }),
+            ),
+          }),
+        );
+        return { revision: row.revision, boards: visible };
+      }).pipe(Effect.mapError(mapError)),
+    saveKanban: (input) =>
+      Effect.gen(function* () {
+        const decoded = yield* Schema.decodeUnknownEffect(KanbanSaveInput)(input);
+        const { projectId, expectedRevision, boards, create = [], update = [] } = decoded;
+        const boardIds = new Set<string>();
+        const references = new Set<string>();
+        for (const board of boards) {
+          if (boardIds.has(board.id))
+            return yield* Effect.fail(error("invalid", "Duplicate board ID."));
+          boardIds.add(board.id);
+          const columnIds = new Set<string>();
+          const tasks = new Set<string>();
+          for (const column of board.columns) {
+            if (columnIds.has(column.id))
+              return yield* Effect.fail(error("invalid", "Duplicate column ID."));
+            columnIds.add(column.id);
+            for (const id of column.taskIds) {
+              if (tasks.has(id))
+                return yield* Effect.fail(
+                  error("invalid", "A task can appear only once per board."),
+                );
+              tasks.add(id);
+              references.add(id);
+            }
+          }
+        }
+        const changedIds = [...create, ...update].map((task) => task.taskId);
+        if (new Set(changedIds).size !== changedIds.length)
+          return yield* Effect.fail(error("invalid", "Edit a task only once in each board save."));
+        if (
+          create.some(
+            (task) => task.projectId !== projectId || task.ensureIssue || !task.title.trim(),
+          )
+        )
+          return yield* Effect.fail(
+            error("invalid", "New tasks must belong to this project and have a title."),
+          );
+        const json = JSON.stringify(boards);
+        const layoutBytes = Buffer.byteLength(json);
+        if (layoutBytes > 3 * 1024 * 1024)
+          return yield* Effect.fail(error("invalid", "The project's board layout exceeds 3 MiB."));
+        const revision = expectedRevision + 1;
+        const changedTasks = yield* sql.withTransaction(
+          Effect.gen(function* () {
+            yield* checkProject(projectId);
+            // Claim the expected version before touching tasks, even for the first board save.
+            const written =
+              expectedRevision === 0
+                ? yield* sql`INSERT INTO project_kanban(project_id, revision, boards_json)
+              VALUES (${projectId}, ${revision}, ${json}) ON CONFLICT(project_id) DO NOTHING RETURNING revision`
+                : yield* sql`UPDATE project_kanban SET revision = ${revision}, boards_json = ${json}
+              WHERE project_id = ${projectId} AND revision = ${expectedRevision} RETURNING revision`;
+            if (!written.length)
+              return yield* Effect.fail(
+                error("conflict", "Kanban changed. Reload before editing."),
+              );
+            const now = new Date().toISOString();
+            const created = create.map((task) => creationRow(task, newRecord(task, now)));
+            if (created.length) {
+              const inserted = yield* sql`INSERT INTO local_tasks ${sql.insert(created)}
+            ON CONFLICT(task_id) DO NOTHING RETURNING task_id`;
+              if (inserted.length !== created.length) return yield* Effect.fail(conflict());
+            }
+            const updated = yield* Effect.forEach(update, (task) => updateRecord(task, projectId));
+            const missing = yield* missingReferences(projectId, references);
+            if (missing.length)
+              return yield* Effect.fail(
+                error("conflict", "A board task moved or disappeared. Reload before editing."),
+              );
+            const result = yield* presentMany([...created, ...updated]);
+            // Leave room for the RPC envelope under the relay's 4 MiB limit. Existing tasks
+            // can include many chats or files that were not present in the input patch.
+            if (layoutBytes + Buffer.byteLength(JSON.stringify(result)) > 3.5 * 1024 * 1024)
+              return yield* Effect.fail(
+                error("invalid", "This change is too large. Save fewer tasks at once."),
+              );
+            return result;
+          }),
+        );
+        yield* Effect.forEach(changedIds, (id) => changed(id), { discard: true });
+        return { revision, boards, changedTasks };
+      }).pipe(Effect.mapError(mapError)),
     get,
     list: (input) =>
       Effect.gen(function* () {
@@ -373,7 +582,11 @@ export function makeLocalTaskRuntime({
               return yield* present(existing);
             }
             yield* checkProject(decoded.projectId);
-            const { ensureIssue, ...fields } = decoded;
+            const { ensureIssue } = decoded;
+            if (ensureIssue && (decoded.links !== undefined || decoded.state === "done"))
+              return yield* Effect.fail(
+                error("invalid", "An issue start requires an open task and its issue link."),
+              );
             if (ensureIssue) {
               const identity = taskIssueLinkKey(ensureIssue);
               if (!decoded.projectId || !identity)
@@ -397,23 +610,16 @@ export function makeLocalTaskRuntime({
                   ORDER BY t.task_id`;
               for (const candidate of candidates) {
                 const link = yield* Schema.decodeUnknownEffect(TaskLinkJson)(candidate.link);
-                if (taskIssueLinkKey(link) === identity)
+                if (
+                  taskIssueLinkKey(link) === identity &&
+                  (link.kind !== "issue" || repositoryTaskUrlMatches(link.url, ensureIssue.url))
+                )
                   return yield* rowFor(candidate.task_id).pipe(Effect.flatMap(present));
               }
             }
-            const now = new Date().toISOString();
-            const record: LocalTaskRecord = {
-              ...fields,
-              revision: 0,
-              links: ensureIssue ? [ensureIssue] : [],
-              files: [],
-              state: "todo",
-              createdAt: now,
-              updatedAt: now,
-            };
-            yield* sql`INSERT INTO local_tasks (task_id, revision, task_json, create_digest)
-                VALUES (${record.taskId}, 0, ${encodeRecord(record)}, ${digest(decoded)})`;
-            return { ...record, status: "todo", delegations: [] } satisfies LocalTask;
+            const record = newRecord(decoded, new Date().toISOString());
+            yield* sql`INSERT INTO local_tasks ${sql.insert(creationRow(decoded, record))}`;
+            return { ...record, status: record.state, delegations: [] } satisfies LocalTask;
           }),
         )
         .pipe(
@@ -425,43 +631,7 @@ export function makeLocalTaskRuntime({
         .withTransaction(
           Effect.gen(function* () {
             const decoded = yield* Schema.decodeUnknownEffect(LocalTaskUpdateInput)(input);
-            const row = yield* rowFor(decoded.taskId);
-            yield* validateRevision(row, decoded.expectedRevision);
-            const record = yield* recordFor(row);
-            if (decoded.title !== undefined && !decoded.title.trim())
-              return yield* Effect.fail(error("invalid", "Task title is required."));
-            if (decoded.projectId !== undefined && decoded.projectId !== record.projectId) {
-              // Its chats run in the project; moving the task would orphan them. A start holds
-              // the project while it may have a chat there: its thread is live, or it was not
-              // sent yet and nothing says it failed. One that failed before its chat existed,
-              // or whose chat was deleted, has nothing to orphan. (Clients mirror this with
-              // `taskProjectLocked`.)
-              const started = yield* sql`SELECT 1 FROM local_task_delegations starts
-                  LEFT JOIN projection_threads threads ON threads.thread_id = starts.thread_id
-                  WHERE starts.task_id = ${record.taskId} AND (
-                    (threads.thread_id IS NOT NULL AND threads.deleted_at IS NULL)
-                    OR (threads.thread_id IS NULL AND starts.dispatched = 0 AND starts.failed_at IS NULL
-                      AND NOT EXISTS (SELECT 1 FROM orchestration_command_receipts receipts
-                        WHERE receipts.command_id = starts.command_id AND receipts.status = 'rejected')))
-                  LIMIT 1`;
-              if (started.length)
-                return yield* Effect.fail(
-                  error("invalid", "A task with chats cannot move projects."),
-                );
-              yield* checkProject(decoded.projectId);
-            }
-            const saved = yield* save(row, {
-              ...record,
-              ...(decoded.threadGroup ? { threadGroup: decoded.threadGroup } : {}),
-              ...(decoded.assignee !== undefined ? { assignee: decoded.assignee } : {}),
-              title: decoded.title ?? record.title,
-              notes: decoded.notes ?? record.notes,
-              priority: decoded.priority ?? record.priority,
-              dueAt: decoded.dueAt === undefined ? record.dueAt : decoded.dueAt,
-              projectId: decoded.projectId === undefined ? record.projectId : decoded.projectId,
-              state: decoded.state ?? record.state,
-              links: decoded.links ?? record.links,
-            });
+            const saved = yield* updateRecord(decoded);
             return yield* present(saved);
           }),
         )
@@ -716,6 +886,7 @@ export function makeLocalTaskRuntime({
   // disconnected) must not leave the other clients without word of it.
   return {
     ...service,
+    saveKanban: (input) => Effect.uninterruptible(service.saveKanban(input)),
     create: (input) => Effect.uninterruptible(service.create(input)),
     update: (input) => Effect.uninterruptible(service.update(input)),
     remove: (input) => Effect.uninterruptible(service.remove(input)),

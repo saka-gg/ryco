@@ -145,19 +145,20 @@ function ProjectDetailBody() {
   const [scope, setScope] = useState({ key: checkoutKey, changed: false });
   if (scope.key !== checkoutKey) setScope({ key: checkoutKey, changed: true });
 
-  if (resolveProjectsView(nav.search) === "map") {
+  const view = resolveProjectsView(nav.search);
+  if (view === "map") {
     return (
       <ProjectDetailContext.Provider value={context}>
         <div
           ref={rootRef}
           data-project-detail={checkoutKey}
-          data-projects-view="map"
+          data-projects-view={view}
           className={cn("flex min-h-0 flex-1 flex-col", animate && "projects-detail-settle")}
           style={{ "--projects-motion-dir": motion.direction } as CSSProperties}
         >
           <ProjectBar heroInView={false} />
           <div
-            key="map"
+            key={view}
             tabIndex={-1}
             {...{ [PROJECTS_FOCUS_ANCHOR_ATTRIBUTE]: "" }}
             className="projects-view-enter flex min-h-0 flex-1 flex-col outline-hidden"
@@ -193,13 +194,13 @@ function ProjectDetailBody() {
         >
           <div
             className={cn(
-              "mx-auto flex w-full gap-12 px-6 @[48rem]/detail:px-10",
-              layout.tocDocked ? "max-w-[62rem]" : "max-w-[46rem]",
+              "mx-auto flex w-full gap-8 px-5 @[48rem]/detail:px-8",
+              layout.tocDocked ? "max-w-[78rem]" : "max-w-[58rem]",
             )}
           >
             <div
               key={checkoutKey}
-              className={cn("min-w-0 flex-1 pt-8 pb-32", scope.changed && "projects-scope-settle")}
+              className={cn("min-w-0 flex-1 pt-5 pb-24", scope.changed && "projects-scope-settle")}
             >
               <ProjectHero canEdit={access.canEdit} />
               {access.reason || access.nodeReason ? (
@@ -207,7 +208,7 @@ function ProjectDetailBody() {
                   {access.reason ?? access.nodeReason}
                 </SettingsNotice>
               ) : null}
-              <div className="mt-10 flex flex-col gap-10">
+              <div className="mt-7 flex flex-col gap-7">
                 {sections.map((section) => {
                   const Section = PROJECT_SECTION_COMPONENTS[section];
                   return <Section key={section} {...sectionProps} />;

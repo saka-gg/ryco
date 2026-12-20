@@ -7,6 +7,7 @@ import { ISSUE_TRACKER_LABELS } from "@ryco/client-runtime/state/issues/labels";
  * views are named copies of these fields (`issueViews`).
  */
 export interface IssuesSearch {
+  readonly env?: string | undefined;
   readonly project?: string | undefined;
   readonly tracker?: IssueTrackerKind | undefined;
   readonly state?: WorkItemStateFilter | undefined;
@@ -21,7 +22,7 @@ export interface IssuesSearch {
 }
 
 /** The fields a saved view keeps: the list's filters, not the open issue or the project. */
-export type IssuesFilterSearch = Omit<IssuesSearch, "project" | "issue">;
+export type IssuesFilterSearch = Omit<IssuesSearch, "env" | "project" | "issue">;
 
 const STATES: ReadonlySet<string> = new Set(["open", "in_progress", "done", "closed", "all"]);
 const MAX_TEXT = 200;
@@ -39,6 +40,7 @@ export function parseIssuesSearch(raw: Record<string, unknown>): IssuesSearch {
   const tracker = text(raw.tracker);
   const state = text(raw.state);
   const search: Record<string, unknown> = {
+    env: text(raw.env, MAX_ID),
     project: text(raw.project, MAX_ID),
     tracker: tracker && tracker in ISSUE_TRACKER_LABELS ? tracker : undefined,
     state: state && STATES.has(state) && state !== DEFAULT_ISSUE_STATE ? state : undefined,

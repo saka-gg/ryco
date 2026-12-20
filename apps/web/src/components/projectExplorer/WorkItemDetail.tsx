@@ -15,10 +15,6 @@ import { scopeProjectRef } from "@ryco/client-runtime/scoped";
 import { DateTime, Option } from "effect";
 import { useShallow } from "zustand/react/shallow";
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  ChevronsDownIcon,
-  ChevronsUpIcon,
   CircleDotIcon,
   ExternalLinkIcon,
   FileTextIcon,
@@ -26,7 +22,6 @@ import {
   GitPullRequestIcon,
   HistoryIcon,
   MessageSquareIcon,
-  MinusIcon,
   PencilIcon,
   SparklesIcon,
 } from "lucide-react";
@@ -49,6 +44,7 @@ import {
 } from "~/rpc/useWorkItems";
 import { useSourceControlChangeRequestSearch } from "~/rpc/useSourceControl";
 import { selectSidebarWorktreesForProjectRef, useStore } from "~/store";
+import { PriorityIcon as PriorityFallback } from "../projects/board/PriorityIcon";
 import { AtlassianJiraIcon } from "../Icons";
 import { Button } from "../ui/button";
 import {
@@ -1309,24 +1305,7 @@ function PriorityIcon(props: { readonly priority: Pick<WorkItemPriority, "iconUr
       />
     );
   }
-  const normalized = props.priority.name.toLowerCase();
-  if (normalized.includes("highest") || normalized.includes("blocker")) {
-    return <ChevronsUpIcon className="size-3.5 shrink-0 text-rose-500" />;
-  }
-  if (
-    normalized.includes("high") ||
-    normalized.includes("major") ||
-    normalized.includes("critical")
-  ) {
-    return <ArrowUpIcon className="size-3.5 shrink-0 text-orange-500" />;
-  }
-  if (normalized.includes("low") || normalized.includes("minor")) {
-    return <ArrowDownIcon className="size-3.5 shrink-0 text-sky-500" />;
-  }
-  if (normalized.includes("lowest") || normalized.includes("trivial")) {
-    return <ChevronsDownIcon className="size-3.5 shrink-0 text-slate-500" />;
-  }
-  return <MinusIcon className="size-3.5 shrink-0 text-muted-foreground" />;
+  return <PriorityFallback priority={props.priority.name} />;
 }
 
 function workItemStateBadgeKind(state: WorkItemDetailModel["state"]): StateBadgeKind {

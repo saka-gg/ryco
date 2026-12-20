@@ -158,6 +158,8 @@ describe("shared RPC access policy", () => {
 
   it("keeps every local task method, task files included, owner-only", () => {
     for (const method of [
+      WS_METHODS.serverGetKanban,
+      WS_METHODS.serverSaveKanban,
       WS_METHODS.serverListLocalTasks,
       WS_METHODS.serverGetLocalTask,
       WS_METHODS.serverCreateLocalTask,

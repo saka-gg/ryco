@@ -2,8 +2,6 @@ import { pullRequestsMessages } from "@ryco/client-runtime/i18n/messages/pullReq
 import { WS_METHODS } from "@ryco/contracts";
 import { resolveChangeRequestPresentation } from "@ryco/shared/sourceControl";
 import {
-  ChevronDownIcon,
-  LayersIcon,
   ListFilterIcon,
   LoaderCircleIcon,
   PlusIcon,
@@ -11,7 +9,7 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
-import { useMemo, useRef, useState, type RefObject } from "react";
+import { useMemo, useState, type RefObject } from "react";
 import {
   availablePullRequestOnlyOptions,
   PULL_REQUEST_FILTER_RESET,
@@ -29,15 +27,6 @@ import { isElectron } from "../../../env";
 import { useHostedRpcCapability } from "../../../hostedHub/capabilities";
 import { cn } from "../../../lib/utils";
 import {
-  Combobox,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxPopup,
-  ComboboxTrigger,
-} from "../../ui/combobox";
-import {
   Menu,
   MenuCheckboxItem,
   MenuGroup,
@@ -52,7 +41,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "../../ui/menu";
-import { ProjectFavicon } from "../../ProjectFavicon";
+import { ProjectCheckoutPicker } from "../../ProjectCheckoutPicker";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { CreatePullRequestDialog } from "../create/CreatePullRequestDialog";
 import { changeRequestNoun } from "../create/createPullRequest.logic";
@@ -60,10 +49,6 @@ import type { CreatePullRequestTarget } from "../create/createPullRequestDialogS
 import { PULL_REQUESTS_BAR_CLASS, usePullRequestsLeadingInsetClass } from "../PullRequestBar";
 import { KeyHint } from "../primitives";
 import { usePullRequestsPage } from "../PullRequestsPageContext";
-import {
-  projectCheckoutQualifier,
-  type ProjectCheckoutOption,
-} from "../../../projectCheckouts.logic";
 import type {
   PullRequestsOnlyFilter,
   PullRequestsSort,
@@ -304,171 +289,33 @@ function SearchField(props: {
   );
 }
 
-/** The switcher's first item: the pull requests that need you across every repository. */
-const ALL_REPOSITORIES_KEY = "\u0000all";
-
-/** The repository (or All repositories), as the search field's leading segment. */
 function RepositorySwitcher() {
   const t = useTranslation(pullRequestsMessages);
-  const allRepositoriesLabel = t("list.allRepositories");
   const { repository, repositories, nav, crossRepository } = usePullRequestsPage();
-  const allRepositories = crossRepository != null;
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  // Offered beside two or more repositories, and always while it is the open choice.
-  const items = useMemo(
-    () => [
-      ...(repositories.length > 1 || allRepositories ? [ALL_REPOSITORIES_KEY] : []),
-      ...repositories.map((option) => option.key),
-    ],
-    [allRepositories, repositories],
-  );
-  const byKey = useMemo(
-    () => new Map(repositories.map((option) => [option.key, option] as const)),
-    [repositories],
-  );
-  const needle = query.trim().toLowerCase();
-  const filtered = useMemo(
-    () =>
-      needle.length === 0
-        ? items
-        : items.filter((key) => {
-            if (key === ALL_REPOSITORIES_KEY) {
-              return allRepositoriesLabel.toLowerCase().includes(needle);
-            }
-            const option = byKey.get(key);
-            return (
-              option !== undefined &&
-              (option.name.toLowerCase().includes(needle) ||
-                option.cwd.toLowerCase().includes(needle) ||
-                (option.environmentLabel?.toLowerCase().includes(needle) ?? false))
-            );
-          }),
-    [allRepositoriesLabel, byKey, items, needle],
-  );
-  const choose = (key: string) => {
-    setOpen(false);
-    setQuery("");
-    if (key === ALL_REPOSITORIES_KEY) {
-      if (!allRepositories) nav.showAllRepositories();
-      return;
-    }
-    const option = byKey.get(key);
-    if (option && (allRepositories || option.key !== repository?.key)) {
-      nav.selectRepository(option);
-    }
-  };
-  const triggerName = allRepositories
-    ? allRepositoriesLabel
-    : (repository?.name ?? t("list.repository"));
+  const allLabel = t("list.allRepositories");
+  const name = crossRepository ? allLabel : repository?.name;
   return (
-    <Combobox
-      items={items}
-      filteredItems={filtered}
-      autoHighlight
-      open={open}
-      value={allRepositories ? ALL_REPOSITORIES_KEY : (repository?.key ?? null)}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setQuery("");
-      }}
-    >
-      <ComboboxTrigger
-        ref={triggerRef}
-        aria-label={
-          allRepositories || repository
-            ? t("list.repositoryTrigger", {
-                repository: allRepositories ? allRepositoriesLabel : (repository?.name ?? ""),
-              })
-            : t("list.repositoryTriggerNone")
+    <>
+      <ProjectCheckoutPicker
+        options={repositories}
+        current={repository}
+        onSelect={(option) => nav.selectRepository(option)}
+        label={
+          name ? t("list.repositoryTrigger", { repository: name }) : t("list.repositoryTriggerNone")
         }
-        render={<button type="button" />}
-        className="ml-1 inline-flex h-6 max-w-[42%] shrink-0 items-center gap-1.5 rounded-md pr-1 pl-1.5 text-xs font-medium text-foreground/80 outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
-      >
-        {allRepositories ? (
-          <LayersIcon aria-hidden className="size-3.5 shrink-0 opacity-80" />
-        ) : repository ? (
-          <RepositoryLogo option={repository} className="size-3.5" />
-        ) : null}
-        <span className="truncate">{triggerName}</span>
-        <ChevronDownIcon aria-hidden className="size-3 shrink-0 opacity-60" />
-      </ComboboxTrigger>
+        placeholder={t("list.findRepository")}
+        empty={t("list.noRepositories")}
+        fallback={t("list.repository")}
+        className="ml-1 h-6 max-w-[42%] shrink-0 rounded-md pr-1 pl-1.5 text-xs text-foreground/80"
+        all={{
+          label: allLabel,
+          hint: t("list.allRepositoriesHint"),
+          selected: crossRepository != null,
+          onSelect: () => nav.showAllRepositories(),
+        }}
+      />
       <span aria-hidden className="ml-1 h-4 w-px shrink-0 bg-border" />
-      <ComboboxPopup anchor={triggerRef} align="start" className="w-72 overflow-hidden">
-        <div className="border-b p-1">
-          <ComboboxInput
-            className="rounded-md [&_input]:font-sans"
-            inputClassName="ring-0"
-            placeholder={t("list.findRepository")}
-            showTrigger={false}
-            size="sm"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-        <ComboboxEmpty>{t("list.noRepositories")}</ComboboxEmpty>
-        <ComboboxList className="max-h-72">
-          {filtered.map((key, index) => {
-            if (key === ALL_REPOSITORIES_KEY) {
-              return (
-                <ComboboxItem key={key} index={index} value={key} onClick={() => choose(key)}>
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                      <LayersIcon aria-hidden className="size-3.5" />
-                    </span>
-                    <span className="flex min-w-0 flex-col py-0.5">
-                      <span className="truncate text-sm">{allRepositoriesLabel}</span>
-                      <span className="truncate text-[11px] text-muted-foreground">
-                        {t("list.allRepositoriesHint")}
-                      </span>
-                    </span>
-                  </span>
-                </ComboboxItem>
-              );
-            }
-            const option = byKey.get(key);
-            if (!option) return null;
-            const environment = projectCheckoutQualifier(option, repositories);
-            return (
-              <ComboboxItem key={key} index={index} value={key} onClick={() => choose(key)}>
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <RepositoryLogo option={option} className="size-5" />
-                  <span className="flex min-w-0 flex-col py-0.5">
-                    <span className="truncate text-sm">
-                      {option.name}
-                      {environment ? (
-                        <span className="text-muted-foreground"> · {environment}</span>
-                      ) : null}
-                    </span>
-                    <span className="truncate font-mono text-[11px] text-muted-foreground">
-                      {option.cwd}
-                    </span>
-                  </span>
-                </span>
-              </ComboboxItem>
-            );
-          })}
-        </ComboboxList>
-      </ComboboxPopup>
-    </Combobox>
-  );
-}
-
-/** The checkout's project artwork, or its colored initials when it has none. */
-function RepositoryLogo(props: {
-  readonly option: ProjectCheckoutOption;
-  readonly className: string;
-}) {
-  return (
-    <ProjectFavicon
-      environmentId={props.option.environmentId}
-      cwd={props.option.cwd}
-      projectId={props.option.projectId}
-      customAvatarContentHash={props.option.customAvatarContentHash}
-      fallbackName={props.option.name}
-      className={cn("shrink-0", props.className)}
-    />
+    </>
   );
 }
 

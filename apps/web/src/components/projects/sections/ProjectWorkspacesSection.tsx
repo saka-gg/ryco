@@ -1,7 +1,7 @@
 import { scopedThreadKey, scopeProjectRef, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { isWorkspaceDeleted } from "@ryco/client-runtime/state/lifecycle";
 import { ThreadId, WS_METHODS } from "@ryco/contracts";
-import { ChevronRightIcon, FolderIcon, GitBranchIcon, MapIcon, RefreshCwIcon } from "lucide-react";
+import { ChevronRightIcon, FolderIcon, GitBranchIcon, RefreshCwIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 
@@ -501,12 +501,6 @@ export function ProjectWorkspacesSection({ member, canEdit, canManageNode }: Pro
           ]
             .filter(Boolean)
             .join(" · ") || t("workspaces.emptyDescription")
-        }
-        control={
-          <Button size="sm" variant="ghost" onClick={() => nav.setView("map")}>
-            <MapIcon className="size-3.5" />
-            {t("workspaces.openMap")}
-          </Button>
         }
       />
       <DiskUsageBreakdown member={member} worktrees={worktrees} inspection={inspection} />

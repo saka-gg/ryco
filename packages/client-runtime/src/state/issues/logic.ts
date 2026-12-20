@@ -10,7 +10,7 @@ import type {
 import { truncateUtf8 } from "@ryco/shared/utf8Truncate";
 
 import { taskLinkFromSource } from "../tasks/links.ts";
-import { taskIssueLinkKey } from "@ryco/shared/localTasks";
+import { repositoryTaskUrlMatches, taskIssueLinkKey } from "@ryco/shared/localTasks";
 import { ISSUE_TRACKER_LABELS } from "./labels.ts";
 
 export { ISSUE_TRACKER_LABELS };
@@ -76,6 +76,7 @@ export function issueTaskLink(
 /** What the tasks that link `issue` need to share with it: its link, and (for a repository issue) the project. */
 export interface IssueTaskMatch {
   readonly linkKey: string;
+  readonly repositoryIssueUrl?: string;
   /** A repository issue's number means something only within its project's repository. */
   readonly projectId: ProjectId | null;
 }
@@ -89,6 +90,7 @@ export function issueTaskMatch(
   if (!linkKey) return null;
   return {
     linkKey,
+    ...(link.kind === "issue" && link.url ? { repositoryIssueUrl: link.url } : {}),
     projectId: isWorkItemTracker(issue.tracker) ? null : projectId,
   };
 }
@@ -100,7 +102,14 @@ export function tasksLinkingIssue<
   const found: T[] = [];
   for (const task of tasks) {
     if (match.projectId !== null && task.projectId !== match.projectId) continue;
-    if (task.links.some((link) => taskIssueLinkKey(link) === match.linkKey)) found.push(task);
+    if (
+      task.links.some(
+        (link) =>
+          taskIssueLinkKey(link) === match.linkKey &&
+          (link.kind !== "issue" || repositoryTaskUrlMatches(link.url, match.repositoryIssueUrl)),
+      )
+    )
+      found.push(task);
   }
   return found;
 }

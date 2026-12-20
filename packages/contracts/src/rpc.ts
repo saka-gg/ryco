@@ -1,4 +1,8 @@
 import {
+  KanbanGetInput,
+  KanbanSaveInput,
+  KanbanSaveResult,
+  KanbanSnapshot,
   LocalTask,
   LocalTaskId,
   LocalTaskError,
@@ -183,6 +187,7 @@ import {
   VcsStatusStreamEvent,
   TextGenerationError,
 } from "./git.ts";
+import { GitHubProjectBoardInput, GitHubProjectBoardSnapshot } from "./gitHubProjectBoard.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import {
   ClientOrchestrationCommand,
@@ -493,6 +498,8 @@ export const WS_METHODS = {
   serverConsumeCodexResetCredit: "server.consumeCodexResetCredit",
   serverReadCliProxyHubs: "server.readCliProxyHubs",
   serverTestCliProxyHub: "server.testCliProxyHub",
+  serverGetKanban: "server.getKanban",
+  serverSaveKanban: "server.saveKanban",
   serverListLocalTasks: "server.listLocalTasks",
   serverGetLocalTask: "server.getLocalTask",
   serverCreateLocalTask: "server.createLocalTask",
@@ -554,6 +561,7 @@ export const WS_METHODS = {
   sourceControlSearchRepositories: "sourceControl.searchRepositories",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
   sourceControlPublishRepository: "sourceControl.publishRepository",
+  sourceControlGetGitHubProjectBoard: "sourceControl.getGitHubProjectBoard",
   sourceControlListIssues: "sourceControl.listIssues",
   sourceControlGetIssue: "sourceControl.getIssue",
   sourceControlSearchIssues: "sourceControl.searchIssues",
@@ -841,6 +849,16 @@ export const WsServerGetAdvertisedEndpointsRpc = Rpc.make(WS_METHODS.serverGetAd
   error: AuthRpcError,
 });
 
+export const WsServerGetKanbanRpc = Rpc.make(WS_METHODS.serverGetKanban, {
+  payload: KanbanGetInput,
+  success: KanbanSnapshot,
+  error: Schema.Union([LocalTaskError, AuthRpcError]),
+});
+export const WsServerSaveKanbanRpc = Rpc.make(WS_METHODS.serverSaveKanban, {
+  payload: KanbanSaveInput,
+  success: KanbanSaveResult,
+  error: Schema.Union([LocalTaskError, AuthRpcError]),
+});
 export const WsServerListLocalTasksRpc = Rpc.make(WS_METHODS.serverListLocalTasks, {
   payload: LocalTaskListInput,
   success: LocalTaskListResult,
@@ -1072,6 +1090,15 @@ export const WsSourceControlPublishRepositoryRpc = Rpc.make(
     payload: SourceControlPublishRepositoryInput,
     success: SourceControlPublishRepositoryResult,
     error: Schema.Union([SourceControlRepositoryError, AuthRpcError]),
+  },
+);
+
+export const WsSourceControlGetGitHubProjectBoardRpc = Rpc.make(
+  WS_METHODS.sourceControlGetGitHubProjectBoard,
+  {
+    payload: GitHubProjectBoardInput,
+    success: GitHubProjectBoardSnapshot,
+    error: Schema.Union([SourceControlProviderError, AuthRpcError]),
   },
 );
 
@@ -2248,6 +2275,8 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsPushRegisterDeviceRpc
   | typeof WsPushUnregisterDeviceRpc
   | typeof WsPushSetPresenceRpc
+  | typeof WsServerGetKanbanRpc
+  | typeof WsServerSaveKanbanRpc
   | typeof WsServerListLocalTasksRpc
   | typeof WsServerGetLocalTaskRpc
   | typeof WsServerCreateLocalTaskRpc
@@ -2280,6 +2309,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsSourceControlSearchRepositoriesRpc
   | typeof WsSourceControlCloneRepositoryRpc
   | typeof WsSourceControlPublishRepositoryRpc
+  | typeof WsSourceControlGetGitHubProjectBoardRpc
   | typeof WsSourceControlListIssuesRpc
   | typeof WsSourceControlGetIssueRpc
   | typeof WsSourceControlSearchIssuesRpc
@@ -2429,6 +2459,8 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsPushRegisterDeviceRpc,
   WsPushUnregisterDeviceRpc,
   WsPushSetPresenceRpc,
+  WsServerGetKanbanRpc,
+  WsServerSaveKanbanRpc,
   WsServerListLocalTasksRpc,
   WsServerGetLocalTaskRpc,
   WsServerCreateLocalTaskRpc,
@@ -2461,6 +2493,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsSourceControlSearchRepositoriesRpc,
   WsSourceControlCloneRepositoryRpc,
   WsSourceControlPublishRepositoryRpc,
+  WsSourceControlGetGitHubProjectBoardRpc,
   WsSourceControlListIssuesRpc,
   WsSourceControlGetIssueRpc,
   WsSourceControlSearchIssuesRpc,

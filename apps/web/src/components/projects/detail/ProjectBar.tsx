@@ -33,7 +33,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/
 import { toastManager } from "../../ui/toast";
 import { formatProjectPath } from "../projectsModel.logic";
 import { useProjectsPage, useProjectsSelection } from "../ProjectsPageContext";
-import { resolveProjectsView, type ProjectsView } from "../projectsSearch";
+import { resolveProjectsView } from "../projectsSearch";
 import { useEnvironmentPresence } from "../useEnvironmentPresence";
 import { useProjectDetail } from "./ProjectDetailContext";
 import { ProjectListDrawerButton } from "./ProjectDetailStatus";
@@ -229,56 +229,6 @@ function ProjectOverflowMenu() {
   );
 }
 
-const VIEWS: ReadonlyArray<{ readonly view: ProjectsView; readonly label: string }> = [
-  { view: "map", label: "Map" },
-  { view: "settings", label: "Settings" },
-];
-
-/**
- * Map or Settings: one quiet switch whose plate travels between the two.
- * The map shows the project across its devices; settings edit one checkout.
- */
-function ProjectViewSwitch() {
-  const { nav } = useProjectsPage();
-  const current = resolveProjectsView(nav.search);
-  const index = VIEWS.findIndex((entry) => entry.view === current);
-  return (
-    <div
-      role="radiogroup"
-      aria-label="Project view"
-      className="relative mr-1 grid shrink-0 grid-cols-2 rounded-lg bg-accent/60 p-0.5 [-webkit-app-region:no-drag]"
-    >
-      <span
-        aria-hidden
-        className="projects-view-plate absolute top-0.5 bottom-0.5 left-0.5 rounded-md bg-background shadow-xs"
-        style={{ width: "calc(50% - 2px)", translate: `${index * 100}% 0` }}
-      />
-      {VIEWS.map((entry) => (
-        <button
-          key={entry.view}
-          type="button"
-          role="radio"
-          aria-checked={entry.view === current}
-          onClick={() => nav.setView(entry.view)}
-          className={cn(
-            "relative z-10 h-6 min-w-[4.5rem] rounded-md px-2.5 text-xs font-medium outline-hidden transition-colors duration-(--app-motion-duration-chip) focus-visible:ring-2 focus-visible:ring-ring",
-            entry.view === current
-              ? "text-foreground"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {entry.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/**
- * The detail's one 52px bar: the list toggle on a narrow page, the project
- * name (always on the map; once the hero scrolls away in settings), the
- * Map/Settings switch, the checkout scope and secondary actions.
- */
 export function ProjectBar(props: { readonly heroInView: boolean }) {
   const { layout, nav } = useProjectsPage();
   const { snapshot, member } = useProjectsSelection();
@@ -311,7 +261,15 @@ export function ProjectBar(props: { readonly heroInView: boolean }) {
           {snapshot.displayName}
         </span>
       </div>
-      <ProjectViewSwitch />
+      {onMap ? (
+        <button
+          type="button"
+          className="rounded-md px-3 py-1 text-xs font-medium hover:bg-accent [-webkit-app-region:no-drag]"
+          onClick={() => nav.showSettings()}
+        >
+          Project settings
+        </button>
+      ) : null}
       {onMap ? null : <ProjectScopeSwitcher />}
       <ProjectOverflowMenu />
     </header>
