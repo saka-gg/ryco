@@ -6,7 +6,7 @@ import { partitionByWeight } from "../../../vitest.sharding.ts";
 
 import committedDurations from "./browserTestDurations.json" with { type: "json" };
 
-export { partitionByWeight } from "../../../vitest.sharding.ts";
+export { partitionByWeight, type WeightedEntry } from "../../../vitest.sharding.ts";
 
 /** Seconds each browser test file occupies its CI shard, keyed by path relative to `apps/web`. */
 export type BrowserTestDurations = Readonly<Record<string, number>>;
