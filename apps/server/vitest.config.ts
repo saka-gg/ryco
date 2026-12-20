@@ -4,6 +4,7 @@ import baseConfig from "../../vitest.config.ts";
 import { pureAndIsolatedProjects } from "../../vitest.pure-projects.ts";
 import { vitestMaxWorkers } from "../../vitest.workers.ts";
 import { SERVER_PURE_TEST_FILES } from "./test/pureTests.ts";
+import { ServerShardSequencer } from "./test/serverShardSequencer.ts";
 import { SERVER_TIMING_TEST_FILES } from "./test/timingTests.ts";
 
 export default mergeConfig(
@@ -19,6 +20,7 @@ export default mergeConfig(
       maxWorkers: vitestMaxWorkers({ ci: 4, localMax: 4 }),
       // Server integration tests exercise sqlite, git, and orchestration together.
       // Under package-wide parallel runs they regularly exceed the default 15s budget.
+      sequence: process.env.CI ? { sequencer: ServerShardSequencer } : undefined,
       testTimeout: 60_000,
       hookTimeout: 60_000,
       projects: pureAndIsolatedProjects(import.meta.dirname, SERVER_PURE_TEST_FILES, {
