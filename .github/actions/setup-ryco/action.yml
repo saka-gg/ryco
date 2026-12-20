@@ -2,6 +2,14 @@ name: Setup Ryco
 description: Install the Vite+, Bun, and Node toolchains, restore build caches, and optionally install dependencies.
 
 inputs:
+  bun-version:
+    description: Optional exact Bun version. Defaults to the package.json pin.
+    required: false
+    default: ""
+  install-comparison-node-gyp:
+    description: Install a pinned node-gyp for Bun comparison runs on disposable Linux runners.
+    required: false
+    default: "false"
   install-dependencies:
     description: Run bun install --frozen-lockfile after toolchain setup.
     required: false
@@ -128,9 +136,19 @@ runs:
         node-version-file: package.json
         registry-url: ${{ inputs['registry-url'] }}
 
+    # node-pty can build from source. Do not rely on the image exposing npm's
+    # internal node-gyp on PATH during the version comparison.
+    - name: Set up comparison node-gyp
+      if: ${{ inputs['install-comparison-node-gyp'] == 'true' }}
+      shell: bash
+      run: |
+        npm install --global --prefix "$RUNNER_TEMP/ryco-bun-native" --ignore-scripts --no-audit --no-fund node-gyp@11.5.0
+        echo "$RUNNER_TEMP/ryco-bun-native/bin" >> "$GITHUB_PATH"
+
     - name: Setup Bun
       uses: oven-sh/setup-bun@v2
       with:
+        bun-version: ${{ inputs['bun-version'] }}
         bun-version-file: package.json
         no-cache: ${{ inputs['bun-cache'] == 'none' }}
 
@@ -240,11 +258,20 @@ runs:
       shell: bash
       env:
         INSTALL_ARGS: ${{ inputs['install-args'] }}
+        EXPECTED_BUN: ${{ inputs['bun-version'] }}
       run: |
         # Split on spaces and newlines (a `|` block input has one per line)
         # without glob expansion of patterns like @ryco/*. `read -d ''` reads
         # to end of input and then returns 1, which must not trip `-e`.
         read -r -d '' -a args <<< "$INSTALL_ARGS" || true
+        if [ -n "$EXPECTED_BUN" ]; then
+          actual_bun=$(bun --version)
+          printf 'Running Bun %s with Node %s\n' "$actual_bun" "$(node --version)"
+          if [ "$actual_bun" != "$EXPECTED_BUN" ]; then
+            echo "::error::Requested Bun $EXPECTED_BUN but found $actual_bun."
+            exit 1
+          fi
+        fi
         bun install --frozen-lockfile "${args[@]}"
 
     - name: Expose local Vite+ CLI on Windows

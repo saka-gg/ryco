@@ -1,0 +1,32 @@
+name: Bun 1.5 canary
+
+# The exact branch trigger runs the A/B before the first merge. Manual dispatch
+# becomes available once this workflow exists on the default branch.
+on:
+  push:
+    branches:
+      - ci/bun-1.5-canary-1385
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bun-canary-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Bun ${{ matrix.bun }}
+    strategy:
+      fail-fast: false
+      matrix:
+        bun: ["1.4.3", "1.5.0"]
+    uses: ./.github/workflows/_validation.yml
+    with:
+      checkout-ref: ${{ github.sha }}
+      bun-version: ${{ matrix.bun }}
+      bun-comparison: true
+      run-browser-tests: true
+      run-desktop-build: true
+      run-release-smoke: true
