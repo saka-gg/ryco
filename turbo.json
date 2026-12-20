@@ -17,6 +17,7 @@
     "vitest.reporting.ts",
     "vitest.pure-projects.ts",
     "vitest.workers.ts",
+    "vitest.sharding.ts",
     "scripts/lib/brand-assets.ts",
     "scripts/lib/resolve-catalog.ts",
     "scripts/lib/build-timing.ts",
