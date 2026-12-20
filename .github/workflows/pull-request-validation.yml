@@ -14,6 +14,10 @@ on:
         description: Pull request number to validate manually.
         required: true
         type: string
+      expected-head:
+        description: Full commit SHA reviewed by the maintainer.
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -70,6 +74,12 @@ jobs:
               throw new Error(`Invalid pull request number: ${prNumber}`);
             }
 
+            const manualApproval = context.eventName === "workflow_dispatch";
+            const expectedHead = context.payload.inputs?.["expected-head"]?.trim().toLowerCase();
+            if (manualApproval && (context.ref !== "refs/heads/main" || !/^[0-9a-f]{40}$/.test(expectedHead ?? ""))) {
+              throw new Error("Run manual validation from main with the full reviewed PR head SHA.");
+            }
+
             const fetchPullRequest = async () =>
               (await github.rest.pulls.get({ owner, repo, pull_number: prNumber })).data;
             let pullRequest = await fetchPullRequest();
@@ -93,10 +103,27 @@ jobs:
               return;
             }
 
+            const initialHead = { repositoryId: pullRequest.head.repo?.id, ref: pullRequest.head.ref };
+            const checkManualTarget = () => {
+              if (!manualApproval) return;
+              const { base, head } = pullRequest;
+              if (
+                base.repo?.full_name !== canonicalRepository ||
+                base.ref !== "main" ||
+                !Number.isInteger(initialHead.repositoryId) ||
+                !initialHead.ref ||
+                head.repo?.id !== initialHead.repositoryId ||
+                head.ref !== initialHead.ref ||
+                head.sha !== expectedHead
+              ) {
+                throw new Error(`PR #${prNumber} no longer matches the reviewed head ${expectedHead} into main. Review the current PR head before dispatching again.`);
+              }
+            };
+            checkManualTarget();
+
             const labels = new Set(pullRequest.labels.map((label) => label.name));
             const trusted = labels.has("vouch:trusted");
             const denounced = labels.has("vouch:denounced");
-            const manualApproval = context.eventName === "workflow_dispatch";
             if (denounced) {
               core.info(`Skipping PR #${prNumber}; author is denounced.`);
               core.setOutput("should-validate", "false");
@@ -165,6 +192,7 @@ jobs:
               if (skipIfClosed()) {
                 return;
               }
+              checkManualTarget();
             }
 
             core.info(
