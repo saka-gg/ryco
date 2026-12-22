@@ -11,7 +11,12 @@ import {
   type RelayNodeAuthHandshake,
   type RelayReadyFrame,
 } from "@ryco/contracts/relay";
-import { decodeRelayFrame, encodeRelayFrame } from "@ryco/shared/relayCodec";
+import { SELECTED_STATUS_RELAY_FEATURE } from "@ryco/contracts/selected-status-relay";
+import {
+  decodeRelayFrame,
+  encodeRelayFrame,
+  encodeSelectedStatusRelayControl,
+} from "@ryco/shared/relayCodec";
 import { Schema } from "effect";
 
 import type { ConnectorFailureKind } from "./HubConnectorState.ts";
@@ -22,6 +27,23 @@ import {
   type HubRelayTransport,
   relayWebSocketUrl,
 } from "./HubRelayTransport.ts";
+
+import {
+  createSelectedStatusPublicationGate,
+  type SelectedStatusLocalSelection,
+  type SelectedStatusVisibleSelectionAuthority,
+} from "./SelectedStatusPublicationGate.ts";
+
+export interface SelectedStatusStagingOptions {
+  readonly selection: SelectedStatusLocalSelection;
+  readonly authority: SelectedStatusVisibleSelectionAuthority;
+  readonly nextRevision: (selection: SelectedStatusLocalSelection) => number | null;
+}
+
+type SelectedStatusNegotiatedSession = {
+  readonly advertisedByNode: readonly string[];
+  readonly acknowledgedByHub: readonly string[];
+};
 
 export class RelayConnectionError extends Error {
   readonly kind: ConnectorFailureKind;
@@ -223,6 +245,9 @@ export class RelayConnectionSession {
   readonly #proofFirst: boolean;
   readonly #clientVersion: string | undefined;
   readonly #features: ReadonlyArray<string> | undefined;
+  readonly #publishSelectedStatus: (() => Promise<boolean>) | undefined;
+  #selectedStatusNegotiated: SelectedStatusNegotiatedSession | undefined;
+  #selectedStatusPublishing = false;
   #proofRefused = false;
   #proofRequestedAt: number | undefined;
   #proofSentAt: number | undefined;
@@ -270,6 +295,8 @@ export class RelayConnectionSession {
      * send their frames. Unsigned, like `clientVersion`; Hubs that predate it ignore it.
      */
     readonly features?: ReadonlyArray<string>;
+    /** Explicit staging-only construction; the normal connector does not supply it. */
+    readonly selectedStatusStaging?: SelectedStatusStagingOptions;
     readonly onFrame: (frame: RelayFrame) => void;
     readonly onTerminal: (error: RelayConnectionError) => void;
   }) {
@@ -285,10 +312,50 @@ export class RelayConnectionSession {
         ? options.clientVersion
         : undefined;
     // Names the frame schema would refuse are left out rather than failing the connection.
+    const staging = options.hubOrigin.startsWith("https://")
+      ? options.selectedStatusStaging
+      : undefined;
+    // The feature is never enabled through the generic feature-list parameter.
     const features = (options.features ?? [])
-      .filter(isRelayNodeFeature)
-      .slice(0, RELAY_NODE_FEATURES_MAX);
-    this.#features = features.length === 0 ? undefined : features;
+      .filter((name) => name !== SELECTED_STATUS_RELAY_FEATURE && isRelayNodeFeature(name))
+      .slice(0, RELAY_NODE_FEATURES_MAX - (staging === undefined ? 0 : 1));
+    if (staging !== undefined) features.push(SELECTED_STATUS_RELAY_FEATURE);
+    this.#features = features.length === 0 ? undefined : Object.freeze(features);
+
+    if (staging !== undefined) {
+      const selection = Object.freeze({ ...staging.selection });
+      const publish = createSelectedStatusPublicationGate({
+        currentAuthenticatedSession: () => this.#currentSelectedStatusSession(),
+        authority: staging.authority,
+        nextRevision: staging.nextRevision,
+        now: this.#now,
+        send: (connection, frame) => {
+          const socket = this.#socket;
+          const ready = this.#ready;
+          if (
+            connection !== this.#currentSelectedStatusSession() ||
+            socket === undefined ||
+            ready === undefined
+          ) {
+            return false;
+          }
+          const encoded = encodeSelectedStatusRelayControl(frame, ready, ready.limits, connection);
+          if (!encoded.ok) return false;
+          try {
+            if (socket.bufferedAmount + encoded.value.byteLength > ready.limits.maxQueuedBytes) {
+              return false;
+            }
+            socket.send(encoded.value);
+            return true;
+          } catch {
+            return false;
+          } finally {
+            encoded.value.fill(0);
+          }
+        },
+      });
+      this.#publishSelectedStatus = () => publish(selection);
+    }
     this.#onFrame = options.onFrame;
     this.#onTerminal = options.onTerminal;
   }
@@ -597,6 +664,16 @@ export class RelayConnectionSession {
             return;
           }
           this.#ready = frame;
+          if (
+            this.#publishSelectedStatus !== undefined &&
+            this.#features?.includes(SELECTED_STATUS_RELAY_FEATURE) &&
+            frame.features?.includes(SELECTED_STATUS_RELAY_FEATURE)
+          ) {
+            this.#selectedStatusNegotiated = Object.freeze({
+              advertisedByNode: this.#features,
+              acknowledgedByHub: Object.freeze([...frame.features]),
+            });
+          }
           if (this.#timer !== undefined) this.#scheduler.clearTimeout(this.#timer);
           this.#timer = undefined;
           this.#settled = true;
@@ -668,6 +745,28 @@ export class RelayConnectionSession {
     for (const frame of pending) this.#onFrame(frame);
   }
 
+  #currentSelectedStatusSession(): SelectedStatusNegotiatedSession | undefined {
+    return !this.#closed && this.#frameDeliveryActive && this.#socket?.readyState === 1
+      ? this.#selectedStatusNegotiated
+      : undefined;
+  }
+
+  /** No arbitrary target or frame can be provided by the caller. */
+  async publishSelectedStatus(): Promise<boolean> {
+    if (
+      this.#publishSelectedStatus === undefined ||
+      this.#selectedStatusPublishing ||
+      this.#currentSelectedStatusSession() === undefined
+    )
+      return false;
+    this.#selectedStatusPublishing = true;
+    try {
+      return await this.#publishSelectedStatus();
+    } finally {
+      this.#selectedStatusPublishing = false;
+    }
+  }
+
   send(frame: RelayFrame): void {
     if (this.#ready === undefined || this.#closed || this.#socket === undefined) {
       throw new RelayConnectionError("network");
@@ -685,6 +784,7 @@ export class RelayConnectionSession {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#selectedStatusNegotiated = undefined;
     if (!this.#settled) {
       this.#settled = true;
       this.#rejectAuthentication?.(new RelayConnectionError("network"));

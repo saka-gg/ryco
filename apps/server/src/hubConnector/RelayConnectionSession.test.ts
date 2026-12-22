@@ -6,7 +6,15 @@ import {
   type RelayFrame,
   type RelayNodeAuthHandshake,
 } from "@ryco/contracts/relay";
-import { decodeRelayFrame, encodeRelayFrame } from "@ryco/shared/relayCodec";
+import {
+  SELECTED_STATUS_RELAY_FEATURE,
+  SELECTED_STATUS_RELAY_TYPE,
+} from "@ryco/contracts/selected-status-relay";
+import {
+  decodeRelayFrame,
+  encodeRelayFrame,
+  encodeSelectedStatusRelayControl,
+} from "@ryco/shared/relayCodec";
 
 import { HubRelayAuthenticationError, type HubIdentityRuntimeShape } from "./HubIdentityRuntime.ts";
 import {
@@ -1010,4 +1018,168 @@ describe("RelayConnectionSession", () => {
     expect(session.proofRefused).toBe(false);
     session.close();
   });
+});
+
+const stagedSelection = {
+  grantId: "bd675e0c-24db-43b4-9f2b-e72ccb157830",
+  accountId: "fixture-owner",
+  projectId: "fixture-project",
+  threadId: "fixture-thread",
+};
+const statusFeature = [SELECTED_STATUS_RELAY_FEATURE];
+
+function selectedStatusSessionFixture(options: {
+  readonly staging: boolean;
+  readonly https?: boolean;
+  readonly readStatus?: () => Promise<"running">;
+  readonly ownsSelection?: () => boolean;
+}) {
+  const socket = new FakeSocket();
+  const version = { protocolMajor: 1, protocolMinor: 2 };
+  const time = 1_798_000_000_000;
+  let reads = 0;
+  let revision = 0;
+  const session = new RelayConnectionSession({
+    identity: identity(),
+    transport: { open: () => socket },
+    hubOrigin: options.https === false ? "http://localhost:3000" : "https://hub.example.com",
+    now: () => time,
+    features: statusFeature, // generic features cannot enable the private pilot on their own
+    ...(options.staging
+      ? {
+          selectedStatusStaging: {
+            selection: stagedSelection,
+            authority: {
+              ownsVisibleSelection: (selection) =>
+                selection.grantId === stagedSelection.grantId &&
+                selection.accountId === stagedSelection.accountId &&
+                selection.projectId === stagedSelection.projectId &&
+                selection.threadId === stagedSelection.threadId &&
+                (options.ownsSelection?.() ?? true),
+              readStatus: async () => {
+                reads += 1;
+                return options.readStatus ? options.readStatus() : "running";
+              },
+            },
+            nextRevision: () => ++revision,
+          },
+        }
+      : {}),
+    onFrame: () => undefined,
+    onTerminal: () => undefined,
+  });
+  const authenticate = async (features?: readonly string[]) => {
+    const authenticating = session.authenticate();
+    await proofPrepared();
+    socket.readyState = 1;
+    socket.emit("open", new Event("open"));
+    expect(socket.sent).toHaveLength(1);
+    socket.emit("message", {
+      data: encoded({
+        type: "ready",
+        ...version,
+        limits: RELAY_INITIAL_LIMITS,
+        ...(features === undefined ? {} : { features }),
+      }),
+    } as MessageEvent);
+    await authenticating;
+  };
+  return { session, socket, time, reads: () => reads, authenticate, version };
+}
+
+describe("selected-status staging transport", () => {
+  it("writes exactly one versioned status frame after ACK and session activation", async () => {
+    const { session, socket, authenticate, version, time } = selectedStatusSessionFixture({
+      staging: true,
+    });
+    expect(await session.publishSelectedStatus()).toBe(false);
+    await authenticate(statusFeature);
+    try {
+      expect(decodeRelayFrame(socket.sent[0]!)).toMatchObject({
+        ok: true,
+        value: { type: "auth", peer: "node", features: statusFeature },
+      });
+      expect(await session.publishSelectedStatus()).toBe(false);
+      session.activateFrameDelivery();
+      expect(await session.publishSelectedStatus()).toBe(true);
+      const expected = encodeSelectedStatusRelayControl(
+        {
+          type: SELECTED_STATUS_RELAY_TYPE,
+          publication: {
+            type: "status",
+            grantId: stagedSelection.grantId,
+            observation: { revision: 1, state: "running", observedAt: Math.floor(time / 1000) },
+          },
+        },
+        version,
+        RELAY_INITIAL_LIMITS,
+        { advertisedByNode: statusFeature, acknowledgedByHub: statusFeature },
+      );
+      expect(socket.sent).toHaveLength(2);
+      if (!expected.ok) throw new Error(expected.error.code);
+      expect(Uint8Array.from(expected.value)).toEqual(socket.sent[1]);
+      // Generic inbound dispatch may never accept this node-only extension from a Hub.
+      expect(decodeRelayFrame(socket.sent[1]!)).toMatchObject({
+        ok: false,
+        error: { code: "unknown_frame_type" },
+      });
+    } finally {
+      session.close();
+    }
+  });
+
+  it.each([
+    { staging: false, https: true, ack: statusFeature, advertised: false },
+    { staging: true, https: true, ack: undefined, advertised: true },
+    { staging: true, https: false, ack: statusFeature, advertised: false },
+  ])(
+    "stays silent with no bilateral TLS staging opt-in (%o)",
+    async ({ staging, https, ack, advertised }) => {
+      const f = selectedStatusSessionFixture({ staging, https });
+      await f.authenticate(ack);
+      try {
+        const auth = decodeRelayFrame(f.socket.sent[0]!);
+        expect(
+          auth.ok &&
+            auth.value.type === "auth" &&
+            auth.value.peer === "node" &&
+            auth.value.features?.includes(SELECTED_STATUS_RELAY_FEATURE) === true,
+        ).toBe(advertised);
+        f.session.activateFrameDelivery();
+        expect(await f.session.publishSelectedStatus()).toBe(false);
+        expect(f.reads()).toBe(0);
+        expect(f.socket.sent).toHaveLength(1);
+      } finally {
+        f.session.close();
+      }
+    },
+  );
+
+  it.each(["close", "revoke", "backpressure"] as const)(
+    "drops a pending observation after %s",
+    async (reason) => {
+      let owned = true;
+      const { promise: pending, resolve: release } = Promise.withResolvers<"running">();
+      const f = selectedStatusSessionFixture({
+        staging: true,
+        ownsSelection: () => owned,
+        readStatus: () => pending,
+      });
+      await f.authenticate(statusFeature);
+      try {
+        f.session.activateFrameDelivery();
+        const sending = f.session.publishSelectedStatus();
+        expect(f.reads()).toBe(1);
+        expect(await f.session.publishSelectedStatus()).toBe(false); // same-session single flight
+        if (reason === "close") f.session.close();
+        else if (reason === "revoke") owned = false;
+        else f.socket.bufferedAmount = RELAY_INITIAL_LIMITS.maxQueuedBytes;
+        release("running");
+        expect(await sending).toBe(false);
+        expect(f.socket.sent).toHaveLength(1);
+      } finally {
+        f.session.close();
+      }
+    },
+  );
 });
