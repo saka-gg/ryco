@@ -4,7 +4,7 @@ import {
   SELECTED_STATUS_RELAY_TYPE,
   type SelectedStatus,
   type SelectedStatusRelayFrame,
-} from "../../../../packages/contracts/src/selectedStatusRelay.ts";
+} from "@ryco/contracts/selected-status-relay";
 
 interface Selection {
   readonly grantId: string;

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   SELECTED_STATUS_RELAY_FEATURE,
   type SelectedStatusRelayFrame,
-} from "../../../../packages/contracts/src/selectedStatusRelay.ts";
+} from "@ryco/contracts/selected-status-relay";
 import { createSelectedStatusPublicationGate } from "./SelectedStatusPublicationGate.ts";
 
 const selection = {
