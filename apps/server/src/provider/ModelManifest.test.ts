@@ -140,6 +140,12 @@ describe("ModelManifest", () => {
     assert.equal(opus55?.model.name, "Claude Opus 5.5");
     assert.equal(opus55?.model.isLegacy, undefined);
 
+    const opus56 = catalog.models.find((entry) => entry.model.slug === "claude-opus-5-6");
+    assert.deepEqual(
+      opus56?.model.capabilities?.optionDescriptors?.map((descriptor) => descriptor.id),
+      ["effort", "contextWindow"],
+    );
+
     const opus48 = catalog.models.find((entry) => entry.model.slug === "claude-opus-4-8");
     assert.equal(opus48?.model.isLegacy, true);
   });
