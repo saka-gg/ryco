@@ -68,6 +68,15 @@ export const makeDisposableSelectedThreadContent = (input: {
     const stamp = new Date(now).toISOString();
     const latest = new Date(now + 1).toISOString();
     const selected = ThreadId.make(selectedThreadId);
+    // Reserved synthetic test selection; the default fixture stays byte-for-byte unchanged.
+    const selectedText =
+      selectedThreadId === "fixture-second-selected-thread"
+        ? {
+            selectedOld: "Disposable alternate earlier message",
+            selectedNew: "Disposable alternate final answer",
+            selectedTool: "Disposable alternate forecast",
+          }
+        : DISPOSABLE_NODE_CONTENT_KNOWN_TEXT;
     yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
     VALUES (${projectId}, 'Disposable project', '/fixture-only', '[]', ${stamp}, ${stamp})`;
     for (const id of [selectedThreadId, neighborThreadId]) {
@@ -76,8 +85,8 @@ export const makeDisposableSelectedThreadContent = (input: {
       VALUES (${id}, ${projectId}, 'Disposable fixture', '{"provider":"codex","model":"test"}', 'approval-required', 'default', ${stamp}, ${stamp})`;
     }
     yield* sql`INSERT INTO projection_thread_messages (message_id, thread_id, role, text, is_streaming, created_at, updated_at)
-    VALUES ('disposable-old', ${selectedThreadId}, 'user', ${selectedOld}, 0, ${stamp}, ${stamp}),
-      ('disposable-new', ${selectedThreadId}, 'assistant', ${selectedNew}, 0, ${latest}, ${latest}),
+    VALUES ('disposable-old', ${selectedThreadId}, 'user', ${selectedText.selectedOld}, 0, ${stamp}, ${stamp}),
+      ('disposable-new', ${selectedThreadId}, 'assistant', ${selectedText.selectedNew}, 0, ${latest}, ${latest}),
       ('disposable-neighbor', ${neighborThreadId}, 'assistant', ${privateRecord}, 0, ${latest}, ${latest})`;
 
     const toolResult = mapToRuntimeEvents(
@@ -100,7 +109,7 @@ export const makeDisposableSelectedThreadContent = (input: {
             tool: "lookup",
             arguments: { hidden: privateRecord },
             result: {
-              content: [{ type: "text", text: selectedTool }],
+              content: [{ type: "text", text: selectedText.selectedTool }],
               structuredContent: { hidden: privateRecord },
             },
           },
