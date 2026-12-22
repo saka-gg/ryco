@@ -65,7 +65,7 @@ it.describe("selected thread read against migrated projections", () => {
   it.effect("pages exact scoped history, continues long text, and refreshes new messages", () =>
     Effect.gen(function* () {
       const f = yield* fixture;
-      const body = "a".repeat(3999) + "📎" + " visible suffix";
+      const body = `${"a".repeat(3999)}📎 visible suffix`;
       yield* f.message("fixture-old", thread, "user", "visible oldest", 1);
       yield* f.message("fixture-system", thread, "system", "DO NOT EXPORT SYSTEM", 2);
       yield* f.message("fixture-long", thread, "assistant", body, 3);
