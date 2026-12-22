@@ -8,3 +8,13 @@ The staging connector constructor can attach a selected-status sender to an auth
 - Bind any future publisher lifetime to the authenticated `RelayConnectionSession` from `HubConnectorLive`, and invalidate in-flight results on reconnect, re-enrollment, revocation and runtime shutdown. Persist monotonic revision per grant or require a new grant on revision-store loss. A send or a recent stored observation is not a substitute for rechecking current visibility when a connector reads.
 
 Before rollout, qualify two isolated staging accounts with two distinct nodes and two projects, including hidden/unshared threads, old peers, unsupported direction, revocation during an in-flight lookup, stale/replayed observations, and a reconnect with a fresh observation. Confirm a real opted-in node can publish only the selected status/time, another account cannot read it, no encrypted data frames change, and no legacy node advertises or sends this frame. Unit tests for this contract are not that qualification.
+
+The internal node authority reads one computed status column from the existing projection tables.
+A direct, locally authenticated owner and the exact currently enrolled account must independently
+approve one immutable local grant for one project and thread. A remote/linked owner is not enough.
+A revoked, displaced or expired binding cannot resume. The SQL lookup refuses hidden, archived,
+trashed or deleted rows and never selects titles, messages, errors, or identifiers for transmission.
+Only the already negotiated status frame leaves the node. The integration fixture supplies approval
+and revisions for a disposable database; it is not an enrollment flow. The real caller must check
+session/enrollment liveness, resolve the owner-approved binding without trusting wire coordinates,
+and allocate durable revisions (or require new consent if lost). Nothing mounts this source by default.
