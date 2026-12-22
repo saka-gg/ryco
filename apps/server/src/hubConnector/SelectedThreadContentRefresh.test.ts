@@ -1,4 +1,3 @@
-import { EventId, MessageId, ThreadId, type OrchestrationEvent } from "@ryco/contracts";
 import { assert, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -7,88 +6,60 @@ import {
   type SelectedThreadRefresh,
 } from "./SelectedThreadContentRefresh.ts";
 
-const selected = ThreadId.make("fixture-selected");
-const other = ThreadId.make("fixture-neighbor");
-const date = "2026-12-22T04:55:00.000Z";
-const message = (sequence: number, threadId: ThreadId): OrchestrationEvent => ({
-  sequence,
-  eventId: EventId.make(`fixture-${sequence}`),
-  occurredAt: date,
-  aggregateId: threadId,
-  aggregateKind: "thread",
-  metadata: {},
-  commandId: null,
-  causationEventId: null,
-  correlationId: null,
-  type: "thread.message-sent",
-  payload: {
-    threadId,
-    messageId: MessageId.make(`fixture-message-${sequence}`),
-    text: "THIS RAW EVENT CONTENT MUST NOT LEAVE THE NODE",
-    role: "assistant",
-    turnId: null,
-    streaming: false,
-    createdAt: date,
-    updatedAt: date,
-  },
-});
-
-it.effect("joins selected-thread live changes across the watermark and stops on revoke", () =>
+it.effect("uses a fixed cadence across hidden tool completions and stops on revoke", () =>
   Effect.gen(function* () {
-    const bus = yield* PubSub.bounded<OrchestrationEvent>(8);
-    const refresh = yield* Deferred.make<void>();
+    const nodeEvents = yield* PubSub.bounded<{
+      readonly kind: "tool.completed";
+      readonly name: string;
+    }>(8);
+    const started = yield* Deferred.make<void>();
     let authorized = true;
     const items: SelectedThreadRefresh[] = [];
-    const engine = {
-      subscribeDomainEvents: Effect.map(PubSub.subscribe(bus), Stream.fromSubscription),
-    };
+    const hiddenCompletion = { kind: "tool.completed", name: "fixture:unallowlisted" } as const;
     const source = makeSelectedThreadRefresh({
-      threadId: selected,
-      engine,
       confirm: async (signal) => authorized && !signal.aborted,
-      query: {
-        getSnapshotSequence: () =>
-          Effect.gen(function* () {
-            // Simulate events committing after subscribe and during the snapshot watermark read.
-            yield* PubSub.publish(bus, message(1, selected));
-            yield* PubSub.publish(bus, message(2, other));
-            yield* PubSub.publish(bus, message(3, selected));
-            return { snapshotSequence: 1 };
-          }),
-      },
     });
     const running = yield* source.pipe(
       Stream.runForEach((item) =>
         Effect.gen(function* () {
           items.push(item);
-          if (item.kind === "refresh") yield* Deferred.succeed(refresh, undefined);
+          if (item.kind === "snapshot-required") yield* Deferred.succeed(started, undefined);
         }),
       ),
       Effect.forkChild,
     );
-    yield* Deferred.await(refresh);
+    yield* Deferred.await(started);
+    yield* TestClock.adjust("1 second");
+    yield* PubSub.publish(nodeEvents, hiddenCompletion);
+    yield* TestClock.adjust("3999 millis");
+    assert.deepEqual(items, [{ kind: "snapshot-required" }]);
+    yield* TestClock.adjust("1 millis");
     assert.deepEqual(items, [{ kind: "snapshot-required" }, { kind: "refresh" }]);
-    // Idle revocation is caught independently of whether that thread receives another event.
+
+    // An entirely idle interval has the same output, at the same cadence.
+    yield* TestClock.adjust("5 seconds");
+    assert.deepEqual(items, [
+      { kind: "snapshot-required" },
+      { kind: "refresh" },
+      { kind: "refresh" },
+    ]);
+
     authorized = false;
-    yield* TestClock.adjust("2 seconds");
+    yield* TestClock.adjust("5 seconds");
     yield* Fiber.join(running);
     assert.deepEqual(items, [
       { kind: "snapshot-required" },
+      { kind: "refresh" },
       { kind: "refresh" },
       { kind: "ended" },
     ]);
   }),
 );
 
-it.effect("refuses unauthorized refresh before it subscribes or reads the projector", () =>
+it.effect("refuses an unauthorized refresh before emitting any snapshot hint", () =>
   Effect.gen(function* () {
     const items = yield* Stream.runCollect(
-      makeSelectedThreadRefresh({
-        threadId: selected,
-        engine: { subscribeDomainEvents: Effect.die("should not subscribe without grant") },
-        query: { getSnapshotSequence: () => Effect.die("should not read without grant") },
-        confirm: async () => false,
-      }),
+      makeSelectedThreadRefresh({ confirm: async () => false }),
     );
     assert.deepEqual([...items], [{ kind: "ended" }]);
   }),
