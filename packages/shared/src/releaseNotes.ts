@@ -32,6 +32,36 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.68",
+    date: "December 23, 2026",
+    dateTime: "2026-12-23",
+    summary:
+      "Organize project tasks on shared boards, choose the new Claude models, and open delegated results on the machine where the work ran.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.68`,
+    highlights: [
+      {
+        title: "Project boards and lists",
+        summary:
+          "Open Kanban to see the same project tasks as cards or a list. Preview a GitHub Projects view and copy the cards you want, or import Jira data. Edits stay in Ryco and do not change the original board.",
+      },
+      {
+        title: "Result links on the right machine",
+        summary:
+          "When delegated work finishes on another machine, its result card opens the thread on that machine. If the thread is unavailable, the card no longer links to an unrelated chat with the same ID.",
+      },
+      {
+        title: "Claude model choices",
+        summary:
+          "You can now select Claude Opus 5.6 or Sonnet 5.6. Fast Mode remains available for Opus 5.5 but is not offered for Opus 5.6.",
+      },
+      {
+        title: "Less repeated connection work",
+        summary:
+          "The desktop app no longer requests a full list of machines each time it keeps an open view connected. The iPhone app, still in development, stops checking old connections after it switches to a new one.",
+      },
+    ],
+  },
+  {
     version: "0.1.67",
     date: "December 19, 2026",
     dateTime: "2026-12-19",
