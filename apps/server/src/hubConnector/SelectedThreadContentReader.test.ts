@@ -1,12 +1,6 @@
-import {
-  EventId,
-  MessageId,
-  ProviderDriverKind,
-  ThreadId,
-  type OrchestrationEvent,
-} from "@ryco/contracts";
+import { EventId, MessageId, ProviderDriverKind, ThreadId } from "@ryco/contracts";
 import { assert, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, PubSub, Stream } from "effect";
+import { Deferred, Effect, Fiber, Layer } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { OrchestrationProjectionSnapshotQueryLive } from "../orchestration/Layers/ProjectionSnapshotQuery.ts";
@@ -264,14 +258,9 @@ it.describe("selected thread read against migrated projections", () => {
           "disposable exact recipient only",
           1,
         );
-        const bus = yield* PubSub.bounded<OrchestrationEvent>(8);
-        const engine = {
-          subscribeDomainEvents: Effect.map(PubSub.subscribe(bus), Stream.fromSubscription),
-        };
         const endpoints: Array<SelectedThreadContentRecipient> = [];
         const emissions: Array<SelectedThreadContentEmission> = [];
         const snapshot = yield* Deferred.make<void>();
-        const refresh = yield* Deferred.make<void>();
         const endpoint: SelectedThreadContentRecipient = {
           ...identity,
           profile: SELECTED_THREAD_CONTENT_RECIPIENT,
@@ -286,8 +275,6 @@ it.describe("selected thread read against migrated projections", () => {
           if (emission.type === "selectedThread.refreshHint") {
             if (emission.hint.kind === "snapshot-required")
               Effect.runSync(Deferred.succeed(snapshot, undefined));
-            if (emission.hint.kind === "refresh")
-              Effect.runSync(Deferred.succeed(refresh, undefined));
           }
           return true;
         };
@@ -296,7 +283,6 @@ it.describe("selected thread read against migrated projections", () => {
           sql: f.sql,
           currentConsent: () => f.current.value,
           currentRecipient: () => current,
-          engine,
           now: () => now,
           send,
         };
@@ -322,42 +308,18 @@ it.describe("selected thread read against migrated projections", () => {
         );
         yield* Deferred.await(snapshot);
         yield* f.message("fixture-bridge-new", thread, "assistant", "new selected reply", 2);
-        yield* PubSub.publish(bus, {
-          sequence: 10,
-          eventId: EventId.make("fixture-bridge-event"),
-          occurredAt: at(2),
-          aggregateId: thread,
-          aggregateKind: "thread",
-          metadata: {},
-          commandId: null,
-          causationEventId: null,
-          correlationId: null,
-          type: "thread.message-sent",
-          payload: {
-            threadId: thread,
-            messageId: MessageId.make("fixture-bridge-new"),
-            text: "RAW EVENT MUST NOT EGRESS",
-            role: "assistant",
-            turnId: null,
-            streaming: false,
-            createdAt: at(2),
-            updatedAt: at(2),
-          },
-        });
-        yield* Deferred.await(refresh);
         assert.deepEqual(emissions.slice(1), [
           { type: "selectedThread.refreshHint", hint: { kind: "snapshot-required" } },
-          { type: "selectedThread.refreshHint", hint: { kind: "refresh" } },
         ]);
         assert.isTrue(yield* Effect.promise(() => stream.readPage({ collection: "messages" })));
-        const latest = emissions[3];
+        const latest = emissions[2];
         if (latest?.type !== "selectedThread.page") throw new Error("Missing newest selected page");
         assert.equal(latest.page.entry?.text, "new selected reply");
         f.current.value = null;
         assert.isFalse(yield* Effect.promise(() => stream.readPage({ collection: "messages" })));
         yield* Fiber.interrupt(watcher);
         assert.isTrue(endpoints.every((sent) => sent === endpoint));
-        assert.lengthOf(emissions, 4);
+        assert.lengthOf(emissions, 3);
 
         f.current.value = selected;
         const read = f.source.getThreadWindow;
@@ -378,7 +340,7 @@ it.describe("selected thread read against migrated projections", () => {
         });
         if (!late) throw new Error("Missing replacement fixture channel");
         assert.isFalse(yield* Effect.promise(() => late.readPage({ collection: "messages" })));
-        assert.lengthOf(emissions, 4);
+        assert.lengthOf(emissions, 3);
       }).pipe(Effect.provide(layer)),
   );
 });

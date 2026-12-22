@@ -1,6 +1,6 @@
 /** Test-only disposable composition fixture; never use against a production store. */
 import { EventId, ProviderDriverKind, ThreadId } from "@ryco/contracts";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { OrchestrationProjectionSnapshotQueryLive } from "../../orchestration/Layers/ProjectionSnapshotQuery.ts";
@@ -129,7 +129,6 @@ export const makeDisposableSelectedThreadContent = (input: {
       sql,
       currentRecipient: () => (active === null ? null : recipient),
       currentConsent: () => active,
-      engine: { subscribeDomainEvents: Effect.succeed(Stream.empty) },
       send: (connection, emission) => {
         if (connection !== recipient || emission.type !== "selectedThread.page") return false;
         egress = emission.page;

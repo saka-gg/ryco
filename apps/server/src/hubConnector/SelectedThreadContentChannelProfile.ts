@@ -1,7 +1,6 @@
 import { Effect, Stream } from "effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import type { OrchestrationEngineShape } from "../orchestration/Services/OrchestrationEngine.ts";
 import type { ProjectionSnapshotQueryShape } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import {
   makeSelectedThreadContentReader,
@@ -59,11 +58,7 @@ function parsePageRequest(value: unknown): {
 export function bindSelectedThreadContentChannel(input: {
   readonly currentRecipient: () => SelectedThreadContentRecipient | null;
   readonly currentConsent: () => SelectedThreadContentConsent | null;
-  readonly source: Pick<
-    ProjectionSnapshotQueryShape,
-    "getThreadWindow" | "getThreadHistoryPage" | "getSnapshotSequence"
-  >;
-  readonly engine: Pick<OrchestrationEngineShape, "subscribeDomainEvents">;
+  readonly source: Pick<ProjectionSnapshotQueryShape, "getThreadWindow" | "getThreadHistoryPage">;
   readonly sql: SqlClient.SqlClient;
   readonly now?: () => number;
   /** Synchronously queues only to the same live authenticated endpoint; never logs the page. */
@@ -84,7 +79,6 @@ export function bindSelectedThreadContentChannel(input: {
     ...(input.now === undefined ? {} : { now: input.now }),
   });
   if (!reader?.isAuthorized(identity)) return undefined;
-  const threadId = grant.threadId;
   let live = true;
   let watching = false;
   const current = () => {
@@ -134,9 +128,6 @@ export function bindSelectedThreadContentChannel(input: {
     try {
       await Effect.runPromise(
         makeSelectedThreadRefresh({
-          threadId,
-          engine: input.engine,
-          query: input.source,
           confirm: approve,
         }).pipe(
           Stream.takeUntil((hint) => hint.kind === "ended"),
