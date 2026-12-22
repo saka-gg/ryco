@@ -236,8 +236,10 @@ export function createDesktopWorkspaceIpcHandlers(
         state: projectDesktopWorkspaceSummary(retained.snapshot),
       };
     },
-    renewScope: async (raw: unknown) =>
-      projectDesktopWorkspaceSummary(await client.renewScope(leaseId(raw))),
+    renewScope: async (raw: unknown, reply?: unknown) => {
+      const state = await client.renewScope(leaseId(raw));
+      return reply === "ack" ? null : projectDesktopWorkspaceSummary(state);
+    },
     releaseScope: async (raw: unknown) =>
       projectDesktopWorkspaceSummary(await client.releaseScope(leaseId(raw))),
     setBackgrounded: async (raw: unknown) => {
