@@ -76,6 +76,11 @@
       "import": "./src/relay.ts",
       "require": "./src/relay.ts"
     },
+    "./selected-status-relay": {
+      "types": "./src/selectedStatusRelay.ts",
+      "import": "./src/selectedStatusRelay.ts",
+      "require": "./src/selectedStatusRelay.ts"
+    },
     "./native-handoff": {
       "types": "./src/nativeHandoff.ts",
       "import": "./src/nativeHandoff.ts",
