@@ -1,6 +1,6 @@
 /** A private test actor over inherited stdio; never starts a server or opens an existing DB. */
 import { createInterface } from "node:readline";
-import { Effect, Logger, Schema } from "effect";
+import { Effect, Layer, Logger, Schema } from "effect";
 import { SELECTED_THREAD_READ_SCOPE } from "../SelectedThreadContentReader.ts";
 import {
   DisposableSelectedThreadContentLayer,
@@ -67,8 +67,9 @@ if (import.meta.main) {
           }
         }
       }).pipe(
-        Effect.provide(DisposableSelectedThreadContentLayer),
-        Effect.provide(Logger.layer([])),
+        Effect.provide(
+          DisposableSelectedThreadContentLayer.pipe(Layer.provideMerge(Logger.layer([]))),
+        ),
       ),
     );
   } finally {
