@@ -6,7 +6,7 @@ import {
   type SelectedStatusRelayFrame,
 } from "@ryco/contracts/selected-status-relay";
 
-interface Selection {
+export interface SelectedStatusLocalSelection {
   readonly grantId: string;
   readonly accountId: string;
   readonly projectId: string;
@@ -18,14 +18,14 @@ interface Session {
   readonly acknowledgedByHub: readonly string[];
 }
 
-interface VisibleSelectionAuthority {
+export interface SelectedStatusVisibleSelectionAuthority {
   /**
    * True only when a current local owner grant has separately opted in to this exact account,
    * project and thread. The outer caller cannot derive this from a Hub request or thread shell.
    */
-  readonly ownsVisibleSelection: (selection: Selection) => boolean;
+  readonly ownsVisibleSelection: (selection: SelectedStatusLocalSelection) => boolean;
   readonly readStatus: (
-    selection: Selection,
+    selection: SelectedStatusLocalSelection,
     signal: AbortSignal,
   ) => Promise<SelectedStatus | null>;
 }
@@ -39,16 +39,16 @@ const deadlineMs = 2_000;
  */
 export function createSelectedStatusPublicationGate(options: {
   readonly currentAuthenticatedSession: () => Session | undefined;
-  readonly authority: VisibleSelectionAuthority;
+  readonly authority: SelectedStatusVisibleSelectionAuthority;
   /** Allocate the next durable per-grant revision. Returns null when that guarantee is lost. */
-  readonly nextRevision: (selection: Selection) => number | null;
+  readonly nextRevision: (selection: SelectedStatusLocalSelection) => number | null;
   /** Capture time after the narrow status lookup, never a caller-provided wall clock. */
   readonly now?: () => number;
   /** Synchronously queues to this exact session, refusing if it is no longer active. */
   readonly send: (session: Session, frame: SelectedStatusRelayFrame) => boolean;
 }) {
   const { currentAuthenticatedSession, authority, nextRevision, now = Date.now, send } = options;
-  return async (selection: Selection): Promise<boolean> => {
+  return async (selection: SelectedStatusLocalSelection): Promise<boolean> => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const end = performance.now() + deadlineMs;

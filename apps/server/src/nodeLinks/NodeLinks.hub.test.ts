@@ -104,6 +104,7 @@ interface Fakes {
   directFails: boolean;
   /** Renewing a session fails. */
   rotateFails: boolean;
+  renewalCompleted: Deferred.Deferred<void> | null;
   /** When set, a direct connection waits for it before it opens. */
   directGate: Deferred.Deferred<void> | null;
   directInterrupted: boolean;
@@ -191,7 +192,19 @@ const linksLayer = (fakes: Fakes, options: Options) => {
   });
   // With the background renewal, as both server layers run it (`forkNodeLinkRenewal`).
   const links = Effect.tap(makeNodeLinksWith(connectorsFor(fakes)), (built) =>
-    forkNodeLinkRenewal(built.renewDueSessions),
+    forkNodeLinkRenewal(
+      Effect.suspend(() => {
+        const rotationsBefore = fakes.rotations.length;
+        return built.renewDueSessions.pipe(
+          Effect.tap(() => {
+            const completed = fakes.renewalCompleted;
+            return completed !== null && fakes.rotations.length > rotationsBefore
+              ? Deferred.succeed(completed, undefined)
+              : Effect.void;
+          }),
+        );
+      }),
+    ),
   );
   return Layer.effect(NodeLinks, links).pipe(
     Layer.provideMerge(Layer.mergeAll(NodeLinkStoreLive, keys, hub)),
@@ -219,6 +232,7 @@ const withLinks = <A, E>(
       rotations: [],
       directFails: options.directFails === true,
       rotateFails: false,
+      renewalCompleted: null,
       directGate: null,
       directInterrupted: false,
       hubRefusal: null,
@@ -804,7 +818,11 @@ it.describe("NodeLinks connections", () => {
       Effect.gen(function* () {
         yield* storeDirect();
         const store = yield* NodeLinkStore;
+        const completed = yield* Deferred.make<void>();
+        fakes.renewalCompleted = completed;
         yield* TestClock.adjust(Duration.days(8));
+        // Advancing the test clock starts the renewal; the real file write may still be pending.
+        yield* Deferred.await(completed);
         assert.deepStrictEqual(fakes.rotations, ["SESSION-TOKEN"]);
         assert.strictEqual(yield* store.readOutboundToken(LINK), "RENEWED-1");
         const renewedAtMs = Date.parse((yield* store.getOutbound(LINK))?.sessionRenewedAt ?? "");
@@ -820,7 +838,11 @@ it.describe("NodeLinks connections", () => {
         yield* storeDirect();
         fakes.rotateFails = true;
         const store = yield* NodeLinkStore;
+        const completed = yield* Deferred.make<void>();
+        fakes.renewalCompleted = completed;
         yield* TestClock.adjust(Duration.days(8));
+        // Advancing the test clock starts the renewal; the real file write may still be pending.
+        yield* Deferred.await(completed);
         assert.isAbove(fakes.rotations.length, 0);
         assert.include(
           (yield* store.getOutbound(LINK))?.lastError ?? "",
