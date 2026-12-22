@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { expect, it, vi } from "vite-plus/test";
 import {
   AgentControlActionPlan,
+  AgentControlCompletionReturn,
   AgentControlProposalId,
   AgentControlRequestId,
   EnvironmentId,
@@ -15,7 +16,36 @@ vi.mock("react", async (original) => ({
   useState: (value: unknown) => [value, vi.fn()],
 }));
 vi.mock("react-native", () => ({ Pressable: "Pressable", View: "View" }));
-vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: vi.fn() }) }));
+const receiptState = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  apis: new Set<string>(),
+  rows: {} as Record<
+    string,
+    {
+      bootstrapComplete: boolean;
+      hydratedFromCacheAt: string | null;
+      sidebarThreadSummaryById: Record<string, { title: string }>;
+    }
+  >,
+}));
+vi.mock("@react-navigation/native", () => ({
+  useNavigation: () => ({ navigate: receiptState.navigate }),
+}));
+vi.mock("zustand/react/shallow", () => ({ useShallow: (selector: unknown) => selector }));
+vi.mock("../../connection/useEnvironmentApi", () => ({
+  useEnvironmentApi: (node: string | null) =>
+    node && receiptState.apis.has(node) ? {} : undefined,
+}));
+vi.mock("../../state/threadsRuntime", async () => {
+  const { selectEnvironmentShellLive, selectSidebarThreadSummaryByRef } =
+    await import("@ryco/client-runtime/state/threads");
+  return {
+    selectEnvironmentShellLive,
+    selectSidebarThreadSummaryByRef,
+    useStore: (select: (state: unknown) => unknown) =>
+      select({ environmentStateById: receiptState.rows }),
+  };
+});
 vi.mock("../../components/AppText", () => ({ AppText: "Text" }));
 vi.mock("../../connection/environmentApi", () => ({ ensureEnvironmentApi: vi.fn(() => ({})) }));
 vi.mock("./agentControlActions", () => ({
@@ -137,4 +167,117 @@ it("native cards keep Approve for plans this app can decide", () => {
   const labels = texts(render({ kind: "interruptThread", threadId: ThreadId.make("thread-2") }));
   expect(labels).toContain("Approve");
   expect(labels).toContain("Reject");
+});
+
+const RECEIPT = Schema.decodeUnknownSync(AgentControlCompletionReturn)({
+  childThreadId: "child",
+  initialMessageId: "first",
+  parentThreadId: "parent",
+  parentTurnId: "start",
+  childTurnId: "work",
+  status: "delivered",
+  detail: "Fixture result",
+  updatedAt: "2026-10-22T00:00:00.000Z",
+});
+const delegated = (remote: boolean) =>
+  Schema.decodeUnknownSync(AgentControlActionPlan)({
+    kind: "createThreads",
+    ...(remote
+      ? {
+          node: {
+            environmentId: "remote",
+            label: "Laptop",
+            linkId: "fixture-link-123456",
+            agentWrites: "ask",
+          },
+        }
+      : {}),
+    entries: [
+      {
+        returnToOrigin: true,
+        projectId: "project",
+        title: "Test",
+        prompt: "Fixture",
+        modelSelection: { instanceId: "codex", model: "fixture" },
+        runtimeMode: "approval-required",
+        envMode: "local",
+      },
+    ],
+  });
+function receiptLinks(
+  plan: AgentControlProposalView["plan"],
+  onOpenThread?: NonNullable<Parameters<typeof AgentControlProposalCard>[0]["onOpenThread"]>,
+) {
+  const tree = elements(
+    AgentControlProposalCard({
+      environmentId: EnvironmentId.make("origin"),
+      proposal: { ...proposal(plan), status: "completed", completionReturns: [RECEIPT] },
+      ...(onOpenThread ? { onOpenThread } : {}),
+    }),
+  );
+  expect(texts(tree)).toContain("Fixture result");
+  return tree
+    .filter((el) => el.type === "Pressable" && el.props.accessibilityRole === "link")
+    .map((el) => ({
+      label: texts(elements(el.props.children)).join(""),
+      press: el.props.onPress as () => void,
+    }));
+}
+const row = (title: string) => ({
+  bootstrapComplete: true,
+  hydratedFromCacheAt: null,
+  sidebarThreadSummaryById: { child: { title } },
+});
+
+it("opens a local child and parent on the originating node", () => {
+  const links = receiptLinks(delegated(false));
+  expect(links.map((link) => link.label)).toEqual(["Open child task", "Open originating chat"]);
+  for (const link of links) link.press();
+  expect(receiptState.navigate.mock.calls.slice(-2)).toEqual([
+    ["Thread", { environmentId: "origin", threadId: "child" }],
+    ["Thread", { environmentId: "origin", threadId: "parent" }],
+  ]);
+});
+
+it("opens the child on the linked machine even if a local chat shares its id; parent stays local", () => {
+  receiptState.apis.add("remote");
+  receiptState.rows = { origin: row("Local collision"), remote: row("Actual child") };
+  const open = vi.fn();
+  const links = receiptLinks(delegated(true), open);
+  expect(links.map((link) => link.label)).toEqual([
+    "Open child task on Laptop",
+    "Open originating chat",
+  ]);
+  for (const link of links) link.press();
+  expect(open.mock.calls).toEqual([
+    [{ environmentId: "remote", threadId: "child" }],
+    [{ environmentId: "origin", threadId: "parent" }],
+  ]);
+});
+
+it("keeps the receipt and parent but not a remote link for a missing child, cached shell or disconnected node", () => {
+  receiptState.apis.add("remote");
+  receiptState.rows = {
+    origin: row("Not the child"),
+    remote: { ...row(""), sidebarThreadSummaryById: {} },
+  };
+  const check = () =>
+    expect(receiptLinks(delegated(true)).map((link) => link.label)).toEqual([
+      "Open originating chat",
+    ]);
+  check();
+  receiptState.rows.remote = {
+    ...row("Cached child"),
+    hydratedFromCacheAt: "2026-10-22T01:00:00.000Z",
+  };
+  check();
+  receiptState.apis.delete("remote");
+  receiptState.rows.remote = row("Previous client");
+  check();
+});
+
+it("does not make up a child link for a receipt from an unsupported plan", () => {
+  expect(
+    receiptLinks({ kind: "unsupported", originalKind: "future" }).map((link) => link.label),
+  ).toEqual(["Open originating chat"]);
 });

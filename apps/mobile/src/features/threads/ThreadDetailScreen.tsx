@@ -1368,14 +1368,14 @@ export function ThreadDetailScreen(props: {
         : NO_FORKABLE_MESSAGES,
     [undoTurnCountByReplyId],
   );
-  // A link to another thread of this environment (a fork's source link), optionally at one of
+  // A link to another thread (in this environment unless the receipt names another), optionally at one of
   // its messages: back to it when it is the previous screen (pointing it at the message first),
   // otherwise pushed so Back returns here.
   const openThread = useCallback(
-    (target: ThreadId, messageId: MessageId | null = null) => {
+    (target: ThreadId, messageId: MessageId | null = null, targetEnvironmentId = environmentId) => {
       const step = resolveOpenThreadNavigation({
         state: navigation.getState(),
-        environmentId,
+        environmentId: targetEnvironmentId,
         threadId: target,
         messageId,
       });
@@ -3766,7 +3766,7 @@ export function ThreadDetailScreen(props: {
             openPullRequest,
             openCacheInfo: cacheSummary === null ? undefined : () => setCacheSheetVisible(true),
             openAgents: threadAgents.open,
-            openThread: (target) => openThread(ThreadId.make(target)),
+            openThread: (target, node) => openThread(ThreadId.make(target), null, node),
           }}
         />
       ) : null}
