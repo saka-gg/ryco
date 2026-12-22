@@ -1160,15 +1160,20 @@ describe("selected-status staging transport", () => {
     async (reason) => {
       let owned = true;
       const { promise: pending, resolve: release } = Promise.withResolvers<"running">();
+      const { promise: started, resolve: signalStarted } = Promise.withResolvers<void>();
       const f = selectedStatusSessionFixture({
         staging: true,
         ownsSelection: () => owned,
-        readStatus: () => pending,
+        readStatus: () => {
+          signalStarted();
+          return pending;
+        },
       });
       await f.authenticate(statusFeature);
       try {
         f.session.activateFrameDelivery();
         const sending = f.session.publishSelectedStatus();
+        await Promise.race([started, sending]);
         expect(f.reads()).toBe(1);
         expect(await f.session.publishSelectedStatus()).toBe(false); // same-session single flight
         if (reason === "close") f.session.close();

@@ -28,10 +28,9 @@ import {
   relayWebSocketUrl,
 } from "./HubRelayTransport.ts";
 
-import {
-  createSelectedStatusPublicationGate,
-  type SelectedStatusLocalSelection,
-  type SelectedStatusVisibleSelectionAuthority,
+import type {
+  SelectedStatusLocalSelection,
+  SelectedStatusVisibleSelectionAuthority,
 } from "./SelectedStatusPublicationGate.ts";
 
 export interface SelectedStatusStagingOptions {
@@ -324,37 +323,47 @@ export class RelayConnectionSession {
 
     if (staging !== undefined) {
       const selection = Object.freeze({ ...staging.selection });
-      const publish = createSelectedStatusPublicationGate({
-        currentAuthenticatedSession: () => this.#currentSelectedStatusSession(),
-        authority: staging.authority,
-        nextRevision: staging.nextRevision,
-        now: this.#now,
-        send: (connection, frame) => {
-          const socket = this.#socket;
-          const ready = this.#ready;
-          if (
-            connection !== this.#currentSelectedStatusSession() ||
-            socket === undefined ||
-            ready === undefined
-          ) {
-            return false;
-          }
-          const encoded = encodeSelectedStatusRelayControl(frame, ready, ready.limits, connection);
-          if (!encoded.ok) return false;
-          try {
-            if (socket.bufferedAmount + encoded.value.byteLength > ready.limits.maxQueuedBytes) {
+      this.#publishSelectedStatus = async () => {
+        const session = this.#currentSelectedStatusSession();
+        const { createSelectedStatusPublicationGate } =
+          await import("./SelectedStatusPublicationGate.ts");
+        if (session === undefined || session !== this.#currentSelectedStatusSession()) return false;
+        return createSelectedStatusPublicationGate({
+          currentAuthenticatedSession: () => this.#currentSelectedStatusSession(),
+          authority: staging.authority,
+          nextRevision: staging.nextRevision,
+          now: this.#now,
+          send: (connection, frame) => {
+            const socket = this.#socket;
+            const ready = this.#ready;
+            if (
+              connection !== this.#currentSelectedStatusSession() ||
+              socket === undefined ||
+              ready === undefined
+            ) {
               return false;
             }
-            socket.send(encoded.value);
-            return true;
-          } catch {
-            return false;
-          } finally {
-            encoded.value.fill(0);
-          }
-        },
-      });
-      this.#publishSelectedStatus = () => publish(selection);
+            const encoded = encodeSelectedStatusRelayControl(
+              frame,
+              ready,
+              ready.limits,
+              connection,
+            );
+            if (!encoded.ok) return false;
+            try {
+              if (socket.bufferedAmount + encoded.value.byteLength > ready.limits.maxQueuedBytes) {
+                return false;
+              }
+              socket.send(encoded.value);
+              return true;
+            } catch {
+              return false;
+            } finally {
+              encoded.value.fill(0);
+            }
+          },
+        })(selection);
+      };
     }
     this.#onFrame = options.onFrame;
     this.#onTerminal = options.onTerminal;
@@ -762,6 +771,8 @@ export class RelayConnectionSession {
     this.#selectedStatusPublishing = true;
     try {
       return await this.#publishSelectedStatus();
+    } catch {
+      return false;
     } finally {
       this.#selectedStatusPublishing = false;
     }
