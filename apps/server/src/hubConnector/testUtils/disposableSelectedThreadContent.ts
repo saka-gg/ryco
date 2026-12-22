@@ -29,6 +29,7 @@ export const DISPOSABLE_NODE_CONTENT_KNOWN_TEXT = {
   selectedOld,
   selectedNew,
   privateRecord,
+  selectedTool,
 } as const;
 
 export const DisposableSelectedThreadContentLayer = OrchestrationProjectionSnapshotQueryLive.pipe(
