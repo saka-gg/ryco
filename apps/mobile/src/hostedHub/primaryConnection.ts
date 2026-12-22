@@ -197,7 +197,10 @@ export function createHostedEnvironmentConnection(
     environmentId,
   };
 
+  // Either ownership boundary can end first: explicit disposal or a new session generation.
+  let stopRouteUpgrades: (() => void) | undefined;
   const connection = createEnvironmentConnection({
+    onDispose: () => stopRouteUpgrades?.(),
     // The supervisor keeps hosted node connections as "primary" ones.
     kind: "primary",
     knownEnvironment,
@@ -264,6 +267,7 @@ export function createHostedEnvironmentConnection(
     const current = sessions.read(environmentId);
     if (current === undefined) setMobileDirectRoute(environmentId, null);
     if (current?.generation !== generation) {
+      stopRouteUpgrades?.();
       stopRouteLabel?.();
       stopRouteLabel = null;
       return;
@@ -277,7 +281,7 @@ export function createHostedEnvironmentConnection(
   stopRouteLabel = sessions.subscribe(publishRouteLabel);
   // While on the relay: better routes are checked, and the link renewed when due.
   // It stops once this generation is replaced or released.
-  linked.keepUpgraded({
+  stopRouteUpgrades = linked.keepUpgraded({
     machine,
     readActiveRouteKey: () => attemptFactory.activeRouteKey(),
     mayUpgrade: () =>
