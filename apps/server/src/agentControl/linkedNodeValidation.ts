@@ -10,7 +10,9 @@
  *
  * @module agentControl/linkedNodeValidation
  */
+import { WS_METHODS } from "@ryco/contracts";
 import type {
+  AgentControlTargetThreadSnapshot,
   AgentControlLinkedNodeTarget,
   OrchestrationProjectShell,
   OrchestrationThreadShell,
@@ -22,6 +24,8 @@ import { Effect, Option } from "effect";
 
 import type { NodeLinksShape } from "../nodeLinks/NodeLinksService.ts";
 import { runtimeModePrivilegeRank } from "../orchestration/serverWake.ts";
+import { agentControlTargetSnapshotOf } from "./Services/AgentControlActionValidator.ts";
+import { providerForSelection } from "./providerForSelection.ts";
 import { AgentControlPlanValidationError } from "./Errors.ts";
 import { describeLinkedNodeFailure, linkedShell, linkedThreadShell } from "./linkedNodeReads.ts";
 import { linkedNodeTargetProblem, type LinkedNodePlan } from "./linkedNodes.ts";
@@ -39,7 +43,7 @@ export type LinkedNodeValidation = (
   plan: LinkedNodePlan & { readonly node: AgentControlLinkedNodeTarget },
   origin: LinkedNodeOrigin,
   phase: "submission" | "execution",
-) => Effect.Effect<void, AgentControlPlanValidationError>;
+) => Effect.Effect<AgentControlTargetThreadSnapshot | undefined, AgentControlPlanValidationError>;
 
 /** Why the target on the linked node may not be acted on, worded for the agent. */
 export interface LinkedTargetProblem {
@@ -58,6 +62,7 @@ const outranks = (requested: RuntimeMode, origin: RuntimeMode) =>
 export const linkedTargetThreadProblem = (
   thread: OrchestrationThreadShell,
   origin: LinkedNodeOrigin,
+  plan?: LinkedNodePlan,
 ): LinkedTargetProblem | null => {
   if (outranks(thread.runtimeMode, origin.runtimeMode)) {
     return {
@@ -70,6 +75,29 @@ export const linkedTargetThreadProblem = (
       reason: "worktree-escalation",
       detail: "A worktree-isolated caller cannot target a shared local checkout.",
     };
+  }
+  if (plan?.kind === "updateThread") {
+    if (plan.goalStatus !== undefined)
+      return { reason: "project-scope", detail: "Only the calling thread can report on its goal." };
+    if (plan.runtimeMode && outranks(plan.runtimeMode, origin.runtimeMode))
+      return {
+        reason: "privilege-escalation",
+        detail: "The requested runtime mode is more privileged than the caller.",
+      };
+    const metadata = [
+      plan.title,
+      plan.runtimeMode,
+      plan.modelSelection,
+      plan.interactionMode,
+      plan.tokenMode,
+      plan.persistentGoal,
+    ].some((value) => value !== undefined);
+    if (!metadata && plan.archived === undefined)
+      return {
+        reason: "invalid-plan",
+        detail: "At least one supported thread update is required.",
+      };
+    if (plan.archived === false || !metadata) return null;
   }
   if (thread.archivedAt !== null) {
     return { reason: "thread-unavailable", detail: "The target thread is archived." };
@@ -169,9 +197,21 @@ export const makeLinkedNodeValidation =
               }),
           ),
         );
-      yield* nodeLinks
+      return yield* nodeLinks
         .withPeer(node.linkId, (client) =>
           Effect.gen(function* () {
+            if (
+              plan.kind === "createThreads" ||
+              (plan.kind === "updateThread" && plan.modelSelection)
+            ) {
+              const config = yield* remote(client[WS_METHODS.serverGetConfig]({}));
+              const selections =
+                plan.kind === "createThreads"
+                  ? plan.entries.map((entry) => entry.modelSelection)
+                  : [plan.modelSelection!];
+              for (const selection of selections)
+                yield* providerForSelection(config.providers, selection);
+            }
             if (plan.kind === "createThreads") {
               const shell = yield* remote(linkedShell(client, { threads: false, archived: false }));
               for (const entry of plan.entries) {
@@ -196,7 +236,7 @@ export const makeLinkedNodeValidation =
               );
             }
             const thread = target.value;
-            yield* failWith(linkedTargetThreadProblem(thread, origin));
+            yield* failWith(linkedTargetThreadProblem(thread, origin, plan));
             if (plan.kind === "interruptThread") {
               const activeTurnId = thread.session?.activeTurnId ?? null;
               if (activeTurnId === null || thread.session?.status !== "running") {
@@ -206,6 +246,7 @@ export const makeLinkedNodeValidation =
                 return yield* fail("thread-stale", "The requested turn is no longer active.");
               }
             }
+            return agentControlTargetSnapshotOf(thread);
           }),
         )
         .pipe(

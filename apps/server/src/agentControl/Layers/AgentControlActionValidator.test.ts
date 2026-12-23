@@ -42,6 +42,7 @@ import type {
 import type { AgentControlProjectPlansShape } from "../Services/AgentControlProjectPlans.ts";
 import type { AgentControlAutomationShape } from "../Services/AgentControlAutomation.ts";
 import { makeAgentControlActionValidatorFromDeps } from "./AgentControlActionValidator.ts";
+import { isRoutineAgentControlAction } from "../routineActions.ts";
 import { LINKED_ORIGIN_WRITE_REFUSAL } from "../linkedNodes.ts";
 
 const now = "2026-08-18T00:00:00.000Z";
@@ -2330,10 +2331,27 @@ describe("plans on linked nodes", () => {
         undefined,
         undefined,
         {
-          // Execution reads nothing over the link; these refusals come before any read.
+          // The linked send reads its target at submission only.
           nodeLinks: {
             outboundFor: () => Effect.succeed(outbound),
-            withPeer: () => Effect.die("read over the link"),
+            withPeer: (_linkId, use) =>
+              use(
+                Object.assign(Object.create(null), {
+                  "orchestration.getThreadShells": () =>
+                    Effect.succeed({
+                      snapshotSequence: 1,
+                      remainingThreadIds: [],
+                      threads: [
+                        thread({
+                          id: send.threadId,
+                          runtimeMode: "approval-required",
+                          envMode: "worktree",
+                          running: true,
+                        }),
+                      ],
+                    }),
+                }),
+              ),
           },
           startedOverLink: () => Effect.succeed(input.startedOverLink ?? false),
           delegationLimitRefusal: (request) => {
@@ -2368,24 +2386,26 @@ describe("plans on linked nodes", () => {
     }),
   );
 
-  it.effect("refuse every write from a chat that was started over a link", () =>
-    Effect.gen(function* () {
-      const validator = yield* linkedValidator({ startedOverLink: true });
-      for (const plan of [create, send]) {
-        const submitted = yield* Effect.flip(
-          validator.validateSubmission({ session, authority, plan }),
-        );
-        assert.strictEqual(submitted.reason, "privilege-escalation");
-        assert.strictEqual(submitted.detail, LINKED_ORIGIN_WRITE_REFUSAL);
-        const executed = yield* Effect.flip(
-          validator.revalidateExecution(approvedProposal(principal, plan)),
-        );
-        assert.strictEqual(executed.detail, LINKED_ORIGIN_WRITE_REFUSAL);
-      }
-      // A chat started on this node acts on the link as before.
-      const local = yield* linkedValidator({});
-      yield* local.revalidateExecution(approvedProposal(principal, send));
-    }),
+  it.effect(
+    "requires approval for another hop and fences grants issued before linked work arrived",
+    () =>
+      Effect.gen(function* () {
+        const validator = yield* linkedValidator({ startedOverLink: true });
+        const submitted = yield* validator.validateSubmission({ session, authority, plan: send });
+        assert.isTrue(submitted.linkedOrigin);
+        assert.strictEqual(submitted.targetSnapshots?.[0]?.threadId, send.threadId);
+        assert.isFalse(isRoutineAgentControlAction(submitted, send));
+        yield* validator.revalidateExecution(approvedProposal(submitted, send));
+        for (const plan of [create, send]) {
+          const executed = yield* Effect.flip(
+            validator.revalidateExecution(approvedProposal(principal, plan)),
+          );
+          assert.strictEqual(executed.detail, LINKED_ORIGIN_WRITE_REFUSAL);
+        }
+        // A chat started on this node acts on the link as before.
+        const local = yield* linkedValidator({});
+        yield* local.revalidateExecution(approvedProposal(principal, send));
+      }),
   );
 });
 

@@ -173,7 +173,7 @@ type TaskResult = NonNullable<AgentControlTaskStatusEntry["result"]>;
 export const pageTaskResult = (input: {
   readonly state: TaskResult["state"];
   readonly text: string;
-  readonly whole: OrchestrationMessage | null;
+  readonly whole: Pick<OrchestrationMessage, "id" | "streaming" | "text"> | null;
   readonly redact: (text: string) => string;
   readonly continuation: { readonly version: string; readonly offsetChars: number } | undefined;
   readonly limits: PageLimits;

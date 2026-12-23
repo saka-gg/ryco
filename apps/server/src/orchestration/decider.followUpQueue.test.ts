@@ -238,6 +238,32 @@ describe("follow-up queue decider: add", () => {
         createdAt: at(3),
         ...(queuedBy === undefined ? {} : { queuedBy }),
       }) as OrchestrationCommand;
+    // Equal chat ids on other nodes do not confer ownership.
+    const linked = (
+      await apply(
+        model,
+        addCommand("remote", {
+          author: "agent",
+          queuedBy: agent,
+          queuedByLinkId: "first-link",
+        } as Partial<Extract<OrchestrationCommand, { type: "thread.queue.add" }>>),
+      )
+    ).model;
+    const remoteRemove = removeOf(["remote"], agent);
+    expect((await refusal(linked, remoteRemove)).detail).toContain("this chat's agent queued");
+    expect(
+      (
+        await refusal(linked, {
+          ...remoteRemove,
+          queuedByLinkId: "second-link",
+        } as OrchestrationCommand)
+      ).detail,
+    ).toContain("this chat's agent queued");
+    const removedOverLink = await apply(linked, {
+      ...remoteRemove,
+      queuedByLinkId: "first-link",
+    } as OrchestrationCommand);
+    expect(queueOf(removedOverLink.model)?.entries).toHaveLength(3);
     // One entry that is not the agent's (or not queued) refuses the whole removal.
     for (const ids of [
       ["agent-1", "person-1"],

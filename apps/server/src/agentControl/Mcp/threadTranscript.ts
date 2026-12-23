@@ -99,7 +99,7 @@ const wholeMcpMessages = (
 export const toMcpFollowUpQueue = (
   queue: ThreadFollowUpQueue,
   /** `ryco_queue_list`: marks the caller's own entries and names each one's revision. */
-  caller?: { readonly threadId: string },
+  caller?: { readonly threadId: string; readonly linkId?: string },
 ): NonNullable<AgentControlMcpReadThreadResult["followUpQueue"]> => ({
   hold:
     queue.hold === null
@@ -121,7 +121,13 @@ export const toMcpFollowUpQueue = (
       author: entry.author,
       ...(caller === undefined
         ? {}
-        : { revision: entry.revision, mine: entry.queuedBy === caller.threadId }),
+        : {
+            revision: entry.revision,
+            mine:
+              entry.author === "agent" &&
+              entry.queuedBy === caller.threadId &&
+              entry.queuedByLinkId === caller.linkId,
+          }),
       status: entry.status,
       text: truncated ? entry.text.slice(0, AGENT_CONTROL_MCP_QUEUED_TEXT_MAX_CHARS) : entry.text,
       ...(truncated ? { textTruncated: true as const } : {}),

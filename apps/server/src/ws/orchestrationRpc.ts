@@ -17,6 +17,7 @@ import {
   OrchestrationMessageBackgroundTaskError,
   ORCHESTRATION_WS_METHODS,
   WS_METHODS,
+  type ClientOrchestrationCommand,
   type OrchestrationGetThreadHistoryPageInput,
   type OrchestrationGetThreadShellsInput,
   type OrchestrationGetThreadWindowInput,
@@ -34,6 +35,7 @@ import {
 } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 
 import { normalizeDispatchCommand } from "../orchestration/Normalizer.ts";
+import { inspectThreadTerminals } from "../terminal/inspectThreadTerminals.ts";
 import { stampTurnOrigin } from "../orchestration/turnOrigin.ts";
 import { shellSettlementPolicy } from "../orchestration/threadSettlementInput.ts";
 import { loadActivityPayload, loadMessageText } from "../orchestration/activityPayloadPreview.ts";
@@ -627,37 +629,83 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
     );
   };
 
+  const dispatch = (command: ClientOrchestrationCommand, callerThreadId?: ThreadId) =>
+    applyOrchestrationCommand({
+      command,
+      // The connection, never the payload, says where a turn comes from.
+      normalize: (input) =>
+        normalizeDispatchCommand(input).pipe(
+          Effect.map((normalized) => {
+            const stamped = stampTurnOrigin(normalized, turnOrigin);
+            const link = ctx.principal.nodeLink;
+            if (
+              link &&
+              stamped.type === "thread.queue.add" &&
+              input.type === "thread.queue.add" &&
+              input.linkedAgentThreadId !== undefined
+            ) {
+              return {
+                ...stamped,
+                author: "agent" as const,
+                queuedBy: input.linkedAgentThreadId,
+                queuedByLinkId: link.linkId,
+              };
+            }
+            if (
+              link &&
+              callerThreadId !== undefined &&
+              (stamped.type === "thread.queue.edit" || stamped.type === "thread.queue.remove")
+            ) {
+              return { ...stamped, queuedBy: callerThreadId, queuedByLinkId: link.linkId };
+            }
+            return stamped;
+          }),
+        ),
+      dispatch: dispatchNormalizedCommand,
+      projections: projectionSnapshotQuery,
+      terminals: terminalManager,
+      // A hosted client replays a command whose response a relay drop
+      // lost: join its still-running first attempt, or answer it from
+      // its receipt before normalizing it again.
+      ...(commandReceipts ? { receipts: commandReceipts } : {}),
+      flights: orchestrationCommandFlights,
+    }).pipe(
+      Effect.mapError((cause) =>
+        Schema.is(OrchestrationDispatchCommandError)(cause)
+          ? cause
+          : new OrchestrationDispatchCommandError({
+              message: "Failed to dispatch orchestration command",
+              cause,
+            }),
+      ),
+    );
+
   return defineWsHandlers({
     [ORCHESTRATION_WS_METHODS.dispatchCommand]: (command) =>
       observeRpcEffect(
         ORCHESTRATION_WS_METHODS.dispatchCommand,
+        ownerEffect(ORCHESTRATION_WS_METHODS.dispatchCommand, dispatch(command)),
+        { "rpc.aggregate": "orchestration" },
+      ),
+    [WS_METHODS.linkedQueueMutation]: ({ command, callerThreadId }) =>
+      observeRpcEffect(
+        WS_METHODS.linkedQueueMutation,
         ownerEffect(
-          ORCHESTRATION_WS_METHODS.dispatchCommand,
-          applyOrchestrationCommand({
-            command,
-            // The connection, never the payload, says where a turn comes from.
-            normalize: (input) =>
-              normalizeDispatchCommand(input).pipe(
-                Effect.map((normalized) => stampTurnOrigin(normalized, turnOrigin)),
+          WS_METHODS.linkedQueueMutation,
+          ctx.principal.nodeLink
+            ? dispatch(command, callerThreadId)
+            : Effect.fail(
+                new OrchestrationDispatchCommandError({ message: "A linked node is required." }),
               ),
-            dispatch: dispatchNormalizedCommand,
-            projections: projectionSnapshotQuery,
-            terminals: terminalManager,
-            // A hosted client replays a command whose response a relay drop
-            // lost: join its still-running first attempt, or answer it from
-            // its receipt before normalizing it again.
-            ...(commandReceipts ? { receipts: commandReceipts } : {}),
-            flights: orchestrationCommandFlights,
-          }).pipe(
-            Effect.mapError((cause) =>
-              Schema.is(OrchestrationDispatchCommandError)(cause)
-                ? cause
-                : new OrchestrationDispatchCommandError({
-                    message: "Failed to dispatch orchestration command",
-                    cause,
-                  }),
-            ),
-          ),
+        ),
+        { "rpc.aggregate": "orchestration" },
+      ),
+    [WS_METHODS.inspectThreadTerminals]: ({ threadId }) =>
+      observeRpcEffect(
+        WS_METHODS.inspectThreadTerminals,
+        ownerEffect(
+          WS_METHODS.inspectThreadTerminals,
+          inspectThreadTerminals(terminalManager, threadId),
         ),
         { "rpc.aggregate": "orchestration" },
       ),

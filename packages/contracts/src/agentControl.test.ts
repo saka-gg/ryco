@@ -442,6 +442,7 @@ describe("forward compatibility (additive extension)", () => {
       "deviceTap",
       "importProject",
       "interruptThread",
+      "linkedQueueChange",
       "pullRequestAction",
       "pullRequestWatch",
       "removeProject",

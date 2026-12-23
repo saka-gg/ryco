@@ -28,7 +28,6 @@ import { linkedNodeIds, runLinkedNodeAction } from "./linkedNodeExecution.ts";
 import type { LinkedNodeOrigin } from "./linkedNodeValidation.ts";
 import {
   isLinkedNodeCall,
-  LINKED_ORIGIN_WRITE_REFUSAL,
   linkedNodeTargetOf,
   linkedNodeTargetProblem,
   resolveLinkedNode,
@@ -142,6 +141,7 @@ const reply = {
 const fakeClient = (input: {
   readonly threads: () => ReadonlyArray<OrchestrationThreadShell>;
   readonly onDispatch?: () => void;
+  readonly steer?: "rejected" | "uncertain";
   readonly messages?: ReadonlyArray<Record<string, unknown>>;
   readonly checkpoints?: ReadonlyArray<Record<string, unknown>>;
   readonly projectKind?: "chat";
@@ -175,12 +175,48 @@ const fakeClient = (input: {
         },
         { kind: "snapshot-end" },
       ]),
+    "orchestration.getFullThreadDiff": () => Effect.succeed({ diff: "changed" }),
+    "orchestration.searchThreadMessages": () =>
+      Effect.succeed([{ messageId: "message-reply", threadId: "thread-there", snippet: "tests" }]),
+    "threads.inspectTerminals": () =>
+      Effect.succeed({ terminals: [{ terminalId: "terminal-1", history: "output" }] }),
+    "threads.linkedQueueMutation": ({ command }: { command: ClientOrchestrationCommand }) =>
+      Effect.sync(() => {
+        dispatched.push(command);
+        return { sequence: dispatched.length };
+      }),
+    "orchestration.getActivityPayload": () =>
+      Effect.succeed({
+        payload: {
+          messageId: "message-linked-op-1-send",
+          reason: "failed",
+          deliveryUncertain: input.steer === "uncertain",
+        },
+      }),
     "orchestration.getThreadWindow": () =>
       Effect.succeed({
         thread: {
           messages,
           checkpoints: input.checkpoints ?? [],
-          followUpQueue: { entries: [], hold: null },
+          followUpQueue: {
+            entries: [
+              {
+                author: "agent",
+                queuedBy: "thread-caller",
+                queuedByLinkId: link().linkId,
+                messageId: "queued",
+                revision: 2,
+                text: "hello",
+                status: "queued",
+                attachments: [],
+                modelSelection: entry.modelSelection,
+                interactionMode: "default",
+                runtimeMode: "approval-required",
+                createdAt: now,
+              },
+            ],
+            hold: null,
+          },
         },
       }),
     "orchestration.getThreadHistoryPage": (request: {
@@ -195,10 +231,13 @@ const fakeClient = (input: {
         };
       }),
     "orchestration.getMessageText": (request: { readonly messageId: string }) =>
-      Effect.sync(() => ({
-        text: String(messages.find((message) => message.id === request.messageId)?.text ?? ""),
-        truncated: false,
-      })),
+      input.steer
+        ? Effect.fail({ reason: "not-found" })
+        : Effect.sync(() => ({
+            text: String(messages.find((message) => message.id === request.messageId)?.text ?? ""),
+            truncated: false,
+          })),
+    "server.getConfig": () => Effect.succeed({ providers: [] }),
     "server.getSettings": () => Effect.succeed({ defaultAgentTokenMode: "balanced" }),
     "server.getProjectPreferences": () =>
       Effect.succeed({ worktreeBranchPrefix: { value: "ryco", source: "default" } }),
@@ -314,7 +353,7 @@ describe("linked node plans", () => {
   it("route only calls that name a node, and hide node from sessions that cannot use it", () => {
     assert.isTrue(isLinkedNodeCall("ryco_list_threads", { node: "Mac mini" }));
     assert.isFalse(isLinkedNodeCall("ryco_list_threads", {}));
-    assert.isFalse(isLinkedNodeCall("ryco_update_thread", { node: "Mac mini" }));
+    assert.isTrue(isLinkedNodeCall("ryco_update_thread", { node: "Mac mini" }));
     const stripped = withoutLinkedNodeArgument({
       name: "ryco_read_thread",
       inputSchema: { type: "object", properties: { node: {}, threadId: {} } },
@@ -330,11 +369,13 @@ describe("runLinkedNodeAction", () => {
     onDispatch?: () => void,
     options: {
       readonly origin?: LinkedNodeOrigin;
+      readonly steer?: "rejected" | "uncertain";
       readonly projectKind?: "chat";
     } = {},
   ) => {
     const fake = fakeClient({
       threads,
+      ...(options.steer ? { steer: options.steer } : {}),
       ...(onDispatch === undefined ? {} : { onDispatch }),
       ...(options.projectKind === undefined ? {} : { projectKind: options.projectKind }),
     });
@@ -342,6 +383,8 @@ describe("runLinkedNodeAction", () => {
     const returns: Array<{ childThreadId: ThreadId; initialMessageId: MessageId }> = [];
     const ctx = {
       operationId,
+      callerThreadId: ThreadId.make("thread-caller"),
+      expectedTurnId: undefined,
       nodeLinks: nodeLinksWith(fake.client),
       state: () => state,
       checkpoint: (next: AgentControlOperationState) => Effect.sync(() => (state = next)),
@@ -404,6 +447,7 @@ describe("runLinkedNodeAction", () => {
       const command = run.dispatched[0]!;
       assert.strictEqual(command.type, "thread.queue.add");
       if (command.type !== "thread.queue.add") return;
+      assert.strictEqual(command.linkedAgentThreadId, run.ctx.callerThreadId);
       assert.strictEqual(command.entry.text, "Also check the linter.");
       assert.strictEqual(command.entry.runtimeMode, "approval-required");
       assert.strictEqual(run.state().delivery, "queued");
@@ -425,6 +469,100 @@ describe("runLinkedNodeAction", () => {
         ["thread.queue.add"],
       );
       assert.strictEqual(run.state().delivery, "queued-after-steer-fallback");
+    }),
+  );
+
+  it.effect(
+    "distinguishes accepted, rejected and uncertain steers and pins the approved turn",
+    () =>
+      Effect.gen(function* () {
+        const running = () => [
+          shell({ session: { status: "running", activeTurnId: "turn-there" } }),
+        ];
+        const steer = {
+          kind: "sendMessage" as const,
+          delivery: "steer" as const,
+          threadId: ThreadId.make("thread-there"),
+          node: target(),
+          text: "please stop",
+        };
+        const accepted = harness(running);
+        yield* runLinkedNodeAction(accepted.ctx, steer);
+        assert.strictEqual(accepted.state().delivery, "steered");
+        const rejected = harness(running, undefined, { steer: "rejected" });
+        yield* runLinkedNodeAction(rejected.ctx, steer);
+        yield* runLinkedNodeAction(rejected.ctx, steer);
+        assert.deepEqual(
+          rejected.dispatched.map((command) => command.type),
+          ["thread.turn.steer", "thread.queue.add"],
+        );
+        assert.strictEqual(rejected.state().delivery, "queued-after-steer-fallback");
+        const uncertain = harness(running, undefined, { steer: "uncertain" });
+        assert.include(
+          (yield* Effect.flip(runLinkedNodeAction(uncertain.ctx, steer))).message,
+          "uncertain",
+        );
+        assert.strictEqual(uncertain.dispatched.length, 1);
+        const stale = harness(running);
+        yield* Effect.flip(
+          runLinkedNodeAction({ ...stale.ctx, expectedTurnId: TurnId.make("old") }, steer),
+        );
+        assert.strictEqual(stale.dispatched.length, 0);
+      }),
+  );
+
+  it.effect(
+    "updates thread preferences with the local steps, observing archive and runtime limits",
+    () =>
+      Effect.gen(function* () {
+        const run = harness(() => [shell()]);
+        const update = {
+          kind: "updateThread" as const,
+          node: target({ agentWrites: "auto" }),
+          threadId: ThreadId.make("thread-there"),
+          title: "Review",
+          persistentGoal: "Finish",
+          archived: true,
+        };
+        assert.isFalse(isRoutineAgentControlAction(principal, update));
+        assert.include(agentControlRiskTagsForPlan(update), AGENT_CONTROL_RISK_TAGS.crossNode);
+        yield* runLinkedNodeAction(run.ctx, update);
+        assert.deepEqual(
+          run.dispatched.map((command) => command.type),
+          ["thread.meta.update", "thread.goal.set", "thread.archive"],
+        );
+        const limited = harness(() => [shell()], undefined, {
+          origin: { runtimeMode: "approval-required", envMode: "local" },
+        });
+        yield* Effect.flip(
+          runLinkedNodeAction(limited.ctx, { ...update, runtimeMode: "full-access" }),
+        );
+        assert.isEmpty(limited.dispatched);
+      }),
+  );
+
+  it.effect("edits its own linked queue entry at the listed revision and refuses stale edits", () =>
+    Effect.gen(function* () {
+      const run = harness(() => [shell()]);
+      const plan = {
+        kind: "linkedQueueChange" as const,
+        node: target(),
+        threadId: ThreadId.make("thread-there"),
+        change: {
+          kind: "edit" as const,
+          messageId: MessageId.make("queued"),
+          expectedRevision: 2,
+          text: "new text",
+        },
+      };
+      yield* Effect.flip(
+        runLinkedNodeAction(run.ctx, { ...plan, change: { ...plan.change, expectedRevision: 1 } }),
+      );
+      yield* runLinkedNodeAction(run.ctx, plan);
+      assert.deepEqual(
+        run.dispatched.map((command) => command.type),
+        ["thread.queue.edit"],
+      );
     }),
   );
 
@@ -749,6 +887,32 @@ describe("linked node tools", () => {
     }),
   );
 
+  it.effect("reads search, review, terminal output and queue ownership from the named node", () =>
+    Effect.gen(function* () {
+      const { call, submitted } = tools();
+      const scope = { node: "mac", threadId: "thread-there" };
+      for (const [name, args, expected] of [
+        ["ryco_capabilities", {}, "providerInstances"],
+        ["ryco_search_threads", { query: "tests" }, "message-reply"],
+        ["ryco_read_thread_diff", { toTurnCount: 1 }, "changed"],
+        ["ryco_inspect_thread", { section: "terminals" }, "terminal-1"],
+        ["ryco_queue_list", {}, '"mine":true'],
+      ] as const) {
+        const result = yield* call(session(), name, { ...scope, ...args });
+        assert.include(text(result), expected);
+      }
+      yield* call(session(), "ryco_update_thread", {
+        ...scope,
+        requestId: "rename",
+        title: "New title",
+      });
+      yield* call(session(), "ryco_queue_remove", { ...scope, messageIds: ["queued"] });
+      assert.deepEqual(
+        submitted.map((plan) => plan.kind),
+        ["updateThread", "linkedQueueChange"],
+      );
+    }),
+  );
   it.effect("submit a create with the link pinned in the plan", () =>
     Effect.gen(function* () {
       const harness = tools();
@@ -823,8 +987,7 @@ describe("linked node tools", () => {
         "ryco_interrupt_thread",
         { requestId: "request-4", node: "Mac mini", threadId: "thread-there" },
       );
-      // A chat started over a link reads linked nodes but never changes threads there.
-      assert.strictEqual(text(denied), LINKED_ORIGIN_WRITE_REFUSAL);
+      assert.strictEqual(text(denied), "Capability denied.");
       const withoutNodeReads = yield* harness.call(
         session(
           Object.values(AGENT_CONTROL_CAPABILITIES).filter(

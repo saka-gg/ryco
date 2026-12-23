@@ -11,7 +11,7 @@ import { OrchestrationThreadHistoryCursor } from "./orchestration.ts";
 /** A linked node (environment id or label) the read is served by; private sessions only. */
 const node = Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)));
 
-export const AgentControlReadProjectInput = Schema.Struct({ projectId: ProjectId });
+export const AgentControlReadProjectInput = Schema.Struct({ node, projectId: ProjectId });
 export const AgentControlInspectThreadInput = Schema.Struct({
   node,
   threadId: ThreadId,
@@ -26,12 +26,14 @@ export const AgentControlWaitThreadsInput = Schema.Struct({
 });
 
 export const AgentControlSearchThreadsInput = Schema.Struct({
+  node,
   query: TrimmedNonEmptyString.check(Schema.isMaxLength(1000)),
   projectId: Schema.optional(ProjectId),
   threadId: Schema.optional(ThreadId),
   limit: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(100))),
 });
 export const AgentControlReadDiffInput = Schema.Struct({
+  node,
   threadId: ThreadId,
   toTurnCount: NonNegativeInt,
   ignoreWhitespace: Schema.optionalKey(Schema.Boolean),

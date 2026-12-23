@@ -92,20 +92,18 @@ any Hub channel for a link that pinned no key, so a Hub could not forge one.
 An agent picks a node by name, for example "Mac mini", in its Ryco tools (`node` in
 [Agent Control](agent-control.md#threads-on-linked-nodes)):
 
-- list the node's projects and threads, read a thread, wait for threads to finish;
-- start threads there, in the project folder or in a new worktree, with the node's own providers
-  and models;
-- send or steer a message, interrupt a turn;
-- delegate a task there and get its result back in its own chat (`returnToOrigin`).
+- discover providers and models, list projects and threads, and search conversations
+- read messages, thread info, subagents, plans, activities, checkpoints and diffs
+- read workspace files and retained terminal output over an operator link
+- start threads, queue messages, steer or interrupt a running turn, and edit or remove
+  follow-ups queued by the same chat over the same link
+- update titles, models, modes, goals and archive state
+- delegate a task, inspect its progress, cancel it or get its result back in the calling chat
 
-A thread an agent starts over a link shows on the target like any other, its turns marked as sent
-from the other node. That thread, and any task it delegates there, can read linked nodes but not
-start, send to or interrupt threads on them: work that came over a link never sends more work
-over a link, so two linked nodes cannot hand tasks back and forth. The same goes for a thread
-created on the target itself once a message from the other node's agent reaches it (a queued one
-when it is sent, or a steer into a running turn): from then on it counts as working for the other
-node. Your delegation limits
-(Settings → Integrations) also count the tasks a chat starts on linked nodes.
+A thread that receives work over a link shows where it came from. That thread and its descendants
+can still use their own node's outbound links. Each further write needs user approval even when
+the link normally runs automatically. This prevents unattended loops between nodes. Delegation
+limits still count tasks started on linked nodes.
 
 ## Repairing a link
 

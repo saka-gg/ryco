@@ -10,7 +10,7 @@ export const isRoutineAgentControlAction = (
   if (principal.kind !== "provider-session") return false;
   // On a linked node, the owner's per-link setting decides: `auto` runs like here, `ask` asks.
   const node = linkedNodeOfPlan(plan);
-  if (node !== undefined) return isRoutineLinkedNodeWrite(principal, node);
+  if (node !== undefined && !isRoutineLinkedNodeWrite(principal, node)) return false;
   switch (plan.kind) {
     case "changeSettings":
       // Turning provider update checks on while the owner's automatic updates are on would let
@@ -21,6 +21,7 @@ export const isRoutineAgentControlAction = (
         plan.change.kind !== "providerUpdateChecks" || plan.change.startsAutomaticUpdates !== true
       );
     case "createThreads":
+    case "linkedQueueChange":
     case "sendMessage":
     case "interruptThread":
     case "pullRequestWatch":
