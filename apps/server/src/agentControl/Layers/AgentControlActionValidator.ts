@@ -8,7 +8,6 @@ import type {
   AgentControlTerminalControlConsentPlan,
   AgentControlProposal,
   EnvironmentId,
-  ModelSelection,
   OrchestrationShellSnapshot,
   OrchestrationThreadShell,
   RuntimeMode,
@@ -69,7 +68,6 @@ import {
   agentControlTargetSnapshotOf,
   agentControlTargetSnapshots,
   agentControlThreadEnvMode,
-  isAgentControlProviderReady,
   type AgentControlActionValidatorShape,
 } from "../Services/AgentControlActionValidator.ts";
 import { assertSafeAgentControlDeviceUrl, isAgentControlDevicePlan } from "../deviceControl.ts";
@@ -85,6 +83,7 @@ import {
 } from "../../persistence/Layers/AgentControlCompletionReturns.ts";
 
 import { agentControlSettingsChangeProblem } from "../settingsControl.ts";
+import { providerForSelection } from "../providerForSelection.ts";
 import { isLinkedNodePlan, LINKED_ORIGIN_WRITE_REFUSAL } from "../linkedNodes.ts";
 import type { LinkedNodeValidation } from "../linkedNodeValidation.ts";
 import { NodeLinks, type NodeLinksShape } from "../../nodeLinks/NodeLinksService.ts";
@@ -100,51 +99,6 @@ const handsOverArtifacts = (plan: AgentControlActionPlan) =>
 
 const startsLocalTaskChats = (plan: AgentControlActionPlan) =>
   plan.kind === "createThreads" && plan.entries.some((entry) => entry.localTaskId !== undefined);
-
-const providerForSelection = (
-  providers: ReadonlyArray<ServerProvider>,
-  selection: ModelSelection,
-) => {
-  const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
-  if (!provider || !isAgentControlProviderReady(provider)) {
-    return fail(
-      "provider-unavailable",
-      `Provider instance '${selection.instanceId}' is unavailable.`,
-    );
-  }
-  const model = provider.models.find((candidate) => candidate.slug === selection.model);
-  if (!model) {
-    return fail(
-      "model-unavailable",
-      `Model '${selection.model}' is unavailable on instance '${selection.instanceId}'.`,
-    );
-  }
-
-  const seen = new Set<string>();
-  for (const option of selection.options ?? []) {
-    if (seen.has(option.id)) {
-      return fail("invalid-options", `Model option '${option.id}' is duplicated.`);
-    }
-    seen.add(option.id);
-    const descriptor = model.capabilities?.optionDescriptors?.find(
-      (candidate) => candidate.id === option.id,
-    );
-    if (!descriptor) {
-      return fail("invalid-options", `Model option '${option.id}' is unavailable.`);
-    }
-    if (descriptor.type === "boolean") {
-      if (typeof option.value !== "boolean") {
-        return fail("invalid-options", `Model option '${option.id}' must be boolean.`);
-      }
-    } else if (
-      typeof option.value !== "string" ||
-      !descriptor.options.some((candidate) => candidate.id === option.value)
-    ) {
-      return fail("invalid-options", `Model option '${option.id}' has an unavailable value.`);
-    }
-  }
-  return Effect.succeed(provider);
-};
 
 const targetThreadIds = (plan: AgentControlActionPlan): ReadonlyArray<string> => {
   // A linked node's thread is read over the link, never from this node's snapshot.
@@ -743,8 +697,7 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
   readonly nodeLinks?: Pick<NodeLinksShape, "outboundFor" | "withPeer">;
   /**
    * Whether a chat received work over a node link: a turn started or steered from a linked
-   * node, queued messages included (or it descends from such a chat). Such a chat never changes
-   * threads on linked nodes. Absent: no chat counts as one.
+   * node, queued messages included (or it descends from such a chat). Further hops require explicit approval. Absent: no chat counts as one.
    */
   readonly startedOverLink?: (
     threadId: ThreadId,
@@ -1161,22 +1114,6 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
     );
 
   /**
-   * Work that reached this node over a link never starts more work over a link: a chat that got
-   * work from a linked node (or descends from one) may read linked nodes, never change threads
-   * there. Otherwise two linked nodes could hand tasks back and forth, each hop a fresh tree.
-   */
-  const refuseLinkedOriginWrite = (callerThreadId: ThreadId) =>
-    deps.startedOverLink === undefined
-      ? Effect.void
-      : deps
-          .startedOverLink(callerThreadId)
-          .pipe(
-            Effect.flatMap((linked) =>
-              linked ? fail("privilege-escalation", LINKED_ORIGIN_WRITE_REFUSAL) : Effect.void,
-            ),
-          );
-
-  /**
    * A linked node's plan, checked as the caller's own: where it came from, its delegation rules,
    * then the link and the target (`linkedNodeValidation.ts`). The local checks run first, before
    * any read over the link. At execution no decider on this node counts the creates a linked
@@ -1191,11 +1128,11 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
   ) =>
     Effect.gen(function* () {
       if (!isLinkedNodePlan(plan)) return;
-      yield* refuseLinkedOriginWrite(callerThreadId);
+
       const newTasks =
         plan.kind !== "createThreads" ? 0 : phase === "submission" ? plan.entries.length : 1;
       yield* validateCallerDelegation(plan, callerThreadId, newTasks);
-      yield* validateLinkedNode(plan, origin, phase);
+      return yield* validateLinkedNode(plan, origin, phase);
     });
 
   const validateSubmission: AgentControlActionValidatorShape["validateSubmission"] = (input) =>
@@ -1232,13 +1169,18 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
       if (isLinkedNodePlan(input.plan)) {
         // The target is another node's: no project scope of this node, no target snapshot of
         // this node. The caller's own rules apply as for a plan here.
-        yield* validateLinkedNodePlan(
+        const linkedOrigin = deps.startedOverLink ? yield* deps.startedOverLink(caller.id) : false;
+        const snapshot = yield* validateLinkedNodePlan(
           input.plan,
           caller.id,
           { runtimeMode: caller.runtimeMode, envMode: originEnvMode },
           "submission",
         );
-        return { ...principal, targetSnapshots: [] };
+        return {
+          ...principal,
+          ...(linkedOrigin ? { linkedOrigin: true as const } : {}),
+          targetSnapshots: snapshot ? [snapshot] : [],
+        };
       }
       if (input.plan.kind === "automationRun") {
         return yield* fail("invalid-plan", "Scheduled run proposals are server-owned.");
@@ -1737,7 +1679,9 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
       const { snapshot, providers } = yield* loadState([
         ...("threadId" in principal ? [principal.threadId] : []),
         ...targetThreadIds(proposal.plan),
-        ...agentControlTargetSnapshots(principal).map((target) => target.threadId),
+        ...(isLinkedNodePlan(proposal.plan)
+          ? []
+          : agentControlTargetSnapshots(principal).map((target) => target.threadId)),
       ]);
       let externalCeiling: ReturnType<typeof agentControlExternalCeiling> | undefined;
       if (principal.kind === "provider-session") {
@@ -1746,12 +1690,22 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
           return yield* fail("caller-stale", "The originating thread is unavailable.");
         }
         if (isLinkedNodePlan(proposal.plan)) {
-          return yield* validateLinkedNodePlan(
+          // A steer can arrive after submission. Do not execute an older automatic grant
+          // when this chat now needs a person to authorize another hop.
+          if (
+            !principal.linkedOrigin &&
+            deps.startedOverLink &&
+            (yield* deps.startedOverLink(principal.threadId))
+          ) {
+            return yield* fail("privilege-escalation", LINKED_ORIGIN_WRITE_REFUSAL);
+          }
+          yield* validateLinkedNodePlan(
             proposal.plan,
             principal.threadId,
             { runtimeMode: originRuntimeMode, envMode: originEnvMode },
             "execution",
           );
+          return;
         }
         yield* validateCallerDelegation(proposal.plan, principal.threadId, 0);
         yield* validateHandoffArtifacts(proposal.plan, principal.threadId);

@@ -355,6 +355,7 @@ export const AgentControlMcpInterruptThreadInput = Schema.Struct({
 export type AgentControlMcpInterruptThreadInput = typeof AgentControlMcpInterruptThreadInput.Type;
 
 export const AgentControlMcpUpdateThreadInput = Schema.Struct({
+  node,
   requestId: AgentControlRequestId,
   threadId: ThreadId,
   ...AgentControlThreadPreferences.fields,

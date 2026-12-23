@@ -191,6 +191,7 @@ import { GitHubProjectBoardInput, GitHubProjectBoardSnapshot } from "./gitHubPro
 import { KeybindingsConfigError } from "./keybindings.ts";
 import {
   ClientOrchestrationCommand,
+  LinkedQueueMutation,
   CONTEXT_HANDOFF_WS_METHODS,
   ContextHandoffExportChunk,
   ContextHandoffExportChunkInput,
@@ -477,6 +478,8 @@ export const WS_METHODS = {
   // Thread search methods
   searchThreadMessages: "threads.searchMessages",
 
+  linkedQueueMutation: "threads.linkedQueueMutation",
+  inspectThreadTerminals: "threads.inspectTerminals",
   // Terminal methods
   terminalOpen: "terminal.open",
   terminalWrite: "terminal.write",
@@ -2017,6 +2020,29 @@ export const WsTerminalDetachOutputRpc = Rpc.make(WS_METHODS.terminalDetachOutpu
   error: AuthRpcError,
 });
 
+export const WsLinkedQueueMutationRpc = Rpc.make(WS_METHODS.linkedQueueMutation, {
+  payload: LinkedQueueMutation,
+  success: OrchestrationRpcSchemas.dispatchCommand.output,
+  error: Schema.Union([OrchestrationDispatchCommandError, AuthRpcError]),
+});
+
+export const WsInspectThreadTerminalsRpc = Rpc.make(WS_METHODS.inspectThreadTerminals, {
+  payload: Schema.Struct({ threadId: ThreadId }),
+  success: Schema.Struct({
+    terminals: Schema.Array(
+      Schema.Struct({
+        terminalId: TerminalSessionSnapshot.fields.terminalId,
+        status: TerminalSessionSnapshot.fields.status,
+        history: Schema.String.check(Schema.isMaxLength(12000)),
+        truncated: Schema.Boolean,
+        exitCode: TerminalSessionSnapshot.fields.exitCode,
+        updatedAt: TerminalSessionSnapshot.fields.updatedAt,
+      }),
+    ).check(Schema.isMaxLength(10)),
+  }),
+  error: AuthRpcError,
+});
+
 export const WsOrchestrationDispatchCommandRpc = Rpc.make(
   ORCHESTRATION_WS_METHODS.dispatchCommand,
   {
@@ -2426,6 +2452,8 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsNodeBrowserCommandRpc
   | typeof WsNodeBrowserInputRpc
   | typeof WsNodeBrowserSubscribeRpc
+  | typeof WsLinkedQueueMutationRpc
+  | typeof WsInspectThreadTerminalsRpc
   | typeof WsOrchestrationDispatchCommandRpc
   | typeof WsOrchestrationGetWorkflowScriptRpc
   | typeof WsOrchestrationGetTaskOutputRpc
@@ -2610,6 +2638,8 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsNodeBrowserCommandRpc,
   WsNodeBrowserInputRpc,
   WsNodeBrowserSubscribeRpc,
+  WsLinkedQueueMutationRpc,
+  WsInspectThreadTerminalsRpc,
   WsOrchestrationDispatchCommandRpc,
   WsOrchestrationGetWorkflowScriptRpc,
   WsOrchestrationGetTaskOutputRpc,

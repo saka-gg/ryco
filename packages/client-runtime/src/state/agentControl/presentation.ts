@@ -460,6 +460,27 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
           },
         ],
       };
+    case "linkedQueueChange":
+      return {
+        actionLabel: plan.change.kind === "edit" ? "Edit queued message" : "Remove queued messages",
+        targetLabel: onLinkedNode(`thread ${shortId(plan.threadId)}`, plan.node),
+        runtimeLabel: null,
+        detailSections: [
+          {
+            heading: "Queue",
+            lines: [
+              ...linkedNodeLines(plan.node),
+              `Thread: ${plan.threadId}`,
+              ...(plan.change.kind === "edit"
+                ? [
+                    `Message: ${plan.change.messageId} (revision ${plan.change.expectedRevision})`,
+                    plan.change.text,
+                  ]
+                : plan.change.messageIds),
+            ],
+          },
+        ],
+      };
     case "updateThread": {
       const changes: string[] = [];
       if (plan.title !== undefined) changes.push(`Title: ${plan.title}`);
@@ -481,9 +502,14 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
       }
       return {
         actionLabel: "Update thread",
-        targetLabel: `thread ${shortId(plan.threadId)}`,
+        targetLabel: onLinkedNode(`thread ${shortId(plan.threadId)}`, plan.node),
         runtimeLabel: null,
-        detailSections: [{ heading: "Changes", lines: [`Thread: ${plan.threadId}`, ...changes] }],
+        detailSections: [
+          {
+            heading: "Changes",
+            lines: [...linkedNodeLines(plan.node), `Thread: ${plan.threadId}`, ...changes],
+          },
+        ],
       };
     }
     case "createProject":

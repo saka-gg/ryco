@@ -222,8 +222,12 @@ const refuse = (refused: string): FollowUpQueueDecision => ({ refused });
 /** An agent's edit or removal (Agent Control) reaches only what that chat's agent queued. */
 const NOT_THE_AGENTS =
   "Only follow-ups this chat's agent queued, still queued and not being sent, can be changed.";
-const queuedByAgentOf = (entry: QueuedFollowUp, chat: ThreadId): boolean =>
-  entry.author === "agent" && entry.queuedBy === chat;
+const queuedByAgentOf = (
+  entry: QueuedFollowUp,
+  chat: ThreadId,
+  linkId: string | undefined,
+): boolean =>
+  entry.author === "agent" && entry.queuedBy === chat && entry.queuedByLinkId === linkId;
 const record = (...drafts: ReadonlyArray<FollowUpQueueDraft>): FollowUpQueueDecision => ({
   drafts,
 });
@@ -421,7 +425,12 @@ function addedEntry(command: ThreadQueueAddCommand, thread: Thread): QueuedFollo
     ...(author === "user" ? { queuedOverModelSelection: thread.modelSelection } : {}),
     // Only an agent's entry names the chat that queued it.
     ...(command.author === "agent" && command.queuedBy !== undefined
-      ? { queuedBy: command.queuedBy }
+      ? {
+          queuedBy: command.queuedBy,
+          ...(command.queuedByLinkId === undefined
+            ? {}
+            : { queuedByLinkId: command.queuedByLinkId }),
+        }
       : {}),
     // Where it was queued from (the connection edge's stamp), for the turn that sends it.
     ...(command.origin === undefined ? {} : { origin: command.origin }),
@@ -568,7 +577,10 @@ function decideQueueCommand(
       if (entry.status === "steering") {
         return refuse("That follow-up is being sent into the running turn.");
       }
-      if (command.queuedBy !== undefined && !queuedByAgentOf(entry, command.queuedBy)) {
+      if (
+        command.queuedBy !== undefined &&
+        !queuedByAgentOf(entry, command.queuedBy, command.queuedByLinkId)
+      ) {
         return refuse(NOT_THE_AGENTS);
       }
       // Only the entry's own stored attachments can stay; anything else is uploaded anew.
@@ -621,7 +633,12 @@ function decideQueueCommand(
             // A person's edit makes the text theirs: the agent no longer changes it.
             ...(entry.queuedBy === undefined || command.queuedBy === undefined
               ? {}
-              : { queuedBy: entry.queuedBy }),
+              : {
+                  queuedBy: entry.queuedBy,
+                  ...(entry.queuedByLinkId === undefined
+                    ? {}
+                    : { queuedByLinkId: entry.queuedByLinkId }),
+                }),
             // An edit never changes where it was queued from: an entry a linked node queued
             // still marks the chat when it is sent (`threadLinkOriginQueries.ts`).
             ...(entry.origin === undefined ? {} : { origin: entry.origin }),
@@ -661,7 +678,9 @@ function decideQueueCommand(
         !command.messageIds.every((messageId) => {
           const entry = entryOf(messageId);
           return (
-            entry !== undefined && entry.status !== "steering" && queuedByAgentOf(entry, queuedBy)
+            entry !== undefined &&
+            entry.status !== "steering" &&
+            queuedByAgentOf(entry, queuedBy, command.queuedByLinkId)
           );
         })
       ) {

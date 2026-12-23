@@ -7,6 +7,7 @@ import {
   AGENT_CONTROL_TASK_RESULT_MAX_CHARS,
   AgentControlProposal,
   MessageId,
+  EnvironmentId,
   OrchestrationThreadShell,
   ProviderInstanceId,
   RuntimeSessionId,
@@ -15,6 +16,7 @@ import {
   type AgentControlCapability,
   type OrchestrationCommand,
 } from "@ryco/contracts";
+import { NodeLinkId } from "@ryco/contracts/node-links";
 import { Effect, Layer, Option, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
@@ -118,13 +120,25 @@ const session = (
 });
 
 /** `cancelRaces`: a concurrent writer wins that many of the cancel's revision CASes. */
-const setupWith = (options: { readonly cancelRaces?: number } = {}) =>
+const setupWith = (options: { readonly cancelRaces?: number; readonly linked?: boolean } = {}) =>
   Effect.gen(function* () {
     const repo = yield* CompletionReturnRepository;
     const sql = yield* SqlClient.SqlClient;
     const proposals = yield* AgentControlProposalRepository;
     const events = yield* AgentControlProposalEvents;
-    yield* repo.insert(completionFixture());
+    yield* repo.insert(
+      completionFixture(
+        options.linked
+          ? {
+              linkedNode: {
+                linkId: NodeLinkId.make("link-0123456789abcdef"),
+                environmentId: EnvironmentId.make("other"),
+                label: "Other",
+              },
+            }
+          : {},
+      ),
+    );
     yield* proposals.insert({
       proposal: Schema.decodeUnknownSync(AgentControlProposal)({
         proposalId: "delegation-proposal",
@@ -612,6 +626,24 @@ it.effect("requires exact authority and an enabled policy to cancel", () =>
     );
     assert.isTrue(withoutCapability.isError);
     assert.equal((yield* h.read()).status, "waiting");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("never interrupts a same-id local chat when the delegated node is offline", () =>
+  Effect.gen(function* () {
+    const h = yield* setupWith({ linked: true });
+    h.setChild(runningChild());
+    const status = yield* h.call(AGENT_CONTROL_DELEGATION_MCP_TOOLS.taskStatus, {
+      taskId: "child",
+    });
+    assert.include(status.content[0]?.text ?? "", '"environmentId":"other"');
+    const cancel = yield* h.call(AGENT_CONTROL_DELEGATION_MCP_TOOLS.taskCancel, {
+      requestId: "cancel-1",
+      taskId: "child",
+    });
+    assert.include(cancel.content[0]?.text ?? "", "could not be verified");
+    assert.isEmpty(h.baseCalls);
+    assert.isEmpty(h.engineCommands);
   }).pipe(Effect.provide(layer)),
 );
 

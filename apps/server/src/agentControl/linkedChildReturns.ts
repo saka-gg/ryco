@@ -179,9 +179,12 @@ export const observeLinkedChild = (
     readonly initialMessageId: MessageId;
     readonly childTurnId: TurnId | null;
   },
+  knownShell?: OrchestrationThreadShell,
 ) =>
   Effect.gen(function* () {
-    const shell = yield* linkedThreadShell(client, record.childThreadId);
+    const shell = knownShell
+      ? Option.some(knownShell)
+      : yield* linkedThreadShell(client, record.childThreadId);
     const judged = judgeLinkedChild(Option.getOrNull(shell), record);
     if (judged.kind === "replaced") {
       const own = yield* readReplacedTurn(client, { ...record, childTurnId: judged.turnId }).pipe(

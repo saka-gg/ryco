@@ -27,6 +27,7 @@ import { buildFollowUpQueueAddCommand } from "@ryco/client-runtime/state/message
 import {
   CommandId,
   MessageId,
+  EventId,
   ORCHESTRATION_WS_METHODS,
   ThreadId,
   WS_METHODS,
@@ -38,6 +39,14 @@ import {
   type OrchestrationThreadShell,
   type TurnId,
 } from "@ryco/contracts";
+import { extractThreadReferences } from "@ryco/shared/threadMentions";
+import {
+  turnSteerRejectionActivityId,
+  readTurnSteerRejectionActivity,
+  TURN_STEER_FAILED_ACTIVITY_KIND,
+} from "@ryco/shared/turnSteer";
+import { queueEditContent } from "./queueEditContent.ts";
+import { threadUpdateCommands } from "./threadUpdateCommands.ts";
 import { buildGeneratedWorktreeBranchName } from "@ryco/shared/git";
 import { Duration, Effect, Option } from "effect";
 
@@ -79,6 +88,8 @@ export const linkedNodeIds = {
 
 export interface LinkedNodeExecutionContext {
   readonly operationId: AgentControlOperationId;
+  readonly callerThreadId: ThreadId;
+  readonly expectedTurnId: TurnId | null | undefined;
   readonly nodeLinks: Pick<NodeLinksShape, "withPeer">;
   /** The operation's durable state as it is now. */
   readonly state: () => AgentControlOperationState;
@@ -128,7 +139,11 @@ export const runLinkedNodeAction = (
   const dispatch = (client: NodeLinkRpcClient, step: string, command: ClientOrchestrationCommand) =>
     Effect.gen(function* () {
       if (done(step)) return;
-      const result = yield* client[ORCHESTRATION_WS_METHODS.dispatchCommand](command).pipe(
+      const request =
+        command.type === "thread.queue.edit" || command.type === "thread.queue.remove"
+          ? client[WS_METHODS.linkedQueueMutation]({ callerThreadId: ctx.callerThreadId, command })
+          : client[ORCHESTRATION_WS_METHODS.dispatchCommand](command);
+      const result = yield* request.pipe(
         Effect.mapError(
           (error) => new Error(`${label} refused the command: ${describeLinkedNodeFailure(error)}`),
         ),
@@ -284,42 +299,84 @@ export const runLinkedNodeAction = (
       let delivery: NonNullable<AgentControlOperationState["delivery"]> = "queued";
       const activeTurnId: TurnId | null =
         target.session?.status === "running" ? (target.session.activeTurnId ?? null) : null;
+      if (done("linked-follow-up-queued")) {
+        yield* ctx.checkpoint({
+          ...ctx.state(),
+          delivery: sendPlan.delivery === "steer" ? "queued-after-steer-fallback" : "queued",
+        });
+        return;
+      }
       if (sendPlan.delivery === "steer") {
-        if (activeTurnId === null) {
-          delivery = "queued-after-steer-fallback";
-        } else {
-          if (!done("linked-turn-steer-requested"))
+        // An approval belongs to the turn we observed at submission. A resumed operation
+        // follows the first dispatch even if another turn is now active.
+        const expected = ctx.expectedTurnId === undefined ? activeTurnId : ctx.expectedTurnId;
+        if (!done("linked-turn-steer-requested")) {
+          if (expected !== null && activeTurnId !== expected)
+            return yield* Effect.fail(
+              new Error("The approved steer target changed before dispatch."),
+            );
+          if (expected !== null) {
             yield* refuse(linkedTargetThreadProblem(target, ctx.origin));
-          yield* ctx.revalidate.pipe(Effect.mapError(asLinkedNodeError));
-          yield* dispatch(client, "linked-turn-steer-requested", {
-            type: "thread.turn.steer",
-            commandId: linkedNodeIds.command(ctx.operationId, "turn-steer"),
-            threadId,
-            expectedTurnId: activeTurnId,
-            message: { messageId, role: "user", text: sendPlan.text, attachments: [] },
-            createdAt: new Date().toISOString(),
-            requestedAt: new Date().toISOString(),
-          });
-          // Steered once the message is in the turn; queued instead when the turn ended first.
-          delivery = yield* followThread(
-            client,
-            threadId,
-            (thread) =>
-              thread.session?.status === "running" && thread.session.activeTurnId === activeTurnId
-                ? client[ORCHESTRATION_WS_METHODS.getThreadWindow]({
-                    threadId,
-                    limits: { messages: 10, proposedPlans: 1, activities: 1, checkpoints: 1 },
-                  }).pipe(
-                    Effect.map((window) =>
-                      window.thread.messages.some((message) => message.id === messageId)
-                        ? Option.some("steered" as const)
-                        : Option.none(),
-                    ),
-                    Effect.mapError(asLinkedNodeError),
-                  )
-                : Effect.succeed(Option.some("queued-after-steer-fallback" as const)),
-            "Timed out waiting for the steer to settle.",
+            yield* ctx.revalidate;
+            yield* dispatch(client, "linked-turn-steer-requested", {
+              type: "thread.turn.steer",
+              commandId: linkedNodeIds.command(ctx.operationId, "turn-steer"),
+              threadId,
+              expectedTurnId: expected,
+              message: { messageId, role: "user", text: sendPlan.text, attachments: [] },
+              createdAt: new Date().toISOString(),
+              requestedAt: new Date().toISOString(),
+            });
+          }
+        }
+        delivery = "queued-after-steer-fallback";
+        if (done("linked-turn-steer-requested")) {
+          // Look up the exact durable outcome. A turn boundary or a busy transcript is
+          // not evidence of rejection, and uncertain delivery must never be retried.
+          const activityId = EventId.make(
+            turnSteerRejectionActivityId(linkedNodeIds.command(ctx.operationId, "turn-steer")),
           );
+          const deadline = Date.now() + LINKED_NODE_SETTLE_TIMEOUT_MS;
+          while (true) {
+            const accepted = yield* client[ORCHESTRATION_WS_METHODS.getMessageText]({
+              threadId,
+              messageId,
+            }).pipe(
+              Effect.as(true),
+              Effect.catchIf(
+                (error) => "reason" in error && error.reason === "not-found",
+                () => Effect.succeed(false),
+              ),
+              Effect.mapError(asLinkedNodeError),
+            );
+            if (accepted) {
+              delivery = "steered";
+              break;
+            }
+            const rejected = yield* client[ORCHESTRATION_WS_METHODS.getActivityPayload]({
+              threadId,
+              activityId,
+            }).pipe(
+              Effect.map(({ payload }) =>
+                readTurnSteerRejectionActivity({ kind: TURN_STEER_FAILED_ACTIVITY_KIND, payload }),
+              ),
+              Effect.catchIf(
+                (error) => "reason" in error && error.reason === "not-found",
+                () => Effect.succeed(null),
+              ),
+              Effect.mapError(asLinkedNodeError),
+            );
+            if (rejected?.messageId === messageId) {
+              if (rejected.deliveryUncertain)
+                return yield* Effect.fail(
+                  new Error("Steer delivery is uncertain. Check the target before retrying."),
+                );
+              break;
+            }
+            if (Date.now() >= deadline)
+              return yield* Effect.fail(new Error("Timed out waiting for the steer to settle."));
+            yield* Effect.sleep(Duration.millis(LINKED_NODE_POLL_MS));
+          }
         }
       }
       if (delivery !== "steered") {
@@ -328,10 +385,9 @@ export const runLinkedNodeAction = (
         if (!done("linked-follow-up-queued")) {
           yield* refuse(linkedTargetThreadProblem(current, ctx.origin));
         }
-        yield* dispatch(
-          client,
-          "linked-follow-up-queued",
-          buildFollowUpQueueAddCommand({
+        yield* dispatch(client, "linked-follow-up-queued", {
+          linkedAgentThreadId: ctx.callerThreadId,
+          ...buildFollowUpQueueAddCommand({
             commandId: linkedNodeIds.command(ctx.operationId, "follow-up-queue"),
             threadId,
             // A steer that fell back keeps its message id: the target never held it.
@@ -346,7 +402,7 @@ export const runLinkedNodeAction = (
             },
             createdAt: new Date().toISOString(),
           }),
-        );
+        });
       }
       yield* ctx.checkpoint({ ...ctx.state(), delivery });
     });
@@ -359,7 +415,8 @@ export const runLinkedNodeAction = (
       const threadId = interruptPlan.threadId;
       yield* recordThreads([threadId], `Interrupted a thread on ${label}.`);
       const target = yield* readThread(client, threadId);
-      const requestedTurnId = interruptPlan.turnId ?? target.session?.activeTurnId ?? null;
+      const requestedTurnId =
+        interruptPlan.turnId ?? ctx.expectedTurnId ?? target.session?.activeTurnId ?? null;
       const requested = done("linked-turn-interrupt-requested");
       if (
         !requested &&
@@ -402,6 +459,78 @@ export const runLinkedNodeAction = (
       });
     });
 
+  const updateThread = (
+    client: NodeLinkRpcClient,
+    update: Extract<LinkedNodePlan, { kind: "updateThread" }>,
+  ) =>
+    Effect.gen(function* () {
+      const thread = yield* readThread(client, update.threadId);
+      yield* refuse(linkedTargetThreadProblem(thread, ctx.origin, update));
+      yield* recordThreads([thread.id], `Update thread on ${label}.`);
+      for (const { step, command } of threadUpdateCommands(
+        update,
+        (step) => linkedNodeIds.command(ctx.operationId, step),
+        thread.archivedAt !== null,
+      )) {
+        if (done(step)) continue;
+        yield* ctx.revalidate;
+        yield* refuse(
+          linkedTargetThreadProblem(yield* readThread(client, thread.id), ctx.origin, update),
+        );
+        yield* dispatch(client, step, command);
+      }
+    });
+
+  const changeQueue = (
+    client: NodeLinkRpcClient,
+    { threadId, change }: Extract<LinkedNodePlan, { kind: "linkedQueueChange" }>,
+  ) =>
+    Effect.gen(function* () {
+      const step = "linked-queue-" + change.kind;
+      if (done(step)) return;
+      yield* recordThreads([threadId], `Change queue on ${label}.`);
+      const base = {
+        commandId: linkedNodeIds.command(ctx.operationId, step),
+        threadId,
+        createdAt: new Date().toISOString(),
+      };
+      yield* ctx.revalidate;
+      yield* refuse(linkedTargetThreadProblem(yield* readThread(client, threadId), ctx.origin));
+      if (change.kind === "remove") {
+        yield* dispatch(client, step, {
+          ...base,
+          type: "thread.queue.remove",
+          messageIds: change.messageIds,
+        });
+        return;
+      }
+      const window = yield* client[ORCHESTRATION_WS_METHODS.getThreadWindow]({
+        threadId,
+        limits: { messages: 1, activities: 1, checkpoints: 1, proposedPlans: 1 },
+      }).pipe(Effect.mapError(asLinkedNodeError));
+      const entry = window.thread.followUpQueue?.entries.find(
+        (row) => row.messageId === change.messageId,
+      );
+      if (
+        !entry ||
+        entry.queuedByLinkId !== node.linkId ||
+        entry.queuedBy !== ctx.callerThreadId ||
+        entry.author !== "agent" ||
+        entry.status === "steering"
+      )
+        return yield* Effect.fail(
+          new Error("Only this chat's unsent, unmodified follow-ups can be edited."),
+        );
+      if (entry.revision === change.expectedRevision + 1 && entry.text === change.text) return;
+      if (entry.revision !== change.expectedRevision)
+        return yield* Effect.fail(new Error("The follow-up changed. List the queue again."));
+      yield* dispatch(client, step, {
+        ...base,
+        type: "thread.queue.edit",
+        ...queueEditContent(entry, change.text, threadId, extractThreadReferences),
+      });
+    });
+
   return ctx.nodeLinks
     .withPeer(node.linkId, (client) => {
       switch (plan.kind) {
@@ -409,6 +538,10 @@ export const runLinkedNodeAction = (
           return createThreads(client, plan);
         case "sendMessage":
           return sendMessage(client, plan);
+        case "updateThread":
+          return updateThread(client, plan);
+        case "linkedQueueChange":
+          return changeQueue(client, plan);
         case "interruptThread":
           return interruptThread(client, plan);
       }
