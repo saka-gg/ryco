@@ -7,6 +7,11 @@ import {
 import { UnknownUnionMember } from "@ryco/contracts/base-schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  createHostedEnvironmentSessions,
+  hostedEnvironmentResumeReadiness,
+  hostedShellLifecycle,
+} from "../authorization/hostedEnvironmentSessions.ts";
 import type { KnownEnvironment } from "../knownEnvironment.ts";
 import { bindHostedGitActionDelivery, getGitActionRecovery } from "../rpc/gitActionRecovery.ts";
 import type { ShellSubscriptionOptions, WsRpcClient } from "../rpc/index.ts";
@@ -312,25 +317,150 @@ describe("session readiness", () => {
     await next.connection.dispose();
   });
 
-  it("leaves a hosted session's failure to its lifecycle owner", async () => {
+  function hostedShellFixture() {
+    const id = readinessEnvironmentId;
+    const sessions = createHostedEnvironmentSessions({
+      now: Date.now,
+      setTimeout: (callback, delay) => setTimeout(callback, delay),
+      clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    });
+    const { generation } = sessions.ensureRecord({
+      id: "node-fixture",
+      environmentId: id,
+      label: "Fixture",
+      platformOs: "linux",
+      platformArch: "x64",
+      clientVersion: "0.1.68",
+      createdAt: 1,
+      updatedAt: 1,
+      lastAuthenticatedAt: 1,
+      revokedAt: null,
+      revocationReasonCode: null,
+      effectiveRole: "viewer",
+      grant: { id: "grant-fixture", role: "viewer" },
+      presence: { online: true, lastHeartbeatAt: 1 },
+    });
+    sessions.markConnectRequested(id, generation);
+    sessions.transportStatus(id, generation, "online");
+    sessions.sessionStatus(id, generation, "synchronizing");
+    const harness = shellHarness();
+    const seen: number[] = [];
+    const connection = createEnvironmentConnection({
+      kind: "primary",
+      knownEnvironment: {
+        id,
+        environmentId: id,
+        label: "Fixture",
+        source: "hub-hosted",
+        target: { httpBaseUrl: "https://fixture.invalid", wsBaseUrl: "wss://fixture.invalid" },
+      },
+      client: harness.client,
+      lifecycleGeneration: hostedShellLifecycle(sessions, id, generation),
+      resumeReadiness: hostedEnvironmentResumeReadiness(sessions, id, generation),
+      onResubscribe: () => sessions.markSessionReplaying(id, generation),
+      onShellError: () => sessions.reportShellSnapshotFailure(id, generation),
+      pushSequenceMonitor: { recordEvent: vi.fn(), recordSnapshot: vi.fn() },
+      resetShellProjection: vi.fn(),
+      readShellResumeSequence: () => 40,
+      applyShellEvent: vi.fn(),
+      syncShellSnapshot: (snapshot) => {
+        seen.push(snapshot.snapshotSequence);
+        sessions.markSessionReady(id, generation);
+      },
+      applyTerminalEvent: vi.fn(),
+    });
+    openSocketAttempt();
+    return { harness, connection, sessions, seen, generation };
+  }
+
+  it("reconciles an established hosted session from a fresh read without reconnecting the socket", async () => {
     vi.useFakeTimers();
+    const { harness, connection, sessions, seen } = hostedShellFixture();
     try {
-      openSocketAttempt();
-      const { harness, connection } = readinessConnection({
-        lifecycleGeneration: { generation: 1, readCurrent: () => 1 },
-      });
-      const first = harness.options()!;
-      harness.emit(snapshot(1));
-      first.onError?.();
-      harness.emit(snapshot(2));
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(harness.options()).toBe(first);
+      const reconnect = vi.spyOn(harness.client, "reconnect");
+      const failed = harness.options()!;
+      const stale = harness.listener()!;
+      harness.emit(snapshot(40));
+      expect(connection.sessionReadiness.read()).toBe(true);
+      failed.onError?.();
       expect(connection.sessionReadiness.read()).toBe(false);
-      await connection.dispose();
+      expect(sessions.read(readinessEnvironmentId)?.sessionStatus).toBe("replaying");
+      stale(snapshot(41));
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(harness.options()).not.toBe(failed);
+      expect(harness.options()?.resumeFromSequence?.()).toBeNull();
+      harness.emit({ kind: "resumed", fromSequence: 40 });
+      expect(connection.sessionReadiness.read()).toBe(false);
+      const replacement = harness.options()!;
+      replacement.onError?.();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(harness.options()).not.toBe(replacement);
+      harness.emit(snapshot(9));
+      expect(seen).toEqual([40, 9]);
+      expect(connection.sessionReadiness.read()).toBe(true);
+      expect(reconnect).not.toHaveBeenCalled();
     } finally {
+      await connection.dispose();
+      sessions.clear();
       vi.useRealTimers();
     }
   });
+
+  it("accepts only a fresh snapshot after the owner revalidates the replacement channel", async () => {
+    vi.useFakeTimers();
+    const id = readinessEnvironmentId;
+    const { harness, connection, sessions, seen, generation } = hostedShellFixture();
+    try {
+      harness.emit(snapshot(4));
+      harness.options()?.onError?.();
+      await vi.advanceTimersByTimeAsync(1_500);
+      sessions.connectionClosed(id, generation);
+      harness.emit(snapshot(5));
+      expect(seen).toEqual([4]);
+      sessions.connectionRecovered(id, generation);
+      sessions.transportStatus(id, generation, "online");
+      harness.resubscribe();
+      harness.emit(snapshot(6));
+      expect(seen).toEqual([4, 6]);
+      expect(connection.sessionReadiness.read()).toBe(true);
+    } finally {
+      await connection.dispose();
+      sessions.clear();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["cold", "withdraw", "released", "refused", "disposed"] as const)(
+    "leaves hosted shell recovery inactive when %s",
+    async (reason) => {
+      vi.useFakeTimers();
+      const { connection, harness, sessions, seen, generation } = hostedShellFixture();
+      try {
+        const first = harness.options()!;
+        const stale = harness.listener()!;
+        if (reason !== "cold") harness.emit(snapshot(2));
+        first.onError?.();
+        if (reason === "cold") expect(sessions.read(readinessEnvironmentId)?.syncFailed).toBe(true);
+        if (reason === "withdraw") sessions.withdrawAll();
+        if (reason === "released") sessions.release(readinessEnvironmentId);
+        if (reason === "refused")
+          sessions.failure(readinessEnvironmentId, generation, {
+            kind: "revoked",
+            retryable: false,
+          });
+        if (reason === "disposed") await connection.dispose();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(harness.options()).toBe(first);
+        stale(snapshot(3));
+        expect(seen).toEqual(reason === "cold" ? [] : [2]);
+        expect(connection.sessionReadiness.read()).toBe(false);
+      } finally {
+        await connection.dispose();
+        sessions.clear();
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("is never current for a replaced generation or a session the owner does not adopt", () => {
     openSocketAttempt();

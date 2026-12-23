@@ -287,6 +287,10 @@ describe("desktop transport frame buffers", () => {
     class FakeWebSocket {
       static created: FakeWebSocket[] = [];
       binaryType = "blob";
+      readyState = 0;
+      close = vi.fn(() => {
+        this.readyState = 3;
+      });
       constructor(readonly url: string) {
         FakeWebSocket.created.push(this);
       }
@@ -313,6 +317,70 @@ describe("desktop transport frame buffers", () => {
       expect(bridge.prepareDesktopWorkspaceTransport).not.toHaveBeenCalled();
       expect(factory.lifecycleHandlers.isSocketCurrent?.(socket as never)).toBe(true);
       vi.unstubAllGlobals();
+    });
+
+    it("withdraws an opening direct socket without allowing its late lifecycle events", async () => {
+      vi.stubGlobal("WebSocket", FakeWebSocket);
+      const bridge = relayBridge();
+      const resolve = vi.fn(async (): Promise<{ routeKey: string; url: string } | null> => ({
+        routeKey: "http://100.64.1.20:3773",
+        url: "ws://100.64.1.20:3773/ws?wsToken=t",
+      }));
+      const factory = new DesktopWorkspaceIpcSocketFactory(EnvironmentId.make("env_hub"), bridge, {
+        resolve,
+      });
+      try {
+        const socket = factory.createSocket(await factory.nextUrl());
+        if (!(socket instanceof WebSocket)) throw new Error("expected the direct socket");
+        expect(factory.mayUpgrade).toBe(false);
+        resolve.mockResolvedValue(null);
+        expect(factory.withdrawDirectAccess()).toBe(true);
+        expect(socket.close).toHaveBeenCalledOnce();
+        expect(factory.lifecycleHandlers.isSocketCurrent?.(socket)).toBe(false);
+        expect(factory.activeRoute).toBeNull();
+        factory.lifecycleHandlers.onSessionStart?.();
+        factory.createSocket(await factory.nextUrl());
+        expect(factory.activeRoute).toBe("relay");
+        expect(factory.withdrawDirectAccess()).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("cancels a pending direct route walk when its access is removed", async () => {
+      let answer!: (value: { routeKey: string; url: string } | null) => void;
+      let seen: AbortSignal | undefined;
+      const factory = new DesktopWorkspaceIpcSocketFactory(
+        EnvironmentId.make("env_hub"),
+        relayBridge(),
+        {
+          resolve: (signal) => {
+            seen = signal;
+            return new Promise((resolve) => {
+              answer = resolve;
+            });
+          },
+        },
+      );
+      const pending = factory.nextUrl();
+      expect(factory.withdrawDirectAccess()).toBe(true);
+      expect(seen?.aborted).toBe(true);
+      answer({ routeKey: "http://100.64.1.20:3773", url: "ws://100.64.1.20:3773/ws" });
+      await expect(pending).rejects.toThrow("cancelled");
+      expect(() => factory.createSocket("ws://100.64.1.20:3773/ws")).toThrow();
+    });
+
+    it("discards a selected direct URL that has not opened a socket yet", async () => {
+      const factory = new DesktopWorkspaceIpcSocketFactory(
+        EnvironmentId.make("env_hub"),
+        relayBridge(),
+        {
+          resolve: async () => ({ routeKey: "k", url: "ws://100.64.1.20:3773/ws" }),
+        },
+      );
+      const url = await factory.nextUrl();
+      expect(factory.withdrawDirectAccess()).toBe(true);
+      expect(() => factory.createSocket(url)).toThrow("fresh opaque handle");
     });
 
     it("falls back to the relay when no direct route answers", async () => {
