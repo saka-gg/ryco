@@ -74,6 +74,10 @@ key, and checks that the target is the node it pinned. The target admits the cha
 inbound link pinned that exact key, for that link; the Hub only routes the encrypted bytes. The
 channel acts with the lower of the link's role and the role the Hub states for it.
 
+After sleep or a gap in heartbeats, Ryco checks a quiet connection with a read before sending
+the next request. If the check fails, it tries the other route first. When a direct address times
+out, Ryco tries the Hub before working through more direct addresses.
+
 If a connection drops, the next request opens a fresh one. Ryco never automatically repeats a
 call that might already have reached the other node.
 

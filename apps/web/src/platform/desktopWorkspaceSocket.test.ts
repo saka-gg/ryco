@@ -168,6 +168,8 @@ describe("desktop transport recovery", () => {
       retryAfterMs: 90_000,
     });
     expect(f.factory.lifecycleHandlers.getReconnectDelayMs!(0)).toBe(90_000);
+    // A later failure preparing a handle gets its own backoff, not another 90 s.
+    expect(f.factory.lifecycleHandlers.getReconnectDelayMs!(1)).toBeLessThan(3_000);
     f.factory.createSocket(await f.factory.nextUrl());
     f.emit({
       type: "close",
@@ -403,6 +405,7 @@ describe("desktop transport frame buffers", () => {
 
       // Once the relay takes the machine again, direct routes are back.
       factory.createSocket(next);
+      listener?.({ type: "open", transportId: "2".padStart(32, "R") });
       factory.lifecycleHandlers.onOpen?.();
       expect(factory.mayUpgrade).toBe(true);
       expect(await factory.nextUrl()).toBe("ws://100.64.1.20:3773/ws?wsToken=t");
