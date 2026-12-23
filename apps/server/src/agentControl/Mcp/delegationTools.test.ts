@@ -6,7 +6,8 @@ import {
   AGENT_CONTROL_MCP_TOOLS,
   AGENT_CONTROL_TASK_RESULT_MAX_CHARS,
   AgentControlProposal,
-  type AgentControlTaskStatusEntry,
+  AgentControlTaskStatusResult,
+  type OrchestrationGetThreadShellsResult,
   MessageId,
   EnvironmentId,
   OrchestrationThreadShell,
@@ -18,7 +19,9 @@ import {
   type OrchestrationCommand,
 } from "@ryco/contracts";
 import { NodeLinkId } from "@ryco/contracts/node-links";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Exit, Layer, Option, Schema } from "effect";
+import { RpcClient } from "effect/rpc";
+import { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
   CompletionReturnRepository,
@@ -47,7 +50,6 @@ import {
   makeDelegatedTaskControl,
   type DelegatedTaskControlDeps,
 } from "../delegatedTaskControl.ts";
-import type { NodeLinkRpcClient } from "../../nodeLinks/NodeLinksService.ts";
 import { withDelegationTools } from "./delegationTools.ts";
 import type { AgentControlMcpToolResult, AgentControlMcpTools } from "./tools.ts";
 
@@ -304,7 +306,29 @@ const setupWith = (
         ),
       save: repo.save,
     });
-    const nodeLinks = options.linkedLive
+    const linked = options.linkedLive
+      ? yield* RpcClient.makeNoSerialization(WsApplicationRpcGroup, {
+          // A local, typed RPC fixture only. Every unhandled request is a test error.
+          onFromClient: ({ message }): Effect.Effect<void> =>
+            Effect.suspend(() => {
+              if (message._tag !== "Request") return Effect.void;
+              if (message.tag !== "orchestration.getThreadShells")
+                return Effect.die(new Error(`Unexpected fixture RPC: ${message.tag}`));
+              const result: OrchestrationGetThreadShellsResult = {
+                snapshotSequence: 1,
+                threads: [child],
+                remainingThreadIds: [],
+              };
+              return linked!.write({
+                _tag: "Exit",
+                clientId: 0,
+                requestId: message.id,
+                exit: Exit.succeed(result),
+              });
+            }),
+        })
+      : undefined;
+    const nodeLinks = linked
       ? ({
           outboundFor: () =>
             Effect.succeed({
@@ -315,10 +339,7 @@ const setupWith = (
               agentWrites: "ask" as const,
               createdAt: now,
             }),
-          withPeer: (_linkId, use) =>
-            use({
-              "orchestration.getThreadShells": () => Effect.succeed({ threads: [child] }),
-            } as unknown as NodeLinkRpcClient),
+          withPeer: (_linkId, use) => use(linked.client),
         } satisfies NonNullable<DelegatedTaskControlDeps["nodeLinks"]>)
       : undefined;
     const tools = withDelegationTools(base, {
@@ -668,9 +689,8 @@ it.effect("linked task displays live indicators only for its verified active tur
         .pipe(
           Effect.map(
             (result) =>
-              (
-                structured(result).tasks as unknown as ReadonlyArray<AgentControlTaskStatusEntry>
-              )[0]!.run,
+              Schema.decodeUnknownSync(AgentControlTaskStatusResult)(structured(result)).tasks[0]!
+                .run,
           ),
         );
     const running = runningChild();
