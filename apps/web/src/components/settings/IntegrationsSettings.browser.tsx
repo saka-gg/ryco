@@ -153,5 +153,23 @@ describe("ExternalIntegrationsSettings", () => {
     render(<ExternalIntegrationsSettings />);
     await expect.element(page.getByText("Local pairing is unavailable")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "New integration" })).toBeDisabled();
+    await expect
+      .element(page.getByText(/Existing unexpired integrations may become usable again/))
+      .toBeVisible();
+  });
+
+  it("pauses an open pairing form and keeps revocation available when topology changes", async () => {
+    render(<ExternalIntegrationsSettings />);
+    await page.getByRole("button", { name: "New integration" }).click();
+    harness.listIntegrations.mockResolvedValue({
+      integrations: [detail],
+      topology: { available: false, reason: "Hub-connected runtime." },
+    });
+    await page.getByRole("button", { name: "Refresh integrations" }).click();
+    await expect.element(page.getByRole("button", { name: "Create and pair" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Pair again" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Revoke" })).toBeEnabled();
+    await expect.element(page.getByTestId("external-mcp-configuration")).not.toBeInTheDocument();
+    expect(harness.createIntegration).not.toHaveBeenCalled();
   });
 });
