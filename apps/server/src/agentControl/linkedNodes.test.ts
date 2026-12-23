@@ -17,9 +17,14 @@ import {
   type AgentControlPrincipal,
   type ClientOrchestrationCommand,
   OrchestrationThreadShell,
+  OrchestrationGetMessageTextError,
+  type OrchestrationGetMessageTextInput,
+  type OrchestrationGetMessageTextResult,
 } from "@ryco/contracts";
 import { NodeLinkId, type NodeLinkOutbound } from "@ryco/contracts/node-links";
 import { Effect, Option, Schema, Stream } from "effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import { SqlitePersistenceMemory } from "../persistence/Layers/Sqlite.ts";
 
 import type { NodeLinkRpcClient, NodeLinksShape } from "../nodeLinks/NodeLinksService.ts";
 import { AgentControlCapabilityDeniedError } from "./Errors.ts";
@@ -152,6 +157,9 @@ const fakeClient = (input: {
   readonly messages?: ReadonlyArray<Record<string, unknown>>;
   readonly checkpoints?: ReadonlyArray<Record<string, unknown>>;
   readonly projectKind?: "chat";
+  readonly readMessageText?: (
+    request: OrchestrationGetMessageTextInput,
+  ) => Effect.Effect<OrchestrationGetMessageTextResult, OrchestrationGetMessageTextError>;
 }) => {
   const messages = input.messages ?? [reply];
   const dispatched: ClientOrchestrationCommand[] = [];
@@ -237,20 +245,22 @@ const fakeClient = (input: {
           page: { oldestCursor: null, newestCursor: null, hasMoreBefore: false },
         };
       }),
-    "orchestration.getMessageText": (request: { readonly messageId: string }) =>
-      input.steer
-        ? Effect.fail({ reason: "not-found" })
-        : Effect.sync(() => {
-            const text = String(
-              messages.find((message) => message.id === request.messageId)?.text ?? "",
-            );
-            return {
-              messageId: request.messageId,
-              text,
-              fullLength: text.length,
-              truncated: false,
-            };
-          }),
+    "orchestration.getMessageText": (request: OrchestrationGetMessageTextInput) =>
+      input.readMessageText !== undefined
+        ? input.readMessageText(request)
+        : input.steer
+          ? Effect.fail({ reason: "not-found" })
+          : Effect.sync(() => {
+              const text = String(
+                messages.find((message) => message.id === request.messageId)?.text ?? "",
+              );
+              return {
+                messageId: request.messageId,
+                text,
+                fullLength: text.length,
+                truncated: false,
+              };
+            }),
     "server.getConfig": () => Effect.succeed({ providers: [] }),
     "server.getSettings": () => Effect.succeed({ defaultAgentTokenMode: "balanced" }),
     "server.getProjectPreferences": () =>
@@ -829,29 +839,48 @@ describe("tasks on linked nodes", () => {
       it.effect(`does not version a partial result (${kind})`, () =>
         Effect.gen(function* () {
           const expanded = "abc".repeat(5000);
+          let reads = 0;
           const remote = fakeClient({
             threads: () => [shell({ latestTurn: turn("completed") })],
             messages: [{ ...reply, text: "abc", textPreview: { fullLength: expanded.length } }],
-          });
-          let reads = 0;
-          const client = {
-            ...remote.client,
-            "orchestration.getMessageText": () => {
+            readMessageText: ({ messageId, threadId }) => {
               reads++;
               return kind === "unavailable"
-                ? Effect.fail({ reason: "unavailable" })
+                ? Effect.fail(
+                    new OrchestrationGetMessageTextError({
+                      reason: "unavailable",
+                      messageId,
+                      threadId,
+                    }),
+                  )
                 : Effect.succeed({
-                    messageId: reply.id,
+                    messageId: MessageId.make(reply.id),
                     text: kind === "complete" ? expanded : "abc",
                     truncated: kind !== "complete",
                     fullLength: expanded.length,
                   });
             },
-          } as unknown as NodeLinkRpcClient;
-          const control = makeDelegatedTaskControl({
-            repository: { get: () => Effect.succeed(row) },
-            nodeLinks: nodeLinksWith(client),
-          } as unknown as DelegatedTaskControlDeps);
+          });
+          const unexpected = () =>
+            Effect.die(new Error("Unexpected bounded-result fixture dependency"));
+          const deps: DelegatedTaskControlDeps = {
+            repository: {
+              get: () => Effect.succeed(row),
+              save: unexpected,
+              listForParent: unexpected,
+              listForProposal: unexpected,
+              cancelOwned: unexpected,
+              initialTurnId: unexpected,
+              turnInfo: unexpected,
+              output: unexpected,
+            },
+            nodeLinks: nodeLinksWith(remote.client),
+            proposals: { getById: unexpected },
+            events: { publish: unexpected },
+            projections: { getThreadShellById: unexpected, getThreadMessageById: unexpected },
+            sql: yield* SqlClient.SqlClient,
+          };
+          const control = makeDelegatedTaskControl(deps);
           const request = {
             callerThreadId: row.parentThreadId,
             taskId: row.childThreadId,
@@ -881,7 +910,7 @@ describe("tasks on linked nodes", () => {
             );
             assert.equal(refused._tag, "DelegatedTaskResultChanged");
           }
-        }),
+        }).pipe(Effect.provide(SqlitePersistenceMemory)),
       );
     }
 
