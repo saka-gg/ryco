@@ -190,7 +190,9 @@ it.effect("binds queue additions and changes to the authenticated link and the s
         attachments: [],
       },
     });
-    const add = getTestHandler<ClientOrchestrationCommand, unknown>(
+    type DispatchError = AuthRpcError | OrchestrationDispatchCommandError;
+    type DispatchResult = { readonly sequence: number };
+    const add = getTestHandler<ClientOrchestrationCommand, DispatchResult, DispatchError>(
       handlers,
       ORCHESTRATION_WS_METHODS.dispatchCommand,
     );
@@ -214,14 +216,17 @@ it.effect("binds queue additions and changes to the authenticated link and the s
         messageIds: ["queued"],
       },
     });
-    const remove = getTestHandler<typeof change, unknown>(handlers, WS_METHODS.linkedQueueMutation);
+    const remove = getTestHandler<typeof change, DispatchResult, DispatchError>(
+      handlers,
+      WS_METHODS.linkedQueueMutation,
+    );
     yield* remove(change).pipe(Effect.provide(normalizationLayer));
     expect(dispatched[1]).toMatchObject({ queuedBy: callerThreadId, queuedByLinkId: link.linkId });
-    const local = getTestHandler<typeof change, unknown>(
+    const local = getTestHandler<typeof change, DispatchResult, DispatchError>(
       makeOrchestrationHandlers(ctx),
       WS_METHODS.linkedQueueMutation,
     );
-    yield* Effect.flip(local(change));
+    expect(yield* Effect.flip(local(change))).toBeInstanceOf(OrchestrationDispatchCommandError);
     expect(dispatched).toHaveLength(2);
   }),
 );

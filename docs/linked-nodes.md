@@ -101,7 +101,7 @@ can still use their own node's outbound links. Each further write needs user app
 the link normally runs automatically. This prevents unattended loops between nodes. Delegation
 limits still count tasks started on linked nodes.
 
-## Repairing a link## Repairing a link
+## Repairing a link
 
 In **Linked nodes**, choose **Load links** beside an idle Hub device to connect to it. When
 both devices are connected, Ryco matches each outgoing link with the corresponding incoming
