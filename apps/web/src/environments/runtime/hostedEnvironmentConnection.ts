@@ -1,5 +1,8 @@
 import type { HostedHubNode } from "@ryco/client-runtime/authorization";
-import type { HostedEnvironmentSessions } from "@ryco/client-runtime/authorization/hostedEnvironmentSessions";
+import {
+  hostedShellLifecycle,
+  type HostedEnvironmentSessions,
+} from "@ryco/client-runtime/authorization/hostedEnvironmentSessions";
 import {
   hostedDeviceFrameSources,
   hostedNodeBrowserFrameSources,
@@ -176,10 +179,7 @@ export function createHostedEnvironmentConnection(
     },
     client,
     // Config of a replaced generation is neither published nor read.
-    lifecycleGeneration: {
-      generation,
-      readCurrent: () => sessions.read(environmentId)?.generation ?? null,
-    },
+    lifecycleGeneration: hostedShellLifecycle(sessions, environmentId, generation),
     // A dropped Git action is followed again only once this generation's session is adoptable.
     resumeReadiness: hostedEnvironmentResumeReadiness(sessions, environmentId, generation),
     gitActionDelivery,
