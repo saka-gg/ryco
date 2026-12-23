@@ -15,6 +15,10 @@ on:
         description: "Release version (for example 1.2.3 or v1.2.3)"
         required: false
         type: string
+      macos_runner:
+        description: "macOS ARM64 runner label for this run (defaults to MACOS_ARM64_RUNNER or macos-15)"
+        required: false
+        type: string
       dry_run:
         description: "Dry run: build every artifact, skip Verify and publish nothing"
         required: false
@@ -313,7 +317,7 @@ jobs:
       matrix:
         include:
           - label: macOS arm64
-            runner: macos-15
+            runner: ${{ inputs.macos_runner || vars.MACOS_ARM64_RUNNER || 'macos-15' }}
             platform: mac
             target: dmg
             arch: arm64
@@ -378,6 +382,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$(uname -m)" != arm64 ]]; then
+            echo "::error::The macOS release runner must be Apple Silicon (arm64)."
+            exit 1
+          fi
           required=26
           sdk_major() {
             local version
