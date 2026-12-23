@@ -23,8 +23,15 @@ import { Effect, Option, Schema, Stream } from "effect";
 
 import type { NodeLinkRpcClient, NodeLinksShape } from "../nodeLinks/NodeLinksService.ts";
 import { AgentControlCapabilityDeniedError } from "./Errors.ts";
+import { completionFixture } from "./completionReturnTestSupport.ts";
+import { renderCompletionReturn } from "./completionReturnMessages.ts";
+import { makeDelegatedTaskControl, type DelegatedTaskControlDeps } from "./delegatedTaskControl.ts";
 import { judgeLinkedChild, observeLinkedChild } from "./linkedChildReturns.ts";
-import { linkedNodeIds, runLinkedNodeAction } from "./linkedNodeExecution.ts";
+import {
+  linkedNodeIds,
+  MissingLinkedTurnApprovalError,
+  runLinkedNodeAction,
+} from "./linkedNodeExecution.ts";
 import type { LinkedNodeOrigin } from "./linkedNodeValidation.ts";
 import {
   isLinkedNodeCall,
@@ -233,10 +240,17 @@ const fakeClient = (input: {
     "orchestration.getMessageText": (request: { readonly messageId: string }) =>
       input.steer
         ? Effect.fail({ reason: "not-found" })
-        : Effect.sync(() => ({
-            text: String(messages.find((message) => message.id === request.messageId)?.text ?? ""),
-            truncated: false,
-          })),
+        : Effect.sync(() => {
+            const text = String(
+              messages.find((message) => message.id === request.messageId)?.text ?? "",
+            );
+            return {
+              messageId: request.messageId,
+              text,
+              fullLength: text.length,
+              truncated: false,
+            };
+          }),
     "server.getConfig": () => Effect.succeed({ providers: [] }),
     "server.getSettings": () => Effect.succeed({ defaultAgentTokenMode: "balanced" }),
     "server.getProjectPreferences": () =>
@@ -454,16 +468,69 @@ describe("runLinkedNodeAction", () => {
     }),
   );
 
+  it.effect("refuses legacy approvals without turn evidence before reading or writing a peer", () =>
+    Effect.gen(function* () {
+      // Neither an absent binding nor a missing prior receipt authorizes a new action.
+      const run = harness(() => []);
+      const noPeer = {
+        ...run.ctx,
+        nodeLinks: {
+          withPeer: () => {
+            throw new Error("Unexpected peer access for unbound approval");
+          },
+        },
+      };
+      const steerError = yield* Effect.flip(
+        runLinkedNodeAction(noPeer, {
+          kind: "sendMessage",
+          delivery: "steer",
+          node: target(),
+          threadId: ThreadId.make("thread-there"),
+          text: "Fixture message",
+        }),
+      );
+      assert.instanceOf(steerError, MissingLinkedTurnApprovalError);
+      const interruptError = yield* Effect.flip(
+        runLinkedNodeAction(noPeer, {
+          kind: "interruptThread",
+          node: target(),
+          threadId: ThreadId.make("thread-there"),
+        }),
+      );
+      assert.instanceOf(interruptError, MissingLinkedTurnApprovalError);
+      // An existing receipt is not a reason to infer a different target turn.
+      yield* run.ctx.checkpoint({
+        ...run.state(),
+        completedSteps: ["linked-turn-steer-requested"],
+      });
+      const recovered = yield* Effect.flip(
+        runLinkedNodeAction(noPeer, {
+          kind: "sendMessage",
+          delivery: "steer",
+          node: target(),
+          threadId: ThreadId.make("thread-there"),
+          text: "Fixture message",
+        }),
+      );
+      assert.instanceOf(recovered, MissingLinkedTurnApprovalError);
+      assert.deepEqual(run.state().completedSteps, ["linked-turn-steer-requested"]);
+      assert.lengthOf(run.dispatched, 0);
+    }),
+  );
+
   it.effect("falls back to the queue when a steer finds no running turn", () =>
     Effect.gen(function* () {
       const run = harness(() => [shell()]);
-      yield* runLinkedNodeAction(run.ctx, {
-        kind: "sendMessage",
-        node: target(),
-        threadId: ThreadId.make("thread-there"),
-        text: "Stop after this file.",
-        delivery: "steer",
-      });
+      yield* runLinkedNodeAction(
+        { ...run.ctx, expectedTurnId: null },
+        {
+          kind: "sendMessage",
+          node: target(),
+          threadId: ThreadId.make("thread-there"),
+          text: "Stop after this file.",
+          delivery: "steer",
+        },
+      );
       assert.deepEqual(
         run.dispatched.map((command) => command.type),
         ["thread.queue.add"],
@@ -487,11 +554,20 @@ describe("runLinkedNodeAction", () => {
           text: "please stop",
         };
         const accepted = harness(running);
-        yield* runLinkedNodeAction(accepted.ctx, steer);
+        yield* runLinkedNodeAction(
+          { ...accepted.ctx, expectedTurnId: TurnId.make("turn-there") },
+          steer,
+        );
         assert.strictEqual(accepted.state().delivery, "steered");
         const rejected = harness(running, undefined, { steer: "rejected" });
-        yield* runLinkedNodeAction(rejected.ctx, steer);
-        yield* runLinkedNodeAction(rejected.ctx, steer);
+        yield* runLinkedNodeAction(
+          { ...rejected.ctx, expectedTurnId: TurnId.make("turn-there") },
+          steer,
+        );
+        yield* runLinkedNodeAction(
+          { ...rejected.ctx, expectedTurnId: TurnId.make("turn-there") },
+          steer,
+        );
         assert.deepEqual(
           rejected.dispatched.map((command) => command.type),
           ["thread.turn.steer", "thread.queue.add"],
@@ -499,7 +575,12 @@ describe("runLinkedNodeAction", () => {
         assert.strictEqual(rejected.state().delivery, "queued-after-steer-fallback");
         const uncertain = harness(running, undefined, { steer: "uncertain" });
         assert.include(
-          (yield* Effect.flip(runLinkedNodeAction(uncertain.ctx, steer))).message,
+          (yield* Effect.flip(
+            runLinkedNodeAction(
+              { ...uncertain.ctx, expectedTurnId: TurnId.make("turn-there") },
+              steer,
+            ),
+          )).message,
           "uncertain",
         );
         assert.strictEqual(uncertain.dispatched.length, 1);
@@ -581,11 +662,14 @@ describe("runLinkedNodeAction", () => {
           interrupted = true;
         },
       );
-      yield* runLinkedNodeAction(run.ctx, {
-        kind: "interruptThread",
-        node: target(),
-        threadId: ThreadId.make("thread-there"),
-      });
+      yield* runLinkedNodeAction(
+        { ...run.ctx, expectedTurnId: TurnId.make("turn-there") },
+        {
+          kind: "interruptThread",
+          node: target(),
+          threadId: ThreadId.make("thread-there"),
+        },
+      );
       const command = run.dispatched[0]!;
       assert.strictEqual(command.type, "thread.turn.interrupt");
       if (command.type === "thread.turn.interrupt")
@@ -616,7 +700,10 @@ describe("runLinkedNodeAction", () => {
         origin: { runtimeMode: "full-access", envMode: "worktree" },
       });
       const local = yield* Effect.flip(
-        runLinkedNodeAction(shared.ctx, { ...send, delivery: "steer" }),
+        runLinkedNodeAction(
+          { ...shared.ctx, expectedTurnId: null },
+          { ...send, delivery: "steer" },
+        ),
       );
       assert.include(local.message, "shared local checkout");
       assert.strictEqual(shared.dispatched.length, 0);
@@ -639,11 +726,14 @@ describe("runLinkedNodeAction", () => {
         { origin: { runtimeMode: "auto-accept-edits", envMode: "local" } },
       );
       const interrupt = yield* Effect.flip(
-        runLinkedNodeAction(running.ctx, {
-          kind: "interruptThread",
-          node: target(),
-          threadId: ThreadId.make("thread-there"),
-        }),
+        runLinkedNodeAction(
+          { ...running.ctx, expectedTurnId: TurnId.make("turn-there") },
+          {
+            kind: "interruptThread",
+            node: target(),
+            threadId: ThreadId.make("thread-there"),
+          },
+        ),
       );
       assert.include(interrupt.message, "more privileged runtime mode");
       assert.strictEqual(running.dispatched.length, 0);
@@ -724,6 +814,86 @@ describe("tasks on linked nodes", () => {
       });
     }),
   );
+
+  describe("bounded result evidence", () => {
+    const row = completionFixture({
+      ...binding,
+      childThreadId: ThreadId.make("thread-there"),
+      childTurnId: TurnId.make("turn-there"),
+      linkedNode: target(),
+      status: "delivered",
+      capture: { kind: "result", outcome: "completed", section: "stored capture", capturedAt: now },
+    });
+
+    for (const kind of ["truncated", "unavailable", "offline", "complete"] as const) {
+      it.effect(`does not version a partial result (${kind})`, () =>
+        Effect.gen(function* () {
+          const expanded = "abc".repeat(5000);
+          const remote = fakeClient({
+            threads: () => [shell({ latestTurn: turn("completed") })],
+            messages: [{ ...reply, text: "abc", textPreview: { fullLength: expanded.length } }],
+          });
+          let reads = 0;
+          const client = {
+            ...remote.client,
+            "orchestration.getMessageText": () => {
+              reads++;
+              return kind === "unavailable"
+                ? Effect.fail({ reason: "unavailable" })
+                : Effect.succeed({
+                    messageId: reply.id,
+                    text: kind === "complete" ? expanded : "abc",
+                    truncated: kind !== "complete",
+                    fullLength: expanded.length,
+                  });
+            },
+          } as unknown as NodeLinkRpcClient;
+          const control = makeDelegatedTaskControl({
+            repository: { get: () => Effect.succeed(row) },
+            nodeLinks: nodeLinksWith(client),
+          } as unknown as DelegatedTaskControlDeps);
+          const request = {
+            callerThreadId: row.parentThreadId,
+            taskId: row.childThreadId,
+            exactTurn: false,
+            readNodes: kind !== "offline",
+            now,
+          };
+          const { tasks } = yield* control.status(request);
+          const result = tasks[0]!.result!;
+          assert.isTrue(result.truncated);
+          assert.equal(reads, kind === "offline" ? 0 : 1);
+          if (kind === "complete") {
+            assert.equal(result.totalChars, expanded.length);
+            assert.isString(result.version);
+            const next = yield* control.status({
+              ...request,
+              result: { version: result.version!, offsetChars: result.nextOffsetChars! },
+            });
+            assert.equal(next.tasks[0]!.result!.version, result.version);
+          } else {
+            assert.equal(result.text, "stored capture");
+            assert.isUndefined(result.version);
+            assert.isUndefined(result.totalChars);
+            assert.isUndefined(result.nextOffsetChars);
+            const refused = yield* Effect.flip(
+              control.status({ ...request, result: { version: "stale", offsetChars: 1 } }),
+            );
+            assert.equal(refused._tag, "DelegatedTaskResultChanged");
+          }
+        }),
+      );
+    }
+
+    it("labels a preview in the captured return even below the local summary limit", () => {
+      const summary = renderCompletionReturn(row, "abc", {
+        linkedTurn: { state: "completed", turnId: row.childTurnId! },
+        partial: true,
+      });
+      assert.include(summary, '"truncated":true');
+      assert.notInclude(summary, "reads the whole reply");
+    });
+  });
 
   describe("whose follow-up started before a check saw their turn end", () => {
     const initial = {

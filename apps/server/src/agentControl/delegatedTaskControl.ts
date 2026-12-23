@@ -207,16 +207,29 @@ export const makeDelegatedTaskControl = (deps: DelegatedTaskControlDeps) => {
         if (
           observed?.kind !== "settled" ||
           observed.turnId !== record.childTurnId ||
+          observed.partial === true ||
           !observed.replyId
         )
           return null;
         return { id: observed.replyId, streaming: false, text: observed.text };
       });
+      // Shell flags describe the current session, not a historical task. Only show them
+      // while both the latest turn and the runtime identify this still-waiting task.
+      const liveChild =
+        record.status === "waiting" &&
+        child?.archivedAt === null &&
+        child.latestTurn &&
+        child.session?.activeTurnId === child.latestTurn.turnId &&
+        (record.childTurnId === null
+          ? child.latestTurn.userMessageId === record.initialMessageId
+          : child.latestTurn.turnId === record.childTurnId)
+          ? child
+          : null;
       const state: AgentControlTaskRunState =
         record.status === "waiting"
-          ? child?.hasPendingApprovals || child?.hasPendingUserInput
+          ? liveChild?.hasPendingApprovals || liveChild?.hasPendingUserInput
             ? "needs-you"
-            : child?.session?.status === "running"
+            : liveChild?.session?.status === "running"
               ? "running"
               : record.childTurnId === null
                 ? "starting"
@@ -235,6 +248,7 @@ export const makeDelegatedTaskControl = (deps: DelegatedTaskControlDeps) => {
           ? (yield* loadMessagePages).pageTaskResult({
               state: outcome,
               text: capture.section,
+              partialCapture: true,
               whole,
               redact,
               continuation: read.continuation,
@@ -251,10 +265,10 @@ export const makeDelegatedTaskControl = (deps: DelegatedTaskControlDeps) => {
         return: { status: record.status, detail: record.detail, updatedAt: record.updatedAt },
         run: {
           state,
-          sessionStatus: child?.session?.status ?? null,
-          hasPendingApprovals: child?.hasPendingApprovals ?? false,
-          hasPendingUserInput: child?.hasPendingUserInput ?? false,
-          backgroundLiveness: child?.backgroundLiveness ?? null,
+          sessionStatus: liveChild?.session?.status ?? null,
+          hasPendingApprovals: liveChild?.hasPendingApprovals ?? false,
+          hasPendingUserInput: liveChild?.hasPendingUserInput ?? false,
+          backgroundLiveness: liveChild?.backgroundLiveness ?? null,
           advanced:
             outcome === "advanced" ||
             Boolean(

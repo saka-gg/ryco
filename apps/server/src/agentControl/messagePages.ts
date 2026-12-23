@@ -173,6 +173,8 @@ type TaskResult = NonNullable<AgentControlTaskStatusEntry["result"]>;
 export const pageTaskResult = (input: {
   readonly state: TaskResult["state"];
   readonly text: string;
+  /** The fallback text is only a stored capture, even if it fits on one page. */
+  readonly partialCapture?: boolean;
   readonly whole: Pick<OrchestrationMessage, "id" | "streaming" | "text"> | null;
   readonly redact: (text: string) => string;
   readonly continuation: { readonly version: string; readonly offsetChars: number } | undefined;
@@ -188,7 +190,7 @@ export const pageTaskResult = (input: {
   const truncated =
     page.offsetChars > 0 ||
     page.nextOffsetChars !== null ||
-    (whole === null && input.text.length > maxChars);
+    (whole === null && (input.partialCapture === true || input.text.length > maxChars));
   return {
     untrustedChildOutput: true,
     state: input.state,
