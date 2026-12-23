@@ -311,6 +311,22 @@ export class DesktopWorkspaceIpcSocketFactory {
     );
   }
 
+  /** Explicit unlink is not an optional upgrade: discard even an opening direct attempt. */
+  withdrawDirectAccess(): boolean {
+    if (this.#disposed) return false;
+    const directSocket =
+      this.#activeRoute !== null && this.#activeRoute !== "relay" ? this.#currentSocket : null;
+    if (directSocket === null && this.#pendingDirect === null && this.#pendingRouteCheck === null) {
+      return false;
+    }
+    this.#invalidatePending();
+    this.#activeRoute = null;
+    // Fence lifecycle events before closing, including an open racing with removal.
+    directSocket?.close();
+    // An explicit unlink must never override a terminal relay refusal.
+    return this.#retryable && !this.#relayRefused;
+  }
+
   async nextUrl(): Promise<string> {
     if (this.#disposed || !this.#retryable)
       throw new Error("Desktop workspace requires attention.");

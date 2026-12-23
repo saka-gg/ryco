@@ -221,6 +221,29 @@ export function canAdoptHostedEnvironmentSession(record: HostedEnvironmentSessio
   );
 }
 
+/** The retained owner, not the socket or a cached snapshot, decides if a failed read stream can restart. */
+export function hostedShellLifecycle(
+  sessions: Pick<HostedEnvironmentSessions, "read">,
+  environmentId: EnvironmentId,
+  generation: number,
+) {
+  return {
+    generation,
+    readCurrent: () => sessions.read(environmentId)?.generation ?? null,
+    allowsShellRecovery: (phase: "restart" | "snapshot") => {
+      const record = sessions.read(environmentId);
+      return (
+        record?.generation === generation &&
+        (phase === "snapshot" || record.sessionEstablished) &&
+        record.transportStatus === "online" &&
+        !record.suspended &&
+        !record.relayGap &&
+        record.effectiveRole !== null
+      );
+    },
+  };
+}
+
 /**
  * Whether the connection of `generation` may follow a dropped Git action again: its
  * generation is still the environment's record and the record is adoptable

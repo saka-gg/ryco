@@ -135,6 +135,8 @@ export interface ConnectionLifecycleGeneration {
   readonly generation: number;
   /** The owner's current generation; `null` when it has none for this environment. */
   readonly readCurrent: () => number | null;
+  /** Retry only a read stream of an established, still-authorized session. */
+  readonly allowsShellRecovery?: (phase: "restart" | "snapshot") => boolean;
 }
 
 export interface OrchestrationHandlers {
@@ -455,7 +457,7 @@ export function createEnvironmentConnection(
     input.pushSequenceMonitor.recordEvent(environmentId, item.sequence);
     input.applyShellEvent(item, environmentId);
   };
-  const beginShellResubscribe = () => {
+  const beginShellResubscribe = (notifyOwner = true) => {
     bootstrapGate.reset();
     invalidateShellReadiness();
     if (readShellResumeSequence !== undefined && hasShellBaseline) {
@@ -463,14 +465,26 @@ export function createEnvironmentConnection(
     } else {
       input.resetShellProjection(environmentId);
     }
-    input.onResubscribe?.(environmentId);
+    if (notifyOwner) input.onResubscribe?.(environmentId);
   };
-  const subscribeShell = () => {
+  const allowsShellRecovery = (phase: "restart" | "snapshot") =>
+    !disposed &&
+    isCurrentGeneration() &&
+    (lifecycleGeneration === undefined ||
+      lifecycleGeneration.allowsShellRecovery?.(phase) === true);
+  const subscribeShell = (needsFullSnapshot = false) => {
     let failed = false;
     const current = () => !disposed && !failed && isCurrentGeneration();
     unsubShell = input.client.orchestration.subscribeShell(
       (item) => {
-        if (current()) applyShellItem(item);
+        if (!current()) return;
+        if (
+          needsFullSnapshot &&
+          (!("kind" in item) || item.kind !== "snapshot" || !allowsShellRecovery("snapshot"))
+        )
+          return;
+        applyShellItem(item);
+        needsFullSnapshot = false;
       },
       {
         archivedThreads: "stub",
@@ -490,10 +504,11 @@ export function createEnvironmentConnection(
           bootstrapGate.reject(new Error("Shell snapshot synchronization failed."));
           invalidateShellReadiness();
           input.onShellError?.(environmentId);
-          // The hosted lifecycle replaces its own generation. On Desktop and
-          // direct connections the socket may stay healthy even though the
-          // shell subscription stopped for good. Rebuild only this stream.
-          if (disposed || lifecycleGeneration !== undefined) return;
+          // An initial hosted sync failure belongs to its owner. An established
+          // session can keep its authorized socket and replace just this read.
+          if (!allowsShellRecovery("restart")) return;
+          if (lifecycleGeneration !== undefined) input.onResubscribe?.(environmentId);
+          if (!allowsShellRecovery("restart")) return;
           const delay = Math.min(1_000 * 2 ** Math.min(failedShellAttempts, 5), 30_000);
           shellRetry = setTimeout(
             retryShell,
@@ -504,16 +519,18 @@ export function createEnvironmentConnection(
     );
   };
   const retryShell = () => {
-    if (disposed || shellRetry === null) return;
+    if (shellRetry === null) return;
     clearTimeout(shellRetry);
     shellRetry = null;
+    if (!allowsShellRecovery("restart")) return;
     unsubShell();
     // A listener failure can leave a partly applied baseline. Recover from
     // a full snapshot even when ordinary socket reconnects can resume.
     hasShellBaseline = false;
     awaitingResubscribeBaseline = false;
-    beginShellResubscribe();
-    subscribeShell();
+    beginShellResubscribe(lifecycleGeneration === undefined);
+    // Reset and notification callbacks can withdraw or replace the session.
+    if (allowsShellRecovery("restart")) subscribeShell(true);
   };
   subscribeShell();
   const unsubTerminalEvent = input.client.terminal.onEvent((event) => {

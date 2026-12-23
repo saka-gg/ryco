@@ -304,6 +304,33 @@ describe("Desktop's routes to a Hub machine", () => {
     expect(catalog.bearers.size).toBe(0);
   });
 
+  it("withdraws removed direct access independently of optional upgrade eligibility", async () => {
+    catalog.linked = [linked("http://100.64.1.20:3773")];
+    const reconnect = vi.fn();
+    const withdrawDirectAccess = vi.fn(() => {
+      expect(catalog.linked).toEqual([]);
+      return true;
+    });
+    const stop = keepDesktopHubRouteUpgraded({
+      hubEnvironmentId: HUB,
+      readActiveRouteKey: () => "http://100.64.1.20:3773",
+      mayUpgrade: () => false,
+      withdrawDirectAccess,
+      reconnect,
+    });
+    try {
+      requestDesktopHubRouteCheck(HUB);
+      expect(reconnect).not.toHaveBeenCalled();
+      await forgetDesktopHubLinkedDirectAccess(HUB);
+      expect(withdrawDirectAccess).toHaveBeenCalledOnce();
+      expect(reconnect).toHaveBeenCalledOnce();
+      expect(catalog.bearers.has(DIRECT)).toBe(false);
+      expect(remote.descriptorReads).toBe(0);
+    } finally {
+      stop();
+    }
+  });
+
   it("checks for a better route each minute only while the window is shown", async () => {
     vi.useFakeTimers();
     const listeners = new Map<string, () => void>();
@@ -320,6 +347,7 @@ describe("Desktop's routes to a Hub machine", () => {
       hubEnvironmentId: HUB,
       readActiveRouteKey: () => environmentRouteKey(RELAY_ROUTE),
       mayUpgrade: () => true,
+      withdrawDirectAccess: () => false,
       reconnect: vi.fn(),
       onRelay,
     });
