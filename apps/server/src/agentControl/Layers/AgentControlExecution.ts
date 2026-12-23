@@ -2516,6 +2516,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
           // A linked node's run resumes: its commands carry the operation's ids, so the target
           // answers what it already applied from its receipts, and recorded steps are skipped.
           if (operation.status === "running" && isLinkedNodePlan(proposal.plan)) {
+            const { MissingLinkedTurnApprovalError } = yield* linkedNodeRuns;
             const resumed = yield* Effect.exit(runAction(proposal, operation));
             if (resumed._tag === "Success") {
               yield* completeRecovered(proposal, resumed.value, resumed.value.state);
@@ -2531,7 +2532,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
                 resumed.cause,
                 "The action on the linked node could not be resumed after a restart.",
               ),
-              retryable: true,
+              retryable: !(Cause.squash(resumed.cause) instanceof MissingLinkedTurnApprovalError),
             });
             continue;
           }

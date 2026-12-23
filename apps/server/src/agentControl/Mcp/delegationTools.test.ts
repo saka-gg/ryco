@@ -6,6 +6,8 @@ import {
   AGENT_CONTROL_MCP_TOOLS,
   AGENT_CONTROL_TASK_RESULT_MAX_CHARS,
   AgentControlProposal,
+  AgentControlTaskStatusResult,
+  type OrchestrationGetThreadShellsResult,
   MessageId,
   EnvironmentId,
   OrchestrationThreadShell,
@@ -17,7 +19,9 @@ import {
   type OrchestrationCommand,
 } from "@ryco/contracts";
 import { NodeLinkId } from "@ryco/contracts/node-links";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Exit, Layer, Option, Schema } from "effect";
+import { RpcClient } from "effect/rpc";
+import { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
   CompletionReturnRepository,
@@ -42,7 +46,10 @@ import { makeCompletionReturnDelivery } from "../Layers/CompletionReturnDelivery
 import { ServerWakeFenceLive } from "../../orchestration/Layers/ServerWakeFence.ts";
 import { renderCompletionNotice } from "../completionReturnMessages.ts";
 import { completionFixture, completionFixtureTime as now } from "../completionReturnTestSupport.ts";
-import { makeDelegatedTaskControl } from "../delegatedTaskControl.ts";
+import {
+  makeDelegatedTaskControl,
+  type DelegatedTaskControlDeps,
+} from "../delegatedTaskControl.ts";
 import { withDelegationTools } from "./delegationTools.ts";
 import type { AgentControlMcpToolResult, AgentControlMcpTools } from "./tools.ts";
 
@@ -120,7 +127,13 @@ const session = (
 });
 
 /** `cancelRaces`: a concurrent writer wins that many of the cancel's revision CASes. */
-const setupWith = (options: { readonly cancelRaces?: number; readonly linked?: boolean } = {}) =>
+const setupWith = (
+  options: {
+    readonly cancelRaces?: number;
+    readonly linked?: boolean;
+    readonly linkedLive?: boolean;
+  } = {},
+) =>
   Effect.gen(function* () {
     const repo = yield* CompletionReturnRepository;
     const sql = yield* SqlClient.SqlClient;
@@ -293,6 +306,42 @@ const setupWith = (options: { readonly cancelRaces?: number; readonly linked?: b
         ),
       save: repo.save,
     });
+    const linked = options.linkedLive
+      ? yield* RpcClient.makeNoSerialization(WsApplicationRpcGroup, {
+          // A local, typed RPC fixture only. Every unhandled request is a test error.
+          onFromClient: ({ message }): Effect.Effect<void> =>
+            Effect.suspend(() => {
+              if (message._tag !== "Request") return Effect.void;
+              if (message.tag !== "orchestration.getThreadShells")
+                return Effect.die(new Error(`Unexpected fixture RPC: ${message.tag}`));
+              const result: OrchestrationGetThreadShellsResult = {
+                snapshotSequence: 1,
+                threads: [child],
+                remainingThreadIds: [],
+              };
+              return linked!.write({
+                _tag: "Exit",
+                clientId: 0,
+                requestId: message.id,
+                exit: Exit.succeed(result),
+              });
+            }),
+        })
+      : undefined;
+    const nodeLinks = linked
+      ? ({
+          outboundFor: () =>
+            Effect.succeed({
+              linkId: NodeLinkId.make("link-0123456789abcdef"),
+              peerEnvironmentId: EnvironmentId.make("other"),
+              peerLabel: "Other",
+              role: "viewer" as const,
+              agentWrites: "ask" as const,
+              createdAt: now,
+            }),
+          withPeer: (_linkId, use) => use(linked.client),
+        } satisfies NonNullable<DelegatedTaskControlDeps["nodeLinks"]>)
+      : undefined;
     const tools = withDelegationTools(base, {
       policy: policy as never,
       registry: {
@@ -309,6 +358,7 @@ const setupWith = (options: { readonly cancelRaces?: number; readonly linked?: b
           ),
       },
       control: makeDelegatedTaskControl({
+        ...(nodeLinks ? { nodeLinks } : {}),
         repository: { ...repo, cancelOwned: racingCancel },
         proposals,
         events,
@@ -626,6 +676,70 @@ it.effect("requires exact authority and an enabled policy to cancel", () =>
     );
     assert.isTrue(withoutCapability.isError);
     assert.equal((yield* h.read()).status, "waiting");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("linked task displays live indicators only for its verified active turn", () =>
+  Effect.gen(function* () {
+    const h = yield* setupWith({ linked: true, linkedLive: true });
+    const caps = session([AGENT_CONTROL_CAPABILITIES.read, AGENT_CONTROL_CAPABILITIES.readNodes]);
+    const readRun = () =>
+      h
+        .call(AGENT_CONTROL_DELEGATION_MCP_TOOLS.taskStatus, { taskId: "child" }, caps)
+        .pipe(
+          Effect.map(
+            (result) =>
+              Schema.decodeUnknownSync(AgentControlTaskStatusResult)(structured(result)).tasks[0]!
+                .run,
+          ),
+        );
+    const running = runningChild();
+    const own = childShell({
+      latestTurn: {
+        ...running.latestTurn!,
+        state: "running",
+        userMessageId: MessageId.make("child-initial"),
+      },
+      session: running.session,
+      hasPendingApprovals: true,
+      hasPendingUserInput: true,
+      backgroundLiveness: "working",
+    });
+    h.setChild(own);
+    const verified = yield* readRun();
+    assert.equal(verified.state, "needs-you");
+    assert.equal(verified.sessionStatus, "running");
+    assert.isTrue(verified.hasPendingApprovals);
+    assert.isTrue(verified.hasPendingUserInput);
+    assert.equal(verified.backgroundLiveness, "working");
+
+    const record = yield* h.read();
+    yield* h.repo.save(record, { ...record, childTurnId: TurnId.make("child-turn") });
+    const unknownIndicators = {
+      sessionStatus: null,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      backgroundLiveness: null,
+    };
+    for (const ambiguous of [
+      // The newest turn belongs to a different task.
+      { ...own, latestTurn: { ...own.latestTurn!, turnId: TurnId.make("other-turn") } },
+      // The runtime has already switched to a different turn.
+      { ...own, session: { ...own.session!, activeTurnId: TurnId.make("other-turn") } },
+      // There is no positive evidence of runtime ownership.
+      { ...own, session: { ...own.session!, activeTurnId: null } },
+    ]) {
+      h.setChild(ambiguous);
+      assert.include(yield* readRun(), { ...unknownIndicators, state: "running" });
+    }
+    const boundRecord = yield* h.read();
+    yield* h.repo.save(boundRecord, {
+      ...boundRecord,
+      status: "cancelled",
+      detail: "Fixture task ended",
+    });
+    h.setChild(own);
+    assert.include(yield* readRun(), { ...unknownIndicators, state: "interrupted" });
   }).pipe(Effect.provide(layer)),
 );
 

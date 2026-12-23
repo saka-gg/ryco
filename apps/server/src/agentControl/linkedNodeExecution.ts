@@ -118,6 +118,15 @@ export interface LinkedNodeExecutionContext {
 export const asLinkedNodeError = (error: unknown): Error =>
   error instanceof Error ? error : new Error(describeLinkedNodeFailure(error));
 
+/** Older approvals may not have recorded the intended turn. Never guess it from the live node. */
+export class MissingLinkedTurnApprovalError extends Error {
+  constructor() {
+    super(
+      "The linked turn approval has no recorded target. Check the target for prior effects before requesting fresh human approval.",
+    );
+  }
+}
+
 const unique = <T>(items: ReadonlyArray<T>): Array<T> => [...new Set(items)];
 
 export const runLinkedNodeAction = (
@@ -128,6 +137,17 @@ export const runLinkedNodeAction = (
   const label = node.label;
 
   const done = (step: string) => ctx.state().completedSteps.includes(step);
+
+  // Reject legacy unbound approvals before touching a peer, including after a restart.
+  // An explicitly observed idle steer (null) is different from absent evidence (undefined).
+  if (
+    (plan.kind === "sendMessage" &&
+      plan.delivery === "steer" &&
+      ctx.expectedTurnId === undefined) ||
+    (plan.kind === "interruptThread" && (plan.turnId ?? ctx.expectedTurnId) == null)
+  ) {
+    return Effect.fail(new MissingLinkedTurnApprovalError());
+  }
 
   /** Fails with the submission check's own words when the target no longer passes it. */
   const refuse = (problem: LinkedTargetProblem | null) =>
@@ -309,7 +329,7 @@ export const runLinkedNodeAction = (
       if (sendPlan.delivery === "steer") {
         // An approval belongs to the turn we observed at submission. A resumed operation
         // follows the first dispatch even if another turn is now active.
-        const expected = ctx.expectedTurnId === undefined ? activeTurnId : ctx.expectedTurnId;
+        const expected = ctx.expectedTurnId ?? null;
         if (!done("linked-turn-steer-requested")) {
           if (expected !== null && activeTurnId !== expected)
             return yield* Effect.fail(
@@ -415,8 +435,7 @@ export const runLinkedNodeAction = (
       const threadId = interruptPlan.threadId;
       yield* recordThreads([threadId], `Interrupted a thread on ${label}.`);
       const target = yield* readThread(client, threadId);
-      const requestedTurnId =
-        interruptPlan.turnId ?? ctx.expectedTurnId ?? target.session?.activeTurnId ?? null;
+      const requestedTurnId = interruptPlan.turnId ?? ctx.expectedTurnId ?? null;
       const requested = done("linked-turn-interrupt-requested");
       if (
         !requested &&
