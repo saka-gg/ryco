@@ -46,6 +46,7 @@ function shellHarness() {
   return {
     client,
     emit: (item: OrchestrationShellStreamItem) => listener?.(item),
+    listener: () => listener,
     options: () => options,
     resubscribe: () => {
       const resumeFrom = options?.resumeFromSequence?.() ?? null;
@@ -157,6 +158,78 @@ describe("shell resume", () => {
   });
 });
 
+describe("shell stream recovery", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps bootstrap waiters through explicit reconnect and repeated socket resubscriptions", async () => {
+    const harness = shellHarness();
+    const { connection } = connect(harness, { sequence: () => 10 });
+    const waiting = connection.ensureBootstrapped();
+    const reconnecting = connection.reconnect();
+    await Promise.resolve();
+    harness.resubscribe();
+    harness.resubscribe();
+    expect(connection.ensureBootstrapped()).toBe(waiting);
+    harness.emit(snapshot(11));
+    await Promise.all([waiting, reconnecting]);
+    await connection.dispose();
+  });
+
+  it("recovers a dead stream on a healthy socket from a fresh snapshot and fences late callbacks", async () => {
+    const harness = shellHarness();
+    const reconnect = vi.spyOn(harness.client, "reconnect");
+    const { connection, calls } = connect(harness, { sequence: () => 42 });
+    harness.emit(snapshot(40));
+    const failed = harness.options()!;
+    const deliverLate = harness.listener()!;
+    failed.onError?.();
+    await expect(connection.ensureBootstrapped()).rejects.toThrow("synchronization failed");
+    deliverLate(snapshot(50));
+    expect(calls).toEqual(["snapshot:40"]);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(harness.options()).not.toBe(failed);
+    expect(harness.options()?.resumeFromSequence?.()).toBeNull();
+    const waiting = connection.ensureBootstrapped();
+    failed.onError?.();
+    deliverLate(snapshot(51));
+    harness.emit(snapshot(5));
+    await waiting;
+    expect(calls).toEqual(["snapshot:40", "reset", "snapshot:5"]);
+    expect(reconnect).not.toHaveBeenCalled();
+    await connection.dispose();
+  });
+
+  it("expedites a failed subscription on reconnect and stops retrying on dispose", async () => {
+    const harness = shellHarness();
+    const { connection } = connect(harness, null);
+    harness.emit(snapshot(1));
+    const first = harness.options()!;
+    first.onError?.();
+    const reconnecting = connection.reconnect();
+    await Promise.resolve();
+    const second = harness.options()!;
+    expect(second).not.toBe(first);
+    harness.emit(snapshot(2));
+    await reconnecting;
+    second.onError?.();
+    await connection.dispose();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(harness.options()).toBe(second);
+  });
+
+  it("releases a pending bootstrap on disposal", async () => {
+    const { connection } = connect(shellHarness(), null);
+    const waiting = connection.ensureBootstrapped();
+    await connection.dispose();
+    await expect(waiting).rejects.toThrow("disposed");
+  });
+});
+
 describe("session readiness", () => {
   const readinessEnvironmentId = EnvironmentId.make("env-session-readiness");
 
@@ -224,6 +297,39 @@ describe("session readiness", () => {
     harness.emit({ kind: "resumed", fromSequence: 40 });
     expect(connection.sessionReadiness.read()).toBe(true);
     expect(changes.at(-1)).toBe(true);
+  });
+
+  it("does not clear its replacement's status when asynchronous disposal finishes", async () => {
+    openSocketAttempt();
+    const previous = readinessConnection();
+    previous.harness.emit(snapshot(1));
+    const stopping = previous.connection.dispose();
+    openSocketAttempt();
+    const next = readinessConnection();
+    next.harness.emit(snapshot(2));
+    await stopping;
+    expect(next.connection.sessionReadiness.read()).toBe(true);
+    await next.connection.dispose();
+  });
+
+  it("leaves a hosted session's failure to its lifecycle owner", async () => {
+    vi.useFakeTimers();
+    try {
+      openSocketAttempt();
+      const { harness, connection } = readinessConnection({
+        lifecycleGeneration: { generation: 1, readCurrent: () => 1 },
+      });
+      const first = harness.options()!;
+      harness.emit(snapshot(1));
+      first.onError?.();
+      harness.emit(snapshot(2));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(harness.options()).toBe(first);
+      expect(connection.sessionReadiness.read()).toBe(false);
+      await connection.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is never current for a replaced generation or a session the owner does not adopt", () => {

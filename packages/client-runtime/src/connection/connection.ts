@@ -3,6 +3,7 @@ import type {
   ExecutionEnvironmentDescriptor,
   OrchestrationStubbedShellSnapshot,
   OrchestrationShellStreamEvent,
+  OrchestrationShellSubscriptionItem,
   ServerConfig,
   ServerConfigStreamEvent,
   ServerConfigStreamWireEvent,
@@ -18,6 +19,7 @@ import {
 } from "../rpc/gitActionRecovery.ts";
 import type { WsRpcClient } from "../rpc/index.ts";
 import { skipNewerNodeContent } from "../rpc/newerNodeState.ts";
+import { jitterRetryDelayMs } from "../rpc/retryJitter.ts";
 import { projectServerConfigEvent } from "../rpc/serverConfigProjection.ts";
 import {
   getWsConnectionStatusForEnvironment,
@@ -256,7 +258,9 @@ function createBootstrapGate() {
       reject = null;
     },
     reset: () => {
-      promise = createPendingPromise();
+      // reconnect() and the transport's onResubscribe can both reset the same
+      // attempt. Keep every waiter until a baseline lands or this attempt fails.
+      if (resolve === null) promise = createPendingPromise();
     },
   };
 }
@@ -411,73 +415,107 @@ export function createEnvironmentConnection(
   let hasShellBaseline = false;
   let awaitingResubscribeBaseline = false;
   const readShellResumeSequence = input.readShellResumeSequence;
-  const unsubShell = input.client.orchestration.subscribeShell(
-    (item) => {
-      if (disposed) return;
-      if (skipNewerNodeContent(environmentId, item)) {
-        // A kind a newer node added: skipped, but a shell event's sequence
-        // still counts.
-        if (item.sequence === undefined) return;
-        input.pushSequenceMonitor.recordEvent(environmentId, item.sequence);
-        input.skipShellEvent?.(item.sequence, environmentId);
-        return;
-      }
-      if (item.kind === "resumed") {
-        awaitingResubscribeBaseline = false;
-        hasShellBaseline = true;
-        input.pushSequenceMonitor.recordSnapshot(environmentId, item.fromSequence);
-        bootstrapGate.resolve();
-        const attempt = getWsConnectionStatusForEnvironment(environmentId).attemptCount;
-        if (shellSnapshot?.attempt !== attempt) shellSnapshot = { attempt };
-        notifyShellReadiness();
-        input.onShellResumed?.(environmentId);
-        return;
-      }
-      if (item.kind === "snapshot") {
-        if (awaitingResubscribeBaseline) {
-          awaitingResubscribeBaseline = false;
-          input.resetShellProjection(environmentId);
-        }
-        hasShellBaseline = true;
-        input.pushSequenceMonitor.recordSnapshot(environmentId, item.snapshot.snapshotSequence);
-        input.syncShellSnapshot(item.snapshot, environmentId);
-        bootstrapGate.resolve();
-        const attempt = getWsConnectionStatusForEnvironment(environmentId).attemptCount;
-        if (shellSnapshot?.attempt !== attempt) shellSnapshot = { attempt };
-        notifyShellReadiness();
-        return;
-      }
+  let failedShellAttempts = 0;
+  let shellRetry: ReturnType<typeof setTimeout> | null = null;
+  let unsubShell: () => void = () => undefined;
+  const acceptShellBaseline = () => {
+    hasShellBaseline = true;
+    failedShellAttempts = 0;
+    bootstrapGate.resolve();
+    const attempt = currentAttempt();
+    if (shellSnapshot?.attempt !== attempt) shellSnapshot = { attempt };
+    notifyShellReadiness();
+  };
+  const applyShellItem = (item: OrchestrationShellSubscriptionItem) => {
+    if (skipNewerNodeContent(environmentId, item)) {
+      // A kind a newer node added: skipped, but a shell event's sequence
+      // still counts.
+      if (item.sequence === undefined) return;
       input.pushSequenceMonitor.recordEvent(environmentId, item.sequence);
-      input.applyShellEvent(item, environmentId);
-    },
-    {
-      // The store keeps archived threads as stubs and loads full shells on demand.
-      archivedThreads: "stub" as const,
-      ...(readShellResumeSequence === undefined
-        ? {}
-        : {
-            resumeFromSequence: () =>
-              hasShellBaseline && !disposed ? readShellResumeSequence(environmentId) : null,
-          }),
-      onResubscribe: () => {
-        if (disposed) return;
-        bootstrapGate.reset();
-        invalidateShellReadiness();
-        if (readShellResumeSequence !== undefined && hasShellBaseline) {
-          awaitingResubscribeBaseline = true;
-        } else {
-          input.resetShellProjection(environmentId);
-        }
-        input.onResubscribe?.(environmentId);
+      input.skipShellEvent?.(item.sequence, environmentId);
+      return;
+    }
+    if (item.kind === "resumed") {
+      awaitingResubscribeBaseline = false;
+      input.pushSequenceMonitor.recordSnapshot(environmentId, item.fromSequence);
+      acceptShellBaseline();
+      input.onShellResumed?.(environmentId);
+      return;
+    }
+    if (item.kind === "snapshot") {
+      if (awaitingResubscribeBaseline) {
+        awaitingResubscribeBaseline = false;
+        input.resetShellProjection(environmentId);
+      }
+      input.pushSequenceMonitor.recordSnapshot(environmentId, item.snapshot.snapshotSequence);
+      input.syncShellSnapshot(item.snapshot, environmentId);
+      acceptShellBaseline();
+      return;
+    }
+    input.pushSequenceMonitor.recordEvent(environmentId, item.sequence);
+    input.applyShellEvent(item, environmentId);
+  };
+  const beginShellResubscribe = () => {
+    bootstrapGate.reset();
+    invalidateShellReadiness();
+    if (readShellResumeSequence !== undefined && hasShellBaseline) {
+      awaitingResubscribeBaseline = true;
+    } else {
+      input.resetShellProjection(environmentId);
+    }
+    input.onResubscribe?.(environmentId);
+  };
+  const subscribeShell = () => {
+    let failed = false;
+    const current = () => !disposed && !failed && isCurrentGeneration();
+    unsubShell = input.client.orchestration.subscribeShell(
+      (item) => {
+        if (current()) applyShellItem(item);
       },
-      onError: () => {
-        if (disposed) return;
-        bootstrapGate.reject(new Error("Shell snapshot synchronization failed."));
-        invalidateShellReadiness();
-        input.onShellError?.(environmentId);
+      {
+        archivedThreads: "stub",
+        ...(readShellResumeSequence === undefined
+          ? {}
+          : {
+              resumeFromSequence: () =>
+                hasShellBaseline && current() ? readShellResumeSequence(environmentId) : null,
+            }),
+        onResubscribe: () => {
+          if (current()) beginShellResubscribe();
+        },
+        onError: () => {
+          if (!current()) return;
+          failed = true;
+          bootstrapGate.reset();
+          bootstrapGate.reject(new Error("Shell snapshot synchronization failed."));
+          invalidateShellReadiness();
+          input.onShellError?.(environmentId);
+          // The hosted lifecycle replaces its own generation. On Desktop and
+          // direct connections the socket may stay healthy even though the
+          // shell subscription stopped for good. Rebuild only this stream.
+          if (disposed || lifecycleGeneration !== undefined) return;
+          const delay = Math.min(1_000 * 2 ** Math.min(failedShellAttempts, 5), 30_000);
+          shellRetry = setTimeout(
+            retryShell,
+            jitterRetryDelayMs(delay, failedShellAttempts++, "shell-retry"),
+          );
+        },
       },
-    },
-  );
+    );
+  };
+  const retryShell = () => {
+    if (disposed || shellRetry === null) return;
+    clearTimeout(shellRetry);
+    shellRetry = null;
+    unsubShell();
+    // A listener failure can leave a partly applied baseline. Recover from
+    // a full snapshot even when ordinary socket reconnects can resume.
+    hasShellBaseline = false;
+    awaitingResubscribeBaseline = false;
+    beginShellResubscribe();
+    subscribeShell();
+  };
+  subscribeShell();
   const unsubTerminalEvent = input.client.terminal.onEvent((event) => {
     if (skipNewerNodeContent(environmentId, event)) return;
     input.applyTerminalEvent(event, environmentId);
@@ -571,6 +609,8 @@ export function createEnvironmentConnection(
     : input.client;
   const cleanup = () => {
     disposed = true;
+    if (shellRetry !== null) clearTimeout(shellRetry);
+    bootstrapGate.reject(new Error("Environment connection disposed."));
     gitRecovery?.detach();
     invalidateShellReadiness();
     shellReadinessListeners.clear();
@@ -608,6 +648,7 @@ export function createEnvironmentConnection(
         // The simulator pane re-reads the inventory itself when the device
         // generation changes; nothing here waits on simulator discovery.
         await input.client.reconnect();
+        retryShell();
         await input.refreshMetadata?.({ configSnapshot: configSnapshot.promise });
         await bootstrapGate.wait();
       } catch (error) {
@@ -616,14 +657,14 @@ export function createEnvironmentConnection(
       }
     },
     dispose: async () => {
+      if (disposed) return;
       cleanup();
+      // The transport drops close events after disposal. Clear the keyed
+      // status before yielding, since a replacement may already be connected
+      // when this client's asynchronous shutdown finishes.
+      clearWsConnectionStatusForEnvironment(environmentId);
       input.onDispose?.();
       await input.client.dispose();
-      // The transport drops close events once a session is inactive, so a
-      // disposed environment's keyed WS status would otherwise stay "connected"
-      // forever (e.g. across a hub node switch). No-op for sockets that never
-      // recorded per-environment status.
-      clearWsConnectionStatusForEnvironment(environmentId);
     },
   };
 }

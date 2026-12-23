@@ -438,7 +438,9 @@ class RpcTransport<Client> {
                   }
                 : {}),
             },
-            () => active,
+            // The previous session can still drain callbacks while it closes.
+            // It must not publish a baseline under the replacement's attempt.
+            () => active && !this.disposed && session === this.session,
             () => {
               this.hasReportedTransportDisconnect = false;
               hasReceivedValue = true;
@@ -447,7 +449,13 @@ class RpcTransport<Client> {
             },
           );
           cancelCurrentStream = runningStream.cancel;
-          await runningStream.completed;
+          try {
+            await runningStream.completed;
+          } catch (error) {
+            // Some node versions encode a clean stream end as a Done cause.
+            // Reopen it below with the same backoff as a normal Exit.
+            if (!isSubscriptionStreamDoneError(formatErrorMessage(error))) throw error;
+          }
           cancelCurrentStream = NOOP;
           // The server ended the stream. Resubscribe after the retry backoff rather than at once: a
           // stream that ends right away would otherwise cost a request per round trip. A value on a
@@ -484,9 +492,6 @@ class RpcTransport<Client> {
           }
 
           const formattedError = formatErrorMessage(error);
-          if (isSubscriptionStreamDoneError(formattedError)) {
-            return;
-          }
           if (isResyncSubscriptionError(error, formattedError)) {
             // The stream delivered values before failing, so readiness alone cannot
             // reset this backoff; only a quiet period between resyncs does.
