@@ -1,8 +1,5 @@
 import type { HostedHubNode } from "@ryco/client-runtime/authorization";
-import {
-  hostedShellLifecycle,
-  type HostedEnvironmentSessions,
-} from "@ryco/client-runtime/authorization/hostedEnvironmentSessions";
+import type { HostedEnvironmentSessions } from "@ryco/client-runtime/authorization/hostedEnvironmentSessions";
 import {
   hostedDeviceFrameSources,
   hostedNodeBrowserFrameSources,
@@ -15,6 +12,7 @@ import {
   hostedEnvironmentResumeReadiness,
   hostedHubController,
   hostedHubStore,
+  hostedShellLifecycle,
   markHostedSessionReady,
   markHostedSessionReplaying,
   reportHostedShellSnapshotFailure,
