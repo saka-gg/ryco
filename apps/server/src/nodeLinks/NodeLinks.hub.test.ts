@@ -131,7 +131,7 @@ const socket = (fakes: Fakes, via: "direct" | "hub") =>
     const hooks = yield* RpcClient.ConnectionHooks;
     fakes.disconnects.push(hooks.onDisconnect);
     fakes.pongs.push(hooks.onPong ?? Effect.void);
-    const client = {
+    const client: NodeLinkRpcClient = Object.assign(Object.create(null), {
       via,
       [ORCHESTRATION_WS_METHODS.getThreadShells]: ({
         threadIds,
@@ -145,7 +145,7 @@ const socket = (fakes: Fakes, via: "direct" | "hub") =>
             ? Effect.never
             : Effect.succeed({ threads: [], remainingThreadIds: [], snapshotSequence: 1 });
         }),
-    } as unknown as NodeLinkRpcClient;
+    });
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         fakes.closed += 1;
