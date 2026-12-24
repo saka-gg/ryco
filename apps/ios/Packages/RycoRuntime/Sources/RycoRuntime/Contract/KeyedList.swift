@@ -16,6 +16,35 @@ extension BridgeRow {
   }
 }
 
+/// A row's id, compared by its bytes as the core compares it. Two `String`s are
+/// equal when they only look the same: "é.txt" written in one code point or two,
+/// which are two files.
+public struct RowID: Hashable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
+  public let string: String
+
+  public init(_ string: String) {
+    var string = string
+    string.makeContiguousUTF8()
+    self.string = string
+  }
+
+  public init(stringLiteral: String) { self.init(stringLiteral) }
+
+  public var description: String { string }
+
+  public static func == (left: RowID, right: RowID) -> Bool {
+    left.string.utf8.count == right.string.utf8.count
+      && left.string.utf8.elementsEqual(right.string.utf8)
+  }
+
+  public func hash(into hasher: inout Hasher) {
+    // Always there: the text is contiguous.
+    _ = string.utf8.withContiguousStorageIfAvailable {
+      hasher.combine(bytes: UnsafeRawBufferPointer($0))
+    }
+  }
+}
+
 /// How a list changed. Applied in this order: upsert, append, splice.
 public struct ListDelta<Item: BridgeRow>: Decodable, Sendable {
   public struct Append: Decodable, Equatable, Sendable {
@@ -46,11 +75,11 @@ public enum ListDeltaError: Error, Equatable {
 /// One row, observed on its own: a view that reads `value` redraws when this
 /// row changes and not when another does.
 @MainActor @Observable public final class KeyedRow<Item: BridgeRow>: Identifiable {
-  public nonisolated let id: String
+  public nonisolated let id: RowID
   public fileprivate(set) var value: Item
 
   init(_ value: Item) {
-    id = value.id
+    id = RowID(value.id)
     self.value = value
   }
 }
@@ -58,23 +87,24 @@ public enum ListDeltaError: Error, Equatable {
 /// A list the core keeps up to date. Reading `rows` observes the order only.
 @MainActor @Observable public final class KeyedList<Item: BridgeRow> {
   public private(set) var rows: [KeyedRow<Item>] = []
-  @ObservationIgnored private var rowByID: [String: KeyedRow<Item>] = [:]
+  @ObservationIgnored private var rowByID: [RowID: KeyedRow<Item>] = [:]
 
   public init() {}
 
-  public subscript(id: String) -> Item? { rowByID[id]?.value }
+  public subscript(id: String) -> Item? { rowByID[RowID(id)]?.value }
 
   /// Rows that stay keep their identity, so a resync does not reset the views on them.
   public func replace(with items: [Item]) throws(ListDeltaError) {
-    var next: [String: KeyedRow<Item>] = [:]
+    var next: [RowID: KeyedRow<Item>] = [:]
     next.reserveCapacity(items.count)
     var order: [KeyedRow<Item>] = []
     order.reserveCapacity(items.count)
     for item in items {
-      guard next[item.id] == nil else { throw .repeatedRow(id: item.id) }
-      let row = rowByID[item.id] ?? KeyedRow(item)
+      let id = RowID(item.id)
+      guard next[id] == nil else { throw .repeatedRow(id: item.id) }
+      let row = rowByID[id] ?? KeyedRow(item)
       if row.value != item { row.value = item }
-      next[item.id] = row
+      next[id] = row
       order.append(row)
     }
     rowByID = next
@@ -83,14 +113,15 @@ public enum ListDeltaError: Error, Equatable {
 
   public func apply(_ delta: ListDelta<Item>) throws(ListDeltaError) {
     for item in delta.upsert ?? [] {
-      if let row = rowByID[item.id] {
+      let id = RowID(item.id)
+      if let row = rowByID[id] {
         row.value = item
       } else {
-        rowByID[item.id] = KeyedRow(item)
+        rowByID[id] = KeyedRow(item)
       }
     }
     for append in delta.append ?? [] {
-      guard let row = rowByID[append.id] else { throw .unknownRow(id: append.id) }
+      guard let row = rowByID[RowID(append.id)] else { throw .unknownRow(id: append.id) }
       do {
         try row.value.append(append.text, to: append.field)
       } catch {
@@ -109,11 +140,11 @@ public enum ListDeltaError: Error, Equatable {
     var inserted: [KeyedRow<Item>] = []
     inserted.reserveCapacity(splice.insert.count)
     for id in splice.insert {
-      guard let row = rowByID[id] else { throw .unknownRow(id: id) }
+      guard let row = rowByID[RowID(id)] else { throw .unknownRow(id: id) }
       inserted.append(row)
     }
     let range = splice.at..<(splice.at + splice.remove)
-    let kept = Set(splice.insert)
+    let kept = Set(splice.insert.map { RowID($0) })
     for row in rows[range] where !kept.contains(row.id) { rowByID[row.id] = nil }
     rows.replaceSubrange(range, with: inserted)
   }
