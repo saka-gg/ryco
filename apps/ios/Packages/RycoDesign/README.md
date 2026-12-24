@@ -108,6 +108,8 @@ written in component files before and have no CSS name: `merged`, `machineConnec
 | `ThreadNoticeBanners`, usage limit banner | `RycoNotice`                                                    |
 | Request cards                             | `.rycoPromptCard`, `.buttonStyle(.rycoDecision())`              |
 | Marker rows                               | `RycoDividerLabel`                                              |
+| `E2eeUnverifiedHubNotice`, unknown sends  | `RycoWarningCard`                                               |
+| `E2eeSafetyNumberCard`, its checkbox      | `RycoCodeGroups`, `RycoAffirmation`                             |
 
 Main buttons use `.buttonStyle(.rycoPrimary)`; custom rows and icons use `.buttonStyle(.rycoPress)`.
 
