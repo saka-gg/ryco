@@ -19,7 +19,7 @@ struct StageView<Root: View>: View {
     }
     .environment(stage)
     // Here and not at the root, which could not show it above a sheet.
-    .alert("Ryco does not know this link", isPresented: unknownLink) {}
+    .rycoAlert("Ryco does not know this link", isPresented: unknownLink) {}
     .sheet(item: modal { $0 != .fullScreen }) { ModalView(stage: $0) }
     .fullScreenCover(item: modal { $0 == .fullScreen }) { ModalView(stage: $0) }
   }

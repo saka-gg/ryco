@@ -122,7 +122,7 @@ struct ConfirmationQuestion: ViewModifier {
   let confirmed: () -> Void
 
   func body(content: Content) -> some View {
-    content.alert(
+    content.rycoAlert(
       question?.title ?? "",
       isPresented: Binding {
         question != nil

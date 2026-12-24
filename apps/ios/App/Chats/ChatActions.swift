@@ -107,7 +107,7 @@ private struct ChatActionsModifier: ViewModifier {
             actions.snooze(request, until: until)
           })
       }
-      .alert(
+      .rycoAlert(
         actions.failure?.title ?? "",
         isPresented: Binding { actions.failure != nil } set: { if !$0 { actions.failure = nil } },
         presenting: actions.failure
@@ -129,7 +129,7 @@ private struct ChatUndoToast: ViewModifier {
       .onChange(of: ObjectIdentifier(core), initial: true) {
         store = core.subscribe(to: ChatsUndoTopic())
       }
-      .alert(
+      .rycoAlert(
         failure?.title ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } },
         presenting: failure
       ) { _ in

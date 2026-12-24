@@ -39,7 +39,7 @@ private struct ThreadHeader: ViewModifier {
           actions.rename(title)
         }
       }
-      .alert(header.deleteConfirmation.title, isPresented: $deletes) {
+      .rycoAlert(header.deleteConfirmation.title, isPresented: $deletes) {
         Button("Delete", role: .destructive) { leave { await actions.delete() } }
         Button("Cancel", role: .cancel) {}
       } message: {

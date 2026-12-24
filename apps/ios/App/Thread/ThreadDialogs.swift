@@ -16,13 +16,13 @@ private struct ThreadDialogs: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .alert(
+      .rycoAlert(
         actions.notice?.title ?? "", isPresented: $actions.notice.isSome(), presenting: actions.notice
       ) { _ in
       } message: {
         Text($0.detail)
       }
-      .alert(
+      .rycoAlert(
         actions.revert?.choice.title ?? "", isPresented: $actions.revert.isSome(),
         presenting: actions.revert
       ) { revert in
@@ -35,7 +35,7 @@ private struct ThreadDialogs: ViewModifier {
       } message: {
         Text($0.choice.message)
       }
-      .alert(
+      .rycoAlert(
         "Save to workspace", isPresented: $actions.planFile.isSome(), presenting: actions.planFile
       ) { file in
         TextField("Path", text: $path)

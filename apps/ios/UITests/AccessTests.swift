@@ -160,6 +160,7 @@ import XCTest
     let alert = app.alerts.firstMatch
     try require(alert, "Forgetting did not ask.")
     screenshotInBothAppearances("forget")
+    XCTAssertFalse(try showsBlue(alert.buttons["Cancel"]), "The alert has the accent.")
     alert.buttons["Cancel"].tap()
     XCTAssertTrue(app.buttons["machine.forget"].waitForExistence(timeout: 5))
     app.buttons["machine.forget"].tap()

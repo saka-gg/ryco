@@ -38,9 +38,9 @@ VStack(alignment: .leading, spacing: .ryco.x2) {
 ## Rules
 
 1. **Native controls first.** Use `NavigationStack`, `.toolbar`, `.searchable`, `List`, `Menu`,
-   `.alert`, `.sheet`, `Toggle` and `Picker` as they are; the root tint colors them. Only build a
-   component for what the system does not have. In a system toolbar, use a plain `Button`: the bar
-   draws its own glass and back button.
+   `.sheet`, `Toggle` and `Picker` as they are; the root tint colors them. An alert is `.rycoAlert`:
+   the system's, without that tint. Only build a component for what the system does not have. In a
+   system toolbar, use a plain `Button`: the bar draws its own glass and back button.
 2. **No side stripes.** Never put a thick colored line on the left edge of a card, message or row.
    Show state with an icon, a label or a `RycoStatusPill`.
 3. **No loose values.** Colors come from `.ryco`, text sizes from `rycoFont(style)`. If a design needs
@@ -84,7 +84,7 @@ written in component files before and have no CSS name: `merged`, `machineConnec
 | `AnchoredPopover`                         | `.rycoPopover`                                                  |
 | `BottomSheet`                             | `.rycoSheet`                                                    |
 | `SidebarUndoNoticeHost`                   | `.rycoToast`                                                    |
-| `ConfirmDialogHost`                       | `.alert`, `.confirmationDialog`                                 |
+| `ConfirmDialogHost`                       | `.rycoAlert`                                                    |
 | `OverlayPortal`                           | not needed                                                      |
 | `ChipBar`, `SegmentedControl`             | `RycoChipBar`, `RycoSegmentedControl`                           |
 | `OptionRow`, `FloatingActionButton`       | `RycoOptionRow`, `RycoFloatingActionButton`                     |

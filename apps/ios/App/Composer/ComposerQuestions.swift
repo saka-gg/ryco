@@ -26,7 +26,7 @@ private struct ComposerQuestions: ViewModifier {
         if isAsking, !open.contains(where: { $0.id == question?.id }) { close() }
         askNext()
       }
-      .alert(
+      .rycoAlert(
         question?.title ?? "", isPresented: Binding { isAsking } set: { if !$0 { close() } },
         presenting: question
       ) { question in
