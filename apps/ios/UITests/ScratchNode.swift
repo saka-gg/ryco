@@ -4,6 +4,8 @@ import XCTest
 struct ScratchNode {
   /// A chat titled "First chat", with one exchange in it.
   let threadID: String
+  /// The node, as links name it.
+  let environmentID: String
   let reply: String
   let replyEnd: String
   private let control: URL
@@ -16,11 +18,13 @@ struct ScratchNode {
     guard
       let control = environment["RYCO_E2E_CONTROL_URL"].flatMap(URL.init(string:)),
       let threadID = environment["RYCO_E2E_THREAD_ID"],
+      let environmentID = environment["RYCO_E2E_ENVIRONMENT_ID"],
       let reply = environment["RYCO_E2E_REPLY"],
       let replyEnd = environment["RYCO_E2E_REPLY_END"]
     else { throw XCTSkip("Run these tests with apps/ios/scripts/e2e.ts.") }
     self.control = control
     self.threadID = threadID
+    self.environmentID = environmentID
     self.reply = reply
     self.replyEnd = replyEnd
   }

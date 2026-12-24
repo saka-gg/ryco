@@ -1,13 +1,14 @@
 /**
  * Runs the app's UI tests against a real node on this Mac.
  *
- *   node apps/ios/scripts/e2e.ts --simulator <udid> [--only <Class/test>]
+ *   node apps/ios/scripts/e2e.ts [--simulator <udid>] [--only <Target/Class/test>]
  *
  * Starts a scratch node, puts chats on it, runs `xcodebuild test` and stops the
- * node again. The simulator defaults to `RYCO_IOS_SIMULATOR`. Results, with the
- * tests' screenshots, are written next to the derived data; the path is printed.
+ * node again. Without `--simulator` it takes a free one of the shared simulators
+ * (`simulator.ts`). Several checkouts can run it at once. Results, with the tests'
+ * screenshots, are written next to the derived data; the path is printed.
  */
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as net from "node:net";
@@ -15,18 +16,15 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 
 import { AGENT_REPLY, AGENT_REPLY_END, startScratchNode, type ScratchNode } from "./scratchNode.ts";
+import { takeSimulator } from "./simulator.ts";
 
 const ios = path.resolve(import.meta.dirname, "..");
 const { values } = parseArgs({
   options: {
-    simulator: { type: "string", default: process.env.RYCO_IOS_SIMULATOR ?? "" },
+    simulator: { type: "string" },
     only: { type: "string" },
   },
 });
-if (values.simulator === "") {
-  console.error("Which simulator? Pass --simulator <udid> or set RYCO_IOS_SIMULATOR.");
-  process.exit(2);
-}
 
 const derivedData = execFileSync(
   "bash",
@@ -70,20 +68,22 @@ async function startControl(node: ScratchNode) {
   return { url: `http://127.0.0.1:${port}`, close: () => server.close() };
 }
 
-async function xcodebuild(environment: Record<string, string>): Promise<number> {
+let running: ChildProcess | undefined;
+
+async function xcodebuild(simulator: string, environment: Record<string, string>): Promise<number> {
   const bundle = path.join(results, "Result.xcresult");
   fs.rmSync(results, { recursive: true, force: true });
   fs.mkdirSync(results, { recursive: true });
-  const child = spawn(
+  const child = (running = spawn(
     "xcodebuild",
     [
       "test",
       ...["-project", path.join(ios, "Ryco.xcodeproj"), "-scheme", "Ryco Development"],
-      ...["-destination", `platform=iOS Simulator,id=${values.simulator}`],
+      ...["-destination", `platform=iOS Simulator,id=${simulator}`],
       ...["-derivedDataPath", derivedData, "-resultBundlePath", bundle],
       // Clones of the simulator would be other devices than the one asked for.
       ...["-parallel-testing-enabled", "NO"],
-      ...(values.only === undefined ? [] : [`-only-testing:RycoUITests/${values.only}`]),
+      ...(values.only === undefined ? [] : [`-only-testing:${values.only}`]),
     ],
     {
       stdio: "inherit",
@@ -95,7 +95,7 @@ async function xcodebuild(environment: Record<string, string>): Promise<number> 
         ),
       },
     },
-  );
+  ));
   const code = await new Promise<number>((resolve) =>
     child.once("exit", (exit) => resolve(exit ?? 1)),
   );
@@ -110,18 +110,30 @@ async function xcodebuild(environment: Record<string, string>): Promise<number> 
 }
 
 execFileSync(path.join(ios, "scripts/generate.sh"), { stdio: "inherit" });
-const node = await startScratchNode();
-const stopOnSignal = () => void node.stop().finally(() => process.exit(130));
-process.once("SIGINT", stopOnSignal);
-process.once("SIGTERM", stopOnSignal);
+let starting: Promise<ScratchNode> | undefined;
+const stopOnSignal = () => {
+  // The simulator is only free once xcodebuild has let go of it.
+  const ended =
+    running === undefined || running.exitCode !== null || running.signalCode !== null
+      ? Promise.resolve()
+      : new Promise((resolve) => running?.once("exit", resolve));
+  running?.kill("SIGTERM");
+  // A node that is still starting can only be stopped once it has.
+  const stopped = starting?.then((node) => node.stop());
+  void Promise.allSettled([ended, stopped]).then(() => process.exit(130));
+};
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(signal, stopOnSignal);
+const simulator = await takeSimulator(values.simulator);
+const node = await (starting = startScratchNode());
 try {
   const threadId = await node.startThread("First chat", "Say hello");
   await node.startThread("Second chat", "Say hello again");
   const control = await startControl(node);
   try {
-    process.exitCode = await xcodebuild({
+    process.exitCode = await xcodebuild(simulator.udid, {
       RYCO_E2E_CONTROL_URL: control.url,
       RYCO_E2E_THREAD_ID: threadId,
+      RYCO_E2E_ENVIRONMENT_ID: node.environmentId,
       RYCO_E2E_REPLY: AGENT_REPLY,
       RYCO_E2E_REPLY_END: AGENT_REPLY_END,
     });
@@ -130,4 +142,5 @@ try {
   }
 } finally {
   await node.stop();
+  simulator.release();
 }

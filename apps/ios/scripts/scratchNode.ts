@@ -20,6 +20,7 @@ const STREAMED_CHUNKS = 40;
 export const AGENT_REPLY_END = `chunk ${STREAMED_CHUNKS - 1}`;
 
 export interface ScratchNode {
+  readonly environmentId: string;
   /** A fresh one-time link; each one pairs one device. */
   readonly pairingUrl: () => Promise<string>;
   /** Starts a chat and waits for the agent's reply. Resolves to the thread's id. */
@@ -70,13 +71,25 @@ function settings(agent: string) {
   };
 }
 
-async function waitUntilReady(origin: string, server: ChildProcess, log: string): Promise<void> {
+/** The environment's id, once this server and not another one on the same port answers. */
+async function waitUntilReady(
+  origin: string,
+  server: ChildProcess,
+  home: string,
+  log: string,
+): Promise<string> {
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     if (server.exitCode !== null) break;
     try {
+      const state = await fs.promises.readFile(
+        path.join(home, "userdata/server-runtime.json"),
+        "utf8",
+      );
       const response = await fetch(`${origin}/.well-known/ryco/environment`);
-      if (response.ok) return;
+      if (response.ok && (JSON.parse(state) as { pid: number }).pid === server.pid) {
+        return ((await response.json()) as { environmentId: string }).environmentId;
+      }
     } catch {
       // Not listening yet.
     }
@@ -85,7 +98,17 @@ async function waitUntilReady(origin: string, server: ChildProcess, log: string)
   throw new Error(`The scratch node did not start:\n${fs.readFileSync(log, "utf8").slice(-4000)}`);
 }
 
-export async function startScratchNode(): Promise<ScratchNode> {
+/** Another process can take the free port before the server does; then the next one is tried. */
+export async function startScratchNode(attempts = 3): Promise<ScratchNode> {
+  try {
+    return await startOnFreePort();
+  } catch (error) {
+    if (attempts > 1 && String(error).includes("EADDRINUSE")) return startScratchNode(attempts - 1);
+    throw error;
+  }
+}
+
+async function startOnFreePort(): Promise<ScratchNode> {
   fs.mkdirSync(homes, { recursive: true });
   const root = fs.mkdtempSync(path.join(homes, "e2e-"));
   const home = path.join(root, "home");
@@ -126,8 +149,9 @@ export async function startScratchNode(): Promise<ScratchNode> {
     return stdout;
   };
 
+  let environmentId: string;
   try {
-    await waitUntilReady(origin, server, log);
+    environmentId = await waitUntilReady(origin, server, home, log);
     await command("project", "add", project, "--title", "Demo project");
   } catch (error) {
     await stop();
@@ -135,6 +159,7 @@ export async function startScratchNode(): Promise<ScratchNode> {
   }
 
   return {
+    environmentId,
     pairingUrl: async () => {
       const issued = await command(
         ...["auth", "pairing", "create", "--role", "owner", "--base-url", origin, "--json"],

@@ -71,7 +71,7 @@ export function isWorkspaceDeepLink(value: string): boolean {
       path.startsWith("threads/") ||
       path.startsWith("projects/") ||
       path === "tasks/new" ||
-      // The main tabs (`mainTabsModel.ts`) and Search.
+      // The main tabs (`mainTabs.ts`) and Search.
       path === "tasks" ||
       path === "pull-requests" ||
       path === "usage" ||

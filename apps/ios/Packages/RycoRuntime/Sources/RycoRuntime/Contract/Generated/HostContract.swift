@@ -23,7 +23,7 @@ public struct HostStorageGetCall: HostServiceCall, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(value, forKey: .value)
+      try container.encode(self.value, forKey: .value)
     }
   }
 }
@@ -76,7 +76,7 @@ public struct HostSecretsGetCall: HostServiceCall, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(value, forKey: .value)
+      try container.encode(self.value, forKey: .value)
     }
   }
 }
@@ -174,8 +174,8 @@ public struct HostAuthorizationBrowserOpenCall: HostServiceCall, Codable, Hashab
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(outcome, forKey: .outcome)
-      try container.encode(url, forKey: .url)
+      try container.encode(self.outcome, forKey: .outcome)
+      try container.encode(self.url, forKey: .url)
     }
   }
 }
@@ -206,8 +206,8 @@ public struct HostNetworkPathSignal: HostSignal, Codable, Hashable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(online, forKey: .online)
-    try container.encode(path, forKey: .path)
+    try container.encode(self.online, forKey: .online)
+    try container.encode(self.path, forKey: .path)
   }
 
   public static let name = "network-path"
@@ -234,5 +234,5 @@ public enum HostNetworkPathKind: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HostContract {
-  public static let fingerprint = "6d46b37e5a167cca"
+  public static let fingerprint = "a191de18e58ca35c"
 }

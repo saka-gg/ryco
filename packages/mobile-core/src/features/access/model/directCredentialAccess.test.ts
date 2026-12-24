@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@ryco/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { watchDirectCredentialAccess } from "./directCredentialAccess";
+import { watchDirectCredentialAccess } from "./directCredentialAccess.ts";
 
 const NODE_A = "node-a" as EnvironmentId;
 const NODE_B = "node-b" as EnvironmentId;

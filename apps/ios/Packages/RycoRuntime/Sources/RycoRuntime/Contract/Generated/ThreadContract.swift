@@ -34,10 +34,10 @@ public struct ThreadTimelineTopic: BridgeTopic, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(phase, forKey: .phase)
-      try container.encode(emptyState, forKey: .emptyState)
-      try container.encode(older, forKey: .older)
-      try container.encode(live, forKey: .live)
+      try container.encode(self.phase, forKey: .phase)
+      try container.encode(self.emptyState, forKey: .emptyState)
+      try container.encode(self.older, forKey: .older)
+      try container.encode(self.live, forKey: .live)
     }
   }
 
@@ -58,13 +58,13 @@ public struct ThreadTimelineTopic: BridgeTopic, Codable, Hashable {
     public init() {}
 
     public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
-      try rows.replace(with: snapshot.rows)
-      try steps.replace(with: snapshot.steps)
+      try self.rows.replace(with: snapshot.rows)
+      try self.steps.replace(with: snapshot.steps)
     }
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
-      if let change = delta.rows { try rows.apply(change) }
-      if let change = delta.steps { try steps.apply(change) }
+      if let change = delta.rows { try self.rows.apply(change) }
+      if let change = delta.steps { try self.steps.apply(change) }
     }
   }
 }
@@ -107,11 +107,11 @@ public struct ThreadStepTopic: BridgeTopic, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(output, forKey: .output)
-      try container.encode(files, forKey: .files)
-      try container.encode(loading, forKey: .loading)
-      try container.encode(note, forKey: .note)
-      try container.encode(canRetry, forKey: .canRetry)
+      try container.encode(self.output, forKey: .output)
+      try container.encode(self.files, forKey: .files)
+      try container.encode(self.loading, forKey: .loading)
+      try container.encode(self.note, forKey: .note)
+      try container.encode(self.canRetry, forKey: .canRetry)
     }
   }
 
@@ -159,8 +159,8 @@ public struct ThreadRequestsTopic: BridgeTopic, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(attention, forKey: .attention)
-      try container.encode(attentionLabel, forKey: .attentionLabel)
+      try container.encode(self.attention, forKey: .attention)
+      try container.encode(self.attentionLabel, forKey: .attentionLabel)
     }
   }
 
@@ -190,19 +190,19 @@ public struct ThreadRequestsTopic: BridgeTopic, Codable, Hashable {
     public init() {}
 
     public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
-      try approvals.replace(with: snapshot.approvals)
-      try questions.replace(with: snapshot.questions)
-      try secrets.replace(with: snapshot.secrets)
-      try userActions.replace(with: snapshot.userActions)
-      try proposals.replace(with: snapshot.proposals)
+      try self.approvals.replace(with: snapshot.approvals)
+      try self.questions.replace(with: snapshot.questions)
+      try self.secrets.replace(with: snapshot.secrets)
+      try self.userActions.replace(with: snapshot.userActions)
+      try self.proposals.replace(with: snapshot.proposals)
     }
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
-      if let change = delta.approvals { try approvals.apply(change) }
-      if let change = delta.questions { try questions.apply(change) }
-      if let change = delta.secrets { try secrets.apply(change) }
-      if let change = delta.userActions { try userActions.apply(change) }
-      if let change = delta.proposals { try proposals.apply(change) }
+      if let change = delta.approvals { try self.approvals.apply(change) }
+      if let change = delta.questions { try self.questions.apply(change) }
+      if let change = delta.secrets { try self.secrets.apply(change) }
+      if let change = delta.userActions { try self.userActions.apply(change) }
+      if let change = delta.proposals { try self.proposals.apply(change) }
     }
   }
 }
@@ -273,21 +273,21 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(title, forKey: .title)
-      try container.encode(subtitle, forKey: .subtitle)
-      try container.encode(machineLabel, forKey: .machineLabel)
-      try container.encode(projectLabel, forKey: .projectLabel)
-      try container.encode(worktreeLabel, forKey: .worktreeLabel)
-      try container.encode(branchLabel, forKey: .branchLabel)
-      try container.encode(statusLabel, forKey: .statusLabel)
-      try container.encode(statusTone, forKey: .statusTone)
-      try container.encode(accessibilityLabel, forKey: .accessibilityLabel)
-      try container.encode(cached, forKey: .cached)
-      try container.encode(badge, forKey: .badge)
-      try container.encode(menu, forKey: .menu)
-      try container.encode(copyReference, forKey: .copyReference)
-      try container.encode(taskId, forKey: .taskId)
-      try container.encode(deleteConfirmation, forKey: .deleteConfirmation)
+      try container.encode(self.title, forKey: .title)
+      try container.encode(self.subtitle, forKey: .subtitle)
+      try container.encode(self.machineLabel, forKey: .machineLabel)
+      try container.encode(self.projectLabel, forKey: .projectLabel)
+      try container.encode(self.worktreeLabel, forKey: .worktreeLabel)
+      try container.encode(self.branchLabel, forKey: .branchLabel)
+      try container.encode(self.statusLabel, forKey: .statusLabel)
+      try container.encode(self.statusTone, forKey: .statusTone)
+      try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
+      try container.encode(self.cached, forKey: .cached)
+      try container.encode(self.badge, forKey: .badge)
+      try container.encode(self.menu, forKey: .menu)
+      try container.encode(self.copyReference, forKey: .copyReference)
+      try container.encode(self.taskId, forKey: .taskId)
+      try container.encode(self.deleteConfirmation, forKey: .deleteConfirmation)
     }
   }
 
@@ -305,11 +305,11 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
     public init() {}
 
     public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
-      try banners.replace(with: snapshot.banners)
+      try self.banners.replace(with: snapshot.banners)
     }
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
-      if let change = delta.banners { try banners.apply(change) }
+      if let change = delta.banners { try self.banners.apply(change) }
     }
   }
 }
@@ -362,7 +362,7 @@ public struct ThreadShowMessageCommand: BridgeCommand, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(rowId, forKey: .rowId)
+      try container.encode(self.rowId, forKey: .rowId)
     }
   }
 
@@ -702,7 +702,7 @@ public struct ThreadRevertCommand: BridgeCommand, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(notice, forKey: .notice)
+      try container.encode(self.notice, forKey: .notice)
     }
   }
 
@@ -740,7 +740,7 @@ public struct ThreadImplementPlanCommand: BridgeCommand, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(threadId, forKey: .threadId)
+      try container.encode(self.threadId, forKey: .threadId)
     }
   }
 
@@ -995,11 +995,11 @@ public struct ThreadMessageContext: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(kind, forKey: .kind)
-    try container.encode(label, forKey: .label)
-    try container.encode(title, forKey: .title)
-    try container.encode(comment, forKey: .comment)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.comment, forKey: .comment)
   }
 }
 
@@ -1049,15 +1049,15 @@ public struct ThreadAttachment: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(kind, forKey: .kind)
-    try container.encode(name, forKey: .name)
-    try container.encode(mimeType, forKey: .mimeType)
-    try container.encode(detail, forKey: .detail)
-    try container.encode(sizeBytes, forKey: .sizeBytes)
-    try container.encode(width, forKey: .width)
-    try container.encode(height, forKey: .height)
-    try container.encode(autoLoad, forKey: .autoLoad)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.mimeType, forKey: .mimeType)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.sizeBytes, forKey: .sizeBytes)
+    try container.encode(self.width, forKey: .width)
+    try container.encode(self.height, forKey: .height)
+    try container.encode(self.autoLoad, forKey: .autoLoad)
   }
 }
 
@@ -1101,16 +1101,16 @@ public struct ThreadMessage: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(messageId, forKey: .messageId)
-    try container.encode(steered, forKey: .steered)
-    try container.encode(sending, forKey: .sending)
-    try container.encode(fold, forKey: .fold)
-    try container.encode(contexts, forKey: .contexts)
-    try container.encode(attachments, forKey: .attachments)
-    try container.encode(wholeTextLabel, forKey: .wholeTextLabel)
-    try container.encode(canCopy, forKey: .canCopy)
-    try container.encode(canEdit, forKey: .canEdit)
-    try container.encode(canUndoFiles, forKey: .canUndoFiles)
+    try container.encode(self.messageId, forKey: .messageId)
+    try container.encode(self.steered, forKey: .steered)
+    try container.encode(self.sending, forKey: .sending)
+    try container.encode(self.fold, forKey: .fold)
+    try container.encode(self.contexts, forKey: .contexts)
+    try container.encode(self.attachments, forKey: .attachments)
+    try container.encode(self.wholeTextLabel, forKey: .wholeTextLabel)
+    try container.encode(self.canCopy, forKey: .canCopy)
+    try container.encode(self.canEdit, forKey: .canEdit)
+    try container.encode(self.canUndoFiles, forKey: .canUndoFiles)
   }
 }
 
@@ -1130,8 +1130,8 @@ public struct ThreadWorkThought: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(text, forKey: .text)
-    try container.encode(beforeStepId, forKey: .beforeStepId)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.beforeStepId, forKey: .beforeStepId)
   }
 }
 
@@ -1157,10 +1157,10 @@ public struct ThreadWork: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(running, forKey: .running)
-    try container.encode(trailingLabel, forKey: .trailingLabel)
-    try container.encode(accessibilityLabel, forKey: .accessibilityLabel)
-    try container.encode(thought, forKey: .thought)
+    try container.encode(self.running, forKey: .running)
+    try container.encode(self.trailingLabel, forKey: .trailingLabel)
+    try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
+    try container.encode(self.thought, forKey: .thought)
   }
 }
 
@@ -1189,11 +1189,11 @@ public struct ThreadPlan: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(planId, forKey: .planId)
-    try container.encode(title, forKey: .title)
-    try container.encode(preview, forKey: .preview)
-    try container.encode(implemented, forKey: .implemented)
-    try container.encode(canImplement, forKey: .canImplement)
+    try container.encode(self.planId, forKey: .planId)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.preview, forKey: .preview)
+    try container.encode(self.implemented, forKey: .implemented)
+    try container.encode(self.canImplement, forKey: .canImplement)
   }
 }
 
@@ -1222,11 +1222,11 @@ public struct ThreadExchangeQuestion: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(header, forKey: .header)
-    try container.encode(question, forKey: .question)
-    try container.encode(optionsLabel, forKey: .optionsLabel)
-    try container.encode(answer, forKey: .answer)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.header, forKey: .header)
+    try container.encode(self.question, forKey: .question)
+    try container.encode(self.optionsLabel, forKey: .optionsLabel)
+    try container.encode(self.answer, forKey: .answer)
   }
 }
 
@@ -1246,8 +1246,8 @@ public struct ThreadExchange: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(questions, forKey: .questions)
-    try container.encode(cancelledLabel, forKey: .cancelledLabel)
+    try container.encode(self.questions, forKey: .questions)
+    try container.encode(self.cancelledLabel, forKey: .cancelledLabel)
   }
 }
 
@@ -1293,8 +1293,8 @@ public struct ThreadMarkerLink: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(threadId, forKey: .threadId)
-    try container.encode(messageId, forKey: .messageId)
+    try container.encode(self.threadId, forKey: .threadId)
+    try container.encode(self.messageId, forKey: .messageId)
   }
 }
 
@@ -1320,10 +1320,10 @@ public struct ThreadMarkerTask: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(taskId, forKey: .taskId)
-    try container.encode(text, forKey: .text)
-    try container.encode(environmentId, forKey: .environmentId)
-    try container.encode(offlineLabel, forKey: .offlineLabel)
+    try container.encode(self.taskId, forKey: .taskId)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.offlineLabel, forKey: .offlineLabel)
   }
 }
 
@@ -1370,17 +1370,17 @@ public struct ThreadMarker: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(kind, forKey: .kind)
-    try container.encode(tone, forKey: .tone)
-    try container.encode(statusLabel, forKey: .statusLabel)
-    try container.encode(lines, forKey: .lines)
-    try container.encode(from, forKey: .from)
-    try container.encode(moreSourcesLabel, forKey: .moreSourcesLabel)
-    try container.encode(to, forKey: .to)
-    try container.encode(link, forKey: .link)
-    try container.encode(tasks, forKey: .tasks)
-    try container.encode(accessibilityLabel, forKey: .accessibilityLabel)
-    try container.encode(accessibilityHint, forKey: .accessibilityHint)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.tone, forKey: .tone)
+    try container.encode(self.statusLabel, forKey: .statusLabel)
+    try container.encode(self.lines, forKey: .lines)
+    try container.encode(self.from, forKey: .from)
+    try container.encode(self.moreSourcesLabel, forKey: .moreSourcesLabel)
+    try container.encode(self.to, forKey: .to)
+    try container.encode(self.link, forKey: .link)
+    try container.encode(self.tasks, forKey: .tasks)
+    try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
+    try container.encode(self.accessibilityHint, forKey: .accessibilityHint)
   }
 }
 
@@ -1424,16 +1424,16 @@ public struct ThreadRow: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(createdAt, forKey: .createdAt)
-    try container.encode(kind, forKey: .kind)
-    try container.encode(text, forKey: .text)
-    try container.encode(streaming, forKey: .streaming)
-    try container.encode(message, forKey: .message)
-    try container.encode(work, forKey: .work)
-    try container.encode(plan, forKey: .plan)
-    try container.encode(exchange, forKey: .exchange)
-    try container.encode(marker, forKey: .marker)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.createdAt, forKey: .createdAt)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.streaming, forKey: .streaming)
+    try container.encode(self.message, forKey: .message)
+    try container.encode(self.work, forKey: .work)
+    try container.encode(self.plan, forKey: .plan)
+    try container.encode(self.exchange, forKey: .exchange)
+    try container.encode(self.marker, forKey: .marker)
   }
 }
 
@@ -1484,16 +1484,16 @@ public struct ThreadStep: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(rowId, forKey: .rowId)
-    try container.encode(heading, forKey: .heading)
-    try container.encode(subtitle, forKey: .subtitle)
-    try container.encode(subtitleIsCommand, forKey: .subtitleIsCommand)
-    try container.encode(tone, forKey: .tone)
-    try container.encode(running, forKey: .running)
-    try container.encode(failed, forKey: .failed)
-    try container.encode(statusLabel, forKey: .statusLabel)
-    try container.encode(expandable, forKey: .expandable)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.rowId, forKey: .rowId)
+    try container.encode(self.heading, forKey: .heading)
+    try container.encode(self.subtitle, forKey: .subtitle)
+    try container.encode(self.subtitleIsCommand, forKey: .subtitleIsCommand)
+    try container.encode(self.tone, forKey: .tone)
+    try container.encode(self.running, forKey: .running)
+    try container.encode(self.failed, forKey: .failed)
+    try container.encode(self.statusLabel, forKey: .statusLabel)
+    try container.encode(self.expandable, forKey: .expandable)
   }
 }
 
@@ -1560,10 +1560,10 @@ public struct ThreadLive: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(working, forKey: .working)
-    try container.encode(turnId, forKey: .turnId)
-    try container.encode(arriving, forKey: .arriving)
-    try container.encode(lastSentRowId, forKey: .lastSentRowId)
+    try container.encode(self.working, forKey: .working)
+    try container.encode(self.turnId, forKey: .turnId)
+    try container.encode(self.arriving, forKey: .arriving)
+    try container.encode(self.lastSentRowId, forKey: .lastSentRowId)
   }
 }
 
@@ -1616,19 +1616,19 @@ public struct ThreadApproval: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(title, forKey: .title)
-    try container.encode(kindLabel, forKey: .kindLabel)
-    try container.encode(originLabel, forKey: .originLabel)
-    try container.encode(detail, forKey: .detail)
-    try container.encode(reasonLabel, forKey: .reasonLabel)
-    try container.encode(reason, forKey: .reason)
-    try container.encode(canAnswer, forKey: .canAnswer)
-    try container.encode(allowLabel, forKey: .allowLabel)
-    try container.encode(denyLabel, forKey: .denyLabel)
-    try container.encode(chosenLabel, forKey: .chosenLabel)
-    try container.encode(note, forKey: .note)
-    try container.encode(error, forKey: .error)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.kindLabel, forKey: .kindLabel)
+    try container.encode(self.originLabel, forKey: .originLabel)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.reasonLabel, forKey: .reasonLabel)
+    try container.encode(self.reason, forKey: .reason)
+    try container.encode(self.canAnswer, forKey: .canAnswer)
+    try container.encode(self.allowLabel, forKey: .allowLabel)
+    try container.encode(self.denyLabel, forKey: .denyLabel)
+    try container.encode(self.chosenLabel, forKey: .chosenLabel)
+    try container.encode(self.note, forKey: .note)
+    try container.encode(self.error, forKey: .error)
   }
 }
 
@@ -1678,14 +1678,14 @@ public struct ThreadQuestionField: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(header, forKey: .header)
-    try container.encode(question, forKey: .question)
-    try container.encode(multiSelect, forKey: .multiSelect)
-    try container.encode(options, forKey: .options)
-    try container.encode(customAnswer, forKey: .customAnswer)
-    try container.encode(customPlaceholder, forKey: .customPlaceholder)
-    try container.encode(link, forKey: .link)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.header, forKey: .header)
+    try container.encode(self.question, forKey: .question)
+    try container.encode(self.multiSelect, forKey: .multiSelect)
+    try container.encode(self.options, forKey: .options)
+    try container.encode(self.customAnswer, forKey: .customAnswer)
+    try container.encode(self.customPlaceholder, forKey: .customPlaceholder)
+    try container.encode(self.link, forKey: .link)
   }
 }
 
@@ -1729,16 +1729,16 @@ public struct ThreadQuestion: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(title, forKey: .title)
-    try container.encode(hint, forKey: .hint)
-    try container.encode(fields, forKey: .fields)
-    try container.encode(editable, forKey: .editable)
-    try container.encode(canSubmit, forKey: .canSubmit)
-    try container.encode(submitting, forKey: .submitting)
-    try container.encode(canDismiss, forKey: .canDismiss)
-    try container.encode(note, forKey: .note)
-    try container.encode(error, forKey: .error)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.hint, forKey: .hint)
+    try container.encode(self.fields, forKey: .fields)
+    try container.encode(self.editable, forKey: .editable)
+    try container.encode(self.canSubmit, forKey: .canSubmit)
+    try container.encode(self.submitting, forKey: .submitting)
+    try container.encode(self.canDismiss, forKey: .canDismiss)
+    try container.encode(self.note, forKey: .note)
+    try container.encode(self.error, forKey: .error)
   }
 }
 
@@ -1788,18 +1788,18 @@ public struct ThreadSecretRequest: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(title, forKey: .title)
-    try container.encode(heading, forKey: .heading)
-    try container.encode(purpose, forKey: .purpose)
-    try container.encode(destination, forKey: .destination)
-    try container.encode(placeholder, forKey: .placeholder)
-    try container.encode(privacyNote, forKey: .privacyNote)
-    try container.encode(canAnswer, forKey: .canAnswer)
-    try container.encode(disabledReason, forKey: .disabledReason)
-    try container.encode(sending, forKey: .sending)
-    try container.encode(outcome, forKey: .outcome)
-    try container.encode(error, forKey: .error)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.heading, forKey: .heading)
+    try container.encode(self.purpose, forKey: .purpose)
+    try container.encode(self.destination, forKey: .destination)
+    try container.encode(self.placeholder, forKey: .placeholder)
+    try container.encode(self.privacyNote, forKey: .privacyNote)
+    try container.encode(self.canAnswer, forKey: .canAnswer)
+    try container.encode(self.disabledReason, forKey: .disabledReason)
+    try container.encode(self.sending, forKey: .sending)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encode(self.error, forKey: .error)
   }
 }
 
@@ -1827,9 +1827,9 @@ public struct ThreadActionLink: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(url, forKey: .url)
-    try container.encode(host, forKey: .host)
-    try container.encode(warning, forKey: .warning)
+    try container.encode(self.url, forKey: .url)
+    try container.encode(self.host, forKey: .host)
+    try container.encode(self.warning, forKey: .warning)
   }
 }
 
@@ -1885,20 +1885,20 @@ public struct ThreadUserAction: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(surface, forKey: .surface)
-    try container.encode(title, forKey: .title)
-    try container.encode(message, forKey: .message)
-    try container.encode(codes, forKey: .codes)
-    try container.encode(links, forKey: .links)
-    try container.encode(hints, forKey: .hints)
-    try container.encode(doneLabel, forKey: .doneLabel)
-    try container.encode(declineLabel, forKey: .declineLabel)
-    try container.encode(canAnswer, forKey: .canAnswer)
-    try container.encode(disabledReason, forKey: .disabledReason)
-    try container.encode(sendingLabel, forKey: .sendingLabel)
-    try container.encode(outcome, forKey: .outcome)
-    try container.encode(error, forKey: .error)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.surface, forKey: .surface)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.message, forKey: .message)
+    try container.encode(self.codes, forKey: .codes)
+    try container.encode(self.links, forKey: .links)
+    try container.encode(self.hints, forKey: .hints)
+    try container.encode(self.doneLabel, forKey: .doneLabel)
+    try container.encode(self.declineLabel, forKey: .declineLabel)
+    try container.encode(self.canAnswer, forKey: .canAnswer)
+    try container.encode(self.disabledReason, forKey: .disabledReason)
+    try container.encode(self.sendingLabel, forKey: .sendingLabel)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encode(self.error, forKey: .error)
   }
 }
 
@@ -1993,21 +1993,21 @@ public struct ThreadProposal: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(title, forKey: .title)
-    try container.encode(tone, forKey: .tone)
-    try container.encode(heading, forKey: .heading)
-    try container.encode(destructive, forKey: .destructive)
-    try container.encode(warning, forKey: .warning)
-    try container.encode(origin, forKey: .origin)
-    try container.encode(summary, forKey: .summary)
-    try container.encode(facts, forKey: .facts)
-    try container.encode(details, forKey: .details)
-    try container.encode(canApprove, forKey: .canApprove)
-    try container.encode(approveUnavailableLabel, forKey: .approveUnavailableLabel)
-    try container.encode(canReject, forKey: .canReject)
-    try container.encode(sending, forKey: .sending)
-    try container.encode(error, forKey: .error)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.tone, forKey: .tone)
+    try container.encode(self.heading, forKey: .heading)
+    try container.encode(self.destructive, forKey: .destructive)
+    try container.encode(self.warning, forKey: .warning)
+    try container.encode(self.origin, forKey: .origin)
+    try container.encode(self.summary, forKey: .summary)
+    try container.encode(self.facts, forKey: .facts)
+    try container.encode(self.details, forKey: .details)
+    try container.encode(self.canApprove, forKey: .canApprove)
+    try container.encode(self.approveUnavailableLabel, forKey: .approveUnavailableLabel)
+    try container.encode(self.canReject, forKey: .canReject)
+    try container.encode(self.sending, forKey: .sending)
+    try container.encode(self.error, forKey: .error)
   }
 }
 
@@ -2106,15 +2106,15 @@ public struct ThreadBanner: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(kind, forKey: .kind)
-    try container.encode(tone, forKey: .tone)
-    try container.encode(placement, forKey: .placement)
-    try container.encode(title, forKey: .title)
-    try container.encode(text, forKey: .text)
-    try container.encode(hint, forKey: .hint)
-    try container.encode(error, forKey: .error)
-    try container.encode(actions, forKey: .actions)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.tone, forKey: .tone)
+    try container.encode(self.placement, forKey: .placement)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.hint, forKey: .hint)
+    try container.encode(self.error, forKey: .error)
+    try container.encode(self.actions, forKey: .actions)
   }
 }
 
@@ -2193,12 +2193,12 @@ public struct ThreadMenuItem: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(title, forKey: .title)
-    try container.encode(subtitle, forKey: .subtitle)
-    try container.encode(icon, forKey: .icon)
-    try container.encode(destructive, forKey: .destructive)
-    try container.encode(enabled, forKey: .enabled)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.subtitle, forKey: .subtitle)
+    try container.encode(self.icon, forKey: .icon)
+    try container.encode(self.destructive, forKey: .destructive)
+    try container.encode(self.enabled, forKey: .enabled)
   }
 }
 
@@ -2263,5 +2263,5 @@ public struct ThreadRevertNotice: Codable, Hashable, Sendable {
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "78263b966402842e"
+  public static let fingerprint = "9d409f44f1851ddf"
 }

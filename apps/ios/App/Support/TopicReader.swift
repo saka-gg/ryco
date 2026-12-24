@@ -1,31 +1,71 @@
+import RycoDesign
 import RycoRuntime
 import SwiftUI
 
 /// Subscribes to a topic while it is on screen, and to the next one when the
-/// parameters change.
+/// parameters change. `content` is only asked for when there is something to show;
+/// loading and failures, with a way to try again, look the same on every screen.
 struct TopicReader<Topic: BridgeTopic, Content: View>: View {
   let topic: Topic
-  @ViewBuilder let content: (TopicStore<Topic>) -> Content
+  @ViewBuilder let content: (TopicStore<Topic>, Topic.State) -> Content
 
   @Environment(RycoCore.self) private var core
   @State private var store: TopicStore<Topic>?
 
-  init(_ topic: Topic, @ViewBuilder content: @escaping (TopicStore<Topic>) -> Content) {
+  init(
+    _ topic: Topic,
+    @ViewBuilder content: @escaping (TopicStore<Topic>, Topic.State) -> Content
+  ) {
     self.topic = topic
     self.content = content
   }
 
   var body: some View {
     Group {
-      if let failure = store?.failure {
-        ContentUnavailableView(
-          failure.message, systemImage: "exclamationmark.triangle")
-      } else if let store, store.topic == topic {
-        content(store)
+      if let store, store.topic == topic {
+        switch store.status {
+        case .loading: ProgressView().tint(.ryco.spinner)
+        case .failed(let error): TopicFailureView(error: error, store: store)
+        case .showing(let state, _): content(store, state).topicFailureBanner(store)
+        }
       } else {
-        ProgressView()
+        ProgressView().tint(.ryco.spinner)
       }
     }
     .onChange(of: topic, initial: true) { store = core.subscribe(to: topic) }
+  }
+}
+
+/// In place of a topic that has nothing to show.
+struct TopicFailureView<Topic: BridgeTopic>: View {
+  let error: BridgeError
+  let store: TopicStore<Topic>
+
+  var body: some View {
+    RycoEmptyState(
+      "This could not be loaded", detail: error.message, variant: .plain,
+      actionTitle: store.isRetrying ? "Trying again…" : "Try again"
+    ) { store.retry() }
+    .disabled(store.isRetrying)
+    .accessibilityIdentifier("topic.failure")
+  }
+}
+
+extension View {
+  /// Says above what is on screen that it is no longer up to date.
+  func topicFailureBanner<Topic: BridgeTopic>(_ store: TopicStore<Topic>) -> some View {
+    safeAreaInset(edge: .top, spacing: 0) {
+      if let failure = store.failure {
+        VStack(alignment: .leading, spacing: .ryco.x2) {
+          RycoErrorBanner(failure.message)
+          Button(store.isRetrying ? "Trying again…" : "Try again") { store.retry() }
+            .buttonStyle(.rycoPrimary(.compact))
+            .disabled(store.isRetrying)
+        }
+        .padding(.ryco.x4)
+        .background(Color.ryco.screen)
+        .accessibilityIdentifier("topic.failure-banner")
+      }
+    }
   }
 }

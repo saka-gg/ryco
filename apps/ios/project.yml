@@ -1,5 +1,5 @@
 # The Xcode project is generated: `scripts/generate.sh`, after every change here
-# and after adding, moving or removing a file under App/ or UITests/.
+# and after adding, moving or removing a file under App/, Tests/ or UITests/.
 name: Ryco
 options:
   bundleIdPrefix: dev.ryco.app
@@ -22,6 +22,10 @@ configFiles:
   Production: Config/Production.xcconfig
 
 packages:
+  RycoDesign:
+    path: Packages/RycoDesign
+  RycoPlatform:
+    path: Packages/RycoPlatform
   RycoRuntime:
     path: Packages/RycoRuntime
 
@@ -32,12 +36,15 @@ targets:
     sources:
       - App
     dependencies:
+      - package: RycoDesign
+      - package: RycoPlatform
       - package: RycoRuntime
     settings:
       INFOPLIST_FILE: App/Info.plist
+      CODE_SIGN_ENTITLEMENTS: App/Ryco.entitlements
       PRODUCT_NAME: Ryco
       PRODUCT_BUNDLE_IDENTIFIER: $(RYCO_BUNDLE_ID)
-      # No icon yet; the design package brings it.
+      # No icon yet.
       ASSETCATALOG_COMPILER_APPICON_NAME: ""
       ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     postBuildScripts:
@@ -45,6 +52,17 @@ targets:
         path: scripts/embed-core.sh
         # The bundler takes less time than Xcode would need to know every input.
         basedOnDependencyAnalysis: false
+
+  RycoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+    dependencies:
+      - target: Ryco
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      PRODUCT_BUNDLE_IDENTIFIER: $(RYCO_BUNDLE_ID).tests
 
   RycoUITests:
     type: bundle.ui-testing
@@ -63,11 +81,12 @@ schemes:
     build:
       targets:
         Ryco: all
+        RycoTests: [test]
         RycoUITests: [test]
     run: { config: Development }
     test:
       config: Development
-      targets: [RycoUITests]
+      targets: [RycoTests, RycoUITests]
     profile: { config: Development }
     analyze: { config: Development }
     archive: { config: Development }

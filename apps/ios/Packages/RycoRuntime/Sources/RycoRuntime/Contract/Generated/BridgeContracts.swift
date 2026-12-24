@@ -6,8 +6,10 @@ public enum BridgeContracts {
   public static let protocolVersion = 1
 
   public static let fingerprints: [String: String] = [
+    "access": AccessContract.fingerprint,
     "chats": ChatsContract.fingerprint,
     "connection": ConnectionContract.fingerprint,
+    "navigation": NavigationContract.fingerprint,
     "thread": ThreadContract.fingerprint,
     "host": HostContract.fingerprint,
   ]

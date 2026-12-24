@@ -106,7 +106,7 @@ import {
   type HeaderPreset,
   type MvpAnyRootRouteName,
   type MvpRouteDescriptor,
-} from "./navigation/mvpRouteConfig";
+} from "@ryco/mobile-core/features/navigation/model/routeTable";
 import { goBackOrHome } from "./navigation/goBackOrHome";
 import { MainTabs } from "./navigation/tabs/MainTabs";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "./native/native-glass";
@@ -574,7 +574,7 @@ export const ROOT_STACK_SCREENS = {
     options: routeOptions("SettingsAccount", { title: "Hub Account" }),
   }),
   // docs/relay-e2ee-protocol.md §13.1.1's security UI and §13.2's ceremony.
-  // Both are pushes on both platforms (see `mvpRouteConfig.ts`).
+  // Both are pushes on both platforms (see `routeTable.ts`).
   SettingsMachines: createNativeStackScreen({
     screen: SettingsMachinesRouteScreen,
     linking: MVP_SETTINGS_ROUTES.SettingsMachines.linking,

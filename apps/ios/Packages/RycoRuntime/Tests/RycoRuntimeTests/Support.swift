@@ -19,8 +19,9 @@ import Testing
 }
 
 /// A core that is a few lines of JavaScript: `receive(message, send)` answers.
+/// Without `contracts` it reports no fingerprints and is allowed to.
 @MainActor func scriptedCore(
-  protocolVersion: Int = 1, contracts: String = "{}", start: String = "", receive: String = ""
+  protocolVersion: Int = 1, contracts: String? = nil, start: String = "", receive: String = ""
 ) throws -> RycoCore {
   let script = """
     const host = globalThis.__rycoHost;
@@ -29,7 +30,7 @@ import Testing
       callbacks: {},
       start(config) {
         \(start)
-        send("ready", 0, { protocol: \(protocolVersion), epoch: "test", contracts: \(contracts) });
+        send("ready", 0, { protocol: \(protocolVersion), epoch: "test", contracts: \(contracts ?? "{}") });
       },
       receive(json) {
         const message = JSON.parse(json);
@@ -39,7 +40,9 @@ import Testing
     """
   let file = FileManager.default.temporaryDirectory.appending(path: "core-\(UUID().uuidString).js")
   try script.write(to: file, atomically: true, encoding: .utf8)
-  return RycoCore(configuration: .init(script: .file(file)), services: .inMemory())
+  var configuration = CoreConfiguration(script: .file(file))
+  configuration.allowsMissingFingerprints = contracts == nil
+  return RycoCore(configuration: configuration, services: .inMemory())
 }
 
 /// The core `packages/mobile-core` builds. `scripts/test-runtime.sh` builds it first.

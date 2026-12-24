@@ -22,8 +22,6 @@ export const MOBILE_PURE_TEST_FILES = [
   "src/connection/clientRuntimeMetroResolution.test.ts",
   "src/connection/metroStartupConfig.test.ts",
   "src/connection/nodeRoleAccess.test.ts",
-  "src/features/access/appAccessModel.test.ts",
-  "src/features/access/directCredentialAccess.test.ts",
   "src/features/access/launchDecision.test.ts",
   "src/features/connection/connectionTone.test.ts",
   "src/features/e2ee/acquireBeforeNodeSecurity.test.ts",

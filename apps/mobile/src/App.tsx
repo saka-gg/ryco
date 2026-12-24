@@ -26,8 +26,8 @@ import { AppProviders } from "./providers/AppProviders";
 import { FatalRenderErrorBoundary } from "./diagnostics/FatalRenderErrorBoundary";
 import { useHostedAppLifecycle } from "./hostedHub/useHostedAppLifecycle";
 import { noteMobileClientInteraction } from "./runtime/clientInteraction";
-import { rewriteIncomingSharePath } from "./features/sharing/incomingShareModel";
-import { rewriteLegacyTabPath } from "./navigation/tabs/mainTabsModel";
+import { rewriteIncomingSharePath } from "@ryco/mobile-core/features/navigation/model/incomingSharePath";
+import { rewriteLegacyTabPath } from "@ryco/mobile-core/features/navigation/model/mainTabs";
 import { AppAccessGate } from "./features/access/AppAccessGate";
 import { TaskCaptureHost } from "./features/tasks/TaskCaptureHost";
 import {

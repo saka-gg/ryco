@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
-import { deriveAppAccess, isWorkspaceDeepLink } from "./appAccessModel";
+import { deriveAppAccess, isWorkspaceDeepLink } from "./appAccess.ts";
 
 const complete = {
   hostedHydrated: true,

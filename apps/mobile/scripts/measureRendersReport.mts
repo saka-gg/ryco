@@ -303,7 +303,7 @@ export function pickInspectorTarget(targets: unknown, appId: string): InspectorT
   };
 }
 
-/** The app link of a thread (`navigation/mvpRouteConfig.ts`: `threads/:environmentId/:threadId`). */
+/** The app link of a thread (`routeTable.ts` in mobile-core: `threads/:environmentId/:threadId`). */
 export function threadLink(scheme: string, environmentId: string, threadId: string): string {
   return `${scheme}://threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`;
 }

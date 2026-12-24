@@ -177,6 +177,16 @@ import os
     #expect(NetworkPath(satisfied: true) { $0 == .wiredEthernet }.kind == .wiredEthernet)
   }
 
+  @Test func aPathReaderStartsWithTheLastReading() async {
+    var lifecycle: AppLifecycle? = AppLifecycle(backgrounded: false, watchesNetwork: false)
+    lifecycle!.networkChanged(to: wifi)
+    let paths = lifecycle!.networkPaths()
+    lifecycle!.networkChanged(to: wifi)
+    lifecycle!.networkChanged(to: offline)
+    lifecycle = nil
+    #expect(await paths.reduce(into: []) { $0.append($1) } == [wifi, offline])
+  }
+
   @Test func everyStreamGetsEveryEventWithTheStateAlreadyChanged() async {
     var lifecycle: AppLifecycle? = AppLifecycle(backgrounded: false, watchesNetwork: false)
     let first = lifecycle!.events()

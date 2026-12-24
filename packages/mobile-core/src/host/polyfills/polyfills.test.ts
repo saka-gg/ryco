@@ -44,14 +44,6 @@ function install() {
     socketOpen: vi.fn(),
     socketSend: vi.fn(),
     socketClose: vi.fn(),
-    crypto: {
-      x25519PublicKey: vi.fn(),
-      x25519SharedSecret: vi.fn(),
-      ed25519Verify: vi.fn(),
-      p256Verify: vi.fn(),
-      chachaSeal: vi.fn(),
-      chachaOpen: vi.fn(),
-    },
     send: vi.fn(),
     callService: vi.fn(),
   } satisfies NativeHost;

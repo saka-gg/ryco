@@ -20,7 +20,7 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 
 import type { AppSymbolName } from "../../components/AppSymbol";
-import type { MvpSettingsRouteName } from "../../navigation/mvpRouteConfig";
+import type { MvpSettingsRouteName } from "@ryco/mobile-core/features/navigation/model/routeTable";
 import { threadJumpIndex, type HardwareKeyboardCommand } from "./hardwareKeyboardCommands";
 
 /** A thread screen's own tools, offered while the open thread has them. */

@@ -1,5 +1,5 @@
 // Pure, react-native-free description of the MVP navigation tree. This is the
-// single source of truth the native `Stack.tsx` builds its screen options from
+// single source of truth the Expo app's `Stack.tsx` builds its screen options from
 // AND the route-config test asserts over — kept import-clean so it stays
 // node-testable (react-native / react-navigation ship untranspiled Flow syntax
 // and cannot load in the vp/node test env).
@@ -51,7 +51,7 @@ export const MVP_ROOT_ROUTES = {
     android: { presentation: "card" },
   },
   /**
-   * The main tabs (`tabs/mainTabsModel.ts`): Chats, Tasks, PRs, Usage and
+   * The main tabs (`mainTabs.ts`): Chats, Tasks, PRs, Usage and
    * Settings. Every other screen pushes or floats above them.
    */
   Home: {

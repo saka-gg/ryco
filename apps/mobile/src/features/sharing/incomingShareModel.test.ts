@@ -5,10 +5,8 @@ import {
   buildIncomingShareDraft,
   fallbackShareName,
   incomingShareText,
-  INCOMING_SHARE_NEW_TASK_PATH,
   isShareFileUriUnderOwnedRoots,
   mergeIncomingShareText,
-  rewriteIncomingSharePath,
   type IncomingShareFileAccess,
   type IncomingSharePayload,
 } from "./incomingShareModel";
@@ -153,11 +151,8 @@ describe("helpers", () => {
     ).toBe(false);
   });
 
-  it("appends shared text after the user's own and maps the hand-off link", () => {
+  it("appends shared text after the user's own", () => {
     expect(mergeIncomingShareText("", "hi")).toBe("hi");
     expect(mergeIncomingShareText("Mine ", "hi")).toBe("Mine\n\nhi");
-    expect(rewriteIncomingSharePath("expo-sharing")).toBe(INCOMING_SHARE_NEW_TASK_PATH);
-    expect(rewriteIncomingSharePath("/expo-sharing?x=1")).toBe(INCOMING_SHARE_NEW_TASK_PATH);
-    expect(rewriteIncomingSharePath("tasks/new")).toBe("tasks/new");
   });
 });
