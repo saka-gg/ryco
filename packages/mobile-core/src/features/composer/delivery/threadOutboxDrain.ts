@@ -27,6 +27,7 @@ import {
 } from "@ryco/client-runtime/state/threads";
 import type { CommandId, EnvironmentApi, EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
 import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
+import { truncate } from "@ryco/shared/String";
 
 import {
   readEnvironmentMutationReady,
@@ -206,6 +207,7 @@ export function createThreadOutboxDrain({
     const api = ensureEnvironmentApi(message.environmentId);
     const turnAttachments = buildDispatchAttachments(message.attachments);
     const threadRef = scopeThreadRef(message.environmentId, message.threadId);
+    const thread = selectThreadByRef(useStore.getState(), threadRef);
     await commitSendTurnDispatch({
       claudeCacheReview,
       // Asked like the Claude resume review: a cancelled choice holds the message for an
@@ -216,7 +218,7 @@ export function createThreadOutboxDrain({
       readSubscribedClaudeReviewState: () =>
         selectSubscribedClaudeReviewState(useStore.getState(), threadRef),
       skipClaudeResumeReview: () => !isClaudeResumeReviewEnabled(),
-      sourceProviderDriver: selectThreadByRef(useStore.getState(), threadRef)?.session?.provider,
+      sourceProviderDriver: thread?.session?.provider,
       providerDriver:
         readEnvironmentServerConfig(message.environmentId)?.providers.find(
           (provider) => provider.instanceId === message.modelSelection?.instanceId,
@@ -228,7 +230,8 @@ export function createThreadOutboxDrain({
       threadId: message.threadId,
       isFirstMessage: false,
       isServerThread: true,
-      title: "",
+      // The command takes no empty title seed.
+      title: thread?.title ?? truncate(message.text || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT),
       messageId: message.messageId,
       outgoingMessageText:
         composeOutgoingPrompt({ prompt: message.text }) || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
