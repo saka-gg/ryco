@@ -334,6 +334,8 @@ export function computerAuditErrorOutcome(error: unknown): {
 /** Computer tools are capability-gated. Provider-side schema loading varies;
  * inactive sessions receive no computer definitions. */
 export interface AgentGatewayComputerToolsOptions {
+  /** Private desktop MCP sessions can list the guarded tools directly. */
+  readonly advertiseAll?: boolean;
   readonly manager: ComputerManager;
   /** Already registered Computer tools from another family, for on-demand help only. */
   readonly relatedTools?: readonly ToolEntry[];
@@ -3223,6 +3225,7 @@ export function makeAgentGatewayComputerTools(
       }`;
     const catalog = [...entries, ...(options.relatedTools ?? [])];
     const hidden = catalog.filter((entry) => entry.discoveryOnly === true);
+    if (!hidden.length) return ["Advertised by the gateway:", ...catalog.map(line)].join("\n");
     return [
       "Advertised by the gateway:",
       ...catalog.filter((entry) => entry.discoveryOnly !== true).map(line),
@@ -4648,6 +4651,12 @@ export function makeAgentGatewayComputerTools(
       runComputerBatch,
     ),
   ];
+  if (options.advertiseAll) {
+    // The help index closes over entries. Keep it aligned with tools/list.
+    for (const [index, entry] of entries.entries()) {
+      if (entry.discoveryOnly) entries[index] = { ...entry, discoveryOnly: false };
+    }
+  }
   return entries;
 }
 

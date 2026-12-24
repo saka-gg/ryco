@@ -8,7 +8,13 @@ const call = (endpoint: string, name: string, args: object = {}, extra: object =
 
 it("routes stateless observations to the verified read-only driver and keeps input and focus checks local", async () => {
   const f = await fixture(capability, { observerVersion: "0.85.0", inputDelayMs: 1 });
-  for (const name of ["list_apps", "list_windows", "get_screen_size", "get_desktop_state"]) {
+  for (const name of [
+    "list_apps",
+    "list_windows",
+    "get_screen_size",
+    "get_desktop_state",
+    "get_cursor_position",
+  ]) {
     expect(await call(f.endpoint, name)).toMatchObject({
       ok: true,
       result: { structuredContent: { observer: true } },
@@ -23,7 +29,7 @@ it("routes stateless observations to the verified read-only driver and keeps inp
   ).toMatchObject({ ok: true });
   const events = (await f.events()).map((row) => row.event);
   expect(events).toContain("dispatch");
-  expect(events.filter((name) => name.startsWith("observer:"))).toHaveLength(4);
+  expect(events.filter((name) => name.startsWith("observer:"))).toHaveLength(5);
 });
 it("never dispatches to an observer with the wrong identity", async () => {
   const f = await fixture(capability, { observerVersion: "0.84.0" });

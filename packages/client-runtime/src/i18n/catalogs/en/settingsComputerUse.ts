@@ -114,6 +114,28 @@ export const settingsComputerUseMessages = defineMessages("settingsComputerUse",
   "beta.stale.restart": "Quit & Reopen",
   "beta.stale.body":
     "In System Settings, select {app} under each missing permission, remove it with −, add it again, then quit and reopen Ryco.",
+  "beta.profile.title": "Managed Mac permissions",
+  "beta.profile.description":
+    "Create a privacy profile for one signed app. Your administrator must deploy it through device management (MDM). Exporting a profile changes no permissions on this Mac.",
+  "beta.profile.choose": "Choose permissions to preapprove",
+  "beta.profile.scope":
+    "Selected permissions apply to the entire app after deployment, including outside Ryco. Unselected permissions are omitted. Camera, microphone, Screen Recording and Input Monitoring still require manual approval.",
+  "beta.profile.requester": "Choose the app that needs access in the next dialog.",
+  "beta.profile.receiver":
+    "Choose the app that needs access, then the one app it may control through Automation.",
+  "beta.profile.export": "Choose app and export…",
+  "beta.profile.saved":
+    "Exported the profile for {app}. Deploy it through MDM to apply the policy.",
+  "beta.profile.error": "Could not export the privacy profile.",
+  "beta.profile.AppleEvents": "Automation",
+  "beta.profile.AddressBook": "Contacts",
+  "beta.profile.Calendar": "Calendars",
+  "beta.profile.Reminders": "Reminders",
+  "beta.profile.SystemPolicyDesktopFolder": "Desktop folder",
+  "beta.profile.SystemPolicyDocumentsFolder": "Documents folder",
+  "beta.profile.SystemPolicyDownloadsFolder": "Downloads folder",
+  "beta.profile.SystemPolicyNetworkVolumes": "Network volumes",
+  "beta.profile.SystemPolicyRemovableVolumes": "Removable volumes",
   "beta.apps.title": "Always allowed apps",
   "beta.apps.description": "Agents use these apps without asking. Other apps ask the first time.",
   "beta.apps.removeLabel": "Remove {app}",

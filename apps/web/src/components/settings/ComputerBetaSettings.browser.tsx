@@ -89,12 +89,14 @@ function fixture(options: {
     truncated: false,
     status: "available" as const,
   }));
+  const exportPrivacyProfile = vi.fn(async () => "com.example.Editor");
   const restartApp = vi.fn(async () => {});
   const setup = vi.fn(async () => state);
   const checkPermissions = vi.fn(async () => state);
   window.desktopBridge = {
     restartApp,
     computerBeta: {
+      exportPrivacyProfile,
       getState: async () => state,
       checkPermissions,
       setPreferences,
@@ -126,6 +128,7 @@ function fixture(options: {
     },
   } as unknown as EnvironmentApi);
   return {
+    exportPrivacyProfile,
     turnOn,
     checkPermissions,
     setup,
@@ -250,4 +253,21 @@ it("warns when Agent Control was turned off after setup", async () => {
   await expect
     .element(view.getByText("Agent Control is off, so agents can't use the computer."))
     .not.toBeInTheDocument();
+});
+
+it("only exports explicitly selected managed permissions and never changes local grants", async () => {
+  const f = fixture({ defaultEnabled: true });
+  const view = await render(<ComputerBetaSettings />);
+  await view.getByText("Choose permissions to preapprove").click();
+  const save = view.getByRole("button", { name: "Choose app and export…" });
+  await expect.element(save).toBeDisabled();
+  await view.getByRole("switch", { name: "Contacts" }).click();
+  await view.getByRole("switch", { name: "Automation" }).click();
+  await view.getByRole("switch", { name: "Contacts" }).click();
+  expect(f.exportPrivacyProfile).not.toHaveBeenCalled();
+  await save.click();
+  expect(f.exportPrivacyProfile).toHaveBeenCalledWith(["AppleEvents"]);
+  await expect.element(view.getByText(/Exported the profile for com.example.Editor/)).toBeVisible();
+  expect(f.setPreferences).not.toHaveBeenCalled();
+  expect(f.setupPermission).not.toHaveBeenCalled();
 });

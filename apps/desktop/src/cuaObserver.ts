@@ -8,7 +8,13 @@ import release from "./cuaObserverRelease.json" with { type: "json" };
 
 // Only stateless reads can cross engines. AX references, browser sessions,
 // keyboard focus diagnostics and input epochs belong to the guarded driver.
-const reads = new Set(["list_apps", "list_windows", "get_screen_size", "get_desktop_state"]);
+const reads = new Set([
+  "list_apps",
+  "list_windows",
+  "get_screen_size",
+  "get_desktop_state",
+  "get_cursor_position",
+]);
 export function observerSupports(name: string, args: object): boolean {
   return reads.has(name) && Object.keys(args).length === 0;
 }

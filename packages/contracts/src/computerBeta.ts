@@ -54,6 +54,20 @@ export interface ComputerBetaSetup {
    */
   movedToHelper?: boolean;
 }
+/** Services that can be preauthorized by device management on a Mac. */
+export const MAC_PROFILE_SERVICES = [
+  "AppleEvents",
+  "AddressBook",
+  "Calendar",
+  "Reminders",
+  "SystemPolicyDesktopFolder",
+  "SystemPolicyDocumentsFolder",
+  "SystemPolicyDownloadsFolder",
+  "SystemPolicyNetworkVolumes",
+  "SystemPolicyRemovableVolumes",
+] as const;
+export type MacProfileService = (typeof MAC_PROFILE_SERVICES)[number];
+
 export interface ComputerBetaPreferences {
   /** Computer Use is available in every chat from this Mac without `/computer-use`. */
   defaultEnabled: boolean;

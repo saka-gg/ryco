@@ -1,4 +1,8 @@
-import type { ComputerGetAuditHistoryResult } from "@ryco/contracts";
+import {
+  MAC_PROFILE_SERVICES,
+  type ComputerGetAuditHistoryResult,
+  type MacProfileService,
+} from "@ryco/contracts";
 import { settingsComputerUseMessages } from "@ryco/client-runtime/i18n/messages/settingsComputerUse";
 import { useCallback, useEffect, useState } from "react";
 import type {
@@ -70,6 +74,81 @@ type ComputerBetaApi = NonNullable<NonNullable<typeof window.desktopBridge>["com
 export function ComputerBetaSettings() {
   const api = window.desktopBridge?.computerBeta;
   return api ? <ComputerBetaSettingsPanel api={api} /> : null;
+}
+
+function ManagedMacProfile({
+  exportProfile,
+}: {
+  exportProfile: NonNullable<ComputerBetaApi["exportPrivacyProfile"]>;
+}) {
+  const t = useTranslation(settingsComputerUseMessages);
+  const [selected, setSelected] = useState<readonly MacProfileService[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setSaved(null);
+    setError(null);
+    try {
+      setSaved(await exportProfile(selected));
+    } catch (cause) {
+      setError(errorMessage(cause, t("beta.profile.error")));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SettingsRow title={t("beta.profile.title")} description={t("beta.profile.description")}>
+      <details className="rounded-md border px-3 py-2 text-xs">
+        <summary className="cursor-pointer font-medium">{t("beta.profile.choose")}</summary>
+        <p className="mt-2 leading-5 text-muted-foreground">{t("beta.profile.scope")}</p>
+        <ul className="my-2 grid gap-x-6 sm:grid-cols-2">
+          {MAC_PROFILE_SERVICES.map((service) => {
+            const label = t(`beta.profile.${service}`);
+            return (
+              <li key={service} className="flex items-center justify-between gap-2 border-b py-2">
+                <span>{label}</span>
+                <Switch
+                  aria-label={label}
+                  disabled={busy}
+                  checked={selected.includes(service)}
+                  onCheckedChange={(checked) => {
+                    setSaved(null);
+                    setError(null);
+                    setSelected((current) =>
+                      checked ? [...current, service] : current.filter((item) => item !== service),
+                    );
+                  }}
+                />
+              </li>
+            );
+          })}
+        </ul>
+        <p className="mb-3 leading-5 text-muted-foreground">
+          {t(selected.includes("AppleEvents") ? "beta.profile.receiver" : "beta.profile.requester")}
+        </p>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={busy || !selected.length}
+          onClick={() => void save()}
+        >
+          {t("beta.profile.export")}
+        </Button>
+        {saved ? (
+          <p className="mt-2" role="status">
+            {t("beta.profile.saved", { app: saved })}
+          </p>
+        ) : null}
+        {error ? (
+          <p className="mt-2 text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </details>
+    </SettingsRow>
+  );
 }
 
 function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
@@ -300,6 +379,9 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
             {t("beta.stale.body", { app: state?.permissions.appDisplayName || APP_NAME })}
           </SettingsNotice>
         </SettingsBlock>
+      ) : null}
+      {api.exportPrivacyProfile ? (
+        <ManagedMacProfile exportProfile={api.exportPrivacyProfile} />
       ) : null}
       <SettingsRow title={t("beta.apps.title")} description={t("beta.apps.description")}>
         {state?.approvedApps.length ? (

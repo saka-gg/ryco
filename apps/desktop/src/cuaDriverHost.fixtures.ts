@@ -133,7 +133,7 @@ const observer=process.argv.includes('--capability-manifest');
 if(observer){
   options.unpatched=true;
   const policy=fs.readFileSync(process.argv[process.argv.indexOf('--capability-manifest')+1],'utf8');
-  if(!process.argv.includes('--no-overlay') || !policy.includes('display: true') || !policy.includes('tools: [list_apps, list_windows, get_screen_size, get_desktop_state]')) throw new Error('Invalid observer policy');
+  if(!process.argv.includes('--no-overlay') || !policy.includes('display: true') || !policy.includes('tools: [list_apps, list_windows, get_screen_size, get_desktop_state, get_cursor_position]')) throw new Error('Invalid observer policy');
 }
 write(observer?'observer-start':'start');
 if(!options.unpatched){

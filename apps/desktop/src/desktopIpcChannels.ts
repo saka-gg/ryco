@@ -141,6 +141,7 @@ export const DESKTOP_COMPUTER_USE_IPC = {
   betaTurnOn: "desktop:computer-use:beta-turn-on",
   betaSetupPermission: "desktop:computer-use:beta-setup-permission",
   betaRevokeApp: "desktop:computer-use:beta-revoke-app",
+  betaPrivacyProfile: "desktop:computer-use:beta-privacy-profile",
   betaPreferences: "desktop:computer-use:beta-preferences",
   betaPrepare: "desktop:computer-use:beta-prepare",
   betaPreview: "desktop:computer-use:beta-preview",

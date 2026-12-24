@@ -119,6 +119,28 @@ export default {
   "beta.stale.restart": "Beenden & neu öffnen",
   "beta.stale.body":
     "Wähle in den Systemeinstellungen bei jeder fehlenden Berechtigung {app} aus, entferne es mit −, füge es erneut hinzu und beende und öffne Ryco dann neu.",
+  "beta.profile.title": "Berechtigungen für verwaltete Macs",
+  "beta.profile.description":
+    "Erstelle ein Datenschutzprofil für eine signierte App. Die IT muss es über die Geräteverwaltung (MDM) verteilen. Der Export ändert keine Berechtigungen auf diesem Mac.",
+  "beta.profile.choose": "Berechtigungen zur Vorabfreigabe auswählen",
+  "beta.profile.scope":
+    "Ausgewählte Berechtigungen gelten nach der Verteilung für die gesamte App, auch außerhalb von Ryco. Nicht ausgewählte Berechtigungen werden ausgelassen. Kamera, Mikrofon, Bildschirmaufnahme und Eingabeüberwachung erfordern weiterhin eine manuelle Zustimmung.",
+  "beta.profile.requester": "Wähle im nächsten Dialog die App aus, die Zugriff benötigt.",
+  "beta.profile.receiver":
+    "Wähle zuerst die anfragende App und dann die App, die sie per Automation steuern darf.",
+  "beta.profile.export": "App auswählen und exportieren …",
+  "beta.profile.saved":
+    "Profil für {app} exportiert. Verteile es über MDM, um die Richtlinie anzuwenden.",
+  "beta.profile.error": "Das Datenschutzprofil konnte nicht exportiert werden.",
+  "beta.profile.AppleEvents": "Automation",
+  "beta.profile.AddressBook": "Kontakte",
+  "beta.profile.Calendar": "Kalender",
+  "beta.profile.Reminders": "Erinnerungen",
+  "beta.profile.SystemPolicyDesktopFolder": "Schreibtisch",
+  "beta.profile.SystemPolicyDocumentsFolder": "Dokumente",
+  "beta.profile.SystemPolicyDownloadsFolder": "Downloads",
+  "beta.profile.SystemPolicyNetworkVolumes": "Netzwerkvolumes",
+  "beta.profile.SystemPolicyRemovableVolumes": "Wechselmedien",
   "beta.apps.title": "Immer erlaubte Apps",
   "beta.apps.description":
     "Agents nutzen diese Apps ohne Nachfrage. Andere Apps fragen beim ersten Mal.",

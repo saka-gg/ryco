@@ -4,7 +4,7 @@ Ryco's macOS Computer Use beta ports Synara 0.9.1's Cua runtime, native input me
 
 [Window capture](window-capture.md) into the composer runs the same native helper with its own pending store. It shares the macOS grants but does not need this beta turned on.
 
-The macOS build also bundles the official Cua Driver 0.85.0 for app and window lists, display size and desktop overviews. It runs with a separate private socket, no overlay and a four-tool read-only manifest. Keyboard-focus queries, window element references, browser sessions and all input stay with the guarded driver. If the observer fails its identity check the guarded driver handles reads. A transport failure ends the affected read without replaying it. No standalone CuaDriver.app installation is required.
+The macOS build also bundles the official Cua Driver 0.85.0 for app and window lists, display size, cursor position and desktop overviews. It runs with a separate private socket, no overlay and a five-tool read-only manifest. Keyboard-focus queries, window element references, browser sessions and all input stay with the guarded driver. If the observer fails its identity check the guarded driver handles reads. A transport failure ends the affected read without replaying it. No standalone CuaDriver.app installation is required.
 
 ## Turn it on
 
@@ -30,7 +30,20 @@ Codex, Claude, Cursor and Copilot use their private session MCP integration. Man
 
 A queued task carries a frozen generation. Stop, changing **Use in every chat**, desktop/backend restart, and revoked turn authority invalidate older work. Turning a preference back on does not revive stopped tasks. Provider sessions rediscover the catalog when Computer availability changes.
 
+## Managed Mac permissions
+
+For a Mac enrolled in user-approved mobile device management (MDM), open **Settings → Computer Use → Managed Mac permissions → Choose permissions to preapprove**. Start with the narrowest set the app needs. The toggles select grants for one export and start off. **Choose app and export…** opens the macOS picker for the requesting signed app. For Automation, choose the receiving app in the second picker. Ryco checks each signature and includes the bundle identifier and designated code requirement.
+
+Review the resulting `.mobileconfig` with the device administrator. Deployment through the device channel grants these permissions to the selected app across the Mac, even outside Ryco. To change a deployed policy, have the administrator replace or remove it. Unselected services are omitted. Exporting another file does not revoke a deployed grant.
+
+Apple's [Privacy Preferences Policy Control schema](https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml) requires MDM for this payload and disallows manual installation. On a personal Mac use **System Settings → Privacy & Security**. Ryco never presses Allow in a system dialog. The profile does not grant camera, microphone, Screen Recording, Input Monitoring or Full Disk Access.
+
 ## Interaction and preview
+
+On an enabled Computer Use turn, the private MCP tool list includes all of Ryco’s guarded desktop and browser actions. Use `computer_click` with `count: 2` for a double click or `button: "right"` for a secondary click. `computer_scroll` takes pixel deltas and an observed target. `computer_drag` takes a start and end target. `computer_press_key` also handles chords. Use `computer_help` with the tool name for exact argument schemas.
+
+The tool list is curated. Driver administration, raw mouse-down/up, unrestricted scripts, direct browser debugging commands and trajectory replay are outside this interface. They cannot participate in Ryco's per-action approval and interruption protocol. Use `computer_run` for bounded steps.
+
 
 Native actions address an exact process/window and observed element reference. Tools include semantic text editing, selection, clicks, keys, scrolling, drag, window controls, menus, clipboard, bounded batches, and on-demand help. Driver-owned browser tools support navigation, DOM actions, dialogs, uploads and downloads within the thread's workspace. Their isolated profile is separate from Ryco Browser and paired personal profiles. `computer_paste` pastes text, or an image or file from the task's workspace, through a preserved clipboard: the driver keeps every clipboard representation (up to 16 MiB, 32 items, 128 formats) and restores it afterwards unless you copied something newer; a clipboard it cannot preserve is refused before anything changes. If a restore cannot finish, the driver puts the saved clipboard back after two minutes and refuses new pastes until then. Paste asks for the target app's approval, not the separate clipboard consent, because the agent never sees the saved clipboard; like browser uploads, it runs without a prompt under full access.
 

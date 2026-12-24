@@ -117,11 +117,27 @@ it("advertises native tools only on enabled turns with a computer capability", a
   try {
     expect(await Effect.runPromise(runtime.tools.descriptorsFor(session))).toEqual([]);
     runtime.stage();
-    expect(
-      (await Effect.runPromise(runtime.tools.descriptorsFor(session))).some(
-        (tool) => tool.name === "computer_help",
-      ),
-    ).toBe(true);
+    const names = (await Effect.runPromise(runtime.tools.descriptorsFor(session))).map(
+      (tool) => tool.name,
+    );
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "computer_help",
+        "computer_click",
+        "computer_scroll",
+        "computer_drag",
+        "computer_move_cursor",
+        "computer_type_text",
+        "computer_press_key",
+        "computer_invoke_menu",
+        "computer_zoom",
+        "computer_set_window_frame",
+        "computer_get_cursor_position",
+        "computer_browser_pointer",
+      ]),
+    );
+    expect(names).not.toContain("computer_run_script");
     expect(
       await Effect.runPromise(
         runtime.tools.descriptorsFor({ ...session, grantedCapabilities: [] }),

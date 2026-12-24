@@ -21,6 +21,13 @@ export function registerComputerUseIpc(
       return run(input);
     });
   };
+  handle(DESKTOP_COMPUTER_USE_IPC.betaPrivacyProfile, async (input) => {
+    const window = getWindow();
+    if (!window || window.isDestroyed() || process.platform !== "darwin")
+      throw new Error("Requires Ryco for macOS.");
+    const { exportPrivacyProfile } = await import("./privacyProfile.ts");
+    return exportPrivacyProfile(window, input);
+  });
   handle(DESKTOP_COMPUTER_USE_IPC.betaHistory, (input) => runtime.beta.readHistory(input));
   handle(DESKTOP_COMPUTER_USE_IPC.betaState, () => runtime.beta.currentState());
   handle(DESKTOP_COMPUTER_USE_IPC.betaCheck, () => runtime.beta.check());

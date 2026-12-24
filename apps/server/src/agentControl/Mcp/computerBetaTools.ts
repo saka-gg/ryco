@@ -274,6 +274,7 @@ export function withComputerBetaTools(
       authorizeAction,
       resolveForegroundAuthorization,
       relatedTools: browserTools,
+      advertiseAll: true,
       resolveWorkspaceRoot,
     }),
     ...browserTools,
