@@ -61,6 +61,7 @@ describe("pre-auth server environment descriptor", () => {
       "filesRevert",
       "gitWritingStyle",
       "issueChanges",
+      "kanban",
       "liveThreadModelSelection",
       "localTaskAssignees",
       "localTaskIssueCreation",

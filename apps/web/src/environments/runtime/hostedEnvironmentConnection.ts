@@ -12,6 +12,7 @@ import {
   hostedEnvironmentResumeReadiness,
   hostedHubController,
   hostedHubStore,
+  hostedShellLifecycle,
   markHostedSessionReady,
   markHostedSessionReplaying,
   reportHostedShellSnapshotFailure,
@@ -176,10 +177,7 @@ export function createHostedEnvironmentConnection(
     },
     client,
     // Config of a replaced generation is neither published nor read.
-    lifecycleGeneration: {
-      generation,
-      readCurrent: () => sessions.read(environmentId)?.generation ?? null,
-    },
+    lifecycleGeneration: hostedShellLifecycle(sessions, environmentId, generation),
     // A dropped Git action is followed again only once this generation's session is adoptable.
     resumeReadiness: hostedEnvironmentResumeReadiness(sessions, environmentId, generation),
     gitActionDelivery,

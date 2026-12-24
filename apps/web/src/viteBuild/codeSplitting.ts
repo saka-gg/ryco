@@ -443,6 +443,7 @@ export const MERGED_CHUNK_GROUP_NAMES = [
   "lexical",
   "markdown-stack",
   "shiki-engine",
+  "page-locations",
 ] as const;
 
 /**
@@ -552,6 +553,13 @@ export function createWebCodeSplittingOptions(input: {
       { name: "lexical", test: isLexicalModule, priority: 3, ...shared },
       { name: "markdown-stack", test: isMarkdownModule, priority: 2, ...shared },
       { name: "shiki-engine", test: isShikiModule, priority: 1, ...shared },
+      // These small, side-effect-free location builders are shared by the shell
+      // and the thread. Fetch them together instead of a request per page.
+      {
+        name: "page-locations",
+        test: /[\\/]src[\\/](issues|tasks|projects|pullRequests)Route\.ts$/,
+        priority: 4,
+      },
     ],
   };
 }
@@ -559,14 +567,19 @@ export function createWebCodeSplittingOptions(input: {
 /**
  * `entriesAware` names each subgroup `<group>~<entry>~<entry>…`, which made
  * 112-character file names that every importer repeats in its preload map.
- * Merged groups get `assets/<group>-[hash].js`; every other chunk keeps Vite's
- * default `assets/[name]-[hash].js`.
+ * Retain group and entry names for route budgets and diagnostics.
+ * Shared dependencies only need their content hash in each preload map.
  */
-export function webChunkFileName(chunk: { readonly name: string }): string {
+export function webChunkFileName(chunk: {
+  readonly name: string;
+  readonly isDynamicEntry?: boolean;
+  readonly isEntry?: boolean;
+}): string {
   for (const group of MERGED_CHUNK_GROUP_NAMES) {
     if (chunk.name === group || chunk.name.startsWith(`${group}~`)) {
       return `assets/${group}-[hash].js`;
     }
   }
+  if (chunk.isDynamicEntry === false && !chunk.isEntry) return "assets/[hash].js";
   return "assets/[name]-[hash].js";
 }

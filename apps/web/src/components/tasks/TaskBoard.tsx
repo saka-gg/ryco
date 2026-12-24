@@ -1,5 +1,5 @@
 import { tasksMessages } from "@ryco/client-runtime/i18n/messages/tasks";
-import { scopeThreadRef } from "@ryco/client-runtime/scoped";
+import { TaskActivity, chatStatus } from "./TaskActivity";
 import { refreshLocalTasks, taskLinkKey, taskLinkLabel } from "@ryco/client-runtime/state/tasks";
 import { useRouter } from "@tanstack/react-router";
 import {
@@ -17,12 +17,13 @@ import {
 import { useDeferredValue, useMemo, useState } from "react";
 
 import { usePrimaryEnvironmentId } from "~/environments/primary";
-import { useTranslation, type Translator } from "~/i18n";
+import { useTranslation } from "~/i18n";
 import { useLocaleFormatters } from "~/i18n/formatters";
 import { cn } from "~/lib/utils";
-import { buildPullRequestLocation } from "~/pullRequestsRoute";
 import { buildTaskCardLocation } from "~/tasksRoute";
-import { buildThreadRouteParams } from "~/threadRoutes";
+import { TASK_COLUMN_COLORS } from "./taskBoardColors";
+import { colors } from "../projects/board/kanbanColors";
+import { PriorityIcon } from "../projects/board/PriorityIcon";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -48,11 +49,10 @@ import {
   boardColumns,
   boardCoverage,
   type BoardCard,
-  type BoardChat,
   type BoardColumn,
   type BoardFilters,
-  type BoardReview,
   type BoardSource,
+  type TaskProjectScope,
 } from "./taskBoard.logic";
 import { TaskBoardReader, useTaskBoard } from "./useTaskBoard";
 
@@ -74,21 +74,14 @@ const PAGE_SIZE = 24;
 const SELECT = "max-w-56 min-w-0 h-8 rounded-md border border-border bg-background px-2 text-xs";
 const LINK =
   "flex min-w-0 items-center gap-1.5 break-words text-left hover:underline disabled:no-underline disabled:text-muted-foreground";
-type TaskTranslator = Translator<typeof tasksMessages.source>;
-
-function chatStatus(t: TaskTranslator, status: BoardChat["status"]) {
-  if (status === "unavailable") return t("board.unknown");
-  if (status === "failed") return t("board.failed");
-  return t(`chatStatus.${status}`);
-}
-
 interface BoardNavigation {
+  readonly scope?: TaskProjectScope | undefined;
   readonly search: TasksSearch;
   readonly onSearchChange: (next: TasksSearch) => void;
 }
 
 export function TaskBoard(props: BoardNavigation) {
-  const { sources, cards } = useTaskBoard();
+  const { sources, cards } = useTaskBoard(props.scope);
   return (
     <>
       {sources.map(({ machine }) => (
@@ -103,6 +96,7 @@ export function TaskBoardView({
   sources,
   cards,
   search,
+  scope,
   onSearchChange,
 }: BoardNavigation & {
   readonly sources: readonly BoardSource[];
@@ -189,7 +183,9 @@ export function TaskBoardView({
   return (
     <section className="space-y-4 text-[13px]" data-testid="task-board">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">{t("board.title")}</h1>
+        <h1 className="text-xl font-semibold tracking-tight">
+          {scope ? t("view.title") : t("board.title")}
+        </h1>
         <span className="text-muted-foreground text-xs">
           {t("board.connected", { live: connected, total: sources.length })}
         </span>
@@ -217,32 +213,36 @@ export function TaskBoardView({
                 placeholder={t("board.search")}
               />
             </label>
-            <select
-              className={SELECT}
-              aria-label={t("board.allMachines")}
-              value={filters.machine}
-              onChange={(event) => update({ machine: event.target.value, project: "" })}
-            >
-              <option value="">{t("board.allMachines")}</option>
-              {sources.map(({ machine }) => (
-                <option key={machine.environmentId} value={machine.environmentId}>
-                  {machine.label}
-                </option>
-              ))}
-            </select>
-            <select
-              className={SELECT}
-              aria-label={t("board.allProjects")}
-              value={filters.project}
-              onChange={(event) => update({ project: event.target.value })}
-            >
-              <option value="">{t("board.allProjects")}</option>
-              {projects.map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            {scope ? null : (
+              <>
+                <select
+                  className={SELECT}
+                  aria-label={t("board.allMachines")}
+                  value={filters.machine}
+                  onChange={(event) => update({ machine: event.target.value, project: "" })}
+                >
+                  <option value="">{t("board.allMachines")}</option>
+                  {sources.map(({ machine }) => (
+                    <option key={machine.environmentId} value={machine.environmentId}>
+                      {machine.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className={SELECT}
+                  aria-label={t("board.allProjects")}
+                  value={filters.project}
+                  onChange={(event) => update({ project: event.target.value })}
+                >
+                  <option value="">{t("board.allProjects")}</option>
+                  {projects.map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
             <select
               className={SELECT}
               aria-label={t("board.allStatuses")}
@@ -354,6 +354,9 @@ export function TaskBoardView({
             <CardDetails
               key={selectedCard.key}
               card={selectedCard}
+              onOpenChecklist={
+                scope ? () => onSearchChange({ task: selectedCard.task.taskId }) : undefined
+              }
               onClose={() => onSearchChange({ view: "board" })}
             />
           ) : null}
@@ -415,7 +418,7 @@ function TaskColumn({
   const Icon = COLUMN_ICONS[column];
   return (
     <section
-      className="min-w-0 rounded-xl bg-muted/50 p-2"
+      className={cn("min-w-0 rounded-xl border p-2", colors[TASK_COLUMN_COLORS[column]].wash)}
       aria-label={t(`board.column.${column}`)}
     >
       <h2 className="flex items-center gap-2 px-1 pb-2 pt-1 text-xs font-medium">
@@ -446,16 +449,13 @@ function TaskColumn({
             <span className="line-clamp-3 leading-snug font-medium wrap-anywhere">
               {card.task.title}
             </span>
-            {card.task.assignee || card.task.priority !== "normal" ? (
-              <span className="block truncate text-xs text-muted-foreground">
-                {[
-                  card.task.assignee,
-                  card.task.priority !== "normal" ? t(`board.${card.task.priority}`) : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            ) : null}
+            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <PriorityIcon priority={card.task.priority} />
+              {t(`board.${card.task.priority}`)}
+              {card.task.assignee ? (
+                <span className="ml-auto truncate">{card.task.assignee}</span>
+              ) : null}
+            </span>
             {card.source ? (
               <span className="block truncate text-xs text-muted-foreground">
                 {chatStatus(t, card.source.status)} ·{" "}
@@ -500,9 +500,11 @@ function TaskColumn({
 
 function CardDetails({
   card,
+  onOpenChecklist,
   onClose,
 }: {
   readonly card: BoardCard;
+  readonly onOpenChecklist?: (() => void) | undefined;
   readonly onClose: () => void;
 }) {
   const t = useTranslation(tasksMessages);
@@ -544,14 +546,16 @@ function CardDetails({
                     {t("board.edit")}
                   </Button>
                 ) : null}
-                {primary === card.machine.environmentId &&
+                {(onOpenChecklist || primary === card.machine.environmentId) &&
                 card.machine.connected &&
                 card.coverage === "live" ? (
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() =>
-                      void router?.navigate({ to: "/tasks", search: { task: card.task.taskId } })
+                    onClick={
+                      onOpenChecklist ??
+                      (() =>
+                        void router?.navigate({ to: "/tasks", search: { task: card.task.taskId } }))
                     }
                   >
                     {t("board.openChecklist")}
@@ -600,109 +604,9 @@ function CardDetails({
               })}
             </section>
           ) : null}
-          {card.chats.length > 0 ? (
-            <section className="space-y-2">
-              <h3 className="font-medium">{t("board.chats")}</h3>
-              {card.chats.map((chat) => (
-                <div key={chat.key}>
-                  <button
-                    type="button"
-                    disabled={!chat.canOpen}
-                    className={LINK}
-                    onClick={() =>
-                      void router?.navigate({
-                        to: "/$environmentId/$threadId",
-                        params: buildThreadRouteParams(
-                          scopeThreadRef(chat.environmentId, chat.threadId),
-                        ),
-                      })
-                    }
-                  >
-                    <MessageSquareIcon className="size-3.5 shrink-0" />
-                    {chat.title ||
-                      (chat.machineLabel ? t("chat.fallbackLabel") : t("board.elsewhere"))}
-                  </button>
-                  <p className="text-xs text-muted-foreground wrap-anywhere">
-                    {[
-                      chatStatus(t, chat.status),
-                      chat.machineLabel,
-                      chat.branch,
-                      chat.live || !chat.machineLabel ? null : t("board.coverage.waiting"),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                  {chat.worktreePath ? (
-                    <p className="font-mono text-xs text-muted-foreground wrap-anywhere">
-                      {chat.worktreePath}
-                    </p>
-                  ) : null}
-                  {chat.error ? (
-                    <p className="text-xs text-destructive wrap-anywhere">{chat.error}</p>
-                  ) : null}
-                </div>
-              ))}
-            </section>
-          ) : null}
-          {card.reviews.length > 0 ? (
-            <section className="space-y-2">
-              <h3 className="font-medium">{t("board.reviews")}</h3>
-              {card.reviews.map((review) => (
-                <Review key={review.key} review={review} />
-              ))}
-            </section>
-          ) : null}
+          <TaskActivity card={card} />
         </DialogPanel>
       </DialogPopup>
     </Dialog>
-  );
-}
-
-function Review({ review }: { readonly review: BoardReview }) {
-  const t = useTranslation(tasksMessages);
-  const router = useRouter({ warn: false });
-  const { machine, number, projectId, watch } = review;
-  const open = (tab: "conversation" | "checks") => {
-    if (projectId && machine.connected)
-      void router?.navigate(
-        buildPullRequestLocation({ environmentId: machine.environmentId, projectId, number, tab }),
-      );
-  };
-  const inApp = projectId && machine.connected;
-  const label = `#${number}${review.title ? ` · ${review.title}` : ""}`;
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center gap-1.5 wrap-anywhere">
-        <GitPullRequestIcon className="size-3.5 shrink-0" />
-        {inApp ? (
-          <button type="button" className={LINK} onClick={() => open("conversation")}>
-            {label}
-          </button>
-        ) : review.url && /^https?:\/\//i.test(review.url) ? (
-          <a href={review.url} target="_blank" rel="noreferrer" className={LINK}>
-            {label}
-            <ExternalLinkIcon className="size-3" />
-          </a>
-        ) : (
-          label
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        {machine.label} · {t(`board.pr.${review.state ?? "unknown"}`)}
-        {watch?.conflicting ? <span className="text-warning">{t("board.conflict")}</span> : null}
-        {watch && watch.failingChecks > 0 ? (
-          <span className="text-destructive">
-            {t("board.checksFailed", { count: watch.failingChecks })}
-          </span>
-        ) : watch?.passed ? (
-          t("board.checksPassed")
-        ) : null}
-        {inApp ? (
-          <button type="button" className="underline" onClick={() => open("checks")}>
-            {t("board.checks")}
-          </button>
-        ) : null}
-      </div>
-    </div>
   );
 }

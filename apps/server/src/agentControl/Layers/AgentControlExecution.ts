@@ -99,6 +99,7 @@ import { ProjectionProjectRepository } from "../../persistence/Services/Projecti
 import { prepareChatProject } from "../../ws/context/chatBootstrap.ts";
 import { isChatProject, isChatsAutomationScope } from "@ryco/shared/projectKind";
 import { NodeLinks } from "../../nodeLinks/NodeLinksService.ts";
+import { threadUpdateCommands } from "../threadUpdateCommands.ts";
 import { isLinkedNodePlan } from "../linkedNodes.ts";
 
 const TARGET_WAIT_TIMEOUT_MS = 60_000;
@@ -1446,6 +1447,8 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             {
               operationId: operation.operationId,
               nodeLinks: nodeLinks.value,
+              callerThreadId: caller.threadId,
+              expectedTurnId: caller.targetSnapshots?.[0]?.activeTurnId,
               origin: { runtimeMode: caller.originRuntimeMode, envMode: caller.originEnvMode },
               state: () => operation.state,
               checkpoint: (state) => checkpoint(state).pipe(Effect.mapError(asLinkedNodeError)),
@@ -2064,84 +2067,14 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
         }
 
         const plan = proposal.plan;
-        if (plan.title !== undefined || plan.modelSelection !== undefined) {
-          yield* dispatch("thread-title-updated", {
-            type: "thread.meta.update",
-            commandId: commandIdFor(operation.operationId, "thread-title"),
-            threadId: plan.threadId,
-            ...(plan.title === undefined ? {} : { title: plan.title }),
-            ...(plan.modelSelection === undefined ? {} : { modelSelection: plan.modelSelection }),
-          });
-        }
-        if (plan.runtimeMode !== undefined) {
-          yield* dispatch("thread-runtime-mode-set", {
-            type: "thread.runtime-mode.set",
-            commandId: commandIdFor(operation.operationId, "runtime-mode"),
-            threadId: plan.threadId,
-            runtimeMode: plan.runtimeMode,
-            createdAt: new Date().toISOString(),
-          });
-        }
-        if (plan.interactionMode !== undefined) {
-          yield* dispatch("thread-interaction-mode-set", {
-            type: "thread.interaction-mode.set",
-            commandId: commandIdFor(operation.operationId, "interaction-mode"),
-            threadId: plan.threadId,
-            interactionMode: plan.interactionMode,
-            createdAt: new Date().toISOString(),
-          });
-        }
-        if (plan.tokenMode !== undefined) {
-          yield* dispatch("thread-token-mode-set", {
-            type: "thread.token-mode.set",
-            commandId: commandIdFor(operation.operationId, "token-mode"),
-            threadId: plan.threadId,
-            tokenMode: plan.tokenMode,
-            createdAt: new Date().toISOString(),
-          });
-        }
-        if (plan.persistentGoal !== undefined) {
-          yield* dispatch(
-            plan.persistentGoal === null ? "thread-goal-cleared" : "thread-goal-updated",
-            plan.persistentGoal === null
-              ? {
-                  type: "thread.goal.clear",
-                  commandId: commandIdFor(operation.operationId, "thread-goal-clear"),
-                  threadId: plan.threadId,
-                  createdAt: new Date().toISOString(),
-                }
-              : {
-                  type: "thread.goal.set",
-                  commandId: commandIdFor(operation.operationId, "thread-goal-set"),
-                  threadId: plan.threadId,
-                  objective: plan.persistentGoal,
-                  createdAt: new Date().toISOString(),
-                },
-          );
-        }
-        if (plan.goalStatus !== undefined) {
-          // The same goal update a person makes, so a native goal is synced to its provider.
-          yield* dispatch("thread-goal-status", {
-            type: "thread.goal.set",
-            commandId: commandIdFor(operation.operationId, "thread-goal-status"),
-            threadId: plan.threadId,
-            status: plan.goalStatus,
-            createdAt: new Date().toISOString(),
-          });
-        }
-        if (plan.archived !== undefined) {
-          const current = yield* loadThread(plan.threadId);
-          const isArchived = current.archivedAt !== null;
-          if (plan.archived !== isArchived) {
-            yield* dispatch(plan.archived ? "thread-archived" : "thread-unarchived", {
-              type: plan.archived ? "thread.archive" : "thread.unarchive",
-              commandId: commandIdFor(
-                operation.operationId,
-                plan.archived ? "thread-archive" : "thread-unarchive",
-              ),
-              threadId: plan.threadId,
-            });
-          }
+        const archived =
+          plan.archived !== undefined && (yield* loadThread(plan.threadId)).archivedAt !== null;
+        for (const { step, command } of threadUpdateCommands(
+          plan,
+          (step) => commandIdFor(operation.operationId, step),
+          archived,
+        )) {
+          yield* dispatch(step, command);
         }
         return operation;
       });
@@ -2583,6 +2516,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
           // A linked node's run resumes: its commands carry the operation's ids, so the target
           // answers what it already applied from its receipts, and recorded steps are skipped.
           if (operation.status === "running" && isLinkedNodePlan(proposal.plan)) {
+            const { MissingLinkedTurnApprovalError } = yield* linkedNodeRuns;
             const resumed = yield* Effect.exit(runAction(proposal, operation));
             if (resumed._tag === "Success") {
               yield* completeRecovered(proposal, resumed.value, resumed.value.state);
@@ -2598,7 +2532,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
                 resumed.cause,
                 "The action on the linked node could not be resumed after a restart.",
               ),
-              retryable: true,
+              retryable: !(Cause.squash(resumed.cause) instanceof MissingLinkedTurnApprovalError),
             });
             continue;
           }

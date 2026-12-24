@@ -1176,6 +1176,7 @@ export const makeCompletionReturnDelivery = Effect.gen(function* () {
             renderCompletionReturn(bound, value.text, {
               linkedTurn: { state: value.state, turnId: value.turnId },
               replyId: value.replyId,
+              partial: value.partial === true,
             }),
             ctx,
           );

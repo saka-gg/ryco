@@ -59,6 +59,7 @@ const TOKEN_TONE: Record<OmnifieldToken["kind"], string> = {
 
 export interface SidebarOmnifieldProps {
   readonly mode: SidebarMode;
+  readonly compact: boolean;
   readonly folded: boolean;
   readonly environments: ReadonlyArray<InboxSidebarEnvironment>;
   readonly primaryEnvironmentId: EnvironmentId | null;
@@ -71,7 +72,7 @@ export interface SidebarOmnifieldProps {
  * Projects mode it only searches.
  */
 export function SidebarOmnifield(props: SidebarOmnifieldProps) {
-  const { mode, folded } = props;
+  const { mode, folded, compact } = props;
   const inboxDraft = useInboxFilterStore((store) => store.draft);
   const setInboxDraft = useInboxFilterStore((store) => store.setDraft);
   const environmentId = useInboxFilterStore((store) => store.environmentId);
@@ -329,6 +330,26 @@ export function SidebarOmnifield(props: SidebarOmnifieldProps) {
           ? "Filter, or type @, is: or tag:"
           : "Filter, or type @ or is:";
   const optionId = (index: number) => `${menuId}-option-${index}`;
+
+  // Keep the filter draft in this component while only global search is visible.
+  if (compact) {
+    return (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <CommandDialogTrigger
+              data-testid="command-palette-trigger"
+              aria-label="Search everywhere"
+              className="sidebar-fold-item sidebar-fold-search grid cursor-pointer place-items-center rounded-lg text-muted-foreground/75 outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          }
+        >
+          <SearchIcon aria-hidden className="size-4" />
+        </TooltipTrigger>
+        <TooltipPopup side="right">Search everywhere</TooltipPopup>
+      </Tooltip>
+    );
+  }
 
   return (
     <>

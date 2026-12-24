@@ -106,7 +106,7 @@ describe("createProjectsNavigation", () => {
     const harness = setup({ search: { env: "e1", project: "p1" }, rows, selected: 0 });
     harness.nav.selectProject(rows[2]!, { via: "keyboard" });
     expect(harness.commits).toEqual([
-      { next: { env: "e1", project: "p3", view: "map" }, push: false },
+      { next: { env: "e1", project: "p3", view: "settings" }, push: false },
     ]);
   });
 
@@ -122,7 +122,7 @@ describe("createProjectsNavigation", () => {
     expect(harness.commits).toEqual([]);
     harness.nav.stepProject(-1);
     expect(harness.commits.at(-1)).toEqual({
-      next: { env: "e1", project: "p2", view: "map" },
+      next: { env: "e1", project: "p2", view: "settings" },
       push: false,
     });
   });
@@ -164,11 +164,11 @@ describe("createProjectsNavigation", () => {
 
   it("switches views with a push and opens settings on any checkout or section", () => {
     const harness = setup({ search: { env: "e1", project: "p1" }, rows, selected: 0 });
-    harness.nav.setView("map");
-    expect(harness.commits).toEqual([]);
     harness.nav.setView("settings");
+    expect(harness.commits).toEqual([]);
+    harness.nav.setView("map");
     expect(harness.commits.at(-1)).toEqual({
-      next: { env: "e1", project: "p1", view: "settings" },
+      next: { env: "e1", project: "p1", view: "map" },
       push: true,
     });
     harness.nav.showSettings({

@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,6 +13,7 @@ import {
   initiatorPath,
   interleavedOrder,
   newTimelineEntries,
+  NetworkRecorder,
   parseOnlineNodes,
   parseThreadRoute,
   readCookieFile,
@@ -27,6 +29,68 @@ import {
   SWITCH_PROBE_SCRIPT,
   SWITCH_ROW_REPLACED_ERROR,
 } from "./hostedProbe.ts";
+
+describe("hosted cold-load CDP traffic", () => {
+  it("counts decoded payload bytes separately from HTTP, without treating sent frames as arrivals", () => {
+    const session = new (class extends EventEmitter {
+      async send(): Promise<never> {
+        throw new Error("Unscripted CDP request");
+      }
+      async detach(): Promise<void> {}
+    })();
+    const recorder = new NetworkRecorder(session);
+    session.emit("Network.requestWillBeSent", {
+      requestId: "doc",
+      request: { url: "https://fixture.invalid/" },
+      type: "Document",
+      wallTime: 101,
+      timestamp: 1,
+    });
+    session.emit("Network.loadingFinished", {
+      requestId: "doc",
+      timestamp: 1.1,
+      encodedDataLength: 900,
+    });
+    session.emit("Network.webSocketCreated", { requestId: "ws", url: "wss://fixture.invalid/ws" });
+    const frame = (
+      direction: "Sent" | "Received",
+      opcode: number,
+      payloadData: string,
+      timestamp: number,
+    ) =>
+      session.emit(`Network.webSocketFrame${direction}`, {
+        requestId: "ws",
+        timestamp,
+        response: { opcode, payloadData },
+      });
+    frame("Received", 2, "AAECBA==", 2); // 4 decoded bytes, 8 base64 characters
+    frame("Received", 1, "😀", 3); // 4 UTF-8 bytes, 2 JS code units
+    frame("Sent", 1, "é", 4);
+    frame("Sent", 2, "AQI=", 5);
+    assert.deepEqual(recorder.traffic(), {
+      httpResponseEncodedBytes: 900,
+      webSocketReceivedPayloadBytes: 8,
+      webSocketSentPayloadBytes: 4,
+      webSocketSentFrames: 2,
+    });
+    const recorded = recorder.snapshot(100_000);
+    assert.deepEqual(recorded.find((r) => r.type === "WebSocket")?.frameTimesMs, [2_000, 3_000]);
+    assert.equal(
+      recorded.reduce((sum, r) => sum + (r.transferSize ?? 0), 0),
+      910,
+    );
+    recorder.reset();
+    frame("Received", 1, "late", 6);
+    frame("Sent", 1, "late", 7);
+    assert.deepEqual(recorder.traffic(), {
+      httpResponseEncodedBytes: 0,
+      webSocketReceivedPayloadBytes: 0,
+      webSocketSentPayloadBytes: 0,
+      webSocketSentFrames: 0,
+    });
+    assert.isEmpty(recorder.snapshot(100_000));
+  });
+});
 
 function request(
   requestPath: string,
@@ -152,6 +216,10 @@ describe("hosted probe statistics", () => {
     timedOut: false,
     startup: { "primary-shell-painted": firstContent / 2 },
     requestCount: 40,
+    httpResponseEncodedBytes: 960,
+    webSocketReceivedPayloadBytes: 30,
+    webSocketSentPayloadBytes: 15,
+    webSocketSentFrames: 2,
     transferBytes: 1_000,
     webSocketFrames: 3,
     serialRoundTrips: 5,
@@ -171,6 +239,11 @@ describe("hosted probe statistics", () => {
     assert.equal(summary.writable?.median, 1_150);
     assert.equal(summary["startup.primary-shell-painted"]?.median, 550);
     assert.equal(summary.serialRoundTrips?.median, 5);
+    assert.equal(summary.httpResponseEncodedBytes?.median, 960);
+    assert.equal(summary.webSocketReceivedPayloadBytes?.median, 30);
+    assert.equal(summary.webSocketSentPayloadBytes?.median, 15);
+    assert.equal(summary.webSocketSentFrames?.median, 2);
+    assert.equal(summary.transferBytes?.median, 1_000);
   });
 
   it("leaves cold loads that failed out of the medians", () => {
@@ -345,6 +418,10 @@ describe("hosted probe comparison", () => {
         timedOut: timedOutLoad,
         startup: {},
         requestCount: 40,
+        httpResponseEncodedBytes: 960,
+        webSocketReceivedPayloadBytes: 30,
+        webSocketSentPayloadBytes: 15,
+        webSocketSentFrames: 2,
         transferBytes: 1_000,
         webSocketFrames: 3,
         serialRoundTrips: 5,

@@ -38,6 +38,7 @@ export const INSPECTION_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpToolDescr
     inputSchema: {
       type: "object",
       properties: {
+        node: linkedNodeSchemaProperty,
         query: { type: "string", maxLength: 1000 },
         projectId: { type: "string" },
         threadId: { type: "string" },
@@ -54,6 +55,7 @@ export const INSPECTION_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpToolDescr
     inputSchema: {
       type: "object",
       properties: {
+        node: linkedNodeSchemaProperty,
         threadId: { type: "string" },
         toTurnCount: { type: "integer", minimum: 0 },
         ignoreWhitespace: { type: "boolean" },
@@ -83,7 +85,7 @@ export const INSPECTION_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpToolDescr
       "Read a project's current preferences and revision: system prompt, scripts and preferred remote. Use updatedAt as expectedUpdatedAt when updating. Workspace paths and credentials are omitted.",
     inputSchema: {
       type: "object",
-      properties: { projectId: { type: "string" } },
+      properties: { node: linkedNodeSchemaProperty, projectId: { type: "string" } },
       required: ["projectId"],
       additionalProperties: false,
     },
@@ -91,7 +93,7 @@ export const INSPECTION_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpToolDescr
   {
     name: "ryco_inspect_thread",
     description:
-      "Inspect a thread's right-panel content: info (model, goal, worktree and pending-input state), agents (native subagents and their messages), activities (tool results), plans, review checkpoints, or retained terminal output. History is bounded; pass nextCursor for older history. Agent coverage reports when earlier lifecycle events are omitted. On a linked node (node), info, activities and plans are available.",
+      "Inspect a thread's right-panel content: info (model, goal, worktree and pending-input state), agents (native subagents and their messages), activities (tool results), plans, review checkpoints, or retained terminal output. History is bounded; pass nextCursor for older history. Agent coverage reports when earlier lifecycle events are omitted. All sections accept node. Terminal output requires an operator link.",
     inputSchema: {
       type: "object",
       properties: {

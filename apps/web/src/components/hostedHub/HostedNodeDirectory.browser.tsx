@@ -28,12 +28,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { render } from "vitest-browser-react";
 
 const navigate = vi.fn(async () => undefined);
+const directoryHistory = createMemoryHistory({ initialEntries: ["/"] });
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useNavigate: () => navigate,
   useParams: () => undefined,
   useRouter: () => ({
     state: { matches: [] },
+    history: directoryHistory,
     navigate,
   }),
 }));
@@ -269,7 +271,7 @@ describe("hosted node directory", () => {
     const rootRoute = createRootRoute({ component: HostedHubRoot });
     const router = createRouter({
       routeTree: rootRoute,
-      history: createMemoryHistory({ initialEntries: ["/"] }),
+      history: directoryHistory,
     });
     resetHubRoutesForTests();
     mounted = await render(<RouterProvider router={router} />);

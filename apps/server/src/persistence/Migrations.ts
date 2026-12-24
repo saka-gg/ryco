@@ -170,6 +170,7 @@ import Migration0107 from "./Migrations/107_ProjectionThreadsToolOverrides.ts";
 import Migration0108 from "./Migrations/108_GuestShareLinks.ts";
 import Migration0109 from "./Migrations/109_ThreadForkArrival.ts";
 import Migration0110 from "./Migrations/110_EventLogTurnSteerIndex.ts";
+import Migration0111 from "./Migrations/111_ProjectKanban.ts";
 
 /**
  * Migration loader with all migrations defined inline.
@@ -291,6 +292,7 @@ export const migrationEntries = [
   [108, "GuestShareLinks", Migration0108],
   [109, "ThreadForkArrival", Migration0109],
   [110, "EventLogTurnSteerIndex", Migration0110],
+  [111, "ProjectKanban", Migration0111],
 ] as const;
 
 export const makeMigrationLoader = (throughId?: number) =>
@@ -965,6 +967,7 @@ const compatibilityRepairs = [
   { key: "thread-fork-arrival", since: 109, run: () => Migration0109 },
   // 110 again when another branch recorded 110 (or a later id) first; it is idempotent.
   { key: "event-log-turn-steer-index", since: 110, run: () => Migration0110 },
+  { key: "project-kanban", since: 111, run: () => Migration0111 },
 ] as const;
 
 export type CompatibilityRepairKey = (typeof compatibilityRepairs)[number]["key"];

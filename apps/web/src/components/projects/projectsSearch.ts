@@ -19,7 +19,7 @@ export { isWorkspaceReviewAction, type WorkspaceReviewAction };
 export { PROJECT_SECTIONS, type ProjectSection };
 
 /** Map: the project across its devices (canvas). Settings: the one-scroll editor. */
-export type ProjectsView = "map" | "settings";
+export type ProjectsView = "map" | "settings" | "board";
 
 export interface ProjectsSearch {
   readonly env?: string | undefined;
@@ -35,9 +35,9 @@ export interface ProjectsSearch {
 
 const SECTION_SET: ReadonlySet<string> = new Set(PROJECT_SECTIONS);
 
-/** The page opens on the map unless a settings section (or the view) says otherwise. */
+/** Workspace links keep the overview. Projects opens directly on settings. */
 export function resolveProjectsView(search: ProjectsSearch): ProjectsView {
-  return search.view ?? (search.section ? "settings" : "map");
+  return search.view ?? (search.workspace && !search.section ? "map" : "settings");
 }
 const MAX_ID_LENGTH = 256;
 
@@ -60,7 +60,8 @@ export function parseProjectsSearch(raw: Record<string, unknown>): ProjectsSearc
   // Older builds linked to checkout-removal reviews; those open the delete review.
   const review =
     workspace !== undefined ? (parseWorkspaceReviewAction(raw.review) ?? undefined) : undefined;
-  const view = raw.view === "map" || raw.view === "settings" ? raw.view : undefined;
+  const view =
+    raw.view === "map" || raw.view === "settings" || raw.view === "board" ? raw.view : undefined;
   return {
     ...(env !== undefined ? { env } : {}),
     ...(project !== undefined ? { project } : {}),

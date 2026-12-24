@@ -33,6 +33,29 @@ export function scopedWorkItemLinkKey(
   return JSON.stringify([link.provider, url.origin, match[1], link.key]);
 }
 
+/**
+ * A board import may link a different repository's issue or pull request with the
+ * same number. Compare both URLs when known. A bare number still belongs to the
+ * selected project, so callers must always compare project, kind and number too.
+ */
+export function repositoryTaskUrlMatches(
+  left: string | undefined,
+  right: string | undefined,
+): boolean {
+  if (!left || !right) return true;
+  const path = (url: URL) => {
+    const pathname = url.pathname.replace(/\/+$/u, "");
+    return url.hostname === "github.com" ? pathname.toLowerCase() : pathname;
+  };
+  try {
+    const a = new URL(left);
+    const b = new URL(right);
+    return a.origin === b.origin && path(a) === path(b);
+  } catch {
+    return false;
+  }
+}
+
 /** A repository issue's number is meaningful only in its project. */
 export function taskIssueLinkKey(link: LocalTaskLink): string | null {
   if (link.kind === "issue") return `issue:${link.number}`;

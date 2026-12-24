@@ -70,7 +70,10 @@ export function createDesktopHubLinkedRoutes(
   };
 }
 
-const upgradeChecksByHubId = new Map<string, () => void>();
+const routeChecksByHubId = new Map<
+  string,
+  { readonly check: () => void; readonly withdraw: () => void }
+>();
 
 /**
  * Keep a Hub machine's connection on its best route: check better routes
@@ -84,18 +87,22 @@ export function keepDesktopHubRouteUpgraded(input: {
   /** False once the relay refused the machine: no route may go around that. */
   readonly mayUpgrade: () => boolean;
   readonly reconnect: () => void;
+  /** Immediately discard any selected or pending direct attempt when its access is removed. */
+  readonly withdrawDirectAccess: () => boolean;
   /** Each check while on the relay: the link's renewal (if due) rides on it. */
   readonly onRelay?: () => void;
 }): () => void {
-  const upgrader = createEnvironmentRouteUpgrader({
-    readRoutes: () => [...linkedRoutes.routesFor(input.hubEnvironmentId), RELAY_ROUTE],
-    readActiveRouteKey: input.readActiveRouteKey,
-    checkRoutes: linkedRoutes.checkRoutes,
-    reconnect: () => {
-      if (input.mayUpgrade()) input.reconnect();
-    },
-    nowMs: () => Date.now(),
-  });
+  const makeUpgrader = () =>
+    createEnvironmentRouteUpgrader({
+      readRoutes: () => [...linkedRoutes.routesFor(input.hubEnvironmentId), RELAY_ROUTE],
+      readActiveRouteKey: input.readActiveRouteKey,
+      checkRoutes: linkedRoutes.checkRoutes,
+      reconnect: () => {
+        if (input.mayUpgrade()) input.reconnect();
+      },
+      nowMs: () => Date.now(),
+    });
+  let upgrader = makeUpgrader();
   const trigger = (reason: "interval" | "network-changed" | "resume") => {
     if (input.readActiveRouteKey() === environmentRouteKey(RELAY_ROUTE)) input.onRelay?.();
     // A hidden window (minimized, closed to the Dock) gains nothing from a better route until
@@ -114,14 +121,22 @@ export function keepDesktopHubRouteUpgraded(input: {
   };
   globalThis.addEventListener?.("online", onOnline);
   globalThis.document?.addEventListener("visibilitychange", onVisible);
-  const check = () => trigger("resume");
-  upgradeChecksByHubId.set(input.hubEnvironmentId, check);
+  const checks = {
+    check: () => trigger("resume"),
+    withdraw: () => {
+      // A late optional probe must not replace a healthy relay for a removed route.
+      upgrader.dispose();
+      upgrader = makeUpgrader();
+      if (input.withdrawDirectAccess()) input.reconnect();
+    },
+  };
+  routeChecksByHubId.set(input.hubEnvironmentId, checks);
   return () => {
     globalThis.clearInterval(interval);
     globalThis.removeEventListener?.("online", onOnline);
     globalThis.document?.removeEventListener("visibilitychange", onVisible);
-    if (upgradeChecksByHubId.get(input.hubEnvironmentId) === check) {
-      upgradeChecksByHubId.delete(input.hubEnvironmentId);
+    if (routeChecksByHubId.get(input.hubEnvironmentId) === checks) {
+      routeChecksByHubId.delete(input.hubEnvironmentId);
     }
     upgrader.dispose();
   };
@@ -130,7 +145,7 @@ export function keepDesktopHubRouteUpgraded(input: {
 /** A machine's routes changed (linked, renewed, removed): check them now. */
 export function requestDesktopHubRouteCheck(hubEnvironmentId: string): void {
   linkedRoutes.clearRefusals(hubEnvironmentId);
-  upgradeChecksByHubId.get(hubEnvironmentId)?.();
+  routeChecksByHubId.get(hubEnvironmentId)?.check();
 }
 
 /**
@@ -141,16 +156,22 @@ export function requestDesktopHubRouteCheck(hubEnvironmentId: string): void {
 export async function forgetDesktopHubLinkedDirectAccess(hubEnvironmentId?: string): Promise<void> {
   const linkingHalted = await haltDesktopLinking();
   const hubs = new Set<string>();
+  const removed: EnvironmentId[] = [];
   for (const record of listLinkedDirectRecords()) {
     const hub = record.hubLink?.hubEnvironmentId;
     if (hub === undefined || (hubEnvironmentId !== undefined && hub !== hubEnvironmentId)) continue;
     hubs.add(hub);
     useSavedEnvironmentRegistryStore.getState().remove(record.environmentId);
     linkedRoutes.forgetRefusal(record.httpBaseUrl);
-    await removeSavedEnvironmentBearerToken(record.environmentId).catch(() => undefined);
+    removed.push(record.environmentId);
   }
+  // Invalidate all affected attempts before yielding to asynchronous bearer deletion.
+  // Optional route promotion, including its OPEN gate, is deliberately separate.
+  for (const hub of hubs) routeChecksByHubId.get(hub)?.withdraw();
+  await Promise.all(
+    removed.map((id) => removeSavedEnvironmentBearerToken(id).catch(() => undefined)),
+  );
   linkingHalted();
-  for (const hub of hubs) upgradeChecksByHubId.get(hub)?.();
 }
 
 type ForgetFoldedEnvironment = (environmentId: EnvironmentId) => Promise<void>;

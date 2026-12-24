@@ -28,7 +28,11 @@ export const linkedNodeSchemaProperty = {
 
 /** The private tools that take `node`; the reads and writes `Mcp/linkedNodeTools.ts` serves. */
 export const LINKED_NODE_READ_TOOLS = [
+  "ryco_capabilities",
   "ryco_list_projects",
+  "ryco_read_project",
+  "ryco_search_threads",
+  "ryco_read_thread_diff",
   "ryco_list_threads",
   "ryco_read_thread",
   "ryco_inspect_thread",
@@ -40,6 +44,9 @@ export const LINKED_NODE_WRITE_TOOLS = [
   "ryco_create_threads",
   "ryco_send_message",
   "ryco_interrupt_thread",
+  "ryco_update_thread",
+  "ryco_queue_edit",
+  "ryco_queue_remove",
 ] as const;
 export const LINKED_NODE_TOOLS: ReadonlyArray<string> = [
   ...LINKED_NODE_READ_TOOLS,
@@ -129,15 +136,9 @@ export const linkedNodeTargetOf = (link: NodeLinkOutbound): AgentControlLinkedNo
   agentWrites: link.agentWrites,
 });
 
-/**
- * Why a chat that received work over a link (another node's agent created it, sent it a
- * message, queued one or steered its turn, or it descends from such a chat) may not change
- * threads on linked nodes: work that arrived over a link never starts more work over a link, so
- * linked nodes cannot hand tasks back and forth without end
- * (`persistence/threadLinkOriginQueries.ts`). Its reads of linked nodes stay allowed.
- */
+/** A chat that received linked work after an automatic request must resubmit for approval. */
 export const LINKED_ORIGIN_WRITE_REFUSAL =
-  "This chat received work from a linked node, so it cannot change threads on linked nodes. It can still read them; report what should happen there in your result instead.";
+  "This chat received work over a link. Submit again for user approval before changing another node.";
 
 /**
  * The step a linked create records once a task's turn start went out over the link
@@ -152,14 +153,25 @@ export const LINKED_CHILD_CHECK_INTERVAL_MS = 5_000;
 /** The plans a linked node can carry. */
 export type LinkedNodePlan = Extract<
   AgentControlActionPlan,
-  { readonly kind: "createThreads" | "sendMessage" | "interruptThread" }
+  {
+    readonly kind:
+      | "createThreads"
+      | "sendMessage"
+      | "interruptThread"
+      | "updateThread"
+      | "linkedQueueChange";
+  }
 >;
 
 /** The linked node a plan acts on, or undefined for a plan on this node. */
 export const linkedNodeOfPlan = (
   plan: AgentControlActionPlan,
 ): AgentControlLinkedNodeTarget | undefined =>
-  plan.kind === "createThreads" || plan.kind === "sendMessage" || plan.kind === "interruptThread"
+  plan.kind === "createThreads" ||
+  plan.kind === "sendMessage" ||
+  plan.kind === "interruptThread" ||
+  plan.kind === "updateThread" ||
+  plan.kind === "linkedQueueChange"
     ? plan.node
     : undefined;
 
@@ -175,7 +187,8 @@ export const isLinkedNodePlan = (
 export const isRoutineLinkedNodeWrite = (
   principal: AgentControlPrincipal,
   node: AgentControlLinkedNodeTarget,
-): boolean => principal.kind === "provider-session" && node.agentWrites === "auto";
+): boolean =>
+  principal.kind === "provider-session" && !principal.linkedOrigin && node.agentWrites === "auto";
 
 /**
  * Why the plan's pinned link no longer stands (removed or replaced, or switched from `auto` to

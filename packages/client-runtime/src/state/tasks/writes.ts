@@ -239,9 +239,11 @@ function changedFields(
   let any = false;
   for (const [key, value] of Object.entries(patch)) {
     const current: unknown = shown[key as keyof LocalTaskPatch];
-    // Links are small value lists; their JSON is a faithful comparison.
+    // Links and Kanban metadata are small value objects.
     const same =
-      key === "links" ? JSON.stringify(current) === JSON.stringify(value) : current === value;
+      key === "links" || key === "kanban"
+        ? JSON.stringify(current) === JSON.stringify(value)
+        : current === value;
     if (same) continue;
     changed[key] = value;
     any = true;
@@ -589,12 +591,12 @@ export function createLocalTaskWriter(options: LocalTaskWriterOptions): LocalTas
       const optimistic: LocalTask = {
         ...input,
         revision: 0,
-        links: [],
+        links: input.links ?? [],
         files: [],
-        state: "todo",
+        state: input.state ?? "todo",
         createdAt: now,
         updatedAt: now,
-        status: "todo",
+        status: input.state ?? "todo",
         delegations: [],
       };
       store().setOverlay(environmentId, input.taskId, (overlay) => ({

@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import {
+  EnvironmentId,
   IsoDateTime,
   NonNegativeInt,
   ThreadId,
@@ -83,6 +84,7 @@ export const AgentControlTaskRunState = Schema.Literals([
 export type AgentControlTaskRunState = typeof AgentControlTaskRunState.Type;
 
 export const AgentControlTaskStatusEntry = Schema.Struct({
+  node: Schema.optional(Schema.Struct({ environmentId: EnvironmentId, label: Schema.String })),
   taskId: ThreadId,
   proposalId: AgentControlProposalId,
   title: Schema.NullOr(Schema.String),

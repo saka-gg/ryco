@@ -1242,8 +1242,9 @@ describe("ChatView PhoneSurfaces (full app)", () => {
         navigate.mockRestore();
       }
 
-      // Closed popups that stay mounted (the sidebar Omnifield's inert menu)
-      // do not hold the key.
+      // The compact rail opens global search directly. Expand the sidebar to
+      // check that the Omnifield's closed listbox leaves Escape to the page.
+      await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
       expect(document.querySelector('[role="listbox"][inert]')).not.toBeNull();
       await userEvent.keyboard("{Escape}");
       await vi.waitFor(() => {

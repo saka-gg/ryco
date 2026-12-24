@@ -177,6 +177,7 @@ describe("tolerant proposal views", () => {
         "terminalControlConsent",
         "pullRequestAction",
         "createWorktree",
+        "linkedQueueChange",
       ].toSorted(),
     ).toEqual([...AgentControlActionKind.literals].toSorted());
   });

@@ -38,6 +38,7 @@ import {
   RelayConnectionError,
   RelayConnectionSession,
   type RelaySessionScheduler,
+  type SelectedStatusStagingOptions,
 } from "./RelayConnectionSession.ts";
 import {
   RelayChannelProtocolError,
@@ -229,6 +230,7 @@ export class HubConnector {
     frame: RelayE2eeEnrollmentRevokedFrame,
   ) => void | Promise<void>;
   readonly #features: ReadonlyArray<string>;
+  readonly #selectedStatusStaging: SelectedStatusStagingOptions | undefined;
   readonly #onOnline: () => void;
   readonly #onLinkedAccessChanged: () => void;
   readonly #onAutomationHooksPending: () => void;
@@ -332,6 +334,8 @@ export class HubConnector {
     ) => void | Promise<void>;
     /** Hub features this node understands, listed in its relay auth (`RelayNodeFeature`). */
     readonly features?: ReadonlyArray<string>;
+    /** Internal opt-in only. Normal connector composition does not populate this. */
+    readonly selectedStatusStaging?: SelectedStatusStagingOptions;
     /** Each time a connection authenticates and goes online. Must not block. */
     readonly onOnline?: () => void;
     /**
@@ -387,6 +391,7 @@ export class HubConnector {
     });
     this.#onE2eeEnrollmentRevoked = options.onE2eeEnrollmentRevoked ?? (() => undefined);
     this.#features = options.features ?? [];
+    this.#selectedStatusStaging = options.selectedStatusStaging;
     this.#onOnline = options.onOnline ?? (() => undefined);
     this.#onLinkedAccessChanged = options.onLinkedAccessChanged ?? (() => undefined);
     this.#onAutomationHooksPending = options.onAutomationHooksPending ?? (() => undefined);
@@ -468,6 +473,12 @@ export class HubConnector {
     this.#watchTimer = undefined;
     this.#watchLastTickAt = undefined;
     this.#watchLastNetwork = undefined;
+  }
+
+  /** Internal staging caller only. Not exposed as an RPC, timer, or connector service operation. */
+  async publishSelectedStatus(): Promise<boolean> {
+    if (this.#stopping || this.#state.snapshot().state !== "online") return false;
+    return (await this.#session?.publishSelectedStatus()) ?? false;
   }
 
   #probeLiveness(generation: number): void {
@@ -1070,6 +1081,9 @@ export class HubConnector {
       proofFirst: this.#proofFirst,
       clientVersion: this.#enrollmentMetadata.clientVersion,
       features: this.#features,
+      ...(this.#selectedStatusStaging === undefined
+        ? {}
+        : { selectedStatusStaging: this.#selectedStatusStaging }),
       onFrame: (frame) => {
         if (!this.#state.isCurrent(generation) || this.#stopping) return;
         // Heartbeats describe this socket, not a channel. Key custody during

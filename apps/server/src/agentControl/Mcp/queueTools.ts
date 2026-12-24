@@ -40,6 +40,7 @@ import type {
   AgentControlMcpToolResult,
   AgentControlMcpTools,
 } from "./tools.ts";
+import { queueEditContent } from "../queueEditContent.ts";
 import { linkedNodeSchemaProperty } from "../linkedNodes.ts";
 import { ToolFailure, decodeToolArgs } from "./toolFailure.ts";
 
@@ -58,10 +59,11 @@ const listDescriptor: AgentControlMcpToolDescriptor = {
 const editDescriptor: AgentControlMcpToolDescriptor = {
   name: AGENT_CONTROL_QUEUE_MCP_TOOLS.queueEdit,
   description:
-    "Replace the text of a follow-up this chat's agent queued and the node has not sent yet, at the revision ryco_queue_list showed. Its place, attachments, model and modes stay.",
+    "Replace the text of a follow-up this chat's agent queued and the node has not sent yet, at the revision ryco_queue_list showed. Its place, attachments, model and modes stay. With node, returns a control request receipt.",
   inputSchema: {
     type: "object",
     properties: {
+      node: linkedNodeSchemaProperty,
       threadId: { type: "string", maxLength: 256 },
       messageId: { type: "string", maxLength: 256 },
       expectedRevision: { type: "integer", minimum: 1 },
@@ -75,10 +77,11 @@ const editDescriptor: AgentControlMcpToolDescriptor = {
 const removeDescriptor: AgentControlMcpToolDescriptor = {
   name: AGENT_CONTROL_QUEUE_MCP_TOOLS.queueRemove,
   description:
-    "Take follow-ups this chat's agent queued out of a thread's queue before the node sends them: all of them, or none when one is not yours or no longer queued.",
+    "Take follow-ups this chat's agent queued out of a thread's queue before the node sends them: all of them, or none when one is not yours or no longer queued. With node, returns a control request receipt.",
   inputSchema: {
     type: "object",
     properties: {
+      node: linkedNodeSchemaProperty,
       threadId: { type: "string", maxLength: 256 },
       messageIds: {
         type: "array",
@@ -126,7 +129,10 @@ export interface QueueToolDeps {
 
 /** Whether `entry` is one this chat's agent queued and may still change. */
 const ownEntry = (entry: QueuedFollowUp, session: AgentControlSessionRecord) =>
-  entry.author === "agent" && entry.queuedBy === session.threadId && entry.status !== "steering";
+  entry.author === "agent" &&
+  entry.queuedBy === session.threadId &&
+  entry.queuedByLinkId === undefined &&
+  entry.status !== "steering";
 
 /** Private, provider-session tools only. Same wrapper pattern as the delegation tools. */
 export function withQueueTools(
@@ -234,7 +240,6 @@ export function withQueueTools(
       if (entry.revision !== input.expectedRevision) {
         return yield* Effect.fail(new ToolFailure(CHANGED));
       }
-      const threadReferences = deps.helpers.extractThreadReferences(input.text, input.threadId);
       yield* dispatch({
         type: "thread.queue.edit",
         // A fresh id per call: the node remembers a refusal under its command id.
@@ -244,18 +249,12 @@ export function withQueueTools(
         // The node checks again that the entry is still this agent's.
         queuedBy: session.threadId,
         threadId: input.threadId,
-        messageId: entry.messageId,
-        expectedRevision: entry.revision,
-        text: input.text,
-        attachments: [],
-        keptAttachmentIds: entry.attachments.flatMap((attachment) =>
-          attachment.id === undefined ? [] : [attachment.id],
+        ...queueEditContent(
+          entry,
+          input.text,
+          input.threadId,
+          deps.helpers.extractThreadReferences,
         ),
-        modelSelection: entry.modelSelection,
-        runtimeMode: entry.runtimeMode,
-        interactionMode: entry.interactionMode,
-        ...(entry.tokenMode === undefined ? {} : { tokenMode: entry.tokenMode }),
-        ...(threadReferences.length > 0 ? { threadReferences } : {}),
         createdAt: new Date().toISOString(),
       });
       return textResult({ messageId: entry.messageId, revision: entry.revision + 1 });

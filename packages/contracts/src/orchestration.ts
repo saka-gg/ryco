@@ -1385,6 +1385,8 @@ export const QueuedFollowUp = Schema.Struct({
    * the `ryco_queue_*` tools. Absent on entries queued before it was recorded.
    */
   queuedBy: Schema.optional(ThreadId),
+  /** When set, queuedBy names a chat on this authenticated inbound link. */
+  queuedByLinkId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   /**
    * Server-only, a person's entry: the chat's stored model selection when the entry got its model
    * (queued, or edited to another model). Its turn makes the entry's model the chat's only while
@@ -2856,6 +2858,8 @@ export const ThreadQueueAddCommand = Schema.Struct({
   author: Schema.optional(FollowUpQueueEntryAuthor),
   /** Server-only: the chat whose agent queued it (`QueuedFollowUp.queuedBy`). */
   queuedBy: Schema.optional(ThreadId),
+  /** When set, queuedBy names a chat on this authenticated inbound link. */
+  queuedByLinkId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   /** Server-only: normalization found `entry.messageId` already a message of the thread. */
   alreadySent: Schema.optional(Schema.Literal(true)),
   /**
@@ -2869,6 +2873,8 @@ export const ThreadQueueAddCommand = Schema.Struct({
 });
 export type ThreadQueueAddCommand = typeof ThreadQueueAddCommand.Type;
 const ClientThreadQueueAddCommand = Schema.Struct({
+  /** Only a node link can attribute its agent's follow-up to a chat on that link. */
+  linkedAgentThreadId: Schema.optional(ThreadId),
   ...FollowUpQueueAddFields,
   entry: Schema.Struct({ ...FollowUpQueueEntryInputFields, attachments: UploadChatAttachments }),
 });
@@ -2899,6 +2905,8 @@ export const ThreadQueueEditCommand = Schema.Struct({
    * chat's agent queued. An edit without it is a person's, and the entry stops being the agent's.
    */
   queuedBy: Schema.optional(ThreadId),
+  /** When set, queuedBy names a chat on this authenticated inbound link. */
+  queuedByLinkId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
 });
 export type ThreadQueueEditCommand = typeof ThreadQueueEditCommand.Type;
 const ClientThreadQueueEditCommand = Schema.Struct({
@@ -2934,8 +2942,16 @@ const ThreadQueueRemoveCommand = Schema.Struct({
    * still queued and not being steered, or nothing.
    */
   queuedBy: Schema.optional(ThreadId),
+  /** When set, queuedBy names a chat on this authenticated inbound link. */
+  queuedByLinkId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
 });
 const ClientThreadQueueRemoveCommand = Schema.Struct(FollowUpQueueRemoveFields);
+
+/** A distinct RPC prevents older peers from silently dropping the ownership precondition. */
+export const LinkedQueueMutation = Schema.Struct({
+  callerThreadId: ThreadId,
+  command: Schema.Union([ClientThreadQueueEditCommand, ClientThreadQueueRemoveCommand]),
+});
 
 /**
  * Sends a queued entry into the running turn `expectedTurnId` as a steer. When that turn is no
