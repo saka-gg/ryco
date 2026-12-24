@@ -22,6 +22,7 @@ struct ArchivedChatsScreen: View {
     }
     .scrollDismissesKeyboard(.immediately)
     .accessibilityIdentifier("chats.archived.list")
+    .topicFailureBanner(shown)
     .chatActions(actions)
     .chatUndoToast()
     .onChange(of: ChatsArchivedTopic(query: query, machineId: machineId), initial: true) {

@@ -54,10 +54,11 @@ struct TopicFailureView<Topic: BridgeTopic>: View {
 }
 
 extension View {
-  /// Says above what is on screen that it is no longer up to date.
-  func topicFailureBanner<Topic: BridgeTopic>(_ store: TopicStore<Topic>) -> some View {
+  /// Says above what is on screen that it is no longer up to date. Nothing while the topic has
+  /// nothing on screen: `TopicFailureView` says it then.
+  func topicFailureBanner<Topic: BridgeTopic>(_ store: TopicStore<Topic>?) -> some View {
     safeAreaInset(edge: .top, spacing: 0) {
-      if let failure = store.failure {
+      if let store, store.state != nil, let failure = store.failure {
         VStack(alignment: .leading, spacing: .ryco.x2) {
           RycoErrorBanner(failure.message)
           Button(store.isRetrying ? "Trying again…" : "Try again") { store.retry() }
