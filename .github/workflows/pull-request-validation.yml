@@ -121,20 +121,6 @@ jobs:
             };
             checkManualTarget();
 
-            const labels = new Set(pullRequest.labels.map((label) => label.name));
-            const trusted = labels.has("vouch:trusted");
-            const denounced = labels.has("vouch:denounced");
-            if (denounced) {
-              core.info(`Skipping PR #${prNumber}; author is denounced.`);
-              core.setOutput("should-validate", "false");
-              return;
-            }
-            if (!trusted && !manualApproval) {
-              core.info(`Skipping PR #${prNumber}; repository dispatch requires vouch:trusted.`);
-              core.setOutput("should-validate", "false");
-              return;
-            }
-
             // The report job posts how validation ends; this posts its start and
             // the refusals below, on the head commit the PR page shows.
             const postStatus = (state, description) =>
@@ -155,6 +141,21 @@ jobs:
             // for a merge of the current head into the current base tip.
             let merge;
             for (let attempt = 1; ; attempt += 1) {
+              // Labels may change while GitHub computes the merge. Authorize each PR record.
+              const labels = new Set(pullRequest.labels.map((label) => label.name));
+              const trusted = labels.has("vouch:trusted");
+              const denounced = labels.has("vouch:denounced");
+              if (denounced) {
+                core.info(`Skipping PR #${prNumber}; author is denounced.`);
+                core.setOutput("should-validate", "false");
+                return;
+              }
+              if (!trusted && !manualApproval) {
+                core.info(`Skipping PR #${prNumber}; repository dispatch requires vouch:trusted.`);
+                core.setOutput("should-validate", "false");
+                return;
+              }
+
               if (pullRequest.mergeable === false) {
                 await postStatus("failure", `Conflicts with ${pullRequest.base.ref}; resolve them and push`);
                 core.setFailed(
@@ -173,6 +174,11 @@ jobs:
                   parents[0] === baseRef.object.sha &&
                   parents[1] === pullRequest.head.sha
                 ) {
+                  core.info(
+                    manualApproval && !trusted
+                      ? `Validating PR #${prNumber} by manual approval.`
+                      : `Validating trusted PR #${prNumber}.`,
+                  );
                   merge = commit;
                   break;
                 }
@@ -195,11 +201,6 @@ jobs:
               checkManualTarget();
             }
 
-            core.info(
-              manualApproval && !trusted
-                ? `Validating PR #${prNumber} by manual approval.`
-                : `Validating trusted PR #${prNumber}.`,
-            );
             core.info(`Test merge ${merge.sha}: head ${pullRequest.head.sha} into ${pullRequest.base.ref} at ${merge.parents[0].sha}.`);
             core.setOutput("checkout-ref", merge.sha);
             // Turbo --affected and the scope script diff against the base this
