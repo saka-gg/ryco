@@ -99,6 +99,18 @@ while connected to Hub. Remove the variable and restart to restore the default. 
 MCP listener still accepts only loopback requests with a dedicated credential. The Hub URL
 does not serve MCP.
 
+Review saved integrations in Settings before changing the machine's policy: an existing
+unexpired integration may have a broader project scope than the new connection you intend.
+The settings screen keeps revocation available while pairing is unavailable, and does not
+turn the host policy on for you.
+
+For a future desktop settings control, prefer a dedicated, local-owner confirmed read-only
+connection with explicitly selected projects instead of a global switch that reactivates all
+previous permissions. Display the effective policy, any restart requirement, and the exact
+access being approved. A remote Hub session must not be able to change the host's policy.
+Require fresh consent, keep revocation available, and qualify the opt-in and withdrawal with
+synthetic separate-project tests before enabling it. This control is not implemented yet.
+
 If the client loses its connection after Ryco restarts, restart the client's MCP server.
 If you chose manual pairing, run the displayed command on the Ryco machine and enter the
 one-time code when prompted. Keep codes and credentials out of client configuration.
