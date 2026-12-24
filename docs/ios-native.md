@@ -559,11 +559,11 @@ CI does not build the app yet.
   not kept for the next start. Settings has no switch for `projectGroupingEnabled` and
   `sidebarAutoSettleAfterDays` yet; the list follows both. The undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it.
-- **Thread**: forks, side chats, goals, subagents, artifacts, find in chat, read aloud and pull request
-  watches are not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
+- **Thread**: forks, side chats, subagents, artifacts, find in chat, read aloud and pull request watches are
+  not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
-- **Composer** (`App/Composer`): side chats, dictation, a goal's screen, the context window's details and
+- **Composer** (`App/Composer`): dictation, a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing, and so is the share extension.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
@@ -583,7 +583,9 @@ CI does not build the app yet.
   (titles of failures, "It is no longer in this chat."), `App/Thread/ThreadScreen.swift` (a deleted chat),
   `App/Thread/Rows/MessageAttachments.swift`, `App/Thread/Requests` ("More below", "Submit", "Decline"),
   `App/Composer/ComposerAttachmentStrip.swift` (upload states), `App/Connection/AddDeviceSheet.swift`,
-  `AddMachineScreen.swift`, `MachineScreen.swift` and `PairingScanner.swift`, `App/Support/TopicReader.swift`,
+  `AddMachineScreen.swift`, `MachineScreen.swift` and `PairingScanner.swift`, `App/Hub/HubMachineScreen.swift` (a machine
+  nobody lists), `App/NodeSecurity/NodeVerificationScreen.swift` (no camera),
+  the titles of failures on the Hub and Access screens, `App/Support/TopicReader.swift`,
   `App/RootView.swift`, `App/AppModel.swift`, `App/Navigation/StageView.swift`, `App/Chats/ChatsScreen.swift`,
   `App/Settings/SettingsScreen.swift`.
 - **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is
