@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../test/support/eventually.ts";
 import { createHubDevice, type HubBuildConfig } from "./hubDevice.ts";
 import { createHostInflater } from "./inflate.ts";
 import { createHostServices } from "./services.ts";
@@ -93,7 +94,7 @@ describe("a background stay", () => {
     const expire = vi.fn();
     const stay = device.beginBackgroundStay()?.(expire);
     answer("background-stay.hold", { end });
-    await vi.waitFor(() => expect(expire).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(expire).toHaveBeenCalledTimes(1));
     expect(stay?.expiredByPlatform()).toBe(true);
   });
 });

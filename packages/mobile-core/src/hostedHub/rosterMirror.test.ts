@@ -1,6 +1,7 @@
 import type { HostedHubNode } from "@ryco/client-runtime/authorization";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../test/support/eventually.ts";
 import { hubNode } from "../../test/support/hubFixtures.ts";
 import {
   getCachedHubNodeRoster,
@@ -113,7 +114,7 @@ describe("the roster mirror", () => {
 
     it("shows it, and forgets what the account does not list any more", async () => {
       const { set, forgotten } = mirror({ loadStored: stored });
-      await vi.waitFor(() => expect(roster()).toEqual(["Machine a", "Machine b"]));
+      await eventually(() => expect(roster()).toEqual(["Machine a", "Machine b"]));
       expect(forgotten).toEqual([]);
       set(listed([B]));
       expect(forgotten).toEqual([A.environmentId]);
@@ -123,7 +124,7 @@ describe("the roster mirror", () => {
       const { set, saved, forgotten } = mirror({ loadStored: stored });
       set(listed([B]));
       expect(saved).toEqual([]);
-      await vi.waitFor(() => expect(forgotten).toEqual([A.environmentId]));
+      await eventually(() => expect(forgotten).toEqual([A.environmentId]));
       expect(roster()).toEqual(["Machine b"]);
       expect(saved.at(-1)).toEqual(["Machine b"]);
     });
@@ -134,7 +135,7 @@ describe("the roster mirror", () => {
         loadStored: stored,
       });
       end();
-      await vi.waitFor(() => expect(forgotten).toEqual([A.environmentId]));
+      await eventually(() => expect(forgotten).toEqual([A.environmentId]));
       expect(roster()).toEqual([]);
       expect(saved).toEqual([[]]);
     });
@@ -143,7 +144,7 @@ describe("the roster mirror", () => {
       const { set, end, forgotten } = mirror({ loadStored: stored });
       end();
       set(listed([B]));
-      await vi.waitFor(() =>
+      await eventually(() =>
         expect(forgotten.toSorted()).toEqual([A.environmentId, B.environmentId]),
       );
       expect(roster()).toEqual(["Machine b"]);

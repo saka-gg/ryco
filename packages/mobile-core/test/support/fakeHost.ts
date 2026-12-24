@@ -8,6 +8,7 @@ import type { CoreMessageKind, CoreMessages, ListDelta } from "../../src/bridge/
 import { startCore, type CoreConfig } from "../../src/core.ts";
 import type { SnapshotDbHandle } from "../../src/persistence/snapshotDb.ts";
 import { callClientCache, createTestClientCache } from "./clientCache.ts";
+import { PATIENCE_MS } from "./eventually.ts";
 
 type Row = { readonly id: string };
 
@@ -46,6 +47,8 @@ export function createBridgeClient() {
     throw new Error("Not connected.");
   };
   let nextId = 1;
+  /** Runs after each message of the core. */
+  const watchers = new Set<() => void>();
 
   const post = (message: unknown) => receive(JSON.stringify(message));
   const find = <Kind extends CoreMessageKind>(kind: Kind, id: number) =>
@@ -53,8 +56,34 @@ export function createBridgeClient() {
       | CoreMessages[Kind]
       | undefined;
 
+  /** Resolves with what `check` returns after the first message for which it does not throw. */
+  const until = <Value>(check: () => Value): Promise<Value> =>
+    new Promise((resolve, reject) => {
+      let last: unknown;
+      const look = () => {
+        try {
+          const value = check();
+          end();
+          resolve(value);
+        } catch (error) {
+          last = error;
+        }
+      };
+      const giveUp = setTimeout(() => {
+        end();
+        reject(last);
+      }, PATIENCE_MS);
+      const end = () => {
+        clearTimeout(giveUp);
+        watchers.delete(look);
+      };
+      watchers.add(look);
+      look();
+    });
+
   return {
     received,
+    until,
     post,
     connect: (target: (json: string) => void) => {
       receive = target;
@@ -77,6 +106,7 @@ export function createBridgeClient() {
           current.lists[name] = applyListDelta(current.lists[name]!, change);
         }
       }
+      for (const look of [...watchers]) look();
     },
     find,
     subscribe: (topic: string, params: unknown): number => {
@@ -94,12 +124,12 @@ export function createBridgeClient() {
       const id = nextId;
       nextId += 1;
       post({ type: "command", id, name, payload });
-      return vi.waitFor(() => {
+      return until(() => {
         const result = find("result", id);
         const error = find("error", id);
         if (result === undefined && error === undefined) throw new Error(`${name} did not answer.`);
         return { ...result, ...error };
-      }, 15_000);
+      });
     },
   };
 }

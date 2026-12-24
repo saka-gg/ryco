@@ -3,8 +3,9 @@ import type { NodeE2eeCapabilityVerification } from "@ryco/shared/relayE2eeCapab
 import { e2eeKeyFingerprint, formatE2eeKeyFingerprint } from "@ryco/shared/relayE2eeKeys";
 import type { NodeE2eeCapabilityStatement } from "@ryco/shared/relayE2eeTranscripts";
 import { deriveE2eeSafetyNumber } from "@ryco/shared/relayE2eeVerificationDisplay";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { eventually } from "../../test/support/eventually.ts";
 import { E2EE_TRUST_DOCUMENT_KEY, type E2eeSecureStore } from "./e2eeSecureStore.ts";
 import {
   isE2eeVerifiedPinRecord,
@@ -876,7 +877,7 @@ describe("§13.3 rotation and re-verification", () => {
       policyGeneration: 6,
       observedAt: 3_000,
     });
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(local.entries.get(E2EE_TRUST_DOCUMENT_KEY)).not.toBe(verifiedDocument());
     });
 

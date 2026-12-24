@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../test/support/eventually.ts";
 import { createMobileRuntimeStartupBarrier } from "./startupBarrier.ts";
 
 describe("mobile runtime startup barrier", () => {
@@ -51,10 +52,10 @@ describe("mobile runtime startup barrier", () => {
       events.push("hydrate-complete");
     }, vi.fn());
 
-    await vi.waitFor(() => expect(events).toEqual(["hydrate-start"]));
+    await eventually(() => expect(events).toEqual(["hydrate-start"]));
     finishHydration();
     await hydration;
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(events).toEqual(["hydrate-start", "hydrate-complete", "connect"]),
     );
   });
@@ -70,7 +71,7 @@ describe("mobile runtime startup barrier", () => {
       throw failure;
     }, onHydrationFailure);
 
-    await vi.waitFor(() => expect(connect).toHaveBeenCalledOnce());
+    await eventually(() => expect(connect).toHaveBeenCalledOnce());
     expect(onHydrationFailure).toHaveBeenCalledWith(failure);
   });
 
@@ -88,7 +89,7 @@ describe("mobile runtime startup barrier", () => {
 
     expect(second).toBe(first);
     await first;
-    await vi.waitFor(() => expect(currentConnect).toHaveBeenCalledOnce());
+    await eventually(() => expect(currentConnect).toHaveBeenCalledOnce());
     expect(staleConnect).not.toHaveBeenCalled();
     expect(hydrate).toHaveBeenCalledOnce();
   });
@@ -114,11 +115,11 @@ describe("mobile runtime startup barrier", () => {
       events.push("snapshots");
     }, vi.fn());
 
-    await vi.waitFor(() => expect(events).toEqual(["catalog", "direct"]));
+    await eventually(() => expect(events).toEqual(["catalog", "direct"]));
     expect(barrier.isHydrated()).toBe(false);
     finishHydration();
     await hydration;
-    await vi.waitFor(() => expect(events).toEqual(["catalog", "direct", "snapshots", "hosted"]));
+    await eventually(() => expect(events).toEqual(["catalog", "direct", "snapshots", "hosted"]));
     expect(barrier.isHydrated()).toBe(true);
   });
 
@@ -131,7 +132,7 @@ describe("mobile runtime startup barrier", () => {
       throw new Error("catalog unavailable");
     }, vi.fn());
 
-    await vi.waitFor(() => expect(direct).toHaveBeenCalledOnce());
+    await eventually(() => expect(direct).toHaveBeenCalledOnce());
     expect(barrier.isHydrated()).toBe(true);
   });
 
@@ -142,7 +143,7 @@ describe("mobile runtime startup barrier", () => {
       staleMark = markDirectReady;
       await new Promise(() => undefined);
     }, vi.fn());
-    await vi.waitFor(() => expect(staleMark).toBeDefined());
+    await eventually(() => expect(staleMark).toBeDefined());
     barrier.reset();
     const direct = vi.fn();
     barrier.runAfterDirectReady(direct, vi.fn());
