@@ -5,34 +5,31 @@ import SwiftUI
 /// The Chats tab.
 struct ChatsScreen: View {
   var body: some View {
-    TopicReader(ChatsListTopic(filter: .all, environmentId: nil, projectKey: nil)) { chats in
-      ChatsList(chats: chats)
+    TopicReader(ChatsListTopic(filter: .all, environmentId: nil, projectKey: nil)) { chats, state in
+      ChatsList(chats: chats, state: state)
     }
   }
 }
 
 private struct ChatsList: View {
   let chats: TopicStore<ChatsListTopic>
+  let state: ChatsListTopic.State
 
   var body: some View {
-    if let state = chats.state {
-      List {
-        ForEach(sections(state)) { section in
-          Section(section.title) {
-            ForEach(section.rows) { ChatRow(row: $0) }
-          }
+    List {
+      ForEach(sections) { section in
+        Section(section.title) {
+          ForEach(section.rows) { ChatRow(row: $0) }
         }
       }
-      .accessibilityIdentifier("chats.list")
-      .overlay {
-        if let empty = state.emptyState {
-          RycoEmptyState(empty.title, detail: empty.detail, variant: .plain)
-        } else if state.loading, chats.lists.rows.rows.isEmpty {
-          ProgressView().tint(.ryco.spinner)
-        }
+    }
+    .accessibilityIdentifier("chats.list")
+    .overlay {
+      if let empty = state.emptyState {
+        RycoEmptyState(empty.title, detail: empty.detail, variant: .plain)
+      } else if state.loading, chats.lists.rows.rows.isEmpty {
+        ProgressView().tint(.ryco.spinner)
       }
-    } else {
-      ProgressView().tint(.ryco.spinner)
     }
   }
 
@@ -43,7 +40,7 @@ private struct ChatsList: View {
   }
 
   /// A section is the next `rowCount` rows.
-  private func sections(_ state: ChatsListTopic.State) -> [Run] {
+  private var sections: [Run] {
     var rest = chats.lists.rows.rows[...]
     return state.sections.map { section in
       defer { rest = rest.dropFirst(section.rowCount) }

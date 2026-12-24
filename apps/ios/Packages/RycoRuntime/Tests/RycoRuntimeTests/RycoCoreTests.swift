@@ -266,6 +266,15 @@ import Testing
     }
   }
 
+  @Test func aCoreWithoutFingerprintsDoesNotRunUnlessATestAllowsIt() async throws {
+    let core = try scriptedCore(contracts: "{}")
+    await core.start()
+    let all = BridgeContracts.fingerprints.keys.sorted()
+    await eventually("the core is refused") {
+      core.phase == .failed(.incompatible(features: all))
+    }
+  }
+
   @Test func aCoreThatThrowsWhileStartingFails() async throws {
     let core = try scriptedCore(start: #"throw new Error("no");"#)
     await core.start()

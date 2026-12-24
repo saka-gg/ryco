@@ -30,6 +30,11 @@ public struct CoreConfiguration: Sendable {
   public var script: CoreScript
   /// The Hub this build signs in to; nil for a build that only pairs directly.
   public var hostedAppURL: URL?
+  #if DEBUG
+    /// Runs a core that reports no contract fingerprints: a test's script. A built
+    /// core always has them, so the app never sets this.
+    var allowsMissingFingerprints = false
+  #endif
 
   public init(script: CoreScript, hostedAppURL: URL? = nil) {
     self.script = script
@@ -173,8 +178,7 @@ public struct CoreConfiguration: Sendable {
       fail(.incompatible(features: []))
       return
     }
-    // A core that was not built (a test's) has no fingerprints to compare.
-    let differing = ready.contracts.isEmpty
+    let differing = isAllowedWithoutFingerprints(ready)
       ? [] : BridgeContracts.fingerprints.filter { ready.contracts[$0.key] != $0.value }.keys.sorted()
     guard differing.isEmpty else {
       fail(.incompatible(features: differing))
@@ -189,6 +193,14 @@ public struct CoreConfiguration: Sendable {
         subscriptions[id] = nil
       }
     }
+  }
+
+  private func isAllowedWithoutFingerprints(_ ready: ReadyBody) -> Bool {
+    #if DEBUG
+      configuration.allowsMissingFingerprints && ready.contracts.isEmpty
+    #else
+      false
+    #endif
   }
 
   private func fail(_ fault: CoreFault) {

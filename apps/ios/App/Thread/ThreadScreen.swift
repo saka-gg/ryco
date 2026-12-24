@@ -6,13 +6,13 @@ struct ThreadScreen: View {
   let topic: ThreadTimelineTopic
 
   var body: some View {
-    TopicReader(topic) { thread in
-      switch thread.state?.phase {
-      case .ready: ThreadTimeline(thread: thread)
-      case .missing: 
+    TopicReader(topic) { thread, state in
+      switch state.phase {
+      case .ready: ThreadTimeline(thread: thread, state: state)
+      case .missing:
         RycoEmptyState(
           "This chat no longer exists", detail: "It was deleted on its machine.", variant: .plain)
-      case .loading, .none: ProgressView().tint(.ryco.spinner)
+      case .loading: ProgressView().tint(.ryco.spinner)
       }
     }
   }
@@ -20,22 +20,23 @@ struct ThreadScreen: View {
 
 private struct ThreadTimeline: View {
   let thread: TopicStore<ThreadTimelineTopic>
+  let state: ThreadTimelineTopic.State
 
   @Environment(RycoCore.self) private var core
 
   var body: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: .ryco.x3) {
-        if thread.state?.hasOlder == true { olderMessages }
+        if state.hasOlder { olderMessages }
         ForEach(thread.lists.rows.rows) { ThreadRowView(row: $0) }
       }
       .padding()
     }
     .defaultScrollAnchor(.bottom)
     .accessibilityIdentifier("thread.timeline")
-    .navigationTitle(thread.state?.title ?? "")
+    .navigationTitle(state.title)
     .safeAreaInset(edge: .bottom) {
-      Text(thread.state?.statusLabel ?? "")
+      Text(state.statusLabel)
         .rycoFont(.footnote)
         .foregroundStyle(.ryco.foregroundMuted)
         .accessibilityIdentifier("thread.status")
@@ -43,7 +44,7 @@ private struct ThreadTimeline: View {
   }
 
   @ViewBuilder private var olderMessages: some View {
-    let isLoading = thread.state?.loadingOlder == true
+    let isLoading = state.loadingOlder
     Button(isLoading ? "Loading…" : "Load older messages") {
       Task {
         // What went wrong is in the topic's `olderError`, wherever it was asked for.
@@ -53,7 +54,7 @@ private struct ThreadTimeline: View {
       }
     }
     .disabled(isLoading)
-    if let error = thread.state?.olderError {
+    if let error = state.olderError {
       Text(error).rycoFont(.footnote).foregroundStyle(.ryco.dangerForeground)
     }
   }

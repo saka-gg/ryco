@@ -85,7 +85,8 @@ files are not what the generator writes (`test/swiftContract.test.ts`).
 type `<Feature><Key>Topic` or `<Feature><Key>Command`. A nested type is `<Feature><Identifier>`, or
 without an `identifier` its place: `NotesListTopicStatePhase`. One feature is one directory and one
 generated file. All files share one Swift module, so the generator refuses two types of one name, also
-across features. After merging a branch with another feature, run it again.
+across features. After merging a branch with another feature, run it again. Name what a screen mentions with
+an `identifier`: the name by place changes when the field moves.
 
 **What Swift cannot say.** The generator refuses it with a sentence that names the place: a literal
 without a letter or digit (`"+"`), two names that differ only in punctuation (`"a-b"` and `"aB"`), a field
@@ -131,8 +132,12 @@ and in two equal, which are two files. Look rows up with `list[id]`, key a dicti
 - What was shown before stays in `state` and `lists`, though the lists may hold part of a message that
   turned out not to fit.
 
-Switch over `store.status` (`loading`, `failed`, `showing`) to decide what is on screen. `state == nil`
-alone does not mean loading: a view that takes it for that shows a spinner forever.
+`TopicReader` shows all of this, so a screen adds nothing: a spinner while loading, the sentence and "Try
+again" when there is nothing to show, and both above the content when a failure comes later. The screen's
+closure gets the store and the `state`, never nil. Only code that holds a store itself switches over
+`store.status` (`loading`, `failed`, `showing`), as `RootView` does, with `TopicFailureView` and
+`.topicFailureBanner(store)`. `state == nil` alone does not mean loading: a view that takes it for that shows
+a spinner forever.
 
 **Restart.** After `RycoCore.restart()` every open subscription subscribes again by itself; commands in
 flight end with `.notRunning`. Nothing the old core still sends is applied from the moment it is stopped,
@@ -150,7 +155,8 @@ core asks of the app: storage, secrets, the device key, the sign-in browser (`ho
 
 **Versions.** `BRIDGE_PROTOCOL_VERSION` is the envelope's. What features carry is covered by a
 fingerprint per feature: a core whose fingerprints differ from the app's does not start, and the app
-says which feature differs. That happens when you load a core from a URL into an older build.
+says which feature differs. That happens when you load a core from a URL into an older build. A core that
+reports no fingerprints does not start either; only the package's own tests, in a debug build, can allow it.
 
 ### Add a topic
 
@@ -192,18 +198,18 @@ says which feature differs. That happens when you load a core from a URL into an
 
 3. A new feature adds its line to `src/contract.ts` and `src/features.ts`.
 4. `bun run --cwd packages/mobile-core generate:swift`, and commit the result. After a rebase that
-   conflicts in a generated file, run it again.
+   conflicts in a generated file, run it again. An Xcode build fails while the files are out of date.
 5. Test it through the bridge with `startFakeHost()`.
 6. Show it.
 
    ```swift
-   TopicReader(NotesListTopic(environmentId: id)) { notes in
+   TopicReader(NotesListTopic(environmentId: id)) { notes, state in
      List(notes.lists.rows.rows) { NoteRow(row: $0) }   // NoteRow reads row.value
    }
    ```
 
-   Pass `KeyedRow` to the row's view and read `value` there, not in the list: then only a row that
-   changed is drawn again.
+   Read `state` from the closure, not `notes.state`. Pass `KeyedRow` to the row's view and read `value`
+   there, not in the list: then only a row that changed is drawn again.
 
 A command is called from a task:
 
