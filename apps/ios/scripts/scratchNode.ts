@@ -14,33 +14,24 @@ const repo = path.resolve(import.meta.dirname, "../../..");
 const cli = path.join(repo, "apps/server/src/bin.ts");
 const homes = path.join(os.homedir(), "Library/Caches/ryco-native/homes");
 
-/** How the reply of {@link agentScript} starts, and the last of what it streams. */
-export const AGENT_REPLY = "Hello from the test agent.";
-const STREAMED_CHUNKS = 40;
-export const AGENT_REPLY_END = `chunk ${STREAMED_CHUNKS - 1}`;
-
-/** How a chat's agent takes its prompt, by the provider instance the chat runs on. */
-const AGENTS = {
-  /** Answers with {@link AGENT_REPLY}. */
-  replies: { id: "cursor", environment: {} },
-  /** Asks a question and waits for the answer. */
-  asks: { id: "cursor_asks", environment: { RYCO_ACP_EMIT_ASK_QUESTION: "1" } },
-  /** Works without an end. */
-  works: { id: "cursor_works", environment: { RYCO_ACP_HANG_PROMPT: "1" } },
-  /** Refuses the prompt. */
-  fails: { id: "cursor_fails", environment: { RYCO_ACP_FAIL_PROMPT: "1" } },
-} as const;
-export type AgentBehavior = keyof typeof AGENTS;
-
 export interface ScratchNode {
   readonly environmentId: string;
   /** A fresh one-time link; each one pairs one device. */
   readonly pairingUrl: () => Promise<string>;
   /**
-   * Starts a chat, and waits for the agent's reply if it is one that replies.
-   * Resolves to the thread's id.
+   * Starts a chat and waits for the agent's reply. Resolves to the thread's id. `scratchAgent.ts`
+   * says what a prompt can ask for.
    */
-  readonly startThread: (title: string, prompt: string, agent?: AgentBehavior) => Promise<string>;
+  readonly startThread: (
+    title: string,
+    prompt: string,
+    options?: {
+      /** The agent asks before it runs anything. */
+      readonly asksFirst?: boolean;
+      /** Not to be waited for, such as a turn that ends only once somebody answers. */
+      readonly detached?: boolean;
+    },
+  ) => Promise<string>;
   /** Sends to a chat without waiting for the reply. */
   readonly sendMessage: (threadId: string, prompt: string) => Promise<void>;
   /** Stops the server and keeps its data. */
@@ -70,35 +61,26 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** Cursor's CLI as the server's own tests fake it. */
-function agentScript(environment: Readonly<Record<string, string>>): string {
+/** Cursor's CLI, with `scratchAgent.ts` for a model. */
+function agentScript(): string {
   return `#!/bin/sh
 if [ "$1" = about ]; then
   echo "CLI Version 2026.04.08"
   echo "User Email test@example.com"
   exit 0
 fi
-export RYCO_ACP_PROMPT_RESPONSE_TEXT=${JSON.stringify(AGENT_REPLY)}
-export RYCO_ACP_PROMPT_EXTRA_CONTENT_CHUNKS=${STREAMED_CHUNKS}
-${Object.entries(environment)
-  .map(([name, value]) => `export ${name}=${value}`)
-  .join("\n")}
-exec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(repo, "apps/server/scripts/acp-mock-agent.ts"))} "$@"
+exec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(import.meta.dirname, "scratchAgent.ts"))}
 `;
 }
 
-/** `binaryOf` names the script that plays each agent. */
-function settings(binaryOf: (id: string) => string) {
+function settings(agent: string) {
   const off = (driver: string) => [driver, { driver, enabled: false, config: {} }] as const;
   return {
+    // Cards for secrets, sign-ins and proposals come from its tools.
+    agentControl: { enabled: true },
     providerInstances: {
       ...Object.fromEntries(["codex", "claudeAgent", "copilot", "opencode", "grok"].map(off)),
-      ...Object.fromEntries(
-        Object.values(AGENTS).map(({ id }) => [
-          id,
-          { driver: "cursor", enabled: true, config: { binaryPath: binaryOf(id) } },
-        ]),
-      ),
+      cursor: { driver: "cursor", enabled: true, config: { binaryPath: agent } },
     },
   };
 }
@@ -145,16 +127,17 @@ async function startOnFreePort(): Promise<ScratchNode> {
   const root = fs.mkdtempSync(path.join(homes, "e2e-"));
   const home = path.join(root, "home");
   const project = path.join(root, "project");
-  const binaryOf = (id: string) => path.join(root, id);
+  const agent = path.join(root, "cursor");
   const log = path.join(root, "server.log");
   fs.mkdirSync(path.join(home, "userdata"), { recursive: true });
   fs.mkdirSync(project);
   fs.writeFileSync(path.join(project, "README.md"), "# Demo\n");
+  // A secret is only written into a file Git ignores.
+  await run("git", ["init", "--quiet", project], { env: cleanEnvironment() });
+  fs.writeFileSync(path.join(project, ".gitignore"), ".env\n");
   fs.writeFileSync(path.join(project, "favicon.svg"), PROJECT_ICON);
-  for (const { id, environment } of Object.values(AGENTS)) {
-    fs.writeFileSync(binaryOf(id), agentScript(environment), { mode: 0o755 });
-  }
-  fs.writeFileSync(path.join(home, "userdata/settings.json"), JSON.stringify(settings(binaryOf)));
+  fs.writeFileSync(agent, agentScript(), { mode: 0o755 });
+  fs.writeFileSync(path.join(home, "userdata/settings.json"), JSON.stringify(settings(agent)));
 
   const env = cleanEnvironment();
   const port = await freePort();
@@ -191,8 +174,14 @@ async function startOnFreePort(): Promise<ScratchNode> {
     fs.rmSync(root, { recursive: true, force: true });
   };
   const command = async (...args: ReadonlyArray<string>) => {
-    const { stdout } = await run(process.execPath, [cli, ...args, "--base-dir", home], { env });
-    return stdout;
+    try {
+      return (await run(process.execPath, [cli, ...args, "--base-dir", home], { env })).stdout;
+    } catch (error) {
+      // The agent asked for something before the command was done with the chat, which it prints.
+      const { code, stdout } = error as { readonly code?: number; readonly stdout?: string };
+      if (code === 2 && stdout !== undefined && stdout !== "") return stdout;
+      throw error;
+    }
   };
 
   let environmentId: string;
@@ -212,16 +201,13 @@ async function startOnFreePort(): Promise<ScratchNode> {
       );
       return (JSON.parse(issued) as { pairUrl: string }).pairUrl;
     },
-    startThread: async (title, prompt, agent = "replies") => {
+    startThread: async (title, prompt, options = {}) => {
       const started = await command(
         ...["thread", "start", prompt, "--project", project, "--title", title],
-        ...["--model", `${AGENTS[agent].id}/default`, "--json"],
-        ...(agent === "replies" ? ["--wait", "--timeout", "60s"] : []),
-      ).catch((error: { readonly stdout?: string }) => {
-        // The CLI exits as failed when it sees the chat ask or fail, which these agents are for.
-        if (agent !== "replies" && error.stdout) return error.stdout;
-        throw error;
-      });
+        ...["--model", "cursor/default", "--json"],
+        ...(options.asksFirst === true ? ["--runtime-mode", "approval-required"] : []),
+        ...(options.detached === true ? [] : ["--wait", "--timeout", "60s"]),
+      );
       return (JSON.parse(started) as { threadId: string }).threadId;
     },
     sendMessage: async (threadId, prompt) => {

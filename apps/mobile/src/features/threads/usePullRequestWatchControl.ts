@@ -13,7 +13,7 @@ import {
 import { useState } from "react";
 
 import { readEnvironmentApi } from "../../connection/environmentApi";
-import type { ThreadHeaderPullRequestWatch } from "./threadHeaderModel";
+import type { ThreadHeaderPullRequestWatch } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 
 /** The task sheet's pull request watch controls: what they show, and the one action they send. */
 export interface PullRequestWatchControl extends PullRequestWatchControlState {

@@ -1,10 +1,8 @@
 import type { EnvironmentId } from "@ryco/contracts";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
-import {
-  ensureMobileThreadConnectionRetargetEngine,
-  type ThreadConnectionDegradedReason,
-} from "./threadConnectionRetarget";
+import { type ThreadConnectionDegradedReason } from "@ryco/mobile-core/features/thread/model/threadCachedViewModel";
+import { ensureMobileThreadConnectionRetargetEngine } from "./threadConnectionRetarget";
 
 /**
  * Declare, for as long as this thread surface is mounted, that its environment

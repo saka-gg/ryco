@@ -48,7 +48,7 @@ vi.mock("../../state/threadsRuntime", async () => {
 });
 vi.mock("../../components/AppText", () => ({ AppText: "Text" }));
 vi.mock("../../connection/environmentApi", () => ({ ensureEnvironmentApi: vi.fn(() => ({})) }));
-vi.mock("./agentControlActions", () => ({
+vi.mock("@ryco/mobile-core/features/thread/model/agentControlActions", () => ({
   acceptAgentControlProposal: vi.fn(async () => {}),
   rejectAgentControlProposal: vi.fn(async () => {}),
 }));
@@ -72,7 +72,7 @@ vi.mock("../projectCopy/AgentControlCopyApproval", async () => {
   };
 });
 import { AgentControlProposalCard } from "./AgentControlProposalCard";
-import { acceptAgentControlProposal } from "./agentControlActions";
+import { acceptAgentControlProposal } from "@ryco/mobile-core/features/thread/model/agentControlActions";
 
 function elements(node: unknown): ReactElement<Record<string, unknown>>[] {
   if (Array.isArray(node)) return node.flatMap(elements);

@@ -23,8 +23,11 @@ import {
   type ActivityFold,
   type ActivityRow,
   type TimelineEntryRow,
-} from "./threadActivityFold";
-import { createThreadListRowAnnotator, type ThreadListRowFlags } from "./threadTimelineList";
+} from "@ryco/mobile-core/features/thread/model/threadActivityFold";
+import {
+  createThreadListRowAnnotator,
+  type ThreadListRowFlags,
+} from "@ryco/mobile-core/features/thread/model/threadTimelineList";
 
 const TURNS = 40;
 const TOOLS = 8;

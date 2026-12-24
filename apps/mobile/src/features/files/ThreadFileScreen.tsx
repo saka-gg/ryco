@@ -61,7 +61,7 @@ import {
   type ReviewDiffTheme,
   type ReviewHighlightedToken,
 } from "../review/shikiReviewHighlighter";
-import { findThreadWorktree } from "../threads/threadHeaderModel";
+import { findThreadWorktree } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 import { buildSandboxedHtmlDocument, isAllowedHtmlPreviewNavigation } from "./htmlPreview";
 import {
   buildThreadFileScreenModel,

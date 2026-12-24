@@ -43,6 +43,8 @@ extension CGFloat {
 public enum RycoRadius: CGFloat, CaseIterable, Sendable {
   /// A project's badge.
   case badge = 7
+  /// A block inside a row, such as a command's output (`rounded-lg`).
+  case block = 8
   /// Fields and rows inside a surface (`rounded-xl`).
   case control = 12
   /// Cards, option rows, banners and inputs (`rounded-2xl`).
@@ -57,6 +59,9 @@ public enum RycoRadius: CGFloat, CaseIterable, Sendable {
   case sheet = 28
   /// A free-floating glass surface.
   case glass = 32
+
+  /// A chat bubble (`rounded-[20px]`).
+  public static let bubble = RycoRadius.popover
 }
 
 extension Shape where Self == RoundedRectangle {

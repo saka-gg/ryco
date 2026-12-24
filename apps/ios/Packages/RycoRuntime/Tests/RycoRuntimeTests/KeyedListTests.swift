@@ -8,8 +8,8 @@ import Testing
 @MainActor struct KeyedListTests {
   private func row(_ id: String, _ text: String = "") -> ThreadRow {
     ThreadRow(
-      id: id, createdAt: "", kind: .assistant, text: text, detail: nil, streaming: true,
-      truncated: false, failed: false)
+      id: id, createdAt: "", kind: .assistant, text: text, streaming: true, message: nil,
+      work: nil, plan: nil, exchange: nil, marker: nil)
   }
 
   private func list(_ ids: String...) throws -> KeyedList<ThreadRow> {

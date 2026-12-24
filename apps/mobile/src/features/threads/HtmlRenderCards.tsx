@@ -9,7 +9,7 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { useHtmlRenderFullScreen } from "./HtmlRenderFullScreen";
-import type { TurnHtmlRender } from "./threadActivityFold";
+import type { TurnHtmlRender } from "@ryco/mobile-core/features/thread/model/threadActivityFold";
 
 /**
  * The thumbnail's box, in points: the 240 × 150 ratio of the tallest

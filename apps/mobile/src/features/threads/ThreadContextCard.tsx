@@ -36,7 +36,7 @@ import {
   type ThreadContextCardRowTarget,
 } from "./threadContextCardModel";
 import type { ThreadProjectBadgeView } from "./threadContextSheetModel";
-import type { ThreadHeaderModel } from "./threadHeaderModel";
+import type { ThreadHeaderModel } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 
 // The prototype's drop: 260 ms on a curve that overshoots a little, scaled from the pill.
 const DROP_IN = {

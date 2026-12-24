@@ -14,7 +14,10 @@ vi.mock("../../rpc/useActivityPayloadOutput", () => ({
 }));
 
 import { ThreadActivityFoldRow } from "./ThreadActivityFoldRow";
-import type { ActivityFold, ActivityRow } from "./threadActivityFold";
+import type {
+  ActivityFold,
+  ActivityRow,
+} from "@ryco/mobile-core/features/thread/model/threadActivityFold";
 
 function elements(node: unknown): ReactElement<Record<string, unknown>>[] {
   if (!node || typeof node !== "object" || !("props" in node)) return [];

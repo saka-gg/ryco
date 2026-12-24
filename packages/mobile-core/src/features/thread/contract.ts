@@ -2,69 +2,732 @@ import * as Schema from "effect/Schema";
 
 import { command, defineFeature, Empty, list, topic } from "../../bridge/define.ts";
 
+// The chat screen: the conversation, what waits on the reader, and the header. Every text is
+// worded here and every `can…` is the answer to "may this be offered right now"; the commands
+// check again when they run. What is open or folded on screen is the app's own state.
+
+const Text = Schema.NullOr(Schema.String);
+
 const ThreadReference = Schema.Struct({
   environmentId: Schema.String,
   threadId: Schema.String,
 });
+const inThread = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
+  Schema.Struct({ ...ThreadReference.fields, ...fields });
+
+// ---------------------------------------------------------------------------
+// The conversation
+// ---------------------------------------------------------------------------
+
+const Attachment = Schema.Struct({
+  id: Schema.String,
+  /** `page` is an HTML page the agent made; `unknown` a kind this build cannot show. */
+  kind: Schema.Literals(["image", "video", "audio", "file", "page", "unknown"]).annotate({
+    identifier: "AttachmentKind",
+  }),
+  name: Schema.String,
+  mimeType: Schema.String,
+  /** "application/pdf · 12 KB". */
+  detail: Schema.String,
+  sizeBytes: Schema.Int,
+  /** Pixels, when the machine measured them: the slot can be laid out before the image loads. */
+  width: Schema.NullOr(Schema.Number),
+  height: Schema.NullOr(Schema.Number),
+  /** Small enough to load without asking. */
+  autoLoad: Schema.Boolean,
+}).annotate({ identifier: "Attachment" });
+
+const MessageContext = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(["browser", "file", "terminal"]).annotate({
+    identifier: "MessageContextKind",
+  }),
+  label: Schema.String,
+  /** The long form, for a screen reader or a long press. */
+  title: Schema.String,
+  comment: Text,
+}).annotate({ identifier: "MessageContext" });
+
+const Message = Schema.Struct({
+  messageId: Schema.String,
+  /** Sent into a turn that was already running. */
+  steered: Schema.Boolean,
+  /** On its way: the machine has not confirmed it yet. */
+  sending: Schema.Boolean,
+  /** A message another chat's agent sent folds behind this line. */
+  fold: Schema.NullOr(
+    Schema.Struct({ label: Schema.String, summary: Schema.String }).annotate({
+      identifier: "MessageFold",
+    }),
+  ),
+  contexts: Schema.Array(MessageContext),
+  attachments: Schema.Array(Attachment),
+  /**
+   * `text` is only the start of a very long message: this is the button that shows all of it
+   * (`showWholeMessage`).
+   */
+  wholeTextLabel: Text,
+  canCopy: Schema.Boolean,
+  /** "Edit from here": back to before this message, with its text in the composer. */
+  canEdit: Schema.Boolean,
+  /** "Undo file changes" of the turn this reply ended. */
+  canUndoFiles: Schema.Boolean,
+}).annotate({ identifier: "Message" });
+
+const Work = Schema.Struct({
+  running: Schema.Boolean,
+  /** "12s", or "3 steps" when the label does not say how much it was. */
+  trailingLabel: Schema.String,
+  accessibilityLabel: Schema.String,
+  /** The agent's latest thought, above the step it belongs to (or last). */
+  thought: Schema.NullOr(
+    Schema.Struct({ text: Schema.String, beforeStepId: Text }).annotate({
+      identifier: "WorkThought",
+    }),
+  ),
+}).annotate({ identifier: "Work" });
+
+const Plan = Schema.Struct({
+  planId: Schema.String,
+  title: Schema.String,
+  /** Markdown for the folded card; null when the plan is short enough to show whole. */
+  preview: Text,
+  implemented: Schema.Boolean,
+  canImplement: Schema.Boolean,
+}).annotate({ identifier: "Plan" });
+
+const ExchangeQuestion = Schema.Struct({
+  id: Schema.String,
+  header: Schema.String,
+  question: Schema.String,
+  optionsLabel: Text,
+  answer: Text,
+}).annotate({ identifier: "ExchangeQuestion" });
+
+const Exchange = Schema.Struct({
+  questions: Schema.Array(ExchangeQuestion),
+  cancelledLabel: Text,
+}).annotate({ identifier: "Exchange" });
+
+const ModelEndpoint = Schema.Struct({
+  /** The provider's driver, for its icon. */
+  driver: Schema.String,
+  label: Schema.String,
+}).annotate({ identifier: "ModelEndpoint" });
+
+const MarkerTask = Schema.Struct({
+  taskId: Schema.String,
+  text: Schema.String,
+  /** The machine it opens on; null while that machine cannot be reached. */
+  environmentId: Text,
+  offlineLabel: Text,
+}).annotate({ identifier: "MarkerTask" });
+
+const Marker = Schema.Struct({
+  /**
+   * `handoff` moved the conversation to another model, `resumed` and `relocated` to a fresh
+   * session, `fork-session` a fork's first one; `fork-origin` is where a fork came from.
+   */
+  kind: Schema.Literals([
+    "compaction",
+    "model-switch",
+    "handoff",
+    "resumed",
+    "relocated",
+    "fork-session",
+    "fork-origin",
+  ]).annotate({ identifier: "MarkerKind" }),
+  tone: Schema.Literals(["normal", "warning", "failed"]).annotate({ identifier: "MarkerTone" }),
+  /** "Failed", "Delivery uncertain". */
+  statusLabel: Text,
+  /** Smaller lines under the row's text. */
+  lines: Schema.Array(Schema.String),
+  /** `from → to`, for a changed model. */
+  from: Schema.NullOr(ModelEndpoint),
+  /** "+2" when the conversation came from more models than `from`. */
+  moreSourcesLabel: Text,
+  to: Schema.NullOr(ModelEndpoint),
+  /** The chat this one was forked from, while it can be opened. */
+  link: Schema.NullOr(
+    Schema.Struct({ threadId: Schema.String, messageId: Text }).annotate({
+      identifier: "MarkerLink",
+    }),
+  ),
+  tasks: Schema.Array(MarkerTask),
+  accessibilityLabel: Schema.String,
+  /** Why the conversation moved to a fresh session. */
+  accessibilityHint: Text,
+}).annotate({ identifier: "Marker" });
 
 const Row = Schema.Struct({
   id: Schema.String,
   /** ISO instant. */
   createdAt: Schema.String,
-  /**
-   * `work` is one step of the agent (a command, an edit), `notice` a divider
-   * the conversation carries (compacted context, a changed model).
-   */
+  /** Which of the parts below is set; `user`, `assistant` and `system` carry `message`. */
   kind: Schema.Literals([
     "user",
     "assistant",
     "system",
     "work",
-    "notice",
     "plan",
-    "question",
+    "exchange",
+    "marker",
   ]).annotate({ identifier: "RowKind" }),
-  /** Markdown for messages and plans, plain text otherwise. Grows while a reply streams. */
+  /**
+   * Markdown for assistant messages and plans, plain text otherwise: the message, the work's one
+   * line, the marker's headline. Grows while a reply streams.
+   */
   text: Schema.String,
-  /** A second line: what a step ran, or the answer to a question. */
-  detail: Schema.NullOr(Schema.String),
-  /** More of this message is on its way. */
+  /** More of this row is on its way. */
   streaming: Schema.Boolean,
-  /** The machine sent only the start of a very long message. */
-  truncated: Schema.Boolean,
-  failed: Schema.Boolean,
+  message: Schema.NullOr(Message),
+  work: Schema.NullOr(Work),
+  plan: Schema.NullOr(Plan),
+  exchange: Schema.NullOr(Exchange),
+  marker: Schema.NullOr(Marker),
 }).annotate({ identifier: "Row" });
+
+const Step = Schema.Struct({
+  id: Schema.String,
+  /** The `work` row it belongs to. */
+  rowId: Schema.String,
+  heading: Schema.String,
+  /** One line under the heading: the command it ran, or a detail. */
+  subtitle: Text,
+  subtitleIsCommand: Schema.Boolean,
+  tone: Schema.Literals(["thinking", "tool", "info", "error"]).annotate({
+    identifier: "StepTone",
+  }),
+  running: Schema.Boolean,
+  failed: Schema.Boolean,
+  /** "running", "exit 1". */
+  statusLabel: Text,
+  /** It has output or changed files to open (`step`). */
+  expandable: Schema.Boolean,
+}).annotate({ identifier: "Step" });
+
+// ---------------------------------------------------------------------------
+// What waits on the reader
+// ---------------------------------------------------------------------------
+
+const Approval = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  /** "Run command", "Read file", "Change file". */
+  kindLabel: Schema.String,
+  /** "Requested by the app …", when an app asked and not the agent. */
+  originLabel: Text,
+  /** The command or path. */
+  detail: Text,
+  reasonLabel: Schema.String,
+  reason: Text,
+  canAnswer: Schema.Boolean,
+  allowLabel: Schema.String,
+  denyLabel: Schema.String,
+  /** What was chosen, from the tap on: shown instead of the buttons. */
+  chosenLabel: Text,
+  note: Text,
+  error: Text,
+}).annotate({ identifier: "Approval" });
+
+const QuestionOption = Schema.Struct({
+  label: Schema.String,
+  description: Schema.String,
+  selected: Schema.Boolean,
+}).annotate({ identifier: "QuestionOption" });
+
+const QuestionField = Schema.Struct({
+  id: Schema.String,
+  header: Schema.String,
+  question: Schema.String,
+  multiSelect: Schema.Boolean,
+  options: Schema.Array(QuestionOption),
+  /** The written answer so far; null when this question takes none. */
+  customAnswer: Text,
+  customPlaceholder: Schema.String,
+  /** A web address the question is about, opened only when pressed. */
+  link: Text,
+}).annotate({ identifier: "QuestionField" });
+
+const Question = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  hint: Text,
+  fields: Schema.Array(QuestionField),
+  editable: Schema.Boolean,
+  canSubmit: Schema.Boolean,
+  submitting: Schema.Boolean,
+  /** Only an optional question can be dismissed. */
+  canDismiss: Schema.Boolean,
+  note: Text,
+  error: Text,
+}).annotate({ identifier: "Question" });
+
+const SecretRequest = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  /** "The agent asks for API_KEY". */
+  heading: Schema.String,
+  purpose: Schema.String,
+  destination: Schema.String,
+  placeholder: Schema.String,
+  privacyNote: Schema.String,
+  canAnswer: Schema.Boolean,
+  disabledReason: Text,
+  sending: Schema.Boolean,
+  /** "Saved API_KEY to .env", once answered. */
+  outcome: Text,
+  error: Text,
+}).annotate({ identifier: "SecretRequest" });
+
+const ActionLink = Schema.Struct({
+  url: Schema.String,
+  /** The real host, shown beside the link. */
+  host: Schema.String,
+  /** Set for a host that may imitate another. */
+  warning: Text,
+}).annotate({ identifier: "ActionLink" });
+
+const UserAction = Schema.Struct({
+  id: Schema.String,
+  surface: Schema.Literals(["browser", "terminal"]).annotate({ identifier: "ActionSurface" }),
+  /** "Sign in in the browser". */
+  title: Schema.String,
+  message: Schema.String,
+  codes: Schema.Array(Schema.String),
+  links: Schema.Array(ActionLink),
+  /** Where to do it, then what Done means. */
+  hints: Schema.Array(Schema.String),
+  doneLabel: Schema.String,
+  declineLabel: Schema.String,
+  canAnswer: Schema.Boolean,
+  disabledReason: Text,
+  /** "Finishing…", "Declining…". */
+  sendingLabel: Text,
+  outcome: Text,
+  error: Text,
+}).annotate({ identifier: "UserAction" });
+
+const DetailSection = Schema.Struct({
+  heading: Schema.String,
+  lines: Schema.Array(Schema.String),
+}).annotate({ identifier: "DetailSection" });
+
+const ProposalFact = Schema.Struct({
+  label: Schema.String,
+  value: Schema.String,
+  format: Schema.Literals(["text", "code", "path"]).annotate({ identifier: "FactFormat" }),
+}).annotate({ identifier: "ProposalFact" });
+
+const Proposal = Schema.Struct({
+  id: Schema.String,
+  /** "Agent Control · Waiting for approval". */
+  title: Schema.String,
+  tone: Schema.Literals(["pending", "info", "success", "danger", "muted"]).annotate({
+    identifier: "ProposalTone",
+  }),
+  heading: Schema.String,
+  destructive: Schema.Boolean,
+  warning: Text,
+  origin: Schema.String,
+  summary: Text,
+  facts: Schema.Array(ProposalFact),
+  details: Schema.Array(DetailSection),
+  canApprove: Schema.Boolean,
+  /** Shown in place of Approve when this app cannot carry the plan out. */
+  approveUnavailableLabel: Text,
+  canReject: Schema.Boolean,
+  sending: Schema.Boolean,
+  error: Text,
+}).annotate({ identifier: "Proposal" });
+
+// ---------------------------------------------------------------------------
+// The header
+// ---------------------------------------------------------------------------
+
+const BannerAction = Schema.Struct({
+  id: Schema.Literals([
+    "continue",
+    "dismiss",
+    "handoff",
+    "resume",
+    "auto-resume",
+    "cancel-auto-resume",
+    "snooze",
+  ]).annotate({ identifier: "BannerActionKind" }),
+  label: Schema.String,
+  primary: Schema.Boolean,
+  enabled: Schema.Boolean,
+}).annotate({ identifier: "BannerAction" });
+
+const Banner = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(["cached", "error", "failed-turn", "restarted", "usage-limit"]).annotate({
+    identifier: "BannerKind",
+  }),
+  tone: Schema.Literals(["info", "warning", "danger"]).annotate({ identifier: "BannerTone" }),
+  /** `composer` banners sit above the composer, the others under the header. */
+  placement: Schema.Literals(["top", "composer"]).annotate({ identifier: "BannerPlacement" }),
+  title: Text,
+  text: Schema.String,
+  /** A smaller line under the text. */
+  hint: Text,
+  error: Text,
+  actions: Schema.Array(BannerAction),
+}).annotate({ identifier: "Banner" });
+
+const MenuItem = Schema.Struct({
+  id: Schema.Literals([
+    "rename",
+    "copy-reference",
+    "copy-task-id",
+    "compact",
+    "stop-session",
+    "settle",
+    "unsettle",
+    "archive",
+    "unarchive",
+    "delete",
+  ]).annotate({ identifier: "MenuItemKind" }),
+  title: Schema.String,
+  /** Why it is disabled. */
+  subtitle: Text,
+  /** An SF Symbol. */
+  icon: Schema.String,
+  destructive: Schema.Boolean,
+  enabled: Schema.Boolean,
+}).annotate({ identifier: "MenuItem" });
+
+const MenuSection = Schema.Struct({
+  id: Schema.Literals(["chat", "state"]).annotate({ identifier: "MenuSectionKind" }),
+  items: Schema.Array(MenuItem),
+  /** Rarer items, behind one "More" row at the end. */
+  more: Schema.Array(MenuItem),
+}).annotate({ identifier: "MenuSection" });
+
+const RevertOption = Schema.Struct({
+  /** `keep-files` rewinds the chat alone, `restore-files` both, `keep-chat` the files alone. */
+  mode: Schema.Literals(["keep-files", "restore-files", "keep-chat"]).annotate({
+    identifier: "RevertMode",
+  }),
+  label: Schema.String,
+  destructive: Schema.Boolean,
+}).annotate({ identifier: "RevertOption" });
+
+const RevertNotice = Schema.Struct({
+  /** Worth an alert: what the machine said about the revert. */
+  notice: Schema.NullOr(
+    Schema.Struct({ title: Schema.String, detail: Schema.String }).annotate({
+      identifier: "RevertNotice",
+    }),
+  ),
+});
+
+const RevertTarget = Schema.Literals(["edit", "undo-files"]).annotate({
+  identifier: "RevertTarget",
+});
+
+/** `not-ready`: it cannot be done now, and the message says why. `failed`: it did not work. */
+const ACTION_ERRORS = ["not-ready", "failed"] as const;
 
 export const threadContract = defineFeature("thread", {
   topics: {
     /**
-     * One chat's conversation, live while subscribed: the subscription is what
-     * keeps the machine streaming it.
+     * One chat's conversation, live while subscribed: the subscription is what keeps the machine
+     * streaming it. `steps` lists the steps of all `work` rows, in order.
      */
     timeline: topic({
       params: ThreadReference,
       state: Schema.Struct({
         /** `missing`: the machine no longer has the chat. */
         phase: Schema.Literals(["loading", "ready", "missing"]).annotate({ identifier: "Phase" }),
+        /** What to say while there are no rows; null while they are still on their way. */
+        emptyState: Schema.NullOr(
+          Schema.Struct({ title: Schema.String, detail: Schema.String }).annotate({
+            identifier: "EmptyState",
+          }),
+        ),
+        older: Schema.Struct({
+          available: Schema.Boolean,
+          loading: Schema.Boolean,
+          failed: Schema.Boolean,
+          label: Schema.String,
+        }).annotate({ identifier: "Older" }),
+        /** What a list that follows the end needs. */
+        live: Schema.Struct({
+          /** The agent works on a turn. */
+          working: Schema.Boolean,
+          turnId: Text,
+          /** When the turn started, for a clock beside "Working"; null while its start is unknown. */
+          runningSince: Text,
+          /** Text is arriving right now. */
+          arriving: Schema.Boolean,
+          /** The newest message the reader sent: a new one scrolls to the end again. */
+          lastSentRowId: Text,
+        }).annotate({ identifier: "Live" }),
+      }),
+      lists: { rows: list(Row, { appendable: ["text"] }), steps: list(Step) },
+    }),
+    /** One opened step: its whole output and the files it changed. */
+    step: topic({
+      params: inThread({ stepId: Schema.String }),
+      state: Schema.Struct({
+        output: Text,
+        files: Schema.Array(Schema.String),
+        loading: Schema.Boolean,
+        /** What went wrong, or that the output is cut. */
+        note: Text,
+        /** The note is a failure `retryStep` can try again. */
+        canRetry: Schema.Boolean,
+      }),
+      lists: {},
+    }),
+    /** The cards that wait on the reader, each list oldest first; show them in this order. */
+    requests: topic({
+      params: ThreadReference,
+      state: Schema.Struct({
+        /** What a collapsed hint over the composer says, or null when nothing waits. */
+        attention: Schema.NullOr(
+          Schema.Literals(["approval", "question"]).annotate({ identifier: "Attention" }),
+        ),
+        attentionLabel: Text,
+      }),
+      lists: {
+        approvals: list(Approval),
+        questions: list(Question),
+        secrets: list(SecretRequest),
+        userActions: list(UserAction),
+        proposals: list(Proposal),
+      },
+    }),
+    header: topic({
+      params: ThreadReference,
+      state: Schema.Struct({
         title: Schema.String,
         /** Machine and project. */
         subtitle: Schema.String,
+        machineLabel: Schema.String,
+        /** Which project it is, for its badge's color; null while the chat is not loaded. */
+        projectId: Text,
+        projectLabel: Schema.String,
+        worktreeLabel: Schema.String,
+        branchLabel: Text,
         statusLabel: Schema.String,
-        working: Schema.Boolean,
-        hasOlder: Schema.Boolean,
-        loadingOlder: Schema.Boolean,
-        /** Why older messages could not be read, once that failed. */
-        olderError: Schema.NullOr(Schema.String),
+        statusTone: Schema.Literals(["working", "attention", "ready", "muted"]).annotate({
+          identifier: "StatusTone",
+        }),
+        accessibilityLabel: Schema.String,
+        /** The chat is the last saved copy: it can be read, not changed. A banner says why. */
+        cached: Schema.Boolean,
+        /** The pull request or issue the chat works on. */
+        badge: Schema.NullOr(
+          Schema.Struct({
+            label: Schema.String,
+            state: Schema.Literals(["open", "draft", "merged", "closed", "neutral"]).annotate({
+              identifier: "BadgeState",
+            }),
+            accessibilityLabel: Schema.String,
+          }).annotate({ identifier: "Badge" }),
+        ),
+        /** Its files can be browsed. */
+        filesAvailable: Schema.Boolean,
+        /** It has file changes to review. */
+        reviewAvailable: Schema.Boolean,
+        menu: Schema.Array(MenuSection),
+        /** What the menu's copy items put on the clipboard. */
+        copyReference: Schema.String,
+        taskId: Schema.String,
+        /** What deleting asks first. */
+        deleteConfirmation: Schema.Struct({
+          title: Schema.String,
+          message: Schema.String,
+        }).annotate({ identifier: "Confirmation" }),
       }),
-      lists: { rows: list(Row, { appendable: ["text"] }) },
+      lists: { banners: list(Banner) },
     }),
   },
   commands: {
-    /** Reads the messages before the oldest one held. Answers once they are in the timeline. */
+    /**
+     * Reads the messages before the oldest one held. Answers once they are in the timeline.
+     * `start-reached` is the list arriving at its start by itself or by a scroll.
+     */
     loadOlder: command({
-      payload: ThreadReference,
+      payload: inThread({
+        trigger: Schema.Literals(["tap", "start-reached"]).annotate({
+          identifier: "OlderTrigger",
+        }),
+        /** The reader has dragged the list since it opened. */
+        readerDragged: Schema.Boolean,
+      }),
       result: Empty,
-      errors: ["not-loaded"],
+      errors: ["failed"],
+    }),
+    /** Loads the history around a message a link names, and answers with the row showing it. */
+    showMessage: command({
+      payload: inThread({ messageId: Schema.String }),
+      result: Schema.Struct({ rowId: Text }),
+      errors: ["failed"],
+    }),
+    /** The message as it was written, whole, for the clipboard. */
+    readMessageText: command({
+      payload: inThread({ messageId: Schema.String }),
+      result: Schema.Struct({
+        text: Schema.String,
+        /** Longer than the machine sends: only its start. */
+        truncated: Schema.Boolean,
+      }),
+      errors: ["failed"],
+    }),
+    /** An attachment's bytes, read over the machine's connection. */
+    readAttachment: command({
+      payload: inThread({ messageId: Schema.String, attachmentId: Schema.String }),
+      result: Schema.Struct({ base64: Schema.String }),
+      errors: ["failed"],
+    }),
+    /** Puts the whole of a very long message into its row. */
+    showWholeMessage: command({
+      payload: inThread({ messageId: Schema.String }),
+      result: Empty,
+      errors: ["failed"],
+    }),
+    retryStep: command({ payload: inThread({ stepId: Schema.String }), result: Empty }),
+
+    answerApproval: command({
+      payload: inThread({ requestId: Schema.String, allow: Schema.Boolean }),
+      result: Empty,
+      errors: ACTION_ERRORS,
+    }),
+    /** Taps one of a question's options. The draft is kept when the screen closes. */
+    chooseAnswer: command({
+      payload: inThread({
+        requestId: Schema.String,
+        questionId: Schema.String,
+        option: Schema.String,
+      }),
+      result: Empty,
+      errors: ["not-ready"],
+    }),
+    writeAnswer: command({
+      payload: inThread({
+        requestId: Schema.String,
+        questionId: Schema.String,
+        text: Schema.String,
+      }),
+      result: Empty,
+      errors: ["not-ready"],
+    }),
+    submitAnswers: command({
+      payload: inThread({ requestId: Schema.String }),
+      result: Empty,
+      errors: ACTION_ERRORS,
+    }),
+    dismissQuestion: command({
+      payload: inThread({ requestId: Schema.String }),
+      result: Empty,
+      errors: ACTION_ERRORS,
+    }),
+    /** The value goes to the machine and nowhere else: it is never stored, logged or repeated. */
+    answerSecret: command({
+      payload: inThread({ requestId: Schema.String, value: Schema.String }),
+      result: Empty,
+      errors: ACTION_ERRORS,
+    }),
+    declineSecret: command({
+      payload: inThread({ requestId: Schema.String }),
+      result: Empty,
+      errors: ACTION_ERRORS,
+    }),
+    finishUserAction: command({
+      payload: inThread({ requestId: Schema.String, done: Schema.Boolean }),
+      result: Empty,
+      errors: ACTION_ERRORS,
+    }),
+    decideProposal: command({
+      payload: inThread({ proposalId: Schema.String, approve: Schema.Boolean }),
+      result: Empty,
+      errors: ACTION_ERRORS,
+    }),
+
+    /** What to ask before "Edit from here" or "Undo file changes". */
+    revertChoice: command({
+      payload: inThread({ messageId: Schema.String, target: RevertTarget }),
+      result: Schema.Struct({
+        title: Schema.String,
+        message: Schema.String,
+        options: Schema.Array(RevertOption),
+      }),
+      errors: ["not-ready"],
+    }),
+    /** Carries the chosen option out and waits for the machine's verdict. */
+    revert: command({
+      payload: inThread({
+        messageId: Schema.String,
+        target: RevertTarget,
+        mode: Schema.Literals(["keep-files", "restore-files", "keep-chat"]).annotate({
+          identifier: "RevertMode",
+        }),
+      }),
+      result: RevertNotice,
+      errors: ACTION_ERRORS,
+    }),
+    /** Implements a plan here, or in a new chat whose id it answers with. */
+    implementPlan: command({
+      payload: inThread({ planId: Schema.String, inNewChat: Schema.Boolean }),
+      result: Schema.Struct({ threadId: Text }),
+      errors: ACTION_ERRORS,
+    }),
+    /** The plan as a Markdown file, to copy, share or save. */
+    exportPlan: command({
+      payload: inThread({ planId: Schema.String }),
+      result: Schema.Struct({ filename: Schema.String, contents: Schema.String }),
+      errors: ["not-ready"],
+    }),
+    /** Writes the plan into the chat's folder on its machine; `path` is relative to it. */
+    savePlan: command({
+      payload: inThread({ planId: Schema.String, path: Schema.String }),
+      result: Empty,
+      errors: ACTION_ERRORS,
+    }),
+
+    rename: command({
+      payload: inThread({ title: Schema.String }),
+      result: Empty,
+      errors: ACTION_ERRORS,
+    }),
+    setSettled: command({
+      payload: inThread({ settled: Schema.Boolean }),
+      result: Empty,
+      errors: ACTION_ERRORS,
+    }),
+    setArchived: command({
+      payload: inThread({ archived: Schema.Boolean }),
+      result: Empty,
+      errors: ACTION_ERRORS,
+    }),
+    /** Moves the chat to its machine's trash. Its files stay. */
+    deleteChat: command({ payload: ThreadReference, result: Empty, errors: ACTION_ERRORS }),
+    compact: command({ payload: ThreadReference, result: Empty, errors: ACTION_ERRORS }),
+    stopSession: command({ payload: ThreadReference, result: Empty, errors: ACTION_ERRORS }),
+    runBannerAction: command({
+      payload: inThread({
+        banner: Banner.fields.kind,
+        action: BannerAction.fields.id,
+      }),
+      result: Empty,
+      errors: ACTION_ERRORS,
     }),
   },
 });
+
+type Topics = (typeof threadContract)["topics"];
+export type ThreadParams = (typeof ThreadReference)["Type"];
+export type WireRow = Topics["timeline"]["lists"]["rows"]["item"]["Type"];
+export type WireStep = Topics["timeline"]["lists"]["steps"]["item"]["Type"];
+export type WireBanner = Topics["header"]["lists"]["banners"]["item"]["Type"];
+export type WireMenuSection = Topics["header"]["state"]["Type"]["menu"][number];
+type RequestLists = Topics["requests"]["lists"];
+export type WireApproval = RequestLists["approvals"]["item"]["Type"];
+export type WireQuestion = RequestLists["questions"]["item"]["Type"];
+export type WireSecretRequest = RequestLists["secrets"]["item"]["Type"];
+export type WireUserAction = RequestLists["userActions"]["item"]["Type"];
+export type WireProposal = RequestLists["proposals"]["item"]["Type"];

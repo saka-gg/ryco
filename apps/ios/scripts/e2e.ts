@@ -15,13 +15,8 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
-import {
-  AGENT_REPLY,
-  AGENT_REPLY_END,
-  startScratchNode,
-  type AgentBehavior,
-  type ScratchNode,
-} from "./scratchNode.ts";
+import { AGENT_REPLY, AGENT_REPLY_END } from "./scratchAgent.ts";
+import { startScratchNode, type ScratchNode } from "./scratchNode.ts";
 import { takeSimulator } from "./simulator.ts";
 
 const ios = path.resolve(import.meta.dirname, "..");
@@ -41,9 +36,9 @@ const results = path.join(derivedData, "e2e");
 
 /**
  * What a running test asks of the node: `POST /pairing-link` for a link,
+ * `POST /start` with `{title, text, asksFirst?, detached?}` for a chat of its own,
  * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
- * `POST /start` with `{title, agent}` for a chat of its own, and `POST /offline`
- * and `POST /online` to stop the node and start it again.
+ * and `POST /offline` and `POST /online` to stop the node and start it again.
  * `GET /ryco-core.js` is the core of the build under test, as a script server
  * would serve it.
  */
@@ -58,8 +53,8 @@ async function startControl(node: ScratchNode) {
       return "";
     }
     if (request.url === "/start") {
-      const { title, agent } = JSON.parse(body) as { title: string; agent: AgentBehavior };
-      return node.startThread(title, `Start ${title}`, agent);
+      const { title, text, ...options } = JSON.parse(body) as { title: string; text: string };
+      return node.startThread(title, text, options);
     }
     if (request.url === "/offline" || request.url === "/online") {
       await (request.url === "/online" ? node.resume() : node.pause());

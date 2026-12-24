@@ -8,9 +8,9 @@ import { AgentControlProposalCard } from "./AgentControlProposalCard";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { PendingUserInputCard } from "./PendingUserInputCard";
 import { SecretRequestCard } from "./SecretRequestCard";
-import type { MobileSecretRequestCards } from "./secretRequestCardModel";
+import type { MobileSecretRequestCards } from "@ryco/mobile-core/features/thread/model/secretRequestCardModel";
 import { UserActionRequestCard } from "./UserActionRequestCard";
-import type { MobileUserActionRequestCards } from "./userActionRequestCardModel";
+import type { MobileUserActionRequestCards } from "@ryco/mobile-core/features/thread/model/userActionRequestCardModel";
 
 /**
  * What waits on the reader, over the composer: approvals and questions (the live ones, and the

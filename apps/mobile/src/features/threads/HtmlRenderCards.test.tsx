@@ -36,7 +36,7 @@ import {
   HTML_RENDER_CARD_THUMBNAIL_BACKGROUND,
   HtmlRenderCards,
 } from "./HtmlRenderCards";
-import type { TurnHtmlRender } from "./threadActivityFold";
+import type { TurnHtmlRender } from "@ryco/mobile-core/features/thread/model/threadActivityFold";
 
 function isElement(value: unknown): value is ReactElement {
   return typeof value === "object" && value !== null && "type" in value && "props" in value;

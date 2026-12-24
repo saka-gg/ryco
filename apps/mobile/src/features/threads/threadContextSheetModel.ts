@@ -7,7 +7,7 @@ import type { EnvironmentId, ProjectId, ThreadGoalStatus, ThreadId } from "@ryco
 import type { AgentControlCompletionReturn } from "@ryco/contracts/agent-control";
 import type { ThreadLineage } from "@ryco/contracts/orchestration";
 
-import type { ThreadHeaderModel } from "./threadHeaderModel";
+import type { ThreadHeaderModel } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 
 /** The dot in the title pill and the context sheet's status word share one tone. */
 export type ThreadStatusTone = "working" | "attention" | "ready" | "muted";

@@ -13,7 +13,7 @@ import {
 import { AppText as Text } from "../../components/AppText";
 import { ensureEnvironmentApi } from "../../connection/environmentApi";
 import { runWhileBusy } from "../../lib/runWhileBusy";
-import { sendSecretRequestAnswer } from "./secretRequestCardModel";
+import { sendSecretRequestAnswer } from "@ryco/mobile-core/features/thread/model/secretRequestCardModel";
 
 /**
  * One private card for an agent's secret request. The typed value stays in this card's state,

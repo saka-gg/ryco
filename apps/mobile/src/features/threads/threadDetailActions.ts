@@ -18,13 +18,16 @@ import {
 import { requeueNewTaskLaunch, retryNewTaskLaunch } from "../newTask/newTaskLaunch";
 import { createNewTaskLaunchDeps } from "../newTask/newTaskLaunchRuntime";
 import type { ProposedPlan } from "@ryco/client-runtime/state/threads";
-import { planMarkdownExport, resolvePlanSavePath } from "./proposedPlanActions";
+import {
+  planMarkdownExport,
+  resolvePlanSavePath,
+} from "@ryco/mobile-core/features/thread/model/proposedPlanActions";
 import { clearThreadGoal, interruptThreadTurn, setThreadGoal, trashThread } from "./sessionActions";
 import {
   chatFolderForThreadDelete,
   scheduleChatFolderDelete,
   threadDeleteConfirmation,
-} from "./threadDeleteModel";
+} from "@ryco/mobile-core/features/thread/model/threadDeleteModel";
 
 /**
  * The thread screen's (`ThreadDetailScreen.tsx`) one-shot actions and prompts that hold no

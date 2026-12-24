@@ -31,30 +31,49 @@ struct ScratchNode {
 
   /// A new one-time link.
   func pairingLink() async throws -> String {
-    try await post("pairing-link", [:])
+    try await post("pairing-link", [String: String]())
   }
 
   /// Sends to the chat as another device would.
-  func send(_ text: String) async throws {
-    _ = try await post("send", ["threadId": threadID, "text": text])
+  func send(_ text: String, to thread: String? = nil) async throws {
+    _ = try await post("send", ["threadId": thread ?? threadID, "text": text])
   }
 
-  /// How a chat's agent takes its prompt.
+  /// Starts a chat of the test's own and answers with its id. `scripts/scratchAgent.ts` says what
+  /// a text can ask the agent for.
+  ///
+  /// - Parameters:
+  ///   - asksFirst: the agent asks before it runs anything.
+  ///   - detached: does not wait for the turn, which may end only once the test answers.
+  func startChat(
+    _ title: String, _ text: String, asksFirst: Bool = false, detached: Bool = false
+  ) async throws -> String {
+    struct Chat: Encodable {
+      var title: String, text: String, asksFirst: Bool, detached: Bool
+    }
+    return try await post(
+      "start", Chat(title: title, text: text, asksFirst: asksFirst, detached: detached))
+  }
+
+  /// What a chat's agent does with its first message.
   enum Agent: String {
-    case replies, asks, works, fails
+    case replies = "Say hello"
+    case asks = "[ask]"
+    case works = "[work]"
+    case fails = "[fail]"
   }
 
   /// Starts a chat, and waits for the reply of an agent that replies. Returns the thread's id.
   func start(_ title: String, agent: Agent = .replies) async throws -> String {
-    try await post("start", ["title": title, "agent": agent.rawValue])
+    try await startChat(title, agent.rawValue, detached: agent != .replies)
   }
 
   /// Stops the node, and starts it again as it was. Every test shares it, so bring it back.
   func setOnline(_ isOnline: Bool) async throws {
-    _ = try await post(isOnline ? "online" : "offline", [:])
+    _ = try await post(isOnline ? "online" : "offline", [String: String]())
   }
 
-  private func post(_ path: String, _ body: [String: String]) async throws -> String {
+  private func post(_ path: String, _ body: some Encodable) async throws -> String {
     var request = URLRequest(url: control.appending(path: path))
     request.httpMethod = "POST"
     request.httpBody = try JSONEncoder().encode(body)

@@ -2,7 +2,7 @@ import { MenuView, type MenuAction, type NativeActionEvent } from "@react-native
 import { View } from "react-native";
 
 import { SymbolView } from "../../components/AppSymbol";
-import type { ThreadHeaderMenuActionId } from "./threadHeaderMenuModel";
+import type { ThreadHeaderMenuActionId } from "@ryco/mobile-core/features/thread/model/threadHeaderMenuModel";
 
 /** The thread header's ⋯ button on Android, opening its menu (`androidThreadHeaderMenuActions`). */
 export function ThreadHeaderMenuButton(props: {

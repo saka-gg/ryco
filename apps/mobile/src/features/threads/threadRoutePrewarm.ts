@@ -19,7 +19,7 @@ export const THREAD_ROUTE_PREWARM_MODULES: ReadonlyArray<() => unknown> = [
   () => require("../../connection/threadDetail"),
   () => require("../../connection/useThreadConnectionRetarget"),
   () => require("@legendapp/list/react-native"),
-  () => require("./threadActivityFold"),
+  () => require("@ryco/mobile-core/features/thread/model/threadActivityFold"),
   () => require("./threadTimelineList"),
   () => require("./HtmlRenderFullScreen"),
   () => require("./ThreadMessage"),

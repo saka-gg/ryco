@@ -30,7 +30,7 @@ import {
   canCreateMobileTerminalSession,
   createMobileTerminalId,
 } from "../terminal/terminalSessionModel";
-import { findThreadWorktree } from "../threads/threadHeaderModel";
+import { findThreadWorktree } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 import { runScriptInTerminal } from "./runScriptInTerminal";
 import { scriptRows, scriptRunRequest, type ScriptRunRequest } from "./projectScriptsModel";
 

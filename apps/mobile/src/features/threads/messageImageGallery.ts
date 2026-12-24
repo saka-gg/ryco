@@ -6,7 +6,7 @@ import {
 import type { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
 
 import type { AttachmentFileReference } from "./attachmentFiles";
-import { readAttachmentDimensions } from "./threadAttachmentModel";
+import { readAttachmentDimensions } from "@ryco/mobile-core/features/thread/model/threadAttachmentModel";
 
 export interface GalleryImage {
   readonly id: string;

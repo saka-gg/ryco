@@ -42,7 +42,7 @@ import {
   type ComposerEditorHandle,
   type ComposerEditorSelection,
 } from "../../native/ComposerEditor";
-import type { PendingComposerHandoff } from "./contextHandoffModel";
+import type { PendingComposerHandoff } from "@ryco/mobile-core/features/thread/model/contextHandoffModel";
 import { PendingContextHandoffChip, PendingForkHandoffChip } from "./PendingContextHandoffChip";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import {
