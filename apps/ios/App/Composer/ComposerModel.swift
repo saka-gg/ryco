@@ -166,6 +166,8 @@ import SwiftUI
 
   private func submit() {
     guard hasContent, button != .stop, canPress, let revision = sync.revision else { return }
+    // Otherwise the sent text would stay in the field until the input method is done with it.
+    field.endComposing()
     let text = field.text
     sync.willSend(text)
     isSending = true

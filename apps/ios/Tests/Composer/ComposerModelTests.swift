@@ -88,6 +88,19 @@ import UIKit
     try await eventually("The rest cannot be sent.") { model.canPress }
   }
 
+  @Test func aSendTakesWhatAnInputMethodIsComposing() async throws {
+    defer { window.close() }
+    let (script, model, view) = try await composer()
+    view.setMarkedText("Hello", selectedRange: NSRange(location: 5, length: 0))
+    #expect(view.isComposing)
+    model.press()
+    #expect(!view.isComposing)
+    for _ in 0..<100 where try await script.play("sent !== null") != "true" {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(try await script.play("sent?.text") == "Hello")
+  }
+
   @Test func removingAFileWhoseCopyHangsLetsTheNextOneIn() async throws {
     defer { window.close() }
     let (script, model, _) = try await composer()

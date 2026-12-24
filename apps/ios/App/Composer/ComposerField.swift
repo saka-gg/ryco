@@ -48,10 +48,13 @@ import SwiftUI
   /// An input method is at work on part of the text. Replacing it now would throw that away.
   var isComposing: Bool { view?.isComposing == true }
 
+  /// Takes what an input method is composing as it is.
+  func endComposing() { view?.endComposing() }
+
   /// Replaces the text. Without a caret it goes to the end. What an input method is composing is
   /// taken as it is first, so only what the reader asks for may come here while it does.
   func show(_ text: String, cursor: Int? = nil) {
-    view?.endComposing()
+    endComposing()
     chips = []
     let cursor = cursor ?? (text as NSString).length
     insertion = NSRange(location: cursor, length: 0)
