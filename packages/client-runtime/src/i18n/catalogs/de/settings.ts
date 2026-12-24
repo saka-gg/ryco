@@ -138,7 +138,6 @@ export default {
 
   "heading.keys": "Tasten",
   "heading.preview": "Vorschau",
-  "heading.tabs": "Tabs",
   "heading.devices": "Geräte",
   "heading.askBefore": "Nachfragen vor",
   "heading.openIn": "Öffnen in",
@@ -196,7 +195,6 @@ export default {
   "restore.setting.claudeResumeReview": "Prüfung von Claude-Fortsetzungen",
   "restore.setting.usageLimitWarnings": "Warnungen zum Nutzungslimit",
   "restore.setting.chatWidth": "Chat-Breite",
-  "restore.setting.openChatTabs": "Chat-Tabs",
   "restore.setting.deviceAutoShowFloating": "Von Agents geöffnete Geräte schweben lassen",
   "restore.setting.whatsNewAfterUpdate": "Neuigkeiten nach Updates",
   "restore.setting.gitStatusPollIntervalMs": "Git-Status des Remotes",

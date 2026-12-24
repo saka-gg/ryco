@@ -31,7 +31,6 @@ const CLIENT_SETTING_HOMES = {
   usageLimitWarnings: "usage",
   privateThreadTags: "inbox",
   chatWidth: "appearance",
-  openChatTabs: "chat",
   deviceAutoShowFloating: "chat",
   // The model picker and the sidebar's own menus keep these.
   favorites: null,

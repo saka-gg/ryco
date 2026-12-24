@@ -30,7 +30,7 @@ export interface ShortcutMatchContext {
   modelPickerOpen: boolean;
   commandPaletteOpen: boolean;
   composerFocus: boolean;
-  /** The platform is macOS, for defaults that need another chord there (`threadTab.next`). */
+  /** The platform is macOS, for defaults that need another chord there. */
   isMac: boolean;
   /**
    * The Send shortcut is one of the Mod+Enter options, so Mod+Enter is the composer's plain send

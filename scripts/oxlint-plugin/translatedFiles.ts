@@ -197,7 +197,6 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/settings/NodeSecuritySettings.logic.ts",
   "apps/web/src/components/settings/NodeSecuritySettings.tsx",
   "apps/web/src/components/settings/NotificationsTestSection.tsx",
-  "apps/web/src/components/settings/OpenChatTabsSetting.tsx",
   "apps/web/src/components/settings/OpinionatedPluginsSettings.tsx",
   "apps/web/src/components/settings/PermissionStatusBadge.tsx",
   "apps/web/src/components/settings/ProcessDiagnosticsSection.tsx",

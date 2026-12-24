@@ -28,7 +28,6 @@ export const KEYBINDING_CATEGORIES = {
   editor: { id: "editor", label: ENGLISH["category.editor"], sortWeight: 80 },
   modelPicker: { id: "modelPicker", label: ENGLISH["category.modelPicker"], sortWeight: 90 },
   thread: { id: "thread", label: ENGLISH["category.thread"], sortWeight: 100 },
-  threadTab: { id: "threadTab", label: ENGLISH["category.threadTab"], sortWeight: 103 },
   view: { id: "view", label: ENGLISH["category.view"], sortWeight: 104 },
   pane: { id: "pane", label: ENGLISH["category.pane"], sortWeight: 105 },
   pullRequests: { id: "pullRequests", label: ENGLISH["category.pullRequests"], sortWeight: 107 },
@@ -144,12 +143,6 @@ const DIFF_HUNK_COMMAND_META = {
   "diff.hunk.previous": { sortWeight: 11 },
 } satisfies StaticCommandMetaGroup;
 
-// The next or previous open chat tab in the chat header.
-const THREAD_TAB_COMMAND_META = {
-  "threadTab.next": { sortWeight: 1 },
-  "threadTab.previous": { sortWeight: 2 },
-} satisfies StaticCommandMetaGroup;
-
 // Send, then open the next thread of the sidebar's list (Composer, sort weights from 10).
 const SEND_AND_NEXT_THREAD_COMMAND_META = {
   "composer.sendAndNextThread": { sortWeight: 10 },
@@ -175,7 +168,6 @@ const STATIC_COMMAND_META: Readonly<Record<StaticKeybindingCommand, StaticComman
   ...VIEW_COMMAND_META,
   ...SIDE_CHAT_COMMAND_META,
   ...DIFF_HUNK_COMMAND_META,
-  ...THREAD_TAB_COMMAND_META,
   ...SEND_AND_NEXT_THREAD_COMMAND_META,
   ...THREAD_TITLE_COMMAND_META,
   ...SHARING_MODE_COMMAND_META,

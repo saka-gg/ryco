@@ -224,10 +224,6 @@ export default {
   "chat-width.description":
     "Wie breit Nachrichten und das Eingabefeld auf großen Bildschirmen werden.",
   "chat-width.keywords": "bequem breit volle breite spalte layout verlauf bildschirm",
-  "open-chat-tabs.title": "Chat-Tabs",
-  "open-chat-tabs.description":
-    "Geöffnete Chats wie in einem Browser als Tabs in der Chat-Kopfzeile behalten.",
-  "open-chat-tabs.keywords": "tabs tableiste kopfzeile browser offene chats threads",
   "float-devices-agents-open.title": "Von Agents geöffnete Geräte schweben lassen",
   "float-devices-agents-open.description":
     "Einen Simulator, den ein Agent startet oder öffnet, in einem kleinen Fenster über dem Chat zeigen. Aus öffnet ihn als Tab im Workspace-Bereich.",

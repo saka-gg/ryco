@@ -186,8 +186,6 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_CHAT_WIDTH))),
-  // Desktop and web: open chats as closable, reorderable tabs in the chat header.
-  openChatTabs: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // A simulator an agent boots or attaches in a chat floats over that chat; off opens it as a
   // device tab in the workspace panel instead.
   deviceAutoShowFloating: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -1583,7 +1581,6 @@ export const ClientSettingsPatch = Schema.Struct({
   usageLimitWarnings: Schema.optionalKey(Schema.Boolean),
   privateThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   chatWidth: Schema.optionalKey(ChatWidth),
-  openChatTabs: Schema.optionalKey(Schema.Boolean),
   deviceAutoShowFloating: Schema.optionalKey(Schema.Boolean),
   favorites: Schema.optionalKey(Schema.Array(ModelFavorite)),
   providerModelPreferences: Schema.optionalKey(

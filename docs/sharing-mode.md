@@ -10,7 +10,7 @@ messages stay as they are, and other devices keep showing them.
 While sharing mode is on, a thread with a hidden tag is left out of:
 
 - Web and desktop: the sidebar (Inbox and project tree), the command palette's threads,
-  its message search results and its thread actions, and the open chat tabs. Thread alerts
+  its message search results and its thread actions. Thread alerts
   (system notifications, in-app toasts, desktop notifications) and the "Checks passed" toast
   name it "Private thread". The window and tab title never carry a thread title.
 - iOS app: Home and the Inbox, Search (chats and messages), the keyboard command palette, the

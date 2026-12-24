@@ -64,7 +64,6 @@ const clientSettings: ClientSettings = {
   usageLimitWarnings: true,
   privateThreadTags: [],
   chatWidth: "comfortable",
-  openChatTabs: true,
   deviceAutoShowFloating: true,
   whatsNewAfterUpdate: true,
   favorites: [],

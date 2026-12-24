@@ -31,7 +31,7 @@ export function SharingModeSettings() {
     <SettingsSection title="Sharing mode">
       <SettingsRow
         title="Sharing mode"
-        description="Turn this on before you share or record your screen. Threads with a tag below leave the sidebar, the Inbox, the command palette, search and chat tabs, and their titles leave notifications. A browser or this app cannot tell when the screen is shared, so it stays on until you turn it off. Shortcut and command palette: Turn sharing mode on or off."
+        description="Turn this on before you share or record your screen. Threads with a tag below leave the sidebar, the Inbox, the command palette and search, and their titles leave notifications. A browser or this app cannot tell when the screen is shared, so it stays on until you turn it off. Shortcut and command palette: Turn sharing mode on or off."
         scope={scope}
         control={
           <Switch

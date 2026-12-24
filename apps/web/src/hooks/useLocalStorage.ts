@@ -20,7 +20,7 @@ export const appLocalStorage: Storage = (() => {
   };
 })();
 
-/** Only layout such as chat tabs and panes belongs to the individual thread
+/** Only layout such as panes belongs to the individual thread
  * window. Its session storage survives a reload without altering the main layout. */
 export const windowLayoutStorage: Storage =
   !isHostedHubMode() && globalThis.window?.desktopBridge?.threadWindow

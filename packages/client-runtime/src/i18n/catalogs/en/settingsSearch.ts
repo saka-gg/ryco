@@ -200,10 +200,6 @@ export const settingsSearchMessages = defineMessages("settingsSearch", {
   "chat-width.title": "Chat width",
   "chat-width.description": "How wide messages and the composer grow on large screens.",
   "chat-width.keywords": "comfortable wide full width column layout timeline monitor",
-  "open-chat-tabs.title": "Open chat tabs",
-  "open-chat-tabs.description":
-    "Keep the chats you open as tabs in the chat header, like a browser.",
-  "open-chat-tabs.keywords": "tabs tab strip header browser open chats threads",
   "float-devices-agents-open.title": "Float devices agents open",
   "float-devices-agents-open.description":
     "Show a simulator an agent starts or opens in a small window over the chat. Off opens it as a tab in the workspace panel.",
