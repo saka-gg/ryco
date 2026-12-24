@@ -167,6 +167,9 @@ async function startOnFreePort(): Promise<ScratchNode> {
     clearTimeout(force);
   };
   const resume = async () => {
+    // A test brings it back and so does its teardown: a second server would outlive this one.
+    const { exitCode, signalCode } = running.server;
+    if (exitCode === null && signalCode === null) return;
     running = serve();
     await waitUntilReady(origin, running.server, home, log);
   };
