@@ -270,8 +270,16 @@ tab, and the `parameters` a link gave the tab.
 
 `ryco-native://threads/<environment>/<thread>` and every other path of the table. The core reads them
 (`navigation.resolveLink`) and says what happens while the phone is locked: a workspace link waits for the
-first machine. A pairing link fills in the field and never pairs by itself. Try one with
+first machine. Try one with
 `xcrun simctl openurl <udid> '<link>'`.
+
+A pairing link, opened or scanned, only asks. `connection.reviewPairing` puts the question into the
+`connection.pairing` topic, with the host it leads to, and nothing is contacted before
+`connection.confirmPairing` names that question. The machine is asked who it is before it gets the token:
+if this phone knows it under another address, a second question names both, and only its answer changes the
+saved address. Leaving the screen is a no, until the machine has the token. When the saved machines cannot be read, nothing is paired. The token never enters a topic.
+The rules are in `features/connection/model/pairingFlow.ts`. A simulator has no camera: a Development build
+takes `RYCO_SCANNED_CODE` from the environment for what it would have read.
 
 `ryco-native://debug/design`, or the palette in Settings, opens RycoDesign's gallery in a Development build.
 
@@ -336,7 +344,7 @@ CI does not build the app yet.
 
 ## Open
 
-- **Hub sign-in and relay.** The core only pairs directly. Still needed: passkeys, the DPoP signer over
+- **Hub sign-in and relay.** The core only pairs directly; `App/Access/` shows where sign-in goes. Still needed: passkeys, the DPoP signer over
   the `device-key` service, trust records, background stay, inflation, and passing the host's upgrade headers to the relay socket
   (the host supports them).
 - **Chats list**: pins, the message queue, the "woke" marks and hosted machines are not wired in.
