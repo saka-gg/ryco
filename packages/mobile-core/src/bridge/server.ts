@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import type { TopicDefinition } from "./define.ts";
+import { Empty, type TopicDefinition } from "./define.ts";
 import { diffList, duplicateId, jsonEqual } from "./delta.ts";
 import { CommandFailure, type Feature, type TopicSource, type TopicValue } from "./implement.ts";
 import { encodeJson } from "./json.ts";
@@ -44,9 +44,13 @@ export interface BridgeServer {
 interface ActiveSubscription {
   readonly topic: string;
   readonly definition: TopicDefinition;
-  readonly source: TopicSource<TopicDefinition>;
-  stop: () => void;
-  value: TopicValue<TopicDefinition>;
+  readonly open: () => TopicSource<TopicDefinition>;
+  /** Null until the source opened and could be subscribed to. */
+  connected: { readonly source: TopicSource<TopicDefinition>; readonly stop: () => void } | null;
+  /** What the host shows; null when it needs a snapshot: at first and after a failure. */
+  value: TopicValue<TopicDefinition> | null;
+  /** The host was told of a failure and has had no snapshot since. */
+  failed: boolean;
   seq: number;
   scheduled: boolean;
 }
@@ -55,13 +59,19 @@ const decodeHostMessage = Schema.decodeUnknownSync(Schema.fromJsonString(HostMes
 
 const INTERNAL_MESSAGE = "Something went wrong. Try again.";
 
+const invalidRequest = (message: string): BridgeError => ({ code: "invalid-request", message });
+
+/** The host asked for something this core cannot read; the message says what. */
+class InvalidRequest extends Error {}
+
+const NO_TOPIC: TopicDefinition = { params: Empty, state: Empty, lists: {} };
+
 function wireErrorOf(error: unknown): BridgeError {
+  if (error instanceof InvalidRequest) return invalidRequest(error.message);
   return error instanceof CommandFailure
     ? { code: error.code, message: error.message }
     : { code: "internal", message: INTERNAL_MESSAGE };
 }
-
-const invalidRequest = (message: string): BridgeError => ({ code: "invalid-request", message });
 
 export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
   const topics = new Map<
@@ -103,8 +113,11 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
     }
   };
 
-  const readValue = (subscription: Pick<ActiveSubscription, "definition" | "source" | "topic">) => {
-    const value = subscription.source.read();
+  const readValue = (
+    subscription: ActiveSubscription,
+    source: TopicSource<TopicDefinition>,
+  ): TopicValue<TopicDefinition> => {
+    const value = source.read();
     if (options.validateOutput) {
       checkOutput(`${subscription.topic} state`, subscription.definition.state, value.state);
       for (const [name, { item }] of Object.entries(subscription.definition.lists)) {
@@ -116,64 +129,96 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
     return value;
   };
 
-  const sendSnapshot = (id: number, subscription: ActiveSubscription) => {
-    for (const [name, rows] of Object.entries(subscription.value.lists)) {
-      const duplicate = duplicateId(rows);
-      if (duplicate !== null) {
-        throw new Error(`${subscription.topic} ${name} holds the row ${duplicate} twice.`);
-      }
-    }
-    send("snapshot", id, {
-      seq: subscription.seq,
-      state: subscription.value.state,
-      lists: subscription.value.lists,
-    });
+  const refuseDuplicates = (
+    topic: string,
+    list: string,
+    rows: TopicValue<TopicDefinition>["lists"][string],
+  ) => {
+    const duplicate = duplicateId(rows);
+    if (duplicate !== null) throw new Error(`${topic} ${list} holds the row ${duplicate} twice.`);
   };
 
   const endSubscription = (id: number) => {
     const subscription = subscriptions.get(id);
     if (!subscription) return;
     subscriptions.delete(id);
-    subscription.stop();
+    subscription.connected?.stop();
   };
 
-  const failSubscription = (id: number, topic: string, error: unknown) => {
-    options.logError(`Topic ${topic} failed.`, error);
-    endSubscription(id);
-    send("failed", id, { error: wireErrorOf(error) });
+  const connect = (id: number, subscription: ActiveSubscription) => {
+    const source = subscription.open();
+    // Subscribed before the first read, so nothing between the two is lost.
+    const stop = source.subscribe(() => {
+      if (subscription.scheduled) return;
+      subscription.scheduled = true;
+      options.scheduleFrame(() => {
+        subscription.scheduled = false;
+        if (subscriptions.get(id) === subscription) publish(id, subscription);
+      });
+    });
+    return (subscription.connected = { source, stop });
   };
 
-  const publish = (id: number, subscription: ActiveSubscription) => {
-    subscription.scheduled = false;
-    if (subscriptions.get(id) !== subscription) return;
-    try {
-      const previous = subscription.value;
-      const next = readValue(subscription);
-      const lists: Record<string, ListDelta> = {};
-      let listsChanged = false;
-      for (const [name, definition] of Object.entries(subscription.definition.lists)) {
-        const delta = diffList(previous.lists[name]!, next.lists[name]!, definition);
-        if (delta === null) continue;
-        if (delta.splice !== undefined) {
-          const duplicate = duplicateId(next.lists[name]!);
-          if (duplicate !== null) {
-            throw new Error(`${subscription.topic} ${name} holds the row ${duplicate} twice.`);
-          }
-        }
-        lists[name] = delta;
-        listsChanged = true;
+  const sendSnapshot = (id: number, subscription: ActiveSubscription) => {
+    const { source } = subscription.connected ?? connect(id, subscription);
+    const value = readValue(subscription, source);
+    for (const [name, rows] of Object.entries(value.lists)) {
+      refuseDuplicates(subscription.topic, name, rows);
+    }
+    send("snapshot", id, { seq: subscription.seq + 1, state: value.state, lists: value.lists });
+    subscription.seq += 1;
+    subscription.value = value;
+    subscription.failed = false;
+  };
+
+  const sendDelta = (
+    id: number,
+    subscription: ActiveSubscription,
+    source: TopicSource<TopicDefinition>,
+    previous: TopicValue<TopicDefinition>,
+  ) => {
+    const next = readValue(subscription, source);
+    const lists: Record<string, ListDelta> = {};
+    let listsChanged = false;
+    for (const [name, definition] of Object.entries(subscription.definition.lists)) {
+      const delta = diffList(previous.lists[name]!, next.lists[name]!, definition);
+      if (delta === null) continue;
+      if (delta.splice !== undefined) {
+        refuseDuplicates(subscription.topic, name, next.lists[name]!);
       }
-      const stateChanged = !jsonEqual(previous.state, next.state);
-      subscription.value = next;
-      if (!stateChanged && !listsChanged) return;
-      subscription.seq += 1;
+      lists[name] = delta;
+      listsChanged = true;
+    }
+    const stateChanged = !jsonEqual(previous.state, next.state);
+    if (stateChanged || listsChanged) {
       send("delta", id, {
-        seq: subscription.seq,
+        seq: subscription.seq + 1,
         ...(stateChanged ? { state: next.state } : {}),
         ...(listsChanged ? { lists } : {}),
       });
+      subscription.seq += 1;
+    }
+    subscription.value = next;
+  };
+
+  /**
+   * Brings the host up to date. A failure is reported and does not end the
+   * subscription: its next change, or the host's `resync`, tries again and
+   * answers with a snapshot. While it lasts, changes stay silent (a chat that
+   * streams would report it with every token) and a `resync` always gets an
+   * answer.
+   */
+  const publish = (id: number, subscription: ActiveSubscription, asked = false) => {
+    try {
+      const { connected, value } = subscription;
+      if (asked || connected === null || value === null) sendSnapshot(id, subscription);
+      else sendDelta(id, subscription, connected.source, value);
     } catch (error) {
-      failSubscription(id, subscription.topic, error);
+      subscription.value = null;
+      if (subscription.failed && !asked) return;
+      subscription.failed = true;
+      options.logError(`Topic ${subscription.topic} failed.`, error);
+      send("failed", id, { error: wireErrorOf(error) });
     }
   };
 
@@ -183,49 +228,28 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
       return;
     }
     const entry = topics.get(topic);
-    if (entry === undefined) {
-      send("failed", id, { error: invalidRequest(`Unknown topic ${topic}.`) });
-      return;
-    }
-    let params: unknown;
-    try {
-      params = Schema.decodeUnknownSync(entry.definition.params)(rawParams);
-    } catch (error) {
-      options.logError(`Topic ${topic} got unreadable parameters.`, error);
-      send("failed", id, { error: invalidRequest(`Unreadable parameters for ${topic}.`) });
-      return;
-    }
-    let subscription: ActiveSubscription | null = null;
-    try {
-      const source = entry.open(params);
-      const { definition } = entry;
-      const opened: ActiveSubscription = {
-        topic,
-        definition,
-        source,
-        stop: () => undefined,
-        value: { state: {}, lists: {} },
-        seq: 0,
-        scheduled: false,
-      };
-      subscription = opened;
-      subscriptions.set(id, opened);
-      // Subscribed before the first read, so nothing between the two is lost.
-      opened.stop = source.subscribe(() => {
-        if (opened.scheduled) return;
-        opened.scheduled = true;
-        options.scheduleFrame(() => publish(id, opened));
-      });
-      opened.value = readValue(opened);
-      sendSnapshot(id, opened);
-    } catch (error) {
-      if (subscription === null) {
-        options.logError(`Topic ${topic} failed to open.`, error);
-        send("failed", id, { error: wireErrorOf(error) });
-      } else {
-        failSubscription(id, topic, error);
-      }
-    }
+    const subscription: ActiveSubscription = {
+      topic,
+      definition: entry?.definition ?? NO_TOPIC,
+      // Read here so that a request that cannot be read fails like everything else.
+      open: () => {
+        if (entry === undefined) throw new InvalidRequest(`Unknown topic ${topic}.`);
+        let params: unknown;
+        try {
+          params = Schema.decodeUnknownSync(entry.definition.params)(rawParams);
+        } catch (cause) {
+          throw new InvalidRequest(`Unreadable parameters for ${topic}.`, { cause });
+        }
+        return entry.open(params);
+      },
+      connected: null,
+      value: null,
+      failed: false,
+      seq: -1,
+      scheduled: false,
+    };
+    subscriptions.set(id, subscription);
+    publish(id, subscription, true);
   };
 
   const runCommand = async (id: number, name: string, rawPayload: unknown) => {
@@ -298,14 +322,7 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
           return;
         case "resync": {
           const subscription = subscriptions.get(message.id);
-          if (subscription === undefined) return;
-          subscription.seq += 1;
-          try {
-            subscription.value = readValue(subscription);
-            sendSnapshot(message.id, subscription);
-          } catch (error) {
-            failSubscription(message.id, subscription.topic, error);
-          }
+          if (subscription !== undefined) publish(message.id, subscription, true);
           return;
         }
         case "signal":

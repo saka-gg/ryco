@@ -6,8 +6,9 @@ enum CoreMessageKind: String, Sendable {
   case ready, result, error, snapshot, delta, failed
 }
 
-/// Decodes the core's messages off the main thread and applies them on it, one
-/// after the other in the order they were sent.
+/// Decodes one core's messages off the main thread and applies them on it, one
+/// after the other in the order they were sent. A message whose handler is gone or
+/// replaced by the time it would be applied is dropped, decoded or not.
 final class InboundMessages: Sendable {
   /// Reads a body, off the main actor, and returns what to do with it on the main actor.
   typealias Handler = @Sendable (CoreMessageKind, Data) -> (@MainActor @Sendable () -> Void)
@@ -18,7 +19,17 @@ final class InboundMessages: Sendable {
     let body: String
   }
 
-  private let handlers = Mutex<[Int: Handler]>([:])
+  private struct Registration {
+    let token = UUID()
+    let handle: Handler
+  }
+
+  private struct State {
+    var handlers: [Int: Registration] = [:]
+    var isClosed = false
+  }
+
+  private let state = Mutex(State())
   private let continuation: AsyncStream<Message>.Continuation
 
   init() {
@@ -26,16 +37,33 @@ final class InboundMessages: Sendable {
     self.continuation = continuation
     Task.detached(priority: .userInitiated) { [weak self] in
       for await message in messages {
-        guard let handler = self?.handlers.withLock({ $0[message.id] }) else { continue }
-        await handler(message.kind, Data(message.body.utf8))()
+        guard let handler = self?.handler(for: message.id) else { continue }
+        let apply = handler.handle(message.kind, Data(message.body.utf8))
+        await MainActor.run {
+          if self?.handler(for: message.id)?.token == handler.token { apply() }
+        }
       }
     }
   }
 
   deinit { continuation.finish() }
 
+  private func handler(for id: Int) -> Registration? {
+    state.withLock { $0.handlers[id] }
+  }
+
   func setHandler(_ handler: Handler?, for id: Int) {
-    handlers.withLock { $0[id] = handler }
+    state.withLock { state in
+      guard !state.isClosed else { return }
+      state.handlers[id] = handler.map { Registration(handle: $0) }
+    }
+  }
+
+  /// Nothing of this core is applied from here on, however long its thread is
+  /// still busy. On the main actor, so not in the middle of applying something.
+  @MainActor func close() {
+    state.withLock { $0 = State(isClosed: true) }
+    continuation.finish()
   }
 
   func post(kind: String, id: Int, body: String) {
